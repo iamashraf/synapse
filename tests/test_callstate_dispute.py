@@ -215,6 +215,7 @@ def test_forget_me_erases_the_callers_disputes_and_their_words(app_c):
     call = opened(app, c)
     assert len(disputes(app)) == 1
     cid = call["call_id"]
+    app.state.calls[cid]["record"].active = "front_door"  # forget_me is the entry agent's tool
     assert c.post(f"/calls/{cid}/forget/confirm", json={"scope": "everything"}, headers=w(call)).status_code == 200
     assert c.post(f"/calls/{cid}/forget", headers=w(call)).json() == {"done": True}
     assert disputes(app) == []
@@ -243,6 +244,7 @@ def test_forget_me_erases_a_reviews_copy_of_the_callers_words(app_c):
     app, c = app_c(RULES, memory_delete=lambda customer_id: 0)
     call = reviewed(app, c)
     cid = call["call_id"]
+    app.state.calls[cid]["record"].active = "front_door"  # forget_me is the entry agent's tool
     assert c.post(f"/calls/{cid}/forget/confirm", json={"scope": "everything"}, headers=w(call)).status_code == 200
     assert c.post(f"/calls/{cid}/forget", headers=w(call)).json() == {"done": True}
     assert "not mine" not in review_args(app) and "payload" not in review_args(app)

@@ -1287,19 +1287,6 @@ def audit_rows(call_id: str, agent: str, rows: list[tuple[str, str, str]], resou
     audit_pool().submit(write)
 
 
-def load_prompts() -> None:
-    """Read every agent's active prompt. A registry or permission fault stops the worker at start."""
-    from synapse import specialists
-    from synapse.prompts import system_prompt
-
-    for name in sorted(specialists.names() | {specialists.FRONT_DOOR}):
-        try:
-            system_prompt(name)
-        except Exception as e:
-            log.error("worker start-up: cannot load the active prompt of %s: %s", name, type(e).__name__)
-            raise
-
-
 def load_voice_embedder():
     """Voice authentication is on where the model file exists. Then a missing kaldi_native_fbank stops the worker at start."""
     from synapse.voiceprint import model_path
@@ -1350,7 +1337,6 @@ def prewarm(proc):
 
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
-    load_prompts()
     proc.userdata["providers"] = check_providers()
     proc.userdata["sampling"] = sampling_offered()
 

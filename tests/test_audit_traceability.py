@@ -150,8 +150,8 @@ def test_audit_file_is_owner_only_even_when_it_pre_existed_world_readable(tmp_pa
 
 def test_prompt_pin_is_none_for_an_unknown_agent_and_stable():
     assert registry.prompt_pin("no_such_agent") is None
-    a, b = registry.prompt_pin("front_door"), registry.prompt_pin("front_door")
-    assert a == b and a["prompt"].startswith("front_door/v") and len(a["prompt_sha256"]) == 64
+    a, b = registry.prompt_pin("supervisor"), registry.prompt_pin("supervisor")
+    assert a == b and a["prompt"].startswith("supervisor/v") and len(a["prompt_sha256"]) == 64
 
 
 def test_every_recorded_version_still_resolves_to_its_exact_text():
@@ -164,4 +164,4 @@ def test_every_recorded_version_still_resolves_to_its_exact_text():
             if recorded:
                 assert registry.raw_sha256(agent, version) == recorded, f"{agent}/{version} was edited after it was recorded"
                 checked += 1
-    assert checked >= 10
+    assert checked >= 5

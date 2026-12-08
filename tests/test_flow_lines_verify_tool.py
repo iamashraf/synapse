@@ -6,10 +6,10 @@ import pytest
 
 from synapse.flow import loader
 from synapse.flow.model import AgentStep
-from synapse.specialists import SPECIALISTS
+from synapse.studio.seed import seed_bodies
 
 FLOWS = Path(__file__).resolve().parents[1] / "flows"
-STRONG = {s.name for s in SPECIALISTS if s.tier == "strong_verified"}
+STRONG = {n for n, b in seed_bodies().items() if b["entry_tier"] == "strong_verified"}
 LINES = json.loads((FLOWS / "entrypoints.json").read_text())["lines"]
 
 

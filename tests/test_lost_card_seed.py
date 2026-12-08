@@ -9,7 +9,7 @@ import seeded
 from fake_llm import call
 from session_harness import harness, lost_card_harness
 
-from synapse import specialists, tiers
+from synapse import tiers
 from synapse.callstate.studiopin import pin_agents
 from synapse.policy.agent_view import AgentView
 from synapse.studio.load_agent import load_agent
@@ -28,7 +28,6 @@ def _pin():
 
 
 def test_the_seed_is_the_only_definition_of_lost_card():
-    assert "lost_card" not in specialists.names()
     agent = load_agent("lost_card")()
     assert isinstance(agent, DefinedAgent) and agent.label == "lost_card"
     assert {t.id for t in agent.tools} >= {"list_cards", "request_freeze", "recall_memory", "order_replacement_card",

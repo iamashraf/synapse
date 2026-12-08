@@ -30,7 +30,7 @@ from synapse.tls.asgi import PolicyMiddleware
 from synapse.tls.policies import CALLSTATE, MEMORY
 from synapse.workers import lines
 from synapse.workers.common import save_call_memory
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 
 SAVED = "I lost my debit card in Paris on the ninth of March"
 

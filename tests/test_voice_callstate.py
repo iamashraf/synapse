@@ -606,8 +606,7 @@ def test_voice_alone_is_refused_every_action_while_lost_card_is_already_active(e
     # the case the handoff refusal cannot cover: lost_card is the active agent, then the caller's tier falls to voice only
     assert keypad(env).status_code == 200 and handoff(env, "lost_card").json() == {"allowed": True}
     env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
-    assert env.c.post(f"/calls/{env.id}/reset_verification", headers=env.auth).status_code == 200
-    assert voice(env, "C1001", unit(0)).json() == {"verified": True} and record(env)["tier"] == "voice_verified"
+    env.app.state.calls[env.id]["record"].tier = "voice_verified"  # lost_card has no verify tool to get there by
     assert record(env)["active"] == "lost_card"
     for name in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
         r = act(env, name, "card-1")
@@ -618,7 +617,7 @@ def test_voice_alone_is_refused_every_action_while_lost_card_is_already_active(e
 def test_handoff_to_front_door_never_needs_a_tier(env):
     from synapse.policy.calls import handoff_refusal
     from synapse.callmemory import CallMemory
-    assert handoff_refusal({"state": "unverified"}, CallMemory(active="lost_card"), "front_door", 6) is None
+    assert handoff_refusal({"state": "unverified"}, CallMemory(active="lost_card"), "front_door", 6, seeded.lost_card_view()) is None
 
 
 # ---- identity table ----

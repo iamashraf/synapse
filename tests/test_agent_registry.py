@@ -6,7 +6,6 @@ from fake_claude import FakeSDK, text_reply, tool_reply
 from flow_fixtures import mutate
 from registry_fixture import build_fixture_registry
 
-from synapse import specialists
 from synapse.evals.cases import load_cases
 from synapse.evals.client import ClaudeClient
 from synapse.evals.gate import gate

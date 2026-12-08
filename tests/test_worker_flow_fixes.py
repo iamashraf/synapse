@@ -12,7 +12,7 @@ from test_worker_flow_engine import CALL, clock, d, engine  # noqa: F401 (clock 
 from livekit.agents.llm import ChoiceDelta, FunctionToolCall
 from synapse.workers import agent as worker_agent
 from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 
 
 

@@ -10,7 +10,7 @@ from synapse.policy import conditions as conditions_module, conditions_escalatio
 from synapse.policy.engine import CONDITIONS, authorize, explain
 from synapse.policy.model import Subject
 from synapse.policy.rules import ACTIONS, RULES, policy_sha256
-from synapse.specialists import SPECIALISTS
+from synapse.studio import catalogue
 from tests.policy_cases import AGENT_CAP, CASES, CALL_ID, OPEN, call_res, ctx, bank_res
 
 IDENTITIES = ("agent", "memory", "knowledge", "callstate", "ops", "browser", None)
@@ -45,10 +45,9 @@ def test_every_condition_is_used_by_a_rule_and_every_rule_names_real_conditions(
 
 
 def test_every_registry_action_has_rule_and_route():
-    for s in SPECIALISTS:
-        for a in s.actions:
-            assert authorize(AGENT_CAP, f"bank.{a}", bank_res(a), OPEN).rule_id != "P29"
-            assert f"bank.{a}" in ACTIONS
+    for a in (a for i in catalogue.IMPLS if i.kind in ("lookup", "bank_action") for a in i.call_actions):
+        assert authorize(AGENT_CAP, f"bank.{a}", bank_res(a), OPEN).rule_id != "P29"
+        assert f"bank.{a}" in ACTIONS
 
 
 def test_no_rule_allows_browser_on_internal_or_a_named_identity_on_public():

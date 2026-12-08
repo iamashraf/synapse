@@ -13,7 +13,7 @@ from livekit.agents import AgentTask
 from synapse.studio.load_agent import load_agent
 from synapse.workers import agent, lines
 from synapse.workers.closing import REFUSED, is_feedback
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from synapse.workers.human import StaffOnCall
 from synapse.workers.knowledge import FEEDBACK_ANSWER
 from session_harness import LostCard

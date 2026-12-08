@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from synapse import specialists
 from synapse.workers import lines
 
 SIMILARITY = 0.9  # check 1: difflib ratio above this counts as a repeat
@@ -70,8 +69,8 @@ def _quote(item: dict) -> str:
 
 def run_checks(transcript: list[dict], *, ended_reason: str | None = None, fixed_lines=None) -> list[CheckResult]:
     fixed_norm = {_norm(t) for t in (lines.fixed_lines() if fixed_lines is None else fixed_lines)}
-    transfer_norm = {_norm(lines.transfer_line(specialists.FRONT_DOOR))}
-    back_norm = {_norm(lines.transfer_line(specialists.FRONT_DOOR)), _norm(lines.BACK_AT_MENU)}
+    transfer_norm = {_norm(lines.MENU_TRANSFER)}
+    back_norm = {_norm(lines.MENU_TRANSFER), _norm(lines.BACK_AT_MENU)}
     transfer_norm |= {_norm(lines.BACK_AT_MENU)}
     agents = [(i, t) for i, t in enumerate(transcript) if t["who"] == "agent"]
     bad: dict[int, list[int]] = {k: [] for k in NAMES}

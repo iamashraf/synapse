@@ -19,7 +19,7 @@ const tiers: Readonly<Record<string, string>> = { unverified: 'Not verified', vo
 /** The server's tiers are unverified and voice_verified and strong_verified. */
 export const isVerifiedTier = (tier: string | null): boolean => tier === 'verified' || tier === 'voice_verified' || tier === 'strong_verified';
 
-const agents: Readonly<Record<string, string>> = { front_door: 'Welcome' }; // matches LABELS in synapse/specialists.py
+const agents: Readonly<Record<string, string>> = { front_door: 'Welcome' }; // matches LABELS in synapse/console/flows_api.py
 /** An agent's display name; ids with no name of their own show as they are. */
 export const agentLabel = (id: string): string => agents[id] ?? id;
 

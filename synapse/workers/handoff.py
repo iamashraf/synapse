@@ -10,7 +10,7 @@ import logging
 import httpx
 from livekit.agents import llm
 
-from synapse import specialists
+from synapse.entry_agent import FRONT_DOOR
 from synapse.callmemory import SUMMARY_MAX
 from synapse.guard import mask_display
 from synapse.workers import lines
@@ -33,7 +33,7 @@ def handoff_gaps(record: dict) -> list[str]:
 
 
 def handoff_reason(src: str, dst: str) -> str:
-    if dst == specialists.FRONT_DOOR:
+    if dst == FRONT_DOOR:
         return f"{src} sent the caller back to the main menu"
     from synapse.workers.lines import _menu
     return f"{src} sent the caller to {dst}, the team for {_menu(dst)}"

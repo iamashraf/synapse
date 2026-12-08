@@ -84,12 +84,12 @@ def test_agent_spans_carry_the_prompt_pin_and_flow_version():
     mem = InMemorySpanExporter()
     proc = SimpleNamespace(userdata={"synapse_flow": "lost_card_line@v002", "synapse_flow_engine": "direct"})
     provider = TracerProvider()
-    provider.add_span_processor(CallSpanProcessor(lambda: (CALL, "front_door"), lambda agent: job_pins(proc, agent)))
+    provider.add_span_processor(CallSpanProcessor(lambda: (CALL, "supervisor"), lambda agent: job_pins(proc, agent)))
     provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(mem)))
     with provider.get_tracer("t").start_as_current_span("agent_turn"):
         pass
     (a,) = [dict(s.attributes) for s in mem.get_finished_spans()]
-    assert a["synapse.prompt.id"] == "front_door" and a["synapse.prompt.version"].startswith("v") and len(a["synapse.prompt.sha"]) == 64
+    assert a["synapse.prompt.id"] == "supervisor" and a["synapse.prompt.version"].startswith("v") and len(a["synapse.prompt.sha"]) == 64
     assert a["synapse.flow"] == "lost_card_line@v002" and a["langfuse.session.id"] == CALL
     assert a["synapse.flow.engine"] == "direct"
 

@@ -4,7 +4,6 @@ from dataclasses import replace
 import pytest
 
 from flow_fixtures import mutate
-from synapse import specialists
 from synapse.studio import catalogue
 from synapse.flow.catalogue import DEFAULT, Catalogue, Tool
 from synapse.flow.validate import validate, validate_policy, validate_structure
@@ -230,16 +229,10 @@ def test_every_action_outside_state_changing_is_read_only():
     assert [t.name for t in DEFAULT.tools if t.state_changing] == ["order_replacement_card", "request_freeze", "open_dispute"]
 
 
-def test_state_changing_matches_what_call_state_may_run():
-    for name in specialists.names():
-        for action in specialists.allowed_actions(name) & catalogue.READ_ONLY:
-            assert any(action in t.call_actions for t in DEFAULT.tools)
-
-
 def test_read_only_is_an_explicit_short_list_and_everything_else_changes_state():
     assert catalogue.READ_ONLY == {"list_cards", "get_balance", "list_transactions"}
     assert catalogue.state_changing("move_money") and not catalogue.state_changing("list_cards")
-    every = set().union(*(s.actions for s in specialists.SPECIALISTS), *(t.call_actions for t in DEFAULT.tools))
+    every = set().union(*(t.call_actions for t in DEFAULT.tools))
     assert all(catalogue.state_changing(a) for a in every - catalogue.READ_ONLY)
 
 

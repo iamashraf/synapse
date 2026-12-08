@@ -2,7 +2,7 @@
 import re
 from dataclasses import dataclass
 
-from synapse import specialists
+from synapse.entry_agent import FRONT_DOOR
 
 from .hours import check_tz, parse_hours
 from .model import SKILLS, Queue
@@ -73,7 +73,7 @@ def validate_routing(doc: dict) -> RoutingDoc:
         raise RoutingError("queues: qid must be unique")
     fallback = _int(doc["skill_fallback_s"], 0, 900, "skill_fallback_s")
     qmap = doc["queue_map"]
-    need = {"front_door"} | set(specialists.names())
+    need = {FRONT_DOOR}
     if not isinstance(qmap, dict) or set(qmap) != need:
         raise RoutingError("queue_map: must cover the Welcome agent and every specialist, and nothing else")
     if not all(isinstance(v, str) and v in {q.qid for q in queues} for v in qmap.values()):

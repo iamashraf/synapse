@@ -14,7 +14,7 @@ from synapse.providers.factory import _with_role_settings
 from synapse.providers.registry import Providers
 from synapse.usage import PRICES, UsageLedger, cache_report, log_usage_summary
 from synapse.workers.common import TurnEvidence
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 
 
 def _sent(role, **kw):

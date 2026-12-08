@@ -14,6 +14,8 @@ from synapse.prompts.registry import Registry, Transition, VersionEntry, seed_re
 from synapse.prompts.states import record_measurement, token_input_sha256
 
 FIXTURE_PROMPTS = Path(__file__).parent / "fixtures" / "prompts"
+# front_door's prompt history as last shipped, before it became a definition: what the prompt-gate machinery is tested on
+VOICE_PROMPTS = Path(__file__).parent / "fixtures" / "voice_prompts"
 AT = "2026-01-01T00:00:00Z"
 SEED_TOKENS = {"front_door": 800, "lost_card": 1200}
 

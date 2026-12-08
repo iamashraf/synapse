@@ -8,7 +8,6 @@ factory the worker holds. Anything else refuses the agent."""
 import logging
 from dataclasses import dataclass
 
-from synapse import specialists
 from synapse.guard.floor import FLOOR_SHA256
 from synapse.studio import catalogue
 from synapse.studio.blocks.agent import AgentDef
@@ -106,19 +105,12 @@ def _verified(name: str) -> Pinned:
 
 
 def entry_tier(name: str) -> str:
-    """The tier a handoff to `name` needs: a built-in's from the registry until its slice moves it here, else the pin's,
-    which call-state computed. KeyError for a name that is neither."""
-    if name == specialists.FRONT_DOOR:
-        return "unverified"
-    if name in specialists.names():
-        return specialists.entry_tier(name)
+    """The tier a handoff to `name` needs, as call-state computed it at pin time. KeyError for a name that is not pinned."""
     return _verified(name).entry_tier
 
 
 def menu(name: str) -> str:
-    """What the caller hears the team is for: a built-in's registry menu, else the pinned routing menu or title, else the name."""
-    if name in specialists.names():
-        return specialists.get(name).menu
+    """What the caller hears the team is for: the pinned routing menu or title, else the name."""
     try:
         return _verified(name).menu
     except KeyError:

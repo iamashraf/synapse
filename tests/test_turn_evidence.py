@@ -171,7 +171,7 @@ def test_timing_a_tool_leaves_what_the_model_is_told_about_it_unchanged():
     """Tool names, descriptions and parameters are model input: pinned here."""
     from livekit.agents.llm import ToolContext
 
-    from synapse.workers.front_door import FrontDoor
+    from seed_agents import FrontDoor
     from session_harness import LostCard
     got = {cls.__name__: {t["function"]["name"]: (t["function"]["description"].split("\n")[0], sorted(t["function"]["parameters"]["properties"]))
                           for t in ToolContext(cls(instructions="x").tools).parse_function_tools("openai")} for cls in (FrontDoor, LostCard)}

@@ -34,7 +34,7 @@ async def go(h, speeches, settle=8.0):
     """The real path: a front door whose model calls check_verification (scripted), which makes the offer."""
     from fake_llm import FakeLLM, call, say
     from livekit.agents import llm as lk
-    from synapse.workers.front_door import FrontDoor
+    from seed_agents import FrontDoor
     note = lk.ChatMessage(role="system", content=[lines.verification_note("strong_verified"), lines.SYSTEM_LINES_NOTE])
     script = FakeLLM([call("hello", "check_verification"), call(note.text_content, "check_verification"), say("strong_verified", "Fine.")])
     return await h.run(FrontDoor(), [Speech("hello", 0.5, 2.0), *speeches], llm=script, settle=settle)

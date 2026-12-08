@@ -24,7 +24,6 @@ from synapse.providers.config import ConfigError, load_config
 from synapse.providers.registry import Providers
 from synapse.sim.llm import BudgetedLLM
 from synapse.sim.scenario import Keypad
-from synapse.specialists import FRONT_DOOR
 
 DEFAULT_BUDGET = 10_000
 
@@ -64,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         verify = parse_verify(a.verify) if a.verify else None
         raw = a.candidate_prompt.read_text() if a.candidate_prompt else None
         if a.candidate_entry:
-            Providers(load_config()).resolve("voice", FRONT_DOOR, entry=a.candidate_entry)  # an unknown entry: refused before any run
+            Providers(load_config()).resolve("voice", entry=a.candidate_entry)  # an unknown entry: refused before any run
         # the budget holders; every caller turn is scripted, so they send nothing themselves
         clients = {n: ClaudeClient(a.budget, role="voice") for n in ("active", "candidate")}
         active = Variant("active", None, lambda: BudgetedLLM(clients["active"], "replay"), clients["active"])

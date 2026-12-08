@@ -1,12 +1,10 @@
 """products_loans is a definition, not a class: its tags and its eval items come from the seed."""
 import seeded
-from synapse import specialists
 from synapse.studio.load_agent import load_agent
 from synapse.workers.defined_agent import DefinedAgent
 
 
 def test_the_seed_is_the_only_definition_and_its_tags_are_the_knowledge_tags():
-    assert "products_loans" not in specialists.names()
     seed = seeded.activeset().agents["products_loans"][1]
     agent = load_agent("products_loans")()
     assert isinstance(agent, DefinedAgent) and agent.label == "products_loans"

@@ -15,7 +15,8 @@ from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, CloseR
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse.errlog import task_failed
-from synapse import otel, specialists
+from synapse import otel
+from synapse.entry_agent import FRONT_DOOR
 from synapse.guard import cue_state, names_cue, unquote_caller
 from synapse.callstate.limits import env_setting
 from synapse.callstate.store import END_REASONS
@@ -30,7 +31,7 @@ from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, s
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.closing import person_has_call
 from synapse.workers.chat_verify import chat_verify_gate
-from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, audit_rows, flush_job, load_prompts,
+from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, audit_rows, flush_job,
                                     channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory, turn_timings, vad_min_silence, watch_finals)
 from synapse.workers.faults import (DependencyHealth, default_probes, install_fault_handlers, load_fixed_audio,
@@ -204,7 +205,7 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     tts = fixed_audio.cached_tts(fixed_audio.call_voice(getattr(deps, "call_id", "")), base_url=os.environ["TTS_URL"], api_key="local")
     if fixed_audio.stream_settings()[1] or fixed_audio.first_chunk_chars():
         tts = tts_lib.StreamAdapter(tts=tts, sentence_tokenizer=fixed_audio.sentence_tokenizer())
-    model = make_livekit_llm("voice", agent=specialists.FRONT_DOOR, pinned=pinned_by(deps))
+    model = make_livekit_llm("voice", pinned=pinned_by(deps))
     return AgentSession(
         vad=vad,
         stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", model=stt_model(),
@@ -250,9 +251,9 @@ async def entrypoint(ctx: JobContext):
     channel = parse_channel(ctx)
     adopt_call_trace(ctx)
     evidence = TurnEvidence()
-    client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
-    memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence, caller_sid=lambda: client.caller_sid)
-    knowledge = KnowledgeClient(call_id, token, agent=specialists.FRONT_DOOR,
+    client = CallStateClient(call_id, token, agent=FRONT_DOOR, evidence=evidence)
+    memory = MemoryClient(call_id, token, agent=FRONT_DOOR, evidence=evidence, caller_sid=lambda: client.caller_sid)
+    knowledge = KnowledgeClient(call_id, token, agent=FRONT_DOOR,
                                 caller_sid=lambda: client.caller_sid)
     client.origin = "chat" if channel == "chat" else "voice"
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
@@ -600,7 +601,7 @@ async def entrypoint(ctx: JobContext):
                 except Exception as e:
                     log.warning("call %s: cue step failed: %s", call_id, type(e).__name__)
         if item.type == "message":  # timings only, never the text
-            log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR), failed, timed)
+            log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", FRONT_DOOR), failed, timed)
         if item.type == "message" and item.role == "assistant" and _running():
             c = asyncio.create_task(checkpointer.maybe())
             background.add(c)
@@ -612,7 +613,7 @@ async def entrypoint(ctx: JobContext):
             s = asyncio.create_task(settle_expect(deps))
             background.add(s)
             s.add_done_callback(background.discard)
-        if item.type == "agent_handoff" and (item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR} or defined_agent.known(item.new_agent_id)):
+        if item.type == "agent_handoff" and defined_agent.known(item.new_agent_id):
             emit_span("handoff", {"synapse.handoff.from": getattr(item, "old_agent_id", None) or "none", "synapse.handoff.to": item.new_agent_id}, call_id)
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
             e = asyncio.create_task(expect_input(deps, ""))
@@ -772,7 +773,6 @@ def main() -> None:
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
     # in the main process: a fault in a job process's own prewarm would leave every call failing behind a green health check
-    load_prompts()
     stt_model()
     vad_min_silence()
     pace.settings()

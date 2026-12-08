@@ -4,14 +4,13 @@ Built by the same factory call agent.build_session makes (role "voice"), so the 
 the worker's own. No Anthropic client is built in synapse/sim or synapse/loop."""
 from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient
 from synapse.providers.factory import make_livekit_llm
-from synapse.specialists import FRONT_DOOR
 
 
 
 def BudgetedLLM(client: ClaudeClient, case_id: str, entry: str | None = None):
     """The worker's LLM with every generation reserved against, and recorded in, the run's budget. `entry`: a providers
     entry other than the voice role's own (a candidate model)."""
-    model = make_livekit_llm("voice", agent=FRONT_DOOR, entry=entry)
+    model = make_livekit_llm("voice", entry=entry)
     model.stopped = None
 
     def record(m) -> None:

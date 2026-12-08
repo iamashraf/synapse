@@ -29,8 +29,8 @@ from synapse.workers import agent, defined_agent, lines
 from synapse.providers.factory import make_livekit_llm
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, TurnEvidence
-from synapse.workers.front_door import FrontDoor
 from synapse.studio.load_agent import load_agent
+from seed_agents import FrontDoor
 from synapse.workers.providers_wiring import check_roles, pinned_by
 
 BASE = "http://127.0.0.1:8800"
@@ -217,7 +217,7 @@ class Harness:
         if self.providers is not None:  # the worker's start-up check, as prewarm stores it
             self.deps.provider_report = check_roles(self.providers)
             if self.llm is None:  # the session model comes from the registry, as build_session builds it
-                self.llm = make_livekit_llm("voice", agent="front_door", registry=self.providers,
+                self.llm = make_livekit_llm("voice", registry=self.providers,
                                             pinned=pinned_by(self.deps))
         if self.stop_at_handoff:  # no model call once the handoff has happened
             real_chat, empty = self.llm.chat, FakeLLM().chat
@@ -674,8 +674,8 @@ def openai_providers(srv, root, *, roles=None, extra=None, **entry):
     base = {"kind": "openai-compatible", "model": "fake-model", "base_url": srv.base_url, "capabilities": caps}
     cfg = ProvidersConfig.model_validate({"default": "fake", "roles": roles or {}, "providers": {
         "fake": {**base, **entry}, **{k: {**base, **v} for k, v in (extra or {}).items()}}})
-    from synapse import specialists  # these sessions test the call path, not the prompt gate: fake-model has none (Task 5)
-    p = Providers(cfg, env={"SYNAPSE_UNGATED_AGENTS": ",".join(sorted(specialists.names() | {specialists.FRONT_DOOR}))}, root=root)
+    from synapse.entry_agent import FRONT_DOOR  # these sessions test the call path, not the prompt gate: fake-model has none (Task 5)
+    p = Providers(cfg, env={"SYNAPSE_UNGATED_AGENTS": ",".join(sorted({FRONT_DOOR}))}, root=root)
     script = list(srv.script)
     srv.script[:] = []  # the probe gets the server's plain-model answers
     assert run_probe("fake", p, root=root).passed

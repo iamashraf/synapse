@@ -12,7 +12,8 @@ from synapse.evals.harness import tool_schemas
 from synapse.evals.judge import ClaimVerdicts, Claims, Verdict
 from synapse.prompts.registry import system_prompt
 from synapse.providers.factory import make_sdk
-from synapse.specialists import FRONT_DOOR, names
+from synapse.studio.load_agent import load_agent
+from synapse.studio.seed import seed_bodies
 from synapse.studio.assistant.__main__ import _prompt as studio_prompt
 from synapse.studio.assistant.quoting import system_preamble
 
@@ -26,8 +27,8 @@ def _judge_tool(name: str, model) -> dict:
 def sites() -> list[tuple[str, str, str, list[dict], str]]:
     """(site, role, system, tools, note); the model comes from the role's entry. Dynamic parts are left out."""
     out = []
-    for a in sorted(names() | {FRONT_DOOR}):
-        out.append((f"voice/{a}", "voice", system_prompt(a).text, tool_schemas(a), "full tool set; a step sends a subset"))
+    for a in sorted(seed_bodies()):
+        out.append((f"voice/{a}", "voice", load_agent(a)().instructions, tool_schemas(a), "full tool set; a step sends a subset"))
     for o in sorted(OBSERVERS):
         out.append((f"observer/{o}", "observer", system_prompt(o, "v001").text, tool_schemas(o), "v001"))
     sa = system_preamble(studio_prompt())

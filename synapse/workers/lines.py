@@ -6,7 +6,7 @@ import re
 import sys
 from types import SimpleNamespace
 
-from synapse import specialists, tiers
+from synapse import entry_agent, tiers
 from synapse.guard.fixed_lines import CHAT_VERIFY, SPOKEN
 from synapse.guard.patterns import say_digits
 from synapse.tracing import emit_span
@@ -109,13 +109,14 @@ CARD_STATUSES = ("active", "frozen")
 CARD_KINDS = ("debit", "credit")  # code speaks only these
 
 
+MENU_TRANSFER = "Sure, let me take you back to the main menu."
 _PUT_THROUGH = "Sure, I'll put you through to the team for "
 _PINNED_TRANSFER = re.compile(re.escape(_PUT_THROUGH) + r"[a-z][a-z, ]{2,59}\.")  # the menu shape a definition allows
 
 
 def transfer_line(target: str) -> str:
-    if target == specialists.FRONT_DOOR:
-        return "Sure, let me take you back to the main menu."
+    if target == entry_agent.FRONT_DOOR:
+        return MENU_TRANSFER
     return f"{_PUT_THROUGH}{_menu(target)}."
 
 
@@ -317,8 +318,7 @@ def filler_source(deps, variants: bool, delay: float = 0.0):
 def fixed_lines() -> tuple[str, ...]:
     """Every line of constant text that code speaks, the transfer lines included, in the order the text-to-speech cache
     is warmed. Lines with a variable part are not here."""
-    targets = [specialists.FRONT_DOOR, *sorted(specialists.names())]
-    return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
+    return (GREETING, MENU_TRANSFER, BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, ORDER_OTHER_DROPPED, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, STT_DOWN_TEXT, LAPSE, TURN_LIMIT, STILL_THERE, FEEDBACK_ASK, GOODBYE,
             FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
@@ -371,8 +371,7 @@ def _line_ids() -> dict[str, str]:
                     ids.setdefault(t, name.lower())
     for key, text in ESCALATION.items():
         ids.setdefault(text, f"escalation_{key}")
-    for target in (specialists.FRONT_DOOR, *specialists.names()):
-        ids.setdefault(transfer_line(target), "transfer")
+    ids[MENU_TRANSFER] = "transfer"
     ids.setdefault(knowledge_refusal(), "knowledge_refusal")
     return ids
 

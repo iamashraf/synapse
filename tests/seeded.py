@@ -34,11 +34,11 @@ def without(*names: str) -> Catalogue:
 
 
 def lost_card_view():
-    """call-state's policy view of a call that pinned the lost_card seed. Built per use: the tiers read the voice switch."""
+    """call-state's policy view of a call that pinned the front_door and lost_card seeds. Built per use: the tiers read the voice switch."""
     from synapse.callstate.studiopin import pin_agents
     from synapse.policy.agent_view import AgentView
-    lock = activeset().agents["lost_card"][0]
-    return AgentView(pin_agents({"agent:lost_card": {"version": lock.version, "sha256": lock.sha256}}, activeset()))
+    locks = {f"agent:{n}": activeset().agents[n][0] for n in ("front_door", "lost_card")}
+    return AgentView(pin_agents({k: {"version": v.version, "sha256": v.sha256} for k, v in locks.items()}, activeset()))
 
 
 _template: list[Path] = []

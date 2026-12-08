@@ -16,4 +16,4 @@
 !synapse/tls/probe.py
 !synapse/pki/__init__.py
 !synapse/pki/spec.py
-!synapse/specialists.py
+!synapse/entry_agent.py

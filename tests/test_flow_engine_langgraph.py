@@ -16,7 +16,7 @@ from synapse.workers import agent as worker_agent
 from synapse.workers import flow_direct, lines
 from synapse.workers.common import CallStateClient
 from synapse.workers.flow_engine import make_engine
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from synapse.workers.flow_langgraph import LangGraphEngine
 
 
@@ -365,7 +365,7 @@ def test_main_accepts_the_langgraph_engine(monkeypatch):
 
     def went_on():
         raise RuntimeError("start-up went on")
-    monkeypatch.setattr(worker_agent, "load_prompts", went_on)
+    monkeypatch.setattr(worker_agent, "stt_model", went_on)
     with pytest.raises(RuntimeError, match="went on"):
         worker_agent.main()
 

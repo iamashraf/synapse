@@ -4,10 +4,10 @@ import asyncio
 import json
 import logging
 
-from synapse import specialists
 from synapse.providers.config import load_config
 from synapse.providers.factory import make_async_sdk
 from synapse.providers.logfilter import install as install_log_filter
+from synapse.providers import roles
 from synapse.providers.registry import Providers, StartReport
 
 log = logging.getLogger(__name__)
@@ -17,12 +17,12 @@ PING_TIMEOUT = 2.0
 
 
 def check_roles(registry: Providers) -> StartReport:
-    return registry.startup_check(ROLES_IN_USE, agents=sorted(specialists.names() | {specialists.FRONT_DOOR}))
+    return registry.startup_check(ROLES_IN_USE, agents=sorted(roles.names()))
 
 
 def check_providers(registry: Providers | None = None) -> StartReport:
-    """Run at worker start (the main process and each job process). Logs one line per role, names only. The front
-    door's voice role not ok raises RoleUnavailable (the worker does not register); any other role is recorded and its
+    """Run at worker start (the main process and each job process). Logs one line per role, names only. The
+    voice role not ok raises RoleUnavailable (the worker does not register); any other role is recorded and its
     callers get a fixed line when they need it. A broken providers file raises ConfigError naming the rule."""
     install_log_filter()  # livekit's retry warning must not log a provider's error body (caller speech)
     reg = registry or Providers(load_config())
@@ -41,8 +41,8 @@ def check_providers(registry: Providers | None = None) -> StartReport:
                                  f"{window}: twice the budget plus the prompt must fit; lower the budget")
     for role in own:
         log.warning("role %s has its own entry, but one model serves every agent of a call until the per-agent model "
-                    "lands; the call uses the entry of voice.%s", role, specialists.FRONT_DOOR)
-    report.raise_for(f"voice.{specialists.FRONT_DOOR}")
+                    "lands; the call uses the entry of voice", role)
+    report.raise_for("voice")
     return report
 
 
@@ -68,7 +68,7 @@ def should_ping(reg: Providers, role: str, agent: str | None = None) -> bool:
     return e.check_on_start if e.check_on_start is not None else e.kind != "anthropic-login"
 
 
-async def reachable(reg: Providers | None = None, role: str = "voice", agent: str | None = specialists.FRONT_DOOR) -> bool:
+async def reachable(reg: Providers | None = None, role: str = "voice", agent: str | None = None) -> bool:
     """The call-start check: GET /models through the entry's own client, PING_TIMEOUT seconds. A failure with a fallback
     configured is not a refusal: the fallback answers."""
     reg = reg or Providers(load_config())

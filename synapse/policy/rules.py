@@ -80,9 +80,13 @@ RULES: tuple[Rule, ...] = (
     Rule("P10L", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_not_ended"), legacy=True),
     # voice login: the worker's routes (the route refuses an ended call or too low a tier itself)
-    Rule("P5v", F({"call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
-                   "call.forget_me", "call.forget_confirm", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol"}),
-         listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+    # each also needs the active agent's pin to grant the tool that calls it. reset_verification only lowers the tier: any agent
+    Rule("P5v", F({"call.voice_verify", "call.dob_verify", "call.chat_verify_start", "call.chat_verify_code"}),
+         listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "grants_verify")),
+    Rule("P5n", F({"call.voice_enrol"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "grants_enrol")),
+    Rule("P5d", F({"call.forget_voiceprint", "call.forget_me", "call.forget_confirm"}),
+         listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "grants_forget")),
+    Rule("P5y", F({"call.reset_verification"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # flow reads: a read that may write one system flow row (lazy expiry moves a position the clock owes), as /record does
     Rule("P4f", F({"call.flow_read", "call.flow_graph_read", "call.chat_read", "call.review_read"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call",)),

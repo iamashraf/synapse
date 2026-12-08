@@ -8,7 +8,7 @@ from synapse.flow import lines, machine
 from synapse.flow.loader import load_file
 from synapse.flow.validate import validate
 from synapse.workers.base import SynapseAgent  # noqa: F401  (import check: the worker side loads)
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from tests.test_staff_escalation import World
 from seeded import CATALOGUE
 

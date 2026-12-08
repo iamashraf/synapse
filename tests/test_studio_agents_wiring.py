@@ -9,7 +9,7 @@ from flow_fixtures import example_data
 from synapse.callmemory import CallMemory
 from synapse.callstate import flowstate
 from synapse.policy import calls
-from synapse.policy.agent_view import BUILTIN, AgentView
+from synapse.policy.agent_view import NO_AGENTS, AgentView
 from synapse.studio.api import staff
 from synapse.workers import lines
 from test_studio_agent import body
@@ -111,7 +111,7 @@ def test_policy_allows_only_the_grants_of_the_pinned_agent(w):
     assert calls.action_refusal(rec, "list_cards", view) is None
     assert calls.action_refusal(rec, "get_balance", view) == f"not allowed for {AGENT}"  # not granted: default deny
     assert calls.action_refusal(CallMemory(active=AGENT, tier="unverified"), "request_freeze", view) == "tier too low"
-    assert calls.action_refusal(rec, "list_cards", BUILTIN) == f"not allowed for {AGENT}"  # unpinned: no such agent
+    assert calls.action_refusal(rec, "list_cards", NO_AGENTS) == f"not allowed for {AGENT}"  # unpinned: no such agent
     assert calls.handoff_refusal({"state": "verified"}, CallMemory(active="front_door", tier="strong_verified"), AGENT, 6, view) is None
     assert calls.handoff_refusal({"state": "verified"}, CallMemory(active="front_door", tier="strong_verified"), AGENT, 6) == "unknown target"
 

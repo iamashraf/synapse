@@ -16,7 +16,7 @@ from synapse.workers import lines
 from synapse.workers.human import StaffOnCall
 from synapse.workers.flow_engine import PositionView
 from synapse.workers.flow_steps import LINES, StepRealiser
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from session_harness import LostCard
 
 ROOT = Path(__file__).parent.parent / "flows" / "lost_card_line"

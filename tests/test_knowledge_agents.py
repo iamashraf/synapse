@@ -28,7 +28,7 @@ from synapse.knowledge.quote import format_passages
 from synapse.workers import knowledge
 from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers.base import INSTRUCTIONS_ID
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
 from synapse.workers.lines import (ACK_LINE, ADVICE_DISCLOSURE, CONTINUE, ESCALATION_FAILED, ESCALATION_NOTED, HUMAN_OFFER,
                                    KNOWLEDGE_DOWN, REGULATED_OFFER, UNAVAILABLE, ESCALATION, knowledge_refusal)

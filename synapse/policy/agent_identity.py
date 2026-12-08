@@ -16,7 +16,7 @@ Who may sign what, for a peer whose identity is an agent identity (anything else
 import os
 
 from synapse.pki.spec import AGENTS
-from synapse.specialists import FRONT_DOOR
+from synapse.entry_agent import FRONT_DOOR
 from synapse.tls.clients import agent_identity
 
 MODES = ("off", "log", "strict")

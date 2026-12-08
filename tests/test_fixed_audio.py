@@ -9,7 +9,6 @@ import pytest
 from fake_llm import say
 from session_harness import harness
 
-from synapse import specialists
 from synapse.workers import fixed_audio, lines
 
 
@@ -65,7 +64,7 @@ def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
     constants = {v for k, v in vars(lines).items() if k.isupper() and not k.startswith("_") and isinstance(v, str)} - {lines.CONTINUE, lines.RESUME_CONTINUE, lines.SYSTEM_LINES_NOTE, lines.TTS_DOWN_TEXT, lines.ID_PLACEHOLDER, lines.MASKED, lines.KEYPAD_HINT}
     constants |= set(lines.FILLER)
     assert constants <= set(lines.fixed_lines())
-    assert {lines.transfer_line(t) for t in [specialists.FRONT_DOOR, *specialists.names()]} <= set(lines.fixed_lines())
+    assert lines.transfer_line("front_door") in lines.fixed_lines()
     assert lines.readback("debit", "1111") not in lines.fixed_lines()
     assert not {lines.readback("debit", "1111")} & set(fixed_audio.sentences())
 
@@ -194,7 +193,6 @@ def test_the_worker_starts_serving_while_the_fixed_lines_are_still_being_synthes
         release.wait(10)
         order.append("warm done")
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
-    monkeypatch.setattr(agent, "load_prompts", lambda: None)
     monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])
     monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
@@ -279,7 +277,6 @@ def test_the_worker_starts_the_retrying_warm_up_in_a_daemon_thread(monkeypatch):
         where.append(threading.current_thread())
         seen.set()
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
-    monkeypatch.setattr(agent, "load_prompts", lambda: None)
     monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])
     monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)

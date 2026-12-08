@@ -27,7 +27,6 @@ def reg(entries, roles=None, env=None, default=None):
 
 def test_prewarm_refuses_the_voice_role_when_a_stray_key_is_set_and_never_prints_it(monkeypatch, caplog):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "SENTINEL")
-    monkeypatch.setattr("synapse.workers.common.load_prompts", lambda: None)
     caplog.set_level(logging.DEBUG)
     with pytest.raises(RoleUnavailable) as e:
         prewarm(types.SimpleNamespace(userdata={}))
@@ -37,13 +36,12 @@ def test_prewarm_refuses_the_voice_role_when_a_stray_key_is_set_and_never_prints
 def test_prewarm_stores_the_report_for_the_calls(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
-    monkeypatch.setattr("synapse.workers.common.load_prompts", lambda: None)
     monkeypatch.setattr("livekit.plugins.silero.VAD.load", lambda **kw: object())
     monkeypatch.setattr("livekit.local_inference.init_eot", lambda: None)
     monkeypatch.setattr("synapse.workers.common.setup_tracing", lambda proc: None)
     proc = types.SimpleNamespace(userdata={})
     prewarm(proc)
-    assert proc.userdata["providers"].ok("voice.front_door") and proc.userdata["providers"].ok("summariser")
+    assert proc.userdata["providers"].ok("voice") and proc.userdata["providers"].ok("summariser")
 
 
 def test_a_role_not_ok_other_than_front_door_is_recorded_not_fatal(tmp_path):

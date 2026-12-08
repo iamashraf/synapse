@@ -16,7 +16,8 @@ from session_harness import Down, lost_card_harness
 from session_harness import LostCard
 from synapse.workers.defined_agent import DefinedAgent
 from synapse.flow import store
-from synapse.workers import front_door, lines
+from seed_agents import FrontDoor
+from synapse.workers import lines
 from synapse.workers.tools import memory as memory_tool, session
 from synapse.workers.common import CallStateClient, MemoryClient
 from synapse.workers.escalation_lines import UNAVAILABLE, escalation_line
@@ -414,11 +415,11 @@ def test_D_a_null_entries_answer_is_not_reported_as_no_earlier_calls():
 
 
 def test_D_front_door_has_no_recall_and_its_only_call_state_read_says_the_fixed_bank_down_line():
-    assert not hasattr(front_door.FrontDoor, "recall_memory")
-    a = front_door.FrontDoor.__new__(front_door.FrontDoor)
+    assert not hasattr(FrontDoor, "recall_memory")
+    a = FrontDoor.__new__(FrontDoor)
     deps, said = SimpleNamespace(client=Down(), lines=lines), []
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(front_door.FrontDoor, "session", property(lambda self: SimpleNamespace(userdata=deps, say=said.append)))
+        mp.setattr(FrontDoor, "session", property(lambda self: SimpleNamespace(userdata=deps, say=said.append)))
         with pytest.raises(StopResponse):
             ctx = SimpleNamespace(session=SimpleNamespace(userdata=deps), with_filler=lambda *a, **k: contextlib.nullcontext())
             asyncio.run(session.check_verification._func(a, ctx))

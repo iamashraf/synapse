@@ -22,6 +22,16 @@ def joined_by_voice(env):
     env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
 
 
+def dob_at_menu(env, iso):
+    """lost_card cannot verify: the caller goes back to the entry agent for the date of birth, then returns."""
+    assert handoff(env, "front_door").json() == {"allowed": True}
+    env.c.post(f"/calls/{env.id}/joined", json={"agent": "front_door"}, headers=env.auth)
+    r = dob(env, iso)
+    assert handoff(env, "lost_card").json() == {"allowed": True}
+    env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
+    return r
+
+
 def test_an_enrolled_voice_blocks_a_card_without_the_date_of_birth(tmp_path, on):
     env = make_env(tmp_path)
     joined_by_voice(env)
@@ -38,7 +48,7 @@ def test_state_carries_the_tier_for_memory_and_the_voice_caller_is_refused_recal
     env = make_env(tmp_path)
     joined_by_voice(env)
     assert state(env)["tier"] == "voice_verified"
-    assert dob(env, DOB).status_code == 200 and state(env)["tier"] == "strong_verified"
+    assert dob_at_menu(env, DOB).status_code == 200 and state(env)["tier"] == "strong_verified"
     res = Resource("call", CALL_ID, attrs={})
     for tier, allow in (("voice_verified", False), ("strong_verified", True)):
         d = authorize(AGENT_MEM, "memory.recall", res, ctx(facts(tier=tier)), rules=RULES, actions=ACTIONS)
@@ -51,7 +61,7 @@ def test_the_card_last4_is_masked_below_strong_and_shown_after_the_date_of_birth
     cards = act(env, "list_cards").json()["cards"]
     assert cards and all(c["last4"] == "****" for c in cards)
     assert act(env, "request_freeze", "card-1").json()["last4"] == "****"
-    assert dob(env, DOB).status_code == 200
+    assert dob_at_menu(env, DOB).status_code == 200
     assert all(c["last4"] != "****" for c in act(env, "list_cards").json()["cards"])
 
 
@@ -72,7 +82,7 @@ def test_the_same_voice_is_still_refused_account_data_replacement_order_and_disp
     for name in STRONG_ONLY:
         r = act(env, name, "card-1")
         assert r.status_code == 403 and "tier too low" in r.json()["detail"], name
-    assert dob(env, DOB).status_code == 200 and record(env)["tier"] == "strong_verified"
+    assert dob_at_menu(env, DOB).status_code == 200 and record(env)["tier"] == "strong_verified"
     assert act(env, "request_order_card", "card-1").status_code != 403  # the date of birth opens it
 
 

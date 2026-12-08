@@ -344,6 +344,7 @@ def test_a_forget_yes_ends_an_action_waiting_on_review_and_closes_that_review(tm
     rules = {**RULES, "rules": [*RULES["rules"], {"tool": "forget_me", "approvers": ["agent", "supervisor"]}]}
     app, c = make(tmp_path, monkeypatch, rules)
     call, rid = requested(app, c)
+    app.state.calls[call['call_id']]["record"].active = "front_door"  # forget_me is the entry agent's tool
     r = c.post(f"/calls/{call['call_id']}/forget/confirm", json={"scope": "everything"}, headers=w(call))
     assert r.status_code == 200, r.text
     assert review(c, call, rid)["state"] == "superseded"

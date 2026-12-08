@@ -75,7 +75,7 @@ from . import flowstate, pgconn
 from .flowsnap import Flows
 from .studiopin import PinError
 from .studiosnap import StudioSnapshot
-from synapse.policy.agent_view import BUILTIN as BUILTIN_AGENTS, AgentView
+from synapse.policy.agent_view import NO_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
 from .scores import ScoreSink, score_sink as langfuse_score_sink
 from .store import DB_ERRORS, END_REASONS, WORKER_END_REASONS, StaleCall, Store
@@ -103,7 +103,7 @@ from synapse.flow.store import FLOWS_ROOT
 from synapse.flow.validate import validate
 from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
-from synapse.specialists import FRONT_DOOR, get, names as specialist_names
+from synapse.entry_agent import FRONT_DOOR
 from synapse.tiers import voice_as_strong, admitted_by_flag, meets_tier, tier_ok
 from synapse.tracing import CALL_AUTHED, emit_span, make_provider, set_call, set_outcome, trace_requests, use_moments
 
@@ -719,9 +719,8 @@ def pin_file_flow(resolved, studio: "StudioSnapshot | None"):
 
 def file_flow_pins(doc, studio: "StudioSnapshot | None") -> dict:
     """A flows/ document's agents, pinned from the bundle as a studio flow's locks pin them: each agent the bundle holds
-    active, after the document is checked against the bundle's agents. A built-in it lacks is still served by its class
-    (until its definition replaces it); any other agent it lacks makes the flow unable to run, and that fault goes to a
-    person (LineUnavailable)."""
+    active, after the document is checked against the bundle's agents. An agent it lacks makes the flow unable to run, and
+    that fault goes to a person (LineUnavailable)."""
     names = {s.agent for s in doc.steps.values() if s.type == "agent"}
     cat = studio.flow_catalogue() if studio is not None else None
     if cat is not None and not validate(doc, cat).ok:  # what its agents may do, as the bundle defines them now
@@ -730,7 +729,7 @@ def file_flow_pins(doc, studio: "StudioSnapshot | None") -> dict:
         pins = studio.pin_named(names) if studio is not None else {}
     except (PinError, KeyError, ValueError) as e:  # an agent the bundle cannot pin: the line cannot run
         raise LineUnavailable("agent not pinned") from e
-    if names - pins.keys() - specialist_names() - {FRONT_DOOR}:
+    if names - pins.keys():
         raise LineUnavailable("agent not pinned")
     return pins
 
@@ -756,16 +755,14 @@ def pinned_agents(call: dict) -> dict:
 
 
 def agent_ref(call: dict, name: str) -> str | None:
-    """The audit ref of an agent call-state knows (built-in or pinned on this call). Any other name is model input: no ref."""
-    return f"agent:{name}" if name in specialist_names() | {FRONT_DOOR} | pinned_agents(call).keys() else None
+    """The audit ref of an agent pinned on this call. Any other name is model input: no ref."""
+    return f"agent:{name}" if name in pinned_agents(call) else None
 
 
 def intent_of(call: dict, name: str) -> str:
     """What the call is now about: the agent's menu."""
     if name == FRONT_DOOR:
         return ""
-    if name in specialist_names():
-        return get(name).menu
     d = (pinned_agents(call).get(name) or {}).get("definition") or {}
     return (d.get("routing") or {}).get("menu") or d.get("title") or name
 
@@ -778,7 +775,7 @@ def defined_pin(call: dict, name: str) -> dict:
 
 
 def agent_view(call: dict, studio: "StudioSnapshot | None") -> AgentView | None:
-    """The call's pinned studio agents for the policy; None (built-ins only) for a call that pinned none. The kill switch
+    """The call's pinned agents for the policy; None (no agent at all) for a call that pinned none. The kill switch
     and a disabled agent version apply at the next request (studiokill), read from the live snapshot."""
     pinned = pinned_agents(call)
     if not pinned:
@@ -3093,7 +3090,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             call["record"].hops += 1  # counted at the request, so repeated interrupted attempts reach the limit
             call["pending_handoff"], call["pending_at"] = body.to, clock()
             audit(call, "handoff", "allowed", body.to, route_reason=body.reason,
-                  admitted_by="voice_only" if body.to != FRONT_DOOR and admitted_by_flag(call["record"].tier, "handoff", (agent_view(call, None) or BUILTIN_AGENTS).entry_tier(body.to)) else None)
+                  admitted_by="voice_only" if admitted_by_flag(call["record"].tier, "handoff", (agent_view(call, None) or NO_AGENTS).entry_tier(body.to)) else None)
         return {"allowed": True}
 
     @app.post("/calls/{call_id}/joined")
@@ -3294,7 +3291,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (counted := TOOL_OF_REQUEST.get(name)) is not None:  # a run that went through counts; a refusal does not
                 call.setdefault("tool_calls", {})[counted] = call["tool_calls"].get(counted, 0) + 1
             audit(call, name, "allowed", card_id=card, rule=d.rule_id,
-                  admitted_by="voice_only" if admitted_by_flag(rec.tier, name, (agent_view(call, None) or BUILTIN_AGENTS).action_tier(rec.active, name)) else None)
+                  admitted_by="voice_only" if admitted_by_flag(rec.tier, name, (agent_view(call, None) or NO_AGENTS).action_tier(rec.active, name)) else None)
             if flow and name not in READS:
                 result = {**result, "flow": flow_view(call)}
         return result

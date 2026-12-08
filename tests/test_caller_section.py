@@ -17,7 +17,7 @@ from synapse.providers.factory import CALLER_SECTION, _cached_system, _with_role
 from synapse.providers.registry import Providers
 from synapse.workers import lines, providers_wiring
 from synapse.workers.base import SynapseAgent
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 
 CALLER_WORDS = ("card-1", "card-2", "1111", "2222", "C1001", "card ending")
 NOTES = [lines.verification_note(t) for t in tiers.TIERS]

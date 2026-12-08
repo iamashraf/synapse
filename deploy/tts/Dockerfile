@@ -23,7 +23,7 @@ COPY deploy/tts/server.py /app/server.py
 COPY synapse/__init__.py /app/synapse/__init__.py
 COPY synapse/tls/__init__.py synapse/tls/certdates.py synapse/tls/files.py synapse/tls/identity.py synapse/tls/policies.py synapse/tls/probe.py /app/synapse/tls/
 COPY synapse/pki/__init__.py synapse/pki/spec.py /app/synapse/pki/
-COPY synapse/specialists.py /app/synapse/specialists.py
+COPY synapse/entry_agent.py /app/synapse/entry_agent.py
 ENV PYTHONPATH=/app
 ARG REVISION=unknown
 ARG SOURCE=unknown

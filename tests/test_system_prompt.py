@@ -12,6 +12,7 @@ from synapse.prompts import PROMPTS_ROOT, load_active, system_prompt
 from synapse.prompts.registry import compose, load_registry, read_bytes, read_shared, system_sha256
 from synapse.prompts.render import frozen_sections, render
 from synapse.prompts.states import change_state, record_seed, token_input_sha256
+from registry_fixture import VOICE_PROMPTS
 from test_prompts import hand_activate, good_gate, reg  # noqa: F401  (reg is a fixture)
 
 
@@ -33,9 +34,8 @@ def edit_shared(reg, record=("front_door", "lost_card")):
 
 
 def test_system_prompt_is_shared_rules_then_version():
-    for agent in ("front_door",):
-        p = system_prompt(agent)
-        assert p.text == render(read_shared().decode()) + "\n\n" + load_active(agent).text
+    p = system_prompt("front_door", root=VOICE_PROMPTS)
+    assert p.text == render(read_shared(VOICE_PROMPTS).decode()) + "\n\n" + load_active("front_door", root=VOICE_PROMPTS).text
 
 
 def test_shared_rules_keep_the_untrusted_line():
@@ -178,53 +178,15 @@ def test_a_rewrap_of_shared_rules_keeps_a_gated_version_loading_but_unloads_a_se
 
 def test_the_join_of_shared_rules_and_version_is_part_of_the_hash():
     from synapse.prompts.registry import sha256_hex
-    shared, own = render(read_shared().decode()), load_active("front_door").text
-    p = system_prompt("front_door")
+    shared, own = render(read_shared(VOICE_PROMPTS).decode()), load_active("front_door", root=VOICE_PROMPTS).text
+    p = system_prompt("front_door", root=VOICE_PROMPTS)
     assert system_sha256(p) == sha256_hex((shared + "\n\n" + own).encode())
     assert system_sha256(p) != sha256_hex((shared + "\n" + own).encode())
 
 
-def test_front_door_names_every_specialist():
-    from synapse.specialists import SPECIALISTS
-    text = system_prompt("front_door").text
-    assert all(f"{s.name}, for {s.menu}" in text for s in SPECIALISTS)
-
-
-@pytest.mark.parametrize("agent", ["front_door"])
-def test_prompt_has_four_parts_in_order(agent):
-    heads = [line for line in system_prompt(agent).text.splitlines() if line.startswith("## ")]
-    assert heads == ["## How to speak", "## Untrusted data", "## Role", "## Tools"]
-
-
 def test_fixture_checks_use_the_format_the_real_loader_accepts():
-    from registry_fixture import FIXTURE_PROMPTS
+    from registry_fixture import FIXTURE_PROMPTS, VOICE_PROMPTS
     for agent, counts in (("front_door", (4, 11)), ("lost_card", (5, 14))):
         for root, count in zip((FIXTURE_PROMPTS, PROMPTS_ROOT), counts):
             cases = load_cases(agent, root)
             assert len(cases) == count and all(c.turns for c in cases), (agent, root)
-
-
-def _sections(raw: str) -> dict[str, str]:
-    heads = raw.split("\n## ")
-    return {h.split("\n", 1)[0].removeprefix("## "): h for h in heads}
-
-
-def test_front_door_v007_is_shared_rules_then_its_own_text():
-    raw = read_bytes("front_door", "v007").decode()
-    assert system_prompt("front_door", "v007").text == render(read_shared().decode()) + "\n\n" + render(raw)
-
-
-def test_front_door_v007_changes_only_the_tools_section_of_v006_by_one_added_line():
-    old, new = (read_bytes("front_door", v).decode() for v in ("v006", "v007"))
-    team, wider = "lost_card, for lost or stolen cards;", "lost_card, for cards, balances and recent transactions;"
-    assert team in old and wider in new
-    old = old.replace(team, wider)
-    a, b = _sections(old), _sections(new)
-    assert a.keys() == b.keys() == {"Role", "Tools"}
-    assert a["Role"] == b["Role"] and frozen_sections(old) == frozen_sections(new)
-    added = [line for line in b["Tools"].splitlines() if line not in a["Tools"].splitlines()]
-    assert [line for line in b["Tools"].splitlines() if line not in added] == a["Tools"].splitlines()
-    tools = b["Tools"].splitlines()
-    assert tools[tools.index(added[0]) - 1].startswith("When the caller needs one, call transfer")
-    assert added == ["If a transfer is refused and the reply names the teams you can transfer to here, transfer to the one "
-                     "that fits, or to general_help for anything else. Ask for a person only when the caller asks for one."]

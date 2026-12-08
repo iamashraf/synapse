@@ -10,7 +10,7 @@ from livekit.agents import llm
 
 from synapse.studio.load_agent import load_agent
 from synapse.workers.base import SynapseAgent, assert_strict_schemas, nullable_enums
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from synapse.workers.human import make_request_human_tool
 
 

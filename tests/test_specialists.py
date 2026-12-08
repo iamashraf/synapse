@@ -1,27 +1,15 @@
-from pathlib import Path
-
 import pytest
 
 from synapse.studio import catalogue as cat
 from synapse.studio.load_agent import load_agent
-from synapse.specialists import FRONT_DOOR, allowed_actions, get, names
+from synapse.entry_agent import FRONT_DOOR
 from synapse.tiers import BLOCK, meets_tier
 from synapse.workers.lines import FILLER, filler, readback, transfer_line
-
-
-def test_only_the_front_door_is_left_in_code():
-    assert names() == frozenset() and allowed_actions(FRONT_DOOR) == frozenset()
-    with pytest.raises(KeyError):
-        get("nope")
 
 
 def test_meets_tier():
     assert meets_tier("strong_verified", "voice_verified") and meets_tier("voice_verified", "voice_verified")
     assert not meets_tier("unverified", "voice_verified") and not meets_tier("voice_verified", "strong_verified")
-
-
-def test_registry_has_no_livekit_import():
-    assert "livekit" not in (Path(__file__).resolve().parents[1] / "synapse" / "specialists.py").read_text()
 
 
 def test_fixed_lines():

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from test_voice_callstate import yes, DOB, act, audit, dob, handoff, make_env, record, state, unit, voice
 from test_voice_callstate import staff_file  # noqa: F401
 
-from synapse import specialists, tiers
+from synapse import tiers
 from synapse.callmemory import CallMemory
 from synapse.memory.app import create_app as memory_app
 from synapse.policy.calls import action_refusal
@@ -125,7 +125,7 @@ def test_the_spoken_line_after_a_voice_match(monkeypatch, on):
 
 
 def test_no_check_outside_the_table_asks_for_strong_verified_by_hand():
-    root = Path(specialists.__file__).parent
-    bad = [f"{p.relative_to(root)}:{i}" for p in root.rglob("*.py") if p.name != "specialists.py"
+    root = Path(tiers.__file__).parent
+    bad = [f"{p.relative_to(root)}:{i}" for p in root.rglob("*.py") if p.name != "tiers.py"
            for i, line in enumerate(p.read_text().splitlines(), 1) if re.search(r'meets_tier\([^)]*"strong_verified"', line)]
     assert bad == []

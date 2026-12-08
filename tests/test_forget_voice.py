@@ -12,7 +12,7 @@ from voiceprint_fakes import FakeEmbedder
 from livekit.agents import llm
 from synapse.evals.harness import tool_schemas
 from synapse.workers import lines
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 
 PHRASES = ["forget my voice", "delete my voiceprint", "stop recognising my voice"]
 

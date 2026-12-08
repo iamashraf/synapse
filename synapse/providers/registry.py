@@ -323,9 +323,9 @@ class Providers:
 
     def _prompt_status(self, role: str) -> str | None:
         """Whether the active prompt is gated for the model of a voice role: one agent, or all that have no role of their own."""
-        from synapse.specialists import FRONT_DOOR, names  # lazy: specialists imports the prompts
+        from synapse.providers import roles
         if role == "voice":
-            agents = sorted(a for a in names() | {FRONT_DOOR} if f"voice.{a}" not in self.cfg.roles)
+            agents = sorted(a for a in roles.names() if f"voice.{a}" not in self.cfg.roles)
         elif role.startswith("voice."):
             agents = [role[6:]]
         else:
@@ -336,7 +336,7 @@ class Providers:
             st = gate_status(a, self.resolve(f"voice.{a}").entry_name, self)
             text = st.label + (", UNGATED (override)" if not st.gated and a in off else "")
             out.append(text if role != "voice" else f"{a} {text}")
-        return "; ".join(out)
+        return "; ".join(out) or None
 
 
 def span_tags(resolved: Resolved | None) -> dict:

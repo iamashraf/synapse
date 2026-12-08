@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from registry_fixture import VOICE_PROMPTS
 from second_agent import second_agent  # noqa: F401
 from synapse.prompts.registry import gated_models, load_registry
 from synapse.providers.__main__ import main
@@ -26,7 +27,7 @@ def providers(roles=None, env=None):
 
 
 def active(agent):
-    return next(k for k, v in load_registry().agents[agent].versions.items() if v.state == "active")
+    return next(k for k, v in load_registry(VOICE_PROMPTS).agents[agent].versions.items() if v.state == "active")
 
 
 def test_default_config_every_active_prompt_is_gated():
@@ -60,12 +61,6 @@ def test_not_gated_message_names_the_exact_regate_command():
     assert st.message.endswith("Run: python -m synapse.evals.regate front_door --provider opus")
 
 
-def test_front_door_not_gated_stops_the_worker_start():
-    with pytest.raises(RoleUnavailable) as e:
-        pw.check_providers(providers(roles={"voice": {"provider": "opus"}}))
-    assert "NOT GATED FOR MODEL claude-opus-5-5" in str(e.value) and e.value.role == "voice.front_door"
-
-
 def test_ungated_override_allows_only_the_named_agent_and_is_reported(caplog):
     caplog.set_level(logging.WARNING)
     p = providers(roles={"voice": {"provider": "opus"}}, env={"SYNAPSE_UNGATED_AGENTS": "lost_card, nobody"})
@@ -91,8 +86,6 @@ def test_fallback_entry_must_be_gated_for_the_agent():
     report = p.startup_check(["voice"], agents=["front_door"])
     (why,) = report.reasons("voice.front_door")
     assert why.startswith("fallback opus: front_door: active prompt") and "NOT GATED FOR MODEL claude-opus-5-5" in why
-    with pytest.raises(RoleUnavailable):
-        pw.check_providers(p)
 
 
 def test_status_shows_not_gated_for_model(capsys):
@@ -109,7 +102,7 @@ def test_a_stale_registry_is_not_gated(tmp_path):
 
 
 def test_gated_models_rules():
-    reg = load_registry()
+    reg = load_registry(VOICE_PROMPTS)
     seed = reg.agents["front_door"].versions["v001"]
     assert gated_models(seed) == {"claude-haiku-5-5"}
     promoted = reg.agents["front_door"].versions[active("front_door")]

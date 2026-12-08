@@ -23,7 +23,7 @@ from synapse.callstate.app import create_app
 from synapse.callstate.voiceprints import VoicePrints
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, TurnEvidence
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 
 BASE = "http://127.0.0.1:8800"
 PEPPER = "p" * 32

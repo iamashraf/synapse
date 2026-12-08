@@ -13,7 +13,6 @@ from pydantic import Field, ValidationError
 
 from synapse.audit.chain import AuditUnavailable
 from synapse.errlog import warn_limited
-from synapse import specialists
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.flow import validate as flow_validate
 from synapse.guard import floor
@@ -309,7 +308,7 @@ def _index(ctx: ToolContext) -> dict:
 
 def _flow_context(ctx: ToolContext) -> dict:
     fc = ctx.studio.activeset().to_flow_catalogue()
-    agents = {specialists.FRONT_DOOR} | specialists.names() | fc.agents
+    agents = set(fc.agents)
     return {"agents": sorted(agents), "agent_tools": {t.name: sorted(t.agents) for t in fc.tools},
             "lines": sorted(fc.line_ids), "example": FLOW_EXAMPLE, "example_v2": FLOW_EXAMPLE_V2, "step_types": STEP_TYPES, "note": FLOW_NOTE}
 

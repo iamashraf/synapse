@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from synapse import specialists
 from synapse.escalation import store as store_mod
 from synapse.escalation.model import Escalation, Presence, Snapshot
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
@@ -40,7 +39,7 @@ def test_starting_set_is_seeded_once(tmp_path):
     (q,) = s.queues()
     assert (q.qid, q.skills, q.priority, q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.hours, q.tz) == \
         ("general", (), 0, 20, 180, 30, 120, "always", "UTC")
-    for name in {"front_door"} | set(specialists.names()):
+    for name in {"front_door"}:
         assert s.queue_for(name).qid == "general"
     assert s.setting("skill_fallback_s") == 60
     s2 = EscalationStore(conn_at(p))

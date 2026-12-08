@@ -6,7 +6,6 @@ import json
 
 from pydantic import Field
 
-from synapse import specialists
 from synapse.audit.row import SubjectRef
 from synapse.flow import simulate
 from synapse.flow.loader import FlowFormatError, load_text
@@ -64,7 +63,7 @@ def _ver(call) -> str | None:
 
 
 def _builtin(kind: str, name: str) -> bool:
-    return kind == "agent" and name in specialists.names() | {specialists.FRONT_DOOR} or kind == "tool" and name in builtin_tooldefs()
+    return kind == "tool" and name in builtin_tooldefs()
 
 
 def _draft_owner(call, d) -> str:

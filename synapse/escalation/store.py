@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from dataclasses import astuple
 
-from synapse import specialists
+from synapse.entry_agent import FRONT_DOOR
 
 from synapse.callstate import pgconn
 from synapse.callstate.store import DB_ERRORS
@@ -96,7 +96,7 @@ class EscalationStore:
                 self.conn.execute("INSERT INTO schema_version VALUES(?)", (1,))
             if not self.conn.execute("SELECT 1 FROM queues").fetchone():
                 g = Queue("general", "General", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)
-                self.put_queues([g], {n: "general" for n in ("front_door", *sorted(specialists.names()))})
+                self.put_queues([g], {FRONT_DOOR: "general"})
                 self.set_setting("skill_fallback_s", 60)
 
     @contextmanager
@@ -149,14 +149,14 @@ class EscalationStore:
 
     @_guard
     def queue_map(self) -> dict[str, str]:
-        mapped = specialists.names() | {specialists.FRONT_DOOR}  # a row for an agent that is no longer built in stays unused
+        mapped = {FRONT_DOOR}  # a row for another agent stays unused (P2: routing.queue)
         return {a: q for a, q in self.conn.execute("SELECT agent_name, qid FROM queue_map").fetchall() if a in mapped}
 
     @_guard
     def queue_for(self, agent_name: str) -> Queue:
         """The agent's queue; an agent the map does not name (none yet, or a studio agent) takes the Welcome agent's queue."""
         r = self.conn.execute("SELECT q.* FROM queues q JOIN queue_map m ON m.qid = q.qid WHERE m.agent_name IN (?, ?) "
-                              "ORDER BY m.agent_name = ? DESC LIMIT 1", (agent_name, specialists.FRONT_DOOR, agent_name)).fetchone()
+                              "ORDER BY m.agent_name = ? DESC LIMIT 1", (agent_name, FRONT_DOOR, agent_name)).fetchone()
         if r is None:
             raise EscalationUnavailable("no queue for agent")
         return _queue(r)

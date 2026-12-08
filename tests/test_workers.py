@@ -13,7 +13,7 @@ from synapse.callstate.app import create_app
 from synapse.workers import agent, lines
 from synapse.workers.common import (WITHHELD, CallStateClient, format_memory, guard_turn, parse_metadata,
                                     report_caller_joined, safe_tool_result)
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from session_harness import LostCard
 
 

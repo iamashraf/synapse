@@ -183,7 +183,7 @@ from test_flow_engine_langgraph import Rec  # noqa: E402
 from test_worker_flow_engine import DOC, FakeClient, FakeSession  # noqa: E402
 from synapse.workers.flow_direct import DirectEngine  # noqa: E402
 from synapse.workers.flow_langgraph import LangGraphEngine  # noqa: E402
-from synapse.workers.front_door import FrontDoor  # noqa: E402
+from seed_agents import FrontDoor  # noqa: E402
 
 
 def engine_of(kind, c):

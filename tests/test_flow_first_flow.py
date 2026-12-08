@@ -9,7 +9,7 @@ from pathlib import Path
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import head_flows
 import seeded
-from synapse import specialists
+from synapse import entry_agent
 from synapse.studio import catalogue
 from synapse.flow import gate, lines, loader, simulate, store
 from synapse.flow.catalogue import DEFAULT
@@ -18,7 +18,7 @@ from synapse.workers import confirm
 from synapse.workers import lines as worker_lines
 from synapse.workers.base import resolve
 from synapse.workers.common import CallStateClient
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from synapse.studio.load_agent import load_agent
 from session_harness import LostCard
 from seeded import CATALOGUE
@@ -100,12 +100,12 @@ def test_catalogue_tools_equal_agent_tools():
 
 def test_handoffs_equal_the_seed_definitions():
     doc = store.read("main_line", "v004", FLOWS)
-    front = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == specialists.FRONT_DOOR)
+    front = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == entry_agent.FRONT_DOOR)
     teams = {e.removeprefix("handoff_") for e in front.on if e.startswith("handoff_")}
     assert teams == {"lost_card", "products_loans", "general_help"}
     for name in teams:
         step = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == name)
-        assert f"handoff_{specialists.FRONT_DOOR}" in step.on
+        assert f"handoff_{entry_agent.FRONT_DOOR}" in step.on
 
 
 def test_every_catalogue_line_id_resolves_in_lines_module():
@@ -122,7 +122,7 @@ def test_every_catalogue_line_id_resolves_in_lines_module():
 
 def test_catalogue_call_actions_equal_policy():
     view = seeded.lost_card_view()
-    for agent in (specialists.FRONT_DOOR, "lost_card"):
+    for agent in (entry_agent.FRONT_DOOR, "lost_card"):
         from_tools = frozenset().union(*(t.call_actions for t in CATALOGUE.tools if agent in t.agents))
         assert from_tools == view.allowed_actions(agent), agent
 

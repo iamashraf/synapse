@@ -3,7 +3,7 @@ import shutil
 
 from flow_registry_fixtures import head_flows
 from session_harness import harness, main_line_flows
-from synapse import specialists
+from synapse import entry_agent
 from synapse.flow import gate, lines, simulate, store
 from synapse.flow.__main__ import main as flow_cli
 from synapse.flow.catalogue import DEFAULT
@@ -38,7 +38,7 @@ def test_main_line_validates_and_is_published():
 def test_every_specialist_is_a_step_of_main_line():
     doc = store.read("main_line", "v004", FLOWS)
     agents = {s.agent for s in doc.steps.values() if isinstance(s, AgentStep)}
-    assert agents - {specialists.FRONT_DOOR} == {"lost_card", "products_loans", "general_help"}  # the seed definitions
+    assert agents - {entry_agent.FRONT_DOOR} == {"lost_card", "products_loans", "general_help"}  # the seed definitions
 
 
 def test_handoff_to_each_specialist_allowed_on_main_line(tmp_path):

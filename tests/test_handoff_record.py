@@ -38,7 +38,7 @@ def test_a_record_with_missing_fields_goes_to_a_person_and_no_agent_starts(tmp_p
         asked.append((trigger, reason))
         return {"mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
     h = thin_record(tmp_path, monkeypatch, escalate)
-    assert type(h.session.current_agent).__name__ == "FrontDoor"
+    assert h.session.current_agent.label == "front_door"
     assert asked == [("ai_flag", "cannot_help")]
     assert h.rows == [("route.caller_need", "error", "route_record_invalid")]
     assert h.deps.mode == "waiting" and not h.deps.end_reason
@@ -48,7 +48,7 @@ def test_with_nobody_to_take_it_the_caller_hears_the_transfer_did_not_happen(tmp
     async def nobody(trigger, reason, attachment):
         raise RuntimeError("no route")
     h = thin_record(tmp_path, monkeypatch, nobody)
-    assert type(h.session.current_agent).__name__ == "FrontDoor"
+    assert h.session.current_agent.label == "front_door"
     assert lines.TRANSFER_DID_NOT_HAPPEN in h.assistant_texts() and not h.deps.end_reason
 
 

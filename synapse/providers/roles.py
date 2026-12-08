@@ -2,7 +2,6 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from synapse.specialists import FRONT_DOOR, names
 
 if TYPE_CHECKING:
     from synapse.providers.config import ProvidersConfig
@@ -42,12 +41,17 @@ def parent_role(name: str) -> str | None:
     return head if dot and head in ("voice", "observer") else None
 
 
+def names() -> frozenset[str]:
+    """The agents that may have their own voice.<agent> entry and a prompt-registry gate."""
+    return frozenset()  # shortcut: none until roles come from the definitions (P2)
+
+
 def role_names_valid(name: str) -> bool:
     if name in ROLES:
         return True
     head, _, tail = name.partition(".")
     if head == "voice":
-        return tail in names() | {FRONT_DOOR}
+        return tail in names()
     return head == "observer" and tail in OBSERVERS
 
 

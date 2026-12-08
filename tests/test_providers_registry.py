@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from second_agent import second_agent  # noqa: F401
+from synapse.providers import roles as agent_roles
 from synapse.providers.__main__ import main
 from synapse.providers.capabilities import config_hash, effective
 from synapse.providers.config import ProvidersConfig, load_config
@@ -275,7 +276,8 @@ def test_status_cli_prints_data_leaves_column(capsys):
     assert json.loads(capsys.readouterr().out)[0]["role"] == "voice"
 
 
-def test_check_cli_exits_one_and_prints_each_reason(capsys):
+def test_check_cli_exits_one_and_prints_each_reason(capsys, monkeypatch):
+    monkeypatch.setattr(agent_roles, "names", lambda: frozenset({"front_door"}))  # the one agent the prompt fixture holds
     assert main(["check"], providers=providers()) == 0
     p = providers(env={"ANTHROPIC_API_KEY": "sk-SENTINEL"})
     assert main(["check", "--roles", "voice,summariser"], providers=p) == 1

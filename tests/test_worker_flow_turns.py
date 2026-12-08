@@ -24,7 +24,7 @@ from synapse.flow.validate import validate
 from synapse.workers import confirm, flow_direct, lines
 from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_steps import LINES, Holding
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from session_harness import LostCard
 from seeded import CATALOGUE
 

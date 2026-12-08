@@ -889,6 +889,8 @@ def test_a_stale_export_mid_call_withdraws_the_tool_next_turn_and_the_turn_compl
 
 def test_a_question_handed_back_is_answered_with_the_tools_refreshed_each_turn(tmp_path, monkeypatch):
     # wave 3 interaction: recall + hand-back (answer replaces the "what else" line) with the per-turn connector tool offer
+    # the entry agent's definition lists the connector too (no seed does)
+    monkeypatch.setattr("synapse.workers.defined_agent.DefinedAgent.connector_grants", lambda self: ("lookup_crm",))
     w, env = setup(tmp_path, monkeypatch)
     move(env, "approve", "canary")
     ask = "Do you have a note of how I like my letters sent?"

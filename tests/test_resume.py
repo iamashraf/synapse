@@ -16,7 +16,7 @@ from synapse.callmemory import CallMemory
 from synapse.workers import agent, lines
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, JobMeta, MemoryClient, parse_job_meta, report_closed, save_call_memory
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from synapse.workers.lines import FAULT_HANDOFF, GREETING, RESUME_CONTINUE, RESUME_LINE
 from session_harness import LostCard
 from synapse.workers.resume import (MARKER, RESUME_REASON, Checkpointer, ResumeFailed, fetch_record, full_transcript,
@@ -94,7 +94,7 @@ def test_resumed_agent_knows_the_verified_tier_and_the_cards(tmp_path):
 
 def test_resume_picks_the_active_agent():
     assert resumed_agent({**RECORD, "active": "lost_card"}).label == "lost_card"
-    assert type(resumed_agent({**RECORD, "active": "front_door"})) is FrontDoor
+    assert isinstance(resumed_agent({**RECORD, "active": "front_door"}), FrontDoor)
 
 
 def test_resume_context_has_done_pending_and_no_turns():

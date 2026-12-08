@@ -72,7 +72,6 @@ def test_endpointing_settings_reach_the_session_and_dynamic_is_opt_in(monkeypatc
 def test_main_validates_the_speech_turn_settings_at_start(monkeypatch):
     monkeypatch.setenv("SPEECH_FILLER_DELAY", "99")
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda *a: None)
-    monkeypatch.setattr(agent, "load_prompts", lambda: None)
     with pytest.raises(ValueError, match="SPEECH_FILLER_DELAY"):
         agent.main()
 
@@ -380,13 +379,13 @@ def test_the_confirmation_never_parks_an_early_reply(tmp_path):
 
 def test_no_agent_with_early_generation_stops_a_response():
     """Only the confirmation task (early generation off, above) stops responses; the agents the model talks to never do."""
-    from synapse import specialists
-    from synapse.workers.base import resolve
+    from synapse.studio.load_agent import load_agent
+    from synapse.studio.seed import seed_bodies
 
     async def go():
-        for name in specialists.names() | {specialists.FRONT_DOOR}:
+        for name in seed_bodies():
             msg = llm.ChatMessage(role="user", content=["hello"])
-            await resolve(name)().on_user_turn_completed(llm.ChatContext(), msg)
+            await load_agent(name)().on_user_turn_completed(llm.ChatContext(), msg)
     asyncio.run(go())
 
 
@@ -694,7 +693,6 @@ def test_main_validates_stt_model_at_start(monkeypatch):
     import pytest
     monkeypatch.setenv("STT_MODEL", "a b")
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda *a: None)
-    monkeypatch.setattr(agent, "load_prompts", lambda: None)
     with pytest.raises(ValueError, match="STT_MODEL"):
         agent.main()
 

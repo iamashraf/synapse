@@ -2,7 +2,6 @@ import copy
 
 import pytest
 
-from synapse import specialists
 from synapse.escalation.settings import RoutingError, diff, validate_routing
 
 QUEUE = {"qid": "general", "name": "General", "skills": [], "priority": 0, "ring_s": 20, "max_wait_s": 180,
@@ -11,7 +10,7 @@ QUEUE = {"qid": "general", "name": "General", "skills": [], "priority": 0, "ring
 
 def doc():
     return {"queues": [copy.deepcopy(QUEUE)],
-            "queue_map": {n: "general" for n in {"front_door"} | set(specialists.names())},
+            "queue_map": {n: "general" for n in {"front_door"}},
             "skill_fallback_s": 60}
 
 
@@ -60,7 +59,7 @@ def test_queue_count_is_one_to_eight():
 
 
 def test_queue_map_must_cover_every_specialist_and_the_front_door():
-    for gone in ("front_door", *specialists.names()):
+    for gone in ("front_door",):
         d = doc()
         del d["queue_map"][gone]
         with pytest.raises(RoutingError, match="queue_map"):

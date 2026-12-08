@@ -7,7 +7,6 @@ that turn then stops. One thing changes state per turn: a transfer or a bank act
 import asyncio
 import contextlib
 import functools
-import importlib
 import json
 import logging
 import os
@@ -20,11 +19,11 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 from livekit.agents.telemetry import tracer
 
-from synapse import specialists, tiers
+from synapse import tiers
+from synapse.entry_agent import FRONT_DOOR
 from synapse.errlog import task_failed, warn_limited
 from synapse.callmemory import CallMemory
 from synapse.flow.model import AgentStep
-from synapse.prompts import system_prompt
 from synapse.tls.clients import retarget_tts
 from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import mask_display, screen
@@ -248,28 +247,21 @@ async def step_refused(context: RunContext["CallDeps"]) -> str:
 
 
 def resolve(name: str) -> Callable[..., "SynapseAgent"]:
-    """The agent constructor for a name: a built-in's class (until its slice moves it to a definition), else the pinned
-    definition's. KeyError for a name that is neither; defined_agent.Refused for a pinned one that failed its checks."""
-    if name == specialists.FRONT_DOOR:
-        from synapse.workers.front_door import FrontDoor
-        return FrontDoor
-    if name not in specialists.names():
-        from synapse.workers import defined_agent
-        if (make := defined_agent.maker(name)) is None:
-            raise KeyError(name)
-        return make
-    module, _, cls = specialists.get(name).agent.partition(":")
-    return getattr(importlib.import_module(module), cls)
+    """The constructor of the agent pinned as `name`. KeyError for a name that is not pinned; defined_agent.Refused for a
+    pinned one that failed its checks."""
+    from synapse.workers import defined_agent
+    if (make := defined_agent.maker(name)) is None:
+        raise KeyError(name)
+    return make
 
 
 def studio_teams(step: AgentStep | None) -> str:
-    """For a step whose handoff edges name pinned agents: the Teams lines their verified records give. Empty for every built-in flow."""
+    """For a step whose handoff edges name pinned teams: the Teams lines their verified records give. The main menu is no team."""
     if step is None:
         return ""
     from synapse.workers import defined_agent
-    builtin = specialists.names() | {specialists.FRONT_DOOR}  # a built-in served by its class is in the prompts already, pinned or not
     names = [e.removeprefix("handoff_") for e in step.on if e.startswith("handoff_")]
-    rows = [f"For {defined_agent.menu(n)}, call transfer with {n}." for n in names if n not in builtin and defined_agent.known(n)]
+    rows = [f"For {defined_agent.menu(n)}, call transfer with {n}." for n in names if n != FRONT_DOOR and defined_agent.known(n)]
     return ("\n\n## Teams added by this line\n" + "\n".join(rows)) if rows else ""
 
 
@@ -299,14 +291,14 @@ def assert_strict_schemas(tools: list) -> None:
 
 
 class SynapseAgent(Agent):
-    label: ClassVar[str] = specialists.FRONT_DOOR
+    label: ClassVar[str] = ""
     _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
     GRANTED: ClassVar[tuple[str, ...]] = ()  # catalogue impl ids
     _hooks: Mapping[str, list] = MappingProxyType({})  # hook name -> the granted abilities' callables, in grant order
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
-                 instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
+                 instructions: str = "", previous: tuple[str, llm.ChatContext] | None = None,
                  rejoin: bool = False, tier: str | None = None, resumed: bool = False, step: AgentStep | None = None,
                  humans: bool = False, edge_line: str | None = None):
         """by_handoff: entered by a transfer, so on_enter commits it; `previous` (label, context) is where the session
@@ -317,7 +309,7 @@ class SynapseAgent(Agent):
         humans: add the request_human tool (a caller can ask for a person); off by default.
         edge_line: the line id the flow puts on the handoff edge this agent was entered by (BACK_AT_MENU)."""
         humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off
-        self._base_instructions = (system_prompt(self.label).text if instructions is None else instructions) + studio_teams(step)
+        self._base_instructions = instructions + studio_teams(step)
         self._closes = self.closes_calls and closing_enabled()
         made = [ability.factory(i)(self) for i in self.granted()]
         self._hooks = {}
@@ -786,9 +778,9 @@ class SynapseAgent(Agent):
         return lines.verify_unavailable()
 
     async def _verify_before(self, deps: CallDeps, target: str) -> bool:
-        """True for the first transfer to a built-in team the caller's tier does not reach yet: the model is told how to verify
+        """True for the first transfer to a team the caller's tier does not reach yet: the model is told how to verify
         and call-state's hand-off is not asked. A repeat to the same team and an unreadable record go to call-state, which
-        refuses and records it. The team's floor is the registry's for a built-in, the pin's for a defined agent."""
+        refuses and records it. The team's floor is the pin's."""
         from synapse.workers.defined_agent import entry_tier
         if target in self._verify_told:
             return False
@@ -820,7 +812,7 @@ class SynapseAgent(Agent):
         # a plain string, closed here: an enum with a default is a nullable enum, which strict tool schemas refuse
         why = reason if reason in ROUTE_REASONS else "other" if reason else "none"
         from synapse.workers import defined_agent
-        known = target in specialists.names() | {specialists.FRONT_DOOR} or defined_agent.known(target)
+        known = defined_agent.known(target)
 
         def route(outcome: str, code: str) -> None:
             """One worker audit row per decision; the target only when it is a known agent, never the model's text."""

@@ -278,12 +278,19 @@ for rule, subj in (("P10", AGENT_KNW), ("P10L", AGENT_CAP)):
 add("P10", "search with a memory ticket", AGENT_MEM, "knowledge.search", call_res(), OPEN, False, "P29", "wrong audience")
 
 FLOW_READS = ("call.flow_read", "call.flow_graph_read", "call.chat_read")
-VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint", "call.forget_me",
-               "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol")
+VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.chat_verify_start", "call.chat_verify_code")
+FORGETS = ("call.forget_voiceprint", "call.forget_me", "call.forget_confirm")
+FRONT = ctx(facts(active="front_door"))
 FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.transcript_live", "call.chat_ack", "call.chat_expect")
-for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGIN)):
+for rule, acts in (("P5v", VOICE_LOGIN), ("P5n", ("call.voice_enrol",)), ("P5d", FORGETS)):
+    for act in acts:  # only an agent whose pin grants the tool: lost_card grants none of them
+        add(rule, f"{act} from an agent without the tool", AGENT_CAP, act, call_res(), OPEN, False, reason="not allowed for lost_card")
+        add(rule, f"{act} with no agent pinned", AGENT_CAP, act, call_res(), ctx(replace(facts(active="front_door"), agents=None)), False,
+            reason="not allowed for front_door")
+for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGIN), ("P5n", ("call.voice_enrol",)), ("P5d", FORGETS),
+                   ("P5y", ("call.reset_verification",))):
     for act in acts:
-        add(rule, f"agent {act}", AGENT_CAP, act, call_res(), OPEN, True)
+        add(rule, f"agent {act}", AGENT_CAP, act, call_res(), FRONT if rule in ("P5v", "P5n", "P5d") else OPEN, True)
         add(rule, f"{act} wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), act, call_res(), OPEN, False, reason="bad token")
         add(rule, f"{act} from memory", MEMORY_CAP, act, call_res(), OPEN, False, "P29", "identity not allowed")
         add(rule, f"{act} with a memory ticket", AGENT_MEM, act, call_res(), OPEN, False, "P29", "wrong audience")

@@ -10,9 +10,8 @@ from livekit.agents import StopResponse, llm
 from synapse.workers import agent as agent_mod, base, lines
 from synapse.workers.base import CallDeps, resolve
 from synapse.workers.common import CallStateClient
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from session_harness import LostCard
-from synapse import specialists
 
 pytestmark = pytest.mark.anyio
 
@@ -31,7 +30,7 @@ def test_default_agents_keep_exactly_their_old_tool_sets():
     assert names(LostCard()) == {"end_call", "list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card", "open_dispute"}
 
 
-@pytest.mark.parametrize("name", sorted(specialists.names() | {specialists.FRONT_DOOR}))
+@pytest.mark.parametrize("name", ["front_door"])
 def test_request_human_is_on_every_agent_when_humans_is_true(name):
     assert "request_human" in names(resolve(name)(humans=True))
     assert "request_human" not in names(resolve(name)())

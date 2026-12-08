@@ -5,7 +5,6 @@ import re
 import seeded
 from fake_llm import call
 from session_harness import harness
-from synapse import specialists
 from synapse.callstate.app import agent_ref
 from synapse.studio.load_agent import load_agent
 from synapse.workers import lines
@@ -13,7 +12,6 @@ from synapse.workers.defined_agent import DefinedAgent
 
 
 def test_the_seed_is_the_only_definition_of_general_help():
-    assert "general_help" not in specialists.names()
     agent = load_agent("general_help")()
     assert isinstance(agent, DefinedAgent) and agent.label == "general_help" and agent.tags == ()
     assert "search_knowledge" in {t.id for t in agent.tools}

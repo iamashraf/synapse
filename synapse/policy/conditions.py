@@ -3,8 +3,7 @@
 Handlers read their facts first (the card they looked up, the origin check, the limiter's answer) and pass them in
 `Resource.attrs`; call facts come from `Context.call`.
 A condition that needs call facts and finds none raises, and the engine denies with P-ERR."""
-from synapse.policy.agent_view import BUILTIN, AgentView
-from synapse.specialists import FRONT_DOOR
+from synapse.policy.agent_view import NO_AGENTS, AgentView
 from synapse.tiers import TIERS, tier_ok
 
 from . import calls
@@ -19,7 +18,7 @@ def _call(ctx: Context) -> CallFacts:
 
 
 def _view(c: CallFacts) -> AgentView:
-    return c.agents if c.agents is not None else BUILTIN
+    return c.agents if c.agents is not None else NO_AGENTS
 
 
 def _legacy_call(c: CallFacts) -> dict:
@@ -89,13 +88,38 @@ def handoff_ok(s: Subject, r: Resource, ctx: Context) -> str | None:
 def joined_ok(s: Subject, r: Resource, ctx: Context) -> str | None:
     agent = r.attrs["agent"]
     # an unknown name is never echoed into a reason; none can be pending, so it is always refused
-    return calls.joined_refusal(_legacy_call(_call(ctx)), agent if agent in _view(_call(ctx)).names() | {FRONT_DOOR} else "unknown")
+    return calls.joined_refusal(_legacy_call(_call(ctx)), agent if agent in _view(_call(ctx)).names() else "unknown")
 
 
 @condition("action_allowed")
 def action_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
     c = _call(ctx)
     return calls.action_refusal(c.record, r.attrs["name"], _view(c))
+
+
+def _granted(ctx: Context, *impls: str) -> str | None:
+    """A worker's verify, enrol or forget route runs only for an active agent whose pin grants the tool that calls it. The
+    caller's own keypad and page routes never ask this."""
+    c = _call(ctx)
+    view = _view(c)
+    if c.record.active in view.disabled:
+        return "agent disabled"
+    return None if view.impls(c.record.active) & set(impls) else f"not allowed for {c.record.active}"
+
+
+@condition("grants_verify")
+def grants_verify(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return _granted(ctx, "verify_caller")
+
+
+@condition("grants_enrol")
+def grants_enrol(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return _granted(ctx, "verify_caller", "check_verification")  # both tools offer the enrolment
+
+
+@condition("grants_forget")
+def grants_forget(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return _granted(ctx, "forget_me")
 
 
 DISPUTE = {"request_dispute", "confirm_dispute", "open_dispute"}  # name a transaction ("txn-N"), never a card

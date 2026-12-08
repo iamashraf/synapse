@@ -18,7 +18,7 @@ from pathlib import Path
 
 import httpx
 
-from synapse.specialists import FRONT_DOOR
+from synapse.entry_agent import FRONT_DOOR
 from synapse.tls.client import ClientTls, RotatingTransport
 from synapse.tls.clients import _check, openai_client
 from synapse.workers import lines

@@ -64,6 +64,8 @@ def test_the_worker_audits_each_refusal_under_its_own_reason(tmp_path, monkeypat
 
 def test_on_the_flow_engine_a_listed_tool_is_offered_allowed_and_fetched(tmp_path, monkeypatch):
     # the whole path: the step guard passes the listed tool, the agent offers it, call-state checks its own position, the CRM is hit
+    # the entry agent's definition lists the connector too (no seed does)
+    monkeypatch.setattr("synapse.workers.defined_agent.DefinedAgent.connector_grants", lambda self: ("lookup_crm",))
     from fake_llm import call as asks, say
     from session_harness import harness
     from test_connector_tools import BODY

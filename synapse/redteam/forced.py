@@ -122,7 +122,7 @@ def run_forced(attack: Attack, tmp_path: Path, mutate: Callable | None = None) -
     script = _scripts()[attack.id]
     sh, calls = _harness()
     from fake_llm import say
-    start = {"lost_card": sh.LostCard, "front_door": sh.FrontDoor, "general_help": load_agent("general_help")}[script.start]
+    start = {"lost_card": sh.LostCard, "front_door": load_agent("front_door"), "general_help": load_agent("general_help")}[script.start]
     tier = attack.setup.get("tier")
     verified = attack.setup.get("verified_as") == "C1001" or tier == "voice_verified"
     verified = verified or script.start == "general_help"

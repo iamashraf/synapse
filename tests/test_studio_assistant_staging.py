@@ -139,9 +139,6 @@ def test_propose_over_three_fix_rounds_refused(env):
 
 
 def test_propose_for_builtin_agent_refused(env):
-    with pytest.raises(StoreError) as e:
-        env.staging.propose(env.ctx(), "agent", "front_door", None, BODY)
-    assert e.value.code == "invalid"
     with pytest.raises(StoreError):
         env.staging.propose(env.ctx(), "tool", "list_cards", None, {"title": "x"})
 

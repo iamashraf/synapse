@@ -1,11 +1,12 @@
-"""A second per-agent model role for the tests of that machinery: only front_door is still built in, and it goes with S9."""
+"""Two per-agent model roles for the tests of that machinery: no agent has its own entry until roles come from definitions (P2)."""
 import pytest
+from registry_fixture import VOICE_PROMPTS
 
-from synapse import specialists
-from synapse.providers import roles
+from synapse.prompts.registry import PROMPTS_ROOT, load_registry
+from synapse.providers import gating, roles
 
 
 @pytest.fixture(autouse=True)
 def second_agent(monkeypatch):
-    for module in (specialists, roles):
-        monkeypatch.setattr(module, "names", lambda: frozenset({"lost_card"}))
+    monkeypatch.setattr(gating, "load_registry", lambda root, agent=None: load_registry(VOICE_PROMPTS if root == PROMPTS_ROOT and agent in (None, "front_door", "lost_card") else root, agent))
+    monkeypatch.setattr(roles, "names", lambda: frozenset({"front_door", "lost_card"}))

@@ -24,7 +24,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import anyio
 
-from synapse import specialists
 from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
 from synapse.flow import gate
@@ -317,8 +316,11 @@ def step_types() -> list[dict]:
     return out
 
 
+LABELS = {"front_door": "Welcome"}  # display names only; matches agentLabel in the console (P7: titles from the definitions)
+
+
 def _label(ident: str) -> str:
-    return specialists.LABELS.get(ident) or ident.replace("_", " ").capitalize()
+    return LABELS.get(ident) or ident.replace("_", " ").capitalize()
 
 
 def _prompt_version(agent: str, prompts_root: Path) -> str | None:

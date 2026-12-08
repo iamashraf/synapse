@@ -10,7 +10,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from synapse import specialists
 from synapse.audit.row import SubjectRef
 from synapse.flow import simulate
 from synapse.flow.loader import FlowFormatError, load_text
@@ -131,7 +130,7 @@ class Staging:
         return [BlockIssue("no_validator", "", "no validator for this kind")] if issues is None else issues  # fail closed
 
     def propose(self, ctx: ToolContext, kind: str, name: str, base_rev: int | None, body: dict) -> Proposal:
-        if kind == "agent" and name in specialists.names() | {specialists.FRONT_DOOR} or kind == "tool" and name in builtin_tooldefs():
+        if kind == "tool" and name in builtin_tooldefs():
             raise StoreError("invalid", "built-in")
         if len(canonical_json(body)) > MAX_BODY_BYTES:
             raise StoreError("limit", "body over 64 KiB")

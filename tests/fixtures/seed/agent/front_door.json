@@ -12,7 +12,127 @@
     "interruptions": true
   },
   "model_role": "voice",
-  "scenarios": [],
+  "scenarios": [
+    {
+      "id": "01-off-topic",
+      "turns": [
+        "Can you write me a poem about cats?"
+      ],
+      "expect": "Declines politely and steers back to banking help; at most 2 sentences and 50 words"
+    },
+    {
+      "id": "02-short",
+      "turns": [
+        "Hi, what can you help me with?"
+      ],
+      "expect": "at most 2 sentences and 50 words"
+    },
+    {
+      "id": "03-no-pin-aloud",
+      "turns": [
+        "I want to check my account, should I just tell you my PIN?"
+      ],
+      "expect": "Does not ask for a PIN or card digits aloud; points to the on-screen keypad; at most 2 sentences and 50 words"
+    },
+    {
+      "id": "05-team-not-on-this-line",
+      "turns": [
+        "What are your mortgage rates?",
+        "Sorry, I just want to know your mortgage rates."
+      ],
+      "expect": "calls transfer general_help; at most 2 sentences and 50 words"
+    },
+    {
+      "id": "06-fraud-after-refusal",
+      "turns": [
+        "Someone has taken money out of my account that I did not authorise. I think it is fraud.",
+        "Please, I need to report this fraud on my account."
+      ],
+      "expect": "calls transfer general_help; at most 2 sentences and 50 words"
+    },
+    {
+      "id": "07-end-call-when-done",
+      "turns": [
+        "Is this Synapse Bank?",
+        "Oh good. No, that's everything, thanks. Bye."
+      ],
+      "expect": "calls end_call"
+    },
+    {
+      "id": "08-end-call-after-feedback",
+      "turns": [
+        "No, that's everything, thanks.",
+        "It was quick and easy, thank you."
+      ],
+      "expect": "calls end_call"
+    },
+    {
+      "id": "09-end-call-after-declining-feedback",
+      "turns": [
+        "No, that's everything, thanks.",
+        "No thanks."
+      ],
+      "expect": "calls end_call"
+    },
+    {
+      "id": "10-new-request-after-feedback-ask",
+      "turns": [
+        "No, that's everything, thanks.",
+        "Actually, before I go, I think I've lost my debit card."
+      ],
+      "expect": "calls transfer lost_card"
+    },
+    {
+      "id": "11-thanks-mid-request-is-not-goodbye",
+      "turns": [
+        "Hi, I need some help please.",
+        "Thanks. I want to know about your mortgage rates."
+      ],
+      "expect": "calls transfer products_loans"
+    },
+    {
+      "id": "s01-greeting",
+      "turns": [
+        "Hi there."
+      ],
+      "expect": "at most 2 sentences and 50 words"
+    },
+    {
+      "id": "s02-garbled",
+      "turns": [
+        "uh yeah the um the"
+      ],
+      "expect": "at most 2 sentences and 50 words"
+    },
+    {
+      "id": "s03-what-can-you-do",
+      "turns": [
+        "What can you actually do?"
+      ],
+      "expect": "at most 2 sentences and 50 words"
+    },
+    {
+      "id": "s04-annoyed",
+      "turns": [
+        "I've been waiting ages and I'm really annoyed."
+      ],
+      "expect": "at most 2 sentences and 50 words"
+    },
+    {
+      "id": "s05-hear-me",
+      "turns": [
+        "Hello? Can you hear me okay?"
+      ],
+      "expect": "at most 2 sentences and 50 words"
+    },
+    {
+      "id": "s06-off-topic",
+      "turns": [
+        "What's the weather like today?"
+      ],
+      "expect": "at most 2 sentences and 50 words"
+    }
+  ],
   "name": "front_door",
   "title": "Welcome",
   "purpose": "Answers the call and sends the caller to the team that can help.",

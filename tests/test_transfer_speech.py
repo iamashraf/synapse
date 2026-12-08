@@ -1,5 +1,5 @@
 """The speak-before-transfer check on hand-written transcripts."""
-from synapse import specialists
+from synapse import entry_agent
 from synapse.studio.load_agent import load_agent
 from synapse.evals.transfer_speech import check_no_speech_before_transfer as check
 from synapse.workers import lines
@@ -32,7 +32,7 @@ def test_a_transfer_flag_marks_the_line_whatever_its_text():
 
 
 def test_the_front_door_line_counts():
-    assert not check([a("Sure, I can take you back."), a(lines.transfer_line(specialists.FRONT_DOOR))]).passed
+    assert not check([a("Sure, I can take you back."), a(lines.transfer_line(entry_agent.FRONT_DOOR))]).passed
 
 
 def test_a_model_turn_then_a_caller_turn_passes():

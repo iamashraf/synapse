@@ -12,12 +12,11 @@ from livekit.agents.utils import is_given
 from synapse.workers.defined_agent import DefinedAgent
 from synapse.guard import quote_untrusted
 from synapse.prompts import system_prompt
-from synapse.specialists import SPECIALISTS
 from synapse.workers import agent, lines
 from synapse.workers.base import SynapseAgent, resolve
 from synapse.workers.common import WITHHELD
 from synapse.workers.confirm import ConfirmedAction
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from synapse.workers.handoff import handoff_context
 from synapse.workers.lines import (CONTINUE, GREETING, HOP_LIMIT, KEYPAD_ENTRY, TRANSFER_DID_NOT_HAPPEN, TRANSFER_NOT_POSSIBLE, readback,
                                  transfer_line)
@@ -328,7 +327,7 @@ def test_hop_limit_refuses_ping_pong(tmp_path):
         call(CONTINUE, "transfer", target="front_door"),
         call("again", "transfer", target="lost_card")])
     h.run("go")
-    assert h.record()["hops"] == 2 and type(h.session.current_agent) is FrontDoor and len(h.llm.requests) == 2
+    assert h.record()["hops"] == 2 and isinstance(h.session.current_agent, FrontDoor) and len(h.llm.requests) == 2
     h.run("again")
     assert h.assistant_texts()[-1] == HOP_LIMIT and len(h.llm.requests) == 3
 
@@ -336,7 +335,7 @@ def test_hop_limit_refuses_ping_pong(tmp_path):
 def test_interrupted_handoff_changes_nothing_and_the_caller_hears_the_fixed_line(tmp_path):
     h = harness(tmp_path, verified=True, gate_handoff=True, responses=[call("I lost my debit card", "transfer", target="lost_card")])
     h.run_interrupted("I lost my debit card")
-    assert type(h.session.current_agent) is FrontDoor and h.record()["active"] == "front_door"
+    assert isinstance(h.session.current_agent, FrontDoor) and h.record()["active"] == "front_door"
     assert transfer_line("lost_card") not in h.assistant_texts()
     assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
 
@@ -350,7 +349,7 @@ def test_bad_target_refused_without_service_call(tmp_path, target):
 def test_service_down_keeps_caller_with_current_agent_and_says_the_fixed_line(tmp_path):
     h = harness(tmp_path, client=Down(), responses=[call("x", "transfer", target="lost_card")])
     h.run("x")
-    assert type(h.session.current_agent) is FrontDoor
+    assert isinstance(h.session.current_agent, FrontDoor)
     assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
 
 
@@ -401,12 +400,6 @@ def test_model_never_sees_a_bank_card_id(tmp_path):
     assert "card-1: debit card ending 1111, active" in seen and not re.search(r"CARD-\d", seen)
 
 
-def test_registry_entries_resolve():
-    for s in SPECIALISTS:
-        cls = resolve(s.name)
-        assert issubclass(cls, SynapseAgent) and cls.label == s.name
-
-
 def test_agents_share_one_speech_pipeline():
     for cls in (FrontDoor, LostCard):
         a = cls()
@@ -421,7 +414,7 @@ def test_a_handoff_refused_because_another_is_pending_gets_the_fixed_line_and_no
     h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
     h.app.state.calls[h.call_id]["pending_handoff"], h.app.state.calls[h.call_id]["pending_at"] = "front_door", 1e12
     h.run("x")
-    assert type(h.session.current_agent) is FrontDoor and h.assistant_texts()[-1] == TRANSFER_NOT_POSSIBLE
+    assert isinstance(h.session.current_agent, FrontDoor) and h.assistant_texts()[-1] == TRANSFER_NOT_POSSIBLE
     assert len(h.llm.requests) == 1 and transfer_line("lost_card") not in h.assistant_texts()
 
 
@@ -472,7 +465,7 @@ def test_a_join_refused_twice_goes_back_to_the_front_door_and_says_so(tmp_path, 
     lapse_pending(h, 2)
     h.run("x")
     agree(h, "front_door")
-    assert type(h.session.current_agent) is FrontDoor and label() == "front_door"
+    assert isinstance(h.session.current_agent, FrontDoor) and label() == "front_door"
     assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
     assert transfer_line("lost_card") not in h.assistant_texts()
 
@@ -537,14 +530,11 @@ def test_two_transfers_to_the_same_target_in_one_turn_speak_once_and_cost_one_ho
     assert [r["outcome"] for r in h.audit() if r["action"] == "handoff"] == ["allowed"]
 
 
-def test_two_transfers_to_different_targets_in_one_turn_follow_the_first_only(tmp_path, monkeypatch):
-    from synapse import specialists
-    other = specialists.Specialist("limits", "card limits", "synapse.workers.front_door:FrontDoor", "unverified", frozenset())
-    monkeypatch.setattr(specialists, "SPECIALISTS", (*specialists.SPECIALISTS, other))
-    h = harness(tmp_path, verified=True, responses=[calls("x", ("transfer", {"target": "lost_card"}), ("transfer", {"target": "limits"}))])
+def test_two_transfers_to_different_targets_in_one_turn_follow_the_first_only(tmp_path):
+    h = harness(tmp_path, verified=True, responses=[calls("x", ("transfer", {"target": "lost_card"}), ("transfer", {"target": "general_help"}))])
     h.run("x")
     agree(h, "lost_card")
-    assert h.assistant_texts().count(transfer_line("lost_card")) == 1 and transfer_line("limits") not in h.assistant_texts()
+    assert h.assistant_texts().count(transfer_line("lost_card")) == 1 and transfer_line("general_help") not in h.assistant_texts()
     assert [r["outcome"] for r in h.audit() if r["action"] == "handoff"] == ["allowed"]
 
 
@@ -598,7 +588,7 @@ def test_a_fault_at_any_step_of_a_handoff_ends_in_the_fixed_line_and_a_consisten
         monkeypatch.setattr(base, step, boom)
     h.run("x")
     assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
-    assert type(h.session.current_agent) is FrontDoor and h.record()["active"] == "front_door"
+    assert isinstance(h.session.current_agent, FrontDoor) and h.record()["active"] == "front_door"
     assert h.runner.run(h.deps.client.request_handoff("lost_card")) == {"allowed": True} and h.record()["hops"] == 1
 
 

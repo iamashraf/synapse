@@ -16,7 +16,6 @@ from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_
 from synapse.guard import quote_untrusted
 from synapse.prompts import Prompt
 from synapse.workers.common import guard_turn
-from synapse.workers.front_door import FrontDoor
 from synapse.studio.load_agent import load_agent
 
 MAX_TOOL_ROUNDS = 3
@@ -24,7 +23,7 @@ NOT_RUN = "not run: token budget"
 # matches only at the start of a punctuation run, and never backtracks into it: linear on long runs
 _SENTENCE_END = re.compile(r"(?<![.!?])[.!?]++(?:\s|$)")
 
-AGENTS: dict[str, Callable[[], Agent]] = {"front_door": FrontDoor, "lost_card": lambda: load_agent("lost_card")(), "products_loans": lambda: load_agent("products_loans")(),
+AGENTS: dict[str, Callable[[], Agent]] = {"front_door": lambda: load_agent("front_door")(), "lost_card": lambda: load_agent("lost_card")(), "products_loans": lambda: load_agent("products_loans")(),
                                           "general_help": lambda: load_agent("general_help")()}
 
 

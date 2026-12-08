@@ -3,7 +3,7 @@ import os
 from dataclasses import dataclass
 from datetime import timedelta
 
-from synapse.specialists import FRONT_DOOR
+from synapse.entry_agent import FRONT_DOOR
 
 TRUST_DOMAIN = "synapse.internal"
 CA_LIFETIME = timedelta(days=90)

@@ -18,12 +18,11 @@ from voiceprint_fakes import FakeEmbedder, unit
 
 from livekit import rtc
 from synapse.studio.load_agent import load_agent
-from synapse import specialists
 from synapse.demo_secrets import DEMO_DOBS, dob_patterns, scan
 from synapse.workers import lines
 from synapse.workers import verify as verify_mod
 from synapse.workers.base import resolve
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from synapse.workers.verify import (CallerVoiceTask, DateOfBirthTask, VoiceCapture, build_verification,
                                     parse_customer_id, run_verification)
 
@@ -441,12 +440,12 @@ def test_the_note_says_what_each_tier_is():
     assert "keypad" not in lines.verification_note("voice_verified") and "strong_verified" in lines.verification_note("strong_verified")
 
 
-def test_front_door_has_verify_caller_and_specialists_do_not():
+def test_front_door_has_verify_caller_and_the_teams_do_not():
     def names(cls):
         return {t.id for t in cls().tools}
     assert "verify_caller" in names(FrontDoor)
-    for name in specialists.names():
-        assert "verify_caller" not in names(resolve(name))
+    for name in ("lost_card", "products_loans", "general_help"):
+        assert "verify_caller" not in names(load_agent(name))
 
 
 @sync

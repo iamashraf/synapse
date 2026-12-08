@@ -63,7 +63,7 @@ def test_default_voice_llm_kwargs_equal_todays_literal(monkeypatch):
     seen = capture(monkeypatch)
     client = types.SimpleNamespace(messages=object())
     monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen["client"].append(no_http(kw)) or client)
-    out = make_livekit_llm("voice", agent="front_door", registry=Providers(load_config(), env={}))
+    out = make_livekit_llm("voice", registry=Providers(load_config(), env={}))
     assert out == "LLM"
     assert seen["client"] == [{"max_retries": 0}]
     assert seen["llm"] == [{"model": "claude-haiku-5-5", "max_tokens": 1024, "client": client,

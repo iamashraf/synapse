@@ -50,7 +50,7 @@ def test_a_normal_call_routes_after_verifying_and_shows_the_verify_first_refusal
         say(lines.CONTINUE, "I can help with your card.")])
     h.run("I lost my card")
     assert lines.verify_first("lost_card") in h.tool_outputs()
-    assert type(h.session.current_agent).__name__ == "FrontDoor"
+    assert h.session.current_agent.label == "front_door"
     h.verify()  # the keypad
     h.run("done")
     assert h.session.current_agent.label == "lost_card"
@@ -66,7 +66,7 @@ def test_a_repeat_transfer_without_verifying_is_refused_and_recorded(tmp_path, m
         call(hint, "transfer", target="lost_card"),  # told to verify, transfers again
         say(hint, "Please enter your details on the keypad.")])
     h.run("I lost my card")
-    assert type(h.session.current_agent).__name__ == "FrontDoor"
+    assert h.session.current_agent.label == "front_door"
     rows = [r for r in h.audit() if r.get("action") == "handoff"]
     assert [(r["outcome"], r["reason"]) for r in rows] == [("refused", "verify first"), ("refused", "tier too low: needs strong_verified")]
     assert [r["action"] for r in refused(h)] == ["handoff", "handoff"]

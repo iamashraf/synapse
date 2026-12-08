@@ -161,7 +161,6 @@ def test_the_worker_checks_every_voices_recording_at_start(monkeypatch):
     asked = []
     monkeypatch.delenv(fixed_audio.VOICE_SETTING, raising=False)
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
-    monkeypatch.setattr(agent, "load_prompts", lambda: None)
     monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: asked.append(voice) or [])
     monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)

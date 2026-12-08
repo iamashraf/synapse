@@ -9,7 +9,6 @@ from synapse.flow.catalogue import DEFAULT
 from synapse.policy.rules import ACTIONS
 from synapse.studio import catalogue as cat
 from synapse.studio.blocks import common
-from synapse.workers.front_door import FrontDoor
 
 
 def test_every_impl_is_complete():
@@ -36,15 +35,11 @@ def test_state_changing_is_derived_not_set(monkeypatch):
     assert not cat.get("request_freeze").state_changing
 
 
-def _tools(cls):
-    return set(cls.GRANTED)
-
-
 NOT_OFFERED: set[str] = set()
 
 
 def test_catalogue_equals_agent_tools():
-    assert _tools(FrontDoor) | {g for n in ("lost_card", "products_loans") for g in seeded.activeset().agents[n][1].grants} == {i.id for i in cat.IMPLS} | (cat.PLANNED - NOT_OFFERED)
+    assert {g for n in ("front_door", "lost_card", "products_loans") for g in seeded.activeset().agents[n][1].grants} == {i.id for i in cat.IMPLS} | (cat.PLANNED - NOT_OFFERED)
 
 
 def test_catalogue_actions_equal_4b_catalogue():

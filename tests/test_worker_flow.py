@@ -18,7 +18,7 @@ from synapse.flow.graphview import graph_view
 from synapse.workers.base import STEP_REFUSED, STEP_REFUSED_TOOL
 from synapse.workers.common import CallStateClient
 from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM, make_engine
-from synapse.workers.front_door import FrontDoor
+from seed_agents import FrontDoor
 from session_harness import LostCard
 
 DOC, _ = loader.load_file(Path(__file__).parent.parent / "flows" / "lost_card_line" / "v002.yaml")

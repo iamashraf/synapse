@@ -1,37 +1,29 @@
-"""Which agents exist for a call and what each may do: the built-in specialists plus the studio agents pinned on that
-call (synapse/callstate/studiopin.py)."""
+"""Which agents exist for a call and what each may do: the agents pinned on that call (synapse/callstate/studiopin.py)."""
 from collections.abc import Mapping
-
-from synapse import specialists
 
 
 class AgentView:
-    """Built-in specialists plus the call's pinned studio agents, for call-state's policy. A studio agent may run only the
-    actions its grants give it, each at the stricter of the action's own tier and its tool's; a disabled one runs nothing."""
+    """The call's pinned agents, for call-state's policy. An agent may run only what its grants give it, each action at the
+    stricter of the action's own tier and its tool's; a disabled or unpinned one runs nothing."""
 
     def __init__(self, studio: Mapping[str, dict] | None = None, disabled: frozenset[str] = frozenset()):
         self.studio, self.disabled = dict(studio or {}), disabled
 
     def names(self) -> frozenset[str]:
-        return specialists.names() | (frozenset(self.studio) - self.disabled)
-
-    def is_studio(self, name: str) -> bool:
-        return name in self.studio and name not in specialists.names() | {specialists.FRONT_DOOR}
+        return frozenset(self.studio) - self.disabled
 
     def allowed_actions(self, agent: str) -> frozenset[str]:
-        if self.is_studio(agent):
-            return frozenset() if agent in self.disabled else frozenset(self.studio[agent]["action_tiers"])
-        if agent != specialists.FRONT_DOOR and agent not in specialists.names():
-            return frozenset()
-        return specialists.allowed_actions(agent)
+        return frozenset(self.studio[agent]["action_tiers"]) if agent in self.names() else frozenset()
+
+    def impls(self, agent: str) -> frozenset[str]:
+        """The catalogue impls the agent's pinned tools run."""
+        return frozenset(t["impl"] for t in self.studio[agent]["tools"].values()) if agent in self.names() else frozenset()
 
     def entry_tier(self, agent: str) -> str:
-        return self.studio[agent]["entry_tier"] if self.is_studio(agent) else specialists.entry_tier(agent)
+        return self.studio[agent]["entry_tier"]
 
     def action_tier(self, agent: str, action: str) -> str:
-        if self.is_studio(agent):
-            return self.studio[agent]["action_tiers"].get(action, "strong_verified")
-        return specialists.action_tier(agent, action)
+        return self.studio.get(agent, {}).get("action_tiers", {}).get(action, "strong_verified")
 
 
-BUILTIN = AgentView()
+NO_AGENTS = AgentView()  # a call that pinned none

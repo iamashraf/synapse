@@ -21,7 +21,7 @@ from pathlib import Path
 from livekit.agents import llm
 from livekit.agents.metrics import LLMMetrics
 
-from synapse.specialists import FRONT_DOOR
+from synapse.entry_agent import FRONT_DOOR
 from synapse.studio.seed import seed_bodies
 from synapse.callstate.refusals import GUARD_LOCK
 from synapse.callstate.transcript import mask

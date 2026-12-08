@@ -36,6 +36,17 @@ describe('tools page: list', () => {
     expect(within(built).queryByRole('button')).toBeNull();
   });
 
+  it('lists studio tools with their kind and a link to Workflows, and leaves built-in tools out', async () => {
+    await open();
+    const table = await screen.findByRole('table', { name: 'Studio tools list' });
+    const row = within(table).getAllByRole('row').find((r) => within(r).queryByText('Branch opening hours'));
+    if (!row) throw new Error('no studio row');
+    expect(within(row).getByText('MCP')).toBeTruthy();
+    expect(within(row).getByText('Live v001')).toBeTruthy();
+    expect(within(row).getByRole('link', { name: 'Open branch_hours in Workflows' }).getAttribute('href')).toBe('/workflows/tool/branch_hours');
+    expect(within(table).queryByText('list_cards')).toBeNull();
+  });
+
   it('shows each tool\'s kind and side effect, and a connector tool\'s breaker', async () => {
     await open();
     const table = await screen.findByRole('table', { name: 'Tools list' });

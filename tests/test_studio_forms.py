@@ -83,3 +83,11 @@ def test_the_starting_values_the_form_fills_in_pass_their_schema():
     body = {k: v for k, v in agent_body().items() if k != "routing"}
     assert validate_agent(AgentDef.model_validate(body), builtin_activeset().directory()) == []
     KnowledgeAnswers.model_validate(forms.form("guardrail", "x_one", builtin_activeset())["template"]["knowledge"])
+
+
+def test_the_block_list_says_a_tools_kind_so_the_tools_screen_can_list_studio_tools(env):  # noqa: F811
+    from test_mcp_tools import MOVE
+    assert env.draft("tool", MOVE.name, MOVE.model_dump(mode="json")).status_code == 201
+    assert env.draft().status_code == 201
+    got = {i["name"]: i for i in env.call("GET", B).json()["items"]}
+    assert got[MOVE.name]["backend"] == "http" and "backend" not in got["g_one"]

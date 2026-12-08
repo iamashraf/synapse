@@ -11,6 +11,8 @@ export const studioSummaryFields = {
   test: nullable(object({ version: str, sha256: str })),
   live: nullable(object({ version: str, sha256: str, disabled: bool, regate: bool })),
   gate: nullable(str),
+  /** A tool's kind: builtin, http, sql, system or mcp. */
+  backend: optional(str),
 };
 const summary = object(studioSummaryFields);
 const listOf = object({ items: rowsOf(summary), dropped: field('items', droppedOf(summary)), next: nullable(str) });

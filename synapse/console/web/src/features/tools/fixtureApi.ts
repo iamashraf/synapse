@@ -75,6 +75,13 @@ const routes = routeLayer([
     return { items, total: items.length, limit: 50, offset: 0 };
   } },
   { method: 'GET', path: /^\/api\/connectors$/, make: async () => { await gate(); return { items: CONNECTORS }; } },
+  // the studio's block list as the Tools screen reads it: one MCP tool and one built-in tool (left out of the list)
+  { method: 'GET', path: /^\/api\/studio\/blocks$/, make: () => ({ next: null, items: [
+    { kind: 'tool', name: 'branch_hours', title: 'Branch opening hours', draft_rev: null, latest: { version: 'v001', state: 'active' }, test: null,
+      live: { version: 'v001', sha256: 'a'.repeat(64), disabled: false, regate: false }, gate: 'passed', backend: 'mcp' },
+    { kind: 'tool', name: 'list_cards', title: 'List cards', draft_rev: null, latest: { version: 'v001', state: 'active' }, test: null,
+      live: { version: 'v001', sha256: 'b'.repeat(64), disabled: false, regate: false }, gate: 'passed', backend: 'builtin' },
+  ] }) },
   { method: 'POST', path: /^\/api\/tools\/([a-z_0-9]+)\/(approve|canary|activate)$/, make: (r, m) => {
     note(r, m[0]);
     if (fixtureControl.checklist) throw new ApiError('http', 'fixture 422', 422, 'tool_checklist_failed', 'e-fixture', { problems: fixtureControl.checklist });

@@ -141,7 +141,8 @@ def _summary(store, kind: str, name: str) -> dict:
             "test": {"version": t.version, "sha256": t.sha256} if t else None,
             "canary": {"version": canary[3], "share": canary[4]} if canary else None,
             "live": {"version": live.version, "sha256": live.sha256, "disabled": live.disabled, "regate": live.regate}
-            if live else None, "gate": g.status if g else None}
+            if live else None, "gate": g.status if g else None} | (
+        {"backend": body.get("backend", "builtin")} if kind == "tool" and isinstance(body, dict) else {})
 
 
 def _all_versions(store, kind: str, name: str) -> list:

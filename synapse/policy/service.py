@@ -119,7 +119,7 @@ class DecisionGuard:
         spec = self.routes.get(key or "")
         state["decided"] = False
         peer = state.get("peer")
-        PEER_AGENT.set({"agent": peer} if isinstance(peer, str) and peer.startswith("agent") else {})
+        PEER_AGENT.set({"agent": peer} if isinstance(peer, str) and (peer.startswith("agent") or peer == "mcp") else {})
         if spec is not None:
             state["action"], state["route_listeners"] = spec.action, spec.listeners
         if spec is not None and spec.static:

@@ -31,7 +31,7 @@ def _rank(order: tuple[str, ...], value) -> int:
 
 
 def _tool_loosened(p: dict, b: dict) -> bool:
-    if any(p.get(k) != b.get(k) for k in ("impl", "backend", "http")):
+    if any(p.get(k) != b.get(k) for k in ("impl", "backend", "http", "sql", "system", "mcp")):
         return True
     if _rank(TIERS, b.get("min_tier")) < _rank(TIERS, p.get("min_tier")):
         return True

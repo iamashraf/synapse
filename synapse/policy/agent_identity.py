@@ -7,6 +7,7 @@ missing claim is refused too. The audit names the server-held agent, never the c
 
 What a worker request may claim, by action (anything from another peer is left to the route table):
 - call.joined: the INCOMING agent (body.agent).
+- bank.* relayed by the MCP server (peer `mcp`, catalogue.RELAYED) is checked as if the worker had sent it.
 - call.handoff, bank.*, tool.connector_call, tool.connector_result: the ACTIVE agent only (a handoff is asked for by the outgoing one).
 - every other worker route (state, flow, transcript, verification, end, ...): the active agent, or the agent a handoff
   is pending for (its on_enter retargets the clients before it sends `joined`, and the session's own posts follow).
@@ -44,7 +45,7 @@ def settings(env=os.environ) -> str:
 def mismatch(peer: str | None, claim: str | None, action: str, active: str, pending: str | None, *,
              incoming: str | None = None) -> str | None:
     """None when the worker may act as `claim` for this action now; else the agent it should have claimed ("" when none could be)."""
-    if peer not in AGENTS:
+    if peer not in AGENTS and not (peer == "mcp" and action.startswith("bank.")):  # the server relays the worker's claim
         return None
     if action == "call.joined":
         want = {incoming}

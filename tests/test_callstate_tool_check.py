@@ -38,7 +38,7 @@ def w(tmp_path, monkeypatch):
 
 
 def test_allowed_with_the_customer_from_call_state_and_counted(w):
-    assert w() == (200, {"ok": True, "customer": "C1001", "pending": None, "spec": HTTP})
+    assert w() == (200, {"ok": True, "customer": "C1001", "pending": None, "spec": HTTP, "backend": "http"})
     assert w.h.app.state.calls[w.h.call_id]["tool_calls"]["crm_profile"] == 1
 
 

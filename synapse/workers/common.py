@@ -345,6 +345,14 @@ def _flow_query(flow: bool) -> dict:
 REREPORT_EVERY = 2.0
 
 
+def _relayed(transport):
+    """With MCP_URL set the bank actions go through the MCP server (MCP spec section 7); everything else stays direct."""
+    if not (url := os.environ.get("MCP_URL")):
+        return transport
+    from synapse.workers.mcp_tools import BankRelay
+    return BankRelay(transport or httpx.AsyncHTTPTransport(), url)
+
+
 class CallStateClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
@@ -368,7 +376,7 @@ class CallStateClient:
             base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
             event_hooks={"request": [_trace_headers, _timer_start, _spend(evidence)], "response": [_timer(evidence), _fence(self)]},
-            transport=transport or async_transport(base_url),
+            transport=_relayed(transport or async_transport(base_url)),
             timeout=5.0,
         )
 

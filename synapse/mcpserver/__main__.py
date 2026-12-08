@@ -25,7 +25,10 @@ def build_app(env=os.environ):
     # the apps sit on an internal network only this server joins, and check nothing themselves: plain http
     # shortcut: no TLS to the demo apps; give them a server identity when a real system of record goes behind this server
     apps = {"crm": env.get("MCP_CRM_URL", "http://127.0.0.1:8820"), "delivery": env.get("MCP_DELIVERY_URL", "http://127.0.0.1:8821")}
-    return create_app(Runner(callstate, apps, httpx.AsyncClient()))
+    # what sql and third-party mcp tools may name; unset, those tools fail. MCP_UPSTREAMS: "name=https://host/mcp/,..."
+    dbs = {k: v for k in ("crm", "delivery") if (v := env.get(f"MCP_SQL_{k.upper()}"))}
+    upstreams = dict(x.strip().split("=", 1) for x in env.get("MCP_UPSTREAMS", "").split(",") if "=" in x)
+    return create_app(Runner(callstate, apps, httpx.AsyncClient(), dbs=dbs, upstreams=upstreams))
 
 
 def main() -> None:

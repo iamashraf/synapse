@@ -25,6 +25,17 @@ def letter_only_random_ids(monkeypatch):
     monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID(hex=u4().hex.translate(_NO_DIGITS), version=4))
 
 
+@pytest.fixture(autouse=True)
+def mcp_bank_relay(monkeypatch):
+    """SYNAPSE_TEST_MCP_RELAY=1: every session harness's bank actions go through an in-process MCP server, so the existing
+    bank tool tests run unchanged over the relay (MCP spec slice 6). Off by default."""
+    if os.environ.get("SYNAPSE_TEST_MCP_RELAY") == "1":
+        import sys
+        from mcp_relay import enable
+        mods = ("session_harness", "tests.session_harness")  # imported under both names
+        enable(monkeypatch, lambda: [h.app for m in mods if m in sys.modules for h in sys.modules[m]._open])
+
+
 @pytest.fixture
 def allow_heldout(request):
     """Only tests/test_answer_set.py asks for this; see heldout_read_guard."""

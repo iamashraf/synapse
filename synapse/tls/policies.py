@@ -5,6 +5,8 @@
 
 from synapse.pki.spec import AGENTS
 
+BANK = AGENTS | {"mcp"}  # the bank actions: from the worker, or relayed by the MCP server with the worker's token and claim
+
 
 def _table(rows: dict[str, set[str]]) -> dict[str, frozenset[str]]:
     return {key: frozenset(who) for key, who in rows.items()}
@@ -32,17 +34,17 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/joined": AGENTS,
     "POST /calls/{call_id}/caller_joined": AGENTS,
     "POST /calls/{call_id}/closed": AGENTS,
-    "POST /calls/{call_id}/action/list_cards": AGENTS,
+    "POST /calls/{call_id}/action/list_cards": BANK,
     "POST /calls/{call_id}/action/connector_call": AGENTS,
     "POST /calls/{call_id}/action/connector_result": AGENTS,
     "GET /calls/{call_id}/tool-check": {"mcp"},  # the MCP server only
     "POST /calls/{call_id}/action/tool_write": AGENTS,
     "POST /calls/{call_id}/action/tool_confirm": AGENTS,
     "POST /calls/{call_id}/tool-event": {"mcp"},
-    "POST /calls/{call_id}/action/request_freeze": AGENTS,
-    "POST /calls/{call_id}/action/confirm_freeze": AGENTS,
-    "POST /calls/{call_id}/action/freeze_card": AGENTS,
-    **{f"POST /calls/{{call_id}}/action/{n}": AGENTS for n in ("get_balance", "list_transactions", "request_dispute", "confirm_dispute", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
+    "POST /calls/{call_id}/action/request_freeze": BANK,
+    "POST /calls/{call_id}/action/confirm_freeze": BANK,
+    "POST /calls/{call_id}/action/freeze_card": BANK,
+    **{f"POST /calls/{{call_id}}/action/{n}": BANK for n in ("get_balance", "list_transactions", "request_dispute", "confirm_dispute", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
     "POST /calls/{call_id}/caller_joined": AGENTS,
     "POST /calls/{call_id}/closed": AGENTS,
     **{route: AGENTS for route in FLOW_ROUTES},

@@ -17,6 +17,7 @@ CONFIRMS = F({CONFIRM, "bank.confirm_order_card", "bank.confirm_dispute"})
 RUNS = F({FREEZE, "bank.order_card", "bank.open_dispute"})  # one pending record, asked then confirmed
 INTERNAL, PUBLIC = F({"internal"}), F({"public"})
 AGENT, CAP = AGENTS, F({"capability"})
+BANK_IDS = AGENTS | {"mcp"}  # the MCP server relays a bank action with the worker's token; the agent claim is still checked
 SUBJECT_READERS = F({"memory", "knowledge"})
 P6_CONDITIONS = ("bound_to_call", "call_verified", "guard_unlocked", "action_allowed", "card_known", "card_owned", "txn_known")
 VERIFIED_CALLER = ("bound_to_call", "caller_verified")
@@ -60,10 +61,10 @@ RULES: tuple[Rule, ...] = (
     Rule("P5b", F({"call.joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "joined_ok")),
     Rule("P5c", F({"call.caller_joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_open")),
-    Rule("P6", F(BANK - CONFIRMS - RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+    Rule("P6", F(BANK - CONFIRMS - RUNS), listeners=INTERNAL, identities=BANK_IDS, audiences=CAP,
          conditions=P6_CONDITIONS + ("action_available",)),
-    Rule("P7", F(BANK & CONFIRMS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
-    Rule("P7a", F(BANK & RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
+    Rule("P7", F(BANK & CONFIRMS), listeners=INTERNAL, identities=BANK_IDS, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
+    Rule("P7a", F(BANK & RUNS), listeners=INTERNAL, identities=BANK_IDS, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
     Rule("P8", F({"memory.save"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
     Rule("P8L", F({"memory.save"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
     Rule("P8R", F({"memory.recall"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=STRONG_CALLER),

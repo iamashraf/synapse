@@ -194,12 +194,16 @@ def make_tools(host, http: tuple) -> list:
     out = []
     for name, version, td in http:
         schema = {"name": name, "description": f"{td.title}. {td.note}".strip(" ."), "parameters": args_schema(spec_of(td))}
-
-        async def run(raw_arguments: dict, context: RunContext, name=name, version=version, td=td) -> str:
-            if (args := check_args(spec_of(td), raw_arguments)) is None:
-                return BAD_PARAMS
-            if not spec_of(td).writes:
-                return await run_read(host, context, name, version, args)
-            return await run_write(host, context, name, version, td, args)
-        out.append(function_tool(run, raw_schema=schema))
+        out.append(function_tool(_runner(host, name, version, td), raw_schema=schema))
     return out
+
+
+def _runner(host, name, version, td):
+    # a closure, not default parameters: LiveKit looks up a type hint for every parameter of the tool function
+    async def run(raw_arguments: dict, context: RunContext) -> str:
+        if (args := check_args(spec_of(td), raw_arguments)) is None:
+            return BAD_PARAMS
+        if not spec_of(td).writes:
+            return await run_read(host, context, name, version, args)
+        return await run_write(host, context, name, version, td, args)
+    return run

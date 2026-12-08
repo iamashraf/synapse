@@ -52,6 +52,16 @@ def test_an_agent_with_http_tools_is_built_with_one_tool_each():
                                                   "required": ["address"], "additionalProperties": False}
 
 
+def test_livekit_can_prepare_the_arguments_of_every_http_tool():
+    from unittest.mock import MagicMock
+    from livekit.agents import RunContext
+    from livekit.agents.llm.utils import prepare_function_arguments
+    ctx = MagicMock(spec=RunContext)
+    for tool in mcp_tools.make_tools(HOST, pinned.build(AGENT, http_pin()).http):
+        args, kwargs = prepare_function_arguments(fnc=tool, json_arguments='{"address": "1 New Street"}', call_ctx=ctx)
+        assert (args, kwargs) == (({"address": "1 New Street"}, ctx), {}), tool.id
+
+
 def test_an_http_tool_with_no_pinned_version_refuses_the_agent():
     rec = http_pin()
     del rec["tool_versions"]["delivery_track"]

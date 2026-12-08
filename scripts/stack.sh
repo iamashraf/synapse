@@ -14,11 +14,11 @@ if [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && [ "${STACK_MTLS:-0}" != 1 ]; then echo "
 OUT="$ROOT/results/stack"
 remember_choices() {
   for k in STACK_MCP STUDIO_USE_ANT_LOGIN; do
-    f="$OUT/choice.$k"
+    f="${STACK_CHOICE_DIR:-$OUT}/choice.$k"  # the tests point STACK_CHOICE_DIR away from the machine's own choices
     eval "v=\${$k-}"
     case "$v" in
       "") if [ -f "$f" ]; then v="$(cat "$f")"; export "$k=$v"; echo "$k=$v (remembered in $f; set $k=0 to drop it)" >&2; fi ;;
-      0 | 1) case "${1-}" in "" | status | logs) ;; *) mkdir -p "$OUT"; echo "$v" > "$f" ;; esac ;;
+      0 | 1) case "${1-}" in "" | status | logs) ;; *) mkdir -p "${f%/*}"; echo "$v" > "$f" ;; esac ;;
       *) echo "$k must be unset, 0 or 1 (got '$v'); nothing started" >&2; exit 1 ;;
     esac
   done

@@ -401,11 +401,11 @@ def test_four_case_lines_are_bound_each_to_its_own_flow():  # account_line does 
 def runtime_tools(doc):
     """The tool ids each agent step's agent really holds (step list + transfer / request_human as workers/base.py adds
     them, humans on), the way the worker builds the agent. step_refused is the always-present stub."""
-    from synapse.workers.base import resolve
+    from synapse.studio.load_agent import load_agent
     out = set()
     for step in doc.steps.values():
         if step.type == "agent":
-            out |= {t.id for t in resolve(step.agent)(step=step, humans=True)._step_tools(step)}
+            out |= {t.id for t in load_agent(step.agent)(step=step, humans=True)._step_tools(step)}
     return out - {"step_refused"}
 
 

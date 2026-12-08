@@ -416,6 +416,7 @@ async def test_verify_caller_service_down_is_not_verified(tmp_path):
 
 @sync
 async def test_transfer_tier_refusal_points_to_verify_caller(tmp_path):
+    load_agent("lost_card")  # a call pins the whole team; FrontDoor alone registers only itself
     h = good(tmp_path)
     llm = FakeLLM([call("transfer me", "transfer", target="lost_card")])
     r = await h.run(FrontDoor(), [Speech("transfer me", 0.5, 1.5)], llm=llm)
@@ -429,6 +430,7 @@ def test_hints_for_an_agent_without_verify_caller_never_name_it():
 
 
 def test_verify_first_level_comes_from_the_target_tier():
+    load_agent("lost_card")
     load_agent("products_loans")
     assert 'level "strong"' in lines.verify_first("lost_card")
     assert 'level "voice"' in lines.verify_first("products_loans")

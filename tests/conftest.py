@@ -145,6 +145,12 @@ def heldout_read_guard(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def stack_choices(monkeypatch, tmp_path):
+    """scripts/stack.sh reads and writes remembered choices under results/stack: a test sees only its own."""
+    monkeypatch.setenv("STACK_CHOICE_DIR", str(tmp_path / "choices"))
+
+
+@pytest.fixture(autouse=True)
 def livekit_credentials(monkeypatch):
     monkeypatch.setenv("LIVEKIT_API_KEY", "test-key")
     monkeypatch.setenv("LIVEKIT_API_SECRET", "t" * 32)

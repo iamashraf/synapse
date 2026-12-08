@@ -40,7 +40,7 @@ export function fontLicenceProblems(files) {
  * Raise the ceiling only in a reviewed change that says why.
  */
 export const INITIAL_GZIP_BASELINE = 107_488;
-export const INITIAL_GZIP_CEILING = 152_250; // was 152_000; +250 B (2026-12-08): toasts move into an open modal dialog (inert under it otherwise), toast Dismiss, empty Select locks
+export const INITIAL_GZIP_CEILING = 152_350; // +100 B (2026-12-08): the live stream says why a 4th tab is refused (429 probe and banner). Before that 152_250, +250 B from 152_000 (2026-12-08): toasts move into an open modal dialog (inert under it otherwise), toast Dismiss, empty Select locks
 
 /** Pure: the module entry and the modulepreloaded chunks named in the built index.html, e.g. ["assets/index-abc.js", ...]. */
 export function initialScripts(html) {

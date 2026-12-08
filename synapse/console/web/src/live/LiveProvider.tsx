@@ -15,16 +15,10 @@ const defaultFactory: SourceFactory = (url) => new EventSource(url);
 /** HTTP status of a stream request. EventSource hides it, so after a failure one plain request asks; the body is dropped at once. */
 export type StatusProbe = (url: string) => Promise<number | undefined>;
 
-const fetchStatus: StatusProbe = async (url) => {
+const fetchStatus: StatusProbe = (url) => {
   const abort = new AbortController();
-  try {
-    const response = await fetch(url, { headers: { Accept: 'text/event-stream' }, credentials: 'same-origin', signal: abort.signal });
-    return response.status;
-  } catch {
-    return undefined;
-  } finally {
-    abort.abort(); // a 200 would hold a stream slot open
-  }
+  // the body is dropped at once: a 200 would hold a stream slot open
+  return fetch(url, { signal: abort.signal }).then((r) => { abort.abort(); return r.status; }, () => undefined);
 };
 
 export type LiveStatus =
@@ -129,7 +123,7 @@ export function LiveProvider({
 
       opened.addEventListener('open', () => {
         attempt = 0;
-        touch({ status: 'open', attempt: 0, lastFreshAt: now(), reason: undefined });
+        touch({ status: 'open', attempt: 0, lastFreshAt: now() });
       });
       opened.addEventListener('error', () => {
         if (stopped) return;

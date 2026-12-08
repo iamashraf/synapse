@@ -175,7 +175,7 @@ describe('LiveProvider', () => {
     await act(async () => { await Promise.resolve(); });
     expect(probe).toHaveBeenCalledWith('/api/events');
     expect(screen.getByRole('status').textContent).toContain('Live updates are off in this tab.');
-    expect(screen.getByRole('status').textContent).toContain('Close another console tab, then try again.');
+    expect(screen.getByRole('status').textContent).toContain('Close one, then try again.');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(screen.getByRole('status').textContent).toContain('Live updates paused.');
   });

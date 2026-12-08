@@ -10,13 +10,14 @@ export function LiveBanner() {
   if (status !== 'reconnecting' && status !== 'stopped') return null;
   const since = lastFreshAt !== undefined && <> Showing data from {localClock(lastFreshAt)}.</>;
   if (status === 'stopped') {
+    const busy = reason === 'too_many_tabs';
     return (
       <Banner
         tone="warning"
-        title={reason === 'too_many_tabs' ? liveMessages.busyTitle : liveMessages.stoppedTitle}
+        title={busy ? liveMessages.busyTitle : liveMessages.stoppedTitle}
         action={<Button onClick={retry}>{liveMessages.retry}</Button>}
       >
-        {reason === 'too_many_tabs' ? liveMessages.busyBody : liveMessages.stoppedBody}
+        {busy ? liveMessages.busyBody : liveMessages.stoppedBody}
         {since}
       </Banner>
     );

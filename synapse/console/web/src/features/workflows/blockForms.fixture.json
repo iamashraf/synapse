@@ -288,6 +288,10 @@
   "choices": {
    "impl": [
     {
+     "value": "new_tool",
+     "label": "This tool (HTTP)"
+    },
+    {
      "value": "check_verification",
      "label": "Check keypad verification"
     },
@@ -334,7 +338,23 @@
    ]
   },
   "template": {
-   "name": "new_tool"
+   "name": "new_tool",
+   "impl": "new_tool",
+   "backend": "http",
+   "title": "",
+   "config": {
+    "min_tier": "voice_verified",
+    "max_calls": 3
+   },
+   "http": {
+    "app": "crm",
+    "method": "GET",
+    "path": "",
+    "params": [],
+    "result": [],
+    "read_back": "",
+    "timeout": 2.0
+   }
   }
  },
  "guardrail": {

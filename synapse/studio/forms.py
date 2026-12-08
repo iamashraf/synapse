@@ -30,6 +30,16 @@ def _agent(name: str, a: ActiveSet) -> tuple[dict, dict]:
     return choices, template
 
 
+def _tool(name: str) -> tuple[dict, dict]:
+    """A name that is not a built-in's starts as an http tool, whose impl is that name."""
+    impls = [{"value": i.id, "label": i.title} for i in catalogue.IMPLS]
+    if catalogue.get(name):
+        return {"impl": impls}, {}
+    template = {"impl": name, "backend": "http", "title": "", "config": {"min_tier": "voice_verified", "max_calls": 3},
+                "http": {"app": "crm", "method": "GET", "path": "", "params": [], "result": [], "read_back": "", "timeout": 2.0}}
+    return {"impl": [{"value": name, "label": "This tool (HTTP)"}, *impls]}, template
+
+
 def form(kind: str, name: str, active: ActiveSet) -> dict | None:
     model = MODELS.get(kind)
     if model is None:
@@ -38,7 +48,7 @@ def form(kind: str, name: str, active: ActiveSet) -> dict | None:
     if kind == "agent":
         choices, template = _agent(name, active)
     elif kind == "tool":
-        choices = {"impl": [{"value": i.id, "label": i.title} for i in catalogue.IMPLS]}
+        choices, template = _tool(name)
     elif kind == "guardrail":
         choices = {"extra_masks": _plain(floor.MASK_LIBRARY), "blocked_topics": _plain(floor.TOPICS),
                    "refusal": _plain(floor.REFUSALS), "escalate_on": _plain(floor.ESCALATIONS)}

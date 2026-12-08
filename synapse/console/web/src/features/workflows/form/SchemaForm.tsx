@@ -140,7 +140,8 @@ function Node(props: NodeProps) {
       </Field>
     );
   }
-  return <ScalarNode {...props} node={schema} required={required} />;
+  // a cleared "or null" field is null again: the studio refuses an empty name
+  return <ScalarNode {...props} node={schema} required={required} onChange={(v) => { onChange(optional && v === '' ? null : v); }} />;
 }
 
 const hintProp = (hint: string | undefined) => (hint === undefined || hint === '' ? {} : { hint });

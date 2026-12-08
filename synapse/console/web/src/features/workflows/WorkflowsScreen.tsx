@@ -5,6 +5,7 @@ import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, Pag
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, GateBadge, LiveNote } from './Badges';
 import { messages } from './messages';
+import { NewTool } from './NewTool';
 import { KINDS, studioEndpoints, useBlocks, useKill, type Summary } from './queries';
 import './workflows.css';
 
@@ -35,10 +36,11 @@ function ObjectList() {
   }
   if (!query.data) return <SkeletonRows label={messages.loading} />;
   const all = query.data.items;
+  const newTool = <NewTool taken={all.filter((o) => o.kind === 'tool').map((o) => o.name)} />;
   if (all.length === 0) {
     return (
       <>
-        <EmptyState title={m.emptyTitle} action={<Can action="studio.chat"><Link to="/builder" className="btn sm">{m.toBuilder}</Link></Can>}>
+        <EmptyState title={m.emptyTitle} action={<>{newTool}<Can action="studio.chat"><Link to="/builder" className="btn sm">{m.toBuilder}</Link></Can></>}>
           {m.emptyBody}
         </EmptyState>
         <DroppedNote count={query.data.dropped} />
@@ -70,8 +72,11 @@ function ObjectList() {
       title={m.title}
       body="flat"
       actions={
-        <Select aria-label={m.filter} value={kind} onValueChange={setKind}
-          options={[{ value: 'all', label: m.all }, ...present.map((k) => ({ value: k, label: messages.kindLabel(k) }))]} />
+        <>
+          <Select aria-label={m.filter} value={kind} onValueChange={setKind}
+            options={[{ value: 'all', label: m.all }, ...present.map((k) => ({ value: k, label: messages.kindLabel(k) }))]} />
+          {newTool}
+        </>
       }
       {...(query.data.next === null ? {} : { footer: <span className="sm muted">{m.more}</span> })}
     >

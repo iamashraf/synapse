@@ -1,0 +1,88 @@
+"""The two demo apps behind the MCP server: CRM and card delivery."""
+from pathlib import Path
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from synapse.callstate.app import DEMO_CALLERS, SEED_CARDS
+from synapse.callstate.demo_seed import _PLAN
+from synapse.crm.app import create_app as crm_app
+from synapse.delivery.app import create_app as delivery_app
+
+ROOT = Path(__file__).resolve().parent.parent
+NAMES = {**DEMO_CALLERS, **{cid: name for cid, name, _ in _PLAN}}
+CARDS = {(c[1], c[0]) for c in SEED_CARDS} | {(cid, card) for cid, _, cards in _PLAN for card, _ in cards}
+
+
+@pytest.fixture
+def crm(tmp_path):
+    return TestClient(crm_app(tmp_path / "crm.db"))
+
+
+@pytest.fixture
+def delivery(tmp_path):
+    return TestClient(delivery_app(tmp_path / "delivery.db"))
+
+
+def test_profile_for_every_demo_customer(crm):
+    for cid, name in NAMES.items():
+        body = crm.get(f"/customers/{cid}/profile").json()
+        assert set(body) == {"name", "segment", "preferred_channel"} and body["name"] == name
+
+
+def test_past_calls_are_the_last_five_newest_first(crm):
+    calls = crm.get("/customers/C1001/past-calls").json()["calls"]
+    assert len(calls) == 5 and set(calls[0]) == {"date", "reason", "outcome"}
+    assert [c["date"] for c in calls] == sorted((c["date"] for c in calls), reverse=True)
+
+
+def test_open_ticket_is_listed_and_survives_a_restart(crm, tmp_path):
+    before = crm.get("/customers/C1001/tickets").json()["tickets"]
+    assert before and set(before[0]) == {"id", "topic", "status"}
+    made = crm.post("/customers/C1001/tickets", json={"topic": "card", "note": "card not working"})
+    assert made.status_code == 201 and made.json()["status"] == "open"
+    again = TestClient(crm_app(tmp_path / "crm.db"))
+    assert again.get("/customers/C1001/tickets").json()["tickets"] == [made.json(), *before]
+
+
+@pytest.mark.parametrize("body", [{"topic": "refund", "note": "x"}, {"topic": "card", "note": "x" * 101},
+                                  {"topic": "card", "note": ""}, {"topic": "card", "note": "x", "customer_id": "C1002"}])
+def test_ticket_input_is_strict(crm, body):
+    assert crm.post("/customers/C1001/tickets", json=body).status_code == 422
+
+
+def test_unknown_and_malformed_customers(crm, delivery):
+    for path in ("profile", "past-calls", "tickets"):
+        assert crm.get(f"/customers/C9999/{path}").status_code == 404
+    assert crm.post("/customers/C9999/tickets", json={"topic": "card", "note": "x"}).status_code == 404
+    assert crm.get("/customers/nope/profile").status_code == 422
+    assert delivery.get("/customers/C9999/delivery").status_code == 404
+
+
+def test_track_a_replacement_card(delivery):
+    body = delivery.get("/customers/C1001/delivery").json()
+    assert set(body) == {"status", "carrier_step", "expected_date"} and body["status"] == "in_transit"
+
+
+def test_orders_are_for_cards_the_bank_seeds(tmp_path, delivery):
+    import sqlite3
+    rows = sqlite3.connect(tmp_path / "delivery.db").execute("SELECT customer_id, card_id FROM orders").fetchall()
+    assert rows and set(rows) <= CARDS
+
+
+def test_change_address_only_before_delivery(delivery, tmp_path):
+    new = {"address": "2 New Street, Leeds"}
+    assert delivery.put("/customers/C1001/delivery/address", json=new).json() == new
+    assert delivery.put("/customers/C1002/delivery/address", json=new).status_code == 409
+    assert delivery.put("/customers/C9999/delivery/address", json=new).status_code == 404
+    assert delivery.put("/customers/C1001/delivery/address", json={"address": "x" * 101}).status_code == 422
+
+
+def test_compose_keeps_the_apps_on_a_private_network():
+    doc = yaml.safe_load((ROOT / "deploy/compose.mcp-apps.yaml").read_text())
+    assert doc["networks"]["apps"] == {"internal": True}
+    for name in ("crm", "delivery"):
+        service = doc["services"][name]
+        assert service["networks"] == ["apps"] and "ports" not in service
+        assert service["command"] == ["python", "-m", f"synapse.{name}"]

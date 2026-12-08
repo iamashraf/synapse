@@ -1,0 +1,56 @@
+# The two demo apps behind the MCP server (CRM, card delivery). Not part of the default stack yet: scripts/stack.sh does
+# not pass this file. The MCP server will be the only other member of the `apps` network.
+name: synapse
+
+x-app: &app
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges]
+  pull_policy: never
+  cpus: 0.5
+  mem_limit: 256m
+  image: localhost/synapse-app:latest
+  networks: [apps]
+
+services:
+  crm:
+    <<: *app
+    command: ["python", "-m", "synapse.crm"]
+    environment:
+      CRM_HOST: 0.0.0.0
+      CRM_PORT: "8820"
+      CRM_DB: /data/crm.db
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"
+    volumes:
+      - crm-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8820/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  delivery:
+    <<: *app
+    command: ["python", "-m", "synapse.delivery"]
+    environment:
+      DELIVERY_HOST: 0.0.0.0
+      DELIVERY_PORT: "8821"
+      DELIVERY_DB: /data/delivery.db
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"
+    volumes:
+      - delivery-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+networks:
+  apps:
+    internal: true
+
+volumes:
+  crm-data:
+  delivery-data:

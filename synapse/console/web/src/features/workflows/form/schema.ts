@@ -7,6 +7,7 @@ export interface Schema {
   readonly required?: readonly string[];
   readonly maxLength?: number; readonly pattern?: string; readonly minimum?: number; readonly maximum?: number;
   readonly minItems?: number; readonly maxItems?: number;
+  readonly default?: unknown;
 }
 export interface Choice { readonly value: string; readonly label?: string; readonly tier?: string; readonly state_changing?: boolean }
 export interface FormSpec {
@@ -37,7 +38,7 @@ export function blank(node: Schema, root: Schema): unknown {
   }
   if (schema.type === 'array') return [];
   if (schema.type === 'string') return schema.enum?.[0] ?? '';
-  if (schema.type === 'boolean') return false;
+  if (schema.type === 'boolean') return node.default === true;
   if (schema.type === 'object') return {};
   return undefined;
 }

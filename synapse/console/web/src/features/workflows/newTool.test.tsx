@@ -17,6 +17,27 @@ beforeEach(() => {
 const puts = () => fixtureControl.calls.filter((c) => c.method === 'PUT' && c.url.endsWith('/draft'));
 
 describe('a new tool', () => {
+  it('shows only the chosen kind, with its own impl, and saves only that section', async () => {
+    const user = userEvent.setup();
+    renderApp('/workflows');
+    await user.click(await screen.findByRole('button', { name: 'New tool' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New tool' }));
+    await user.type(dialog.getByLabelText('Id'), 'hours');
+    await user.click(dialog.getByRole('button', { name: 'Create draft' }));
+    await user.type(await screen.findByLabelText('Title'), 'Hours');
+    expect(screen.queryByRole('group', { name: 'Mcp' })).toBeNull();
+    await user.click(screen.getByRole('combobox', { name: 'Kind of tool' }));
+    await user.click(await screen.findByRole('option', { name: 'mcp' }));
+    expect(screen.getByRole('group', { name: 'Mcp' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'HTTP call' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Impl' }).textContent).toContain('This tool (MCP)');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await screen.findByText('Draft saved.');
+    const body = (puts()[1]?.body as { body: Record<string, unknown> }).body;
+    expect(body).toMatchObject({ backend: 'mcp', impl: 'hours', mcp: { write: true } });
+    expect(body).not.toHaveProperty('http');
+  }, 30000);
+
   it('is created from the form as an http tool and saved with no code', async () => {
     const user = userEvent.setup();
     renderApp('/workflows');

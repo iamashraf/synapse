@@ -120,7 +120,9 @@ class DecisionGuard:
         state["decided"] = False
         peer = state.get("peer")
         relayed = peer == "mcp" and spec is not None and spec.action.startswith("bank.")  # a bank action the MCP server relays
-        PEER_AGENT.set({"agent": peer} if isinstance(peer, str) and (peer.startswith("agent") or relayed) else {})
+        # relayed: the worker's own token and agent claim ride the server's certificate, so the row names the worker as a
+        # direct call would and keeps the relaying certificate apart (`via`); the Decider's subject stays `mcp`
+        PEER_AGENT.set({"agent": "agent", "via": peer} if relayed else {"agent": peer} if isinstance(peer, str) and peer.startswith("agent") else {})
         if spec is not None:
             state["action"], state["route_listeners"] = spec.action, spec.listeners
         if spec is not None and spec.static:

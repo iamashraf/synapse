@@ -12,9 +12,8 @@ from synapse.prompts.registry import gated_models, load_registry
 from synapse.providers.__main__ import main
 from synapse.providers.config import ProvidersConfig, load_config
 from synapse.providers.gating import gate_status
-from synapse.providers.registry import Providers, RoleUnavailable
+from synapse.providers.registry import Providers
 from synapse.providers.roles import role_names_valid
-from synapse.workers import providers_wiring as pw
 
 ROOT = Path(__file__).resolve().parent.parent
 HAIKU = {"kind": "anthropic-login", "model": "claude-haiku-5-5"}

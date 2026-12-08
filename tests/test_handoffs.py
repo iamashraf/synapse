@@ -13,7 +13,7 @@ from synapse.workers.defined_agent import DefinedAgent
 from synapse.guard import quote_untrusted
 from synapse.prompts import system_prompt
 from synapse.workers import agent, lines
-from synapse.workers.base import SynapseAgent, resolve
+from synapse.workers.base import SynapseAgent
 from synapse.workers.common import WITHHELD
 from synapse.workers.confirm import ConfirmedAction
 from seed_agents import FrontDoor

@@ -5,7 +5,7 @@ import pytest
 from registry_fixture import build_fixture_registry, VOICE_PROMPTS
 
 from registry_fixture import FIXTURE_PROMPTS
-from synapse.prompts import PROMPTS_ROOT, load_active, system_prompt
+from synapse.prompts import load_active, system_prompt
 from synapse.prompts.registry import (compose, load_registry, load_version, raw_sha256, read_bytes, read_raw, read_shared,
                                       system_sha256)
 from synapse.prompts.render import frozen_intact, frozen_sections, render

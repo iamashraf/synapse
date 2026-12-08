@@ -21,7 +21,6 @@ from synapse.studio.load_agent import load_agent
 from synapse.demo_secrets import DEMO_DOBS, dob_patterns, scan
 from synapse.workers import lines
 from synapse.workers import verify as verify_mod
-from synapse.workers.base import resolve
 from seed_agents import FrontDoor
 from synapse.workers.verify import (CallerVoiceTask, DateOfBirthTask, VoiceCapture, build_verification,
                                     parse_customer_id, run_verification)

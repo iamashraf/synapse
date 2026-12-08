@@ -15,8 +15,7 @@ from synapse.flow import loader, store
 from synapse.flow.lock import flow_lock, locked
 from synapse.flow.model import FlowDoc
 from synapse.flow.store import FLOWS_ROOT
-from synapse.flow.validate import validate
-from synapse.prompts.registry import PROMPTS_ROOT
+from synapse.flow.validate import validate_structure
 from synapse.versioned import _Strict, no_duplicate_keys, utcnow, write_atomic
 
 LINE_ID = re.compile(r"[a-z][a-z0-9_]{0,23}")
@@ -178,10 +177,10 @@ def list_lines(root: Path = FLOWS_ROOT) -> list[dict]:
              "exposure": v.exposure} for k, v in sorted(_read_entrypoints(root).lines.items())]
 
 
-def resolve_line(line_id: str | None, *, test: bool = False, root: Path = FLOWS_ROOT,
-                 prompts_root: Path = PROMPTS_ROOT) -> Resolved:
-    """The pinned version of a line, read and validated again. `None` is the default line. Unknown, unbound and
-    test-only-without-`test` all raise LineUnavailable with the same message."""
+def resolve_line(line_id: str | None, *, test: bool = False, root: Path = FLOWS_ROOT) -> Resolved:
+    """The pinned version of a line, read and its structure validated again. `None` is the default line. Unknown, unbound
+    and test-only-without-`test` all raise LineUnavailable with the same message. Its agents and tools are checked against
+    the studio's active agents when the call pins them (callstate pin_file_flow)."""
     ep = _read_entrypoints(root)
     name = ep.default if line_id is None else line_id
     line = ep.lines.get(name)
@@ -193,10 +192,9 @@ def resolve_line(line_id: str | None, *, test: bool = False, root: Path = FLOWS_
     if v is None or v.state not in BINDABLE:
         raise store.FlowRegistryError(f"line {name} is pinned to {line.flow}@{line.version}, which cannot be served")
     doc = store._read_checked(root, line.flow, line.version, v)[0]
-    report = validate(doc, prompts_root=prompts_root)
-    if not report.ok:
+    if issues := validate_structure(doc):
         raise store.FlowRegistryError(f"{line.flow}@{line.version} no longer validates: "
-                                      f"{', '.join(sorted({i.code for i in report.issues}))}")
+                                      f"{', '.join(sorted({i.code for i in issues}))}")
     return Resolved(name, line.flow, line.version, loader.sha256(doc), doc)
 
 

@@ -110,10 +110,10 @@ class StepRealiser:
             await self.enter(view, session)
 
     async def _agent(self, view: PositionView, session, first: bool, *, post: bool = True) -> None:
-        from synapse.workers.studio_agent import StudioRefused
+        from synapse.workers.defined_agent import Refused
         try:
             resolve(view.agent)
-        except (StudioRefused, KeyError):
+        except (Refused, KeyError):
             if first:
                 self.first_agent = Holding()
             await self.engine.hold("agent_mismatch")

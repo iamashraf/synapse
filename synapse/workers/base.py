@@ -12,7 +12,9 @@ import json
 import logging
 import os
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
@@ -28,9 +30,9 @@ from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import mask_display, screen
 from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tracing import emit_span
-from synapse.workers import lines, pace
+from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
-from synapse.workers.closing import can_close, enabled as closing_enabled, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye
+from synapse.workers.closing import can_close, enabled as closing_enabled, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, audit_rows, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
@@ -245,32 +247,29 @@ async def step_refused(context: RunContext["CallDeps"]) -> str:
     return STEP_REFUSED
 
 
-def resolve(name: str) -> type["SynapseAgent"]:
-    """The agent class for a registry name, imported from the registry's dotted path."""
+def resolve(name: str) -> Callable[..., "SynapseAgent"]:
+    """The agent constructor for a name: a built-in's class (until its slice moves it to a definition), else the pinned
+    definition's. KeyError for a name that is neither; defined_agent.Refused for a pinned one that failed its checks."""
     if name == specialists.FRONT_DOOR:
         from synapse.workers.front_door import FrontDoor
         return FrontDoor
     if name not in specialists.names():
-        from synapse.workers import studio_agent
-        if (found := studio_agent.lookup(name)) is None:
+        from synapse.workers import defined_agent
+        if (make := defined_agent.maker(name)) is None:
             raise KeyError(name)
-        return found
+        return make
     module, _, cls = specialists.get(name).agent.partition(":")
     return getattr(importlib.import_module(module), cls)
 
 
-def _studio_known(name: str) -> bool:
-    from synapse.workers import studio_agent
-    return studio_agent.known(name)
-
-
 def studio_teams(step: AgentStep | None) -> str:
-    """For a step whose handoff edges name pinned studio agents: the Teams lines their verified records give. Empty for every built-in flow."""
+    """For a step whose handoff edges name pinned agents: the Teams lines their verified records give. Empty for every built-in flow."""
     if step is None:
         return ""
-    from synapse.workers import studio_agent
+    from synapse.workers import defined_agent
+    builtin = specialists.names() | {specialists.FRONT_DOOR}  # a built-in served by its class is in the prompts already, pinned or not
     names = [e.removeprefix("handoff_") for e in step.on if e.startswith("handoff_")]
-    rows = [f"For {studio_agent.menu(n)}, call transfer with {n}." for n in names if studio_agent.known(n)]
+    rows = [f"For {defined_agent.menu(n)}, call transfer with {n}." for n in names if n not in builtin and defined_agent.known(n)]
     return ("\n\n## Teams added by this line\n" + "\n".join(rows)) if rows else ""
 
 
@@ -304,23 +303,37 @@ class SynapseAgent(Agent):
     screen_level: ClassVar[str] = "standard"  # the caller-turn screen; a studio guardrail may raise it to strict
     _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
+    GRANTED: ClassVar[tuple[str, ...]] = ()  # catalogue impl ids
+    _hooks: Mapping[str, list] = MappingProxyType({})  # hook name -> the granted abilities' callables, in grant order
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
                  instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
                  rejoin: bool = False, tier: str | None = None, resumed: bool = False, step: AgentStep | None = None,
-                 humans: bool = False):
+                 humans: bool = False, edge_line: str | None = None):
         """by_handoff: entered by a transfer, so on_enter commits it; `previous` (label, context) is where the session
         returns if that cannot be committed. rejoin: that return; call-state still holds this agent, so no join.
         tier: the caller's verification tier in call-state's record at the handoff.
         resumed: a replacement agent for a call whose agent was lost; chat_ctx holds the note built from the record.
         step: the flow step this agent serves; its tools are the step's list (plus `transfer` for a handoff edge).
-        humans: add the request_human tool (a caller can ask for a person); off by default."""
+        humans: add the request_human tool (a caller can ask for a person); off by default.
+        edge_line: the line id the flow puts on the handoff edge this agent was entered by (BACK_AT_MENU)."""
         humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off
         self._base_instructions = (system_prompt(self.label).text if instructions is None else instructions) + studio_teams(step)
         self._closes = self.closes_calls and closing_enabled()
+        made = [ability.factory(i)(self) for i in self.granted()]
+        self._hooks = {}
+        for m in made:
+            for name, hook in m.hooks.items():
+                self._hooks.setdefault(name, []).append(hook)
+        if len(self._hooks.get("llm_node", ())) > 1:
+            raise ValueError("two abilities give llm_node")
+        fixed = [*([make_request_human_tool()] if humans else []), *([make_end_call_tool()] if self._closes else [])]
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
-                         tools=[*([make_request_human_tool()] if humans else []), *([make_end_call_tool()] if self._closes else [])])
+                         tools=[*fixed, *(m.tool for m in made)])
+        # by name, whether granted or a class method: the tool list is in the model's cached prefix
+        self._tools[len(fixed):] = sorted(self._tools[len(fixed):], key=lambda t: t.id)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
+        self._edge_line = edge_line
         self._cold_prompt = True
         self._humans = humans
         self._resumed = resumed
@@ -333,6 +346,13 @@ class SynapseAgent(Agent):
             self._tools = self._step_tools(step)
             self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
 
+    def granted(self) -> tuple[str, ...]:
+        return self.GRANTED
+
+    def connector_grants(self) -> tuple[str, ...] | None:
+        """The connector tools this agent may be offered; None is any the step lists."""
+        return None
+
     def _step_tools(self, step: AgentStep) -> list:
         keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set()) | ({"end_call"} if self._closes else set())
         return [t for t in self._all_tools if t.id in keep] + [t for t in self._connector_tools if t.id in step.tools] + [step_refused]
@@ -340,8 +360,11 @@ class SynapseAgent(Agent):
     async def _offer_connector_tools(self, call_id: str, turn_ctx: llm.ChatContext | None = None) -> None:
         """Offer the connector tools the registry allows this call now, each turn. The tool list is in the model's cached
         prefix, so the tools change only when the offered names do."""
+        may = self.connector_grants()
+        if may == ():
+            return
         from synapse.workers import connector_tools
-        now = connector_tools.offered(self._connectors, call_id)
+        now = [t for t in connector_tools.offered(self._connectors, call_id) if may is None or t.id in may]
         if [t.id for t in now] == [t.id for t in self._connector_tools]:
             return
         self._connector_tools = now
@@ -370,7 +393,10 @@ class SynapseAgent(Agent):
         return [MaskCheck()]
 
     async def llm_node(self, chat_ctx, tools, model_settings):
-        stream = self._model_stream(chat_ctx, tools, model_settings, self.make_checks())
+        if node := self._hooks.get("llm_node"):
+            stream = node[0](chat_ctx, tools, model_settings)
+        else:
+            stream = self._model_stream(chat_ctx, tools, model_settings, self.make_checks())
         try:
             async for chunk in stream:
                 yield chunk
@@ -478,6 +504,13 @@ class SynapseAgent(Agent):
         return hold_backchannels(Agent.default.stt_node(self, audio, model_settings), talking, held)
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
+        for hook in self._hooks.get("turn_start", ()):
+            hook(new_message)
+        await self._screen_turn(turn_ctx, new_message)  # StopResponse: the turn is dropped, no before_turn
+        for hook in self._hooks.get("before_turn", ()):
+            await hook(turn_ctx, new_message)
+
+    async def _screen_turn(self, turn_ctx, new_message) -> None:
         self._claim = None
         taken = answering = False
         try:
@@ -487,6 +520,7 @@ class SynapseAgent(Agent):
             if getattr(self.session.userdata, "closing", "") == "asked":
                 answering = True
                 self.session.userdata.closing = "answered"
+                self.session.userdata.client.rating_soon(spoken_rating(new_message.text_content or ""))
         except Exception as e:  # any fault here must not cost the turn
             warn_limited("turn hook", e)
         if taken:  # the screen still reads it, so an injection locks the call
@@ -586,7 +620,7 @@ class SynapseAgent(Agent):
 
     async def _facts(self, tier: str) -> str:
         """More text for the instructions after the verification note, built by code from the services' answers."""
-        return ""
+        return "\n\n".join(filter(None, [await hook(tier) for hook in self._hooks.get("facts", ())]))
 
     @staticmethod
     def checking(context: RunContext, source=None):
@@ -633,20 +667,18 @@ class SynapseAgent(Agent):
     async def _after_join(self, deps: CallDeps) -> None:
         pending = self._turn_unanswered()  # read before the transfer line joins the history
         line = self.session.say(lines.transfer_line(self.label))
-        if self.label == specialists.FRONT_DOOR:
-            if pending:
-                await self._tell_verification(llm.ChatContext.empty())
-                self.session.generate_reply(instructions=lines.CONTINUE)
-            else:
-                self.session.say(lines.BACK_AT_MENU)
+        if self._edge_line == "BACK_AT_MENU" and not pending:
+            self.session.say(lines.BACK_AT_MENU)
             return
-        if self._tier is not None and not tiers.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
+        from synapse.workers.defined_agent import entry_tier
+        floor = entry_tier(self.label)
+        if self._tier is not None and not tiers.tier_ok(self._tier, "handoff", floor):
             # the caller may have verified since the tier was read: say the line, then read the record again
             await line
             self._tier = await self._tier_now(deps)
-            if tiers.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
+            if tiers.tier_ok(self._tier, "handoff", floor):
                 await self._tell_verification(llm.ChatContext.empty())
-        if self._tier is not None and not tiers.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
+        if self._tier is not None and not tiers.tier_ok(self._tier, "handoff", floor):
             self.session.say(deps.lines.KEYPAD_ENTRY)
         else:
             await self._tell_verification(llm.ChatContext.empty())
@@ -671,10 +703,14 @@ class SynapseAgent(Agent):
             span.end()
 
     async def on_exit(self) -> None:
+        for hook in self._hooks.get("on_exit", ()):
+            await hook()
         self.end_agent_span()
         await super().on_exit()
 
     async def on_enter(self) -> None:
+        for hook in self._hooks.get("on_enter", ()):
+            await hook()
         # names only (allow-listed keys); no usage here: the model requests below are the priced generations
         self._agent_span = tracer.start_span(f"invoke_agent {self.label}", attributes={
             "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": self.label})
@@ -728,17 +764,19 @@ class SynapseAgent(Agent):
         step = deps.engine.agent_step() if deps.engine is not None else None
         self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, humans=self._humans, **({"step": step} if step else {})))
 
-    async def _no_edge(self, deps: CallDeps, target: str) -> list[str] | None:
+    async def _no_edge(self, deps: CallDeps, target: str) -> tuple[list[str] | None, str | None]:
         """With no flow engine, call-state's own position says whether the step has a handoff edge to `target`. Only an agent step
         that lacks it answers, with the step's handoff names; anything else is None. Advisory, never a gate: call-state refuses
-        every handoff its own step does not list."""
+        every handoff its own step does not list. Second: the line id the step puts on that edge, if any."""
         try:
             pos = await deps.client.get_flow()
         except Exception as e:
             log.warning("call %s: flow position unreadable before a handoff: %s", getattr(deps, "call_id", "?"), type(e).__name__)
-            return None
-        handoffs = (pos.get("body") or {}).get("handoffs", (target,))
-        return list(handoffs) if pos.get("type") == "agent" and target not in handoffs else None
+            return None, None
+        body = pos.get("body") or {}
+        handoffs = body.get("handoffs", (target,))
+        edge = (body.get("lines") or {}).get(f"handoff_{target}") if pos.get("type") == "agent" else None
+        return (list(handoffs) if pos.get("type") == "agent" and target not in handoffs else None), edge
 
     def _verify_hint(self, target: str) -> str:
         """The tool text for a transfer the caller's tier does not allow yet: the way to verify this agent has."""
@@ -751,15 +789,20 @@ class SynapseAgent(Agent):
     async def _verify_before(self, deps: CallDeps, target: str) -> bool:
         """True for the first transfer to a built-in team the caller's tier does not reach yet: the model is told how to verify
         and call-state's hand-off is not asked. A repeat to the same team and an unreadable record go to call-state, which
-        refuses and records it. Built-in teams only; studio agents go to call-state."""
-        if target not in specialists.names() or target in self._verify_told:
+        refuses and records it. The team's floor is the registry's for a built-in, the pin's for a defined agent."""
+        from synapse.workers.defined_agent import entry_tier
+        if target in self._verify_told:
+            return False
+        try:
+            floor = entry_tier(target)
+        except KeyError:  # not a team this call knows: call-state refuses it
             return False
         try:
             tier = (await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT))["tier"]
         except Exception as e:
             log.warning("call %s: could not read the tier before a transfer: %s", deps.call_id, type(e).__name__)
             return False
-        if tiers.tier_ok(tier, "handoff", specialists.entry_tier(target)):
+        if tiers.tier_ok(tier, "handoff", floor):
             return False
         self._verify_told.add(target)
         deps.client.refused_soon("verify_first")
@@ -777,7 +820,8 @@ class SynapseAgent(Agent):
         """
         # a plain string, closed here: an enum with a default is a nullable enum, which strict tool schemas refuse
         why = reason if reason in ROUTE_REASONS else "other" if reason else "none"
-        known = target in specialists.names() | {specialists.FRONT_DOOR} or _studio_known(target)
+        from synapse.workers import defined_agent
+        known = target in specialists.names() | {specialists.FRONT_DOOR} or defined_agent.known(target)
 
         def route(outcome: str, code: str) -> None:
             """One worker audit row per decision; the target only when it is a known agent, never the model's text."""
@@ -797,10 +841,13 @@ class SynapseAgent(Agent):
             context.session.say(lines.TRANSFER_NOT_POSSIBLE)
             raise StopResponse()
         client, line = context.userdata.client, lines.TRANSFER_DID_NOT_HAPPEN
-        if self._step is None and (here := await self._no_edge(context.userdata, target)) is not None:  # after the claim: the await must not let a bank request in first
-            self._claim = None
-            route("refused", "route_no_edge")
-            return no_such_agent(here)
+        edge = self._step.lines.get(f"handoff_{target}") if self._step is not None else None
+        if self._step is None:  # after the claim: the await must not let a bank request in first
+            here, edge = await self._no_edge(context.userdata, target)
+            if here is not None:
+                self._claim = None
+                route("refused", "route_no_edge")
+                return no_such_agent(here)
         if await self._verify_before(context.userdata, target):
             self._claim = None
             route("refused", "route_verify_first")
@@ -837,7 +884,7 @@ class SynapseAgent(Agent):
                     step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
                     route("success", "route_handed")
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
-                                                 tier=record["tier"], humans=self._humans, **({"step": step} if step else {}))
+                                           tier=record["tier"], humans=self._humans, edge_line=edge, **({"step": step} if step else {}))
                 route("error", "route_interrupted")
         except Exception as e:
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)

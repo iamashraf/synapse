@@ -8,7 +8,7 @@ import json
 import yaml
 from livekit.agents import llm
 
-from synapse import specialists
+from synapse.studio.load_agent import load_agent
 from synapse.workers.base import SynapseAgent, assert_strict_schemas, nullable_enums
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.human import make_request_human_tool
@@ -16,11 +16,10 @@ from synapse.workers.human import make_request_human_tool
 
 def all_tools() -> list:
     """Every tool any flow step can offer: each registered agent's own tools, transfer, request_human, and a connector-shaped raw-schema tool."""
-    import importlib
     from livekit.agents import function_tool
     from synapse.workers import base
     out = []
-    classes = [FrontDoor] + [getattr(importlib.import_module(m), c) for m, c in (s.agent.split(":") for s in specialists.SPECIALISTS)]
+    classes = [FrontDoor, load_agent("lost_card"), load_agent("products_loans")]
     for cls in classes:
         out += cls(humans=True)._all_tools
     out.append(base.step_refused)

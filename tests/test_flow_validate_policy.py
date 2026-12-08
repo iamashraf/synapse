@@ -8,23 +8,22 @@ from synapse import specialists
 from synapse.studio import catalogue
 from synapse.flow.catalogue import DEFAULT, Catalogue, Tool
 from synapse.flow.validate import validate, validate_policy, validate_structure
+from seeded import CATALOGUE, without
 
 
 def steps(d):
     return d["steps"]
 
 
-def issues(doc, cat=DEFAULT, **kw):
+def issues(doc, cat=CATALOGUE, **kw):
     return [(i.code, i.step) for i in validate_policy(doc, cat, **kw)]
 
 
 @pytest.fixture
-def money(monkeypatch):
-    """A catalogue with one more runnable, state-changing action, and a policy that lets lost_card run it."""
-    monkeypatch.setattr(specialists, "SPECIALISTS", (replace(
-        specialists.SPECIALISTS[0], actions=specialists.SPECIALISTS[0].actions | {"move_money"}),))
-    return Catalogue(tools=DEFAULT.tools + (Tool("move_money", frozenset({"lost_card"}), frozenset({"move_money"})),),
-                     line_ids=DEFAULT.line_ids, runnable_actions=DEFAULT.runnable_actions | {"move_money"})
+def money():
+    """A catalogue with one more runnable, state-changing action that lost_card may run."""
+    return Catalogue(tools=CATALOGUE.tools + (Tool("move_money", frozenset({"lost_card"}), frozenset({"move_money"})),),
+                     line_ids=CATALOGUE.line_ids, runnable_actions=CATALOGUE.runnable_actions | {"move_money"}, agents=CATALOGUE.agents)
 
 
 def pay_flow(d, *, yes="pay", pay_in=()):
@@ -40,7 +39,7 @@ def pay_flow(d, *, yes="pay", pay_in=()):
 
 
 def test_example_flow_valid():
-    assert validate(mutate()).ok
+    assert validate(mutate(), CATALOGUE).ok
 
 
 def test_unknown_agent():
@@ -48,13 +47,13 @@ def test_unknown_agent():
     assert ("unknown_agent", "front") in got and ("tool_not_for_agent", "front") in got
 
 
-def test_inactive_prompt_refused(tmp_path):
-    got = issues(mutate(), prompts_root=tmp_path)
-    assert {("agent_prompt_inactive", "front"), ("agent_prompt_inactive", "lost_card")} <= set(got)
+def test_an_agent_the_studio_does_not_hold_active_is_refused():
+    got = issues(mutate(), without("lost_card"))
+    assert ("unknown_agent", "lost_card") in got and ("handoff_target_unknown", "front") in got
 
 
 def test_unknown_tool():
-    publish = replace(DEFAULT, connectors=frozenset())
+    publish = replace(CATALOGUE, connectors=frozenset())
     assert ("unknown_tool", "front") in issues(mutate(lambda d: steps(d)["front"]["tools"].append("wire_money")), publish)
 
 
@@ -68,16 +67,6 @@ def test_front_door_cannot_be_granted_request_freeze():
         steps(d)["front"]["on"]["confirm_request_freeze"] = "freeze_confirm"
     got = issues(mutate(f))
     assert ("tool_not_in_policy", "front") in got
-
-
-def test_front_door_policy_check_alone(monkeypatch):
-    cat = Catalogue(tools=(replace(DEFAULT.tool("request_freeze"), agents=frozenset({"front_door", "lost_card"})),
-                           *[t for t in DEFAULT.tools if t.name != "request_freeze"]),
-                    line_ids=DEFAULT.line_ids, runnable_actions=DEFAULT.runnable_actions)
-    def f(d):
-        steps(d)["front"]["tools"].append("request_freeze")
-        steps(d)["front"]["on"]["confirm_request_freeze"] = "freeze_confirm"
-    assert [c for c in issues(mutate(f), cat) if c[1] == "front"] == [("tool_not_in_policy", "front")]
 
 
 def test_state_changing_tool_without_confirm_event():
@@ -223,14 +212,14 @@ def test_validate_runs_structure_first_and_reports_both():
     def f(d):
         steps(d)["front"]["on"].pop("timeout")
         steps(d)["front"]["tools"].append("wire_money")
-    report = validate(mutate(f), replace(DEFAULT, connectors=frozenset()))
+    report = validate(mutate(f), replace(CATALOGUE, connectors=frozenset()))
     codes = [i.code for i in report.issues]
     assert not report.ok and codes.index("event_missing") < codes.index("unknown_tool")
 
 
 def test_validate_matches_its_two_halves():
     doc = mutate(lambda d: steps(d)["front"]["tools"].append("wire_money"))
-    assert list(validate(doc).issues) == validate_structure(doc) + validate_policy(doc)
+    assert list(validate(doc, CATALOGUE).issues) == validate_structure(doc) + validate_policy(doc, CATALOGUE)
 
 
 def test_every_action_outside_state_changing_is_read_only():

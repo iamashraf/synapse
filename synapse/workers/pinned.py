@@ -1,0 +1,130 @@
+"""Agents pinned on the call, as the worker verified them. No LiveKit import: call-state reads menus and tiers through
+synapse.workers.lines.
+
+The worker builds an agent only from the pinned record, delivered with the flow view. It never runs code from the bundle:
+the definition and tool bodies are re-parsed with the worker's own models, the catalogue, floor and pack hashes must equal
+the worker's, the composer must give the pinned prompt sha256, and every granted tool must be a catalogue impl, whose
+factory the worker holds. Anything else refuses the agent."""
+import logging
+from dataclasses import dataclass
+
+from synapse import specialists
+from synapse.guard.floor import FLOOR_SHA256, Profile
+from synapse.studio.blocks.guardrail import GuardrailDef, to_profile, validate_guardrail
+from synapse.studio import catalogue
+from synapse.studio.blocks.agent import AgentDef
+from synapse.studio.blocks.tool import ToolDef
+from synapse.studio.catalogue import CATALOGUE_SHA
+from synapse.studio.compose import compose_studio
+from synapse.studio.packs import PACKS_SHA256
+
+log = logging.getLogger(__name__)
+
+
+class Refused(Exception):
+    """code: stale_image, body_invalid, factory_missing, compose_failed, hash_mismatch."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Pinned:
+    """What the worker takes from a verified record."""
+    name: str
+    text: str  # the composed system prompt
+    grants: tuple[str, ...]  # catalogue impl ids, sorted
+    tags: tuple[str, ...]
+    menu: str
+    entry_tier: str  # call-state's, computed at pin time
+    connectors: tuple[str, ...] = ()  # connector tool names it may be offered
+    guard: Profile | None = None  # the pinned guardrail; None adds nothing to the base checks
+
+
+def build(name: str, rec: dict) -> Pinned:
+    """The verified agent for one pinned record; Refused with the first failing check."""
+    if (rec.get("catalogue_sha256"), rec.get("floor_sha256"), rec.get("packs_sha256")) != (CATALOGUE_SHA, FLOOR_SHA256, PACKS_SHA256):
+        raise Refused("stale_image")
+    try:
+        a = AgentDef.model_validate(rec["definition"])
+        tools = {g: ToolDef.model_validate(b) for g, b in rec["tools"].items()}
+        entry = rec["entry_tier"]
+        guard = GuardrailDef.model_validate(rec["guardrail"]) if rec.get("guardrail") is not None else None
+    except (KeyError, TypeError, ValueError):
+        raise Refused("body_invalid") from None
+    if a.name != name or set(tools) != set(a.grants):
+        raise Refused("body_invalid")
+    if (guard.name if guard else None) != a.guardrail or (guard and validate_guardrail(guard)):
+        raise Refused("body_invalid")
+    if any(catalogue.get(td.impl) is None for td in tools.values()):
+        raise Refused("factory_missing")
+    try:
+        composed = compose_studio(a, tools)
+    except (ValueError, KeyError):
+        raise Refused("compose_failed") from None
+    if composed.system_sha256 != rec.get("system_sha256"):
+        raise Refused("hash_mismatch")
+    return Pinned(name=name, text=composed.text, grants=tuple(sorted({td.impl for td in tools.values()})),
+                  tags=tuple(a.knowledge_tags), menu=a.routing.menu if a.routing else a.title, entry_tier=entry,
+                  connectors=tuple(a.connectors), guard=to_profile(guard) if guard else None)
+
+
+# One job per process: the registry holds only this call's pinned agents.
+_built: dict[str, tuple[str, Pinned | Refused]] = {}
+
+
+def register(pinned: dict) -> None:
+    """Called with every flow view; each (name, pinned sha256) is verified once. A refusal is kept, and logged once."""
+    for name, rec in (pinned or {}).items():
+        sha = rec.get("sha256") if isinstance(rec, dict) else None
+        if name in _built and _built[name][0] == sha:
+            continue
+        try:
+            _built[name] = (sha, build(name, rec))
+        except Refused as e:
+            log.warning("agent %s refused: %s", name, e.code)
+            _built[name] = (sha, e)
+
+
+def lookup(name: str) -> Pinned | None:
+    """The verified agent, None when the name is not pinned; raises Refused for a refused one."""
+    found = _built.get(name)
+    if found is None:
+        return None
+    if isinstance(found[1], Refused):
+        raise found[1]
+    return found[1]
+
+
+def known(name: str) -> bool:
+    """A pinned agent that verified: a transfer may name it."""
+    found = _built.get(name)
+    return found is not None and not isinstance(found[1], Refused)
+
+
+def _verified(name: str) -> Pinned:
+    found = _built.get(name)
+    if found is None or isinstance(found[1], Refused):
+        raise KeyError(name)
+    return found[1]
+
+
+def entry_tier(name: str) -> str:
+    """The tier a handoff to `name` needs: a built-in's from the registry until its slice moves it here, else the pin's,
+    which call-state computed. KeyError for a name that is neither."""
+    if name == specialists.FRONT_DOOR:
+        return "unverified"
+    if name in specialists.names():
+        return specialists.entry_tier(name)
+    return _verified(name).entry_tier
+
+
+def menu(name: str) -> str:
+    """What the caller hears the team is for: a built-in's registry menu, else the pinned routing menu or title, else the name."""
+    if name in specialists.names():
+        return specialists.get(name).menu
+    try:
+        return _verified(name).menu
+    except KeyError:
+        return name

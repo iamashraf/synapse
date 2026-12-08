@@ -1,0 +1,29 @@
+"""A tool and the agent hooks it needs. The catalogue names each impl's factory; a factory binds both to one host agent."""
+import importlib
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from livekit.agents.llm import FunctionTool
+
+from synapse.studio import catalogue
+
+HOOKS = frozenset({"facts", "turn_start", "before_turn", "llm_node", "on_enter", "on_exit"})
+
+
+@dataclass(frozen=True)
+class Made:
+    tool: FunctionTool
+    hooks: Mapping[str, Callable] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if bad := set(self.hooks) - HOOKS:
+            raise ValueError(f"unknown hook: {sorted(bad)}")
+
+
+def factory(impl_id: str) -> Callable[[Any], Made]:
+    """The factory the catalogue names for an impl; KeyError for an unknown id."""
+    if (impl := catalogue.get(impl_id)) is None:
+        raise KeyError(impl_id)
+    module, _, name = impl.factory.partition(":")
+    return getattr(importlib.import_module(module), name)

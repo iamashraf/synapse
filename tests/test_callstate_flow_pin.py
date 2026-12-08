@@ -10,6 +10,7 @@ from flow_registry_fixtures import ACTOR, CHANNEL, add, clock, publish, roots
 from synapse.callstate.app import create_app
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.flow import lines, loader, store
+from seeded import CATALOGUE
 
 ORIGIN = "http://127.0.0.1:8800"
 OTHER = EXAMPLE.replace("flow: lost_card_line", "flow: other_line").replace("entry_line: GREETING", "entry_line: BACK_AT_MENU")
@@ -35,9 +36,8 @@ def fl(tmp_path):
     add(root, prompts)
     publish(root, prompts, "v001")
     bind(root, "main", "lost_card_line", "v001")
-    store.add_candidate("other_line", OTHER, fmt="yaml", actor=ACTOR, channel=CHANNEL, now=clock, root=root, prompts_root=prompts)
-    store.publish("other_line", "v001", actor=ACTOR, channel=CHANNEL, approval=None, reason="ready", now=clock, root=root,
-                  prompts_root=prompts)
+    store.add_candidate("other_line", OTHER, fmt="yaml", actor=ACTOR, channel=CHANNEL, now=clock, root=root, cat=CATALOGUE)
+    store.publish("other_line", "v001", actor=ACTOR, channel=CHANNEL, approval=None, reason="ready", now=clock, root=root, cat=CATALOGUE)
     bind(root, "other", "other_line", "v001")
     return root, prompts, tmp_path
 
@@ -149,7 +149,7 @@ def test_pinned_flow_survives_publish_rebind_and_rollback(fl):
     add(root, prompts, EXAMPLE.replace("Front door, then the lost-card team.", "Front door (v2)."))
     publish(root, prompts, "v002")
     lines.rebind("lost_card_line", "v001", "v002", actor=ACTOR, channel=CHANNEL, reason="go", now=clock, root=root)
-    store.rollback("lost_card_line", "back", actor=ACTOR, channel=CHANNEL, now=clock, root=root, prompts_root=prompts)
+    store.rollback("lost_card_line", "back", actor=ACTOR, channel=CHANNEL, now=clock, root=root, cat=CATALOGUE)
     c.post("/calls")  # a new call reloads the snapshot
     assert json.dumps(pinned(app, call), sort_keys=True) == before
 

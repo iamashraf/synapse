@@ -113,17 +113,14 @@ def test_a_studio_agent_gets_no_connector_tool_even_on_a_step_that_lists_it(tmp_
     # the design needs both the step and the agent to grant it; studio agents have no connector grant yet, so none
     from livekit.agents.llm import function_tool
     from test_connector_tools import _lost_step
-    from synapse.workers import studio_agent as sa
+    from synapse.workers import defined_agent as da
 
     async def run(raw_arguments: dict) -> str:
         return ""
     fake = function_tool(run, raw_schema={"name": TOOL, "description": "x", "parameters": {"type": "object", "properties": {}}})
     monkeypatch.setattr(connector_tools, "offered", lambda rt, call_id: [fake])
 
-    class Agent(sa.StudioAgent):
-        label = "studio_x"
-        studio_tools = frozenset({"list_cards"})
-    agent = Agent(step=_lost_step(TOOL))
+    agent = da.DefinedAgent(da.Pinned("studio_x", "x", ("list_cards",), (), "x", "strong_verified"), step=_lost_step(TOOL))
     asyncio.run(agent._offer_connector_tools("c1"))
     assert TOOL not in {t.id for t in agent.tools}
 

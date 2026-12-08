@@ -74,6 +74,7 @@ from . import customer_refs as refs
 from . import flowstate, pgconn
 from .flowsnap import Flows
 from .narrowing import narrow_pinned
+from .studiopin import PinError
 from .studiosnap import StudioSnapshot
 from synapse.policy.agent_view import BUILTIN as BUILTIN_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
@@ -100,6 +101,7 @@ from synapse.flow.lines import UNAVAILABLE, LineUnavailable
 from synapse.flow.machine import Refused
 from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
 from synapse.flow.store import FLOWS_ROOT
+from synapse.flow.validate import validate
 from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
 from synapse.specialists import FRONT_DOOR, get, names as specialist_names
@@ -712,10 +714,75 @@ def call_facts(call: dict, studio: "StudioSnapshot | None" = None) -> CallFacts:
                      calls_by_action=call.get("tool_calls") or {})
 
 
+def pin_file_flow(resolved, studio: "StudioSnapshot | None"):
+    """A flows/ line's agents, pinned from the bundle (file_flow_pins)."""
+    return replace(resolved, agents=file_flow_pins(resolved.doc, studio) or None)
+
+
+def file_flow_pins(doc, studio: "StudioSnapshot | None") -> dict:
+    """A flows/ document's agents, pinned from the bundle as a studio flow's locks pin them: each agent the bundle holds
+    active, after the document is checked against the bundle's agents. A built-in it lacks is still served by its class
+    (until its definition replaces it); any other agent it lacks makes the flow unable to run, and that fault goes to a
+    person (LineUnavailable)."""
+    names = {s.agent for s in doc.steps.values() if s.type == "agent"}
+    cat = studio.flow_catalogue() if studio is not None else None
+    if cat is not None and not validate(doc, cat).ok:  # what its agents may do, as the bundle defines them now
+        raise LineUnavailable("flow does not validate")
+    try:
+        pins = studio.pin_named(names) if studio is not None else {}
+    except (PinError, KeyError, ValueError) as e:  # an agent the bundle cannot pin: the line cannot run
+        raise LineUnavailable("agent not pinned") from e
+    if names - pins.keys() - specialist_names() - {FRONT_DOOR}:
+        raise LineUnavailable("agent not pinned")
+    return pins
+
+
+def hop_target(flow: str, studio: "StudioSnapshot | None", flows: Flows):
+    """A call step's target, (version, sha256, doc, pin), in flow.store.call_targets' order: the studio's active flow with
+    its own pin, then flows/, whose agents are pinned from the bundle as a flows/ line's are at start. None: the handoff
+    cannot start (the step's error edge)."""
+    found = getattr(studio, "call_target", lambda f: None)(flow)
+    if found is not None:
+        return found[1]
+    if not (active := flows.active(flow)):
+        return None
+    try:
+        pins = file_flow_pins(active[2], studio)
+    except LineUnavailable:
+        return None
+    return (*active, {"agents": pins} if pins else None)
+
+
+def pinned_agents(call: dict) -> dict:
+    return ((call.get("flow") or {}).get("studio") or {}).get("agents") or {}
+
+
+def agent_ref(call: dict, name: str) -> str | None:
+    """The audit ref of an agent call-state knows (built-in or pinned on this call). Any other name is model input: no ref."""
+    return f"agent:{name}" if name in specialist_names() | {FRONT_DOOR} | pinned_agents(call).keys() else None
+
+
+def intent_of(call: dict, name: str) -> str:
+    """What the call is now about: the agent's menu."""
+    if name == FRONT_DOOR:
+        return ""
+    if name in specialist_names():
+        return get(name).menu
+    d = (pinned_agents(call).get(name) or {}).get("definition") or {}
+    return (d.get("routing") or {}).get("menu") or d.get("title") or name
+
+
+def defined_pin(call: dict, name: str) -> dict:
+    """The audit's prompt fields for an agent pinned from the studio; empty when the call pinned none of that name."""
+    p = pinned_agents(call).get(name)
+    return {} if p is None else {"prompt_id": name, "prompt_version": p["version"], "prompt": f"{name}/{p['version']}",
+                                 "prompt_sha256": p["sha256"], "system_sha256": p["system_sha256"]}
+
+
 def agent_view(call: dict, studio: "StudioSnapshot | None") -> AgentView | None:
     """The call's pinned studio agents for the policy; None (built-ins only) for a call that pinned none. The kill switch
     and a disabled agent version apply at the next request (studiokill), read from the live snapshot."""
-    pinned = ((call.get("flow") or {}).get("studio") or {}).get("agents") or {}
+    pinned = pinned_agents(call)
     if not pinned:
         return None
     if studio is not None:
@@ -1197,7 +1264,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["agent"] = who
             if (acting := getattr(call.get("record"), "active", None)) and isinstance(acting, str):  # the specialist active now; `agent` stays the certificate's name
                 row["acting_agent"] = acting
-                row.update(prompt_pin(acting, Path(prompts_root or PROMPTS_ROOT)) or {})  # prompt id/version + hashes, never text
+                row.update(prompt_pin(acting, Path(prompts_root or PROMPTS_ROOT)) or defined_pin(call, acting))  # prompt id/version + hashes, never text
                 if (fl := call.get("flow")) and fl.get("name"):
                     row["flow_version"] = f"{fl['name']}@{fl['version']}"
         if rules:  # the guard's closed rule ids that fired (never the caller's text)
@@ -1316,8 +1383,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return
             store_row("loaded", head)
 
-    flows = Flows(Path(flows_root or os.environ.get("FLOWS_ROOT") or FLOWS_ROOT), Path(prompts_root or PROMPTS_ROOT),
-                  flow_store_audit)
+    flows = Flows(Path(flows_root or os.environ.get("FLOWS_ROOT") or FLOWS_ROOT), flow_store_audit)
     allow_test_lines = os.environ.get("CALL_ALLOW_TEST_LINES") == "1"
     app.state.flows = flows  # exposed for tests
 
@@ -1352,12 +1418,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             log.error("flow graph not compiled at boot: %s", refused.reason)
 
     def graph_host(call_id):
-        def hop_target(flow):  # flow.store.call_targets' order: the studio's active flow, then flows/ (no studio pin)
-            found = getattr(studio, "call_target", lambda f: None)(flow)
-            if found is not None:
-                return found[1]
-            return (*active, None) if (active := flows.active(flow)) else None
-        return graphexec.Host(call_id, graphexec.PgBinder(store.conn), graphs, hop_target,
+        return graphexec.Host(call_id, graphexec.PgBinder(store.conn), graphs, lambda flow: hop_target(flow, studio, flows),
                               lambda agent: prompt_pin(agent, Path(prompts_root or PROMPTS_ROOT)))
 
     def hosting(call_id):
@@ -2129,6 +2190,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # start fault stored, so every dispatch tells the worker to hold the caller and hand over (start_fault_handoff)
         fault = False
         try:
+            if resolved.source == "shell":  # a flows/ line pins its agents from the bundle too: one pin path
+                resolved = pin_file_flow(resolved, studio)
             flow = flowstate.new(resolved, clock(), time.time())
             if not flowstate.verified(flow):  # the pin is checked again, whatever the snapshot says
                 raise LineUnavailable("flow does not validate")
@@ -2144,7 +2207,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "keypad_token": keypad_token, "worker_token": None,
                 "keypad_hash": hashlib.sha256(keypad_token.encode()).hexdigest(),
                 "worker_hash": hashlib.sha256(secrets.token_bytes(24)).hexdigest(),
-                "record": CallMemory(), "pending": None, "pending_handoff": None, "pending_at": 0.0,
+                "record": CallMemory(active=flowstate.start_agent(flow)), "pending": None, "pending_handoff": None, "pending_at": 0.0,
                 "handles": {},  # "card-1" -> bank card id, this call only
                 "flow": flow,  # pinned for the life of the call: a later publish, rebind or rollback never reaches it
                 "dispatches": 1, "voice_attempts": 0, "agent_seen": False, "caller_seen": False, "caller_joined": False,
@@ -3003,7 +3066,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         subject = worker_subject(request, call_id, authorization, "call.handoff")
         customer = get_call(call_id)["customer_id"]
         # the slug of a known agent only: the body is model input and never goes into a row
-        ref = f"agent:{body.to}" if body.to in specialist_names() | {FRONT_DOOR} else None
+        ref = agent_ref(get_call(call_id), body.to)
         with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, escalate_after(call_id) as fire, \
                 mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
             check_caller(call, x_caller_sid, chat_ok=True)
@@ -3041,7 +3104,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         subject = worker_subject(request, call_id, authorization, "call.joined")
         customer = get_call(call_id)["customer_id"]
         # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
-        ref = f"agent:{body.agent}" if body.agent in specialist_names() | {FRONT_DOOR} else None
+        ref = agent_ref(get_call(call_id), body.agent)
         with recorded(request, subject, "call.joined", call_id, customer, ref) as armed, mutate(call_id) as call:
             check_caller(call, x_caller_sid, chat_ok=True)
             flow_expire(call)
@@ -3062,7 +3125,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             flow_move(call, f"handoff_{body.agent}", refuse_join)  # the position moves with the active agent
             rec = call["record"]
             rec.active, call["pending_handoff"] = body.agent, None
-            rec.intent = "" if body.agent == FRONT_DOOR else get(body.agent).menu if body.agent in specialist_names() else body.agent  # a studio agent: its name
+            rec.intent = intent_of(call, body.agent)
             call["pending"], rec.pending = None, []  # a freeze the previous agent asked for does not follow the call
             audit(call, "joined", "allowed", body.agent)
             return {**rec.model_dump(), "flow": flow_view(call)} if flow else rec.model_dump()

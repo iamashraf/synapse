@@ -11,7 +11,7 @@ from synapse.workers import agent as agent_mod, base, lines
 from synapse.workers.base import CallDeps, resolve
 from synapse.workers.common import CallStateClient
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 from synapse import specialists
 
 pytestmark = pytest.mark.anyio

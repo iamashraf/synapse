@@ -12,7 +12,7 @@ from synapse.studio.conditions import REASON_CODES  # noqa: F401
 F = frozenset
 STAFF, INTERNAL = F({"staff-gateway"}), F({"internal"})
 A, D, S, U = "admin", "studio_designer", "supervisor", "auditor"
-READERS = F({A, D, S, U, "operator", "engineer"})
+READERS = F({A, D, S, U, "superuser", "operator", "engineer"})
 
 
 def _staff(id_: str, actions: set[str], roles: set[str], *conditions: str) -> Rule:

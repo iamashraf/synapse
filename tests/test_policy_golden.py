@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+import seeded
 from synapse.callmemory import CallMemory
 from synapse.policy import calls, conditions  # noqa: F401  (conditions registers CONDITIONS)
 from synapse.policy.engine import CONDITIONS, authorize
@@ -23,7 +24,8 @@ PENDINGS = {"none": None, "other_unconfirmed": ("CARD-1001-B", None), "unconfirm
 def run_condition(fn: str, i: dict):
     """The new code's answer for one function row: the moved function, or the condition that wraps it."""
     if fn == "handoff_refusal":
-        return calls.handoff_refusal({"state": i["state"]}, CallMemory(active=i["active"], hops=i["hops"], tier=i.get("tier", "strong_verified")), i["to"], 6)
+        return calls.handoff_refusal({"state": i["state"]}, CallMemory(active=i["active"], hops=i["hops"], tier=i.get("tier", "strong_verified")), i["to"], 6,
+                                      seeded.lost_card_view())
     if fn == "pending_refusal":
         return calls.pending_refusal({"pending_handoff": i["pending_handoff"]}, i["to"])
     if fn == "joined_refusal":

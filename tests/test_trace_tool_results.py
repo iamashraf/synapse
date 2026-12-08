@@ -12,7 +12,7 @@ from session_harness import harness
 from test_trace_masking import CardsWithNumber, cards_out, exported_text, provider  # noqa: F401 (provider is a fixture)
 
 from synapse.tracing import WITHHELD, MaskingExporter
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 OUT = "lk.pii.function_tool.output"
 RESULT = "gen_ai.tool.call.result"

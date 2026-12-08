@@ -29,7 +29,7 @@ def record(h) -> dict:
     return {
         "said": said, "tool_calls": fns, "tool_outputs": outs,
         "tools_offered": sorted({tuple(t) for t in h.fake.tools}),
-        "events": events(h), "step": flow_now(h)["step"], "engine_step": h.engine.view.step, "agent": type(h.session.current_agent).__name__,
+        "events": events(h), "step": flow_now(h)["step"], "engine_step": h.engine.view.step, "agent": h.session.current_agent.label,
         "spoken": spoken,
         "audit": [(r["action"], r["outcome"]) for r in h.audit() if "action" in r],
     }
@@ -120,7 +120,7 @@ def test_the_two_engines_leave_the_same_record(name, run_on):
 def test_the_scenarios_are_not_empty(run_on):
     """Guard against a vacuous pass: each scenario moved something."""
     r = {n: run_on(n, "direct") for n in SCENARIOS}
-    assert r["handoff"]["agent"] == "LostCard" and ("transfer" in [n for n, _ in r["handoff"]["tool_calls"]])
-    assert r["hand_back_resume"]["agent"] == "FrontDoor" and r["hand_back_resume"]["step"] == "front"
-    assert r["error_path"]["agent"] == "LostCard" and "ok" not in r["error_path"]["events"]
+    assert r["handoff"]["agent"] == "lost_card" and ("transfer" in [n for n, _ in r["handoff"]["tool_calls"]])
+    assert r["hand_back_resume"]["agent"] == "front_door" and r["hand_back_resume"]["step"] == "front"
+    assert r["error_path"]["agent"] == "lost_card" and "ok" not in r["error_path"]["events"]
     assert r["confirm_no"]["events"][-1] == "no" and r["cut_off_reply"]["spoken"][-1] == (True, True)

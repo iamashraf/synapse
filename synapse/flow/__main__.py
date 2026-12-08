@@ -1,17 +1,20 @@
 """The flow shell command: python -m synapse.flow <command>. Publishing is a shell action with a single signer (the OS
 user, channel `shell`). Exit codes: 0 done, 1 refused or failed (the reason is on stderr), 2 bad usage.
 
-A reason is one argument and is never passed through a shell."""
+A flow is checked against the studio's active agents, read from the studio store named by STUDIO_DB (as the seed command
+reads it). A reason is one argument and is never passed through a shell."""
 import argparse
 import getpass
+import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from synapse.flow import lines, simulate, store
+from synapse.flow.catalogue import Catalogue
 from synapse.flow.connectors import ConnectorExportError, publish_catalogue
 from synapse.flow.loader import FlowFormatError, load_file
 from synapse.flow.validate import validate
-from synapse.prompts.registry import PROMPTS_ROOT
 
 CHANNEL = "shell"
 
@@ -50,37 +53,52 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: list[str] | None = None, *, root: Path = store.FLOWS_ROOT, prompts_root: Path = PROMPTS_ROOT) -> int:
+def studio_catalogue(env=os.environ) -> Catalogue:
+    """The studio's flow catalogue: its active agents and what each grants. A missing store is refused, never empty."""
+    path = env.get("STUDIO_DB")
+    if not path or not Path(path).is_file():
+        raise ValueError("STUDIO_DB must name the studio store: a flow is checked against the studio's active agents")
+    from synapse.studio import bundle
+    from synapse.studio.store import Store
+    s = Store(Path(path))
+    try:
+        return bundle.store_activeset(s).to_flow_catalogue()
+    finally:
+        s.close()
+
+
+def main(argv: list[str] | None = None, *, root: Path = store.FLOWS_ROOT, cat: Catalogue | None = None) -> int:
+    """`cat` replaces the studio store (tests)."""
     args = _parser().parse_args(argv)
     who = {"actor": getpass.getuser(), "channel": CHANNEL}
     try:
-        return _run(args, who, root, prompts_root)
+        return _run(args, who, root, (lambda: cat) if cat is not None else studio_catalogue)
     except (ValueError, OSError, FlowFormatError, ConnectorExportError) as e:  # PublishRefused, FlowRegistryError, AuditChainError, bad names
         print(f"refused: {e}", file=sys.stderr)
         return 1
 
 
-def _run(args: argparse.Namespace, who: dict, root: Path, prompts_root: Path) -> int:
+def _run(args: argparse.Namespace, who: dict, root: Path, studio: Callable[[], Catalogue]) -> int:
     cmd = args.command
     if cmd == "validate":
         doc, _ = load_file(args.file)
-        cat = publish_catalogue(required=False)  # publish mode when TOOLS_EXPORT is set, else load mode with a warning
-        issues = [*validate(doc, cat, prompts_root=prompts_root).issues, *simulate.walk(doc, cat).issues]
+        cat = publish_catalogue(studio(), required=False)  # publish mode when TOOLS_EXPORT is set, else load mode with a warning
+        issues = [*validate(doc, cat).issues, *simulate.walk(doc, cat).issues]
         for i in issues:
             print(f"{i.code}\t{i.step or '-'}\t{i.message}")
         return 1 if issues else 0
     if cmd == "add":
         text = args.file.read_text(encoding="utf-8")
         fmt = "json" if args.file.suffix == ".json" else "yaml"
-        change = store.add_candidate(args.flow, text, fmt=fmt, root=root, prompts_root=prompts_root, **who)
+        change = store.add_candidate(args.flow, text, fmt=fmt, cat=studio(), root=root, **who)
         print(change.message)
     elif cmd == "publish":
-        print(store.publish(args.flow, args.version, approval=None, reason=args.reason, root=root,
-                            prompts_root=prompts_root, **who).message)
+        print(store.publish(args.flow, args.version, approval=None, reason=args.reason, cat=studio(), root=root,
+                            **who).message)
     elif cmd == "reject":
         print(store.reject(args.flow, args.version, args.reason, root=root, **who).message)
     elif cmd == "rollback":
-        print(store.rollback(args.flow, args.reason, root=root, prompts_root=prompts_root, **who).message)
+        print(store.rollback(args.flow, args.reason, cat=studio(), root=root, **who).message)
     elif cmd == "bind":
         flow, version = args.target
         lines.bind(args.line, flow, version, number=args.number, label=args.label or args.line,

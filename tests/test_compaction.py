@@ -372,10 +372,10 @@ def test_an_error_under_the_budget_keeps_the_trouble_line(tmp_path, monkeypatch)
 def test_general_help_with_passages_on_every_turn_stays_bounded(tmp_path, monkeypatch):
     """Knowledge passages count as history (they cost the same); a passage message is never taken for a caller turn."""
     from test_knowledge_agents import SWIFT, FakeKnowledge, kharness
-    from synapse.workers.knowledge import GeneralHelp
+    from synapse.studio.load_agent import load_agent
     asks = [f"How much is a SWIFT payment for transfer number {n}" for n in range(30)]
     model = SizedLLM([say(q, "A SWIFT payment costs £15 [1].") for q in asks])
-    h = wire(kharness(tmp_path, start=GeneralHelp, active="general_help", knowledge=FakeKnowledge(default=SWIFT), llm=model),
+    h = wire(kharness(tmp_path, start=load_agent("general_help"), active="general_help", knowledge=FakeKnowledge(default=SWIFT), llm=model),
              monkeypatch)
     for q in asks:
         talk(h, q)

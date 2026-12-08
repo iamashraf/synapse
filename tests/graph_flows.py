@@ -5,6 +5,7 @@ from pathlib import Path
 
 from flow_registry_fixtures import ACTOR, CHANNEL, clock
 from synapse.flow import lines, store
+from seeded import CATALOGUE
 
 GRAPH_LINE = """\
 schema: 2
@@ -90,8 +91,8 @@ def graph_flows(tmp: Path) -> Path:
     os.environ["FLOW_EXEC"] = "graph"
     try:
         for flow, text in (("graph_target", GRAPH_TARGET), ("graph_line", GRAPH_LINE)):
-            store.add_candidate(flow, text, fmt="yaml", actor=ACTOR, channel=CHANNEL, now=clock, root=root)
-            store.publish(flow, "v001", actor=ACTOR, channel=CHANNEL, approval=None, reason="ready", now=clock, root=root)
+            store.add_candidate(flow, text, fmt="yaml", actor=ACTOR, channel=CHANNEL, now=clock, root=root, cat=CATALOGUE)
+            store.publish(flow, "v001", actor=ACTOR, channel=CHANNEL, approval=None, reason="ready", now=clock, root=root, cat=CATALOGUE)
     finally:
         if before is None:
             os.environ.pop("FLOW_EXEC", None)

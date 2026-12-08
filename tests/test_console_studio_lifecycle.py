@@ -24,6 +24,7 @@ from synapse.studio.store import KINDS, Store
 from test_studio_api_foundation import Chain, Peer
 from test_studio_api_lifecycle import GUARD
 from registry_fixture import _tightened_risk_table  # noqa: F401 (autouse fixture)
+from seeded import activeset as seeded_activeset
 
 
 SHA = hashlib.sha256(b"v001").hexdigest()
@@ -56,7 +57,7 @@ ROUTES = [
     ("GET", f"{A}/kill-switch", None, "studio.read"),
     ("PUT", f"{A}/kill-switch", {"on": True, "reason_code": "incident"}, "studio.promote"),
 ]
-HOLDERS = {"studio.read": {"admin", "supervisor", "flow_designer"}, "studio.build": {"admin", "flow_designer"},
+HOLDERS = {"studio.read": {"admin", "supervisor", "flow_designer", "superuser"}, "studio.build": {"admin", "flow_designer"},
            "studio.promote": {"admin", "flow_designer"}, "studio.disable": {"admin", "supervisor", "flow_designer"}}
 USERS = {"alice": "admin", "sam": "supervisor", "ann": "agent", "sue": "superuser", "dee": "flow_designer"}
 STACKED = ("supervisor", "flow_designer")
@@ -131,13 +132,13 @@ def test_each_role_holds_the_studio_actions_the_owner_decided():
     from synapse.console.routes_table import ROLE_PERMISSIONS as P
     held = {role: {a for a in P[role] if a.startswith("studio.") and a != "studio.chat"} for role in P}
     assert held == {"admin": {"studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup"},
-                    "supervisor": {"studio.read", "studio.disable", "studio.stepup"}, "agent": set(), "superuser": set(),
+                    "supervisor": {"studio.read", "studio.disable", "studio.stepup"}, "agent": set(), "superuser": {"studio.read"},
                     "flow_designer": {"studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup"}}
 
 
 def test_workflows_is_in_the_nav_of_who_may_read_the_studio():
     from synapse.console.authz import nav
-    for roles, shown in ((["admin"], True), (["supervisor"], True), (["agent"], False), (["superuser"], False),
+    for roles, shown in ((["admin"], True), (["supervisor"], True), (["agent"], False), (["superuser"], True),
                          (["flow_designer"], True)):
         got = [n for n in nav(roles) if n["id"] == "workflows"]
         assert bool(got) == shown, roles
@@ -480,7 +481,7 @@ def test_no_grant_table_row_holds_a_session_id_or_a_password(env, alice):
 
 
 
-def real_studio(tmp_path, activeset=builtin_activeset):
+def real_studio(tmp_path, activeset=seeded_activeset):
     """The console in front of the real studio app (GatewayStaff behind the peer layer), one clock for both."""
     clock = Clock()
     clock.t = 1_764_324_000.0

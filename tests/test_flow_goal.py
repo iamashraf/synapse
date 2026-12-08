@@ -10,6 +10,7 @@ from flow_fixtures import mutate
 from synapse.flow.graphview import graph_view
 from synapse.flow.loader import FlowFormatError, sha256
 from synapse.flow.validate import validate_policy
+from seeded import CATALOGUE
 
 ROOT = Path(__file__).resolve().parent.parent
 ENV = {**os.environ, "PYTHONPATH": "."}
@@ -22,7 +23,7 @@ def with_goal(goal: str, step: str = "front"):
 
 
 def goal_issues(doc) -> list[tuple[str, str]]:
-    return [(i.code, i.step) for i in validate_policy(doc) if i.code.startswith("goal_")]
+    return [(i.code, i.step) for i in validate_policy(doc, CATALOGUE) if i.code.startswith("goal_")]
 
 
 def test_empty_goal_keeps_sha():
@@ -70,8 +71,7 @@ def test_a_handoff_edge_grants_transfer_in_the_goal():
 
 def test_a_connector_tool_name_is_matched_as_an_identifier_never_as_a_plain_word():
     from dataclasses import replace
-    from synapse.flow.catalogue import DEFAULT
-    cat = replace(DEFAULT, connectors=frozenset({"help", "branch_hours"}))
+    cat = replace(CATALOGUE, connectors=frozenset({"help", "branch_hours"}))
 
     def issues(goal):
         return [(i.code, i.step) for i in validate_policy(with_goal(goal), cat) if i.code.startswith("goal_")]
@@ -84,12 +84,13 @@ def test_goal_naming_an_ungranted_tool_is_refused_in_a_fresh_process():
         "import sys\n"
         "sys.path.insert(0, 'tests')\n"
         "from flow_fixtures import mutate\n"
+        "from seeded import CATALOGUE\n"
         "from synapse.flow.validate import validate_policy\n"
         "def f(d): d['steps']['front']['goal'] = 'Never call request_freeze here.'\n"
-        "codes = [(i.code, i.step) for i in validate_policy(mutate(f))]\n"
+        "codes = [(i.code, i.step) for i in validate_policy(mutate(f), CATALOGUE)]\n"
         "assert ('goal_names_tool', 'front') in codes, codes\n"
         "def g(d): d['steps']['lost_card']['goal'] = 'Never end_call.'\n"
-        "assert ('goal_names_tool', 'lost_card') in [(i.code, i.step) for i in validate_policy(mutate(g))]\n"
+        "assert ('goal_names_tool', 'lost_card') in [(i.code, i.step) for i in validate_policy(mutate(g), CATALOGUE)]\n"
     )
     r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, env=ENV)
     assert r.returncode == 0, r.stderr

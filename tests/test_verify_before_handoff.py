@@ -14,7 +14,7 @@ from session_harness import harness
 from synapse.callstate.refusals import read_call_refusals
 from synapse.flow import lines as flow_lines
 from synapse.workers import lines
-from synapse.workers.knowledge import GeneralHelp
+from synapse.studio.load_agent import load_agent
 
 KINDS = ("none", "direct", "langgraph")
 
@@ -53,7 +53,7 @@ def test_a_normal_call_routes_after_verifying_and_shows_the_verify_first_refusal
     assert type(h.session.current_agent).__name__ == "FrontDoor"
     h.verify()  # the keypad
     h.run("done")
-    assert type(h.session.current_agent).__name__ == "LostCard"
+    assert h.session.current_agent.label == "lost_card"
     assert [r["action"] for r in refused(h)] == ["handoff"]
     assert [(r["outcome"], r["reason"]) for r in h.audit() if r.get("action") == "handoff"] == [("refused", "verify first"), ("allowed", "lost_card")]
 
@@ -74,7 +74,7 @@ def test_a_repeat_transfer_without_verifying_is_refused_and_recorded(tmp_path, m
 
 def test_a_specialist_is_told_to_go_back_to_the_front_door_with_a_refused_attempt(tmp_path):
     from test_knowledge_agents import ISA, kharness
-    h = kharness(tmp_path, knowledge={"my card is gone": ISA}, start=GeneralHelp, active="general_help", responses=[
+    h = kharness(tmp_path, knowledge={"my card is gone": ISA}, start=load_agent("general_help"), active="general_help", responses=[
         call("my card is gone", "transfer", target="lost_card"),
         say(lines.verify_via_front_door(), "Let me take you back to the main menu first.")])
     h.run("my card is gone")
@@ -108,4 +108,4 @@ def test_a_team_the_tier_reaches_goes_straight_to_call_state(tmp_path):
     h = harness(tmp_path, responses=[call("a loan please", "transfer", target="products_loans"),
                                      say(lines.CONTINUE, "Happy to help with loans.")])
     h.run("a loan please")
-    assert type(h.session.current_agent).__name__ == "ProductsLoans" and refused(h) == []
+    assert h.session.current_agent.label == "products_loans" and refused(h) == []

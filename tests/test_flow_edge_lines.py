@@ -10,6 +10,7 @@ from synapse.flow.graphview import from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError
 from synapse.flow.validate import validate
 from synapse.workers import lines as worker_lines
+from seeded import CATALOGUE
 
 
 def with_lines(**by_step):
@@ -20,7 +21,7 @@ def with_lines(**by_step):
 
 
 def codes(doc):
-    return [(i.code, i.step) for i in validate(doc).issues]
+    return [(i.code, i.step) for i in validate(doc, CATALOGUE).issues]
 
 
 def test_a_flow_without_edge_lines_keeps_its_hash():

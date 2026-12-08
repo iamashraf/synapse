@@ -1,9 +1,11 @@
 """The text-mode call on a fake OpenAI-compatible provider: the same handoff and freeze confirmation as with the fake
 model, and what the caller hears when a provider is refused or down."""
 import asyncio
+from types import SimpleNamespace
 
 from fake_openai_server import FakeOpenAI, Status, Text, ToolCall
 from session_harness import fake_job_ctx, harness, openai_providers, run_shutdown
+from synapse.providers import roles
 from synapse.providers.registry import Providers
 from synapse.workers import agent, lines
 from synapse.workers import providers_wiring as pw
@@ -24,7 +26,10 @@ def test_handoff_and_freeze_confirmation_complete_on_the_fake_openai_provider(tm
     assert all(r.authorization == "Bearer local" for r in srv.requests)
 
 
-def test_role_not_ok_means_transfer_speaks_the_fixed_line_and_calls_nothing(tmp_path):
+def test_role_not_ok_means_transfer_speaks_the_fixed_line_and_calls_nothing(tmp_path, monkeypatch):
+    # a definition agent's own role: P2 allows it in the config and checks it at start
+    monkeypatch.setattr(roles, "names", lambda: frozenset({"lost_card"}))
+    monkeypatch.setattr(pw, "specialists", SimpleNamespace(names=lambda: frozenset({"lost_card"}), FRONT_DOOR="front_door"))
     with FakeOpenAI([ToolCall("transfer", '{"target":"lost_card"}'), Text("never")]) as srv:
         p = openai_providers(srv, tmp_path, roles={"voice.lost_card": {"provider": "unprobed"}},
                              extra={"unprobed": {"model": "other-model"}})

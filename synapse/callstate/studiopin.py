@@ -33,7 +33,10 @@ def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
         for td in tools.values():
             impl = catalogue.get(td.impl)
             for action in impl.call_actions:
-                need[action] = tiers.stricter(tiers.action_tier(action, td.config.min_tier), need.get(action, "unverified"))
+                # while the voice block is on, a block action keeps the table's lower tier unless the tool block raised its own
+                block = tiers.voice_block() and action in tiers.BLOCK and td.config.min_tier == impl.min_tier
+                tier = tiers.min_tier(action) if block else tiers.action_tier(action, td.config.min_tier)
+                need[action] = tiers.stricter(tier, need.get(action, "unverified"))
         out[name] = {"version": lk.version, "sha256": lk.sha256, "definition": a.model_dump(mode="json"),
                      "tools": {g: td.model_dump(mode="json") for g, td in tools.items()},
                      # the bodies, not the names: a later bundle never changes a call in progress (KeyError: line dropped)

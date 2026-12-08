@@ -14,6 +14,7 @@ from synapse.studio.assistant.tools import ACTION_OF, SCHEMAS, TOOL_NAMES, ToolC
 from synapse.studio.audit import StudioAudit
 from synapse.studio.ops import Studio
 from synapse.studio.store import KINDS, Store
+from seeded import CATALOGUE
 
 NOW = 10_000.0
 FLAGS = ("confirm", "accept", "approved", "risk", "session", "user")
@@ -167,7 +168,7 @@ def test_catalogue_read_carries_the_block_index_and_a_loadable_flow_example(env)
     data = call_tool(env.ctx(), "catalogue.read", {}).data
     assert data["blocks"]["agent"] == [{"name": "mine", "draft_rev": 1}]
     assert set(data["blocks"]) == set(KINDS) and "x" not in json.dumps(data["blocks"])
-    assert set(data["flow"]) == {"agents", "agent_tools", "lines", "example", "example_v2", "step_types", "note"} and "general_help" in data["flow"]["agents"]
+    assert set(data["flow"]) == {"agents", "agent_tools", "lines", "example", "example_v2", "step_types", "note"} and "front_door" in data["flow"]["agents"]
     load_text(json.dumps(data["flow"]["example"]), fmt="json")
     assert "max_turns" in data["flow"]["note"] and "after N turns" in data["flow"]["note"]
 
@@ -189,7 +190,7 @@ def test_the_flow_example_hands_over_to_a_person_and_passes_the_validator(env):
     from synapse.flow.validate import validate
     ex = call_tool(env.ctx(), "catalogue.read", {}).data["flow"]["example"]
     assert ex["steps"][ex["steps"]["help"]["on"]["handoff_human"]]["type"] == "escalate"
-    assert validate(load_text(json.dumps(ex), fmt="json")).ok
+    assert validate(load_text(json.dumps(ex), fmt="json"), CATALOGUE).ok
 
 
 def test_only_wired_tools_are_offered():

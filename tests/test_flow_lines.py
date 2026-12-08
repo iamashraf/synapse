@@ -5,6 +5,7 @@ import pytest
 from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock, publish, roots, two_published
 from synapse.flow import lines, lock, store
 from synapse.flow.lines import LineUnavailable
+from seeded import CATALOGUE
 
 
 @pytest.fixture
@@ -47,7 +48,7 @@ def test_bind_candidate_refused(rp):
 def test_bind_rejected_refused(rp):
     root, prompts = rp
     two_published(root, prompts)
-    store.rollback("lost_card_line", "bad", actor=ACTOR, channel=CHANNEL, now=clock, root=root, prompts_root=prompts)
+    store.rollback("lost_card_line", "bad", actor=ACTOR, channel=CHANNEL, now=clock, root=root, cat=CATALOGUE)
     with pytest.raises(ValueError, match="rejected"):
         bind(root, version="v002")
 
@@ -117,7 +118,7 @@ def test_resolve_default_line(rp):
     root, prompts = rp
     one_published(root, prompts)
     bind(root)
-    got = lines.resolve_line(None, root=root, prompts_root=prompts)
+    got = lines.resolve_line(None, root=root)
     assert (got.line, got.flow, got.version) == ("main", "lost_card_line", "v001")
     assert got.sha256 == store._read_registry(root).flows["lost_card_line"].versions["v001"].sha256
     assert got.doc.start == "front"
@@ -129,7 +130,7 @@ def test_resolve_reads_pinned_version_not_active(rp):
     bind(root)
     add(root, prompts, EXAMPLE_V2)
     publish(root, prompts, "v002")
-    got = lines.resolve_line("main", root=root, prompts_root=prompts)
+    got = lines.resolve_line("main", root=root)
     assert got.version == "v001" and "(v2)" not in got.doc.description
 
 
@@ -141,12 +142,12 @@ def test_resolve_unknown_unbound_and_test_only_give_one_message(rp):
     messages = set()
     for line in ("nope", "lab"):
         with pytest.raises(LineUnavailable) as e:
-            lines.resolve_line(line, root=root, prompts_root=prompts)
+            lines.resolve_line(line, root=root)
         messages.add(str(e.value))
     lines.unbind("main", actor=ACTOR, channel=CHANNEL, approval=None, now=clock, root=root)
     for line in ("main", None):
         with pytest.raises(LineUnavailable) as e:
-            lines.resolve_line(line, root=root, prompts_root=prompts)
+            lines.resolve_line(line, root=root)
         messages.add(str(e.value))
     assert len(messages) == 1
 
@@ -154,14 +155,14 @@ def test_resolve_unknown_unbound_and_test_only_give_one_message(rp):
 def test_resolve_with_no_entry_points_file(rp):
     root, prompts = rp
     with pytest.raises(LineUnavailable):
-        lines.resolve_line(None, root=root, prompts_root=prompts)
+        lines.resolve_line(None, root=root)
 
 
 def test_test_only_line_resolves_with_test_flag(rp):
     root, prompts = rp
     one_published(root, prompts)
     bind(root, line="lab", exposure="test_only")
-    assert lines.resolve_line("lab", test=True, root=root, prompts_root=prompts).line == "lab"
+    assert lines.resolve_line("lab", test=True, root=root).line == "lab"
 
 
 def test_resolve_refuses_a_tampered_pinned_file(rp):
@@ -171,16 +172,7 @@ def test_resolve_refuses_a_tampered_pinned_file(rp):
     path = root / "lost_card_line" / "v001.yaml"
     path.write_text(path.read_text() + "# edited\n")
     with pytest.raises(store.FlowRegistryError):
-        lines.resolve_line("main", root=root, prompts_root=prompts)
-
-
-def test_resolve_refuses_a_pinned_flow_that_no_longer_validates(rp):
-    root, prompts = rp
-    one_published(root, prompts)
-    bind(root)
-    (prompts / "lost_card" / "v001.md").unlink()
-    with pytest.raises(store.FlowRegistryError):
-        lines.resolve_line("main", root=root, prompts_root=prompts)
+        lines.resolve_line("main", root=root)
 
 
 def test_line_for_number(rp):
@@ -242,10 +234,10 @@ def test_rollback_rebinds_through_the_real_lines(rp):
     two_published(root, prompts)
     bind(root, line="a", version="v002")
     bind(root, line="b", version="v001")
-    store.rollback("lost_card_line", "bad", actor=ACTOR, channel=CHANNEL, now=clock, root=root, prompts_root=prompts)
+    store.rollback("lost_card_line", "bad", actor=ACTOR, channel=CHANNEL, now=clock, root=root, cat=CATALOGUE)
     assert pins(root) == {"a": "v001", "b": "v001"}
     assert [json.loads(x)["action"] for x in store._audit_lines(root)[-2:]] == ["rebind", "rollback"]
-    assert lines.resolve_line("a", root=root, prompts_root=prompts).version == "v001"
+    assert lines.resolve_line("a", root=root).version == "v001"
 
 
 @pytest.mark.parametrize("op", ["publish", "rollback", "bind", "unbind", "rebind"])
@@ -256,8 +248,7 @@ def test_every_registry_and_line_writer_refuses_while_another_writer_holds_the_f
     _short_lock_wait(monkeypatch)
     calls = {
         "publish": lambda: publish(root, prompts, "v001"),
-        "rollback": lambda: store.rollback("lost_card_line", "bad", actor=ACTOR, channel=CHANNEL, now=clock, root=root,
-                                           prompts_root=prompts),
+        "rollback": lambda: store.rollback("lost_card_line", "bad", actor=ACTOR, channel=CHANNEL, now=clock, root=root, cat=CATALOGUE),
         "bind": lambda: bind(root),
         "unbind": lambda: lines.unbind("main", actor=ACTOR, channel=CHANNEL, now=clock, root=root),
         "rebind": lambda: lines.rebind("lost_card_line", "v002", "v001", actor=ACTOR, channel=CHANNEL, reason="x", now=clock,

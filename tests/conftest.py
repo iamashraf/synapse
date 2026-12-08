@@ -225,6 +225,24 @@ def close_session_harnesses():
 
 
 @pytest.fixture(autouse=True)
+def seeded_studio_for_call_state(monkeypatch):
+    """Call-state runs only beside a seeded studio: an app built with no snapshot and no STUDIO_PUBLISHED gets the seeded
+    one. A test that passes its own environment to from_env is untouched."""
+    try:
+        from synapse.callstate.studiosnap import StudioSnapshot
+    except ImportError:  # test_network_guard runs this file outside the repo
+        return
+    real = StudioSnapshot.from_env.__func__
+
+    def from_env(cls, env=None, **kw):
+        if env is None and not os.environ.get("STUDIO_PUBLISHED"):
+            import seeded
+            return seeded.snapshot()
+        return real(cls, os.environ if env is None else env, **kw)
+    monkeypatch.setattr(StudioSnapshot, "from_env", classmethod(from_env))
+
+
+@pytest.fixture(autouse=True)
 def audit_strict(monkeypatch):
     monkeypatch.setenv("AUDIT_STRICT", "1")
 

@@ -321,10 +321,10 @@ def test_a_failed_report_is_logged_and_swallowed(caplog):
 
 
 def test_tool_unavailable_offers_a_person_where_the_agent_can_hand_over(tmp_path, monkeypatch):
-    from synapse.workers.lost_card import LostCard
+    from test_connector_tools import granted
     from test_connector_tools import _lost_step
     setup(tmp_path / "a", monkeypatch, ("404 Not Found", "{}"))
-    h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=_lost_step("lookup_crm"), **{**k, "humans": True}),
+    h = lost_card_harness(tmp_path / "h", start=lambda **k: granted(step=_lost_step("lookup_crm"), **{**k, "humans": True}),
                           flows_root=connector_flows(tmp_path / "h"), responses=[call("who", "lookup_crm", cid="C1001")])
     h.run("who")
     assert [s.text for s in h.says][-1] == f"{lines.TOOL_UNAVAILABLE} {lines.HUMAN_OFFER}"
@@ -343,11 +343,11 @@ def _audit_fails(monkeypatch, when=lambda reason: True):
 
 
 def test_an_audit_that_fails_after_a_good_fetch_says_the_fixed_line_and_offers_a_person_with_no_data(tmp_path, monkeypatch):
-    from synapse.workers.lost_card import LostCard
+    from test_connector_tools import granted
     from test_connector_tools import _lost_step
     w = setup(tmp_path / "a", monkeypatch)
     _audit_fails(monkeypatch, lambda reason: reason == "tool_ok")
-    h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=_lost_step("lookup_crm"), **{**k, "humans": True}),
+    h = lost_card_harness(tmp_path / "h", start=lambda **k: granted(step=_lost_step("lookup_crm"), **{**k, "humans": True}),
                           flows_root=connector_flows(tmp_path / "h"), responses=[call("who", "lookup_crm", cid="C1001")])
     h.run("who")
     assert w.hits == ["/customers/C1001"] and [s.text for s in h.says][-1] == f"{lines.TOOL_UNAVAILABLE} {lines.HUMAN_OFFER}"

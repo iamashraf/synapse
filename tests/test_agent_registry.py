@@ -17,6 +17,7 @@ from synapse.prompts.render import frozen_sections
 from synapse.prompts.states import (FIRST_VERSION_TOKEN_LIMIT, MAX_RAW_BYTES, change_state, record_measurement, recover,
                                     rollback, status, token_input_sha256)
 from synapse.studio.agent_registry import REQUIRED_FROZEN, add_agent, compose_raw
+from seeded import CATALOGUE
 
 BODY = "## Role\n\nYou help a caller with billing questions."
 
@@ -148,15 +149,6 @@ def test_zero_active_after_having_been_active_still_invalid(reg):
         load_registry(reg)
 
 
-def test_flow_naming_a_never_activated_agent_is_inactive(reg, monkeypatch):
-    add_agent("billing", BODY, "r", root=reg)
-    monkeypatch.setattr(specialists, "SPECIALISTS", (*specialists.SPECIALISTS,
-                                                     replace(specialists.SPECIALISTS[0], name="billing", actions=frozenset())))
-    doc = mutate(lambda d: d["steps"]["front"].update(agent="billing", tools=[]))
-    got = [(i.code, i.step) for i in validate_policy(doc, prompts_root=reg)]
-    assert ("agent_prompt_inactive", "front") in got and ("unknown_agent", "front") not in got
-
-
 def test_happy_path_candidate_to_active(reg, monkeypatch):
     add_agent("billing", BODY, "r", root=reg)
     measure(reg)
@@ -172,10 +164,8 @@ def test_happy_path_candidate_to_active(reg, monkeypatch):
     assert BODY.split("\n\n")[1] in text
     assert all(f in text for f in REQUIRED_FROZEN)
     assert status(reg)["billing"] == "ok"
-    monkeypatch.setattr(specialists, "SPECIALISTS", (*specialists.SPECIALISTS,
-                                                     replace(specialists.SPECIALISTS[0], name="billing", actions=frozenset())))
     doc = mutate(lambda d: d["steps"]["front"].update(agent="billing", tools=[]))
-    assert "agent_prompt_inactive" not in {i.code for i in validate_policy(doc, prompts_root=reg)}
+    assert "agent_prompt_inactive" not in {i.code for i in validate_policy(doc, CATALOGUE)}
 
 
 def promote(reg, gate_report, **edit):

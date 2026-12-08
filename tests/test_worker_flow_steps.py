@@ -13,6 +13,7 @@ from synapse.workers import lines
 from synapse.workers.human import StaffOnCall
 from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_steps import LINES, StepRealiser
+from seeded import CATALOGUE
 
 CALL = "0123456789abcdef0123456789abcdef"
 CLOSED = {"choice_freeze", "choice_other", "unclear"}
@@ -48,7 +49,7 @@ steps:
   done: {{type: end}}
   bye: {{type: end}}
 """, fmt="yaml")
-    assert validate(doc).ok, validate(doc).issues
+    assert validate(doc, CATALOGUE).ok, validate(doc, CATALOGUE).issues
     return doc
 
 
@@ -433,7 +434,7 @@ QUEUED = {"eid": "e1", "mode": "waiting", "directives": [{"seq": 1, "key": "queu
 
 def person_rig(answer):
     doc = loader.load_text(PERSON, fmt="yaml")
-    assert validate(doc).ok, validate(doc).issues
+    assert validate(doc, CATALOGUE).ok, validate(doc, CATALOGUE).issues
     r = Rig(doc)
     r.client = PathClient(doc)
     r.engine = DirectEngine(r.client, r.session)
@@ -493,7 +494,7 @@ class MovesTo:
 @pytest.mark.parametrize("step_type, heard", [("escalate", False), ("agent", True)])
 def test_a_declined_confirmation_that_routes_to_a_person_does_not_say_the_not_confirmed_line(step_type, heard):
     """declines == 2 sends freeze_confirm's `no` to the person step: the caller is not told 'What would you like to do?'."""
-    from synapse.workers.lost_card import not_confirmed
+    from synapse.workers.tools.freeze import not_confirmed
     session = FakeSession()
     engine = MovesTo(step_type, session.said)
     ctx = SimpleNamespace(userdata=SimpleNamespace(client=None, engine=engine), session=session)

@@ -88,7 +88,9 @@ def test_log_change_and_queue_replacement():
     q = dataclasses.replace(s.queues()[0], qid="vip", skills=("cards",))
     s.put_queues([q], {"front_door": "vip"})
     assert [x.qid for x in s.queues()] == ["vip"] and s.queue_for("front_door").skills == ("cards",)
-    with pytest.raises(EscalationUnavailable):
+    assert s.queue_for("unmapped").qid == "vip" and s.queue_for("").qid == "vip"  # no mapped agent: the Welcome agent's queue
+    s.put_queues([q], {"lost_card": "vip"})
+    with pytest.raises(EscalationUnavailable):  # and no Welcome mapping either: nowhere to queue
         s.queue_for("unmapped")
 
 

@@ -44,7 +44,7 @@ const refusals: Readonly<Record<string, string>> = {
   not_a_candidate: 'Only a draft can be published, and this version is not a draft.',
   file_changed: 'The version changed after it was saved. Save it again, then publish.',
   call_target_damaged: 'A flow this version calls is damaged in the store. Fix that flow first, then publish.',
-  prompt_not_active: 'An AI step uses a prompt that is not active.',
+  agent_not_active: 'An AI step names an agent that is not live in the studio.',
   validation_failed: 'The flow has errors that the checks found.',
   walk_failed: 'The test walk through the flow failed.',
   graph_engine_off: 'This flow uses flow state, set, routes or a call step, and the graph engine is off.',

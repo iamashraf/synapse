@@ -13,8 +13,11 @@ from fake_llm import call, say
 from livekit.agents import StopResponse
 from session_harness import Down, lost_card_harness
 
+from session_harness import LostCard
+from synapse.workers.defined_agent import DefinedAgent
 from synapse.flow import store
-from synapse.workers import front_door, lines, lost_card
+from synapse.workers import front_door, lines
+from synapse.workers.tools import memory as memory_tool, session
 from synapse.workers.common import CallStateClient, MemoryClient
 from synapse.workers.escalation_lines import UNAVAILABLE, escalation_line
 from synapse.workers.human import make_request_human_tool
@@ -258,7 +261,7 @@ def test_C_nobody_ready_is_the_fixed_nobody_line_and_the_mode_stays_active():
 def test_C_a_request_human_with_the_route_absent_leaves_the_flow_position_and_the_next_turn_working(tmp_path):
     """Real call-state without ESCALATION_HUMANS (no /escalate route): UNAVAILABLE by code, the agent is still the
     active one in call-state, and the next caller turn reaches the model."""
-    h = lost_card_harness(tmp_path, start=lambda **kw: lost_card.LostCard(humans=True, **kw),
+    h = lost_card_harness(tmp_path, start=lambda **kw: LostCard(humans=True, **kw),
                           responses=[call("a person please", "request_human", reason="asked_for_person"),
                                      say("cards", "Sure.")])
     h.run("a person please")
@@ -359,14 +362,14 @@ class Counted:
 
 def recall(memory, guard_unsent=False):
     """The tool with a call-state client: without one, `client.guard_unsent` raised and the broad except hid it."""
-    a = lost_card.LostCard.__new__(lost_card.LostCard)
+    a = DefinedAgent.__new__(DefinedAgent)
     a._claim = None
     said = []
     deps = SimpleNamespace(memory=memory, call_id="c1", lines=lines, evidence=SimpleNamespace(tool=lambda *a: None),
                            client=SimpleNamespace(guard_unsent=guard_unsent))
     ctx = SimpleNamespace(userdata=deps, session=SimpleNamespace(say=said.append, userdata=deps),
                           with_filler=lambda *a, **k: contextlib.nullcontext())
-    return asyncio.run(lost_card.LostCard.recall_memory._func(a, ctx, "last time")), said
+    return asyncio.run(memory_tool.recall_memory._func(a, ctx, "last time")), said
 
 
 def status_error(code, text=""):
@@ -418,5 +421,5 @@ def test_D_front_door_has_no_recall_and_its_only_call_state_read_says_the_fixed_
         mp.setattr(front_door.FrontDoor, "session", property(lambda self: SimpleNamespace(userdata=deps, say=said.append)))
         with pytest.raises(StopResponse):
             ctx = SimpleNamespace(session=SimpleNamespace(userdata=deps), with_filler=lambda *a, **k: contextlib.nullcontext())
-            asyncio.run(front_door.FrontDoor.check_verification._func(a, ctx))
+            asyncio.run(session.check_verification._func(a, ctx))
     assert said == [lines.BANK_DOWN]

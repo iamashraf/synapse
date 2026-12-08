@@ -172,7 +172,7 @@ def test_timing_a_tool_leaves_what_the_model_is_told_about_it_unchanged():
     from livekit.agents.llm import ToolContext
 
     from synapse.workers.front_door import FrontDoor
-    from synapse.workers.lost_card import LostCard
+    from session_harness import LostCard
     got = {cls.__name__: {t["function"]["name"]: (t["function"]["description"].split("\n")[0], sorted(t["function"]["parameters"]["properties"]))
                           for t in ToolContext(cls(instructions="x").tools).parse_function_tools("openai")} for cls in (FrontDoor, LostCard)}
     assert got["FrontDoor"] == {"end_call": ("Call this when the caller says they have nothing more and want to finish the call. The first call asks the caller for brief feedback; the system speaks it. After they answer or decline, call it again: the system says goodbye and ends the call. If they raise a new request instead, help them and do not call it. Say nothing yourself when you call it.", []),

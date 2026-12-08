@@ -19,20 +19,30 @@ import virtual_clock
 from fake_audio import FakeTTS, Speaker
 from fake_llm import FakeLLM
 from flow_registry_fixtures import head_flows
+from seeded import snapshot as seeded_snapshot
 
 from livekit import rtc
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
 from synapse.callstate.app import create_app
 from synapse.flow import lines as flow_lines, store
-from synapse.workers import agent, lines
+from synapse.workers import agent, defined_agent, lines
 from synapse.providers.factory import make_livekit_llm
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, TurnEvidence
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.lost_card import LostCard
+from synapse.studio.load_agent import load_agent
 from synapse.workers.providers_wiring import check_roles, pinned_by
 
 BASE = "http://127.0.0.1:8800"
+
+
+def LostCard(**kw):
+    """The lost_card seed, pinned and verified as a call would."""
+    return load_agent("lost_card")(**kw)
+
+
+LostCard.label = "lost_card"
+
 _main_line_root: Path | None = None
 
 
@@ -144,7 +154,7 @@ class Harness:
         self.channel = channel
         self.audit_path = tmp_path / "audit.jsonl"
         self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit,
-                              flows_root=flows_root or main_line_flows())
+                              flows_root=flows_root or main_line_flows(), studio_snapshot=seeded_snapshot())
         self.llm = llm if llm is not None or providers is not None else FakeLLM(responses)
         self.stopped = False
         self.gate = asyncio.Event() if gate_handoff else None  # created inside the loop below
@@ -167,6 +177,7 @@ class Harness:
         self._real_client = real
         real.caller_sid = "PA_first"  # worker requests carry the caller's sid
         await real.caller_joined("PA_first")  # verify needs a recorded participant
+        defined_agent.register((await real.get_flow()).get("studio_agents"))  # as the worker's engine does with each view
         if verified or active != "front_door":  # a specialist is entered only by a verified caller; an unverified start is reset below
             r = await self.http.post(f"/calls/{self.call_id}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
                                      json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
@@ -642,8 +653,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     monkeypatch.setattr(agent, "build_session", lambda vad, deps: Session())
     monkeypatch.setattr(agent, "save_call_memory", save)
     monkeypatch.setattr(agent, "flush_job", flush)
-    monkeypatch.setattr(agent, "FrontDoor", lambda *a, **kw: None)
-    monkeypatch.setattr(agent, "resolve", lambda label: (lambda: f"agent:{label}"))
+    monkeypatch.setattr(agent, "resolve", lambda label: (lambda **kw: f"agent:{label}"))
     monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])  # the recorded wav is not in the repository until Task 6
     return ctx
 
@@ -672,6 +682,22 @@ def openai_providers(srv, root, *, roles=None, extra=None, **entry):
     srv.script[:] = script
     srv.reset()
     return p
+
+
+def with_agent(monkeypatch) -> dict:
+    """fake_job_ctx arguments for a call with a flow and a first agent. This fake has no flow engine, so the engine does not
+    start and the worker takes the record's active agent, as it does for a real flow whose engine failed. A call with no
+    flow goes to a person instead."""
+    class NoEngine:
+        name, first_agent = "direct", None
+
+        async def start(self):
+            raise RuntimeError("no engine in this fake")
+
+        async def aclose(self):
+            pass
+    monkeypatch.setattr(agent, "make_engine", lambda *a, **k: NoEngine())
+    return {"active": "front_door", "flow": {"step": "front"}}
 
 
 def run_entry(monkeypatch, **kw):

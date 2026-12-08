@@ -79,8 +79,8 @@ class PositionView:
         graph only; no graph, or a step it lacks: no body."""
         deadline = d["deadline_in"]
         if d.get("studio_agents"):
-            from synapse.workers import studio_agent
-            studio_agent.register(d["studio_agents"])
+            from synapse.workers import defined_agent
+            defined_agent.register(d["studio_agents"])
         node = next((n for n in (graph or {}).get("nodes", ()) if n["id"] == d["step"]), None)
         edges = [e for e in (graph or {}).get("edges", ()) if node is not None and e["from"] == d["step"]]
         body = {} if node is None else {

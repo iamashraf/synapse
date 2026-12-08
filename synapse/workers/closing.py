@@ -1,6 +1,6 @@
 """The end_call tool: the caller is done. The first call asks once for brief feedback; the next call says goodbye and
 ends the call. Code speaks both lines. A plain answer to the feedback question never reaches the model: code says the
-goodbye (is_feedback). The spoken answer is kept in the call's transcript only.
+goodbye (is_feedback). The spoken answer stays in the call's transcript; its rating (spoken_rating) is stored once per call.
 
 The tool is on unless SYNAPSE_CLOSING_FEEDBACK=0. end() is not behind the flag: it is every end the assistant makes."""
 import logging
@@ -37,6 +37,24 @@ def is_feedback(text: str) -> bool:
     """A short answer or refusal to the feedback question, with no request in it."""
     words = _WORD.findall(text.lower().replace("\u2019", "'"))
     return 0 < len(words) <= MAX_FEEDBACK_WORDS and not text.rstrip().endswith("?") and all(w in _FEEDBACK_WORDS for w in words)
+
+
+# a closed word map: the answer becomes a number, never stored as text; anything else is unrated
+_RATING_WORDS = {
+    **dict.fromkeys(("awful", "terrible", "horrible", "dreadful", "appalling", "rubbish", "useless", "worst"), 1),
+    **dict.fromkeys(("bad", "poor", "unhelpful", "disappointing", "frustrating", "slow"), 2),
+    **dict.fromkeys(("okay", "ok", "fine", "alright", "average"), 3),
+    **dict.fromkeys(("good", "helpful", "useful", "nice", "quick"), 4),
+    **dict.fromkeys(("great", "excellent", "brilliant", "amazing", "perfect", "fantastic", "wonderful", "lovely", "superb"), 5),
+}
+_NEGATIONS = frozenset({"not", "no", "never", "wasn't", "isn't", "wasnt", "isnt", "didn't", "didnt", "nothing"})
+
+
+def spoken_rating(text: str) -> int | None:
+    """The caller's answer to the feedback question as 1 to 5: rating words that agree, no negation. Else None (unrated)."""
+    words = _WORD.findall(text.lower().replace("’", "'"))
+    found = {_RATING_WORDS[w] for w in words if w in _RATING_WORDS}
+    return found.pop() if len(found) == 1 and not _NEGATIONS & set(words) else None
 
 
 def can_close(deps, session) -> bool:

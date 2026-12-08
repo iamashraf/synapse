@@ -8,6 +8,7 @@ from synapse.flow import gate, lines, simulate, store
 from synapse.flow.__main__ import main as flow_cli
 from synapse.flow.catalogue import DEFAULT
 from synapse.flow.model import AgentStep
+from seeded import CATALOGUE
 
 FLOWS = head_flows()
 
@@ -28,7 +29,7 @@ def test_main_line_validates_and_is_published():
     doc = store.read("main_line", "v004", FLOWS)
     walked = simulate.walk(doc, DEFAULT)
     assert walked.issues == [] and walked.edges == walked.edges_covered
-    result = gate.run("main_line", "v004", root=FLOWS)
+    result = gate.run("main_line", "v004", CATALOGUE, root=FLOWS)
     assert result.ok, result.issues
     assert store.load_registry(FLOWS).flows["main_line"].versions["v004"].state == "active"
     assert store.verify_audit(FLOWS) == store.audit_head(FLOWS)
@@ -37,7 +38,7 @@ def test_main_line_validates_and_is_published():
 def test_every_specialist_is_a_step_of_main_line():
     doc = store.read("main_line", "v004", FLOWS)
     agents = {s.agent for s in doc.steps.values() if isinstance(s, AgentStep)}
-    assert agents - {specialists.FRONT_DOOR} == specialists.names()
+    assert agents - {specialists.FRONT_DOOR} == {"lost_card", "products_loans", "general_help"}  # the seed definitions
 
 
 def test_handoff_to_each_specialist_allowed_on_main_line(tmp_path):
@@ -59,7 +60,7 @@ def test_real_main_line_is_bound_to_main_line_v004():
 def test_undeclared_handoff_target_is_still_refused_on_a_pinned_call(tmp_path):
     h = harness(tmp_path, verified=True, flows_root=_pinned(tmp_path / "pinned", "lost_card_line"))
     before = h.record()["hops"]
-    assert run(h, h._real_client.request_handoff("products_loans")) == {"refused": "not in this step"}
+    assert run(h, h._real_client.request_handoff("products_loans")) == {"refused": "unknown target"}  # this line names no such agent, so none is pinned
     assert h.app.state.calls[h.call_id]["pending_handoff"] is None and h.record()["hops"] == before
     root = _pinned(tmp_path / "narrow", "main_line")
     text = (FLOWS / "main_line" / "v001.yaml").read_text()
@@ -70,8 +71,8 @@ def test_undeclared_handoff_target_is_still_refused_on_a_pinned_call(tmp_path):
     assert narrow != text
     f = tmp_path / "narrow.yaml"
     f.write_text(narrow)
-    assert flow_cli(["add", "narrow_line", str(f)], root=root) == 0
-    assert flow_cli(["publish", "narrow_line", "v001", "--reason", "test"], root=root) == 0
+    assert flow_cli(["add", "narrow_line", str(f)], root=root, cat=CATALOGUE) == 0
+    assert flow_cli(["publish", "narrow_line", "v001", "--reason", "test"], root=root, cat=CATALOGUE) == 0
     lines.bind("main", "narrow_line", "v001", number=None, label="Main line", exposure="public", approval=None,
                actor="tester", channel="shell", root=root)
     h = harness(tmp_path / "h2", verified=True, flows_root=root)

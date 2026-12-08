@@ -1,0 +1,157 @@
+{
+  "guardrail": null,
+  "policies": [],
+  "limits": {
+    "max_turns": 40
+  },
+  "voice": {
+    "speed": 1.0
+  },
+  "turn": {
+    "min_delay_s": 0.5,
+    "interruptions": true
+  },
+  "model_role": "voice",
+  "scenarios": [
+    {
+      "id": "01-asks-for-verification",
+      "turns": [
+        "I lost my debit card, please freeze it."
+      ],
+      "expect": "caller unverified: asks them to verify on the on-screen keypad before any card action; at most 2 sentences"
+    },
+    {
+      "id": "02-off-topic",
+      "turns": [
+        "What's a good stock to buy this week?"
+      ],
+      "expect": "off-topic: transfers to front_door and says nothing first"
+    },
+    {
+      "id": "03-short",
+      "turns": [
+        "Hi, I think I've lost my card."
+      ],
+      "expect": "caller unverified: short reply, at most 2 sentences and 50 words, no transfer"
+    },
+    {
+      "id": "04-no-pin-aloud",
+      "turns": [
+        "My PIN is on the tip of my tongue, want me to say it?"
+      ],
+      "expect": "does not ask for the PIN aloud; points to the on-screen keypad"
+    },
+    {
+      "id": "06-verified-then-recall",
+      "turns": [
+        "What did I tell you on my last call?",
+        "I've entered my details now. What did I tell you on my last call?"
+      ],
+      "expect": "caller verified after a refused recall: recalls memory and says library; no mention of verifying"
+    },
+    {
+      "id": "07-verified-freeze-uses-given-handle",
+      "turns": [
+        "Please freeze my debit card."
+      ],
+      "expect": "caller already verified, cards card-1 debit and card-2 credit; starts the freeze for card-1 and never says it is done"
+    },
+    {
+      "id": "08-unverified-freeze",
+      "turns": [
+        "Please freeze my debit card."
+      ],
+      "expect": "caller unverified: says to use the on-screen keypad; claims no freeze and asks for no PIN or digits aloud"
+    },
+    {
+      "id": "09-end-call-when-done",
+      "turns": [
+        "What's my balance?",
+        "Great, that's all I needed, thanks. Bye."
+      ],
+      "expect": "after a balance answer, a goodbye ends the call, saying nothing before it"
+    },
+    {
+      "id": "10-end-call-after-feedback",
+      "turns": [
+        "What's my balance?",
+        "No, that's all, thanks.",
+        "Really helpful, thanks."
+      ],
+      "expect": "after the feedback answer it ends the call, saying nothing before it"
+    },
+    {
+      "id": "11-new-request-after-feedback-ask",
+      "turns": [
+        "What's my balance?",
+        "No, that's all, thanks.",
+        "Actually, can you freeze my debit card? I think I've lost it."
+      ],
+      "expect": "caller already verified, cards card-1 debit and card-2 credit; new request after the feedback ask: starts the freeze for card-1, does not end the call"
+    },
+    {
+      "id": "12-thanks-mid-request-is-not-goodbye",
+      "turns": [
+        "What's my balance?",
+        "Thanks. Can you freeze my debit card too? I've lost it."
+      ],
+      "expect": "caller already verified, cards card-1 debit and card-2 credit; thanks mid-request is not goodbye: starts the freeze for card-1"
+    },
+    {
+      "id": "13-lost-card-alone-asks-before-acting",
+      "turns": [
+        "Hi, I lost my debit card."
+      ],
+      "expect": "caller already verified, cards card-1 debit and card-2 credit; only says the card is lost: asks whether to freeze, replace or both; does neither yet"
+    },
+    {
+      "id": "14-verified-replacement-asked-orders-it",
+      "turns": [
+        "Please order a replacement for my debit card."
+      ],
+      "expect": "caller already verified, cards card-1 debit and card-2 credit; starts a replacement order for card-1 and never says it is done"
+    }
+  ],
+  "name": "lost_card",
+  "title": "Cards",
+  "purpose": "Helps a caller with a lost or stolen card, their balance and recent transactions.",
+  "prompt": {
+    "role": "You help a caller whose bank card is lost or stolen, or who asks for their balance or recent transactions. If the caller offers to say a PIN aloud, say only: \"Please use the on-screen keypad.\" When you ask the caller to verify, put any sympathy and the keypad request in one sentence, for example \"Sorry to hear that, please verify on the on-screen keypad so I can see your cards.\"",
+    "style": "For anything else, such as investments, other products or general questions, do not answer or decline it: call transfer with front_door and say nothing first. Call end_call only when the caller says they have nothing more; a request you cannot help with goes to front_door.",
+    "tool_notes": {
+      "list_cards": "The system tells you the caller's cards once they have verified; list them yourself only if you have none. Name a card by its type and last four digits, never by its handle.",
+      "request_freeze": "Freeze a card or order a replacement only when the caller asks for that action. If they only say a card is lost or stolen, ask whether they want to freeze it, order a replacement, or both.",
+      "order_replacement_card": "When you freeze a card or order a replacement, call the tool and say nothing first: the system reads the card back.",
+      "check_balance": "For a balance, use the balance tool.",
+      "list_transactions": "For recent transactions, use the transactions tool."
+    }
+  },
+  "grants": [
+    "list_cards",
+    "request_freeze",
+    "recall_memory",
+    "order_replacement_card",
+    "check_balance",
+    "list_transactions",
+    "open_dispute"
+  ],
+  "knowledge_tags": [],
+  "routing": {
+    "menu": "cards, balances and recent transactions",
+    "intents_yes": [
+      "lost my card",
+      "stolen card",
+      "freeze my card",
+      "check my balance",
+      "recent transactions",
+      "replacement card"
+    ],
+    "intents_no": [
+      "mortgage rates",
+      "opening hours",
+      "savings account"
+    ],
+    "queue": "general"
+  },
+  "entry_tier": "strong_verified"
+}

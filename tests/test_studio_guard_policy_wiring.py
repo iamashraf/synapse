@@ -149,10 +149,10 @@ def record(tmp_path, monkeypatch):
 
 
 def test_worker_masks_the_guardrail_extras_and_caps_sentences(record):
-    from synapse.workers import studio_agent as sa
-    cls = sa.build(AGENT, record)
-    assert cls.screen_level == "strict"
-    checks = cls().make_checks()
+    from synapse.workers.defined_agent import DefinedAgent, build
+    agent = DefinedAgent(build(AGENT, record))
+    assert agent.screen_level == "strict"
+    checks = agent.make_checks()
     out = []
     for s in ("Write to ann@example.com today. ", "Then call us. "):
         pieces = [s]
@@ -168,11 +168,11 @@ def test_worker_masks_the_guardrail_extras_and_caps_sentences(record):
     lambda r: r["guardrail"].update(extra_masks=["no_such_mask"]),
 ])
 def test_worker_refuses_a_tampered_guardrail(record, tamper):
-    from synapse.workers import studio_agent as sa
+    from synapse.workers.pinned import Refused, build
     bad = copy.deepcopy(record)
     tamper(bad)
-    with pytest.raises(sa.StudioRefused) as e:
-        sa.build(AGENT, bad)
+    with pytest.raises(Refused) as e:
+        build(AGENT, bad)
     assert e.value.code == "body_invalid"
 
 

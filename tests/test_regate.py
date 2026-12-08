@@ -7,6 +7,7 @@ from fake_openai_server import FakeOpenAI, NoUsage, Text
 from registry_fixture import build_fixture_registry
 from session_harness import openai_providers
 
+from second_agent import second_agent  # noqa: F401
 from synapse.evals import regate as rg
 from synapse.evals.cases import load_cases
 from synapse.prompts.registry import gated_models, load_registry

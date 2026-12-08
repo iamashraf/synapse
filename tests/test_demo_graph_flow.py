@@ -9,13 +9,14 @@ from synapse.flow.graphview import from_graph_view, graph_view
 from synapse.flow.model import graph_only
 from synapse.flow.validate import validate
 from synapse.workers.flow_graph import compile_check
+from seeded import CATALOGUE
 
 DOC = from_graph_view(json.loads((Path(__file__).parents[1] / "e2e/demo/graph-demo-flow.json").read_text()))
 
 
 def test_demo_flow_validates_with_call_targets():
     assert graph_only(DOC)
-    assert validate(DOC, flows=store.active_docs(store.FLOWS_ROOT)).issues == ()
+    assert validate(DOC, CATALOGUE, flows=store.active_docs(store.FLOWS_ROOT)).issues == ()
 
 
 def test_demo_flow_walk_covers_every_edge():

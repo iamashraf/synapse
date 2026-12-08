@@ -16,6 +16,7 @@ from synapse.studio import activeset as A
 from synapse.studio.blocks.common import sha256_of
 from synapse.studio.blocks.tool import ToolConfig, ToolDef
 from test_console_studio_lifecycle import err, real_studio
+from seeded import CATALOGUE, activeset as seeded_activeset
 
 DOC = doc_from(example_data() | {"flow": "lost_card_line"})
 def canon(g):
@@ -29,7 +30,7 @@ CREATE = {"If-None-Match": "*"}
 
 
 def with_card_peek():
-    b = A.builtin_activeset()
+    b = seeded_activeset()
     td = ToolDef(name="card_peek", impl="list_cards", title="Peek", config=ToolConfig(min_tier="voice_verified", max_calls=3))
     return replace(b, tools={**b.tools, "card_peek": (A.Locked("card_peek", "v001", sha256_of(td)), td)})
 
@@ -124,7 +125,7 @@ def test_saving_needs_the_csrf_token(ws):
 
 def test_the_studio_catalogue_lists_an_active_studio_tool_the_static_one_lacks(ws):
     _, _, a = ws
-    static = flows_api.catalogue(PROMPTS_ROOT)
+    static = flows_api.catalogue(PROMPTS_ROOT, CATALOGUE)
     r = a.get("/api/studio/flow-catalogue")
     assert r.status_code == 200, r.text
     cat = r.json()
@@ -149,7 +150,8 @@ def test_catalogue_and_check_follow_their_roles(ws):
     env, _, _ = ws
     sam, sue = env.login("sam"), env.login("sue")
     assert sam.get("/api/studio/flow-catalogue").status_code == 200
-    assert sue.get("/api/studio/flow-catalogue").status_code == 403
+    assert sue.get("/api/studio/flow-catalogue").status_code == 200
+    assert env.send(sue, "POST", "/api/studio/flow-check", {"graph": GRAPH}).status_code == 403  # reads, never builds
     assert env.send(sam, "POST", "/api/studio/flow-check", {"graph": GRAPH}).status_code == 403
 
 
@@ -214,3 +216,29 @@ def test_the_check_resolves_call_targets_in_the_studio_and_flows_registry(ws):
     store.set_state("flow", "kind_target", v.version, "active", None)
     env.clock.t += 120  # past the quiet check's catalogue cache
     assert check(with_call(target="kind_target")) == set()
+
+
+def test_the_console_flows_check_reads_the_studio_catalogue_as_the_staff_member(tmp_path):
+    """The flows/ routes check a graph against the studio's live agents, read from the studio as the signed-in staff member.
+    A flow designer and a superuser (flows.draft and studio.read) both get the check."""
+    import httpx
+
+    from console_fixtures import example_graph
+    from flow_registry_fixtures import roots
+    from synapse.console.app import create_app
+    from synapse.console.flows_api import FlowsConfig
+    from test_studio_api_foundation import Peer
+    env, store, studio_app, clock = real_studio(tmp_path, seeded_activeset)
+    client = httpx.AsyncClient(base_url="http://studio:8804", transport=httpx.ASGITransport(app=Peer(studio_app)),
+                               headers={"x-peer": "staff-gateway"})
+    root, prompts = roots(tmp_path / "f")
+    env.app = create_app(data_dir=tmp_path / "console3", clock=clock, audit=env.audit, studio=client,
+                         flows=FlowsConfig(root=root, prompts_root=prompts))
+    for name, role in (("sue", "superuser"), ("dee", "flow_designer")):
+        env.app.state.ctx.users.add_user(name, PW, role)
+    try:
+        for who in ("dee", "sue"):
+            r = env.send(env.login(who), "POST", "/api/flows/validate", {"graph": example_graph()})
+            assert r.status_code == 200 and r.json()["ok"] is True, r.text
+    finally:
+        store.close()

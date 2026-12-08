@@ -11,6 +11,7 @@ from synapse.flow import loader, store
 from synapse.flow.graphview import graph_view
 from synapse.flow.validate import Issue
 from test_flowdoc_v2 import doc, with_call
+from seeded import CATALOGUE, activeset as seeded_activeset
 
 NAME = "card_kind_line"
 
@@ -121,14 +122,12 @@ def test_publish_blames_a_damaged_call_target_not_the_version_published(tmp_path
     r = publish(env)
     assert r.status_code == 409 and r.json()["error"]["details"] == {"reasons": ["call_target_damaged"]}
     with pytest.raises(store.PublishRefused) as e:
-        store.publish(NAME, "v001", actor="ops", channel="cli", approval=None, reason="r", root=env.root,
-                      prompts_root=env.cfg.prompts_root)
+        store.publish(NAME, "v001", actor="ops", channel="cli", approval=None, reason="r", root=env.root, cat=CATALOGUE)
     assert e.value.reasons == ("call_target_damaged",) and "lost_card_line/v001" in str(e.value)
 
 
 def test_check_graph_keeps_its_three_part_answer_for_studio():
-    from synapse.flow.catalogue import DEFAULT
-    out = flows_api.check_graph(v2_graph(), DEFAULT)
+    out = flows_api.check_graph(v2_graph(), CATALOGUE)
     assert len(out) == 3 and out[0] == doc() and out[1] == []
 
 
@@ -136,7 +135,7 @@ def test_check_graph_keeps_its_three_part_answer_for_studio():
 def _studio_issues(d):
     from synapse.studio import activeset as A
     from synapse.studio.service import _flow
-    return [i.code for i in _flow(d.model_dump(mode="json"), A.builtin_activeset())]
+    return [i.code for i in _flow(d.model_dump(mode="json"), seeded_activeset())]
 
 
 def test_studio_refuses_a_graph_only_flow_while_the_graph_engine_is_off(monkeypatch):

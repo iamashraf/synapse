@@ -20,6 +20,7 @@ langgraph = pytest.importorskip("langgraph")
 from langgraph.types import Command  # noqa: E402
 
 from synapse.workers.flow_graph import build, is_waiting  # noqa: E402
+from seeded import CATALOGUE
 
 
 def doc(text=REVIEW_FLOW):
@@ -27,13 +28,13 @@ def doc(text=REVIEW_FLOW):
 
 
 def codes(text):
-    return {i.code for i in validate(doc(text)).issues}
+    return {i.code for i in validate(doc(text), CATALOGUE).issues}
 
 
 # --- validation
 
 def test_the_review_flow_validates_and_is_a_waiting_step():
-    assert validate(doc()).ok
+    assert validate(doc(), CATALOGUE).ok
     assert is_waiting(doc().steps["order_review"])
 
 

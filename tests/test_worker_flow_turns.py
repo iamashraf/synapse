@@ -21,11 +21,12 @@ from synapse.callstate import flowstate, staff
 from synapse.flow import loader
 from synapse.flow.graphview import graph_view
 from synapse.flow.validate import validate
-from synapse.workers import confirm, flow_direct, lines, lost_card
+from synapse.workers import confirm, flow_direct, lines
 from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_steps import LINES, Holding
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
+from seeded import CATALOGUE
 
 LONG = ("Your card has been blocked while we look into it, and I can also help you with other things on this call, "
         "such as checking your recent transactions or ordering a replacement card today.")
@@ -190,7 +191,7 @@ steps:
     on: {timeout: bye, max_turns: bye}
   bye: {type: end}
 """, fmt="yaml")
-assert validate(QUIET).ok
+assert validate(QUIET, CATALOGUE).ok
 
 
 class QuietClient:
@@ -300,7 +301,7 @@ def back_with_tools(h):
     """The position is back on the lost-card agent step, in call-state and in the engine, and its tools are offered."""
     settle_posts(h)
     assert flow_now(h)["step"] == "lost_card" == h.engine.view.step
-    assert isinstance(h.session.current_agent, LostCard) and "request_freeze" in {t.id for t in h.session.current_agent.tools}
+    assert h.session.current_agent.label == "lost_card" and "request_freeze" in {t.id for t in h.session.current_agent.tools}
     assert not h.deps.freeze_lock.locked()
 
 
@@ -466,7 +467,7 @@ def test_legacy_path_delivers_confirm_outcome(tmp_path, answer, event):
     h.run(answer)
     settle_posts(h)
     assert flow_now(h)["step"] == "lost_card" and events(h)[-1] == event and h.card() == "active"
-    assert isinstance(h.session.current_agent, LostCard) and not h.deps.freeze_lock.locked()
+    assert h.session.current_agent.label == "lost_card" and not h.deps.freeze_lock.locked()
 
 
 def test_legacy_path_with_a_client_that_has_no_flow_routes_is_unchanged(tmp_path):
@@ -685,7 +686,7 @@ steps:
     {"lines: {timeout: " + edge_line + "}" if edge_line else ""}
   bye: {{type: end{", line: " + end_line if end_line else ""}}}
 """, fmt="yaml")
-    assert validate(doc).ok
+    assert validate(doc, CATALOGUE).ok
     return doc
 
 

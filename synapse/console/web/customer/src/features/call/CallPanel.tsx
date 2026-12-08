@@ -74,7 +74,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
     if (n !== '' && !DIALED.test(n)) { setDialBad(true); return; }
     void actions.startCall(n === '' ? undefined : n);
   };
-  const label = lines.find((l) => l.key === state.line)?.label ?? t('call_h');
+  const label = dial.trim() !== '' ? dial.trim() : lines.find((l) => l.key === state.line)?.label ?? t('call_h'); // a dialed call was placed to the number, not the line
   const body = useRef<HTMLDivElement>(null);
   const first = useRef(true);
   useEffect(() => {

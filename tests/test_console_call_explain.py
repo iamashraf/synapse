@@ -75,6 +75,23 @@ def test_each_agent_turn_gets_what_led_up_to_it(tmp_path):
                                    "sources": [{"document": "Card fees", "heading_path": "Cards > Lost", "effective_date": "2026-01-01"}]}
 
 
+def test_each_reply_names_the_step_it_was_written_in_even_without_a_move(tmp_path):
+    # the live shape of a built-in hand-off (main_line) and of a console-built one-step line: moves only on some replies
+    env = env_with(tmp_path)
+    env.cs.calls[CALL].update(path=[{"step": "front", "event": "start", "at": "2026-12-01T09:59:59Z"},
+                                    {"step": "general_help", "event": "handoff_general_help", "at": "2026-12-01T10:00:12Z"}])
+    first, second, after = get(env)["turns"]
+    assert [s["step"] for s in first["steps"]] == ["front"] and first["step"] == "front"
+    assert [s["step"] for s in second["steps"]] == ["general_help"] and second["step"] == "general_help"
+    assert after["step"] is None  # no reply: nothing was written in a step
+    env.cs.calls[CALL].update(path=[{"step": "help", "event": "start", "at": "2026-12-01T09:59:59Z"}])
+    first, second, _ = get(env)["turns"]
+    assert second["steps"] == [] and second["step"] == "help"  # stayed: the step is still known
+    env.cs.calls[CALL].update(path=[{"step": "help", "event": "timeout", "at": "2026-12-01T10:00:12Z"}])  # the cap cut the start
+    first, second, _ = get(env)["turns"]
+    assert first["step"] is None and second["step"] == "help"
+
+
 def test_a_turn_before_any_pin_has_no_prompt_and_no_trailing_turn_when_nothing_follows(tmp_path):
     body = get(env_with(tmp_path, decisions=[DECISIONS[2]]))
     assert [t["seq"] for t in body["turns"]] == [1, 3]

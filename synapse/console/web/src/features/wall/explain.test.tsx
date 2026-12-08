@@ -117,6 +117,17 @@ describe('explain panel', () => {
     expect(within(dialog).getByText('Refused')).toBeTruthy();
   });
 
+  it('names the step a reply was written in when the call did not move', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[0], step: 'help' }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('1')).getByRole('button'));
+    const steps = within(await screen.findByRole('dialog')).getByRole('region', { name: 'Flow steps' });
+    expect(within(steps).getByText('Stayed at Help')).toBeTruthy();
+    expect(within(steps).queryByText('Not recorded for this reply')).toBeNull();
+  });
+
   it('names a guard row by what happened, a hold and a join, in plain words', async () => {
     const d = (action: string, outcome: string, reason: string) => ({ at: '2026-12-01T10:00:15Z', action, outcome, reason, rules: [], step: null, policy_sha256: null });
     const turns = body().turns;

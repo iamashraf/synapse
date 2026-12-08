@@ -216,7 +216,7 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
       </Group>
       <Group title={m.groups.steps}>
       <Section title={m.sections.steps}>
-        {turn.steps.length === 0 ? <NotRecorded /> : (
+        {turn.steps.length === 0 ? (turn.step == null ? <NotRecorded /> : <p className="sm">{m.stayed(plain(turn.step))}</p>) : (
           <ul className="detail-list">
             {turn.steps.map((s, i) => <li key={i}><span className="mono xs muted">{s.at === null ? m.unknownTime : formatClock(s.at)}</span><span>{m.moved(plain(s.step ?? ''), s.event === null ? null : plain(s.event))}</span></li>)}
           </ul>

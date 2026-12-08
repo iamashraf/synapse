@@ -89,6 +89,7 @@ export const explainMessages = {
     seed: (at: string | null) => (at === null ? 'Seed version, no person recorded' : `Seed version recorded on ${at}, no person recorded`) },
   promptHint: 'From the newest record the AI acted on at or before this reply.',
   flow: (flow: string) => `Flow ${flow}`,
+  stayed: (step: string) => `Stayed at ${step}`,
   moved: (step: string, event: string | null) => (event === null ? `Moved to ${step}` : `Moved to ${step} (${event})`),
   reason: 'Reason',
   rules: 'Guard rules',

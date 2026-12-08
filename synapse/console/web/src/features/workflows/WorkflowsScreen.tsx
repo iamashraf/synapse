@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError, request } from '@/api';
-import { Can, StepUpProvider, roleName, rolesFor, useMe } from '@/auth';
-import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, formatVersion, href, type Column } from '@/ui';
+import { Can, StepUpProvider, roleName, rolesFor, useCan, useMe } from '@/auth';
+import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, formatVersion, href, useRouter, type Column, type MenuItem } from '@/ui';
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, GateBadge, LiveNote } from './Badges';
 import { messages } from './messages';
@@ -36,11 +36,11 @@ function ObjectList() {
   }
   if (!query.data) return <SkeletonRows label={messages.loading} />;
   const all = query.data.items;
-  const newTool = <NewTool taken={all.filter((o) => o.kind === 'tool').map((o) => o.name)} />;
+  const create = <NewObject taken={all.filter((o) => o.kind === 'tool').map((o) => o.name)} />;
   if (all.length === 0) {
     return (
       <>
-        <EmptyState title={m.emptyTitle} action={<>{newTool}<Can action="studio.chat"><Link to="/builder" className="btn sm">{m.toBuilder}</Link></Can></>}>
+        <EmptyState title={m.emptyTitle} action={<>{create}<Can action="studio.chat"><Link to="/builder" className="btn sm">{m.toBuilder}</Link></Can></>}>
           {m.emptyBody}
         </EmptyState>
         <DroppedNote count={query.data.dropped} />
@@ -68,14 +68,18 @@ function ObjectList() {
     { id: 'flags', header: m.columns.flags, cell: (o) => <Badges disabled={o.live?.disabled ?? false} regate={o.live?.regate ?? false} /> },
   ];
   return (
+    <div className="wf-objects">
     <Panel
       title={m.title}
       body="flat"
       actions={
         <>
-          <Select aria-label={m.filter} value={kind} onValueChange={setKind}
-            options={[{ value: 'all', label: m.all }, ...present.map((k) => ({ value: k, label: messages.kindLabel(k) }))]} />
-          {newTool}
+          <span className="wf-filter">
+            <label className="sm muted" htmlFor="wf-kind">{m.filter}</label>
+            <Select id="wf-kind" value={kind} onValueChange={setKind}
+              options={[{ value: 'all', label: m.all }, ...present.map((k) => ({ value: k, label: messages.kindLabel(k) }))]} />
+          </span>
+          {create}
         </>
       }
       {...(query.data.next === null ? {} : { footer: <span className="sm muted">{m.more}</span> })}
@@ -91,6 +95,28 @@ function ObjectList() {
       />
       <DroppedNote count={query.data.dropped} />
     </Panel>
+    </div>
+  );
+}
+
+/** One "New" menu: each entry the role can use, leading to where that kind is made. */
+function NewObject({ taken }: { readonly taken: readonly string[] }) {
+  const can = useCan();
+  const { navigate } = useRouter();
+  const [tool, setTool] = useState(false);
+  const c = messages.create;
+  const items: MenuItem[] = [
+    ...(can('studio.build') ? [{ label: c.tool, onSelect: () => { setTool(true); } }] : []),
+    ...(can('studio.build') && can('flows.draft') ? [{ label: c.agent, onSelect: () => { navigate(href('/agents', {})); } }] : []),
+    ...(can('studio.chat') ? [{ label: c.flow, onSelect: () => { navigate(href('/builder', {})); } }] : []),
+    ...(can('lines.bind') ? [{ label: c.line, onSelect: () => { navigate(href('/lines', {})); } }] : []),
+  ];
+  if (items.length === 0) return null;
+  return (
+    <>
+      <Menu primary text={c.text} label={c.label} items={items} />
+      <NewTool taken={taken} open={tool} onClose={() => { setTool(false); }} />
+    </>
   );
 }
 

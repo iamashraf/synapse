@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { request, saveDraft, studioForm } from '@/api';
-import { Can, useGuard } from '@/auth';
+import { useGuard } from '@/auth';
 import { Button, Dialog, DialogBody, DialogFooter, Field, Input, href, useRouter } from '@/ui';
 import { messages } from './messages';
 
@@ -9,15 +9,11 @@ const m = messages.newTool;
 const NAME = /^[a-z][a-z_]{0,31}$/;
 
 /** A new HTTP tool: pick its id, and the studio's own template becomes the first draft. */
-export function NewTool({ taken }: { readonly taken: readonly string[] }) {
-  const [open, setOpen] = useState(false);
+export function NewTool({ taken, open, onClose }: { readonly taken: readonly string[]; readonly open: boolean; readonly onClose: () => void }) {
   return (
-    <Can action="studio.build">
-      <Button icon="plus" onClick={() => { setOpen(true); }}>{m.create}</Button>
-      <Dialog open={open} title={m.create} onClose={() => { setOpen(false); }}>
-        <Body taken={taken} onCancel={() => { setOpen(false); }} />
-      </Dialog>
-    </Can>
+    <Dialog open={open} title={m.create} onClose={onClose}>
+      <Body taken={taken} onCancel={onClose} />
+    </Dialog>
   );
 }
 

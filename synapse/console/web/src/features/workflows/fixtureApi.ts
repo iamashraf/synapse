@@ -4,6 +4,7 @@
  * and answers in the console's shapes
  * (synapse/console/studio_api.py). Fake by construction: invented names, no real person.
  */
+import { lostCardV4 } from '@/api/fixtures/lostCardLine';
 import type { FixtureLayer, TransportRequest } from '@/api';
 import { getFixtureUser } from '@/api/fixtures/control';
 import { fixtureUsers } from '@/api/fixtures/data';
@@ -191,7 +192,7 @@ const gateRefusal = (o: FObject, v: FVersion) => {
   return g === undefined ? 'gate_missing' : g.status !== 'passed' ? 'gate_failed' : null;
 };
 
-const versionedBody: Handler = (o, _r, _body, v) => (v === undefined ? notFound() : reply(200, { ...versionView(o, v), body: o.body }));
+const versionedBody: Handler = (o, _r, _body, v) => (v === undefined ? notFound() : reply(200, { ...versionView(o, v), body: o.body, ...(o.kind === 'flow' ? { graph: lostCardV4 } : {}) }));
 
 /** GET schema and PUT draft also answer for an object that does not exist yet. */
 function authoring(r: TransportRequest, kind: string, name: string, tail: string, body: Record<string, unknown>): Response | undefined {

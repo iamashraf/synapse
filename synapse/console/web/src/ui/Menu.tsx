@@ -22,11 +22,13 @@ interface MenuProps {
   readonly icon?: IconName;
   /** A visible label ("More"): the trigger becomes a labelled button with the icon after the text. */
   readonly text?: string;
+  /** The labelled trigger is the page's main action ("New"). */
+  readonly primary?: boolean;
   readonly items: readonly MenuItem[];
 }
 
 /** An icon button that opens a menu of actions (arrows, Home, End, typeahead, Escape returns focus). Portaled, so it never clips inside a panel or the canvas. */
-export function Menu({ label, icon = 'chevron-down', text, items }: MenuProps) {
+export function Menu({ label, icon = 'chevron-down', text, primary = false, items }: MenuProps) {
   const container = usePopupContainer();
   const id = useId();
   // Destructive items go last, below a divider, so the first item (which takes focus) is never one of them.
@@ -34,7 +36,7 @@ export function Menu({ label, icon = 'chevron-down', text, items }: MenuProps) {
   const firstDanger = ordered.findIndex((item) => item.danger === true);
   const trigger = text === undefined
     ? <Base.Trigger className="btn icon quiet" aria-label={label}><Icon name={icon} /></Base.Trigger>
-    : <Base.Trigger className="btn" aria-label={label}>{text}<Icon name={icon} /></Base.Trigger>;
+    : <Base.Trigger className={cx('btn', primary && 'primary')} aria-label={label}>{text}<Icon name={icon} /></Base.Trigger>;
   return (
     <Base.Root>
       {text === undefined ? <Tooltip text={label}>{trigger}</Tooltip> : trigger}

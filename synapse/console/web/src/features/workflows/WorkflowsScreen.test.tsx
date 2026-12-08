@@ -80,9 +80,21 @@ describe('workflows list', () => {
     expect(await screen.findByText(/The workflows page needs/)).toBeTruthy();
   });
 
+  it('offers one New menu for each kind the role can create', async () => {
+    const user = userEvent.setup();
+    await open();
+    await table();
+    await user.click(screen.getByRole('button', { name: 'New studio object' }));
+    const items = within(await screen.findByRole('menu')).getAllByRole('menuitem').map((i) => i.textContent);
+    expect(items).toEqual(['Tool', 'Specialist agent', 'Flow', 'Line']);
+    await user.click(screen.getByRole('menuitem', { name: 'Flow' }));
+    expect(window.location.pathname).toBe('/builder');
+  });
+
   it('lets a supervisor open the list (studio.read) with no kill switch control', async () => {
     await open('supervisor');
     await rowOf('guardrail', 'strict_bank');
+    expect(screen.queryByRole('button', { name: 'New studio object' })).toBeNull();
     const kill = await screen.findByTestId('wf-kill');
     expect(await within(kill).findByText('Off')).toBeTruthy();
     expect(within(kill).queryByRole('button')).toBeNull();
@@ -103,11 +115,11 @@ describe('kill switch', () => {
     await open();
     const kill = await screen.findByTestId('wf-kill');
     await user.click(await within(kill).findByRole('button', { name: 'Turn kill switch on' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Turn the kill switch on?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Turn the kill switch on' });
     await pickOption(user, within(dialog).getByRole('combobox', { name: 'Reason' }), 'incident');
     await user.click(within(dialog).getByRole('button', { name: 'Turn kill switch on' }));
 
-    const step = await screen.findByRole('dialog', { name: 'Confirm it is you' });
+    const step = await screen.findByRole('dialog', { name: /^Confirm it is you/ });
     await user.type(within(step).getByLabelText('Password'), 'wrong');
     await user.click(within(step).getByRole('button', { name: 'Confirm' }));
     expect(await within(step).findByText('That password is not right.')).toBeTruthy();
@@ -131,8 +143,8 @@ describe('kill switch', () => {
     const user = userEvent.setup();
     await open();
     await user.click(await within(await screen.findByTestId('wf-kill')).findByRole('button', { name: 'Turn kill switch on' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Turn the kill switch on?' })).getByRole('button', { name: 'Turn kill switch on' }));
-    const step = await screen.findByRole('dialog', { name: 'Confirm it is you' });
+    await user.click(within(await screen.findByRole('dialog', { name: 'Turn the kill switch on' })).getByRole('button', { name: 'Turn kill switch on' }));
+    const step = await screen.findByRole('dialog', { name: /^Confirm it is you/ });
     await user.type(within(step).getByLabelText('Password'), 'many');
     await user.click(within(step).getByRole('button', { name: 'Confirm' }));
     expect(await within(step).findByText(/Too many tries/)).toBeTruthy();
@@ -142,10 +154,10 @@ describe('kill switch', () => {
     const user = userEvent.setup();
     await open();
     await user.click(await within(await screen.findByTestId('wf-kill')).findByRole('button', { name: 'Turn kill switch on' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Turn the kill switch on?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Turn the kill switch on' });
     await user.click(within(dialog).getByRole('button', { name: 'Turn kill switch on' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Confirm it is you' })).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Confirm it is you' })).toBeNull(); });
+    await user.click(within(await screen.findByRole('dialog', { name: /^Confirm it is you/ })).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => { expect(screen.queryByRole('dialog', { name: /^Confirm it is you/ })).toBeNull(); });
     expect(within(dialog).queryByRole('alert')).toBeNull();
     expect(posts().filter((c) => c.url === '/api/studio/kill-switch')).toHaveLength(1);
   });

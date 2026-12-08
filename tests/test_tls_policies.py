@@ -19,6 +19,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/action/list_cards": A,
     "POST /calls/{call_id}/action/connector_call": A,
     "POST /calls/{call_id}/action/connector_result": A,
+    "GET /calls/{call_id}/tool-check": {"mcp"},
     "POST /calls/{call_id}/action/request_freeze": A,
     "POST /calls/{call_id}/action/confirm_freeze": A,
     "POST /calls/{call_id}/action/freeze_card": A,

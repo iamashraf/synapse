@@ -26,6 +26,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
                  "request_order_card", "confirm_order_card", "order_card")},
     "POST /calls/{call_id}/action/connector_call": RouteSpec("tool.connector_call", _I),
     "POST /calls/{call_id}/action/connector_result": RouteSpec("tool.connector_result", _I),
+    "GET /calls/{call_id}/tool-check": RouteSpec("tool.check", _I),
     "POST /calls/{call_id}/voice/verify": RouteSpec("call.voice_verify", _I),
     "POST /calls/{call_id}/dob": RouteSpec("call.dob_verify", _I),
     "POST /calls/{call_id}/reset_verification": RouteSpec("call.reset_verification", _I),

@@ -8,8 +8,8 @@ studio agent (AgentView); the worker rebuilds the prompt and must get the same s
 from collections.abc import Mapping
 
 from synapse import tiers
-from synapse.studio import catalogue
 from synapse.studio.activeset import ActiveSet
+from synapse.studio.blocks.tool import impl_of
 from synapse.studio.compose import compose_studio
 
 
@@ -31,11 +31,12 @@ def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
         tools = {g: aset.tools[g][1] for g in a.grants}
         need: dict[str, str] = {}
         for td in tools.values():
-            impl = catalogue.get(td.impl)
+            impl = impl_of(td)
             for action in impl.call_actions:
                 need[action] = tiers.stricter(tiers.action_tier(action, td.config.min_tier), need.get(action, "unverified"))
         out[name] = {"version": lk.version, "sha256": lk.sha256, "definition": a.model_dump(mode="json"),
                      "tools": {g: td.model_dump(mode="json") for g, td in tools.items()},
+                     "tool_versions": {g: aset.tools[g][0].version for g in a.grants},  # tool-check matches the worker's
                      "system_sha256": compose_studio(a, tools).system_sha256,
                      "entry_tier": tiers.entry_tier(a.entry_tier, need), "action_tiers": dict(sorted(need.items())),
                      "catalogue_sha256": aset.catalogue_sha256, "floor_sha256": aset.floor_sha256,

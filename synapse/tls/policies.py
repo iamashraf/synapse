@@ -35,6 +35,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/action/list_cards": AGENTS,
     "POST /calls/{call_id}/action/connector_call": AGENTS,
     "POST /calls/{call_id}/action/connector_result": AGENTS,
+    "GET /calls/{call_id}/tool-check": {"mcp"},  # the MCP server only (its certificate comes with the server, slice 3)
     "POST /calls/{call_id}/action/request_freeze": AGENTS,
     "POST /calls/{call_id}/action/confirm_freeze": AGENTS,
     "POST /calls/{call_id}/action/freeze_card": AGENTS,

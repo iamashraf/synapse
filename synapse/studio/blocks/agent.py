@@ -9,7 +9,7 @@ from synapse.flow.model import Name, Phrase
 from synapse.providers.roles import agent_model_roles
 from synapse.studio import catalogue
 from synapse.studio.blocks.common import BlockIssue, Strict, Text, Tier, check_text, tier_at_least
-from synapse.studio.blocks.tool import ToolDef, check_grants
+from synapse.studio.blocks.tool import ToolDef, check_grants, impl_of
 
 RESERVED = frozenset({"human"})  # a handoff target that is not an agent
 _BANK_KINDS = frozenset({"lookup", "bank_action"})
@@ -127,7 +127,7 @@ def _checks(a: AgentDef, d: Directory) -> list[tuple[str, str]]:
         f.append(("guardrail_unknown", "guardrail"))
     f += [("policy_unknown", f"policies[{i}]") for i, p in enumerate(a.policies) if p not in d.policies]
     f += [("tag_unknown", f"knowledge_tags[{i}]") for i, t in enumerate(a.knowledge_tags) if t not in d.tags]
-    impls = [(td, i) for g in a.grants if (td := d.tools.get(g)) and (i := catalogue.get(td.impl))]
+    impls = [(td, i) for g in a.grants if (td := d.tools.get(g)) and (i := impl_of(td))]
     # only state-changing grants bind the entry: the others are tiered by action at call time
     if any(i.state_changing and not tier_at_least(a.entry_tier, td.config.min_tier) for td, i in impls):
         f.append(("entry_tier_below_grants", "entry_tier"))

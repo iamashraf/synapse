@@ -246,6 +246,10 @@ def T(attrs):
     return call_res(**attrs)
 
 
+MCP = replace(AGENT_CAP, identity="mcp", audience=None, bound_call=None)
+add("P8M", "tool check by the MCP server", MCP, "tool.check", T({}), OPEN, True)
+add("P8M", "tool check, locked call", MCP, "tool.check", T({}), ctx(facts(guard_locked=True)), False, reason="call locked")
+add("P8M", "tool check, ended call", MCP, "tool.check", T({}), ENDED, False, reason="forbidden")
 add("P8T", "connector tool, strong caller, default tier", AGENT_CAP, "tool.connector_call", T({"need": ""}), OPEN, True)
 add("P8T", "connector tool, unverified caller", AGENT_CAP, "tool.connector_call", T({"need": ""}), ctx(facts("unverified", None, tier="unverified")), False, reason="tier too low")
 add("P8T", "connector tool, unknown tier fails closed", AGENT_CAP, "tool.connector_call", T({"need": "bogus"}), ctx(facts(tier="voice_verified")), False, reason="tier too low")

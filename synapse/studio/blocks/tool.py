@@ -1,8 +1,9 @@
 """Tool definitions: an admin picks an impl from the closed catalogue and may only tighten its tier and cap."""
+import re
 from dataclasses import dataclass
-from typing import Annotated, Mapping, Sequence
+from typing import Annotated, Literal, Mapping, Sequence
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_serializer
 
 from synapse.flow.model import Name
 from synapse.studio import catalogue
@@ -17,12 +18,49 @@ class ToolConfig(Strict):
     tags: list[Annotated[str, StringConstraints(pattern=NAME.pattern)]] = Field(default=[], max_length=8)
 
 
+class Param(Strict):
+    name: Name
+    type: Literal["string", "integer", "enum"]
+    pattern: str = Field("", max_length=100)  # string: a full match
+    max_length: int = Field(100, ge=1, le=100)
+    minimum: int | None = None
+    maximum: int | None = None
+    choices: list[Name] = Field(default=[], max_length=16)
+
+
+class ResultField(Strict):
+    name: Name
+    type: Literal["string", "integer", "boolean"]
+    max_length: int = Field(100, ge=1, le=200)
+
+
+class HttpSpec(Strict):
+    """One named operation of one demo app. `{customer_id}` is filled by the server from call-state, never a param."""
+    app: Literal["crm", "delivery"]
+    method: Literal["GET", "POST", "PUT"]
+    path: str = Field(max_length=120, pattern=r"^(/([a-z0-9_-]+|\{[a-z_]+\}))+$")
+    params: list[Param] = Field(default=[], max_length=6)
+    items: Name | None = None  # the key holding a list of records; None: the answer is one record
+    result: list[ResultField] = Field(min_length=1, max_length=8)
+    read_back: str = Field("", max_length=200)
+    timeout: float = Field(2.0, ge=0.5, le=5.0)
+
+
 class ToolDef(Strict):
     name: Name
     impl: Name
     title: Text(60)
     note: Text(300) = ""
     config: ToolConfig
+    backend: Literal["builtin", "http"] = "builtin"
+    http: HttpSpec | None = None
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler):
+        d = handler(self)
+        if self.backend == "builtin" and self.http is None:  # a builtin body, and so its locked sha, is as before
+            del d["backend"], d["http"]
+        return d
 
 
 @dataclass(frozen=True)
@@ -44,6 +82,14 @@ _MSG = {
     "companion_missing": "a companion tool is not granted",
     "entry_tier_below_tool": "agent entry tier is below a state-changing tool's tier",
     "too_many_grants": "too many tools granted",
+    "http_body": "backend http needs an http body, and builtin takes none",
+    "impl_not_name": "an http tool's impl is its own name",
+    "customer_param": "the customer is filled by the server, not a parameter",
+    "param_invalid": "parameter repeats, has a bad pattern or range, or is an enum with no choices",
+    "path_param_unknown": "path names a parameter that is not declared",
+    "tier_below_data": "customer data and writes need a verified caller",
+    "write_needs_read_back": "a write needs a read-back",
+    "read_back_param_unknown": "read-back names a parameter that is not declared",
 }
 
 
@@ -51,7 +97,52 @@ def _issues(*found: tuple[str, str]) -> list[BlockIssue]:
     return [BlockIssue(code, path, _MSG[code]) for code, path in found]
 
 
+def impl_of(td: ToolDef) -> catalogue.Impl | None:
+    """The catalogue entry of a built-in tool, or the one an http tool stands in for: a lookup with no call-state action."""
+    if td.backend == "builtin":
+        return catalogue.get(td.impl)
+    return catalogue.Impl(td.name, "lookup", td.title, frozenset(), (), td.config.min_tier, td.config.max_calls, frozenset(),
+                          None, ("go_by_tool_result",), frozenset({"screen_tool_result", "policy_tier"}), "", frozenset(), None)
+
+
+def _bad_param(p: Param) -> bool:
+    try:
+        re.compile(p.pattern)
+    except re.error:
+        return True
+    return (p.type == "enum") != bool(p.choices) or None not in (p.minimum, p.maximum) and p.minimum > p.maximum
+
+
+def _http_issues(td: ToolDef) -> list[tuple[str, str]]:
+    h, found = td.http, []
+    if td.impl != td.name:
+        found.append(("impl_not_name", "impl"))
+    if catalogue.get(td.name):
+        found.append(("name_is_other_impl", "name"))
+    if td.config.tags:
+        found.append(("tags_not_allowed", "config.tags"))
+    names = [p.name for p in h.params]
+    if any("customer" in n for n in names):
+        found.append(("customer_param", "http.params"))
+    if len(set(names)) != len(names) or any(map(_bad_param, h.params)):
+        found.append(("param_invalid", "http.params"))
+    in_path = set(re.findall(r"\{([a-z_]+)\}", h.path))
+    if in_path - {"customer_id", *names}:
+        found.append(("path_param_unknown", "http.path"))
+    if (h.method != "GET" or "customer_id" in in_path) and not tier_at_least(td.config.min_tier, "voice_verified"):
+        found.append(("tier_below_data", "config.min_tier"))
+    if h.method != "GET" and not h.read_back.strip():
+        found.append(("write_needs_read_back", "http.read_back"))
+    if set(re.findall(r"\{([^}]*)\}", h.read_back)) - set(names):
+        found.append(("read_back_param_unknown", "http.read_back"))
+    return found
+
+
 def validate_tool(td: ToolDef) -> list[BlockIssue]:
+    if (td.backend == "http") != (td.http is not None):
+        return _issues(("http_body", "http"))
+    if td.backend == "http":
+        return _issues(*_http_issues(td))
     impl = catalogue.get(td.impl)
     if impl is None:
         return _issues(("impl_unknown", "impl"))
@@ -81,7 +172,7 @@ def check_grants(entry_tier: str, tools: Mapping[str, ToolDef], grant_names: Seq
     granted = []
     for n in grant_names:
         td = tools.get(n)
-        if td is None or catalogue.get(td.impl) is None:
+        if td is None or impl_of(td) is None:
             found.append(("tool_unknown", n))
         else:
             granted.append(td)
@@ -89,7 +180,7 @@ def check_grants(entry_tier: str, tools: Mapping[str, ToolDef], grant_names: Seq
     if len(set(impls)) != len(impls):
         found.append(("duplicate_model_name", "tools"))
     for td in granted:
-        impl = catalogue.get(td.impl)
+        impl = impl_of(td)
         if not impl.companions <= set(impls):
             found.append(("companion_missing", td.name))
         if impl.state_changing and not tier_at_least(entry_tier, td.config.min_tier):

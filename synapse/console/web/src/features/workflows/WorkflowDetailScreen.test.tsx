@@ -8,6 +8,7 @@ import { renderApp, renderWithProviders } from '@/test/helpers';
 import { pickOption } from '@/test/pick';
 import { fixtureControl, resetWorkflowsFixture, workflowsLayer } from './fixtureApi';
 import { Problem } from './Problem';
+import { messages } from './messages';
 
 const SHA2 = () => fixtureControl.objects.find((o) => o.name === 'strict_bank')?.versions[1]?.sha256 ?? '';
 
@@ -266,6 +267,13 @@ describe('workflow detail: each step sends the right request', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Run gate' }));
     expect(await screen.findByText('Gate failed on v1.')).toBeTruthy();
     expect(posts('/versions/v001/gate').map((c) => c.body)).toEqual([{ confirm: true }]);
+  });
+
+  it('a gate still queued or running is reported as started, not failed (an agent gate answers queued)', () => {
+    expect(messages.done.gate('v1', 'queued')).toBe('Gate started on v1. The model evals run in the background.');
+    expect(messages.done.gate('v1', 'running')).toBe('Gate started on v1. The model evals run in the background.');
+    expect(messages.done.gate('v1', 'failed')).toBe('Gate failed on v1.');
+    expect(messages.done.gate('v1', 'passed')).toBe('Gate passed on v1.');
   });
 
   it("says an agent's gate also runs its test scenarios against the model", async () => {

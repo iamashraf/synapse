@@ -180,7 +180,7 @@ export const messages = {
     disableBody: (v: string) => `${v} stays the live version but is switched off. To switch it back on, promote a new version.`,
   },
   done: {
-    gate: (v: string, passed: boolean) => (passed ? `Gate passed on ${v}.` : `Gate failed on ${v}.`),
+    gate: (v: string, status: string) => (status === 'passed' ? `Gate passed on ${v}.` : status === 'failed' ? `Gate failed on ${v}.` : `Gate started on ${v}. The model evals run in the background.`),
     promoteTest: (v: string) => `${v} is in test.`,
     promoteLive: (v: string) => `${v} is live in the studio.`,
     split: (v: string, share: number) => `${v} gets ${share}% of new calls.`,

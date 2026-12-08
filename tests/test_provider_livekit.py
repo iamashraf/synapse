@@ -55,7 +55,7 @@ def no_http(kw):
 def capture(monkeypatch):
     seen = {"llm": [], "client": []}
     monkeypatch.setattr(lk_anthropic, "LLM", lambda **kw: seen["llm"].append(kw) or "LLM")
-    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen["client"].append(no_http(kw)) or "CLIENT")
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen["client"].append(no_http(kw)) or types.SimpleNamespace(messages=object()))
     return seen
 
 

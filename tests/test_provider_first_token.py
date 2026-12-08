@@ -113,12 +113,13 @@ def test_effort_alone_sends_no_thinking(fake, tmp_path):
     assert "thinking" not in fake.bodies[0] and fake.bodies[0]["output_config"] == {"effort": "low"}
 
 
-def test_nothing_is_added_by_default(fake, tmp_path):
+def test_only_the_cache_marker_is_added_by_default(fake, tmp_path):
     chat(make_livekit_llm("voice", registry=reg(fake, tmp_path)))
     asyncio.run(make_async_sdk("voice", registry=reg(fake, tmp_path)).create(max_tokens=5, messages=MSG))
     for b in fake.bodies:
         assert "thinking" not in b and "output_config" not in b
-        assert "cache_control" not in json.dumps(b)
+    assert fake.bodies[0]["system"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in json.dumps(fake.bodies[1])  # no system or tools to mark
 
 
 def test_a_caller_that_sets_them_wins(fake, tmp_path):

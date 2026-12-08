@@ -176,9 +176,9 @@ class _RequestDefaults:
 
 
 def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
-    """The client unchanged unless the role sets thinking, effort or caching. `caching` is the one in force (a
-    caller's choice over the role's): None means the role's own. True and "static" are the same cached shape: the proxy
-    marks the fixed system prefix and the last tool, and the livekit plugin is never given caching of its own. "history"
+    """The client unchanged unless the role sets thinking or effort, or the entry declares ephemeral caching. Every
+    role on such an entry is cached: the proxy marks the fixed system prefix and the last tool, and the livekit plugin
+    is never given caching of its own. `caching` is the one in force (a caller's choice over the role's): "history"
     adds the conversation (_history_marked): the caller's words and the caller section then enter the provider's cache."""
     caching = r.caching if caching is None else caching
     d: dict[str, Any] = {}
@@ -186,9 +186,8 @@ def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
         d["thinking"] = {"type": "disabled"}
     if r.effort:
         d["output_config"] = {"effort": r.effort}
-    # cache_control only for an entry that declares ephemeral caching: another one may reject the field (an explicit `caching`
-    # argument skips the startup check, which refuses the role's own setting on such an entry)
-    static = caching in (True, "static", "history") and r.capabilities.caching == "ephemeral"
+    # cache_control only for an entry that declares ephemeral caching: another one may reject the field
+    static = r.capabilities.caching == "ephemeral"
     if d or static:
         # messages is a cached_property: an instance value wins
         client.messages = _RequestDefaults(client.messages, d, static, static and caching == "history")

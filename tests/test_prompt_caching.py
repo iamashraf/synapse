@@ -1,4 +1,4 @@
-"""Prompt caching as shipped: which roles cache, that the cached prefix is byte-stable, and that the hit rate is measurable."""
+"""Prompt caching as shipped: every role caches, that the cached prefix is byte-stable, and that the hit rate is measurable."""
 import json
 import logging
 import os
@@ -12,6 +12,7 @@ from test_verification_note import system_text
 from synapse.providers.config import load_config
 from synapse.providers.factory import _with_role_settings
 from synapse.providers.registry import Providers
+from synapse.providers.roles import ROLES
 from synapse.usage import PRICES, UsageLedger, cache_report, log_usage_summary
 from synapse.workers.common import TurnEvidence
 from synapse.workers.front_door import FrontDoor
@@ -24,19 +25,11 @@ def _sent(role, **kw):
     return sent[0]
 
 
-@pytest.mark.parametrize("role,on", [("voice", True), ("observer", True), ("supervisor", True), ("builder", True), ("eval.judge", True),
-                                     ("summariser", False), ("simcaller", False), ("optimiser", False)])
-def test_the_shipped_providers_file_caches_only_roles_with_a_repeated_prefix(role, on):
-    kw = dict(system="s", tools=[{"name": "a"}, {"name": "b"}], messages=[{"role": "user", "content": "q"}])
-    out = _sent(role, **kw)
-    assert ("cache_control" in json.dumps(out["system"])) is on
-    assert ("cache_control" in json.dumps(out["tools"])) is on
+@pytest.mark.parametrize("role", sorted(ROLES))
+def test_every_role_marks_the_fixed_prefix_on_anthropic(role):
+    out = _sent(role, system="s", tools=[{"name": "a"}, {"name": "b"}], messages=[{"role": "user", "content": "q"}])
+    assert "cache_control" in json.dumps(out["system"]) and "cache_control" in json.dumps(out["tools"])
     assert "cache_control" not in json.dumps(out["messages"])
-
-
-def test_the_summariser_request_has_no_marker_at_all():
-    out = _sent("summariser", messages=[{"role": "user", "content": "Summarise this"}])
-    assert "cache_control" not in json.dumps(out)
 
 
 def test_the_cached_prefix_is_byte_identical_whatever_the_caller_values(tmp_path):

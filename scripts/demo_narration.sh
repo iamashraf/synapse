@@ -84,9 +84,12 @@ bad=""
 while read -r id mi mtp; do
   g=$(awk -v t="$I" -v m="$mi" -v f="$MED" 'BEGIN{print (m > -70 ? t - m : f)}')
   level "$T/$id.eq.wav" "$T/$id.lv.wav" "$g"
-  # the limiter takes a little off the loudness: one correction pass with the residual
-  set -- $(measure "$T/$id.lv.wav")
-  if [ "${1%.*}" -gt -70 ]; then g=$(awk -v g="$g" -v t="$I" -v m="$1" 'BEGIN{print g + t - m}'); level "$T/$id.eq.wav" "$T/$id.lv.wav" "$g"; fi
+  # the limiter takes a little off the loudness: up to three correction passes with the residual (a peaky line needs more than one)
+  for _ in 1 2 3; do
+    set -- $(measure "$T/$id.lv.wav")
+    [ "${1%.*}" -gt -70 ] && awk -v t="$I" -v m="$1" 'BEGIN{exit !(t - m > 0.2 || m - t > 0.2)}' || break
+    g=$(awk -v g="$g" -v t="$I" -v m="$1" 'BEGIN{print g + t - m}'); level "$T/$id.eq.wav" "$T/$id.lv.wav" "$g"
+  done
   fades "$T/$id.lv.wav" "$D/$id.wav"
   set -- $(measure "$D/$id.wav"); dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$D/$id.wav")
   echo "wrote $D/$id.wav  ${dur}s  I $1 LUFS  TP $2 dBTP  gain ${g} dB"

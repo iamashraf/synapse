@@ -1,5 +1,6 @@
-"""A chat call's LiveKit room is created by call-state before the agent is dispatched, with an empty timeout as long as a
-chat may last, and deleted when the call ends. A voice call's room is left to LiveKit's defaults."""
+"""Every call's LiveKit room is created by call-state before the agent is dispatched, with a departure timeout as long as a
+chat may last (Continue in chat: the caller leaves the voice room), and deleted when the call ends. A chat's room also gets
+that empty timeout; a voice room keeps LiveKit's default (0)."""
 import asyncio
 import time
 from types import SimpleNamespace
@@ -53,13 +54,13 @@ def test_chat_room_is_created_with_the_chat_life_before_the_agent_and_deleted_at
     assert deleted(d, room)
 
 
-def test_voice_room_is_created_by_livekit_and_deleted_at_the_end(tmp_path):
+def test_voice_room_is_created_with_the_server_empty_timeout_and_deleted_at_the_end(tmp_path):
     # the end deletes a voice room too (hang-up matrix): a caller whose agent is gone must not sit in a silent room
     d = RoomDispatcher()
     app = make_app(tmp_path, dispatcher=d)
     call = client(app).post("/calls").json()
     room = f"call-{call['call_id']}"
-    assert d.log == [("dispatch", room)]
+    assert d.log == [("create", room, 0), ("dispatch", room)]
     assert end(app, call).status_code == 200
     assert deleted(d, room)
 
@@ -89,7 +90,7 @@ def test_livekit_dispatcher_sends_the_timeout_and_treats_a_gone_room_as_deleted(
     monkeypatch.setattr(d, "_run", lambda use: asyncio.run(use(lk)))
     d.create_room("call-x", 7200)
     d.delete_room("call-x")
-    assert isinstance(sent[0], api.CreateRoomRequest) and (sent[0].name, sent[0].empty_timeout) == ("call-x", 7200)
+    assert isinstance(sent[0], api.CreateRoomRequest) and (sent[0].name, sent[0].empty_timeout, sent[0].departure_timeout) == ("call-x", 7200, int(CHAT_MAX_SECONDS))
     assert isinstance(sent[1], api.DeleteRoomRequest) and sent[1].room == "call-x"
 
 

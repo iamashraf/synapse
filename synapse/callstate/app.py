@@ -242,9 +242,12 @@ class LiveKitDispatcher:
         self._run(use)
 
     def create_room(self, room, empty_timeout):
-        """Create (or update) a room with its own empty timeout. A chat's room has only the agent, which LiveKit does not
-        count as a participant, so the server default (300 s from creation) would close a live chat."""
-        self._run(lambda lk: lk.room.create_room(api.CreateRoomRequest(name=room, empty_timeout=empty_timeout)))
+        """Create a room with its own empty timeout (0: the server default) and a departure timeout as long as a chat may last.
+        A chat's room has only the agent, which LiveKit does not count as a participant, so the server defaults (300 s from
+        creation; 20 s after the last caller leaves, as on Continue in chat) would close a live chat. LiveKit applies the
+        timeouts only when it creates the room, so this must come before the dispatch. call-state ends a call whose caller has
+        gone, and the worker closes a voice-only call on the caller's disconnect, so the long departure is only a backstop."""
+        self._run(lambda lk: lk.room.create_room(api.CreateRoomRequest(name=room, empty_timeout=empty_timeout, departure_timeout=int(CHAT_MAX_SECONDS))))
 
     def delete_room(self, room):
         """Delete a room, disconnecting everyone in it. A room that is already gone is success; any other error raises."""
@@ -2179,9 +2182,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 m["traceparent"] = f"00-{t[0]}-{t[1]}-01"
             return json.dumps(m)
 
-        if calls[cid].get("channel", "voice") != "voice" and (create := getattr(dispatcher, "create_room", None)):
-            try:  # before the dispatch, whose implicit room would get the 300 s default; best effort: without it the chat still runs
-                create(f"call-{cid}", int(CHAT_MAX_SECONDS))
+        if create := getattr(dispatcher, "create_room", None):
+            try:  # before the dispatch, whose implicit room would get LiveKit's default timeouts; best effort: without it the call still runs
+                create(f"call-{cid}", int(CHAT_MAX_SECONDS) if calls[cid].get("channel", "voice") != "voice" else 0)
             except Exception as e:
                 log.warning("call %s: chat room not created: %s", cid, type(e).__name__)
         dispatch_with_retry(dispatcher, "agent", f"call-{cid}", meta, sleep=dispatch_sleep)

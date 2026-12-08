@@ -31,7 +31,7 @@ def test_an_agents_escalation_lands_on_its_queue():
 def test_model_roles_come_from_the_definitions():
     assert roles.names() == frozenset(seed_bodies()) and roles.names()
     assert all(roles.role_names_valid(f"voice.{a}") for a in roles.names())
-    assert not roles.role_names_valid("voice.nobody")
+    assert not roles.role_names_valid("voice.No-body")
 
 
 def test_a_definition_agent_with_its_own_voice_role_is_not_refused_by_the_prompt_gate():

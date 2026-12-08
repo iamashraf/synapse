@@ -594,6 +594,13 @@
        "minimum": 6,
        "title": "Max Turns",
        "type": "integer"
+      },
+      "max_tool_steps": {
+       "default": 3,
+       "maximum": 8,
+       "minimum": 1,
+       "title": "Max Tool Steps",
+       "type": "integer"
       }
      },
      "required": [

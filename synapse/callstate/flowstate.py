@@ -137,10 +137,17 @@ def expire(part: dict | None, now: float, wall: float, audit: Audit) -> None:
             return
 
 
+def agent_cap(part: dict, doc: FlowDoc, step: str) -> int | None:
+    """max_turns of the agent pinned for this step; None for a step with no pinned agent."""
+    rec = ((part.get("studio") or {}).get("agents") or {}).get(getattr(doc.steps.get(step), "agent", None))
+    return rec["definition"]["limits"]["max_turns"] if rec else None
+
+
 def turn(part: dict, now: float, wall: float, audit: Audit) -> Position:
     """Count a caller turn; a turn past the step's limit moves on `max_turns`."""
     doc = doc_of(part)
-    moved, over = machine.turn(doc, position(part), now)
+    pos = position(part)
+    moved, over = machine.turn(doc, pos, now, agent_cap(part, doc, pos.step))
     part["pos"] = asdict(moved)
     return enter(part, over, now, wall, audit) if over else moved
 

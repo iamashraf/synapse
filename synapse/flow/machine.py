@@ -61,12 +61,12 @@ def rearm(doc: FlowDoc, pos: Position, now: float) -> Position:
     return replace(pos, entered_at=now, deadline_at=_deadline(_step(doc, pos.step), now))
 
 
-def turn(doc: FlowDoc, pos: Position, now: float) -> tuple[Position, str | None]:
+def turn(doc: FlowDoc, pos: Position, now: float, cap: int | None = None) -> tuple[Position, str | None]:
     """A caller turn: counts it and restarts the step's timeout. The second item is "max_turns" once the count
-    passes the step's limit; the caller then applies that event."""
+    passes the step's limit, or `cap` (the agent's own) when smaller; the caller then applies that event."""
     step = _step(doc, pos.step)
     moved = replace(pos, turns=pos.turns + 1, deadline_at=_deadline(step, now))
-    over = isinstance(step, AgentStep) and moved.turns > step.max_turns
+    over = isinstance(step, AgentStep) and moved.turns > min(step.max_turns, cap or step.max_turns)
     return moved, "max_turns" if over else None
 
 

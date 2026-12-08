@@ -1,5 +1,6 @@
 """The one agent worker: one voice session per call, in which the front door and the specialists hand off to each other."""
 import asyncio
+import functools
 import logging
 import os
 import sys
@@ -43,7 +44,7 @@ from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_
                                    relay_staff_media, release_faults, staff_audio_identity, start_fault_handoff)
 from synapse.workers.knowledge import KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
-from synapse.workers.providers_wiring import check_providers, pinned_by, reachable
+from synapse.workers.providers_wiring import agent_models, check_providers, pinned_by, reachable, serve_agents
 from synapse.workers.compaction import Compactor
 from synapse.workers.handoff import RollingSummary
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
@@ -202,16 +203,24 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     from livekit.agents import tts as tts_lib
     from livekit.plugins import openai
 
-    tts = fixed_audio.cached_tts(fixed_audio.call_voice(getattr(deps, "call_id", "")), base_url=os.environ["TTS_URL"], api_key="local")
-    if fixed_audio.stream_settings()[1] or fixed_audio.first_chunk_chars():
-        tts = tts_lib.StreamAdapter(tts=tts, sentence_tokenizer=fixed_audio.sentence_tokenizer())
+    @functools.cache
+    def speech(speed: float):
+        # shortcut: fixed lines are pre-rendered at normal speed only, so another speed synthesises them live
+        tts = fixed_audio.cached_tts(fixed_audio.call_voice(getattr(deps, "call_id", "")), speed, base_url=os.environ["TTS_URL"], api_key="local")
+        if fixed_audio.stream_settings()[1] or fixed_audio.first_chunk_chars():
+            tts = tts_lib.StreamAdapter(tts=tts, sentence_tokenizer=fixed_audio.sentence_tokenizer())
+        if speed != fixed_audio.SPEED:
+            deps.evidence.listen(tts)  # the session's own is attached by the entrypoint
+        return tts
+
+    serve_agents(llm=agent_models(deps), tts=lambda speed: None if speed == fixed_audio.SPEED else speech(speed))
     model = make_livekit_llm("voice", pinned=pinned_by(deps))
     return AgentSession(
         vad=vad,
         stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", model=stt_model(),
                        client=openai_client(os.environ["STT_URL"], server_name=os.environ.get("STT_SERVER_NAME") or None)),
         llm=model if getattr(deps, "engine", None) is None else deps.engine.llm(model),  # with a flow: only the step's tools
-        tts=tts,
+        tts=speech(fixed_audio.SPEED),
         turn_handling=turn_handling(),
         aec_warmup_duration=AEC_WARMUP,
         user_away_timeout=pace.settings().away_timeout,

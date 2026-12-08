@@ -255,7 +255,7 @@ class Grounding:
 
     async def on_enter(self) -> None:
         self._deps = self.session.userdata
-        model = self.session.llm
+        model = self.agent.model()
         if hasattr(model, "on"):
             model.on("metrics_collected", self._metric)
             self._metrics_from = model
@@ -624,7 +624,8 @@ class Grounding:
 
     def _sampling(self) -> dict:
         """The temperature or top_p sent with the model call: none to a model that refuses them."""
-        return self._cfg.model_kwargs() if self.session.userdata.sampling else {}
+        own = self.agent.sampling
+        return self._cfg.model_kwargs() if (self.session.userdata.sampling if own is None else own) else {}
 
     def _record(self, status: str, passages=(), documents=(), failures=(), *, spoken: str = "", shown=()) -> None:
         """One log line and one span per finished reply, and the answer record to post. The log and the span carry ids,

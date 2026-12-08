@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from synapse.flow.model import NAME_ID
 
 if TYPE_CHECKING:
     from synapse.providers.config import ProvidersConfig
@@ -45,8 +46,7 @@ def parent_role(name: str) -> str | None:
 
 
 def names() -> frozenset[str]:
-    """The agents that may have their own voice.<agent> entry."""
-    # shortcut: the definitions shipped in the image; an agent built in the console uses `voice` until the config can read the bundle
+    """The agents shipped in the image. A console-built one may have its own voice.<agent> entry too (role_names_valid)."""
     return frozenset(p.stem for p in DEFINITIONS.glob("*.json"))
 
 
@@ -55,7 +55,7 @@ def role_names_valid(name: str) -> bool:
         return True
     head, _, tail = name.partition(".")
     if head == "voice":
-        return tail in names()
+        return NAME_ID.fullmatch(tail) is not None  # a console-built agent is not known here
     return head == "observer" and tail in OBSERVERS
 
 

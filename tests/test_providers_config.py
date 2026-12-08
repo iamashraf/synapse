@@ -89,7 +89,7 @@ def test_eval_subject_cannot_be_configured(tmp_path):
 
 def test_unknown_role_refused(tmp_path):
     assert "nonsense" in refused(tmp_path, f'default="a"\n[providers.a]\n{COMPAT}[roles.nonsense]\nprovider="a"\n')
-    assert "voice.nobody" in refused(tmp_path, f'default="a"\n[providers.a]\n{COMPAT}[roles."voice.nobody"]\nprovider="a"\n')
+    assert "voice.No-body" in refused(tmp_path, f'default="a"\n[providers.a]\n{COMPAT}[roles."voice.No-body"]\nprovider="a"\n')
 
 
 def test_known_role_names_are_valid():

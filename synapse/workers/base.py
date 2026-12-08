@@ -29,6 +29,7 @@ from synapse.providers.factory import CALLER_SECTION
 from synapse.guard.levels import screen_at
 from synapse.guard import mask_display
 from synapse.interventions import COACH_NOTES, handback_note
+from synapse.tools.spec import builtin_specs
 from synapse.tracing import emit_span
 from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
@@ -225,17 +226,27 @@ def watch_keypad(deps: CallDeps, agent: "SynapseAgent") -> None:
 
 def timed_tool(fn):
     """Put under @function_tool: the tool body's time goes into the turn's evidence under the tool's name, whatever way it
-    ends. The signature is kept, as the library reads it. Timing never changes what a tool returns."""
+    ends, and into a tool.call span. The signature is kept, as the library reads it. Neither changes what a tool returns."""
     @functools.wraps(fn)
     async def run(self, *args, **kw):
-        started, out = time.perf_counter(), None
+        started, out, outcome = time.perf_counter(), None, "ok"
         try:
             out = await fn(self, *args, **kw)
             return out
+        except StopResponse:
+            raise
+        except BaseException:
+            outcome = "error"
+            raise
         finally:
+            seconds = time.perf_counter() - started
             try:
                 deps = args[0].userdata if args and hasattr(args[0], "userdata") else self.session.userdata
-                deps.evidence.tool(fn.__name__, time.perf_counter() - started, args=kw, result=out)
+                spec = builtin_specs().get(fn.__name__)
+                emit_span("tool.call", {"synapse.tool.name": fn.__name__, "synapse.tool.outcome": outcome,
+                                        "synapse.tool.latency_s": round(seconds, 3),
+                                        **({"synapse.tool.kind": spec.kind} if spec else {})}, deps.call_id)
+                deps.evidence.tool(fn.__name__, seconds, args=kw, result=out)
             except Exception as e:
                 log.debug("tool %s: evidence not recorded: %s", fn.__name__, type(e).__name__)
     return run

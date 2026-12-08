@@ -1,5 +1,5 @@
 """Every route-policy table pinned whole. A track that adds a row updates this literal in the same commit: that is the point."""
-from synapse.pki.spec import AGENT_IDENTITIES, AGENTS, IDENTITIES
+from synapse.pki.spec import AGENTS, IDENTITIES
 from synapse.tls import policies
 
 A, B, W, C = {"agent"}, {"browser"}, {"*"}, {"console"}
@@ -174,14 +174,9 @@ def test_the_worker_chat_verify_rows_stay_agent_only_and_the_caller_rows_are_bro
         assert policies.CALLSTATE[k] == frozenset({"browser"})
 
 
-def test_every_agent_identity_is_accepted_wherever_agent_is_and_nobody_else_gained_access():
-    """Alignment: the widened tables accept each identity a worker client may present exactly where `agent` is accepted; the pinned rows above prove no other identity changed."""
-    assert AGENT_IDENTITIES == ("agent-front-door", "agent-lost-card", "agent-products-loans", "agent-general-help")
-    assert all(n in IDENTITIES and IDENTITIES[n].client and not IDENTITIES[n].server and not IDENTITIES[n].public_trust for n in AGENT_IDENTITIES)
-    for name in WIDENED:
-        for key, who in getattr(policies, name).items():
-            if "agent" in who:
-                assert AGENTS <= who, (name, key)
-            else:
-                assert not (set(AGENT_IDENTITIES) & who), (name, key)
-    assert not any(set(AGENT_IDENTITIES) & who for who in policies.STT.values())
+def test_the_worker_has_one_identity_for_every_agent():
+    """No per-agent certificate: `agent` is the worker's only identity; call-state checks which agent it acts as."""
+    assert AGENTS == {"agent"}
+    assert not [n for n in IDENTITIES if n.startswith("agent-")]
+    for name in (*WIDENED, "STT"):
+        assert not any(n.startswith("agent-") for who in getattr(policies, name).values() for n in who), name

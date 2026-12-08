@@ -22,13 +22,11 @@ This Langfuse instance also serves another project, the sibling project tenant. 
 
 ## Mutual TLS and agent identities
 
-Every service hop uses mutual TLS. Each AI agent can present its own client certificate.
+Every service hop uses mutual TLS. Certificates belong to services only: the worker has one client certificate, `agent`, for every AI agent. Each worker request names the agent it acts as in `X-Synapse-Agent`.
 
 | Variable | Values | Meaning |
 |---|---|---|
-| `SYNAPSE_AGENT_IDENTITIES` | `off` (default), `on` | `on`: each call presents the active agent's certificate. A missing one fails |
-| `SYNAPSE_AGENT_IDENTITY_CHECK` | `off`, `log` (default), `strict` | Call-state compares the agent in the client certificate with the call's active agent. `log` records a mismatch, `strict` refuses it |
-| `SYNAPSE_AGENT_IDENTITY_LEGACY` | `0`, `1` | `1` allows the bare `agent` identity in `strict` |
+| `SYNAPSE_AGENT_IDENTITY_CHECK` | `off`, `log`, `strict` (default) | Call-state compares the agent a worker request names with the call's active agent. `strict` refuses a mismatch or a missing name, `log` only records it |
 
 One hop is plain http by design: Flow Studio's studio service inside the compose network (a recorded demo exception).
 

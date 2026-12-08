@@ -192,9 +192,9 @@ class Decider:
 
     def identity_mismatch(self, subject: Subject, action: str, expected: str, *, enforced: bool,
                           call_id: str | None = None, customer: str | None = None) -> None:
-        """The row for an agent certificate that is not the call's agent: P-IDS when the request is refused, P-IDL when
-        it only would be (log mode). The row names the certificate's identity and the one expected; nothing else."""
-        reason = f"identity_mismatch: expected {expected}" if expected else "identity_mismatch"
+        """The row for a worker request claiming an agent that is not the call's: P-IDS when the request is refused, P-IDL
+        when it only would be (log mode). The row names the certificate's identity and the agent expected; never the claim."""
+        reason = f"identity_mismatch: expected agent {expected}" if expected else "identity_mismatch"
         key = (subject.identity, action, call_id)  # repeats fold: the first row, then one per 50 with the count it stands for
         n = self._id_seen[key] = self._id_seen.get(key, 0) + 1
         if len(self._id_seen) > 4096:

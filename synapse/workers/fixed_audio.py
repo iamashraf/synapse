@@ -18,7 +18,6 @@ from pathlib import Path
 
 import httpx
 
-from synapse.entry_agent import FRONT_DOOR
 from synapse.tls.client import ClientTls, RotatingTransport
 from synapse.tls.clients import _check, openai_client
 from synapse.workers import lines
@@ -359,5 +358,5 @@ def cached_tts(voice: str = VOICE["voice"], **kw):
             return Replay(body=body, tts=self, input_text=text, conn_options=conn_options)
 
     if kw.get("client") is None and kw.get("base_url"):
-        kw["client"] = openai_client(kw["base_url"], FRONT_DOOR)
+        kw["client"] = openai_client(kw["base_url"])
     return CachedTTS(**{**VOICE, "voice": voice, "response_format": live_format}, sample_rate=SAMPLE_RATE, speed=SPEED, **kw)

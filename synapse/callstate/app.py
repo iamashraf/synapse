@@ -105,7 +105,7 @@ from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
 from synapse.entry_agent import FRONT_DOOR
 from synapse.tiers import voice_as_strong, admitted_by_flag, meets_tier, tier_ok
-from synapse.tracing import CALL_AUTHED, emit_span, make_provider, set_call, set_outcome, trace_requests, use_moments
+from synapse.tracing import AGENT_HEADER, CALL_AUTHED, emit_span, make_provider, set_call, set_outcome, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")
 LOCK_WAIT_S = 10.0  # lock-design D6: the longest a request waits for the app lock at mutate entry and the gates
@@ -1117,7 +1117,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         except (AuditUnavailable, OSError):
             raise ValueError("AUDIT_DIR cannot be locked or opened (another writer, or no write access)") from None
     decider = Decider("callstate", chain=audit_chain, strict_identity=strict_identity)
-    id_mode, id_legacy_ok = agent_identity.settings()  # off | log | strict, read once: a bad value stops startup
+    id_mode = agent_identity.settings()  # off | log | strict (default), read once: a bad value stops startup
     observer_kinds = interventions.allowed_kinds(os.environ.get("OBSERVER_INTERVENTIONS", ""))  # read once; a bad list stops startup
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -1255,7 +1255,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row.update(staff)
         if customer_class:  # a staff-typed id no customer has: the class, never the text
             row["customer_class"] = customer_class
-        if who := (PEER_AGENT.get() or {}).get("agent"):  # the certificate's agent identity, never the X-Synapse-Agent header
+        if who := (PEER_AGENT.get() or {}).get("agent"):  # the certificate's identity (`agent`), never the X-Synapse-Agent claim
             row["agent"] = who
             if (acting := getattr(call.get("record"), "active", None)) and isinstance(acting, str):  # the specialist active now; `agent` stays the certificate's name
                 row["acting_agent"] = acting
@@ -1827,16 +1827,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return replace(s, identity="browser") if s.identity is None and s.listener == "public" else s
 
     def identity_gate(request, subject, action, call_id, call, incoming=None):
-        """The certificate's agent identity against the call's active agent (policy/agent_identity.py), under the call's lock,
-        before the decision. `log` audits the mismatch and goes on; `strict` audits it and refuses with 403."""
+        """The agent a worker request claims (X-Synapse-Agent) against the call's active agent (policy/agent_identity.py), under
+        the call's lock, before the decision. `log` audits the mismatch and goes on; `strict` audits it and refuses with 403."""
         if id_mode == "off":
             return
         rec = call["record"]
-        if agent_identity.redacted(request.scope.get("state", {}).get("peer"), action, rec.active):
-            request.scope["state"]["redact_secrets"] = True  # read by the chat inbound route
         # the peer, not subject.identity: a lenient no-peer test client is named by its audience, not by a certificate
-        want = agent_identity.mismatch(request.scope.get("state", {}).get("peer"), action, rec.active, call["pending_handoff"], incoming=incoming,
-                                       legacy_ok=id_legacy_ok)
+        peer, claim = request.scope.get("state", {}).get("peer"), request.headers.get(AGENT_HEADER)
+        if agent_identity.redacted(peer, claim, action, rec.active):
+            request.scope["state"]["redact_secrets"] = True  # read by the chat inbound route
+        want = agent_identity.mismatch(peer, claim, action, rec.active, call["pending_handoff"], incoming=incoming)
         if want is None:
             return
         decider.identity_mismatch(subject, action, want, enforced=id_mode == "strict", call_id=call_id, customer=call["customer_id"])

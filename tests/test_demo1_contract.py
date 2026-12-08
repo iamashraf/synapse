@@ -68,7 +68,7 @@ def test_started_call_is_listed_live_with_every_field(world):
 def test_worker_handoff_moves_the_position_in_call_state(world):
     call = world.start_call()
     world.move_to_lost_card(call)
-    flow = world.worker.get(f"/calls/{call['call_id']}/flow", headers={"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": SID}).json()
+    flow = world.worker.get(f"/calls/{call['call_id']}/flow", headers={"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": SID, "X-Synapse-Agent": call["agent"]}).json()
     assert flow["step"] == "lost_card"
     assert flow["path"][-1]["event"] == "handoff_lost_card"
 

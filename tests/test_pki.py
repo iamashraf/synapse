@@ -50,7 +50,7 @@ def aki(cert: x509.Certificate) -> bytes:
 
 
 def test_identities_match_the_plan_table():
-    assert list(IDENTITIES) == ["callstate", "memory", "knowledge", "tts", "stt", "agent", "agent-front-door", "agent-lost-card", "agent-products-loans", "agent-general-help", "livekit", "langfuse", "langfuse-redis",
+    assert list(IDENTITIES) == ["callstate", "memory", "knowledge", "tts", "stt", "agent", "livekit", "langfuse", "langfuse-redis",
                                 "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops", "retention", "console", "owner-cli", "studio", "studio-runner", "studio-assistant",
                                 "control", "egress", "optimiser", "e2e", "staff-gateway", "observer", "callstate-postgres"]
     assert [n for n, s in IDENTITIES.items() if s.public_trust] == ["agent"]
@@ -276,6 +276,20 @@ def test_status_and_check(root, capsys):
     assert pki_main(["check"], now=NOW) == 0
     assert pki_main(["check", "--min-hours", "25"], now=NOW) == 1
     assert pki_main(["check"], now=NOW + timedelta(hours=24)) == 1
+
+
+def test_status_names_a_retired_folder_and_check_ignores_it(root, capsys):
+    """A folder no identity issues any more (the per-agent certificates) is never renewed: status says so, check passes."""
+    pki_main(["init"], now=NOW)
+    pki_main(["renew"], now=NOW)
+    __import__("shutil").copytree(root / "live" / "agent-client", root / "live" / "agent-lost-card-client")  # as an old PKI holds it
+    capsys.readouterr()
+    assert pki_main(["status"], now=NOW + timedelta(hours=30)) == 1  # the live folders lapsed too; the retired one is no problem of its own
+    out = capsys.readouterr().out
+    assert "agent-lost-card-client retired: no identity issues it, safe to delete" in out
+    pki_main(["renew"], now=NOW + timedelta(hours=30))
+    assert pki_main(["check"], now=NOW + timedelta(hours=30)) == 0
+    assert pki_main(["status"], now=NOW + timedelta(hours=30)) == 0
 
 
 def test_check_reports_missing_folder_and_pending_phase_two(root, capsys):
@@ -509,23 +523,3 @@ def test_new_style_ca_still_refuses_a_foreign_uri_host(ca, monkeypatch):
     monkeypatch.setattr("synapse.pki.local_ca.spiffe_id", lambda n: f"spiffe://evil.example/{n}")
     with pytest.raises(ValueError, match="URI host 'evil.example'"):
         ca.issue(IDENTITIES["agent"], "client", NOW)
-
-
-def test_per_agent_client_identities_issue_under_the_existing_ca_with_one_uri_san_and_no_dns(ca):
-    from synapse.pki.spec import AGENT_IDENTITIES
-    for n in AGENT_IDENTITIES:
-        c = x509.load_pem_x509_certificate(ca.issue(IDENTITIES[n], "client", NOW).cert_pem)
-        san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-        assert san.get_values_for_type(x509.UniformResourceIdentifier) == [spiffe_id(n)] and not san.get_values_for_type(x509.DNSName)
-
-
-def test_issuing_the_per_agent_identities_leaves_existing_folders_and_the_ca_untouched(tmp_path):
-    from synapse.pki.spec import AGENT_IDENTITIES
-    ca = LocalCA.create(tmp_path / "ca", NOW)
-    write_identity(tmp_path / "live", "agent-client", ca.issue(IDENTITIES["agent"], "client", NOW))
-    snap = lambda: {str(p): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}  # noqa: E731
-    before = snap()
-    for n in AGENT_IDENTITIES:
-        write_identity(tmp_path / "live", f"{n}-client", ca.issue(IDENTITIES[n], "client", NOW))
-    after = snap()
-    assert all(after[k] == v for k, v in before.items()) and len(after) > len(before)

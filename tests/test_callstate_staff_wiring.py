@@ -288,7 +288,7 @@ def test_only_the_agent_posts_transcript_lines(tmp_path, monkeypatch):
     call = new(c, app)
     body = {"who": "caller", "text": "hi", "seq": 0}
     assert peer_client(app, "console").post(f"/calls/{call['call_id']}/transcript", json=body, headers=w(call)).status_code == 403
-    assert peer_client(app, "agent").post(f"/calls/{call['call_id']}/transcript", json=body, headers=w(call)).status_code == 204
+    assert peer_client(app, "agent").post(f"/calls/{call['call_id']}/transcript", json=body, headers={**w(call), "X-Synapse-Agent": "front_door"}).status_code == 204
 
 
 # task 5: the whole thing, real app and real Ctx

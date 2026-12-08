@@ -129,8 +129,10 @@ def status(root: Path, now: datetime, min_hours: float = 1) -> int:
     if (root / "ca" / "ca.crt").exists():
         ca = LocalCA.load(root / "ca")
         print(f"ca expires {iso(ca.not_after)} ({hours_left(ca.not_after, now)}h left)")
+    known = {f for f, _, _ in folders()}
     for folder, t in expiry(root / "live").items():
-        print(f"{folder} expires {iso(t)} ({hours_left(t, now)}h left)")
+        print(f"{folder} expires {iso(t)} ({hours_left(t, now)}h left)" if folder in known
+              else f"{folder} retired: no identity issues it, safe to delete")
     return 1 if problems(root, now, min_hours) else 0
 
 

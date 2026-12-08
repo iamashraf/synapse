@@ -46,7 +46,7 @@ _TEMPLATES = [
     "origin", "rate_limit", "client_cap", "peer_cap", "concurrent_cap", "escalation limit",
     "rate", "too_long", "session_cap", "pin_or_card", "not_chat", "ended", "nothing asked", "not a clip",
     "wrong audience", "identity not allowed", "wrong listener", "role not allowed", "unknown action", "policy error",
-    "identity_mismatch", "identity_mismatch: expected {identity}",
+    "identity_mismatch", "identity_mismatch: expected {identity}", "identity_mismatch: expected agent {agent}",
     "audit unavailable", "new participant; verification dropped", "allowed", "denied by rule", "no policy decision", "missing credential", "chain broken", "listener mismatch",
     "route skill match", "route skill fallback", "route no skill needed", "route no agent",
     "route scored skill match", "route scored skill fallback", "route scored no skill needed",

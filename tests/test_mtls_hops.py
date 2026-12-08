@@ -156,7 +156,7 @@ def test_langfuse_stores_are_tls_only():
 def test_langfuse_otlp_listener_requires_a_client_certificate_for_the_four_callers():
     s = merged()
     cmd = s["langfuse-tls"]["command"]
-    assert cmd[cmd.index("--listen-mtls") + 1].endswith(":agent,agent-front-door,agent-lost-card,agent-products-loans,agent-general-help,callstate,memory,knowledge")
+    assert cmd[cmd.index("--listen-mtls") + 1].endswith(":agent,callstate,memory,knowledge")
     assert s["langfuse-tls"]["network_mode"] == "service:langfuse-web"
     for name in ("agent", "callstate", "memory"):
         assert s[name]["environment"]["LANGFUSE_HOST"] == "https://langfuse-web:3443" and s[name]["environment"]["TLS_CLIENT_DIR"]

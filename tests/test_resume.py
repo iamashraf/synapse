@@ -65,6 +65,90 @@ def test_a_start_fault_in_the_job_meta_starts_the_worker_on_hold_for_a_person(mo
     assert not isinstance(ctx.start_kwargs["agent"], Holding) and handed == []
 
 
+def claims_of(monkeypatch):
+    """Every claim (set_agent) the worker's clients make, with how many flow reads came before it. Knowledge included."""
+    from synapse.workers import agent
+    seen, flow_reads = [], [0]
+
+    class Knowledge:
+        def __init__(self, *a, **kw):
+            pass
+
+        def set_agent(self, label):
+            seen.append(("knowledge", label, flow_reads[0]))
+
+        async def aclose(self):
+            pass
+    monkeypatch.setattr(agent, "KnowledgeClient", Knowledge)
+    return seen, flow_reads
+
+
+def watch_claims(ctx, seen, flow_reads):
+    from synapse.workers import agent
+    cls, get_flow = agent.CallStateClient, agent.CallStateClient.get_flow
+
+    async def counted(self):
+        flow_reads[0] += 1
+        return await get_flow(self)
+    cls.get_flow = counted
+    cls.set_agent = lambda self, label: seen.append(("client", label, flow_reads[0]))
+
+
+@pytest.mark.parametrize("meta,kw", [({"resume": True}, {"record": RECORD}),  # resume: transcript and chat posts before on_enter
+                                     ({"fault": True}, {"active": "lost_card"}),  # Holding on a call another agent has
+                                     ({}, {"active": "lost_card"})])
+def test_the_clients_claim_the_records_active_agent_once_read_and_before_the_flow(monkeypatch, meta, kw):
+    from synapse.workers import agent
+    monkeypatch.setattr(agent, "reachable", lambda: asyncio.sleep(0, True))
+    monkeypatch.setattr(agent, "start_fault_handoff", lambda deps, session, said=False: None)
+    monkeypatch.setattr(agent, "resumed_agent", lambda rec, **_: "RESUMED")
+    seen, flow_reads = claims_of(monkeypatch)
+    ctx = fake_job_ctx(monkeypatch, metadata={"call_id": "c1", "worker_token": "t", **meta}, **kw)
+    watch_claims(ctx, seen, flow_reads)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.session_started
+    assert sorted(seen) == [("client", "lost_card", 0), ("client", "lost_card", 0), ("knowledge", "lost_card", 0)]  # call-state, memory
+
+
+def test_an_unread_record_leaves_the_start_claim(monkeypatch):
+    """ResumeFailed keeps front_door: call-state takes that claim on the routes that reach a person (agent_identity)."""
+    from synapse.workers import agent
+    async def no_sleep(*a, **kw):
+        pass
+    monkeypatch.setattr("synapse.workers.resume.asyncio.sleep", no_sleep)
+    seen, flow_reads = claims_of(monkeypatch)
+    ctx = fake_job_ctx(monkeypatch, record=httpx.ConnectError("down"), metadata={"call_id": "c1", "worker_token": "t", "resume": True})
+    watch_claims(ctx, seen, flow_reads)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert isinstance(ctx.start_kwargs["agent"], ResumeFailed) and seen == []
+
+
+def test_a_record_with_no_active_agent_leaves_the_start_claim(monkeypatch):
+    """An empty claim would be refused even on the routes that reach a person; the start claim is taken there."""
+    from synapse.workers import agent
+    monkeypatch.setattr(agent, "reachable", lambda: asyncio.sleep(0, True))
+    seen, flow_reads = claims_of(monkeypatch)
+    ctx = fake_job_ctx(monkeypatch, record={"active": None, "transcript_next_seq": 0}, metadata={"call_id": "c1", "worker_token": "t"})
+    watch_claims(ctx, seen, flow_reads)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.session_started and seen == []
+
+
 @pytest.mark.parametrize("meta", ['{"call_id":"a"}', '[]', '{"call_id":"a","worker_token":"t","resume":"yes"}',
                                   '{"call_id":"","worker_token":"t"}', 'x', '{"call_id":"a","worker_token":""}',
                                   '{"call_id":"%s","worker_token":"t"}' % ("a" * 65), '{"call_id":"a","worker_token":"%s"}' % ("t" * 201),

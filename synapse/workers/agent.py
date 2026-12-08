@@ -394,6 +394,15 @@ async def entrypoint(ctx: JobContext):
             joined(p)
 
     humans = humans_enabled(os.environ)
+    record = None  # the call's record, read before anything else asks call-state for more than reads
+    try:
+        record = await (fetch_record(client) if meta.resume else asyncio.wait_for(client.get_record(), RECORD_WAIT))
+        if record["active"]:  # call-state refuses a claim that is not the active agent (agent_identity)
+            for c in (client, memory, knowledge):
+                c.set_agent(record["active"])
+    except Exception as e:
+        log.warning("call %s: could not %s: %s", call_id, "resume" if meta.resume else "read the active agent", type(e).__name__)
+        record = None
     has_flow = await _has_flow(client)
     if has_flow:
         deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client, humans=humans))
@@ -413,9 +422,10 @@ async def entrypoint(ctx: JobContext):
     directive_after = 0  # the newest directive a worker took; the pump starts after it
     before = None  # a task: what the call said before the line dropped
     prior = ""  # the record's summary
-    if meta.resume:
+    if meta.resume and record is None:  # logged above
+        first = ResumeFailed()
+    elif meta.resume:
         try:
-            record = await fetch_record(client)
             client.seed_seq(record)
             directive_after = int(record.get("directive_after") or 0)
             prior = record.get("summary") or ""
@@ -428,13 +438,12 @@ async def entrypoint(ctx: JobContext):
         except Exception as e:
             log.warning("call %s: could not resume: %s", call_id, type(e).__name__)
             first = ResumeFailed()
-    else:
+    elif record is not None:
         try:
-            rec = await asyncio.wait_for(client.get_record(), RECORD_WAIT)
-            client.seed_seq(rec)
-            active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
-            directive_after = int(rec.get("directive_after") or 0)
-            prior = rec.get("summary") or ""
+            client.seed_seq(record)
+            active, consumed = record["active"], int(record.get("chat_consumed") or 0)
+            directive_after = int(record.get("directive_after") or 0)
+            prior = record.get("summary") or ""
             if first is None and has_flow and active:  # a flow whose engine did not start: its first agent from the record
                 first = resolve(active)(**kw)
         except Exception as e:

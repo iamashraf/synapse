@@ -75,7 +75,7 @@ def test_list_shape_states_and_can(tmp_path):
     env.cs.start(CALL2)
     live, ended, both = (env.sup.get(f"/api/calls?state={s}").json() for s in ("live", "ended", "all"))
     assert live["next"] is None and [i["id"] for i in live["items"]] == [CALL2] and [i["id"] for i in ended["items"]] == [CALL]
-    assert len(both["items"]) == 2 and set(live["items"][0]) == ITEM
+    assert len(both["items"]) == 2 and set(live["items"][0]) == ITEM | {"ended_at", "overview"}
     assert env.sup.get("/api/calls").json() == live  # live is the default
     assert live["items"][0]["can"] == ["calls.watch"] and live["items"][0]["trace_id"] == TRACE
     assert env.agent.get("/api/calls?state=bogus").status_code == 422

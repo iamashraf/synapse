@@ -183,10 +183,12 @@ class FakeCallState:
         self.say(id, "caller", SAY)
         self.end(id)
 
-    async def list_calls(self, state="live", limit=50):
+    async def list_calls(self, state="live", limit=50, overview=False):
         self._go(("list", state))
         rows = [c for c in self.calls.values() if state == "all" or c["state"] == state]
-        return [{k: v for k, v in c.items() if k not in ("transcript", "path", "graph_ref", "ended_reason", "ended_at")} for c in rows][:limit]
+        out = [{k: v for k, v in c.items() if k not in ("transcript", "path", "graph_ref", "ended_reason", "ended_at")} for c in rows][:limit]
+        wall = getattr(self, "wall_rows", {})  # call id -> its call-state wall row (callstate/overview.py)
+        return [{**i, "overview": wall.get(i["id"], {}), "ended_at": c["ended_at"]} for i, c in zip(out, rows)] if overview else out
 
     async def get_call(self, id):
         self._go(("get", id))

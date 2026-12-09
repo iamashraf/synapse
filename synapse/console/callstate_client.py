@@ -73,7 +73,7 @@ class Refused(Exception):
 
 
 class CallState(Protocol):
-    async def list_calls(self, state: str = "live", limit: int = 50) -> list[dict]: ...
+    async def list_calls(self, state: str = "live", limit: int = 50, overview: bool = False) -> list[dict]: ...
     async def get_call(self, id: str) -> dict | None: ...
     async def call_actions(self, id: str) -> dict | None: ...
     async def call_refusals(self, id: str) -> dict | None: ...
@@ -159,8 +159,9 @@ class HttpCallState:
             raise CallStateDown("shape")
         return body
 
-    async def list_calls(self, state: str = "live", limit: int = 50) -> list[dict]:
-        items = (await self._call("GET", "/staff/calls", {"state": state, "limit": limit})).get("items")
+    async def list_calls(self, state: str = "live", limit: int = 50, overview: bool = False) -> list[dict]:
+        params = {"state": state, "limit": limit, **({"overview": "true"} if overview else {})}
+        items = (await self._call("GET", "/staff/calls", params)).get("items")
         if not isinstance(items, list):
             raise CallStateDown("shape")
         return items

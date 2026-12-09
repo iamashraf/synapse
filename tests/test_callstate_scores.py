@@ -179,14 +179,16 @@ def test_a_refused_signal_forwards_nothing(world):
     assert sink.out == []
 
 
-# the observer holds no Langfuse key, in the base stack and with mTLS layered on
+# the observer's own spans join each call's trace (owner ruling 2026-12-08): it gets the shared tracing key as a secret file,
+# never a plain secret value, in the base stack and with mTLS layered on
 
 @pytest.mark.parametrize("services", [yaml.safe_load((ROOT / "deploy/compose.yaml").read_text())["services"], merged()],
                          ids=["base", "mtls"])
-def test_the_observer_has_no_langfuse_key(services):
+def test_the_observer_traces_with_the_langfuse_key_as_a_secret_file(services):
     obs = services["observer"]
-    assert not [k for k in obs.get("environment", {}) if k.startswith("LANGFUSE")]
-    assert not [s for s in obs.get("secrets", []) if "langfuse" in str(s)]
+    env = obs.get("environment", {})
+    assert env.get("LANGFUSE_SECRET_KEY_FILE") == "/run/secrets/langfuse_secret_key" and "LANGFUSE_SECRET_KEY" not in env
+    assert "langfuse_secret_key" in [s if isinstance(s, str) else s.get("source") for s in obs.get("secrets", [])]
 
 
 def test_the_app_drains_its_sink_while_it_runs_and_closes_it_at_shutdown(tmp_path, monkeypatch):

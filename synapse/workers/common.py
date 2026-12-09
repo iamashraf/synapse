@@ -247,6 +247,7 @@ _ARG_KEY = re.compile(r"[a-z_]{1,32}")
 _CODE = re.compile(r"[a-z_]{1,32}")
 RESULT_MAX = 200
 WITHHELD = "withheld"
+TRANSFER_OUTCOMES = ("done", "failed")  # a transfer's evidence (base.timed_tool): public, it holds no customer data
 
 
 def shown_args(args: dict) -> dict:
@@ -259,6 +260,8 @@ def shown_args(args: dict) -> dict:
 def shown_result(name: str, result) -> str:
     """A public tool's result, masked and cut (as Langfuse gets it); every other tool's result is withheld."""
     from synapse.tracing import public_tool
+    if name == "transfer" and result in TRANSFER_OUTCOMES:
+        return result
     return mask_display(result if isinstance(result, str) else json.dumps(result, default=str))[:RESULT_MAX] if public_tool(name) else WITHHELD
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}")  # call-state's shape for the turn's model id
 ATTEMPTS_MAX = 20  # call-state's bound on one tool run's attempts

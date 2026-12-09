@@ -101,6 +101,8 @@ export const formMessages = {
   none: 'None',
   choose: 'Choose',
   changesData: 'Changes data',
+  publicInfo: 'This returns public information',
+  publicInfoHint: 'Only for a read any caller may hear, such as opening hours. Ticked, its results show in Why, quality checks and traces.',
   include: (label: string) => `Add ${label.toLowerCase()}`,
   add: (label: string) => `Add ${label.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')}`,
   remove: (label: string, n: number) => `Remove ${label.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')} ${String(n)}`,

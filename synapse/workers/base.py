@@ -242,7 +242,9 @@ def timed_tool(fn):
             seconds = time.perf_counter() - started
             try:
                 deps = args[0].userdata if args and hasattr(args[0], "userdata") else self.session.userdata
-                deps.evidence.tool(fn.__name__, seconds, args=kw, result=out)
+                # a transfer's words are withheld; its outcome is not: "withheld" read as a failure to the quality check
+                result = ("done" if isinstance(out, Agent) else "failed") if fn.__name__ == "transfer" else out
+                deps.evidence.tool(fn.__name__, seconds, args=kw, result=result)
                 spec = builtin_specs().get(fn.__name__)
                 emit_span("tool.call", {"synapse.tool.name": fn.__name__, "synapse.tool.outcome": outcome,
                                         "synapse.tool.latency_s": round(seconds, 3),

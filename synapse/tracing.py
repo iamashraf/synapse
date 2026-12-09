@@ -193,11 +193,18 @@ _public: frozenset[str] | None = None
 # the connector tools this process last offered whose owner-declared data_class is public (workers.connector_tools sets it
 # at each offer); a tool never offered here is unknown, so withheld
 _public_connectors: frozenset[str] = frozenset()
+# the studio tools (http, sql, mcp) the agent last built here whose pinned version says public (workers.mcp_tools.make_tools)
+_public_studio: frozenset[str] = frozenset()
 
 
 def set_public_connector_tools(names) -> None:
     global _public_connectors
     _public_connectors = frozenset(names)  # replaced whole: the export thread reads either the old set or the new one
+
+
+def set_public_studio_tools(names) -> None:
+    global _public_studio
+    _public_studio = frozenset(names)
 
 
 def public_tool(name: str) -> bool:
@@ -216,7 +223,7 @@ def _public_tools() -> frozenset[str]:
         except Exception as e:  # the specs cannot be read: every result is withheld
             log.error("tool specs unavailable for trace export: %s", type(e).__name__)
             _public = frozenset()
-    return _public | _public_connectors
+    return _public | _public_connectors | _public_studio
 
 
 def _history_without_results(text: str) -> str:

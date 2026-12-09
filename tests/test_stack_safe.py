@@ -19,7 +19,7 @@ def fn(name, end):
 
 def test_up_studio_and_the_rest_never_tear_down():
     safe = TEXT.replace(fn("down", "data_dir() {"), "").replace(fn("reset", "status() {"), "")
-    sidecar = "command podman rm -f synapse-console-tls-1 >/dev/null ||"
+    sidecar = 'command podman rm -f "synapse-$side-1" >/dev/null ||'  # $side is only console-tls or livekit-tls (test_stack_setup_cmds.py)
     assert safe.count(sidecar) == 1 and sidecar in fn("recreate", "recreate_up() {")
     safe = safe.replace(sidecar, "")
     assert not DESTRUCTIVE.search(safe), DESTRUCTIVE.search(safe)

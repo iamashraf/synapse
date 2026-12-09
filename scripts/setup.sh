@@ -51,6 +51,9 @@ for ref in $("$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" refs "$
   command podman pull "$ref"
 done
 
+echo "== fork checkouts (pinned in deploy/manifest.toml; the QUIC call transport builds from them)"
+"$ROOT/scripts/fetch_forks.sh"
+
 echo "== images"
 "$ROOT/scripts/build_images.sh"
 

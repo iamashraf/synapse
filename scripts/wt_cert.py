@@ -3,7 +3,7 @@
 Chrome refuses a locally added CA for QUIC (QUIC_TLS_CERTIFICATE_UNKNOWN, checked 2026-12-09), so the local PKI's leaf cannot serve
 WebTransport. serverCertificateHashes takes only ECDSA certificates valid for at most 14 days; this one is valid for 13.
 Usage: .venv/bin/python scripts/wt_cert.py <dir> [--renew]   prints the DER's sha-256 hex, writing <dir>/tls.key and tls.crt when absent
-(or, with --renew, due). LiveKit reads the pair only at start and callstate pins the hash when created, so only a command that recreates both may renew.
+(or, with --renew, due). `<dir> --days` writes nothing: it prints the whole days left (negative when expired), exit 1 when there is no certificate. LiveKit reads the pair only at start and callstate pins the hash when created, so only a command that recreates both may renew.
 """
 import hashlib
 import ipaddress
@@ -35,6 +35,14 @@ def issue(d: Path, now: datetime) -> None:
     atomic_write(d / "tls.crt", cert.public_bytes(serialization.Encoding.PEM))
 
 
+def expiry(d: Path) -> datetime | None:
+    """When <d>/tls.crt expires, or None when it is missing or unreadable."""
+    try:
+        return x509.load_pem_x509_certificate((d / "tls.crt").read_bytes()).not_valid_after_utc
+    except (OSError, ValueError):
+        return None
+
+
 def ensure(d: Path, now: datetime, renew: bool = False) -> str:
     """The pinned hash of <d>/tls.crt, issuing a new pair first when it is missing, unreadable or (renew only) due."""
     try:
@@ -49,6 +57,11 @@ def ensure(d: Path, now: datetime, renew: bool = False) -> str:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["--renew"]):
-        sys.exit("usage: wt_cert.py <dir> [--renew]")
+    if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["--renew"], ["--days"]):
+        sys.exit("usage: wt_cert.py <dir> [--renew | --days]")
+    if sys.argv[2:] == ["--days"]:
+        end = expiry(Path(sys.argv[1]))
+        if end is None:
+            sys.exit(1)
+        sys.exit(print((end - datetime.now(timezone.utc)).days))
     print(ensure(Path(sys.argv[1]), datetime.now(timezone.utc), renew=sys.argv[2:] == ["--renew"]))

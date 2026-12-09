@@ -3,6 +3,7 @@ import hashlib
 import os
 import re
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -73,19 +74,57 @@ def test_compose_layers_quic_last_with_the_pinned_hash_and_only_under_mtls(tmp_p
     assert off[0] == "hash=unset" and not [x for x in off if x.endswith("compose.quic.yaml")]
 
 
-def test_stack_quic_is_strict_remembered_and_needs_mtls(tmp_path):
-    def run(cmd, **env):
-        base = {k: v for k, v in os.environ.items() if k not in ("STACK_MCP", "STUDIO_USE_ANT_LOGIN", "STACK_MTLS", "STACK_DEMO", "STACK_QUIC")}
-        body = f"set -eu\nOUT={tmp_path}\n{stack_fn('remember_choices')}\nremember_choices {cmd}\necho \"${{STACK_QUIC-unset}}\""
-        return subprocess.run(["sh", "-c", body], env={**base, **env}, capture_output=True, text=True)
+def remember(tmp_path, cmd, **env):
+    base = {k: v for k, v in os.environ.items() if k not in ("STACK_MCP", "STUDIO_USE_ANT_LOGIN", "STACK_MTLS", "STACK_DEMO", "STACK_QUIC")}
+    body = f"set -eu\nOUT={tmp_path}\n{stack_fn('remember_choices')}\nremember_choices {cmd}\necho \"${{STACK_QUIC-unset}}\""
+    return subprocess.run(["sh", "-c", body], env={**base, **env}, capture_output=True, text=True)
 
-    assert run("up").stdout == "unset\n"
-    assert run("up", STACK_QUIC="true").returncode == 1  # never silently WebRTC
-    alone = run("up", STACK_QUIC="1")
+
+def test_stack_quic_defaults_on_under_mtls_only(tmp_path):
+    assert remember(tmp_path, "up", STACK_MTLS="1").stdout == "1\n"  # QUIC is the default transport
+    assert remember(tmp_path, "up").stdout == "unset\n"  # QUIC needs mTLS, so the plain stack stays off
+    assert not (tmp_path / "choice.STACK_QUIC").exists()  # a default is not a remembered choice
+    assert remember(tmp_path, "up", STACK_MTLS="1", STACK_QUIC="0").stdout == "0\n"  # the WebRTC fallback
+    assert remember(tmp_path, "up", STACK_MTLS="1").stdout == "0\n"  # and it is remembered over the default
+    assert remember(tmp_path, "up", STACK_MTLS="1", STACK_QUIC="1").stdout == "1\n" and remember(tmp_path, "up", STACK_MTLS="1").stdout == "1\n"
+
+
+def test_stack_quic_is_strict_remembered_and_needs_mtls(tmp_path):
+    assert remember(tmp_path, "up", STACK_QUIC="true").returncode == 1  # never silently WebRTC
+    alone = remember(tmp_path, "up", STACK_QUIC="1")
     assert alone.returncode == 1 and "STACK_MTLS=1" in alone.stderr
-    assert run("up", STACK_QUIC="1", STACK_MTLS="1").stdout == "1\n"
-    assert run("up", STACK_MTLS="1").stdout == "1\n"  # a recreate from a bare shell keeps QUIC
-    assert run("up", STACK_QUIC="0").stdout == "0\n" and run("up").stdout == "0\n"  # switching back is STACK_QUIC=0
+    assert remember(tmp_path, "up", STACK_QUIC="1", STACK_MTLS="1").stdout == "1\n"
+    assert remember(tmp_path, "up", STACK_MTLS="1").stdout == "1\n"  # a recreate from a bare shell keeps QUIC
+    assert remember(tmp_path, "up", STACK_QUIC="0").stdout == "0\n" and remember(tmp_path, "up").stdout == "0\n"  # switching back is STACK_QUIC=0
+
+
+def cert_line(tmp_path, days=None, **flags):
+    """stack.sh's quic_cert_line with a fake python that answers --days (exit 1 when days is None)."""
+    (tmp_path / ".venv/bin").mkdir(parents=True)
+    py = tmp_path / ".venv/bin/python"
+    py.write_text(f"#!/bin/sh\n{'exit 1' if days is None else f'echo {days}'}\n")
+    py.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("STACK_")} | flags
+    body = f"set -eu\nROOT={tmp_path}\n{stack_fn('quic_cert_line')}\nquic_cert_line"
+    return subprocess.run(["sh", "-c", body], env=env, capture_output=True, text=True, check=True).stdout
+
+
+def test_status_reports_the_certificate_expiry_and_warns_inside_the_window(tmp_path):
+    on = {"STACK_MTLS": "1", "STACK_QUIC": "1"}
+    assert cert_line(tmp_path / "a", 9, **on) == "quic cert   9 days left\n"
+    for n, d in enumerate((2, 0)):
+        line = cert_line(tmp_path / f"w{n}", d, **on)
+        assert line.startswith("quic cert   WARN") and "recreate livekit callstate" in line
+    assert cert_line(tmp_path / "e", -1, **on).startswith("quic cert   EXPIRED")
+    assert cert_line(tmp_path / "m", None, **on).startswith("quic cert   MISSING")
+    assert cert_line(tmp_path / "off", 1, STACK_MTLS="1", STACK_QUIC="0") == ""  # the WebRTC fallback says nothing
+
+
+def test_wt_cert_days_prints_the_days_left_and_writes_nothing(tmp_path):
+    script = [sys.executable, str(ROOT / "scripts/wt_cert.py")]
+    assert subprocess.run([*script, str(tmp_path), "--days"], capture_output=True).returncode == 1 and not list(tmp_path.iterdir())
+    wt_cert.ensure(tmp_path, datetime.now(timezone.utc))
+    assert subprocess.run([*script, str(tmp_path), "--days"], capture_output=True, text=True).stdout.strip() == "12"  # 13 days minus the seconds since issue
 
 
 def test_wt_cert_is_a_pinnable_p256_cert_and_is_kept_until_due(tmp_path):

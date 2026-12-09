@@ -134,16 +134,32 @@ ref = "docker.io/aquasec/trivy@sha256:fc223b6f033406fd0c5efe59b566295e90cff76ccd
 source = "docker.io, digest from scripts/scan_images.sh; a scanner, not part of the stack"
 approved = true
 
+# The three fork checkouts scripts/fetch_forks.sh clones (shallow) at `commit`; `remote` and `commit` are what it reads. Bump a commit here to move a fork.
 [[build]]
 name = "livekit-server"
-context = "~/github_space/livekit-moq-synapse"
-source = "livekit-moq-synapse, a git worktree of livekit-moq on branch synapse/bump-x-net at commit 7026763b (quic-moq plus golang.org/x/net v0.62.0; override with LIVEKIT_SRC) plus the sibling moqtransport (its go.mod replace target, passed as a build context via deploy/livekit.Dockerfile); Go modules from proxy.golang.org, verified by its go.sum"
+context = "~/github_space/livekit-quic"
+remote = "https://github.com/iamashraf/livekit-quic"
+branch = "quic-moq"
+commit = "7026763b228e7607bc5077897a20eb8da6d2e6c8"
+source = "iamashraf/livekit-quic, branch quic-moq (override the checkout with LIVEKIT_SRC), with deploy/livekit-quic.patch applied to a temporary copy by scripts/build_images.sh (webtransport.bind_addresses), plus the sibling moqtransport (its go.mod replace target, passed as a build context via deploy/livekit.Dockerfile); Go modules from proxy.golang.org, verified by its go.sum"
 approved = true
 
 [[build]]
 name = "moqtransport"
-context = "~/github_space/moqtransport"
-source = "local source, origin https://github.com/mengelbart/moqtransport; passed to the livekit-server build as a build context; Synapse fetches nothing from the network for it"
+context = "~/github_space/moqtransport-quic"
+remote = "https://github.com/iamashraf/moqtransport-quic"
+branch = "hang-interop"
+commit = "634caafd348e5092bd0ffaed06ef98cf23b957cc"
+source = "iamashraf/moqtransport-quic, branch hang-interop, a fork of https://github.com/mengelbart/moqtransport; passed to the livekit-server build as a build context"
+approved = true
+
+[[build]]
+name = "client-sdk-js"
+context = "~/github_space/client-sdk-js"
+remote = "https://github.com/iamashraf/client-sdk-js"
+branch = "quic-moq"
+commit = "fc7299740826c43e59579f95c9cd037b6db6d958"
+source = "iamashraf/client-sdk-js, branch quic-moq; scripts/fetch_forks.sh builds its dist (pnpm install --frozen-lockfile, pnpm build) and compose mounts it at /sdk (SDK_DIST)"
 approved = true
 
 [[packages]]

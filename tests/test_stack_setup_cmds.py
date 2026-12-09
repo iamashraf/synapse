@@ -37,7 +37,7 @@ def make_root(tmp_path):
         f'echo "$*" >> "{log}"\n'
         f'echo "ENV POSTURE=[$SYNAPSE_TEST_POSTURE] RESET=[$TEST_RESET_TOKEN] TRACE=[$CONSOLE_TRACE_URL] DEMO=[$STACK_DEMO] MTLS=[$STACK_MTLS] ENROL=[$SYNAPSE_VOICE_ENROL]" >> "{log}"\n')
     (b / "podman").chmod(0o755)
-    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "HOME": str(tmp_path)}
+    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "HOME": str(tmp_path), "STACK_QUIC": "0"}  # QUIC is the default under mTLS; tests/test_quic.py covers it
     for k in ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN", "SYNAPSE_TEST_POSTURE", "TEST_RESET_TOKEN", "CONSOLE_TRACE_URL", "AUDIT_KEYS", "FAKE_IMAGE_LABEL", "SYNAPSE_VOICE_ENROL"):
         env.pop(k, None)
     return root, env, log
@@ -225,17 +225,11 @@ def test_recreate_accepts_every_name_rotate_prints_including_customer_under_demo
     assert run(root, env, "recreate", "customer").returncode == 2
 
 
-def test_recreate_of_livekit_passes_without_stack_mtls_and_refuses_with_it(tmp_path):
+def test_recreate_of_livekit_without_stack_mtls_has_no_sidecar_to_handle(tmp_path):
     root, env, _ = make_root(tmp_path)
     log = podman_like(tmp_path, ["synapse-livekit-1"])
     assert run(root, env, "recreate", "livekit").returncode == 0
     assert "livekit-tls" not in log.read_text()
-    log.unlink()
-    r = run(root, env, "recreate", "livekit", STACK_MTLS="1")
-    assert r.returncode == 2 and "livekit-tls shares livekit's network namespace" in r.stderr and "Nothing done" in r.stderr
-    assert "up -d" not in log.read_text()
-    r = run(root, env, "recreate", "livekit", "livekit-tls", STACK_MTLS="1")
-    assert r.returncode == 2 and "up -d" not in log.read_text()
 
 
 def podman_like(tmp_path, names):
@@ -267,8 +261,8 @@ CONSOLE_TLS = {"STACK_MTLS": "1", "STACK_CONSOLE_TLS": "1"}
 RM_SIDECAR = "rm -f synapse-console-tls-1"
 
 
-def console_podman(tmp_path, *, sidecar=True, fail=""):
-    """A podman where console cannot be recreated while console-tls exists, as the real one; `fail` names the compose up that breaks."""
+def console_podman(tmp_path, *, sidecar=True, fail="", parent="console", side="console-tls"):
+    """A podman where the parent cannot be recreated while its sidecar exists, as the real one; `fail` names the compose up that breaks."""
     log, there = tmp_path / "podman.log", tmp_path / "sidecar"
     if sidecar:
         there.touch()
@@ -276,15 +270,37 @@ def console_podman(tmp_path, *, sidecar=True, fail=""):
 [ "$1 $2" = "volume ls" ] && exit 0
 [ "$1 $2" = "image inspect" ] && {{ echo "${{FAKE_IMAGE_LABEL-src1}}"; exit 0; }}
 echo "$*" >> "{log}"
-if [ "$1" = ps ]; then echo synapse-console-1; echo synapse-langfuse-tls-1; [ -f "{there}" ] && echo synapse-console-tls-1; exit 0; fi
-[ "$*" = "{RM_SIDECAR}" ] && {{ [ "{fail}" = rm ] && exit 125; rm -f "{there}"; exit 0; }}
+if [ "$1" = ps ]; then echo synapse-{parent}-1; echo synapse-langfuse-tls-1; [ -f "{there}" ] && echo synapse-{side}-1; exit 0; fi
+[ "$*" = "rm -f synapse-{side}-1" ] && {{ [ "{fail}" = rm ] && exit 125; rm -f "{there}"; exit 0; }}
 case "$*" in
-  *"--force-recreate"*" console-tls") [ "{fail}" = sidecar ] && exit 125; touch "{there}" ;;
+  *"--force-recreate"*" {side}") [ "{fail}" = sidecar ] && exit 125; touch "{there}" ;;
   *"--force-recreate"*) [ "{fail}" = parent ] && exit 125; [ -f "{there}" ] && {{ echo "has dependent containers" >&2; exit 125; }} ;;
 esac
 exit 0
 """)
     return log
+
+
+LIVEKIT_RM = "rm -f synapse-livekit-tls-1"
+
+
+@pytest.mark.parametrize("sidecar", [True, False])
+@pytest.mark.parametrize("args", [("livekit",), ("callstate", "livekit", "livekit-tls")])
+def test_recreate_of_livekit_under_mtls_removes_and_recreates_only_its_sidecar(tmp_path, sidecar, args):
+    root, env, _ = make_root(tmp_path)
+    log = console_podman(tmp_path, sidecar=sidecar, parent="livekit", side="livekit-tls")
+    r = run(root, env, "recreate", *args, STACK_MTLS="1")
+    assert r.returncode == 0, r.stderr
+    parents = " ".join(a for a in args if a != "livekit-tls")
+    assert changes(log) == [*([LIVEKIT_RM] if sidecar else []), parents, "livekit-tls"]
+
+
+def test_a_failed_livekit_recreate_says_signalling_is_down_and_what_to_run(tmp_path):
+    root, env, _ = make_root(tmp_path)
+    log = console_podman(tmp_path, parent="livekit", side="livekit-tls", fail="sidecar")
+    r = run(root, env, "recreate", "livekit", STACK_MTLS="1")
+    assert r.returncode == 1 and "LiveKit signalling is down" in r.stderr and "stack.sh recreate livekit-tls" in r.stderr, r.stderr
+    assert changes(log) == [LIVEKIT_RM, "livekit", "livekit-tls"]
 
 
 def changes(log):
@@ -307,8 +323,8 @@ def test_precheck_and_the_refusals_of_other_sidecars_remove_nothing(tmp_path):
     root, env, _ = make_root(tmp_path)
     log = console_podman(tmp_path)
     assert run(root, env, "precheck", "console", **CONSOLE_TLS).returncode == 0
-    r = run(root, env, "recreate", "console", "livekit", **CONSOLE_TLS)
-    assert r.returncode == 2 and "livekit-tls shares livekit's network namespace" in r.stderr
+    r = run(root, env, "recreate", "console", "langfuse-web", **CONSOLE_TLS)
+    assert r.returncode == 2 and "langfuse-tls shares langfuse-web's network namespace" in r.stderr
     r = run(root, env, "recreate", "console", FAKE_IMAGE_LABEL="old", **CONSOLE_TLS)
     assert r.returncode == 1 and "stale synapse-app image" in r.stderr
     r = run(root, env, "recreate", "console", STACK_MTLS="1")
@@ -435,10 +451,10 @@ def test_rotate_of_a_netns_parent_refuses_before_writing_the_value(tmp_path, mon
     log = podman_like(tmp_path, ["synapse-livekit-1", "synapse-livekit-tls-1", "synapse-langfuse-web-1", "synapse-langfuse-tls-1"])
     monkeypatch.setenv("PATH", env["PATH"])
     monkeypatch.setenv("STACK_MTLS", "1")
+    monkeypatch.setenv("STACK_QUIC", "0")
     for k in ("STACK_DEMO", "STUDIO_USE_ANT_LOGIN"):
         monkeypatch.delenv(k, raising=False)
-    for name, rel, side in (("livekit", "livekit/api_secret", "livekit-tls"), ("nextauth", "langfuse/nextauth_secret", "langfuse-tls"),
-                            ("redis-auth", "langfuse/redis_auth", "langfuse-tls")):
+    for name, rel, side in (("nextauth", "langfuse/nextauth_secret", "langfuse-tls"), ("redis-auth", "langfuse/redis_auth", "langfuse-tls")):
         f = _secret(root, rel, "old-value-NOT-A-SECRET\n")
         rc, err = _rotate(root, name)
         assert rc == 1 and f"{side} shares" in err and "nothing written, nothing restarted" in err, (name, err)
@@ -452,6 +468,7 @@ def test_rotate_of_a_console_secret_goes_through_the_sidecar_handling(tmp_path, 
     log = console_podman(tmp_path, sidecar=sidecar)
     monkeypatch.setenv("PATH", env["PATH"])
     monkeypatch.setenv("STACK_MTLS", "1")
+    monkeypatch.setenv("STACK_QUIC", "0")
     for k in ("STACK_DEMO", "STUDIO_USE_ANT_LOGIN", "STACK_CONSOLE_TLS"):
         monkeypatch.delenv(k, raising=False)
     if flag:

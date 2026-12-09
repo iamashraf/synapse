@@ -1,30 +1,31 @@
 # QUIC caller (MoQ over WebTransport)
 
-The call page can join a call over QUIC instead of WebRTC. The browser sends and receives media with MoQ on WebTransport. The agent workers stay on stock WebRTC, and LiveKit bridges the two. It is an opt-in overlay; the default stack stays on WebRTC.
+The call page joins a call over QUIC by default. The browser sends and receives media with MoQ on WebTransport. The agent workers stay on stock WebRTC, and LiveKit bridges the two. WebRTC is the fallback: `STACK_QUIC=0`.
 
 ## What changes
 
-`STACK_QUIC=1` layers `deploy/compose.quic.yaml` last. It needs `STACK_MTLS=1`.
+`STACK_QUIC=1` layers `deploy/compose.quic.yaml` last. It is the default whenever `STACK_MTLS=1`, because QUIC needs mTLS. Without `STACK_MTLS=1` the stack stays on WebRTC.
 
 | Piece | Change |
 |---|---|
-| livekit | Image `localhost/synapse-livekit:quic`, config `deploy/livekit.quic.yaml` (the mTLS config plus a `webtransport` listener on UDP 9990), publish `127.0.0.1:9990/udp` |
+| livekit | Config `deploy/livekit.quic.yaml` (the mTLS config plus a `webtransport` listener on UDP 9990), publish `127.0.0.1:9990/udp` |
 | callstate | `CALLER_TRANSPORT=moq`, `LIVEKIT_WT_PORT=9990`, `LIVEKIT_WT_CERT_HASH`, `LIVEKIT_WS_URL=wss://127.0.0.1:9980` |
 | call page | Unchanged. In MoQ mode it blocks `RTCPeerConnection` so a failed MoQ session fails visibly |
-| SDK | `SDK_DIST` already defaults to the forked SDK (`$G/client-sdk-js/dist`, branch `quic-moq`) |
+| SDK | `SDK_DIST` defaults to the forked SDK build (`$G/client-sdk-js/dist`) |
 
-## The LiveKit image
+## The three forks
 
-The fork binds the WebTransport listener to `bind_addresses`. Under mTLS that is `127.0.0.1`, which a published container port cannot reach. A small fork patch (`deploy/livekit-quic.patch`) adds `webtransport.bind_addresses`, so QUIC listens on all interfaces while signalling stays on loopback.
+QUIC needs three forks, pinned by commit in `deploy/manifest.toml` (`[[build]]` entries with a `commit`).
 
-Build it under its own tag, so `latest` is untouched:
+| Checkout under `$G` (default `~/github_space`) | Remote and branch |
+|---|---|
+| `livekit-quic` | `iamashraf/livekit-quic`, `quic-moq` |
+| `moqtransport-quic` | `iamashraf/moqtransport-quic`, `hang-interop` |
+| `client-sdk-js` | `iamashraf/client-sdk-js`, `quic-moq` |
 
-```sh
-git -C $G/livekit-moq-synapse worktree add --detach /tmp/lk-wt 7026763b
-git -C /tmp/lk-wt apply "$PWD/deploy/livekit-quic.patch"
-podman build --ignorefile deploy/livekit.Dockerfile.containerignore -t synapse-livekit:quic \
-  -f deploy/livekit.Dockerfile --build-context moqtransport=$G/moqtransport /tmp/lk-wt
-```
+`scripts/fetch_forks.sh` clones each one shallow at its pin, moves an existing one to the pin, and builds the SDK `dist` (`pnpm install --frozen-lockfile && pnpm build`) when it is missing. It refuses a checkout with local changes or another origin. `scripts/setup.sh` runs it before the image build. It needs `git` and `pnpm`.
+
+`scripts/build_images.sh` applies `deploy/livekit-quic.patch` to a temporary copy of `livekit-quic` and tags the result `synapse-livekit:latest`. The patch adds `webtransport.bind_addresses`: under mTLS signalling binds `127.0.0.1`, which a published container port cannot reach, so QUIC binds all interfaces and signalling stays on loopback. `LIVEKIT_SRC` points the build at another checkout.
 
 ## Certificate
 
@@ -32,28 +33,25 @@ Chrome refuses a locally added CA for QUIC (`QUIC_TLS_CERTIFICATE_UNKNOWN`), eve
 
 - `scripts/wt_cert.py` writes `.pki/webtransport/tls.{crt,key}`: self-signed ECDSA P-256, valid 13 days (Chrome's limit is 14).
 - `stack.sh` reads the hash on every compose call and exports it to callstate. It writes a pair only when none exists.
-- LiveKit reads the certificate only at start, and callstate pins the hash when it is created. So a due pair (under 3 days left) is replaced only by a force-recreate of both, with `--renew`.
-- Renew at least every 10 days with the switch-on sequence below.
+- LiveKit reads the certificate only at start, and callstate pins the hash when it is created. So a due pair (under 3 days left) is replaced only when one command force-recreates both: `scripts/stack.sh recreate livekit callstate`. A plain `up` names no services, so it never renews.
+- Nothing runs that on a timer. Run it at least every 10 days.
+- `stack.sh status` and `up` print the expiry and warn inside the 3-day window. `synapse doctor` has the `pki.webtransport` check: it fails when the certificate is missing or expired, warns within 3 days, and skips when QUIC is off.
 
 ## Switch on
 
-`STACK_QUIC=1` only picks the files. `stack.sh recreate livekit` always refuses under mTLS, because `livekit-tls` shares livekit's network namespace (`docs/runbooks/secrets-rollout.md`). Until recreate handles `livekit-tls` the way it handles `console-tls`, switching needs an owner window and this one-off sequence. Flags as on the live stack:
-
 ```sh
-cd deploy
-H="$(../.venv/bin/python ../scripts/wt_cert.py ../.pki/webtransport --renew)"
-podman rm -f synapse-livekit-tls-1  # the sidecar: stateless, created again below
-G=$HOME/github_space SECRETS_DIR="$PWD/../.secrets" COMPOSE_PROFILES= LIVEKIT_WT_CERT_HASH="$H" podman compose --env-file ../.env \
-  -f compose.yaml -f compose.studio-ant-login.yaml -f compose.mtls.yaml -f compose.mcp-apps.yaml -f compose.console-tls.yaml \
-  -f compose.demo.yaml -f compose.demo-mtls.yaml -f compose.quic.yaml -f compose.callstate-pg.yaml --profile callstate-pg \
-  up -d --no-deps --force-recreate livekit livekit-tls callstate
+STACK_MTLS=1 scripts/stack.sh recreate livekit callstate
 ```
 
-Then `echo 1 > ../results/stack/choice.STACK_QUIC`, so later `stack.sh` calls keep the overlay.
+Use the stack's other flags as usual. QUIC is on by default under `STACK_MTLS=1`, so there is nothing else to set. `recreate` removes the stateless `livekit-tls` sidecar by name, creates `livekit` and `livekit-tls` again, parent first, and renews a due certificate. LiveKit signalling is down for a few seconds in between, so no call can start then. Do it between calls.
 
-## Switch back
+## Switch back to WebRTC
 
-The same sequence without `-f compose.quic.yaml` and without `LIVEKIT_WT_CERT_HASH`. Then `echo 0 > ../results/stack/choice.STACK_QUIC`.
+```sh
+STACK_QUIC=0 STACK_MTLS=1 scripts/stack.sh recreate livekit callstate
+```
+
+`STACK_QUIC` is strict: unset, `0` or `1`. A value you set is remembered in `results/stack/choice.STACK_QUIC`, so later `stack.sh` calls from a bare shell keep it. `STACK_QUIC=1` without `STACK_MTLS=1` is refused.
 
 ## Verify
 
@@ -67,6 +65,5 @@ Open `https://127.0.0.1:8800/` in Chrome and start a call. Then check:
 ## Known limits
 
 - mTLS only. The plain stack has a different LiveKit config, and this overlay has no copy of it.
-- The certificate needs a recreate within 10 days. Nothing restarts LiveKit for it.
 - `call.localhost` does not work for QUIC. Chrome tries `::1` first and does not fall back, and the port is published on IPv4 only.
 - Tested with Chrome only.

@@ -3,8 +3,7 @@
 # The WebTransport certificate is self-signed and pinned (scripts/wt_cert.py): Chrome refuses the local CA for QUIC.
 services:
   livekit:
-    # the fork with webtransport.bind_addresses (patch in docs/quic.md); signalling stays on loopback behind livekit-tls
-    image: localhost/synapse-livekit:quic
+    # the image (synapse-livekit:latest) carries deploy/livekit-quic.patch (webtransport.bind_addresses): signalling stays on loopback behind livekit-tls
     volumes:
       - ./livekit.quic.yaml:/etc/livekit.yaml:ro  # same target as the base and mTLS mounts, so it replaces them
       - ${SYNAPSE_PKI_DIR:-../.pki}/webtransport:/run/synapse/webtransport:ro

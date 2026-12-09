@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, request, type RetrievalBody, type RetrievalItem } from '@/api';
+import { apiQuery, request, type RetrievalBody } from '@/api';
+import { retrieval, saveRetrieval, type RetrievalItem } from '@/api/retrieval';
 import { Banner, Button, ErrorState, Field, Input, PageHeader, Panel, PanelErrorBoundary, Select, SkeletonRows, useToast } from '@/ui';
 import { messages } from './messages';
 import { saveProblem, toBody, type Draft } from './problem';
@@ -20,7 +21,7 @@ export default function PoliciesScreen() {
 }
 
 function Scopes() {
-  const query = useQuery(apiQuery(endpoints.retrieval));
+  const query = useQuery(apiQuery(retrieval));
   if (query.data) {
     return (
       <>
@@ -47,9 +48,9 @@ function ScopePanel({ item, sampling, embeddings }: { readonly item: RetrievalIt
   const name = m.scopeLabel(item.scope);
   const save = useMutation({
     mutationFn: (body: RetrievalBody) =>
-      request(endpoints.saveRetrieval, { params: { scope: item.scope }, body }),
+      request(saveRetrieval, { params: { scope: item.scope }, body }),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: apiQuery(endpoints.retrieval).queryKey });
+      await client.invalidateQueries({ queryKey: apiQuery(retrieval).queryKey });
       push({ tone: 'success', title: m.saved(name) });
     },
     onError: (error) => { setProblem(saveProblem(error)); },

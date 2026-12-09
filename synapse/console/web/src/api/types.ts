@@ -17,7 +17,6 @@ import type {
   parseIssue,
   parseLine,
   parseLineList,
-  parseRetrievalList,
   parseLoginResult,
   parseAcceptHandoff,
   parseAgentPresenceAck,
@@ -194,7 +193,6 @@ export type DraftAck = Infer<typeof parseDraftAck>;
 export type PublishResult = Infer<typeof parsePublishResult>;
 export type Line = Infer<typeof parseLine>;
 export type LineList = Infer<typeof parseLineList>;
-export type RetrievalItem = Infer<typeof parseRetrievalList>['items'][number];
 
 /** Request bodies. Top-level keys are snake_cased on the way out; graph and layout inner data are sent as they are. */
 export interface LoginBody { readonly username: string; readonly password: string }

@@ -259,7 +259,8 @@ class PgConn:
             conn = self._live(False)
             try:
                 with watchdog.guard(conn, self._deadline):
-                    conn.execute("BEGIN; SELECT pg_advisory_xact_lock(%d, %d)" % lock_key(K_WRITE))
+                    conn.execute("BEGIN")
+                    conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", lock_key(K_WRITE))
                 break
             except psycopg.OperationalError:
                 if conn.closed and attempt == 0:  # a socket that died while idle: one fresh connection, nothing has run yet

@@ -1,8 +1,8 @@
 /** The call as a story: gist and counts, a step blueprint, the picked step, and the evidence behind one line of it. */
-import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { CallDetail } from '@/api';
-import { Button, Dialog, DialogBody, DialogFooter, Icon, Pill, SkeletonRows, UntrustedText, cx, formatClock, timeMs, toneClass } from '@/ui';
+import { Button, Dialog, DialogBody, DialogFooter, Icon, Pill, SkeletonRows, StatTile, UntrustedText, cx, formatClock, timeMs, toneClass } from '@/ui';
 import { useCallExplain, type PostCallReview } from './explainQueries';
 import { buildStory, type Act, type Finding, type Row, type Step, type Story } from './story';
 import { storyMessages as m } from './storyMessages';
@@ -25,8 +25,7 @@ function Gist({ story, onPick }: { readonly story: Story; readonly onPick: (key:
       <div className="story-counts">
         {story.counts.map((c) => (
           <button key={c.key} type="button" className={cx('story-count', c.tone !== null && toneClass(c.tone))} disabled={c.target === null} data-count={c.key} onClick={() => { if (c.target !== null) onPick(c.target); }}>
-            <b>{c.value}</b>
-            <span>{c.label}</span>
+            <StatTile value={c.value} label={c.label} />
           </button>
         ))}
       </div>
@@ -45,7 +44,11 @@ function bands(steps: readonly Step[]) {
   return out;
 }
 
-function Blueprint({ story, selected, onPick }: { readonly story: Story; readonly selected: string; readonly onPick: (key: string) => void }) {
+function Blueprint({ story, selected, follow, onPick }: { readonly story: Story; readonly selected: string; readonly follow: boolean; readonly onPick: (key: string) => void }) {
+  const grid = useRef<HTMLDivElement>(null);
+  const total = story.steps.length;
+  // Until a step is picked, a long call shows its newest end. Sideways only: the page itself never moves on a refetch.
+  useEffect(() => { if (follow && grid.current) grid.current.scrollLeft = grid.current.scrollWidth; }, [follow, total]);
   const { steps, review } = story;
   const turns = steps.filter((s) => s.kind === 'turn');
   const points = turns.flatMap((s, i) => (s.mood === null ? [] : [`${String(((i + 0.5) / turns.length) * 100)},${String(MOOD_Y[s.mood] ?? 50)}`]));
@@ -56,7 +59,7 @@ function Blueprint({ story, selected, onPick }: { readonly story: Story; readonl
         <h2>{m.title}</h2>
         <span className="sm muted">{m.hint}</span>
       </header>
-      <div className="story-bp" style={{ '--n': steps.length } as CSSProperties}>
+      <div className="story-bp" ref={grid}>
         {Object.values(m.lanes).map(([name, note], i) => (
           <div key={name} className="story-lane" style={{ gridRow: i + 1 }}><b>{name}</b><span>{note}</span></div>
         ))}
@@ -213,7 +216,7 @@ export function CallStory({ call, turns }: { readonly call: CallDetail; readonly
   return (
     <div className="story" data-testid={wallTestIds.story}>
       <Gist story={story} onPick={pick} />
-      <Blueprint story={story} selected={step.key} onPick={pick} />
+      <Blueprint story={story} selected={step.key} follow={picked === null} onPick={pick} />
       <section className="panel story-detail" ref={section}>
         <header className="story-head">
           <h2 ref={heading} tabIndex={-1}>{m.detail.head(index + 1, story.steps.length, step.title)}</h2>

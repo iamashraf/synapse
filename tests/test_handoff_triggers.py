@@ -7,7 +7,6 @@ import pytest
 
 from flow_registry_fixtures import v002_flows
 from synapse.flow import lines, machine, store
-from synapse.flow.loader import load_file
 from synapse.flow.validate import validate
 from synapse.guard import floor
 from synapse.guard.profile import effective

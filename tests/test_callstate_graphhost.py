@@ -44,8 +44,8 @@ def ctx(call_id, seen=None, events=None, d=None):
 # ---- engine choice
 
 
-def test_there_are_22_flow_files_and_each_runs_on_the_machine_or_the_graph():
-    assert len(FLOW_FILES) == 22
+def test_there_are_23_flow_files_and_each_runs_on_the_machine_or_the_graph():
+    assert len(FLOW_FILES) == 23
     for path in FLOW_FILES:
         d, _ = loader.load_file(path)
         assert not gh.needs_graph(d), path

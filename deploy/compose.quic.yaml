@@ -1,0 +1,19 @@
+# The caller over QUIC: the call page joins with MoQ on WebTransport, the agent workers stay on WebRTC (docs/quic.md).
+# scripts/stack.sh layers this file only when STACK_QUIC=1 and STACK_MTLS=1, after compose.mtls.yaml and compose.demo-mtls.yaml.
+# The WebTransport certificate is self-signed and pinned (scripts/wt_cert.py): Chrome refuses the local CA for QUIC.
+services:
+  livekit:
+    # the fork with webtransport.bind_addresses (patch in docs/quic.md); signalling stays on loopback behind livekit-tls
+    image: localhost/synapse-livekit:quic
+    volumes:
+      - ./livekit.quic.yaml:/etc/livekit.yaml:ro  # same target as the base and mTLS mounts, so it replaces them
+      - ${SYNAPSE_PKI_DIR:-../.pki}/webtransport:/run/synapse/webtransport:ro
+    ports:
+      - "127.0.0.1:9990:9990/udp"  # appended to the base publishes
+  callstate:
+    environment:
+      CALLER_TRANSPORT: moq
+      # an IP, not call.localhost: Chrome tries ::1 first for QUIC and does not fall back, and the publish is IPv4 only
+      LIVEKIT_WS_URL: wss://127.0.0.1:9980
+      LIVEKIT_WT_PORT: "9990"
+      LIVEKIT_WT_CERT_HASH: ${LIVEKIT_WT_CERT_HASH:-}  # set by stack.sh from the certificate on every compose call

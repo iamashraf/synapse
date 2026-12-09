@@ -1,0 +1,31 @@
+diff --git a/pkg/config/config.go b/pkg/config/config.go
+index fae174ac..8c35922b 100644
+--- a/pkg/config/config.go
++++ b/pkg/config/config.go
+@@ -135,6 +135,9 @@ type WebTransportConfig struct {
+ 	// Empty refuses every other origin. A request with no Origin is not a browser's and passes on
+ 	// its token alone. /agent ignores this list.
+ 	AllowedOrigins []string `yaml:"allowed_origins,omitempty"`
++	// BindAddresses are the addresses the UDP listener binds. Empty uses the server's bind_addresses,
++	// so signalling can stay on loopback while a container publishes this port.
++	BindAddresses []string `yaml:"bind_addresses,omitempty"`
+ }
+ 
+ type RTCConfig struct {
+diff --git a/pkg/service/server.go b/pkg/service/server.go
+index 6de13ea5..01399351 100644
+--- a/pkg/service/server.go
++++ b/pkg/service/server.go
+@@ -277,7 +277,11 @@ func (s *LivekitServer) Start() error {
+ 	}
+ 
+ 	if s.webtransportServer != nil {
+-		if _, err := s.webtransportServer.Listen(s.config.BindAddresses, s.config.WebTransport.Port); err != nil {
++		addrs := s.config.WebTransport.BindAddresses
++		if len(addrs) == 0 {
++			addrs = s.config.BindAddresses
++		}
++		if _, err := s.webtransportServer.Listen(addrs, s.config.WebTransport.Port); err != nil {
+ 			return err
+ 		}
+ 	}

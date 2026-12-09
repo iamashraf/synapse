@@ -31,7 +31,7 @@ describe('long-text fixtures', () => {
     const rows = wall.getAllByTestId(wallTestIds.row);
     const row = rows.find((r) => r.dataset['callId'] === 'long-text-1');
     if (!row) throw new Error('no long-text-1 row');
-    expect(row.textContent).toContain(LONG_AGENT);
+    expect(row.textContent).toContain("Lost card and fraud disputes agent prime"); // the 40-character id, in plain words
     expect(row.querySelector('.trunc')).toBeNull();
     expect(rows.find((r) => r.dataset['callId'] === 'long-text-2')?.textContent).toContain('de-line');
   });

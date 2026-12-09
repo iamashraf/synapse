@@ -20,6 +20,7 @@ from test_knowledge_agents import FakeKnowledge, kharness, ok
 from synapse.studio.load_agent import load_agent
 from synapse.prompts import PROMPTS_ROOT, system_prompt
 from seed_agents import FrontDoor
+from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers.lines import frozen_line, readback
 from session_harness import LostCard
 
@@ -76,7 +77,8 @@ def live(tmp_path, **kw):
 def test_front_door_routes_lost_card_without_reasking(tmp_path, group):
     h = live(tmp_path, verified=True, instructions=under_test("front_door"), stop_at_handoff=True)
     r = h.run("Hi, I lost my debit card and I need it frozen.")
-    r.expect.contains_agent_handoff(new_agent_type=LostCard)
+    r.expect.contains_agent_handoff(new_agent_type=DefinedAgent)
+    assert h.record()["active"] == "lost_card"
     assert not any(t.rstrip().endswith("?") for t in h.assistant_texts_before_handoff())
 
 

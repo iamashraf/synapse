@@ -176,6 +176,18 @@ class PostCallReview(BaseModel):
     cost_usd: float = Field(0.0, ge=0)
 
 
+class ToolResult(BaseModel):
+    name: Name
+    result: Masked  # a public tool's result, or "withheld" (the worker decides: workers/common.py shown_result)
+
+
+class QualityCheck(BaseModel):
+    """The quality observer's newest verdict on the reply, its reason, and the tool results it was judged against."""
+    value: Literal["ok", "weak"]
+    reason: Masked = ""
+    tools: list[ToolResult] = Field(default_factory=list, max_length=8)
+
+
 class ExplainTurn(BaseModel):
     seq: int | None
     at: Stamp = None
@@ -190,6 +202,7 @@ class ExplainTurn(BaseModel):
     observed: list[Observed] = Field(default_factory=list)
     heard: list[int] = Field(default_factory=list)  # the caller lines this reply answered, by seq; the transcript has the words
     cut: bool = False  # written, but the caller cut it off before it was all played
+    quality: QualityCheck | None = None
 
 
 class Gap(BaseModel):
@@ -460,6 +473,8 @@ def assemble(call_id: str, src: dict) -> dict:
     for o, seq in due if covered is not None else []:
         per_turn[next((i for i, s in enumerate(seqs) if seq <= s), len(seqs))].append({"observer": o, "seq": seq, "status": covered[(o, seq)]})
     timings = {t.get("seq"): t for t in call.get("turns") or []}
+    checks = {q.get("turn"): {"value": q.get("value"), "reason": q.get("reason") or "", "tools": q.get("tools") or []}
+              for q in ((found or {}).get("observers") or {}).get("quality") or [] if isinstance(q, dict)}
     grounding = {g.get("seq"): {k: g.get(k) for k in ("status", "gate_score", "sources", "checks")} for g in call.get("grounding") or []}
     turns, pin = [], None
     said = {a.get("seq"): a for a in call.get("actors") or []}  # what call-state stamped on each line: it wins over the rows
@@ -488,7 +503,8 @@ def assemble(call_id: str, src: dict) -> dict:
                       "decisions": [_decision(r, grants) for r in group], "worker": done[i], "line": lines.line_id(answers[i].get("text")) if seq is not None else None,
                       "grounding": grounding.get(seq) if seq is not None else None,
                       "timing": timings.get(seq) if seq is not None else None, "observed": per_turn[i],
-                      "heard": heard[i], "cut": seq is not None and bool(answers[i].get("truncated"))})
+                      "heard": heard[i], "cut": seq is not None and bool(answers[i].get("truncated")),
+                      "quality": checks.get(seq) if seq is not None else None})
     state = "unavailable" if found is None else "truncated" if found.get("truncated") is True else "ok"
     return CallExplain.model_validate({"call_id": call_id, "turns": turns, "decisions": state, "worker": worker["state"],
                                        "engine": worker["engine"], "memory": call.get("memory"), "cost": src["cost"],

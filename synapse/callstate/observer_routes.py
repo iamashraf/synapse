@@ -50,7 +50,9 @@ def read(conn, call_id: str) -> dict:
     cov = [{"observer": o, "turn": t, "status": s} for o, t, s in conn.execute(
         "SELECT observer, turn, status FROM observer_coverage WHERE call_id=? ORDER BY turn, observer", (call_id,)).fetchall()]
     row = conn.execute("SELECT status, data FROM observer_reviews WHERE call_id=?", (call_id,)).fetchone()
-    return {"coverage": cov, "review": None if row is None else {"status": row[0], **json.loads(row[1])}}
+    from . import store  # store imports this module
+    return {"coverage": cov, "review": None if row is None else {"status": row[0], **json.loads(row[1])},
+            "quality": store.quality_checks(conn, call_id)}
 
 
 def observed(store, call_id: str) -> tuple[dict[int, str], int | None]:

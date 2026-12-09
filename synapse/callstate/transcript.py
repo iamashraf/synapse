@@ -121,6 +121,13 @@ def grants_of(call: dict) -> dict:
     return out
 
 
+def tool_results(line: dict, secrets: Sequence[str] = ()) -> list[dict]:
+    """[{name, result}] of the line's tool runs that kept a result: the worker already withheld every non-public one
+    (workers/common.py shown_result), so a result here is a public tool's or the literal "withheld". Masked like the text."""
+    return [{"name": t["name"], "result": mask(t["result"], secrets)} for t in (line.get("timings") or {}).get("tools") or []
+            if isinstance(t.get("result"), str)]
+
+
 TIMING_KEYS = ("stt_s", "llm_ttft_s", "tts_ttfb_s")
 TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens", "output_tokens")
 

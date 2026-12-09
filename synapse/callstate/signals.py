@@ -11,7 +11,7 @@ from synapse.versioned import iso_z
 
 from .ctx import Ctx
 from .scores import Score
-from .transcript import mask
+from .transcript import mask, tool_results
 
 VALUES = {"sentiment": ("calm", "frustrated", "angry", "distressed"), "quality": ("ok", "weak"),
           "guard": ("none", "low", "medium", "high", "error")}
@@ -42,9 +42,13 @@ def router(ctx: Ctx) -> APIRouter:
             raise HTTPException(409, "call ended")
         at = iso_z(ctx.wall())
         # final=False: every number run is withheld (a reason needs none), and the call's transcript cue window is not stepped
-        reason = mask(body.reason, (call.get("keypad_token", ""), call.get("worker_token", "")), final=False)
+        secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
+        reason = mask(body.reason, secrets, final=False)
+        # what the reply was judged against, from call-state's own line, never from the observer: kept with the check
+        tools = {"tools": next((tool_results(l, secrets) for l in call.get("transcript") or [] if l.get("seq") == body.turn), [])} \
+            if body.name == "quality" else {}
         [seq] = ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.signal",
-                               "data": {"name": body.name, "value": body.value, "turn": body.turn, "reason": reason}}])
+                               "data": {"name": body.name, "value": body.value, "turn": body.turn, "reason": reason, **tools}}])
         # the Langfuse score targets call-state's own record of the call, never an id the observer sends
         ctx.scores.put(Score(call_id, body.turn, body.name, body.value, call.get("trace_id"), reason))
         if ctx.on_signal:

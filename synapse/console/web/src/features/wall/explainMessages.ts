@@ -218,6 +218,8 @@ export const explainMessages = {
     } as Readonly<Record<string, string>>,
     allSeen: 'saw every line',
     line: (status: string, seq: number) => `${status} (line ${String(seq)})`,
+    quality: (value: string, reason: string) => `Quality ${value}${reason === '' ? '' : `: ${reason}`}`,
+    toolResult: (name: string, result: string) => `${name}: ${result}`,
   },
   staffReviews: {
     title: 'Staff review decisions',

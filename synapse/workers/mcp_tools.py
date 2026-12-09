@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import time
 from datetime import date
 
 import httpx
@@ -227,7 +228,12 @@ def _runner(host, name, version, td):
     async def run(raw_arguments: dict, context: RunContext) -> str:
         if (args := check_args(spec_of(td), raw_arguments)) is None:
             return BAD_PARAMS
-        if not spec_of(td).writes:
-            return await run_read(host, context, name, version, args)
-        return await run_write(host, context, name, version, td, args)
+        started, out = time.perf_counter(), None
+        try:
+            out = await (run_read(host, context, name, version, args) if not spec_of(td).writes
+                         else run_write(host, context, name, version, td, args))
+            return out
+        finally:  # the turn's evidence: a studio tool has no data class, so its result is withheld (common.shown_result)
+            if (evidence := getattr(context.userdata, "evidence", None)) is not None:
+                evidence.tool(name, time.perf_counter() - started, args=args, result=out)
     return run

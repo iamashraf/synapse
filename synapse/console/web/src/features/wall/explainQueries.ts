@@ -81,6 +81,8 @@ const turn = object({
   observed: optional(arrayOf(observed)),
   heard: optional(arrayOf(num)), // the caller lines this reply answered, by seq
   cut: optional(bool),
+  // the quality observer's newest verdict, its reason and the tool results it judged against (a non-public one reads "withheld")
+  quality: optional(nullable(object({ value: literal('ok', 'weak'), reason: str, tools: arrayOf(object({ name: str, result: str })) }))),
 });
 const gap = object({ code: literal('open_pair', 'missing', 'unversioned'), what: str, seq: optional(nullable(num)) });
 /** One node run of the call's flow graph (graph engine only): who decided the move, the prompt version and model it ran on. */

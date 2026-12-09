@@ -1973,6 +1973,16 @@
               }
             ]
           },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "seq": {
             "anyOf": [
               {
@@ -4304,6 +4314,37 @@
         "title": "PublishOut",
         "type": "object"
       },
+      "QualityCheck": {
+        "description": "The quality observer's newest verdict on the reply, its reason, and the tool results it was judged against.",
+        "properties": {
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolResult"
+            },
+            "maxItems": 8,
+            "title": "Tools",
+            "type": "array"
+          },
+          "value": {
+            "enum": [
+              "ok",
+              "weak"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "QualityCheck",
+        "type": "object"
+      },
       "QueueView": {
         "properties": {
           "agents": {
@@ -5365,6 +5406,31 @@
           "state"
         ],
         "title": "ToolOut",
+        "type": "object"
+      },
+      "ToolResult": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "result"
+        ],
+        "title": "ToolResult",
         "type": "object"
       },
       "ToolRun": {

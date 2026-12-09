@@ -186,6 +186,15 @@ class StaleCall(Exception):
     """The call's row does not hold the version the cache expects: another writer, or a commit whose reply was lost. Nothing ran."""
 
 
+def quality_checks(conn, call_id: str) -> list[dict]:
+    """The newest quality check per transcript line, by seq: verdict, reason and the tool results it was judged against."""
+    checks = {}
+    for (raw,) in conn.execute("SELECT data FROM call_events WHERE call_id=? AND kind='call.signal' ORDER BY seq", (call_id,)):
+        if (d := json.loads(raw)).get("name") == "quality":
+            checks[d["turn"]] = {"turn": d["turn"], "value": d["value"], "reason": d.get("reason", ""), "tools": d.get("tools", [])}
+    return sorted(checks.values(), key=lambda c: c["turn"])
+
+
 class Store:
     lock_factory = staticmethod(threading.RLock)  # the app's one lock; a test swaps in a timed one (tests/test_callstate_holds.py)
 

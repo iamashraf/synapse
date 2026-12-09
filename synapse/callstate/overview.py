@@ -5,7 +5,7 @@ import json
 
 from synapse.versioned import iso_z
 
-from . import store
+from . import observer_routes, store
 
 # each watcher's values, calm first; a value above the first is raised (the story page's RAISED set)
 RANK = {"guard": ("none", "low", "medium", "high"), "sentiment": ("calm", "frustrated", "angry", "distressed"),
@@ -51,5 +51,4 @@ def read(conn, call: dict, handled: bool) -> dict:
     """build() from the call's rows. Blocking: the caller holds the app lock over the shared connection."""
     cid = call["id"]
     ivs = conn.execute("SELECT kind, at FROM hitl_interventions WHERE call_id=? ORDER BY id", (cid,)).fetchall()
-    review = conn.execute("SELECT status, data FROM observer_reviews WHERE call_id=?", (cid,)).fetchone()
-    return build(call, store.signal_history(conn, cid), [tuple(r) for r in ivs], tuple(review) if review else None, handled)
+    return build(call, store.signal_history(conn, cid), [tuple(r) for r in ivs], observer_routes.review_row(conn, cid), handled)

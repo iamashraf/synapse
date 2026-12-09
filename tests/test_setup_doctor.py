@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 
-from scripts import pki
+from scripts import pki, wt_cert
 from synapse.pki import local_ca
 from synapse.pki.local_ca import LocalCA
 from synapse.setup import doctor, trust
@@ -33,6 +33,7 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr(doctor, "fetch_cert", refuse)
     monkeypatch.delenv("STACK_MTLS", raising=False)
+    monkeypatch.delenv("STACK_QUIC", raising=False)
     monkeypatch.delenv("SYNAPSE_PKI_LEAF_HOURS", raising=False)
 
 
@@ -62,7 +63,7 @@ def test_doctor_all_ok_on_a_complete_tree(tree):
     got = by_id(ctx)
     assert [c.id for c in got.values() if c.status == "fail"] == []
     assert list(got) == ["env.file", "env.keys", "secret.files", "tokens.distinct", "audit.keys", "pki.ca", "pki.phase2",
-                         "pki.leaves", "pki.leaf_hours", "pki.modes", "ant.login", "keychain.trust", "watcher.alive", "services.certs"]
+                         "pki.leaves", "pki.leaf_hours", "pki.modes", "pki.webtransport", "ant.login", "keychain.trust", "watcher.alive", "services.certs"]
     assert got["keychain.trust"].status == "skip" and got["services.certs"].status == "skip"
 
 
@@ -150,6 +151,33 @@ def test_doctor_flags_a_group_readable_tls_key(tree):
     (paths.pki_dir / "live/callstate-server/tls.key").chmod(0o640)
     c = by_id(ctx)["pki.modes"]
     assert c.status == "fail" and "callstate-server" in c.detail
+
+
+def test_doctor_webtransport_cert_is_skipped_when_quic_is_off_and_checked_when_on(tree, monkeypatch):
+    ctx, paths, _ = tree
+    assert by_id(ctx)["pki.webtransport"].status == "skip"  # no STACK_MTLS, no STACK_QUIC
+    monkeypatch.setenv("STACK_MTLS", "1")
+    assert by_id(ctx)["pki.webtransport"].status == "fail"  # QUIC is on by default under mTLS, and there is no certificate yet
+    monkeypatch.setenv("STACK_QUIC", "0")
+    assert by_id(ctx)["pki.webtransport"].status == "skip"  # the WebRTC fallback
+    monkeypatch.delenv("STACK_QUIC")
+    choice = paths.root / "results/stack/choice.STACK_QUIC"
+    choice.parent.mkdir(parents=True, exist_ok=True)
+    choice.write_text("0\n")
+    assert by_id(ctx)["pki.webtransport"].status == "skip"  # the remembered choice
+
+
+def test_doctor_webtransport_cert_warns_within_three_days_and_fails_when_expired(tree, monkeypatch):
+    ctx, paths, _ = tree
+    monkeypatch.setenv("STACK_QUIC", "1")
+    wt_cert.ensure(paths.pki_dir / "webtransport", NOW)  # valid 13 days
+    ctx.now = lambda: NOW + timedelta(days=9)
+    assert by_id(ctx)["pki.webtransport"].status == "ok"
+    ctx.now = lambda: NOW + timedelta(days=11)
+    c = by_id(ctx)["pki.webtransport"]
+    assert c.status == "warn" and "recreate livekit callstate" in c.hint
+    ctx.now = lambda: NOW + timedelta(days=14)
+    assert by_id(ctx)["pki.webtransport"].status == "fail"
 
 
 def test_doctor_flags_equal_tokens(tree):

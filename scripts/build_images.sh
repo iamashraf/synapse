@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the three Synapse images (`build_images.sh app` builds synapse-app only, for stack.sh up). Bases are pinned by digest in the Dockerfiles; see deploy/manifest.toml.
-# LiveKit builds from $LIVEKIT_SRC (default: the sibling livekit-moq-synapse worktree if present, else livekit-moq),
-# with moqtransport (its go.mod replace target) as an extra context.
+# LiveKit builds from $LIVEKIT_SRC (default: $G/livekit-quic, which scripts/fetch_forks.sh clones at the commit in deploy/manifest.toml),
+# with deploy/livekit-quic.patch applied to a temporary copy (the checkout is never modified) and moqtransport (its go.mod replace target) as an extra context.
 # The console and customer web bundles are built inside the image (the web stage of deploy/synapse.Dockerfile: npm ci from the lockfile, then
 # npm run build and build:customer), so a stale git-ignored dist can never be baked in. Check the image holds a fresh build:
 #   podman run --rm --entrypoint grep synapse-app -o 'index-[A-Za-z0-9_-]*\.js' synapse/console/web/dist/index.html   # equals: (cd synapse/console/web && npm ci && npm run build) && grep -o 'index-[A-Za-z0-9_-]*\.js' dist/index.html
@@ -9,9 +9,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 G="${G:-$HOME/github_space}"
 src="${LIVEKIT_SRC:-}"
-if [ -z "$src" ]; then
-  if [ -d "$G/livekit-moq-synapse" ]; then src="$G/livekit-moq-synapse"; else src="$G/livekit-moq"; fi
-fi
+[ -n "$src" ] || src="$G/livekit-quic"
 # org.opencontainers.image.revision/source labels, set with --label (a build-arg value does not key buildah's cached LABEL layer, so it went stale): the checkout's HEAD and origin URL (unknown when it has no origin)
 meta() { printf -- '--label org.opencontainers.image.revision=%s --label org.opencontainers.image.source=%s' "$(git -C "$1" rev-parse HEAD 2>/dev/null || echo unknown)" "$(git -C "$1" remote get-url origin 2>/dev/null || echo unknown)"; }
 # the app build uses the context's .containerignore (no models/); tts and livekit pass their own allowlists with --ignorefile (this podman ignores a
@@ -35,6 +33,14 @@ check_export "$ROOT/deploy/tts" "$ROOT/deploy/tts/requirements.lock"
 app
 # shellcheck disable=SC2046
 command podman build $(meta "$ROOT") --ignorefile "$ROOT/deploy/tts/Dockerfile.containerignore" -t synapse-tts -f "$ROOT/deploy/tts/Dockerfile" "$ROOT"
+# the patch goes onto a copy without .git; a tree that already carries it (a LIVEKIT_SRC override) is built as it is
+build_src="$src"
+if ! git -C "$src" apply --check -R "$ROOT/deploy/livekit-quic.patch" 2>/dev/null; then
+  build_src="$(mktemp -d)"
+  trap 'rm -rf "$build_src"' EXIT
+  tar -C "$src" --exclude=.git -cf - . | tar -C "$build_src" -xf -
+  git -C "$build_src" apply "$ROOT/deploy/livekit-quic.patch"
+fi
 # shellcheck disable=SC2046
 command podman build $(meta "$src") --ignorefile "$ROOT/deploy/livekit.Dockerfile.containerignore" -t synapse-livekit -f "$ROOT/deploy/livekit.Dockerfile" \
-  --build-context moqtransport="$G/moqtransport" "$src"
+  --build-context moqtransport="$G/moqtransport-quic" "$build_src"

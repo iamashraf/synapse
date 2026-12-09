@@ -11,13 +11,15 @@ case "${STACK_CONSOLE_TLS-0}" in 0 | 1) ;; *) echo "STACK_CONSOLE_TLS must be un
 if [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && [ "${STACK_MTLS:-0}" != 1 ]; then echo "STACK_CONSOLE_TLS=1 needs STACK_MTLS=1; nothing started" >&2; exit 1; fi
 # STACK_MCP, STUDIO_USE_ANT_LOGIN and STACK_QUIC each add an overlay, so a recreate from a shell without them would silently drop it.
 # A value set in the shell is remembered ($OUT/choice.<name>) and used until it is set again; 0 drops it.
+# STACK_QUIC is on by default under STACK_MTLS=1 (QUIC is the call transport, WebRTC the fallback: STACK_QUIC=0); without mTLS it stays off.
 OUT="$ROOT/results/stack"
 remember_choices() {
   for k in STACK_MCP STUDIO_USE_ANT_LOGIN STACK_QUIC; do
     f="${STACK_CHOICE_DIR:-$OUT}/choice.$k"  # the tests point STACK_CHOICE_DIR away from the machine's own choices
     eval "v=\${$k-}"
     case "$v" in
-      "") if [ -f "$f" ]; then v="$(cat "$f")"; export "$k=$v"; echo "$k=$v (remembered in $f; set $k=0 to drop it)" >&2; fi ;;
+      "") if [ -f "$f" ]; then v="$(cat "$f")"; export "$k=$v"; echo "$k=$v (remembered in $f; set $k=0 to drop it)" >&2
+         elif [ "$k" = STACK_QUIC ] && [ "${STACK_MTLS:-0}" = 1 ]; then export STACK_QUIC=1; fi ;;
       0 | 1) case "${1-}" in "" | status | logs) ;; *) mkdir -p "${f%/*}"; echo "$v" > "$f" ;; esac ;;
       *) echo "$k must be unset, 0 or 1 (got '$v'); nothing started" >&2; exit 1 ;;
     esac
@@ -109,6 +111,18 @@ connectors_line() {
   [ "${STACK_DEMO:-0}" = 1 ] || return 0
   if [ -f "$OUT/connectors/connectors.json" ]; then echo "connectors  ready ($OUT/connectors/connectors.json)"
   else echo "connectors  NOT YET: owner file $OUT/connectors/connectors.json absent; connector tools are off"; fi
+}
+
+# the WebTransport certificate's expiry (STACK_QUIC=1): a due one is renewed only by `recreate livekit callstate`
+quic_cert_line() {
+  [ "${STACK_QUIC:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] || return 0
+  d="$("$ROOT/.venv/bin/python" "$ROOT/scripts/wt_cert.py" "${SYNAPSE_PKI_DIR:-$ROOT/.pki}/webtransport" --days 2>/dev/null)" || d=""
+  case "$d" in
+    "") echo "quic cert   MISSING: the next up or recreate of livekit and callstate writes it" ;;
+    -*) echo "quic cert   EXPIRED: run scripts/stack.sh recreate livekit callstate" ;;
+    0 | 1 | 2) echo "quic cert   WARN: $d days left; run scripts/stack.sh recreate livekit callstate" ;;
+    *) echo "quic cert   $d days left" ;;
+  esac
 }
 
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
@@ -580,6 +594,7 @@ up() {
   if [ "$partial" = 1 ]; then up_flags=--no-recreate; else up_flags=; fi
   compose up -d $up_flags --wait || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
   report || { echo "not every service is healthy" >&2; exit 1; }
+  quic_cert_line
   langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
   ready
 }
@@ -715,7 +730,7 @@ confirm_wipe_instance() {
   [ "$a" = WIPE-ALL-TENANTS ] || { echo "nothing changed"; exit 1; }
 }
 
-status() { demo_banner; rc=0; report || rc=$?; connectors_line; return "$rc"; }
+status() { demo_banner; rc=0; report || rc=$?; connectors_line; quic_cert_line; return "$rc"; }
 
 stt_log() {
   if [ -f "$OUT/stt.log" ]; then tail -n "$1" "$OUT/stt.log"; else echo "no Whisper log yet ($OUT/stt.log)"; fi
@@ -917,8 +932,9 @@ netns_sharers() {
 }
 
 # Additive: only `up -d --no-deps --force-recreate` on the named services, so new secret files and env values reach them.
-# One exception: console under STACK_CONSOLE_TLS=1 first has its stateless console-tls sidecar removed by name, then both are created,
-# parent first (restart_langfuse.sh's order; a restart would not do here, since podman cannot replace a parent its sidecar holds).
+# Two exceptions: console under STACK_CONSOLE_TLS=1 and livekit under STACK_MTLS=1 first have their stateless sidecar (console-tls, livekit-tls)
+# removed by name, then both are created, parent first (restart_langfuse.sh's order; a restart would not do here, since podman cannot replace
+# a parent its sidecar holds). LiveKit signalling is down between the removal and the sidecar's creation: seconds.
 # Any compose service name works ($SERVICES omits console and observer, which `up` starts too). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
 recreate() {
   [ $# -gt 0 ] || usage
@@ -963,13 +979,15 @@ recreate() {
       echo "warning: orphan container $o (a failed recreate's leftover); not removed, ask the owner" >&2
     done
   done
-  # console-tls is the one sidecar this command handles itself (stateless, ours): under its flag, recreating console removes it first and
-  # creates it again after. Every other netns parent in the list is still refused, before anything is removed.
-  tls=""
-  case " $list " in *" console "*) if [ "${STACK_CONSOLE_TLS:-0}" = 1 ]; then tls=1; fi ;; esac
+  # console-tls and livekit-tls are the sidecars this command handles itself (stateless, ours): under their flag, recreating the parent
+  # removes the sidecar first and creates it again after. Every other netns parent in the list is still refused, before anything is removed.
+  tls=""; down_what=""
+  case " $list " in *" console "*) if [ "${STACK_CONSOLE_TLS:-0}" = 1 ]; then tls="console-tls"; down_what="https://console.localhost:8943"; fi ;; esac
+  case " $list " in *" livekit "*) if [ "${STACK_MTLS:-0}" = 1 ]; then tls="$tls livekit-tls"; down_what="$down_what LiveKit signalling"; fi ;; esac
+  tls="${tls# }"; down_what="${down_what# }"
   netns_sharers | while read -r parent side; do
     case " $list " in *" $parent "*) ;; *) continue ;; esac
-    if [ "$side" = console-tls ] && [ -n "$tls" ] && [ -n "$ps_ok" ]; then continue; fi
+    case " $tls " in *" $side "*) [ -n "$ps_ok" ] && continue ;; esac
     # podman refuses because the sidecar container exists, so a sidecar left from an earlier mTLS up counts too
     case " $layered " in *" $side "*) ;; *)
       # console-tls is opt-in: without its flag an unreadable list does not block console (a listed sidecar is still refused below)
@@ -984,6 +1002,8 @@ recreate() {
     echo "so compose would stop $parent and then fail, leaving it down and an orphan container behind. Nothing done." >&2
     if [ "$side" = console-tls ]; then
       echo "Re-run with STACK_MTLS=1 STACK_CONSOLE_TLS=1 (and the stack's other flags): recreate then handles $side itself." >&2
+    elif [ "$side" = livekit-tls ]; then
+      echo "Re-run with STACK_MTLS=1 (and the stack's other flags): recreate then handles $side itself." >&2
     else
       echo "Recreating $side alone is fine. Recreating $parent needs an owner window: docs/runbooks/secrets-rollout.md." >&2
     fi
@@ -999,13 +1019,16 @@ recreate() {
   console_trace_url
   set -- $list
   if [ -z "$tls" ]; then recreate_up "$@"; return; fi
-  # console-tls comes last, on its own, so it joins the new console's network namespace
-  for s in "$@"; do shift; [ "$s" = console-tls ] || set -- "$@" "$s"; done
-  if printf '%s\n' "$names" | grep -qx synapse-console-tls-1; then
-    command podman rm -f synapse-console-tls-1 >/dev/null || { echo "recreate: could not remove synapse-console-tls-1; nothing was recreated" >&2; exit 1; }
-  fi
-  recreate_up "$@" || { echo "recreate: failed with console-tls removed, so https://console.localhost:8943 is down. Fix the error above and run the same recreate again." >&2; exit 1; }
-  recreate_up console-tls || { echo "recreate: $* done, but console-tls was not created, so https://console.localhost:8943 is down. Run: stack.sh recreate console-tls (same flags)." >&2; exit 1; }
+  # the sidecars come last, on their own, so they join the new parents' network namespaces
+  for s in "$@"; do shift; case " $tls " in *" $s "*) ;; *) set -- "$@" "$s" ;; esac; done
+  for side in $tls; do
+    if printf '%s\n' "$names" | grep -qx "synapse-$side-1"; then
+      command podman rm -f "synapse-$side-1" >/dev/null || { echo "recreate: could not remove synapse-$side-1; nothing was recreated" >&2; exit 1; }
+    fi
+  done
+  recreate_up "$@" || { echo "recreate: failed with $tls removed, so $down_what is down. Fix the error above and run the same recreate again." >&2; exit 1; }
+  # shellcheck disable=SC2086
+  recreate_up $tls || { echo "recreate: $* done, but $tls was not created, so $down_what is down. Run: stack.sh recreate $tls (same flags)." >&2; exit 1; }
 }
 
 recreate_up() {  # $prof is set by recreate
@@ -1015,6 +1038,7 @@ recreate_up() {  # $prof is set by recreate
 usage() {
   echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | callstate-pg | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE... | rotate-bundle-key" >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
+  echo "note: STACK_QUIC=1 (the default under STACK_MTLS=1; STACK_QUIC=0 falls back to WebRTC; strict 0/1, remembered in results/stack/choice.STACK_QUIC) joins calls over QUIC: docs/quic.md." >&2
   echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
   exit 64

@@ -11,6 +11,7 @@ from itertools import combinations
 from pathlib import Path
 
 from scripts.pki import folders
+from scripts.wt_cert import RENEW_BEFORE, expiry as wt_expiry
 from synapse.audit.keys import KeyRing
 from synapse.pki.leafhours import read_leaf_hours, validate_hours
 from synapse.pki.local_ca import LocalCA
@@ -192,6 +193,32 @@ def pki_modes(ctx: Ctx) -> Check:
     return Check("pki.modes", "ok", "tls.key files 600, directories 700")
 
 
+def _quic_on(ctx: Ctx) -> bool:
+    """As scripts/stack.sh: STACK_QUIC from the shell, else the remembered choice, else on under STACK_MTLS=1."""
+    v = os.environ.get("STACK_QUIC")
+    if v is None:
+        try:
+            v = (ctx.paths.root / "results/stack/choice.STACK_QUIC").read_text().strip()
+        except OSError:
+            v = "1" if os.environ.get("STACK_MTLS") == "1" else "0"
+    return v == "1"
+
+
+def pki_webtransport(ctx: Ctx) -> Check:
+    if not _quic_on(ctx):
+        return Check("pki.webtransport", "skip", "QUIC is off (STACK_QUIC=0 or no STACK_MTLS=1)")
+    end = wt_expiry(ctx.paths.pki_dir / "webtransport")
+    hint = "run `scripts/stack.sh recreate livekit callstate` (it renews the pair)"
+    if end is None:
+        return Check("pki.webtransport", "fail", f"no WebTransport certificate at {ctx.paths.pki_dir / 'webtransport'}", hint)
+    left = end - ctx.now()
+    if left <= timedelta(0):
+        return Check("pki.webtransport", "fail", f"WebTransport certificate expired {end:%Y-%m-%d}", hint)
+    if left < RENEW_BEFORE:
+        return Check("pki.webtransport", "warn", f"WebTransport certificate expires {end:%Y-%m-%d} ({left.days} days)", hint)
+    return Check("pki.webtransport", "ok", f"WebTransport certificate expires {end:%Y-%m-%d}")
+
+
 def ant_login(ctx: Ctx) -> Check:
     p = ctx.paths.ant_dir / "credentials/default.json"
     if not p.is_file():
@@ -245,7 +272,7 @@ def services_certs(ctx: Ctx) -> Check:
 
 CHECKS = {f.__name__.replace("_", ".", 1): f for f in (
     env_file, env_keys, secret_files, tokens_distinct, audit_keys, pki_ca, pki_phase2, pki_leaves, pki_leaf_hours,
-    pki_modes, ant_login, keychain_trust, watcher_alive, services_certs)}
+    pki_modes, pki_webtransport, ant_login, keychain_trust, watcher_alive, services_certs)}
 
 
 def run_checks(ctx: Ctx, *, brief: bool = False) -> list[Check]:

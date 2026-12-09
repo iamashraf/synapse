@@ -156,7 +156,8 @@ def verify_dir(log_dir: Path, keys: KeyRing, tolerate_tail: bool = False) -> Ver
             rep.ok, rep.error = False, error
             return rep
     # a new dir: Chain writes row 0 before chain.head, so a live reader may see seq 0 without a head. Only the reader tolerates it, only at seq 0.
-    new_dir = tolerate_tail and head is None and last is not None and last.seq == 0
+    # A head that appeared while the segments were walked is the same new dir, a few rows on: the reader's head read came first.
+    new_dir = tolerate_tail and head is None and last is not None and (last.seq == 0 or read_head(log_dir) is not None)
     if not new_dir and (code := head_error(log_dir, last, head)):
         rep.ok, rep.error = False, ChainError(HEAD, 0, last.seq if last else -1, code)
     return rep

@@ -9,13 +9,14 @@ import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from . import authz
 from .auth import Subject, require
 from .calls_api import CallsConfig, Id, Stamp, _cause, _down, _trace
 from .callstate_client import CallStateDown
 from .masking import Masked, check_models, safe
+from .target_alerts import TargetAlerts
 from .users import fold
 
 log = logging.getLogger("synapse.console")
@@ -96,6 +97,10 @@ class Alert(BaseModel):
     detail_code: safe(r"[a-z_]{1,32}", lenient=True) = None
     raised_at: Stamp
     waited_seconds: int | None = None
+    # a target_missed alert names its agent version and measure; the other alerts leave them out
+    agent: safe(r"[a-z][a-z_]{0,31}") | None = Field(None, exclude_if=lambda v: v is None)
+    version: safe(r"v[0-9]{3}") | None = Field(None, exclude_if=lambda v: v is None)
+    measure: safe(r"[a-z0-9_]{1,32}") | None = Field(None, exclude_if=lambda v: v is None)
 
 
 class AlertView(BaseModel):
@@ -119,7 +124,7 @@ def scoped(ctx, me, members: list[dict]) -> list[dict]:
     return [m for m in members if fold(str(m.get("id", ""))) in ours]
 
 
-def build_router(calls: CallsConfig) -> APIRouter:
+def build_router(calls: CallsConfig, targets: TargetAlerts | None = None) -> APIRouter:
     r = APIRouter(prefix="/api")
     client = calls.client
 
@@ -148,7 +153,8 @@ def build_router(calls: CallsConfig) -> APIRouter:
 
     @r.get("/alerts", response_model=AlertView)
     async def alerts(request: Request, who: Subject = Depends(require(ACTION))):
+        extra = await targets.alerts() if targets is not None else []
         return await fetch(request, who, lambda raw, ctx, me: AlertView.model_validate({
-            "alerts": raw["alerts"], "truncated": raw["truncated"], "server_time": raw["server_time"]}))
+            "alerts": [*extra, *raw["alerts"]], "truncated": raw["truncated"], "server_time": raw["server_time"]}))
 
     return r

@@ -15,12 +15,12 @@ import './AlertsScreen.css';
 
 const STALE_MS = 30_000;
 
-const whereOf = (alert: Alert): string => (alert.call ? `${alert.call.callerLabel}, ${alert.call.line}` : messages.service);
+const whereOf = (alert: Alert): string => (alert.call ? `${alert.call.callerLabel}, ${alert.call.line}` : alert.target ? messages.target(alert.target.agent, alert.target.version, alert.target.measure) : messages.service);
 /** A guard lock or a service problem interrupts; everything else waits its turn. */
 const urgent = (alert: Alert): boolean => alert.kind === 'guard_lock' || alert.call === null;
 
-function Row({ alert, resolved, receivedAt, stale, tabIndex, coach, lines, onOpen }: {
-  readonly alert: Alert; readonly resolved: boolean; readonly receivedAt: number; readonly stale: boolean; readonly tabIndex: number; readonly coach: boolean; readonly lines: boolean; readonly onOpen: () => void;
+function Row({ alert, resolved, receivedAt, stale, tabIndex, coach, lines, performance, onOpen }: {
+  readonly alert: Alert; readonly resolved: boolean; readonly receivedAt: number; readonly stale: boolean; readonly tabIndex: number; readonly coach: boolean; readonly lines: boolean; readonly performance: boolean; readonly onOpen: () => void;
 }) {
   const locked = alert.kind === 'guard_lock';
   const call = alert.call;
@@ -37,7 +37,7 @@ function Row({ alert, resolved, receivedAt, stale, tabIndex, coach, lines, onOpe
               <b><UntrustedText text={call.callerLabel} /></b>
               <span className="muted"><UntrustedText text={call.line} /></span>
             </>
-          ) : <b>{messages.service}</b>}
+          ) : <b>{alert.target ? messages.target(alert.target.agent, alert.target.version, alert.target.measure) : messages.service}</b>}
         </div>
         <span className="sm">{detail}</span>
         <span className="xs muted">
@@ -45,6 +45,7 @@ function Row({ alert, resolved, receivedAt, stale, tabIndex, coach, lines, onOpe
           {alert.waitedSeconds !== null && <> · {messages.waited} <Timer since={receivedAt - alert.waitedSeconds * 1000} frozen={stale || resolved} /></>}
         </span>
         {alert.kind === 'studio_shadowed' && lines && !resolved && <Link className="sm" to={`${href('/lines', {})}#shadowed`}>{messages.showShadowed}</Link>}
+        {alert.target && performance && !resolved && <Link className="sm" to={href('/workflows/:kind/:name', { kind: 'agent', name: alert.target.agent })}>{messages.showPerformance}</Link>}
         {call && coach && !resolved && <CoachControl callId={call.id} caller={call.callerLabel} />}
       </div>
       {call && (
@@ -136,6 +137,7 @@ export default function AlertsScreen() {
             tabIndex={openable.indexOf(alert) === Math.min(active, openable.length - 1) ? 0 : -1}
             coach={canCoach}
             lines={can('lines.read')}
+            performance={can('studio.read')}
             onOpen={() => { if (alert.call) navigate(href('/wall/:cid', { cid: alert.call.id })); }}
           />
         ))}

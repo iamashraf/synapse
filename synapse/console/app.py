@@ -30,6 +30,7 @@ from .users import Users
 from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, erasure_api, health_api, monitor_api, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
 from . import performance
 from .errors import ApiError
+from .target_alerts import TargetAlerts
 from synapse.prompts.registry import PROMPTS_ROOT
 from . import explain_api
 from .calls_api import CallsConfig, Watcher, build_router as build_calls_router, make_hub
@@ -243,7 +244,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(prompts_api.build_router(flows.prompts_root if flows is not None else PROMPTS_ROOT, calls, db, clock))
         app.include_router(answers_api.build_router(answers or answers_api.AnswersConfig()))
         app.include_router(documents_api.build_router(documents or documents_api.DocumentsConfig()))
-        app.include_router(monitor_api.build_router(calls))
+        reader = performance.Reader(calls, tools or tools_api.ToolsConfig(), db)
+        app.include_router(monitor_api.build_router(calls, TargetAlerts(calls.client, reader)))
         app.include_router(adopt.build_router(calls))
         app.include_router(cost_api.build_router())
         app.include_router(health_api.build_router(tools or tools_api.ToolsConfig(), calls))
@@ -253,8 +255,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(demo_api.build_router(calls))
         app.include_router(sim_api.build_router(sim or sim_api.SimConfig(client=None)))
         app.include_router(studio_api.build_router(studio))
-        lifecycle = studio_api.build_lifecycle_router(studio, clock, flows.root if flows is not None else FlowsConfig.root,
-                                                      performance.Reader(calls, tools or tools_api.ToolsConfig(), db))
+        lifecycle = studio_api.build_lifecycle_router(studio, clock, flows.root if flows is not None else FlowsConfig.root, reader)
         app.include_router(lifecycle)
         if flows is not None and flows.catalogue is None:
             flows.catalogue = lifecycle.flow_catalogue

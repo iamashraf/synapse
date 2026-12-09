@@ -1,5 +1,5 @@
 /** Where the selected step's toolbar goes. Pure, so every real flow can be swept for it. */
-import { ATTACH_BELOW, LABEL_W, NODE_H, NODE_W, STUB_SLOT } from './constants';
+import { ATTACH_BELOW, LABEL_W, NODE_H, NODE_W, NOTE_GAP, NOTE_H, STUB_SLOT } from './constants';
 import type { Box, Scene } from './routes';
 
 /** Toolbar box: about three icon buttons wide and 34 px tall. */
@@ -28,9 +28,9 @@ const area = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Ma
  * counts like a card, but a spot that covers nothing always beats one that covers something. On a tie the earlier: above before below, the centre before the sides.
  */
 export function toolsSpots(n: { readonly id: string; readonly x: number; readonly y: number }, scene: Scene, nodes: readonly { readonly id: string; readonly x: number; readonly y: number }[], hasAttachments: boolean): readonly ToolsAt[] {
-  const own = scene.stubs.filter((s) => s.bundle.from === n.id);
+  const own = scene.stubs.filter((s) => s.from === n.id);
   const up = TOOLS.gap + STUB_SLOT * own.filter((s) => s.above).length;
-  const down = TOOLS.gap + STUB_SLOT * own.filter((s) => !s.above).length + (hasAttachments ? ATTACH_BELOW : 0);
+  const down = TOOLS.gap + STUB_SLOT * own.filter((s) => !s.above).length + (hasAttachments ? ATTACH_BELOW : 0) + (scene.notes.some((note) => note.step === n.id) ? NOTE_GAP + NOTE_H : 0);
   const others = [
     ...nodes.filter((o) => o.id !== n.id).map((o) => ({ box: { x: o.x, y: o.y, w: NODE_W, h: NODE_H }, weight: 4 })),
     // An AI step's tool circles and their labels hang under its card: one column of the row per attachment, from the card bottom down.
@@ -39,7 +39,8 @@ export function toolsSpots(n: { readonly id: string; readonly x: number; readonl
       return owner ? [{ box: { x: a.cx - LABEL_W / 2, y: owner.y + NODE_H, w: LABEL_W, h: ATTACH_BELOW }, weight: 4 }] : [];
     }),
     ...scene.routes.map((r) => ({ box: r.chip, weight: 2 })),
-    ...scene.stubs.filter((s) => s.bundle.from !== n.id).map((s) => ({ box: s.box, weight: 2 })),
+    ...scene.stubs.filter((s) => s.from !== n.id).map((s) => ({ box: s.box, weight: 2 })),
+    ...scene.notes.filter((note) => note.step !== n.id).map((note) => ({ box: note.box, weight: 2 })),
   ];
   const covers = (box: Box) => others.filter((o) => area(box, o.box) > 0).length;
   const cost = (box: Box) => others.reduce((sum, o) => sum + area(box, o.box) * o.weight, 0) + (TOOLS.w * TOOLS.h - area(box, scene.bounds)) * 4;

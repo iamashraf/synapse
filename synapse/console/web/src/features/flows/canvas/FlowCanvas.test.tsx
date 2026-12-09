@@ -25,10 +25,12 @@ describe('FlowCanvas', () => {
     show();
     const group = screen.getByRole('group', { name: 'Flow canvas' });
     expect(within(group).getAllByRole('button', { name: /, (Say|Collect|AI|Confirm|Action|End|Hand to a person)$/ })).toHaveLength(8);
-    expect(within(group).getAllByText('done').length).toBe(3);
+    // two done chips; the third done goes into the shared exit finish, a badge
+    expect(within(group).getAllByText('done').length).toBe(2);
+    expect(within(group).getAllByRole('button', { name: /^Leaves to finish: / }).length).toBeGreaterThan(0);
     expect(within(group).getByText('yes')).toBeTruthy();
-    // An edge that says a line (failed says sorry-again) shows a say icon on its chip.
-    expect(within(group).getAllByText('failed').some((chip) => chip.querySelector('svg') !== null)).toBe(true);
+    // handoff is a shared exit: ask_card's failed (which says sorry-again) is a badge on ask_card, not a line.
+    expect(within(group).getAllByRole('button', { name: 'Leaves to handoff: failed' })).toHaveLength(2);
   });
 
   it('names a step "<label>, <type>" and selects it by click and by Enter', async () => {
@@ -106,19 +108,44 @@ describe('FlowCanvas', () => {
     it('draws 7 cards with a summary line and a Start tag', () => {
       v5();
       expect(screen.getAllByRole('button', { name: /, (AI|Confirm|Action|Hand to a person|End)$/ })).toHaveLength(7);
-      expect(within(screen.getByRole('button', { name: 'lost_card, AI' })).getByText('Lost card · 4 tools')).toBeTruthy();
+      expect(within(screen.getByRole('button', { name: 'lost_card, AI' })).getByText('Lost card')).toBeTruthy();
       expect(within(screen.getByRole('button', { name: 'front, AI' })).getByText('Start')).toBeTruthy();
       expect(within(screen.getByRole('button', { name: 'lost_card, AI' })).queryByText('Start')).toBeNull();
     });
 
-    it('draws 8 bundled chips and 4 return stubs; return paths only when asked', () => {
+    it('draws 4 chips, 4 exit badges and 4 ways back (one counted); return paths only when asked', () => {
       v5();
-      expect(screen.getAllByRole('button', { name: /^Connection: / })).toHaveLength(8);
-      // front to bye and lost_card to bye carry the same two fallback events.
-      for (const chip of screen.getAllByRole('button', { name: 'Connection: timeout, max_turns' })) expect(chip.textContent).toBe('timeout · max_turns');
+      expect(screen.getAllByRole('button', { name: /^Connection: / })).toHaveLength(4);
+      // Into human and bye (shared exits) the lines become badges in the source cards, named in full.
+      const badges = screen.getAllByRole('button', { name: /^Leaves to (human|bye): / });
+      expect(badges.map((b) => b.getAttribute('aria-label')).sort()).toEqual(['Leaves to bye: timeout, max_turns', 'Leaves to bye: timeout, max_turns', 'Leaves to human: handoff_human', 'Leaves to human: handoff_human']);
+      expect(screen.getAllByText('Shared exit for 2 steps').map((note) => note.closest('.flows-canvas-step')?.querySelector('.flows-canvas-node')?.getAttribute('aria-label')).sort()).toEqual(['bye, End', 'human, Hand to a person']);
+      // An icon chip: its event only names where it goes; the names are its accessible name and tooltip.
+      const chip = screen.getByRole('button', { name: 'Connection: handoff_lost_card' });
+      expect(chip.textContent).toBe('');
+      expect(document.getElementById(chip.getAttribute('aria-describedby') ?? '')?.textContent).toBe('handoff_lost_card');
       expect(stubs()).toHaveLength(4);
-      for (const stub of stubs()) expect(stub.textContent).toMatch(/^(lost_card|front) /);
+      expect(screen.getByRole('button', { name: '1 way back: front (handoff_front_door)' }).textContent).toBe('1');
+      for (const stub of stubs().filter((s) => !s.classList.contains('is-count'))) expect(stub.textContent).toMatch(/^lost_card /);
       expect(document.querySelectorAll('.flows-canvas-return')).toHaveLength(0);
+    });
+
+    it('selects the connection from an exit badge, without selecting the card', () => {
+      const onSelect = v5();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Leaves to bye: timeout, max_turns' })[0] ?? document.body);
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect).toHaveBeenLastCalledWith({ kind: 'edge', id: 'front:timeout:bye' });
+    });
+
+    it('puts the tab stop step\'s chips, badges and ways back after it in Tab order, and no other step\'s', () => {
+      v5();
+      const tabbable = [...document.querySelectorAll<HTMLElement>('.flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-exit')].filter((el) => el.tabIndex === 0).map((el) => el.getAttribute('aria-label'));
+      expect(tabbable.sort()).toEqual(['Connection: handoff_lost_card', 'Leaves to bye: timeout, max_turns', 'Leaves to human: handoff_human']);
+    });
+
+    it('marks a taken connection into a shared exit on its badge', () => {
+      v5({ path: [{ step: 'front', event: 'handoff_human', at: 't1' }, { step: 'human', event: '', at: 't2' }] });
+      expect(screen.getAllByRole('button', { name: 'Leaves to human: handoff_human' }).filter((b) => b.classList.contains('is-path'))).toHaveLength(1);
     });
 
     it('lights the stubs that point at the selected step, and draws their curve while one is hovered or focused', () => {
@@ -126,6 +153,7 @@ describe('FlowCanvas', () => {
       const lit = stubs().filter((s) => s.classList.contains('is-on'));
       expect(lit).toHaveLength(3); // freeze_confirm, freeze and order_confirm go back to lost_card
       expect(lit.every((s) => s.textContent.startsWith('lost_card '))).toBe(true);
+      // the counted chip above lost_card goes back to front, so it is not lit
       expect(document.querySelectorAll('.flows-canvas-return')).toHaveLength(0);
       const stub = screen.getAllByRole('button', { name: /^Goes back to lost_card/ })[0];
       fireEvent.focus(stub ?? document.body);
@@ -315,12 +343,15 @@ describe('FlowCanvas diff marks', () => {
     const tool = screen.getByText('Order replacement card').closest('.flows-canvas-attach');
     expect(tool?.classList.contains('is-added')).toBe(true);
     expect(within(tool as HTMLElement).getByText('Added')).toBeTruthy();
-    const stub = [...document.querySelectorAll('.flows-canvas-stub')].find((el) => el.getAttribute('title')?.includes('yes'));
+    const stub = [...document.querySelectorAll('.flows-canvas-stub')].find((el) => el.getAttribute('aria-label')?.includes('yes'));
     expect(stub?.className).toMatch(/is-added/);
     expect(stub?.textContent).toContain('Added');
     const chips = [...document.querySelectorAll('.flows-canvas-edge-label')];
-    expect(chips.find((el) => el.textContent.startsWith('confirm_order_'))?.className).toMatch(/is-added/);
-    expect(chips.find((el) => el.textContent.startsWith('timeout · max_turns'))?.className).toMatch(/is-same/);
+    expect(chips.find((el) => el.getAttribute('aria-label') === 'Connection: confirm_order_replacement_card')?.className).toMatch(/is-added/);
+    expect(chips.find((el) => el.getAttribute('aria-label') === 'Connection: handoff_lost_card')?.className).toMatch(/is-same/);
+    // a badge says its change with an icon and in its name, not by colour alone
+    const badge = screen.getAllByRole('button', { name: /^Leaves to bye: / })[0];
+    expect(badge?.className).toMatch(/is-same/);
   });
 
   it('draws a removed step as a ghost with a Removed tag', () => {
@@ -331,9 +362,12 @@ describe('FlowCanvas diff marks', () => {
     expect(document.querySelector('.flows-canvas-attach.is-removed')).not.toBeNull();
   });
 
-  it('does not count a removed tool in the step summary', () => {
-    change(lostCardV5, lostCardV4);
-    expect(within(screen.getByRole('button', { name: 'lost_card, AI, changed' })).getByText('Lost card · 3 tools')).toBeTruthy();
+  it('names an added connection into a shared exit as added on its badge', () => {
+    const { marks, merged } = diffMarks(lostCardV5, { ...lostCardV5, edges: [...lostCardV5.edges, { from: 'order_confirm', event: 'failed_hard', to: 'human' }] });
+    render(<FlowCanvas graph={merged} layout={null} catalogue={fixtureCatalogue} readOnly selection={none} onSelect={vi.fn()} diff={marks} />);
+    const badge = screen.getByRole('button', { name: 'Leaves to human: failed_hard, added' });
+    expect(badge.classList.contains('is-added')).toBe(true);
+    expect(badge.querySelector('.flows-canvas-exit-diff svg')).not.toBeNull();
   });
 
   it('shows no marks without a diff', () => {

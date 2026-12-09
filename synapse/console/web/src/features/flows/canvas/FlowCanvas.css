@@ -46,7 +46,35 @@
 .flows-canvas-icon { flex: none; display: grid; place-items: center; width: calc(1.75rem * var(--canvas-u, 1)); height: calc(1.75rem * var(--canvas-u, 1)); border-radius: var(--r-2); background: var(--bg); color: var(--fg); }
 .flows-canvas-text { min-width: 0; display: flex; flex-direction: column; }
 .flows-canvas-title { font-size: var(--fs-sm); line-height: var(--lh-xs); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.flows-canvas-sub { font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flows-canvas-sub { font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+/* Exit badges sit over the card's right side (EXIT_* in constants.ts): its text keeps clear of one column (2 badges) or two. */
+.flows-canvas-node.has-exits-1 { padding-right: calc(2rem * var(--canvas-u, 1)); }
+.flows-canvas-node.has-exits-2 { padding-right: calc(3.625rem * var(--canvas-u, 1)); }
+.flows-canvas-exits { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; }
+.flows-canvas-exit {
+  --bg: var(--unverified-bg); --fg: var(--unverified);
+  position: absolute; box-sizing: border-box; display: grid; place-items: center; padding: 0; margin: 0; font: inherit; cursor: pointer; pointer-events: all;
+  border-radius: var(--r-pill); border: var(--bw) solid color-mix(in srgb, var(--fg) 50%, transparent); background: var(--bg); color: var(--fg);
+}
+/* A 24 px pointer target around the 22 px circle (WCAG 2.5.8), clear of the next badge 2 px away. */
+.flows-canvas-exit::before { content: ""; position: absolute; inset: calc(-.0625rem * var(--canvas-u, 1)); border-radius: var(--r-pill); }
+.flows-canvas-exit .ic { width: var(--icon-sm); height: var(--icon-sm); }
+.flows-canvas-exit:hover, .flows-canvas-exit.is-on { border-color: var(--accent); }
+.flows-canvas-exit:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
+.flows-canvas-exit.is-path { border: var(--bw-2) solid var(--accent); }
+.flows-canvas-exit.is-added { border: var(--bw-2) solid var(--verified); }
+.flows-canvas-exit.is-removed { border: var(--bw-2) dashed var(--danger); }
+.flows-canvas-exit.is-changed { border: var(--bw-2) solid var(--warning); }
+.flows-canvas-exit.is-same { background: var(--bg-app); color: var(--text-2); }
+.flows-canvas-exit-diff {
+  position: absolute; top: calc(-1 * var(--s-1)); left: calc(-1 * var(--s-1)); display: grid; place-items: center;
+  width: var(--icon); height: var(--icon); border-radius: var(--r-pill); background: var(--bg-surface); border: var(--bw) solid currentColor;
+}
+.flows-canvas-exit.is-added .flows-canvas-exit-diff { color: var(--verified); }
+.flows-canvas-exit.is-removed .flows-canvas-exit-diff { color: var(--danger); }
+.flows-canvas-exit.is-changed .flows-canvas-exit-diff { color: var(--warning); }
+/* Under a shared exit card: how many steps leave through it. */
+.flows-canvas-note { position: absolute; left: 0; width: 100%; font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flows-canvas-start {
   position: absolute; top: calc(-1 * var(--s-2)); left: var(--s-2); height: var(--count-h); padding: 0 var(--s-2); border-radius: var(--r-pill);
   display: inline-flex; align-items: center; background: var(--text); color: var(--text-inverse); font-size: var(--fs-xs); font-weight: var(--fw-semibold);
@@ -111,7 +139,8 @@
 
 .flows-canvas-edge-label, .flows-canvas-stub {
   position: absolute; left: 0; top: 0; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--s-1); pointer-events: all; cursor: pointer;
-  height: var(--count-h); padding: 0 var(--s-2); border: var(--bw) solid var(--line-strong); background: var(--bg-app); color: var(--text);
+  /* CHIP_H and STUB_H: a 24 px pointer target. The width comes from the layout (chipWidth, stubsOf), so the text is never cut. */
+  height: calc(1.5rem * var(--canvas-u, 1)); padding: 0 var(--s-2); border: var(--bw) solid var(--line-strong); background: var(--bg-app); color: var(--text);
   font-size: var(--fs-xs); line-height: 1; white-space: nowrap; z-index: var(--z-top);
 }
 .flows-canvas-edge-label { border-radius: var(--r-pill); }
@@ -120,7 +149,11 @@
 .flows-canvas-edge-label.is-selected { outline: var(--bw) solid var(--focus); }
 .flows-canvas-edge-label.is-path { border-width: var(--bw-2); }
 /* A stub is cut at the width the layout gave it. */
-.flows-canvas-stub { border-style: dashed; border-radius: var(--r-1); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; display: block; line-height: calc(var(--count-h) - 2 * var(--bw)); }
+.flows-canvas-stub { border-style: dashed; border-radius: var(--r-1); color: var(--text-2); overflow: hidden; display: block; white-space: nowrap; line-height: calc(1.5rem * var(--canvas-u, 1) - 2 * var(--bw)); }
+.flows-canvas-stub.is-count { display: inline-flex; justify-content: center; }
+.flows-canvas-edge-label { justify-content: center; }
+.flows-canvas-edge-label.is-icon { padding: 0; }
+.flows-canvas-edge-label:focus-visible, .flows-canvas-stub:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .flows-canvas-stub .ic { vertical-align: middle; margin-right: var(--s-1); }
 .flows-canvas-stub b { font-weight: var(--fw-semibold); color: var(--text); }
 .flows-canvas-stub:hover, .flows-canvas-stub.is-on { border-color: var(--accent); border-style: solid; color: var(--accent-strong); }

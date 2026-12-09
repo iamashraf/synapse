@@ -2,7 +2,7 @@
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import { stepTypeLabel, type IconName } from '@/ui';
 import { edgeIds, summaryOf } from './bundles';
-import { NODE_H, NODE_W, type Positions } from './constants';
+import { FIT_MIN, NODE_H, NODE_W, type Positions } from './constants';
 import { layoutFlow } from './layout';
 
 // The layout and routing pieces moved out of this file; they stay importable from here.
@@ -129,7 +129,7 @@ export function neighbour(model: ViewModel, id: string, direction: Direction): s
 }
 
 /** Fit: px per side, and the zoom range a fit may pick (manual zoom goes 0.3 to 1.6). */
-export const FIT = { padding: 16, minZoom: 0.75, maxZoom: 1 } as const;
+export const FIT = { padding: 16, minZoom: FIT_MIN, maxZoom: 1 } as const;
 
 export interface FitView { readonly x: number; readonly y: number; readonly zoom: number; readonly floored: boolean }
 

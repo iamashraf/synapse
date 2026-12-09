@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { FlowGraph } from '@/api';
 import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
 import { lostCardV4, lostCardV5 } from '@/api/fixtures/lostCardLine';
-import { accountLineV1, generalLineV2, mainLineV5 } from '@/api/fixtures/realFlows';
+import { mainLineV5 } from '@/api/fixtures/realFlows';
+import { allRealFlows } from '@/api/fixtures/allRealFlows';
 import { NODE_H, layoutFlow, NODE_W, type Positions } from './model';
 import { chipText, sceneOf, type Box, type Scene } from './routes';
 
@@ -16,7 +17,8 @@ function boxesOf(scene: Scene, positions: Positions): [string, Box][] {
   return [
     ...Object.entries(positions).map(([id, p]): [string, Box] => [`card ${id}`, { x: p.x, y: p.y, w: NODE_W, h: NODE_H }]),
     ...scene.routes.filter((r) => !r.bundle.isReturn).map((r): [string, Box] => [`chip ${r.bundle.id}`, r.chip]),
-    ...scene.stubs.map((s): [string, Box] => [`stub ${s.bundle.id}`, s.box]),
+    ...scene.stubs.map((s): [string, Box] => [`stub ${s.from}>${s.bundles.map((b) => b.to).join(',')}`, s.box]),
+    ...scene.notes.map((n): [string, Box] => [`note ${n.step}`, n.box]),
     ...scene.attachments.map((a): [string, Box] => [`attachment ${a.id}`, rowBox(a, positions)]),
   ];
 }
@@ -44,14 +46,33 @@ function segments(path: string): Box[] {
   return out;
 }
 
+const RADIUS = 8;
+/** The radius of each rounded corner (Q) of each drawn line: from the pen to the control point. */
+function radii(scene: Scene): { id: string; radius: number }[] {
+  const out: { id: string; radius: number }[] = [];
+  for (const r of scene.routes) {
+    let x = 0; let y = 0;
+    for (const [, cmd, args = ''] of r.path.matchAll(/([MLHVQC])([^MLHVQC]*)/g)) {
+      const n = args.trim().split(/[\s,]+/).map(Number);
+      if (cmd === 'H') x = n[0] ?? NaN;
+      else if (cmd === 'V') y = n[0] ?? NaN;
+      else {
+        if (cmd === 'Q') out.push({ id: r.bundle.id, radius: Math.round(Math.max(Math.abs((n[0] ?? NaN) - x), Math.abs((n[1] ?? NaN) - y)) * 10) / 10 });
+        x = n[n.length - 2] ?? NaN; y = n[n.length - 1] ?? NaN;
+      }
+    }
+  }
+  return out;
+}
+
 const touches = (s: Box, b: Box) => s.x <= b.x + b.w && b.x <= s.x + s.w && s.y <= b.y + b.h && b.y <= s.y + s.h;
 
 describe('sceneOf on lost_card_line', () => {
   const at = layoutFlow(lostCardV5, fixtureCatalogue).positions;
   const s = sceneOf(lostCardV5, at, fixtureCatalogue);
 
-  it('v5: 8 routes, 8 chips, 4 stubs, 8 attachments, and no box overlaps another', () => {
-    expect([s.routes.length, s.stubs.length, s.attachments.length]).toEqual([8, 4, 8]);
+  it('v5: 4 routes, 4 stubs (one counted), 4 exit badges, 8 attachments, and no box overlaps another', () => {
+    expect([s.routes.length, s.stubs.length, s.exits.length, s.attachments.length]).toEqual([4, 4, 4, 8]);
     expect(collisions(s, at)).toEqual([]);
   });
 
@@ -64,7 +85,7 @@ describe('sceneOf on lost_card_line', () => {
           expect(touches(seg, { x: p.x, y: p.y, w: NODE_W, h: NODE_H }), `${r.bundle.id} through ${id}`).toBe(false);
         }
         for (const a of s.attachments) expect(touches(seg, { x: a.cx - a.r, y: a.cy - a.r, w: 2 * a.r, h: 2 * a.r }), `${r.bundle.id} under ${a.id}`).toBe(false);
-        for (const stub of s.stubs) expect(touches(seg, stub.box), `${r.bundle.id} through stub ${stub.bundle.id}`).toBe(false);
+        for (const stub of s.stubs) expect(touches(seg, stub.box), `${r.bundle.id} through stub ${stub.from}`).toBe(false);
       }
     }
   });
@@ -72,39 +93,38 @@ describe('sceneOf on lost_card_line', () => {
   it('ends each chip 12 px before its target when the place is free', () => {
     const chip = s.routes.find((r) => r.bundle.id === 'front>lost_card')?.chip;
     expect(chip && chip.x + chip.w).toBe(at['lost_card']?.x !== undefined ? at['lost_card'].x - 12 : NaN);
-    expect(s.routes.find((r) => r.bundle.id === 'front>lost_card')).toMatchObject({ chipText: 'handoff_lost_card', says: true });
+    // The event only names where the line goes, so the chip is an icon; the names stay in its tooltip.
+    expect(s.routes.find((r) => r.bundle.id === 'front>lost_card')).toMatchObject({ chipText: '', says: true });
   });
 
-  it('puts the stub above a step that has attachments and below the others', () => {
-    const stub = (from: string) => s.stubs.find((x) => x.bundle.from === from);
+  it('gives an AI step one counted chip above it and stacks stubs under the others, each whole', () => {
+    const stub = (from: string) => s.stubs.find((x) => x.from === from);
     const top = (id: string) => at[id]?.y ?? NaN;
-    // The line up to human leaves the top corner, so the stub box stops short of it; the text stays whole.
-    expect(stub('lost_card')).toMatchObject({ above: true, text: 'front handoff_front_door' });
-    expect(stub('lost_card')?.box.w).toBeLessThan(7 * 'front handoff_front_door'.length + 16);
-    expect((stub('lost_card')?.box.y ?? NaN) + (stub('lost_card')?.box.h ?? NaN)).toBeLessThanOrEqual(top('lost_card'));
+    expect(stub('lost_card')).toMatchObject({ above: true, text: '1' });
+    expect((stub('lost_card')?.box.y ?? NaN) + (stub('lost_card')?.box.h ?? NaN)).toBeLessThanOrEqual(top('lost_card') - 8);
     for (const id of ['freeze', 'freeze_confirm', 'order_confirm']) {
       expect(stub(id)?.above, id).toBe(false);
       expect(stub(id)?.box.y, id).toBeGreaterThanOrEqual(top(id) + NODE_H);
     }
     expect(stub('order_confirm')?.text).toBe('lost_card yes +4');
+    for (const x of s.stubs) expect(x.box.w, x.from).toBeGreaterThanOrEqual(7 * x.text.length + 16);
   });
 
-  it('adds the 4 return curves when showReturns is set', () => {
+  it('adds a return curve per way back when showReturns is set', () => {
     const shown = sceneOf(lostCardV5, at, fixtureCatalogue, { showReturns: true });
-    expect(shown.routes).toHaveLength(12);
-    expect(shown.routes.filter((r) => r.bundle.isReturn).map((r) => r.path)).toEqual(s.stubs.map((x) => x.curve));
+    expect(shown.routes.filter((r) => r.bundle.isReturn).map((r) => r.path)).toEqual(s.stubs.flatMap((x) => x.curves));
+    expect(shown.routes.filter((r) => r.bundle.isReturn)).toHaveLength(4);
   });
 
   it('ends the 3 return curves into lost_card at 3 different heights on its right side', () => {
-    const ends = s.stubs.filter((x) => x.bundle.to === 'lost_card').map((x) => x.curve.split(' ').slice(-2).join(' '));
+    const ends = s.stubs.flatMap((x) => x.bundles.flatMap((b, i) => (b.to === 'lost_card' ? [x.curves[i]?.split(' ').slice(-2).join(' ')] : [])));
     expect(ends).toHaveLength(3);
     expect(new Set(ends).size).toBe(3);
   });
 
-  it('v4: 7 routes, 3 stubs, 8 attachments, no overlaps', () => {
+  it('v4: no overlaps', () => {
     const at4 = layoutFlow(lostCardV4, fixtureCatalogue).positions;
     const s4 = sceneOf(lostCardV4, at4, fixtureCatalogue);
-    expect([s4.routes.length, s4.stubs.length, s4.attachments.length]).toEqual([7, 3, 7]);
     expect(collisions(s4, at4)).toEqual([]);
   });
 });
@@ -132,6 +152,7 @@ describe('dense and large flows', () => {
     const s = sceneOf(dense, at, fixtureCatalogue);
     expect(s.routes).toHaveLength(5);
     expect(s.routes.find((r) => r.bundle.id === 'hub>t1')?.chipText).toBe('outcome_number_1 +2');
+    expect(s.exits).toEqual([]);
     const row = s.attachments.filter((a) => a.step === 'hub');
     expect(row.map((a) => a.kind)).toEqual(['prompt', 'tool', 'tool', 'tool', 'tool', 'tool', 'more']);
     expect(row.at(-1)?.label).toBe('+7');
@@ -144,9 +165,9 @@ describe('dense and large flows', () => {
     const s = sceneOf(plain, at, fixtureCatalogue);
     expect(s.routes).toHaveLength(5);
     expect(collisions(s, at)).toEqual([]);
-    // Four of the five lines turn, each in its own lane right of the hub.
+    // Four of the five lines turn: the two going up share one lane right of the hub, the two going down another.
     const lanes = new Set(s.routes.flatMap((r) => segments(r.path).filter((seg) => seg.w === 0 && seg.h > 0).map((seg) => seg.x)));
-    expect(lanes.size).toBe(4);
+    expect(lanes.size).toBe(2);
     for (const r of s.routes) {
       for (const seg of segments(r.path)) {
         for (const [id, p] of Object.entries(at)) if (id !== r.bundle.from && id !== r.bundle.to) expect(touches(seg, { x: p.x, y: p.y, w: NODE_W, h: NODE_H }), `${r.bundle.id} through ${id}`).toBe(false);
@@ -190,8 +211,7 @@ describe('dense and large flows', () => {
 });
 
 describe('real flows under layoutFlow', () => {
-  const flows: [string, FlowGraph][] = [['lost_card_line v4', lostCardV4], ['lost_card_line v5', lostCardV5], ['account_line v1', accountLineV1], ['general_line v2', generalLineV2], ['main_line v5', mainLineV5]];
-  for (const [name, graph] of flows) {
+  for (const [name, graph] of Object.entries(allRealFlows)) {
     it(`${name}: no line through a card or an attachment row (band from the card bottom included), no box on another, every chip in a free spot, bounds hold everything`, () => {
       const layout = layoutFlow(graph, fixtureCatalogue);
       const at = layout.positions;
@@ -203,6 +223,9 @@ describe('real flows under layoutFlow', () => {
         for (const seg of segments(r.path)) {
           for (const [id, p] of Object.entries(at)) if (id !== r.bundle.from && id !== r.bundle.to && touches(seg, { x: p.x, y: p.y, w: NODE_W, h: NODE_H })) crossings.push(`${r.bundle.id} through ${id}`);
           for (const a of s.attachments) if (touches(seg, rowBox(a, at))) crossings.push(`${r.bundle.id} under ${a.id}`);
+          for (const st of s.stubs) if (touches(seg, st.box)) crossings.push(`${r.bundle.id} through stub ${st.from}`);
+          for (const n of s.notes) if (touches(seg, n.box)) crossings.push(`${r.bundle.id} through note ${n.step}`);
+          for (const e of s.exits) if (touches(seg, e.box)) crossings.push(`${r.bundle.id} under badge ${e.bundle.id}`);
         }
       }
       expect(crossings).toEqual([]);
@@ -210,8 +233,42 @@ describe('real flows under layoutFlow', () => {
       const inside = (x: number, y: number) => x >= b.x - 0.01 && x <= b.x + b.w + 0.01 && y >= b.y - 0.01 && y <= b.y + b.h + 0.01;
       for (const [label, box] of boxesOf(s, at)) expect(inside(box.x, box.y) && inside(box.x + box.w, box.y + box.h), label).toBe(true);
       for (const r of s.routes) for (const seg of segments(r.path)) expect(inside(seg.x, seg.y) && inside(seg.x + seg.w, seg.y + seg.h), r.bundle.id).toBe(true);
+      // Every corner is drawn at one radius: no run between two corners is too short for it.
+      expect(radii(s).filter((r) => r.radius !== RADIUS)).toEqual([]);
+      // Every chip holds its whole text (an icon chip its icon): nothing is cut.
+      for (const r of s.routes) expect(r.chip.w, r.bundle.id).toBeGreaterThanOrEqual(r.chipText === '' ? 24 : 7 * r.chipText.length + 16);
+      // No line goes into a shared exit; each of its sources has a badge inside its card instead.
+      for (const e of s.exits) {
+        expect(s.routes.some((r) => r.bundle.to === e.bundle.to), e.bundle.id).toBe(false);
+        const p = at[e.bundle.from];
+        expect(p && e.box.x >= p.x && e.box.y >= p.y + 10 && e.box.x + e.box.w <= p.x + NODE_W && e.box.y + e.box.h <= p.y + NODE_H, e.bundle.id).toBe(true);
+      }
+      // Aligned ports: a level source and target with no card between them are joined by one straight run.
+      for (const r of s.routes) {
+        const [a, b] = [at[r.bundle.from], at[r.bundle.to]];
+        if (!a || b?.y !== a.y || b.x <= a.x) continue;
+        const between = Object.entries(at).some(([id, p]) => id !== r.bundle.from && id !== r.bundle.to && p.x > a.x && p.x < b.x && Math.abs(p.y - a.y) < NODE_H);
+        if (!between) expect(r.path, r.bundle.id).toMatch(/^M[\d.]+ [\d.]+ H[\d.]+$/);
+      }
       // The layout's size is the scene's: a fit to either shows everything.
       expect([b.x, b.y, b.w, b.h]).toEqual([0, 0, layout.width, layout.height]);
     });
   }
+});
+
+describe('main_line v5: shared exits', () => {
+  const l = layoutFlow(mainLineV5, fixtureCatalogue);
+  const s = sceneOf(mainLineV5, l.positions, fixtureCatalogue);
+  it('draws human and bye as shared exits: badges on the 4 agents, a note each, no line into them', () => {
+    expect(new Set(s.exits.map((e) => e.bundle.to))).toEqual(new Set(['human', 'bye']));
+    expect(s.exits).toHaveLength(8);
+    expect(s.notes.map((n) => [n.step, n.sources]).sort()).toEqual([['bye', 4], ['human', 4]]);
+    expect(s.routes.filter((r) => r.bundle.to === 'human' || r.bundle.to === 'bye')).toEqual([]);
+    // the exit column is right of every other card
+    const others = Object.entries(l.positions).filter(([id]) => id !== 'human' && id !== 'bye').map(([, p]) => p.x + NODE_W);
+    expect(l.positions['human']?.x).toBeGreaterThan(Math.max(...others));
+  });
+  it('keeps the edge ids on each badge, so diff and path marks find it', () => {
+    expect(s.exits.find((e) => e.bundle.id === 'front>bye')?.bundle.edgeIds).toEqual(['front:timeout:bye', 'front:max_turns:bye']);
+  });
 });

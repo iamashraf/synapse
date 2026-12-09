@@ -1,10 +1,10 @@
 import { BaseEdge, Background, BackgroundVariant, ConnectionMode, EdgeLabelRenderer, Handle, MiniMap, Position, ReactFlow, useReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
-import { Button, cx, Icon, IconButton, stepTypeLabel } from '@/ui';
+import { Button, cx, Icon, IconButton, stepTypeLabel, Tooltip, type IconName } from '@/ui';
 import { messages } from '../messages';
-import { ATTACH_BELOW, chipText, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, summaryOf, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
+import { ATTACH_BELOW, FIT, kindOf, NODE_H, NODE_W, NOTE_GAP, NOTE_H, neighbour, pathMarks, startWindow, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
 import { toolsPlace } from './toolbar';
 import { sceneOf, type Box, type PlacedAttachment, type Route, type Stub } from './routes';
 import '@xyflow/react/dist/style.css';
@@ -92,6 +92,24 @@ interface NodeData extends Record<string, unknown> {
   /** Relative to the node. */
   attachments: readonly (PlacedAttachment & { readonly diff: Diffed | null })[];
   tools: StepTools | null;
+  /** Badges for connections into shared exits, relative to the node. */
+  exits: readonly ExitData[];
+  /** Under a shared exit card: how many steps leave through it. */
+  note: string | null;
+  select: () => void;
+}
+
+interface ExitData {
+  id: string;
+  box: Box;
+  icon: IconName;
+  group: string;
+  /** Full text: where it goes and on which events. */
+  name: string;
+  taken: boolean;
+  on: boolean;
+  diff: Diffed | null;
+  tabbable: boolean;
   select: () => void;
 }
 
@@ -104,6 +122,10 @@ interface RouteData extends Record<string, unknown> {
   lit: boolean;
   editable: boolean;
   diff: Diffed | null;
+  /** The icon of an icon chip (no text): where the line goes. */
+  icon: IconName;
+  /** Its source is the canvas's Tab stop: Tab reaches the chip after the card. */
+  tabbable: boolean;
   select: () => void;
 }
 
@@ -117,6 +139,7 @@ interface ReturnData extends Record<string, unknown> {
   curve: boolean;
   editable: boolean;
   diff: Diffed | null;
+  tabbable: boolean;
   select: () => void;
   hover: (on: boolean) => void;
 }
@@ -160,7 +183,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
   return (
     <div className="flows-canvas-step">
       <div
-        className={cx('flows-canvas-node', `flows-canvas-kind-${data.group}`, diffClass(data.diff), selected && 'is-selected', data.current && 'is-current', data.visited && 'is-path', data.target && 'is-target', issue && `has-${issue}`)}
+        className={cx('flows-canvas-node', `flows-canvas-kind-${data.group}`, data.exits.length > 0 && `has-exits-${String(Math.ceil(data.exits.length / 2))}`, diffClass(data.diff), selected && 'is-selected', data.current && 'is-current', data.visited && 'is-path', data.target && 'is-target', issue && `has-${issue}`)}
         style={{ height: NODE_H }} // canvas geometry: the layout code places edges and handles by this height
         tabIndex={data.tabStop ? 0 : -1}
         role="button"
@@ -186,6 +209,27 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         )}
         {data.current && <span className="flows-canvas-now">{t.now}</span>}
       </div>
+      {/* Exit badges: after the card (a button inside a button is not allowed), placed over its right side. */}
+      {data.exits.length > 0 && (
+        <span className="flows-canvas-exits">
+          {data.exits.map((e) => (
+            <Tooltip key={e.id} text={e.name} side="right">
+              <button
+                type="button"
+                className={cx('flows-canvas-exit nodrag nopan', `flows-canvas-kind-${e.group}`, diffClass(e.diff), e.taken && 'is-path', e.on && 'is-on')}
+                style={{ left: e.box.x, top: e.box.y, width: e.box.w, height: e.box.h }}
+                aria-label={e.diff && e.diff !== 'same' ? t.diff.label(e.name, diffWord[e.diff]) : e.name}
+                tabIndex={e.tabbable ? 0 : -1}
+                onClick={(event) => { event.stopPropagation(); e.select(); }}
+              >
+                <Icon name={e.icon} size="sm" />
+                {e.diff && e.diff !== 'same' && <span className="flows-canvas-exit-diff"><Icon name={diffIcon[e.diff]} size="sm" /></span>}
+              </button>
+            </Tooltip>
+          ))}
+        </span>
+      )}
+      {data.note !== null && <span className="flows-canvas-note" style={{ top: NODE_H + NOTE_GAP, height: NOTE_H }}>{data.note}</span>}
       {/* After the card, so forward Tab reaches the card first; CSS keeps it above the card. */}
       {data.tools && (
         <div role="toolbar" aria-label={t.stepTools} className={cx('flows-canvas-steptools nodrag nopan', data.tools.place === 'below' && 'is-below')} style={{ left: data.tools.dx, top: data.tools.place === 'below' ? NODE_H + data.tools.lift : -data.tools.lift }} onClick={(event) => { event.stopPropagation(); }}>
@@ -232,60 +276,71 @@ function RouteEdge({ data, markerEnd }: EdgeProps<Edge<RouteData>>) {
     <>
       <BaseEdge path={route.path} {...(markerEnd === undefined ? {} : { markerEnd })} className={cx('flows-canvas-edge', route.bundle.fallback && 'is-fallback', diffClass(data.diff), data.taken && 'is-path', (data.selected || data.lit) && 'is-selected')} interactionWidth={12} />
       <EdgeLabelRenderer>
-        <span
-          className={cx('flows-canvas-edge-label nodrag nopan', diffClass(data.diff), data.taken && 'is-path', data.selected && 'is-selected', on && 'is-on')}
-          style={{ transform: centre(route.chip) }}
-          title={route.chipText === names(route.bundle.events) ? undefined : names(route.bundle.events)}
-          onClick={data.select}
-          {...(data.editable
-            ? {
-                role: 'button',
-                // Not a Tab stop: the canvas is one stop; edges are reached from the Steps list.
-                tabIndex: -1,
-                'aria-label': data.name,
-                'aria-pressed': data.selected,
-                onKeyDown: onEnter(data.select),
-              }
-            : {})}
-        >
-          {data.diff && data.diff !== 'same' && <Icon name={diffIcon[data.diff]} size="sm" />}
-          {route.chipText}
-          {route.says && <Icon name="message" size="sm" />}
-          {data.diff && data.diff !== 'same' && <span className="sr">{diffWord[data.diff]}</span>}
-        </span>
+        {withTip(route.chipText === names(route.bundle.events) ? null : names(route.bundle.events), (
+          <span
+            className={cx('flows-canvas-edge-label nodrag nopan', route.chipText === '' && 'is-icon', diffClass(data.diff), data.taken && 'is-path', data.selected && 'is-selected', on && 'is-on')}
+            style={{ transform: centre(route.chip), width: route.chip.w }}
+            onClick={data.select}
+            role="button"
+            // The canvas is one Tab stop: only the chips leaving its stop step are in the Tab order; every edge is also in the Steps list.
+            tabIndex={data.tabbable ? 0 : -1}
+            aria-label={data.name}
+            {...(data.editable ? { 'aria-pressed': data.selected } : {})}
+            onKeyDown={onEnter(data.select)}
+          >
+            {data.diff && data.diff !== 'same' && <Icon name={diffIcon[data.diff]} size="sm" />}
+            {route.chipText === '' ? <Icon name={data.icon} size="sm" /> : route.chipText}
+            {route.says && <Icon name="message" size="sm" />}
+            {data.diff && data.diff !== 'same' && <span className="sr">{diffWord[data.diff]}</span>}
+          </span>
+        ))}
       </EdgeLabelRenderer>
     </>
   );
 }
 
-/** A return bundle: a stub by its source; the dashed curve back only while shown, hovered or taken. */
+/** Ways back: a stub by its source, or one counted chip above an AI step; the dashed curves back only while shown, hovered or taken. */
 function ReturnEdge({ data }: EdgeProps<Edge<ReturnData>>) {
   if (!data) return null;
   const { stub } = data;
-  const events = chipText(stub.bundle.events);
+  const counted = stub.above;
+  const full = stub.bundles.map((b) => `${b.to} (${names(b.events)})`).join('; ');
   return (
     <>
-      {data.curve && <BaseEdge path={stub.curve} className={cx('flows-canvas-return', diffClass(data.diff), data.taken && 'is-path')} interactionWidth={0} />}
+      {data.curve && stub.curves.map((curve, i) => <BaseEdge key={stub.bundles[i]?.id} path={curve} className={cx('flows-canvas-return', diffClass(data.diff), data.taken && 'is-path')} interactionWidth={0} />)}
       <EdgeLabelRenderer>
-        <span
-          className={cx('flows-canvas-stub nodrag nopan', diffClass(data.diff), stub.above && 'is-above', (data.lit || data.selected) && 'is-on', data.taken && 'is-path')}
-          style={{ transform: `translate(${String(stub.box.x)}px, ${String(stub.box.y)}px)`, maxWidth: Math.max(0, stub.box.w) }}
-          title={stub.text}
-          onClick={data.select}
-          onMouseEnter={() => { data.hover(true); }}
-          onMouseLeave={() => { data.hover(false); }}
-          onFocus={() => { data.hover(true); }}
-          onBlur={() => { data.hover(false); }}
-          {...(data.editable ? { role: 'button', tabIndex: -1, 'aria-label': data.name, 'aria-pressed': data.selected, onKeyDown: onEnter(data.select) } : {})}
-        >
-          <Icon name="undo" size="sm" />
-          <b>{stub.bundle.to}</b> {events}
-          {data.diff && data.diff !== 'same' && <><Icon name={diffIcon[data.diff]} size="sm" /><span className="sr">{diffWord[data.diff]}</span></>}
-        </span>
+        {withTip(counted ? full : stub.text, (
+          <span
+            className={cx('flows-canvas-stub nodrag nopan', counted && 'is-count', diffClass(data.diff), stub.above && 'is-above', (data.lit || data.selected) && 'is-on', data.taken && 'is-path')}
+            style={{ transform: `translate(${String(stub.box.x)}px, ${String(stub.box.y)}px)`, width: stub.box.w }}
+            onClick={data.select}
+            onMouseEnter={() => { data.hover(true); }}
+            onMouseLeave={() => { data.hover(false); }}
+            onFocus={() => { data.hover(true); }}
+            onBlur={() => { data.hover(false); }}
+            role="button"
+            tabIndex={data.tabbable ? 0 : -1}
+            aria-label={data.name}
+            {...(data.editable ? { 'aria-pressed': data.selected } : {})}
+            onKeyDown={onEnter(data.select)}
+          >
+            <Icon name="undo" size="sm" />
+            {counted ? <b>{stub.text}</b> : <><b>{stub.bundles[0]?.to}</b> {stub.text.slice((stub.bundles[0]?.to.length ?? 0) + 1)}</>}
+            {data.diff && data.diff !== 'same' && <><Icon name={diffIcon[data.diff]} size="sm" /><span className="sr">{diffWord[data.diff]}</span></>}
+          </span>
+        ))}
       </EdgeLabelRenderer>
     </>
   );
 }
+
+/** The house tooltip (hover and focus, Escape closes) around a chip, or the chip alone when it already shows all its text. */
+const withTip = (text: string | null, chip: ReactElement<{ 'aria-describedby'?: string }>) => (text === null ? chip : <Tooltip text={text}>{chip}</Tooltip>);
+
+/** One key per stub: a counted chip stands for all its step's ways back. */
+const stubKey = (stub: Stub) => (stub.above ? `${stub.from}<back` : (stub.bundles[0]?.id ?? stub.from));
+/** An icon chip shows where its line goes: a handoff for an AI step, else the target's kind. */
+const chipIcon = (type: string): IconName => (type === 'agent' ? 'repeat' : kindOf(type).icon);
 
 const nodeTypes = { step: StepNode };
 const edgeTypes = { route: RouteEdge, return: ReturnEdge };
@@ -401,13 +456,9 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
     const tabStop = [selection.kind === 'node' ? selection.id : null, current, graph.start].find(known) ?? model.nodes[0]?.id;
     const marks = pathMarks(model.edges, path);
     const picked = selection.kind === 'node' ? selection.id : null;
-    // A tool the Changes view shows only as removed is not one of the step's tools now (unless the step itself is removed).
-    const summaryFor = (id: string, summary: string) => {
-      const node = graph.nodes.find((x) => x.id === id);
-      if (!diff || !node || diff.nodes[id] === 'removed' || !Array.isArray(node['tools'])) return summary;
-      return summaryOf({ ...node, tools: node['tools'].filter((t) => diff.attachments[`${id}:tool:${String(t)}`] !== 'removed') }, catalogue);
-    };
-    const hoveredTo = scene.stubs.find((s) => s.bundle.id === hovered)?.bundle.to;
+    const hoveredTo = new Set(scene.stubs.find((s) => stubKey(s) === hovered)?.bundles.map((b) => b.to) ?? []);
+    const typeOf = new Map(graph.nodes.map((n) => [n.id, n.type]));
+    const notes = new Map(scene.notes.map((note) => [note.step, note.sources]));
     const edgeSelected = (ids: readonly string[]) => selection.kind === 'edge' && selection.id !== null && ids.includes(selection.id);
     const taken = (ids: readonly string[]) => ids.some((id) => marks.edges.has(id));
     const pick = (id: string | undefined) => () => { if (id !== undefined) onSelect({ kind: 'edge', id }); };
@@ -417,7 +468,16 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         const isPicked = picked === n.id;
         const tools = isPicked && !readOnly ? toolsPlace(n, scene, model.nodes, attachments.length > 0) : null;
         // C1c: an AI step's node box takes its attachment row; the box itself lets clicks through, the card and circles do not.
-        const height = attachments.length > 0 ? NODE_H + ATTACH_BELOW : NODE_H;
+        const note = notes.get(n.id);
+        const height = attachments.length > 0 ? NODE_H + ATTACH_BELOW : note === undefined ? NODE_H : NODE_H + NOTE_GAP + NOTE_H;
+        const exits = scene.exits.filter((e) => e.bundle.from === n.id).map<ExitData>((e) => {
+          const kind = kindOf(typeOf.get(e.bundle.to) ?? '');
+          return {
+            id: e.bundle.id, box: { ...e.box, x: e.box.x - n.x, y: e.box.y - n.y }, icon: kind.icon, group: kind.group,
+            name: messages.canvas.exitLabel(e.bundle.to, names(e.bundle.events)), taken: taken(e.bundle.edgeIds), on: edgeSelected(e.bundle.edgeIds) || picked === e.bundle.from,
+            diff: bundleDiff(e.bundle.edgeIds, diff), tabbable: n.id === tabStop, select: pick(e.bundle.edgeIds[0]),
+          };
+        });
         return {
           id: n.id,
           type: 'step',
@@ -432,8 +492,8 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
           selected: isPicked,
           data: {
             diff: diff ? mark(diff.nodes[n.id]) : null,
-            label: n.label, type: n.type, summary: summaryFor(n.id, n.summary), ...kindOf(n.type),
-            start: n.id === graph.start, current: n.id === current, visited: marks.nodes.has(n.id), target: n.id === hoveredTo,
+            label: n.label, type: n.type, summary: n.summary, ...kindOf(n.type), exits, note: note === undefined ? null : messages.canvas.exitNote(note),
+            start: n.id === graph.start, current: n.id === current, visited: marks.nodes.has(n.id), target: hoveredTo.has(n.id),
             issues: issues[n.id] ?? [], editable: !readOnly, tabStop: n.id === tabStop, attachments,
             tools: tools ? { ...tools, onDuplicate, onDelete, onMakeStart } : null,
             select: () => { onSelect({ kind: 'node', id: n.id }); },
@@ -447,24 +507,32 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
           return {
             id: bundle.id, source: bundle.from, target: bundle.to, sourceHandle: 'r', targetHandle: 'l', type: 'route', focusable: false,
             markerEnd: { type: 'arrowclosed' as const, width: 14, height: 14, color: on || picked === bundle.from || edgeSelected(bundle.edgeIds) ? 'var(--accent)' : 'var(--text-3)' },
-            data: { route, diff: bundleDiff(bundle.edgeIds, diff), name: messages.canvas.edgeLabel(names(bundle.events)), taken: on, selected: edgeSelected(bundle.edgeIds), lit: picked === bundle.from, editable: !readOnly, select: pick(bundle.edgeIds[0]) },
+            data: {
+              route, diff: bundleDiff(bundle.edgeIds, diff), name: messages.canvas.edgeLabel(names(bundle.events)), taken: on, selected: edgeSelected(bundle.edgeIds), lit: picked === bundle.from, editable: !readOnly,
+              icon: chipIcon(typeOf.get(bundle.to) ?? ''), tabbable: bundle.from === tabStop, select: pick(bundle.edgeIds[0]),
+            },
           };
         }),
         ...scene.stubs.map<Edge<ReturnData>>((stub) => {
-          const { bundle } = stub;
-          const on = taken(bundle.edgeIds);
+          const ids = stub.bundles.flatMap((b) => b.edgeIds);
+          const on = taken(ids);
+          const key = stubKey(stub);
+          const first = stub.bundles[0];
+          const list = stub.bundles.map((b) => `${b.to} (${names(b.events)})`).join('; ');
           return {
-            id: bundle.id, source: bundle.from, target: bundle.to, sourceHandle: 'r', targetHandle: 'l', type: 'return', focusable: false,
+            id: key, source: stub.from, target: first?.to ?? stub.from, sourceHandle: 'r', targetHandle: 'l', type: 'return', focusable: false,
             data: {
-              stub, diff: bundleDiff(bundle.edgeIds, diff), name: messages.canvas.returnLabel(bundle.to, names(bundle.events)), taken: on, selected: edgeSelected(bundle.edgeIds), lit: picked === bundle.to,
-              curve: showReturns || on || hovered === bundle.id, editable: !readOnly, select: pick(bundle.edgeIds[0]),
-              hover: (h: boolean) => { setHovered((was) => (h ? bundle.id : was === bundle.id ? null : was)); },
+              stub, diff: bundleDiff(ids, diff),
+              name: stub.above ? messages.canvas.returnsLabel(stub.bundles.length, list) : messages.canvas.returnLabel(first?.to ?? '', names(first?.events ?? [])),
+              taken: on, selected: edgeSelected(ids), lit: stub.bundles.some((b) => picked === b.to),
+              curve: showReturns || on || hovered === key, editable: !readOnly, tabbable: stub.from === tabStop, select: pick(ids[0]),
+              hover: (h: boolean) => { setHovered((was) => (h ? key : was === key ? null : was)); },
             },
           };
         }),
       ],
     };
-  }, [model, scene, graph.start, readOnly, selection, onSelect, issues, current, path, hovered, showReturns, onDuplicate, onDelete, onMakeStart, diff, graph.nodes, catalogue]);
+  }, [model, scene, graph.start, readOnly, selection, onSelect, issues, current, path, hovered, showReturns, onDuplicate, onDelete, onMakeStart, diff, graph.nodes]);
 
   const startAt = model.nodes.find((n) => n.id === graph.start) ?? model.nodes[0];
   const selectedAt = selection.kind === 'node' ? model.nodes.find((n) => n.id === selection.id) : undefined;
@@ -493,7 +561,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
           }
         }
         // Shortcuts belong to the canvas, its cards, chips and stubs (a clicked chip or stub keeps focus), never to the tools or toolbars inside it.
-        const own = event.target === root.current || (event.target instanceof HTMLElement && event.target.closest('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub') !== null);
+        const own = event.target === root.current || (event.target instanceof HTMLElement && event.target.closest('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-exit') !== null);
         if (!own || event.ctrlKey || event.metaKey || event.altKey) return;
         if (event.key === '0') { event.preventDefault(); setFits((n) => n + 1); return; }
         if ((event.key === 'l' || event.key === 'L') && tidy) { event.preventDefault(); tidy(); return; }

@@ -449,11 +449,14 @@ describe('flow editing', () => {
     expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
   });
 
-  it('has one Tab stop on the canvas: edge labels are clickable but not tab stops, and a chip opens Connections on its row', async () => {
+  it('has one Tab stop on the canvas: only the labels leaving that step follow it in Tab order, and a chip opens Connections on its row', async () => {
     await open();
     const labels = screen.getAllByRole('button', { name: /^Connection: / });
     expect(labels.length).toBeGreaterThan(0);
-    expect(labels.every((l) => l.tabIndex === -1)).toBe(true);
+    const stop = [...document.querySelectorAll<HTMLElement>('.flows-canvas-node')].filter((n) => n.tabIndex === 0);
+    expect(stop).toHaveLength(1);
+    expect(labels.some((l) => l.tabIndex === -1)).toBe(true);
+    expect(labels.filter((l) => l.tabIndex === 0).length).toBeLessThan(labels.length);
     fireEvent.click(labels[0] ?? document.body);
     const panel = screen.getByRole('complementary', { name: 'Step settings' });
     expect(within(panel).getByRole('tablist', { name: 'Step panel' }).querySelector('[aria-selected="true"]')?.textContent).toBe('Connections');

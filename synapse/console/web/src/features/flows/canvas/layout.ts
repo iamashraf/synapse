@@ -1,12 +1,13 @@
 /** Positions for a whole flow: layers by longest path, folded tails, gaps sized from the routing plan. Pure. */
 import type { Catalogue, FlowGraph } from '@/api';
-import { attachmentsOf, canonical, bundlesFrom, chipText, groupBy, stubText, textWidth, walk, type Attachment, type Bundle, type FlowLayoutResult, type Walk } from './bundles';
-import { ATTACH_BELOW, FOLD_WIDTH, ATTACH_R, ATTACH_STEP, BAND_GAP, CHIP_H, LABEL_W, LANE, LAYERS_PER_BAND, MIN_GAP, NODE_H, NODE_W, PROVISIONAL, ROW_SPACE, STUB_SLOT, TOOLBAR_ROOM } from './constants';
-import { planOf, rowReach } from './plan';
+import { attachmentsOf, canonical, bundlesFrom, chipLabel, chipWidth, groupBy, walk, type Attachment, type Bundle, type FlowLayoutResult, type Walk } from './bundles';
+import { ATTACH_BELOW, COUNT_GAP, FIT_HEIGHT, FIT_MIN, FOLD_WIDTH, ATTACH_R, ATTACH_STEP, BAND_GAP, CHIP_H, LABEL_W, LANE, LAYERS_PER_BAND, MIN_GAP, NODE_H, NODE_W, NOTE_GAP, NOTE_H, PROVISIONAL, ROW_SPACE, STUB_H, STUB_SLOT, TOOLBAR_ROOM } from './constants';
+import { planOf, rowReach, stubsOf } from './plan';
 
-/** Layers by longest path (returns dropped), unreachable steps last, each layer ordered by its neighbours' mean row. */
+/** Layers by longest path (returns dropped, shared exits left for their own column), unreachable steps last, each layer ordered by its neighbours' mean row. */
 function rank(graph: FlowGraph, walked: Walk, bundles: readonly Bundle[]): string[][] {
-  const drawn = bundles.filter((b) => !b.isReturn && walked.reached.has(b.from) && walked.reached.has(b.to));
+  const exits = new Set(bundles.filter((b) => b.isExit).map((b) => b.to));
+  const drawn = bundles.filter((b) => !b.isReturn && !b.isExit && walked.reached.has(b.from) && walked.reached.has(b.to));
   const preds = groupBy(drawn, (b) => b.to);
   const succs = groupBy(drawn, (b) => b.from);
   const waiting = new Map<string, number>([...preds].map(([id, list]) => [id, list.length]));
@@ -25,6 +26,7 @@ function rank(graph: FlowGraph, walked: Walk, bundles: readonly Bundle[]): strin
   const last = Math.max(-1, ...layer.values()) + 1;
   const layers: string[][] = [];
   for (const id of walked.order) {
+    if (exits.has(id)) continue;
     const l = walked.reached.has(id) ? (layer.get(id) ?? 0) : last;
     layer.set(id, l);
     (layers[l] ??= []).push(id);
@@ -48,7 +50,7 @@ function rank(graph: FlowGraph, walked: Walk, bundles: readonly Bundle[]): strin
 
 /** Last-column steps with one incoming line and none out move under their source, one per source. */
 function tailFolds(layers: readonly (readonly string[])[], bundles: readonly Bundle[]): Map<string, string> {
-  const drawn = bundles.filter((b) => !b.isReturn);
+  const drawn = bundles.filter((b) => !b.isReturn && !b.isExit);
   const lastLayer = layers.at(-1) ?? [];
   const folds = new Map<string, string>();
   const used = new Set<string>();
@@ -70,7 +72,8 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   const stubs = new Map<string, number>();
   for (const b of bundles) if (b.isReturn) stubs.set(b.from, (stubs.get(b.from) ?? 0) + 1);
   const hasRow = (id: string) => (attachments[id]?.length ?? 0) > 0;
-  const above = (id: string) => (hasRow(id) ? (stubs.get(id) ?? 0) * STUB_SLOT : 0);
+  // An AI step's ways back share one counted chip above it (stubsOf).
+  const above = (id: string) => (hasRow(id) && stubs.has(id) ? COUNT_GAP + STUB_H : 0);
   const below = (id: string) => (hasRow(id) ? ATTACH_BELOW : (stubs.get(id) ?? 0) * STUB_SLOT);
 
   // Stack each column; a step with a step folded under it leaves room for that line's chip.
@@ -89,7 +92,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   const yOf = (id: string) => y.get(id) ?? 0;
 
   // Line each column up with the column before: the middle target (in row order) sits level with its source.
-  const drawn = bundles.filter((b) => !b.isReturn && colOf.has(b.from) && colOf.has(b.to));
+  const drawn = bundles.filter((b) => !b.isReturn && !b.isExit && colOf.has(b.from) && colOf.has(b.to));
   for (let c = 1; c < cols.length; c += 1) {
     const first = c - (c % LAYERS_PER_BAND);
     if (c === first) continue;
@@ -125,7 +128,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
     const target = column(leg.points.at(-1)?.[0] ?? 0);
     const n = fanIn.get(leg.bundle.to) ?? 1;
     const staggers = n > 3 ? Math.ceil((CHIP_H + 2) * (n - 1) / (NODE_H - 12)) : 1;
-    const w = textWidth(chipText(leg.bundle.events));
+    const w = chipWidth(leg.bundle, chipLabel(leg.bundle, graph));
     if (leg.kind !== 'fold') chips[target] = Math.max(chips[target] ?? 0, staggers * (w + 14) - 14);
   }
   const overhang = new Array<number>(count).fill(0);
@@ -140,24 +143,46 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
     const gap = Math.max(MIN_GAP + turns + (chips[k + 1] ?? 0), turns + 24 + (overhang[k + 1] ?? 0));
     colX.push((colX[k] ?? 0) + NODE_W + gap);
   }
-  const positions = xAt(colX);
+  const inner = xAt(colX);
 
-  // Bounds: cards, stubs, attachment rows with their labels, and line paths (the same as sceneOf's bounds, chips aside: they sit on the lines).
-  const final = planOf(graph, positions, bundles, attachments);
-  const boxes: [number, number, number, number][] = [];
-  for (const [id, p] of Object.entries(positions)) {
-    const rowLeft = final.rows[id];
-    const count = attachments[id]?.length ?? 0;
-    const pad = LABEL_W / 2 - ATTACH_R;
-    const left = rowLeft === undefined ? p.x : Math.min(p.x, rowLeft - pad);
-    const right = rowLeft === undefined ? p.x + NODE_W : Math.max(p.x + NODE_W, rowLeft + (count - 1) * ATTACH_STEP + 2 * ATTACH_R + pad);
-    boxes.push([left, p.y - above(id), right, p.y + NODE_H + below(id)]);
+  // Cards (with stubs and attachment rows), stubs and line corners: the drawing sceneOf bounds, chips aside (they sit on the lines).
+  const boxesOf = (at: Readonly<Record<string, { x: number; y: number }>>) => {
+    const plan = planOf(graph, at, bundles, attachments);
+    const out: [number, number, number, number][] = [];
+    for (const [id, p] of Object.entries(inner)) {
+      const rowLeft = plan.rows[id];
+      const count = attachments[id]?.length ?? 0;
+      const pad = LABEL_W / 2 - ATTACH_R;
+      const left = rowLeft === undefined ? p.x : Math.min(p.x, rowLeft - pad);
+      const right = rowLeft === undefined ? p.x + NODE_W : Math.max(p.x + NODE_W, rowLeft + (count - 1) * ATTACH_STEP + 2 * ATTACH_R + pad);
+      out.push([left, p.y - above(id), right, p.y + NODE_H + below(id)]);
+    }
+    for (const st of stubsOf(bundles, at, attachments)) out.push([st.box.x, st.box.y, st.box.x + st.box.w, st.box.y + st.box.h]);
+    for (const leg of plan.legs) for (const [x, py] of leg.points) out.push([x, py, x, py]);
+    return out;
+  };
+
+  // Shared exits get a column right of the drawing (from its top down) or a row under it (from its left), whichever fits a
+  // FOLD_WIDTH x FIT_HEIGHT canvas at the larger zoom; when neither reaches FIT.minZoom the reader pans anyway, so the column.
+  const exits = [...new Set(bundles.filter((b) => b.isExit).map((b) => b.to))];
+  let positions: Record<string, { x: number; y: number }> = { ...inner };
+  if (exits.length > 0) {
+    const drawing = boxesOf(inner);
+    const [l, t, r, btm] = [Math.min(...drawing.map((x) => x[0])), Math.min(...drawing.map((x) => x[1])), Math.max(...drawing.map((x) => x[2])), Math.max(...drawing.map((x) => x[3]))];
+    const slot = NODE_H + NOTE_GAP + NOTE_H;
+    const column = Object.fromEntries(exits.map((id, i) => [id, { x: r + MIN_GAP, y: t + i * (slot + ROW_SPACE + TOOLBAR_ROOM) }]));
+    const row = Object.fromEntries(exits.map((id, i) => [id, { x: l + i * (NODE_W + MIN_GAP), y: btm + MIN_GAP }]));
+    const zoom = (w: number, h: number) => Math.min(1, FOLD_WIDTH / w, FIT_HEIGHT / h);
+    const zColumn = zoom(r + MIN_GAP + NODE_W - l, Math.max(btm, t + exits.length * (slot + ROW_SPACE + TOOLBAR_ROOM) - ROW_SPACE - TOOLBAR_ROOM) - t);
+    const zRow = zoom(Math.max(r, l + exits.length * (NODE_W + MIN_GAP) - MIN_GAP) - l, btm + MIN_GAP + slot - t);
+    positions = { ...inner, ...(zRow > zColumn && zRow >= FIT_MIN ? row : column) };
   }
-  for (const b of bundles) {
-    const p = positions[b.from];
-    if (b.isReturn && p) boxes.push([p.x, p.y, p.x + textWidth(stubText(b)), p.y]);
+
+  const boxes = boxesOf(positions);
+  for (const id of exits) {
+    const p = positions[id];
+    if (p) boxes.push([p.x, p.y, p.x + NODE_W, p.y + NODE_H + NOTE_GAP + NOTE_H]);
   }
-  for (const leg of final.legs) for (const [x, py] of leg.points) boxes.push([x, py, x, py]);
   const minX = Math.min(...boxes.map((b) => b[0]));
   const minY = Math.min(...boxes.map((b) => b[1]));
   const shifted: Record<string, { x: number; y: number }> = {};

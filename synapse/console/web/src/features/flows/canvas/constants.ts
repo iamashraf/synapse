@@ -10,13 +10,27 @@ export const BAND_GAP = 80;
 export const ATTACH_GAP = 36;
 /** 904 px canvas minus 16 px fit padding per side: fold the tail when the layout is wider. */
 export const FOLD_WIDTH = 872;
+/** 628 px canvas minus the same padding: with FOLD_WIDTH, the canvas the layout aims to fit. */
+export const FIT_HEIGHT = 596;
+/** The lowest zoom a fit picks before it crops (FIT.minZoom in model.ts). */
+export const FIT_MIN = 0.75;
 export const FALLBACK_EVENTS = ['timeout', 'max_turns', 'error', 'failed'] as const;
 export const ATTACH_R = 14;
 export const ATTACH_STEP = 48;
-export const CHIP_H = 18;
-export const STUB_H = 18;
+/** Chips and stubs are 24 px tall: a pointer target of at least WCAG 2.5.8's 24 px at 100 percent. */
+export const CHIP_H = 24;
+export const STUB_H = 24;
 /** One stub plus the 6 px between it and the card or the stub before it. */
-export const STUB_SLOT = 24;
+export const STUB_SLOT = 30;
+/** The counted return chip sits this far above its card, clear of the Start tag (which pokes 8 px above the card). */
+export const COUNT_GAP = 8;
+/** Exit badges: 22 px circles inside the card's right side, 2 per column, 2 px apart, 6 px in from the right edge and 4 from the bottom. */
+export const EXIT_D = 22;
+export const EXIT_GAP = 2;
+export const EXIT_INSET = 6;
+/** The note under a shared exit card: its top gap and height. */
+export const NOTE_GAP = 6;
+export const NOTE_H = 18;
 /** Card bottom to the bottom of the attachment labels: an AI step is 157 px tall in all (spike). */
 export const ATTACH_BELOW = 97;
 /** An attachment label is this wide, centred under its circle. */
@@ -28,6 +42,8 @@ export const ROW_SPACE = 24;
 export const TOOLBAR_ROOM = 16;
 export const MIN_GAP = 48;
 export const LANE = 24;
+/** Every line corner has this radius, so no run between two corners may be shorter than twice it. */
+export const RADIUS = 8;
 /** Column spacing for the first routing pass, before the real gaps are known. */
 export const PROVISIONAL = 100_000;
 

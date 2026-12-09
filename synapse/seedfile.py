@@ -36,7 +36,7 @@ def _check_fd(fd: int) -> None:
         raise _Replaced
     if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o600:
         raise SeedFileError("the seed file must be a regular file you own with mode 0600")
-    if st.st_nlink != 1:
+    if st.st_nlink > 1:  # 0 is a file a writer just replaced: _open sees the inode differ and starts over
         raise SeedFileError("the seed file must not be hard-linked")
 
 

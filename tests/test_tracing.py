@@ -2,6 +2,7 @@ import base64
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -149,30 +150,37 @@ def _run_down_child():
 
 
 def test_exit_is_bounded_by_configuration_when_langfuse_is_down():
+    # what bounds process exit: no exit hook drains the queue, and one export attempt cannot outlast its timeout
     provider = make_provider("svc", env={**KEYS, "LANGFUSE_HOST": f"http://127.0.0.1:{free_port()}"})
     assert provider._atexit_handler is None
     exporter = next(iter(provider._active_span_processor._span_processors)).span_exporter._inner
     assert exporter._client._timeout <= 5
+    # a child that emits 3000 spans to a closed port must exit; the ceiling only catches a hang on the queue
     _run_down_child()
 
 
 @pytest.mark.timing
 def test_process_exits_promptly_when_langfuse_is_down():
-    assert _run_down_child() < 3.0
+    assert _run_down_child() < 3.0  # wall clock: measures the machine too, so it runs only with -m timing
 
 
 def test_export_never_blocks_when_langfuse_is_down():
-    port = free_port()
-    provider = make_provider("svc", env={**KEYS, "LANGFUSE_HOST": f"http://127.0.0.1:{port}"})
-    t0 = time.monotonic()
-    for _ in range(5000):
-        provider.get_tracer("t").start_span("s").end()
-    assert time.monotonic() - t0 < 1.0
-    t0 = time.monotonic()
-    flush(provider, timeout=1.0)
-    assert time.monotonic() - t0 < 1.5
-    next(iter(provider._active_span_processor._span_processors)).span_exporter.shutdown()
+    # An export that never returns (Langfuse down, socket hung) must not stall the code that ends spans. No wall clock:
+    # the emitting thread either finishes or hangs, and 30 s is only the hang ceiling.
+    release = threading.Event()
+    provider = make_provider("svc", env={**KEYS, "LANGFUSE_HOST": f"http://127.0.0.1:{free_port()}"})
+    processor = next(iter(provider._active_span_processor._span_processors))
+    processor.span_exporter._inner.export = lambda spans: release.wait(60)
+    emit = threading.Thread(target=lambda: [provider.get_tracer("t").start_span("s").end() for _ in range(5000)], daemon=True)
+    emit.start()  # more than the queue holds: the overflow is dropped, not waited on
+    emit.join(30)
+    hung = emit.is_alive()
+    release.set()
+    # else its exporter keeps retrying the closed port after the run ends. The exporter goes first: a shut-down exporter
+    # fails each queued batch at once, where a plain provider.shutdown() retried them one by one for about 26 s.
+    processor.span_exporter.shutdown()
     provider.shutdown()
+    assert not hung
 
 
 def test_inject_headers_carries_trace_context(mem):

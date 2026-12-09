@@ -197,3 +197,13 @@ def test_a_restart_in_the_same_pid_gets_a_new_dir(tree):
     ct.audit_sink(env).write("worker", "tools.call", RES, "success", "%032x" % 2, "tool_ok")
     ct._CHAINS.clear()
     assert len(chain_dirs(root)) == 2 and len(_chain_rows(root, keys, RES)) == 2
+
+
+def test_head_created_while_the_reader_walked_is_a_new_dir_not_an_error(tree, monkeypatch):  # the race, deterministic
+    from synapse.audit import verify
+    root, keys = tree
+    d = mk(root, "w-1-aaaaaaaa", 4)  # rows 0-4 and a head: the worker kept writing after the reader's first head read
+    real = verify.read_head
+    calls = iter([None])
+    monkeypatch.setattr(verify, "read_head", lambda p: next(calls, ...) if False else (None if next(calls, 1) is None else real(p)))
+    assert verify_dir(d, KeyRing(keys), tolerate_tail=True).ok

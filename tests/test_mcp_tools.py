@@ -111,6 +111,16 @@ def mcp(monkeypatch):
     return answer
 
 
+def test_a_studio_built_tool_run_is_in_the_turns_evidence_with_its_result_withheld(mcp):
+    from synapse.workers.common import TurnEvidence
+    mcp({"ok": True, "result": {"status": "in transit", "expected_date": "2026-12-10"}})
+    ctx = Ctx()
+    ctx.userdata.evidence = TurnEvidence()
+    assert "in transit" in run("delivery_track", ctx, {})
+    [r] = ctx.userdata.evidence.tool_runs
+    assert (r["name"], r["result"]) == ("delivery_track", "withheld")
+
+
 def test_a_read_masks_free_text_but_keeps_a_date(mcp):
     mcp({"ok": True, "result": {"status": "card 4111111111111111", "expected_date": "2026-12-10"}})
     out = run("delivery_track", Ctx(), {})

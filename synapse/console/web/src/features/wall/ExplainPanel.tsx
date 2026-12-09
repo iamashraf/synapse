@@ -233,7 +233,17 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
         )}
       </Section>
       {call.observers !== undefined && (
-        <Section title={o.turnTitle}><ObservedLines observed={turn.observed ?? []} /></Section>
+        <Section title={o.turnTitle}>
+          <ObservedLines observed={turn.observed ?? []} />
+          {turn.quality != null && (
+            <div className="col" data-testid="explain-quality">
+              <span className="sm">{o.quality(turn.quality.value, turn.quality.reason)}</span>
+              {turn.quality.tools.length > 0 && (
+                <ul className="detail-list">{turn.quality.tools.map((t, i) => <li key={i}><span className="sm muted">{o.toolResult(t.name, t.result)}</span></li>)}</ul>
+              )}
+            </div>
+          )}
+        </Section>
       )}
       <Section title={m.sections.knowledge}>
         {grounding === null ? <NotRecorded /> : (

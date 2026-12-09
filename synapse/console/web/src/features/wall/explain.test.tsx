@@ -407,6 +407,21 @@ describe('explain panel', () => {
       expect(within(sentiment).getByText('not reported (line 2)').className).toContain('tone-warning');
       expect(within(guard).getByText('saw every line')).toBeTruthy();
     });
+
+    it('shows the quality verdict, its reason and the tool results it was judged against', async () => {
+      const turns = body().turns;
+      answer(body({ observers: [], turns: [{ ...turns[1], quality: { value: 'weak', reason: 'Hours not in the result', tools: [
+        { name: 'search_knowledge', result: 'Branches open 9am to 5pm' }, { name: 'check_balance', result: 'withheld' },
+      ] } }] }));
+      renderWithProviders(<ExplainPanel callId={ID} />);
+      await screen.findByRole('table', { name: 'Turns to explain' });
+      fireEvent.click(within(row('3')).getByRole('button'));
+      const dialog = await screen.findByRole('dialog');
+      const q = within(within(dialog).getByRole('region', { name: 'Observers on this reply' })).getByTestId('explain-quality');
+      expect(within(q).getByText('Quality weak: Hours not in the result')).toBeTruthy();
+      expect(within(q).getByText('search_knowledge: Branches open 9am to 5pm')).toBeTruthy();
+      expect(within(q).getByText('check_balance: withheld')).toBeTruthy();
+    });
   });
 
   it('renders the fixture answer', async () => {

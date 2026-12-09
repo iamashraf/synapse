@@ -176,7 +176,8 @@ def jobs_from_events(items: list[dict]) -> list[TurnJob]:
             continue
         caller = d["who"] == "caller"
         out.append(TurnJob(call_id=e["id"], turn=d.get("seq", 0), caller_text=d["text"] if caller else "", agent="",
-                           agent_text="" if caller else d["text"], untrusted=[], summary="", final=not caller, carrier=carrier_of(e)))
+                           agent_text="" if caller else d["text"],
+                           untrusted=[f"{t['name']}: {t['result']}" for t in d.get("tools") or []], summary="", final=not caller, carrier=carrier_of(e)))
     return out
 
 

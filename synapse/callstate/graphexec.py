@@ -19,6 +19,10 @@ def setup(admin) -> None:
     """The saver's tables and migrations, on the startup's own autocommit connection under K_MIGRATE: its CREATE INDEX
     CONCURRENTLY cannot run in a transaction, and two starters must not apply a migration twice. Never in a request."""
     from langgraph.checkpoint.postgres import PostgresSaver
+    # CREATE INDEX CONCURRENTLY waits for every open transaction of the database (callstate-postgres.conf: a migration that must
+    # wait sets its own limits on its own connection). Cut by the session's 5 s lock_timeout it would leave an invalid index.
+    admin.execute("SET lock_timeout = '120s'")
+    admin.execute("SET statement_timeout = '120s'")
     PostgresSaver(admin).setup()
 
 

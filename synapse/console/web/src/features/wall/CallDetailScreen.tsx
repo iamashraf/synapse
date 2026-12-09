@@ -29,7 +29,10 @@ import {
   useRouter,
   useToast,
 } from '@/ui';
+import { CallStory } from './CallStory';
 import { ChannelPill } from './ChannelPill';
+import { callLength, plain } from './story';
+import { storyMessages as sm } from './storyMessages';
 import { detailMessages as m, endedReasonText } from './messages';
 import { wallTestIds } from './testIds';
 import { useCallDetail } from './queries';
@@ -71,6 +74,15 @@ function useNarrow(): boolean {
     return () => { list.removeEventListener('change', on); };
   }, []);
   return narrow;
+}
+
+/** Only a web link is ever rendered as a link. */
+const isWebUrl = (url: string | null | undefined): url is string => url != null && /^https?:\/\//.test(url);
+
+function StatePill({ call }: { readonly call: CallDetail }) {
+  if (call.state !== 'ended') return <Pill tone="live">{call.agent === null ? sm.livePill : sm.speaking(plain(agentLabel(call.agent)))}</Pill>;
+  const length = callLength(call);
+  return length === null ? null : <Pill tone="unverified" icon="phone-off">{sm.endedAfter(length)}</Pill>;
 }
 
 function Copy({ what, text }: { readonly what: string; readonly text: string }) {
@@ -140,7 +152,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
         {!ended && <Fact label={m.facts.inStep}>{entered === null ? <span className="muted">{m.none}</span> : <Timer since={entered} frozen={frozen} />}</Fact>}
         {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} hint={call.traceRef === null} />}
         {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} hint />}
-        {call.traceUrl != null && /^https?:\/\//.test(call.traceUrl) && (
+        {isWebUrl(call.traceUrl) && (
           <><dt>{m.facts.trace}</dt><dd><ExternalLink href={call.traceUrl}>{m.openTrace}</ExternalLink> <span className="xs muted">{m.newTab}</span></dd></>
         )}
         {call.traceId === null && call.traceRef === null && <Fact label={m.facts.trace}><span className="muted">{m.noTrace}</span></Fact>}
@@ -200,6 +212,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
           </Banner>
         </div>
       )}
+      {live.status !== 'revoked' && <CallStory key={call.id} call={call} turns={live.turns ?? call.transcript} />}
       {facts}
       {narrow ? (
         <Tabs
@@ -247,7 +260,8 @@ export default function CallDetailScreen({ flowView, costPanel, actionsPanel, mo
         title={line === null ? `${m.heading} ${shortId}` : startedAt === null || timeMs(startedAt) === null ? line : `${line}, ${clock(startedAt).slice(0, 5)}`}
         headingRef={heading}
         back={<a href="/wall" onClick={(event) => { event.preventDefault(); navigate('/wall'); }}>{m.back}</a>}
-        status={<span className="row detail-trace"><span className="mono muted" title={cid}>{shortId}</span><Copy what={m.callId} text={cid} /></span>}
+        status={<span className="row detail-trace">{query.data && <StatePill call={query.data} />}<span className="mono muted" title={cid}>{shortId}</span><Copy what={m.callId} text={cid} /></span>}
+        {...(isWebUrl(query.data?.traceUrl) ? { actions: <ExternalLink href={query.data.traceUrl}>{sm.trace}</ExternalLink> } : {})}
       />
       <PanelErrorBoundary what="the call">
         {query.data ? (

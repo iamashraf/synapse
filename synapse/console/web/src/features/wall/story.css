@@ -1,0 +1,71 @@
+/* Call story. Tokens only. Nothing here fixes a height or hides vertical overflow: the shell's .main scrolls the page. */
+.story { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); overflow-wrap: break-word; }
+.detail .story .panel { overflow-wrap: break-word; }
+.story h2, .story h3, .story p, .story ul, .story-rows, .story-history, .story-quote { margin: 0; padding: 0; }
+.story ul, .story-history { list-style: none; display: grid; gap: var(--s-2); }
+.story button { font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.story button:disabled { cursor: default; }
+
+.story-gist { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-4); align-items: center; padding: var(--s-3) var(--pad); }
+.story-gist > p { font-size: var(--fs-lg); line-height: var(--lh-lg); max-width: 62rem; }
+.story-counts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.story .story-count { display: grid; min-width: 7rem; padding: var(--s-2) var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-2); background: var(--bg-surface); }
+.story .story-count:hover:not(:disabled) { background: var(--bg-hover); }
+.story-count b { font-size: var(--fs-stat); line-height: var(--lh-stat); font-weight: var(--fw-semibold); color: var(--fg, var(--text)); }
+.story-count span { font-size: var(--fs-sm); color: var(--text-2); }
+
+.story-head { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); align-items: center; padding: var(--s-2) var(--pad); border-bottom: var(--bw) solid var(--line); }
+.story-head h2 { font-size: var(--fs-h3); line-height: var(--lh-h3); }
+
+.story-bp { display: grid; grid-template-columns: 9rem repeat(var(--n), minmax(9.5rem, 1fr)); grid-template-rows: auto auto 5rem auto auto; gap: var(--s-2); padding: var(--s-3) var(--pad); overflow-x: auto; }
+.story-column { display: contents; }
+.story-lane { grid-column: 1; align-self: stretch; align-content: center; display: grid; position: sticky; left: 0; z-index: 1; background: var(--bg-surface); }
+.story-lane b { font-weight: var(--fw-semibold); }
+.story-lane span { font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-3); }
+.story-band { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); min-width: 0; min-height: var(--row-h-compact); padding: var(--s-1) var(--s-3); border: var(--bw) solid var(--bd); border-radius: var(--r-3); background: var(--bg); color: var(--fg); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.story .story-step { display: grid; gap: var(--s-1); align-content: start; min-width: 0; padding: var(--s-2) var(--s-3) var(--s-3); border: var(--bw) solid var(--line); border-top: var(--spine) solid var(--fg, var(--line-strong)); border-radius: var(--r-2); background: var(--bg-surface); }
+.story .story-step:hover { background: var(--bg-hover); }
+.story .story-step[aria-pressed="true"] { background: var(--bg-selected); border-color: var(--accent); box-shadow: 0 0 0 var(--bw) var(--accent); }
+.story-n { display: flex; align-items: center; gap: var(--s-2); font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); }
+.story-n .ic { color: var(--fg, var(--text-2)); }
+.story-step strong { font-size: var(--fs-lg); line-height: var(--lh-lg); }
+.story-line { font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
+.story-mood-line { grid-row: 3; width: 100%; height: 100%; }
+.story-mood-line polyline { fill: none; stroke: var(--line-strong); stroke-width: var(--bw-2); vector-effect: non-scaling-stroke; }
+.story-mood { position: relative; }
+.story-dot { position: absolute; left: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-1); border-radius: var(--r-pill); background: var(--bg-surface); color: var(--fg); font-size: var(--fs-xs); font-weight: var(--fw-medium); white-space: nowrap; }
+.story-dot::before { content: ""; width: var(--presence); height: var(--presence); border-radius: 50%; background: var(--fg); }
+.story-cell { display: flex; flex-wrap: wrap; gap: var(--s-1); align-content: start; align-items: center; min-width: 0; min-height: var(--row-h-compact); }
+.story-quiet { display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--fs-xs); color: var(--text-3); }
+
+/* The detail keeps a little air under it when a step scrolls it into view. */
+.story-detail { scroll-margin-block: var(--s-3); }
+.story-cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-5); padding: var(--s-3) var(--pad); }
+.story-cols > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); align-content: start; min-width: 0; }
+.story-cols h3 { font-size: var(--fs-sm); line-height: var(--lh-sm); font-weight: var(--fw-semibold); color: var(--text-2); }
+.story-say { padding: var(--s-2) var(--s-3); border-radius: var(--r-3); font-size: var(--fs-lg); line-height: var(--lh-lg); }
+.story-say small { display: flex; gap: var(--s-2); align-items: center; font-size: var(--fs-xs); line-height: var(--lh-xs); font-weight: var(--fw-semibold); color: var(--text-2); }
+.story-say.caller { background: var(--bg-sunken); margin-right: var(--s-5); }
+.story-say.agent { background: var(--ai-bg); border-left: var(--spine) solid var(--ai); margin-left: var(--s-5); }
+.story .story-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s-1) var(--s-2); align-items: center; width: 100%; padding: var(--s-2) var(--s-3); border: var(--bw) solid var(--bd, var(--line)); border-radius: var(--r-2); background: var(--bg, var(--bg-surface)); }
+.story .story-item:hover { border-color: var(--accent); }
+.story-item > .ic:first-child { color: var(--fg, var(--text-2)); }
+.story-item b { font-weight: var(--fw-semibold); }
+.story-value { font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--fg, var(--text-2)); }
+.story-text { grid-column: 2 / -1; font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
+.story .story-item.quiet { background: none; border-color: var(--line); }
+.story-item.quiet b { font-weight: var(--fw-regular); color: var(--text-2); }
+.story-score { font-size: var(--fs-h1); line-height: var(--lh-h1); font-weight: var(--fw-semibold); }
+
+/* Evidence, inside the house dialog. */
+.story-quote { padding: var(--s-2) var(--s-3); border-left: var(--spine) solid var(--line-strong); background: var(--bg-sunken); font-size: var(--fs-lg); line-height: var(--lh-lg); overflow-wrap: anywhere; }
+.story-rows { display: grid; gap: var(--s-2); font-size: var(--fs-sm); }
+.story-rows div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--s-3); }
+.story-rows dt { color: var(--text-3); }
+.story-rows dd { margin: 0; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: var(--lh-sm); overflow-wrap: anywhere; }
+
+@media (max-width: 68.75rem) {
+  .story-gist, .story-cols { grid-template-columns: minmax(0, 1fr); }
+  .story-bp { grid-template-columns: 6rem repeat(var(--n), minmax(9rem, 1fr)); }
+  .story .story-count { flex: 1 1 7rem; }
+}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseCallDetail, type CallDetail } from '@/api';
 import { callExplainEndpoint, type CallExplain } from './explainQueries';
 import { buildStory } from './story';
-import { angryDetail, angryExplain } from './story.fixture';
+import { angryDetail, angryExplain } from '@/api/fixtures/story';
 import detHours from './fixtures/det-hours.json?raw';
 import detLoans from './fixtures/det-loans.json?raw';
 import exHours from './fixtures/ex-hours.json?raw';

@@ -134,6 +134,14 @@ export const callExplainEndpoint: Endpoint<'/api/calls/{id}/explain', never, Cal
   key: 'callExplain', method: 'GET', path: '/api/calls/{id}/explain', parse: callExplain,
 };
 
-/** As the turns panel: a live call refetches every 5 s so the story keeps up (the first load of a session writes one audit row), an ended call is read once. */
-export const useCallExplain = (id: string, live: boolean) =>
-  useQuery({ ...apiQuery(callExplainEndpoint, { params: { id } }), refetchInterval: live ? 5000 : false });
+/** The reviewer writes after the call ends: keep asking this long for a call that just ended without a review. */
+const REVIEW_WAIT_MS = 120_000;
+/**
+ * A live call refetches every 5 s so the story keeps up (the first load of a session writes one audit row). An ended call
+ * is read once, unless `endedAt` says it just ended and its review is still missing.
+ */
+export const useCallExplain = (id: string, live: boolean, endedAt: string | null = null) =>
+  useQuery({
+    ...apiQuery(callExplainEndpoint, { params: { id } }),
+    refetchInterval: (query) => (live || (endedAt !== null && query.state.data?.review === undefined && Date.now() - Date.parse(endedAt) < REVIEW_WAIT_MS) ? 5000 : false),
+  });

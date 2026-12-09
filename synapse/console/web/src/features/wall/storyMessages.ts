@@ -127,7 +127,9 @@ export const storyMessages = {
     nothingNeeded: 'Nothing needed.',
     nothingSaid: 'Nothing was said in this step.',
     noText: 'The words are no longer stored.',
-    speakers: { caller: 'Caller', person: 'Colleague', system: 'System' },
+    speakers: { caller: 'Caller', person: 'Colleague', system: 'System', other: 'Other', agent: 'Assistant' },
+    first: 'This is the first step.',
+    last: 'This is the newest step.',
   },
   evidence: {
     close: 'Close',

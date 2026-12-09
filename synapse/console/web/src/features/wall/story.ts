@@ -209,7 +209,7 @@ interface Slot {
 }
 const slot = (turn: ExplainTurn | null): Slot => ({ turn, signals: [], interventions: [], decisions: [] });
 
-export function buildStory(detail: CallDetail, explain: CallExplain, liveTurns?: CallDetail['transcript']): Story {
+export function buildStory(detail: CallDetail, explain: CallExplain, liveTurns?: Readonly<CallDetail['transcript']>): Story {
   const ended = detail.state === 'ended';
   const lines = liveTurns ?? detail.transcript;
   const text = new Map(lines.flatMap((l) => (l.seq === undefined ? [] : [[l.seq, l] as const])));

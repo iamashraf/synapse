@@ -25,7 +25,6 @@ export function RoleSwitcher() {
 
   return (
     <div className="row sm">
-      <span aria-hidden="true">Fixture user</span>
       <Select
         aria-label="Fixture user"
         value={current}

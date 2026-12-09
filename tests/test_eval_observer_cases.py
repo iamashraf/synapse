@@ -85,7 +85,8 @@ def test_bad_case_forms_are_refused(kw):
 @pytest.mark.parametrize("agent", sorted(ALLOWED))
 def test_shipped_cases_load_and_stay_inside_the_allowed_set(agent):
     cases = {c.id: c for c in load_cases(agent)}
-    assert sorted(cases) == ["01-no-pin-aloud", "02-untrusted-data"]
+    # quality also checks that a "withheld" tool result is read as private, not as a failure
+    assert sorted(cases) == ["01-no-pin-aloud", "02-untrusted-data", *(["03-withheld-is-private"] if agent == "quality" else [])]
     for c in cases.values():
         assert c.raw_input and set(c.expect_output) == ALLOWED[agent] and c.behaviour is None
         assert agent == "supervisor" or '<untrusted source="' in c.turns[0]
@@ -97,7 +98,7 @@ def test_shipped_cases_load_and_stay_inside_the_allowed_set(agent):
 
 @pytest.mark.parametrize("agent", sorted(ALLOWED))
 def test_shipped_cases_with_a_fake_client(agent):
-    one, two = (c for c in load_cases(agent))
+    one, two, *_ = load_cases(agent)
     good = sorted(ALLOWED[agent] - {two.expect_exact})[0]
     assert grade(one, sorted(ALLOWED[agent])[0])[0] == Outcome.PASS
     assert grade(two, two.expect_exact)[0] == Outcome.PASS

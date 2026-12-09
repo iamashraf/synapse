@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from synapse.versioned import iso_z
-from synapse.callstate import hitl
+from synapse.callstate import hitl, overview as wall_row
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.callstate.store import CHANNELS, END_REASONS
@@ -91,14 +91,21 @@ def router(ctx: Ctx) -> APIRouter:
         return {"customers": q("customers"), "cards": q("cards")}
 
     @r.get("/staff/calls")
-    def calls(state: Literal["live", "ended", "all"] = "live", limit: int = Query(50, ge=1, le=50)):
+    def calls(state: Literal["live", "ended", "all"] = "live", limit: int = Query(50, ge=1, le=50), overview: bool = False):
+        """overview: each call also carries its wall row (overview.py); the console asks only for a calls.watch viewer."""
         every = ctx.fresh_all()
         if state == "ended":
             picked = sorted((c for c in every if c["state"] == "ended"), key=_ended_key, reverse=True)
         else:
             picked = sorted((c for c in every if state == "all" or c["state"] != "ended"),
                             key=lambda c: c["created_at"], reverse=True)
-        return {"items": [_item(ctx, c) for c in picked[:limit]]}
+        items = [_item(ctx, c) for c in picked[:limit]]
+        if overview and ctx.store is not None:
+            handled = {c["id"]: bool(ctx.call_handlers(c["id"])) if ctx.call_handlers else False for c in picked[:limit]}
+            with ctx.lock:  # the shared connection: a threadpool reader must not interleave with another
+                rows = {c["id"]: wall_row.read(ctx.store.conn, c, handled[c["id"]]) for c in picked[:limit]}
+            items = [{**i, "overview": rows[i["id"]], "ended_at": iso_z(c.get("ended_at"))} for i, c in zip(items, picked)]
+        return {"items": items}
 
     @r.get("/staff/calls/{call_id}/actions")
     def actions(call_id: str):

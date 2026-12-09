@@ -1,7 +1,6 @@
 """Demo 1 contract: the real gateway and the real call-state, in process, against slice-api-contract v1.3 and call-live routes v1.
 
-A test marked xfail(strict) names a route or field that is not on this branch yet. When it lands the test XPASSes, which
-fails the run: remove the marker then. Extra fields in a payload are printed as notes, never failures.
+Extra fields in a payload are printed as notes, never failures.
 """
 import json
 import re
@@ -10,11 +9,6 @@ import pytest
 
 from contract_world import (GW_ORIGIN, CALL_DETAIL, CALL_ITEM, CARD, ERROR, ME, PLANTED, PLANTED_TEXT, PIN, SID, SSE_DATA, TOKEN, must, sse)
 from synapse.tls.policies import CALLSTATE
-
-GATEWAY = "gateway synapse-42: no GET /api/calls, /api/calls/{id}, /api/events and no call-state client in synapse/console"
-needs_gateway = pytest.mark.xfail(strict=True, reason=GATEWAY)
-needs_staff = needs_gateway
-needs_transcript = needs_gateway
 
 
 @pytest.fixture(autouse=True)

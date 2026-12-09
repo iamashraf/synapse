@@ -1,10 +1,11 @@
 /* Live wall: one row per call, what it is about first. Tokens only; the shell's .main scrolls the page. */
 .wall-top { display: grid; gap: var(--s-3); padding: var(--s-3) var(--pad); border-bottom: var(--bw) solid var(--line); }
 .wall-totals { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.wall-totals .stat { min-width: 10rem; flex: 1 1 10rem; }
+.wall-totals .stat { min-width: 0; flex: 1 1 8rem; }
 .wall-totals .stat-v { color: var(--fg, var(--text)); }
 .wall-bar { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); align-items: center; }
 .wall-filter { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; min-width: 0; max-width: 100%; font-size: var(--fs-sm); color: var(--text-2); }
+.wall-filter .sel { width: auto; }
 .wall-wrap { position: relative; }
 /* Over the list's top edge, so it never pushes the rows being read. */
 .wall-chip { position: absolute; top: var(--s-2); left: 50%; transform: translateX(-50%); z-index: 3; }
@@ -49,7 +50,6 @@
   .wall-mood { flex-wrap: wrap; }
   .wall-go { display: none; }
 }
-@media (max-width: 30rem) { .wall-row { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) {
   /* Static tint instead of the fade; the screen removes the marker after --delay-flash. */
   .wall-row.wall-fresh { animation: none; background: var(--accent-bg); }

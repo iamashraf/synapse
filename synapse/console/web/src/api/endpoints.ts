@@ -47,7 +47,7 @@ export const endpoints = {
     '/api/me/presence',
     parsePresenceAck,
   ),
-  calls: endpoint('calls', 'GET', '/api/calls', parseCallList, 'state=live'),
+  calls: endpoint('calls', 'GET', '/api/calls', parseCallList, 'state=all'),
   call: endpoint('call', 'GET', '/api/calls/{id}', parseCallDetail),
   health: endpoint('health', 'GET', '/api/health', parseHealth),
   catalogue: endpoint('catalogue', 'GET', '/api/catalogue', parseCatalogue),

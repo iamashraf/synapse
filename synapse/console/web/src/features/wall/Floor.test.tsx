@@ -7,7 +7,7 @@ import { renderApp } from '@/test/helpers';
 async function openFloor(user: 'supervisor' | 'admin+supervisor' | 'agent+supervisor') {
   setFixtureUser(user);
   renderApp('/wall');
-  await screen.findByRole('table', { name: 'Live calls' });
+  await screen.findAllByTestId('wall-row');
 }
 
 describe('the Floor', () => {

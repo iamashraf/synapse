@@ -214,7 +214,7 @@ describe('sign-in and sign-out', () => {
     const client = testQueryClient();
     window.history.replaceState(null, '', '/wall');
     render(<App queryClient={client} createSource={() => idleSource} />);
-    await screen.findByRole('table', { name: 'Live calls' });
+    await screen.findByRole('region', { name: 'Live calls' });
     expect(client.getQueryCache().getAll().length).toBeGreaterThan(1);
     await openMenu();
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
@@ -234,7 +234,7 @@ describe('sign-in and sign-out', () => {
     const client = testQueryClient();
     window.history.replaceState(null, '', '/wall');
     render(<App queryClient={client} createSource={() => idleSource} />);
-    await screen.findByRole('table', { name: 'Live calls' });
+    await screen.findByRole('region', { name: 'Live calls' });
     await openMenu();
     await userEvent.click(screen.getByRole('button', { name: 'Switch account' }));
     await screen.findByRole('heading', { name: 'Sign in to Synapse console' });

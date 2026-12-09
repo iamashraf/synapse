@@ -44,7 +44,7 @@ function bands(steps: readonly Step[]) {
   return out;
 }
 
-function Blueprint({ story, selected, follow, onPick }: { readonly story: Story; readonly selected: string; readonly follow: boolean; readonly onPick: (key: string) => void }) {
+function Blueprint({ story, chat, selected, follow, onPick }: { readonly story: Story; readonly chat: boolean; readonly selected: string; readonly follow: boolean; readonly onPick: (key: string) => void }) {
   const grid = useRef<HTMLDivElement>(null);
   const total = story.steps.length;
   // Until a step is picked, a long call shows its newest end. Sideways only: the page itself never moves on a refetch.
@@ -66,8 +66,8 @@ function Blueprint({ story, selected, follow, onPick }: { readonly story: Story;
         {bands(steps).map(({ from, span, step }) => (
           <div key={step.key} className={cx('story-band', toneClass(step.kind === 'ended' ? 'unverified' : 'ai'))} style={{ gridColumn: `${String(from + 2)} / span ${String(span)}`, gridRow: 1 }}>
             {step.kind === 'turn' ? (
-              <><Icon name="bot" size="sm" /><span>{step.agent === null ? m.unknownAgent : m.band(step.agent)}</span>{step.version !== null && <span className="mono xs">{m.instructions(step.version)}</span>}</>
-            ) : <span>{step.kind === 'ended' ? m.endedBand : m.afterBand}</span>}
+              <><span className="story-who"><Icon name="bot" size="sm" />{step.agent === null ? m.unknownAgent : m.band(step.agent)}</span>{step.version !== null && <span className="mono xs">{m.instructions(step.version)}</span>}</>
+            ) : <span>{step.kind === 'ended' ? m.endedBand(chat) : m.afterBand}</span>}
           </div>
         ))}
         {points.length > 1 && (
@@ -95,7 +95,7 @@ function Blueprint({ story, selected, follow, onPick }: { readonly story: Story;
               <div className="story-cell" style={at(i, 4)}>
                 {step.kind === 'review' ? review?.quality !== undefined && <Pill tone="ai" icon="list">{m.reviewer(review.quality)}</Pill>
                   : raised.length > 0 ? raised.map((f) => <Pill key={`${f.watcher}-${String(f.line)}`} tone={f.tone ?? 'warning'} icon="eye">{f.watcher === 'quality' ? m.answerShort(f.value) : f.value}</Pill>)
-                  : ran.length > 0 && <span className="story-quiet"><Icon name="check" size="sm" />{m.allFine(ran.length)}</span>}
+                  : ran.length > 0 && <span className="story-quiet"><Icon name="check" size="sm" />{ran.every((f) => f.known) ? m.allFine(ran.length) : m.ran(ran.length)}</span>}
               </div>
               <div className="story-cell" style={at(i, 5)}>
                 {step.acts.map((a, k) => a.pill !== null && <Pill key={k} tone={a.tone ?? 'ai'} icon={a.icon} emphasis="solid">{a.pill}</Pill>)}
@@ -216,7 +216,7 @@ export function CallStory({ call, turns }: { readonly call: CallDetail; readonly
   return (
     <div className="story" data-testid={wallTestIds.story}>
       <Gist story={story} onPick={pick} />
-      <Blueprint story={story} selected={step.key} follow={picked === null} onPick={pick} />
+      <Blueprint story={story} chat={call.channel === 'chat'} selected={step.key} follow={picked === null} onPick={pick} />
       <section className="panel story-detail" ref={section}>
         <header className="story-head">
           <h2 ref={heading} tabIndex={-1}>{m.detail.head(index + 1, story.steps.length, step.title)}</h2>

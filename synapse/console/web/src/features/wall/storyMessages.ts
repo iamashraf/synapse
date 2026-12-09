@@ -9,7 +9,7 @@ export const storyMessages = {
   unavailable: 'The call story is not available. The panels below still show the call.',
   empty: 'No replies on this call yet.',
   trace: 'Technical trace (Langfuse)',
-  speaking: (who: string) => `Live: ${who} agent has the call`,
+  speaking: (who: string, chat: boolean) => `Live: ${who} agent has the ${chat ? 'chat' : 'call'}`,
   livePill: 'Live call',
   endedAfter: (length: string) => `Ended after ${length}`,
   length: (minutes: number, seconds: number) => (minutes === 0 ? `${String(seconds)} s` : `${String(minutes)} min ${String(seconds)} s`),
@@ -25,9 +25,10 @@ export const storyMessages = {
   band: (agent: string) => `${agent} agent`,
   instructions: (version: string) => `instructions ${version}`,
   unknownAgent: 'Not recorded',
-  endedBand: 'Call ended',
+  endedBand: (chat: boolean) => (chat ? 'Chat ended' : 'Call ended'),
   afterBand: 'After the call',
   allFine: (n: number) => `${String(n)} ${count(n, 'check', 'checks')}, all fine`,
+  ran: (n: number) => `${String(n)} ${count(n, 'check', 'checks')} ran`,
   reviewer: (score: number) => `Reviewer: ${String(score)} / 5`,
 
   titles: {

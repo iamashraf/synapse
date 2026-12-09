@@ -80,7 +80,7 @@ function useNarrow(): boolean {
 const isWebUrl = (url: string | null | undefined): url is string => url != null && /^https?:\/\//.test(url);
 
 function StatePill({ call }: { readonly call: CallDetail }) {
-  if (call.state !== 'ended') return <Pill tone="live">{call.agent === null ? sm.livePill : sm.speaking(plain(agentLabel(call.agent)))}</Pill>;
+  if (call.state !== 'ended') return <Pill tone="live">{call.agent === null ? sm.livePill : sm.speaking(plain(agentLabel(call.agent)), call.channel === 'chat')}</Pill>;
   const length = callLength(call);
   return length === null ? null : <Pill tone="unverified" icon="phone-off">{sm.endedAfter(length)}</Pill>;
 }

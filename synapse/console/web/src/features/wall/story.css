@@ -21,6 +21,7 @@
 .story-lane { grid-column: 1; align-self: stretch; align-content: center; display: grid; position: sticky; left: 0; z-index: 1; background: var(--bg-surface); }
 .story-lane b { font-weight: var(--fw-semibold); }
 .story-lane span { font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-3); }
+.story-who { display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .story-band { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); min-width: 0; min-height: var(--row-h-compact); padding: var(--s-1) var(--s-3); border: var(--bw) solid var(--bd); border-radius: var(--r-3); background: var(--bg); color: var(--fg); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .story .story-step { display: grid; gap: var(--s-1); align-content: start; min-width: 0; padding: var(--s-2) var(--s-3) var(--s-3); border: var(--bw) solid var(--line); border-top: var(--spine) solid var(--fg, var(--line-strong)); border-radius: var(--r-2); background: var(--bg-surface); }
 .story .story-step:hover { background: var(--bg-hover); }

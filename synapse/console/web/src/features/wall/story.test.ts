@@ -40,7 +40,7 @@ describe('buildStory on recorded calls', () => {
     const mood = s.steps[1]?.findings.find((f) => f.watcher === 'sentiment');
     expect(mood).toMatchObject({ value: 'Checked', raised: false });
     expect(s.steps[1]?.mood).toBeNull();
-    expect(count(s, 'checks')?.value).toBe('1 of 8');
+    expect(count(s, 'checks')?.value).toBe('1 of 4'); // only the stored answer checks count
   });
 });
 

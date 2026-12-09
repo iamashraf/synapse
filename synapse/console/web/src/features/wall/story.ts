@@ -22,6 +22,8 @@ export interface Finding {
   readonly raised: boolean;
   /** false: the watcher did not run on this line, so it is not counted. */
   readonly ran: boolean;
+  /** true: a stored result backs `value`. false: only "it ran" is recorded (an older backend). */
+  readonly known: boolean;
   readonly tone: Tone | null;
   readonly reason: string;
   readonly rows: readonly Row[];
@@ -93,7 +95,7 @@ function findingOf(watcher: Watcher, last: Signal, history: readonly Signal[], t
   const tone = RAISED[last.value] ?? null;
   const tools = watcher === 'quality' ? (turn?.quality?.tools ?? []) : [];
   return {
-    watcher, line, value: word(last.value), raised: tone !== null, ran: last.value !== 'error', tone, reason: last.reason,
+    watcher, line, value: word(last.value), raised: tone !== null, ran: last.value !== 'error', known: true, tone, reason: last.reason,
     rows: [
       [m.evidence.watcher, m.watcherAgents[watcher]],
       [m.evidence.judged, watcher === 'quality' ? m.evidence.agentLine(line) : m.evidence.callerLine(line)],
@@ -113,7 +115,7 @@ function observedFinding(turn: ExplainTurn, watcher: Watcher, line: number, stat
   const value = quality !== null ? (m.values['quality']?.[quality.value] ?? quality.value) : ran ? m.checked : m.notChecked;
   const tone = quality?.value === 'weak' ? 'warning' : null;
   return {
-    watcher, line, value, raised: tone !== null, ran, tone,
+    watcher, line, value, raised: tone !== null, ran, known: quality !== null, tone,
     reason: quality?.reason ?? (ran ? m.notRecorded : (explainMessages.observers.statuses[status] ?? plain(status))),
     rows: [
       [m.evidence.watcher, m.watcherAgents[watcher]],
@@ -325,7 +327,7 @@ export function buildStory(detail: CallDetail, explain: CallExplain, liveTurns?:
   const first = (match: (s: Step) => boolean) => steps.find(match)?.key ?? null;
   const acts = steps.flatMap((s) => s.acts);
   const applied = (kind: Act['kind']) => acts.filter((a) => a.kind === kind && a.pill !== null).length;
-  const findings = steps.flatMap((s) => s.findings).filter((f) => f.ran);
+  const findings = steps.flatMap((s) => s.findings).filter((f) => f.ran && f.known);
   const handovers = applied('handover');
   const coach = applied('coach');
   const flags = applied('flag');

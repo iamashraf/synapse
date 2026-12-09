@@ -94,7 +94,7 @@ describe('autoLayout', () => {
   });
 
   it('takes the card height from NODE_H, not from the CSS', () => {
-    expect(NODE_H).toBe(60);
+    expect(NODE_H).toBe(64);
     expect(/\.flows-canvas-node \{[^}]*\bheight:/.exec(canvasCss)).toBeNull();
   });
 
@@ -141,6 +141,10 @@ describe('neighbour', () => {
     expect(neighbour(model, 'blocked', 'up')).toBeUndefined();
     expect(neighbour(model, 'handoff', 'down')).toBeUndefined();
     expect(neighbour(model, 'nope', 'up')).toBeUndefined();
+    // right skips a shared exit (drawn as a badge) while a drawn line leaves the step, and takes it when nothing else does
+    const vm = { nodes: [], edges: [{ id: '1', from: 'a', to: 'bye', event: 'timeout' }, { id: '2', from: 'a', to: 'b', event: 'done' }, { id: '3', from: 'c', to: 'bye', event: 'done' }] };
+    expect(neighbour(vm, 'a', 'right', new Set(['bye']))).toBe('b');
+    expect(neighbour(vm, 'c', 'right', new Set(['bye']))).toBe('bye');
   });
 });
 
@@ -223,9 +227,9 @@ describe('lost_card_line v5', () => {
     // The real fit: 904 by 628 canvas with 16 px padding per side.
     expect(Math.min(1, (904 - 32) / l.width, (628 - 32) / l.height)).toBeGreaterThanOrEqual(0.95);
   });
-  it('sends every drawn bundle to a later column or, for a folded tail, the row below', () => {
+  it('sends every drawn bundle (shared exits are badges) to a later column or, for a folded tail, the row below', () => {
     const at = layoutFlow(lostCardV5, fixtureCatalogue).positions;
-    for (const b of bundles.filter((x) => !x.isReturn)) {
+    for (const b of bundles.filter((x) => !x.isReturn && !x.isExit)) {
       const from = at[b.from]; const to = at[b.to];
       if (!from || !to) throw new Error(b.id);
       expect(to.x > from.x || (to.x === from.x && to.y > from.y), b.id).toBe(true);
@@ -272,7 +276,9 @@ describe('returnEdges and layoutFlow on bad input', () => {
     const spots = Object.values(l.positions);
     expect(spots).toHaveLength(40);
     expect(l.columns).toBe(8);
-    expect(new Set(spots.map((p) => p.x)).size).toBe(8);
+    // 8 layer columns; a shared exit, if the chain has one, adds its own column or row
+    const exits = new Set(bundlesOf(version('branch-hours', 'v001').graph).filter((b) => b.isExit).map((b) => b.to));
+    expect(new Set(Object.entries(l.positions).filter(([id]) => !exits.has(id)).map(([, p]) => p.x)).size).toBe(8);
     for (const [i, a] of spots.entries()) {
       for (const b of spots.slice(i + 1)) expect(Math.abs(a.x - b.x) < NODE_W && Math.abs(a.y - b.y) < NODE_H).toBe(false);
     }
@@ -282,15 +288,16 @@ describe('returnEdges and layoutFlow on bad input', () => {
 describe('summaryOf', () => {
   const step = (id: string) => lostCardV5.nodes.find((x) => x.id === id) ?? n(id);
   it('says what each kind of step does', () => {
-    expect(summaryOf(step('lost_card'), fixtureCatalogue)).toBe('Lost card · 4 tools');
+    // the tools hang under the card, so the summary does not count them
+    expect(summaryOf(step('lost_card'), fixtureCatalogue)).toBe('Lost card');
     expect(summaryOf(step('freeze_confirm'), fixtureCatalogue)).toBe('Before request_freeze');
     expect(summaryOf(step('freeze'), fixtureCatalogue)).toBe('Runs freeze_card');
     expect(summaryOf(step('human'), fixtureCatalogue)).toBe('Queue: general');
     expect(summaryOf(step('bye'), fixtureCatalogue)).toBe('Ends the call');
   });
   it('falls back to the agent id without a catalogue, and to the type name for a step with no fields', () => {
-    expect(summaryOf(step('front'), undefined)).toBe('front_door · 2 tools');
-    expect(summaryOf({ id: 'x', type: 'agent', tools: ['one'] }, undefined)).toBe('AI · 1 tool');
+    expect(summaryOf(step('front'), undefined)).toBe('front_door');
+    expect(summaryOf({ id: 'x', type: 'agent', tools: ['one'] }, undefined)).toBe('AI');
     expect(summaryOf({ id: 'x', type: 'brand_new' }, undefined)).toBe('Brand new');
   });
 });

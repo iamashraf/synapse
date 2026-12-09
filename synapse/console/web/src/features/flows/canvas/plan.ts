@@ -1,7 +1,7 @@
 /** Where each bundle leaves and enters, and the corners of its path, from positions alone. Pure. */
 import type { FlowGraph } from '@/api';
-import { groupBy, stubText, textWidth, chipText, type Attachment, type Bundle } from './bundles';
-import { ATTACH_BELOW, ATTACH_R, MIN_GAP, ATTACH_STEP, LABEL_W, LANE, NODE_H, NODE_W, STUB_H, STUB_SLOT, type Positions } from './constants';
+import { chipLabel, chipWidth, groupBy, stubText, textWidth, type Attachment, type Bundle } from './bundles';
+import { ATTACH_BELOW, ATTACH_R, COUNT_GAP, MIN_GAP, ATTACH_STEP, LABEL_W, LANE, NODE_H, NODE_W, RADIUS, STUB_H, STUB_SLOT, type Positions } from './constants';
 
 export type LegKind = 'right' | 'top' | 'bottom' | 'fold' | 'back';
 export type Point = readonly [number, number];
@@ -23,6 +23,38 @@ export interface Plan {
   readonly lanes: ReadonlyMap<number, number>;
 }
 
+export interface StubSpot {
+  readonly from: string;
+  /** One for a stub under a card; every way back for a counted chip above an AI step's card. */
+  readonly bundles: readonly Bundle[];
+  readonly above: boolean;
+  /** Full width: the text never gets cut. */
+  readonly box: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  /** The stub's text, or the count for a counted chip. */
+  readonly text: string;
+}
+
+/** Width of the counted chip: the return icon (12), a gap (4), the count and the padding, rounded up (measured in the browser). */
+export const countWidth = (count: number): number => textWidth(String(count)) + 24;
+
+/**
+ * Where the ways back sit. An AI step's attachments fill the space under it, so above it all its ways back share one counted
+ * chip at the card's left (the names are its tooltip); any other step stacks one stub per way back under its card.
+ * Shared by layoutFlow, planOf and sceneOf, so all three reserve and draw the same boxes.
+ */
+export function stubsOf(bundles: readonly Bundle[], positions: Positions, attachments: Readonly<Record<string, readonly Attachment[]>>): StubSpot[] {
+  const out: StubSpot[] = [];
+  for (const [from, list] of groupBy(bundles.filter((b) => b.isReturn && positions[b.from]), (b) => b.from)) {
+    const p = positions[from];
+    if (!p) continue;
+    if ((attachments[from]?.length ?? 0) > 0) {
+      out.push({ from, bundles: list, above: true, box: { x: p.x, y: p.y - COUNT_GAP - STUB_H, w: countWidth(list.length), h: STUB_H }, text: String(list.length) });
+    } else {
+      list.forEach((b, k) => { out.push({ from, bundles: [b], above: false, box: { x: p.x, y: p.y + NODE_H + 6 + STUB_SLOT * k, w: textWidth(stubText(b)), h: STUB_H }, text: stubText(b) }); });
+    }
+  }
+  return out;
+}
 /** Offsets for n ports spread around 0, at most `step` apart and inside the card's height less 6 px each end. */
 function spread(n: number, step: number): number[] {
   const gap = n > 1 ? Math.min(step, (NODE_H - 12) / (n - 1)) : 0;
@@ -50,7 +82,7 @@ export const rowReach = (x: number, count: number) => Math.min(x + NODE_W / 2 - 
 export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly Bundle[], attachments: Readonly<Record<string, readonly Attachment[]>>): Plan {
   const ai = new Set(graph.nodes.filter((node) => node.type === 'agent').map((node) => node.id));
   const at = (id: string) => positions[id] ?? { x: 0, y: 0 };
-  const drawn = bundles.filter((b) => !b.isReturn && positions[b.from] && positions[b.to]);
+  const drawn = bundles.filter((b) => !b.isReturn && !b.isExit && positions[b.from] && positions[b.to]);
   const xs = [...new Set(Object.values(positions).map((p) => p.x))];
   const skips = (from: number, to: number) => xs.some((x) => x >= from + NODE_W && x + NODE_W <= to);
   // A fold runs straight down a column to the step below; when another card overlaps the column between them (even a few px off it) the line goes round like any backward line.
@@ -65,15 +97,7 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
   // What a line must keep clear of: cards, stubs (full text width) and attachment rows with their labels (wherever the row may slide).
   const obstacles: { readonly owner: string; readonly card: boolean; readonly box: Rect; readonly line?: boolean }[] = [];
   for (const [id, p] of Object.entries(positions)) obstacles.push({ owner: id, card: true, box: { x: p.x, y: p.y, w: NODE_W, h: NODE_H } });
-  const stubCount = new Map<string, number>();
-  for (const b of bundles) {
-    const p = positions[b.from];
-    if (!b.isReturn || !p) continue;
-    const k = stubCount.get(b.from) ?? 0;
-    stubCount.set(b.from, k + 1);
-    const above = (attachments[b.from]?.length ?? 0) > 0;
-    obstacles.push({ owner: b.from, card: false, box: { x: p.x, y: above ? p.y - 6 - STUB_H - STUB_SLOT * k : p.y + NODE_H + 6 + STUB_SLOT * k, w: textWidth(stubText(b)), h: STUB_H } });
-  }
+  for (const stub of stubsOf(bundles, positions, attachments)) obstacles.push({ owner: stub.from, card: false, box: stub.box });
   for (const [step, list] of Object.entries(attachments)) {
     const p = positions[step];
     if (!p || list.length === 0) continue;
@@ -174,7 +198,7 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
     const below = [...of('bottom'), ...of('fold')].sort((a, b) => run(a) - run(b));
     // A folded step's line keeps its chip inside the card's width when it can.
     const cornerX = (i: number) => right - 12 - 12 * i;
-    const belowX = below.map((b, i) => (isFold(b) ? Math.min(cornerX(i), right - textWidth(chipText(b.events)) / 2 - 2) : cornerX(i)));
+    const belowX = below.map((b, i) => (isFold(b) ? Math.min(cornerX(i), right - chipWidth(b, chipLabel(b, graph)) / 2 - 2) : cornerX(i)));
     verticals[from] = { top: top.map((_, i) => cornerX(i)), bottom: belowX };
     top.forEach((b, i) => legs.set(b.id, { bundle: b, kind: 'top', points: [[cornerX(i), s.y], [cornerX(i), run(b)], ...tail(b, run(b))] }));
     below.forEach((b, i) => {
@@ -187,10 +211,53 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
     // Right-side exits, 12 px apart in row order. A line that turns takes a lane: the innermost goes to the farthest row.
     const side = [...of('right'), ...of('back')].sort((a, b) => run(a) - run(b));
     const exits = new Map(spread(side.length, 12).map((offset, i) => [side[i]?.id ?? '', mid + offset]));
+    // Aligned ports: a line into the next column leaves at its entry height when the card side reaches it, so it runs straight with no jog.
+    // The other exits keep their order and move at least 12 px clear of it.
+    const straight = (b: Bundle) => choices.get(b.id)?.kind === 'right' && choices.get(b.id)?.y === undefined;
+    const jogs = (b: Bundle) => { const d = Math.abs((exits.get(b.id) ?? mid) - into(b)); return d > 0 && d < 2 * RADIUS; };
+    // First choice: the line enters the target at its exit height, when that keeps it 12 px from, and in order with, the target's other entries.
+    for (const b of side) {
+      if (!straight(b) || !jogs(b)) continue;
+      const y = exits.get(b.id) ?? mid;
+      const t = at(b.to);
+      const others = drawn.filter((o) => o.to === b.to && o.id !== b.id && !isFold(o)).map((o) => entry.get(o.id) ?? t.y);
+      if (y >= t.y + 6 && y <= t.y + NODE_H - 6 && others.every((v) => Math.abs(v - y) >= 12 && Math.sign(v - y) === Math.sign(v - into(b)))) entry.set(b.id, y);
+    }
+    if (side.length <= 5 && side.some((b) => straight(b) && jogs(b))) {
+      const pins = new Map<number, number>();
+      side.forEach((b, i) => {
+        const e = into(b);
+        if (!straight(b)) return;
+        if (e - 12 * i < s.y + 6 || e + 12 * (side.length - 1 - i) > bottom - 6) return;
+        if ([...pins].every(([j, v]) => (j < i ? e - v >= 12 * (i - j) : v - e >= 12 * (j - i)))) pins.set(i, e);
+      });
+      let last = -Infinity;
+      side.forEach((b, i) => {
+        const pin = pins.get(i);
+        if (pin !== undefined) { exits.set(b.id, pin); last = pin; return; }
+        const next = [...pins].filter(([j]) => j > i).sort((a, c) => a[0] - c[0])[0];
+        const high = next ? next[1] - 12 * (next[0] - i) : bottom - 6 - 12 * (side.length - 1 - i);
+        const y = Math.min(Math.max(exits.get(b.id) ?? mid, last + 12), high);
+        exits.set(b.id, y);
+        last = y;
+      });
+    }
     const turning = side.filter((b) => choices.get(b.id)?.kind === 'back' || exits.get(b.id) !== run(b));
     const up = turning.filter((b) => run(b) < (exits.get(b.id) ?? mid));
     const down = turning.filter((b) => !up.includes(b)).reverse();
-    const laneX = new Map([...up, ...down].map((b) => [b.id, take(right)]));
+    // Shared channels: the lines that turn the same way leave from one port and run down one lane, each turning off at its own row.
+    // A line going back round its target keeps a lane of its own.
+    const laneX = new Map<string, number>();
+    for (const group of [up, down]) {
+      let trunk: { x: number; y: number } | undefined;
+      for (const b of group) {
+        if (choices.get(b.id)?.kind === 'back') { laneX.set(b.id, take(right)); continue; }
+        const ys = group.filter((o) => choices.get(o.id)?.kind !== 'back').map((o) => exits.get(o.id) ?? mid);
+        trunk ??= { x: take(right), y: group === up ? Math.min(...ys) : Math.max(...ys) };
+        laneX.set(b.id, trunk.x);
+        exits.set(b.id, trunk.y);
+      }
+    }
     for (const b of side) {
       const y = exits.get(b.id) ?? mid;
       const t = at(b.to);

@@ -2,28 +2,34 @@
 import type { Catalogue, FlowGraph } from '@/api';
 import {
   canonical,
-  ATTACH_BELOW, ATTACH_GAP, ATTACH_R, ATTACH_STEP, attachmentsOf, LABEL_W, bundlesOf, NODE_H, CHIP_H, chipText, groupBy, NODE_W, planOf, STUB_H, STUB_SLOT, stubText, textWidth,
+  ATTACH_BELOW, ATTACH_GAP, ATTACH_R, ATTACH_STEP, attachmentsOf, LABEL_W, bundlesOf, NODE_H, CHIP_H, chipLabel, chipWidth, EXIT_D, EXIT_GAP, EXIT_INSET, groupBy, RADIUS, NODE_W, NOTE_GAP, NOTE_H, planOf, stubsOf,
   type Attachment, type Bundle, type Point, type Positions,
 } from './model';
 
 export { chipText } from './model';
 
 export interface Box { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
-/** A drawn bundle. For a return (only with showReturns) the path is the dashed curve and the chip is its stub's box: draw the stub, not a chip. */
+/** A drawn bundle. For a return (only with showReturns) the path is the dashed curve and the chip is its stub's box: draw the stub, not a chip. chipText '' is an icon chip. */
 export interface Route { readonly bundle: Bundle; readonly path: string; readonly chip: Box; readonly chipText: string; readonly says: boolean }
-export interface Stub { readonly bundle: Bundle; readonly box: Box; readonly above: boolean; readonly text: string; readonly curve: string }
+/** A stub under a card (one way back, with its text) or a counted chip above an AI step's card (all its ways back; text is the count). */
+export interface Stub { readonly from: string; readonly bundles: readonly Bundle[]; readonly box: Box; readonly above: boolean; readonly text: string; readonly curves: readonly string[] }
+/** A badge inside the source card for a connection into a shared exit. */
+export interface ExitBadge { readonly bundle: Bundle; readonly box: Box }
+/** The note under a shared exit card: how many steps leave through it. */
+export interface ExitNote { readonly step: string; readonly sources: number; readonly box: Box }
 export interface PlacedAttachment extends Attachment { readonly cx: number; readonly cy: number; readonly r: number }
 export interface Scene {
   readonly routes: readonly Route[];
   readonly stubs: readonly Stub[];
   readonly attachments: readonly PlacedAttachment[];
+  readonly exits: readonly ExitBadge[];
+  readonly notes: readonly ExitNote[];
   /** Cards, chips, stubs, attachment circles with their labels, and every line and drawn return curve. */
   readonly bounds: Box;
   /** Bundles whose chip found no free spot and sits where it overlaps least. Empty for layoutFlow positions of real flows. */
   readonly crowded: readonly string[];
 }
 
-const RADIUS = 6;
 /** A chip ends this far before its target, and slides back in steps of this size. */
 const CLEAR = 12;
 
@@ -109,59 +115,71 @@ export function sceneOf(input: FlowGraph, positions: Positions, catalogue?: Cata
     });
   }
 
-  // Stubs sit above a step with attachments, below the others, stacked; the box stops short of a line leaving that side.
+  // Ways back: stubsOf places them; each curve runs from its stub's left side round to the target's right side.
   const stubs: Stub[] = [];
   const curves: Point[] = [];
-  const perStep = new Map<string, number>();
-  const placed: { b: Bundle; s: { x: number; y: number }; box: Box; above: boolean; text: string; sy: number }[] = [];
-  for (const b of bundles) {
-    const s = positions[b.from];
-    if (!b.isReturn || !s) continue;
-    const k = perStep.get(b.from) ?? 0;
-    perStep.set(b.from, k + 1);
-    const above = (attached[b.from]?.length ?? 0) > 0;
-    const y = above ? s.y - 6 - STUB_H - STUB_SLOT * k : s.y + NODE_H + 6 + STUB_SLOT * k;
-    const lines = (above ? plan.verticals[b.from]?.top : plan.verticals[b.from]?.bottom) ?? [];
-    const room = lines.length > 0 ? Math.min(...lines) - 8 - s.x : Infinity;
-    const text = stubText(b);
-    // The canvas cuts the text at the box width.
-    placed.push({ b, s, box: { x: s.x, y, w: Math.min(textWidth(text), room), h: STUB_H }, above, text, sy: y + STUB_H / 2 });
-  }
+  const spots = stubsOf(bundles, positions, attached).map((st) => ({ ...st, sy: st.box.y + st.box.h / 2 }));
   // Curves into one step end at their own heights on its right side, top to bottom in the order their stubs sit.
   const ends = new Map<Bundle, number>();
-  for (const list of groupBy(placed, (p) => p.b.to).values()) {
+  const into = spots.flatMap((st) => st.bundles.map((b) => ({ b, sy: st.sy })));
+  for (const list of groupBy(into, (p) => p.b.to).values()) {
     const t = positions[list[0]?.b.to ?? ''];
     if (!t) continue;
     const sorted = [...list].sort((a, b) => a.sy - b.sy);
     sorted.forEach((p, i) => { ends.set(p.b, sorted.length > 1 ? t.y + 10 + ((NODE_H - 20) * i) / (sorted.length - 1) : Math.min(Math.max(p.sy, t.y + 10), t.y + NODE_H - 10)); });
   }
-  for (const { b, s, box, above, text, sy } of placed) {
-    const t = positions[b.to];
-    const ex = (t?.x ?? 0) + NODE_W + 4;
-    const ey = ends.get(b) ?? sy;
-    const curve = t ? `M${num(s.x)} ${num(sy)} C ${num(s.x - 56)} ${num(sy)}, ${num(ex + 64)} ${num(ey)}, ${num(ex)} ${num(ey)}` : `M${num(s.x)} ${num(sy)}`;
-    stubs.push({ bundle: b, box, above, text, curve });
-    if (t && options?.showReturns) curves.push([s.x, sy], [s.x - 56, sy], [ex + 64, ey], [ex, ey]);
+  for (const { from, bundles: list, box, above, text, sy } of spots) {
+    const sx = box.x;
+    const paths = list.map((b) => {
+      const t = positions[b.to];
+      const ex = (t?.x ?? 0) + NODE_W + 4;
+      const ey = ends.get(b) ?? sy;
+      if (t && options?.showReturns) curves.push([sx, sy], [sx - 56, sy], [ex + 64, ey], [ex, ey]);
+      return t ? `M${num(sx)} ${num(sy)} C ${num(sx - 56)} ${num(sy)}, ${num(ex + 64)} ${num(ey)}, ${num(ex)} ${num(ey)}` : `M${num(sx)} ${num(sy)}`;
+    });
+    stubs.push({ from, bundles: list, box, above, text, curves: paths });
+    taken.push(box);
+  }
+
+  // Exit badges inside each source card's right side, from the bottom up, 2 to a column; a note under each shared exit card.
+  const exits: ExitBadge[] = [];
+  for (const [from, list] of groupBy(bundles.filter((b) => b.isExit && positions[b.to]), (b) => b.from)) {
+    const p = positions[from];
+    if (!p) continue;
+    list.forEach((b, k) => {
+      const col = Math.floor(k / 2);
+      const inCol = Math.min(2, list.length - 2 * col);
+      const row = k % 2;
+      exits.push({ bundle: b, box: { x: p.x + NODE_W - EXIT_INSET - EXIT_D - col * (EXIT_D + 2 * EXIT_GAP), y: p.y + NODE_H - 4 - (inCol - row) * (EXIT_D + EXIT_GAP) + EXIT_GAP, w: EXIT_D, h: EXIT_D } });
+    });
+  }
+  const notes: ExitNote[] = [];
+  for (const [step, list] of groupBy(bundles.filter((b) => b.isExit), (b) => b.to)) {
+    const p = positions[step];
+    if (!p) continue;
+    const box = { x: p.x, y: p.y + NODE_H + NOTE_GAP, w: NODE_W, h: NOTE_H };
+    notes.push({ step, sources: new Set(list.map((b) => b.from)).size, box });
     taken.push(box);
   }
 
   const crowded: string[] = [];
   const overlap = (a: Box) => taken.reduce((sum, b) => sum + (hits(a, b) ? (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) + 2) * (Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) + 2) : 0), 0);
   const routes: Route[] = plan.legs.map((leg) => {
-    const text = chipText(leg.bundle.events);
+    const text = chipLabel(leg.bundle, graph);
+    const width = chipWidth(leg.bundle, text);
     const last = leg.points.at(-1) ?? [0, 0];
-    const spots = chipSpots(leg.points, textWidth(text));
+    const spots = chipSpots(leg.points, width);
     let chip = spots.find((spot) => !taken.some((box) => hits(spot, box)));
     if (!chip) {
       // No free spot: take the one that overlaps least (the first on a tie) and say so.
       crowded.push(leg.bundle.id);
-      chip = spots.reduce<Box | undefined>((best, spot) => (best && overlap(best) <= overlap(spot) ? best : spot), undefined) ?? { x: last[0], y: last[1] - CHIP_H / 2, w: textWidth(text), h: CHIP_H };
+      chip = spots.reduce<Box | undefined>((best, spot) => (best && overlap(best) <= overlap(spot) ? best : spot), undefined) ?? { x: last[0], y: last[1] - CHIP_H / 2, w: width, h: CHIP_H };
     }
     taken.push(chip);
     return { bundle: leg.bundle, path: pathOf(leg.points), chip, chipText: text, says: leg.bundle.lines.some((line) => line !== undefined) };
   });
   if (options?.showReturns) {
-    for (const stub of stubs) routes.push({ bundle: stub.bundle, path: stub.curve, chip: stub.box, chipText: chipText(stub.bundle.events), says: stub.bundle.lines.some((line) => line !== undefined) });
+    for (const stub of stubs) stub.bundles.forEach((b, i) => { routes.push({ bundle: b, path: stub.curves[i] ?? '', chip: stub.box, chipText: stub.text, says: b.lines.some((line) => line !== undefined) }); });
   }
 
   // A curve stays inside its control points, so they bound it.
@@ -171,5 +189,5 @@ export function sceneOf(input: FlowGraph, positions: Positions, catalogue?: Cata
   const bounds = all.length > 0
     ? { x: left, y: top, w: Math.max(...all.map((b) => b.x + b.w)) - left, h: Math.max(...all.map((b) => b.y + b.h)) - top }
     : { x: 0, y: 0, w: 0, h: 0 };
-  return { routes, stubs, attachments, bounds, crowded };
+  return { routes, stubs, attachments, exits, notes, bounds, crowded };
 }

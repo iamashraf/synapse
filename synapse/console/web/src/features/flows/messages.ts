@@ -174,6 +174,9 @@ export const messages = {
     nodeLabel: (label: string, type: string) => `${label}, ${type}`,
     edgeLabel: (event: string) => `Connection: ${event}`,
     returnLabel: (to: string, events: string) => `Goes back to ${to}: ${events}`,
+    returnsLabel: (count: number, list: string) => `${count === 1 ? '1 way back' : `${String(count)} ways back`}: ${list}`,
+    exitLabel: (to: string, events: string) => `Leaves to ${to}: ${events}`,
+    exitNote: (steps: number) => `Shared exit for ${String(steps)} steps`,
     start: 'Start',
     zoom: 'Zoom',
     zoomValue: (percent: number) => `${String(percent)}%`,
@@ -193,7 +196,7 @@ export const messages = {
     visited: 'visited',
     issue: { error: 'error', warning: 'warning' },
     summary: {
-      agent: (agent: string, tools: number) => `${agent} · ${tools === 1 ? '1 tool' : `${String(tools)} tools`}`,
+      agent: (agent: string) => agent,
       confirm: (action: string) => `Before ${action}`,
       action: (action: string) => `Runs ${action}`,
       escalate: (queue: string) => `Queue: ${queue}`,

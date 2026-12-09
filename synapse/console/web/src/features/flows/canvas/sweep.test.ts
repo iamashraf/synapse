@@ -19,13 +19,14 @@ const segs = (path: string, id: string) => {
   return out;
 };
 
-/** Pairs of lines of different bundles that run side by side closer than `gap` px over more than 4 px, away from the cards they join. */
+/** Pairs of lines of different source steps that run side by side closer than `gap` px over more than 4 px, away from the cards they join. */
 export function tooClose(path: Map<string, string>, cards: Record<string, { x: number; y: number }>, gap: number): string[] {
   const all = [...path].flatMap(([id, p]) => segs(p, id));
   const found: string[] = [];
   all.forEach((s, i) => {
     for (const t of all.slice(i + 1)) {
-      if (s.id === t.id || s.h !== t.h || Math.abs(s.at - t.at) >= gap) continue;
+      // Lines from one step may share a channel (one port, one lane); lines of different steps keep apart.
+      if (s.id === t.id || s.id.split('>')[0] === t.id.split('>')[0] || s.h !== t.h || Math.abs(s.at - t.at) >= gap) continue;
       const run = Math.min(s.b, t.b) - Math.max(s.a, t.a);
       if (run <= 4) continue;
       // two lines that leave or enter the same card side share its port column: only a run of the span clear of every card counts
@@ -75,7 +76,7 @@ describe('a step with more outcomes than the server allows (13 and more) still l
     const s = sceneOf(graph, l.positions, fixtureCatalogue);
     expect(Object.values(l.positions).every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
     expect(s.routes.every((r) => !r.path.includes('NaN') && Number.isFinite(r.chip.x))).toBe(true);
-    expect(s.stubs.every((st) => Number.isFinite(st.box.w) && st.box.w >= 0 && !st.curve.includes('NaN'))).toBe(true);
+    expect(s.stubs.every((st) => Number.isFinite(st.box.w) && st.box.w >= 0 && st.curves.every((c) => !c.includes('NaN')))).toBe(true);
     const b = s.bounds;
     for (const st of s.stubs) expect(st.box.x >= b.x - 0.01 && st.box.x + st.box.w <= b.x + b.w + 0.01).toBe(true);
   });

@@ -58,6 +58,8 @@ export interface Bundle {
   readonly isReturn: boolean;
   /** Every event is in FALLBACK_EVENTS. */
   readonly fallback: boolean;
+  /** Into a shared exit (sharedExits): drawn as a badge on the source card, not as a line. */
+  readonly isExit: boolean;
 }
 
 export interface Attachment {
@@ -145,7 +147,26 @@ export function returnEdges(graph: FlowGraph): ReadonlySet<number> {
 
 const fallbacks: ReadonlySet<string> = new Set(FALLBACK_EVENTS);
 
+const EXIT_TYPES: ReadonlySet<string> = new Set(['escalate', 'end']);
+
+/**
+ * Escalate and end steps that two or more other steps reach and that lead nowhere: every step's way out of the call.
+ * They sit in a column of their own and each source carries a badge instead of a line across the canvas.
+ */
+export function sharedExits(graph: FlowGraph): ReadonlySet<string> {
+  const ids = new Set(graph.nodes.map((node) => node.id));
+  const sources = new Map<string, Set<string>>();
+  const leaves = new Set<string>();
+  for (const edge of graph.edges) {
+    if (!ids.has(edge.from) || !ids.has(edge.to)) continue;
+    leaves.add(edge.from);
+    if (edge.from !== edge.to) sources.set(edge.to, (sources.get(edge.to) ?? new Set()).add(edge.from));
+  }
+  return new Set(graph.nodes.filter((n) => EXIT_TYPES.has(n.type) && n.id !== graph.start && !leaves.has(n.id) && (sources.get(n.id)?.size ?? 0) >= 2).map((n) => n.id));
+}
+
 export function bundlesFrom(graph: FlowGraph, returns: ReadonlySet<number>): Bundle[] {
+  const exits = sharedExits(graph);
   const keys = edgeIds(graph);
   const found = new Map<string, { from: string; to: string; edgeIds: string[]; events: string[]; lines: (string | undefined)[]; returns: number }>();
   graph.edges.forEach((edge, index) => {
@@ -163,6 +184,7 @@ export function bundlesFrom(graph: FlowGraph, returns: ReadonlySet<number>): Bun
     id, from: b.from, to: b.to, edgeIds: b.edgeIds, events: b.events, lines: b.lines,
     isReturn: b.returns === b.edgeIds.length,
     fallback: b.events.every((event) => fallbacks.has(event)),
+    isExit: exits.has(b.to),
   }));
 }
 
@@ -203,7 +225,7 @@ export function summaryOf(node: FlowNode, catalogue: Catalogue | undefined): str
   if (node.type === 'agent') {
     const id = textValue(node['agent']);
     const label = catalogue?.agents.find((a) => a.id === id)?.label ?? id ?? stepTypeLabel(node.type);
-    return say.agent(label, toolsOf(node).length);
+    return say.agent(label);
   }
   if (node.type === 'confirm' && action) return say.confirm(action);
   if (node.type === 'action' && action) return say.action(action);
@@ -212,6 +234,26 @@ export function summaryOf(node: FlowNode, catalogue: Catalogue | undefined): str
   if (node.type === 'end') return say.end;
   return textOf(node, catalogue) ?? stepTypeLabel(node.type);
 }
+
+/** Names a step goes by on an event: its id and the agent, action, tool or queue it runs. */
+const namesOf = (node: FlowNode | undefined): string[] => (node ? [node.id, ...['agent', 'action', 'tool', 'queue'].flatMap((k) => textValue(node[k]) ?? [])] : []);
+
+/**
+ * The chip's text, or '' when every event only repeats where the line goes (handoff_lost_card into lost_card, confirm_request_freeze
+ * into the step that confirms request_freeze): the chip is then an icon and the names are its tooltip.
+ */
+export function chipLabel(bundle: Bundle, graph: FlowGraph): string {
+  const names = namesOf(graph.nodes.find((n) => n.id === bundle.to));
+  const implied = bundle.events.every((event) => names.some((name) => event === name || event.endsWith(`_${name}`)));
+  return implied ? '' : chipText(bundle.events);
+}
+
+/** An icon chip: the icon, plus the message icon when the line says something. Its box is CHIP_H tall. */
+export const ICON_CHIP = 24;
+export const SAYS_W = 16;
+const says = (bundle: Bundle) => bundle.lines.some((line) => line !== undefined);
+/** Width of a chip's box: an icon chip, or the text estimate; the message icon adds SAYS_W either way. */
+export const chipWidth = (bundle: Bundle, label: string): number => (label === '' ? ICON_CHIP : textWidth(label)) + (says(bundle) ? SAYS_W : 0);
 
 const cut = (text: string) => (text.length > 18 ? `${text.slice(0, 18)}…` : text);
 

@@ -104,7 +104,7 @@ def test_reasons_are_masked_and_extra_fields_never_leave(tmp_path):
     assert r.status_code == 200
     decision = r.json()["turns"][0]["decisions"][0]
     assert set(decision) == {"at", "action", "outcome", "reason", "rules", "step", "policy_sha256", "rule",
-                             "agent", "version", "sha256", "grant", "tier", "route_reason", "admitted_by"}
+                             "agent", "version", "sha256", "grant", "tier", "route_reason", "admitted_by", "turn"}
     assert "code wrong" in decision["reason"]
     for planted in (*PLANTED, "CARD-1", "f" * 32, "p-1", "hello", "lost card"):
         assert planted not in r.text, planted  # nor the caller's or agent's words: the transcript panel shows those

@@ -83,6 +83,7 @@ class Decision(BaseModel):
     tier: Name = None
     route_reason: Name = None  # the edge a hand-off took
     admitted_by: Name = None
+    turn: int | None = None  # the transcript line a coach or intervention row was on
 
 
 class ReviewFeedback(BaseModel):
@@ -265,6 +266,44 @@ def graph_nodes(rows, call_id: str) -> list[dict] | None:
     return out
 
 
+class SignalRow(BaseModel):
+    """One observer signal: a reading of a line, or (supervisor) what was decided on it, "none" included."""
+    seq: int
+    at: Stamp = None
+    name: Literal["guard", "sentiment", "quality", "supervisor"]
+    value: Name
+    turn: int
+    reason: Masked = ""
+    by: Literal["rules", "model"] | None = None
+    code: Name = None
+    sent: bool | None = None
+
+
+class InterventionRow(BaseModel):
+    """An intervention that landed. source supervisor: a person's coach note."""
+    kind: Literal["coach", "flag", "lock"]
+    code: Name = None
+    source: Literal["observer", "supervisor"]
+    turn: int | None = None
+    at: Stamp = None
+
+
+SIGNAL_MAX, INTERVENTION_MAX = 400, 100
+
+
+def story_rows(model: type[BaseModel], rows, cap: int, call_id: str) -> list[dict] | None:
+    """As graph_nodes: a row that does not validate is dropped (and logged by class). None: call-state sent no list."""
+    if not isinstance(rows, list):
+        return None
+    out = []
+    for r in rows[:cap]:
+        try:
+            out.append(model.model_validate(r, context={"call_id": call_id}).model_dump())
+        except (ValueError, TypeError) as e:
+            log.warning(json.dumps({"event": "story_row_skipped", "row": model.__name__, "error_type": type(e).__name__}))
+    return out
+
+
 class CallExplain(BaseModel):
     call_id: Id
     turns: list[ExplainTurn]
@@ -278,6 +317,8 @@ class CallExplain(BaseModel):
     gaps: list[Gap] = Field(default_factory=list, max_length=50)
     graph: list[GraphNode] | None = None  # the graph engine's node records, oldest first; None on the machine
     reviews: list[ReviewFeedback] = Field(default_factory=list, max_length=50)  # staff decisions with a reason or note
+    signals: list[SignalRow] | None = None  # every observer signal, oldest first; None: not read
+    interventions: list[InterventionRow] | None = None
 
 
 masking.check_models([CallExplain])  # at import: a free-text field nobody marked stops the gateway from starting
@@ -505,12 +546,15 @@ def assemble(call_id: str, src: dict) -> dict:
                       "timing": timings.get(seq) if seq is not None else None, "observed": per_turn[i],
                       "heard": heard[i], "cut": seq is not None and bool(answers[i].get("truncated")),
                       "quality": checks.get(seq) if seq is not None else None})
+    told = (found or {}).get("observers") or {}
     state = "unavailable" if found is None else "truncated" if found.get("truncated") is True else "ok"
     return CallExplain.model_validate({"call_id": call_id, "turns": turns, "decisions": state, "worker": worker["state"],
                                        "engine": worker["engine"], "memory": call.get("memory"), "cost": src["cost"],
                                        "observers": observers, "review": review, "gaps": story_gaps(call, rows, turns, observers),
                                        "graph": graph_nodes((found or {}).get("graph"), call_id),
-                                       "reviews": staff_reviews((found or {}).get("reviews"), call_id)},
+                                       "reviews": staff_reviews((found or {}).get("reviews"), call_id),
+                                       "signals": story_rows(SignalRow, told.get("signals"), SIGNAL_MAX, call_id),
+                                       "interventions": story_rows(InterventionRow, told.get("interventions"), INTERVENTION_MAX, call_id)},
                                       context={"call_id": call_id}).model_dump()
 
 

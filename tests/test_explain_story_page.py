@@ -2,6 +2,7 @@
 that landed (durable table) and the turn a coach or intervention audit row was on."""
 import pytest
 
+from synapse.console.explain_api import assemble
 from test_callstate_staff_wiring import H, peer_client
 from test_interventions import line, sig, world  # noqa: F401  (world is a fixture)
 
@@ -61,3 +62,31 @@ def test_a_supervisor_outcome_is_kept_with_who_decided_and_is_never_a_score_aler
 def test_the_supervisor_fields_are_closed_and_its_own(world, body):  # noqa: F811
     app, c, call, obs, _ = world
     assert obs.post(f"/calls/{call['call_id']}/signals", json={"turn": 1, **body}).status_code == 422
+
+
+def assembled(found):
+    call = {"state": "live", "transcript": [{"seq": 2, "who": "agent", "text": "Hello.", "at": "2026-12-08T10:00:05Z"}]}
+    return assemble("c" * 32, {"call": call, "decisions": found, "worker": {"state": "ok", "items": [], "engine": None},
+                               "cost": None})
+
+
+SIGNAL = {"seq": 7, "at": "2026-12-08T10:00:01Z", "name": "supervisor", "value": "coach", "turn": 1, "reason": "angry caller",
+          "by": "rules", "code": "calm_and_brief", "sent": False}
+
+
+def test_the_console_passes_signals_interventions_and_a_decisions_turn_and_drops_only_a_bad_row():
+    iv = {"kind": "coach", "code": "calm_and_brief", "source": "supervisor", "turn": None, "at": "2026-12-08T10:00:02Z"}
+    out = assembled({"items": [{"at": "2026-12-08T10:00:02Z", "action": "coach", "outcome": "refused", "turn": 1}],
+                     "observers": {"signals": [SIGNAL, {**SIGNAL, "name": "mystery"},
+                                               {**SIGNAL, "seq": 8, "reason": "card 4111 1111 1111 1111"}],
+                                   "interventions": [iv, {**iv, "kind": "end"}]}})
+    assert out["signals"][0] == SIGNAL and [s["seq"] for s in out["signals"]] == [7, 8]
+    assert "4111" not in out["signals"][1]["reason"]
+    assert out["interventions"] == [iv]
+    assert out["turns"][0]["decisions"][0]["turn"] == 1
+
+
+def test_without_call_states_read_the_story_rows_are_unknown_not_empty():
+    for found in (None, {"items": []}):
+        out = assembled(found)
+        assert out["signals"] is None and out["interventions"] is None

@@ -722,6 +722,20 @@
             ],
             "title": "Graph"
           },
+          "interventions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InterventionRow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interventions"
+          },
           "memory": {
             "anyOf": [
               {
@@ -763,6 +777,20 @@
             "maxItems": 50,
             "title": "Reviews",
             "type": "array"
+          },
+          "signals": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SignalRow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signals"
           },
           "turns": {
             "items": {
@@ -1707,6 +1735,17 @@
               }
             ],
             "title": "Tier"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
           },
           "version": {
             "anyOf": [
@@ -3232,6 +3271,67 @@
           "reason"
         ],
         "title": "HeartbeatOut",
+        "type": "object"
+      },
+      "InterventionRow": {
+        "description": "An intervention that landed. source supervisor: a person's coach note.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "kind": {
+            "enum": [
+              "coach",
+              "flag",
+              "lock"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "observer",
+              "supervisor"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
+          }
+        },
+        "required": [
+          "kind",
+          "source"
+        ],
+        "title": "InterventionRow",
         "type": "object"
       },
       "Invite": {
@@ -4961,6 +5061,101 @@
           "items"
         ],
         "title": "ShadowedLines",
+        "type": "object"
+      },
+      "SignalRow": {
+        "description": "One observer signal: a reading of a line, or (supervisor) what was decided on it, \"none\" included.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rules",
+                  "model"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "name": {
+            "enum": [
+              "guard",
+              "sentiment",
+              "quality",
+              "supervisor"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "sent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "seq",
+          "name",
+          "value",
+          "turn"
+        ],
+        "title": "SignalRow",
         "type": "object"
       },
       "Source": {

@@ -162,6 +162,21 @@ def test_deleting_the_head_file_is_caught(chain):
     assert verify(chain).error.code == "truncated"
 
 
+def test_a_live_reader_that_read_no_head_before_the_writer_made_it_is_not_told_truncated(chain, monkeypatch):
+    """The reader reads the head first. A writer that creates the dir after that read has rows past seq 0 by the time the log is read."""
+    import synapse.audit.verify as V
+    write_n(chain, 3)
+    real, reads = V.read_head, []
+    monkeypatch.setattr(V, "read_head", lambda d, real=real: (reads.append(1), None if len(reads) == 1 else real(d))[1])
+    assert verify_dir(chain.log_dir, chain.keys, tolerate_tail=True).ok and len(reads) == 2
+
+
+def test_a_live_reader_still_calls_a_head_that_stays_missing_truncated(chain):
+    write_n(chain, 3)
+    (chain.log_dir / "chain.head").unlink()
+    assert verify_dir(chain.log_dir, chain.keys, tolerate_tail=True).error.code == "truncated"
+
+
 def test_splicing_two_valid_chains_is_detected(tmp_path):
     b = make_chain(tmp_path, "b")
     a = make_chain(tmp_path, "a", key_from=b.keys.dir)

@@ -143,7 +143,7 @@ def head_error(log_dir: Path, last: Last | None, h=...) -> str | None:
     return None if (h["seq"], h["mac"]) == (last.seq, last.mac) or h["seq"] < last.seq else "truncated"
 
 
-def verify_dir(log_dir: Path, keys: KeyRing, tolerate_tail: bool = False) -> VerifyReport:
+def verify_dir(log_dir: Path, keys: KeyRing, tolerate_tail: bool = False, _again: bool = False) -> VerifyReport:
     log_dir = Path(log_dir)
     rep = VerifyReport(ok=True, broken_files=sorted(p.name for p in log_dir.glob("audit-*.jsonl.broken")))
     last = None
@@ -158,6 +158,10 @@ def verify_dir(log_dir: Path, keys: KeyRing, tolerate_tail: bool = False) -> Ver
             return rep
     # a new dir: Chain writes row 0 before chain.head, so a live reader may see seq 0 without a head. Only the reader tolerates it, only at seq 0.
     new_dir = tolerate_tail and head is None and last is not None and last.seq == 0
+    # No head when read but rows past seq 0 now: the writer was mid-creation at the read. It writes the head before row 1, so a
+    # second pass sees it; a head that is still missing was removed.
+    if tolerate_tail and head is None and last is not None and last.seq > 0 and not _again:
+        return verify_dir(log_dir, keys, tolerate_tail, _again=True)
     if not new_dir and (code := head_error(log_dir, last, head)):
         rep.ok, rep.error = False, ChainError(HEAD, 0, last.seq if last else -1, code)
     return rep

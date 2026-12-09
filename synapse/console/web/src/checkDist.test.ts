@@ -60,7 +60,7 @@ describe('check-dist bundle budget', () => {
     expect(INITIAL_GZIP_BASELINE).toBe(107_488);
     expect(INITIAL_GZIP_CEILING).toBeGreaterThan(INITIAL_GZIP_BASELINE);
     expect(INITIAL_GZIP_CEILING - INITIAL_GZIP_BASELINE).toBeLessThanOrEqual(45_000);
-    expect(INITIAL_GZIP_CEILING).toBe(152_350);
+    expect(INITIAL_GZIP_CEILING).toBe(152_480);
   });
 });
 

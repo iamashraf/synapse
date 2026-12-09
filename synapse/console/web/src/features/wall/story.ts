@@ -1,6 +1,7 @@
 /** The call story, built only from recorded events: one step per agent reply, then "ended" and "review" once the call is over. */
 import type { CallDetail } from '@/api';
-import { agentLabel, formatClock, formatVersion, timeMs, type IconName, type Tone } from '@/ui';
+import { formatClock, formatVersion, timeMs, type IconName, type Tone } from '@/ui';
+import { agentName, brief, plain } from './words';
 import { explainMessages } from './explainMessages';
 import type { CallExplain, Decision, ExplainTurn, Intervention, PostCallReview, Signal } from './explainQueries';
 import { endedReasonText } from './messages';
@@ -70,18 +71,7 @@ export interface Story {
   readonly review: PostCallReview | null;
 }
 
-/** snake_case codes in plain words, as the explain panel does. */
-export const plain = (code: string): string => {
-  const text = code.replace(/[_-]/g, ' ').trim();
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
-export const agentName = (id: string) => plain(agentLabel(id));
-/** A watcher's reason cut to its first sentence and at most 12 words: the step's finding keeps the whole reason. */
-export const brief = (reason: string): string => {
-  const first = reason.trim().split(/(?<=[.!?])\s/)[0] ?? '';
-  const words = first.split(/\s+/).filter(Boolean);
-  return words.length > 12 ? `${words.slice(0, 12).join(' ').replace(/[,;:.]$/, '')}…` : first;
-};
+export { agentName, brief, plain } from './words';
 const unique = (values: readonly string[]) => [...new Set(values)];
 const clock = (at: string | null | undefined): Row[] => (at == null || timeMs(at) === null ? [] : [[m.evidence.at, formatClock(at)]]);
 

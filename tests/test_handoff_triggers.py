@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from flow_registry_fixtures import v002_flows
-from synapse.flow import lines, machine
+from synapse.flow import lines, machine, store
 from synapse.flow.loader import load_file
 from synapse.flow.validate import validate
 from synapse.guard import floor
@@ -17,17 +17,18 @@ from seeded import CATALOGUE
 
 FLOWS = Path("flows")
 LINES = ["main_line", "lost_card_line", "product_line", "chat_to_call_line", "account_line", "general_line",
-         "replace_card_line", "person_line", "dispute_line"]
+         "replace_card_line", "person_line", "dispute_line", "reviewed_order_line"]
 
 
-def latest(flow):
-    return sorted((FLOWS / flow).glob("v*.yaml"))[-1]
+def active(flow):
+    """The version the registry publishes, which is what a line runs: not the newest file on disk."""
+    return store.active_docs(FLOWS)(flow)
 
 
 
 @pytest.mark.parametrize("flow", LINES)
 def test_every_line_can_hand_a_caller_to_a_person(flow):
-    d = load_file(latest(flow))[0]
+    d = active(flow)
     assert validate(d, CATALOGUE).issues == ()
     agents = {k: s for k, s in d.steps.items() if s.type == "agent"}
     for k, s in agents.items():

@@ -347,7 +347,6 @@ def test_forget_erases_the_customers_checkpoints_and_a_live_call_goes_on(env, tm
 
 def test_an_agent_steps_rows_and_spans_carry_the_prompt_pin_and_the_reported_model(env, monkeypatch):
     from synapse.callstate import app as app_mod
-    from synapse.prompts.registry import prompt_pin
     spans = []
     monkeypatch.setattr(app_mod, "emit_span", lambda name, attrs, call_id="": spans.append((name, attrs)))
     boot, _, _ = env
@@ -357,7 +356,8 @@ def test_an_agent_steps_rows_and_spans_carry_the_prompt_pin_and_the_reported_mod
     assert c.post(url(call, "/handoff"), json={"to": "lost_card"}, headers=h).status_code == 200
     assert c.post(url(call, "/joined?flow=true"), json={"agent": "lost_card"}, headers=h).status_code == 200
     row = next(r for r in deltas(call["call_id"]) if r["node"] == "front__wait" and r["status"] == "done")
-    pin = prompt_pin("front_door")
+    held = part(c, call)["studio"]["agents"]["front_door"]  # front_door is a seed definition: pinned on the call, not in the registry
+    pin = {"prompt_id": "front_door", "prompt_version": held["version"], "prompt_sha256": held["sha256"], "system_sha256": held["system_sha256"]}
     assert row["agent"] == "front_door" and row["model"] == "claude-haiku-5-5"
     assert row["prompt"] == {k: pin[k] for k in ("prompt_id", "prompt_version", "prompt_sha256", "system_sha256")}
     assert row["by"] == {"kind": "assistant"} and row["event"] == "handoff_lost_card"

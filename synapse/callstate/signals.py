@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from synapse.interventions import COACH_NOTES
 from synapse.versioned import iso_z
 
 from .ctx import Ctx
@@ -14,20 +15,26 @@ from .scores import Score
 from .transcript import mask, tool_results
 
 VALUES = {"sentiment": ("calm", "frustrated", "angry", "distressed"), "quality": ("ok", "weak"),
-          "guard": ("none", "low", "medium", "high", "error")}
+          "guard": ("none", "low", "medium", "high", "error"),
+          "supervisor": ("none", "coach", "flag", "lock", "error")}  # what was decided on the line: history only
 
 
 class SignalBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     turn: int = Field(ge=0)
-    name: Literal["sentiment", "quality", "guard"]
+    name: Literal["sentiment", "quality", "guard", "supervisor"]
     value: str
     reason: str = Field("", max_length=200)
+    by: Literal["rules", "model"] | None = None  # by, code and sent are the supervisor row's alone
+    code: Literal[tuple(COACH_NOTES)] | None = None  # type: ignore[valid-type]
+    sent: bool | None = None  # the proposal went to call-state
 
     @model_validator(mode="after")
     def _enum(self):
         if self.value not in VALUES[self.name]:
             raise ValueError("value")
+        if self.name != "supervisor" and (self.by, self.code, self.sent) != (None, None, None):
+            raise ValueError("supervisor fields")
         return self
 
 
@@ -47,10 +54,12 @@ def router(ctx: Ctx) -> APIRouter:
         # what the reply was judged against, from call-state's own line, never from the observer: kept with the check
         tools = {"tools": next((tool_results(l, secrets) for l in call.get("transcript") or [] if l.get("seq") == body.turn), [])} \
             if body.name == "quality" else {}
+        extra = body.model_dump(include={"by", "code", "sent"}, exclude_none=True)
         [seq] = ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.signal",
-                               "data": {"name": body.name, "value": body.value, "turn": body.turn, "reason": reason, **tools}}])
+                               "data": {"name": body.name, "value": body.value, "turn": body.turn, "reason": reason, **tools, **extra}}])
         # the Langfuse score targets call-state's own record of the call, never an id the observer sends
-        ctx.scores.put(Score(call_id, body.turn, body.name, body.value, call.get("trace_id"), reason))
+        if body.name != "supervisor":  # not a reading of the line: no score (its proposal is scored by the observer)
+            ctx.scores.put(Score(call_id, body.turn, body.name, body.value, call.get("trace_id"), reason))
         if ctx.on_signal:
             ctx.on_signal(call_id, body.name, body.value)
         return {"seq": seq}

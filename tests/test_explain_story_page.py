@@ -1,5 +1,7 @@
 """What the call story page reads from call-state's explain: every observer signal with its history, the interventions
 that landed (durable table) and the turn a coach or intervention audit row was on."""
+import pytest
+
 from test_callstate_staff_wiring import H, peer_client
 from test_interventions import line, sig, world  # noqa: F401  (world is a fixture)
 
@@ -31,3 +33,31 @@ def test_explain_reads_every_signal_the_interventions_and_a_refusals_turn(world)
     assert iv["at"].endswith("Z")
     assert [(d["action"], d["outcome"], d["turn"]) for d in got["items"] if d["action"] in ("coach", "intervention")] == [
         ("coach", "allowed", 1), ("intervention", "refused", 1)]
+
+
+def test_a_supervisor_outcome_is_kept_with_who_decided_and_is_never_a_score_alert_or_evidence(world):  # noqa: F811
+    app, c, call, obs, _ = world
+    cid = call["call_id"]
+    line(c, call, 1)
+    scored = []
+    app.state.ctx.scores.put = scored.append  # the Langfuse sink
+    post = lambda **kw: obs.post(f"/calls/{cid}/signals", json={"turn": 1, "name": "supervisor", **kw})
+    r = post(value="coach", by="rules", code="calm_and_brief", sent=False, reason="angry caller")
+    assert r.status_code == 200, r.text
+    assert post(value="none", by="model", reason="one odd line, pin 4821").status_code == 200
+    first, second = explain(app, cid)["observers"]["signals"]
+    assert {k: first[k] for k in ("value", "by", "code", "sent", "reason")} == {
+        "value": "coach", "by": "rules", "code": "calm_and_brief", "sent": False, "reason": "angry caller"}
+    assert "4821" not in second["reason"] and "code" not in second and "sent" not in second
+    assert scored == []
+    body = {"kind": "coach", "turn": 1, "code": "calm_and_brief", "evidence": [r.json()["seq"]]}
+    assert obs.post(f"/calls/{cid}/interventions", json=body).status_code == 409
+
+
+@pytest.mark.parametrize("body", [
+    {"name": "supervisor", "value": "end"}, {"name": "supervisor", "value": "coach", "code": "be_rude"},
+    {"name": "supervisor", "value": "none", "by": "staff"}, {"name": "sentiment", "value": "calm", "by": "rules"},
+    {"name": "guard", "value": "none", "sent": True}])
+def test_the_supervisor_fields_are_closed_and_its_own(world, body):  # noqa: F811
+    app, c, call, obs, _ = world
+    assert obs.post(f"/calls/{call['call_id']}/signals", json={"turn": 1, **body}).status_code == 422

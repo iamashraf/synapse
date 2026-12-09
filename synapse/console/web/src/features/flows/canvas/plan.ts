@@ -34,8 +34,8 @@ export interface StubSpot {
   readonly text: string;
 }
 
-/** Width of the counted chip: the return icon, a gap and the count. */
-export const countWidth = (count: number): number => textWidth(String(count)) + 16;
+/** Width of the counted chip: the return icon (12), a gap (4), the count and the padding, rounded up (measured in the browser). */
+export const countWidth = (count: number): number => textWidth(String(count)) + 24;
 
 /**
  * Where the ways back sit. An AI step's attachments fill the space under it, so above it all its ways back share one counted

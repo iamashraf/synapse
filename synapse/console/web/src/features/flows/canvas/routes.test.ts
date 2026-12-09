@@ -4,13 +4,13 @@ import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
 import { lostCardV4, lostCardV5 } from '@/api/fixtures/lostCardLine';
 import { mainLineV5 } from '@/api/fixtures/realFlows';
 import { allRealFlows } from '@/api/fixtures/allRealFlows';
-import { NODE_H, layoutFlow, NODE_W, type Positions } from './model';
+import { ATTACH_BELOW, NODE_H, layoutFlow, NODE_W, type Positions } from './model';
 import { chipText, sceneOf, type Box, type Scene } from './routes';
 
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** An attachment's column: from its step's card bottom (the band its dashed line crosses) through the circle and the 44 px label, to 157 px. */
-const rowBox = (a: Scene['attachments'][number], positions: Positions): Box => ({ x: a.cx - 22, y: (positions[a.step]?.y ?? 0) + NODE_H, w: 44, h: 157 - NODE_H });
+/** An attachment's column: from its step's card bottom (the band its dashed line crosses) through the circle and the 44 px label, ATTACH_BELOW deep. */
+const rowBox = (a: Scene['attachments'][number], positions: Positions): Box => ({ x: a.cx - 22, y: (positions[a.step]?.y ?? 0) + NODE_H, w: 44, h: ATTACH_BELOW });
 
 /** Every card, chip, stub and attachment (circle and label) as a named box. */
 function boxesOf(scene: Scene, positions: Positions): [string, Box][] {

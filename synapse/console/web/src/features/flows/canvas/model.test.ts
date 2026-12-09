@@ -94,7 +94,7 @@ describe('autoLayout', () => {
   });
 
   it('takes the card height from NODE_H, not from the CSS', () => {
-    expect(NODE_H).toBe(60);
+    expect(NODE_H).toBe(64);
     expect(/\.flows-canvas-node \{[^}]*\bheight:/.exec(canvasCss)).toBeNull();
   });
 

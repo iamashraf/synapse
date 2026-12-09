@@ -48,15 +48,15 @@
 .flows-canvas-title { font-size: var(--fs-sm); line-height: var(--lh-xs); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flows-canvas-sub { font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 /* Exit badges sit over the card's right side (EXIT_* in constants.ts): its text keeps clear of one column (2 badges) or two. */
-.flows-canvas-node.has-exits-1 { padding-right: calc(2rem * var(--canvas-u, 1)); }
-.flows-canvas-node.has-exits-2 { padding-right: calc(3.625rem * var(--canvas-u, 1)); }
+.flows-canvas-node.has-exits-1 { padding-right: calc(2.125rem * var(--canvas-u, 1)); }
+.flows-canvas-node.has-exits-2 { padding-right: calc(3.875rem * var(--canvas-u, 1)); }
 .flows-canvas-exits { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; }
 .flows-canvas-exit {
   --bg: var(--unverified-bg); --fg: var(--unverified);
   position: absolute; box-sizing: border-box; display: grid; place-items: center; padding: 0; margin: 0; font: inherit; cursor: pointer; pointer-events: all;
   border-radius: var(--r-pill); border: var(--bw) solid color-mix(in srgb, var(--fg) 50%, transparent); background: var(--bg); color: var(--fg);
 }
-/* A 24 px pointer target around the 22 px circle (WCAG 2.5.8), clear of the next badge 2 px away. */
+/* The pointer target reaches 1 px past the circle, to the next badge 2 px away, and no further. */
 .flows-canvas-exit::before { content: ""; position: absolute; inset: calc(-.0625rem * var(--canvas-u, 1)); border-radius: var(--r-pill); }
 .flows-canvas-exit .ic { width: var(--icon-sm); height: var(--icon-sm); }
 .flows-canvas-exit:hover, .flows-canvas-exit.is-on { border-color: var(--accent); }
@@ -153,6 +153,9 @@
 .flows-canvas-stub.is-count { display: inline-flex; justify-content: center; }
 .flows-canvas-edge-label { justify-content: center; }
 .flows-canvas-edge-label.is-icon { padding: 0; }
+/* ui/Tooltip.css pads a text trigger to 44 px on touch screens; a chip's box is placed by the layout, so it keeps its own size. */
+.flows-canvas span[data-tip] { margin: 0; padding: 0 var(--s-2); }
+.flows-canvas span[data-tip].is-icon { padding: 0; }
 .flows-canvas-edge-label:focus-visible, .flows-canvas-stub:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .flows-canvas-stub .ic { vertical-align: middle; margin-right: var(--s-1); }
 .flows-canvas-stub b { font-weight: var(--fw-semibold); color: var(--text); }

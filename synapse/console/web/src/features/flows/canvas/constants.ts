@@ -1,7 +1,7 @@
 /** Sizes and spacings shared by the layout, the routing plan and the canvas. No logic. */
 export const NODE_W = 176;
-/** The card height; FlowCanvas.css sets the same. An AI step's attachments hang below it. */
-export const NODE_H = 60;
+/** The card height; FlowCanvas.css sets the same. An AI step's attachments hang below it. 64: two 24 px exit badges stack under the top tags. */
+export const NODE_H = 64;
 /** One layer step where a new step is placed by hand (nextSlot). */
 export const COLUMN_GAP = 320;
 /** A long chain wraps after this many layers, so it never becomes one unreadable row. */
@@ -24,8 +24,8 @@ export const STUB_H = 24;
 export const STUB_SLOT = 30;
 /** The counted return chip sits this far above its card, clear of the Start tag (which pokes 8 px above the card). */
 export const COUNT_GAP = 8;
-/** Exit badges: 22 px circles inside the card's right side, 2 per column, 2 px apart, 6 px in from the right edge and 4 from the bottom. */
-export const EXIT_D = 22;
+/** Exit badges: 24 px circles (a WCAG 2.5.8 target at 100 percent) inside the card's right side, 2 per column, 2 px apart, 6 px in from the right edge and 4 from the bottom. */
+export const EXIT_D = 24;
 export const EXIT_GAP = 2;
 export const EXIT_INSET = 6;
 /** The note under a shared exit card: its top gap and height. */

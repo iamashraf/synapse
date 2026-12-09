@@ -196,7 +196,7 @@ describe('editor state', () => {
       const at = s.layout[id];
       for (const node of lostCardV5.nodes) {
         const p = shown[node.id];
-        expect(at && p && Math.abs(at.x - p.x) < 176 && Math.abs(at.y - p.y) < 60, `${id} on ${node.id}`).toBe(false);
+        expect(at && p && Math.abs(at.x - p.x) < 176 && Math.abs(at.y - p.y) < 64, `${id} on ${node.id}`).toBe(false);
       }
     }
   });

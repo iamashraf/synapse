@@ -97,7 +97,7 @@ podman run -d --rm --name synapse-pgtest-$USER -p 127.0.0.1:55432:5432 --user 70
   -c config_file=/etc/synapse/postgresql.conf -c fsync=off -c full_page_writes=off
 ```
 
-`fsync=off` is for the test server only. Each test creates and drops a schema, and with `fsync` on a loaded machine the checkpoints run for minutes. A statement then passes the 15 s client deadline, the store reconnects and tests fail with 503. The suite runs clean on it: about 23,600 tests on Postgres, apart from the Podman-only `test_callstate_pg_live.py`.
+`fsync=off` is for the test server only. Each test creates and drops a schema, and with `fsync` on a loaded machine the checkpoints run for minutes. A statement then passes the 15 s client deadline, the store reconnects and tests fail with 503. The whole suite passes on it (about 23,600 tests with `STORE_BACKENDS=postgres`).
 
 Set the keys and the backend, then run:
 

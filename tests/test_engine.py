@@ -410,3 +410,10 @@ def test_once_call_state_refuses_its_writes_no_model_is_called(mem):
     assert cs.forbidden and first in (1, 2)  # the first 403 can land before the other observer starts
     assert asyncio.run(eng.handle(job(turn=2))) == {"guard": "error", "sentiment": "error"} and len(sdk.calls) == first
     assert asyncio.run(eng.review("c1")) == "error"
+
+
+def test_the_reviewer_span_joins_the_calls_trace(mem):
+    eng, _, _, exporter = build(mem, RoutedSDK(ReviewOut=REVIEW), prompts={**PROMPTS, "reviewer": "p"}, review=LINES)
+    assert asyncio.run(eng.review("c1", {"traceparent": f"00-{'a' * 32}-{'b' * 16}-01"})) == "ok"
+    [s] = spans(exporter, "observer.reviewer")
+    assert f"{s.context.trace_id:032x}" == "a" * 32 and s.attributes["langfuse.session.id"] == "c1"

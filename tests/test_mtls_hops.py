@@ -153,12 +153,12 @@ def test_langfuse_stores_are_tls_only():
     assert s["langfuse-clickhouse"]["environment"]["CLICKHOUSE_DB"] == ""
 
 
-def test_langfuse_otlp_listener_requires_a_client_certificate_for_the_four_callers():
+def test_langfuse_otlp_listener_requires_a_client_certificate_for_the_five_callers():
     s = merged()
     cmd = s["langfuse-tls"]["command"]
-    assert cmd[cmd.index("--listen-mtls") + 1].endswith(":agent,callstate,memory,knowledge")
+    assert cmd[cmd.index("--listen-mtls") + 1].endswith(":agent,callstate,memory,knowledge,observer")
     assert s["langfuse-tls"]["network_mode"] == "service:langfuse-web"
-    for name in ("agent", "callstate", "memory"):
+    for name in ("agent", "callstate", "memory", "observer"):
         assert s[name]["environment"]["LANGFUSE_HOST"] == "https://langfuse-web:3443" and s[name]["environment"]["TLS_CLIENT_DIR"]
     assert s["langfuse-web"]["environment"]["HOSTNAME"] == "127.0.0.1"
 

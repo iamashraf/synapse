@@ -264,3 +264,47 @@ def test_the_observer_starts_with_the_stack_and_keeps_its_spend_on_a_volume():
     env = svc["environment"]
     assert env["OBSERVER_SPEND_FILE"].startswith("/var/lib/observer/") and "OBSERVER_INTERVENTIONS" not in env
     assert any(v.startswith("observer-state:/var/lib/observer") for v in svc["volumes"])
+
+
+TRACE = "c" * 32
+
+
+def test_a_feed_line_carries_its_calls_trace_so_observer_spans_join_it():
+    from opentelemetry import trace as ot
+    from opentelemetry.propagate import extract
+    line = {**LINE, "trace_id": TRACE}
+    [j] = jobs_from_events([line])
+    ctx = ot.get_current_span(extract(j.carrier)).get_span_context()
+    assert f"{ctx.trace_id:032x}" == TRACE and ctx.span_id
+    for bad in (None, "", "0" * 32, "x" * 32, "c" * 31):
+        assert jobs_from_events([{**LINE, "trace_id": bad}])[0].carrier == {}
+
+
+def test_the_reviewer_gets_the_ended_calls_trace(tmp_path):
+    eng, _, _ = build(tmp_path, AsyncFakeSDK([]))
+    seen = []
+
+    async def review(call_id, carrier=None):
+        seen.append((call_id, (carrier or {}).get("traceparent", "")))
+        return "ok"
+    eng.review = review
+    run_poll(eng, [{**ENDED, "trace_id": TRACE}])
+    assert [(c, tp.split("-")[1]) for c, tp in seen] == [(CID, TRACE)]
+
+
+def test_the_observer_sends_its_spans_to_langfuse_like_the_other_traced_services():
+    base = yaml.safe_load(open("deploy/compose.yaml"))["services"]
+    obs, cs = base["observer"], base["callstate"]
+    for k in ("LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY_FILE"):
+        assert obs["environment"][k] == cs["environment"][k]
+    assert "langfuse_secret_key" in obs["secrets"]
+    mtls = yaml.safe_load(open("deploy/compose.mtls.yaml"))["services"]
+    assert mtls["observer"]["environment"]["LANGFUSE_HOST"] == mtls["agent"]["environment"]["LANGFUSE_HOST"]
+    allow = mtls["langfuse-tls"]["command"][-1].rsplit(":", 1)[1].split(",")
+    assert "observer" in allow
+
+
+def test_the_demo_stack_turns_on_coach_and_flag_for_both_sides_never_lock():
+    demo = yaml.safe_load(open("deploy/compose.demo.yaml"))["services"]
+    for s in ("callstate", "observer"):
+        assert demo[s]["environment"]["OBSERVER_INTERVENTIONS"] == "${OBSERVER_INTERVENTIONS:-coach,flag}"

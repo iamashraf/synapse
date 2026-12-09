@@ -210,10 +210,10 @@ class Engine:
             self._score(job, name, value, trace_id, obs_id, reason)
         return status_of(obs)
 
-    async def review(self, call_id: str) -> str:
+    async def review(self, call_id: str, carrier: dict[str, str] | None = None) -> str:
         """The post-call review of an ended call: masked transcript and decision codes in, the review out to call-state
         (which masks it again and forwards the score to Langfuse). Its cost is booked under role "reviewer". Never raises."""
-        job = TurnJob(call_id, 0, "", "", "", [], "", True, {})
+        job = TurnJob(call_id, 0, "", "", "", [], "", True, carrier or {})
         try:
             if getattr(self.cs, "forbidden", False):
                 return "error"
@@ -227,7 +227,7 @@ class Engine:
                 await self.cs.post_review(call_id, {"status": status})
                 return status
             model = self._m("reviewer")
-            obs, trace_id, obs_id = await self._observe(call_id, {}, "reviewer", model, run_review(
+            obs, trace_id, obs_id = await self._observe(call_id, job.carrier, "reviewer", model, run_review(
                 model, inp["lines"], inp.get("decisions") or [], self._timeout("reviewer", REVIEW_TIMEOUT_S)))
             r: ReviewOut | None = obs.output
             status = status_of(obs)

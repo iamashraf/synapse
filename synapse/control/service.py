@@ -7,6 +7,7 @@ Call-state masks every line on write (it holds the per-call cue state), so /staf
 import asyncio
 import logging
 import os
+import re
 from collections import Counter, deque
 from collections.abc import Awaitable, Callable
 
@@ -18,6 +19,7 @@ from synapse.control.spend import SPEND_CAP, DaySpend
 from synapse.tls.clients import async_transport
 
 log = logging.getLogger("synapse.control.service")
+_TRACE_ID = re.compile(r"[0-9a-f]{32}")
 QUEUE_MAX = int(os.environ.get("OBSERVER_QUEUE_MAX", "100"))
 LINE_OBSERVERS = ("guard", "sentiment", "quality")
 DRAIN_WAIT_S = 30.0
@@ -136,22 +138,31 @@ class ObserverService:
                 continue
             self.lanes[n].submit(job)
 
-    def submit_end(self, call_id: str) -> None:
-        self.reviewer.submit(call_id)
+    def submit_end(self, call_id: str, carrier: dict[str, str] | None = None) -> None:
+        self.reviewer.submit(TurnJob(call_id, 0, "", "", "", [], "", True, carrier or {}))
 
-    async def _end(self, call_id: str) -> str:
+    async def _end(self, job: TurnJob) -> str:
         """After the hang-up: wait (bounded) for the line observers to finish the call, review it, then log its cost once."""
-        waited = 0.0
+        call_id, waited = job.call_id, 0.0
         while any(lane.pending.get(call_id) for lane in self.lanes.values()) and waited < self.drain_wait_s:
             await asyncio.sleep(0.2)
             waited += 0.2
-        status = await self.engine.review(call_id)
+        status = await self.engine.review(call_id, job.carrier)
         self.engine.end_call(call_id)
         return status
 
     async def run(self, stop: asyncio.Event) -> None:
         tasks = [lane.run(stop) for lane in (*self.lanes.values(), self.reviewer)]
         await asyncio.gather(*tasks, *([self.coverage.run(stop)] if self.coverage is not None else []))
+
+
+def carrier_of(event: dict) -> dict[str, str]:
+    """A parent under the call's own trace (the feed has its trace id, not its span id: a random one stands in, as
+    synapse.tracing does for a call's stored trace), so observer spans land in the call's trace. No valid id: {}."""
+    t = event.get("trace_id")
+    if not (isinstance(t, str) and _TRACE_ID.fullmatch(t) and int(t, 16)):
+        return {}
+    return {"traceparent": f"00-{t}-{int.from_bytes(os.urandom(8), 'big') or 1:016x}-01"}
 
 
 def jobs_from_events(items: list[dict]) -> list[TurnJob]:
@@ -165,7 +176,7 @@ def jobs_from_events(items: list[dict]) -> list[TurnJob]:
             continue
         caller = d["who"] == "caller"
         out.append(TurnJob(call_id=e["id"], turn=d.get("seq", 0), caller_text=d["text"] if caller else "", agent="",
-                           agent_text="" if caller else d["text"], untrusted=[], summary="", final=not caller, carrier={}))
+                           agent_text="" if caller else d["text"], untrusted=[], summary="", final=not caller, carrier=carrier_of(e)))
     return out
 
 
@@ -184,7 +195,7 @@ async def poll(svc: ObserverService, http: httpx.AsyncClient, stop: asyncio.Even
                 for j in jobs_from_events([e]):
                     svc.submit(j)
                 if e.get("kind") == "call.ended":
-                    svc.submit_end(e["id"])
+                    svc.submit_end(e["id"], carrier_of(e))
         except Exception as e:
             log.warning("feed poll failed: %s", type(e).__name__)
         await asyncio.sleep(every)

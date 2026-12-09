@@ -140,7 +140,7 @@ name = "livekit-server"
 context = "~/github_space/livekit-quic"
 remote = "https://github.com/iamashraf/livekit-quic"
 branch = "quic-moq"
-commit = "dbbf7b43eec69b675711a355cd591813791cb5cd"
+commit = "7026763b228e7607bc5077897a20eb8da6d2e6c8"
 source = "iamashraf/livekit-quic, branch quic-moq (override the checkout with LIVEKIT_SRC), with deploy/livekit-quic.patch applied to a temporary copy by scripts/build_images.sh (webtransport.bind_addresses), plus the sibling moqtransport (its go.mod replace target, passed as a build context via deploy/livekit.Dockerfile); Go modules from proxy.golang.org, verified by its go.sum"
 approved = true
 

@@ -106,6 +106,8 @@ services:
       <<: *usage-env
       SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate (worker-side tier checks and the spoken line)
       ESCALATION_HUMANS: "1"  # the request_human tool and the directive pump
+      SYNAPSE_DEMO_SEED: "1"  # with DEMO_FAULT_FLOWS: the stage switch below can fire at all
+      DEMO_FAULT_FLOWS: ${DEMO_FAULT_FLOWS:-}  # flows whose calls hand to a person at the first model request (workers/base.py demo_fault); empty is off
       SYNAPSE_CHAT_VERIFY: "1"  # same switch as callstate: without it the worker has no chat gate and a chat caller gets the voice verify wording (workers/chat_verify.py:25)
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file; missing or older than 2 minutes: no tools
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the console; empty offers no connector tool

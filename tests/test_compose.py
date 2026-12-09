@@ -239,7 +239,7 @@ def test_console_is_published_on_exactly_loopback_8900_and_only_on_the_callstate
 def test_demo_flag_lives_in_compose_demo_yaml_only():
     assert "SYNAPSE_DEMO_SEED" not in (ROOT / "deploy" / "compose.yaml").read_text()
     demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
-    assert {n for n, s in demo.items() if "SYNAPSE_DEMO_SEED" in s.get("environment", {})} == {"console", "callstate"}
+    assert {n for n, s in demo.items() if "SYNAPSE_DEMO_SEED" in s.get("environment", {})} == {"console", "callstate", "agent"}
     assert all(s["environment"]["SYNAPSE_DEMO_SEED"] == "1" for s in demo.values() if "SYNAPSE_DEMO_SEED" in s.get("environment", {}))
 
 

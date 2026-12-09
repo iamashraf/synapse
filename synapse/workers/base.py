@@ -183,6 +183,19 @@ def repeated_tool(items, limit: int = REPEAT_LIMIT) -> str | None:
     return calls[0].name
 
 
+def demo_fault(deps) -> bool:
+    """Stage switch for "the assistant fails and a person picks up", off by default: true once per call when SYNAPSE_DEMO_SEED=1
+    and the call's flow is named in DEMO_FAULT_FLOWS (comma list). The caller is then handed to a person as a failed model is."""
+    flows = os.environ.get("DEMO_FAULT_FLOWS", "")
+    view = getattr(getattr(deps, "engine", None), "view", None)
+    if not flows or os.environ.get("SYNAPSE_DEMO_SEED") != "1" or view is None or getattr(deps, "demo_faulted", False):
+        return False
+    if view.flow not in flows.split(","):
+        return False
+    deps.demo_faulted = True
+    return True
+
+
 PAD_POLL, PAD_WATCH = 2.0, 300.0  # seconds between reads of the tier while the pad is open, and the most it is watched
 
 
@@ -465,6 +478,11 @@ class SynapseAgent(Agent):
             deps.repeat_handed = True  # once a call: with nobody to take it the model goes on as before
             log.warning("call %s: one tool called %d times in a row with the same arguments", deps.call_id, REPEAT_LIMIT)
             audit_rows(deps.call_id, self.label, [("turn.loop", "error", "repeat_limit")])
+            if await hand_to_person(deps, self.session, "cannot_help", trigger="ai_flag"):
+                return
+        if demo_fault(deps):
+            log.warning("call %s: demo fault injected: the model is not asked", deps.call_id)
+            audit_rows(deps.call_id, self.label, [("turn.model", "error", "model_failed")])
             if await hand_to_person(deps, self.session, "cannot_help", trigger="ai_flag"):
                 return
         failures: LlmFailures = deps.failures

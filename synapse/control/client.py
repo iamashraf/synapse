@@ -68,9 +68,11 @@ class CallStateControl:
     async def post_verdict(self, call_id: str, turn: int, verdict: str, risk: str, reason: str) -> bool:
         return await self._post(call_id, f"turns/{turn}/verdict", {"verdict": verdict, "risk": risk, "reason": reason[:200]})
 
-    async def post_signal(self, call_id: str, turn: int, name: str, value: str, reason: str) -> int | None:
+    async def post_signal(self, call_id: str, turn: int, name: str, value: str, reason: str, *, by: str | None = None,
+                          code: str | None = None, sent: bool | None = None) -> int | None:
         """The signal's event seq (what an intervention cites as evidence), or None when it did not land."""
-        r = await self._request("POST", call_id, "signals", {"turn": turn, "name": name, "value": value[:40], "reason": reason[:200]})
+        extra = {k: v for k, v in (("by", by), ("code", code), ("sent", sent)) if v is not None}
+        r = await self._request("POST", call_id, "signals", {"turn": turn, "name": name, "value": value[:40], "reason": reason[:200], **extra})
         try:
             seq = r.json()["seq"] if r is not None else None
         except (ValueError, KeyError, TypeError):

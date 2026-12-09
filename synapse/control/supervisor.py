@@ -6,6 +6,7 @@ request for a person."""
 from dataclasses import dataclass, field
 
 from synapse.control.observers import ObserverModel, SupervisorOut, sentiment_trend
+from synapse.guard import mask_display
 from synapse.usage import UsageLedger
 
 COACH_COOLDOWN = 3
@@ -78,14 +79,14 @@ def decide_mood(watch: CallWatch, turn: int, label: str) -> list[Intervention]:
 
 
 async def ask_supervisor(model: ObserverModel, conflict: Conflict, prompt: str, timeout: float,
-                         ledger: UsageLedger | None = None) -> list[Intervention]:
-    """None gives nothing; flag and lock map to the fixed list. A failure flags: a person looks at a risky turn."""
+                         ledger: UsageLedger | None = None) -> tuple[list[Intervention], str | None]:
+    """(the interventions, the model's own reason, masked). None gives nothing; flag and lock map to the fixed list. A failure
+    flags (a person looks at a risky turn) and has no model reason."""
     o = await model.ask("supervisor", prompt, "; ".join(conflict.signals), SupervisorOut, timeout)
     if ledger is not None:
         ledger.record_counts("supervisor", o.usage, model.model)
     if o.output is None:
-        return [Intervention("flag", reason="supervisor unavailable", signals=conflict.signals)]
+        return [Intervention("flag", reason="supervisor unavailable", signals=conflict.signals)], None
     out: SupervisorOut = o.output
-    if out.action == "none":
-        return []
-    return [Intervention(out.action, reason=f"supervisor chose {out.action}", signals=conflict.signals)]
+    ivs = [] if out.action == "none" else [Intervention(out.action, reason=f"supervisor chose {out.action}", signals=conflict.signals)]
+    return ivs, mask_display(out.reason)[:200]

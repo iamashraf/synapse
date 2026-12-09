@@ -144,10 +144,22 @@ class Engine:
     def _score(self, job: TurnJob, name: str, value, trace_id, obs_id, comment: str = "") -> None:
         self.sink.put(sc.Score(name, value, job.call_id, job.turn, trace_id, obs_id, mask_display(comment)[:200]))
 
+    async def _decided(self, job: TurnJob, ivs: list[Intervention], evidence: int | None, by: str, why: str) -> None:
+        """The call story's record of one decision: a supervisor row per intervention, or one "none". why: the model's own
+        reason, or why nothing was chosen; a rule's intervention carries its own."""
+        for iv in ivs:
+            await self.cs.post_signal(job.call_id, job.turn, "supervisor", iv.kind, why if by == "model" else iv.reason, by=by,
+                                      code=iv.code, sent=self._sends(iv, evidence))
+        if not ivs:
+            await self.cs.post_signal(job.call_id, job.turn, "supervisor", "none", why, by=by)
+
+    def _sends(self, iv: Intervention, evidence: int | None) -> bool:
+        return iv.kind in self.kinds and evidence is not None
+
     async def _propose(self, job: TurnJob, ivs: list[Intervention], evidence: int | None) -> None:
         """Only listed kinds, and only with the signal seq that backs them; call-state decides."""
         for iv in ivs:
-            if iv.kind not in self.kinds or evidence is None:
+            if not self._sends(iv, evidence):
                 why = "not listed (score-only)" if iv.kind not in self.kinds else "its signal did not land"
                 if (job.call_id, iv.kind) not in self._told:
                     if len(self._told) > 4096:
@@ -171,16 +183,23 @@ class Engine:
         watch, lock = self._watch(job.call_id)
         async with lock:
             decision = decide_guard(watch, job.turn, risk)
+        by, why = "rules", "already locked"  # a risky turn the rules leave alone: the call is locked
         if isinstance(decision, Conflict):
-            sup = self._m("supervisor")
-            decision = await ask_supervisor(sup, decision, self.prompts["supervisor"], OBSERVER_TIMEOUT_S, self._ledger(job.call_id)) \
-                if "supervisor" in self.prompts and sup is not None else [Intervention("flag", reason="supervisor unavailable", signals=decision.signals)]
+            sup, said = self._m("supervisor"), None
+            if "supervisor" in self.prompts and sup is not None:
+                decision, said = await ask_supervisor(sup, decision, self.prompts["supervisor"], OBSERVER_TIMEOUT_S, self._ledger(job.call_id))
+            else:
+                decision = [Intervention("flag", reason="supervisor unavailable", signals=decision.signals)]
+            if said is not None:
+                by, why = "model", said
             if any(i.kind == "lock" for i in decision):
                 watch.locked = True
         await self._propose(job, decision, seq)
         await self.cs.post_verdict(job.call_id, job.turn, verdict, risk, reason)
         self._score(job, sc.GUARD_RISK, risk, trace_id, obs_id, reason)
         self._score(job, sc.GUARD_VERDICT, verdict, trace_id, obs_id)
+        if risk in ("medium", "high"):
+            await self._decided(job, decision, seq, by, why)
         return status_of(obs)
 
     async def _sentiment(self, job: TurnJob) -> str:
@@ -195,6 +214,7 @@ class Engine:
         async with lock:
             ivs = decide_mood(watch, job.turn, label)
         await self._propose(job, ivs, seq)
+        await self._decided(job, ivs, seq, "rules", "no rule fired")
         return status_of(obs)
 
     async def _quality(self, job: TurnJob) -> str:

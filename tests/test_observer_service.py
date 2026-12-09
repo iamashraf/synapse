@@ -42,9 +42,12 @@ def job(turn=1, text="hello", agent_text="", call=CID):
 
 class CS:
     def __init__(self):
-        self.signals, self.other, self.coverage, self.reviews = [], [], [], []
+        self.signals, self.other, self.coverage, self.reviews, self.decided = [], [], [], [], []
 
-    async def post_signal(self, call_id, turn, name, value, reason):
+    async def post_signal(self, call_id, turn, name, value, reason, **kw):
+        if name == "supervisor":
+            self.decided.append((turn, value, reason, kw.get("by"), kw.get("code"), kw.get("sent")))
+            return None
         self.signals.append((name, value, reason))
         return len(self.signals)
 
@@ -95,7 +98,7 @@ def test_signal_keeps_the_masked_reason_and_nothing_else_is_written(tmp_path):
     asyncio.run(eng.handle(job()))
     [(name, value, reason)] = cs.signals
     assert (name, value) == ("sentiment", "angry") and reason
-    assert cs.other == []
+    assert cs.other == [] and [d[1] for d in cs.decided] == ["coach"]
     for secret in ("4821", "sk-ant-", "SECRET9SECRET"):
         assert secret not in reason and secret not in repr(sink.out)
 
@@ -308,3 +311,40 @@ def test_the_demo_stack_turns_on_coach_and_flag_for_both_sides_never_lock():
     demo = yaml.safe_load(open("deploy/compose.demo.yaml"))["services"]
     for s in ("callstate", "observer"):
         assert demo[s]["environment"]["OBSERVER_INTERVENTIONS"] == "${OBSERVER_INTERVENTIONS:-coach,flag}"
+
+
+def guarded(risk="medium"):
+    return tool_reply("GuardOut", {"risk": risk, "reason": "r"})
+
+
+def test_every_judged_caller_line_gets_a_supervisor_row_none_included(tmp_path):
+    eng, cs, _ = build(tmp_path, AsyncFakeSDK([sent("calm"), sent("angry")]))
+    asyncio.run(eng.handle(job(1)))
+    asyncio.run(eng.handle(job(2)))
+    assert cs.decided == [(1, "none", "no rule fired", "rules", None, None),
+                          (2, "coach", "angry caller", "rules", "calm_and_brief", False)]  # score-only: not sent
+    assert cs.other == []
+
+
+def test_a_listed_intervention_is_marked_sent(tmp_path):
+    eng, cs, _ = build(tmp_path, AsyncFakeSDK([sent("angry")]))
+    eng.kinds = frozenset({"coach"})
+    asyncio.run(eng.handle(job()))
+    assert cs.decided == [(1, "coach", "angry caller", "rules", "calm_and_brief", True)] and cs.other == ["iv"]
+
+
+def test_the_guard_posts_a_supervisor_row_only_when_there_was_a_decision_to_make(tmp_path):
+    sdk = RoutedSDK(SentimentOut=sent("calm"), GuardOut=guarded("low"),
+                    SupervisorOut=tool_reply("SupervisorOut", {"action": "none", "reason": f"an odd line, {SECRET}"}))
+    eng, cs, _ = build(tmp_path, sdk, guard=True)
+    asyncio.run(eng.observe("guard", job(1)))
+    assert cs.decided == []
+    sdk.by_tool["GuardOut"] = guarded("medium")
+    asyncio.run(eng.observe("guard", job(2)))
+    [(turn, value, reason, by, code, was_sent)] = cs.decided
+    assert (turn, value, by, code, was_sent) == (2, "none", "model", None, None)
+    assert reason.startswith("an odd line") and "4821" not in reason and "SECRET9" not in reason
+    sdk.by_tool["GuardOut"] = guarded("high")
+    asyncio.run(eng.observe("guard", job(3)))
+    asyncio.run(eng.observe("guard", job(4)))  # already locked: a risky turn, nothing more to decide
+    assert cs.decided[1:] == [(3, "lock", "high injection risk", "rules", None, False), (4, "none", "already locked", "rules", None, None)]

@@ -88,11 +88,11 @@ def spans(exporter, name):
     return [s for s in exporter.get_finished_spans() if s.name == name]
 
 
-def test_clean_turn_posts_pass_and_two_signals_in_order(mem):
+def test_clean_turn_posts_pass_two_readings_and_a_supervisor_none_in_order(mem):
     eng, posts, sink, exporter = build(mem, RoutedSDK(GuardOut=guard("none"), SentimentOut=sentiment("calm")))
     asyncio.run(eng.handle(job()))
     k = kinds(posts)
-    assert sorted(k) == ["signal:guard", "signal:sentiment", "verdict:pass"] and k.index("signal:guard") < k.index("verdict:pass")
+    assert sorted(k) == ["signal:guard", "signal:sentiment", "signal:supervisor", "verdict:pass"] and k.index("signal:guard") < k.index("verdict:pass")
     assert not any(x.startswith("intervention") for x in k)
     assert spans(exporter, "observer.guardrail") and spans(exporter, "observer.sentiment")
     assert {s.name for s in sink.scores} == {GUARD_RISK, GUARD_VERDICT, SENTIMENT}
@@ -351,7 +351,7 @@ def test_control_requests_carry_the_agent_header_and_continue_the_workers_trace(
     eng = Engine(ObserverModel(RoutedSDK(GuardOut=guard("none"), SentimentOut=sentiment("calm")), PROMPTS), cs, Sink(),
                  provider.get_tracer("t"), PROMPTS)
     asyncio.run(eng.handle(job(carrier={"traceparent": f"00-{'a' * 32}-{'b' * 16}-01"})))
-    assert len(seen) == 3  # verdict and two signals
+    assert len(seen) == 4  # verdict, two readings and the supervisor row
     assert all(h["x-synapse-agent"] == "control" and h["traceparent"].split("-")[1] == "a" * 32 for h in seen)
 
 
@@ -364,7 +364,7 @@ def test_a_planted_pin_or_card_in_a_model_reason_never_leaves_the_engine(mem):
     asyncio.run(eng.handle(job(turn=3, agent_text="ok")))
     out = json.dumps([p[1] for p in posts] + [s.comment for s in sink.scores]
                      + [dict(s.attributes) for s in exporter.get_finished_spans()])
-    assert len(posts) == 4 and len(sink.scores) >= 5  # verdict and the guard, sentiment and quality signals all ran
+    assert len(posts) == 5 and len(sink.scores) >= 5  # verdict, the guard, sentiment and quality signals and the supervisor row
     for secret in ("0000", "4000", "0002", "zero zero"):
         assert secret not in out
 

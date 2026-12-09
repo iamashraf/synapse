@@ -1,12 +1,11 @@
 import {
   parseAcceptHandoff, parseAgentPresenceAck, parseApproval, parseApprovalList, parseCorrectAck, parseCorrectionView, parseHeartbeat, parseAside, parseDecideAck, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck, parseTransferOut, parseTransferTargets,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList, parseShadowedLines,
-  parseLoginResult, parseMe, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseValidation,
+  parseLoginResult, parseMe, parsePresenceAck, parsePublishResult, parseValidation,
 } from './schemas';
 import {
   parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript, parseDraft, parseDraftSaved, parseBlocks, parseSubmitResult, parseFlowVersionGraph,
 } from './assistantSchemas';
-import type { RetrievalBody } from './types';
 import type { AcceptBody, AgentPresenceAck, CoachCode, CorrectBody, DecideBody, HandBackBody, PageBody, SayBody, TransferBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
 import { nothing, type Parser } from './validate';
 
@@ -26,7 +25,7 @@ export interface Endpoint<P extends string, Body, Response> {
   readonly bodyType?: Body;
 }
 
-function endpoint<P extends string, Response, Body = never>(
+export function endpoint<P extends string, Response, Body = never>(
   key: string,
   method: Method,
   path: P,
@@ -94,10 +93,6 @@ export const endpoints = {
   lines: endpoint('lines', 'GET', '/api/lines', parseLineList),
   shadowedLines: endpoint('shadowedLines', 'GET', '/api/lines/shadowed', parseShadowedLines),
   bindLine: endpoint<'/api/lines/{id}/bind', ReturnType<typeof parseLine>, BindBody>('bindLine', 'POST', '/api/lines/{id}/bind', parseLine),
-  retrieval: endpoint('retrieval', 'GET', '/api/retrieval/settings', parseRetrievalList),
-  saveRetrieval: endpoint<'/api/retrieval/settings/{scope}', ReturnType<typeof parseRetrievalSaved>, RetrievalBody>(
-    'saveRetrieval', 'PUT', '/api/retrieval/settings/{scope}', parseRetrievalSaved,
-  ),
   agentPresence: endpoint<'/api/agent/presence', AgentPresenceAck, { readonly state: AgentPresenceAck['state']; readonly reason?: string }>(
     'agentPresence', 'PUT', '/api/agent/presence', parseAgentPresenceAck,
   ),

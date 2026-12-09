@@ -60,7 +60,6 @@ export type {
   ProposalChange,
   PublishResult,
   RetrievalBody,
-  RetrievalItem,
   Role,
   StepField,
   StepType,

@@ -270,25 +270,6 @@ export const parseLine = object({
   can: arrayOf(str),
 });
 
-export const parseRetrievalSettings = object({
-  topK: field('top_k', num),
-  temperature: nullable(num),
-  topP: field('top_p', nullable(num)),
-  method: literal('fused', 'vector', 'keyword'),
-  minScore: field('min_score', nullable(num)),
-  chunkTokens: field('chunk_tokens', num),
-  chunkOverlap: field('chunk_overlap', num),
-  embedding: str,
-  answerCache: field('answer_cache', bool),
-  cacheSimilarity: field('cache_similarity', num),
-});
-export const parseRetrievalList = object({
-  items: arrayOf(object({ scope: str, settings: parseRetrievalSettings })),
-  embeddings: arrayOf(str), // the embedding models an agent may name
-  sampling: bool, // the model that answers accepts temperature and top-p; false: neither is offered
-});
-export const parseRetrievalSaved = object({ scope: str, settings: parseRetrievalSettings, reindex: bool });
-
 export const parseLineList = object({ items: rowsOf(parseLine), dropped: field('items', droppedOf(parseLine)), next: nullable(str) });
 
 /** GET /api/lines/shadowed (synapse/console/adopt.py): studio lines whose callers flows/ takes. */

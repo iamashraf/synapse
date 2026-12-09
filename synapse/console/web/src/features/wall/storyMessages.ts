@@ -42,6 +42,7 @@ export const storyMessages = {
     search: 'Document search',
     greeting: 'Greeting',
     reply: 'Reply',
+    replied: (agent: string) => `${agent} agent replied`,
     review: 'Review',
   },
   sentences: {

@@ -75,7 +75,13 @@ export const plain = (code: string): string => {
   const text = code.replace(/[_-]/g, ' ').trim();
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
-const agentName = (id: string) => plain(agentLabel(id));
+export const agentName = (id: string) => plain(agentLabel(id));
+/** A watcher's reason cut to its first sentence and at most 12 words: the step's finding keeps the whole reason. */
+export const brief = (reason: string): string => {
+  const first = reason.trim().split(/(?<=[.!?])\s/)[0] ?? '';
+  const words = first.split(/\s+/).filter(Boolean);
+  return words.length > 12 ? `${words.slice(0, 12).join(' ').replace(/[,;:.]$/, '')}…` : first;
+};
 const unique = (values: readonly string[]) => [...new Set(values)];
 const clock = (at: string | null | undefined): Row[] => (at == null || timeMs(at) === null ? [] : [[m.evidence.at, formatClock(at)]]);
 
@@ -287,13 +293,13 @@ export function buildStory(detail: CallDetail, explain: CallExplain, liveTurns?:
       has('lock') ? [m.titles.lock, m.sentences.lock, 'lock', 'locked']
       : has('flag') ? [m.titles.flag, m.sentences.flag, 'flag', 'danger']
       : handoff ? [m.titles.handover(agentName(handoff.reason ?? '')), m.sentences.handover(handoff.agent == null ? null : agentName(handoff.agent), agentName(handoff.reason ?? ''), handoff.routeReason == null ? null : (m.routeReasons[handoff.routeReason] ?? m.routeReasons['other'] ?? null)), 'arrow-right', 'ai']
-      : mood === 'angry' || mood === 'distressed' ? [m.titles.mood(mood), m.sentences.mood(mood, moodReason), 'activity', 'danger']
-      : risk ? [m.titles.risk, m.sentences.risk(risk.reason), 'shield-alert', 'warning']
+      : mood === 'angry' || mood === 'distressed' ? [m.titles.mood(mood), m.sentences.mood(mood, brief(moodReason)), 'activity', 'danger']
+      : risk ? [m.titles.risk, m.sentences.risk(brief(risk.reason)), 'shield-alert', 'warning']
       : tools.length > 0 ? [m.titles.tool(tools.join(', ')), m.sentences.tool(who, tools.join(', ')), 'check', null]
       : docs.length > 0 ? [m.titles.document(docs.join(', ')), m.sentences.document(docs.join(', ')), 'search', null]
       : turn.grounding !== null ? [m.titles.search, m.sentences.nothingFound, 'search', null]
       : index === 0 && (turn.heard ?? []).length === 0 ? [m.titles.greeting, m.sentences.greeting(who), 'phone', null]
-      : [turn.step == null ? m.titles.reply : plain(turn.step), m.sentences.reply(who), 'message', null];
+      : [agent === null ? m.titles.reply : m.titles.replied(agent), m.sentences.reply(who), 'message', null];
 
     return {
       key: `t${String(turn.seq)}`, kind: 'turn', title, sentence, at: turn.at, icon, tone, agent,

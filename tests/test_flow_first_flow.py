@@ -34,7 +34,7 @@ def committed_doc(version="v002"):
 
 def test_registry_loads_and_flow_is_active():
     reg = store.load_registry(FLOWS)
-    assert {k: v.state for k, v in reg.flows["lost_card_line"].versions.items()} == {"v001": "retired", "v002": "active"}
+    assert {k: v.state for k, v in reg.flows["lost_card_line"].versions.items()} == {"v001": "retired", "v002": "retired", "v005": "active"}
     assert store.FLOWS_ROOT == Path(store.__file__).resolve().parents[2] / "flows"
 
 
@@ -44,7 +44,7 @@ def test_the_committed_file_is_the_documented_flow():
 
 def test_default_line_resolves_to_lost_card_line_v001():
     got = lines.resolve_line(None, root=FLOWS)
-    assert (got.line, got.flow, got.version) == ("main", "main_line", "v004")
+    assert (got.line, got.flow, got.version) == ("main", "main_line", "v005")
     assert got.sha256 == loader.sha256(got.doc)
     line = next(l for l in lines.list_lines(FLOWS) if l["id"] == "main")
     assert (line["id"], line["label"], line["exposure"], line["number"]) == ("main", "Main line", "public", "+15550100001")
@@ -64,7 +64,9 @@ def test_audit_chain_verifies():
                                           "add_candidate",
                                           "bind", "bind", "bind", "bind", "bind",
                                           "add_candidate", "publish", "add_candidate", "publish", "add_candidate", "publish",
-                                          "publish"] + ["bind"] * 10)
+                                          "publish"] + ["bind"] * 10
+                                         + ["add_candidate", "publish"] * 3 + ["rebind", "rebind", "bind", "bind"]  # the person edge on every line, demo lines
+                                         + ["add_candidate", "publish", "rebind", "rebind"] + ["add_candidate", "publish", "rebind"] * 4)
     assert {r["channel"] for r in rows} == {"shell"}
     assert not any(re.search(r"/Users/|/home/|\w@\w+\.\w", json.dumps(r)) for r in rows)
 

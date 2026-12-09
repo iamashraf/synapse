@@ -204,7 +204,7 @@ describe('LiveProvider', () => {
   it('writes events into the Query cache: new calls go on top, ended calls are marked ended', async () => {
     setFixtureUser('supervisor');
     setTransport((req) => {
-      expect(req.url).toBe('/api/calls?state=live');
+      expect(req.url).toBe('/api/calls?state=all');
       return Promise.resolve(new Response(JSON.stringify(wireCallList(callList(fixtureCalls)))));
     });
     function Calls() {

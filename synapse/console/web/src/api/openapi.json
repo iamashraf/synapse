@@ -819,7 +819,34 @@
         "title": "CallExplain",
         "type": "object"
       },
-      "CallItem": {
+      "CallList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CallListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CallList",
+        "type": "object"
+      },
+      "CallListItem": {
         "properties": {
           "agent": {
             "anyOf": [
@@ -850,6 +877,17 @@
             ],
             "title": "Channel"
           },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
           "flow": {
             "anyOf": [
               {
@@ -875,6 +913,16 @@
               }
             ],
             "title": "Line"
+          },
+          "overview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WallRow"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "readback": {
             "anyOf": [
@@ -982,34 +1030,7 @@
           "state",
           "can"
         ],
-        "title": "CallItem",
-        "type": "object"
-      },
-      "CallList": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/CallItem"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "title": "CallList",
+        "title": "CallListItem",
         "type": "object"
       },
       "CallRefusals": {
@@ -2210,6 +2231,42 @@
           "required"
         ],
         "title": "FieldOut",
+        "type": "object"
+      },
+      "Finding": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "value": {
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "calm",
+              "frustrated",
+              "angry",
+              "distressed",
+              "ok",
+              "weak"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "Finding",
         "type": "object"
       },
       "FleetCost": {
@@ -6649,6 +6706,162 @@
           "since"
         ],
         "title": "Waiting",
+        "type": "object"
+      },
+      "WallNote": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "calm",
+              "frustrated",
+              "angry",
+              "distressed",
+              "ok",
+              "weak"
+            ],
+            "title": "Value",
+            "type": "string"
+          },
+          "watcher": {
+            "enum": [
+              "guard",
+              "sentiment",
+              "quality"
+            ],
+            "title": "Watcher",
+            "type": "string"
+          }
+        },
+        "required": [
+          "watcher",
+          "value"
+        ],
+        "title": "WallNote",
+        "type": "object"
+      },
+      "WallRow": {
+        "description": "One call's row on the live wall (call-state's overview.py), for a calls.watch viewer only: the story page's sources.",
+        "properties": {
+          "agents": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Agents",
+            "type": "array"
+          },
+          "attention": {
+            "items": {
+              "enum": [
+                "flag",
+                "angry",
+                "risk"
+              ],
+              "type": "string"
+            },
+            "title": "Attention",
+            "type": "array"
+          },
+          "interventions": {
+            "additionalProperties": {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "coach",
+                "flag",
+                "lock"
+              ]
+            },
+            "title": "Interventions",
+            "type": "object"
+          },
+          "mood": {
+            "items": {
+              "enum": [
+                "calm",
+                "frustrated",
+                "angry",
+                "distressed"
+              ],
+              "type": "string"
+            },
+            "maxItems": 24,
+            "title": "Mood",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WallNote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "person": {
+            "default": false,
+            "title": "Person",
+            "type": "boolean"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "worst": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "propertyNames": {
+              "enum": [
+                "guard",
+                "sentiment",
+                "quality"
+              ]
+            },
+            "title": "Worst",
+            "type": "object"
+          }
+        },
+        "title": "WallRow",
         "type": "object"
       },
       "Window": {

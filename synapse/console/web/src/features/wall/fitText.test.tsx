@@ -11,7 +11,8 @@ import wallCss from './wall.css?raw';
 async function openWall() {
   setFixtureUser('supervisor');
   renderApp('/wall');
-  return within(await screen.findByRole('table', { name: 'Live calls' }));
+  await screen.findAllByTestId(wallTestIds.row);
+  return within(screen.getByRole('region', { name: 'Live calls' }));
 }
 async function openDetail(id: string) {
   setFixtureUser('supervisor');
@@ -25,16 +26,14 @@ describe('long-text fixtures', () => {
     expect(LONG_AGENT).toHaveLength(40);
   });
 
-  it('wall: renders the long rows with the full text in the tooltips', async () => {
-    const table = await openWall();
-    const rows = table.getAllByTestId(wallTestIds.row);
+  it('wall: a long agent name and a long line show whole, wrapping inside the row', async () => {
+    const wall = await openWall();
+    const rows = wall.getAllByTestId(wallTestIds.row);
     const row = rows.find((r) => r.dataset['callId'] === 'long-text-1');
     if (!row) throw new Error('no long-text-1 row');
-    expect(row.querySelector(`[title="${LONG_AGENT}"]`)).toBeTruthy();
-    expect(row.querySelector(`[title^="${LONG_STEP}"]`)).toBeTruthy();
-    expect(row.querySelector('[title="long-text-1"]')).toBeTruthy();
-    const de = rows.find((r) => r.dataset['callId'] === 'long-text-2');
-    expect(de?.querySelector('[title="de-line"]')).toBeTruthy();
+    expect(row.textContent).toContain(LONG_AGENT);
+    expect(row.querySelector('.trunc')).toBeNull();
+    expect(rows.find((r) => r.dataset['callId'] === 'long-text-2')?.textContent).toContain('de-line');
   });
 
   it('detail: renders the long call, the 80-character word and the three-sentence turn', async () => {
@@ -53,21 +52,9 @@ describe('long-text fixtures', () => {
     expect(await navigator.clipboard.readText()).toBe('long-text-1');
   });
 
-  it('wall: the id is short, the flow cell truncates on one line with the full text in the title, the agent shows whole', async () => {
-    const table = await openWall();
-    const row = table.getAllByTestId(wallTestIds.row).find((r) => r.dataset['callId'] === 'long-text-1');
-    if (!row) throw new Error('no long-text-1 row');
-    expect(row.querySelector('[title="long-text-1"]')?.textContent).toBe('long-tex');
-    expect(row.querySelector(`[title="${LONG_AGENT}"] .trunc`)).toBeNull();
-    expect(row.querySelector(`[title="${LONG_AGENT}"]`)?.textContent).toContain(LONG_AGENT.slice(0, 10));
-    expect(row.querySelector('.wall-long.trunc[title*="@"]')).toBeTruthy();
-  });
-
-  it('css: no fixed height on boxes, detail values wrap, wall rows stay one line', () => {
+  it('css: no fixed height on boxes, detail values and wall rows wrap', () => {
     expect(detailCss).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(wallCss).not.toMatch(/overflow-wrap/);
-    expect(wallCss).toMatch(/\.wall-long\s*\{[^}]*max-width/);
-    expect(wallCss).toMatch(/\.wall \.tbl th, \.wall \.tbl td\s*\{[^}]*white-space:\s*nowrap/);
+    expect(wallCss).toMatch(/\.wall \{[^}]*overflow-wrap:\s*break-word/);
     expect(/[^-]height:\s*[\d.]+px/.test(detailCss + wallCss)).toBe(false);
   });
 });

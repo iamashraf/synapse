@@ -191,7 +191,7 @@ describe('call endpoints', () => {
       return Promise.resolve(new Response(JSON.stringify({ items: [], next: null })));
     });
     await request(endpoints.calls);
-    expect(urls).toEqual(['/api/calls?state=live']);
+    expect(urls).toEqual(['/api/calls?state=all']);
     setTransport(undefined);
   });
 

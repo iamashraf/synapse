@@ -292,11 +292,11 @@ SIGNAL_MAX, INTERVENTION_MAX = 400, 100
 
 
 def story_rows(model: type[BaseModel], rows, cap: int, call_id: str) -> list[dict] | None:
-    """As graph_nodes: a row that does not validate is dropped (and logged by class). None: call-state sent no list."""
+    """As graph_nodes, the newest `cap` rows: a row that does not validate is dropped (and logged by class). None: call-state sent no list."""
     if not isinstance(rows, list):
         return None
     out = []
-    for r in rows[:cap]:
+    for r in rows[-cap:]:  # the newest, still oldest first
         try:
             out.append(model.model_validate(r, context={"call_id": call_id}).model_dump())
         except (ValueError, TypeError) as e:

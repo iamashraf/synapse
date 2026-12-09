@@ -234,7 +234,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             tools_router.publish()
             app.state.tools_publish = tools_router.publish
             app.state.tools_every = tools.export_every
-        watcher = Watcher(calls, hub)
+        watcher = Watcher(calls, hub, db)
         app.include_router(build_calls_router(calls, hub, watcher, tools or tools_api.ToolsConfig()))
         app.include_router(explain_api.build_router(calls, watcher, tools or tools_api.ToolsConfig(), db,
                                                     flows.prompts_root if flows is not None else PROMPTS_ROOT))

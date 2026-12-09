@@ -17,7 +17,7 @@ const count = (s: ReturnType<typeof buildStory>, key: string) => s.counts.find((
 describe('buildStory on recorded calls', () => {
   it('tells the opening hours call: greeting, handover with its reason, neutral reply, end, review', () => {
     const s = real(detHours, exHours);
-    expect(s.steps.map((x) => x.title)).toEqual(['Greeting', 'Handover to General help', 'General help', 'Caller hung up', 'Review']);
+    expect(s.steps.map((x) => x.title)).toEqual(['Greeting', 'Handover to General help', 'General help agent replied', 'Caller hung up', 'Review']);
     expect(s.steps[1]?.sentence).toContain('the caller needs something the first agent does not do');
     expect(s.steps[1]?.said.map((l) => l.who)).toEqual(['caller', 'agent']);
     const answer = s.steps[1]?.findings.find((f) => f.watcher === 'quality');
@@ -64,6 +64,13 @@ describe('buildStory on an angry call', () => {
     const risk = angry().steps[2]?.findings.find((f) => f.watcher === 'guard');
     expect(risk).toMatchObject({ value: 'Medium risk', raised: true });
     expect(risk?.history.map((h) => h.value)).toEqual(['No risk', 'Medium risk']);
+  });
+
+  it('keeps a step sentence short: the watcher reason gets its first words only, the finding keeps it whole', () => {
+    const long = 'The caller has repeated the same demand four times and is now shouting about the bank. They also threatened to leave.';
+    const s = angry({ signals: [{ seq: 1, at: null, name: 'sentiment', value: 'angry', turn: 2, reason: long, by: null }] });
+    expect(s.steps[1]?.sentence).toBe('The caller sounds angry. The caller has repeated the same demand four times and is now…');
+    expect(s.steps[1]?.findings.find((f) => f.watcher === 'sentiment')?.reason).toBe(long);
   });
 
   it('keeps what happened after the last reply on the end step', () => {

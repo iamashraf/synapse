@@ -13,6 +13,8 @@ import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Annotated, Literal
@@ -29,6 +31,7 @@ from .auth import Subject, audit_off, require, signed_in
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
 from .errors import ApiError
+from .store import tx
 from .throttle import RateLimit
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
 from .masking import Masked, safe
@@ -235,8 +238,42 @@ class CallTurns(BaseModel):
     context: list[ContextEvent] = Field(default_factory=list, max_length=CONTEXT_MAX)
 
 
+Watched = Literal["guard", "sentiment", "quality"]
+WatchValue = Literal["none", "low", "medium", "high", "calm", "frustrated", "angry", "distressed", "ok", "weak"]
+Attention = Literal["flag", "angry", "risk"]  # a flag nobody opened since, the caller angry now, a high risk nobody opened
+
+
+class Finding(BaseModel):
+    value: WatchValue
+    at: Stamp = None
+
+
+class WallNote(BaseModel):
+    watcher: Watched
+    value: WatchValue
+    reason: Masked = ""
+
+
+class WallRow(BaseModel):
+    """One call's row on the live wall (call-state's overview.py), for a calls.watch viewer only: the story page's sources."""
+    agents: list[Name] = Field(default_factory=list, max_length=8)
+    person: bool = False
+    mood: list[Literal["calm", "frustrated", "angry", "distressed"]] = Field(default_factory=list, max_length=24)
+    worst: dict[Watched, Finding] = Field(default_factory=dict)
+    note: WallNote | None = None
+    interventions: dict[Literal["coach", "flag", "lock"], Annotated[int, Field(ge=0)]] = Field(default_factory=dict)
+    score: int | None = Field(None, ge=1, le=5)
+    summary: Masked | None = None
+    attention: list[Attention] = Field(default_factory=list)
+
+
+class CallListItem(CallItem):
+    ended_at: Stamp = None
+    overview: WallRow | None = None
+
+
 class CallList(BaseModel):
-    items: list[CallItem]
+    items: list[CallListItem]
     next: safe(r"[A-Za-z0-9_-]{1,64}") | None = None
 
 
@@ -425,12 +462,34 @@ def _context_events(tools: ToolsConfig, call_id: str) -> list[dict]:
     return [ContextEvent.model_validate(e).model_dump() for e in sorted(got, key=lambda e: str(e["at"]))[-CONTEXT_MAX:]]
 
 
+OPEN_EVERY = 30.0  # seconds: a call's last open is written at most this often per console process
+
+
+def _epoch(stamp) -> float | None:
+    try:
+        return datetime.fromisoformat(stamp).timestamp() if isinstance(stamp, str) else None
+    except ValueError:
+        return None
+
+
+def attention(row: dict, live: bool, opened: float | None) -> list[str]:
+    """Why a call needs a person to look: a flag nobody opened the call after, the caller angry on the newest judged line of a
+    live call, a high risk on a live call or one nobody opened after it."""
+    unseen = lambda at: opened is None or (_epoch(at) or 0) > opened  # noqa: E731
+    risk = (row.get("worst") or {}).get("guard") or {}
+    return [why for why, on in (("flag", row.get("flagged_at") is not None and unseen(row["flagged_at"])),
+                                ("angry", live and (row.get("mood") or [None])[-1] in ("angry", "distressed")),
+                                ("risk", risk.get("value") == "high" and (live or unseen(risk.get("at"))))) if on]
+
+
 class Watcher:
     """calls.watch reads of one call from call-state, shared by every router that serves one (this module, explain_api), so
-    a call's first view in a console session writes one audit row whichever panel asked first."""
+    a call's first view in a console session writes one audit row whichever panel asked first. Each view also stamps the
+    call's last open (console db), which clears the wall's "nobody opened it" attention."""
 
-    def __init__(self, calls: CallsConfig, hub: events.EventHub):
-        self.client, self.hub = calls.client, hub
+    def __init__(self, calls: CallsConfig, hub: events.EventHub, db: Path | None = None):
+        self.client, self.hub, self.db = calls.client, hub, db
+        self.opened: OrderedDict[str, float] = OrderedDict()
         self.seen: OrderedDict[tuple[str, str], None] = OrderedDict()
         self.writing: dict[tuple[str, str, str], asyncio.Future] = {}
         self.trail_reads = RateLimit(time.time, limit=20)
@@ -460,7 +519,35 @@ class Watcher:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
             raise await asyncio.to_thread(_down, request, who, call_id, _cause(e), action="calls.watch") from None
         await self.note(request, who, call_id)
+        await asyncio.to_thread(self._open, call_id)
         return out
+
+    def _open(self, call_id: str) -> None:
+        """Blocking. A failed write is logged, never fails the read: the wall shows the call as not opened yet."""
+        now = time.time()
+        if self.db is None or now - self.opened.get(call_id, 0.0) < OPEN_EVERY:
+            return
+        try:
+            with tx(self.db) as c:
+                c.execute("INSERT INTO call_opens(call_id, at) VALUES(?, ?) ON CONFLICT(call_id) DO UPDATE SET at=excluded.at", (call_id, now))
+        except Exception as e:
+            log.warning(json.dumps({"event": "call_open_unwritten", "error_type": type(e).__name__}))
+            return
+        self.opened[call_id] = now
+        self.opened.move_to_end(call_id)
+        if len(self.opened) > SEEN_MAX:
+            self.opened.popitem(last=False)
+
+    def opens(self, ids: list[str]) -> dict[str, float]:
+        """Blocking: call id -> when anyone last opened it. Unreadable: none, so every flag still shows."""
+        if self.db is None or not ids:
+            return {}
+        try:
+            with tx(self.db) as c:
+                return dict(c.execute(f"SELECT call_id, at FROM call_opens WHERE call_id IN ({','.join('?' * len(ids))})", ids).fetchall())
+        except Exception as e:
+            log.warning(json.dumps({"event": "call_opens_unreadable", "error_type": type(e).__name__}))
+            return {}
 
     async def note(self, request: Request, who: Subject, call_id: str, action: str = "calls.watch", reason: str = "ok") -> None:
         """One audit row for the first view of a call in a console session, per action; later views are not audited again.
@@ -497,10 +584,15 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
         if hub.cause or client is None:
             raise await asyncio.to_thread(_down, request, who, None, hub.cause or "missing")
         try:
+            watch = authorize(who.user, "calls.watch").allowed  # the row holds what the story page shows: its own permission
             with _trace(request):
-                rows = await client.list_calls(state, 50)
+                rows = await client.list_calls(state, 50, overview=watch)
+            opened = await asyncio.to_thread(watcher.opens, [r["id"] for r in rows if isinstance(r.get("id"), str)]) if watch else {}
             can = _can(who.user)
-            return CallList(items=[CallItem.model_validate({**row, "can": can}, context={"call_id": row.get("id")}) for row in rows]).model_dump()
+            wall = lambda row: {**ov, "attention": attention(ov, row.get("state") == "live", opened.get(row.get("id")))} \
+                if watch and isinstance(ov := row.get("overview"), dict) else None  # noqa: E731
+            return CallList(items=[CallListItem.model_validate({**row, "can": can, "overview": wall(row)}, context={"call_id": row.get("id")})
+                                   for row in rows]).model_dump()
         except (CallStateDown, ValidationError, TypeError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "error_type": type(e).__name__}))
             raise await asyncio.to_thread(_down, request, who, None, _cause(e)) from None

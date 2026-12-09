@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS prompt_releases(
 CREATE TABLE IF NOT EXISTS prompt_approvals(
   id INTEGER PRIMARY KEY, agent TEXT NOT NULL, version TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('request','approve')),
   version_sha TEXT NOT NULL, gate_sha TEXT NOT NULL, approver TEXT NOT NULL, at REAL NOT NULL, stepup_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS call_opens(call_id TEXT PRIMARY KEY, at REAL NOT NULL);
 """
 
 

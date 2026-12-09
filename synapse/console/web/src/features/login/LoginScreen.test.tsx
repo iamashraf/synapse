@@ -228,7 +228,7 @@ describe('session gate', () => {
     });
     setFixtureUser('supervisor');
     renderApp('/wall');
-    await screen.findByRole('table', { name: 'Live calls' });
+    await screen.findByRole('region', { name: 'Live calls' });
     await signOut();
     expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 150));
@@ -249,7 +249,7 @@ describe('session gate', () => {
     });
     setFixtureUser('supervisor');
     renderApp('/wall');
-    await screen.findByRole('table', { name: 'Live calls' });
+    await screen.findByRole('region', { name: 'Live calls' });
     await signOut();
     await waitFor(() => { expect(signedOut).toBe(true); });
     await apiRequest(endpoints.calls).catch(() => undefined);
@@ -268,10 +268,10 @@ describe('session gate', () => {
     });
     setFixtureUser('supervisor');
     renderApp('/wall');
-    await screen.findByRole('table', { name: 'Live calls' });
+    await screen.findByRole('region', { name: 'Live calls' });
     await signOut();
     await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(screen.getByRole('table', { name: 'Live calls' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Live calls' })).toBeTruthy();
     expired = true;
     await act(async () => { await apiRequest(endpoints.calls).catch(() => undefined); });
     expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
@@ -360,14 +360,14 @@ describe('global 401', () => {
     const state = session(true);
     setFixtureUser('supervisor');
     renderApp('/wall');
-    await screen.findByRole('table', { name: 'Live calls' });
+    await screen.findByRole('region', { name: 'Live calls' });
     state.valid = false;
     await act(async () => { await apiRequest(endpoints.calls).catch(() => undefined); });
     expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
     expect(screen.getAllByRole('status').some((node) => node.textContent.includes(messages.sessionEnded))).toBe(true);
     expect(window.location.pathname).toBe('/wall');
     await fill('ari', 'pw{Enter}');
-    expect(await screen.findByRole('table', { name: 'Live calls' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Live calls' })).toBeTruthy();
     expect(window.location.pathname).toBe('/wall');
     expect(screen.queryByText(messages.sessionEnded)).toBeNull();
   });

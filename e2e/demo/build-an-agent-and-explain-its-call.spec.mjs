@@ -316,13 +316,13 @@ test(`${ID} build an agent and a tool as data, call it, explain the call`, async
     page = staff.page;
     page.setDefaultTimeout(30000);
     await go('/wall');
-    const live = page.getByRole('row').filter({ hasText: FLOW });
+    const live = page.getByTestId('wall-row').filter({ has: page.locator('[data-state="live"]') }).first(); // the wall shows no flow name; this demo's call is the one live
     await expect(live).toBeVisible();
     await live.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await seat('wall');
     await chapter('Explain the call');
     await n.point('wall-row', live, { hold: 1500 });
-    await act('wall-open', live.getByRole('cell').first(), async () => { await live.getByRole('cell').first().click(); await expect(page.getByTestId('call-detail')).toBeVisible(); });
+    await act('wall-open', live, async () => { await live.click(); await expect(page.getByTestId('call-detail')).toBeVisible(); });
     await btn('End call', panel).click();
     await expect.poll(async () => (await getJson(context, CONSOLE, `/api/calls/${callId}`)).state, { timeout: 60000 }).toBe('ended');
     expect(await saveCallAudio(c, kase.dir, 'call-audio'), 'the call was recorded').toBeGreaterThan(10000);

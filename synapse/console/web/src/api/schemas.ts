@@ -72,8 +72,24 @@ const endedAt = field('ended_at', (value, path = '$') => (value === undefined ? 
 /** `voice` or `chat`; absent or null means voice. Any other string is kept and shown as 'Other'. */
 const channel: Parser<string> = (value, path = '$') => (value === undefined || value === null ? 'voice' : str(value, path));
 
+const finding = object({ value: str, at: optional(nullable(str)) });
+/** One call's live wall row (call-state's overview.py through the console), only for a calls.watch viewer; null otherwise. */
+export const parseWallRow = object({
+  agents: arrayOf(str),
+  person: bool,
+  mood: arrayOf(str),
+  worst: object({ guard: optional(finding), sentiment: optional(finding), quality: optional(finding) }),
+  note: nullable(object({ watcher: literal('guard', 'sentiment', 'quality'), value: str, reason: str })),
+  interventions: object({ coach: optional(num), flag: optional(num), lock: optional(num) }),
+  score: nullable(num),
+  summary: nullable(str),
+  attention: arrayOf(literal('flag', 'angry', 'risk')),
+});
+
 const callFields = {
   channel,
+  /** Only the list sends it; a detail or a live event has none. */
+  overview: (value: unknown, path = '$') => (value === undefined ? undefined : nullable(parseWallRow)(value, path)),
   id: str,
   // The gateway replaces a malformed value with null, so these may be null (the screens show a dash).
   line: nullable(str),

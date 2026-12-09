@@ -90,3 +90,12 @@ def test_without_call_states_read_the_story_rows_are_unknown_not_empty():
     for found in (None, {"items": []}):
         out = assembled(found)
         assert out["signals"] is None and out["interventions"] is None
+
+
+def test_a_long_call_keeps_its_newest_signals_and_interventions_oldest_first():
+    from synapse.console.explain_api import INTERVENTION_MAX, SIGNAL_MAX
+    signals = [{**SIGNAL, "seq": n} for n in range(SIGNAL_MAX + 50)]
+    ivs = [{"kind": "coach", "code": None, "source": "observer", "turn": n, "at": "2026-12-08T10:00:02Z"} for n in range(INTERVENTION_MAX + 5)]
+    out = assembled({"items": [], "observers": {"signals": signals, "interventions": ivs}})
+    assert [s["seq"] for s in out["signals"]] == list(range(50, SIGNAL_MAX + 50))
+    assert [i["turn"] for i in out["interventions"]] == list(range(5, INTERVENTION_MAX + 5))

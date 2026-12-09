@@ -46,17 +46,17 @@ def test_overlay_publishes_the_listener_and_points_the_call_page_at_it():
     assert env["LIVEKIT_WT_CERT_HASH"] == "${LIVEKIT_WT_CERT_HASH:-}" and env["LIVEKIT_WS_URL"].startswith("wss://127.0.0.1:")
 
 
-def compose_run(tmp_path, **flags):
+def compose_run(tmp_path, *args, **flags):
     """stack.sh's compose() with a fake podman (prints its args and the exported hash) and a fake python (prints a hash)."""
     (tmp_path / ".venv/bin").mkdir(parents=True)
     py = tmp_path / ".venv/bin/python"
-    py.write_text("#!/bin/sh\necho ab12\n")
+    py.write_text('#!/bin/sh\necho "ab12${3-}"\n')  # $3 is --renew when given
     fake = tmp_path / "podman"
     fake.write_text('#!/bin/sh\necho "hash=${LIVEKIT_WT_CERT_HASH-unset}"; for a in "$@"; do echo "$a"; done\n')
     for f in (py, fake):
         f.chmod(0o755)
     env = {k: v for k, v in os.environ.items() if not k.startswith("STACK_")} | {"PATH": f"{tmp_path}:{os.environ['PATH']}", **flags}
-    out = subprocess.run(["sh", "-c", f"set -eu\nROOT={tmp_path} ENV_FILE=/r/.env\n{stack_fn('compose')}\ncompose up"],
+    out = subprocess.run(["sh", "-c", f"set -eu\nROOT={tmp_path} ENV_FILE=/r/.env\n{stack_fn('compose')}\ncompose up {' '.join(args)}"],
                          env=env, capture_output=True, text=True, check=True)
     return out.stdout.split()
 
@@ -65,7 +65,10 @@ def test_compose_layers_quic_last_with_the_pinned_hash_and_only_under_mtls(tmp_p
     a = compose_run(tmp_path / "on", STACK_MTLS="1", STACK_DEMO="1", STACK_QUIC="1")
     files = [x.rsplit("/", 1)[-1] for x in a if x.endswith(".yaml")]
     assert files[-1] == "compose.quic.yaml" and files.index("compose.mtls.yaml") < files.index("compose.demo-mtls.yaml") < len(files) - 1
-    assert a[0] == "hash=ab12"
+    assert a[0] == "hash=ab12"  # read only: a plain up, status or logs never replaces the certificate
+    assert compose_run(tmp_path / "one", "-d --no-deps --force-recreate callstate", STACK_MTLS="1", STACK_QUIC="1")[0] == "hash=ab12"
+    both = compose_run(tmp_path / "both", "-d --no-deps --force-recreate livekit livekit-tls callstate", STACK_MTLS="1", STACK_QUIC="1")
+    assert both[0] == "hash=ab12--renew"  # only a recreate of both may renew
     off = compose_run(tmp_path / "off", STACK_QUIC="1")  # remember_choices refuses this before compose; compose alone ignores it
     assert off[0] == "hash=unset" and not [x for x in off if x.endswith("compose.quic.yaml")]
 
@@ -92,8 +95,9 @@ def test_wt_cert_is_a_pinnable_p256_cert_and_is_kept_until_due(tmp_path):
     assert isinstance(cert.public_key(), ec.EllipticCurvePublicKey) and cert.public_key().curve.name == "secp256r1"
     assert cert.not_valid_after_utc - cert.not_valid_before_utc <= timedelta(days=14)  # Chrome's serverCertificateHashes limit
     assert (tmp_path / "tls.key").stat().st_mode & 0o077 == 0
-    assert wt_cert.ensure(tmp_path, NOW + timedelta(days=9)) == h  # still 4 days left: kept
-    assert wt_cert.ensure(tmp_path, NOW + timedelta(days=11)) != h  # 2 days left: a new pair
+    assert wt_cert.ensure(tmp_path, NOW + timedelta(days=9), renew=True) == h  # still 4 days left: kept
+    assert wt_cert.ensure(tmp_path, NOW + timedelta(days=11)) == h  # due, but only --renew replaces it
+    assert wt_cert.ensure(tmp_path, NOW + timedelta(days=11), renew=True) != h  # 2 days left: a new pair
 
 
 def test_wt_cert_replaces_an_unreadable_certificate(tmp_path):

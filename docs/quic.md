@@ -31,24 +31,29 @@ podman build --ignorefile deploy/livekit.Dockerfile.containerignore -t synapse-l
 Chrome refuses a locally added CA for QUIC (`QUIC_TLS_CERTIFICATE_UNKNOWN`), even when it trusts that CA over TCP. So the listener uses its own certificate and the page pins it with `serverCertificateHashes`.
 
 - `scripts/wt_cert.py` writes `.pki/webtransport/tls.{crt,key}`: self-signed ECDSA P-256, valid 13 days (Chrome's limit is 14).
-- `stack.sh` runs it on every compose call. It issues a new pair when fewer than 3 days are left and exports the hash to callstate.
-- LiveKit reads the certificate only at start. Renew by recreating livekit and callstate (below) at least every 10 days.
+- `stack.sh` reads the hash on every compose call and exports it to callstate. It writes a pair only when none exists.
+- LiveKit reads the certificate only at start, and callstate pins the hash when it is created. So a due pair (under 3 days left) is replaced only by a force-recreate of both, with `--renew`.
+- Renew at least every 10 days with the switch-on sequence below.
 
 ## Switch on
 
+`STACK_QUIC=1` only picks the files. `stack.sh recreate livekit` always refuses under mTLS, because `livekit-tls` shares livekit's network namespace (`docs/runbooks/secrets-rollout.md`). Until recreate handles `livekit-tls` the way it handles `console-tls`, switching needs an owner window and this one-off sequence. Flags as on the live stack:
+
 ```sh
-STACK_DEMO=1 STACK_MTLS=1 STACK_CONSOLE_TLS=1 STACK_QUIC=1 scripts/stack.sh recreate livekit livekit-tls callstate
+cd deploy
+H="$(../.venv/bin/python ../scripts/wt_cert.py ../.pki/webtransport --renew)"
+podman rm -f synapse-livekit-tls-1  # the sidecar: stateless, created again below
+G=$HOME/github_space SECRETS_DIR="$PWD/../.secrets" COMPOSE_PROFILES= LIVEKIT_WT_CERT_HASH="$H" podman compose --env-file ../.env \
+  -f compose.yaml -f compose.studio-ant-login.yaml -f compose.mtls.yaml -f compose.mcp-apps.yaml -f compose.console-tls.yaml \
+  -f compose.demo.yaml -f compose.demo-mtls.yaml -f compose.quic.yaml -f compose.callstate-pg.yaml --profile callstate-pg \
+  up -d --no-deps --force-recreate livekit livekit-tls callstate
 ```
 
-`recreate` refuses `livekit` while `livekit-tls` exists, because the sidecar shares its network namespace. Removing `synapse-livekit-tls-1` first is the order `docs/runbooks/secrets-rollout.md` gates on an owner window.
+Then `echo 1 > ../results/stack/choice.STACK_QUIC`, so later `stack.sh` calls keep the overlay.
 
 ## Switch back
 
-`STACK_QUIC` is remembered in `results/stack/choice.STACK_QUIC`. Set it to 0 and recreate the same services:
-
-```sh
-STACK_DEMO=1 STACK_MTLS=1 STACK_CONSOLE_TLS=1 STACK_QUIC=0 scripts/stack.sh recreate livekit livekit-tls callstate
-```
+The same sequence without `-f compose.quic.yaml` and without `LIVEKIT_WT_CERT_HASH`. Then `echo 0 > ../results/stack/choice.STACK_QUIC`.
 
 ## Verify
 

@@ -2,7 +2,8 @@
 
 Chrome refuses a locally added CA for QUIC (QUIC_TLS_CERTIFICATE_UNKNOWN, checked 2026-12-09), so the local PKI's leaf cannot serve
 WebTransport. serverCertificateHashes takes only ECDSA certificates valid for at most 14 days; this one is valid for 13.
-Usage: .venv/bin/python scripts/wt_cert.py <dir>   writes <dir>/tls.key and tls.crt when absent or due, prints the DER's sha-256 hex.
+Usage: .venv/bin/python scripts/wt_cert.py <dir> [--renew]   prints the DER's sha-256 hex, writing <dir>/tls.key and tls.crt when absent
+(or, with --renew, due). LiveKit reads the pair only at start and callstate pins the hash when created, so only a command that recreates both may renew.
 """
 import hashlib
 import ipaddress
@@ -19,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a scri
 from synapse.pki.store import atomic_write, make_private_dir  # noqa: E402
 
 LIFETIME = timedelta(days=13)
-RENEW_BEFORE = timedelta(days=3)  # a recreate inside this window issues a new one
+RENEW_BEFORE = timedelta(days=3)  # a --renew inside this window issues a new pair
 
 
 def issue(d: Path, now: datetime) -> None:
@@ -34,11 +35,11 @@ def issue(d: Path, now: datetime) -> None:
     atomic_write(d / "tls.crt", cert.public_bytes(serialization.Encoding.PEM))
 
 
-def ensure(d: Path, now: datetime) -> str:
-    """The pinned hash of <d>/tls.crt, issuing a new pair first when it is missing, unreadable or due."""
+def ensure(d: Path, now: datetime, renew: bool = False) -> str:
+    """The pinned hash of <d>/tls.crt, issuing a new pair first when it is missing, unreadable or (renew only) due."""
     try:
         cert = x509.load_pem_x509_certificate((d / "tls.crt").read_bytes())
-        due = cert.not_valid_after_utc - now < RENEW_BEFORE
+        due = renew and cert.not_valid_after_utc - now < RENEW_BEFORE
     except (OSError, ValueError):
         due = True
     if due:
@@ -48,6 +49,6 @@ def ensure(d: Path, now: datetime) -> str:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: wt_cert.py <dir>")
-    print(ensure(Path(sys.argv[1]), datetime.now(timezone.utc)))
+    if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["--renew"]):
+        sys.exit("usage: wt_cert.py <dir> [--renew]")
+    print(ensure(Path(sys.argv[1]), datetime.now(timezone.utc), renew=sys.argv[2:] == ["--renew"]))

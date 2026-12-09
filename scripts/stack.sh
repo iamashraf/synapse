@@ -80,9 +80,12 @@ compose() {
   unset TOOLS_CONNECTORS_FILE
   if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
   # STACK_QUIC=1 (with STACK_MTLS=1): the caller over MoQ (docs/quic.md); after the mTLS and demo-mtls files, whose livekit and callstate values it replaces.
-  # The pinned hash is read from the certificate on every call (a new one is issued when due), so callstate never pins a stale one.
+  # The pinned hash is read from the certificate on every call. A due certificate is renewed only by a force-recreate of both livekit
+  # (reads it at start) and callstate (pins its hash), so the two never disagree.
   if [ "${STACK_QUIC:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ]; then
-    h="$("$ROOT/.venv/bin/python" "$ROOT/scripts/wt_cert.py" "${SYNAPSE_PKI_DIR:-$ROOT/.pki}/webtransport")" || { echo "quic: no WebTransport certificate (above); nothing started" >&2; exit 1; }
+    renew=""
+    case " $* " in *" --force-recreate "*) case " $* " in *" livekit "*) case " $* " in *" callstate "*) renew=--renew ;; esac ;; esac ;; esac
+    h="$("$ROOT/.venv/bin/python" "$ROOT/scripts/wt_cert.py" "${SYNAPSE_PKI_DIR:-$ROOT/.pki}/webtransport" $renew)" || { echo "quic: no WebTransport certificate (above); nothing started" >&2; exit 1; }
     export LIVEKIT_WT_CERT_HASH="$h"
     set -- -f "$ROOT/deploy/compose.quic.yaml" "$@"
   fi

@@ -1,4 +1,4 @@
-"""Offline: on the committed main line (main_line v004 on the direct engine, a chat call) the front
+"""Offline: on the committed main line (main_line v005 on the direct engine, a chat call) the front
 door hands a products question to products_loans. The real call-state app in process, a scripted model, a scripted
 knowledge service. What only a live run shows: the real model choosing the transfer, and the real knowledge index."""
 import json
@@ -21,7 +21,7 @@ SAID = f"My card number is {CARD}"
 def test_front_door_hands_a_products_question_to_products_loans_with_masked_context(tmp_path):
     root = committed_flows(tmp_path)
     line = flow_lines.resolve_line(None, root=root)
-    assert (line.flow, line.version) == ("main_line", "v004")
+    assert (line.flow, line.version) == ("main_line", "v005")
     masked = mask_display(SAID)
     assert CARD not in masked
     h = harness(tmp_path, engine=True, flows_root=root, verified=True, channel="chat", responses=[

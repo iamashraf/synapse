@@ -4648,6 +4648,300 @@
    },
    "sha256": "a87c3197c4d1190bec772b42ca1cf5a02650214b4900be07e3026ecae1727b35",
    "structure_digest": "92ae6192e27d2fd380d230ec9ed439398d19dcb3fc1a469a7a8708c17c1abecb"
+  },
+  "reviewed_order_line/v001": {
+   "body": {
+    "description": "Replace a card with a person in the loop. The order waits for a review. Approve goes on to the caller's yes. Reject or timeout tells the caller and offers a person.",
+    "flow": "reviewed_order_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "declined": {
+      "agent": "lost_card",
+      "goal": "A colleague did not approve the order. Say so kindly, then offer to bring in a person.",
+      "lines": {
+       "confirm_order_replacement_card": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "confirm_order_replacement_card": "order_review",
+       "handoff_front_door": "front",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_human": "human",
+       "handoff_lost_card": "replace",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     },
+     "order_confirm": {
+      "action": "order_replacement_card",
+      "on": {
+       "failed": "replace",
+       "no": "replace",
+       "timeout": "replace",
+       "unclear": "replace",
+       "yes": "replace"
+      },
+      "type": "confirm"
+     },
+     "order_review": {
+      "action": "order_replacement_card",
+      "on": {
+       "approved": "order_confirm",
+       "edited": "order_confirm",
+       "rejected": "declined",
+       "timeout": "declined"
+      },
+      "timeout_s": 120,
+      "type": "review"
+     },
+     "replace": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_order_replacement_card": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "confirm_order_replacement_card": "order_review",
+       "handoff_front_door": "front",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Replace a card with a person in the loop. The order waits for a review. Approve goes on to the caller's yes. Reject or timeout tells the caller and offers a person.",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "replace"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_human",
+      "from": "replace",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "replace",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "confirm_order_replacement_card",
+      "from": "replace",
+      "line": "READBACK",
+      "to": "order_review"
+     },
+     {
+      "event": "timeout",
+      "from": "replace",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "replace",
+      "to": "bye"
+     },
+     {
+      "event": "approved",
+      "from": "order_review",
+      "to": "order_confirm"
+     },
+     {
+      "event": "edited",
+      "from": "order_review",
+      "to": "order_confirm"
+     },
+     {
+      "event": "rejected",
+      "from": "order_review",
+      "to": "declined"
+     },
+     {
+      "event": "timeout",
+      "from": "order_review",
+      "to": "declined"
+     },
+     {
+      "event": "yes",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "no",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "unclear",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "failed",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "timeout",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "handoff_human",
+      "from": "declined",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "declined",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "confirm_order_replacement_card",
+      "from": "declined",
+      "line": "READBACK",
+      "to": "order_review"
+     },
+     {
+      "event": "timeout",
+      "from": "declined",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "declined",
+      "to": "bye"
+     }
+    ],
+    "flow": "reviewed_order_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "replace",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "order_replacement_card",
+      "id": "order_review",
+      "timeout_s": 120,
+      "type": "review"
+     },
+     {
+      "action": "order_replacement_card",
+      "id": "order_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "goal": "A colleague did not approve the order. Say so kindly, then offer to bring in a person.",
+      "id": "declined",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "0b3e9b0dfe519e6de929976423bc2be678de18734a9675abf95a4f9f4b969fc9",
+   "structure_digest": "eb4c47842e13c1e9a62a65e965d8aa305e371bb9a30bac0fbee7ef7bfd5f733a"
   }
  },
  "step_types": [

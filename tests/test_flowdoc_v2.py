@@ -77,7 +77,7 @@ def codes(issues):
 
 def test_every_v1_flow_file_keeps_hash_view_and_body():
     files = sorted(ROOT.glob("flows/*/v*.yaml"))
-    assert len(files) == len(BASELINE["flows"]) == 22
+    assert len(files) == len(BASELINE["flows"]) == 23
     for path in files:
         d, _ = loader.load_file(path)
         want = BASELINE["flows"][f"{path.parent.name}/{path.stem}"]

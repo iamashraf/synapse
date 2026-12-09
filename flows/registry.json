@@ -34,11 +34,11 @@
           "approval": null
         },
         "v002": {
-          "state": "active",
+          "state": "retired",
           "sha256": "fb43b1f320792e133a03532a816a7b1ded85f83e8f19a7b10977d5ca920d3232",
           "file_sha256": "b5e5afd9884cbb60e57328590215c94536fd514d18df4bed142e145774aec6b8",
           "parent": "v001",
-          "state_changed_at": "2026-11-13T22:15:12Z",
+          "state_changed_at": "2026-12-09T18:00:18Z",
           "replaced": "v001",
           "gate": {
             "ok": true,
@@ -59,7 +59,29 @@
               "edges_covered": 15
             }
           },
-          "by": "synapse-owner",
+          "by": "user",
+          "channel": "shell",
+          "approval": null
+        },
+        "v005": {
+          "state": "active",
+          "sha256": "7d0df380f7bab04e0c9d897cd3d053579dd0906ae6e477643ddd41fee4d8d4e9",
+          "file_sha256": "0d652bc1c1df25a76b8bddd7f9fd3a8a7123b338bb218fa11f2bacf3aca39670",
+          "parent": "v002",
+          "state_changed_at": "2026-12-09T18:00:18Z",
+          "replaced": "v002",
+          "gate": {
+            "ok": true,
+            "agents": [
+              "front_door",
+              "lost_card"
+            ],
+            "walk": {
+              "edges": 23,
+              "edges_covered": 23
+            }
+          },
+          "by": "user",
           "channel": "shell",
           "approval": null
         }
@@ -99,6 +121,27 @@
           "to_state": "retired",
           "at": "2026-11-13T22:15:12Z",
           "reason": "replaced by v002"
+        },
+        {
+          "version": "v005",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-09T18:00:18Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v005",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-09T18:00:18Z",
+          "reason": "hitl-flows: person edge, replacement order and verify_caller"
+        },
+        {
+          "version": "v002",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-09T18:00:18Z",
+          "reason": "replaced by v005"
         }
       ]
     },
@@ -225,11 +268,11 @@
           "approval": null
         },
         "v004": {
-          "state": "active",
+          "state": "retired",
           "sha256": "394f96c5c0947fcc65d2bda029d562829718d6e083f47a4887fa4dea42db5729",
           "file_sha256": "d5a1f4fab20f105195af80f113cbee4fcfe8e6cc55f373f81fd5fcd90ab56772",
           "parent": "v003",
-          "state_changed_at": "2026-11-14T13:08:59Z",
+          "state_changed_at": "2026-12-09T18:00:18Z",
           "replaced": "v003",
           "gate": {
             "ok": true,
@@ -258,6 +301,30 @@
             "walk": {
               "edges": 32,
               "edges_covered": 32
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
+        },
+        "v005": {
+          "state": "active",
+          "sha256": "164f448ce4c05cadcbd05e96747ae3deaefe1a97373e2f7c495927dd1c3e4dde",
+          "file_sha256": "8548e1c6c044d671ef592ec3d30590b3ec1339e813ace1087fe58f65c8738b60",
+          "parent": "v004",
+          "state_changed_at": "2026-12-09T18:00:18Z",
+          "replaced": "v004",
+          "gate": {
+            "ok": true,
+            "agents": [
+              "front_door",
+              "general_help",
+              "lost_card",
+              "products_loans"
+            ],
+            "walk": {
+              "edges": 36,
+              "edges_covered": 36
             }
           },
           "by": "user",
@@ -342,17 +409,38 @@
           "to_state": "retired",
           "at": "2026-11-14T13:08:59Z",
           "reason": "replaced by v004"
+        },
+        {
+          "version": "v005",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-09T18:00:18Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v005",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-09T18:00:18Z",
+          "reason": "hitl-flows: person edge on every agent step"
+        },
+        {
+          "version": "v004",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-09T18:00:18Z",
+          "reason": "replaced by v005"
         }
       ]
     },
     "product_line": {
       "versions": {
         "v001": {
-          "state": "active",
+          "state": "retired",
           "sha256": "b0917ec1c8989cdee35001a3d054d61854e8db4a55e651ef47399ab0efeb6c24",
           "file_sha256": "f511cdf7a1da68df08ccdcb9f804c9d0f7e1c7799cb20acd31890147b25eb44a",
           "parent": null,
-          "state_changed_at": "2026-11-14T16:03:43Z",
+          "state_changed_at": "2026-12-09T18:01:17Z",
           "replaced": null,
           "gate": {
             "ok": true,
@@ -376,6 +464,28 @@
           "by": "user",
           "channel": "shell",
           "approval": null
+        },
+        "v002": {
+          "state": "active",
+          "sha256": "16325596964db70c3944b98f2c70386981eee9cc6e2ab027c733956fba2e3a3a",
+          "file_sha256": "6a9c105a086868b5c42473a34e5a8b0101c40bd68b558a9e4d8c31f45444dcd4",
+          "parent": "v001",
+          "state_changed_at": "2026-12-09T18:01:17Z",
+          "replaced": "v001",
+          "gate": {
+            "ok": true,
+            "agents": [
+              "front_door",
+              "products_loans"
+            ],
+            "walk": {
+              "edges": 8,
+              "edges_covered": 8
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
         }
       },
       "transitions": [
@@ -392,17 +502,38 @@
           "to_state": "active",
           "at": "2026-11-14T16:03:43Z",
           "reason": "demo case: product questions"
+        },
+        {
+          "version": "v002",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v002",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "hitl-flows: person edge on every agent step"
+        },
+        {
+          "version": "v001",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "replaced by v002"
         }
       ]
     },
     "chat_to_call_line": {
       "versions": {
         "v001": {
-          "state": "active",
+          "state": "retired",
           "sha256": "a3e52aff7b01b0b137221640101e3f7b7fb64e1f33ffb786614551f139e1df17",
           "file_sha256": "fe400ff12778e2ebcb2491e512affdc1bede5a0337413a6da6ac88713bf2031a",
           "parent": null,
-          "state_changed_at": "2026-11-14T16:03:43Z",
+          "state_changed_at": "2026-12-09T18:01:17Z",
           "replaced": null,
           "gate": {
             "ok": true,
@@ -426,6 +557,28 @@
           "by": "user",
           "channel": "shell",
           "approval": null
+        },
+        "v002": {
+          "state": "active",
+          "sha256": "da28d6ed9470036f773d470b4f72e6079f5aacf8ca77c2925d16204de7cb7e0b",
+          "file_sha256": "f6f7644881cceed19cbc357442979723cb7d9fd5c7eb536cb0ccebd79351a277",
+          "parent": "v001",
+          "state_changed_at": "2026-12-09T18:01:17Z",
+          "replaced": "v001",
+          "gate": {
+            "ok": true,
+            "agents": [
+              "front_door",
+              "general_help"
+            ],
+            "walk": {
+              "edges": 8,
+              "edges_covered": 8
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
         }
       },
       "transitions": [
@@ -442,6 +595,27 @@
           "to_state": "active",
           "at": "2026-11-14T16:03:43Z",
           "reason": "demo case: chat to call"
+        },
+        {
+          "version": "v002",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v002",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "hitl-flows: person edge on every agent step"
+        },
+        {
+          "version": "v001",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "replaced by v002"
         }
       ]
     },
@@ -493,11 +667,11 @@
     "account_line": {
       "versions": {
         "v001": {
-          "state": "active",
+          "state": "retired",
           "sha256": "bb13e7aef13589724bf735009496465ceac0aa39db16c9f09eaf77977b3f2858",
           "file_sha256": "d3ac747bec1e61e809303c89318eefe592f59ed0b9b8f4c8ff9cf21a99355656",
           "parent": null,
-          "state_changed_at": "2026-11-17T04:47:11Z",
+          "state_changed_at": "2026-12-09T18:01:17Z",
           "replaced": null,
           "gate": {
             "ok": true,
@@ -521,6 +695,28 @@
           "by": "user",
           "channel": "shell",
           "approval": null
+        },
+        "v002": {
+          "state": "active",
+          "sha256": "1c52c78842f122a04ee096906f445e0649167f0112a0016b9f2448a6bdf51930",
+          "file_sha256": "d9c40bf7468758228764e27c9656f9f95b6893b9aa5c3f3b5893988e6de345b0",
+          "parent": "v001",
+          "state_changed_at": "2026-12-09T18:01:17Z",
+          "replaced": "v001",
+          "gate": {
+            "ok": true,
+            "agents": [
+              "front_door",
+              "lost_card"
+            ],
+            "walk": {
+              "edges": 8,
+              "edges_covered": 8
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
         }
       },
       "transitions": [
@@ -537,6 +733,27 @@
           "to_state": "active",
           "at": "2026-11-17T04:47:11Z",
           "reason": "ten-lines-r: balance line flow"
+        },
+        {
+          "version": "v002",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v002",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "hitl-flows: person edge on every agent step"
+        },
+        {
+          "version": "v001",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "replaced by v002"
         }
       ]
     },
@@ -588,11 +805,11 @@
     "general_line": {
       "versions": {
         "v001": {
-          "state": "active",
+          "state": "retired",
           "sha256": "6eecfec73a5f9d6bcb840b21a7f453ee36c07090060250ad7da4a2ed105a17d8",
           "file_sha256": "1f528888f02f2a716f3f1f9153bcfef4f259bb8b5c8e13f968cc464ccf1dc8d1",
           "parent": null,
-          "state_changed_at": "2026-11-17T04:47:11Z",
+          "state_changed_at": "2026-12-09T18:01:17Z",
           "replaced": null,
           "gate": {
             "ok": true,
@@ -616,6 +833,28 @@
           "by": "user",
           "channel": "shell",
           "approval": null
+        },
+        "v002": {
+          "state": "active",
+          "sha256": "5e27a9cdcc66e5afddd20f1b1e1f1f6a9a0de49032c647bfe73a5b01c2220f53",
+          "file_sha256": "c3ef231d43ce5ad36d2aa99a893d567e9aedc6c98d8eda4d74f8d622003de8be",
+          "parent": "v001",
+          "state_changed_at": "2026-12-09T18:01:17Z",
+          "replaced": "v001",
+          "gate": {
+            "ok": true,
+            "agents": [
+              "front_door",
+              "general_help"
+            ],
+            "walk": {
+              "edges": 8,
+              "edges_covered": 8
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
         }
       },
       "transitions": [
@@ -632,17 +871,38 @@
           "to_state": "active",
           "at": "2026-11-17T04:47:11Z",
           "reason": "ten-lines-r: distinct demo line flow"
+        },
+        {
+          "version": "v002",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v002",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "hitl-flows: person edge on every agent step"
+        },
+        {
+          "version": "v001",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "replaced by v002"
         }
       ]
     },
     "replace_card_line": {
       "versions": {
         "v001": {
-          "state": "active",
+          "state": "retired",
           "sha256": "4e789120c117f050f0100da348d29ca59cdcc908ca95e98640203787ed49e3e1",
           "file_sha256": "5a5e31ac50001a9ec6098ec8e93cdc1f9a19167358347fbe2982348eeb7a7dc7",
           "parent": null,
-          "state_changed_at": "2026-11-17T04:47:11Z",
+          "state_changed_at": "2026-12-09T18:01:17Z",
           "replaced": null,
           "gate": {
             "ok": true,
@@ -666,6 +926,28 @@
           "by": "user",
           "channel": "shell",
           "approval": null
+        },
+        "v002": {
+          "state": "active",
+          "sha256": "a87c3197c4d1190bec772b42ca1cf5a02650214b4900be07e3026ecae1727b35",
+          "file_sha256": "e47e17c05668a60dc8d41aa0bcf464ad0d1aad8127d553001e90d116acda5809",
+          "parent": "v001",
+          "state_changed_at": "2026-12-09T18:01:17Z",
+          "replaced": "v001",
+          "gate": {
+            "ok": true,
+            "agents": [
+              "front_door",
+              "lost_card"
+            ],
+            "walk": {
+              "edges": 14,
+              "edges_covered": 14
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
         }
       },
       "transitions": [
@@ -682,6 +964,69 @@
           "to_state": "active",
           "at": "2026-11-17T04:47:11Z",
           "reason": "ten-lines-r: distinct demo line flow"
+        },
+        {
+          "version": "v002",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v002",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "hitl-flows: person edge on every agent step"
+        },
+        {
+          "version": "v001",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-09T18:01:17Z",
+          "reason": "replaced by v002"
+        }
+      ]
+    },
+    "reviewed_order_line": {
+      "versions": {
+        "v001": {
+          "state": "active",
+          "sha256": "0b3e9b0dfe519e6de929976423bc2be678de18734a9675abf95a4f9f4b969fc9",
+          "file_sha256": "cec7cca494ff895dba55988ddecff79302a4f780f53c0a70d650276f135e9f6b",
+          "parent": null,
+          "state_changed_at": "2026-12-09T18:00:18Z",
+          "replaced": null,
+          "gate": {
+            "ok": true,
+            "agents": [
+              "front_door",
+              "lost_card"
+            ],
+            "walk": {
+              "edges": 23,
+              "edges_covered": 23
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-09T18:00:18Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v001",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-09T18:00:18Z",
+          "reason": "hitl-flows: demo flow A: replacement order waits for a person's review"
         }
       ]
     }

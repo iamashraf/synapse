@@ -158,7 +158,7 @@ def test_escalate_hits_rule_P40_and_audits_the_same_action(tmp_path, monkeypatch
     decision = chain_rows(chain, action="escalation.raise", call_id=cid, kind="attempt")
     assert [(r["decision"], r["rule_id"]) for r in decision] == [("allow", "P40")]
     assert {r["action"] for r in chain_rows(chain, call_id=cid) if r["action"].startswith("escalation.")} == {"escalation.raise"}
-    assert {r["action"] for r in w.rows() if r["call_id"] == cid} == {"escalation.raise"}  # the route's own row
+    assert {r["action"] for r in w.rows() if r["call_id"] == cid} == {"escalation.raise", "flow"}  # the route's row, and the flow's move to its escalate step
 
 
 def test_a_refused_escalate_closes_its_attempt_as_a_refusal_in_both_logs(tmp_path, monkeypatch):

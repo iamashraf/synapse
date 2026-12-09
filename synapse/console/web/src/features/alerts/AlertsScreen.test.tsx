@@ -205,6 +205,11 @@ describe('service alerts', () => {
   });
 });
 
+it('names every observer alert kind and cause the server sends', () => {
+  for (const kind of ['observer_frustrated', 'observer_weak_quality', 'observer_flag']) expect(messages.kinds[kind]).toBeTruthy();
+  for (const code of ['frustrated', 'angry', 'distressed', 'weak', 'flag']) expect(messages.details[code]).toBeTruthy();
+});
+
 describe('the shadowed line alert', () => {
   const shadow = { ...service, id: 'a9', kind: 'studio_shadowed', detail_code: 'studio_lines_shadowed' };
   const link = 'Show shadowed lines';

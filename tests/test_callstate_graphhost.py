@@ -44,8 +44,8 @@ def ctx(call_id, seen=None, events=None, d=None):
 # ---- engine choice
 
 
-def test_there_are_22_flow_files_and_each_runs_on_the_machine_or_the_graph():
-    assert len(FLOW_FILES) == 22
+def test_there_are_23_flow_files_and_each_runs_on_the_machine_or_the_graph():
+    assert len(FLOW_FILES) == 23
     for path in FLOW_FILES:
         d, _ = loader.load_file(path)
         assert not gh.needs_graph(d), path
@@ -164,8 +164,8 @@ def test_warm_all_compiles_every_published_document_and_reports_the_bad_ones(mon
     docs = [keyed(loader.load_file(p)[0]) for p in FLOW_FILES] + [(doc(), "f" * 64)]
     cache = gh.GraphCache(max_size=64)
     failed = cache.warm_all(docs)
-    assert [f.reason for f in failed] == ["doc_mismatch"] and len(cache) == 22 and len(calls) == 22
-    assert cache.warm_all(docs[:22]) == [] and len(calls) == 22
+    assert [f.reason for f in failed] == ["doc_mismatch"] and len(cache) == 23 and len(calls) == 23
+    assert cache.warm_all(docs[:23]) == [] and len(calls) == 23
 
 
 # ---- moves

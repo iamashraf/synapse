@@ -13,6 +13,7 @@ const decision = object({
   rule: optional(nullable(str)), // the policy rule id that decided the act; absent from an older console
   agent: optional(nullable(str)), version: optional(nullable(str)), grant: optional(nullable(str)), tier: optional(nullable(str)),
   routeReason: field('route_reason', optional(nullable(str))), admittedBy: field('admitted_by', optional(nullable(str))),
+  turn: optional(nullable(num)),
 });
 const prompt = object({
   agent: nullable(str), version: nullable(str), sha256: nullable(str), flow: nullable(str),
@@ -93,6 +94,13 @@ const graphNode = object({
   by: optional(nullable(object({ kind: str, who: optional(nullable(str)) }))),
   prompt: optional(nullable(object({ promptId: field('prompt_id', optional(nullable(str))), promptVersion: field('prompt_version', optional(nullable(str))) }))),
 });
+/** One observer result, history kept. `turn` is the transcript line judged. `value` and `code` stay open: a new one must not blank the page. */
+const signal = object({
+  seq: num, at: nullable(str), name: literal('guard', 'sentiment', 'quality', 'supervisor'), value: str, turn: num, reason: str,
+  by: optional(nullable(str)), code: optional(nullable(str)), sent: optional(nullable(bool)),
+});
+/** What call-state actually applied to the call. */
+const intervention = object({ kind: literal('coach', 'flag', 'lock'), code: nullable(str), source: str, turn: nullable(num), at: nullable(str) });
 const roleCost = object({ role: str, costUsd: field('cost_usd', nullable(num)), priced: bool });
 const callExplain = object({
   callId: field('call_id', str),
@@ -106,6 +114,8 @@ const callExplain = object({
   gaps: optional(arrayOf(gap)),
   graph: optional(nullable(arrayOf(graphNode))), // absent or null: the call did not run on the graph engine
   reviews: optional(arrayOf(staffReview)), // absent: call-state too old to say
+  signals: optional(arrayOf(signal)), // absent: an older backend
+  interventions: optional(arrayOf(intervention)),
   cost: nullable(object({ roles: arrayOf(roleCost), totalUsd: field('total_usd', nullable(num)), unpriced: bool })),
 });
 export type CallExplain = ReturnType<typeof callExplain>;
@@ -117,11 +127,13 @@ export type ObserverSummary = NonNullable<CallExplain['observers']>[number];
 export type Observed = NonNullable<ExplainTurn['observed']>[number];
 export type PostCallReview = NonNullable<CallExplain['review']>;
 export type StaffReview = NonNullable<CallExplain['reviews']>[number];
+export type Signal = NonNullable<CallExplain['signals']>[number];
+export type Intervention = NonNullable<CallExplain['interventions']>[number];
 
 export const callExplainEndpoint: Endpoint<'/api/calls/{id}/explain', never, CallExplain> = {
   key: 'callExplain', method: 'GET', path: '/api/calls/{id}/explain', parse: callExplain,
 };
 
-/** As the turns panel: a live call refetches every 30 s (the first load of a session writes one audit row), an ended call is read once. */
+/** As the turns panel: a live call refetches every 5 s so the story keeps up (the first load of a session writes one audit row), an ended call is read once. */
 export const useCallExplain = (id: string, live: boolean) =>
-  useQuery({ ...apiQuery(callExplainEndpoint, { params: { id } }), refetchInterval: live ? 30000 : false });
+  useQuery({ ...apiQuery(callExplainEndpoint, { params: { id } }), refetchInterval: live ? 5000 : false });

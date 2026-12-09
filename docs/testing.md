@@ -1,6 +1,16 @@
 # Testing
 
-The Python suite has about 22,300 tests in 560 files. `scripts/run_tests.py` runs them in parallel shards, one per CPU core, in three tiers. Pick the smallest tier that covers your change.
+The Python suite has 23,658 default tests in 636 files (22 more are left out by marker, see Markers). `scripts/run_tests.py` runs them in parallel shards, one per CPU core, in three tiers. Pick the smallest tier that covers your change.
+
+## Zero flakes
+
+A test that passes only sometimes is a failing test. There are no retries, no `flaky` markers and no known-failure list. Fix the cause: inject a clock, wait on a condition instead of a fixed sleep, use unique ports and temp paths. A skip needs a reason that still applies, such as a missing platform tool or an opt-in service (see Skips). Run a suspect test under load to see it fail:
+
+```sh
+for i in 1 2 3 4 5 6 7 8; do perl -e 'alarm 300; 1 while 1' & done   # busy loops
+.venv/bin/python -m pytest tests/test_x.py                           # repeat; a CPU-starved run exposes races
+pkill -f 'alarm 300'
+```
 
 ## Tiers
 
@@ -9,6 +19,7 @@ The Python suite has about 22,300 tests in 560 files. `scripts/run_tests.py` run
 | changed | `scripts/run_tests.py changed` | Test files that import or name what your branch changed | While you work |
 | fast | `scripts/run_tests.py fast` | Every default test except `@pytest.mark.slow` | Before you hand work over |
 | full | `scripts/run_tests.py full` | Every default test, `slow` included | Once, before a merge |
+| smoke | `scripts/test_fast.sh` | Config, guard, policy, studio, prompt, registry, schema, flow document and console route tests, one process (about 8,200 tests, under 3 minutes) | Before a merge, to catch a stale `openapi.json` or contract break early. Not a replacement for `full` |
 
 Pass extra pytest arguments after `--`:
 
@@ -24,8 +35,7 @@ In a git worktree, link the main checkout's `.venv` and `models` into the worktr
 
 1. Test files are packed into shards, longest first, using the per-file times in `tests/durations.json`. The split is the same on every run.
 2. Each shard is its own pytest process. A shard that runs past `--timeout` (default 900 s) is stopped, and the run fails.
-3. Every failed test then runs again alone, one at a time. A test that passes alone is reported as a load flake. A test that fails again is a real failure.
-4. A real failure listed in `tests/known_failures.txt` is reported apart and does not fail the run.
+3. Every failed test then runs again alone, one at a time. The rerun only labels the failure: "flaky" if it passes alone, "failed" if it fails again. Both fail the run.
 
 The summary prints at the end and is kept with every shard's output in `results/test-runs/<tier>-<time>/`. When the split has drifted, run `scripts/run_tests.py full --save-durations` and commit the new `tests/durations.json`. Other runs never touch it, so the split and the test order inside each shard stay fixed.
 
@@ -56,6 +66,22 @@ A command-line `-m` replaces the one in `pytest.ini`. Keep `not claude and not n
 ```
 
 `needs_models` tests load files from `models/` and fail without them. Fetch them with `scripts/fetch_models.py`, or leave the tests out as above in a checkout that has none.
+
+## Skips and deselected tests
+
+A default run skips about 114 tests. Each has an external reason:
+
+| Reason | Count (approx.) | How to run them |
+|--------|-----------------|-----------------|
+| Postgres only (graph engine, saver, constraints, locks, copy, primitives) | about 70 | Set `STORE_BACKENDS=postgres` and `CALLSTATE_PG_HOST` against a throwaway Postgres |
+| `models/` missing | 3 | `scripts/fetch_models.py` |
+| `gepa` not installed | 1 | `uv sync --locked --group optimiser` |
+| Speech venv or weights, owner call file, console build, WER hyp files | 1 each | Local files named in the skip reason |
+| `sqlite_only` | a few | Run on the SQLite backend (the default) |
+
+The 22 deselected tests carry `claude` (21, live Claude calls, cost tokens) or `timing` (1, a wall-clock bound). `pytest.ini` leaves them out and no tier runs them. Run them by hand with `-m claude` or `-m timing`.
+
+Strict `xfail` marks (8) record gaps in the code, not flaky tests: each fails the run if it starts to pass, so remove the mark when the gap is closed.
 
 ## Slow tests
 

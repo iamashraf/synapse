@@ -1,4 +1,0 @@
-# Tests expected to fail on this machine. scripts/run_tests.py reports them apart and does not fail the run for them.
-# One test id (or a file or test name that covers its parametrized cases) per line, then # and the reason.
-# Remove a line as soon as its test passes. Example:
-# tests/test_stack_setup_cmds.py::test_recreate_only_uses_up_no_deps_force_recreate  # needs .venv/bin/python in the temp root

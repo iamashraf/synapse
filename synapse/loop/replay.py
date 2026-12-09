@@ -163,7 +163,7 @@ def diff(active: Reading, cand: Reading) -> dict:
 
 
 def new_replay_id() -> str:
-    return datetime.now(UTC).strftime("replay-%Y%m%dT%H%M%SZ-") + secrets.token_hex(3)
+    return datetime.now(UTC).strftime("replay-%Y%m%dT%H%M%SZ-") + secrets.token_hex(6)
 
 
 def _write_private(path: Path, text: str) -> None:

@@ -9,8 +9,8 @@
 
 Files are packed into one shard per CPU, longest first, by tests/durations.json (only `full --save-durations`
 rewrites it), so the split is the same every run. A shard past --timeout is stopped. Every failed test is then run again on its own, one
-after another: passing alone marks it a load flake, failing again marks it real. Real failures listed in
-tests/known_failures.txt are reported apart. The summary is printed and kept in results/test-runs/<tier>-<time>/."""
+after another: passing alone marks it a flake, failing again marks it real. Both fail the run (zero-flake rule: a test
+that passes only sometimes is a failing test); the rerun only says which kind it is. The summary is printed and kept in results/test-runs/<tier>-<time>/."""
 from __future__ import annotations
 
 import argparse
@@ -28,7 +28,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 DURATIONS = TESTS / "durations.json"
-KNOWN = TESTS / "known_failures.txt"
 DEFAULT_WEIGHT = 3.0  # seconds assumed for a file with no recorded time
 # whole-suite inputs: a change here runs the fast tier instead of a mapped subset
 EVERYTHING = {"tests/conftest.py", "pytest.ini", "pyproject.toml", "uv.lock", "scripts/run_tests.py"}
@@ -112,18 +111,6 @@ def read_results(logs: list[Path]) -> tuple[dict[str, str], dict[str, float]]:
             elif outcome.get(tid) != "failed" and (r["when"] == "call" or r["outcome"] == "skipped"):
                 outcome[tid] = r["outcome"]
     return outcome, dict(secs)
-
-
-def known_failures() -> dict[str, str]:
-    """tests/known_failures.txt: `<test id or prefix>  # why`, one per line."""
-    if not KNOWN.exists():
-        return {}
-    rows = (line.split("#", 1) for line in KNOWN.read_text().splitlines() if line.strip() and not line.startswith("#"))
-    return {r[0].strip(): (r[1].strip() if len(r) > 1 else "") for r in rows}
-
-
-def is_known(tid: str, known: dict[str, str]) -> bool:
-    return any(tid == k or tid.startswith(k + "[") or tid.startswith(k + "::") for k in known)
 
 
 def rerun_alone(ids: list[str], marks: str, out: Path, timeout: float) -> dict[str, str]:
@@ -231,26 +218,25 @@ def tests_for(paths: list[str]) -> list[str] | None:
 
 
 
-def summary(tier, wall, groups, info, outcome, secs, rerun, known, out) -> tuple[str, bool]:
+def summary(tier, wall, groups, info, outcome, secs, rerun, out) -> tuple[str, bool]:
     counts = defaultdict(int)
     for o in outcome.values():
         counts[o] += 1
     bad = sorted(t for t, o in outcome.items() if o in ("failed", "killed"))
     flaky = [t for t in bad if rerun.get(t) == "passed"]
     still = [t for t in bad if rerun.get(t) != "passed"]
-    real = [t for t in still if not is_known(t, known)]
-    expected = [t for t in still if is_known(t, known)]
+    real = still
     shard_s = [v["s"] for v in info.values()]
     timeouts = [i for i, v in info.items() if v["rc"] == "timeout"]
     crashed = [i for i, v in info.items() if v["rc"] not in (0, 1, 5, "timeout")]
-    ok = not real and not crashed and not timeouts  # a stopped shard never ran the files after its stuck test
+    ok = not bad and not crashed and not timeouts  # a flake fails the run too; a stopped shard never ran the files after its stuck test
     lines = [f"# {tier} tier: {'PASS' if ok else 'FAIL'} in {wall:.0f} s wall",
              f"shards {len(groups)}, each {min(shard_s, default=0)}-{max(shard_s, default=0)} s; "
              f"test time {sum(secs.values()):.0f} s",
              "tests: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())),
-             f"failed {len(real)}, known failures {len(expected)}, load flakes {len(flaky)}"]
-    for title, ids in (("Failed (failed again alone)", real), ("Known failures", expected),
-                       ("Load flakes (failed in the run, passed alone)", flaky)):
+             f"failed {len(real)}, flaky {len(flaky)}"]
+    for title, ids in (("Failed (failed again alone)", real),
+                       ("Flaky (failed in the run, passed alone): still a failure, fix the cause", flaky)):
         if ids:
             lines += ["", f"## {title}"] + [f"- {t}" for t in ids]
     if timeouts:
@@ -300,7 +286,7 @@ def main() -> int:
     wall = time.monotonic() - began
     if a.save_durations and a.tier == "full" and not a.pytest_args:  # only a complete run sets the split
         DURATIONS.write_text(json.dumps({f: round(s, 1) for f, s in sorted(secs.items())}, indent=0) + "\n")
-    text, ok = summary(a.tier, wall, groups, info, outcome, secs, rerun, known_failures(), out)
+    text, ok = summary(a.tier, wall, groups, info, outcome, secs, rerun, out)
     print(text)
     return 0 if ok else 1
 

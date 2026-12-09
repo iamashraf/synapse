@@ -874,8 +874,18 @@ def test_a_worker_that_can_never_deliver_gives_up_after_the_cap_and_the_turn_sta
     assert posted == ["stuck", "later"]
 
 
-def _parked_run(client, seconds, **kw):
-    """A real pump on `client` for a while; returns the pump."""
+async def _until(cond, limit=8.0):
+    """Wait for a condition, not for a fixed time: a loaded machine only makes it later."""
+    import asyncio
+    loop = asyncio.get_running_loop()
+    end = loop.time() + limit
+    while not cond():
+        assert loop.time() < end, "condition not reached"
+        await asyncio.sleep(0.01)
+
+
+def _parked_run(client, done, **kw):
+    """A real pump on `client` until `done(pump)`; returns the pump and its task."""
     import asyncio
 
     from synapse.workers.waiting import DirectivePump
@@ -884,7 +894,7 @@ def _parked_run(client, seconds, **kw):
         pump = DirectivePump(client, lambda t: asyncio.sleep(0), lambda m: None, person=client.person_line, wait=0, backoff=0,
                              person_tries=2, park_tick=0.01, park_interval=0.1, park_jitter=0.0, **kw)
         task = asyncio.create_task(pump.run())
-        await asyncio.sleep(seconds)
+        await _until(lambda: done(pump))
         return pump, task
     return go
 
@@ -899,10 +909,10 @@ def test_a_parked_person_turn_is_delivered_when_the_caller_sid_arrives_later(w):
     late.caller_sid = None
 
     async def go():
-        pump, task = await _parked_run(late, 0.4)()
-        assert w.app.state.escalation.directive_state(cid, 3) == "open" and pump._parked  # parked, not abandoned
+        pump, task = await _parked_run(late, lambda p: p._parked)()
+        assert w.app.state.escalation.directive_state(cid, 3) == "open"  # parked, not abandoned
         late.caller_sid = SID  # the participant joined
-        await asyncio.sleep(0.3)
+        await _until(lambda: w.app.state.escalation.directive_state(cid, 3) == "taken" and not pump._parked)
         task.cancel()
         return pump
     pump = _run(go())
@@ -918,7 +928,7 @@ def test_a_parked_person_turn_is_delivered_after_a_call_state_outage_longer_than
     client = _worker(w, cid, fail=5)  # five 500s: the two fast tries fail and the first slow ones too
 
     async def go():
-        pump, task = await _parked_run(client, 1.0)()
+        pump, task = await _parked_run(client, lambda p: w.app.state.escalation.directive_state(cid, 3) == "taken" and not p._parked)()
         task.cancel()
         return pump
     pump = _run(go())
@@ -935,7 +945,7 @@ def test_two_person_turns_typed_during_an_outage_land_in_the_order_they_were_typ
     client = _worker(w, cid, fail=2)  # turn one fails its two fast tries and is parked; call-state is back for turn two
 
     async def go():
-        pump, task = await _parked_run(client, 0.8)()
+        pump, task = await _parked_run(client, lambda p: not p._parked and _lines_so_far(w, cid) == 2)()
         task.cancel()
         return pump
     pump = _run(go())

@@ -30,10 +30,11 @@ def test_results_mark_a_test_that_never_reported_as_killed(tmp_path):
     assert round(secs["t"], 1) == 1.2
 
 
-def test_known_failures_match_a_test_its_cases_or_its_file():
-    known = {"tests/test_a.py::test_x": "", "tests/test_b.py": ""}
-    assert rt.is_known("tests/test_a.py::test_x[1]", known) and rt.is_known("tests/test_b.py::test_y", known)
-    assert not rt.is_known("tests/test_a.py::test_xy", known)
+@pytest.mark.parametrize("rerun,flaky", [("passed", 1), ("failed", 0)])
+def test_a_failure_fails_the_run_even_when_it_passes_alone(rerun, flaky, tmp_path):
+    info = {0: {"s": 1, "rc": 1}}
+    text, ok = rt.summary("fast", 1, [["tests/test_a.py"]], info, {"t::a": "failed", "t::b": "passed"}, {"t": 1.0}, {"t::a": rerun}, tmp_path)
+    assert not ok and f"flaky {flaky}" in text
 
 
 @pytest.mark.slow

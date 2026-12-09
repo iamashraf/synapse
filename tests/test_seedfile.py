@@ -287,6 +287,7 @@ def test_a_file_replaced_while_waiting_is_not_called_hard_linked(tmp_path):
     try:
         write_section(p, "callstate", B)  # replaces the inode the fd holds, leaving it with 0 links
         assert os.fstat(fd).st_nlink == 0
-        seedfile._check_fd(fd)
+        with pytest.raises(seedfile._Replaced):  # the retry signal, never the hard-link refusal
+            seedfile._check_fd(fd)
     finally:
         os.close(fd)

@@ -2,7 +2,7 @@
 import type { CallSummary } from '@/api';
 import { timeMs, type IconName, type Tone } from '@/ui';
 import { endedReasonText, messages } from './messages';
-import { agentName, brief } from './story';
+import { agentName, brief } from './words';
 import { storyMessages } from './storyMessages';
 
 export type WallRow = NonNullable<CallSummary['overview']>;
@@ -90,7 +90,7 @@ export function totals(calls: readonly CallSummary[]) {
     live: calls.filter((c) => c.state === 'live').length,
     attention: rows.filter((r) => r.attention.length > 0).length,
     handovers: rows.reduce((n, r) => n + handovers(r), 0),
-    coach: rows.reduce((n, r) => n + (r.interventions.coach ?? 0), 0),
+    coach: rows.reduce((n, r) => n + (r.interventions['coach'] ?? 0), 0),
     scored: scores.length,
     average: scores.length === 0 ? null : scores.reduce((a, b) => a + b, 0) / scores.length,
   };

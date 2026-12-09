@@ -9,6 +9,7 @@ from synapse.knowledge.settings import load_settings
 
 URL = "/api/retrieval/settings"
 OK = {"top_k": 4, "temperature": 0.2, "top_p": None, "method": "fused", "min_score": None, "answer_cache": True, "cache_similarity": 0.95}
+CHUNKING = {"chunk_tokens": 320, "chunk_overlap": 60, "embedding": "bge-small-en-v1.5"}
 
 
 @pytest.fixture
@@ -32,8 +33,8 @@ def rows(env):
 def test_get_lists_both_knowledge_scopes_with_defaults(env):
     body = env.admin.get(URL).json()
     assert [i["scope"] for i in body["items"]] == ["general_help", "products_loans"]
-    assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None, "method": "fused", "min_score": None, "answer_cache": True, "cache_similarity": 0.95}
-    assert body["sampling"] is True
+    assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None, "method": "fused", "min_score": None, "answer_cache": True, "cache_similarity": 0.95, **CHUNKING}
+    assert body["sampling"] is True and "bge-small-en-v1.5" in body["embeddings"]
 
 
 def test_get_says_when_the_model_refuses_sampling(claude):
@@ -60,7 +61,7 @@ def test_without_sampling_the_rest_still_saves_and_clears_an_old_value(claude, t
 def test_put_is_stored_where_the_service_reads_it_and_listed(env, tmp_path):
     assert put(env.admin).status_code == 200
     assert load_settings(tmp_path / "knowledge_settings.json")["general_help"].top_k == 4
-    assert env.admin.get(URL).json()["items"][0]["settings"] == OK
+    assert env.admin.get(URL).json()["items"][0]["settings"] == {**OK, **CHUNKING}
 
 
 def test_put_keeps_other_scopes(env, tmp_path):
@@ -142,5 +143,30 @@ def test_every_reason_the_retrieval_route_audits_is_a_registered_code():
     calls = [n for n in ast.walk(ast.parse(inspect.getsource(retrieval_api)))
              if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "audit"]
     emitted = {n.args[5].value for n in calls}
-    assert len(calls) == 3 and emitted >= {"ok", "sampling_unsupported"}
+    assert len(calls) == 4 and emitted >= {"ok", "sampling_unsupported", "embedding_unknown"}
     assert emitted <= REASONS
+
+
+def test_chunking_change_is_stored_and_flagged_for_reindex(env, tmp_path):
+    r = put(env.admin, chunk_tokens=200, chunk_overlap=40)
+    assert r.status_code == 200 and r.json()["reindex"] is True
+    assert load_settings(tmp_path / "knowledge_settings.json")["general_help"].index_profile == (200, 40, "bge-small-en-v1.5")
+    assert put(env.admin, chunk_tokens=200, chunk_overlap=40, top_k=5).json()["reindex"] is False   # same profile: nothing to rebuild
+
+
+def test_default_chunking_needs_no_reindex(env):
+    assert put(env.admin).json()["reindex"] is False
+
+
+@pytest.mark.parametrize("over", [dict(chunk_tokens=63), dict(chunk_tokens=481), dict(chunk_overlap=-1), dict(chunk_tokens=100, chunk_overlap=51),
+                                  dict(embedding="../x"), dict(embedding="")])
+def test_bad_chunking_is_refused(env, tmp_path, over):
+    assert put(env.admin, **over).status_code == 422
+    assert not (tmp_path / "knowledge_settings.json").exists()
+
+
+def test_an_embedding_model_that_is_not_installed_is_refused(env, tmp_path):
+    r = put(env.admin, embedding="nope")
+    assert r.status_code == 422 and r.json()["error"]["code"] == "embedding_unknown"
+    assert rows(env)[-1] == ("retrieval.update", "scope:general_help", "refused", "embedding_unknown")
+    assert not (tmp_path / "knowledge_settings.json").exists()

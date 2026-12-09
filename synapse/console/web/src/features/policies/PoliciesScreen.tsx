@@ -24,7 +24,7 @@ function Scopes() {
   if (query.data) {
     return (
       <>
-        {query.data.items.map((item) => <ScopePanel key={item.scope} item={item} sampling={query.data.sampling} />)}
+        {query.data.items.map((item) => <ScopePanel key={item.scope} item={item} sampling={query.data.sampling} embeddings={query.data.embeddings} />)}
         <p className="muted">{m.citations}</p>
         <p className="muted">{m.indexNote}</p>
       </>
@@ -34,13 +34,13 @@ function Scopes() {
   return <SkeletonRows label={m.loading} />;
 }
 
-function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly sampling: boolean }) {
+function ScopePanel({ item, sampling, embeddings }: { readonly item: RetrievalItem; readonly sampling: boolean; readonly embeddings: readonly string[] }) {
   const client = useQueryClient();
   const { push } = useToast();
   const s = item.settings;
   const [draft, setDraft] = useState<Draft>({
     topK: String(s.topK), temperature: asText(s.temperature), topP: asText(s.topP),
-    method: s.method, minScore: asText(s.minScore), answerCache: s.answerCache, cacheSimilarity: String(s.cacheSimilarity),
+    method: s.method, minScore: asText(s.minScore), chunkTokens: String(s.chunkTokens), chunkOverlap: String(s.chunkOverlap), embedding: s.embedding, answerCache: s.answerCache, cacheSimilarity: String(s.cacheSimilarity),
   });
   const [problem, setProblem] = useState<string | null>(null);
   const cacheHint = useId();
@@ -83,6 +83,15 @@ function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly
       </Field>
       <Field label={m.fields.minScore.label} hint={m.fields.minScore.hint}>
         {(c) => <Input {...c} inputMode="decimal" value={draft.minScore} onChange={(e) => { set({ minScore: e.target.value }); }} />}
+      </Field>
+      <Field label={m.fields.chunkTokens.label} hint={m.fields.chunkTokens.hint}>
+        {(c) => <Input {...c} inputMode="numeric" value={draft.chunkTokens} onChange={(e) => { set({ chunkTokens: e.target.value }); }} />}
+      </Field>
+      <Field label={m.fields.chunkOverlap.label} hint={m.fields.chunkOverlap.hint}>
+        {(c) => <Input {...c} inputMode="numeric" value={draft.chunkOverlap} onChange={(e) => { set({ chunkOverlap: e.target.value }); }} />}
+      </Field>
+      <Field label={m.fields.embedding.label} hint={m.fields.embedding.hint}>
+        {(c) => <Select {...c} value={draft.embedding} options={embeddings.map((value) => ({ value, label: value }))} onValueChange={(v) => { set({ embedding: v }); }} />}
       </Field>
       <div className="field">
         <label className="chk">

@@ -32,7 +32,7 @@ from synapse.knowledge.backend import KnowledgeBackend, load_backend
 from synapse.knowledge.cache import AnswerCache, storable
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
-from synapse.knowledge.settings import RetrievalSettings, load_settings
+from synapse.knowledge.settings import RetrievalSettings, embedding_dir, load_settings
 from synapse.providers.secrets import SecretFileError, read_secret_file
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 from synapse.knowledge.vectorcache import VectorCache
@@ -276,10 +276,18 @@ def _dirs() -> tuple[Path, Path, Path, Path]:
             Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"), Path(os.environ.get("KNOWLEDGE_WITHDRAWN") or data / "withdrawn"))
 
 
-def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index]]:
+def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index], Callable[[tuple], Index] | None]:
+    """The last item builds an index for another chunking or embedding (an agent's settings); None for a plugged-in backend."""
     if (spec := os.environ.get("KNOWLEDGE_BACKEND")):
-        return load_backend(spec)
+        return (*load_backend(spec), None)
     docs, _, approved, _ = _dirs()   # never drafts, never withdrawn
+
+    def for_profile(profile: tuple[int, int, str]) -> Index:   # memory-only vector cache: the default one is pruned to the default index
+        tokens, overlap, name = profile
+        if not search.needs_embedder():
+            return Index.build(load_corpus(docs, embed.TokenCounter(embedding_dir(name)).count_tokens, tokens, overlap, extra=approved))
+        embedder = embed.BgeEmbedder(embedding_dir(name))
+        return Index.build(load_corpus(docs, embedder.count_tokens, tokens, overlap, extra=approved), embedder, cache=VectorCache())
     from synapse.knowledge import embed   # a missing model file stops startup
     if search.needs_embedder():
         embedder = embed.BgeEmbedder(embed.model_dir())
@@ -287,10 +295,10 @@ def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index]]:
         cache = VectorCache(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent / "passage-vectors.npz",
                             embed.model_id(embed.model_dir()), embedder.dim)
         rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, cache=cache)
-        return rebuild(), embedder.count_tokens, rebuild
+        return rebuild(), embedder.count_tokens, rebuild, for_profile
     counter = embed.TokenCounter(embed.model_dir())
     rebuild = lambda: Index.build(load_corpus(docs, counter.count_tokens, extra=approved))
-    return rebuild(), counter.count_tokens, rebuild
+    return rebuild(), counter.count_tokens, rebuild, for_profile
 
 
 def _word_count(text: str) -> int:
@@ -308,13 +316,14 @@ def _file_sig(path: str | None) -> tuple[int, int] | None:
 def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient | None = None,
                count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None,
                settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None, write_token: str | None = None,
-               docstore: DocStore | None = None, rebuild: Callable[[], Index] | None = None) -> FastAPI:
+               docstore: DocStore | None = None, rebuild: Callable[[], Index] | None = None,
+               for_profile: Callable[[tuple], KnowledgeBackend] | None = None) -> FastAPI:
     """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words."""
     docstore = docstore or DocStore(*_dirs())
     docstore.recover()   # before the startup index: an edition a crash left half done is finished, so its old document never loads
     if index is None:
         start = time.perf_counter()
-        index, count_tokens, rebuild = _build_index()
+        index, count_tokens, rebuild, for_profile = _build_index()
         log.info("index built passages=%d seconds=%.2f", len(index), time.perf_counter() - start)
     if not len(index):
         raise ValueError("index has no passages")
@@ -338,6 +347,25 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
                         log.warning("settings reload refused code=settings_reload_invalid")   # fixed text: no file content
                     settings_sig = sig   # a bad file is not retried until it changes again
         return settings
+    by_profile: dict[tuple, tuple[KnowledgeBackend, KnowledgeBackend]] = {}   # profile -> (the live index it was built beside, its index)
+    profile_lock = threading.Lock()
+
+    def index_for(cfg: RetrievalSettings) -> KnowledgeBackend:
+        """The index for an agent's chunking and embedding. The default one is the live index. Another is built on its first
+        search and again after any document change (the live index was replaced); one no agent uses any more is dropped."""
+        live = index
+        if for_profile is None or cfg.index_profile == RetrievalSettings().index_profile:
+            return live
+        with profile_lock:
+            for p in by_profile.keys() - {c.index_profile for c in current_settings().values()}:
+                del by_profile[p]
+            if (hit := by_profile.get(cfg.index_profile)) is None or hit[0] is not live:
+                by_profile[cfg.index_profile] = hit = (live, for_profile(cfg.index_profile))
+            return hit[1]
+
+    def cache_on(cfg: RetrievalSettings) -> bool:   # passage ids mean other text under another chunking: the cache is for the default only
+        return cfg.answer_cache and cfg.index_profile == RetrievalSettings().index_profile
+
     answer_log = answer_log or AnswerLog(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")))
     answer_log.purge()
     last_purge = time.monotonic()
@@ -350,7 +378,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         """Store a clean public answer. Every condition is checked here too: the worker's mark alone is not enough."""
         live = index
         if not (body.cache_key and body.cache == "miss" and body.status == "cited" and not body.failures and not body.low_confidence
-                and body.cited and state == "unverified" and current_settings().get(body.agent, RetrievalSettings()).answer_cache):
+                and body.cited and state == "unverified" and cache_on(current_settings().get(body.agent, RetrievalSettings()))):
             return
         public = {p.passage_id: p for p in live.passages if p.audience == "public"}
         shown = {str(p.get("passage_id")) for p in body.passages} | set(body.cited)
@@ -403,7 +431,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         try:
             scope = x_synapse_agent if SCOPE.fullmatch(x_synapse_agent) else SHARED   # the agent label names the scope; any other value sees shared only
             cfg = current_settings().get(scope, RetrievalSettings())
-            live = index
+            live = index_for(cfg)
             result = live.search(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg.top_k,
                                  cfg.method, cfg.min_score)
         except Exception as e:
@@ -412,7 +440,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k)
         out = response_body(result, body.query, count_tokens, settings=cfg)
-        if body.cache_key and cfg.answer_cache and state.get("state") == "unverified" and result.status == "ok" and not out["low_confidence"] and not body.tag:
+        if body.cache_key and cache_on(cfg) and state.get("state") == "unverified" and result.status == "ok" and not out["low_confidence"] and not body.tag:
             try:
                 hit = cache.get(cache_key(scope, body.cache_key, body.tags, live.version), live.embed_query(body.query), cfg.cache_similarity)
             except Exception as e:   # the cache never fails a search

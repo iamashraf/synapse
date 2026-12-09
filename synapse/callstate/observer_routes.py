@@ -60,6 +60,12 @@ def read(conn, call_id: str) -> dict:
                 "SELECT kind, code, source, turn, at FROM hitl_interventions WHERE call_id=? ORDER BY id", (call_id,)).fetchall()]}
 
 
+def review_row(conn, call_id: str) -> tuple | None:
+    """(status, data json) of the call's post-call review, or None: the wall row's score and gist (overview.py)."""
+    row = conn.execute("SELECT status, data FROM observer_reviews WHERE call_id=?", (call_id,)).fetchone()
+    return None if row is None else tuple(row)
+
+
 def observed(store, call_id: str) -> tuple[dict[int, str], int | None]:
     """For the measures: the quality verdict per judged line, and the post-call review's quality."""
     row = store.conn.execute("SELECT data FROM observer_reviews WHERE call_id=? AND status='ok'", (call_id,)).fetchone()

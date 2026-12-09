@@ -1,6 +1,6 @@
 /** Sizes and spacings shared by the layout, the routing plan and the canvas. No logic. */
 export const NODE_W = 176;
-/** The card height; FlowCanvas.css sets the same. An AI step's attachments hang below it. 64: two 24 px exit badges stack under the top tags. */
+/** The card height (cardHeight adds lines for a long step id); FlowCanvas sets it inline. An AI step's attachments hang below it. 64: two 24 px exit badges stack under the top tags. */
 export const NODE_H = 64;
 /** One layer step where a new step is placed by hand (nextSlot). */
 export const COLUMN_GAP = 320;
@@ -33,8 +33,11 @@ export const NOTE_GAP = 6;
 export const NOTE_H = 18;
 /** Card bottom to the bottom of the attachment labels: an AI step is 157 px tall in all (spike). */
 export const ATTACH_BELOW = 97;
-/** An attachment label is this wide, centred under its circle. */
+/** An attachment label is at least this wide, centred under its circle; a row with longer words gets wider labels (rowOf). */
 export const LABEL_W = 48;
+/** Past this width a label's longest word breaks inside: the text stays whole, on more lines. */
+export const LABEL_MAX = 120;
+export const LINE_H = 16;
 /** Past this many tools the row shows 5 and a "+N" attachment. */
 export const MAX_TOOLS = 6;
 export const ROW_SPACE = 24;

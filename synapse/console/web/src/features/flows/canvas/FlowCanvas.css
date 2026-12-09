@@ -45,7 +45,8 @@
 .flows-canvas-node:hover { background: var(--bg-hover); }
 .flows-canvas-icon { flex: none; display: grid; place-items: center; width: calc(1.75rem * var(--canvas-u, 1)); height: calc(1.75rem * var(--canvas-u, 1)); border-radius: var(--r-2); background: var(--bg); color: var(--fg); }
 .flows-canvas-text { min-width: 0; display: flex; flex-direction: column; }
-.flows-canvas-title { font-size: var(--fs-sm); line-height: var(--lh-xs); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The title wraps between the words of a step id; cardHeight makes every card of the flow tall enough for the longest. */
+.flows-canvas-title { font-size: var(--fs-sm); line-height: var(--lh-xs); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .flows-canvas-sub { font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 /* Exit badges sit over the card's right side (EXIT_* in constants.ts): its text keeps clear of one column (2 badges) or two. */
 .flows-canvas-node.has-exits-1 { padding-right: calc(2.125rem * var(--canvas-u, 1)); }
@@ -125,9 +126,14 @@
 }
 .flows-canvas-attach-mark .ic { width: var(--icon-sm); height: var(--icon-sm); }
 .flows-canvas-attach-label {
-  position: absolute; top: calc(100% + var(--s-1)); left: 50%; transform: translateX(-50%); width: var(--attach-label-w); /* at 12 px Plex a 7-letter word fits, so names break between words */
-  font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); text-align: center; hyphens: auto; overflow-wrap: anywhere; /* a long word breaks at a hyphen, not at a random letter */
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  position: absolute; top: calc(100% + var(--s-1)); left: 50%; transform: translateX(-50%); width: var(--attach-label-w); /* set per row (rowOf): the longest word fits, so names break between words */
+  font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); text-align: center; overflow-wrap: anywhere; /* only a word past LABEL_MAX breaks inside; the text is never cut */
+}
+/* Every second label of a wide row hangs a level lower (rowOf), joined to its circle by a dashed line between its neighbours' labels. */
+.flows-canvas-attach-label.is-dropped { margin-top: var(--attach-drop); }
+.flows-canvas-attach-label.is-dropped::before {
+  content: ""; position: absolute; left: 50%; bottom: 100%; height: calc(var(--attach-drop) + var(--s-1));
+  border-left: var(--bw) dashed var(--text-3);
 }
 
 .flows-canvas-edge.react-flow__edge-path { stroke: var(--text-3); stroke-width: calc(.09375rem * var(--canvas-u, 1)); }

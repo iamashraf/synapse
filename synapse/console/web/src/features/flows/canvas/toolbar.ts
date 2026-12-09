@@ -1,5 +1,5 @@
 /** Where the selected step's toolbar goes. Pure, so every real flow can be swept for it. */
-import { ATTACH_BELOW, LABEL_W, NODE_H, NODE_W, NOTE_GAP, NOTE_H, STUB_SLOT } from './constants';
+import { NODE_W, NOTE_GAP, NOTE_H, STUB_SLOT } from './constants';
 import type { Box, Scene } from './routes';
 
 /** Toolbar box: about three icon buttons wide and 34 px tall. */
@@ -30,13 +30,13 @@ const area = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Ma
 export function toolsSpots(n: { readonly id: string; readonly x: number; readonly y: number }, scene: Scene, nodes: readonly { readonly id: string; readonly x: number; readonly y: number }[], hasAttachments: boolean): readonly ToolsAt[] {
   const own = scene.stubs.filter((s) => s.from === n.id);
   const up = TOOLS.gap + STUB_SLOT * own.filter((s) => s.above).length;
-  const down = TOOLS.gap + STUB_SLOT * own.filter((s) => !s.above).length + (hasAttachments ? ATTACH_BELOW : 0) + (scene.notes.some((note) => note.step === n.id) ? NOTE_GAP + NOTE_H : 0);
+  const down = TOOLS.gap + STUB_SLOT * own.filter((s) => !s.above).length + (hasAttachments ? Math.max(0, ...scene.attachments.filter((a) => a.step === n.id).map((a) => a.below)) : 0) + (scene.notes.some((note) => note.step === n.id) ? NOTE_GAP + NOTE_H : 0);
   const others = [
-    ...nodes.filter((o) => o.id !== n.id).map((o) => ({ box: { x: o.x, y: o.y, w: NODE_W, h: NODE_H }, weight: 4 })),
+    ...nodes.filter((o) => o.id !== n.id).map((o) => ({ box: { x: o.x, y: o.y, w: NODE_W, h: scene.cardH }, weight: 4 })),
     // An AI step's tool circles and their labels hang under its card: one column of the row per attachment, from the card bottom down.
     ...scene.attachments.filter((a) => a.step !== n.id).flatMap((a) => {
       const owner = nodes.find((o) => o.id === a.step);
-      return owner ? [{ box: { x: a.cx - LABEL_W / 2, y: owner.y + NODE_H, w: LABEL_W, h: ATTACH_BELOW }, weight: 4 }] : [];
+      return owner ? [{ box: { x: a.cx - a.labelW / 2, y: owner.y + scene.cardH, w: a.labelW, h: a.below }, weight: 4 }] : [];
     }),
     ...scene.routes.map((r) => ({ box: r.chip, weight: 2 })),
     ...scene.stubs.filter((s) => s.from !== n.id).map((s) => ({ box: s.box, weight: 2 })),
@@ -48,7 +48,7 @@ export function toolsSpots(n: { readonly id: string; readonly x: number; readonl
   const slides = [centre, ...Array.from({ length: Math.floor((NODE_W - TOOLS.w) / 16) + 1 }, (_, i) => i * 16).filter((d) => d !== centre), NODE_W - TOOLS.w].sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
   const spots: Spot[] = [
     ...slides.map((dx): Spot => ({ place: 'above', dx, lift: up, box: { x: n.x + dx, y: n.y - up - TOOLS.h, w: TOOLS.w, h: TOOLS.h } })),
-    ...slides.map((dx): Spot => ({ place: 'below', dx, lift: down, box: { x: n.x + dx, y: n.y + NODE_H + down, w: TOOLS.w, h: TOOLS.h } })),
+    ...slides.map((dx): Spot => ({ place: 'below', dx, lift: down, box: { x: n.x + dx, y: n.y + scene.cardH + down, w: TOOLS.w, h: TOOLS.h } })),
   ];
   return spots.map((spot) => ({ ...spot, covers: covers(spot.box), cost: cost(spot.box) }));
 }

@@ -1,8 +1,8 @@
 /** Lines, chips, return stubs and attachment circles of the redesigned canvas, drawn from step positions. Pure. */
 import type { Catalogue, FlowGraph } from '@/api';
 import {
-  canonical,
-  ATTACH_BELOW, ATTACH_GAP, ATTACH_R, ATTACH_STEP, attachmentsOf, LABEL_W, bundlesOf, NODE_H, CHIP_H, chipLabel, chipWidth, EXIT_D, EXIT_GAP, EXIT_INSET, groupBy, RADIUS, NODE_W, NOTE_GAP, NOTE_H, planOf, stubsOf,
+  canonical, cardHeight,
+  ATTACH_GAP, ATTACH_R, attachmentsOf, bundlesOf, rowOf, CHIP_H, chipLabel, chipWidth, EXIT_D, EXIT_GAP, EXIT_INSET, groupBy, RADIUS, NODE_W, NOTE_GAP, NOTE_H, planOf, stubsOf,
   type Attachment, type Bundle, type Point, type Positions,
 } from './model';
 
@@ -17,13 +17,16 @@ export interface Stub { readonly from: string; readonly bundles: readonly Bundle
 export interface ExitBadge { readonly bundle: Bundle; readonly box: Box }
 /** The note under a shared exit card: how many steps leave through it. */
 export interface ExitNote { readonly step: string; readonly sources: number; readonly box: Box }
-export interface PlacedAttachment extends Attachment { readonly cx: number; readonly cy: number; readonly r: number }
+/** labelW and below come from its row (rowOf): the label is drawn that wide and ends `below` px under the card. */
+export interface PlacedAttachment extends Attachment { readonly cx: number; readonly cy: number; readonly r: number; readonly labelW: number; readonly below: number; readonly drop: number }
 export interface Scene {
   readonly routes: readonly Route[];
   readonly stubs: readonly Stub[];
   readonly attachments: readonly PlacedAttachment[];
   readonly exits: readonly ExitBadge[];
   readonly notes: readonly ExitNote[];
+  /** Every card's height (cardHeight). */
+  readonly cardH: number;
   /** Cards, chips, stubs, attachment circles with their labels, and every line and drawn return curve. */
   readonly bounds: Box;
   /** Bundles whose chip found no free spot and sits where it overlaps least. Empty for layoutFlow positions of real flows. */
@@ -94,12 +97,13 @@ const hits = (a: Box, b: Box) => a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2 && a
  */
 export function sceneOf(input: FlowGraph, positions: Positions, catalogue?: Catalogue, options?: { readonly showReturns?: boolean }): Scene {
   const graph = canonical(input);
+  const H = cardHeight(graph);
   const bundles = bundlesOf(graph);
   const attached = attachmentsOf(graph, catalogue);
   const plan = planOf(graph, positions, bundles, attached);
   const taken: Box[] = graph.nodes.flatMap((node) => {
     const p = positions[node.id];
-    return p ? [{ x: p.x, y: p.y, w: NODE_W, h: NODE_H }] : [];
+    return p ? [{ x: p.x, y: p.y, w: NODE_W, h: H }] : [];
   });
 
   const attachments: PlacedAttachment[] = [];
@@ -107,18 +111,19 @@ export function sceneOf(input: FlowGraph, positions: Positions, catalogue?: Cata
     const p = positions[step];
     const left = plan.rows[step];
     if (!p || left === undefined) continue;
+    const row = rowOf(list);
     list.forEach((a, i) => {
-      const placed = { ...a, cx: left + ATTACH_R + i * ATTACH_STEP, cy: p.y + NODE_H + ATTACH_GAP + ATTACH_R, r: ATTACH_R };
+      const placed = { ...a, cx: left + ATTACH_R + i * row.step, cy: p.y + H + ATTACH_GAP + ATTACH_R, r: ATTACH_R, labelW: row.labelW, below: row.below, drop: i % 2 === 1 ? row.drop : 0 };
       attachments.push(placed);
       // The circle, its label below it, and the band above it that its dashed line crosses.
-      taken.push({ x: placed.cx - LABEL_W / 2, y: p.y + NODE_H, w: LABEL_W, h: ATTACH_BELOW });
+      taken.push({ x: placed.cx - row.labelW / 2, y: p.y + H, w: row.labelW, h: row.below });
     });
   }
 
   // Ways back: stubsOf places them; each curve runs from its stub's left side round to the target's right side.
   const stubs: Stub[] = [];
   const curves: Point[] = [];
-  const spots = stubsOf(bundles, positions, attached).map((st) => ({ ...st, sy: st.box.y + st.box.h / 2 }));
+  const spots = stubsOf(bundles, positions, attached, H).map((st) => ({ ...st, sy: st.box.y + st.box.h / 2 }));
   // Curves into one step end at their own heights on its right side, top to bottom in the order their stubs sit.
   const ends = new Map<Bundle, number>();
   const into = spots.flatMap((st) => st.bundles.map((b) => ({ b, sy: st.sy })));
@@ -126,7 +131,7 @@ export function sceneOf(input: FlowGraph, positions: Positions, catalogue?: Cata
     const t = positions[list[0]?.b.to ?? ''];
     if (!t) continue;
     const sorted = [...list].sort((a, b) => a.sy - b.sy);
-    sorted.forEach((p, i) => { ends.set(p.b, sorted.length > 1 ? t.y + 10 + ((NODE_H - 20) * i) / (sorted.length - 1) : Math.min(Math.max(p.sy, t.y + 10), t.y + NODE_H - 10)); });
+    sorted.forEach((p, i) => { ends.set(p.b, sorted.length > 1 ? t.y + 10 + ((H - 20) * i) / (sorted.length - 1) : Math.min(Math.max(p.sy, t.y + 10), t.y + H - 10)); });
   }
   for (const { from, bundles: list, box, above, text, sy } of spots) {
     const sx = box.x;
@@ -150,14 +155,14 @@ export function sceneOf(input: FlowGraph, positions: Positions, catalogue?: Cata
       const col = Math.floor(k / 2);
       const inCol = Math.min(2, list.length - 2 * col);
       const row = k % 2;
-      exits.push({ bundle: b, box: { x: p.x + NODE_W - EXIT_INSET - EXIT_D - col * (EXIT_D + 2 * EXIT_GAP), y: p.y + NODE_H - 4 - (inCol - row) * (EXIT_D + EXIT_GAP) + EXIT_GAP, w: EXIT_D, h: EXIT_D } });
+      exits.push({ bundle: b, box: { x: p.x + NODE_W - EXIT_INSET - EXIT_D - col * (EXIT_D + 2 * EXIT_GAP), y: p.y + H - 4 - (inCol - row) * (EXIT_D + EXIT_GAP) + EXIT_GAP, w: EXIT_D, h: EXIT_D } });
     });
   }
   const notes: ExitNote[] = [];
   for (const [step, list] of groupBy(bundles.filter((b) => b.isExit), (b) => b.to)) {
     const p = positions[step];
     if (!p) continue;
-    const box = { x: p.x, y: p.y + NODE_H + NOTE_GAP, w: NODE_W, h: NOTE_H };
+    const box = { x: p.x, y: p.y + H + NOTE_GAP, w: NODE_W, h: NOTE_H };
     notes.push({ step, sources: new Set(list.map((b) => b.from)).size, box });
     taken.push(box);
   }
@@ -189,5 +194,5 @@ export function sceneOf(input: FlowGraph, positions: Positions, catalogue?: Cata
   const bounds = all.length > 0
     ? { x: left, y: top, w: Math.max(...all.map((b) => b.x + b.w)) - left, h: Math.max(...all.map((b) => b.y + b.h)) - top }
     : { x: 0, y: 0, w: 0, h: 0 };
-  return { routes, stubs, attachments, exits, notes, bounds, crowded };
+  return { routes, stubs, attachments, exits, notes, cardH: H, bounds, crowded };
 }

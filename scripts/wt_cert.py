@@ -1,0 +1,53 @@
+"""LiveKit's WebTransport (QUIC) certificate for STACK_QUIC=1: self-signed ECDSA P-256, pinned by the call page's certHash.
+
+Chrome refuses a locally added CA for QUIC (QUIC_TLS_CERTIFICATE_UNKNOWN, checked 2026-12-09), so the local PKI's leaf cannot serve
+WebTransport. serverCertificateHashes takes only ECDSA certificates valid for at most 14 days; this one is valid for 13.
+Usage: .venv/bin/python scripts/wt_cert.py <dir>   writes <dir>/tls.key and tls.crt when absent or due, prints the DER's sha-256 hex.
+"""
+import hashlib
+import ipaddress
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
+from synapse.pki.store import atomic_write, make_private_dir  # noqa: E402
+
+LIFETIME = timedelta(days=13)
+RENEW_BEFORE = timedelta(days=3)  # a recreate inside this window issues a new one
+
+
+def issue(d: Path, now: datetime) -> None:
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "livekit-webtransport")])
+    san = x509.SubjectAlternativeName([x509.DNSName("call.localhost"), x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))])
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + LIFETIME)
+            .add_extension(san, critical=False).sign(key, hashes.SHA256()))
+    make_private_dir(d)
+    atomic_write(d / "tls.key", key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    atomic_write(d / "tls.crt", cert.public_bytes(serialization.Encoding.PEM))
+
+
+def ensure(d: Path, now: datetime) -> str:
+    """The pinned hash of <d>/tls.crt, issuing a new pair first when it is missing, unreadable or due."""
+    try:
+        cert = x509.load_pem_x509_certificate((d / "tls.crt").read_bytes())
+        due = cert.not_valid_after_utc - now < RENEW_BEFORE
+    except (OSError, ValueError):
+        due = True
+    if due:
+        issue(d, now)
+        cert = x509.load_pem_x509_certificate((d / "tls.crt").read_bytes())
+    return hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("usage: wt_cert.py <dir>")
+    print(ensure(Path(sys.argv[1]), datetime.now(timezone.utc)))

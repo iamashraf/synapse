@@ -1,0 +1,20 @@
+# LiveKit server config for the QUIC overlay (deploy/compose.quic.yaml). Same as livekit.mtls.yaml plus the webtransport listener.
+port: 7880
+bind_addresses: [127.0.0.1]
+rtc:
+  tcp_port: 9981
+  udp_port: 9982
+  use_external_ip: false
+  # candidates advertise loopback: the browser on the Mac reaches the published 127.0.0.1 ports
+  node_ip: 127.0.0.1
+  # Clients get stun:127.0.0.1:9982 instead of LiveKit's default Google STUN (an empty list falls back to it).
+  # Nothing is public: 127.0.0.1 is the browser's own Mac and each worker's own loopback. The server itself
+  # sends no STUN because node_ip is set and use_external_ip is false.
+  stun_servers: [127.0.0.1:9982]
+webtransport:
+  port: 9990
+  # all interfaces, so the published port reaches it; bind_addresses above keeps plain signalling on loopback
+  bind_addresses: [0.0.0.0]
+  tls_cert_file: /run/synapse/webtransport/tls.crt
+  tls_key_file: /run/synapse/webtransport/tls.key
+  allowed_origins: [https://127.0.0.1:8800, https://localhost:8800]  # the call page under mTLS

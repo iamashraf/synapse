@@ -9,11 +9,11 @@ case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (g
 # STACK_CONSOLE_TLS=1 (with STACK_MTLS=1 only) adds the console at https://console.localhost:8943; strict like STACK_MTLS
 case "${STACK_CONSOLE_TLS-0}" in 0 | 1) ;; *) echo "STACK_CONSOLE_TLS must be unset, 0 or 1 (got '$STACK_CONSOLE_TLS'); nothing started" >&2; exit 1 ;; esac
 if [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && [ "${STACK_MTLS:-0}" != 1 ]; then echo "STACK_CONSOLE_TLS=1 needs STACK_MTLS=1; nothing started" >&2; exit 1; fi
-# STACK_MCP and STUDIO_USE_ANT_LOGIN each add an overlay, so a recreate from a shell without them would silently drop it.
+# STACK_MCP, STUDIO_USE_ANT_LOGIN and STACK_QUIC each add an overlay, so a recreate from a shell without them would silently drop it.
 # A value set in the shell is remembered ($OUT/choice.<name>) and used until it is set again; 0 drops it.
 OUT="$ROOT/results/stack"
 remember_choices() {
-  for k in STACK_MCP STUDIO_USE_ANT_LOGIN; do
+  for k in STACK_MCP STUDIO_USE_ANT_LOGIN STACK_QUIC; do
     f="${STACK_CHOICE_DIR:-$OUT}/choice.$k"  # the tests point STACK_CHOICE_DIR away from the machine's own choices
     eval "v=\${$k-}"
     case "$v" in
@@ -25,6 +25,7 @@ remember_choices() {
   case "${1-}" in "" | status | logs | down) return 0 ;; esac
   [ "${STACK_MCP:-0}" != 1 ] || [ "${STACK_MTLS:-0}" = 1 ] || { echo "STACK_MCP=1 needs STACK_MTLS=1 (or set STACK_MCP=0); nothing started" >&2; exit 1; }
   [ "${STUDIO_USE_ANT_LOGIN:-0}" != 1 ] || [ "${STACK_DEMO:-0}" = 1 ] || { echo "STUDIO_USE_ANT_LOGIN=1 needs STACK_DEMO=1 (or set STUDIO_USE_ANT_LOGIN=0); nothing started" >&2; exit 1; }
+  [ "${STACK_QUIC:-0}" != 1 ] || [ "${STACK_MTLS:-0}" = 1 ] || { echo "STACK_QUIC=1 needs STACK_MTLS=1 (or set STACK_QUIC=0); nothing started" >&2; exit 1; }
 }
 remember_choices "${1-}"
 # SYNAPSE_MODEL_PROFILE=local: every model call goes to Ollama on this Mac (deploy/providers.local.toml, compose.local-models.yaml)
@@ -78,6 +79,13 @@ compose() {
   # the owner's connector file, mounted at /run/connectors by compose.demo.yaml; unset when absent so the console never reads a missing file
   unset TOOLS_CONNECTORS_FILE
   if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
+  # STACK_QUIC=1 (with STACK_MTLS=1): the caller over MoQ (docs/quic.md); after the mTLS and demo-mtls files, whose livekit and callstate values it replaces.
+  # The pinned hash is read from the certificate on every call (a new one is issued when due), so callstate never pins a stale one.
+  if [ "${STACK_QUIC:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ]; then
+    h="$("$ROOT/.venv/bin/python" "$ROOT/scripts/wt_cert.py" "${SYNAPSE_PKI_DIR:-$ROOT/.pki}/webtransport")" || { echo "quic: no WebTransport certificate (above); nothing started" >&2; exit 1; }
+    export LIVEKIT_WT_CERT_HASH="$h"
+    set -- -f "$ROOT/deploy/compose.quic.yaml" "$@"
+  fi
   [ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo-mtls.yaml" "$@"  # last: restores the https values the demo file replaces
   [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
   [ "${STACK_MTLS:-0}" = 1 ] && [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.console-tls.yaml" "$@"
@@ -921,6 +929,7 @@ recreate() {
     $([ "${STACK_MCP:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.mcp-apps.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && echo compose.demo.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.demo-mtls.yaml) \
+    $([ "${STACK_QUIC:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.quic.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && echo compose.studio-ant-login.yaml) \
     $([ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && echo compose.local-models.yaml); do
     layered="$layered $(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):$/\1/p' "$ROOT/deploy/$f" | tr '\n' ' ')"

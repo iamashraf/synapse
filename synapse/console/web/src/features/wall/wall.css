@@ -25,7 +25,8 @@
 .wall-row > * { min-width: 0; }
 .wall-who { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
 .wall-who b { font-size: var(--fs-lg); line-height: var(--lh-lg); font-weight: var(--fw-semibold); }
-.wall-gist { margin: var(--s-1) 0 0; font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
+/* An older reviewer wrote long summaries: three lines here, the whole text in the title and on the story page. */
+.wall-gist { margin: var(--s-1) 0 0; font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .wall-gist strong { color: var(--fg); font-weight: var(--fw-semibold); }
 .wall-cell { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; }
 .wall-chain { display: inline-flex; align-items: center; gap: var(--s-1); }

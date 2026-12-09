@@ -85,7 +85,7 @@ function Row({ call, row, fresh, stale }: { readonly call: CallSummary; readonly
             <b>{call.line ?? messages.none}</b>
             {started !== null && <span className="xs muted">{clock(started).slice(0, 5)}</span>}
           </div>
-          <p className="wall-gist">
+          <p className="wall-gist" {...(row !== null && { title: gist(call, row) })}>
             {why !== null && <strong>{why} </strong>}
             {row === null ? <span className="mono">{call.id.slice(0, 8)}</span> : gist(call, row)}
           </p>

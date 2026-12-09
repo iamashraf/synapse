@@ -121,11 +121,11 @@ def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
 
     def clean(call: dict, text: str, cap: int = TEXT_MAX) -> str:
-        """Masked as the stored call summary is (a PIN, a card number, any 4+ digit run; a turn number or opening hours stay), then capped."""
+        """Masked as the stored call summary is (a PIN, a card number, any 4+ digit run; a turn number stays), then capped."""
         for secret in (call.get("keypad_token", ""), call.get("worker_token", "")):
             if secret:
                 text = text.replace(secret, "[removed]")
-        return mask_display(text, durations=True)[:cap]  # durations: opening hours stay readable on a line with no secret cue
+        return mask_display(text)[:cap]
 
     @r.post("/calls/{call_id}/coverage", status_code=204)
     def coverage(call_id: str, body: CoverageBody):

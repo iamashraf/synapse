@@ -35,10 +35,19 @@ export function GatePanel({ kind, name, version }: { readonly kind: string; read
             <Pill tone={g.evalTone[report.modelEval] ?? 'warning'} {...(report.modelEval === 'not_run' ? { icon: 'minus' as const } : {})}>{g.evalNames[report.modelEval] ?? report.modelEval}</Pill>
             <span>{report.modelEval === 'not_run' ? g.modelEvalsNote : g.evalsRan}</span>
           </li>
+          {report.new && report.regression && (
+            <li data-testid="wf-classes">
+              <span>{g.classes(g.newScenarios, report.new)}</span>
+              <span>{g.classes(g.regressions, report.regression)}</span>
+            </li>
+          )}
           {report.scenarios?.map((s) => (
             <li key={s.id}>
               <Pill tone={s.pass3 ? 'verified' : 'danger'}>{g.trials(s.passes, s.trials)}</Pill>
               <span><UntrustedText text={s.id} /></span>
+              {s.parent && <span className="sm muted">{g.parentTrials(s.parent.passes, s.parent.trials)}</span>}
+              {s.regression === true && !s.pass3 && <Pill tone="danger">{g.regressionFailed}</Pill>}
+              {s.regression === true && s.pass3 && <span className="sm muted">{g.regressionKept}</span>}
             </li>
           ))}
         </ul>

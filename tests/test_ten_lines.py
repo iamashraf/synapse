@@ -15,16 +15,18 @@ REPO_FLOWS = head_flows()  # the committed data at HEAD, not the working copy
 ORIGIN = "http://127.0.0.1:8800"
 # line -> (dial number, flow, version, entry step). The only alias is loans -> product_line (same specialist).
 EXPECT = {
-    "main": ("+15550100001", "main_line", "v004", "front"),
+    "main": ("+15550100001", "main_line", "v005", "front"),
     "person": ("+15550100002", "person_line", "v001", "front"),
-    "lost_card": ("+15550100003", "lost_card_line", "v002", "front"),
-    "product": ("+15550100004", "product_line", "v001", "front"),
-    "chat_to_call": ("+15550100005", "chat_to_call_line", "v001", "front"),
-    "balance": ("+15550100006", "account_line", "v001", "front"),
+    "lost_card": ("+15550100003", "lost_card_line", "v005", "front"),
+    "product": ("+15550100004", "product_line", "v002", "front"),
+    "chat_to_call": ("+15550100005", "chat_to_call_line", "v002", "front"),
+    "balance": ("+15550100006", "account_line", "v002", "front"),
     "dispute": ("+15550100007", "dispute_line", "v001", "front"),
-    "replace_card": ("+15550100008", "replace_card_line", "v001", "front"),
-    "loans": ("+15550100009", "product_line", "v001", "front"),
-    "general": ("+15550100010", "general_line", "v001", "front"),
+    "replace_card": ("+15550100008", "replace_card_line", "v002", "front"),
+    "loans": ("+15550100009", "product_line", "v002", "front"),
+    "general": ("+15550100010", "general_line", "v002", "front"),
+    "reviewed_order": ("+15550100011", "reviewed_order_line", "v001", "front"),  # the two people-in-the-loop demo lines
+    "upset_caller": ("+15550100012", "main_line", "v005", "front"),
 }
 
 
@@ -54,7 +56,7 @@ def check(root: Path, tmp: Path) -> None:
     got = dispatch_all(root, tmp)
     for line, (_, flow, version, step) in EXPECT.items():
         assert got[line] == ((line, flow, version, step),) * 2, (line, got[line])
-    assert len({v[0] for v in EXPECT.values()}) == 10  # no two lines share a number
+    assert len({v[0] for v in EXPECT.values()}) == len(EXPECT)  # no two lines share a number
     assert len({(v[1], v[2]) for v in EXPECT.values()}) >= 9  # distinct flows; only loans aliases product
     ep = json.loads((root / "entrypoints.json").read_text())["lines"]
     assert {k: v["number"] for k, v in ep.items()} == {k: v[0] for k, v in EXPECT.items()}  # nothing extra bound

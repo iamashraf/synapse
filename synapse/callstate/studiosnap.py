@@ -317,11 +317,18 @@ class StudioSnapshot:
         idx = self.index
         return idx.numbers.get(lines.norm(number)) if idx is not None and not self.kill else None
 
+    def _targets(self) -> dict:
+        """Each live agent that has a blocking target: its version and targets, for the console's missed-target alert."""
+        agents = self.index.bundle.activeset.agents if self.index else {}
+        return {n: {"version": lk.version, "targets": [t.model_dump() for t in a.performance.measures]}
+                for n, (lk, a) in agents.items() if a.performance and any(t.blocks for t in a.performance.measures)}
+
     def adopted(self) -> dict:
         idx = self.index
         return {"configured": self.root is not None, "kill": self.kill, "seq": idx.seq if idx else None,
                 "age_s": None if self._loaded_at is None else round(self._clock() - self._loaded_at, 1),
                 "refused": self._last_refusal, "dropped": dict(idx.dropped) if idx else {},
                 "shadowed": self.shadowed(),
+                "agents": self._targets(),
                 "lines": {k: {"flow": r.flow, "version": r.version, "exposure": exp, "binding_version": r.binding_version}
                           for k, (exp, r) in (idx.lines.items() if idx else ())}}

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { addFixtureLayer, arrayOf, ApiError, nullable, num, object, request, str, type Endpoint, type Parser } from '@/api';
+import { addFixtureLayer, arrayOf, ApiError, nullable, num, object, optional, request, str, type Endpoint, type Parser } from '@/api';
 
 export const ALERTS_POLL_MS = 10_000;
 
@@ -15,6 +15,10 @@ const parseWireAlert = object({
   detail_code: nullable(str),
   raised_at: str,
   waited_seconds: nullable(num),
+  /** Only a target_missed alert: the agent version that misses a blocking target, and which measure. */
+  agent: optional(str),
+  version: optional(str),
+  measure: optional(str),
 });
 const parseAlert = (value: unknown) => {
   const w = parseWireAlert(value);
@@ -23,7 +27,8 @@ const parseAlert = (value: unknown) => {
     if (w.caller_label === null || w.line === null) throw new Error('a call alert needs its caller label and line');
     call = { id: w.call_id, callerLabel: w.caller_label, line: w.line };
   }
-  return { id: w.id, kind: w.kind, call, detailCode: w.detail_code, raisedAt: w.raised_at, waitedSeconds: w.waited_seconds };
+  const target = w.agent !== undefined && w.version !== undefined && w.measure !== undefined ? { agent: w.agent, version: w.version, measure: w.measure } : null;
+  return { id: w.id, kind: w.kind, call, target, detailCode: w.detail_code, raisedAt: w.raised_at, waitedSeconds: w.waited_seconds };
 };
 export type Alert = ReturnType<typeof parseAlert>;
 

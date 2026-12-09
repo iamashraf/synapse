@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { addFixtureLayer, arrayOf, nullable, num, object, request, str, type Endpoint } from '@/api';
+import { addFixtureLayer, arrayOf, nullable, num, object, optional, request, str, type Endpoint } from '@/api';
 import { routeLayer } from '@/api/fixtures/layer';
 
 // The Floor reads the Team and Alerts endpoints with its own small parsers: features never import each other.
@@ -10,7 +10,7 @@ const parseTeam = object({
   metrics: object({ hour: nullable(window), today: nullable(window) }),
 });
 // call_id, caller_label and line are all null on a service alert (a problem with the service, not one call)
-const parseAlerts = object({ alerts: arrayOf(object({ id: str, kind: str, call_id: nullable(str), caller_label: nullable(str), line: nullable(str) })) });
+const parseAlerts = object({ alerts: arrayOf(object({ id: str, kind: str, call_id: nullable(str), caller_label: nullable(str), line: nullable(str), agent: optional(str), version: optional(str), measure: optional(str) })) });
 export type FloorTeam = ReturnType<typeof parseTeam>;
 export type FloorWindow = ReturnType<typeof window>;
 

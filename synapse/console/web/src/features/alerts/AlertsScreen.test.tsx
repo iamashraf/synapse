@@ -167,6 +167,15 @@ describe('service alerts', () => {
     expect(within(row).queryByRole('combobox')).toBeNull();
   });
 
+  it('names the agent version and target of a missed target, with a link to its performance tab', async () => {
+    setFixtureAlerts([{ ...service, id: 'a8', kind: 'target_missed', detail_code: 'target_missed', agent: 'lost_card', version: 'v002', measure: 'tool_failure' }]);
+    await open();
+    const row = at(rows(), 0);
+    expect(within(row).getByText('Target missed')).toBeTruthy();
+    expect(within(row).getByText('lost_card v002, tool failure')).toBeTruthy();
+    expect(within(row).getByRole('link', { name: 'Open performance' }).getAttribute('href')).toBe('/workflows/agent/lost_card');
+  });
+
   it('keeps the roving tabindex on the rows that have a call', async () => {
     setFixtureAlerts([service, longWait, guardLock]);
     await open();
@@ -189,10 +198,10 @@ describe('service alerts', () => {
 
   it('names every service kind and cause the server sends', () => {
     for (const kind of ['agent_unavailable', 'slow_answers', 'queue_backlog', 'observer_quiet', 'studio_bundle', 'studio_dropped', 'studio_shadowed',
-      'connector_breaker', 'connector_failures', 'tools_export', 'knowledge']) expect(messages.kinds[kind]).toBeTruthy();
+      'connector_breaker', 'connector_failures', 'tools_export', 'knowledge', 'target_missed']) expect(messages.kinds[kind]).toBeTruthy();
     for (const code of ['dispatch_failing', 'agent_not_joining', 'slow_first_audio', 'queue_backed_up', 'observer_silent',
       'studio_bundle_refused', 'studio_items_dropped', 'studio_lines_shadowed',
-      'connector_breaker_open', 'connector_failing', 'tools_export_stale', 'knowledge_unavailable']) expect(messages.details[code]).toBeTruthy();
+      'connector_breaker_open', 'connector_failing', 'tools_export_stale', 'knowledge_unavailable', 'target_missed']) expect(messages.details[code]).toBeTruthy();
   });
 });
 

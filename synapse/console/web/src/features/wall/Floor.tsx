@@ -58,7 +58,7 @@ function Attention({ team }: { readonly team: FloorTeam | undefined }) {
   const approvals = useQuery({ ...apiQuery(endpoints.approvals), enabled: canApprove, refetchInterval: 10_000, retry: false });
   const items: Attention[] = [
     ...(alerts.data?.alerts ?? []).map((a): Attention => (a.call_id === null ? {
-      id: `alert-${a.id}`, rank: -1, tone: 'danger', kind: f.attention.kinds[a.kind] ?? f.attention.unknownKind, who: null, line: null,
+      id: `alert-${a.id}`, rank: -1, tone: 'danger', kind: f.attention.kinds[a.kind] ?? f.attention.unknownKind, who: a.agent === undefined ? null : f.attention.target(a.agent, a.version ?? '', a.measure ?? ''), line: null,
       action: f.attention.openAlerts, to: href('/alerts', {}),
     } : {
       id: `alert-${a.id}`, rank: a.kind === 'guard_lock' ? 0 : 2, tone: a.kind === 'guard_lock' ? 'danger' : 'warning',

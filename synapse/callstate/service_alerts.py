@@ -226,6 +226,7 @@ class _Open:
     raised_at: float
     detail: str
     quiet_since: float | None = None
+    meta: dict = field(default_factory=dict)  # extra alert fields (the console's target alerts name an agent)
 
 
 @dataclass
@@ -236,23 +237,31 @@ class Tracker:
     _open: dict[str, _Open] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def update(self, found: dict[str, str | None], now: float) -> list[dict]:
+    def update(self, found: dict[str, str | None], now: float, meta: dict[str, dict] | None = None) -> list[dict]:
+        """`found`: key -> detail while the problem holds, None when it does not. A key is its kind, or "kind:subject" when a
+        kind has several alerts at once. An open key left out of `found` counts as gone."""
         with self._lock:
-            for kind, detail in found.items():
-                o = self._open.get(kind)
+            for key, detail in {**dict.fromkeys(self._open), **found}.items():
+                o = self._open.get(key)
                 if detail:
                     if o is None:
-                        self._open[kind] = _Open(now, detail)
-                    else:
-                        o.detail, o.quiet_since = detail, None
+                        o = self._open[key] = _Open(now, detail)
+                    o.detail, o.quiet_since, o.meta = detail, None, (meta or {}).get(key, o.meta)
                 elif o is not None:
                     o.quiet_since = now if o.quiet_since is None else o.quiet_since
                     if now - o.quiet_since >= self.clear_s:
-                        del self._open[kind]
-            return [{"id": hashlib.sha256(f"service.{kind}.{o.raised_at}".encode()).hexdigest()[:32], "kind": kind,
-                     "call_id": None, "caller_label": None, "line": None, "detail_code": o.detail,
-                     "raised_at": iso_z(o.raised_at), "waited_seconds": None}
-                    for kind, o in sorted(self._open.items(), key=lambda kv: kv[1].raised_at, reverse=True)]
+                        del self._open[key]
+            return self._view()
+
+    def open(self) -> list[dict]:
+        with self._lock:
+            return self._view()
+
+    def _view(self) -> list[dict]:
+        return [{"id": hashlib.sha256(f"service.{key}.{o.raised_at}".encode()).hexdigest()[:32], "kind": key.partition(":")[0],
+                 "call_id": None, "caller_label": None, "line": None, "detail_code": o.detail,
+                 "raised_at": iso_z(o.raised_at), "waited_seconds": None, **o.meta}
+                for key, o in sorted(self._open.items(), key=lambda kv: kv[1].raised_at, reverse=True)]
 
 
 @dataclass

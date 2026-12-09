@@ -43,7 +43,7 @@ def b64(b: bytes | str) -> str:
     return base64.b64encode(b.encode() if isinstance(b, str) else b).decode()
 
 
-def build(tmp_path, write_token=TOKEN, fail_rebuild=False):
+def build(tmp_path, write_token=TOKEN, fail_rebuild=False, **app_kw):
     bank, drafts, approved, withdrawn = tmp_path / "bank", tmp_path / "data" / "drafts", tmp_path / "data" / "approved", tmp_path / "data" / "withdrawn"
     bank.mkdir()
     write(bank, "bank-doc", "public", "# Bank doc\nThe monthly fee is five pounds.")
@@ -60,7 +60,7 @@ def build(tmp_path, write_token=TOKEN, fail_rebuild=False):
 
     first = rebuild()
     ready.append(1)
-    app = create_app(index=first, callstate=State(), read_token=READ, write_token=write_token, docstore=store, rebuild=rebuild,
+    app = create_app(index=first, callstate=State(), read_token=READ, write_token=write_token, docstore=store, rebuild=rebuild, **app_kw,
                      answer_log=__import__("synapse.knowledge.answerlog", fromlist=["AnswerLog"]).AnswerLog(tmp_path / "a.db"))
     guarded = PolicyMiddleware(app, KNOWLEDGE)
 
@@ -870,3 +870,22 @@ def test_the_double_fault_index_swap_never_loses_a_concurrent_approve(tmp_path, 
     assert out["w"].json() == {"detail": "rollback failed"} and out["a"].status_code == 200
     assert not cited(env)
     assert cited(env, "zebra surcharge nine pounds", "zebra-fees")
+
+
+def test_an_approved_document_makes_an_agents_own_chunking_index_stale_and_it_is_rebuilt(tmp_path):
+    from synapse.knowledge.settings import RetrievalSettings
+    built = []
+    e = build(tmp_path, settings={"cards": RetrievalSettings(chunk_tokens=100, chunk_overlap=10)},
+              for_profile=lambda profile: (built.append(profile), Index.build(load_corpus(tmp_path / "bank", count_words, profile[0], profile[1],
+                                                                                          extra=tmp_path / "data" / "approved"), FakeEmbedder()))[1])
+
+    def cards(q):
+        r = e("POST", "/search", peer="agent", bearer="callbearer", headers={"X-Synapse-Agent": "cards"},
+              json_body={"call_id": "c1", "query": q, "tier": "verified"})
+        return [p["document"] for p in r.json()["passages"]]
+    cards("monthly fee")
+    cards("monthly fee")
+    assert len(built) == 1   # built on the first search, then reused
+    e.up()
+    e("POST", "/documents/wire-fees/approve", json_body={"approved_by": "admin.one"})
+    assert "Wire fees" in cards("outbound wire forty two pounds") and len(built) == 2   # the document change made it stale

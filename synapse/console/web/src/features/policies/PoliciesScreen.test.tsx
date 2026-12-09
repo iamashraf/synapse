@@ -7,13 +7,15 @@ import { toBody } from './problem';
 import { pickOption } from '@/test/pick';
 
 const panel = async (name: string) => within(await screen.findByRole('region', { name }));
-const d = { topK: '3', temperature: '', topP: '', method: 'fused' as const, minScore: '', answerCache: true, cacheSimilarity: '0.95' };
+const d = { topK: '3', temperature: '', topP: '', method: 'fused' as const, minScore: '', chunkTokens: '320', chunkOverlap: '60', embedding: 'bge-small-en-v1.5', answerCache: true, cacheSimilarity: '0.95' };
 
 describe('policy settings form checks', () => {
   it.each([
     [{ topK: '0' }, /whole number from 1 to 6/], [{ topK: '7' }, /whole number/], [{ topK: '2.5' }, /whole number/], [{ topK: '' }, /whole number/],
     [{ temperature: '1.1' }, /Temperature/], [{ temperature: '-1' }, /Temperature/], [{ topP: '0' }, /Top-p/], [{ topP: '2' }, /Top-p/],
     [{ temperature: '0.5', topP: '0.5' }, /not both/], [{ minScore: '2' }, /match score/], [{ cacheSimilarity: '0.5' }, /answer match/],
+    [{ chunkTokens: '63' }, /Passage size/], [{ chunkTokens: '481' }, /Passage size/], [{ chunkTokens: '' }, /Passage size/],
+    [{ chunkOverlap: '-1' }, /Passage overlap/], [{ chunkTokens: '100', chunkOverlap: '51' }, /Passage overlap/],
   ])('refuses %j', (over, text) => {
     const out = toBody({ ...d, ...over }, true);
     expect('problem' in out && out.problem).toMatch(text);
@@ -24,7 +26,7 @@ describe('policy settings form checks', () => {
     expect('body' in toBody({ ...d, topP: '1' }, true)).toBe(true);
   });
   it('sends neither sampler to a model that refuses them, even one an old file still holds', () => {
-    expect(toBody({ ...d, temperature: '0.3', topP: '0.9' }, false)).toEqual({ body: { top_k: 3, temperature: null, top_p: null, method: 'fused', min_score: null, answer_cache: true, cache_similarity: 0.95 } });
+    expect(toBody({ ...d, temperature: '0.3', topP: '0.9' }, false)).toEqual({ body: { top_k: 3, temperature: null, top_p: null, method: 'fused', min_score: null, chunk_tokens: 320, chunk_overlap: 60, embedding: 'bge-small-en-v1.5', answer_cache: true, cache_similarity: 0.95 } });
   });
 });
 
@@ -50,6 +52,24 @@ describe('policies page', () => {
     await userEvent.click(p.getByRole('button', { name: 'Save settings for General help' }));
     expect(await screen.findByText('General help settings saved.')).toBeTruthy();
     await waitFor(async () => { expect((await panel('General help')).getByRole('combobox', { name: 'Ranking' }).textContent).toContain('Keyword only'); });
+  });
+
+  it('saves passage size, overlap and the embedding model picked from the installed ones', async () => {
+    setFixtureUser('admin');
+    renderApp('/policies');
+    const p = await panel('General help');
+    await userEvent.clear(p.getByRole('textbox', { name: /Passage size/ }));
+    await userEvent.type(p.getByRole('textbox', { name: /Passage size/ }), '200');
+    await userEvent.clear(p.getByRole('textbox', { name: /Passage overlap/ }));
+    await userEvent.type(p.getByRole('textbox', { name: /Passage overlap/ }), '40');
+    await pickOption(userEvent.setup(), p.getByRole('combobox', { name: 'Embedding model' }), 'e5-small-v2');
+    await userEvent.click(p.getByRole('button', { name: 'Save settings for General help' }));
+    expect(await screen.findByText('General help settings saved.')).toBeTruthy();
+    await waitFor(async () => {
+      const q = await panel('General help');
+      expect(q.getByRole<HTMLInputElement>('textbox', { name: /Passage size/ }).value).toBe('200');
+      expect(q.getByRole('combobox', { name: 'Embedding model' }).textContent).toContain('e5-small-v2');
+    });
   });
 
   it('does not offer temperature or top-p when the model refuses them', async () => {

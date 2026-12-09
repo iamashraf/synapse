@@ -28,6 +28,14 @@ describe('buildStory on recorded calls', () => {
     expect(count(s, 'score')).toMatchObject({ value: '4 / 5', target: 'review' });
   });
 
+  it('does not show an answer check on the greeting, which answers nothing', () => {
+    const quality = (st: ReturnType<typeof buildStory>) => st.steps[0]?.findings.filter((f) => f.watcher === 'quality');
+    const base = JSON.parse(exHours) as { turns: { seq: number | null }[]; signals?: object[] };
+    const first = base.turns.find((t) => t.seq !== null)?.seq ?? 0;
+    const withWeak = { ...base, signals: [...(base.signals ?? []), { seq: 99, at: null, name: 'quality', value: 'weak', turn: first, reason: 'r', by: null }] };
+    expect(quality(buildStory(detail(JSON.parse(detHours)), explain(withWeak)))).toEqual([]);
+  });
+
   it('names the document answered from, and says when nothing good enough was found', () => {
     const s = real(detLoans, exLoans);
     expect(s.steps.map((x) => x.title)).toEqual(['Greeting', 'Handover to Products loans', 'Answered from Personal Loan', 'Document search', 'Customer ended the chat', 'Review']);
@@ -40,7 +48,7 @@ describe('buildStory on recorded calls', () => {
     const mood = s.steps[1]?.findings.find((f) => f.watcher === 'sentiment');
     expect(mood).toMatchObject({ value: 'Checked', raised: false });
     expect(s.steps[1]?.mood).toBeNull();
-    expect(count(s, 'checks')?.value).toBe('1 of 4'); // only the stored answer checks count
+    expect(count(s, 'checks')?.value).toBe('1 of 3'); // only the stored answer checks count
   });
 });
 

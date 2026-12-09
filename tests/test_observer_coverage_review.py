@@ -110,3 +110,14 @@ def test_a_review_that_did_not_run_says_why_and_carries_no_text(world):
 def test_a_categorical_score_body_is_unchanged():
     b = langfuse_body(Score("c", 1, "sentiment", "angry", None))
     assert (b["dataType"], b["value"]) == ("CATEGORICAL", "angry")
+
+
+def test_a_review_keeps_turn_numbers_and_opening_hours_but_not_a_pin(world):
+    app, c, call, obs = world
+    cid = call["call_id"]
+    end(c, call)
+    text = "Weak answer at turn 3. The branch opens 9am-5pm.\nThe agent said the pin 4821."
+    assert obs.post(f"/calls/{cid}/post-call-review", json={**GOOD, "summary": text, "went_badly": ["unclear at turn 3"]}).status_code == 204
+    review = peer_client(app, "console").get(f"/staff/calls/{cid}/explain", headers=H).json()["observers"]["review"]
+    assert "at turn 3" in review["summary"] and "9am-5pm" in review["summary"] and "4821" not in review["summary"]
+    assert review["went_badly"] == ["unclear at turn 3"]

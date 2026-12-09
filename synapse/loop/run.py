@@ -66,7 +66,7 @@ class LoopReport:
 
 
 def new_run_id() -> str:
-    return datetime.now(UTC).strftime("run-%Y%m%dT%H%M%SZ-") + secrets.token_hex(3)
+    return datetime.now(UTC).strftime("run-%Y%m%dT%H%M%SZ-") + secrets.token_hex(6)
 
 
 def dataset_sha256(agent: str, root: Path) -> str:

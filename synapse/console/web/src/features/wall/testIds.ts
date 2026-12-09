@@ -13,4 +13,7 @@ export const wallTestIds = {
   detailEnded: 'call-detail-ended',
   detailEndedReason: 'call-detail-ended-reason',
   detailRevoked: 'call-detail-live-revoked',
+  story: 'story-board',
+  storyGist: 'story-board-gist',
+  storyStep: 'story-board-step',
 } as const;

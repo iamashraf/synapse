@@ -10,6 +10,7 @@ import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEndCall, fi
 import { fixtureApprovalList, fixtureClaim, fixtureCoach, fixtureCorrect, fixtureCorrection, fixtureDecide } from './approvals';
 import { fixtureLatency, getFixtureUser } from './control';
 import { fixtureGraphOnly } from './stateFlows';
+import { angryDetail, angryExplain } from './story';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureReject, currentLines,
   currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_SAMPLING, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
@@ -108,6 +109,7 @@ const routes: readonly Route[] = [
   }, 'calls.read'),
   route('GET', '/api/calls', ({ empty }) => ({ status: 200, body: wireCallList(callList(empty ? [] : fixtureCalls)) }), 'calls.watch'),
   route('GET', '/api/calls/{id}', ({ params }) => {
+    if (params['id'] === angryDetail.id) return { status: 200, body: angryDetail }; // the call story's showcase; not on the wall
     const found = fixtureCallDetails.find((call) => call.id === params['id']);
     if (!found) return failure(404, 'not_found', 'There is no such call.');
     const person = fixtureSpoken(found.id).map((text) => ({ at: new Date().toISOString(), who: 'person' as const, text }));
@@ -138,6 +140,7 @@ const routes: readonly Route[] = [
     ], context: empty ? [] : [{ at: '2026-11-22T10:00:20Z', kind: 'compacted' }] },
   }), 'calls.watch'),
   route('GET', '/api/calls/{id}/explain', ({ params, empty }) => {
+    if (params['id'] === angryDetail.id) return { status: 200, body: angryExplain };
     const pin = { agent: 'front_door', version: 'v007', sha256: '3f'.repeat(32), flow: 'lost_card_line@3' };
     const turn = (seq: number, at: string, rest: object) => ({ seq, at, prompt: pin, steps: [], decisions: [], worker: [], line: null, grounding: null, timing: null, ...rest });
     return {

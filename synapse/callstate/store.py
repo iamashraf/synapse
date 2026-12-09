@@ -195,6 +195,13 @@ def quality_checks(conn, call_id: str) -> list[dict]:
     return sorted(checks.values(), key=lambda c: c["turn"])
 
 
+def signal_history(conn, call_id: str) -> list[dict]:
+    """Every observer signal of the call, oldest first, without the quality check's tool results (quality_checks has them)."""
+    # shortcut: call_events is trimmed at EVENT_CAP, so a very old call loses its history; give signals their own table then
+    rows = conn.execute("SELECT seq, at, data FROM call_events WHERE call_id=? AND kind='call.signal' ORDER BY seq", (call_id,)).fetchall()
+    return [{"seq": seq, "at": at, **{k: v for k, v in json.loads(d).items() if k != "tools"}} for seq, at, d in rows]
+
+
 class Store:
     lock_factory = staticmethod(threading.RLock)  # the app's one lock; a test swaps in a timed one (tests/test_callstate_holds.py)
 

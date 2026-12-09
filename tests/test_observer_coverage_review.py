@@ -44,7 +44,8 @@ def test_coverage_is_one_row_per_observer_and_line_and_shows_in_the_staff_explai
     assert obs.post(f"/calls/{cid}/coverage", json={"items": [{"observer": "quality", "turn": 2, "status": "spend_cap"}]}).status_code == 204
     got = peer_client(app, "console").get(f"/staff/calls/{cid}/explain", headers=H).json()["observers"]
     assert got == {"coverage": [{"observer": "guard", "turn": 1, "status": "ok"}, {"observer": "sentiment", "turn": 1, "status": "ok"},
-                                {"observer": "quality", "turn": 2, "status": "spend_cap"}], "review": None, "quality": []}
+                                {"observer": "quality", "turn": 2, "status": "spend_cap"}], "review": None, "quality": [],
+                   "signals": [], "interventions": []}
 
 
 @pytest.mark.parametrize("item", [{"observer": "reviewer", "turn": 1, "status": "ok"}, {"observer": "guard", "turn": -1, "status": "ok"},

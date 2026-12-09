@@ -14,6 +14,8 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from synapse.versioned import iso_z
+
 from .ctx import Ctx
 from .scores import Score
 from .transcript import mask
@@ -46,13 +48,16 @@ def delete_call(conn, call_id: str) -> None:
 
 
 def read(conn, call_id: str) -> dict:
-    """{"coverage": [{observer, turn, status}], "review": the stored review or None}: what Explain shows."""
+    """What Explain shows: coverage, the stored review or None, the newest quality check per line, every signal and every
+    intervention that landed."""
     cov = [{"observer": o, "turn": t, "status": s} for o, t, s in conn.execute(
         "SELECT observer, turn, status FROM observer_coverage WHERE call_id=? ORDER BY turn, observer", (call_id,)).fetchall()]
     row = conn.execute("SELECT status, data FROM observer_reviews WHERE call_id=?", (call_id,)).fetchone()
     from . import store  # store imports this module
     return {"coverage": cov, "review": None if row is None else {"status": row[0], **json.loads(row[1])},
-            "quality": store.quality_checks(conn, call_id)}
+            "quality": store.quality_checks(conn, call_id), "signals": store.signal_history(conn, call_id),
+            "interventions": [{"kind": k, "code": c, "source": s, "turn": t, "at": iso_z(at)} for k, c, s, t, at in conn.execute(
+                "SELECT kind, code, source, turn, at FROM hitl_interventions WHERE call_id=? ORDER BY id", (call_id,)).fetchall()]}
 
 
 def observed(store, call_id: str) -> tuple[dict[int, str], int | None]:

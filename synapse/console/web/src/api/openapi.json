@@ -84,6 +84,17 @@
       "Alert": {
         "description": "A call alert, or a service alert (call_id, caller_label and line all null): a problem with the service itself.",
         "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
           "call_id": {
             "anyOf": [
               {
@@ -136,6 +147,17 @@
             ],
             "title": "Line"
           },
+          "measure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measure"
+          },
           "raised_at": {
             "anyOf": [
               {
@@ -146,6 +168,17 @@
               }
             ],
             "title": "Raised At"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           },
           "waited_seconds": {
             "anyOf": [

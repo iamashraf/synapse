@@ -137,10 +137,25 @@ describe('FlowCanvas', () => {
       expect(onSelect).toHaveBeenLastCalledWith({ kind: 'edge', id: 'front:timeout:bye' });
     });
 
-    it('puts the tab stop step\'s chips, badges and ways back after it in Tab order, and no other step\'s', () => {
-      v5();
-      const tabbable = [...document.querySelectorAll<HTMLElement>('.flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-exit')].filter((el) => el.tabIndex === 0).map((el) => el.getAttribute('aria-label'));
-      expect(tabbable.sort()).toEqual(['Connection: handoff_lost_card', 'Leaves to bye: timeout, max_turns', 'Leaves to human: handoff_human']);
+    it('keeps one Tab stop: Tab from a card walks its own chips, way back and badges, then leaves; Shift+Tab walks back', () => {
+      v5({ tools: <button type="button">List</button> });
+      const items = [...document.querySelectorAll<HTMLElement>('.flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-exit')];
+      expect(items.every((el) => el.tabIndex === -1)).toBe(true);
+      const card = screen.getByRole('button', { name: 'lost_card, AI' });
+      card.focus();
+      const seen: (string | null)[] = [];
+      for (let i = 0; i < 6; i += 1) {
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab' });
+        seen.push(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? null);
+      }
+      // lost_card: its 2 chips and its counted way back (DOM order), then its 2 exit badges; the 6th Tab leaves the cards
+      expect(seen.slice(0, 3).filter((x) => x?.startsWith('Connection: '))).toHaveLength(2);
+      expect(seen.slice(0, 3)).toContain('1 way back: front (handoff_front_door)');
+      expect(seen.slice(3, 5)).toEqual(['Leaves to human: handoff_human', 'Leaves to bye: timeout, max_turns']);
+      expect(document.activeElement?.closest('.react-flow__node')).toBeNull();
+      document.querySelector<HTMLElement>('.flows-canvas-exit[data-from="lost_card"][aria-label^="Leaves to bye"]')?.focus();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab', shiftKey: true });
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Leaves to human: handoff_human');
     });
 
     it('marks a taken connection into a shared exit on its badge', () => {

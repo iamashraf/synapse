@@ -118,9 +118,12 @@ export function pathMarks(edges: readonly ViewEdge[], path: readonly PathStep[])
 
 export type Direction = 'right' | 'left' | 'up' | 'down';
 
-/** The step arrow-key navigation moves to: right follows the first edge out, left the first edge in, up and down the neighbours in the same layer (same x) by y. */
-export function neighbour(model: ViewModel, id: string, direction: Direction): string | undefined {
-  if (direction === 'right') return model.edges.find((e) => e.from === id)?.to;
+/**
+ * The step arrow-key navigation moves to: right follows the first drawn edge out (a shared exit, a badge, only when there is no other),
+ * left the first edge in, up and down the neighbours in the same layer (same x) by y.
+ */
+export function neighbour(model: ViewModel, id: string, direction: Direction, exits: ReadonlySet<string> = new Set()): string | undefined {
+  if (direction === 'right') return (model.edges.find((e) => e.from === id && !exits.has(e.to)) ?? model.edges.find((e) => e.from === id))?.to;
   if (direction === 'left') return model.edges.find((e) => e.to === id)?.from;
   const here = model.nodes.find((n) => n.id === id);
   if (!here) return undefined;

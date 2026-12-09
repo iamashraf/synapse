@@ -109,7 +109,7 @@ interface ExitData {
   taken: boolean;
   on: boolean;
   diff: Diffed | null;
-  tabbable: boolean;
+  from: string;
   select: () => void;
 }
 
@@ -124,8 +124,6 @@ interface RouteData extends Record<string, unknown> {
   diff: Diffed | null;
   /** The icon of an icon chip (no text): where the line goes. */
   icon: IconName;
-  /** Its source is the canvas's Tab stop: Tab reaches the chip after the card. */
-  tabbable: boolean;
   select: () => void;
 }
 
@@ -139,7 +137,6 @@ interface ReturnData extends Record<string, unknown> {
   curve: boolean;
   editable: boolean;
   diff: Diffed | null;
-  tabbable: boolean;
   select: () => void;
   hover: (on: boolean) => void;
 }
@@ -219,7 +216,8 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
                 className={cx('flows-canvas-exit nodrag nopan', `flows-canvas-kind-${e.group}`, diffClass(e.diff), e.taken && 'is-path', e.on && 'is-on')}
                 style={{ left: e.box.x, top: e.box.y, width: e.box.w, height: e.box.h }}
                 aria-label={e.diff && e.diff !== 'same' ? t.diff.label(e.name, diffWord[e.diff]) : e.name}
-                tabIndex={e.tabbable ? 0 : -1}
+                tabIndex={-1}
+                data-from={e.from}
                 onClick={(event) => { event.stopPropagation(); e.select(); }}
               >
                 <Icon name={e.icon} size="sm" />
@@ -282,8 +280,9 @@ function RouteEdge({ data, markerEnd }: EdgeProps<Edge<RouteData>>) {
             style={{ transform: centre(route.chip), width: route.chip.w }}
             onClick={data.select}
             role="button"
-            // The canvas is one Tab stop: only the chips leaving its stop step are in the Tab order; every edge is also in the Steps list.
-            tabIndex={data.tabbable ? 0 : -1}
+            // Not a Tab stop (the canvas is one): Tab from a card walks its own chips and badges (FlowCanvas onKeyDown).
+            tabIndex={-1}
+            data-from={route.bundle.from}
             aria-label={data.name}
             {...(data.editable ? { 'aria-pressed': data.selected } : {})}
             onKeyDown={onEnter(data.select)}
@@ -319,7 +318,8 @@ function ReturnEdge({ data }: EdgeProps<Edge<ReturnData>>) {
             onFocus={() => { data.hover(true); }}
             onBlur={() => { data.hover(false); }}
             role="button"
-            tabIndex={data.tabbable ? 0 : -1}
+            tabIndex={-1}
+            data-from={stub.from}
             aria-label={data.name}
             {...(data.editable ? { 'aria-pressed': data.selected } : {})}
             onKeyDown={onEnter(data.select)}
@@ -336,6 +336,30 @@ function ReturnEdge({ data }: EdgeProps<Edge<ReturnData>>) {
 
 /** The house tooltip (hover and focus, Escape closes) around a chip, or the chip alone when it already shows all its text. */
 const withTip = (text: string | null, chip: ReactElement<{ 'aria-describedby'?: string }>) => (text === null ? chip : <Tooltip text={text}>{chip}</Tooltip>);
+
+const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
+
+/**
+ * Tab from a focused card walks that step's own chips, ways back and exit badges (each is tabIndex -1, so the canvas stays one
+ * Tab stop), then leaves to whatever follows the card; Shift+Tab walks back to the card. True when it moved focus itself.
+ */
+function walk(root: HTMLElement, at: HTMLElement, back: boolean): boolean {
+  const card = at.classList.contains('flows-canvas-node') ? at : null;
+  const step = card ? card.closest('.react-flow__node')?.getAttribute('data-id') : at.getAttribute('data-from');
+  if (!step) return false;
+  const home = card ?? root.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(step)}"] .flows-canvas-node`);
+  if (!home) return false;
+  const seq = [home, ...root.querySelectorAll<HTMLElement>(`[data-from="${CSS.escape(step)}"]`)];
+  const i = seq.indexOf(at);
+  const next = back ? i - 1 : i + 1;
+  if (i < 0 || (next < 0) || (i === 0 && seq.length === 1)) return false;
+  if (next < seq.length) { seq[next]?.focus(); return true; }
+  // Past the last one: to the first Tab stop after the card, as Tab from the card alone would go.
+  const after = [...document.querySelectorAll<HTMLElement>(TABBABLE)].find((el) => el.tabIndex >= 0 && !seq.includes(el) && (home.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && !home.contains(el));
+  if (!after) return false;
+  after.focus();
+  return true;
+}
 
 /** One key per stub: a counted chip stands for all its step's ways back. */
 const stubKey = (stub: Stub) => (stub.above ? `${stub.from}<back` : (stub.bundles[0]?.id ?? stub.from));
@@ -475,7 +499,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
           return {
             id: e.bundle.id, box: { ...e.box, x: e.box.x - n.x, y: e.box.y - n.y }, icon: kind.icon, group: kind.group,
             name: messages.canvas.exitLabel(e.bundle.to, names(e.bundle.events)), taken: taken(e.bundle.edgeIds), on: edgeSelected(e.bundle.edgeIds) || picked === e.bundle.from,
-            diff: bundleDiff(e.bundle.edgeIds, diff), tabbable: n.id === tabStop, select: pick(e.bundle.edgeIds[0]),
+            diff: bundleDiff(e.bundle.edgeIds, diff), from: n.id, select: pick(e.bundle.edgeIds[0]),
           };
         });
         return {
@@ -509,7 +533,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
             markerEnd: { type: 'arrowclosed' as const, width: 14, height: 14, color: on || picked === bundle.from || edgeSelected(bundle.edgeIds) ? 'var(--accent)' : 'var(--text-3)' },
             data: {
               route, diff: bundleDiff(bundle.edgeIds, diff), name: messages.canvas.edgeLabel(names(bundle.events)), taken: on, selected: edgeSelected(bundle.edgeIds), lit: picked === bundle.from, editable: !readOnly,
-              icon: chipIcon(typeOf.get(bundle.to) ?? ''), tabbable: bundle.from === tabStop, select: pick(bundle.edgeIds[0]),
+              icon: chipIcon(typeOf.get(bundle.to) ?? ''), select: pick(bundle.edgeIds[0]),
             },
           };
         }),
@@ -525,7 +549,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
               stub, diff: bundleDiff(ids, diff),
               name: stub.above ? messages.canvas.returnsLabel(stub.bundles.length, list) : messages.canvas.returnLabel(first?.to ?? '', names(first?.events ?? [])),
               taken: on, selected: edgeSelected(ids), lit: stub.bundles.some((b) => picked === b.to),
-              curve: showReturns || on || hovered === key, editable: !readOnly, tabbable: stub.from === tabStop, select: pick(ids[0]),
+              curve: showReturns || on || hovered === key, editable: !readOnly, select: pick(ids[0]),
               hover: (h: boolean) => { setHovered((was) => (h ? key : was === key ? null : was)); },
             },
           };
@@ -549,13 +573,17 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
       tabIndex={-1}
       aria-label={t.label}
       onKeyDown={(event) => {
+        if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey && event.target instanceof HTMLElement && root.current && walk(root.current, event.target, event.shiftKey)) {
+          event.preventDefault();
+          return;
+        }
         if (event.target instanceof HTMLElement && event.target.classList.contains('flows-canvas-node')) {
           if (event.key === 'Escape') { root.current?.focus(); return; }
           const direction = arrows[event.key];
           const from = event.target.closest('.react-flow__node')?.getAttribute('data-id');
           if (direction && from) {
             event.preventDefault();
-            const to = neighbour(model, from, direction);
+            const to = neighbour(model, from, direction, new Set(scene.notes.map((note) => note.step)));
             if (to !== undefined) root.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(to)}"] .flows-canvas-node`)?.focus();
             return;
           }

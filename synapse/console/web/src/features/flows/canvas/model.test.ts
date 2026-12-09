@@ -141,6 +141,10 @@ describe('neighbour', () => {
     expect(neighbour(model, 'blocked', 'up')).toBeUndefined();
     expect(neighbour(model, 'handoff', 'down')).toBeUndefined();
     expect(neighbour(model, 'nope', 'up')).toBeUndefined();
+    // right skips a shared exit (drawn as a badge) while a drawn line leaves the step, and takes it when nothing else does
+    const vm = { nodes: [], edges: [{ id: '1', from: 'a', to: 'bye', event: 'timeout' }, { id: '2', from: 'a', to: 'b', event: 'done' }, { id: '3', from: 'c', to: 'bye', event: 'done' }] };
+    expect(neighbour(vm, 'a', 'right', new Set(['bye']))).toBe('b');
+    expect(neighbour(vm, 'c', 'right', new Set(['bye']))).toBe('bye');
   });
 });
 

@@ -375,15 +375,12 @@ def test_finish_refuses_a_reason_outside_the_closed_enum(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("hostile", ["PIN-4821-card-4111111111111111", "00-" + "G" * 32 + "-b7ad6b7169203331-01",
-                                     "00-" + "0" * 32 + "-b7ad6b7169203331-01", TP + "é<script>"])
+                                     "00-" + "0" * 32 + "-b7ad6b7169203331-01", TP + "<script>"])
 def test_a_hostile_traceparent_never_reaches_the_staff_responses(tmp_path, monkeypatch, mem, hostile):
     import re
     provider, _ = mem
     app, c, _ = build(tmp_path, monkeypatch, provider=provider)
-    try:
-        call = new(c, app, traceparent=hostile, Authorization="Bearer x")
-    except UnicodeEncodeError:
-        pytest.skip("not sendable as a header")
+    call = new(c, app, traceparent=hostile, Authorization="Bearer x")
     cid = call["call_id"]
     tid = app.state.calls[cid]["trace_id"]
     assert tid is None or re.fullmatch(r"[0-9a-f]{32}", tid)

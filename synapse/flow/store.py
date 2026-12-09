@@ -355,6 +355,8 @@ def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: 
     entry.transitions.append(Transition(version=version, from_state=None, to_state="candidate", at=at,
                                         reason="candidate added"))
     path = root / flow / f"{version}.{'yaml' if fmt == 'yaml' else 'json'}"
+    if any(p.exists() for p in (root / flow / f"{version}.yaml", root / flow / f"{version}.json")):  # a twin in the other format would leave two files for one version
+        raise PublishRefused(("version_immutable",), f"{flow}/{version} already has a file on disk")
     made_dir = not path.parent.exists()
     path.parent.mkdir(parents=True, exist_ok=True)
     try:

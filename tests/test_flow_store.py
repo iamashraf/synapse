@@ -69,6 +69,17 @@ def test_a_stray_file_on_disk_is_not_overwritten(rp):
     assert not (root / "registry.json").exists()
 
 
+def test_a_stray_file_in_the_other_format_is_refused(rp):
+    root, prompts = rp
+    (root / "lost_card_line").mkdir(parents=True)
+    (root / "lost_card_line" / "v001.json").write_text("stray")
+    with pytest.raises(PublishRefused) as e:
+        add(root, prompts)  # yaml
+    assert e.value.reason == "version_immutable"
+    assert sorted(p.name for p in (root / "lost_card_line").iterdir()) == ["v001.json"]
+    assert not (root / "registry.json").exists()
+
+
 def test_publish_moves_states(rp):
     root, prompts = rp
     two_published(root, prompts)

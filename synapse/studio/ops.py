@@ -323,7 +323,7 @@ class Studio:
                   "catalogue_sha256": a.catalogue_sha256, "floor_sha256": a.floor_sha256, "packs_sha256": a.packs_sha256,
                   "version_sha": v.sha256}
         if queue and (rows := self._parent_scenarios(v)) is not None:
-            queue, report = False, {**report, "model_eval": "passed", "scenarios": rows}
+            queue, report = False, {**report, "model_eval": "passed", **self._compare(v, rows)}
         self._put_report(kind, name, version, "queued" if queue else "passed" if passed else "failed", report, subject)
         return self.store.get_gate(kind, name, version)
 
@@ -338,6 +338,26 @@ class Studio:
         if not g or g.report.get("model_eval") != "passed" or cur.locks != v.locks or behaviour(cur.body) != behaviour(v.body):
             return None
         return g.report.get("scenarios")
+
+    def _compare(self, v: Version, rows: list[dict]) -> dict:
+        """The scenario rows set against the parent version's stored rows (no model call): each row carries the parent's
+        result, and `regression` when the parent passed that same scenario. `new` and `regression` count the two classes."""
+        pv = v.parent and self.store.get_version("agent", v.name, v.parent)
+        pg = pv and self.store.get_gate("agent", v.name, v.parent)
+        before = {r["id"]: r for r in (pg.report.get("scenarios") or [])} if pg else {}
+        if not before:
+            return {"scenarios": rows}
+        then = {s["id"]: s for s in pv.body.get("scenarios", [])}
+        now = {s["id"]: s for s in v.body["scenarios"]}
+        out = []
+        for r in rows:
+            old = before.get(r["id"])
+            row = {k: r[k] for k in ("id", "trials", "passes", "pass3")}
+            row["regression"] = bool(old and old["pass3"] and then.get(r["id"]) == now.get(r["id"]))
+            out.append({**row, "parent": {k: old[k] for k in ("trials", "passes", "pass3")}} if old else row)
+        tally = lambda reg: {"total": sum(r["regression"] is reg for r in out),
+                             "passed": sum(r["regression"] is reg and r["pass3"] for r in out)}
+        return {"scenarios": out, "new": tally(False), "regression": tally(True)}
 
     def _put_report(self, kind: str, name: str, version: str, status: str, report: dict, subject: Actor) -> None:
         self.set_gate(kind, name, version, status=status, report_sha=hashlib.sha256(canonical_json(report)).hexdigest(),
@@ -372,7 +392,7 @@ class Studio:
         rows = [{"id": s["id"], "trials": len(got), "passes": sum(got), "pass3": len(got) == EVAL_TRIALS and all(got)}
                 for s in v.body["scenarios"] for got in [results.get(s["id"], [])]]
         status = "passed" if all(r["pass3"] for r in rows) else "failed"
-        self._put_report("agent", name, version, status, {**g.report, "model_eval": status, "scenarios": rows}, subject)
+        self._put_report("agent", name, version, status, {**g.report, "model_eval": status, **self._compare(v, rows)}, subject)
 
     def promote_test(self, kind: str, name: str, version: str, *, sha: str, subject: Actor) -> Version:
         """Point the test environment at this candidate: its gate passed for this sha and is still fresh."""

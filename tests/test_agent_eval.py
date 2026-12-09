@@ -218,3 +218,32 @@ def test_a_performance_only_change_reuses_the_live_eval(studio):
 def test_success_criteria_reach_the_judge_whole():
     s = {**seed_bodies()["lost_card"]["scenarios"][0], "expect": "e" * 200}
     assert agent_eval._case(s, [], "x" * 400).behaviour.endswith("x" * 400)
+
+
+def test_the_report_sets_each_scenario_against_the_parent_and_calls_out_regressions(studio):
+    clients = lambda: {"agent": ClaudeClient(10**9, Fake(), role="voice"), "judge": ClaudeClient(10**9, Fake())}
+    seed(studio, clients=clients)
+    v = candidate(studio)
+    assert studio.run_gate("agent", "lost_card", v.version, subject=ALICE).status == "queued"
+    job = studio.claim_eval(subject=WORKER)
+    studio.finish_eval("lost_card", v.version, run(job["record"], "lost_card", "on the tip of my tongue"), subject=WORKER)
+    rep = studio.store.get_gate("agent", "lost_card", v.version).report
+    rows = {r["id"]: r for r in rep["scenarios"]}
+    assert all(r["regression"] and r["parent"]["pass3"] for r in rows.values())  # the parent passed all, unchanged
+    assert rows["04-no-pin-aloud"]["pass3"] is False and rep["regression"]["passed"] == rep["regression"]["total"] - 1
+    assert rep["new"] == {"total": 0, "passed": 0}
+
+
+def test_a_changed_scenario_is_new_not_a_regression(studio):
+    clients = lambda: {"agent": ClaudeClient(10**9, Fake(), role="voice"), "judge": ClaudeClient(10**9, Fake())}
+    seed(studio, clients=clients)
+    body = seed_bodies()["lost_card"]
+    edited = [{**body["scenarios"][0], "expect": body["scenarios"][0]["expect"] + " Briefly."}, *body["scenarios"][1:]]
+    d = studio.store.get_draft("agent", "lost_card")
+    d = studio.store.put_draft("agent", "lost_card", {**body, "scenarios": edited}, expected_rev=d.rev, actor="alice")
+    v = studio.submit("agent", "lost_card", expected_rev=d.rev, subject=ALICE)
+    studio.run_gate("agent", "lost_card", v.version, subject=ALICE)
+    job = studio.claim_eval(subject=WORKER)
+    studio.finish_eval("lost_card", v.version, run(job["record"], "lost_card"), subject=WORKER)
+    rep = studio.store.get_gate("agent", "lost_card", v.version).report
+    assert rep["new"] == {"total": 1, "passed": 1} and rep["regression"]["total"] == len(body["scenarios"]) - 1

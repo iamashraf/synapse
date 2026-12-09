@@ -268,6 +268,8 @@ from test_flowdoc_v2 import doc
 point = sys.argv[1]
 d = doc(); g = gh.GraphCache().get(d, loader.sha256(d))
 s = Store("unused.db")
+def pid():  # the parent checks this session, not every one on the server
+    open("backend_pid", "w").write(str(s.conn.raw().info.backend_pid))
 def kill(at):
     if at == point:
         os.kill(os.getpid(), 9)
@@ -281,6 +283,7 @@ if point == "first":
         mark("front"); gh.start(g, b, "c1", initial_state(d), ctx)
     sys.exit(0)
 with s.tx():
+    pid()
     kill("after_begin")
     mark("lost_card")
     kill("after_row")
@@ -308,9 +311,13 @@ def test_a_kill_at_any_point_leaves_row_and_checkpoint_agreeing(graph_store, poi
             head = graphexec.PgBinder(s.conn).bind(graph()[0]).get_state({"configurable": {"thread_id": "c1"}})
         with open_db() as c:
             mark = c.execute("SELECT mark FROM b20_mark WHERE id='c1'").fetchone()[0]
-            idle = c.execute("SELECT count(*) FROM pg_stat_activity WHERE state LIKE 'idle in transaction%'").fetchone()[0]
+            pid = int((tmp_path / "backend_pid").read_text())
+            deadline = time.monotonic() + 15  # the server drops a killed client's session when it reads the closed socket
+            while c.execute("SELECT 1 FROM pg_stat_activity WHERE pid = ?", (pid,)).fetchone() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            left = c.execute("SELECT state FROM pg_stat_activity WHERE pid = ?", (pid,)).fetchone()
         landed = point == "after_commit"
         assert (mark, head.next) == (("lost_card", ("lost_card__wait",)) if landed else ("front", ("front__wait",)))
-        assert idle == 0
+        assert left is None  # the killed move's session, and with it any open transaction, is gone
     finally:
         s.close()

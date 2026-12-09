@@ -1,7 +1,7 @@
 /** Where each bundle leaves and enters, and the corners of its path, from positions alone. Pure. */
 import type { FlowGraph } from '@/api';
-import { chipLabel, chipWidth, groupBy, stubText, textWidth, type Attachment, type Bundle } from './bundles';
-import { ATTACH_BELOW, ATTACH_R, COUNT_GAP, MIN_GAP, ATTACH_STEP, LABEL_W, LANE, NODE_H, NODE_W, RADIUS, STUB_H, STUB_SLOT, type Positions } from './constants';
+import { cardHeight, chipLabel, chipWidth, groupBy, rowOf, stubText, textWidth, type Attachment, type Bundle } from './bundles';
+import { ATTACH_R, COUNT_GAP, MIN_GAP, LANE, NODE_H, NODE_W, RADIUS, STUB_H, STUB_SLOT, type Positions } from './constants';
 
 export type LegKind = 'right' | 'top' | 'bottom' | 'fold' | 'back';
 export type Point = readonly [number, number];
@@ -42,7 +42,7 @@ export const countWidth = (count: number): number => textWidth(String(count)) + 
  * chip at the card's left (the names are its tooltip); any other step stacks one stub per way back under its card.
  * Shared by layoutFlow, planOf and sceneOf, so all three reserve and draw the same boxes.
  */
-export function stubsOf(bundles: readonly Bundle[], positions: Positions, attachments: Readonly<Record<string, readonly Attachment[]>>): StubSpot[] {
+export function stubsOf(bundles: readonly Bundle[], positions: Positions, attachments: Readonly<Record<string, readonly Attachment[]>>, h: number = NODE_H): StubSpot[] {
   const out: StubSpot[] = [];
   for (const [from, list] of groupBy(bundles.filter((b) => b.isReturn && positions[b.from]), (b) => b.from)) {
     const p = positions[from];
@@ -50,14 +50,14 @@ export function stubsOf(bundles: readonly Bundle[], positions: Positions, attach
     if ((attachments[from]?.length ?? 0) > 0) {
       out.push({ from, bundles: list, above: true, box: { x: p.x, y: p.y - COUNT_GAP - STUB_H, w: countWidth(list.length), h: STUB_H }, text: String(list.length) });
     } else {
-      list.forEach((b, k) => { out.push({ from, bundles: [b], above: false, box: { x: p.x, y: p.y + NODE_H + 6 + STUB_SLOT * k, w: textWidth(stubText(b)), h: STUB_H }, text: stubText(b) }); });
+      list.forEach((b, k) => { out.push({ from, bundles: [b], above: false, box: { x: p.x, y: p.y + h + 6 + STUB_SLOT * k, w: textWidth(stubText(b)), h: STUB_H }, text: stubText(b) }); });
     }
   }
   return out;
 }
 /** Offsets for n ports spread around 0, at most `step` apart and inside the card's height less 6 px each end. */
-function spread(n: number, step: number): number[] {
-  const gap = n > 1 ? Math.min(step, (NODE_H - 12) / (n - 1)) : 0;
+function spread(n: number, step: number, h: number): number[] {
+  const gap = n > 1 ? Math.min(step, (h - 12) / (n - 1)) : 0;
   return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * gap);
 }
 
@@ -69,9 +69,9 @@ const near = (a: Rect, b: Rect, pad: number) => a.x < b.x + b.w + pad && b.x - p
 const hSeg = (x1: number, x2: number, y: number): Rect => ({ x: Math.min(x1, x2), y, w: Math.abs(x2 - x1), h: 0 });
 const vSeg = (x: number, y1: number, y2: number): Rect => ({ x, y: Math.min(y1, y2), w: 0, h: Math.abs(y2 - y1) });
 /** Width of an attachment row's labels, which are wider than its circles. */
-export const rowWidth = (count: number): number => (count - 1) * ATTACH_STEP + LABEL_W;
+export const rowWidth = (list: readonly Attachment[]): number => { const row = rowOf(list); return (list.length - 1) * row.step + row.labelW; };
 /** The leftmost an attachment row (labels included) can reach under a card at x, whichever lines leave the card's bottom. */
-export const rowReach = (x: number, count: number) => Math.min(x + NODE_W / 2 - rowWidth(count) / 2, x + NODE_W - 64 - rowWidth(count));
+export const rowReach = (x: number, list: readonly Attachment[]) => Math.min(x + NODE_W / 2 - rowWidth(list) / 2, x + NODE_W - 64 - rowWidth(list));
 
 /**
  * Where each drawn bundle leaves and enters, and the corners of its path, from the positions alone.
@@ -80,6 +80,7 @@ export const rowReach = (x: number, count: number) => Math.min(x + NODE_W / 2 - 
  * of cards, stubs and attachment rows; else in the nearest clear row, turning in a lane of the gap before its target.
  */
 export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly Bundle[], attachments: Readonly<Record<string, readonly Attachment[]>>): Plan {
+  const H = cardHeight(graph);
   const ai = new Set(graph.nodes.filter((node) => node.type === 'agent').map((node) => node.id));
   const at = (id: string) => positions[id] ?? { x: 0, y: 0 };
   const drawn = bundles.filter((b) => !b.isReturn && !b.isExit && positions[b.from] && positions[b.to]);
@@ -96,14 +97,14 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
 
   // What a line must keep clear of: cards, stubs (full text width) and attachment rows with their labels (wherever the row may slide).
   const obstacles: { readonly owner: string; readonly card: boolean; readonly box: Rect; readonly line?: boolean }[] = [];
-  for (const [id, p] of Object.entries(positions)) obstacles.push({ owner: id, card: true, box: { x: p.x, y: p.y, w: NODE_W, h: NODE_H } });
-  for (const stub of stubsOf(bundles, positions, attachments)) obstacles.push({ owner: stub.from, card: false, box: stub.box });
+  for (const [id, p] of Object.entries(positions)) obstacles.push({ owner: id, card: true, box: { x: p.x, y: p.y, w: NODE_W, h: H } });
+  for (const stub of stubsOf(bundles, positions, attachments, H)) obstacles.push({ owner: stub.from, card: false, box: stub.box });
   for (const [step, list] of Object.entries(attachments)) {
     const p = positions[step];
     if (!p || list.length === 0) continue;
-    const left = rowReach(p.x, list.length);
+    const left = rowReach(p.x, list);
     // From the card bottom: the band down to the circles carries the dashed attachment lines.
-    obstacles.push({ owner: step, card: false, box: { x: left, y: p.y + NODE_H, w: p.x + NODE_W - left, h: ATTACH_BELOW } });
+    obstacles.push({ owner: step, card: false, box: { x: left, y: p.y + H, w: p.x + NODE_W - left, h: rowOf(list).below } });
   }
   const outer = Math.min(0, ...obstacles.map((o) => o.box.y)) - 12;
   /** Clear of everything but the source's own boxes and the target's card. Crossing another line is fine; running along it is not. */
@@ -119,10 +120,10 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
   // Entry heights on each target's left side. Lines from above enter higher the closer their source, lines from below lower, so none cross.
   const entry = new Map<string, number>();
   for (const [to, list] of groupBy(drawn.filter((b) => !isFold(b)), (b) => b.to)) {
-    const centre = at(to).y + NODE_H / 2;
-    const side = (b: Bundle) => Math.sign(at(b.from).y + NODE_H / 2 - centre);
+    const centre = at(to).y + H / 2;
+    const side = (b: Bundle) => Math.sign(at(b.from).y + H / 2 - centre);
     const sorted = [...list].sort((a, b) => side(a) - side(b) || (side(a) < 0 ? at(b.from).x - at(a.from).x : at(a.from).x - at(b.from).x) || at(a.from).y - at(b.from).y);
-    const offsets = spread(sorted.length, 20);
+    const offsets = spread(sorted.length, 20, H);
     // Sources in the target's own row: the nearest enters straight (the middle offset), the next above it, the next below, so its run does not lie on another line's final run.
     const level = sorted.filter((b) => side(b) === 0).sort((a, b) => at(b.from).x - at(a.from).x);
     if (level.length > 2) {
@@ -152,11 +153,11 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
     const list = bySource.get(from) ?? [];
     const s = at(from);
     const right = s.x + NODE_W;
-    const bottom = s.y + NODE_H;
-    const mid = s.y + NODE_H / 2;
+    const bottom = s.y + H;
+    const mid = s.y + H / 2;
     const into = (b: Bundle) => entry.get(b.id) ?? at(b.to).y;
     // The right side faces a target that is level with the card and not past another column.
-    const faces = list.some((b) => !isFold(b) && at(b.to).x >= right && !skips(s.x, at(b.to).x) && Math.abs(at(b.to).y - s.y) < NODE_H);
+    const faces = list.some((b) => !isFold(b) && at(b.to).x >= right && !skips(s.x, at(b.to).x) && Math.abs(at(b.to).y - s.y) < H);
     const sideOf = (y: number) => (y < s.y - 6 ? 'top' : y > bottom + 6 ? 'bottom' : undefined);
     const edge = (side: 'top' | 'bottom') => (side === 'top' ? s.y : bottom);
     const choose = (b: Bundle): Choice => {
@@ -164,7 +165,7 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
       if (isFold(b)) return { kind: 'fold' };
       if (t.x < right) return { kind: 'back' };
       const skip = skips(s.x, t.x);
-      if (!skip && !(ai.has(from) && faces && Math.abs(t.y - s.y) >= NODE_H)) return { kind: 'right' };
+      if (!skip && !(ai.has(from) && faces && Math.abs(t.y - s.y) >= H)) return { kind: 'right' };
       const e = into(b);
       const cx = right - 12;
       const direct = sideOf(e);
@@ -210,7 +211,7 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
 
     // Right-side exits, 12 px apart in row order. A line that turns takes a lane: the innermost goes to the farthest row.
     const side = [...of('right'), ...of('back')].sort((a, b) => run(a) - run(b));
-    const exits = new Map(spread(side.length, 12).map((offset, i) => [side[i]?.id ?? '', mid + offset]));
+    const exits = new Map(spread(side.length, 12, H).map((offset, i) => [side[i]?.id ?? '', mid + offset]));
     // Aligned ports: a line into the next column leaves at its entry height when the card side reaches it, so it runs straight with no jog.
     // The other exits keep their order and move at least 12 px clear of it.
     const straight = (b: Bundle) => choices.get(b.id)?.kind === 'right' && choices.get(b.id)?.y === undefined;
@@ -221,7 +222,7 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
       const y = exits.get(b.id) ?? mid;
       const t = at(b.to);
       const others = drawn.filter((o) => o.to === b.to && o.id !== b.id && !isFold(o)).map((o) => entry.get(o.id) ?? t.y);
-      if (y >= t.y + 6 && y <= t.y + NODE_H - 6 && others.every((v) => Math.abs(v - y) >= 12 && Math.sign(v - y) === Math.sign(v - into(b)))) entry.set(b.id, y);
+      if (y >= t.y + 6 && y <= t.y + H - 6 && others.every((v) => Math.abs(v - y) >= 12 && Math.sign(v - y) === Math.sign(v - into(b)))) entry.set(b.id, y);
     }
     if (side.length <= 5 && side.some((b) => straight(b) && jogs(b))) {
       const pins = new Map<number, number>();
@@ -273,9 +274,10 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
   for (const [step, list] of Object.entries(attachments)) {
     const s = positions[step];
     if (!s || list.length === 0) continue;
-    const width = (list.length - 1) * ATTACH_STEP + 2 * ATTACH_R;
-    // 16 px: the LABEL_W (48 px) label under a circle stays clear of the line.
-    const limit = Math.min(s.x + NODE_W, ...(verticals[step]?.bottom ?? []).map((x) => x - 16));
+    const row = rowOf(list);
+    const width = (list.length - 1) * row.step + 2 * ATTACH_R;
+    // The last label (wider than its circle) stays 6 px clear of the line.
+    const limit = Math.min(s.x + NODE_W, ...(verticals[step]?.bottom ?? []).map((x) => x - (row.labelW / 2 - ATTACH_R) - 6));
     rows[step] = Math.min(s.x + NODE_W / 2 - width / 2, limit - width);
   }
   return { legs: drawn.flatMap((b) => legs.get(b.id) ?? []), rows, verticals, lanes };

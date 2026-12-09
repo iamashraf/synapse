@@ -2,7 +2,7 @@
 import type { Catalogue, FlowGraph, FlowNode } from '@/api';
 import { formatVersion, stepTypeLabel } from '@/ui';
 import { messages } from '../messages';
-import { FALLBACK_EVENTS, MAX_TOOLS, type Positions } from './constants';
+import { ATTACH_GAP, ATTACH_R, ATTACH_STEP, FALLBACK_EVENTS, LABEL_MAX, LABEL_W, LINE_H, MAX_TOOLS, NODE_H, NODE_W, type Positions } from './constants';
 
 const MAX_TEXT = 28;
 
@@ -68,6 +68,60 @@ export interface Attachment {
   readonly kind: 'prompt' | 'tool' | 'more';
   readonly label: string;
   readonly stateChanging: boolean;
+}
+
+/** Pieces a label may break between: after a space, an underscore or a hyphen (the canvas puts a break chance after each underscore). */
+export const breakable = (text: string): string[] => text.match(/[^\s_-]*[\s_-]*/g)?.filter((t) => t !== '') ?? [];
+
+/** Advance widths of 12 px IBM Plex Sans, the larger of regular and semibold, measured in Chrome (canvas measureText). */
+const GLYPHS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-. ,:+()'/";
+const ADVANCE = [7.2,7.2,7.2,7.2,7.2,7.2,7.2,7.2,7.2,7.2,6.71,7.2,6.16,7.2,6.7,4.2,6.54,7.06,3.31,3.31,6.74,3.53,10.66,7.06,6.76,7.2,7.2,4.72,5.99,4.49,7.06,6.29,9.83,6.53,6.29,6.02,8.06,7.96,7.7,8.27,7.2,6.92,8.54,8.63,5.08,6.54,8.14,6.25,9.79,8.63,8.54,7.69,8.54,7.97,7.33,6.96,8.28,7.66,11.39,7.86,7.58,7.19,6.78,4.82,3.58,2.83,3.58,3.82,7.2,4.04,4.04,3.12,5.24];
+/** Any other character: wider than every measured one. */
+const WIDE = 12;
+/** Width of `text` in Plex at `size` px (12: labels and summaries; 13: card titles, semibold), rounded up by 2 % for rendering. */
+export const textPx = (text: string, size = 12): number => Array.from(text).reduce((sum, ch) => { const i = GLYPHS.indexOf(ch); return sum + (i < 0 ? WIDE : (ADVANCE[i] ?? WIDE)); }, 0) * (size / 12) * 1.02;
+
+/** Lines `text` takes in `width` px, wrapped greedily at breakable pieces; a piece wider than the line breaks inside. Never fewer than the browser draws. */
+export function linesOf(text: string, width: number, size = 12): number {
+  let lines = 1;
+  let used = 0;
+  for (const piece of breakable(text)) {
+    const word = textPx(piece.trimEnd(), size);
+    if (used > 0 && used + word > width) { lines += 1; used = 0; }
+    if (word > width) { lines += Math.ceil(word / width) - 1; used = word % width; } else used += textPx(piece, size);
+  }
+  return lines;
+}
+
+/** Width of a card's text: the card less its padding, icon and gap, and the column(s) its exit badges take (FlowCanvas.css has-exits-N). */
+export const cardTextWidth = (exits: number): number => NODE_W - 8 - 28 - 8 - (exits === 0 ? 8 : exits <= 2 ? 34 : 62);
+
+/**
+ * The height of every card in the flow: NODE_H, plus a line for each extra line the longest step id (the title) wraps to, so every
+ * title shows whole and the summary keeps its two lines. One height per flow keeps the rows even.
+ */
+export function cardHeight(graph: FlowGraph): number {
+  const exits = sharedExits(graph);
+  const lines = graph.nodes.map((n) => linesOf(n.id, cardTextWidth(new Set(graph.edges.filter((e) => e.from === n.id && exits.has(e.to)).map((e) => e.to)).size), 13));
+  return NODE_H + (Math.max(1, ...lines) - 1) * LINE_H;
+}
+
+/**
+ * One attachment row: circles `step` apart, labels `labelW` wide (wide enough for the longest word), `below` px from the card bottom to
+ * the last label line. Labels wider than the circle spacing alternate between two levels (every second one `drop` px lower, on a dashed
+ * line from its circle), so neighbours never touch and the row stays as narrow as the circles allow.
+ */
+export interface RowMetrics { readonly step: number; readonly labelW: number; readonly below: number; readonly drop: number }
+
+export function rowOf(list: readonly { readonly label: string }[]): RowMetrics {
+  const longest = Math.max(0, ...list.flatMap((a) => breakable(a.label).map((p) => textPx(p.trimEnd()))));
+  const labelW = Math.min(LABEL_MAX, Math.max(LABEL_W, Math.ceil(longest) + 2));
+  const lines = (odd: number) => Math.max(0, ...list.filter((_, i) => i % 2 === odd).map((a) => linesOf(a.label, labelW)));
+  const top = ATTACH_GAP + 2 * ATTACH_R + 4;
+  // Labels side by side need labelW + 4 px each; on two levels, a label's same-level neighbours are two steps away.
+  if (list.length < 2 || labelW + 4 <= ATTACH_STEP) return { step: ATTACH_STEP, labelW, below: top + Math.max(lines(0), lines(1)) * LINE_H + 1, drop: 0 };
+  const drop = lines(0) * LINE_H + 4;
+  return { step: Math.max(ATTACH_STEP, Math.ceil((labelW + 4) / 2)), labelW, below: top + drop + lines(1) * LINE_H + 1, drop };
 }
 
 export interface FlowLayoutResult {

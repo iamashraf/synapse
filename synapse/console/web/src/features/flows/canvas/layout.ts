@@ -1,7 +1,7 @@
 /** Positions for a whole flow: layers by longest path, folded tails, gaps sized from the routing plan. Pure. */
 import type { Catalogue, FlowGraph } from '@/api';
-import { attachmentsOf, canonical, bundlesFrom, chipLabel, chipWidth, groupBy, walk, type Attachment, type Bundle, type FlowLayoutResult, type Walk } from './bundles';
-import { ATTACH_BELOW, COUNT_GAP, FIT_HEIGHT, FIT_MIN, FOLD_WIDTH, ATTACH_R, ATTACH_STEP, BAND_GAP, CHIP_H, LABEL_W, LANE, LAYERS_PER_BAND, MIN_GAP, NODE_H, NODE_W, NOTE_GAP, NOTE_H, PROVISIONAL, ROW_SPACE, STUB_H, STUB_SLOT, TOOLBAR_ROOM } from './constants';
+import { attachmentsOf, canonical, bundlesFrom, cardHeight, chipLabel, chipWidth, groupBy, rowOf, walk, type Attachment, type Bundle, type FlowLayoutResult, type Walk } from './bundles';
+import { COUNT_GAP, FIT_HEIGHT, FIT_MIN, FOLD_WIDTH, ATTACH_R, BAND_GAP, CHIP_H, LANE, LAYERS_PER_BAND, MIN_GAP, NODE_W, NOTE_GAP, NOTE_H, PROVISIONAL, ROW_SPACE, STUB_H, STUB_SLOT, TOOLBAR_ROOM } from './constants';
 import { planOf, rowReach, stubsOf } from './plan';
 
 /** Layers by longest path (returns dropped, shared exits left for their own column), unreachable steps last, each layer ordered by its neighbours' mean row. */
@@ -65,6 +65,7 @@ function tailFolds(layers: readonly (readonly string[])[], bundles: readonly Bun
 }
 
 function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: ReadonlyMap<string, string>, bundles: readonly Bundle[], attachments: Readonly<Record<string, readonly Attachment[]>>): FlowLayoutResult {
+  const H = cardHeight(graph);
   const child = new Map([...folds].map(([c, parent]) => [parent, c]));
   const cols = layers
     .map((list) => list.filter((id) => !folds.has(id)).flatMap((id) => { const c = child.get(id); return c === undefined ? [id] : [id, c]; }))
@@ -74,7 +75,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   const hasRow = (id: string) => (attachments[id]?.length ?? 0) > 0;
   // An AI step's ways back share one counted chip above it (stubsOf).
   const above = (id: string) => (hasRow(id) && stubs.has(id) ? COUNT_GAP + STUB_H : 0);
-  const below = (id: string) => (hasRow(id) ? ATTACH_BELOW : (stubs.get(id) ?? 0) * STUB_SLOT);
+  const below = (id: string) => (hasRow(id) ? rowOf(attachments[id] ?? []).below : (stubs.get(id) ?? 0) * STUB_SLOT);
 
   // Stack each column; a step with a step folded under it leaves room for that line's chip.
   const y = new Map<string, number>();
@@ -86,7 +87,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
       cursor += above(id);
       y.set(id, cursor);
       // The next step's toolbar needs a free band of its own height under this one, past any stubs or attachment row.
-      cursor += NODE_H + below(id) + ROW_SPACE + TOOLBAR_ROOM + (child.has(id) ? CHIP_H + 6 : 0);
+      cursor += H + below(id) + ROW_SPACE + TOOLBAR_ROOM + (child.has(id) ? CHIP_H + 6 : 0);
     }
   });
   const yOf = (id: string) => y.get(id) ?? 0;
@@ -110,7 +111,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   for (let first = 0; first < cols.length; first += LAYERS_PER_BAND) {
     const ids = cols.slice(first, first + LAYERS_PER_BAND).flat();
     const top = Math.min(...ids.map((id) => yOf(id) - above(id)));
-    const bottom = Math.max(...ids.map((id) => yOf(id) + NODE_H + below(id)));
+    const bottom = Math.max(...ids.map((id) => yOf(id) + H + below(id)));
     for (const id of ids) y.set(id, yOf(id) - top + bandTop);
     bandTop += bottom - top + BAND_GAP;
   }
@@ -127,7 +128,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   for (const leg of trial.legs) {
     const target = column(leg.points.at(-1)?.[0] ?? 0);
     const n = fanIn.get(leg.bundle.to) ?? 1;
-    const staggers = n > 3 ? Math.ceil((CHIP_H + 2) * (n - 1) / (NODE_H - 12)) : 1;
+    const staggers = n > 3 ? Math.ceil((CHIP_H + 2) * (n - 1) / (H - 12)) : 1;
     const w = chipWidth(leg.bundle, chipLabel(leg.bundle, graph));
     if (leg.kind !== 'fold') chips[target] = Math.max(chips[target] ?? 0, staggers * (w + 14) - 14);
   }
@@ -135,7 +136,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   // The furthest a row may reach, as the routing assumes it does, so the gaps keep it clear of the column before.
   for (const [step, list] of Object.entries(attachments)) {
     const k = colOf.get(step) ?? 0;
-    if (list.length > 0) overhang[k % LAYERS_PER_BAND] = Math.max(overhang[k % LAYERS_PER_BAND] ?? 0, -rowReach(0, list.length));
+    if (list.length > 0) overhang[k % LAYERS_PER_BAND] = Math.max(overhang[k % LAYERS_PER_BAND] ?? 0, -rowReach(0, list));
   }
   const colX = [overhang[0] ?? 0];
   for (let k = 0; k + 1 < count; k += 1) {
@@ -152,12 +153,13 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
     for (const [id, p] of Object.entries(inner)) {
       const rowLeft = plan.rows[id];
       const count = attachments[id]?.length ?? 0;
-      const pad = LABEL_W / 2 - ATTACH_R;
+      const row = rowOf(attachments[id] ?? []);
+      const pad = row.labelW / 2 - ATTACH_R;
       const left = rowLeft === undefined ? p.x : Math.min(p.x, rowLeft - pad);
-      const right = rowLeft === undefined ? p.x + NODE_W : Math.max(p.x + NODE_W, rowLeft + (count - 1) * ATTACH_STEP + 2 * ATTACH_R + pad);
-      out.push([left, p.y - above(id), right, p.y + NODE_H + below(id)]);
+      const right = rowLeft === undefined ? p.x + NODE_W : Math.max(p.x + NODE_W, rowLeft + (count - 1) * row.step + 2 * ATTACH_R + pad);
+      out.push([left, p.y - above(id), right, p.y + H + below(id)]);
     }
-    for (const st of stubsOf(bundles, at, attachments)) out.push([st.box.x, st.box.y, st.box.x + st.box.w, st.box.y + st.box.h]);
+    for (const st of stubsOf(bundles, at, attachments, H)) out.push([st.box.x, st.box.y, st.box.x + st.box.w, st.box.y + st.box.h]);
     for (const leg of plan.legs) for (const [x, py] of leg.points) out.push([x, py, x, py]);
     return out;
   };
@@ -169,7 +171,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   if (exits.length > 0) {
     const drawing = boxesOf(inner);
     const [l, t, r, btm] = [Math.min(...drawing.map((x) => x[0])), Math.min(...drawing.map((x) => x[1])), Math.max(...drawing.map((x) => x[2])), Math.max(...drawing.map((x) => x[3]))];
-    const slot = NODE_H + NOTE_GAP + NOTE_H;
+    const slot = H + NOTE_GAP + NOTE_H;
     const column = Object.fromEntries(exits.map((id, i) => [id, { x: r + MIN_GAP, y: t + i * (slot + ROW_SPACE + TOOLBAR_ROOM) }]));
     const row = Object.fromEntries(exits.map((id, i) => [id, { x: l + i * (NODE_W + MIN_GAP), y: btm + MIN_GAP }]));
     const zoom = (w: number, h: number) => Math.min(1, FOLD_WIDTH / w, FIT_HEIGHT / h);
@@ -181,7 +183,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   const boxes = boxesOf(positions);
   for (const id of exits) {
     const p = positions[id];
-    if (p) boxes.push([p.x, p.y, p.x + NODE_W, p.y + NODE_H + NOTE_GAP + NOTE_H]);
+    if (p) boxes.push([p.x, p.y, p.x + NODE_W, p.y + H + NOTE_GAP + NOTE_H]);
   }
   const minX = Math.min(...boxes.map((b) => b[0]));
   const minY = Math.min(...boxes.map((b) => b[1]));

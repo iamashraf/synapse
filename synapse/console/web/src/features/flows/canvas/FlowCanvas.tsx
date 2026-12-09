@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import { Button, cx, Icon, IconButton, stepTypeLabel, Tooltip, type IconName } from '@/ui';
 import { messages } from '../messages';
-import { ATTACH_BELOW, FIT, kindOf, NODE_H, NODE_W, NOTE_GAP, NOTE_H, neighbour, pathMarks, startWindow, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
+import { FIT, kindOf, NODE_W, NOTE_GAP, NOTE_H, neighbour, pathMarks, startWindow, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
 import { toolsPlace } from './toolbar';
 import { sceneOf, type Box, type PlacedAttachment, type Route, type Stub } from './routes';
 import '@xyflow/react/dist/style.css';
@@ -92,6 +92,8 @@ interface NodeData extends Record<string, unknown> {
   /** Relative to the node. */
   attachments: readonly (PlacedAttachment & { readonly diff: Diffed | null })[];
   tools: StepTools | null;
+  /** The flow's card height (cardHeight). */
+  h: number;
   /** Badges for connections into shared exits, relative to the node. */
   exits: readonly ExitData[];
   /** Under a shared exit card: how many steps leave through it. */
@@ -164,13 +166,13 @@ const bundleDiff = (ids: readonly string[], diff: DiffMarks | undefined): Diffed
 };
 
 /** Dashed tethers from the card bottom to each circle, in node coordinates. Ports stay left of the last circle, so a tether keeps inside the band routing leaves clear. */
-function tethers(list: readonly PlacedAttachment[]): string[] {
+function tethers(list: readonly PlacedAttachment[], h: number): string[] {
   const last = list.at(-1)?.cx ?? NODE_W / 2;
   const [x0, x1] = [16, Math.max(16, Math.min(NODE_W - 16, last))];
   return list.map((a, i) => {
     const px = list.length > 1 ? x0 + ((x1 - x0) * i) / (list.length - 1) : Math.min(x1, Math.max(x0, a.cx));
     const top = a.cy - a.r;
-    return `M${String(px)} ${String(NODE_H)} C${String(px)} ${String(NODE_H + 16)}, ${String(a.cx)} ${String(top - 16)}, ${String(a.cx)} ${String(top)}`;
+    return `M${String(px)} ${String(h)} C${String(px)} ${String(h + 16)}, ${String(a.cx)} ${String(top - 16)}, ${String(a.cx)} ${String(top)}`;
   });
 }
 
@@ -181,7 +183,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
     <div className="flows-canvas-step">
       <div
         className={cx('flows-canvas-node', `flows-canvas-kind-${data.group}`, data.exits.length > 0 && `has-exits-${String(Math.ceil(data.exits.length / 2))}`, diffClass(data.diff), selected && 'is-selected', data.current && 'is-current', data.visited && 'is-path', data.target && 'is-target', issue && `has-${issue}`)}
-        style={{ height: NODE_H }} // canvas geometry: the layout code places edges and handles by this height
+        style={{ height: data.h }} // canvas geometry: the layout code places edges and handles by this height
         tabIndex={data.tabStop ? 0 : -1}
         role="button"
         aria-label={data.diff && data.diff !== 'same' ? t.diff.label(t.nodeLabel(data.label, stepTypeLabel(data.type)), diffWord[data.diff]) : t.nodeLabel(data.label, stepTypeLabel(data.type))}
@@ -195,8 +197,8 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         <DiffTag diff={data.diff} className="flows-canvas-diff" />
         <span className="flows-canvas-icon"><Icon name={data.icon} /></span>
         <span className="flows-canvas-text">
-          <span className="flows-canvas-title">{data.label}</span>
-          <span className="flows-canvas-sub">{data.summary}</span>
+          <span className="flows-canvas-title">{breaks(data.label)}</span>
+          <span className="flows-canvas-sub">{breaks(data.summary)}</span>
         </span>
         {issue && (
           <span className="flows-canvas-badge">
@@ -227,10 +229,10 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
           ))}
         </span>
       )}
-      {data.note !== null && <span className="flows-canvas-note" style={{ top: NODE_H + NOTE_GAP, height: NOTE_H }}>{data.note}</span>}
+      {data.note !== null && <span className="flows-canvas-note" style={{ top: data.h + NOTE_GAP, height: NOTE_H }}>{data.note}</span>}
       {/* After the card, so forward Tab reaches the card first; CSS keeps it above the card. */}
       {data.tools && (
-        <div role="toolbar" aria-label={t.stepTools} className={cx('flows-canvas-steptools nodrag nopan', data.tools.place === 'below' && 'is-below')} style={{ left: data.tools.dx, top: data.tools.place === 'below' ? NODE_H + data.tools.lift : -data.tools.lift }} onClick={(event) => { event.stopPropagation(); }}>
+        <div role="toolbar" aria-label={t.stepTools} className={cx('flows-canvas-steptools nodrag nopan', data.tools.place === 'below' && 'is-below')} style={{ left: data.tools.dx, top: data.tools.place === 'below' ? data.h + data.tools.lift : -data.tools.lift }} onClick={(event) => { event.stopPropagation(); }}>
           {data.tools.onDuplicate && <IconButton icon="copy" label={t.duplicate} onClick={data.tools.onDuplicate} />}
           {data.tools.onDelete && <IconButton icon="trash" label={t.deleteStep} onClick={data.tools.onDelete} />}
           {data.tools.onMakeStart && !data.start && <IconButton icon="flag" label={t.makeStart} onClick={data.tools.onMakeStart} />}
@@ -238,14 +240,15 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
       )}
       {data.attachments.length > 0 && (
         <svg className="flows-canvas-tethers" aria-hidden="true" focusable="false">
-          {tethers(data.attachments).map((d, i) => <path key={data.attachments[i]?.id} d={d} />)}
+          {tethers(data.attachments, data.h).map((d, i) => <path key={data.attachments[i]?.id} d={d} />)}
         </svg>
       )}
       {data.attachments.map((a) => (
         <span key={a.id} data-step={a.step} className={cx('flows-canvas-attach', `is-${a.kind}`, a.stateChanging && 'is-state-changing', diffClass(a.diff))} style={{ left: a.cx - a.r, top: a.cy - a.r, width: 2 * a.r, height: 2 * a.r }}>
           <Icon name={a.kind === 'prompt' ? 'file' : a.kind === 'more' ? 'plus' : 'sliders'} size="sm" />
           {a.stateChanging && <span className="flows-canvas-attach-mark"><Icon name="alert" size="sm" /></span>}
-          <span className="flows-canvas-attach-label" title={a.label}>{a.label}</span>
+          {/* As wide as its row needs for the longest word (rowOf), so the name is whole; a break chance after each underscore. */}
+          <span className={cx('flows-canvas-attach-label', a.drop > 0 && 'is-dropped')} style={{ '--attach-label-w': `${String(a.labelW)}px`, '--attach-drop': `${String(a.drop)}px` } as CSSProperties}>{breaks(a.label)}</span>
           {a.stateChanging && <span className="sr">{t.attachment.changesState}</span>}
           {a.diff && a.diff !== 'same' && <span className="flows-canvas-attach-diff"><Icon name={diffIcon[a.diff]} size="sm" /><span className="sr">{diffWord[a.diff]}</span></span>}
         </span>
@@ -255,12 +258,12 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
 }
 
 const sides = { l: Position.Left, r: Position.Right, t: Position.Top, b: Position.Bottom } as const;
-const handles = [
+const handlesOf = (h: number) => [
   // Edges end on 'l'. It is a target so the first render (before the store has the loose mode) finds it too.
-  { id: 'l', type: 'target' as const, position: Position.Left, x: 0, y: NODE_H / 2, width: 1, height: 1 },
-  { id: 'r', type: 'source' as const, position: Position.Right, x: NODE_W, y: NODE_H / 2, width: 1, height: 1 },
+  { id: 'l', type: 'target' as const, position: Position.Left, x: 0, y: h / 2, width: 1, height: 1 },
+  { id: 'r', type: 'source' as const, position: Position.Right, x: NODE_W, y: h / 2, width: 1, height: 1 },
   { id: 't', type: 'source' as const, position: Position.Top, x: NODE_W / 2, y: 0, width: 1, height: 1 },
-  { id: 'b', type: 'source' as const, position: Position.Bottom, x: NODE_W / 2, y: NODE_H, width: 1, height: 1 },
+  { id: 'b', type: 'source' as const, position: Position.Bottom, x: NODE_W / 2, y: h, width: 1, height: 1 },
 ];
 
 const centre = (box: Box) => `translate(-50%, -50%) translate(${String(box.x + box.w / 2)}px, ${String(box.y + box.h / 2)}px)`;
@@ -337,6 +340,9 @@ function ReturnEdge({ data }: EdgeProps<Edge<ReturnData>>) {
 /** The house tooltip (hover and focus, Escape closes) around a chip, or the chip alone when it already shows all its text. */
 const withTip = (text: string | null, chip: ReactElement<{ 'aria-describedby'?: string }>) => (text === null ? chip : <Tooltip text={text}>{chip}</Tooltip>);
 
+/** Text with a break chance after each underscore, so a snake_case name wraps between its words. */
+const breaks = (text: string): ReactNode => text.split(/(?<=_)/).flatMap((part, i) => (i === 0 ? [part] : [<wbr key={i} />, part]));
+
 const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
 
 /**
@@ -388,13 +394,15 @@ interface ViewProps {
   readonly floor: number | undefined;
   /** The reader's text scale: every zoom is times it, so larger text grows the whole canvas. */
   readonly scale: number;
+  /** The flow's card height. */
+  readonly cardH: number;
 }
 
 /** The reader's text size over the browser default (16 px): 2 at 200 percent; 1 when it cannot be read (tests). */
 const textScale = (): number => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
 
 /** Fit, zoom controls, the zoom readout and the overview map. Inside ReactFlow for its store. */
-function View({ bounds, start, selected, fits, fitted, zoomSlot, floor, scale }: ViewProps) {
+function View({ bounds, start, selected, fits, fitted, zoomSlot, floor, scale, cardH }: ViewProps) {
   const flow = useReactFlow();
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
@@ -415,7 +423,7 @@ function View({ bounds, start, selected, fits, fitted, zoomSlot, floor, scale }:
     const below = over ? MINIMAP.h + 2 * MINIMAP.margin : pad;
     const shift = (lo: number, hi: number, size: number, end: number) => (lo < pad ? pad - lo : hi > size - end ? Math.max(size - end - hi, pad - lo) : 0);
     const dx = shift(selected.x * z + x, (selected.x + NODE_W) * z + x, width, pad);
-    const dy = shift(selected.y * z + y, (selected.y + NODE_H) * z + y, height, below);
+    const dy = shift(selected.y * z + y, (selected.y + cardH) * z + y, height, below);
     if (dx !== 0 || dy !== 0) void flow.setViewport({ x: x + dx, y: y + dy, zoom: z }, { duration: 0 });
   };
   const latest = useRef({ fit, keep });
@@ -493,7 +501,8 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         const tools = isPicked && !readOnly ? toolsPlace(n, scene, model.nodes, attachments.length > 0) : null;
         // C1c: an AI step's node box takes its attachment row; the box itself lets clicks through, the card and circles do not.
         const note = notes.get(n.id);
-        const height = attachments.length > 0 ? NODE_H + ATTACH_BELOW : note === undefined ? NODE_H : NODE_H + NOTE_GAP + NOTE_H;
+        const h = scene.cardH;
+        const height = attachments.length > 0 ? h + Math.max(...attachments.map((a) => a.below)) : note === undefined ? h : h + NOTE_GAP + NOTE_H;
         const exits = scene.exits.filter((e) => e.bundle.from === n.id).map<ExitData>((e) => {
           const kind = kindOf(typeOf.get(e.bundle.to) ?? '');
           return {
@@ -511,12 +520,12 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
           // The size is fixed, so it is given as measured: a controlled node is then draggable without onNodesChange.
           measured: { width: NODE_W, height },
           style: { pointerEvents: 'none' },
-          handles,
+          handles: handlesOf(h),
           focusable: false,
           selected: isPicked,
           data: {
             diff: diff ? mark(diff.nodes[n.id]) : null,
-            label: n.label, type: n.type, summary: n.summary, ...kindOf(n.type), exits, note: note === undefined ? null : messages.canvas.exitNote(note),
+            h, label: n.label, type: n.type, summary: n.summary, ...kindOf(n.type), exits, note: note === undefined ? null : messages.canvas.exitNote(note),
             start: n.id === graph.start, current: n.id === current, visited: marks.nodes.has(n.id), target: hoveredTo.has(n.id),
             issues: issues[n.id] ?? [], editable: !readOnly, tabStop: n.id === tabStop, attachments,
             tools: tools ? { ...tools, onDuplicate, onDelete, onMakeStart } : null,
@@ -642,7 +651,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
-        <View bounds={scene.bounds} start={startAt} selected={selectedAt} fits={fits} fitted={fitted} zoomSlot={zoomSlot} floor={fitFloor} scale={scale} />
+        <View bounds={scene.bounds} start={startAt} selected={selectedAt} fits={fits} fitted={fitted} zoomSlot={zoomSlot} floor={fitFloor} scale={scale} cardH={scene.cardH} />
       </ReactFlow>
       {model.nodes.length === 0 && (
         <div className="flows-canvas-empty">

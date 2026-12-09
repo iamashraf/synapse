@@ -9,10 +9,10 @@ type Row = readonly [string, string, string] | readonly [string, string, string,
 interface Raw { readonly schema: number; readonly flow: string; readonly description: string; readonly start: string; readonly nodes: FlowGraph['nodes']; readonly edges: readonly Row[] }
 
 /** The tracked flow files this was made from. */
-export const realFlowFiles: readonly string[] = ["flows/account_line/v001.yaml", "flows/account_line/v002.yaml", "flows/chat_to_call_line/v001.yaml", "flows/chat_to_call_line/v002.yaml", "flows/dispute_line/v001.yaml", "flows/general_line/v001.yaml", "flows/general_line/v002.yaml", "flows/lost_card_line/v001.yaml", "flows/lost_card_line/v002.yaml", "flows/lost_card_line/v003.yaml", "flows/lost_card_line/v004.yaml", "flows/lost_card_line/v005.yaml", "flows/main_line/v001.yaml", "flows/main_line/v002.yaml", "flows/main_line/v003.yaml", "flows/main_line/v004.yaml", "flows/main_line/v005.yaml", "flows/person_line/v001.yaml", "flows/product_line/v001.yaml", "flows/product_line/v002.yaml", "flows/replace_card_line/v001.yaml", "flows/replace_card_line/v002.yaml"];
+export const realFlowFiles: readonly string[] = ["flows/account_line/v001.yaml", "flows/account_line/v002.yaml", "flows/chat_to_call_line/v001.yaml", "flows/chat_to_call_line/v002.yaml", "flows/dispute_line/v001.yaml", "flows/general_line/v001.yaml", "flows/general_line/v002.yaml", "flows/lost_card_line/v001.yaml", "flows/lost_card_line/v002.yaml", "flows/lost_card_line/v003.yaml", "flows/lost_card_line/v004.yaml", "flows/lost_card_line/v005.yaml", "flows/main_line/v001.yaml", "flows/main_line/v002.yaml", "flows/main_line/v003.yaml", "flows/main_line/v004.yaml", "flows/main_line/v005.yaml", "flows/person_line/v001.yaml", "flows/product_line/v001.yaml", "flows/product_line/v002.yaml", "flows/replace_card_line/v001.yaml", "flows/replace_card_line/v002.yaml", "flows/reviewed_order_line/v001.yaml"];
 
 /** SHA-256 of the source files, sorted by path, each as `path NUL content NUL`. */
-export const realFlowsDigest = 'c970a6728d0207fc697a08397dc22ab5a74eb892b27bd971f094269afe4cca33';
+export const realFlowsDigest = '4f5fe7dc8fa61c927c5b5417d5e73ae69ffa414fa55d40d269ed29612d3aeea0';
 
 const raw: Readonly<Record<string, Raw>> = {
  "account_line@v001": {
@@ -2891,6 +2891,192 @@ const raw: Readonly<Record<string, Raw>> = {
     "order_confirm",
     "timeout",
     "replace"
+   ]
+  ]
+ },
+ "reviewed_order_line@v001": {
+  "schema": 1,
+  "flow": "reviewed_order_line",
+  "description": "Replace a card with a person in the loop. The order waits for a review. Approve goes on to the caller's yes. Reject or timeout tells the caller and offers a person.",
+  "start": "front",
+  "nodes": [
+   {
+    "id": "front",
+    "type": "agent",
+    "agent": "front_door",
+    "entry_line": "GREETING",
+    "tools": [
+     "check_verification",
+     "verify_caller"
+    ],
+    "max_turns": 200,
+    "timeout_s": 1800
+   },
+   {
+    "id": "replace",
+    "type": "agent",
+    "agent": "lost_card",
+    "tools": [
+     "list_cards",
+     "order_replacement_card"
+    ],
+    "max_turns": 200,
+    "timeout_s": 1800
+   },
+   {
+    "id": "order_review",
+    "type": "review",
+    "action": "order_replacement_card",
+    "timeout_s": 120
+   },
+   {
+    "id": "order_confirm",
+    "type": "confirm",
+    "action": "order_replacement_card",
+    "timeout_s": 120
+   },
+   {
+    "id": "declined",
+    "type": "agent",
+    "agent": "lost_card",
+    "goal": "A colleague did not approve the order. Say so kindly, then offer to bring in a person.",
+    "tools": [
+     "list_cards",
+     "order_replacement_card"
+    ],
+    "max_turns": 200,
+    "timeout_s": 1800
+   },
+   {
+    "id": "human",
+    "type": "escalate",
+    "queue": "general"
+   },
+   {
+    "id": "bye",
+    "type": "end"
+   }
+  ],
+  "edges": [
+   [
+    "front",
+    "handoff_human",
+    "human"
+   ],
+   [
+    "front",
+    "handoff_lost_card",
+    "replace",
+    "TRANSFER_LINE"
+   ],
+   [
+    "front",
+    "timeout",
+    "bye"
+   ],
+   [
+    "front",
+    "max_turns",
+    "bye"
+   ],
+   [
+    "replace",
+    "handoff_human",
+    "human"
+   ],
+   [
+    "replace",
+    "handoff_front_door",
+    "front",
+    "BACK_AT_MENU"
+   ],
+   [
+    "replace",
+    "confirm_order_replacement_card",
+    "order_review",
+    "READBACK"
+   ],
+   [
+    "replace",
+    "timeout",
+    "bye"
+   ],
+   [
+    "replace",
+    "max_turns",
+    "bye"
+   ],
+   [
+    "order_review",
+    "approved",
+    "order_confirm"
+   ],
+   [
+    "order_review",
+    "edited",
+    "order_confirm"
+   ],
+   [
+    "order_review",
+    "rejected",
+    "declined"
+   ],
+   [
+    "order_review",
+    "timeout",
+    "declined"
+   ],
+   [
+    "order_confirm",
+    "yes",
+    "replace"
+   ],
+   [
+    "order_confirm",
+    "no",
+    "replace"
+   ],
+   [
+    "order_confirm",
+    "unclear",
+    "replace"
+   ],
+   [
+    "order_confirm",
+    "failed",
+    "replace"
+   ],
+   [
+    "order_confirm",
+    "timeout",
+    "replace"
+   ],
+   [
+    "declined",
+    "handoff_human",
+    "human"
+   ],
+   [
+    "declined",
+    "handoff_front_door",
+    "front",
+    "BACK_AT_MENU"
+   ],
+   [
+    "declined",
+    "confirm_order_replacement_card",
+    "order_review",
+    "READBACK"
+   ],
+   [
+    "declined",
+    "timeout",
+    "bye"
+   ],
+   [
+    "declined",
+    "max_turns",
+    "bye"
    ]
   ]
  }

@@ -236,16 +236,18 @@ export function buildStory(detail: CallDetail, explain: CallExplain, liveTurns?:
   };
 
   const findingsOf = (s: Slot): Finding[] => {
+    // The greeting answers nothing, so no answer check shows on it (older calls were judged on it).
+    const opening = s.turn?.seq != null && !lines.some((l) => l.who === 'caller' && l.seq !== undefined && l.seq < (s.turn?.seq ?? 0));
     const groups = new Map<string, { watcher: Watcher; last: Signal; all: Signal[] }>();
     for (const sig of s.signals) {
-      if (sig.name === 'supervisor') continue;
+      if (sig.name === 'supervisor' || (opening && sig.name === 'quality')) continue;
       const key = `${sig.name}:${String(sig.turn)}`;
       groups.set(key, { watcher: sig.name, last: sig, all: [...(groups.get(key)?.all ?? []), sig] });
     }
     const fromSignals = [...groups.values()].map((g) => findingOf(g.watcher, g.last, g.all, s.turn));
     const t = s.turn;
-    const fromRecord = t === null ? [] : (t.observed ?? []).filter((o) => !groups.has(`${o.observer}:${String(o.seq)}`)).map((o) => observedFinding(t, o.observer, o.seq, o.status));
-    if (t?.quality != null && t.seq !== null && !groups.has(`quality:${String(t.seq)}`) && !fromRecord.some((f) => f.watcher === 'quality')) fromRecord.push(observedFinding(t, 'quality', t.seq, 'ok'));
+    const fromRecord = t === null ? [] : (t.observed ?? []).filter((o) => !(opening && o.observer === 'quality') && !groups.has(`${o.observer}:${String(o.seq)}`)).map((o) => observedFinding(t, o.observer, o.seq, o.status));
+    if (!opening && t?.quality != null && t.seq !== null && !groups.has(`quality:${String(t.seq)}`) && !fromRecord.some((f) => f.watcher === 'quality')) fromRecord.push(observedFinding(t, 'quality', t.seq, 'ok'));
     const order: Record<Watcher, number> = { guard: 0, sentiment: 1, quality: 2 };
     return [...fromSignals, ...fromRecord].sort((a, b) => order[a.watcher] - order[b.watcher]);
   };

@@ -8,7 +8,7 @@ import asyncio
 import logging
 import os
 import re
-from collections import Counter, deque
+from collections import Counter, OrderedDict, deque
 from collections.abc import Awaitable, Callable
 
 import httpx
@@ -23,6 +23,7 @@ _TRACE_ID = re.compile(r"[0-9a-f]{32}")
 QUEUE_MAX = int(os.environ.get("OBSERVER_QUEUE_MAX", "100"))
 LINE_OBSERVERS = ("guard", "sentiment", "quality")
 DRAIN_WAIT_S = 30.0
+HEARD_MAX = 4096
 COVERAGE_EVERY_S = 0.5
 
 
@@ -128,9 +129,15 @@ class ObserverService:
         self.engine, self.coverage, self.drain_wait_s = engine, coverage, drain_wait_s
         self.lanes = {n: Lane(n, (lambda job, n=n: engine.observe(n, job)), coverage, maxlen) for n in LINE_OBSERVERS}
         self.reviewer = Lane("reviewer", self._end, None, maxlen)
+        self._heard: OrderedDict[str, None] = OrderedDict()  # calls whose caller has spoken, newest last, capped
 
     def submit(self, job: TurnJob) -> None:
-        names = (["guard", "sentiment"] if job.caller_text else []) + (["quality"] if job.agent_text else [])
+        if job.caller_text:
+            self._heard[job.call_id] = None
+            if len(self._heard) > HEARD_MAX:
+                self._heard.popitem(last=False)
+        # an agent line before the caller spoke is the greeting: it answers nothing, so quality does not judge it
+        names = (["guard", "sentiment"] if job.caller_text else []) + (["quality"] if job.agent_text and job.call_id in self._heard else [])
         for n in names:
             if n == "guard" and not self.engine.guard:
                 if self.coverage is not None:

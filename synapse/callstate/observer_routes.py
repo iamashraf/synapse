@@ -6,7 +6,7 @@ review. Both live in their own tables, not in call_events, which is trimmed: an 
   POST /calls/{id}/post-call-review   observer identity (P36): the reviewer's result for an ended call, once per call
 
 A line with no coverage row was never reported: the console shows that observer as not running for it. Review text is
-model-written from masked caller speech: it is masked again here, capped, and never holds a number run."""
+model-written from masked caller speech: it is masked again here, capped, and never holds a long digit run."""
 import json
 import logging
 from typing import Literal
@@ -14,6 +14,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from synapse.guard import mask_display
 from synapse.versioned import iso_z
 
 from .ctx import Ctx
@@ -120,8 +121,11 @@ def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
 
     def clean(call: dict, text: str, cap: int = TEXT_MAX) -> str:
-        """Masked as a signal reason is (every number run withheld), then capped."""
-        return mask(text, (call.get("keypad_token", ""), call.get("worker_token", "")), final=False)[:cap]
+        """Masked as the stored call summary is (a PIN, a card number, any 4+ digit run; a turn number or opening hours stay), then capped."""
+        for secret in (call.get("keypad_token", ""), call.get("worker_token", "")):
+            if secret:
+                text = text.replace(secret, "[removed]")
+        return mask_display(text, durations=True)[:cap]  # durations: opening hours stay readable on a line with no secret cue
 
     @r.post("/calls/{call_id}/coverage", status_code=204)
     def coverage(call_id: str, body: CoverageBody):

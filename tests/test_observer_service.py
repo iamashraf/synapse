@@ -111,10 +111,10 @@ def test_a_slow_observer_never_delays_another(tmp_path):
     svc = ObserverService(eng, coverage=Coverage(cs))
 
     async def go():
-        for t in (2, 4, 6):
-            svc.submit(job(t, text="", agent_text="answer"))
         for t in (1, 3, 5):
             svc.submit(job(t))
+        for t in (2, 4, 6):
+            svc.submit(job(t, text="", agent_text="answer"))
         stop = asyncio.Event()
         task = asyncio.create_task(svc.run(stop))
         t0 = time.monotonic()
@@ -348,3 +348,14 @@ def test_the_guard_posts_a_supervisor_row_only_when_there_was_a_decision_to_make
     asyncio.run(eng.observe("guard", job(3)))
     asyncio.run(eng.observe("guard", job(4)))  # already locked: a risky turn, nothing more to decide
     assert cs.decided[1:] == [(3, "lock", "high injection risk", "rules", None, False), (4, "none", "already locked", "rules", None, None)]
+
+
+def test_quality_does_not_judge_the_opening_line_before_the_caller_spoke(tmp_path):
+    sdk = RoutedSDK(QualityOut=tool_reply("QualityOut", {"on_policy": False, "grounded": False, "progressed": False, "reason": "r"}))
+    eng, cs, _ = build(tmp_path, sdk)
+    svc = ObserverService(eng, coverage=Coverage(cs))
+    svc.submit(job(0, text="", agent_text="Welcome, how can I help?"))
+    assert not svc.lanes["quality"].q  # nothing queued for the greeting
+    svc.submit(job(1, text="hello"))
+    svc.submit(job(2, text="", agent_text="Sure."))
+    assert len(svc.lanes["quality"].q) == 1

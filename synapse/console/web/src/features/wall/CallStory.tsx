@@ -127,7 +127,7 @@ function Column({ title, children }: { readonly title: string; readonly children
 
 function ReviewColumns({ review, onOpen }: { readonly review: PostCallReview; readonly onOpen: (e: Evidence) => void }) {
   const r = m.review;
-  const list = (items: readonly string[]) => (items.length === 0 ? <p className="muted">{r.nothing}</p> : <ul>{items.map((t, i) => <li key={i}>{t}</li>)}</ul>);
+  const list = (all: readonly string[]) => { const items = all.filter((t) => t.replace(/[\s"'“”‘’]/g, '') !== ''); return (items.length === 0 ? <p className="muted">{r.nothing}</p> : <ul>{items.map((t, i) => <li key={i}>{t}</li>)}</ul>); };
   const e = m.evidence;
   return (
     <>

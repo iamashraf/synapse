@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCallDetail, setTransport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
-import { angryDetail } from '@/api/fixtures/story';
+import { angryDetail, angryExplain } from '@/api/fixtures/story';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderWithProviders } from '@/test/helpers';
 import { CallStory } from './CallStory';
@@ -78,6 +78,15 @@ describe('call story', () => {
     await show({ ...angryDetail, state: 'live', ended_reason: null, ended_at: null });
     expect(screen.getByTestId(wallTestIds.storyGist).textContent).toBe('The call was flagged for a person to look at.');
     expect(steps()).toHaveLength(4);
+  });
+
+  it('says nothing was recorded when the reviewer left a list item as empty quotes', async () => {
+    const review = { ...angryExplain.review, went_badly: ['""'], questions: [{ seq: null, about: '""' }] };
+    setTransport(() => Promise.resolve(new Response(JSON.stringify({ ...angryExplain, review }), { headers: { 'content-type': 'application/json' } })));
+    await show();
+    const col = screen.getByRole('heading', { name: 'Went badly' }).parentElement;
+    expect(col?.textContent).not.toContain('""');
+    expect(col?.textContent).toContain('Nothing recorded.');
   });
 
   it('renders an older payload without signals or interventions', async () => {

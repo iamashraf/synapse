@@ -50,6 +50,15 @@
        "title": "Timeout",
        "type": "number"
       },
+      "data_class": {
+       "default": "customer_data",
+       "enum": [
+        "customer_data",
+        "public"
+       ],
+       "title": "Data Class",
+       "type": "string"
+      },
       "app": {
        "enum": [
         "crm",
@@ -130,6 +139,15 @@
        "minimum": 0.5,
        "title": "Timeout",
        "type": "number"
+      },
+      "data_class": {
+       "default": "customer_data",
+       "enum": [
+        "customer_data",
+        "public"
+       ],
+       "title": "Data Class",
+       "type": "string"
       },
       "server": {
        "maxLength": 32,
@@ -307,6 +325,15 @@
        "title": "Timeout",
        "type": "number"
       },
+      "data_class": {
+       "default": "customer_data",
+       "enum": [
+        "customer_data",
+        "public"
+       ],
+       "title": "Data Class",
+       "type": "string"
+      },
       "db": {
        "maxLength": 32,
        "title": "Db",
@@ -373,6 +400,15 @@
        "minimum": 0.5,
        "title": "Timeout",
        "type": "number"
+      },
+      "data_class": {
+       "default": "customer_data",
+       "enum": [
+        "customer_data",
+        "public"
+       ],
+       "title": "Data Class",
+       "type": "string"
       },
       "op": {
        "const": "now",

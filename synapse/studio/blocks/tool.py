@@ -44,6 +44,8 @@ class OpSpec(Strict):
     result: list[ResultField] = Field(min_length=1, max_length=8)
     read_back: str = Field("", max_length=200)
     timeout: float = Field(2.0, ge=0.5, le=5.0)
+    # the owner's "This returns public information": only then may its result be shown (Explain, quality check, Langfuse)
+    data_class: Literal["customer_data", "public"] = "customer_data"
 
     @property
     def writes(self) -> bool:
@@ -163,6 +165,8 @@ class ToolDef(Strict):
         for k in KINDS:  # a body, and so its locked sha, holds only its own kind: builtin and http bodies are as before
             if d[k] is None:
                 del d[k]
+            elif d[k].get("data_class") == "customer_data":  # the default stays out, so a body from before it keeps its sha
+                del d[k]["data_class"]
         if self.backend == "builtin" and not set(KINDS) & set(d):
             del d["backend"]
         return d
@@ -198,6 +202,7 @@ _MSG = {
     "param_invalid": "parameter repeats, has a bad pattern or range, or is an enum with no choices",
     "path_param_unknown": "path names a parameter that is not declared",
     "tier_below_data": "customer data and writes need a verified caller",
+    "public_not_allowed": "only a read open to an unverified caller can return public information",
     "write_needs_read_back": "a write needs a read-back",
     "read_back_param_unknown": "read-back names a parameter that is not declared",
     "result_unknown": "a result names a field the op does not give (now gives date, time and weekday)",
@@ -254,6 +259,8 @@ def _kind_issues(td: ToolDef) -> list[tuple[str, str]]:
         found.append(("sql_invalid", "sql.query"))
     if (h.writes or h.own) and not tier_at_least(td.config.min_tier, "voice_verified"):
         found.append(("tier_below_data", "config.min_tier"))
+    if h.data_class == "public" and (h.writes or td.config.min_tier != "unverified"):
+        found.append(("public_not_allowed", f"{td.backend}.data_class"))
     if h.writes and not h.read_back.strip():
         found.append(("write_needs_read_back", f"{td.backend}.read_back"))
     if set(re.findall(r"\{([^}]*)\}", h.read_back)) - set(names):

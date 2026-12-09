@@ -20,6 +20,7 @@ from synapse.guard.patterns import NUMBER
 from synapse.mcpserver.client import call_tool
 from synapse.studio.blocks.tool import ToolDef, args_schema, check_args, read_back, spec_of
 from synapse.tls.clients import async_transport
+from synapse.tracing import set_public_studio_tools
 from synapse.workers.common import answer, safe_tool_result
 from synapse.workers.connector_tools import BAD_PARAMS, GATE_REASONS, REFUSED
 
@@ -215,7 +216,8 @@ async def _write(context: RunContext, name: str, version: str, td: ToolDef, args
 
 
 def make_tools(host, http: tuple) -> list:
-    """One LiveKit tool per pinned tool the MCP server runs."""
+    """One LiveKit tool per pinned tool the MCP server runs. It also tells the trace exporter which of them are public."""
+    set_public_studio_tools(name for name, _, td in http if spec_of(td).data_class == "public")
     out = []
     for name, version, td in http:
         schema = {"name": name, "description": f"{td.title}. {td.note}".strip(" ."), "parameters": args_schema(spec_of(td))}
@@ -233,7 +235,7 @@ def _runner(host, name, version, td):
             out = await (run_read(host, context, name, version, args) if not spec_of(td).writes
                          else run_write(host, context, name, version, td, args))
             return out
-        finally:  # the turn's evidence: a studio tool has no data class, so its result is withheld (common.shown_result)
+        finally:  # the turn's evidence: the result is withheld unless the pinned version is public (common.shown_result)
             if (evidence := getattr(context.userdata, "evidence", None)) is not None:
                 evidence.tool(name, time.perf_counter() - started, args=args, result=out)
     return run

@@ -175,6 +175,7 @@ function Node(props: NodeProps) {
       </Group>
     );
   }
+  if (key.endsWith('.data_class')) return <PublicTick {...props} />;
   if (schema.type === 'boolean') {
     return (
       <label className="wf-tick">
@@ -201,6 +202,22 @@ function Node(props: NodeProps) {
   }
   // a cleared "or null" field is null again: the studio refuses an empty name
   return <ScalarNode {...props} node={schema} required={required} onChange={(v) => { onChange(optional && v === '' ? null : v); }} />;
+}
+
+/** A studio tool's data class as one box: unticked is customer data, so its results stay hidden. */
+function PublicTick({ ctx, path, value, onChange }: NodeProps) {
+  const id = useId();
+  const problem = serverProblem(ctx, path);
+  return (
+    <div className="wf-group">
+      <label className="wf-tick">
+        <input type="checkbox" checked={value === 'public'} aria-describedby={problem === undefined ? `${id}-h` : `${id}-e`}
+          onChange={(e) => { onChange(e.target.checked ? 'public' : 'customer_data'); }} />
+        <span>{m.publicInfo}</span>
+      </label>
+      {problem === undefined ? <p className="hint" id={`${id}-h`}>{m.publicInfoHint}</p> : <p className="err" id={`${id}-e`}>{problem}</p>}
+    </div>
+  );
 }
 
 const hintProp = (hint: string | undefined) => (hint === undefined || hint === '' ? {} : { hint });

@@ -1,7 +1,7 @@
 """The scores the engine emits and the sink interface it puts them into.
 
-The observer service does not send these anywhere: it holds no Langfuse key. Its signals carry the same readings to call-state, which
-forwards them to Langfuse (synapse/callstate/scores.py)."""
+The observer service sends its spans to Langfuse but not these scores: its signals carry the same readings to call-state,
+which forwards them to Langfuse (synapse/callstate/scores.py), so a second path here would duplicate them."""
 from dataclasses import dataclass
 from typing import Protocol
 

@@ -264,3 +264,15 @@ def test_write_text_0600_replaces_whole_content_with_the_same_checks(tmp_path):
     p.chmod(0o644)
     with pytest.raises(SeedFileError):
         seedfile.write_text_0600(p, "c\n")
+
+
+def test_a_file_replaced_while_waiting_is_not_called_hard_linked(tmp_path):
+    p = tmp_path / "seed.txt"
+    write_section(p, "console", A)
+    fd = os.open(p, os.O_RDWR)
+    try:
+        write_section(p, "callstate", B)  # replaces the inode the fd holds, leaving it with 0 links
+        assert os.fstat(fd).st_nlink == 0
+        seedfile._check_fd(fd)
+    finally:
+        os.close(fd)

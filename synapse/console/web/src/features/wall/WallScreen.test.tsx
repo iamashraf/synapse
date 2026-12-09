@@ -87,6 +87,7 @@ describe('live wall', () => {
     expect(angry.textContent).toContain('Angry for 2 lines.');
     expect(angry.textContent).toContain('Lost card agent has the call. Says the agent keeps repeating itself.');
     expect(within(angry).getByText('Welcome')).toBeTruthy();
+    expect(within(angry).getByText('Lost card agent')).toBeTruthy(); // agent ids in plain words
     expect(angry.textContent).toContain('Angry now');
     expect(angry.textContent).toContain('Answer: Weak');
     expect(angry.textContent).toContain('Coach note');

@@ -19,7 +19,6 @@ import {
   SkeletonRows,
   StatTile,
   Timer,
-  agentLabel,
   cx,
   formatClock as clock,
   timeMs,
@@ -29,6 +28,7 @@ import { Floor } from './Floor';
 import { endedReasonText, messages } from './messages';
 import { attentionText, did, gist, grouped, matches, moodLevel, raised, totals, trend, type StateFilter, type WallRow } from './overview';
 import { wallTestIds } from './testIds';
+import { agentName } from './words';
 import { useWallCalls } from './queries';
 import { useWallRows } from './useWallRows';
 import './wall.css';
@@ -94,7 +94,7 @@ function Row({ call, row, fresh, stale }: { readonly call: CallSummary; readonly
           {agents.length === 0 && !row?.person ? <span className="wall-quiet">{m.noAgents}</span> : agents.map((a, i) => (
             <span key={`${a}-${String(i)}`} className="wall-chain">
               {i > 0 && <Icon name="arrow-right" size="sm" />}
-              <span className={cx(live && !row?.person && i === agents.length - 1 && 'wall-speaking')}><Pill tone="ai">{agentLabel(a)}</Pill></span>
+              <span className={cx(live && !row?.person && i === agents.length - 1 && 'wall-speaking')}><Pill tone="ai">{agentName(a)}</Pill></span>
             </span>
           ))}
           {row?.person === true && (

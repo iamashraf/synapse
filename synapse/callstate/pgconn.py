@@ -10,6 +10,7 @@ import re
 import socket
 import threading
 import time
+import zlib
 from pathlib import Path
 
 import psycopg
@@ -137,6 +138,13 @@ def search_path(env=os.environ) -> dict:
     return {"search_path": schema}
 
 
+def lock_key(kind: int) -> tuple[int, int]:
+    """The two-integer advisory key of K_WRITE or K_MIGRATE. A schema (CALLSTATE_PG_SCHEMA) is its own call-state, as for K_SINGLETON:
+    its class integer is derived from the schema name, so call-states on different schemas never wait for one another."""
+    schema = search_path().get("search_path")
+    return (zlib.crc32(b"callstate:" + schema.encode()) & 0x7FFFFFFF if schema else KEY_CLASS, kind)
+
+
 class CommitUnknown(psycopg.OperationalError):
     """The connection failed after COMMIT was sent: the transaction may or may not have landed. Only a read can tell."""
 
@@ -251,7 +259,8 @@ class PgConn:
             conn = self._live(False)
             try:
                 with watchdog.guard(conn, self._deadline):
-                    conn.execute(f"BEGIN; SELECT pg_advisory_xact_lock({KEY_CLASS}, {K_WRITE})")
+                    conn.execute("BEGIN")
+                    conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", lock_key(K_WRITE))
                 break
             except psycopg.OperationalError:
                 if conn.closed and attempt == 0:  # a socket that died while idle: one fresh connection, nothing has run yet
@@ -360,12 +369,13 @@ def migrating(connect=connect, wait_s: int = 60):
     admin = connect()
     try:
         until = time.monotonic() + wait_s
-        while not admin.execute("SELECT pg_try_advisory_lock(%s, %s)", (KEY_CLASS, K_MIGRATE)).fetchone()[0]:
+        key = lock_key(K_MIGRATE)
+        while not admin.execute("SELECT pg_try_advisory_lock(%s, %s)", key).fetchone()[0]:
             if time.monotonic() >= until:
                 raise psycopg.errors.LockNotAvailable(f"K_MIGRATE still held after {wait_s} s: another startup is migrating")
             time.sleep(0.1)
         yield admin
-        admin.execute("SELECT pg_advisory_unlock(%s, %s)", (KEY_CLASS, K_MIGRATE))
+        admin.execute("SELECT pg_advisory_unlock(%s, %s)", key)
     finally:
         admin.close()
 

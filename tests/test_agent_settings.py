@@ -52,7 +52,8 @@ def test_call_state_queues_a_call_where_the_pinned_entry_agent_says(tmp_path, mo
     f.write_text(json.dumps(body))
     w = World(tmp_path, monkeypatch, studio_snapshot=seed_snapshot(seed))
     eng = w.app.state.escalation
-    eng.store.ensure_queue(replace(eng.store.queues()[0], qid="vip", name="VIP"))
+    with eng.store.tx():  # a write belongs in a transaction (Postgres refuses it outside one)
+        eng.store.ensure_queue(replace(eng.store.queues()[0], qid="vip", name="VIP"))
     r = w.c.post("/calls", json={"line": "main"})
     assert r.status_code == 200, r.text
     call = r.json()["call_id"]

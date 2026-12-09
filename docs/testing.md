@@ -73,13 +73,47 @@ A default run skips about 114 tests. Each has an external reason:
 
 | Reason | Count (approx.) | How to run them |
 |--------|-----------------|-----------------|
-| Postgres only (graph engine, saver, constraints, locks, copy, primitives) | about 70 | Set `STORE_BACKENDS=postgres` and `CALLSTATE_PG_HOST` against a throwaway Postgres |
+| Postgres only (graph engine, saver, constraints, locks, copy, primitives) | about 70 | See "Running on Postgres" below |
 | `models/` missing | 3 | `scripts/fetch_models.py` |
 | `gepa` not installed | 1 | `uv sync --locked --group optimiser` |
 | Speech venv or weights, owner call file, console build, WER hyp files | 1 each | Local files named in the skip reason |
 | `sqlite_only` | a few | Run on the SQLite backend (the default) |
 
 The 22 deselected tests carry `claude` (21, live Claude calls, cost tokens) or `timing` (1, a wall-clock bound). `pytest.ini` leaves them out and no tier runs them. Run them by hand with `-m claude` or `-m timing`.
+
+### Running on Postgres
+
+Start your own throwaway server from the stack's pinned image (the digest in `deploy/compose.yaml`, Postgres 18.7), with the committed settings, pg_hba and bootstrap. Never use a stack container. The folder you mount must sit under your home: the Podman VM does not see `/tmp`.
+
+```sh
+mkdir -p results/pgtest && printf 'pgtestpw' > results/pgtest/pw
+printf 'local all postgres peer\nhost all all all scram-sha-256\n' > results/pgtest/hba.conf
+podman run -d --rm --name synapse-pgtest-$USER -p 127.0.0.1:55432:5432 --user 70:70 \
+  -e PGDATA=/var/lib/postgresql/data -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=adminpw -e POSTGRES_DB=postgres \
+  -v $PWD/deploy/callstate-postgres.conf:/etc/synapse/postgresql.conf:ro -v $PWD/results/pgtest/hba.conf:/etc/synapse/pg_hba.conf:ro \
+  -v $PWD/results/pgtest/pw:/run/secrets/callstate_pg_password:ro \
+  -v $PWD/deploy/callstate-pg-bootstrap.sh:/var/lib/postgres/initdb/10-callstate-bootstrap.sh:ro \
+  cgr.dev/chainguard/postgres@sha256:69ae93d5150b50f20b5fa5d13914e33f04aa54a30edecf936788af663ee4f867 \
+  -c config_file=/etc/synapse/postgresql.conf -c fsync=off -c full_page_writes=off
+```
+
+`fsync=off` is for the test server only. Each test creates and drops a schema, and with `fsync` on a loaded machine the checkpoints run for minutes. A statement then passes the 15 s client deadline, the store reconnects and tests fail with 503. The whole suite passes on it (about 23,600 tests with `STORE_BACKENDS=postgres`).
+
+Set the keys and the backend, then run:
+
+```sh
+export CALLSTATE_PG_HOST=127.0.0.1 CALLSTATE_PG_PORT=55432 CALLSTATE_PG_DBNAME=callstate CALLSTATE_PG_USER=callstate \
+  CALLSTATE_PG_PASSWORD_FILE=$PWD/results/pgtest/pw STORE_BACKENDS=postgres
+.venv/bin/python -m pytest tests/test_callstate_pg*.py tests/test_callstate_graph_*.py   # the Postgres-only files
+CALLSTATE_PG_TEST_CONTAINER=synapse-pgtest-$USER .venv/bin/python -m pytest tests/test_callstate_pg_faults.py   # pause and restart tests
+scripts/run_tests.py full --jobs 6 --no-rerun   # the whole suite on Postgres
+```
+
+- `STORE_BACKENDS=sqlite,postgres` runs every test on both stores.
+- Keep `--jobs` at 6 or fewer: the role allows 30 connections and each running test holds about 4.
+- The fault tests pause and restart the container, so run that file alone, never inside a parallel run.
+- `test_callstate_pg_live.py` starts its own container and is a separate opt-in: `CALLSTATE_PG_IT_PYTHON=.venv/bin/python`.
+- Remove the server when done: `podman rm -f synapse-pgtest-$USER`.
 
 Strict `xfail` marks (8) record gaps in the code, not flaky tests: each fails the run if it starts to pass, so remove the mark when the gap is closed.
 

@@ -241,18 +241,18 @@ def test_a_frozen_statement_inside_the_run_is_cut_by_the_client_deadline(graph_s
     raw = []
 
     def slow(step, state):  # stands for a saver statement on a server that stopped answering (nodes may run on a pool thread)
-        raw[0].execute("SELECT pg_sleep(8)")
+        raw[0].execute("SELECT pg_sleep(30)")
     t0 = time.perf_counter()
     with pytest.raises(psycopg.OperationalError), graph_store.tx():
         raw.append(graph_store.conn.raw())
         with binder.deadline():
             from synapse.workers.flow_graph import initial_state
             gh.start(g, binder, "c1", initial_state(d), gh.RunCtx("c1", slow, d))
-    assert time.perf_counter() - t0 < 6
+    assert time.perf_counter() - t0 < 20  # cut at the 1 s deadline, far short of the sleep, whatever the machine's load
     assert not graph_store.conn.in_transaction
     graph_store.conn.execute("SELECT 1")  # the next statement reconnects: the lock is free
     with open_db() as c:  # the server learns of the cut socket only when the sleep ends; end it so teardown can drop the schema
-        c.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query = 'SELECT pg_sleep(8)'")
+        c.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query = 'SELECT pg_sleep(30)'")
 
 
 # ---- kill -9 at each point of a move
@@ -268,6 +268,8 @@ from test_flowdoc_v2 import doc
 point = sys.argv[1]
 d = doc(); g = gh.GraphCache().get(d, loader.sha256(d))
 s = Store("unused.db")
+def pid():  # the parent checks this session, not every one on the server
+    open("backend_pid", "w").write(str(s.conn.raw().info.backend_pid))
 def kill(at):
     if at == point:
         os.kill(os.getpid(), 9)
@@ -281,6 +283,7 @@ if point == "first":
         mark("front"); gh.start(g, b, "c1", initial_state(d), ctx)
     sys.exit(0)
 with s.tx():
+    pid()
     kill("after_begin")
     mark("lost_card")
     kill("after_row")
@@ -308,9 +311,13 @@ def test_a_kill_at_any_point_leaves_row_and_checkpoint_agreeing(graph_store, poi
             head = graphexec.PgBinder(s.conn).bind(graph()[0]).get_state({"configurable": {"thread_id": "c1"}})
         with open_db() as c:
             mark = c.execute("SELECT mark FROM b20_mark WHERE id='c1'").fetchone()[0]
-            idle = c.execute("SELECT count(*) FROM pg_stat_activity WHERE state LIKE 'idle in transaction%'").fetchone()[0]
+            pid = int((tmp_path / "backend_pid").read_text())
+            deadline = time.monotonic() + 15  # the server drops a killed client's session when it reads the closed socket
+            while c.execute("SELECT 1 FROM pg_stat_activity WHERE pid = ?", (pid,)).fetchone() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            left = c.execute("SELECT state FROM pg_stat_activity WHERE pid = ?", (pid,)).fetchone()
         landed = point == "after_commit"
         assert (mark, head.next) == (("lost_card", ("lost_card__wait",)) if landed else ("front", ("front__wait",)))
-        assert idle == 0
+        assert left is None  # the killed move's session, and with it any open transaction, is gone
     finally:
         s.close()

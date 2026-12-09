@@ -19,6 +19,10 @@ def setup(admin) -> None:
     """The saver's tables and migrations, on the startup's own autocommit connection under K_MIGRATE: its CREATE INDEX
     CONCURRENTLY cannot run in a transaction, and two starters must not apply a migration twice. Never in a request."""
     from langgraph.checkpoint.postgres import PostgresSaver
+    # CREATE INDEX CONCURRENTLY waits for every open transaction of the database (callstate-postgres.conf: a migration that must
+    # wait sets its own limits on its own connection). Cut by the session's 5 s lock_timeout it would leave an invalid index.
+    admin.execute("SET lock_timeout = '120s'")
+    admin.execute("SET statement_timeout = '120s'")
     PostgresSaver(admin).setup()
 
 
@@ -143,12 +147,18 @@ def _row(host: Host, part: dict, node: str, delta: dict, **more) -> None:
                       "step": more.pop("step", None), "delta": delta, "status": more.pop("status", "done"), **more})
 
 
+def _pinned(part: dict, agent: str) -> dict | None:
+    """The agent's pin on the call, for one the registry does not hold (a seed or studio-defined agent): as app.defined_pin."""
+    p = ((part.get("studio") or {}).get("agents") or {}).get(agent)
+    return None if p is None else {"prompt_id": agent, "prompt_version": p["version"], "prompt_sha256": p["sha256"], "system_sha256": p["system_sha256"]}
+
+
 def _prompt(host: Host, part: dict, agent: str | None) -> dict:
-    """The prompt and model an agent step ran on: the registry pin (id, version, file and system hashes, never text) or, for
-    a studio-pinned agent, the studio version it was pinned from; the model id the worker reported."""
+    """The prompt and model an agent step ran on: the registry pin (id, version, file and system hashes, never text), else the
+    agent's pin on the call, else the studio version the call was pinned from; the model id the worker reported."""
     if agent is None:
         return {}
-    pin = host.pin(agent)
+    pin = host.pin(agent) or _pinned(part, agent)
     out = {"prompt": {k: pin[k] for k in ("prompt_id", "prompt_version", "prompt_sha256", "system_sha256") if k in pin}} if pin else (
         {"prompt": {"studio_version_sha": part["studio"]["version_sha"]}} if (part.get("studio") or {}).get("version_sha") else {})
     return out | ({"model": m} if (m := MODEL.get()) else {})

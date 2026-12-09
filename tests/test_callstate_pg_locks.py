@@ -43,7 +43,7 @@ def hold_k_write(seconds: float, ready: threading.Event):
     """Another session holds K_WRITE, as an outside tool or a second process would."""
     conn = pgconn.connect()
     try:
-        conn.execute(f"BEGIN; SELECT pg_advisory_xact_lock({pgconn.KEY_CLASS}, {pgconn.K_WRITE})")
+        conn.execute("BEGIN; SELECT pg_advisory_xact_lock(%d, %d)" % pgconn.lock_key(pgconn.K_WRITE))
         ready.set()
         time.sleep(seconds)
         conn.execute("COMMIT")
@@ -53,6 +53,29 @@ def hold_k_write(seconds: float, ready: threading.Event):
 
 def py(code: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, "-c", code], env=os.environ.copy(), capture_output=True, text=True, timeout=60)
+
+
+def test_a_schema_is_its_own_write_lock_as_it_is_its_own_singleton(monkeypatch):
+    """Call-states on different schemas of one database (parallel tests, a staging copy) never wait for one another's K_WRITE."""
+    mine = pgconn.lock_key(pgconn.K_WRITE)
+    with monkeypatch.context() as m:
+        m.setenv("CALLSTATE_PG_SCHEMA", "t_" + "0" * 32)
+        other = pgconn.lock_key(pgconn.K_WRITE)
+        m.delenv("CALLSTATE_PG_SCHEMA")
+        assert pgconn.lock_key(pgconn.K_WRITE) == (pgconn.KEY_CLASS, pgconn.K_WRITE)  # no schema: the one call-state's key, as before
+    assert mine != other and mine[1] == other[1] == pgconn.K_WRITE
+    ready = threading.Event()
+    t = threading.Thread(target=hold_k_write, args=(3, ready))
+    t.start()
+    assert ready.wait(10)
+    conn = pgconn.connect(limits={"lock_timeout": "500ms"})
+    try:
+        conn.execute("BEGIN; SELECT pg_advisory_xact_lock(%d, %d); COMMIT" % other)  # the other schema's lock is free meanwhile
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            conn.execute("BEGIN; SELECT pg_advisory_xact_lock(%d, %d)" % mine)  # this schema's is held
+    finally:
+        conn.close()
+        t.join()
 
 
 def test_a_second_process_is_refused_at_start(tmp_path):

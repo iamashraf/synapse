@@ -45,10 +45,14 @@ def chat_call(app, c):
 
 
 def stuck_sessions() -> list:
+    """Sessions idle in a transaction that hold this call-state's write lock: a store transaction takes K_WRITE first, and
+    other tests on the same server (other schemas) hold transactions open of their own."""
     admin = pgconn.connect()
     try:
-        return admin.execute("SELECT pid, state FROM pg_stat_activity WHERE datname = current_database() "
-                             "AND state LIKE 'idle in transaction%' AND pid <> pg_backend_pid()").fetchall()
+        return admin.execute("SELECT a.pid, a.state FROM pg_stat_activity a JOIN pg_locks l ON l.pid = a.pid "
+                             "WHERE a.datname = current_database() AND a.state LIKE 'idle in transaction%%' AND a.pid <> pg_backend_pid() "
+                             "AND l.locktype = 'advisory' AND l.classid = %s AND l.objid = %s AND l.granted",
+                             pgconn.lock_key(pgconn.K_WRITE)).fetchall()
     finally:
         admin.close()
 
@@ -56,7 +60,7 @@ def stuck_sessions() -> list:
 def k_write_is_free() -> bool:
     conn = pgconn.connect(limits={"lock_timeout": "1s"})
     try:
-        conn.execute(f"BEGIN; SELECT pg_advisory_xact_lock({pgconn.KEY_CLASS}, {pgconn.K_WRITE}); COMMIT")
+        conn.execute("BEGIN; SELECT pg_advisory_xact_lock(%d, %d); COMMIT" % pgconn.lock_key(pgconn.K_WRITE))
         return True
     except pgconn.psycopg.errors.LockNotAvailable:
         return False

@@ -15,7 +15,7 @@ function fakePage() {
 }
 
 test('cardModel: no Chapter kicker from num, title required', () => {
-  assert.deepEqual(cardModel({ num: 2, title: 'Prove who you are', subtitle: "The customer's screen" }), { kicker: '', title: 'Prove who you are', subtitle: "The customer's screen", tag: '' });
+  assert.deepEqual(cardModel({ num: 2, title: 'Prove who you are', subtitle: "The customer's screen" }), { kicker: '', title: 'Prove who you are', subtitle: "The customer's screen", tag: '', diagram: [] });
   assert.throws(() => cardModel({}), /needs a title/);
 });
 

@@ -52,6 +52,7 @@ ROUTES = (
     ("POST", "/api/flows/{name}/versions/{version}/reject", "flows.publish"),
     ("GET", "/api/connectors", "tools.read"),
     ("POST", "/api/connectors", "tools.draft"),
+    ("GET", "/api/mcp/servers", "tools.read"),
     ("GET", "/api/tools", "tools.read"),
     ("POST", "/api/tools", "tools.draft"),
     ("POST", "/api/tools/{name}/approve", "tools.transition"),

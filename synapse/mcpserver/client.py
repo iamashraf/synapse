@@ -21,3 +21,14 @@ async def call_tool(url: str, tool: str, arguments: dict, http: httpx.AsyncClien
     if res.isError or not isinstance(res.structuredContent, dict):
         raise McpError("no structured answer")
     return res.structuredContent
+
+
+async def list_tools(url: str, http: httpx.AsyncClient, timeout: float = 3.0) -> list[dict]:
+    """tools/list of a third-party server: each tool's name and the first line of its description."""
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+    async with streamable_http_client(url, http_client=http) as (r, w, _), \
+            ClientSession(r, w, read_timeout_seconds=timedelta(seconds=timeout)) as s:
+        await s.initialize()
+        got = await s.list_tools()
+    return [{"name": t.name, "description": (t.description or "").strip().split("\n")[0][:200]} for t in got.tools]

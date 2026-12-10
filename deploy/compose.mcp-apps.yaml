@@ -51,6 +51,11 @@ services:
       timeout: 5s
       retries: 5
 
+  # the console lists the registered MCP servers and their tools (read-only) from the gateway
+  console:
+    environment:
+      CONSOLE_MCP_URL: https://mcp:8822
+
   # the worker reaches its http tools only through the MCP server
   agent:
     environment:

@@ -169,6 +169,7 @@ TTS = _table({
 
 MCP = _table({
     "MOUNT /mcp": AGENTS,
+    "GET /servers": {"console"},  # the console's read-only list of registered upstreams and their tools
     "GET /healthz": {"*"},
 })
 

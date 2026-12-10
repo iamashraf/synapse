@@ -5,6 +5,7 @@ import os
 from contextlib import asynccontextmanager
 
 from mcp.server.lowlevel import Server
+from mcp.types import Tool
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
@@ -19,7 +20,9 @@ HOURS = {"central": "Mon-Fri 09:00-17:00, Sat 10:00-13:00", "airport": "Daily 06
 # asks: the platform gate (tier, call cap) is the only control, so this stays fixed demo data.
 LOANS = {"C2104": {"outstanding_balance": "6400.00", "next_due_date": "2026-12-28", "instalment_amount": "250.00", "rate": "7.9", "status": "active"}}
 NO_LOAN = {"outstanding_balance": "0.00", "next_due_date": "none", "instalment_amount": "0.00", "rate": "0.0", "status": "no loan"}
-ACCOUNT_REFS = tuple(f"C21{n:02d}" for n in range(1, 9))
+TOOLS = {"rate": "Exchange rate of a currency in USD.", "branch_hours": "Opening hours of a branch.",
+         "loan_status": "A customer's loan: balance, next due date, instalment, rate and status."}
+ACCOUNT_REFS =tuple(f"C21{n:02d}" for n in range(1, 9))
 
 
 def answer(name: str, arguments: dict) -> dict:
@@ -38,6 +41,10 @@ def answer(name: str, arguments: dict) -> dict:
 
 def create_app() -> Starlette:
     server = Server("synapse-sample")
+
+    @server.list_tools()
+    async def list_tools() -> list[Tool]:
+        return [Tool(name=n, description=d, inputSchema={"type": "object"}) for n, d in TOOLS.items()]
 
     @server.call_tool(validate_input=False)
     async def call_tool(name: str, arguments: dict) -> dict:

@@ -150,6 +150,15 @@ def transcribe_config(env=os.environ) -> TranscribeConfig:
                             model=env.get("STT_MODEL") or TranscribeConfig.model, server_name=env.get("CONSOLE_STT_SERVER_NAME") or None)
 
 
+def mcp_client(env=os.environ):
+    """CONSOLE_MCP_URL names the MCP gateway (https gets mutual TLS as the console identity, TLS_CLIENT_DIR). Unset: no MCP list."""
+    if not (url := env.get("CONSOLE_MCP_URL")):
+        return None
+    import httpx
+    from synapse.tls.clients import async_transport
+    return httpx.AsyncClient(base_url=url, transport=async_transport(url), timeout=httpx.Timeout(8.0, connect=2.0))
+
+
 def studio_client(env=os.environ):
     """CONSOLE_STUDIO_URL names the studio; https gets mutual TLS under the gateway certificate (identity staff-gateway, the only
     peer the studio trusts X-Synapse-Staff from) in STUDIO_CLIENT_TLS_DIR. Unset, the console's own TLS_CLIENT_DIR is used,
@@ -212,7 +221,8 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
                      tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None),
                                        Path(os.environ["TOOLS_EXPORT"]) if os.environ.get("TOOLS_EXPORT") else None,
                                        audit_chain=(Path(os.environ["TOOLS_AUDIT_DIR"]), Path(os.environ["TOOLS_AUDIT_KEY_DIR"])) if os.environ.get("TOOLS_AUDIT_DIR") and os.environ.get("TOOLS_AUDIT_KEY_DIR") else None,
-                                       audit_files=(data_dir() / "audit.jsonl", Path(os.environ.get("TOOLS_AUDIT_FILE", "/var/lib/synapse/tools-audit/tools-audit.jsonl")))))
+                                       audit_files=(data_dir() / "audit.jsonl", Path(os.environ.get("TOOLS_AUDIT_FILE", "/var/lib/synapse/tools-audit/tools-audit.jsonl"))),
+                                       mcp=mcp_client()))
     serving.serve(app, host, port)
 
 

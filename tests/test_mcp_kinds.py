@@ -274,3 +274,17 @@ def test_the_sample_upstream_serves_loan_status():
     assert asyncio.run(ask({"account_ref": "C2101"}))["status"] == "no loan"
     with pytest.raises(McpError):
         asyncio.run(ask({"account_ref": "C9999"}))
+
+
+def test_the_gateway_lists_each_upstream_with_its_tools_and_reachability():
+    import asyncio
+
+    class Down(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            raise httpx.ConnectError("no")
+    ups = {"sample": "https://user:pw@mcp-sample:8823/mcp/?key=1"}
+    got = asyncio.run(Runner(None, {}, None, upstreams=ups, upstream_transport=Sample()).servers())
+    assert [(s["name"], s["host"], s["reachable"]) for s in got] == [("sample", "mcp-sample:8823", True)]
+    assert {t["name"] for t in got[0]["tools"]} == {"rate", "branch_hours", "loan_status"} and "pw" not in str(got) and "key" not in str(got)
+    down = asyncio.run(Runner(None, {}, None, upstreams=ups, upstream_transport=Down()).servers())
+    assert down[0]["reachable"] is False and down[0]["tools"] == []

@@ -11,7 +11,7 @@ import time
 from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 from mcp.server.lowlevel import Server
@@ -21,7 +21,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
-from synapse.mcpserver.client import McpError, call_tool
+from synapse.mcpserver.client import McpError, call_tool, list_tools
 from synapse.studio.blocks.tool import HttpSpec, McpSpec, OpSpec, SqlSpec, SystemSpec, check_args
 from synapse.studio.catalogue import RELAYED
 
@@ -110,6 +110,20 @@ class Runner:
         self.dbs, self.upstreams, self.upstream_transport = dbs or {}, upstreams or {}, upstream_transport
         self.per_call, self.per_app = RateLimit(*PER_CALL_TOOL, clock), RateLimit(*PER_APP, clock)
         self.events: set[asyncio.Task] = set()
+
+    async def servers(self) -> list[dict]:
+        """Each registered upstream: name, host:port only (never userinfo or query), reachable, and its tools when it answers."""
+        async def one(name: str, url: str) -> dict:
+            u = urlsplit(url)
+            out = {"name": name, "host": (u.hostname or "") + (f":{u.port}" if u.port else ""), "reachable": False, "tools": []}
+            try:
+                async with httpx.AsyncClient(timeout=3.0, transport=self.upstream_transport) as http:
+                    out["tools"] = await asyncio.wait_for(list_tools(url, http, 3.0), 4.0)
+                out["reachable"] = True
+            except Exception as e:  # any failure is just "not reachable"
+                log.info("upstream %s not listed: %s", name, type(e).__name__)
+            return out
+        return list(await asyncio.gather(*(one(n, u) for n, u in sorted(self.upstreams.items()))))
 
     async def call(self, call_id: str, tool: str, arguments: dict, headers: dict | None = None) -> dict:
         """{"ok": True, "result": ...} or {"ok": False, "outcome": code, ...}. Never raises. A relayed bank action answers
@@ -269,5 +283,8 @@ def create_app(runner: Runner) -> Starlette:
     async def healthz(request):
         return JSONResponse({"ok": True})
 
-    app = Starlette(routes=[Route("/healthz", healthz, methods=["GET"]), Mount("/mcp", app=manager.handle_request)], lifespan=lifespan)
+    async def servers(request):
+        return JSONResponse({"items": await runner.servers()})
+
+    app = Starlette(routes=[Route("/healthz", healthz, methods=["GET"]), Route("/servers", servers, methods=["GET"]), Mount("/mcp", app=manager.handle_request)], lifespan=lifespan)
     return app

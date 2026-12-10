@@ -1,6 +1,7 @@
 """Tool lifecycle through the real routes: owner-registered connectors, the state machine, the ground-check."""
 import json
 
+import httpx
 import pytest
 
 from console_fixtures import PW, Env
@@ -244,3 +245,28 @@ def test_the_tools_list_reads_sqlite_off_the_event_loop(env, monkeypatch):
     mk(env.admin)
     monkeypatch.setattr(tools_api.store, "tx", tx)
     assert env.admin.get("/api/tools").status_code == 200 and on_loop == []
+
+
+def mcp_env(tmp_path, handler):
+    return Env(tmp_path, tools=ToolsConfig(mcp=httpx.AsyncClient(base_url="http://mcp", transport=httpx.MockTransport(handler))))
+
+
+def test_mcp_servers_off_when_no_gateway(env):
+    assert env.admin.get("/api/mcp/servers").json() == {"status": "off", "items": []}
+    assert env.agent.get("/api/mcp/servers").status_code == 403
+
+
+def test_mcp_servers_listed_from_the_gateway(tmp_path):
+    item = {"name": "sample", "host": "mcp-sample:8823", "reachable": True, "tools": [{"name": "rate", "description": "Rate."}]}
+    e = mcp_env(tmp_path, lambda r: httpx.Response(200, json={"items": [{**item, "extra": "x"}]}))
+    assert e.admin.get("/api/mcp/servers").json() == {"status": "ok", "items": [item]}
+
+
+def _boom(r):
+    raise httpx.ConnectError("secret-host")
+
+
+@pytest.mark.parametrize("handler", [lambda r: httpx.Response(500, text="boom"), lambda r: httpx.Response(200, text="not json"), _boom])
+def test_mcp_servers_unreachable_gateway_is_a_status_not_an_error(tmp_path, handler):
+    got = mcp_env(tmp_path, handler).admin.get("/api/mcp/servers")
+    assert got.status_code == 200 and got.json() == {"status": "unreachable", "items": []}

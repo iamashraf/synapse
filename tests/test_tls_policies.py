@@ -134,7 +134,7 @@ KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /answers": C, "GET /ans
              "POST /documents/{doc_id}/withdraw": C, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
 STT = {"POST /v1/audio/transcriptions": {"agent", "console"}, "GET /v1/models": {"agent", "ops"}}
-MCP = {"MOUNT /mcp": A, "GET /healthz": W}
+MCP = {"MOUNT /mcp": A, "GET /servers": C, "GET /healthz": W}
 
 
 WIDENED = ("CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "MCP")

@@ -156,6 +156,7 @@ class ToolsConfig:
     export_every: float = 30
     audit_chain: tuple[Path, Path] | None = None
     audit_files: tuple[Path, ...] = ()
+    mcp: object | None = None  # httpx.AsyncClient to the MCP gateway (CONSOLE_MCP_URL); None = the gateway is not part of this stack
 
 
 class _In(BaseModel):
@@ -298,6 +299,19 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
     @r.get("/connectors")
     def list_connectors(_: Subject = Depends(require("tools.read"))):
         return {"items": [{"id": c.id, "host": c.host, "port": c.port} for c in cfg.connectors.values()]}
+
+    @r.get("/mcp/servers")
+    async def mcp_servers(_: Subject = Depends(require("tools.read"))):
+        """Read-only: servers an operator registered on the gateway (MCP_UPSTREAMS), with their tools. Never an error status."""
+        if cfg.mcp is None:
+            return {"status": "off", "items": []}
+        try:
+            got = (await cfg.mcp.get("/servers")).json()["items"]
+            items = [{"name": s["name"], "host": s["host"], "reachable": bool(s["reachable"]),
+                      "tools": [{"name": t["name"], "description": t["description"]} for t in s["tools"]]} for s in got]
+        except Exception:  # transport, status, bad shape: one fixed answer, no upstream text
+            return {"status": "unreachable", "items": []}
+        return {"status": "ok", "items": items}
 
     @r.post("/connectors")
     def add_connector(body: ConnectorIn, request: Request, who: Subject = Depends(require("tools.draft"))):

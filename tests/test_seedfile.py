@@ -223,14 +223,14 @@ def test_a_waiting_writer_does_not_lose_the_other_writers_section(tmp_path):
 def test_a_writer_whose_file_was_replaced_before_its_check_starts_over(tmp_path, monkeypatch):
     p = tmp_path / "seed.txt"
     write_section(p, "console", A)
-    real, raced = seedfile._check_fd, []
+    real, raced = seedfile._lock, []
 
-    def check(fd):
+    def lock(fd):  # another writer replaces the file after this one opened it and before it holds the lock
         if not raced:
             raced.append(1)
             write_section(p, "one", [("one", "n", "fake-secret-1")])
         return real(fd)
-    monkeypatch.setattr(seedfile, "_check_fd", check)
+    monkeypatch.setattr(seedfile, "_lock", lock)
     write_section(p, "two", [("two", "n", "fake-secret-2")])
     assert raced and sorted(read_section_names(p)) == ["console", "one", "two"]
 

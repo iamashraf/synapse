@@ -14,6 +14,15 @@ The narrator is not played in the page. The mixer's `say` also feeds the microph
 
 A recorder stages takes under `results/review/` for the owner's approval. It never muxes straight into `demos/<id>/` and never commits an MP4: the owner approves it in the review page, and `scripts/demos_commit.sh` then copies and commits it (see `demos/player/README.md`).
 
+## Video size and browser frame
+
+Every `kase.open()` video is 1920x1080 and shows a browser frame: a tab strip and an address bar with the real current URL (route changes included). A spec does nothing for this.
+
+- Playwright films only the page, so the page is recorded at 1920x984 (the viewport) and teardown draws the 96 px frame on top (`e2e/demo/frame.mjs`). The URL log comes from main-frame navigations.
+- Lay out for 1920x984, not 1080. The sync marker is detected below the bar.
+- The frame is a drawn bar, not the OS window: it has no real tabs or bookmarks.
+- Check: `node --test e2e/tests/demo-frame.test.mjs` films the live console login page and asserts the size and the bar.
+
 ## narration.json
 
 ```json
@@ -126,7 +135,7 @@ writeCueLog(dir, log);
 node scripts/demo_narrated_mux.mjs DIR out.mp4 --seat customer=customer.webm[,call.webm] --seat supervisor=supervisor.webm [--fade 0.5] [--cut seat=FROM..TO]
 ```
 
-- Each seat is muxed with its own cues, marker and holds, then the seats play in the order of their markers with a 0.5 s cross-fade (full 1280x720, not side by side). The join's audio gets the same final gain and limiter. Start the supervisor part with a card ("Supervisor view") so the change of seat is named.
+- Each seat is muxed with its own cues, marker and holds, then the seats play in the order of their markers with a 0.5 s cross-fade (full size, 1920x1080, not side by side). The join's audio gets the same final gain and limiter. Start the supervisor part with a card ("Supervisor view") so the change of seat is named.
 - A non-final seat ends 0.4 s plus the fade after its last line, so it needs no still end card.
 - `--cut seat=FROM..TO` shows only part of a seat: from the cue FROM (less the fade and 0.1 s) to the cue TO. Cue ids may be any seat's; either side may be empty. Use it for a page that must stay open after its part, such as a second desk that keeps a call live.
 - It writes `DIR/chapters.txt` (`m:ss title`) and prints it: paste it into the demo README.

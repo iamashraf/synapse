@@ -98,3 +98,19 @@ def test_staff_ids_are_unique_under_concurrent_creation(tmp_path):
     ids = [x for part in race_ok(N, make) for x in part]
     assert len(set(ids)) == len(ids) == N * 5
     assert sorted(ids) == [f"agent-{n:04d}" for n in range(1, N * 5 + 1)]  # no gap either
+
+
+# ---- console audit file --------------------------------------------------------------------------------------
+
+def test_console_audit_threads_write_whole_lines_and_lose_none(tmp_path):
+    import json
+    from synapse.console.audit import JsonlAudit
+    a = JsonlAudit(tmp_path / "audit" / "a.jsonl", lambda: 1000.0)
+    race_ok(N, lambda i: [a.write(i, "x.y", f"r{n}", "ok") for n in range(25)])
+    rows = [json.loads(line) for line in a.path.read_text().splitlines()]  # a torn or interleaved line would not parse
+    assert sorted((r["actor"], r["resource"]) for r in rows) == sorted((i, f"r{n}") for i in range(N) for n in range(25))
+    small = JsonlAudit(tmp_path / "audit" / "b.jsonl", lambda: 1000.0, max_bytes=600)  # rotating under load: every line still whole
+    race_ok(N, lambda i: [small.write(i, "x.y", f"r{n}", "ok") for n in range(25)])
+    for p in (small.path, small.path.with_name("b.jsonl.1")):
+        for line in p.read_text().splitlines():
+            json.loads(line)

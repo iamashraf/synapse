@@ -5,35 +5,44 @@
   "caption": "A multi-agent system"
  },
  {
+  "id": "open-flow",
+  "text": "A caller reaches a line. The line runs a flow, a graph that decides which specialist agent handles each step.",
+  "caption": "Caller, line, flow, agents"
+ },
+ {
+  "id": "open-agents",
+  "text": "Agents use tools, follow guardrails and policy, and answer from knowledge documents.",
+  "caption": "Tools, rules and knowledge"
+ },
+ {
   "id": "open-parts",
-  "text": "It is made of separate parts. Each part is its own versioned object.",
-  "caption": "Each part is versioned"
+  "text": "Each of these is its own versioned object that you build and release in this console.",
+  "caption": "Versioned objects"
+ },
+ {
+  "id": "map-plan",
+  "text": "We will build one of each, then show the record of the rest.",
+  "caption": "What we build"
  },
  {
   "id": "map-workflows",
-  "text": "Workflows holds the tools, the guardrails and the policies.",
-  "caption": "Workflows",
-  "actAt": 1.24
+  "text": "Workflows lists every tool, guardrail, policy and agent, with its versions.",
+  "caption": "Workflows"
  },
  {
   "id": "map-docs",
-  "text": "Knowledge documents hold what the agents can answer from.",
+  "text": "Knowledge holds the documents that agents answer from.",
   "caption": "Knowledge documents"
  },
  {
   "id": "map-agents",
-  "text": "Specialist agents each handle one part of a call.",
+  "text": "Specialist agents each handle one kind of request.",
   "caption": "Specialist agents"
  },
  {
   "id": "map-lines",
-  "text": "Phone numbers connect callers to a flow.",
+  "text": "Lines are the phone numbers. Each one runs a flow.",
   "caption": "Phone numbers"
- },
- {
-  "id": "map-plan",
-  "text": "In this part we build a tool, a guardrail, a policy, a document and an agent.",
-  "caption": "What we build"
  },
  {
   "id": "mcp-panel",

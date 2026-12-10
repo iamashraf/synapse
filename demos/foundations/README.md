@@ -7,12 +7,12 @@ Demo 1 of 3 (Foundations, The Flow, The Call). It opens on a multi-agent system 
 | Time | Chapter |
 |------|---------|
 | 0:00 | Opening and map |
-| 0:51 | An MCP server and a tool |
-| 3:14 | Guardrail and policy |
-| 4:47 | Knowledge |
-| 5:23 | A specialist agent |
-| 8:39 | The rest, from the record |
-| 9:04 | Who changed what |
+| 0:54 | An MCP server and a tool |
+| 3:17 | Guardrail and policy |
+| 4:49 | Knowledge |
+| 5:25 | A specialist agent |
+| 8:41 | The rest, from the record |
+| 9:06 | Who changed what |
 
 ## What it shows
 
@@ -25,6 +25,6 @@ Demo 1 of 3 (Foundations, The Flow, The Call). It opens on a multi-agent system 
 
 See [GUIDE.md](GUIDE.md) for the steps by hand and the recording commands. Chapter 6 needs the extra tools and agents built once with `DEMO_PRESEED=1`.
 
-- Take suffix: `_j` (letters only, ids are never free again). Rehearsals used `_a` to `_i`.
+- Take suffix: `_l` (letters only, ids are never free again). Rehearsals used `_a` to `_k`.
 - Extras: `fnd_hours`, `fnd_loan`, `fnd_hours_helper`, `fnd_loan_helper`.
 - The video is not committed. Review it from `results/review/foundations/`.

@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test, expect as baseExpect, signIn, pickOptionByLabel, CONSOLE } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { demoTag, clearPointer } from './ui.mjs';
+import { card } from './cards.mjs';
 import { together } from './cx-voice.mjs';
 import { begin } from './sv-lib.mjs';
 import { parseRoster } from './roles.mjs';
@@ -73,7 +74,7 @@ test(`${ID} build tools, rules, knowledge and an agent as versioned objects, rel
   const chapter = (title) => { if (!PRESEED && n) n.chapter(title); };
   const say = async (id, hold = 800) => { if (PRESEED) return; await n.say(id); await page.waitForTimeout(hold); };
   const point = (id, target, o = {}) => (PRESEED ? 0 : n.point(id, target, { hold: 1500, ...o }));
-  const act = (id, target, action = () => target.click(), o = {}) => (PRESEED ? action() : n.show(id, target, async () => { await clearPointer(page); await action(); }, { hold: 1000, ...o }));
+  const act = (id, target, action = () => target.click(), o = {}) => (PRESEED ? action() : n.show(id, target, async () => { await clearPointer(page); await action(); }, { hold: 1000, pad: 6, ...o })); // pad 6: a form field's label and hint sit just outside the field, so the default 16 cut across them
 
   // ---- the version row of the open object
   const row = (v = 1) => page.getByTestId(`wf-version-v00${v}`);
@@ -227,7 +228,7 @@ test(`${ID} build tools, rules, knowledge and an agent as versioned objects, rel
     // v1 carries a scenario whose expected behaviour is wrong on purpose: the gate must fail
     let s;
     await act('agent-scenario', btn('Add test scenario'), async () => { s = await scenario(a.scenario.wrongExpect); await box('What should happen', s).scrollIntoViewIfNeeded(); }, { hold: 2000 });
-    await act('agent-result', page.getByRole('group', { name: 'Test scenario 1' }), () => results(s), { hold: 2500 });
+    await act('agent-result', box('Tool results', page.getByRole('group', { name: 'Test scenario 1' })), () => results(s), { hold: 2500 });
     await saveDraft();
     await testDraft();
     await seat('agent-v1');
@@ -297,20 +298,22 @@ test(`${ID} build tools, rules, knowledge and an agent as versioned objects, rel
     // ---- 1 opening and map
     if (want('tool')) {
       await go('/workflows');
+      await page.waitForTimeout(1500); // the screencast must be running before the black sync marker, or the marker is not in the video
       await seat('open');
       chapter('Opening and map');
-      await say('open-intro', 800);
-      await point('open-parts', together(page.getByRole('columnheader', { name: 'Draft' }), page.getByRole('columnheader', { name: 'Gate' })), { hold: 1500 });
-      const kinds = page.locator('#wf-kind');
-      await act('map-workflows', kinds, async () => { await kinds.click(); }, { hold: 2500 });
-      await page.keyboard.press('Escape');
+      // the picture first: a concept card holds over the first lines, then a calm tour (a line per screen, no spotlight)
+      await card(page, {
+        title: 'A multi-agent contact center', subtitle: 'Built on LangGraph. Every part is a versioned object, built and released in this console.',
+        diagram: [{ label: 'Caller' }, { label: 'Line' }, { label: 'Flow' }, { label: 'Agents', beside: ['Guardrails', 'Policy', 'Knowledge'] }, { label: 'Tools' }],
+      }, { n, say: ['open-intro', 'open-flow', 'open-agents', 'open-parts', 'map-plan'] });
+      await page.waitForTimeout(800);
+      await say('map-workflows');
       await go('/knowledge/documents');
-      await point('map-docs', page.getByRole('heading', { name: 'Documents', exact: true }).first());
+      await say('map-docs');
       await go('/agents');
-      await point('map-agents', page.getByRole('heading', { name: 'Specialist agents', exact: true }).first());
+      await say('map-agents');
       await go('/lines');
-      await point('map-lines', page.getByRole('heading', { name: 'Phone numbers', exact: true }).first());
-      await say('map-plan', 800);
+      await say('map-lines');
 
       // ---- 2 MCP server and tool
       chapter('An MCP server and a tool');

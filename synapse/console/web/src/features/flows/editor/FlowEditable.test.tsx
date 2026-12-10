@@ -388,7 +388,7 @@ describe('flow editing', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
     const f = within(flyout());
     await waitFor(() => { expect(f.getAllByRole('option', { name: /^Add step: / })).toHaveLength(8); });
-    expect(f.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Talk', 'Check and act', 'Finish', 'Other']);
+    expect(f.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Talk', 'Check and act', 'Finish']);
     expect(f.getByRole('option', { name: 'Add step: AI' }).textContent).toContain('An agent talks and uses tools');
     expect(f.getByText('Click a step or press Enter to add it.')).toBeTruthy();
     expect(document.activeElement).toBe(f.getByRole('combobox', { name: 'Search steps' }));

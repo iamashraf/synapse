@@ -59,11 +59,27 @@ export const demoTag = (page, text = 'Demo data') => page.evaluate(([t, look]) =
   el.style.cssText = `position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;background:${look.accentBg};color:${look.accent};border:1px solid ${look.border};font:600 13px system-ui;padding:3px 10px;border-radius:999px`;
   document.body.append(el);
 }, [text, LOOK]);
-export async function pointAt(page, target, { glide = 700, pad: padOpt } = {}) { // pad: px around the target (default spotPad); a small one keeps the cut-out off neighbouring rows
+// Where the lit target ended up against the cut-out the spotlight drew: { target, cut, off } in px (off: the largest edge gap beyond the pad), or null.
+const spotMisfit = async (page, target, pad) => {
+  const t = await target.boundingBox(), c = await page.evaluate(() => { const r = document.getElementById('demo-spot')?.getBoundingClientRect(); return r && { x: r.x, y: r.y, width: r.width, height: r.height }; });
+  if (!t || !c) return null;
+  return { target: t, cut: c, off: Math.max(Math.abs(c.x - (t.x - pad)), Math.abs(c.y - (t.y - pad)), Math.abs(c.width - (t.width + 2 * pad)), Math.abs(c.height - (t.height + 2 * pad))) };
+};
+// pad: px around the target (default spotPad); a small one keeps the cut-out off neighbouring rows.
+// Returns the alignment check { target, cut, off, redraws } after the glide. A target that moved meanwhile (a late layout shift, a scroll still settling) is redrawn.
+export async function pointAt(page, target, opts = {}, tries = 3) {
+  const { glide = 700, pad: padOpt } = opts;
   await target.scrollIntoViewIfNeeded();
-  const b = await target.boundingBox();
-  if (!b) return;
+  let b = await target.boundingBox();
+  if (!b) return null;
   const vp = page.viewportSize?.() ?? { width: 1280, height: 720 };
+  // scrollIntoViewIfNeeded leaves a target at the very edge, under the sticky save bar or the caption: centre it
+  if (target.evaluate && b.height < vp.height * 0.7 && (b.y < 60 || b.y + b.height > vp.height - 120)) {
+    await target.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.waitForTimeout(200);
+    b = await target.boundingBox();
+    if (!b) return null;
+  }
   const pad = fitPad(b, vp, padOpt ?? spotPad(b)), tip = cursorSpot(b, vp, pad);
   const cap = await page.evaluate(() => { const e = document.getElementById('demo-caption'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
   const top = captionTop(cap, { x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad }, vp);
@@ -110,6 +126,9 @@ export async function pointAt(page, target, { glide = 700, pad: padOpt } = {}) {
     window.__demoTip = tip;
   }, [b, pad, tip, glide, FADE_MS]);
   await page.waitForTimeout(Math.max(glide, FADE_MS));
+  const fit = await spotMisfit(page, target, pad);
+  if (fit && fit.off > 2 && tries > 1) return pointAt(page, target, { ...opts, glide: 200 }, tries - 1).then((r) => r && { ...r, redraws: (r.redraws ?? 0) + 1 });
+  return fit && { ...fit, pad, redraws: 0 };
 }
 export const clickRipple = (page) => page.evaluate(() => {
   const t = window.__demoTip; if (!t) return;

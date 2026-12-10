@@ -54,6 +54,8 @@ Every `kase.open()` video is 1920x1080 and shows a browser frame: a tab strip an
 
 The spotlight dims the rest of the page (black at 45%) around a rounded cut-out with 8 px padding and a 2 px ring in the console's accent colour (`--accent`, else blue; never orange). The arrow cursor lands on the cut-out's bottom-right corner, so it never covers the text. Targets under 160 px wide or 40 px high get 16 px padding (no zoom).
 
+Before it draws, `pointAt` centres a target that sits within 60 px of the top or 120 px of the bottom of the page (a sticky save bar or the caption would cover it). After the glide it compares the target's box with the cut-out and redraws if they differ by more than 2 px. Each beat's cue in `cues.json` gets `align: { target, cut, off, pad, redraws }`: check `off <= 2` and that `target` lies inside the page (a target taller than the page, such as a whole form group, cannot be lit: point at a field in it).
+
 The spotlight slides and fades over 0.4 s, and the helper waits for that before the action. It is injected with `element.style` and SVG attributes (no stylesheet, so a strict CSP is fine), has `pointer-events: none` and the top z-index (the caption stays above it). It fades out after each beat; `clearPointer(page, { remove: true })` removes it. At the muxer's 10 fps with mpdecimate the glide and fade keep every frame (about 50 KB per 10 s), so no encoder change is needed.
 
 Rules:
@@ -145,7 +147,7 @@ Check the gaps after a take: `node scripts/check_demo_gaps.mjs $DEMO_OUT/<id>` f
 
 Cards: `e2e/demo/cards.mjs`, console light look, `element.style` only (CSP-safe).
 
-- `card(page, { title, subtitle?, tag? }, { n, say, ms, keep })`: full-viewport card. With `{ n, say: '<line id>' }` (or a list of ids) it stays while those lines play (narrated, each with its caption); otherwise it shows alone for `ms` (default 2 s) with the caption cleared. `keep: true` leaves the card up (the end card). `tag` is a pill such as "Demo data".
+- `card(page, { title, subtitle?, tag?, diagram? }, { n, say, ms, keep })`: full-viewport card. With `{ n, say: '<line id>' }` (or a list of ids) it stays while those lines play (narrated, each with its caption); otherwise it shows alone for `ms` (default 2 s) with the caption cleared. `keep: true` leaves the card up (the end card). `tag` is a pill such as "Demo data". `diagram` is a left-to-right chain `[{ label, beside?: [label] }]` drawn as boxes and arrows, with the `beside` labels as chips under that step (a concept card).
 - `chapterCard(page, n, spec, { say })`: a chapter shows NO card (no "Chapter N" title). It logs the chapter in `cues.json` (timestamps, `chapters.txt`, the player's chapter ticks) and removes any leftover cover; with `say` the lines play over the live screen, without it the previous caption is cleared. A silent chapter adds no dead air. `num` in `spec` is ignored.
 - `chip(page, text)`: small chip top-left; `chip(page, '')` removes it. No demo uses it; do not write "Chapter N" in it.
 

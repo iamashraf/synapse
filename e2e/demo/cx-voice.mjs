@@ -30,6 +30,7 @@ export const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 // several locators as one spotlight target (their bounding box together)
 export const together = (...locs) => ({
   scrollIntoViewIfNeeded: () => locs[0].scrollIntoViewIfNeeded(),
+  evaluate: (fn) => locs[0].evaluate(fn),
   async boundingBox() {
     const bs = (await Promise.all(locs.map((l) => l.boundingBox()))).filter(Boolean);
     const x = Math.min(...bs.map((b) => b.x)), y = Math.min(...bs.map((b) => b.y));

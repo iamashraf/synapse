@@ -156,7 +156,7 @@ export function narrator(target, lines, opts = {}) {
     async show(id, target, action, { hold = 1200, glide = 700, gap = opts.gap ?? GAP_MS, actAt, result, pad } = {}) {
       const s = await this.say(id, { wait: false });
       const cue = log.cues.at(-1);
-      await pointAt(page, target, { glide, pad });
+      cue.align = await pointAt(page, target, { glide, pad }); // after-take check: target box vs cut-out
       if (action) {
         const early = (actAt ?? (byId.get(id).actAt ?? 0) * 1000) - (Date.now() - s.start);
         if (early > 0) await page.waitForTimeout(early);

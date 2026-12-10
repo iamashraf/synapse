@@ -23,7 +23,17 @@ export const messages = {
     cancel: 'Cancel',
     failed: 'The draft was not created. Check the id and try again.',
   },
-  create: { text: 'New', label: 'New studio object', tool: 'Tool', agent: 'Specialist agent', flow: 'Flow', line: 'Line' },
+  newDraft: {
+    create: (kind: string) => `New ${kind.toLowerCase()}`,
+    nameLabel: 'Id',
+    nameHint: 'Lowercase letters, digits and underscores, starting with a letter. It cannot change later.',
+    nameBad: 'Use lowercase letters, digits and underscores, starting with a letter, at most 32.',
+    nameTaken: 'That id is already used.',
+    confirm: 'Create draft',
+    cancel: 'Cancel',
+    failed: 'The draft was not created. Check the id and try again.',
+  },
+  create: { text: 'New', label: 'New studio object', tool: 'Tool', guardrail: 'Guardrail', policy: 'Policy', template: 'Template', agent: 'Specialist agent', flow: 'Flow', flowChat: 'Flow from chat', line: 'Line' },
   list: {
     title: 'Objects',
     tableLabel: 'Studio objects',

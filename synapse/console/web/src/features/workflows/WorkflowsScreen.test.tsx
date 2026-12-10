@@ -86,8 +86,8 @@ describe('workflows list', () => {
     await table();
     await user.click(screen.getByRole('button', { name: 'New studio object' }));
     const items = within(await screen.findByRole('menu')).getAllByRole('menuitem').map((i) => i.textContent);
-    expect(items).toEqual(['Tool', 'Specialist agent', 'Flow', 'Line']);
-    await user.click(screen.getByRole('menuitem', { name: 'Flow' }));
+    expect(items).toEqual(['Tool', 'Guardrail', 'Policy', 'Template', 'Specialist agent', 'Flow', 'Flow from chat', 'Line']);
+    await user.click(screen.getByRole('menuitem', { name: 'Flow from chat' }));
     expect(window.location.pathname).toBe('/builder');
   });
 

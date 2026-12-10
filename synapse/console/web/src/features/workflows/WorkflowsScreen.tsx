@@ -5,6 +5,7 @@ import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, Men
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, GateBadge, LiveNote } from './Badges';
 import { messages } from './messages';
+import { DRAFT_KINDS, NewDraft, type DraftKind } from './NewDraft';
 import { NewTool } from './NewTool';
 import { KINDS, studioEndpoints, useBlocks, useKill, type Summary } from './queries';
 import './workflows.css';
@@ -36,7 +37,7 @@ function ObjectList() {
   }
   if (!query.data) return <SkeletonRows label={messages.loading} />;
   const all = query.data.items;
-  const create = <NewObject taken={all.filter((o) => o.kind === 'tool').map((o) => o.name)} />;
+  const create = <NewObject taken={(k: string) => all.filter((o) => o.kind === k).map((o) => o.name)} />;
   if (all.length === 0) {
     return (
       <>
@@ -100,22 +101,26 @@ function ObjectList() {
 }
 
 /** One "New" menu: each entry the role can use, leading to where that kind is made. */
-function NewObject({ taken }: { readonly taken: readonly string[] }) {
+function NewObject({ taken }: { readonly taken: (kind: string) => readonly string[] }) {
   const can = useCan();
   const { navigate } = useRouter();
   const [tool, setTool] = useState(false);
+  const [draft, setDraft] = useState<DraftKind | null>(null);
   const c = messages.create;
   const items: MenuItem[] = [
     ...(can('studio.build') ? [{ label: c.tool, onSelect: () => { setTool(true); } }] : []),
+    ...(can('studio.build') ? DRAFT_KINDS.map((k) => ({ label: c[k], onSelect: () => { setDraft(k); } })) : []),
     ...(can('studio.build') && can('flows.draft') ? [{ label: c.agent, onSelect: () => { navigate(href('/agents', {})); } }] : []),
-    ...(can('studio.chat') ? [{ label: c.flow, onSelect: () => { navigate(href('/builder', {})); } }] : []),
+    ...(can('studio.chat') && can('flows.draft') ? [{ label: c.flow, onSelect: () => { setDraft('flow'); } }] : []),
+    ...(can('studio.chat') ? [{ label: c.flowChat, onSelect: () => { navigate(href('/builder', {})); } }] : []),
     ...(can('lines.bind') ? [{ label: c.line, onSelect: () => { navigate(href('/lines', {})); } }] : []),
   ];
   if (items.length === 0) return null;
   return (
     <>
       <Menu primary text={c.text} label={c.label} items={items} />
-      <NewTool taken={taken} open={tool} onClose={() => { setTool(false); }} />
+      <NewTool taken={taken('tool')} open={tool} onClose={() => { setTool(false); }} />
+      {draft && <NewDraft kind={draft} taken={taken(draft)} open onClose={() => { setDraft(null); }} />}
     </>
   );
 }

@@ -142,7 +142,14 @@ function Node(props: NodeProps) {
   const required = props.required && !optional;
   const key = keyOf(path);
   const label = labelOf(path);
-  const choices = ctx.spec.choices[key];
+  // an MCP tool's names depend on the server picked above it: the spec lists them as `mcp.tool@<server>`
+  const mcp = ctx.root['mcp'];
+  const server = typeof mcp === 'object' && mcp !== null && 'server' in mcp && typeof mcp.server === 'string' ? mcp.server : '';
+  let choices = ctx.spec.choices[key === 'mcp.tool' ? `mcp.tool@${server}` : key];
+  // a name saved earlier that is no longer listed stays visible, so it can be kept or replaced
+  if (choices !== undefined && (key === 'mcp.server' || key === 'mcp.tool') && typeof value === 'string' && value !== '' && !choices.some((c) => c.value === value)) {
+    choices = [...choices, { value }];
+  }
 
   if (schema.properties !== undefined) {
     const on = typeof value === 'object' && value !== null;

@@ -18,7 +18,12 @@ const seed = (): FixtureTool[] => [
   { name: 'branch_hours', title: 'Branch hours', connector: null, state: 'draft', builtin: false, ...C, breaker: 'half_open' },
 ];
 const builtins = (): FixtureTool[] => [{ name: 'lookup_card', title: 'Look up card', connector: null, state: 'active', builtin: true, kind: 'lookup', side_effect: 'read', breaker: null }];
-const CONNECTORS = [{ id: 'orders_api', host: 'orders.example.com', port: 443 }, { id: 'loyalty_api', host: 'loyalty.example.com', port: 443 }];
+const seedMcp = () => ({ status: 'ok', items: [
+  { name: 'sample', host: 'mcp-sample:8823', reachable: true, tools: [
+    { name: 'rate', description: 'Exchange rate of a currency in USD.' }, { name: 'branch_hours', description: 'Opening hours of a branch.' }] },
+  { name: 'fx', host: 'fx.example.com', reachable: false, tools: [] },
+] });
+const CONNECTORS =[{ id: 'orders_api', host: 'orders.example.com', port: 443 }, { id: 'loyalty_api', host: 'loyalty.example.com', port: 443 }];
 
 /** Tests and dev tools choose the state here. `calls` lists "METHOD path" for every request that is not a plain read. */
 export const fixtureControl: {
@@ -27,14 +32,15 @@ export const fixtureControl: {
   refuseCanary: number | null; canaryReadStatus: number | null; auditStatus: number | null;
   /** The checklist gaps a step is refused with (422). */
   checklist: string[] | null;
+  mcp: { status: string; items: object[] };
 } = {
   scenario: 'ok', tools: seed(), calls: [], refuseTransition: null, refuseGround: null, permissions: null,
-  canary: {}, audit: {}, bodies: [], refuseCanary: null, canaryReadStatus: null, auditStatus: null, checklist: null,
+  canary: {}, audit: {}, bodies: [], refuseCanary: null, canaryReadStatus: null, auditStatus: null, checklist: null, mcp: seedMcp(),
 };
 export function resetToolsFixture(): void {
   Object.assign(fixtureControl, {
     scenario: 'ok', tools: seed(), calls: [], refuseTransition: null, refuseGround: null, permissions: null,
-    canary: {}, audit: {}, bodies: [], refuseCanary: null, canaryReadStatus: null, auditStatus: null, checklist: null,
+    canary: {}, audit: {}, bodies: [], refuseCanary: null, canaryReadStatus: null, auditStatus: null, checklist: null, mcp: seedMcp(),
   });
 }
 
@@ -75,6 +81,7 @@ const routes = routeLayer([
     return { items, total: items.length, limit: 50, offset: 0 };
   } },
   { method: 'GET', path: /^\/api\/connectors$/, make: async () => { await gate(); return { items: CONNECTORS }; } },
+  { method: 'GET', path: /^\/api\/mcp\/servers$/, make: async () => { await gate(); return fixtureControl.mcp; } },
   // the studio's block list as the Tools screen reads it: one MCP tool and one built-in tool (left out of the list)
   { method: 'GET', path: /^\/api\/studio\/blocks$/, make: () => ({ next: null, items: [
     { kind: 'tool', name: 'branch_hours', title: 'Branch opening hours', draft_rev: null, latest: { version: 'v001', state: 'active' }, test: null,

@@ -69,6 +69,24 @@ describe('tools page: list', () => {
     expect(screen.getByText(/registered by the owner from the shell/)).toBeTruthy();
   });
 
+  it('lists MCP servers read-only with their tools and whether they answer', async () => {
+    await open();
+    const table = await screen.findByRole('table', { name: 'MCP servers list' });
+    const sample = within(table).getAllByRole('row').find((r) => within(r).queryByText('sample'));
+    if (!sample) throw new Error('no sample row');
+    expect(within(sample).getByText('Reachable')).toBeTruthy();
+    expect(within(sample).getByText('branch_hours')).toBeTruthy();
+    expect(within(table).getByText('Not reachable')).toBeTruthy();
+    expect(within(table).queryByRole('button')).toBeNull();
+    expect(screen.getByText(/operator registers each server from the shell/)).toBeTruthy();
+  });
+
+  it('says so when the MCP gateway is off or does not answer', async () => {
+    fixtureControl.mcp = { status: 'off', items: [] };
+    await open();
+    expect(await screen.findByText(/MCP is not part of this stack/)).toBeTruthy();
+  });
+
   it('shows loading, empty, error and forbidden states', async () => {
     fixtureControl.scenario = 'empty';
     await open();

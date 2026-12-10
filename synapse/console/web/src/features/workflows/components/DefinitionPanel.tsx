@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { apiQuery, request, saveDraft, studioForm, type Body } from '@/api';
 import { useGuard } from '@/auth';
 import { Banner, Button, ErrorState, Panel, SkeletonRows, useLeaveWarning, useToast } from '@/ui';
+import { useMcpServers, type McpServer } from '@/features/tools/queries';
 import { SchemaForm } from '../form/SchemaForm';
 import { prune, type FormSpec } from '../form/schema';
 import { messages } from '../messages';
@@ -24,10 +25,19 @@ export function DefinitionPanel({ detail, onDirty }: Props) {
   return <Loaded detail={detail} onDirty={onDirty} />;
 }
 
+export function withMcpChoices(spec: FormSpec, servers: readonly McpServer[]): FormSpec {
+  if (servers.length === 0) return spec;
+  const tools = Object.fromEntries(servers.filter((s) => s.tools.length > 0).map((s) => [`mcp.tool@${s.name}`, s.tools.map((t) => ({ value: t.name, label: t.name }))]));
+  return { ...spec, choices: { ...spec.choices, 'mcp.server': servers.map((s) => ({ value: s.name, label: s.name })), ...tools } };
+}
+
 function Loaded({ detail, onDirty }: Props) {
   const { kind, name, draft } = detail;
   const latest = detail.versions.items.at(-1)?.version;
-  const spec = useQuery(apiQuery(studioForm, { params: { kind, name } }));
+  const formSpec = useQuery(apiQuery(studioForm, { params: { kind, name } }));
+  const servers = useMcpServers();
+  // the MCP server field becomes a pick-list of the registered servers; with none listed (or no right to read them) it stays free text
+  const spec = kind === 'tool' && formSpec.data ? { ...formSpec, data: withMcpChoices(formSpec.data as unknown as FormSpec, servers.data?.items ?? []) } : formSpec;
   // with no draft the form starts from the latest version; saving then opens a new draft
   const source = useQuery({
     queryKey: ['studioBody', kind, name, draft === null ? latest : `rev${String(draft.rev)}`],
@@ -43,7 +53,7 @@ function Loaded({ detail, onDirty }: Props) {
       </Panel>
     );
   }
-  return <Editor detail={detail} spec={spec.data as unknown as FormSpec} body={source.data.body} rev={draft?.rev ?? null} masked={source.data.masked === true} onDirty={onDirty} />;
+  return <Editor detail={detail} spec={spec.data as FormSpec} body={source.data.body} rev={draft?.rev ?? null} masked={source.data.masked === true} onDirty={onDirty} />;
 }
 
 function Editor({ detail, spec, body, rev, masked, onDirty }: Props & {

@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import blockForms from '../blockForms.fixture.json';
+import { pickOption } from '@/test/pick';
+import { withMcpChoices } from '../components/DefinitionPanel';
 import { SchemaForm } from './SchemaForm';
 import { prune, type FormSpec } from './schema';
 
@@ -87,6 +89,26 @@ describe('the schema form on the real agent schema', () => {
     expect(headings).toEqual(['Basics', 'Who can use it', 'Connection']);
     expect(screen.getByRole('textbox', { name: 'Staff note' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Access' })).toBeTruthy();
+  });
+
+  it('offers the registered MCP servers and the picked server\'s tools, and stays free text with none', async () => {
+    const user = userEvent.setup();
+    const servers = [
+      { name: 'sample', host: 'h:1', reachable: true, tools: [{ name: 'rate', description: '' }, { name: 'branch_hours', description: '' }] },
+      { name: 'down', host: 'd:1', reachable: false, tools: [] },
+    ];
+    const base = kind('tool');
+    const form = (s: typeof servers): FormSpec => ({ ...withMcpChoices(base, s), template: { ...base.template, backend: 'mcp', mcp: { server: 'sample', tool: 'rate', write: false, params: [], result: [] } } });
+    const first = render(<Harness form={form(servers)} />);
+    expect(screen.getByRole('combobox', { name: 'MCP server' }).textContent).toContain('sample');
+    await user.click(screen.getByRole('combobox', { name: 'Tool on that server' }));
+    expect(within(await screen.findByRole('listbox')).getAllByRole('option').map((o) => o.getAttribute('data-value'))).toEqual(['rate', 'branch_hours']);
+    await user.keyboard('{Escape}');
+    await pickOption(user, screen.getByRole('combobox', { name: 'MCP server' }), 'down');
+    expect(screen.getByRole('textbox', { name: 'Tool on that server' })).toBeTruthy();  // that server lists no tools: free text
+    first.unmount();
+    render(<Harness form={form([])} />);
+    expect(screen.getByRole('textbox', { name: 'MCP server' })).toBeTruthy();
   });
 
   it('falls back to JSON for a free-form object, so any kind can be edited', async () => {

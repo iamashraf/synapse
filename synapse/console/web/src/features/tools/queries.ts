@@ -9,6 +9,10 @@ const tool = object({
   kind: nullable(str), side_effect: nullable(str), breaker: nullable(str),
 });
 const connector = object({ id: str, host: str, port: num });
+const mcpTool = object({ name: str, description: str });
+const mcpServer = object({ name: str, host: str, reachable: bool, tools: arrayOf(mcpTool) });
+const mcpList = object({ status: literal('ok', 'off', 'unreachable'), items: rowsOf(mcpServer) });
+export type McpServer = ReturnType<typeof mcpServer>;
 const reason = object({ code: str, subject: str, line: str });
 export type Tool = ReturnType<typeof tool>;
 export type Connector = ReturnType<typeof connector>;
@@ -32,6 +36,7 @@ const post = <P extends string, B, R>(key: string, path: P, parse: (v: unknown, 
 export const toolsEndpoints = {
   tools: get('tools', '/api/tools', object({ items: rowsOf(tool), dropped: field('items', droppedOf(tool)) })),
   connectors: get('connectors', '/api/connectors', object({ items: rowsOf(connector), dropped: field('items', droppedOf(connector)) })),
+  mcpServers: get('mcpServers', '/api/mcp/servers', mcpList),
   approve: post<'/api/tools/{name}/approve', never, ReturnType<typeof moved>>('toolApprove', '/api/tools/{name}/approve', moved),
   canary: post<'/api/tools/{name}/canary', never, ReturnType<typeof moved>>('toolCanary', '/api/tools/{name}/canary', moved),
   activate: post<'/api/tools/{name}/activate', never, ReturnType<typeof moved>>('toolActivate', '/api/tools/{name}/activate', moved),
@@ -49,7 +54,8 @@ export function useTools(scenario?: Scenario) {
   return useQuery({ ...apiQuery(toolsEndpoints.tools, scenario === undefined ? {} : { scenario }), ...(scenario === undefined ? {} : { retry: false }) });
 }
 export const useConnectors = () => useQuery(apiQuery(toolsEndpoints.connectors));
-export const toolsKey = () => apiQuery(toolsEndpoints.tools).queryKey;
+export const useMcpServers = () => useQuery(apiQuery(toolsEndpoints.mcpServers));
+export const toolsKey =() => apiQuery(toolsEndpoints.tools).queryKey;
 export const canaryKey = (name: string) => apiQuery(toolsEndpoints.canaryGet, { params: { name } }).queryKey;
 export const useCanary = (name: string) => useQuery(apiQuery(toolsEndpoints.canaryGet, { params: { name } }));
 export const useAudit = (name: string) => useQuery(apiQuery(toolsEndpoints.audit, { params: { name } }));

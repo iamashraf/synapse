@@ -5,4 +5,5 @@
 .tools-reasons { margin: var(--s-2) 0 0; padding-left: var(--s-5); }
 .tools-trail { margin: 0; padding-left: var(--s-5); }
 .tools-note { color: var(--text-2); margin: 0 0 var(--s-3); }
+.tools-mcp-tools { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s-1); overflow-wrap: anywhere; }
 .tools-pad { margin: 0; padding: var(--s-3) var(--pad); }

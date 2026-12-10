@@ -6,7 +6,7 @@ import { isLiveStale, useLiveState } from '@/live';
 import { Banner, Button, ConfirmDialog, DroppedNote, EmptyState, ErrorState, Field, ForbiddenNotice, IdText, Input, Link, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, href, useToast, type Column } from '@/ui';
 import ToolDetail from './ToolDetail';
 import { messages } from './messages';
-import { toolsEndpoints, toolsKey, useConnectors, useTools, type Connector, type GroundResult, type Tool } from './queries';
+import { toolsEndpoints, toolsKey, useConnectors, useMcpServers, useTools, type Connector, type McpServer, type GroundResult, type Tool } from './queries';
 import './ToolsScreen.css';
 
 type Verb = keyof typeof messages.verbs;
@@ -26,6 +26,7 @@ export default function ToolsScreen({ scenario }: { readonly scenario?: Scenario
         <Can action="studio.read"><PanelErrorBoundary what="studio tools"><StudioToolsPanel /></PanelErrorBoundary></Can>
         <Can action="tools.draft"><PanelErrorBoundary what="the ground check"><GroundPanel log={log} /></PanelErrorBoundary></Can>
         <PanelErrorBoundary what="connectors"><ConnectorsPanel log={log} /></PanelErrorBoundary>
+        <PanelErrorBoundary what="MCP servers"><McpPanel /></PanelErrorBoundary>
         <Panel title={messages.trail.title}>
           <p className="tools-note">{messages.trail.note}</p>
           {trail.length === 0 ? <p>{messages.trail.empty}</p> : (
@@ -242,6 +243,37 @@ function ConnectorsPanel({ log }: { readonly log: (t: string) => void }) {
       {body}
       <DroppedNote count={query.data?.dropped} />
       {dialog && <AddHostDialog key={dialog.n} open={dialog.open} log={log} onClose={() => { setDialog((d) => d && { ...d, open: false }); }} />}
+    </Panel>
+  );
+}
+
+/** Read-only: an operator registers MCP servers from the shell, so there is no add or edit here. */
+function McpPanel() {
+  const m = messages.mcp;
+  const query = useMcpServers();
+  let body: ReactNode;
+  if (query.isError) body = <ErrorState title={m.error} onRetry={() => { void query.refetch(); }}>{messages.error.body}</ErrorState>;
+  else if (!query.data) body = <SkeletonRows label={m.loading} />;
+  else if (query.data.status !== 'ok') body = <p className="tools-pad">{query.data.status === 'off' ? m.off : m.down}</p>;
+  else if (query.data.items.length === 0) body = <p className="tools-pad">{m.empty}</p>;
+  else {
+    const columns: readonly Column<McpServer>[] = [
+      { id: 'name', header: m.columns.name, cell: (s) => <span className="mono">{s.name}</span> },
+      { id: 'host', header: m.columns.host, cell: (s) => <span className="mono">{s.host}</span> },
+      { id: 'status', header: m.columns.status, nowrap: true, cell: (s) => <Pill tone={s.reachable ? 'verified' : 'warning'}>{s.reachable ? m.reachable : m.unreachable}</Pill> },
+      {
+        id: 'tools', header: m.columns.tools,
+        cell: (s) => (s.tools.length === 0 ? m.noTools : (
+          <ul className="tools-mcp-tools">{s.tools.map((t) => <li key={t.name}><span className="mono">{t.name}</span>{t.description !== '' && <> <UntrustedText text={t.description} /></>}</li>)}</ul>
+        )),
+      },
+    ];
+    body = <Table label={m.tableLabel} columns={columns} rows={query.data.items} getRowId={(s) => s.name} />;
+  }
+  return (
+    <Panel title={m.title} body="flat">
+      <p className="tools-note tools-pad">{m.note}</p>
+      {body}
     </Panel>
   );
 }

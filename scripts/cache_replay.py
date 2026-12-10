@@ -48,16 +48,17 @@ def read_usage(path: str):
 
 def read_ledger(path: str):
     """usage_summary lines: one row per role per summary (aggregated counts, not per call)."""
-    for line in open(path, encoding="utf-8"):
-        try:
-            d = json.loads(line)
-            if d["event"] != "usage_summary":
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                d = json.loads(line)
+                if d["event"] != "usage_summary":
+                    continue
+                for role, u in d["agents"].items():
+                    yield {"site": role, "calls": u["requests"], "input_tokens": u["input"],
+                           "cache_creation_input_tokens": u["cache_creation"], "cache_read_input_tokens": u["cache_read"]}
+            except (ValueError, KeyError, TypeError, AttributeError):
                 continue
-            for role, u in d["agents"].items():
-                yield {"site": role, "calls": u["requests"], "input_tokens": u["input"],
-                       "cache_creation_input_tokens": u["cache_creation"], "cache_read_input_tokens": u["cache_read"]}
-        except (ValueError, KeyError, TypeError, AttributeError):
-            continue
 
 
 class SimCache:

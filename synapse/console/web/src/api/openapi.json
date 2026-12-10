@@ -11910,6 +11910,23 @@
         "summary": "Studio Put Kill Switch"
       }
     },
+    "/api/studio/lines": {
+      "get": {
+        "description": "The studio lines call-state would serve (an active, enabled binding), for the Caller simulator's chooser. Read from\nthe studio's own store; ?limit is the studio's page size, as for /blocks.",
+        "operationId": "callable_lines_api_studio_lines_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Callable Lines"
+      }
+    },
     "/api/studio/performance/{name}": {
       "get": {
         "operationId": "performance_api_studio_performance__name__get",

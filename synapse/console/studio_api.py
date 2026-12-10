@@ -363,6 +363,25 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         body = (await studio_get(request, who, f"/blocks/agent/{name}/versions/{version}")).get("body") or {}
         return version, (body.get("performance") or {}).get("measures") or []
 
+    @r.get("/lines")
+    async def callable_lines(request: Request, who: Subject = Depends(require("studio.read"))):
+        """The studio lines call-state would serve (an active, enabled binding), for the Caller simulator's chooser. Read from
+        the studio's own store; ?limit is the studio's page size, as for /blocks."""
+        page = await studio_get(request, who, "/blocks")
+        live = {b["name"]: b["live"]["version"] for b in page.get("items", []) if b.get("kind") == "binding" and NAME.fullmatch(str(b.get("name")))
+                and isinstance(b.get("live"), dict) and not b["live"].get("disabled") and VERSION.fullmatch(str(b["live"].get("version")))}
+
+        async def one(name: str):
+            try:
+                return (await studio_get(request, who, f"/blocks/binding/{name}/versions/{live[name]}")).get("body")
+            except ApiError:
+                return None  # one unreadable binding must not hide the others
+        bodies = await asyncio.gather(*(one(n) for n in live))
+        items = [{"id": n, "label": str(b.get("label", n)), "number": b.get("number") if isinstance(b.get("number"), str) else None,
+                  "flow": str(b.get("flow", "")), "version": str(b.get("version", "")), "test_only": b.get("exposure") == "test_only"}
+                 for n, b in zip(live, bodies) if isinstance(b, dict)]
+        return {"items": items}
+
     async def release_check(request: Request, who: Subject) -> None:
         """A live version that misses a blocking target holds the next release, until the candidate passed a test of
         each missed measure (a scenario that names it, 3 of 3). A canary split is held the same way: it sends real calls.

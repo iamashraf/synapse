@@ -146,6 +146,7 @@ ROUTES = (
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/disable", "studio.disable"),
     ("GET", "/api/studio/blocks/agent/{name}/impact", "studio.read"),
     ("GET", "/api/studio/blocks/{kind}/{name}/history", "studio.read"),
+    ("GET", "/api/studio/lines", "studio.read"),
     ("GET", "/api/studio/kill-switch", "studio.read"),
     ("PUT", "/api/studio/kill-switch", "studio.promote"),
     ("POST", "/api/studio/stepup", "studio.stepup"),

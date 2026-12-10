@@ -7,7 +7,7 @@ export { fixtureMode } from './mode';
 export { citedSources, lenientSeq, parseCall, parseCallDetail, seqNum, speaker } from './schemas';
 export { arrayOf, bool, droppedOf, field, literal, nullable, num, object, optional, recordOf, rowsOf, str, ShapeError, type JsonValue, type Parser } from './validate';
 export type { Scenario, Transport, TransportRequest } from './transport';
-export { saveBindingDraft, saveDraft, studioBlocks, studioForm, studioSummaryFields, type BindingBody, type Body, type StudioSummary } from './studio';
+export { saveBindingDraft, saveDraft, studioBlocks, studioLines, studioForm, studioSummaryFields, type BindingBody, type Body, type StudioSummary } from './studio';
 export type {
   AcceptBody,
   AcceptHandoff,

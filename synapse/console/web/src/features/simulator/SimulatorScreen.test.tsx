@@ -1,7 +1,7 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { setFixtureUser } from '@/api/fixtures/control';
+import { setFixtureStudioLines, setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
 import { pickOption } from '@/test/pick';
 import { Ready } from './CallerViews';
@@ -42,7 +42,24 @@ const start = async (u: ReturnType<typeof user>, name: RegExp | string) => {
 const chatChooser = (u: ReturnType<typeof user>) => u.click(screen.getByRole('radio', { name: /Chat with us/ }));
 
 beforeEach(() => { setFixtureUser('admin'); });
-afterEach(() => { setCallerTransportFactory(undefined); });
+afterEach(() => { setCallerTransportFactory(undefined); setFixtureStudioLines([]); });
+
+describe('caller page: studio lines', () => {
+  it('offers a line put on a number from Studio next to the checked-in one, with its number and test-only state', async () => {
+    setFixtureStudioLines([{ id: 'dispute_desk', label: 'Dispute desk', number: '+1 555 0100', flow: 'dispute', version: 'v002', test_only: true }]);
+    renderApp('/simulator');
+    const radio = await screen.findByRole('radio', { name: /Dispute desk/ });
+    expect(radio.closest('label')?.textContent).toMatch(/Test only/);
+    expect(radio.closest('label')?.textContent).toMatch(/Set up in Studio, number \+1 555 0100\./);
+    expect(screen.getByRole('radio', { name: /Main line/ })).toBeTruthy();
+  });
+
+  it('shows only the checked-in line when the studio has none', async () => {
+    renderApp('/simulator');
+    await screen.findByText('Main line');
+    expect(screen.queryByText(/Set up in Studio/)).toBeNull();
+  });
+});
 
 describe('caller page: ready', () => {
   it('shows the banner verbatim and the chooser, line, customer, steps and one primary button', async () => {

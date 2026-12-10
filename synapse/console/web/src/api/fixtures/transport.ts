@@ -8,7 +8,7 @@ import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
 import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEndCall, fixtureHandBack, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTakeOver, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
 import { fixtureApprovalList, fixtureClaim, fixtureCoach, fixtureCorrect, fixtureCorrection, fixtureDecide } from './approvals';
-import { fixtureLatency, getFixtureUser } from './control';
+import { fixtureLatency, fixtureStudioLines, getFixtureUser } from './control';
 import { fixtureGraphOnly } from './stateFlows';
 import { angryDetail, angryExplain } from './story';
 import {
@@ -307,6 +307,7 @@ const routes: readonly Route[] = [
     const graph = (body as { graph?: FlowGraph } | undefined)?.graph;
     return graph ? { status: 200, body: fixtureValidate(graph) } : failure(422, 'invalid_request', 'The request has the wrong shape.');
   }, 'studio.build'),
+  route('GET', '/api/studio/lines', () => ({ status: 200, body: { items: fixtureStudioLines() } }), 'studio.read'),
   route('GET', '/api/studio/blocks', ({ query }) => assistantReply(assistantFixture.blocks(query.get('after'), Number(query.get('limit') ?? 25))), 'studio.read'),
   route('GET', '/api/studio/blocks/flow/{name}/versions/{version}', ({ params }) => assistantReply(assistantFixture.version(params['name'] ?? '', params['version'] ?? '')), 'studio.read'),
   route('POST', '/api/studio/chat/transcribe', ({ body }) => assistantReply(assistantFixture.transcribe(body)), 'studio.chat'),

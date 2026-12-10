@@ -49,3 +49,14 @@ export function setFixtureLatency(ms: number): void {
 export function fixtureLatency(slow: boolean): number {
   return latencyMs + (slow ? SLOW_EXTRA_MS : 0);
 }
+
+/** The studio lines the fake studio offers the Caller simulator. None unless a test sets some. */
+let studioLineRows: readonly { readonly id: string; readonly label: string; readonly number: string | null; readonly flow: string; readonly version: string; readonly test_only: boolean }[] = [];
+
+export function setFixtureStudioLines(rows: typeof studioLineRows): void {
+  studioLineRows = rows;
+}
+
+export function fixtureStudioLines(): typeof studioLineRows {
+  return studioLineRows;
+}

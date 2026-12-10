@@ -31,6 +31,7 @@ export const messages = {
     chat: { title: 'Chat with us', hint: 'Type to the AI, no microphone needed' },
     line: 'Which line do you want to reach?',
     answeredBy: 'Answered by',
+    studioLine: (number: string | null) => (number ? `Set up in Studio, number ${number}.` : 'Set up in Studio, no number.'),
     lineFact: 'Line',
     pretend: 'Pretend to be',
     pretendHint: 'Both are made-up customers. The AI treats you as them once you pass its checks.',

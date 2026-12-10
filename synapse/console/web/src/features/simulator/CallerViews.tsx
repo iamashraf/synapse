@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Line } from '@/api';
+import type { SimLine as Line } from './lines';
 import { useCan } from '@/auth';
 import { Banner, Button, ExternalLink, Field, Icon, Input, NumberPad, Panel, Pill, Select, Stepper, Thread, Timer, formatClock, formatVersion, useToast, UntrustedText, type ThreadMessage } from '@/ui';
 import { CallerCard } from './CallerCard';
@@ -55,7 +55,7 @@ export function Ready({ lines, callers, onStart, canWall = false }: { readonly l
                   <input type="radio" name="line" checked={l.id === line?.id} onChange={() => { setLineId(l.id); }} />
                   <span>
                     <b><UntrustedText text={l.label} /></b> {l.testOnly && <Pill tone="warning">{messages.testOnly}</Pill>}
-                    <br /><span className="sm">{m.answeredBy} <UntrustedText text={answered(l)} /></span>
+                    <br /><span className="sm">{m.answeredBy} <UntrustedText text={answered(l)} />{l.studio && <> {m.studioLine(l.number)}</>}</span>
                   </span>
                 </label>
               ))}
@@ -63,7 +63,7 @@ export function Ready({ lines, callers, onStart, canWall = false }: { readonly l
           ) : line && (
             <dl className="caller-kv">
               <dt>{m.lineFact}</dt>
-              <dd><b><UntrustedText text={line.label} /></b> {line.testOnly && <Pill tone="warning">{messages.testOnly}</Pill>} <span className="sm">{m.answeredBy} <UntrustedText text={answered(line)} /></span></dd>
+              <dd><b><UntrustedText text={line.label} /></b> {line.testOnly && <Pill tone="warning">{messages.testOnly}</Pill>} <span className="sm">{m.answeredBy} <UntrustedText text={answered(line)} />{line.studio && <> {m.studioLine(line.number)}</>}</span></dd>
             </dl>
           )}
           {callers && (callers.length === 0 ? (

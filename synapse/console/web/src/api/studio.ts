@@ -32,6 +32,11 @@ export const studioBlocks: Endpoint<'/api/studio/blocks', never, ReturnType<type
 export const saveBindingDraft: Endpoint<'/api/studio/blocks/binding/{name}/draft', { readonly body: BindingBody }, ReturnType<typeof saved>> =
   { key: 'studioSaveDraft', method: 'PUT', path: '/api/studio/blocks/binding/{name}/draft', parse: saved };
 
+const studioLine = object({ id: str, label: str, number: nullable(str), flow: str, version: str, testOnly: field('test_only', bool) });
+/** The studio lines call-state serves (an active, enabled binding), for the Caller simulator (console studio_api.py callable_lines). */
+export const studioLines: Endpoint<'/api/studio/lines', never, { readonly items: readonly (ReturnType<typeof studioLine>)[]; readonly dropped: number }> =
+  { key: 'studioLines', method: 'GET', path: '/api/studio/lines', parse: object({ items: rowsOf(studioLine), dropped: field('items', droppedOf(studioLine)) }) };
+
 export type Body = Readonly<Record<string, unknown>>;
 const anyObject = object({});
 const record: Parser<Body> = (value, path) => {

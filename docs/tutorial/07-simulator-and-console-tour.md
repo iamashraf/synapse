@@ -4,7 +4,7 @@ The console is the staff app at http://localhost:8900/. This section covers the 
 
 ## Caller simulator
 
-Open http://localhost:8900/simulator after signing in. It places a chat or voice call as a demo customer, so a staff member can test a line without the caller page. It accepts only C2001 to C2006 and C2101 to C2108 (`CONSOLE_SIM_CUSTOMERS`). The backend refuses anonymous requests with `401`. Admin, flow designer and superuser see it, because it places real test calls.
+Open http://localhost:8900/simulator after signing in. It places a chat or voice call as a demo customer, so a staff member can test a line without the caller page. It accepts only C2001 to C2006 and C2101 to C2108 (`CONSOLE_SIM_CUSTOMERS`). The backend refuses anonymous requests with `401`. Admin, flow designer and superuser see it, because it places real test calls. The line list also shows studio lines (a flow put on a line under Phone numbers) that are live, with their number and a Test only tag, so you can call a line you just built.
 
 ## What each role sees
 

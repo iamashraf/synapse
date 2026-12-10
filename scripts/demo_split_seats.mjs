@@ -4,6 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
+import { FRAME_BAR } from '../e2e/demo/frame.mjs'; // the marker is black only below the browser frame bar
 
 const [dir, videos = 'admin,staff', other = 'customer'] = process.argv.slice(2);
 const run = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28 });
@@ -11,7 +12,7 @@ const log = JSON.parse(readFileSync(`${dir}/cues.json`, 'utf8'));
 const seats = Object.entries(log.markers).sort((a, b) => a[1] - b[1]).map(([s]) => s);
 const mine = seats.filter((s) => s !== other);
 const markers = videos.split(',').flatMap((v) => {
-  const out = run('ffmpeg', ['-hide_banner', '-i', `${dir}/${v}.webm`, '-vf', 'blackdetect=d=0.4:pix_th=0.05', '-an', '-f', 'null', '-']).stderr;
+  const out = run('ffmpeg', ['-hide_banner', '-i', `${dir}/${v}.webm`, '-vf', `crop=iw:ih-${FRAME_BAR}:0:${FRAME_BAR},blackdetect=d=0.4:pix_th=0.05`, '-an', '-f', 'null', '-']).stderr;
   return [...out.matchAll(/black_start:([\d.]+)\s+black_end:([\d.]+)\s+black_duration:([\d.]+)/g)]
     .map((m) => ({ video: v, at: Number(m[1]), dur: Number(m[3]) })).filter((m) => m.dur >= 0.5 && m.dur <= 0.8);
 });

@@ -1,0 +1,435 @@
+[
+ {
+  "id": "open-intro",
+  "text": "This is a multi-agent system built on LangGraph, demonstrating a contact-center use case.",
+  "caption": "A multi-agent system"
+ },
+ {
+  "id": "open-parts",
+  "text": "It is made of separate parts. Each part is its own versioned object.",
+  "caption": "Each part is versioned"
+ },
+ {
+  "id": "map-workflows",
+  "text": "Workflows holds the tools, the guardrails and the policies.",
+  "caption": "Workflows",
+  "actAt": 1.24
+ },
+ {
+  "id": "map-docs",
+  "text": "Knowledge documents hold what the agents can answer from.",
+  "caption": "Knowledge documents"
+ },
+ {
+  "id": "map-agents",
+  "text": "Specialist agents each handle one part of a call.",
+  "caption": "Specialist agents"
+ },
+ {
+  "id": "map-lines",
+  "text": "Phone numbers connect callers to a flow.",
+  "caption": "Phone numbers"
+ },
+ {
+  "id": "map-plan",
+  "text": "In this part we build a tool, a guardrail, a policy, a document and an agent.",
+  "caption": "What we build"
+ },
+ {
+  "id": "mcp-panel",
+  "text": "First, tools. An MCP server is running. It exposes tools over an open protocol.",
+  "caption": "An MCP server"
+ },
+ {
+  "id": "mcp-sample",
+  "text": "The server sample is Reachable. It offers three tools: rate, branch hours and loan status.",
+  "caption": "Server sample, three tools"
+ },
+ {
+  "id": "mcp-owner",
+  "text": "Operators register servers from the shell. This page only lists them.",
+  "caption": "Registered by operators"
+ },
+ {
+  "id": "tool-new",
+  "text": "Now we add a tool that uses the rate tool. A tool is something an agent can call during a call.",
+  "caption": "A new tool",
+  "actAt": 5.32
+ },
+ {
+  "id": "tool-title",
+  "text": "The title is the name people see in lists.",
+  "caption": "Title",
+  "actAt": 0.42
+ },
+ {
+  "id": "tool-tier",
+  "text": "Identity level says how sure we must be of the caller. Exchange rates are public, so Not verified.",
+  "caption": "Identity level",
+  "actAt": 4.68
+ },
+ {
+  "id": "tool-kind",
+  "text": "Kind says how the tool runs. Here it is an MCP tool.",
+  "caption": "Kind of tool",
+  "actAt": 0.22
+ },
+ {
+  "id": "tool-server",
+  "text": "We pick the MCP server, then the tool on that server.",
+  "caption": "Server and tool",
+  "actAt": 1.48
+ },
+ {
+  "id": "tool-write",
+  "text": "It can change data stays off. This tool only reads.",
+  "caption": "Reads only",
+  "actAt": 0.96
+ },
+ {
+  "id": "tool-params",
+  "text": "Inputs are declared. This tool takes one currency, as three capital letters.",
+  "caption": "Declared input",
+  "actAt": 0.84
+ },
+ {
+  "id": "tool-results",
+  "text": "Results are declared too. Only these fields reach the agent.",
+  "caption": "Declared results",
+  "actAt": 0.8
+ },
+ {
+  "id": "tool-save",
+  "text": "Save draft. Nothing is live yet.",
+  "caption": "Saved as a draft",
+  "actAt": 0.28
+ },
+ {
+  "id": "tool-test",
+  "text": "Test draft runs code checks on the definition. No model is involved.",
+  "caption": "Code checks",
+  "actAt": 0.6
+ },
+ {
+  "id": "tool-publish",
+  "text": "Publish makes version 1. A version cannot be edited.",
+  "caption": "Version 1",
+  "actAt": 0.4
+ },
+ {
+  "id": "tool-gate",
+  "text": "Every version must pass the gate. For a tool, the gate runs code checks only.",
+  "caption": "The gate",
+  "actAt": 1.5
+ },
+ {
+  "id": "tool-gate-ok",
+  "text": "Gate passed.",
+  "caption": "Gate passed"
+ },
+ {
+  "id": "tool-to-test",
+  "text": "Promote to test.",
+  "caption": "Test",
+  "actAt": 0.82
+ },
+ {
+  "id": "tool-to-live",
+  "text": "Promote to live asks for the password again.",
+  "caption": "Live needs your password",
+  "actAt": 0.7
+ },
+ {
+  "id": "tool-live",
+  "text": "The tool is live, at version 1.",
+  "caption": "Live"
+ },
+ {
+  "id": "guard-new",
+  "text": "Next, a guardrail. It adds checks on what is said and done on a call.",
+  "caption": "A new guardrail",
+  "actAt": 3.89
+ },
+ {
+  "id": "guard-screen",
+  "text": "Screening level sets how much of what callers say is checked. We choose Strict.",
+  "caption": "Screening level",
+  "actAt": 3.96
+ },
+ {
+  "id": "guard-gate",
+  "text": "Check before says which replies get a second check. We choose Every reply.",
+  "caption": "Second check",
+  "actAt": 4.32
+ },
+ {
+  "id": "guard-topics",
+  "text": "Blocked topics: we block legal advice.",
+  "caption": "Blocked topics",
+  "actAt": 0.2
+ },
+ {
+  "id": "guard-refusal",
+  "text": "Refusal wording is what the agent says when it must refuse.",
+  "caption": "Refusal wording",
+  "actAt": 0.8
+ },
+ {
+  "id": "guard-length",
+  "text": "And replies stay to two sentences.",
+  "caption": "Longest reply",
+  "actAt": 1.18
+ },
+ {
+  "id": "guard-person",
+  "text": "And the call goes to a person when the caller asks for one.",
+  "caption": "Hand to a person",
+  "actAt": 1.36
+ },
+ {
+  "id": "guard-release",
+  "text": "It is released the same way: save, test, publish, gate, test and live.",
+  "caption": "Same release steps"
+ },
+ {
+  "id": "guard-live",
+  "text": "Gate passed, and live.",
+  "caption": "Gate passed, live"
+ },
+ {
+  "id": "policy-new",
+  "text": "Now a policy. It limits actions, and it can only narrow what is allowed.",
+  "caption": "A new policy",
+  "actAt": 4.25
+ },
+ {
+  "id": "policy-scope",
+  "text": "Where it applies: one specialist.",
+  "caption": "Where it applies",
+  "actAt": 0.54
+ },
+ {
+  "id": "policy-cond",
+  "text": "A condition names an action and a limit. Here, at most three uses per call.",
+  "caption": "A condition",
+  "actAt": 0.44
+ },
+ {
+  "id": "policy-release",
+  "text": "Same steps again.",
+  "caption": "Same release steps"
+ },
+ {
+  "id": "policy-live",
+  "text": "Gate passed, and live.",
+  "caption": "Gate passed, live"
+ },
+ {
+  "id": "know-new",
+  "text": "Knowledge. We upload a small Markdown document, for everyone, with a topic.",
+  "caption": "A new document",
+  "actAt": 1.7
+ },
+ {
+  "id": "know-draft",
+  "text": "It waits as a draft. Agents cannot use it until a person approves it.",
+  "caption": "Waits for approval",
+  "actAt": 1.0
+ },
+ {
+  "id": "know-open",
+  "text": "We open it.",
+  "caption": "The draft",
+  "actAt": 0.46
+ },
+ {
+  "id": "know-approve",
+  "text": "We approve it.",
+  "caption": "Approve",
+  "actAt": 0.48
+ },
+ {
+  "id": "know-facts",
+  "text": "The record keeps who approved it and a hash of its text. Agents can answer from it.",
+  "caption": "Approved, with a hash"
+ },
+ {
+  "id": "agent-new",
+  "text": "Now the specialist agent. It is configuration, not code.",
+  "caption": "A new agent",
+  "actAt": 3.7
+ },
+ {
+  "id": "agent-resp",
+  "text": "Responsibility is one line on what it handles.",
+  "caption": "Responsibility",
+  "actAt": 0.78
+ },
+ {
+  "id": "agent-role",
+  "text": "What it does is its instruction. How it speaks sets the tone.",
+  "caption": "Instruction and tone",
+  "actAt": 0.52
+ },
+ {
+  "id": "agent-tool",
+  "text": "It may call only the tools we tick. Here, the rate tool.",
+  "caption": "Allowed tools",
+  "actAt": 1.7
+ },
+ {
+  "id": "agent-guard",
+  "text": "And it uses the guardrail we just made.",
+  "caption": "Guardrail",
+  "actAt": 1.24
+ },
+ {
+  "id": "agent-tier",
+  "text": "Identity level again: Not verified.",
+  "caption": "Identity level",
+  "actAt": 0.54
+ },
+ {
+  "id": "agent-scenario",
+  "text": "A test scenario says what a caller asks, and what a good reply holds. We expect a rate of 2.50. That is wrong on purpose.",
+  "caption": "A test scenario",
+  "actAt": 0.8
+ },
+ {
+  "id": "agent-result",
+  "text": "It also gives the tool result the agent will see.",
+  "caption": "Tool result given",
+  "actAt": 1.5
+ },
+ {
+  "id": "agent-pub1",
+  "text": "We publish it.",
+  "caption": "Version 1",
+  "actAt": 0.46
+ },
+ {
+  "id": "agent-gate1",
+  "text": "And run the gate.",
+  "caption": "Run the gate",
+  "actAt": 0.76
+ },
+ {
+  "id": "gate-fail",
+  "text": "The gate failed.",
+  "caption": "Gate failed"
+ },
+ {
+  "id": "eval-what",
+  "text": "The model eval: an agent replies to the scenario three times. A judge model checks each reply against what the scenario expects.",
+  "caption": "Model eval"
+ },
+ {
+  "id": "fail-open",
+  "text": "We open the scenario.",
+  "caption": "Open the scenario",
+  "actAt": 0.46
+ },
+ {
+  "id": "fail-read",
+  "text": "The judge's reason on trial 1: the reply says 1.08, but the scenario expects 2.50. Each trial fails.",
+  "caption": "Judge verdicts"
+ },
+ {
+  "id": "gate-fail-why",
+  "text": "A wrong expectation fails the gate, and nothing goes live.",
+  "caption": "Nothing goes live"
+ },
+ {
+  "id": "agent-fix",
+  "text": "We fix what the scenario expects.",
+  "caption": "Fix the expectation",
+  "actAt": 0.42
+ },
+ {
+  "id": "agent-gate",
+  "text": "Publish again, and run the gate. The model eval takes about a minute.",
+  "caption": "Gate with a model eval",
+  "actAt": 1.48
+ },
+ {
+  "id": "gate-ok2",
+  "text": "Version 2. Gate passed.",
+  "caption": "Gate passed",
+  "actAt": 1.93
+ },
+ {
+  "id": "eval-open",
+  "text": "We open the scenario again, to see the three trials.",
+  "caption": "Three trials",
+  "actAt": 0.38
+ },
+ {
+  "id": "eval-trial",
+  "text": "The caller line, the tool result, the agent reply, and the judge verdict with its reason.",
+  "caption": "One trial"
+ },
+ {
+  "id": "eval-models",
+  "text": "Models and tokens are listed for each trial.",
+  "caption": "Models and tokens"
+ },
+ {
+  "id": "agent-to-test",
+  "text": "Promote to test.",
+  "caption": "Test",
+  "actAt": 0.82
+ },
+ {
+  "id": "agent-to-live",
+  "text": "Promote to live.",
+  "caption": "Live",
+  "actAt": 0.72
+ },
+ {
+  "id": "agent-live",
+  "text": "The agent is live, at version 2.",
+  "caption": "Live"
+ },
+ {
+  "id": "rest-tools",
+  "text": "The other tools follow the same steps. Here are two more, already built.",
+  "caption": "More tools"
+ },
+ {
+  "id": "rest-record",
+  "text": "Each keeps its own record: published, gate run, promoted to test, promoted to live.",
+  "caption": "The record"
+ },
+ {
+  "id": "rest-agents",
+  "text": "Two more agents the same way.",
+  "caption": "More agents"
+ },
+ {
+  "id": "audit-open",
+  "text": "Who changed what? The audit log. We filter by action.",
+  "caption": "Audit log",
+  "actAt": 3.9
+ },
+ {
+  "id": "audit-gate",
+  "text": "Gate runs, newest first. Each row names the person and the object.",
+  "caption": "Gate runs"
+ },
+ {
+  "id": "audit-live",
+  "text": "And promotions to live.",
+  "caption": "Promotions to live",
+  "actAt": 0.58
+ },
+ {
+  "id": "audit-live-rows",
+  "text": "Each one names who promoted what.",
+  "caption": "Promotions"
+ },
+ {
+  "id": "close",
+  "text": "Every piece you saw is versioned, gated and recorded. Next, we build the flow that connects them.",
+  "caption": "Versioned, gated, recorded"
+ }
+]

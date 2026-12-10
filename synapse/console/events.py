@@ -42,6 +42,10 @@ class Subscriber:
         self.call_id: str | None = None
         self.frames: list[Event] = []
         self.wake = asyncio.Event()
+        try:
+            self.loop = asyncio.get_running_loop()  # the stream's loop: the hub may publish from another one
+        except RuntimeError:
+            self.loop = None
 
     def put(self, id, kind, data) -> None:
         if self.closed or id <= self.last_id:
@@ -51,7 +55,14 @@ class Subscriber:
             self.frames, self.closed = [Event(None, "reset", {})], True
         else:
             self.frames.append(Event(id, kind, data))
-        self.wake.set()
+        try:
+            same = asyncio.get_running_loop() is self.loop
+        except RuntimeError:
+            same = False
+        if same or self.loop is None:
+            self.wake.set()
+        elif not self.loop.is_closed():  # an Event is not thread-safe: set it on its own loop
+            self.loop.call_soon_threadsafe(self.wake.set)
 
     def drain(self) -> list[Event]:
         out, self.frames = self.frames, []

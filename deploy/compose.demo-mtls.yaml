@@ -25,4 +25,4 @@ services:
     environment:
       CONSOLE_SIM_URL: https://callstate:8800  # the PUBLIC listener: the simulator creates calls as a browser does, with no client certificate (identity `browser`)
       CONSOLE_SIM_ORIGIN: http://console.localhost:8900  # the console's own origin, listed in CALL_ALLOWED_ORIGINS above
-      CONSOLE_SIM_CUSTOMERS: C2001,C2002,C2003,C2004,C2005,C2006,C3001,C3002,C3003  # the demo customer ids the simulator may verify as (ids only; never a PIN or date of birth)
+      CONSOLE_SIM_CUSTOMERS: C2001,C2002,C2003,C2004,C2005,C2006,C2101,C2102,C2103,C2104,C2105,C2106,C2107,C2108,C3001,C3002,C3003  # the demo customer ids the simulator may verify as (ids only; never a PIN or date of birth)

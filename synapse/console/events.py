@@ -111,15 +111,15 @@ class EventHub:
     # ---- ring ----------------------------------------------------------------------------------------------------
     def publish(self, kind: str, data: dict) -> int:
         data = masking.mask_value(data)
-        with self.lock:
+        with self.lock:  # the id is taken and the delivery queued in one step: another thread cannot queue a later id first (a subscriber drops a late id)
             ev = Event(self.next_id, kind, data)
             self.next_id += 1
             self.ring.append(ev)
-        loop = self.loop
-        if loop is not None and loop.is_running():
-            loop.call_soon_threadsafe(self._deliver, ev)
-        else:
-            self._deliver(ev)
+            loop = self.loop
+            if loop is not None and loop.is_running():
+                loop.call_soon_threadsafe(self._deliver, ev)
+            else:
+                self._deliver(ev)
         # ids only, never content
         log.info(json.dumps({"event": "hub_emit", "kind": kind, "call_id": data.get("id") if kind in CALL_KINDS else None,
                              "event_id": ev.id}))
@@ -129,15 +129,15 @@ class EventHub:
         """A partial or who is speaking: masked, given an id from the same counter, delivered only to the live views of
         its call. Never kept in the ring, so it can never push a final out of a replay and never reaches /api/events."""
         data = masking.mask_value(data)
-        with self.lock:
+        with self.lock:  # same step as publish: ids reach the live views in order
             ev = Event(self.next_id, kind, data)
             self.next_id += 1
-        loop = self.loop
-        deliver = lambda: [s.put(ev.id, ev.kind, ev.data) for s in list(self.subs) if s.call_id == data.get("id")]  # noqa: E731
-        if loop is not None and loop.is_running():
-            loop.call_soon_threadsafe(deliver)
-        else:
-            deliver()
+            loop = self.loop
+            deliver = lambda: [s.put(ev.id, ev.kind, ev.data) for s in list(self.subs) if s.call_id == data.get("id")]  # noqa: E731
+            if loop is not None and loop.is_running():
+                loop.call_soon_threadsafe(deliver)
+            else:
+                deliver()
         return ev.id
 
     def _deliver(self, ev: Event) -> None:

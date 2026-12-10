@@ -81,6 +81,8 @@ A default run skips about 114 tests. Each has an external reason:
 
 The 22 deselected tests carry `claude` (21, live Claude calls, cost tokens) or `timing` (1, a wall-clock bound). `pytest.ini` leaves them out and no tier runs them. Run them by hand with `-m claude` or `-m timing`.
 
+No CI runs the `claude` tests. Run `-m claude` after you change observer, guard or prompt code.
+
 ### Running on Postgres
 
 Start your own throwaway server from the stack's pinned image (the digest in `deploy/compose.yaml`, Postgres 18.7), with the committed settings, pg_hba and bootstrap. Never use a stack container. The folder you mount must sit under your home: the Podman VM does not see `/tmp`.

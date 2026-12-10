@@ -1,5 +1,5 @@
-"""A sample third-party MCP server for the demo: two read tools over fixed data (an exchange rate, a branch's opening
-hours). It holds no secret and reaches nothing; the MCP server calls it as the upstream `sample` (MCP_UPSTREAMS)."""
+"""A sample third-party MCP server for the demo: three read tools over fixed data (an exchange rate, a branch's opening
+hours, a customer's loan). It holds no secret and reaches nothing; the MCP server calls it as the upstream `sample` (MCP_UPSTREAMS)."""
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -15,6 +15,12 @@ from synapse.serving import serve
 RATES = {"EUR": "1.0850", "GBP": "1.2710", "JPY": "0.0067", "CHF": "1.1320"}  # USD per unit, fixed
 HOURS = {"central": "Mon-Fri 09:00-17:00, Sat 10:00-13:00", "airport": "Daily 06:00-22:00", "harbour": "Mon-Fri 10:00-16:00"}
 
+# keyed by account_ref, the demo customer id. Only C2104 has a loan; the rest answer "no loan". The sample cannot check who
+# asks: the platform gate (tier, call cap) is the only control, so this stays fixed demo data.
+LOANS = {"C2104": {"outstanding_balance": "6400.00", "next_due_date": "2026-12-28", "instalment_amount": "250.00", "rate": "7.9", "status": "active"}}
+NO_LOAN = {"outstanding_balance": "0.00", "next_due_date": "none", "instalment_amount": "0.00", "rate": "0.0", "status": "no loan"}
+ACCOUNT_REFS = tuple(f"C21{n:02d}" for n in range(1, 9))
+
 
 def answer(name: str, arguments: dict) -> dict:
     """KeyError for an unknown tool or value: the server answers it as a tool error."""
@@ -22,6 +28,11 @@ def answer(name: str, arguments: dict) -> dict:
         return {"currency": arguments["currency"], "rate": RATES[arguments["currency"]]}
     if name == "branch_hours":
         return {"branch": arguments["branch"], "hours": HOURS[arguments["branch"]]}
+    if name == "loan_status":
+        ref = arguments["account_ref"]
+        if ref not in ACCOUNT_REFS:
+            raise KeyError(ref)
+        return {"account_ref": ref, **LOANS.get(ref, NO_LOAN)}
     raise KeyError(name)
 
 

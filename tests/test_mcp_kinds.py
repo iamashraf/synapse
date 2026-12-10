@@ -249,3 +249,28 @@ def test_the_sample_upstream_serves_branch_hours():
     assert asyncio.run(ask("branch_hours", {"branch": "central"})) == {"branch": "central", "hours": "Mon-Fri 09:00-17:00, Sat 10:00-13:00"}
     with pytest.raises(McpError):
         asyncio.run(ask("transfer", {}))
+
+
+LOAN = {"name": "loan_status", "impl": "loan_status", "backend": "mcp", "title": "Loan status", "config": {"min_tier": "voice_verified", "max_calls": 3},
+        "mcp": {"server": "sample", "tool": "loan_status", "write": False, "data_class": "customer_data",
+                "params": [{"name": "account_ref", "type": "string", "pattern": "C21[0-9]{2}", "max_length": 5}],
+                "result": [{"name": n, "type": "string"} for n in ("outstanding_balance", "next_due_date", "instalment_amount", "rate", "status")]}}
+
+
+def test_an_admin_tool_on_the_sample_loan_status_validates():
+    from synapse.studio.blocks.tool import ToolDef, validate_tool
+    assert validate_tool(ToolDef.model_validate(LOAN)) == []
+
+
+def test_the_sample_upstream_serves_loan_status():
+    import asyncio
+    from synapse.mcpserver.client import McpError, call_tool
+
+    async def ask(args):
+        async with httpx.AsyncClient(transport=Sample()) as http:
+            return await call_tool("http://mcp-sample/mcp/", "loan_status", args, http)
+    sade = asyncio.run(ask({"account_ref": "C2104"}))
+    assert sade["outstanding_balance"] == "6400.00" and sade["next_due_date"] == "2026-12-28" and sade["status"] == "active"
+    assert asyncio.run(ask({"account_ref": "C2101"}))["status"] == "no loan"
+    with pytest.raises(McpError):
+        asyncio.run(ask({"account_ref": "C9999"}))

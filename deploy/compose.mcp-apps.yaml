@@ -4,7 +4,7 @@
 # needs the rotated CA: see the deploy-mcp runbook.
 # Demo sources for the other tool kinds: sql tools may name `crm`, the CRM's own file on crm-data mounted read-only, so a
 # sql read answers and a sql write fails (writes go through the CRM's http routes); mcp tools may name `sample`, a fixed-data
-# upstream (synapse.mcpserver.sample: rate, branch_hours) on `apps` only, holding no secret.
+# upstream (synapse.mcpserver.sample: rate, branch_hours, loan_status) on `apps` only, holding no secret.
 name: synapse
 
 x-app: &app

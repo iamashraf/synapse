@@ -115,6 +115,7 @@ scripts/run_tests.py full --jobs 6 --no-rerun   # the whole suite on Postgres
 - Keep `--jobs` at 6 or fewer: the role allows 30 connections and each running test holds about 4.
 - The fault tests pause and restart the container, so run that file alone, never inside a parallel run.
 - `test_callstate_pg_live.py` starts its own container and is a separate opt-in: `CALLSTATE_PG_IT_PYTHON=.venv/bin/python`.
+- To check for deadlocks and lock waits, add `-c log_lock_waits=on -c deadlock_timeout=1s -c log_min_duration_statement=2000 -c log_destination=stderr` to the `podman run`. After the run, `scripts/pg_lock_report.py synapse-pgtest-$USER` reads `podman logs` and exits 1 on any `deadlock detected` or lock wait over `--max-wait-ms` (default 2000). It lists statements over 2 s but does not fail on them. `--log-file` reads a saved log.
 - Remove the server when done: `podman rm -f synapse-pgtest-$USER`.
 
 Strict `xfail` marks (8) record gaps in the code, not flaky tests: each fails the run if it starts to pass, so remove the mark when the gap is closed.

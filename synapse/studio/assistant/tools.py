@@ -243,7 +243,7 @@ def _catalogue(ctx: ToolContext, a: _Empty) -> dict:
                       "max_reply_sentences": floor.FLOOR_MAX_SENTENCES, "mask_library": sorted(floor.MASK_LIBRARY),
                       "always_on_masks": sorted(floor.FLOOR_MASKS), "topics": sorted(floor.TOPICS),
                       "refusals": sorted(floor.REFUSALS), "escalations": sorted(floor.ESCALATIONS)},
-            "blocks": _index(ctx), "flow": _flow_context(ctx), "guardrail_example": GUARDRAIL_EXAMPLE}
+            "flow": _flow_context(ctx), "blocks": _index(ctx), "guardrail_example": GUARDRAIL_EXAMPLE}
 
 
 # A guardrail body the model can copy: its fields are not the floor's keys above (extra_masks, not mask_library), and every list takes ids from them.
@@ -260,7 +260,8 @@ FLOW_EXAMPLE = {"schema": 1, "flow": "example_line", "description": "", "start":
     "person": {"type": "escalate", "queue": "general"},
     "bye": {"type": "end"}}}
 FLOW_NOTE = ("Any name in agents can go in an agent step as is; it needs no agent block. An agent step's handoff_human edge to "
-             "an escalate step hands the caller to a person. An agent step's max_turns counts the caller's turns on that step; when the count is "
+             "an escalate step hands the caller to a person. A handoff to another agent is the event handoff_ plus that agent's id from agents "
+             "(never a step name), and it leads to an agent step that runs that agent. An agent step's max_turns counts the caller's turns on that step; when the count is "
              "reached the flow follows the step's max_turns edge, so \"hand over after N turns\" is max_turns N with that edge pointing at an escalate step. "
              "example_v2 is schema 2: state declares typed keys (bool, int, str, enum; reducer last, add or latch); a step's set "
              "writes keys when it leaves on that event; its when routes are tried in order before on, taken when key equals eq "

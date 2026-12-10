@@ -173,6 +173,15 @@ def test_catalogue_read_carries_the_block_index_and_a_loadable_flow_example(env)
     assert "max_turns" in data["flow"]["note"] and "after N turns" in data["flow"]["note"]
 
 
+def test_the_flow_context_survives_the_result_cap_with_many_blocks(env):
+    """The block index grows with the studio; the flow context comes first so the 12 KiB cap cuts the index, never the flow note."""
+    from synapse.studio.assistant.quoting import TRUNCATED, render_tool_result
+    for i in range(200):
+        env.store.create_draft("agent", f"mine_{'x' * 20}_{chr(97 + i // 26)}{chr(97 + i % 26)}", {"title": "x"}, actor="alice")
+    text = render_tool_result("catalogue.read", call_tool(env.ctx(), "catalogue.read", {}).data)
+    assert text.endswith(TRUNCATED) and '"step_types"' in text and "handoff_ plus that agent" in text
+
+
 def test_catalogue_read_lists_every_flow_step_type_so_a_handover_is_buildable(env):
     """The catalogue lists every flow step type, so a handover to a person can be proposed."""
     from typing import get_args

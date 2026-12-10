@@ -21,6 +21,8 @@ def test_exclusive_flow_lock_loses_no_update_and_readers_never_see_a_torn_pair(t
     a, b = tmp_path / "a", tmp_path / "b"
     a.write_text("0"), b.write_text("0")
     torn = []
+    with flow_lock(tmp_path):  # creates .lock: a shared reader that finds no lock file reads unlocked by design (read-only mounts)
+        pass
 
     def work(i):
         for _ in range(10):

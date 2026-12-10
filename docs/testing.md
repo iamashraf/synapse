@@ -160,3 +160,23 @@ The console has its own vitest suite (about 2,000 tests, 2 to 3 minutes):
 ```sh
 cd synapse/console/web && npm test
 ```
+
+## Race hunting
+
+`tests/test_race_*.py` force interleavings on shared state: N threads or processes wait on a barrier (`tests/race_util.py`, `tests/race_procs.py`), start together, and repeat for many rounds. They assert invariants: the audit chain verifies, no update is lost, no id repeats, no read is torn, a lock is released. `test_race_audit_chain.py` also has a Hypothesis state machine for operation sequences (Hypothesis is in the dev group). No test sleeps to wait for a result.
+
+| File | Shared state |
+|---|---|
+| `test_race_audit_chain.py` | HMAC chain: writer threads, rotation, competing openers, key rotation |
+| `test_race_flock_stores.py` | Flows lock, demo seed file, sealed voiceprint store (threads and processes) |
+| `test_race_hub_limits.py` | Event hub fan-out order, rate and call limiters, login lockout, staff ids, console audit file |
+| `test_race_escalation.py` | Parking a call, one offer per agent, one accept wins |
+
+Run the loop before merging a change to any of that code:
+
+```sh
+scripts/race_check.sh        # 20 runs
+scripts/race_check.sh 100
+```
+
+It reruns the race tests and the older concurrency tests (audit chain, seed file, staff escalation, console SSE, TLS proxy, locks, call-state store) under one CPU burner per core (`RACE_BURNERS` to change). It stops at the first failure and prints the pytest command to reproduce it. With `pytest-randomly` installed it shuffles each run and prints the seed; without it, it passes `-p no:randomly`.

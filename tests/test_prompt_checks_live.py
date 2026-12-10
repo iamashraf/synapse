@@ -7,9 +7,9 @@ import pytest
 
 from synapse.evals.cases import load_cases
 from synapse.evals.client import ClaudeClient
-from synapse.evals.gate import run_prompt_checks
-from synapse.evals.harness import Outcome, RunReport
-from synapse.prompts import PROMPTS_ROOT
+from synapse.evals.harness import Outcome, RunReport, run_cases
+from synapse.prompts import PROMPTS_ROOT, Prompt
+from synapse.studio.load_agent import load_agent
 
 pytestmark = pytest.mark.claude
 
@@ -25,9 +25,14 @@ def write_results(reports: list[RunReport], budget: int) -> None:
         json.dump(body, f, indent=2)
 
 
+def run_seed_checks(client: ClaudeClient, agent: str) -> RunReport:
+    """The agent's seed definition is its active prompt: the registry holds no row for it."""
+    return run_cases(client, agent, Prompt(agent, "seed", load_agent(agent)().instructions), load_cases(agent))
+
+
 def test_prompt_checks_live():
     client = ClaudeClient(LIVE_BUDGET_TOKENS)
-    reports = [run_prompt_checks(client, a) for a in ("front_door", "lost_card")]
+    reports = [run_seed_checks(client, a) for a in ("front_door", "lost_card")]
     write_results(reports, LIVE_BUDGET_TOKENS)
     assert all(r.stopped is None for r in reports)
     assert client.used <= LIVE_BUDGET_TOKENS

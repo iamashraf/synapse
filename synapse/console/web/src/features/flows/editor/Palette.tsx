@@ -7,7 +7,7 @@ import { messages } from '../messages';
 import './Palette.css';
 
 const text = messages.editor.palette;
-const groupOf: Readonly<Record<string, keyof typeof text.groups>> = { agent: 'talk', say: 'talk', collect: 'talk', confirm: 'act', action: 'act', escalate: 'finish', end: 'finish' };
+export const groupOf: Readonly<Record<string, keyof typeof text.groups>> = { agent: 'talk', say: 'talk', collect: 'talk', confirm: 'act', review: 'act', action: 'act', call: 'finish', escalate: 'finish', end: 'finish' };
 const order = ['talk', 'act', 'finish', 'other'] as const;
 /** Catalogue order is the server's; the flyout lists the known types the way the mockup does, then the rest. */
 const rank = (type: string) => { const at = Object.keys(groupOf).indexOf(type); return at < 0 ? Number.MAX_SAFE_INTEGER : at; };

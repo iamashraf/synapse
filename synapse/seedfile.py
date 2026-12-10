@@ -84,13 +84,13 @@ def _open(path: Path, create: bool) -> int:
         except OSError:
             raise SeedFileError("the seed file cannot be opened or created") from None
         try:
-            _check_fd(fd)
             _lock(fd)
             try:
                 same = os.fstat(fd).st_ino == os.lstat(path).st_ino
             except OSError:
                 same = False
-            if same:
+            if same:  # checked only on the inode the path still names: a file a writer just replaced has no links left
+                _check_fd(fd)
                 return fd
         except BaseException:
             os.close(fd)

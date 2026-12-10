@@ -1,7 +1,8 @@
 import { useMutation } from '@tanstack/react-query';
 import { request } from '@/api';
 import { Can, useGuard } from '@/auth';
-import { Banner, Button, Panel, Pill, UntrustedText, formatVersion, useToast } from '@/ui';
+import { useState } from 'react';
+import { Banner, Button, ConfirmDialog, Panel, Pill, UntrustedText, formatVersion, useToast } from '@/ui';
 import { messages } from '../messages';
 import { IssueList, Problem } from '../Problem';
 import { ifMatch, studioEndpoints, useRefresh, type Detail } from '../queries';
@@ -25,6 +26,16 @@ export function DraftCard({ detail, unsaved = false, onPublished }: { readonly d
       await refresh();
       push({ tone: 'success', title: m.published(formatVersion(v.version)), body: m.publishedBody });
       onPublished(v.version);
+    },
+  });
+
+  const [confirming, setConfirming] = useState(false);
+  const discard = useMutation({
+    mutationFn: (rev: number) => guard(() => request(studioEndpoints.discardDraft, { params: { kind, name }, headers: ifMatch(rev) })),
+    onSuccess: async () => {
+      setConfirming(false);
+      await refresh();
+      push({ tone: 'success', title: m.discarded(name) });
     },
   });
 
@@ -56,9 +67,22 @@ export function DraftCard({ detail, unsaved = false, onPublished }: { readonly d
           <div className="row g2">
             <Button {...blocked} loading={test.isPending} onClick={() => { test.mutate(); }}>{test.isPending ? m.testing : m.test}</Button>
             <Button variant={unsaved ? 'default' : 'primary'} {...blocked} loading={publish.isPending} onClick={() => { publish.mutate(draft.rev); }}>{publish.isPending ? m.publishing : m.publish}</Button>
+            <Button variant="danger" onClick={() => { setConfirming(true); }}>{m.discard}</Button>
           </div>
         </Can>
       </div>
+      <ConfirmDialog
+        open={confirming}
+        title={m.discardTitle(name)}
+        consequence={detail.versions.items.length === 0 ? m.discardNever : m.discardKeeps}
+        confirmLabel={m.discard}
+        tone="danger"
+        requireText={name}
+        busy={discard.isPending}
+        problem={discard.isError ? <Problem error={discard.error} /> : null}
+        onConfirm={() => { discard.mutate(draft.rev); }}
+        onCancel={() => { setConfirming(false); discard.reset(); }}
+      />
     </Panel>
   );
 }

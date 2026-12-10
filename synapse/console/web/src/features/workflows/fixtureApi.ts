@@ -224,6 +224,13 @@ const routes: readonly Route[] = [
     const risk = o.kind === 'guardrail' ? 'R1' : 'R0';
     return reply(200, { from: query.get('from'), to: query.get('to'), changes, risk, risk_raising: risk === 'R1' });
   } },
+  { method: 'DELETE', tail: /^\/draft$/, needs: 'build', handle: (o, r) => {
+    if (o.draft === null) return notFound();
+    if (tag(r.headers) !== String(o.draft.rev)) return stale(o.draft.rev);
+    o.draft = null;
+    if (o.versions.length === 0) fixtureControl.objects = fixtureControl.objects.filter((x) => x !== o);
+    return reply(200, { kind: o.kind, name: o.name, discarded: true });
+  } },
   { method: 'POST', tail: /^\/draft\/test$/, needs: 'build', handle: (o) => {
     if (o.draft === null) return notFound();
     const issues = problems(o);

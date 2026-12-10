@@ -83,6 +83,7 @@ ROUTES: tuple[Route, ...] = (
     Route("GET", BASE + "/blocks/{kind}/{name}/draft", "studio.read", "lc_draft_get"),
     Route("PUT", BASE + "/blocks/{kind}/{name}/draft", "studio.draft", "lc_draft_put", request=lifecycle_api.DraftBody,
           body_cap=BODY_CAPS["document"]),
+    Route("DELETE", BASE + "/blocks/{kind}/{name}/draft", "studio.draft", "lc_draft_delete"),
     Route("POST", BASE + "/blocks/{kind}/{name}/draft/test", "studio.draft", "lc_draft_test"),
     Route("POST", BASE + "/blocks/{kind}/{name}/publish", "studio.submit", "lc_publish", idempotent=True),
     Route("GET", BASE + "/blocks/{kind}/{name}/versions", "studio.read", "lc_versions"),

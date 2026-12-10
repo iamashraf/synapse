@@ -243,6 +243,28 @@ describe('workflow detail: each step sends the right request', () => {
     expect(await screen.findByTestId('wf-version-v003')).toBeTruthy();
   });
 
+  it('discards the draft only after the id is typed, with If-Match on the rev, and keeps the versions', async () => {
+    const user = userEvent.setup();
+    await open();
+    await user.click(screen.getByRole('button', { name: 'Discard draft' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Discard the draft of strict_bank' });
+    const confirm = within(dialog).getByRole('button', { name: 'Discard draft' });
+    expect(confirm.getAttribute('aria-disabled') === 'true' || confirm.hasAttribute('disabled')).toBe(true);
+    await user.type(within(dialog).getByRole('textbox'), 'strict_bank');
+    await user.click(confirm);
+    expect(await screen.findByText('Draft of strict_bank discarded.')).toBeTruthy();
+    const [del] = fixtureControl.calls.filter((c) => c.method === 'DELETE');
+    expect(del?.url).toBe('/api/studio/blocks/guardrail/strict_bank/draft');
+    expect(del?.headers['If-Match']).toBe('"3"');
+    expect(screen.getByTestId('wf-version-v001')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Discard draft' })).toBeNull();
+  });
+
+  it('offers no Discard draft to a role that cannot save drafts', async () => {
+    await open('/workflows/guardrail/strict_bank', 'supervisor');
+    expect(screen.queryByRole('button', { name: 'Discard draft' })).toBeNull();
+  });
+
   it('lists the issues when the draft is not valid, from the test and from publish', async () => {
     const user = userEvent.setup();
     await open('/workflows/flow/lost_card');

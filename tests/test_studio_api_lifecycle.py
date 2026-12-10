@@ -97,7 +97,7 @@ def concrete(path):
 
 def test_every_lifecycle_route_is_a_staff_route_from_the_gateway_only():
     pol = tls_policy()
-    assert len(LIFECYCLE) == 24
+    assert len(LIFECYCLE) == 25
     for r in LIFECYCLE:
         assert r.principal == "staff" and pol[f"{r.method} {r.path}"] == frozenset({"staff-gateway"})
 
@@ -607,3 +607,49 @@ def test_a_designer_discards_a_candidate_with_a_step_up_a_code_and_a_masked_note
     assert (outcome.action, outcome.kind, outcome.decision, outcome.subject.user, outcome.subject.role) == (
         "studio.reject", "outcome", "ok", "bea", "admin")
     shaped(reject(), 409)
+
+
+def _discard(env, rev, kind="guardrail", name="g_one", **kw):
+    return env.call("DELETE", f"{B}/{kind}/{name}/draft", headers={"if-match": f'"{rev}"'}, **kw)
+
+
+def test_discard_removes_an_unpublished_draft_and_audits_it(env):
+    assert env.draft().status_code == 201
+    r = _discard(env, 1)
+    assert r.status_code == 200 and r.json()["discarded"] is True
+    assert env.store.get_draft("guardrail", "g_one") is None and env.store.latest_version("guardrail", "g_one") is None
+    assert [(e.action, e.kind) for e in env.chain.rows[-2:]] == [("studio.draft_discard", "attempt"), ("studio.draft_discard", "outcome")]
+    shaped(_discard(env, 1), 404, "not_found")
+
+
+def test_discard_needs_the_current_rev_and_the_draft_permission(env):
+    env.draft()
+    shaped(env.call("DELETE", f"{B}/guardrail/g_one/draft"), 428, "precondition_required")
+    shaped(_discard(env, 7), 412, "stale_revision")
+    shaped(_discard(env, 1, role="supervisor", user="dee"), 403, "forbidden")
+    assert env.store.get_draft("guardrail", "g_one") is not None
+
+
+def test_discard_of_a_released_objects_draft_keeps_its_versions(env):
+    env.live()
+    d = env.store.get_draft("guardrail", "g_one")
+    assert d is not None and _discard(env, d.rev).status_code == 200
+    assert env.store.get_draft("guardrail", "g_one") is None and env.store.active_version("guardrail", "g_one") is not None
+
+
+def test_discard_of_a_never_released_block_is_refused_while_an_active_agent_names_it(env):
+    ghost = "g_ghost"
+    assert env.draft("guardrail", ghost, {**GUARD, "name": ghost}).status_code == 201
+    env.store.add_version("agent", "a_ref", {"guardrail": ghost}, parent=None, locks=None, compiled_sha256=None, actor="x", editors=("x",))
+    env.store.set_state("agent", "a_ref", "v001", "active", None)
+    e = shaped(_discard(env, 1, name=ghost), 409, "state_conflict")
+    assert e["refusal"] == "in_use" and e["issues"][0]["path"] == "agent:a_ref"
+    assert env.store.get_draft("guardrail", ghost) is not None
+
+
+def test_discard_of_a_never_released_flow_is_refused_while_a_binding_names_it(env):
+    assert env.draft("flow", "f_ghost", {"name": "f_ghost"}).status_code == 201
+    env.store.add_version("binding", "line_a", {"line": "line_a", "flow": "f_ghost", "version": "v001"}, parent=None, locks=None,
+                          compiled_sha256=None, actor="x", editors=("x",))
+    env.store.set_state("binding", "line_a", "v001", "active", None)
+    assert shaped(_discard(env, 1, kind="flow", name="f_ghost"), 409)["issues"][0]["path"] == "binding:line_a"

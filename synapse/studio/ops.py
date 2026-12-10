@@ -579,6 +579,28 @@ class Studio:
         if users := self._users(kind, name):
             raise Refused("in_use", issues=tuple(BlockIssue("in_use", f"agent:{n}", "an active agent uses this block") for n in users))
 
+    def _referrers(self, kind: str, name: str) -> list[str]:
+        """Active objects that name this one: agents (tool, guardrail, policy), flows (agent locks), bindings (flow)."""
+        out = [f"agent:{n}" for n in self._users(kind, name)]
+        for v in self.store.all_active():
+            if kind == "agent" and v.kind == "flow" and f"agent:{name}" in (v.locks or {}):
+                out.append(f"{v.kind}:{v.name}")
+            elif kind == "flow" and v.kind == "binding" and isinstance(v.body, dict) and v.body.get("flow") == name:
+                out.append(f"{v.kind}:{v.name}")
+        return out
+
+    def discard_draft(self, kind: str, name: str, *, expected_rev: int, subject: Actor) -> None:
+        """Delete the draft through the store. An object with versions keeps them (only the unsaved revision goes); one with
+        none vanishes, so it is refused while an active object still names it."""
+        _check(kind, name)
+
+        def go() -> None:
+            if self.store.latest_version(kind, name) is None and (users := self._referrers(kind, name)):
+                raise Refused("in_use", issues=tuple(BlockIssue("in_use", u, "an active object uses this one") for u in users))
+            self.store.delete_draft(kind, name, expected_rev=expected_rev, actor=subject.user)
+
+        self._run("studio.draft_discard", _ref(kind, name, None), None, subject, go, "discarded")
+
     def retire(self, kind: str, name: str, version: str, *, sha: str, reason_code: str, subject: Actor) -> Version:
         _reason_code(reason_code)
 

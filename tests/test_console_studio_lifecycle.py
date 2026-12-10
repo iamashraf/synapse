@@ -39,6 +39,7 @@ ROUTES = [
     ("GET", f"{G}/schema", None, "studio.read"),
     ("GET", f"{G}/draft", None, "studio.read"),
     ("PUT", f"{G}/draft", {"body": {}}, "studio.build"),
+    ("DELETE", f"{G}/draft", None, "studio.build"),
     ("POST", f"{G}/draft/test", None, "studio.build"),
     ("POST", f"{G}/publish", None, "studio.build"),
     ("GET", f"{G}/versions", None, "studio.read"),
@@ -123,7 +124,7 @@ def err(r, status, code):
 def test_the_console_routes_mirror_the_studio_lifecycle_rows_one_to_one():
     console = {(m, "/internal/studio/v1" + p) for m, p, _, _ in studio_api.LIFECYCLE}
     studio = {(r.method, r.path) for r in R.ROUTES if r.handler.startswith("lc_")}
-    assert console == studio and len(ROUTES) == len(studio) == 24
+    assert console == studio and len(ROUTES) == len(studio) == 25
 
 
 def test_the_console_checks_names_and_kinds_as_the_studio_does():

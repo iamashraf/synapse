@@ -50,6 +50,7 @@ const performance = object({
   })),
 });
 export type Performance = ReturnType<typeof performance>;
+const discarded = object({ discarded: bool });
 const kill = object({ on: bool, reasonCode: field('reason_code', text) });
 
 /** `masked`: the gateway hid some text, so this body must not be saved back. */
@@ -77,6 +78,7 @@ export const studioEndpoints = {
   versionBody: ep<typeof V, never, Source>('studioVersionBody', 'GET', V, source),
   blocks: studioBlocks,
   block: ep<typeof B, never, Detail>('studioBlock', 'GET', B, detail, PAGE),
+  discardDraft: ep<`${typeof B}/draft`, never, ReturnType<typeof discarded>>('studioDiscardDraft', 'DELETE', `${B}/draft`, discarded),
   draftTest: ep<`${typeof B}/draft/test`, never, DraftTest>('studioDraftTest', 'POST', `${B}/draft/test`, draftTest),
   publish: ep<`${typeof B}/publish`, never, Version>('studioPublish', 'POST', `${B}/publish`, version),
   gate: ep<`${typeof V}/gate`, never, Gate>('studioGate', 'GET', `${V}/gate`, gate),

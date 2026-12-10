@@ -342,6 +342,17 @@ def lc_draft_put(call):
     return _reply({"kind": kind, "name": name, "rev": saved.rev}, 201 if d is None else 200, headers={"ETag": f'"{saved.rev}"'})
 
 
+def lc_draft_delete(call):
+    kind, name, ok = _target(call)
+    d = call.studio.store.get_draft(kind, name) if ok else None
+    call.authorize({"created_by": _draft_owner(call, d), "origin": "builtin" if _builtin(kind, name) else "admin"})
+    if d is None:
+        raise _none()
+    rev = int(require_if_match(call.request, kind="rev"))
+    _studio(lambda: call.studio.discard_draft(kind, name, expected_rev=rev, subject=_actor(call)))
+    return _reply({"kind": kind, "name": name, "discarded": True})
+
+
 def lc_draft_test(call):
     kind, name, ok = _target(call)
     store, studio = call.studio.store, call.studio
@@ -478,6 +489,6 @@ def lc_kill_put(call):
 
 
 HANDLERS = {f.__name__: f for f in (
-    lc_blocks, lc_block, lc_form, lc_draft_get, lc_draft_put, lc_draft_test, lc_publish, lc_versions, lc_version, lc_diff,
+    lc_blocks, lc_block, lc_form, lc_draft_get, lc_draft_put, lc_draft_delete, lc_draft_test, lc_publish, lc_versions, lc_version, lc_diff,
     lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_canary, lc_promote_live, lc_approve, lc_reject, lc_rollback, lc_retire, lc_disable, lc_impact,
     lc_history, lc_kill_get, lc_kill_put, flow_catalogue)}

@@ -138,6 +138,11 @@ export const messages = {
     walkIssues: (codes: readonly string[]) => `Walk problems: ${codes.join(', ')}.`,
     published: (v: string) => `Published ${v}.`,
     publishedBody: 'Run the gate on it next.',
+    discard: 'Discard draft',
+    discardTitle: (name: string) => `Discard the draft of ${name}`,
+    discardNever: 'The draft is deleted. This object has no versions, so it is removed from the studio. This cannot be undone.',
+    discardKeeps: 'The unsaved draft is deleted. Every published version stays as it is. This cannot be undone.',
+    discarded: (name: string) => `Draft of ${name} discarded.`,
   },
   versions: {
     title: 'Versions',

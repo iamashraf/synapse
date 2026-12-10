@@ -11192,6 +11192,20 @@
       }
     },
     "/api/studio/blocks/{kind}/{name}/draft": {
+      "delete": {
+        "operationId": "studio_delete_blocks_kind_name_draft_api_studio_blocks__kind___name__draft_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Delete Blocks Kind Name Draft"
+      },
       "get": {
         "operationId": "studio_get_blocks_kind_name_draft_api_studio_blocks__kind___name__draft_get",
         "responses": {

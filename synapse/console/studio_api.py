@@ -254,6 +254,7 @@ LIFECYCLE = (
     ("GET", B + "/schema", "studio.read", "studio.read"),
     ("GET", B + "/draft", "studio.read", "studio.read"),
     ("PUT", B + "/draft", "studio.build", "studio.draft_save"),
+    ("DELETE", B + "/draft", "studio.build", "studio.draft_discard"),
     ("POST", B + "/draft/test", "studio.build", "studio.draft_test"),
     ("POST", B + "/publish", "studio.build", "studio.publish"),
     ("GET", B + "/versions", "studio.read", "studio.read"),

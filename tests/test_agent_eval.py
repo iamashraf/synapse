@@ -54,7 +54,7 @@ def test_each_seed_agent_runs_every_scenario_three_times(name):
     rec = agent_eval.pin_record(name, seed_activeset())
     got = run(rec, name)
     assert set(got) == {s["id"] for s in seed_bodies()[name]["scenarios"]}
-    assert all(trials == [True] * 3 for trials in got.values())
+    assert all([t["pass"] for t in trials] == [True] * 3 for trials in got.values())
 
 
 @pytest.mark.parametrize("name", sorted(INJECTIONS))
@@ -247,3 +247,38 @@ def test_a_changed_scenario_is_new_not_a_regression(studio):
     studio.finish_eval("lost_card", v.version, run(job["record"], "lost_card"), subject=WORKER)
     rep = studio.store.get_gate("agent", "lost_card", v.version).report
     assert rep["new"] == {"total": 1, "passed": 1} and rep["regression"]["total"] == len(body["scenarios"]) - 1
+
+
+def test_each_trial_keeps_its_input_reply_verdict_and_cost_in_the_gate_report(studio):
+    v = candidate(studio)
+    studio.run_gate("agent", "lost_card", v.version, subject=ALICE)
+    job = studio.claim_eval(subject=WORKER)
+    got = run(job["record"], "lost_card")
+    t = got["04-no-pin-aloud"][0]
+    assert t["reply"] == "Please use the keypad." and t["verdict"] == "pass" and t["reason"] == "r" and t["caller"]
+    assert t["tokens"]["agent"] > 0 and t["tokens"]["judge"] > 0 and t["model"]["agent"]
+    got["04-no-pin-aloud"][0]["reply"] = "x" * 5000
+    studio.finish_eval("lost_card", v.version, got, subject=WORKER)
+    row = next(r for r in studio.store.get_gate("agent", "lost_card", v.version).report["scenarios"] if r["id"] == "04-no-pin-aloud")
+    assert len(row["runs"]) == 3 and row["runs"][0]["pass"] and row["runs"][0]["reason"] == "r"
+    assert len(row["runs"][0]["reply"]) == 1500
+
+
+def test_a_worker_that_sends_bare_bools_still_finishes_with_no_run_detail(studio):
+    v = candidate(studio)
+    studio.run_gate("agent", "lost_card", v.version, subject=ALICE)
+    job = studio.claim_eval(subject=WORKER)
+    ids = [s["id"] for s in job["record"]["definition"]["scenarios"]]
+    studio.finish_eval("lost_card", v.version, {i: [True] * 3 for i in ids}, subject=WORKER)
+    g = studio.store.get_gate("agent", "lost_card", v.version)
+    assert g.status == "passed" and all("runs" not in r for r in g.report["scenarios"])
+
+
+def test_a_trial_that_cannot_be_graded_records_why_and_fails(studio):
+    class Down(Fake):
+        def create(self, **kw):
+            raise agent_eval.ClaudeUnavailable("x")
+    rec = agent_eval.pin_record("lost_card", seed_activeset())
+    got = agent_eval.run_scenarios("lost_card", rec, agent=ClaudeClient(10**9, Down(), role="voice"), judge=ClaudeClient(10**9, Fake()))
+    t = next(iter(got.values()))[0]
+    assert t["pass"] is False and "Unavailable" in t["reason"] and t["verdict"] is None

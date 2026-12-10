@@ -29,7 +29,7 @@ class ClaimBody(Strict):
 class ReportBody(Strict):
     status: str
     attempt: int | None = None
-    results: dict[str, list[bool]] | None = None  # an agent eval: scenario id to each trial's pass
+    results: dict[str, list[bool | dict]] | None = None  # an agent eval: scenario id to each trial's pass, or its detail
 
 
 class PortBody(Strict):

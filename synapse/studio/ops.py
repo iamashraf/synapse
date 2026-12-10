@@ -74,6 +74,22 @@ def _ref(kind: str, name: str, version: str | None) -> str:
     return f"{'flow' if kind == 'flow' else 'binding' if kind == 'binding' else 'block'}:{name}" + (f"@{version}" if version else "")
 
 
+RUN_TEXT_CAP = 1500  # per stored text of an eval trial
+
+
+def _run_detail(t: dict) -> dict:
+    """One trial as the gate report keeps it: shape and length checked, since the worker is a separate service."""
+    cut = lambda x: x[:RUN_TEXT_CAP] if isinstance(x, str) else None
+    tr = t.get("tool_results") if isinstance(t.get("tool_results"), dict) else {}
+    num = lambda d, k: d.get(k) if isinstance(d.get(k), int) and not isinstance(d.get(k), bool) else 0
+    tok, mod = (t.get(k) if isinstance(t.get(k), dict) else {} for k in ("tokens", "model"))
+    return {"pass": bool(t.get("pass")), "verdict": cut(t.get("verdict")), "reason": cut(t.get("reason")),
+            "caller": [cut(x) or "" for x in t.get("caller", [])[:6]] if isinstance(t.get("caller"), list) else [],
+            "tool_results": {str(k)[:100]: cut(v) or "" for k, v in list(tr.items())[:10]},
+            "reply": cut(t.get("reply")) or "", "model": {k: cut(mod.get(k)) for k in ("agent", "judge")},
+            "tokens": {k: num(tok, k) for k in ("agent", "judge")}}
+
+
 class Studio:
     def __init__(self, store: Store, audit: StudioAudit, validators: Validators, activeset: Callable[[], ActiveSet], *,
                  clock: Callable[[], float] = time.time, on_change: Callable[[], None] | None = None, agent_eval: bool = False):
@@ -352,7 +368,7 @@ class Studio:
         out = []
         for r in rows:
             old = before.get(r["id"])
-            row = {k: r[k] for k in ("id", "trials", "passes", "pass3")}
+            row = {k: r[k] for k in ("id", "trials", "passes", "pass3", "runs") if k in r}
             row["regression"] = bool(old and old["pass3"] and then.get(r["id"]) == now.get(r["id"]))
             out.append({**row, "parent": {k: old[k] for k in ("trials", "passes", "pass3")}} if old else row)
         tally = lambda reg: {"total": sum(r["regression"] is reg for r in out),
@@ -381,7 +397,7 @@ class Studio:
             return {"name": name, "version": version, "record": record}
         return None
 
-    def finish_eval(self, name: str, version: str, results: dict[str, list[bool]] | None, *, subject: Actor) -> None:
+    def finish_eval(self, name: str, version: str, results: dict[str, list[bool | dict]] | None, *, subject: Actor) -> None:
         """Pass only when every scenario of the candidate has EVAL_TRIALS trials and all of them passed. No results: the
         run itself broke, so the gate fails now and can be run again."""
         v, g = self._get("agent", name, version), self.store.get_gate("agent", name, version)
@@ -389,8 +405,14 @@ class Studio:
             raise Refused("state")
         if results is None:
             return self._put_report("agent", name, version, "failed", {**g.report, "model_eval": "error"}, subject)
-        rows = [{"id": s["id"], "trials": len(got), "passes": sum(got), "pass3": len(got) == EVAL_TRIALS and all(got)}
-                for s in v.body["scenarios"] for got in [results.get(s["id"], [])]]
+        rows = []
+        for s in v.body["scenarios"]:
+            ts = [t if isinstance(t, dict) else {"pass": t} for t in results.get(s["id"], [])]
+            got = [bool(t.get("pass")) for t in ts]
+            row = {"id": s["id"], "trials": len(got), "passes": sum(got), "pass3": len(got) == EVAL_TRIALS and all(got)}
+            if any(len(t) > 1 for t in ts):  # a bare bool (an older worker) has no detail to show
+                row["runs"] = [_run_detail(t) for t in ts[:EVAL_TRIALS]]
+            rows.append(row)
         status = "passed" if all(r["pass3"] for r in rows) else "failed"
         self._put_report("agent", name, version, status, {**g.report, "model_eval": status, **self._compare(v, rows)}, subject)
 

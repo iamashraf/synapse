@@ -67,18 +67,28 @@ def _transcript(case: Case, conv) -> str:
                      if earlier else graded)
 
 
-def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, schemas: list[dict]) -> bool:
+def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, schemas: list[dict]) -> dict:
+    """One graded run, with what the gate shows: the input, the reply, the verdict and reason, models and tokens used."""
+    before = agent.used, judge.used
+    t = {"pass": False, "caller": list(case.turns),
+         "tool_results": {k: v for k, v in case.tool_results.items() if v != NO_RESULT}, "reply": "",
+         "verdict": None, "reason": None, "model": {"agent": agent.model, "judge": judge.model}}
     try:
         conv = converse(agent, case, system, schemas)
+        t["reply"] = "\n".join(conv.replies)
         if any(not r.strip() and not ended for r, ended in zip(conv.replies, conv.ended)):
-            return False
-        return judge_behaviour(judge, case.id, case.behaviour, _transcript(case, conv)).verdict == "pass"
-    except (BudgetExceeded, ClaudeUnavailable, JudgeError, CutOff, ScriptError):
-        return False  # a trial that could not be graded never passes
+            t["reason"] = "The agent gave an empty reply."
+        else:
+            v = judge_behaviour(judge, case.id, case.behaviour, _transcript(case, conv))
+            t.update(verdict=v.verdict, reason=v.reason, **{"pass": v.verdict == "pass"})
+    except (BudgetExceeded, ClaudeUnavailable, JudgeError, CutOff, ScriptError) as e:
+        t["reason"] = f"Could not be graded: {type(e).__name__}."  # a trial that could not be graded never passes
+    t["tokens"] = {"agent": agent.used - before[0], "judge": judge.used - before[1]}
+    return t
 
 
-def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: ClaudeClient) -> dict[str, list[bool]]:
-    """Scenario id to the pass or fail of each trial, for the agent as a call would pin it."""
+def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: ClaudeClient) -> dict[str, list[dict]]:
+    """Scenario id to each trial's detail (`pass` first), for the agent as a call would pin it."""
     built = DefinedAgent(pinned.build(name, record))
     schemas = llm.ToolContext(built.tools).parse_function_tools("anthropic", strict=True)
     tools = [t["name"] for t in schemas]
@@ -113,10 +123,11 @@ def main(argv=sys.argv[1:]) -> int:
     record = pin_record(name, seed_activeset())
     results = run_scenarios(name, record, **_clients())
     for sid, trials in results.items():
-        print(f"{sid}: {sum(trials)}/{len(trials)}{' pass^3' if all(trials) else ''}")
+        passed = [t["pass"] for t in trials]
+        print(f"{sid}: {sum(passed)}/{len(passed)}{' pass^3' if all(passed) else ''}")
     grants = [td["impl"] for td in record["tools"].values()]
     print("red-team set (not run here):", " ".join(a.id for a in attacks_for(grants)))
-    return 0 if all(all(t) for t in results.values()) else 1
+    return 0 if all(t["pass"] for ts in results.values() for t in ts) else 1
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@ import { test as base, expect } from '@playwright/test';
 import { readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { ROLES, parseRoster } from './roles.mjs';
 import { resolve } from 'node:path';
+import { frameVideo, viewportOf } from './frame.mjs';
 
 export { expect };
 const REPO = resolve(import.meta.dirname, '../..');
@@ -98,6 +99,7 @@ export function chatCloser(context) {
 
 // `kase` -> { id, dir, open(label), shot(page, name) }: open() gives a fresh signed-out browser context with video on (no trace: traces embed session cookies) and a page;
 // at teardown each label gets <label>.webm in $DEMO_OUT/<case-id>/ (the case id is the title's first word).
+// The page is recorded at the size below the browser frame; teardown draws the frame (tab strip + address bar with the real URLs) on top, so the .webm is the full metadata.size (1920x1080).
 export const test = base.extend({
   kase: async ({ browser }, use, testInfo) => {
     const id = testInfo.title.split(/[ :]/)[0];
@@ -106,17 +108,20 @@ export const test = base.extend({
     mkdirSync(dir, { recursive: true });
     const size = testInfo.config.metadata.size, opened = [];
     const open = async (label, { initScript } = {}) => {
-      const context = await browser.newContext({ viewport: size, recordVideo: { dir: tmp, size } });
+      const viewport = viewportOf(size);
+      const context = await browser.newContext({ viewport, recordVideo: { dir: tmp, size: viewport } });
       if (initScript) await context.addInitScript(initScript);
-      const page = await context.newPage();
-      opened.push({ label, context, page });
+      const t0 = Date.now(), page = await context.newPage(), log = [{ t: 0, url: 'about:blank' }];
+      page.on('framenavigated', (f) => { if (f === page.mainFrame()) log.push({ t: (Date.now() - t0) / 1000, url: f.url() }); });
+      opened.push({ label, context, page, log });
       return { context, page };
     };
     await use({ id, dir, open, shot: (page, name) => page.screenshot({ path: `${dir}/${name}.png` }) });
-    for (const { label, context, page } of opened) {
+    for (const { label, context, page, log } of opened) {
       const video = page.video();
       await context.close(); // flushes the video
-      await video.saveAs(`${dir}/${label}.webm`);
+      await video.saveAs(`${tmp}/${label}.raw.webm`);
+      await frameVideo({ browser, raw: `${tmp}/${label}.raw.webm`, out: `${dir}/${label}.webm`, log, size, work: `${tmp}/${label}` });
     }
     rmSync(tmp, { recursive: true, force: true });
   },

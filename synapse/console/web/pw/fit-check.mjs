@@ -16,7 +16,7 @@ try {
 // The page clock is frozen at the same time `npm run dev:shots` pins as the fixture "now", so timers and dates repeat run to run.
 const NOW = new Date(process.env.FIXTURE_NOW ?? '2026-11-13T14:02:11Z');
 const BASE = process.env.BASE ?? 'http://127.0.0.1:5174';
-const sizes = [[1024, 768], [1280, 720], [1440, 900], [512, 450]];
+const sizes = [[1024, 768], [1280, 720], [1440, 900], [1920, 984], [512, 450]]; // 1920x984: the demo recorder's page viewport (1080 minus the browser frame bar)
 const paths = ['/wall', '/wall/long-text-1', '/wall/long-text-2', '/wall/a210'];
 
 const browser = await chromium.launch();

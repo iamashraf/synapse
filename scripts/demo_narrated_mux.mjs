@@ -7,7 +7,7 @@
 // Muting (call audio only, before the narrator is mixed in): --mute A-B (seconds on the call recording's clock, 0 = its sync marker; repeatable) and
 //   --mute-tag TAG (the caller lines with that tag in call-audio.json, e.g. id). Each range gets 0.3 s of padding. Same ranges as scripts/demo_mux.sh.
 //   Each seat is muxed with its own cues and marker (cues.json: markers { seat: ms }, a seat on every cue), then the seats are played in the
-//   order of their markers with a cross-fade (1280x720 stays full size). It writes DIR/chapters.txt (m:ss title, from cues.json chapters).
+//   order of their markers with a cross-fade (full size stays). It writes DIR/chapters.txt (m:ss title, from cues.json chapters).
 // Schedule: a line starts at its cue, or later: 250 ms after the previous line, and 250 ms after any call speech it would cover. A late line holds the
 //   seat's video on the frame at its cue for the delay (the call audio gets the same delay after the covered speech), so every later picture, call
 //   sound and chapter moves with it and the line still lands on what it describes. Loudness: call track to -16 LUFS, ducked 12 dB under the

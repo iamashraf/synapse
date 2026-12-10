@@ -1,10 +1,60 @@
+import { useId, useState } from 'react';
 import type { JsonValue } from '@/api';
 import { Banner, Button, ErrorState, Panel, Pill, SkeletonRows, Table, UntrustedText, formatVersion, type Column } from '@/ui';
 import { GateBadge } from '../Badges';
 import { when } from '../format';
 import { formMessages } from '../form/messages';
 import { messages } from '../messages';
-import { notFound, useDiff, useGate, useHistory, useImpact, type Diff, type HistoryRow } from '../queries';
+import { notFound, useDiff, useGate, useHistory, useImpact, type Diff, type EvalRun, type HistoryRow } from '../queries';
+
+type Scenario = NonNullable<ReturnType<typeof useGate>['data']>['report']['scenarios'] extends (infer R)[] | undefined ? R : never;
+
+/** One scenario of the model eval. The trials open on demand: what the caller said, what the agent answered, the judge's call. */
+function ScenarioRow({ s }: { readonly s: Scenario }) {
+  const g = messages.gate;
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  return (
+    <li className="wf-scenario">
+      <Pill tone={s.pass3 ? 'verified' : 'danger'}>{g.trials(s.passes, s.trials)}</Pill>
+      <Button size="sm" variant="quiet" icon={open ? 'chevron-up' : 'chevron-down'} aria-expanded={open} aria-controls={panel}
+        aria-label={open ? g.hideRuns(s.id) : g.showRuns(s.id)} onClick={() => { setOpen(!open); }}><UntrustedText text={s.id} /></Button>
+      {s.parent && <span className="sm muted">{g.parentTrials(s.parent.passes, s.parent.trials)}</span>}
+      {s.regression === true && !s.pass3 && <Pill tone="danger">{g.regressionFailed}</Pill>}
+      {s.regression === true && s.pass3 && <span className="sm muted">{g.regressionKept}</span>}
+      <div id={panel} className="wf-runs" hidden={!open}>
+        {open && !s.runs && <p className="sm muted">{g.noRuns}</p>}
+        {open && s.runs?.map((r, i) => <TrialDetail key={i} n={i + 1} r={r} />)}
+      </div>
+    </li>
+  );
+}
+
+function TrialDetail({ n, r }: { readonly n: number; readonly r: EvalRun }) {
+  const g = messages.gate;
+  const results = Object.entries(r.toolResults);
+  return (
+    <section className="wf-run" aria-label={g.trial(n)}>
+      <h5 className="wf-h">{g.trial(n)}</h5>
+      <dl className="wf-run-body">
+        <dt>{g.caller}</dt>
+        <dd>{r.caller.map((c, i) => <p key={i}><UntrustedText text={c} /></p>)}</dd>
+        {results.length > 0 && <>
+          <dt>{g.toolResults}</dt>
+          <dd>{results.map(([tool, out]) => <p key={tool}><code>{tool}</code> <UntrustedText text={out} /></p>)}</dd>
+        </>}
+        <dt>{g.reply}</dt>
+        <dd>{r.reply ? <UntrustedText text={r.reply} /> : <span className="muted">{g.noReply}</span>}</dd>
+        <dt>{g.verdictLabel}</dt>
+        <dd>
+          <Pill tone={r.pass ? 'verified' : 'danger'}>{r.verdict ? (g.verdicts[r.verdict] ?? r.verdict) : g.notGraded}</Pill>{' '}
+          {r.reason && <UntrustedText text={r.reason} />}
+        </dd>
+      </dl>
+      <p className="sm muted">{g.models(r.model.agent ?? g.unknownModel, r.model.judge ?? g.unknownModel)}. {g.tokens(r.tokens.agent, r.tokens.judge)}.</p>
+    </section>
+  );
+}
 
 /** The stored gate result: each check, and the model tier, which is never run here and never shown as passed. */
 export function GatePanel({ kind, name, version }: { readonly kind: string; readonly name: string; readonly version: string }) {
@@ -41,15 +91,7 @@ export function GatePanel({ kind, name, version }: { readonly kind: string; read
               <span>{g.classes(g.regressions, report.regression)}</span>
             </li>
           )}
-          {report.scenarios?.map((s) => (
-            <li key={s.id}>
-              <Pill tone={s.pass3 ? 'verified' : 'danger'}>{g.trials(s.passes, s.trials)}</Pill>
-              <span><UntrustedText text={s.id} /></span>
-              {s.parent && <span className="sm muted">{g.parentTrials(s.parent.passes, s.parent.trials)}</span>}
-              {s.regression === true && !s.pass3 && <Pill tone="danger">{g.regressionFailed}</Pill>}
-              {s.regression === true && s.pass3 && <span className="sm muted">{g.regressionKept}</span>}
-            </li>
-          ))}
+          {report.scenarios?.map((s) => <ScenarioRow key={s.id} s={s} />)}
         </ul>
         <p className="sm muted">{g.ran(when(at))}</p>
       </div>

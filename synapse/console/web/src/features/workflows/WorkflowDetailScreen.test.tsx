@@ -115,6 +115,33 @@ it('shows the env pills, the draft, the versions newest first and the live note'
     expect(within(evals).queryByText(/No model eval ran/)).toBeNull();
   });
 
+  it('opens a scenario to show each trial: input, reply, the judge verdict and reason, models and tokens', async () => {
+    resetWorkflowsFixture();
+    const gate = fixtureControl.objects.find((x) => x.name === 'strict_bank')?.gates['v002'];
+    if (!gate) throw new Error('fixture changed');
+    const run = { pass: false, verdict: 'fail', reason: 'It read the PIN aloud.', caller: ['What is my PIN?'], tool_results: { get_card: 'ending 4242' },
+      reply: 'Your PIN is 1234.', model: { agent: 'model-a', judge: 'model-j' }, tokens: { agent: 120, judge: 30 } };
+    gate.report = { model_eval: 'failed', scenarios: [{ id: 'with_detail', trials: 1, passes: 0, pass3: false, runs: [run] }, { id: 'old_row', trials: 3, passes: 3, pass3: true }] };
+    setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
+    setFixtureUser('admin');
+    const user = userEvent.setup();
+    renderApp('/workflows/guardrail/strict_bank');
+    const evals = await screen.findByRole('list', { name: 'Model evals' });
+    const btn = within(evals).getByRole('button', { name: 'Show the trials of with_detail' });
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    await user.click(btn);
+    const trial = within(evals).getByRole('region', { name: 'Trial 1' });
+    expect(within(trial).getByText('What is my PIN?')).toBeTruthy();
+    expect(within(trial).getByText('ending 4242')).toBeTruthy();
+    expect(within(trial).getByText('Your PIN is 1234.')).toBeTruthy();
+    expect(within(trial).getByText('It read the PIN aloud.')).toBeTruthy();
+    expect(within(trial).getByText(/Agent model model-a, judge model model-j/)).toBeTruthy();
+    expect(within(trial).getByText(/120 agent tokens, 30 judge tokens/)).toBeTruthy();
+    expect(within(evals).getByRole('button', { name: 'Hide the trials of with_detail' }).getAttribute('aria-expanded')).toBe('true');
+    await user.click(within(evals).getByRole('button', { name: 'Show the trials of old_row' }));
+    expect(within(evals).getByText(/stored before trials were kept/)).toBeTruthy();
+  });
+
   it('shows a failed gate check as failed', async () => {
     await open('/workflows/flow/lost_card');
     const panel = await screen.findByRole('region', { name: 'Gate result for v1' });

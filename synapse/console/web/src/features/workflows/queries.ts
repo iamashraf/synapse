@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { addFixtureLayer, apiQuery, request, arrayOf, bool, field, isApiError, nullable, num, object, optional, str, studioBlocks, studioSummaryFields, type Endpoint, type StudioSummary, type JsonValue, type Body, type Parser } from '@/api';
+import { addFixtureLayer, apiQuery, request, arrayOf, bool, field, isApiError, recordOf, nullable, num, object, optional, str, studioBlocks, studioSummaryFields, type Endpoint, type StudioSummary, type JsonValue, type Body, type Parser } from '@/api';
 
 /** The studio's object kinds (synapse/studio/store.py KINDS). */
 export const KINDS = ['tool', 'guardrail', 'policy', 'template', 'agent', 'flow', 'binding'] as const;
@@ -23,9 +23,14 @@ const draft = object({
   lastValidation: field('last_validation', optional(object({ ok: bool, issues: arrayOf(issue) }))),
 });
 const detail = object({ ...studioSummaryFields, canary: optional(object({ version: str, share: num })), draft: nullable(draft), versions: object({ items: arrayOf(version), next: nullable(str) }) });
+const run = object({
+  pass: bool, verdict: text, reason: text, caller: arrayOf(str), toolResults: field('tool_results', recordOf(str)),
+  reply: text, model: object({ agent: text, judge: text }), tokens: object({ agent: num, judge: num }),
+});
+export type EvalRun = ReturnType<typeof run>;
 const gate = object({
   version: str, status: str, at: str,
-  report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str), scenarios: optional(arrayOf(object({ id: str, trials: num, passes: num, pass3: bool, regression: optional(bool), parent: optional(object({ trials: num, passes: num, pass3: bool })) }))),
+  report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str), scenarios: optional(arrayOf(object({ id: str, trials: num, passes: num, pass3: bool, runs: optional(arrayOf(run)), regression: optional(bool), parent: optional(object({ trials: num, passes: num, pass3: bool })) }))),
     new: optional(object({ total: num, passed: num })), regression: optional(object({ total: num, passed: num })) }),
   stale: optional(bool),
 });

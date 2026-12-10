@@ -72,6 +72,7 @@ test(`${ID} build tools, rules, knowledge and an agent as versioned objects, rel
   const seat = async (name) => { if (PRESEED) return; n = narrator(kase, lines, { page, seat: name, ...opts }); await n.marker(); };
   const ensureSeat = (name) => (PRESEED || n ? 0 : seat(name));
   const chapter = (title) => { if (!PRESEED && n) n.chapter(title); };
+  const item = (r, label) => { const dt = r.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }); return together(dt, dt.locator('xpath=following-sibling::dd[1]')); };
   const say = async (id, hold = 800) => { if (PRESEED) return; await n.say(id); await page.waitForTimeout(hold); };
   const point = (id, target, o = {}) => (PRESEED ? 0 : n.point(id, target, { hold: 1500, ...o }));
   const act = (id, target, action = () => target.click(), o = {}) => (PRESEED ? action() : n.show(id, target, async () => { await clearPointer(page); await action(); }, { hold: 1000, pad: 6, ...o })); // pad 6: a form field's label and hint sit just outside the field, so the default 16 cut across them
@@ -199,7 +200,8 @@ test(`${ID} build tools, rules, knowledge and an agent as versioned objects, rel
     wrote(`agent ${a.id}`);
     await mark();
     await act(story && 'agent-resp', box('Responsibility'), async () => { await box('Title').fill(a.title); await box('Responsibility').fill(a.resp); });
-    await act(story && 'agent-role', together(box('What it does'), box('How it speaks')), async () => { await box('What it does').fill(a.role); await box('How it speaks').fill(a.style); }, { hold: 2000 });
+    await act(story && 'agent-role', box('What it does'), () => box('What it does').fill(a.role), { hold: 1500 });
+    await act(story && 'agent-style', box('How it speaks'), () => box('How it speaks').fill(a.style), { hold: 1500 });
     const tick = page.getByRole('checkbox', { name: `${a.tool.title} ${a.tier === 'Verified' ? 'Verified' : 'Not verified'}`, exact: true });
     await act(story && 'agent-tool', tick, () => tick.check());
     if (story) {
@@ -207,6 +209,7 @@ test(`${ID} build tools, rules, knowledge and an agent as versioned objects, rel
       await act('agent-guard', guard, () => pickOptionByLabel(page, guard, GUARD));
     }
     await act(story && 'agent-tier', identity, () => pickOptionByLabel(page, identity, a.tier));
+    if (story) await point('agent-def', box('Responsibility'), { hold: 2000 });
     const scenario = async (expect = a.scenario.expect) => {
       await btn('Add test scenario').click();
       const s = page.getByRole('group', { name: 'Test scenario 1' });
@@ -226,8 +229,13 @@ test(`${ID} build tools, rules, knowledge and an agent as versioned objects, rel
       return;
     }
     // v1 carries a scenario whose expected behaviour is wrong on purpose: the gate must fail
-    let s;
-    await act('agent-scenario', btn('Add test scenario'), async () => { s = await scenario(a.scenario.wrongExpect); await box('What should happen', s).scrollIntoViewIfNeeded(); }, { hold: 2000 });
+    const s = page.getByRole('group', { name: 'Test scenario 1' });
+    await act('agent-scenario', btn('Add test scenario'), async () => {
+      await btn('Add test scenario').click();
+      await box('Scenario id', s).fill(a.scenario.id);
+      await box('What the caller says', s).fill(a.scenario.says);
+    }, { hold: 1500 });
+    await act('agent-wrong', box('What should happen', s), async () => { await box('What should happen', s).fill(a.scenario.wrongExpect); await box('What should happen', s).scrollIntoViewIfNeeded(); }, { hold: 2000 });
     await act('agent-result', box('Tool results', page.getByRole('group', { name: 'Test scenario 1' })), () => results(s), { hold: 2500 });
     await saveDraft();
     await testDraft();
@@ -238,12 +246,12 @@ test(`${ID} build tools, rules, knowledge and an agent as versioned objects, rel
     await point('gate-fail', row().getByText('Gate failed'), { hold: 2000 });
     const evals1 = page.getByRole('list', { name: 'Model evals' });
     await evals1.scrollIntoViewIfNeeded();
-    await point('eval-what', evals1, { hold: 1500 });
     const showTrials = btn(`Show the trials of ${a.scenario.id}`);
     await act('fail-open', showTrials, () => showTrials.click(), { hold: 1000 });
     const trial1 = page.getByRole('region', { name: 'Trial 1' });
     await trial1.scrollIntoViewIfNeeded();
-    await point('fail-read', trial1, { hold: 4500 });
+    await point('eval-what', evals1, { hold: 1500 });
+    await point('fail-read', together(item(trial1, 'Agent replied'), item(trial1, 'Judge')), { hold: 7000 });
     await point('gate-fail-why', row().getByText('Gate failed'), { hold: 2500 });
     // the fix: the expected behaviour
     await page.getByRole('region', { name: 'Definition' }).scrollIntoViewIfNeeded();
@@ -265,12 +273,15 @@ test(`${ID} build tools, rules, knowledge and an agent as versioned objects, rel
     const evals = page.getByRole('list', { name: 'Model evals' });
     await evals.scrollIntoViewIfNeeded();
     await seat('agent-evals');
-    await point('gate-ok2', row(2).getByText('Gate passed'), { hold: 1500 });
+    await point('gate-ok2', row(2).getByText('Gate passed'), { hold: 2000 });
     await act('eval-open', showTrials, () => showTrials.click(), { hold: 1500 });
     const trial = page.getByRole('region', { name: 'Trial 1' });
     await trial.scrollIntoViewIfNeeded();
-    await point('eval-trial', trial, { hold: 3500 });
-    await point('eval-models', trial.getByText(/Agent model/), { hold: 2000 });
+    await point('eval-caller', item(trial, 'Caller said'), { hold: 1500 });
+    await point('eval-tool', item(trial, 'Tool results given'), { hold: 1500 });
+    await point('eval-reply', item(trial, 'Agent replied'), { hold: 1500 });
+    await point('eval-judge', item(trial, 'Judge'), { hold: 3000 });
+    await point('eval-models', trial.getByText(/Agent model/), { hold: 4000 });
     await row(2).scrollIntoViewIfNeeded();
     await act('agent-to-test', step('Promote to test', 2), async () => { await impactIfAsked(2); await toTest(2); });
     await act('agent-to-live', step('Promote to live', 2), () => toLive(2, 600), { hold: 500 });
@@ -303,7 +314,7 @@ test(`${ID} build tools, rules, knowledge and an agent as versioned objects, rel
       chapter('Opening and map');
       // the picture first: a concept card holds over the first lines, then a calm tour (a line per screen, no spotlight)
       await card(page, {
-        title: 'A multi-agent contact center', subtitle: 'Built on LangGraph. Every part is a versioned object, built and released in this console.',
+        title: 'A multi-agent system', subtitle: 'Built on LangGraph. Every part is a versioned object, built and released in this console.',
         diagram: [{ label: 'Caller' }, { label: 'Line' }, { label: 'Flow' }, { label: 'Agents', beside: ['Guardrails', 'Policy', 'Knowledge'] }, { label: 'Tools' }],
       }, { n, say: ['open-intro', 'open-flow', 'open-agents', 'open-parts', 'map-plan'] });
       await page.waitForTimeout(800);
@@ -397,7 +408,7 @@ test(`${ID} build tools, rules, knowledge and an agent as versioned objects, rel
         await expect(page.getByText('Approved. The knowledge agent can now find it.')).toBeVisible();
       }, { hold: 1500 });
       const hash = page.locator('dt').filter({ hasText: /^Hash \(start\)$/ });
-      await point('know-facts', together(hash, hash.locator('xpath=following-sibling::dd[1]')), { hold: 2000 });
+      await point('know-facts', together(hash, hash.locator('xpath=following-sibling::dd[1]')), { hold: 4000 });
     }
 
     // ---- 6 specialist agent

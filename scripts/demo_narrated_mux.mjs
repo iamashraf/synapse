@@ -251,7 +251,7 @@ export const chapterText = (chapters) => chapters.map((c) => `${fmtTime(c.at)} $
 // durations.json of the clips, refused unless made under the current lock
 export const readDurations = (wavs, sha = lockSha()) => checkLock(JSON.parse(readFileSync(`${wavs}/durations.json`, 'utf8')), sha, `${wavs}/durations.json`);
 
-const ffErr = (exec, args) => { const r = exec('ffmpeg', ['-hide_banner', '-nostats', ...args], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(`ffmpeg failed: ${(r.stderr ?? '').slice(-400)}`); return r.stderr ?? ''; };
+const ffErr = (exec, args) => { const r = exec('ffmpeg', ['-hide_banner', '-nostats', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 }); if (r.status !== 0) throw new Error(`ffmpeg failed: ${(r.stderr ?? '').slice(-400)}`); return r.stderr ?? ''; };
 const loudness = (exec, file, chain = '') => parseEbur128(ffErr(exec, ['-i', file, '-af', `${chain}${chain && ','}ebur128=peak=true`, '-f', 'null', '-']));
 
 // one video + its cues -> one narrated mp4 (the whole single-video path); returns the schedule (holds, clips) for the join

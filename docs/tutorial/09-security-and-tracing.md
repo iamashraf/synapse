@@ -10,6 +10,16 @@ Open https://127.0.0.1:3000/ and sign in as `admin@synapse.local`. The password 
 - Read traces by API with `GET /api/public/v2/observations` and always give `fromStartTime` and `toStartTime`.
 - The console call detail shows "Open trace" when `CONSOLE_TRACE_URL` is set.
 
+### One call is several traces
+
+Every observation of a call has the call id as its `sessionId`. Find a call by session id, not by one trace id.
+
+- The main trace starts at `callstate POST /calls` and holds the agent session, LLM, TTS and tool spans, plus the call-state requests that carry the call's keypad or worker token.
+- Requests that carry no such token start their own one-span trace, tied to the call by session id (console reads also by a link): observer signals, verdicts and coverage, the post-call review, the memory write, and console reads. This is deliberate, so a caller who knows a call id cannot add spans to its trace.
+- The agent worker's job lifecycle (`job_entrypoint`, `room_disconnect`, `session_end_upload`) is its own trace.
+
+A spoken call gives 5 to 20 traces, more when staff keep the call open in the console. The caller's transport (QUIC or WebRTC) does not change this.
+
 Trace listing for new calls is unverified (row 27).
 
 ## Shared Langfuse tenancy

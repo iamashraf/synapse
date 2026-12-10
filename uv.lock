@@ -14,9 +14,6 @@ required-markers = [
     "platform_machine == 'aarch64' and sys_platform == 'linux'",
 ]
 
-[options]
-exclude-newer = "2026-11-25T00:00:00Z"
-
 [[package]]
 name = "aiofiles"
 version = "25.1.0"

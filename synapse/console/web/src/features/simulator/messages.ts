@@ -6,8 +6,8 @@ const frag = (...parts: ReactNode[]) => createElement(Fragment, null, ...parts);
 
 /** Every string the caller page shows. Chat text goes through UntrustedText, not through here. */
 export const messages = {
-  title: 'Call or chat with the bank',
-  purpose: "Talk or type to the bank's AI from this browser and watch what it does.",
+  title: 'Call or chat with Synapse',
+  purpose: "Talk or type to Synapse's AI from this browser and watch what it does.",
   banner: 'Caller simulator: test calls are real calls. Use demo customers only.',
   /** A test call is a real call through the flow's real tools. Asked before every call. */
   realCall: {
@@ -26,7 +26,7 @@ export const messages = {
   testOnly: 'Test only',
   ready: {
     heading: 'Set up your test',
-    chooser: 'How do you want to reach the bank?',
+    chooser: 'How do you want to reach Synapse?',
     call: { title: 'Call us', hint: 'Talk to the AI with your microphone' },
     chat: { title: 'Chat with us', hint: 'Type to the AI, no microphone needed' },
     line: 'Which line do you want to reach?',
@@ -40,8 +40,8 @@ export const messages = {
     callNote: 'Your browser will ask to use the microphone.',
     chatNote: 'No microphone needed. You type and the AI types back.',
     next: 'What happens next',
-    callSteps: [['Pick', ' a line and who you are pretending to be.'], ['Allow', ' the microphone when your browser asks.'], ['Talk', " to the bank's AI."]],
-    chatSteps: [['Pick', ' a line and who you are pretending to be.'], ['Type', ' your message in the box. No microphone is used.'], ['Chat', " with the bank's AI."]],
+    callSteps: [['Pick', ' a line and who you are pretending to be.'], ['Allow', ' the microphone when your browser asks.'], ['Talk', " to Synapse's AI."]],
+    chatSteps: [['Pick', ' a line and who you are pretending to be.'], ['Type', ' your message in the box. No microphone is used.'], ['Chat', " with Synapse's AI."]],
     speakers: 'You need speakers or headphones to hear the AI. Wear headphones to stop it hearing itself.',
     noPins: 'Do not type card numbers or PINs in a message. Use Check who you are to send them.',
   },
@@ -95,7 +95,7 @@ export const messages = {
     chatting: (who: ReactNode) => frag('Chatting as ', who),
     length: 'Chat length',
     withAi: 'You are chatting with an AI',
-    composer: 'Your message to the bank',
+    composer: 'Your message to Synapse',
     placeholder: 'Type your message',
     hint: 'Enter sends. Shift+Enter starts a new line.',
     count: (n: number) => `${String(n)} of 500 characters`,
@@ -149,8 +149,8 @@ export const messages = {
   verify: {
     summary: 'Check who you are',
     checkingAs: (who: ReactNode) => frag('Checking as ', who, ', the customer you chose above.'),
-    callWhere: 'Sent to the bank directly, not through the call.',
-    chatWhere: 'Sent to the bank directly, not as a chat message.',
+    callWhere: 'Sent to Synapse directly, not through the call.',
+    chatWhere: 'Sent to Synapse directly, not as a chat message.',
     pin: 'PIN (4 to 6 digits)',
     last4: 'Last 4 digits of your card',
     last4Placeholder: '4 digits',

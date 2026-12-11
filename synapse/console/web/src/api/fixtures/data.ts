@@ -130,7 +130,7 @@ const wallCalls: readonly WallCall[] = [
       interventions: { coach: 2, flag: 1, lock: 0 }, score: 4, summary: 'Lost card. Got angry at the identity check and hung up. Card not frozen.', attention: ['flag'] },
     transcript: [turn(890, 'caller', 'Thanks, that is all.')], path: [visit(895, 'greet', 'start'), visit(700, 'finish', 'no')] },
   { id: 'h9d5', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_40', stepType: 'end', agent: null, state: 'ended', endedReason: 'closed', startedAgo: 1200, enteredAgo: 1100,
-    overview: { agents: ['front_door'], mood: ['calm', 'calm'], score: 5, summary: 'Asked about Saturday hours. Answered from the bank document.' },
+    overview: { agents: ['front_door'], mood: ['calm', 'calm'], score: 5, summary: 'Asked about Saturday hours. Answered from a reference document.' },
     transcript: [turn(1190, 'caller', 'Thank you.')], path: [visit(1195, 'step_01', 'start'), visit(1100, 'step_40', 'failed')] },
   { id: 'i0e6', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_40', stepType: 'end', agent: null, state: 'ended', endedReason: 'expired', startedAgo: 1500, enteredAgo: 1400, endedAgo: 1310,
     overview: { agents: ['front_door'], mood: ['calm'], worst: { quality: { value: 'weak', at: ago(1450) } }, score: 3 },
@@ -246,7 +246,7 @@ export const fixtureCatalogue: Catalogue = {
     { id: 'card-blocked', kind: 'built', label: 'Card blocked', text: 'Your card ending {last4} is now blocked.' },
     // The texts of these eight lines are written for the fixtures (GREETING, TRANSFER_LINE, BACK_AT_MENU, READBACK, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FROZEN_LINE, FREEZE_UNKNOWN):
     // the ids and kinds follow the real flows, the wording does not come from the live catalogue.
-    { id: 'GREETING', kind: 'fixed', label: 'Greeting', text: 'Hello, you\'re through to Synapse Bank. How can I help today?' },
+    { id: 'GREETING', kind: 'fixed', label: 'Greeting', text: 'Hello, you\'re through to Synapse. How can I help today?' },
     { id: 'TRANSFER_LINE', kind: 'fixed', label: 'Transfer line', text: 'One moment, I\'m passing you to the right team.' },
     { id: 'BACK_AT_MENU', kind: 'fixed', label: 'Back at menu', text: 'You\'re back at the main menu. What else can I help you with?' },
     { id: 'READBACK', kind: 'built', label: 'Read back', text: 'Just to confirm: {action}. Is that right?' },

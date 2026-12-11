@@ -21,7 +21,7 @@ function picker(value: readonly string[] = []) {
 
 describe('ToolsField', () => {
   it("lists the agent's own tools first, then one group per kind", () => {
-    expect(picker().map((g) => g.title)).toEqual(["This agent's tools", 'Lookups', 'Bank actions', 'Connectors']);
+    expect(picker().map((g) => g.title)).toEqual(["This agent's tools", 'Lookups', 'Account actions', 'Connectors']);
   });
 
   it('puts each tool under its kind and never repeats an agent tool', () => {

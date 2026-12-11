@@ -28,7 +28,7 @@ export function createFixtureCaller({ delay = 400 }: { readonly delay?: number }
       emit({ type: 'progress', step: 1 });
       later(delay, () => {
         resolve({ ref: 'e-1234' });
-        later(delay, () => { say('ai', 'Hello, you are through to Synapse Bank. How can I help you today?'); });
+        later(delay, () => { say('ai', 'Hello, you are through to Synapse. How can I help you today?'); });
       });
     }),
     send: (text) => {

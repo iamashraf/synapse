@@ -8,7 +8,7 @@ export function Library({ manifest }: { manifest: Manifest }) {
       <header className="page-head">
         <h1>Synapse demos</h1>
         <p className="lede">
-          Short narrated videos of an AI voice and chat contact centre for a made-up bank. {recorded} of {manifest.demos.length} are recorded; each one has steps to redo it by hand.
+          Short narrated videos of an AI voice and chat contact centre for a made-up company. {recorded} of {manifest.demos.length} are recorded; each one has steps to redo it by hand.
         </p>
       </header>
       {manifest.areas.map((area, ai) => {
@@ -35,7 +35,7 @@ export function Library({ manifest }: { manifest: Manifest }) {
           </section>
         );
       })}
-      <footer className="foot">Demo data only: the bank, its customers and its staff are made up.</footer>
+      <footer className="foot">Demo data only: the company, its customers and its staff are made up.</footer>
     </main>
   );
 }

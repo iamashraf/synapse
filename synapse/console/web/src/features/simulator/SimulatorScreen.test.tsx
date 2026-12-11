@@ -64,7 +64,7 @@ describe('caller page: studio lines', () => {
 describe('caller page: ready', () => {
   it('shows the banner verbatim and the chooser, line, customer, steps and one primary button', async () => {
     renderApp('/simulator');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Call or chat with the bank' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Call or chat with Synapse' })).toBeTruthy();
     expect(screen.getByText('Caller simulator: test calls are real calls. Use demo customers only.')).toBeTruthy();
     await screen.findByText('Main line');
     expect(screen.getByRole('radio', { name: /Call us/ })).toBeTruthy();
@@ -475,23 +475,23 @@ describe('caller page: chat', () => {
     const log = screen.getByRole('log', { name: 'Your chat' });
     expect(within(log).getByText('<b>Hello</b>')).toBeTruthy();
     expect(within(log).getByText(/Untrusted text/)).toBeTruthy();
-    await u.type(screen.getByLabelText('Your message to the bank'), 'hi there{Enter}');
+    await u.type(screen.getByLabelText('Your message to Synapse'), 'hi there{Enter}');
     expect(f.sent).toEqual(['hi there']);
     expect(within(log).getByText('hi there')).toBeTruthy();
-    expect(screen.getByLabelText<HTMLTextAreaElement>('Your message to the bank').value).toBe('');
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Your message to Synapse').value).toBe('');
   });
 
   it('Shift+Enter does not send', async () => {
     const f = fake();
     const u = await startChat(f);
-    await u.type(screen.getByLabelText('Your message to the bank'), 'a{Shift>}{Enter}{/Shift}b');
+    await u.type(screen.getByLabelText('Your message to Synapse'), 'a{Shift>}{Enter}{/Shift}b');
     expect(f.sent).toEqual([]);
   });
 
   it('limits a message to 500 characters and counts them', async () => {
     const f = fake();
     const u = await startChat(f);
-    const box = screen.getByLabelText<HTMLTextAreaElement>('Your message to the bank');
+    const box = screen.getByLabelText<HTMLTextAreaElement>('Your message to Synapse');
     await u.click(box);
     await u.paste('a'.repeat(600));
     expect(box.value.length).toBe(500);
@@ -564,17 +564,17 @@ describe('caller page: chat', () => {
     let limit: 'rate' | 'size' = 'rate';
     const f = fake({ send: () => Promise.reject(new TransportError('service', undefined, undefined, limit)) });
     const u = await startChat(f);
-    await u.type(screen.getByLabelText('Your message to the bank'), 'hi{Enter}');
+    await u.type(screen.getByLabelText('Your message to Synapse'), 'hi{Enter}');
     expect(await screen.findByText('You are sending too fast, wait a moment.')).toBeTruthy();
     limit = 'size';
-    await u.type(screen.getByLabelText('Your message to the bank'), 'again{Enter}');
+    await u.type(screen.getByLabelText('Your message to Synapse'), 'again{Enter}');
     expect(await screen.findByText('That message is too long, 500 characters at most.')).toBeTruthy();
   });
 
   it('replaces the pending line with the stream echo', async () => {
     const f = fake();
     const u = await startChat(f);
-    await u.type(screen.getByLabelText('Your message to the bank'), 'hello{Enter}');
+    await u.type(screen.getByLabelText('Your message to Synapse'), 'hello{Enter}');
     f.emit({ type: 'message', message: { id: 's7', from: 'you', text: 'hello', at: 5_000 } });
     const log = screen.getByRole('log', { name: 'Your chat' });
     expect(within(log).getAllByText('hello').length).toBe(1);
@@ -583,7 +583,7 @@ describe('caller page: chat', () => {
   it('shows the server refusal line through UntrustedText', async () => {
     const g = fake({ send: () => Promise.reject(new TransportError('service', undefined, '<b>Use the secure field.</b>')) });
     const v = await startChat(g);
-    await v.type(screen.getByLabelText('Your message to the bank'), 'my pin{Enter}');
+    await v.type(screen.getByLabelText('Your message to Synapse'), 'my pin{Enter}');
     const sys = await screen.findByText(/Use the secure field/);
     expect(sys.closest('li.sys')?.querySelector('.untrusted')?.textContent).toContain('<b>Use the secure field.</b>');
   });
@@ -673,7 +673,7 @@ describe('caller page: chat', () => {
     let fail = true;
     const f = fake({ send: (t) => { if (fail) return Promise.reject(new Error('x')); f.sent.push(t); return Promise.resolve(); } });
     const u = await startChat(f);
-    await u.type(screen.getByLabelText('Your message to the bank'), 'hello{Enter}');
+    await u.type(screen.getByLabelText('Your message to Synapse'), 'hello{Enter}');
     fail = false;
     await u.click(await screen.findByRole('button', { name: 'Send again' }));
     await waitFor(() => { expect(f.sent).toEqual(['hello']); });
@@ -756,8 +756,8 @@ describe('fixture transport (default in fixture mode)', () => {
     await u.click(screen.getByRole('button', { name: 'Start chat' }));
     await confirmReal(u);
     const log = await screen.findByRole('log', { name: 'Your chat' });
-    expect(await within(log).findByText(/you are through to Synapse Bank/)).toBeTruthy();
-    await u.type(screen.getByLabelText('Your message to the bank'), 'I want a person{Enter}');
+    expect(await within(log).findByText(/you are through to Synapse/)).toBeTruthy();
+    await u.type(screen.getByLabelText('Your message to Synapse'), 'I want a person{Enter}');
     expect(await screen.findByText('A person joined', { selector: 'b' })).toBeTruthy();
   });
 });

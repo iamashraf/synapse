@@ -24,7 +24,7 @@ export default function DemoPhonePanel({ phone }: { phone: DemoPhone }) {
       {shown ? (
         <>
           <span className="sr">Text message on your phone</span>
-          Synapse Bank: your code is
+          Synapse: your code is
           <span className="code">{shown.code}</span>
           <span className="hint">Do not share this code with anyone.</span>
         </>

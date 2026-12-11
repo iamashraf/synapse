@@ -7,8 +7,8 @@ export const fixtureDemoPhone: DemoPhone = { read: () => Promise.resolve({ code:
 
 const PLACEHOLDERS: Record<SecretKind, string> = { id: '[customer ID withheld]', dob: '[date of birth withheld]', code: '[code withheld]' };
 const SAY = {
-  greet: 'Hello. I am the Synapse Bank automated assistant. I can help with cards, balances and a lost or stolen card. What do you need?',
-  callGreet: 'Hello, this is the Synapse Bank automated assistant. How can I help?',
+  greet: 'Hello. I am the Synapse automated assistant. I can help with cards, balances and a lost or stolen card. What do you need?',
+  callGreet: 'Hello, this is the Synapse automated assistant. How can I help?',
   askId: 'I am sorry to hear that. First I need to confirm it is you. What is your customer ID?',
   askDob: 'Thank you. What is your date of birth?',
   askCode: 'We have sent a code by text message to your phone ending 42. Type the 6 digits here.',
@@ -23,7 +23,7 @@ const SAY = {
 
 export function createFixtureTransport({ delay = 400 }: { delay?: number } = {}): CallerTransport {
   const listeners = new Set<(event: TransportEvent) => void>();
-  const log: string[] = ['Synapse Bank chat transcript', ''];
+  const log: string[] = ['Synapse chat transcript', ''];
   let started = false;
   let ids = 0;
   let wrongTries = 0;

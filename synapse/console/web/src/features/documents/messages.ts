@@ -50,7 +50,7 @@ export const messages = {
     labels: { id: 'Name', hash: 'Hash (start)', sections: 'Sections', chars: 'Characters', date: 'Effective', approver: 'Approved by', audience: 'Audience', withdrawnBy: 'Withdrawn by', withdrawnOn: 'Withdrawn on', topics: 'Topics', replacedBy: 'Replaced by' },
     notRecorded: 'not recorded',
     pending: 'not yet approved',
-    builtin: 'Part of the bank’s own documents. It is read only here and cannot be withdrawn.',
+    builtin: 'Part of our own documents. It is read only here and cannot be withdrawn.',
     draftNote: 'The agent cannot find this draft. Approving it makes it searchable at once.',
     approvedNote: 'The agent can find this document.',
     approve: 'Approve',

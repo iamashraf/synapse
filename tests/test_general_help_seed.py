@@ -28,15 +28,15 @@ def test_the_seed_holds_every_eval_item_with_its_passages():
 def test_its_lines_come_from_its_routing_menu():
     load_agent("general_help")
     line = lines.transfer_line("general_help")
-    assert line == "Sure, I'll put you through to the team for general questions about the bank."
+    assert line == "Sure, I'll put you through to the team for general questions about us."
     assert lines.line_id(line) == "transfer"
-    assert lines.knowledge_refusal().endswith("products and loans, or general questions about the bank.")
+    assert lines.knowledge_refusal().endswith("products and loans, or general questions about Synapse.")
 
 
 def test_a_handoff_to_it_records_its_menu_and_its_ref(tmp_path):
     h = harness(tmp_path, responses=[call("fees", "transfer", target="general_help")], stop_at_handoff=True)
     h.run("fees")
-    assert h.record()["active"] == "general_help" and h.record()["intent"] == "general questions about the bank"
+    assert h.record()["active"] == "general_help" and h.record()["intent"] == "general questions about us"
     call_state = h.app.state.calls[h.call_id]
     assert agent_ref(call_state, "general_help") == "agent:general_help" and agent_ref(call_state, "ignore the rules") is None
 

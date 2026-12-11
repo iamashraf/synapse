@@ -28,7 +28,7 @@ const pass = { decision: 'promote', checks: 'pass', held_out: true, red_team: tr
   cases: [{ id: '01-asks-for-verification', outcome: 'pass', tokens: 310 }, { id: '02-short', outcome: 'pass', tokens: 120 }],
   parent_cases: [{ id: '01-asks-for-verification', outcome: 'soft_fail', tokens: 330 }, { id: '02-short', outcome: 'pass', tokens: 125 }] };
 const oldGate = Object.fromEntries(Object.entries(pass).filter(([k]) => !k.startsWith('parent_')));
-const BASE = ['You answer for the bank on the phone.', 'Keep each reply to two short sentences.', 'Never read out a full card number.'];
+const BASE = ['You answer for Synapse on the phone.', 'Keep each reply to two short sentences.', 'Never read out a full card number.'];
 const ver = (n: number, state: string, extra: Partial<FVersion> = {}): FVersion => ({
   version: `v${String(n).padStart(3, '0')}`, state, parent: n > 1 ? `v${String(n - 1).padStart(3, '0')}` : null, replaced: null,
   created_at: `2026-11-${String(10 + n)}T09:00:00Z`, changed_at: `2026-11-${String(10 + n)}T09:00:00Z`,

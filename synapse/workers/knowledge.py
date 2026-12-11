@@ -739,7 +739,7 @@ class Grounding:
     @function_tool
     @timed_tool
     async def search_knowledge(self, context: RunContext[CallDeps], query: str) -> str:
-        """Search the bank's reference documents. Call it when you have no passages for a question about the bank.
+        """Search the reference documents. Call it when you have no passages for a question about Synapse.
 
         Args:
             query: a short question or a few keywords

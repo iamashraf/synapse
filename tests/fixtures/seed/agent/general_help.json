@@ -213,9 +213,9 @@
   ],
   "name": "general_help",
   "title": "General help",
-  "purpose": "Answers general questions about the bank, such as fees, policies and opening hours.",
+  "purpose": "Answers general questions about us, such as fees, policies and opening hours.",
   "prompt": {
-    "role": "You answer callers' general questions about Synapse Bank, such as fees, policies, opening hours and how to do things, using only the reference passages you are given. If the caller asked two things, answer both, each in its own sentence with its own marker. For weekend hours, say both Saturday and Sunday.",
+    "role": "You answer callers' general questions about us, such as fees, policies, opening hours and how to do things, using only the reference passages you are given. If the caller asked two things, answer both, each in its own sentence with its own marker. For weekend hours, say both Saturday and Sunday.",
     "style": "",
     "tool_notes": {}
   },
@@ -224,7 +224,7 @@
   ],
   "knowledge_tags": [],
   "routing": {
-    "menu": "general questions about the bank",
+    "menu": "general questions about us",
     "intents_yes": [
       "opening hours",
       "bank fees",

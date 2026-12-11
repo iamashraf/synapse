@@ -50,7 +50,7 @@ IMPLS: tuple[Impl, ...] = (
     Impl("recall_memory", "memory", "Recall remembered facts", F(), ("memory.recall",), T("memory.recall"), 4, F(), None,
          ("use_memory",), F({"memory_gate"}), "synapse.workers.tools.memory:make_recall_memory", F(), None),
     # read-only: no call-state action; the knowledge service is reached through the knowledge.search row
-    Impl("search_knowledge", "knowledge", "Search the bank's reference documents", F(), ("knowledge.search",), "unverified", 6,
+    Impl("search_knowledge", "knowledge", "Search the reference documents", F(), ("knowledge.search",), "unverified", 6,
          F(), None, ("cite_passages",), F({"citation_gate", "quote_and_screen"}),
          "synapse.workers.tools.knowledge:make_search_knowledge", F(), None),
     Impl("check_balance", "lookup", "Check the account balance", F({"get_balance"}), ("bank.get_balance",), T("get_balance"), 6, F(),

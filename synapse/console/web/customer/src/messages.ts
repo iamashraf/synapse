@@ -2,7 +2,7 @@
 /** Minutes the caller can still download the transcript after the chat ends; pinned to call-state's CALLER_ENDED_TOKEN_SECONDS by a test. */
 export const DL_WINDOW_MIN = 10;
 export const MSG = {
-  brand: 'Synapse Bank', hd_help: 'Help centre', skip: 'Skip to content',
+  brand: 'Synapse', hd_help: 'Help centre', skip: 'Skip to content',
   hero_h: 'How can we help?',
   hero_p: 'Call us or chat with us. You reach the same team either way, and you can switch at any time without starting again.',
   tab_call: 'Call us', tab_chat: 'Chat with us',
@@ -38,7 +38,7 @@ export const MSG = {
   btn_mute: 'Mute', btn_unmute: 'Unmute', btn_pin: 'Enter PIN', btn_end: 'End call', btn_tochat: 'Continue in chat', btn_tocall: 'Call instead',
   timer: 'Call length {0}', timer_paused: 'Call length {0}, paused',
   kp_pin_h: 'Enter your PIN on this keypad',
-  kp_pin_p: 'These keys go straight to the bank, not to the chat, the assistant or our staff. Do not say or type your PIN anywhere else.',
+  kp_pin_p: 'These keys go straight to us, not to the chat, the assistant or our staff. Do not say or type your PIN anywhere else.',
   kp_id: 'Customer ID', kp_last4: 'Last 4 digits of your card',
   kp_clear: 'Clear', kp_send: 'Send PIN', kp_digits: '{0} digits entered', kp_none: 'No digits entered',
   end_h: 'Call ended', end_staff: 'The person helping you ended the call.', end_p: 'Call length {0}.', end_ctx: 'Your chat messages stay on this page until you leave it.',
@@ -102,7 +102,7 @@ export const MSG = {
   dlg_h: 'Delete your voice?', dlg_p: 'We will delete the voice sample we keep for you. You can still call us, but we will ask you the usual questions instead.',
   dlg_p2: 'This cannot be undone. You can choose to enrol your voice again on a later call.',
   dlg_yes: 'Delete my voice', dlg_no: 'Cancel',
-  ft: 'Synapse Bank is a placeholder brand for this design.',
+  ft: 'Synapse is a placeholder brand for this design.',
   boundary: 'Something went wrong on this page. Reload the page to start again. For an urgent problem call 0800 555 0100.',
   live_perm: 'Waiting for microphone permission', live_denied: 'Microphone blocked. Chat is available instead.',
   live_pin: 'The secure PIN keypad is open',

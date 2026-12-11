@@ -43,7 +43,7 @@ LAPSE = "I haven't heard from you, so I'm going to end the call now. Goodbye."
 TURN_LIMIT = "We've covered a lot on this call, so I'm going to end it here. Please call again if you need anything else. Goodbye."
 STILL_THERE = "Are you still there?"
 FEEDBACK_ASK = "Before you go, how was your call with us today?"
-GOODBYE = "Thanks for calling Synapse Bank. Goodbye."
+GOODBYE = "Thanks for calling Synapse. Goodbye."
 # Waiting lines: never promise an outcome, no number words (they would be masked in the transcript).
 FILLER = ("Right, let me check that for you.", "Still looking, thanks for waiting.")
 FILLER_FIRST = (FILLER[0], "Let me have a look.", "Bear with me a moment.", "Let me just pull that up.")
@@ -59,7 +59,7 @@ KNOWLEDGE_DOWN = "Sorry, I can't look that up right now. Please try again in a m
 TOOL_UNAVAILABLE = "Sorry, I can't get that information right now. Please try again in a moment."
 WAITING_NOTICE = ("Our team hasn't picked up yet, and I can't help while you wait. You can keep holding, or say carry on and I'll "
                   "help you myself. You can also start a chat or call back later.")
-BANK_DOWN = "Sorry, I can't reach the bank right now. Please try again in a moment."
+BANK_DOWN = "Sorry, I can't reach our systems right now. Please try again in a moment."
 ENTRY_ASK = "What would you like to know?"
 ACK_LINE = "You're welcome. Let me know if there's anything else."
 ADVICE_DISCLOSURE = "I can tell you about our products, but I can't give advice or say what's right for you."
@@ -283,14 +283,14 @@ def cards_note(cards: list[dict]) -> str:
             shown.append(f"{handle}: {kind} card{'' if last4 == MASKED else ' ending ' + last4}, {status}")
     if not shown:
         return ""
-    return ("Call system update: the caller's cards, from the bank: " + "; ".join(shown) + ". The handle is for tools only: "
+    return ("Call system update: the caller's cards, from our records: " + "; ".join(shown) + ". The handle is for tools only: "
             "pass it to request_freeze and never say it. Name a card by its type and last four digits.")
 
 
 def knowledge_refusal() -> str:
     """The line for a question the bank's information does not answer."""
-    return ("Sorry, I don't have that in our bank's information. I can help with cards, balances and recent transactions, "
-            "products and loans, or general questions about the bank.")
+    return ("Sorry, I don't have that in our information. I can help with cards, balances and recent transactions, "
+            "products and loans, or general questions about Synapse.")
 
 
 def filler(step: int) -> str | None:

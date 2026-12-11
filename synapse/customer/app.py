@@ -297,7 +297,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
                 raise _fail_from(r, KEYPAD if p == "/customer/keypad" else None)
             if kind == "text":
                 return Response(r.text, media_type="text/plain; charset=utf-8",
-                                headers={"Content-Disposition": 'attachment; filename="synapse-bank-chat.txt"'})
+                                headers={"Content-Disposition": 'attachment; filename="synapse-chat.txt"'})
             try:
                 d = r.json()
             except ValueError:

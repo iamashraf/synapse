@@ -75,7 +75,7 @@ describe('design rules', () => {
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
     expect(screen.getAllByRole('banner').length).toBeGreaterThan(0);
     expect(screen.getByRole('contentinfo')).toBeInTheDocument();
-    expect(document.title).toBe('Help centre - Synapse Bank');
+    expect(document.title).toBe('Help centre - Synapse');
   });
 });
 

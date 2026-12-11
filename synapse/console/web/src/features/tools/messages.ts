@@ -5,7 +5,7 @@ export const messages = {
   intro: 'Tools are what the AI can call during a call. A built-in tool moves one step at a time: draft, approved, trial on some calls, then live. Studio tools are released in Workflows.',
   tableLabel: 'Tools list',
   columns: { tool: 'Tool', connector: 'Connector', state: 'State', kind: 'Kind', sideEffect: 'Side effect', breaker: 'Breaker', details: 'Details', actions: 'Next step' },
-  kinds: { lookup: 'Lookup', bank_action: 'Bank action', session: 'Session', memory: 'Memory', knowledge: 'Knowledge', connector: 'Connector', control: 'Control' } as Record<string, string>,
+  kinds: { lookup: 'Lookup', bank_action: 'Account action', session: 'Session', memory: 'Memory', knowledge: 'Knowledge', connector: 'Connector', control: 'Control' } as Record<string, string>,
   sideEffects: { read: 'Reads', write: 'Changes data' } as Record<string, string>,
   /** A connector's circuit breaker in call-state: open means its calls are refused for now. Built-in tools have none. */
   breakers: { closed: 'Closed', open: 'Open', half_open: 'Half open', unknown: 'Unknown' } as Record<string, string>,

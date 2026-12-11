@@ -608,7 +608,7 @@
     },
     {
      "value": "search_knowledge",
-     "label": "Search the bank's reference documents"
+     "label": "Search the reference documents"
     },
     {
      "value": "check_balance",
@@ -1635,7 +1635,7 @@
     },
     {
      "value": "search_knowledge",
-     "label": "Search the bank's reference documents",
+     "label": "Search the reference documents",
      "tier": "unverified",
      "state_changing": false
     },

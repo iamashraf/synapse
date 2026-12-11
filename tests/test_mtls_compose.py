@@ -227,7 +227,8 @@ DEMO_MTLS = DEPLOY / "compose.demo-mtls.yaml"
 
 
 def test_demo_mtls_customer_gets_the_wss_livekit_url_for_its_csp():
-    assert services(DEMO_MTLS)["customer"]["environment"]["LIVEKIT_WS_URL"] == services(OVERLAY)["callstate"]["environment"]["LIVEKIT_WS_URL"]
+    wss = services(OVERLAY)["callstate"]["environment"]["LIVEKIT_WS_URL"]
+    assert services(DEMO_MTLS)["customer"]["environment"]["LIVEKIT_WS_URL"] == "${CALLER_LIVEKIT_WS_URL:-" + wss + "}"
 
 
 def test_demo_and_mtls_layer_the_demo_mtls_file_last(tmp_path):

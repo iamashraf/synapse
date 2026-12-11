@@ -88,7 +88,7 @@ compose() {
     renew=""
     case " $* " in *" --force-recreate "*) case " $* " in *" livekit "*) case " $* " in *" callstate "*) renew=--renew ;; esac ;; esac ;; esac
     h="$("$ROOT/.venv/bin/python" "$ROOT/scripts/wt_cert.py" "${SYNAPSE_PKI_DIR:-$ROOT/.pki}/webtransport" $renew)" || { echo "quic: no WebTransport certificate (above); nothing started" >&2; exit 1; }
-    export LIVEKIT_WT_CERT_HASH="$h"
+    export LIVEKIT_WT_CERT_HASH="$h" CALLER_LIVEKIT_WS_URL=wss://127.0.0.1:9980  # the customer CSP must allow the host call-state hands out (compose.quic.yaml)
     set -- -f "$ROOT/deploy/compose.quic.yaml" "$@"
   fi
   [ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo-mtls.yaml" "$@"  # last: restores the https values the demo file replaces

@@ -47,6 +47,11 @@ def test_overlay_publishes_the_listener_and_points_the_call_page_at_it():
     assert env["LIVEKIT_WT_CERT_HASH"] == "${LIVEKIT_WT_CERT_HASH:-}" and env["LIVEKIT_WS_URL"].startswith("wss://127.0.0.1:")
 
 
+def test_quic_customer_csp_follows_the_url_call_state_hands_out():
+    url = yaml.safe_load((DEPLOY / "compose.quic.yaml").read_text())["services"]["callstate"]["environment"]["LIVEKIT_WS_URL"]
+    assert f"CALLER_LIVEKIT_WS_URL={url}" in STACK.read_text()
+
+
 def compose_run(tmp_path, *args, **flags):
     """stack.sh's compose() with a fake podman (prints its args and the exported hash) and a fake python (prints a hash)."""
     (tmp_path / ".venv/bin").mkdir(parents=True)

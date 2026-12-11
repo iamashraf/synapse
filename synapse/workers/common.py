@@ -1039,6 +1039,8 @@ def slot_request_ctx(chat_ctx, classes):
     """The context the model is sent. The newest caller turn carries its slot view (the identifier the agent asked for) in place
     of the label while the agent has not replied to it, and only for an agent that declares the class (`classes`). Everything
     said after an answered turn holds the label. The stored context is never changed here. The same object when nothing changes."""
+    if not hasattr(chat_ctx, "items"):  # a stand-in context
+        return chat_ctx
     items = chat_ctx.items
     turns = [n for n, i in enumerate(items) if i.type == "message" and i.role == "user"]
     out = scrub_ctx(chat_ctx)
@@ -1051,7 +1053,7 @@ def slot_request_ctx(chat_ctx, classes):
 
 def relabel_calls(chat_ctx) -> None:
     """The stored context, in place: everything said after an answered turn holds the label, as the caller's own turn does."""
-    for k, upd in _relabelled(chat_ctx.items).items():
+    for k, upd in (_relabelled(chat_ctx.items) if hasattr(chat_ctx, "items") else {}).items():  # a stand-in history has no items
         for field, v in upd.items():
             setattr(chat_ctx.items[k], field, v)
 

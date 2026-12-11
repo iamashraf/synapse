@@ -258,3 +258,36 @@ def test_the_transcript_line_for_an_agent_read_back_shows_the_label(monkeypatch)
         await asyncio.sleep(0.05)
         return [(w, t) for w, t, _ in job.lines]
     assert asyncio.run(go()) == [("agent", "I found order [order ref]")]
+
+
+def test_once_a_policy_is_killed_the_next_request_and_the_stored_copies_hold_no_value():
+    import asyncio
+    from synapse.workers.base import SynapseAgent
+    m, ctx, _ = turn("ORD-4821")
+    readback(ctx)
+    ctx.items.append(user("thanks"))
+    sent = []
+
+    class Stream:
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            raise StopAsyncIteration
+
+        async def aclose(self):
+            pass
+
+    def node(c, t, s):
+        sent.append(c)
+        return Stream()
+    agent = SimpleNamespace(slots=(), _cap_tools=lambda c, t: t, verdict_gate="state_changing", _hooks={"llm_node": [node]})
+
+    async def go():
+        async for _ in SynapseAgent.llm_node(agent, ctx, [], None):
+            pass
+    asyncio.run(go())
+    assert "4821" not in said(sent[0]) and "[order ref]" in said(sent[0])
+    relabel_calls(SimpleNamespace())  # a history without items is left alone
+    relabel_calls(ctx)
+    assert "4821" not in said(ctx)

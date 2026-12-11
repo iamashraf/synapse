@@ -464,8 +464,8 @@ class SynapseAgent(Agent):
         return [t for t in tools if getattr(t, "id", None) in WAY_OUT]
 
     async def llm_node(self, chat_ctx, tools, model_settings):
-        if self.slots:  # an identifier the agent just asked for reaches the model this turn only
-            chat_ctx = slot_request_ctx(chat_ctx, {s.cls for s in self.slots})
+        # an identifier the agent just asked for reaches the model this turn only; a value passed earlier never does, slots or not
+        chat_ctx = slot_request_ctx(chat_ctx, {s.cls for s in self.slots})
         tools = self._cap_tools(chat_ctx, tools)
         if self.verdict_gate != "state_changing":
             tools = gated_tools(tools, self.verdict_gate, getattr(self.session.userdata.client, "locked", False))
@@ -665,9 +665,8 @@ class SynapseAgent(Agent):
         except RuntimeError:
             call_id = None
         await self._sync_policy()
-        if self.slots:  # the last turn's tool calls and read-back no longer carry its identifier
-            relabel_calls(self.session.history)
-            relabel_calls(self._chat_ctx)
+        relabel_calls(getattr(self.session, "history", None))  # the last turn's tool calls and read-back no longer carry its identifier, whatever the slots
+        relabel_calls(self._chat_ctx)
         flagged = guard_turn(new_message, call_id, self.screen_level, slots=self.slots, vocab=self.vocab,
                              agent_line=agent_line_before(turn_ctx.items, new_message) if self.slots else "", policy_version=self.policy_version)
         try:

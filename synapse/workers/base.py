@@ -462,7 +462,8 @@ class SynapseAgent(Agent):
         return [t for t in tools if getattr(t, "id", None) in WAY_OUT]
 
     async def llm_node(self, chat_ctx, tools, model_settings):
-        chat_ctx = slot_request_ctx(chat_ctx, {s.cls for s in self.slots})  # an identifier the agent just asked for reaches the model this turn only
+        if self.slots:  # an identifier the agent just asked for reaches the model this turn only
+            chat_ctx = slot_request_ctx(chat_ctx, {s.cls for s in self.slots})
         tools = self._cap_tools(chat_ctx, tools)
         if self.verdict_gate != "state_changing":
             tools = gated_tools(tools, self.verdict_gate, getattr(self.session.userdata.client, "locked", False))

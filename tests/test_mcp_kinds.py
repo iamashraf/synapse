@@ -285,6 +285,60 @@ def test_the_gateway_lists_each_upstream_with_its_tools_and_reachability():
     ups = {"sample": "https://user:pw@mcp-sample:8823/mcp/?key=1"}
     got = asyncio.run(Runner(None, {}, None, upstreams=ups, upstream_transport=Sample()).servers())
     assert [(s["name"], s["host"], s["reachable"]) for s in got] == [("sample", "mcp-sample:8823", True)]
-    assert {t["name"] for t in got[0]["tools"]} == {"rate", "branch_hours", "loan_status"} and "pw" not in str(got) and "key" not in str(got)
+    assert {t["name"] for t in got[0]["tools"]} == {"rate", "branch_hours", "loan_status", "order_lookup", "refund_quote", "refund"} and "pw" not in str(got) and "key" not in str(got)
     down = asyncio.run(Runner(None, {}, None, upstreams=ups, upstream_transport=Down()).servers())
     assert down[0]["reachable"] is False and down[0]["tools"] == []
+
+
+def _order_tool(name, kind, tier, result, write=False, **extra):
+    return {"name": name, "impl": name, "backend": "mcp", "title": name, "config": {"min_tier": tier, "max_calls": 3},
+            "mcp": {"server": "sample", "tool": name, "write": write, "capabilities": ["write" if write else "read"],
+                    "params": [{"name": "order_ref", "type": "string", "pattern": "ORD-[0-9]{4}", "max_length": 8}], "result": result, **extra}}
+
+
+ORDER_TOOLS = {
+    "order_lookup": _order_tool("order_lookup", "read", "unverified", [{"name": "item", "type": "string", "data_class": "public"},
+                                {"name": "status", "type": "string", "data_class": "public"}, {"name": "customer_name", "type": "string", "data_class": "personal"}]),
+    "refund_quote": _order_tool("refund_quote", "read", "unverified", [{"name": "amount", "type": "integer", "data_class": "personal", "route_above": 100}]),
+    "refund": _order_tool("refund", "write", "voice_verified", [{"name": "refund_id", "type": "string", "data_class": "personal"},
+                          {"name": "state", "type": "string", "data_class": "personal"}], write=True, read_back="Refund order {order_ref}?"),
+}
+
+
+def test_the_order_tools_validate_as_studio_tools():
+    from synapse.studio.blocks.tool import ToolDef, validate_tool
+    for body in ORDER_TOOLS.values():
+        assert validate_tool(ToolDef.model_validate(body), new=True) == []
+
+
+def test_the_sample_upstream_serves_orders_and_refuses_a_refund_over_the_limit():
+    import asyncio
+    from synapse.mcpserver.client import McpError, call_tool
+
+    async def ask(tool, ref):
+        async with httpx.AsyncClient(transport=Sample()) as http:
+            return await call_tool("http://mcp-sample/mcp/", tool, {"order_ref": ref}, http)
+    assert asyncio.run(ask("order_lookup", "ORD-4821")) == {"item": "mug", "status": "damaged", "customer_name": "Ana Demo"}
+    assert asyncio.run(ask("refund_quote", "ORD-4821")) == {"amount": 140}
+    assert asyncio.run(ask("refund_quote", "ORD-4822")) == {"amount": 60}
+    assert asyncio.run(ask("refund", "ORD-4822")) == {"refund_id": "RF-4822", "state": "refunded"}
+    for tool, ref in (("refund", "ORD-4821"), ("order_lookup", "ORD-9999"), ("refund", "ORD-9999")):
+        with pytest.raises(McpError):
+            asyncio.run(ask(tool, ref))
+
+
+def test_a_refund_quote_over_the_limit_is_over_limit_and_a_refused_refund_is_unknown(env, monkeypatch):
+    from synapse.callstate import flowstate
+    real = flowstate.step_info
+    monkeypatch.setattr(flowstate, "step_info", lambda p: {**real(p), "type": "agent", "tools": list(ORDER_TOOLS)})
+    env.runner.upstreams, env.runner.upstream_transport = {"sample": "http://mcp-sample/mcp/"}, Sample()
+    env.rec["tools"].update(ORDER_TOOLS)
+    env.rec.setdefault("tool_versions", {}).update({n: "v001" for n in ORDER_TOOLS})
+    assert env.run("refund_quote", {"version": "v001", "args": {"order_ref": "ORD-4821"}})["ok"]
+    assert env.events()[-1][1] == "over_limit"
+    assert env.run("refund_quote", {"version": "v001", "args": {"order_ref": "ORD-4822"}}) == {"ok": True, "result": {"amount": 60}}
+    assert env.events()[-1][1] == "ok"
+    env.h.app.state.calls[env.h.call_id]["record"].tier = "strong_verified"
+    pending = env.h.runner.run(env.client.tool_write("refund", "v001", {"order_ref": "ORD-4821"}))["pending"]
+    assert env.h.runner.run(env.client.tool_confirm(pending)) == {"confirmed": True}
+    assert env.run("refund", {"version": "v001", "args": {"order_ref": "ORD-4821"}, "pending": pending}) == {"ok": False, "outcome": "unknown"}

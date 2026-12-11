@@ -1,5 +1,6 @@
-"""A sample third-party MCP server for the demo: three read tools over fixed data (an exchange rate, a branch's opening
-hours, a customer's loan). It holds no secret and reaches nothing; the MCP server calls it as the upstream `sample` (MCP_UPSTREAMS)."""
+"""A sample third-party MCP server for the demo: read tools over fixed data (an exchange rate, a branch's opening hours, a
+customer's loan, an order and its refund quote) and one write, `refund`, which changes nothing and refuses an order over
+REFUND_LIMIT. It holds no secret and reaches nothing; the MCP server calls it as the upstream `sample` (MCP_UPSTREAMS)."""
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -20,8 +21,14 @@ HOURS = {"central": "Mon-Fri 09:00-17:00, Sat 10:00-13:00", "airport": "Daily 06
 # asks: the platform gate (tier, call cap) is the only control, so this stays fixed demo data.
 LOANS = {"C2104": {"outstanding_balance": "6400.00", "next_due_date": "2026-12-28", "instalment_amount": "250.00", "rate": "7.9", "status": "active"}}
 NO_LOAN = {"outstanding_balance": "0.00", "next_due_date": "none", "instalment_amount": "0.00", "rate": "0.0", "status": "no loan"}
+# keyed by order_ref. The upstream's own rule: it refuses a refund above REFUND_LIMIT, the number a refund_quote tool declares as route_above.
+ORDERS = {"ORD-4821": {"item": "mug", "status": "damaged", "amount": 140, "customer_name": "Ana Demo"},
+          "ORD-4822": {"item": "lamp", "status": "damaged", "amount": 60, "customer_name": "Ana Demo"}}
+REFUND_LIMIT = 100
 TOOLS = {"rate": "Exchange rate of a currency in USD.", "branch_hours": "Opening hours of a branch.",
-         "loan_status": "A customer's loan: balance, next due date, instalment, rate and status."}
+         "loan_status": "A customer's loan: balance, next due date, instalment, rate and status.",
+         "order_lookup": "An order: item, status and customer name.", "refund_quote": "The refund amount of an order.",
+         "refund": "Refund an order. Refused when the order amount is above the limit."}
 ACCOUNT_REFS =tuple(f"C21{n:02d}" for n in range(1, 9))
 
 
@@ -36,6 +43,15 @@ def answer(name: str, arguments: dict) -> dict:
         if ref not in ACCOUNT_REFS:
             raise KeyError(ref)
         return {"account_ref": ref, **LOANS.get(ref, NO_LOAN)}
+    if name in ("order_lookup", "refund_quote", "refund"):
+        order = ORDERS[arguments["order_ref"]]
+        if name == "order_lookup":
+            return {k: order[k] for k in ("item", "status", "customer_name")}
+        if name == "refund_quote":
+            return {"amount": order["amount"]}
+        if order["amount"] > REFUND_LIMIT:
+            raise ValueError("refund refused: over the limit")
+        return {"refund_id": "RF-" + arguments["order_ref"][4:], "state": "refunded"}
     raise KeyError(name)
 
 

@@ -10,6 +10,7 @@
 # DEMO_SET=voice-request makes request.wav, the spoken Builder chat request of build-by-voice, from the env DEMO_SAY (letters only in the flow name); it needs no persona.
 # DEMO_SET=branch-hours makes the one line of build-an-agent-and-explain-its-call (airport); it needs no persona.
 # DEMO_SET=the-call makes the three lines of the-call (rate, hours, person); it needs no persona.
+# DEMO_SET=orders makes the four lines of the order-refund call (two order numbers, refund, yes); default voice am_echo, it needs no persona.
 # The lost-card set also writes enrol-1..3.wav for scripts/demo_voice_enrol.sh (synthetic voice only). Run it again with VOICE=am_adam into another OUT_DIR for a stranger to reject.
 # Usage: scripts/demo_caller_wavs.sh OUT_DIR     env: PKI_DIR, DEMO_CALLERS (seed file), DEMO_PERSONA (default Ana Demo), TTS_URL, TTS_NET, APP_IMAGE, VOICE
 set -eu
@@ -46,6 +47,13 @@ if [ "$SET" = the-call ]; then # the lines of the-call.spec.mjs
   printf '%s' "What is the euro rate in US dollars?" | speak rate
   printf '%s' "Thanks. When does the airport branch open?" | speak hours
   printf '%s' "Can I speak to a person, please?" | speak person
+  exit 0
+fi
+if [ "$SET" = orders ]; then # the order-refund call
+  printf '%s' "order four eight two one" | speak order-a
+  printf '%s' "order four eight two two" | speak order-b
+  printf '%s' "refund it please" | speak refund
+  printf '%s' "yes" | speak yes
   exit 0
 fi
 if [ "$SET" = goodbye ]; then # the lines of goodbye-and-hang-up.spec.mjs

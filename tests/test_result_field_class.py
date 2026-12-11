@@ -142,3 +142,8 @@ def test_all_public_tool_is_shown_to_tracing_and_a_mixed_one_is_not():
 
 def test_a_published_body_with_an_undecided_field_still_loads():
     assert "data_class_required" not in {i.code for i in validate_tool(mk([{"name": "rate", "type": "string"}]))}
+
+
+def test_a_route_above_field_is_withheld_from_the_model_and_other_fields_are_unchanged():
+    td = mk([{"name": "amount", "type": "integer", "route_above": 100}, {"name": "qty", "type": "integer"}])
+    assert _model_view({"amount": 140, "qty": 2}, td.mcp) == {"amount": "[number withheld]", "qty": 2}

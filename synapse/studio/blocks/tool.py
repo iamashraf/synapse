@@ -38,7 +38,7 @@ class ResultField(Strict):
     # what the platform knows about this value, not a guess from its digits. None: not chosen yet; the gate refuses it on a new
     # body, and an older body reads it as personal (masked, fail closed)
     data_class: Literal["personal", "public"] | None = None
-    # a number field only: a result above it routes the call (flow edge `over_limit`); the number never leaves the MCP server
+    # a number field only: a result above it routes the call (flow edge `over_limit`); the model never sees the number (its view withholds the field)
     route_above: float | None = None
 
 

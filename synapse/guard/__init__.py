@@ -379,7 +379,9 @@ class _CueState:
         t = self.clock()
         cue = names_cue(text, vocab)
         v = vocab or _vocab.DEFAULT
-        lines, digit_lines, seconds = max(self.lines, v.lines), max(self.digit_lines, v.digit_lines), max(self.seconds, v.seconds)  # the env knobs are a minimum
+        raised = lambda mine, theirs, floor: max(mine, theirs) if theirs > floor else mine  # noqa: E731  a policy may only raise the env knob
+        lines, digit_lines, seconds = (raised(mine, getattr(v, k), _vocab.FLOOR_WINDOW[k]) for k, mine in
+                                       (('lines', self.lines), ('digit_lines', self.digit_lines), ('seconds', self.seconds)))
         with self.lock:
             while self.d and next(iter(self.d.values()))[2] <= t:
                 self.d.popitem(last=False)

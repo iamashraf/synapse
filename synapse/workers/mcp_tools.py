@@ -21,7 +21,7 @@ from synapse.mcpserver.client import call_tool
 from synapse.studio.blocks.tool import ToolDef, args_schema, check_args, read_back, spec_of
 from synapse.tls.clients import async_transport
 from synapse.tracing import set_public_studio_tools
-from synapse.workers.common import answer, safe_tool_result
+from synapse.workers.common import RESULT_MAX, answer, safe_tool_result
 from synapse.workers.connector_tools import BAD_PARAMS, GATE_REASONS, REFUSED
 
 log = logging.getLogger(__name__)
@@ -105,6 +105,32 @@ def _masked(v):
                    for p in KEPT.split(v) if p)
 
 
+def _model_view(result, spec):
+    """The result as the model gets it: a field the owner declared public passes whole, every other value is masked."""
+    keep = spec.public_fields
+    row = lambda r: {k: x if k in keep else _masked(x) for k, x in r.items()} if isinstance(r, dict) else _masked(r)  # noqa: E731
+    if spec.items and isinstance(result, dict) and isinstance(result.get(spec.items), list):
+        return {**_masked({k: x for k, x in result.items() if k != spec.items}), spec.items: [row(r) for r in result[spec.items]]}
+    return row(result)
+
+
+def explained(out, spec) -> str | None:
+    """What Explain shows of a read whose tool declares public fields: their values, and "[withheld]" for each other."""
+    try:
+        data = json.loads(out)
+    except (TypeError, ValueError):
+        return None
+    keep = spec.public_fields
+    row = lambda r: {k: x if k in keep else "[withheld]" for k, x in r.items()} if isinstance(r, dict) else "[withheld]"  # noqa: E731
+    if spec.items and isinstance(data, dict) and isinstance(data.get(spec.items), list):
+        data = {spec.items: [row(r) for r in data[spec.items]]}
+    elif isinstance(data, dict):
+        data = row(data)
+    else:
+        return None
+    return json.dumps(data, ensure_ascii=False)[:RESULT_MAX]
+
+
 def _date(v: str) -> str:
     """An ISO date from 2011 on in the form the masker keeps ("10 December 2026"): quoted back as ISO, it is withheld.
     Any other date (a birth year, no such day) passes as it came."""
@@ -145,14 +171,14 @@ async def _to_person(context: RunContext, line: str):
     raise StopResponse()
 
 
-async def run_read(host, context: RunContext, name: str, version: str, args: dict) -> str:
+async def run_read(host, context: RunContext, name: str, version: str, args: dict, td: ToolDef) -> str:
     try:
         async with host.checking(context):
             out = await mcp_call(context.userdata.call_id, name, {"version": version, "args": args})
     except Exception as e:
         _unavailable(context, name, type(e).__name__)
     if out.get("ok"):
-        return safe_tool_result(json.dumps(_masked(out.get("result")), ensure_ascii=False))
+        return safe_tool_result(json.dumps(_model_view(out.get("result"), spec_of(td)), ensure_ascii=False))
     if (text := _refused(out)) is not None:
         return text
     if out.get("status") == 404:
@@ -232,10 +258,11 @@ def _runner(host, name, version, td):
             return BAD_PARAMS
         started, out = time.perf_counter(), None
         try:
-            out = await (run_read(host, context, name, version, args) if not spec_of(td).writes
+            out = await (run_read(host, context, name, version, args, td) if not spec_of(td).writes
                          else run_write(host, context, name, version, td, args))
             return out
         finally:  # the turn's evidence: the result is withheld unless the pinned version is public (common.shown_result)
             if (evidence := getattr(context.userdata, "evidence", None)) is not None:
-                evidence.tool(name, time.perf_counter() - started, args=args, result=out)
+                evidence.tool(name, time.perf_counter() - started, args=args, result=out,
+                              shown=explained(out, spec_of(td)) if spec_of(td).public_fields else None)
     return run

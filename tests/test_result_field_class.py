@@ -1,0 +1,77 @@
+"""A result field's data_class says what the platform may show: public passes unmasked, personal (the default) stays masked."""
+import json
+
+from synapse.studio.blocks.common import dump
+from synapse.studio.blocks.tool import ToolDef, validate_tool
+from synapse.workers.common import TurnEvidence
+from synapse.workers.mcp_tools import _model_view, explained
+
+
+def mk(result, tier="unverified", **kw):
+    return ToolDef.model_validate({"name": "fx_rate", "impl": "fx_rate", "backend": "mcp", "title": "Rate", "config": {"min_tier": tier, "max_calls": 2},
+                                   "mcp": {"server": "fx", "tool": "rate", "write": False, "result": result, **kw}})
+
+
+RATE = mk([{"name": "rate", "type": "string", "data_class": "public"}, {"name": "balance", "type": "integer"}])
+
+
+def test_a_public_field_reaches_the_model_and_a_personal_or_undeclared_one_stays_masked():
+    out = _model_view({"rate": "1.0850", "balance": 1200345678, "extra": "4111111111111111"}, RATE.mcp)
+    assert out["rate"] == "1.0850" and out["balance"] == "[number withheld]" and "4111" not in json.dumps(out)
+
+
+def test_items_rows_follow_the_same_rule():
+    td = mk([{"name": "rate", "type": "string", "data_class": "public"}, {"name": "acct", "type": "string"}], items="rows")
+    out = _model_view({"rows": [{"rate": "1.0850", "acct": "ACC 12345678"}]}, td.mcp)
+    assert out["rows"][0]["rate"] == "1.0850" and "12345678" not in out["rows"][0]["acct"]
+
+
+def test_explain_shows_public_values_and_withholds_the_rest():
+    shown = json.loads(explained(json.dumps({"rate": "1.0850", "balance": 5}), RATE.mcp))
+    assert shown == {"rate": "1.0850", "balance": "[withheld]"}
+    ev = TurnEvidence()
+    ev.tool("fx_rate", 0.1, result="x", shown=explained('{"rate": "1.0850"}', RATE.mcp))
+    ev.tool("fx_rate", 0.1, result='{"rate": "1.0850"}')  # no shown: withheld as before
+    assert [r["result"] for r in ev.tool_runs] == ['{"rate": "1.0850"}', "withheld"]
+
+
+def test_old_specs_are_unchanged():
+    td = mk([{"name": "rate", "type": "string"}])
+    assert td.mcp.result[0].data_class == "personal" and "data_class" not in dump(td)["mcp"]["result"][0]
+    assert dump(RATE)["mcp"]["result"][0]["data_class"] == "public"
+
+
+def test_gate_refuses_public_fields_unless_unverified_and_read_only():
+    assert validate_tool(RATE) == []
+    codes = lambda td: {i.code for i in validate_tool(td)}  # noqa: E731
+    f = [{"name": "rate", "type": "string", "data_class": "public"}]
+    assert "public_field_not_allowed" in codes(mk(f, tier="voice_verified"))
+    assert "public_field_not_allowed" in codes(mk(f, write=True, read_back="ok?"))
+    assert "public_field_not_allowed" not in codes(mk([{"name": "rate", "type": "string"}], tier="voice_verified"))
+
+
+def caps(c, **kw):
+    return mk([{"name": "rate", "type": "string"}], capabilities=c, **kw).mcp
+
+
+def test_write_is_derived_from_capabilities_whatever_the_stored_bool_says():
+    assert caps(["read"], write=True).write is False
+    assert caps(["read", "write"], write=False).write is True
+    assert caps(["execute"], write=False).write is True
+
+
+def test_an_older_body_is_never_downgraded_and_keeps_its_sha():
+    old = mk([{"name": "rate", "type": "string"}], write=True)
+    assert old.mcp.write is True and old.mcp.assumed == ["write", "execute"]
+    assert "capabilities" not in dump(old)["mcp"]
+    assert old.mcp.model_copy(update={"write": False}).assumed == ["read"]
+    assert dump(mk([{"name": "rate", "type": "string"}], capabilities=["read"]))["mcp"]["capabilities"] == ["read"]
+
+
+def test_capabilities_cannot_be_empty_and_a_public_field_needs_read_only():
+    import pytest
+    with pytest.raises(ValueError):
+        caps([])
+    f = [{"name": "rate", "type": "string", "data_class": "public"}]
+    assert validate_tool(mk(f, capabilities=["read"])) == []
+    assert "public_field_not_allowed" in {i.code for i in validate_tool(mk(f, capabilities=["read", "execute"], read_back="ok?"))}

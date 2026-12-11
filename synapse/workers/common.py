@@ -186,13 +186,13 @@ class TurnEvidence:
             self.more += 1
 
     def tool(self, name: str, seconds: float, attempts: int | None = None, args: dict | None = None, result=None,
-             outcome: str | None = None, started: float | None = None) -> None:
+             outcome: str | None = None, started: float | None = None, shown: str | None = None) -> None:
         """One tool run. Its arguments and result pass the customer-data hiding here (shown_args, shown_result)."""
         self._add(self.tools.setdefault(name, []), seconds)
         if len(self.tool_runs) < self.MAX:
             self.tool_runs.append({"_at": time.monotonic() - float(seconds) if started is None else started, "name": name, "s": round(float(seconds), 3), **({"attempts": attempts} if attempts is not None else {}),
                                    **({"args": shown_args(args)} if args else {}),
-                                   **({"result": shown_result(name, result)} if result is not None else {}),
+                                   **({"result": shown if shown is not None else shown_result(name, result)} if result is not None else {}),
                                    **({"outcome": outcome} if outcome else {})})
 
     def _offsets(self) -> list[dict]:

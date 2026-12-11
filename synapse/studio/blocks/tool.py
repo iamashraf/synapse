@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from typing import Annotated, Literal, Mapping, Sequence
 
-from pydantic import Field, StringConstraints, model_serializer
+from pydantic import Field, StringConstraints, model_serializer, model_validator
 
 from synapse.flow.model import Name
 from synapse import tiers
@@ -35,6 +35,8 @@ class ResultField(Strict):
     name: Name
     type: Literal["string", "integer", "boolean"]
     max_length: int = Field(100, ge=1, le=200)
+    # what the platform knows about this value, not a guess from its digits: personal stays masked (fail closed)
+    data_class: Literal["personal", "public"] = "personal"
 
 
 class OpSpec(Strict):
@@ -50,6 +52,10 @@ class OpSpec(Strict):
     @property
     def writes(self) -> bool:
         return False
+
+    @property
+    def public_fields(self) -> frozenset[str]:
+        return frozenset(r.name for r in self.result if r.data_class == "public")
 
     @property
     def own(self) -> bool:
@@ -103,10 +109,24 @@ class McpSpec(OpSpec):
     server: Name  # mapped to a URL by the MCP server; an unknown name fails the call
     tool: Name
     write: bool = True  # an upstream tool may change something: a read-back unless the owner says it only reads
+    # what the owner says the tool can do; write is derived from it (write or execute). None: an older body, judged by write alone
+    capabilities: list[Literal["read", "write", "execute"]] | None = Field(None, min_length=1, max_length=3)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _derive_write(cls, data):
+        if isinstance(data, dict) and data.get("capabilities"):
+            data = {**data, "write": bool({"write", "execute"} & set(data["capabilities"]))}
+        return data
 
     @property
     def writes(self) -> bool:
         return self.write
+
+    @property
+    def assumed(self) -> list[str]:
+        """The capabilities of an older body, never downgraded: write=true may write or execute."""
+        return self.capabilities or (["write", "execute"] if self.write else ["read"])
 
 
 KINDS = ("http", "sql", "system", "mcp")
@@ -167,6 +187,12 @@ class ToolDef(Strict):
                 del d[k]
             elif d[k].get("data_class") == "customer_data":  # the default stays out, so a body from before it keeps its sha
                 del d[k]["data_class"]
+            if k in d:
+                for r in d[k]["result"]:  # likewise a personal field: the default stays out
+                    if r.get("data_class") == "personal":
+                        del r["data_class"]
+                if d[k].get("capabilities") is None:  # an old body keeps its sha
+                    d[k].pop("capabilities", None)
         if self.backend == "builtin" and not set(KINDS) & set(d):
             del d["backend"]
         return d
@@ -203,6 +229,7 @@ _MSG = {
     "path_param_unknown": "path names a parameter that is not declared",
     "tier_below_data": "customer data and writes need a verified caller",
     "public_not_allowed": "only a read open to an unverified caller can return public information",
+    "public_field_not_allowed": "a public result field needs a read open to an unverified caller that changes nothing",
     "write_needs_read_back": "a write needs a read-back",
     "read_back_param_unknown": "read-back names a parameter that is not declared",
     "result_unknown": "a result names a field the op does not give (now gives date, time and weekday)",
@@ -261,6 +288,8 @@ def _kind_issues(td: ToolDef) -> list[tuple[str, str]]:
         found.append(("tier_below_data", "config.min_tier"))
     if h.data_class == "public" and (h.writes or td.config.min_tier != "unverified"):
         found.append(("public_not_allowed", f"{td.backend}.data_class"))
+    if h.public_fields and (h.writes or td.config.min_tier != "unverified"):
+        found.append(("public_field_not_allowed", f"{td.backend}.result"))
     if h.writes and not h.read_back.strip():
         found.append(("write_needs_read_back", f"{td.backend}.read_back"))
     if set(re.findall(r"\{([^}]*)\}", h.read_back)) - set(names):

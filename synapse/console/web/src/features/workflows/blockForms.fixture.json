@@ -163,6 +163,28 @@
        "default": true,
        "title": "Write",
        "type": "boolean"
+      },
+      "capabilities": {
+       "anyOf": [
+        {
+         "items": {
+          "enum": [
+           "read",
+           "write",
+           "execute"
+          ],
+          "type": "string"
+         },
+         "maxItems": 3,
+         "minItems": 1,
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Capabilities"
       }
      },
      "required": [
@@ -268,6 +290,15 @@
        "minimum": 1,
        "title": "Max Length",
        "type": "integer"
+      },
+      "data_class": {
+       "default": "personal",
+       "enum": [
+        "personal",
+        "public"
+       ],
+       "title": "Data Class",
+       "type": "string"
       }
      },
      "required": [

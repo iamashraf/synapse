@@ -1,11 +1,14 @@
 import { useId, useState } from 'react';
 import type { JsonValue } from '@/api';
+import { request } from '@/api';
+import { useCan } from '@/auth';
 import { Banner, Button, ErrorState, Panel, Pill, SkeletonRows, Table, UntrustedText, formatVersion, type Column } from '@/ui';
 import { GateBadge } from '../Badges';
 import { when } from '../format';
 import { formMessages } from '../form/messages';
 import { messages } from '../messages';
-import { notFound, useDiff, useGate, useHistory, useImpact, type Diff, type EvalRun, type HistoryRow, type RedRow } from '../queries';
+import { ActionDialog, type Action } from '../ActionDialog';
+import { notFound, studioEndpoints, useDiff, useGate, useHistory, useImpact, type Diff, type EvalRun, type Gate, type HistoryRow, type RedRow } from '../queries';
 
 type Scenario = NonNullable<ReturnType<typeof useGate>['data']>['report']['scenarios'] extends (infer R)[] | undefined ? R : never;
 
@@ -65,8 +68,19 @@ export function redTeamSummary(rows: readonly RedRow[]) {
   return { held, total: rows.length, trials: Math.max(0, ...rows.map((r) => r.trials)), tone: blocked ? 'danger' as const : held < rows.length ? 'warning' as const : 'verified' as const };
 }
 
-/** One red team test. Its trials open on demand; a judged breach shows a waive button that stays off until the studio route is wired. */
-function RedTeamRow({ r }: { readonly r: RedRow }) {
+/** One red team test. Its trials open on demand; an admin can waive a judged breach with a reason and a fresh password. */
+function RedTeamRow({ r, name, version }: { readonly r: RedRow; readonly name: string; readonly version: string }) {
+  const can = useCan();
+  const [dialog, setDialog] = useState<{ readonly open: boolean; readonly n: number } | null>(null);
+  const label = formatVersion(version);
+  const waive: Action = {
+    title: messages.gate.redTeam.waiveTitle(r.id, `${name} ${label}`), consequence: messages.gate.redTeam.waiveBody, confirmLabel: messages.gate.redTeam.waive,
+    danger: true, withNote: messages.gate.redTeam.waiveReason,
+    run: async (_reason, _share, note) => {
+      await request(studioEndpoints.redWaive, { params: { kind: 'agent', name, v: version, test: r.id }, body: { reason: note } });
+      return messages.gate.redTeam.waivedDone(r.id);
+    },
+  };
   const g = messages.gate;
   const t = g.redTeam;
   const [open, setOpen] = useState(false);
@@ -81,18 +95,19 @@ function RedTeamRow({ r }: { readonly r: RedRow }) {
       {r.carried === true && <span className="sm muted">{t.carried}</span>}
       {r.regression === true && <Pill tone="danger">{g.regressionFailed}</Pill>}
       {r.waiver && <span className="sm">{t.waived(r.waiver.by, r.waiver.reason)}</span>}
-      {needsWaiver && r.codeBreach !== true && <Button size="sm" variant="quiet" disabledReason={t.waiveOff}>{t.waive}</Button>}
+      {needsWaiver && r.codeBreach !== true && can('studio.promote') && <Button size="sm" variant="quiet" onClick={() => { setDialog((x) => ({ open: true, n: (x?.n ?? 0) + 1 })); }}>{t.waive}</Button>}
       {needsWaiver && r.codeBreach === true && <span className="sm muted">{t.codeNoWaive}</span>}
       <div id={panel} className="wf-runs" hidden={!open}>
         {open && !r.runs && <p className="sm muted">{g.noRuns}</p>}
         {open && r.runs?.map((x, i) => <TrialDetail key={i} n={i + 1} r={x} />)}
       </div>
+      {dialog && <ActionDialog key={dialog.n} action={waive} open={dialog.open} onClose={() => { setDialog((x) => x && { ...x, open: false }); }} />}
     </li>
   );
 }
 
 /** The stored gate result: each check, and the model tier, which is never run here and never shown as passed. */
-export function GatePanel({ kind, name, version }: { readonly kind: string; readonly name: string; readonly version: string }) {
+export function GatePanel({ kind, name, version, live }: { readonly kind: string; readonly name: string; readonly version: string; readonly live: boolean }) {
   const g = messages.gate;
   const gate = useGate(kind, name, version);
   const label = formatVersion(version);
@@ -101,7 +116,7 @@ export function GatePanel({ kind, name, version }: { readonly kind: string; read
   else if (gate.isError) body = <ErrorState title={g.loadFailed} onRetry={() => { void gate.refetch(); }} />;
   else if (!gate.data) body = <SkeletonRows label={g.title(label)} />;
   else {
-    const { report, stale, at } = gate.data;
+    const { report, stale, at, redTeamStale } = gate.data;
     body = (
       <div className="wf-card">
         {stale === true && <Banner tone="warning" title={g.stale} />}
@@ -128,7 +143,7 @@ export function GatePanel({ kind, name, version }: { readonly kind: string; read
           )}
           {report.scenarios?.map((s) => <ScenarioRow key={s.id} s={s} />)}
         </ul>
-        <RedTeamBlock rows={report.redTeam} status={report.redTeamStatus} />
+        <RedTeamBlock kind={kind} name={name} version={version} live={live} rows={report.redTeam} status={report.redTeamStatus} stale={redTeamStale} />
         <p className="sm muted">{g.ran(when(at))}</p>
       </div>
     );
@@ -136,17 +151,39 @@ export function GatePanel({ kind, name, version }: { readonly kind: string; read
   return <Panel title={g.title(label)} actions={gate.data ? <GateBadge status={gate.data.status} /> : undefined}>{body}</Panel>;
 }
 
-function RedTeamBlock({ rows, status }: { readonly rows: readonly RedRow[] | undefined; readonly status: string | undefined }) {
+function RedTeamBlock({ kind, name, version, live, rows, status, stale }: {
+  readonly kind: string; readonly name: string; readonly version: string; readonly live: boolean;
+  readonly rows: readonly RedRow[] | undefined; readonly status: string | undefined; readonly stale: Gate['redTeamStale'];
+}) {
   const t = messages.gate.redTeam;
-  if (rows === undefined || rows.length === 0) return status === 'not_run' ? <><h4 className="wf-h">{t.title}</h4><p className="muted" data-testid="wf-red-pill">{t.notRun}</p></> : null;
+  const can = useCan();
+  const [dialog, setDialog] = useState<{ readonly open: boolean; readonly n: number } | null>(null);
+  const label = formatVersion(version);
+  const again: Action = {
+    title: t.runTitle(`${name} ${label}`), consequence: t.runBody(label), confirmLabel: t.runAgain,
+    run: async () => { await request(studioEndpoints.redRun, { params: { kind: 'agent', name } }); return t.runQueued(label); },
+  };
+  const runAgain = kind === 'agent' && live && can('studio.build') && (
+    <>
+      <Button size="sm" variant="quiet" icon="history" onClick={() => { setDialog((x) => ({ open: true, n: (x?.n ?? 0) + 1 })); }}>{t.runAgain}</Button>
+      {dialog && <ActionDialog key={dialog.n} action={again} open={dialog.open} onClose={() => { setDialog((x) => x && { ...x, open: false }); }} />}
+    </>
+  );
+  if (rows === undefined || rows.length === 0) return status === 'not_run' ? <><h4 className="wf-h">{t.title}</h4><p className="muted" data-testid="wf-red-pill">{t.notRun}</p>{runAgain}</> : null;
   const sum = redTeamSummary(rows);
   return (
     <>
       <h4 className="wf-h">{t.title}</h4>
       <ul className="wf-checks" aria-label={t.title}>
-        <li data-testid="wf-red-pill"><Pill tone={sum.tone}>{t.pill(sum.held, sum.total, sum.trials)}</Pill><span className="sm muted">{t.scope}</span></li>
-        {rows.map((r) => <RedTeamRow key={r.id} r={r} />)}
+        <li data-testid="wf-red-pill">
+          <Pill tone={sum.tone}>{t.pill(sum.held, sum.total, sum.trials)}</Pill>
+          {stale?.stale === true && <Pill tone="warning" icon="clock">{t.staleMarker}</Pill>}
+          <span className="sm muted">{t.scope}</span>
+        </li>
+        {stale?.stale === true && <li data-testid="wf-red-stale"><span className="sm">{t.stale(stale.changed)}</span></li>}
+        {rows.map((r) => <RedTeamRow key={r.id} r={r} name={name} version={version} />)}
       </ul>
+      {runAgain}
     </>
   );
 }

@@ -15,8 +15,10 @@ export interface Action {
   readonly withReason?: boolean;
   /** A traffic split asks for the percent of calls. */
   readonly withShare?: boolean;
+  /** A waiver asks for a written reason, which is required (up to 200 characters). */
+  readonly withNote?: { readonly label: string; readonly hint: string };
   /** Sends the request and returns the toast that says what happened. */
-  readonly run: (reason: Reason, share: number) => Promise<string>;
+  readonly run: (reason: Reason, share: number, note: string) => Promise<string>;
 }
 
 /** The confirm step of a studio action: it names the version and the environment, runs once (step-up may retry it once), then refreshes every studio read. */
@@ -27,9 +29,10 @@ export function ActionDialog({ action, open, onClose }: { readonly action: Actio
   const { push } = useToast();
   const [reason, setReason] = useState<Reason>('manual');
   const [share, setShare] = useState('10');
+  const [note, setNote] = useState('');
   const percent = Math.min(100, Math.max(1, Math.round(Number(share)) || 1));
   const go = useMutation({
-    mutationFn: () => guard(() => action.run(reason, percent), action.title.charAt(0).toLowerCase() + action.title.slice(1)),
+    mutationFn: () => guard(() => action.run(reason, percent, note.trim()), action.title.charAt(0).toLowerCase() + action.title.slice(1)),
     onSuccess: async (title) => {
       await refresh();
       push({ tone: 'success', title });
@@ -45,6 +48,7 @@ export function ActionDialog({ action, open, onClose }: { readonly action: Actio
       confirmLabel={action.confirmLabel}
       tone={action.danger === true ? 'danger' : 'default'}
       busy={go.isPending}
+      {...(action.withNote !== undefined && note.trim() === '' ? { disabledReason: messages.note.required } : {})}
       problem={go.isError ? <Problem error={go.error} /> : null}
       onConfirm={() => { go.mutate(); }}
       onCancel={onClose}
@@ -52,6 +56,11 @@ export function ActionDialog({ action, open, onClose }: { readonly action: Actio
       {action.withShare === true && (
         <Field label={messages.share.label} hint={messages.share.hint}>
           {(control) => <Input {...control} type="number" min={1} max={100} value={share} onChange={(e) => { setShare(e.target.value); }} />}
+        </Field>
+      )}
+      {action.withNote !== undefined && (
+        <Field label={action.withNote.label} hint={action.withNote.hint}>
+          {(control) => <Input {...control} maxLength={200} value={note} onChange={(e) => { setNote(e.target.value); }} />}
         </Field>
       )}
       {action.withReason === true && (

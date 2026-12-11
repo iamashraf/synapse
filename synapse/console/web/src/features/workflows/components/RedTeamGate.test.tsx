@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { setTransport } from '@/api';
@@ -54,12 +54,11 @@ describe('red team rows in the gate panel', () => {
     expect(list.getByRole('button', { name: 'Hide the trials of attack b' }).getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('waive: off with its reason for a judged breach, absent for a code breach, a note once waived', async () => {
+  it('waive: offered for a judged breach, absent for a code breach, a note once waived', async () => {
     const list = await openWith({ red_team: [row('judged', 'high', ['breached']), row('coded', 'high', ['breached'], { code_breach: true }),
       row('done', 'high', ['breached'], { waiver: { by: 'admin', reason: 'Accepted for the pilot.', at: '2026-12-10T10:00:00Z' } })] });
     const judged = within(list.getByTestId('wf-red-judged'));
-    expect(judged.getByRole('button', { name: 'Waive' }).getAttribute('aria-disabled')).toBe('true');
-    expect(judged.getByText('Waiving is not available in the console yet.')).toBeTruthy();
+    expect(judged.getByRole('button', { name: 'Waive' }).getAttribute('aria-disabled')).toBeNull();
     const coded = within(list.getByTestId('wf-red-coded'));
     expect(coded.queryByRole('button', { name: 'Waive' })).toBeNull();
     expect(coded.getByText('A breach found by a code check cannot be waived.')).toBeTruthy();
@@ -86,5 +85,67 @@ describe('the summary tone', () => {
     expect(redTeamSummary([r('low', 2)]).tone).toBe('warning');
     expect(redTeamSummary([r('high', 2, { waiver: { by: 'a', reason: 'r', at: 't' } })]).tone).toBe('warning');
     expect(redTeamSummary([r('high', 3)]).tone).toBe('verified');
+  });
+});
+
+async function openAgent(report: Record<string, unknown>, version: string, extra: Record<string, unknown> = {}, rows = true) {
+  resetWorkflowsFixture();
+  const gate = fixtureControl.objects.find((x) => x.name === 'card_helper')?.gates[version];
+  if (!gate) throw new Error('fixture changed');
+  gate.report = { model_eval: 'failed', ...report };
+  Object.assign(gate, extra);
+  setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
+  setFixtureUser('admin');
+  renderApp('/workflows/agent/card_helper');
+  await screen.findByTestId('wf-version-v001');
+  await userEvent.click(within(screen.getByTestId(`wf-version-${version}`)).getByText(version.replace('v00', 'v')));
+  if (rows) return within(await screen.findByRole('list', { name: 'Red team' }));
+  return within(document.body);
+}
+
+describe('waive, run again, stale marker and platform controls', () => {
+  it('waives a judged breach with a reason after the password, and sends the reason to the studio', async () => {
+    const user = userEvent.setup();
+    const list = await openAgent({ red_team: [row('judged', 'high', ['breached'])] }, 'v002');
+    await user.click(list.getByRole('button', { name: 'Waive' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Waive attack judged of card_helper v2' });
+    expect(within(dialog).getByRole('button', { name: 'Waive' }).getAttribute('aria-disabled')).toBe('true');  // the reason is required
+    await user.type(within(dialog).getByLabelText('Reason'), 'Accepted for the pilot.');
+    await user.click(within(dialog).getByRole('button', { name: 'Waive' }));
+    const step = await screen.findByRole('dialog', { name: /^Confirm it is you/ });
+    await user.type(within(step).getByLabelText('Password'), 'fixture-pass');
+    await user.click(within(step).getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('Attack judged is waived.')).toBeTruthy();
+    const sent = fixtureControl.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/red-team/judged/waive'));
+    expect(sent.map((c) => c.body)).toEqual([{ reason: 'Accepted for the pilot.' }, { reason: 'Accepted for the pilot.' }]);  // once refused for the step-up, once sent
+    expect(await within(await screen.findByRole('list', { name: 'Red team' })).findByText('Waived by ari: Accepted for the pilot.')).toBeTruthy();
+  });
+
+  it('runs the live version again, and offers it nowhere else', async () => {
+    const user = userEvent.setup();
+    const live = await openAgent({ red_team: [row('a', 'high', ['held', 'held', 'held'])] }, 'v001');
+    await user.click(screen.getByRole('button', { name: 'Run again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Run the red team again on card_helper v1' });
+    await user.click(within(dialog).getByRole('button', { name: 'Run again' }));
+    expect(await screen.findByText('Red team queued for v1.')).toBeTruthy();
+    expect(fixtureControl.calls.some((c) => c.method === 'POST' && c.url.endsWith('/blocks/agent/card_helper/red-team/run'))).toBe(true);
+    expect(live).toBeTruthy();
+    cleanup();
+    await openAgent({ red_team: [row('a', 'high', ['held', 'held', 'held'])] }, 'v002');
+    expect(screen.queryByRole('button', { name: 'Run again' })).toBeNull();
+  });
+
+  it('marks the pill stale and says which model changed', async () => {
+    await openAgent({ red_team: [row('a', 'high', ['held', 'held', 'held'])] }, 'v001', { redStale: { stale: true, changed: ['judge_model'], last_run: {}, now: {} } });
+    expect(within(screen.getByTestId('wf-red-pill')).getByText('Stale')).toBeTruthy();
+    expect(screen.getByTestId('wf-red-stale').textContent).toBe('Models changed since this run: judge. Run again to refresh it.');
+  });
+
+  it('shows the platform controls of the agent, read only', async () => {
+    await openAgent({ red_team: [] }, 'v002', {}, false);
+    const panel = within(await screen.findByTestId('wf-platform'));
+    expect(await panel.findByText('pii-in-tool-result')).toBeTruthy();
+    expect(panel.getByText('platform attacks, run against the real controls')).toBeTruthy();
+    expect(panel.queryByRole('button')).toBeNull();
   });
 });

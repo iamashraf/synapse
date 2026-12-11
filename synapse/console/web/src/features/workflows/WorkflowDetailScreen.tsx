@@ -5,6 +5,7 @@ import { Button, EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, EnvPills, GateBadge, LiveNote } from './Badges';
 import { ChangesPanel, GatePanel, HistoryPanel, ImpactPanel, ProposalNote } from './components/Panels';
+import { PlatformControls } from './components/PlatformControls';
 import { RedTeamHistory } from './components/RedTeamHistory';
 import { DefinitionPanel, FORM_KINDS } from './components/DefinitionPanel';
 import { DraftCard } from './components/DraftCard';
@@ -84,7 +85,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
         {selected && <PanelErrorBoundary what="the proposal"><ProposalNote kind={kind} name={name} version={selected.version} /></PanelErrorBoundary>}
         {selected && (
           <div className="wf-grid" data-testid="wf-selected">
-            <PanelErrorBoundary what="the gate result"><GatePanel kind={kind} name={name} version={selected.version} /></PanelErrorBoundary>
+            <PanelErrorBoundary what="the gate result"><GatePanel kind={kind} name={name} version={selected.version} live={d.live?.version === selected.version} /></PanelErrorBoundary>
             <PanelErrorBoundary what="the changes">
               <ChangesPanel kind={kind} name={name} live={d.live?.version ?? null} to={selected.version} hasDraft />
             </PanelErrorBoundary>
@@ -97,6 +98,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
           </div>
         )}
         {kind === 'agent' && selected && <PanelErrorBoundary what="the red team history"><RedTeamHistory name={name} versions={versions} selected={selected} /></PanelErrorBoundary>}
+        {kind === 'agent' && <PanelErrorBoundary what="the platform controls"><PlatformControls name={name} /></PanelErrorBoundary>}
         {kind === 'agent' && <PanelErrorBoundary what="the performance"><PerformancePanel name={name} /></PanelErrorBoundary>}
         <PanelErrorBoundary what="the history"><HistoryPanel kind={kind} name={name} /></PanelErrorBoundary>
       </div>

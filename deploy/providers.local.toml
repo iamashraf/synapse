@@ -47,6 +47,18 @@ forced_tool_via = "response_format"
 timeout_s = 120.0
 capabilities = { usage = "exact", context_window = 16384 }
 
+# The judge's entry: gpt-oss:20b again, its one forced tool sent as that tool with choice auto. Ollama (0.40) does not hold
+# gpt-oss to a response_format schema: about 3 in 10 judge replies came back as prose. With the tool offered, 20 of 20 called it.
+[providers.ollama-t3-judge]
+kind = "openai-compatible"
+model = "gpt-oss:20b"
+base_url = "http://127.0.0.1:11434/v1"
+prices = "free"
+reasoning_effort = "low"
+forced_tool_via = "auto"
+timeout_s = 120.0
+capabilities = { tools = true, usage = "exact", context_window = 16384 }
+
 [roles.summariser]
 provider = "ollama-t1"
 timeout_s = 3.5
@@ -67,7 +79,7 @@ retries = 0
 provider = "ollama-t2"
 
 [roles."eval.judge"]  # a stronger tier than the agents' T2, batch only
-provider = "ollama-t3"
+provider = "ollama-t3-judge"
 timeout_s = 120.0
 retries = 1
 

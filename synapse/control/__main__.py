@@ -24,6 +24,7 @@ from synapse.tracing import make_provider
 log = logging.getLogger("synapse.observer")
 REPEAT_S = 300.0
 CAP_USD = float(os.environ.get("OBSERVER_SPEND_CAP_USD", "2"))
+WARM_TIMEOUT_S = 120.0  # a cold 8B load on the host; the warm call runs beside the feed, never in a call's path
 MODELS = {"guard": "guardrail", "sentiment": "sentiment", "quality": "quality", "reviewer": "reviewer"}
 
 
@@ -32,6 +33,23 @@ async def idle(why: str) -> None:
     while True:
         log.error("observer DEGRADED, no model calls and no coverage: %s", why)
         await asyncio.sleep(REPEAT_S)
+
+
+async def warm(models: dict) -> None:
+    """Local profile, at start: one 1-token call per observer entry, so a call's first guard verdict (GUARD_TIMEOUT_S) does not
+    wait on Ollama loading the model. Never raises: a model that is not warm only means a slower first line."""
+    seen = set()
+    for m in models.values():
+        sdk = getattr(m, "_sdk", None)
+        entry = getattr(getattr(sdk, "resolved", None), "entry_name", None)
+        if sdk is None or entry in seen:
+            continue
+        seen.add(entry)
+        try:
+            await asyncio.wait_for(sdk.messages.create(max_tokens=1, messages=[{"role": "user", "content": "hi"}]), WARM_TIMEOUT_S)
+            log.info("observer model warm: entry=%s", entry)
+        except Exception as e:
+            log.warning("observer model not warmed: entry=%s %s", entry, type(e).__name__)
 
 
 def build_model(role: str, agent: str | None, prompts: dict, spend: DaySpend, registry=None) -> CappedModel | None:
@@ -84,7 +102,7 @@ async def main() -> None:
              "off (local)" if local else f"{CAP_USD} USD/day", ",".join(sorted(kinds)) or "none (score-only)")
     svc, stop = ObserverService(engine, coverage=Coverage(cs)), asyncio.Event()
     async with feed_client(url, staff) as http:
-        await asyncio.gather(poll(svc, http, stop), svc.run(stop))
+        await asyncio.gather(poll(svc, http, stop), svc.run(stop), *([warm(models)] if local else []))
 
 
 if __name__ == "__main__":

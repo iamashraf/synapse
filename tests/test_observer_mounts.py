@@ -37,8 +37,8 @@ def test_every_bind_mount_is_read_only_and_only_the_spend_volume_is_writable():
 
 
 def test_the_local_profile_replaces_the_login_with_an_empty_folder():
-    tmpfs = [v for v in LOCAL["volumes"] if isinstance(v, dict)]
-    assert tmpfs == [{"type": "tmpfs", "target": LOGIN[1]}] and LOCAL["networks"] == ["offline"]
+    # a named, read-only volume: a source-less entry (tmpfs) would get the old container's login bind on a recreate
+    assert f"no-ant-login:{LOGIN[1]}:ro" in LOCAL["volumes"] and LOCAL["networks"] == ["offline"]
 
 
 def test_no_control_token_is_required():

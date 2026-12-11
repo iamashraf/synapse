@@ -144,4 +144,5 @@ def test_another_services_certificate_still_gets_403_and_explain_says_not_runnin
     monkeypatch.setenv("TLS_CLIENT_DIR", str(live / "agent-client"))
     states, _ = run_observer(explain, speak, lambda s: False, seconds=4.0)
     assert states == NONE, states
-    assert model.requests == []  # refused at the feed: no model call is spent on a write that cannot land
+    # refused at the feed: no observer call is spent on a write that cannot land; the one start-up warm call is all
+    assert [r["max_tokens"] for r in model.requests] == [1] and "response_format" not in model.requests[0]

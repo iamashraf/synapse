@@ -10,7 +10,7 @@ import anthropic
 import pytest
 
 from fake_claude import AsyncFakeSDK, FakeSDK, text_reply, tool_reply
-from fake_openai_server import FakeOpenAI, Text
+from fake_openai_server import FakeOpenAI, Text, ToolCall
 from second_agent import second_agent  # noqa: F401
 from synapse.control.observers import ObserverModel, SentimentOut
 from synapse.control.service import CappedModel
@@ -378,3 +378,16 @@ def test_the_gates_grade_the_subject_on_its_own_entry_not_the_judges(monkeypatch
 def test_local_judge_is_gpt_oss_on_its_own_entry():
     reg = Providers(load_config(env={"SYNAPSE_MODEL_PROFILE": "local"}), env={})
     assert reg.resolve("eval.judge").model == "gpt-oss:20b" and reg.resolve("voice").model == "llama3.1:8b"
+
+
+def test_local_judge_offers_its_one_tool_with_choice_auto_never_a_response_format():
+    """Ollama does not hold gpt-oss to a response_format schema (prose came back about 3 times in 10); offered as a tool it calls it."""
+    reg = Providers(load_config(env={"SYNAPSE_MODEL_PROFILE": "local"}), env={})
+    r = reg.resolve("eval.judge")
+    assert (r.entry_name, r.forced_tool_via) == ("ollama-t3-judge", "auto")
+    with FakeOpenAI([ToolCall("record_verdict", '{"verdict": "pass", "reason": "fine"}')]) as srv:
+        sdk = factory.BoundSDK(OpenAICompatSDK(replace(r, base_url=srv.base_url, retries=0, timeout_s=5.0)), r)
+        v = ask_judge(ClaudeClient(10_000, sdk=sdk), "c", "record_verdict", Verdict, "grade this")
+    body = srv.requests[0]
+    assert v.verdict == "pass" and "response_format" not in body and body["tool_choice"] == "auto"
+    assert [t["function"]["name"] for t in body["tools"]] == ["record_verdict"]

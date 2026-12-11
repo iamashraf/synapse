@@ -41,9 +41,9 @@ services:
       <<: *local-env
       STT_URL: http://model-relay:8711/v1
     volumes:
-      # same target as the base file's login mount, so this replaces it: an empty folder, no login
-      - type: tmpfs
-        target: /home/app/.config/anthropic
+      # same target as the base file's login mount, so this replaces it: an empty folder, no login. It must name a source:
+      # on a recreate compose hands a source-less entry (tmpfs) the old container's mount at that target, the host login
+      - no-ant-login:/home/app/.config/anthropic:ro
       - ./providers.local.toml:/app/deploy/providers.local.toml:ro
     depends_on:
       model-relay: {condition: service_healthy}
@@ -53,9 +53,9 @@ services:
     environment:
       <<: *local-env
     volumes:
-      # same target as the base file's read-only login mount, so this replaces it: an empty folder, no login
-      - type: tmpfs
-        target: /home/app/.config/anthropic
+      # same target as the base file's login mount, so this replaces it: an empty folder, no login. It must name a source:
+      # on a recreate compose hands a source-less entry (tmpfs) the old container's mount at that target, the host login
+      - no-ant-login:/home/app/.config/anthropic:ro
       - ./providers.local.toml:/app/deploy/providers.local.toml:ro
       - ../results/providers:/app/results/providers:ro
     depends_on:
@@ -72,3 +72,6 @@ services:
       - ../results/providers:/app/results/providers:ro
     depends_on:
       model-relay: {condition: service_healthy}
+
+volumes:
+  no-ant-login: {}  # never written (mounted read-only): the empty login folder of the model services

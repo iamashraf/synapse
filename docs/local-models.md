@@ -50,7 +50,8 @@ The local file sets `[policy] profile = "local"`. Every load of it then refuses 
 | summariser, memory.extract | `ollama-t1` | `qwen3:1.7b` | `reasoning_effort = "none"` |
 | voice (all agents), simcaller | `ollama-t2` | `llama3.1:8b` | default entry, no thinking |
 | observer, supervisor | `ollama-t2` | `llama3.1:8b` | escalation wired, off in the file |
-| eval.judge, optimiser | `ollama-t3` | `gpt-oss:20b` | batch only, `reasoning_effort = "low"` |
+| eval.judge | `ollama-t3-judge` | `gpt-oss:20b` | batch only, forced tool sent as one tool with choice `auto` |
+| optimiser | `ollama-t3` | `gpt-oss:20b` | batch only, `reasoning_effort = "low"` |
 | builder | `ollama-t3` | `gpt-oss:20b` | refused for now (see below) |
 | (unbound) | `ollama-t1-plus` | `qwen3:4b` | next step for T1 work |
 
@@ -110,7 +111,7 @@ Known gaps:
 ## How to verify
 
 1. `SYNAPSE_MODEL_PROFILE=local .venv/bin/python -m synapse.providers status`: every role shows an `ollama-*` entry and "data leaves machine: no".
-2. Probe each entry once: `SYNAPSE_MODEL_PROFILE=local .venv/bin/python -m synapse.providers probe ollama-t2` (and `ollama-t1`, `ollama-t3`). One model at a time; unload after.
+2. Probe each entry once: `SYNAPSE_MODEL_PROFILE=local .venv/bin/python -m synapse.providers probe ollama-t2` (and `ollama-t1`, `ollama-t3`, `ollama-t3-judge`). One model at a time; unload after.
 3. `command podman inspect synapse-agent-1 --format '{{json .NetworkSettings.Networks}}'` lists `offline` only.
 4. In Langfuse, the call's generations name only `qwen3:*`, `llama3.1:*` or `gpt-oss:*`, with `synapse.provider = ollama-*` and cost 0.
 5. `command podman logs synapse-model-relay-1` shows `egress` lines with target `host.containers.internal:11434` or `:8711` only, and their byte counts.

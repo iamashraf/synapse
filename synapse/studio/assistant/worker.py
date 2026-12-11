@@ -28,6 +28,7 @@ CAP_MESSAGE = "I have reached my limit for this chat. You can keep editing by ha
 DOWN_MESSAGE = "The assistant is unavailable right now. Nothing was changed."
 NO_DRAFT_MESSAGE = "I could not draft this yet. Tell me what you want changed, or edit it by hand."
 NO_KEY_MESSAGE = "The assistant is not set up: ask an admin to configure the assistant key. Nothing was changed."
+ENDED_MESSAGE = "This chat has ended ({status}). Start a new chat to go on."
 
 
 def model_allowed(kind: str | None, model: str | None) -> bool:
@@ -231,8 +232,8 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
                                                       "content": render_tool_result("catalogue.read", pre.data)}]})
     while True:
         s = port.session(sid)
-        if s.status != "open":
-            return TurnResult("ended", calls, tokens)
+        if s.status != "open":  # ended during this turn (a third refused call, or closed): the turn still answers
+            return stop("ended", ENDED_MESSAGE.format(status=s.status), s.status)
         day = port.daily_tokens(s.user)
         if (s.tokens >= limits.session_tokens or day >= limits.daily_tokens_per_admin or calls >= limits.turn_tool_calls
                 or clock() - start >= limits.wall_s):
@@ -253,8 +254,9 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             if nudged:
                 return stop("said", NO_DRAFT_MESSAGE, "propose_first")
             nudged = True
-        elif reply.tool == "say":
-            return TurnResult("said" if res.ok else "ended", calls, tokens)
+        elif reply.tool == "say" and res.ok:
+            return TurnResult("said", calls, tokens)
+        # a refused say goes back to the model as any refused call does: it is counted, and the caps end the turn with a reply
         calls += 1
         staged = bool(res.ok and res.data and res.data.get("status") == "staged")
         port.add_message(sid, "tool", {"tool": reply.tool[:40], "ok": res.ok, "code": res.code, "staged": staged})

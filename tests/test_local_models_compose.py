@@ -42,8 +42,9 @@ def test_overlay_takes_every_model_service_off_egress_and_mounts_the_local_file(
         env = o[name]["environment"]
         assert env["SYNAPSE_MODEL_PROFILE"] == "local" and env["SYNAPSE_MODEL_RELAY"] == "model-relay", name
         assert "./providers.local.toml:/app/deploy/providers.local.toml:ro" in o[name]["volumes"], name
-        assert ".config/anthropic:" not in str(o[name]["volumes"]), name
-    assert {"type": "tmpfs", "target": LOGIN} in o["agent"]["volumes"]
+        assert not any(str(v).split(":")[0].endswith(".config/anthropic") for v in o[name]["volumes"]), name  # no host login
+    for name in ("agent", "observer"):  # a named source: compose would hand a source-less entry the old container's login
+        assert f"no-ant-login:{LOGIN}:ro" in o[name]["volumes"], name
     assert o["agent"]["environment"]["STT_URL"] == "http://model-relay:8711/v1"
     for name in ("observer", "studio-assistant"):  # both force a tool: their entry's probe record must be readable
         assert "../results/providers:/app/results/providers:ro" in o[name]["volumes"], name
@@ -68,14 +69,14 @@ def test_the_base_compose_is_unchanged_by_this_profile():
     assert "model-relay" not in text and "providers.local" not in text and "SYNAPSE_MODEL_PROFILE" not in text
 
 
-def compose_files(tmp_path, **env) -> list[str]:
+def compose_files(tmp_path, root: str = "/r", **env) -> list[str]:
     body = re.search(r"^compose\(\) \{.*?^\}", STACK.read_text(), re.S | re.M).group(0)
     fake = tmp_path / "podman"
     fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done\n')
     fake.chmod(0o755)
     e = {k: v for k, v in os.environ.items() if k not in ("STACK_MTLS", "STACK_DEMO", "SYNAPSE_MODEL_PROFILE", "STACK_OTEL",
                                                           "STUDIO_USE_ANT_LOGIN", "SYNAPSE_TEST_POSTURE")}
-    out = subprocess.run(["bash", "-c", f"ROOT=/r ENV_FILE=/r/.env\n{body}\ncompose up"], env={**e, **env,
+    out = subprocess.run(["bash", "-c", f"ROOT={root} ENV_FILE={root}/.env\n{body}\ncompose up"], env={**e, **env,
                          "PATH": f"{tmp_path}:{os.environ['PATH']}"}, capture_output=True, text=True, check=True).stdout.split()
     return [out[i + 1] for i, a in enumerate(out) if a == "-f"]
 
@@ -136,7 +137,7 @@ def test_merged_render_has_no_egress_and_no_login_on_any_model_service(tmp_path,
         assert targets["/app/deploy/providers.local.toml"]["read_only"] is True, name
         env = svcs[name]["environment"]
         assert ("SYNAPSE_MODEL_PROFILE=local" in env) if isinstance(env, list) else env["SYNAPSE_MODEL_PROFILE"] == "local", name
-    assert next(v for v in svcs["agent"]["volumes"] if v["target"] == LOGIN)["type"] == "tmpfs"
+    assert next(v for v in svcs["agent"]["volumes"] if v["target"] == LOGIN)["source"] == "no-ant-login"
     assert sorted(svcs["model-relay"]["networks"]) == ["egress", "offline"]
     assert "model-relay" in svcs["agent"]["depends_on"]
 
@@ -167,6 +168,34 @@ def test_merged_local_mtls_render_keeps_every_tls_hop_and_the_offline_network(tm
     assert observer["SYNAPSE_MODEL_PROFILE"] == "local"
     targets = {v["target"]: v for v in svcs["observer"]["volumes"]}
     assert targets["/run/synapse/tls/client"]["source"].endswith("live/observer-client") and targets["/run/synapse/tls/client"]["read_only"]
-    assert targets[LOGIN]["type"] == "tmpfs"
+    assert targets[LOGIN]["source"] == "no-ant-login" and targets[LOGIN]["read_only"]
     for name in ("agent", "observer"):
         assert list(svcs[name]["networks"]) == ["offline"], name
+
+
+@pytest.mark.skipif(COMPOSE_BIN is None, reason="docker-compose is not installed")
+def test_the_full_local_stack_render_mounts_no_ant_login_and_nothing_a_recreate_could_refill(tmp_path):
+    """Every file stack.sh layers for local + mTLS + demo + QUIC + MCP + console TLS, in its order, every profile on. No service
+    binds the host login, and none has a source-less entry (tmpfs, anonymous) at the login folder: on a recreate compose fills
+    such an entry with the replaced container's mount there, which is how the cloud login bind survived the switch to local."""
+    root = tmp_path / "r"
+    (root / ".venv" / "bin").mkdir(parents=True)
+    (root / ".venv" / "bin" / "python").write_text("#!/bin/sh\necho 00\n")  # wt_cert.py's pinned hash, for the QUIC branch
+    (root / ".venv" / "bin" / "python").chmod(0o755)
+    files = compose_files(tmp_path, root=str(root), SYNAPSE_MODEL_PROFILE="local", STACK_MTLS="1", STACK_DEMO="1",
+                          STACK_QUIC="1", STACK_MCP="1", STACK_CONSOLE_TLS="1")
+    assert "/deploy/compose.quic.yaml" in " ".join(files) and files[-1].endswith("compose.local-models-mtls.yaml")
+    args = [x for f in files for x in ("-f", str(DEPLOY / Path(f).name))]
+    env = {**os.environ, "LIVEKIT_API_KEY": "x", "LANGFUSE_PUBLIC_KEY": "x", "SECRETS_DIR": str(tmp_path), "G": str(tmp_path),
+           "COMPOSE_PROFILES": ""}
+    r = subprocess.run([COMPOSE_BIN, "-p", "synapse-render-test", *args, "--profile", "*", "config", "--no-interpolate",
+                        "--format", "json"], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-2000:]
+    svcs = json.loads(r.stdout)["services"]
+    for name, s in svcs.items():
+        for v in s.get("volumes", []):
+            assert ".config/anthropic" not in str(v.get("source", "")), (name, v)
+            if v["target"] == LOGIN:
+                assert v["type"] == "volume" and v["source"] == "no-ant-login" and v["read_only"], (name, v)
+        assert not any(t.split(":")[0] == LOGIN for t in s.get("tmpfs") or []), name
+    assert {"agent", "observer"} <= {n for n, s in svcs.items() if any(v["target"] == LOGIN for v in s.get("volumes", []))}

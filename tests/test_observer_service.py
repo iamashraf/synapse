@@ -406,3 +406,24 @@ def test_the_quality_judge_sees_a_public_value_as_given_and_a_personal_one_withh
     assert '"rate":"1.0850"' in seen[0] and "check_balance: withheld" in seen[0]
     asyncio.run(run_quality(Model(), job.agent_text, job.untrusted, 1.0))  # no declared-public list: masked as before
     assert '"rate":"[number withheld]"' in seen[1]
+
+
+def test_warm_calls_each_observer_entry_once_and_never_raises(caplog):
+    from synapse.control.__main__ import warm
+
+    class Sdk:
+        def __init__(self, entry, fail=False):
+            self.resolved, self.fail, self.calls = SimpleNamespace(entry_name=entry), fail, []
+            self.messages = self
+
+        async def create(self, **kw):
+            self.calls.append(kw)
+            if self.fail:
+                raise ConnectionError("down")
+
+    t2, t3 = Sdk("ollama-t2"), Sdk("ollama-t3", fail=True)
+    models = {"guard": SimpleNamespace(_sdk=t2), "sentiment": SimpleNamespace(_sdk=t2), "reviewer": SimpleNamespace(_sdk=t3),
+              "quality": None}
+    asyncio.run(warm(models))
+    assert [c["max_tokens"] for c in t2.calls] == [1] and len(t3.calls) == 1
+    assert "not warmed: entry=ollama-t3 ConnectionError" in caplog.text

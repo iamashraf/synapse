@@ -294,6 +294,15 @@ def test_off_list_tool_three_times_ends_session(env):
     m = Model([lambda n: ModelReply("approve", {}, 10)])
     r = env.turn(m)
     assert r.status == "ended" and env.status() == "ended_misuse" and len(m.inputs) == 3
+    assert env.says()[-1]["code"] == "ended_misuse"  # the turn still answers: never a silent end
+
+
+def test_a_refused_say_goes_back_to_the_model_and_the_turn_ends_with_a_reply_so_the_next_post_is_taken(env):
+    m = Model([ModelReply("say", {"text": "hi", "extra": 1}, 10), say("A block is one step of a flow.")])
+    r = env.turn(m)
+    assert r.status == "said" and env.says() == [{"say": "A block is one step of a flow."}]
+    assert json.loads(m.inputs[1][1][-1]["content"][0]["content"]) == {"error": "off_list"}
+    assert env.assistant.add_admin_message_unless_pending(env.session.id, {"text": "next", "attachments": []}) is not None
 
 
 def test_worker_claims_only_assistant_turn_jobs(env):

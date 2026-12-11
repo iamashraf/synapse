@@ -90,7 +90,13 @@ def sources(line: dict, secrets: Sequence[str] = ()) -> dict:
 def view(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
     """The staff transcript."""
     return [{"seq": l.get("seq"), "at": l["at"], "who": l["who"], "text": mask(l["text"], secrets), "truncated": bool(l.get("truncated")), "final": l.get("final", True),
-             **({"seg": l["seg"]} if l.get("seg") else {}), **sources(l, secrets)} for l in lines]
+             **({"seg": l["seg"]} if l.get("seg") else {}), **person_of(l), **sources(l, secrets)} for l in lines]
+
+
+def person_of(line: dict) -> dict:
+    """{"person": sign-in name} for a person line call-state named (transcript route), else {}. For staff only."""
+    name = (line.get("by") or {}).get("person") if line.get("who") == "person" else None
+    return {"person": name} if name else {}
 
 
 def groundings(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:

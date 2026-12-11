@@ -15,6 +15,8 @@ export interface Said {
   readonly who: Line['who'];
   readonly agent: string | null;
   readonly text: string | null;
+  /** A person line: the sign-in name of who said it. */
+  readonly person?: string | null;
 }
 export interface Finding {
   readonly watcher: Watcher;
@@ -230,12 +232,12 @@ export function buildStory(detail: CallDetail, explain: CallExplain, liveTurns?:
   for (const t of explain.turns.filter((x) => x.seq === null)) {
     for (const d of t.decisions) (d.turn == null ? rest : forLine(d.turn)).decisions.push(d);
   }
-  const answered = new Set(turns.flatMap((t) => [t.seq, ...(t.heard ?? [])]));
-  const unanswered = lines.flatMap((l) => (l.who === 'caller' && l.seq !== undefined && !answered.has(l.seq) && l.seq > (turns.at(-1)?.seq ?? -1) ? [l.seq] : []));
+  const answered = new Set(turns.flatMap((t) => [t.seq, ...(t.heard ?? []), ...(t.people ?? []).map((p) => p.seq)]));
+  const unanswered = lines.flatMap((l) => ((l.who === 'caller' || l.who === 'person') && l.seq !== undefined && !answered.has(l.seq) && l.seq > (turns.at(-1)?.seq ?? -1) ? [l.seq] : []));
   const said = (seq: number, fallback: Said['who'], agent: string | null): Said => {
     const l = text.get(seq);
     const who = l?.who ?? fallback;
-    return { who, agent: who === 'agent' ? agent : null, text: l?.text ?? null };
+    return { who, agent: who === 'agent' ? agent : null, text: l?.text ?? null, person: who === 'person' ? (l?.person ?? null) : null };
   };
 
   const findingsOf = (s: Slot): Finding[] => {
@@ -273,7 +275,7 @@ export function buildStory(detail: CallDetail, explain: CallExplain, liveTurns?:
     const who = agent ?? m.unknownAgent;
     const findings = findingsOf(s);
     const acts = actsOf(s);
-    const heard = [...(turn.heard ?? [])];
+    const heard = [...(turn.heard ?? []), ...(turn.people ?? []).map((p) => p.seq)];
     if (!ended && s === rest) heard.push(...unanswered);
     const handoff = [...turn.decisions, ...s.decisions].find((d) => d.action === 'handoff' && d.outcome === 'allowed');
     const mood = [...findings].reverse().find((f) => f.watcher === 'sentiment' && f.history.length > 0 && f.ran)?.value.toLowerCase() ?? null;

@@ -86,7 +86,7 @@ from .store import DB_ERRORS, END_REASONS, WORKER_END_REASONS, StaleCall, Store
 from synapse.escalation.store import default_queue
 
 CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
-from .transcript import add_line, mask, sources as transcript_sources, tool_results
+from .transcript import add_line, mask, person_of, sources as transcript_sources, tool_results
 from .transcript_routes import Window
 from . import chat_routes, feed, flow_admin, hitl, intervention_routes, observer_routes, review_routes, review_rules, signals, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
@@ -943,7 +943,7 @@ def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
     last = (before.get("transcript") or [{"seq": -1}])[-1]["seq"]
     out += [("call.transcript", {"who": l["who"], "text": l["text"], "seq": l["seq"], "final": l.get("final", True), **_chan(l),
                                  **({"seg": l["seg"]} if l.get("seg") else {}), **({"truncated": True} if l.get("truncated") else {}),
-                                 **({"tools": t} if (t := tool_results(l)) else {}), **transcript_sources(l)})
+                                 **({"tools": t} if (t := tool_results(l)) else {}), **transcript_sources(l), **person_of(l)})
             for l in work.get("transcript") or [] if l["seq"] > last]
     was = {l["seq"]: bool(l.get("truncated")) for l in before.get("transcript") or []}
     out += [("call.transcript_cut", {"who": l["who"], "seq": l["seq"]}) for l in work.get("transcript") or []

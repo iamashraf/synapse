@@ -1380,3 +1380,27 @@ def test_every_staff_row_reaches_explain_with_the_session_person(w):
     items = read_call_explain(w.audit_path, CALL)["items"]
     assert [(i["action"], i["by"]) for i in items if i["action"].startswith("staff.")] == [
         ("staff.escalation_accept", "ann"), ("staff.escalation_hand_back", "ann"), ("staff.escalation_decline", "bob")]
+
+
+def test_a_persons_spoken_line_is_stored_masked_and_named_by_who_holds_the_call(w):
+    call = _real_call(w)
+    cid = call["call_id"]
+    wh = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
+    assert w.c.post(f"/calls/{cid}/caller_joined", json={"sid": SID}, headers=wh).status_code == 200
+    wh["X-Caller-Sid"] = SID
+    line = {"who": "person", "text": "your card ending 4821 is safe", "seq": 0, "channel": "voice"}
+    r = w.c.post(f"/calls/{cid}/transcript", json=line, headers=wh)
+    assert (r.status_code, r.json()["detail"]) == (409, "no person has the call")
+    w.ready()
+    eng = w.app.state.escalation
+    eng.trigger(cid, "front_door", "caller_request", "asked_for_person")
+    eng.tick()
+    eid = eng.store.open_escalation_of(cid).eid
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    eng.track_seen(cid)
+    r = w.c.post(f"/calls/{cid}/transcript", json=line, headers=wh)
+    assert r.status_code == 204, r.text
+    stored = w.app.state.calls[cid]["transcript"][-1]
+    assert stored["who"] == "person" and stored["by"] == {"person": "ann"} and "4821" not in stored["text"]
+    shown = w.c.get(f"/staff/calls/{cid}", headers=w.h()).json()["transcript"][-1]
+    assert shown["who"] == "person" and shown["person"] == "ann" and "4821" not in shown["text"]

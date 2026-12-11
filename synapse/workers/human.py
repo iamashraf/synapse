@@ -5,6 +5,7 @@ from typing import Literal
 
 from livekit import rtc
 from livekit.agents import RunContext, StopResponse, function_tool
+from livekit.agents import stt as stt_lib
 
 from synapse.errlog import task_failed
 from synapse.livekit_grants import AGENT_PREFIX
@@ -90,6 +91,28 @@ async def relay_staff_media(client, identity: str, event: str, tries: int = 4, p
                 log.warning("staff media relay (%s) not accepted: %s", event, type(e).__name__)
                 return
             await asyncio.sleep(pause)
+
+async def hear_person(track, stt, vad, post, stream_of=rtc.AudioStream) -> None:
+    """A person's own voice on the call as transcript lines: their audio track through the call's speech-to-text config
+    and the prewarmed VAD, finals only (no partials). `post(text)` queues each one; the words never reach the model."""
+    heard = stt_lib.StreamAdapter(stt=stt, vad=vad).stream()
+    audio = stream_of(track)
+
+    async def feed() -> None:
+        async for ev in audio:
+            heard.push_frame(ev.frame)
+        heard.end_input()
+    feeder = asyncio.create_task(feed())
+    feeder.add_done_callback(task_failed("person audio feed"))
+    try:
+        async for ev in heard:
+            if ev.type == stt_lib.SpeechEventType.FINAL_TRANSCRIPT and ev.alternatives and (text := ev.alternatives[0].text.strip()):
+                post(text)
+    finally:
+        feeder.cancel()
+        await audio.aclose()
+        await heard.aclose()
+
 
 DESCRIPTION = ("Call this when the caller asks to speak to a person, a human, an agent, a manager or the team, or when you "
                "cannot help them. It queues them for a member of staff. Do not promise anything yourself; the system "

@@ -2186,6 +2186,13 @@
             "title": "Observed",
             "type": "array"
           },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PersonLine"
+            },
+            "title": "People",
+            "type": "array"
+          },
           "prompt": {
             "anyOf": [
               {
@@ -4269,6 +4276,36 @@
         "title": "Performance",
         "type": "object"
       },
+      "PersonLine": {
+        "properties": {
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "by_kind": {
+            "const": "person",
+            "default": "person",
+            "title": "By Kind",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq"
+        ],
+        "title": "PersonLine",
+        "type": "object"
+      },
       "Pinned": {
         "additionalProperties": false,
         "properties": {
@@ -6020,6 +6057,17 @@
           "flag": {
             "title": "Flag",
             "type": "null"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
           },
           "seg": {
             "anyOf": [

@@ -14,6 +14,14 @@ describe('Transcript: unknown speaker', () => {
   });
 });
 
+describe('Transcript: a person line', () => {
+  it('is labelled with the name of who said it, else the generic label', () => {
+    render(<Transcript turns={[{ at: null, who: 'person', text: 'Hi, this is Ann', person: 'ann' }, { at: null, who: 'person', text: 'still here' }]} />);
+    const turns = screen.getAllByTestId(transcriptTestIds.turn);
+    expect(turns.map((t) => t.querySelector('b')?.textContent)).toEqual(['ann', 'person']);
+  });
+});
+
 describe('Transcript: interrupted line', () => {
   it('says where it stopped, visibly, and never anything about an unspoken rest', () => {
     render(<Transcript turns={[{ at: null, who: 'agent', text: 'I can explain', truncated: true }, { at: null, who: 'caller', text: 'well…' }]} />);

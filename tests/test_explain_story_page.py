@@ -99,3 +99,14 @@ def test_a_long_call_keeps_its_newest_signals_and_interventions_oldest_first():
     out = assembled({"items": [], "observers": {"signals": signals, "interventions": ivs}})
     assert [s["seq"] for s in out["signals"]] == list(range(50, SIGNAL_MAX + 50))
     assert [i["turn"] for i in out["interventions"]] == list(range(5, INTERVENTION_MAX + 5))
+
+
+def test_a_persons_lines_sit_in_the_turn_they_came_before_named_and_one_after_the_last_reply_keeps_a_turn():
+    call = {"state": "live", "transcript": [
+        {"seq": 2, "who": "agent", "text": "Hello.", "at": "2026-12-08T10:00:05Z"},
+        {"seq": 3, "who": "person", "text": "Hi, this is Ann.", "at": "2026-12-08T10:00:06Z", "person": "ann"},
+        {"seq": 4, "who": "agent", "text": "Back with you.", "at": "2026-12-08T10:00:09Z"},
+        {"seq": 5, "who": "person", "text": "One more thing.", "at": "2026-12-08T10:00:10Z", "person": "ann"}]}
+    out = assemble("c" * 32, {"call": call, "decisions": {"items": []}, "worker": {"state": "ok", "items": [], "engine": None}, "cost": None})
+    assert [(t["seq"], t["people"], t["heard"]) for t in out["turns"]] == [
+        (2, [], []), (4, [{"seq": 3, "by": "ann", "by_kind": "person"}], []), (None, [{"seq": 5, "by": "ann", "by_kind": "person"}], [])]

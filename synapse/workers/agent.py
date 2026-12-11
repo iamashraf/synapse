@@ -41,7 +41,7 @@ from synapse.workers.faults import (DependencyHealth, default_probes, install_fa
 from synapse.workers.flow_engine import engine_name, make_engine
 from synapse.workers.flow_steps import Holding, StepRealiser
 from synapse.livekit_grants import AGENT_PREFIX
-from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_without_session, fault_again, person_may_come,
+from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_without_session, fault_again, hear_person, person_may_come,
                                    relay_staff_media, release_faults, staff_audio_identity, start_fault_handoff)
 from synapse.workers.knowledge import KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
@@ -209,9 +209,16 @@ def stt_model() -> str:
     return model
 
 
+def speech_to_text():
+    """The call's local speech-to-text (STT_URL). The session and a person's voice each get their own instance, so the
+    person's speech never counts in the caller's turn metrics."""
+    from livekit.plugins import openai
+    return openai.STT(base_url=os.environ["STT_URL"], api_key="local", model=stt_model(),
+                      client=openai_client(os.environ["STT_URL"], server_name=os.environ.get("STT_SERVER_NAME") or None))
+
+
 def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     from livekit.agents import tts as tts_lib
-    from livekit.plugins import openai
 
     @functools.cache
     def speech(speed: float):
@@ -227,8 +234,7 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     model = make_livekit_llm("voice", pinned=pinned_by(deps))
     return AgentSession(
         vad=vad,
-        stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", model=stt_model(),
-                       client=openai_client(os.environ["STT_URL"], server_name=os.environ.get("STT_SERVER_NAME") or None)),
+        stt=speech_to_text(),
         llm=model if getattr(deps, "engine", None) is None else deps.engine.llm(model),  # with a flow: only the step's tools
         tts=speech(fixed_audio.SPEED),
         turn_handling=turn_handling(),
@@ -723,14 +729,39 @@ async def entrypoint(ctx: JobContext):
                 relay(who, "track_published")
         ctx.room.on("participant_connected", staff_audio)
         ctx.room.on("track_published", lambda pub, p: staff_audio(p))
+        hearing: dict[str, asyncio.Task] = {}  # staff identity -> the task transcribing their voice
+
+        def person_said(text: str) -> None:
+            try:
+                transcript.put_nowait(QueuedLine("person", text[:TRANSCRIPT_CHARS], "voice"))
+            except asyncio.QueueFull:
+                log.warning("call %s: person line dropped, the queue is full", call_id)
+
+        def hear(track, _pub, p) -> None:
+            if p.identity.startswith(AGENT_PREFIX) and track.kind == rtc.TrackKind.KIND_AUDIO and p.identity not in hearing:
+                task = hearing[p.identity] = asyncio.create_task(hear_person(track, speech_to_text(), ctx.proc.userdata["vad"], person_said))
+                background.add(task)
+                task.add_done_callback(background.discard)
+                task.add_done_callback(lambda _t, who=p.identity: hearing.pop(who, None))
+                task.add_done_callback(task_failed("person transcript"))
+
+        def unhear(identity: str) -> None:
+            if (task := hearing.pop(identity, None)) is not None:
+                task.cancel()
+        ctx.room.on("track_subscribed", hear)
+        ctx.room.on("track_unsubscribed", lambda _t, _pub, p: unhear(p.identity))
         def staff_left(p):
             if p.identity.startswith(AGENT_PREFIX):
+                unhear(p.identity)
                 staff.left(p.identity)
                 relay(p.identity, "participant_left")
                 relieve()
         ctx.room.on("participant_disconnected", staff_left)
         for p in list(ctx.room.remote_participants.values()):
             staff_audio(p)
+            for pub in list(p.track_publications.values()):
+                if pub.track is not None:
+                    hear(pub.track, pub, p)
 
     reading = False
 

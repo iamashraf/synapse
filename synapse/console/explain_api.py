@@ -203,6 +203,12 @@ class QualityCheck(BaseModel):
     tools: list[ToolResult] = Field(default_factory=list, max_length=8)
 
 
+class PersonLine(BaseModel):
+    seq: int
+    by: Name = None  # the sign-in name call-state stamped on the line
+    by_kind: Literal["person"] = "person"
+
+
 class ExplainTurn(BaseModel):
     seq: int | None
     at: Stamp = None
@@ -216,6 +222,7 @@ class ExplainTurn(BaseModel):
     timing: TurnTiming | None
     observed: list[Observed] = Field(default_factory=list)
     heard: list[int] = Field(default_factory=list)  # the caller lines this reply answered, by seq; the transcript has the words
+    people: list["PersonLine"] = Field(default_factory=list)  # what a person said on the call before this reply (or after the last), by seq; the transcript has the words
     cut: bool = False  # written, but the caller cut it off before it was all played
     quality: QualityCheck | None = None
 
@@ -536,12 +543,15 @@ def assemble(call_id: str, src: dict) -> dict:
     said = {a.get("seq"): a for a in call.get("actors") or []}  # what call-state stamped on each line: it wins over the rows
     grants = (found or {}).get("grants") or {}
     heard: list[list[int]] = [[] for _ in range(len(answers) + 1)]
+    people: list[list[dict]] = [[] for _ in range(len(answers) + 1)]
     for t in call.get("transcript") or []:
         if t.get("who") == "caller" and t.get("final", True) is not False and type(t.get("seq")) is int:
             heard[next((i for i, s in enumerate(seqs) if t["seq"] < s), len(seqs))].append(t["seq"])
+        elif t.get("who") == "person" and t.get("final", True) is not False and type(t.get("seq")) is int:
+            people[next((i for i, s in enumerate(seqs) if t["seq"] < s), len(seqs))].append({"seq": t["seq"], "by": t.get("person")})
     for i, group in enumerate(by_turn):
         seq = answers[i]["seq"] if i < len(answers) else None
-        if seq is None and not group and not steps[i] and not done[i] and not per_turn[i]:
+        if seq is None and not group and not steps[i] and not done[i] and not per_turn[i] and not people[i]:
             continue
         for r in group:
             pin = _pin(r) if (r["action"], r.get("outcome")) == ("joined", "allowed") else _pin(r) or pin
@@ -559,7 +569,7 @@ def assemble(call_id: str, src: dict) -> dict:
                       "decisions": [_decision(r, grants) for r in group], "worker": done[i], "line": lines.line_id(answers[i].get("text")) if seq is not None else None,
                       "grounding": grounding.get(seq) if seq is not None else None,
                       "timing": timings.get(seq) if seq is not None else None, "observed": per_turn[i],
-                      "heard": heard[i], "cut": seq is not None and bool(answers[i].get("truncated")),
+                      "heard": heard[i], "people": people[i], "cut": seq is not None and bool(answers[i].get("truncated")),
                       "quality": checks.get(seq) if seq is not None else None})
     told = (found or {}).get("observers") or {}
     state = "unavailable" if found is None else "truncated" if found.get("truncated") is True else "ok"

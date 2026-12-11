@@ -195,6 +195,9 @@ def router(ctx: Ctx) -> APIRouter:
                     ctx.take_directive(call_id, body.directive)  # taken, so the worker does not retry it; the 409 is final for it
                     ctx.audit(call, "person_line", "refused", "person turn not current")
                     raise HTTPException(409, "person turn not current")
+            person = ctx.call_owner(call_id) if body.who == "person" and ctx.call_owner is not None else None  # who holds the call now, never the worker's word
+            if body.who == "person" and person is None:
+                raise HTTPException(409, "no person has the call")
             at = iso_z(ctx.wall())
             if body.cue and body.who == "agent":
                 cue_state.step(call_id, "pin")  # opens or renews the window; a flag, never text from the worker
@@ -205,6 +208,8 @@ def router(ctx: Ctx) -> APIRouter:
                             seg=body.seg, truncated=body.truncated)
             if line and body.who == "agent" and (by := actor_of(call)):
                 line["by"] = by
+            if line and person:
+                line["by"] = {"person": person}
             if (line or body.seg) and ctx.store is not None:  # the same transaction: no moment shows the final and its partial together
                 ctx.store.drop_partials(call_id, body.who, body.seg)
             if line and (chan := "chat" if call.get("channel") == "chat" else body.channel if call.get("channel") == "chat+voice" else None):

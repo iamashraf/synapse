@@ -16,6 +16,8 @@ export interface Turn {
   readonly text: string | null;
   /** The caller cut this line off. */
   readonly truncated?: boolean | undefined;
+  /** A person line: the sign-in name of who said it. */
+  readonly person?: string | null | undefined;
   /** The documents an AI line cited. Staff screens only: the customer page never gets them. */
   readonly sources?: readonly { readonly document: string | null; readonly headingPath: string | null; readonly effectiveDate?: string | null | undefined }[] | null | undefined;
 }
@@ -110,7 +112,7 @@ export function Transcript({ turns, partials = [], callerSpeaking = false, stale
                 <li key={`${turn.at ?? ''}-${String(index)}`} data-testid={transcriptTestIds.turn} data-who={who} className={cx('transcript-turn', who === 'agent' || who === 'person' ? 'ai' : who !== 'caller' && 'system')}>
                   <header>
                     <Icon name={turnIcon[who]} size="sm" />
-                    <b>{m.who[who]}</b>
+                    <b>{who === 'person' && turn.person ? turn.person : m.who[who]}</b>
                     {turn.at !== null && timeMs(turn.at) !== null && <time className="xs muted mono" dateTime={turn.at}>{clock(turn.at)}</time>}
                     <span className="xs muted">{turnSource[who]}</span>
                   </header>

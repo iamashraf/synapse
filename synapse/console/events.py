@@ -300,7 +300,7 @@ class EventHub:
                 payload = self.m.TranscriptEvent.model_validate({
                     "id": id, "at": at, "who": d["who"], "text": d["text"], "channel": d.get("channel"),
                     "seq": seq if type(seq) is int and 0 <= seq <= self.m.SEQ_MAX else None, "final": final if type(final) is bool else None,
-                    "seg": d.get("seg"), "truncated": d.get("truncated"), "sources": d.get("sources")},
+                    "seg": d.get("seg"), "truncated": d.get("truncated"), "sources": d.get("sources"), "person": d.get("person")},
                     context={"call_id": id})
             elif kind == "call.transcript_cut":
                 payload = self.m.TranscriptCutEvent.model_validate({"id": id, "at": at, "who": d["who"], "seq": d["seq"]}, context={"call_id": id})

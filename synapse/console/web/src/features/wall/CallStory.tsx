@@ -163,7 +163,7 @@ function StepColumns({ step, onOpen }: { readonly step: Step; readonly onOpen: (
         {step.said.length === 0 && <p className="muted">{step.kind === 'ended' ? step.sentence : d.nothingSaid}</p>}
         {step.said.map((line, i) => (
           <div key={i} className={cx('story-say', line.who === 'caller' ? 'caller' : 'agent')}>
-            <small><Icon name={line.who === 'caller' ? 'user' : line.who === 'person' ? 'headset' : 'bot'} size="sm" />{line.who === 'agent' ? (line.agent === null ? m.unknownAgent : m.band(line.agent)) : d.speakers[line.who ?? 'other']}</small>
+            <small><Icon name={line.who === 'caller' ? 'user' : line.who === 'person' ? 'headset' : 'bot'} size="sm" />{line.who === 'agent' ? (line.agent === null ? m.unknownAgent : m.band(line.agent)) : line.who === 'person' && line.person ? line.person : d.speakers[line.who ?? 'other']}</small>
             {line.text === null ? <span className="muted">{d.noText}</span> : <UntrustedText text={line.text} />}
           </div>
         ))}

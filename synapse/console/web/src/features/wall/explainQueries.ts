@@ -85,6 +85,7 @@ const turn = object({
   timing: nullable(turnTiming),
   observed: optional(arrayOf(observed)),
   heard: optional(arrayOf(num)), // the caller lines this reply answered, by seq
+  people: optional(arrayOf(object({ seq: num }))), // what a person said before this reply, by seq; the transcript has the words and the name
   cut: optional(bool),
   // the quality observer's newest verdict, its reason and the tool results it judged against (a non-public one reads "withheld")
   quality: optional(nullable(object({ value: literal('ok', 'weak', 'unverifiable'), reason: str, tools: arrayOf(object({ name: str, result: str })) }))),

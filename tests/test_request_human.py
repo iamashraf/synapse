@@ -85,3 +85,39 @@ def test_not_in_one_turn_with_transfer():
     with pytest.raises(StopResponse):
         run(ctx)
     assert ctx.session.current_agent._claim_turn("transfer") is False
+
+
+def test_a_persons_voice_becomes_final_lines_only_and_every_stream_closes(monkeypatch):
+    from livekit.agents import stt as stt_lib
+    from synapse.workers import human
+    pushed, closed = [], []
+
+    class Heard:
+        def __init__(self):
+            self.events = [stt_lib.SpeechEvent(stt_lib.SpeechEventType.START_OF_SPEECH),
+                           stt_lib.SpeechEvent(stt_lib.SpeechEventType.INTERIM_TRANSCRIPT, alternatives=[stt_lib.SpeechData("en", "half")]),
+                           stt_lib.SpeechEvent(stt_lib.SpeechEventType.FINAL_TRANSCRIPT, alternatives=[stt_lib.SpeechData("en", " hello, I can help ")]),
+                           stt_lib.SpeechEvent(stt_lib.SpeechEventType.FINAL_TRANSCRIPT, alternatives=[stt_lib.SpeechData("en", "  ")])]
+        def push_frame(self, f): pushed.append(f)
+        def end_input(self): pass
+        def __aiter__(self): return self
+        async def __anext__(self):
+            await asyncio.sleep(0)
+            if not self.events:
+                raise StopAsyncIteration
+            return self.events.pop(0)
+        async def aclose(self): closed.append("stt")
+
+    class Audio:
+        def __init__(self, track): self.frames = [SimpleNamespace(frame="f1")]
+        def __aiter__(self): return self
+        async def __anext__(self):
+            if not self.frames:
+                raise StopAsyncIteration
+            return self.frames.pop(0)
+        async def aclose(self): closed.append("audio")
+
+    monkeypatch.setattr(human.stt_lib, "StreamAdapter", lambda stt, vad: SimpleNamespace(stream=Heard))
+    said = []
+    asyncio.run(human.hear_person("track", "stt", "vad", said.append, stream_of=Audio))
+    assert said == ["hello, I can help"] and pushed == ["f1"] and sorted(closed) == ["audio", "stt"]

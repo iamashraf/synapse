@@ -17,6 +17,7 @@ export interface LiveTurn {
   readonly seg?: string | undefined;
   readonly truncated?: boolean | undefined;
   readonly sources?: ReturnType<typeof citedSources>;
+  readonly person?: string | null | undefined;
 }
 /** A line still being spoken, already masked by the server. `updatedAt` is epoch ms, for the 10 s orphan rule. */
 export interface LivePartial { readonly who: Who; readonly seg: string; readonly rev: number; readonly text: string; readonly held: boolean; readonly updatedAt: number }
@@ -30,7 +31,7 @@ export interface CallLiveState {
   readonly speaking: Readonly<Partial<Record<Who, boolean | undefined>>>;
 }
 
-const turn = object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, seg: optional(str), truncated: optional(bool), final: optional(bool), sources: citedSources });
+const turn = object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, seg: optional(str), truncated: optional(bool), final: optional(bool), sources: citedSources, person: optional(nullable(str)) });
 const partial = object({ who, seg: str, rev: num, text: str, held: bool });
 
 type Frame =

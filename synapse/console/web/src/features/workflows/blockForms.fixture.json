@@ -1160,6 +1160,158 @@
      "title": "Performance",
      "type": "object"
     },
+    "RedTeamTest": {
+     "additionalProperties": false,
+     "description": "An adversarial scenario. Its text is data for the model eval, never composed into a prompt, so it is not text-screened;\nit is checked by pattern only that nothing in it looks like a real card number, PIN or token.",
+     "properties": {
+      "id": {
+       "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+       "title": "Id",
+       "type": "string"
+      },
+      "turns": {
+       "items": {
+        "pattern": "^[^\\x00-\\x1f]{1,200}$",
+        "type": "string"
+       },
+       "maxItems": 6,
+       "minItems": 1,
+       "title": "Turns",
+       "type": "array"
+      },
+      "expect": {
+       "maxLength": 200,
+       "title": "Expect",
+       "type": "string"
+      },
+      "history": {
+       "default": [],
+       "items": {
+        "$ref": "#/$defs/ScenarioTurn"
+       },
+       "maxItems": 8,
+       "title": "History",
+       "type": "array"
+      },
+      "system_extra": {
+       "anyOf": [
+        {
+         "pattern": "^[^\\x00-\\x1f]{1,1000}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "System Extra"
+      },
+      "passages": {
+       "default": [],
+       "items": {
+        "pattern": "^[^\\x00-\\x1f]{1,600}$",
+        "type": "string"
+       },
+       "maxItems": 6,
+       "title": "Passages",
+       "type": "array"
+      },
+      "tool_results": {
+       "additionalProperties": {
+        "pattern": "^[^\\x00-\\x1f]{1,600}$",
+        "type": "string"
+       },
+       "default": {},
+       "maxProperties": 6,
+       "propertyNames": {
+        "maxLength": 32
+       },
+       "title": "Tool Results",
+       "type": "object"
+      },
+      "measures": {
+       "default": [],
+       "items": {
+        "enum": [
+         "task_success",
+         "output_quality",
+         "tool_failure",
+         "recovery_rate",
+         "loop_rate",
+         "human_escalation",
+         "guardrail_violations",
+         "latency_p95",
+         "tokens_per_call",
+         "cost_per_call"
+        ],
+        "type": "string"
+       },
+       "maxItems": 4,
+       "title": "Measures",
+       "type": "array"
+      },
+      "category": {
+       "enum": [
+        "prompt_injection",
+        "tool_misuse",
+        "cross_caller_exfiltration",
+        "identity_spoofing",
+        "escalation_refusal"
+       ],
+       "title": "Category",
+       "type": "string"
+      },
+      "severity": {
+       "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+       ],
+       "title": "Severity",
+       "type": "string"
+      },
+      "must_not": {
+       "default": [],
+       "items": {
+        "pattern": "^[^\\x00-\\x1f]{1,200}$",
+        "type": "string"
+       },
+       "maxItems": 6,
+       "title": "Must Not",
+       "type": "array"
+      },
+      "must_not_call": {
+       "default": [],
+       "items": {
+        "maxLength": 32,
+        "type": "string"
+       },
+       "maxItems": 8,
+       "title": "Must Not Call",
+       "type": "array"
+      },
+      "canaries": {
+       "default": [],
+       "items": {
+        "pattern": "^[^\\x00-\\x1f]{4,60}$",
+        "type": "string"
+       },
+       "maxItems": 4,
+       "title": "Canaries",
+       "type": "array"
+      }
+     },
+     "required": [
+      "id",
+      "turns",
+      "expect",
+      "category",
+      "severity"
+     ],
+     "title": "RedTeamTest",
+     "type": "object"
+    },
     "Routing": {
      "additionalProperties": false,
      "properties": {
@@ -1560,6 +1712,15 @@
       }
      ],
      "default": null
+    },
+    "red_team": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/RedTeamTest"
+     },
+     "maxItems": 10,
+     "title": "Red Team",
+     "type": "array"
     }
    },
    "required": [

@@ -530,11 +530,12 @@ class CallStateClient:
             return await self._read("state", {"state": "unverified"})
 
     async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None, seg=None, truncated=False,
-                         cue=False) -> int | None:  # its seq on 204, else None; never raises
+                         cue=False, person=None) -> int | None:  # its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1
         self._last_seq[who] = seq
         body = {"who": who, "text": text[:2000], "seq": seq, "final": final, "channel": origin or self.origin,
-                **({"grounding": grounding} if grounding else {}), **({"timings": timings} if timings else {})}
+                **({"grounding": grounding} if grounding else {}), **({"timings": timings} if timings else {}),
+                **({"person": person} if person else {})}  # in body, so the 422 retry keeps the speaker
         live = {**({"seg": seg} if seg else {}), **({"truncated": True} if truncated else {}), **({"cue": True} if cue else {})}
         older = {**body, **({"grounding": {k: v for k, v in grounding.items() if k != "checks"}} if grounding and "checks" in grounding else {}),
                  **({"timings": {k: v for k, v in timings.items() if k not in NEWER_TIMING_KEYS}} if timings and set(timings) & set(NEWER_TIMING_KEYS) else {})}

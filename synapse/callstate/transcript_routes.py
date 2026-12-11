@@ -104,6 +104,7 @@ class LineBody(BaseModel):
     timings: Timings | None = None  # an agent line's turn timings
     seg: str | None = Field(None, pattern=SEG)  # the live segment this final ends: its partial row goes in the same step
     truncated: bool = False  # the caller cut the line off: its text is what was played
+    person: str | None = Field(None, pattern=r"^[A-Za-z0-9_.-]{1,64}$")  # a spoken person line: the staff user whose track it came from
     cue: bool = False  # an agent line cut before it named the secret it asks for: the cue window opens as if it had
 
 
@@ -195,9 +196,16 @@ def router(ctx: Ctx) -> APIRouter:
                     ctx.take_directive(call_id, body.directive)  # taken, so the worker does not retry it; the 409 is final for it
                     ctx.audit(call, "person_line", "refused", "person turn not current")
                     raise HTTPException(409, "person turn not current")
-            person = ctx.call_owner(call_id) if body.who == "person" and ctx.call_owner is not None else None  # who holds the call now, never the worker's word
-            if body.who == "person" and person is None:
-                raise HTTPException(409, "no person has the call")
+            person = None
+            if body.who == "person":
+                holder = ctx.call_owner(call_id) if ctx.call_owner is not None else None
+                if holder is None:
+                    raise HTTPException(409, "no person has the call")
+                person = holder if body.directive is not None else body.person  # a typed turn is the holder's (checked above); a spoken one names its speaker
+                if person is None:
+                    raise HTTPException(422, "a spoken person line names its speaker")
+                if person != holder and person not in (ctx.call_handlers(call_id) if ctx.call_handlers is not None else []):
+                    raise HTTPException(409, "that person never held this call")  # a late line from a past holder keeps their name
             at = iso_z(ctx.wall())
             if body.cue and body.who == "agent":
                 cue_state.step(call_id, "pin")  # opens or renews the window; a flag, never text from the worker

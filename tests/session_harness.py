@@ -575,7 +575,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             if aclose_raises:
                 raise RuntimeError("close failed")
 
-        async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None, seg=None, truncated=False, cue=False):
+        async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None, seg=None, truncated=False, cue=False, person=None):
             ctx.lines.append((who, text, origin or self.origin))
             ctx.timings.append((who, timings))
             if truncated:

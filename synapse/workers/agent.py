@@ -40,7 +40,7 @@ from synapse.workers.faults import (DependencyHealth, default_probes, install_fa
                                     tts_down_wav)
 from synapse.workers.flow_engine import engine_name, make_engine
 from synapse.workers.flow_steps import Holding, StepRealiser
-from synapse.livekit_grants import AGENT_PREFIX
+from synapse.livekit_grants import AGENT_PREFIX, staff_user
 from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_without_session, fault_again, hear_person, person_may_come,
                                    relay_staff_media, release_faults, staff_audio_identity, start_fault_handoff)
 from synapse.workers.knowledge import KnowledgeClient
@@ -66,6 +66,7 @@ class QueuedLine(NamedTuple):
     cut: bool = False  # the library's `interrupted`: the reply was cut off
     seg: str | None = None  # the live segment this line ends: call-state drops its partial in the same write
     cue: bool = False  # a cut reply whose generated text named a secret: call-state opens its cue window from this flag
+    person: str | None = None  # a person line: the staff user whose voice it is, from their track's identity
 TRANSCRIPT_CHARS = 2000  # call-state masks the whole line first, so a number is never split by a cut here
 
 CALLER_JOIN_TIMEOUT = env_setting("CALLER_JOIN_TIMEOUT", "60", float, 10, 600)  # seconds a dispatched call waits for its caller
@@ -371,7 +372,7 @@ async def entrypoint(ctx: JobContext):
             line = await transcript.get()
             try:
                 await client.transcript(line.who, line.text, origin=line.origin, grounding=line.grounding, timings=line.timings,
-                                        seg=line.seg, truncated=line.cut, cue=line.cue)
+                                        seg=line.seg, truncated=line.cut, cue=line.cue, person=line.person)
             except Exception as e:
                 log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
             transcript.task_done()
@@ -731,15 +732,16 @@ async def entrypoint(ctx: JobContext):
         ctx.room.on("track_published", lambda pub, p: staff_audio(p))
         hearing: dict[str, asyncio.Task] = {}  # staff identity -> the task transcribing their voice
 
-        def person_said(text: str) -> None:
+        def person_said(user: str, text: str) -> None:
             try:
-                transcript.put_nowait(QueuedLine("person", text[:TRANSCRIPT_CHARS], "voice"))
+                transcript.put_nowait(QueuedLine("person", text[:TRANSCRIPT_CHARS], "voice", person=user))
             except asyncio.QueueFull:
                 log.warning("call %s: person line dropped, the queue is full", call_id)
 
         def hear(track, _pub, p) -> None:
             if p.identity.startswith(AGENT_PREFIX) and track.kind == rtc.TrackKind.KIND_AUDIO and p.identity not in hearing:
-                task = hearing[p.identity] = asyncio.create_task(hear_person(track, speech_to_text(), ctx.proc.userdata["vad"], person_said))
+                task = hearing[p.identity] = asyncio.create_task(hear_person(track, speech_to_text(), ctx.proc.userdata["vad"],
+                                                                   lambda text, user=staff_user(p.identity): person_said(user, text)))
                 background.add(task)
                 task.add_done_callback(background.discard)
                 task.add_done_callback(lambda _t, who=p.identity: hearing.pop(who, None))

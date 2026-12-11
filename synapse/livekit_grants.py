@@ -7,6 +7,12 @@ from livekit import api
 CALLER_PREFIX = "caller-"
 MONITOR_PREFIX = "monitor-"
 AGENT_PREFIX = "agent-human-"
+
+
+def staff_user(identity: str) -> str:
+    """The staff user behind an agent-human-<user> identity."""
+    return identity.removeprefix(AGENT_PREFIX)
+
 MAX_TTL = 60
 _ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 

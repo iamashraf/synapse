@@ -1388,7 +1388,7 @@ def test_a_persons_spoken_line_is_stored_masked_and_named_by_who_holds_the_call(
     wh = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
     assert w.c.post(f"/calls/{cid}/caller_joined", json={"sid": SID}, headers=wh).status_code == 200
     wh["X-Caller-Sid"] = SID
-    line = {"who": "person", "text": "your card ending 4821 is safe", "seq": 0, "channel": "voice"}
+    line = {"who": "person", "text": "your card ending 4821 is safe", "seq": 0, "channel": "voice", "person": "ann"}
     r = w.c.post(f"/calls/{cid}/transcript", json=line, headers=wh)
     assert (r.status_code, r.json()["detail"]) == (409, "no person has the call")
     w.ready()
@@ -1404,3 +1404,28 @@ def test_a_persons_spoken_line_is_stored_masked_and_named_by_who_holds_the_call(
     assert stored["who"] == "person" and stored["by"] == {"person": "ann"} and "4821" not in stored["text"]
     shown = w.c.get(f"/staff/calls/{cid}", headers=w.h()).json()["transcript"][-1]
     assert shown["who"] == "person" and shown["person"] == "ann" and "4821" not in shown["text"]
+
+
+def test_a_late_spoken_line_keeps_the_name_of_the_person_who_said_it(w):
+    call = _real_call(w)
+    cid = call["call_id"]
+    wh = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
+    assert w.c.post(f"/calls/{cid}/caller_joined", json={"sid": SID}, headers=wh).status_code == 200
+    wh["X-Caller-Sid"] = SID
+    w.ready()
+    eng = w.app.state.escalation
+    eng.trigger(cid, "front_door", "caller_request", "asked_for_person")
+    eng.tick()
+    eid = eng.store.open_escalation_of(cid).eid
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    eng.track_seen(cid)
+    w.ready("sue")
+    eng.take_over(cid, "sue")  # ann held it first, sue holds it now
+    def say(seq, user):
+        return w.c.post(f"/calls/{cid}/transcript", json={"who": "person", "text": "hello", "seq": seq, "channel": "voice", "person": user}, headers=wh)
+    assert say(0, "ann").status_code == 204  # ann's late line
+    assert say(1, "sue").status_code == 204  # the holder
+    r = say(2, "eve")  # never held it
+    assert (r.status_code, r.json()["detail"]) == (409, "that person never held this call")
+    assert w.c.post(f"/calls/{cid}/transcript", json={"who": "person", "text": "x", "seq": 3, "channel": "voice"}, headers=wh).status_code == 422
+    assert [l["by"] for l in w.app.state.calls[cid]["transcript"] if l["who"] == "person"] == [{"person": "ann"}, {"person": "sue"}]

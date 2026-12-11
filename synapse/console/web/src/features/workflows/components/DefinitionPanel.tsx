@@ -1,9 +1,8 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { apiQuery, request, saveDraft, studioForm, type Body } from '@/api';
+import { apiQuery, mcpServers, request, saveDraft, studioForm, type Body, type McpServer } from '@/api';
 import { useGuard } from '@/auth';
 import { Banner, Button, ErrorState, Panel, SkeletonRows, useLeaveWarning, useToast } from '@/ui';
-import { useMcpServers, type McpServer } from '@/features/tools/queries';
 import { SchemaForm } from '../form/SchemaForm';
 import { prune, type FormSpec } from '../form/schema';
 import { messages } from '../messages';
@@ -35,7 +34,7 @@ function Loaded({ detail, onDirty }: Props) {
   const { kind, name, draft } = detail;
   const latest = detail.versions.items.at(-1)?.version;
   const formSpec = useQuery(apiQuery(studioForm, { params: { kind, name } }));
-  const servers = useMcpServers();
+  const servers = useQuery(apiQuery(mcpServers));
   // the MCP server field becomes a pick-list of the registered servers; with none listed (or no right to read them) it stays free text
   const spec = kind === 'tool' && formSpec.data ? { ...formSpec, data: withMcpChoices(formSpec.data as unknown as FormSpec, servers.data?.items ?? []) } : formSpec;
   // with no draft the form starts from the latest version; saving then opens a new draft

@@ -1,5 +1,5 @@
 import type { Endpoint } from './endpoints';
-import { arrayOf, bool, droppedOf, field, nullable, num, object, optional, rowsOf, str, type Parser } from './validate';
+import { arrayOf, bool, droppedOf, field, literal, nullable, num, object, optional, rowsOf, str, type Parser } from './validate';
 
 /** One studio object as GET /api/studio/blocks lists it (synapse/console/studio_api.py). Shared: Workflows, Call flows and Phone numbers read it. */
 export const studioSummaryFields = {
@@ -53,3 +53,10 @@ export const studioForm: Endpoint<'/api/studio/blocks/{kind}/{name}/schema', nev
 /** Create (If-None-Match: *) or update (If-Match: "rev") any draft. A draft changes nothing live. */
 export const saveDraft: Endpoint<'/api/studio/blocks/{kind}/{name}/draft', { readonly body: Body }, ReturnType<typeof saved>> =
   { key: 'studioSaveDraft', method: 'PUT', path: '/api/studio/blocks/{kind}/{name}/draft', parse: saved };
+
+/** The registered MCP servers and their tools. Shared: the Tools screen lists them and the tool form picks from them. */
+const mcpServer = object({ name: str, host: str, reachable: bool, tools: arrayOf(object({ name: str, description: str })) });
+export type McpServer = ReturnType<typeof mcpServer>;
+const mcpList = object({ status: literal('ok', 'off', 'unreachable'), items: rowsOf(mcpServer) });
+export const mcpServers: Endpoint<'/api/mcp/servers', never, ReturnType<typeof mcpList>> =
+  { key: 'mcpServers', method: 'GET', path: '/api/mcp/servers', parse: mcpList };

@@ -4,10 +4,15 @@ from typing import Iterable
 
 PATTERNS: dict[str, re.Pattern[str]] = {
     "sort_code": re.compile(r"\b\d{2}-\d{2}-\d{2}\b"),
-    "email": re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),
-    "phone": re.compile(r"(?:\+44|0)\s?\d{3,4}\s?\d{3}\s?\d{3,4}"),
+    "email": re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}"),  # bounded: no backtracking blow-up on long input
+    "phone": re.compile(r"(?<![\d+])(?:\+44|0)\s?\d{3,4}\s?\d{3}\s?\d{3,4}(?!\d)"),
     "ni_number": re.compile(r"\b[A-CEGHJ-PR-TW-Z]{2}\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]\b", re.IGNORECASE),
 }
+
+
+def mask_all(text: str) -> str:
+    """The whole library: the one place every shown or stored text hides these values. An agent's own extra masks (speech) are a subset."""
+    return apply_masks(text, PATTERNS)
 
 
 def apply_masks(text: str, ids: Iterable[str]) -> str:

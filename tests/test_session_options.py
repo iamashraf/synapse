@@ -458,6 +458,7 @@ _PROMISE = ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "gu
 
 def _slow_cards(tmp_path, monkeypatch, turns=1, **env):
     monkeypatch.delenv("SPEECH_FILLER_VARIANTS", raising=False)
+    monkeypatch.setattr("synapse.workers.base.repeated_tool", lambda items, limit=0: None)  # the same call many times is the point here, not a loop
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     h = lost_card_harness(tmp_path, delay={"list_cards": 1.2},
@@ -548,7 +549,7 @@ def test_the_opener_does_not_follow_the_voice():
 def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
     from synapse.workers import fixed_audio
     assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
-    assert len(fixed_audio.sentences()) <= 134
+    assert len(fixed_audio.sentences()) <= 136
     for text in lines.FILLER_FIRST:
         assert not any(w in text.lower() for w in _PROMISE)
 

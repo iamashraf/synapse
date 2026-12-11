@@ -166,3 +166,31 @@ def test_every_recorded_version_still_resolves_to_its_exact_text():
                 assert registry.raw_sha256(agent, version) == recorded, f"{agent}/{version} was edited after it was recorded"
                 checked += 1
     assert checked >= 5
+
+
+def test_reply_guard_codes_write_one_row_each_with_an_id_and_no_values(cs):
+    app, c, call, path = cs
+    for code in ("topic_blocked", "reply_masked", "reply_capped", "input_over_limit", "result_withheld"):
+        assert lock(app, c, call, refused=code, turn=2).status_code == 204
+    got = [(x["action"], x["outcome"], x["reason"]) for x in rows(path) if x["action"] in ("reply_guard", "tool_refused")]
+    assert got == [("reply_guard", "refused", "topic_blocked"), ("reply_guard", "changed", "reply_masked"),
+                   ("reply_guard", "changed", "reply_capped"), ("tool_refused", "refused", "input over its limit"),
+                   ("tool_refused", "refused", "a tool result was withheld by the screen")]
+    assert not [x for x in rows(path) if x["action"] == "guard_flag"]
+
+
+def test_reply_guard_rows_have_their_own_cap_so_they_never_hide_real_refusals(cs):
+    from synapse.callstate.app import WORKER_REFUSAL_ROWS
+    app, c, call, path = cs
+    for _ in range(WORKER_REFUSAL_ROWS + 5):
+        assert lock(app, c, call, refused="reply_capped", turn=1).status_code == 204
+    assert lock(app, c, call, refused="call_locked", turn=1).status_code == 204
+    assert len([x for x in rows(path) if x["action"] == "reply_guard"]) == WORKER_REFUSAL_ROWS
+    assert len([x for x in rows(path) if x["action"] == "tool_refused"]) == 1
+
+
+def test_strict_rule_ids_are_kept_in_the_lock_row(cs):
+    app, c, call, path = cs
+    assert lock(app, c, call, kind="other", rules=["url", "tool_name", "nope"]).status_code == 204
+    row = [x for x in rows(path) if x["action"] == "guard_flag"][0]
+    assert row["rules"] == ["tool_name", "url"]

@@ -361,3 +361,49 @@ describe('alert parser and fixtures', () => {
     expect(JSON.stringify(messages)).not.toMatch(/\d{6,}/);
   });
 });
+
+describe('queue and limit alerts', () => {
+  const nobodyReady = { id: 'a5', kind: 'nobody_ready', call_id: 'c5', caller_label: 'Call ref GHJK', line: 'Cards line', queue: 'Cards', detail_code: 'everyone_not_ready', raised_at: '2026-11-14T10:05:00Z', waited_seconds: 40 };
+  const abandoned = { id: 'a6', kind: 'call_abandoned', call_id: 'c6', caller_label: 'Call ref LMNP', line: 'Cards line', queue: 'Cards', detail_code: 'left_in_queue', raised_at: '2026-11-14T10:06:00Z', waited_seconds: 75 };
+  const loop = { id: 'a7', kind: 'loop_limit', call_id: 'c7', caller_label: 'Call ref QRGH', line: null, agent: 'front_door', count: 2, detail_code: 'repeat_limit', raised_at: '2026-11-14T10:07:00Z', waited_seconds: null };
+  const cost = { ...loop, id: 'a8', kind: 'cost_limit', agent: undefined, count: 1, detail_code: 'cost_limit' };
+  const over = { ...loop, id: 'a9', kind: 'tool_over_limit', count: 3, detail_code: 'result_over_limit' };
+
+  it('shows the queue, a plain title and a link to the call for nobody ready and an abandoned caller', async () => {
+    setFixtureAlerts([nobodyReady, abandoned]);
+    await open();
+    const ready = at(rows(), 0);
+    const gone = at(rows(), 1);
+    expect(within(ready).getByText('Nobody is ready')).toBeTruthy();
+    expect(within(ready).getByText('Queue Cards')).toBeTruthy();
+    expect(within(ready).getByText(/everyone who is signed in is not ready/)).toBeTruthy();
+    expect(within(ready).getByRole('button', { name: 'Open call, Call ref GHJK, Cards line' })).toBeTruthy();
+    expect(within(gone).getByText('Caller left the queue')).toBeTruthy();
+    expect(within(gone).getByText('Queue Cards')).toBeTruthy();
+    expect(within(gone).getByText('01:15')).toBeTruthy();
+  });
+
+  it('shows a limit alert read from the worker trail, which has no line, with its agent and count', async () => {
+    setFixtureAlerts([loop, cost, over]);
+    await open();
+    const [a, b, c] = [at(rows(), 0), at(rows(), 1), at(rows(), 2)];
+    expect(within(a).getByText('A call hit the repeat limit')).toBeTruthy();
+    expect(within(a).getByText('Agent front door')).toBeTruthy();
+    expect(within(a).getByText(/\(2 times\)/)).toBeTruthy();
+    expect(within(a).getByRole('button', { name: 'Open call, Call ref QRGH, unknown line' })).toBeTruthy();
+    expect(within(b).getByText('A call hit its cost limit')).toBeTruthy();
+    expect(within(b).getByText(/\(once\)/)).toBeTruthy();
+    expect(within(c).getByText('A tool result went over its limit')).toBeTruthy();
+  });
+
+  it('keeps a call alert whose line is null instead of dropping it', () => {
+    const out = parseAlerts({ alerts: [loop], truncated: false, server_time: '2026-11-14T10:08:00Z' });
+    expect(out.dropped).toBe(0);
+    expect(out.alerts[0]).toMatchObject({ call: { id: 'c7', line: null }, count: 2, agent: 'front_door', queue: null });
+  });
+
+  it('has a plain title and detail for every new kind and code', () => {
+    ['nobody_ready', 'call_abandoned', 'loop_limit', 'cost_limit', 'tool_over_limit'].forEach((k) => { expect(messages.kinds[k]).toBeTruthy(); });
+    ['everyone_not_ready', 'everyone_busy', 'nobody_signed_in', 'left_in_queue', 'repeat_limit', 'loop', 'cost_limit', 'result_over_limit'].forEach((c) => { expect(messages.details[c]).toBeTruthy(); });
+  });
+});

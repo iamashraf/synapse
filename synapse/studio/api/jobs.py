@@ -123,6 +123,10 @@ def report(call):
     kind, _, ref = call.path["jid"].partition(":")
     if kind == EVAL_KIND:
         name, _, version = ref.partition(":")
+        if call.body.status == "heartbeat":  # the worker is alive: renew the lease; 409 once the job is gone or claimed again
+            if call.body.results is not None or call.body.attempt is None or not _studio(lambda: call.studio.heartbeat_eval(name, version, call.body.attempt)):
+                raise ApiError(409, "state_conflict")
+            return Reply({"id": call.path["jid"], "state": "running"})
         _studio(lambda: call.studio.finish_eval(name, version, None if call.body.status == "failed" else call.body.results or {}, reason=call.body.reason, subject=_actor(call)))
         return Reply({"id": call.path["jid"], "state": "done"})
     if kind == PROPOSAL_KIND:

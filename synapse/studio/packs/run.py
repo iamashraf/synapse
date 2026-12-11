@@ -76,6 +76,6 @@ def run_packs(g: GuardrailDef, *, packs_dir: Path = PACKS_DIR) -> PackResult:
             failures.append(case["id"])
     uncovered = [f"extra_masks:{m}" for m in sorted(eff.extra_masks) if ("extra_masks", m) not in covered]
     uncovered += [f"blocked_topics:{t}" for t in sorted(eff.blocked_topics) if ("blocked_topics", t) not in covered]
-    if eff.max_reply_sentences < floor.FLOOR_MAX_SENTENCES and ("max_reply_sentences", eff.max_reply_sentences) not in covered:
+    if eff.max_reply_sentences != floor.FLOOR_MAX_SENTENCES and ("max_reply_sentences", eff.max_reply_sentences) not in covered:
         uncovered.append(f"max_reply_sentences:{eff.max_reply_sentences}")
     return PackResult(not failures and not uncovered and ran > 0, ran, tuple(failures), tuple(uncovered))

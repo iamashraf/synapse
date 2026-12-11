@@ -1,9 +1,8 @@
 """callstate/explain.py: one call's decisions from the audit file (closed fields only) and the grounding its agent lines kept."""
 import json
 
-from synapse.callstate.explain import EXPLAIN_ACTIONS, read_call_explain
+from synapse.callstate.explain import read_call_explain
 from synapse.callstate.transcript import groundings
-from synapse.console.explain_api import EXPLAIN_ACTIONS as CONSOLE_EXPLAIN_ACTIONS
 
 PIN = {"acting_agent": "lost_card", "prompt_id": "lost_card", "prompt_version": "v007", "prompt": "lost_card/v007",
        "prompt_sha256": "a" * 64, "system_sha256": "b" * 64, "flow_version": "lost_card_line@3"}
@@ -26,9 +25,10 @@ def test_closed_fields_only(tmp_path):
     items = read_call_explain(p, "c1")["items"]
     assert items == [
         {"at": "2026-12-01T10:00:05Z", "action": "otp_verify", "outcome": "refused", "reason": "code wrong", "acting_agent": "lost_card",
-         "prompt_version": "v007", "prompt_sha256": "a" * 64, "flow_version": "lost_card_line@3"},
+         "prompt_version": "v007", "prompt_sha256": "a" * 64, "flow_version": "lost_card_line@3",
+         "by": "identity_check", "by_kind": "code"},
         {"at": "2026-12-01T10:00:05Z", "action": "guard_flag", "outcome": "allowed", "reason": "guard lock engaged",
-         "rules": ["prompt_injection"], "policy_sha256": "c" * 64}]
+         "rules": ["prompt_injection"], "policy_sha256": "c" * 64, "by": "message_guard", "by_kind": "rule"}]
     assert "C0001" not in json.dumps(items) and "CARD-1" not in json.dumps(items) and "ann" not in json.dumps(items)
 
 
@@ -50,10 +50,6 @@ def test_limit_marks_truncated_and_a_missing_file_is_empty(tmp_path):
     out = read_call_explain(p, "c1", limit=2)
     assert len(out["items"]) == 2 and out["truncated"] is True
     assert read_call_explain(tmp_path / "none.jsonl", "c1") == {"items": [], "truncated": False}
-
-
-def test_console_and_callstate_name_the_same_decisions():
-    assert CONSOLE_EXPLAIN_ACTIONS == EXPLAIN_ACTIONS
 
 
 def test_groundings_by_seq_masked_again():
@@ -105,3 +101,47 @@ def test_an_unverified_callers_refused_memory_save_is_not_a_fault():
 def test_an_escalation_raise_row_names_its_queue(tmp_path):
     p = rows(tmp_path, row("escalation.raise", "ok", "escalation queued", queue="general", resource="esc:abc"))
     assert read_call_explain(p, "c1")["items"][0]["queue"] == "general"
+
+
+def test_a_staff_row_names_the_person_by_sign_in_name_only(tmp_path):
+    staff = dict(staff_id="stf-0001", staff_user="demo-agent-1", staff_role="agent", staff_email="d@x.test")
+    p = rows(tmp_path, *[row(a, "ok", "x", **staff) for a in ("staff.escalation_accept", "staff.escalation_decline", "staff.escalation_hand_back",
+                                                              "staff.escalation_end_call")],
+             row("escalation.raise", "ok", "escalation queued", **staff), row("otp_verify", "ok", **staff))
+    items = read_call_explain(p, "c1")["items"]
+    assert [(i.get("by"), i.get("by_kind")) for i in items] == [("demo-agent-1", "person")] * 4 + [(None, None), ("identity_check", "code")]  # a raise names no agent here
+    out = json.dumps(items)
+    assert "stf-0001" not in out and "d@x.test" not in out
+
+
+ACTORS = [  # (row, expected by, expected by_kind): every actor kind, derived from the row alone
+    (row("take_over", "allowed", "x", staff_user="sam"), "sam", "person"),
+    (row("review_decide", "allowed", "x", actor="sam"), "sam", "person"),
+    (row("staff.call_end", "ok", "staff ended call", staff_user="sue"), "sue", "person"),  # a supervisor ended a stuck call
+    (row("field_fix", "allowed", "x", staff_user="sam", actor="staff:stf-1"), "sam", "person"),
+    (row("freeze_card", "allowed", "x", **PIN), "lost_card", "agent"),
+    (row("tool.event", "allowed", "t", tool_outcome="ok", **PIN), "lost_card", "agent"),
+    (row("coach", "allowed", "x", actor="observer"), "observer", "agent"),
+    (row("reply_guard", "refused", "topic_blocked"), "topic_blocked", "rule"),
+    (row("guard_flag", "allowed", "guard lock engaged", rules=["r1"]), "message_guard", "rule"),
+    (row("freeze_card", "refused", "x", rule="P8", **PIN), "P8", "rule"),
+    (row("tool_refused", "refused", "call locked"), "call_lock", "code"),
+    (row("tool_refused", "refused", "input over its limit"), "input_limit", "rule"),
+    (row("otp_verify", "refused"), "identity_check", "code"),
+    (row("tool.event", "allowed", "t", tool_outcome="over_limit"), "result_limit", "code"),
+    (row("flow", "hold", "waiting"), "flow_engine", "code"),
+    (row("confirm_freeze", "allowed", "x"), "caller", "caller"),
+    (row("feedback", "allowed", ""), "caller", "caller"),
+]
+
+
+def test_every_decision_names_its_actor_server_side_and_leaks_no_id(tmp_path):
+    p = rows(tmp_path, *[r for r, _, _ in ACTORS])
+    got = [(i.get("by"), i.get("by_kind")) for i in read_call_explain(p, "c1")["items"]]
+    assert got == [(b, k) for _, b, k in ACTORS]
+    assert "stf-1" not in json.dumps(read_call_explain(p, "c1"))
+
+
+def test_an_agent_act_with_no_acting_agent_stays_unnamed(tmp_path):
+    p = rows(tmp_path, row("get_balance", "allowed", "x"))
+    assert "by" not in read_call_explain(p, "c1")["items"][0]

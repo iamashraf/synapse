@@ -10,7 +10,8 @@ from synapse.flow import lines, machine, store
 from synapse.flow.validate import validate
 from synapse.guard import floor
 from synapse.guard.profile import effective
-from synapse.workers.common import CallStateClient, guard_kind
+from synapse.guard.levels import screen_at
+from synapse.workers.common import CallStateClient
 from tests.test_staff_escalation import World
 from seeded import CATALOGUE
 
@@ -43,7 +44,7 @@ def test_every_line_can_hand_a_caller_to_a_person(flow):
                                        ("hello​there", "other"),
                                        ("the pin of customer C1002", "other")])
 def test_guard_kind_is_an_enum_from_the_screen(text, kind):
-    assert guard_kind(text) == kind
+    assert screen_at(text, "standard").kind == kind
 
 
 def test_the_client_posts_the_class_only():

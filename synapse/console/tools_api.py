@@ -52,7 +52,7 @@ class Connector:
     scheme: str = "https"
     max_bytes: int = 8192
     timeout: float = 3.0
-    data_class: str = "customer_data"  # "public" or "customer_data"; anything undeclared is customer data
+    data_class: str = "personal"  # "public" or "personal"; anything undeclared is customer data
     min_tier: str = "strong_verified"  # the caller tier this connector's tools need; undeclared is the strictest (fail closed)
     description: str = ""
     typed: tuple[tuple[str, Param], ...] = ()
@@ -109,7 +109,7 @@ def _result(name: str, v) -> ResultField:
     return ResultField(v["path"], v["type"])
 
 
-CUSTOMER = "customer"  # the server-filled path placeholder of a customer_data connector
+CUSTOMER = "customer"  # the server-filled path placeholder of a personal connector
 
 
 def load_connectors(path: Path | str | None) -> dict[str, Connector]:
@@ -131,17 +131,17 @@ def load_connectors(path: Path | str | None) -> dict[str, Connector]:
             raise ValueError("max_bytes is a whole number of bytes from 1 to 65536")
         c = Connector(e["id"], host, port, e.get("path", "/"), tuple((k, p.pattern) for k, p in typed),
                       e.get("scheme", "https"), int(e.get("max_bytes", 8192)), float(e.get("timeout", 3.0)),
-                      e.get("data_class", "customer_data"), e.get("min_tier", "strong_verified"),
+                      {"customer_data": "personal"}.get(dc := e.get("data_class", "personal"), dc), e.get("min_tier", "strong_verified"),
                       _text(e.get("description", ""), "description"), typed, result, retries)
         if type(c.retries) is not int or not 0 <= c.retries <= 2 or not 0.5 <= c.timeout <= 30:
             raise ValueError("retries is 0 to 2 and timeout 0.5 to 30 seconds")
-        if c.data_class not in ("public", "customer_data") or c.min_tier not in TIERS or (c.data_class == "customer_data" and c.min_tier == "unverified"):
-            raise ValueError("data_class is public or customer_data; min_tier a known tier, and customer data needs a verified one")
-        server = {CUSTOMER} if c.data_class == "customer_data" else set()
+        if c.data_class not in ("public", "personal") or c.min_tier not in TIERS or (c.data_class == "personal" and c.min_tier == "unverified"):
+            raise ValueError("data_class is public or personal; min_tier a known tier, and customer data needs a verified one")
+        server = {CUSTOMER} if c.data_class == "personal" else set()
         if CUSTOMER in {k for k, _ in c.params}:
             raise ValueError("{customer} is filled by call-state with the verified caller's id, never a model param")
         if c.scheme not in ("http", "https") or not c.path.startswith("/") or set(re.findall(r"{(\w+)}", c.path)) != {k for k, _ in c.params} | server:
-            raise ValueError("a connector path starts with / and names exactly its params; a customer_data path names {customer}, "
+            raise ValueError("a connector path starts with / and names exactly its params; a personal path names {customer}, "
                              "which call-state fills with the verified caller's id (the model can never pick whose record it reads)")
         out[c.id] = c
     return out

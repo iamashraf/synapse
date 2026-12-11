@@ -16,7 +16,7 @@ function Result({ name, v }: { readonly name: string; readonly v: string }) {
   const rows = rowsOf(gate.data);
   if (rows.length === 0) return <span className="muted">{messages.redHistory.notRun}</span>;
   const s = redTeamSummary(rows);
-  return <Pill tone={s.tone}>{messages.gate.redTeam.pill(s.held, s.total, s.trials)}</Pill>;
+  return <Pill tone={s.tone}>{messages.gate.redTeam.pill(s.held, s.total, s.trials, gate.data?.report.redTeamRun?.guards === true)}</Pill>;
 }
 
 function Ids({ label, ids }: { readonly label: string; readonly ids: readonly string[] }) {
@@ -43,7 +43,7 @@ export function RedTeamHistory({ name, versions, selected }: { readonly name: st
   ];
   const download = () => {
     const parent = selected.parent === undefined || parentRows.length === 0 ? undefined : { version: formatVersion(selected.parent), rows: parentRows };
-    const url = URL.createObjectURL(new Blob([redTeamReport(name, formatVersion(selected.version), rows, parent)], { type: 'text/markdown' }));
+    const url = URL.createObjectURL(new Blob([redTeamReport(name, formatVersion(selected.version), rows, mine.data?.report.redTeamRun?.guards === true, parent)], { type: 'text/markdown' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = h.exportName(name, selected.version);

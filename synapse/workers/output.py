@@ -124,6 +124,19 @@ def _tool_call(checks: list[SentenceCheck]) -> list[str]:
     return out
 
 
+def checked_reply(text: str, checks: list[SentenceCheck]) -> tuple[str, bool]:
+    """One whole reply through the checks as `checked_text` does it: (what is spoken, whether a check changed or dropped any)."""
+    buf, out = SentenceBuffer(), []
+    try:
+        for s in [*buf.feed(text), *filter(None, [buf.flush()])]:
+            out += _push(checks, 0, s)
+        out += _finish(checks)
+    except _CheckFailed:
+        return lines.FILTER_APOLOGY, True
+    spoken = "".join(out)
+    return spoken, spoken != text
+
+
 async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentinel],
                        checks: list[SentenceCheck], on_filtered: Callable[[], None] | None = None
                        ) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:

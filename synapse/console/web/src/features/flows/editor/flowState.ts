@@ -67,7 +67,6 @@ export function fits(v: StateVar, value: unknown): boolean {
 }
 
 export const labelOk = (value: string) => LABEL.test(value);
-export const idOk = (value: string) => ID.test(value);
 
 export const reducerFits = (type: StateType, reducer: Reducer) => reducer === 'last' || (reducer === 'add' ? type === 'int' : type === 'bool');
 

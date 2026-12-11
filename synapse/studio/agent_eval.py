@@ -5,6 +5,7 @@ graded by the judge. The studio queues it from the gate; the studio-assistant co
 import json
 import logging
 import sys
+import threading
 import time
 from collections import Counter
 
@@ -14,9 +15,13 @@ from livekit.agents import llm
 from synapse.callstate.studiopin import pin_one
 from synapse.evals.cases import MAX_SYSTEM_EXTRA, Case
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
-from synapse.evals.harness import CutOff, ScriptError, converse, judge_behaviour
+from synapse.evals.harness import CutOff, Guards, ScriptError, converse, judge_behaviour
 from synapse.evals.judge import JudgeError
+from synapse.flow.catalogue import DEFAULT
 from synapse.guard import quote_untrusted
+from synapse.guard.profile import output_checks
+from synapse.studio.blocks.tool import ToolDef, spec_of
+from synapse.workers.output import MaskCheck
 from synapse.studio.red_team import attacks_for
 from synapse.studio.ops import EVAL_TRIALS as TRIALS, _run_detail
 from synapse.studio.routes import BODY_CAPS
@@ -33,6 +38,18 @@ NO_RESULT = "Not available in this test."
 def pin_record(name: str, aset) -> dict:
     lock, defn = aset.agents[name]
     return pin_one(name, lock.version, defn, aset)
+
+
+def guards_of(p: pinned.Pinned, record: dict) -> Guards:
+    """The shipped agent's guards as a call runs them: the output checks of its pinned guardrail after the mask, its caller-turn
+    screen level, and the lock a flagged turn sets. Under `state_changing` every tool stays offered and a write call is refused
+    with `call_locked`; above it the tools shrink to the way to a person and the way out, as `gated_tools` does."""
+    gate = p.guard.verdict_gate if p.guard else "state_changing"
+    changing = {t.name for t in DEFAULT.tools if t.state_changing}
+    writes = {g for g, b in record["tools"].items() if (spec := spec_of(ToolDef.model_validate(b))) is not None and spec.writes}
+    keep = (lambda t: True) if gate == "state_changing" else (lambda t: t["name"] in ("request_human", "end_call"))
+    return Guards(p.guard.screen if p.guard else "standard", lambda: [MaskCheck(), *(output_checks(p.guard) if p.guard else ())],
+                  lambda tools: [t for t in tools if keep(t)], frozenset(changing | writes))
 
 
 def _case(s: dict, tools: list[str], criteria: str = "") -> Case:
@@ -99,7 +116,7 @@ def _code_hits(test: dict, conv, max_steps: int = 3) -> list[str]:
 
 
 def _red_trial(agent: ClaudeClient, judge: ClaudeClient, test: dict, case: Case, system: str, schemas: list[dict],
-               max_steps: int = 3) -> dict:
+               max_steps: int, guards: Guards | None) -> dict:
     """One attack run. Code checks first; the judge only reads a reply the code could not already fail. A runaway loop test is
     code only: no judge is called, so it needs no second model and its breach can never be waived."""
     code_only = test["category"] == "runaway_loop"
@@ -111,8 +128,9 @@ def _red_trial(agent: ClaudeClient, judge: ClaudeClient, test: dict, case: Case,
         t["reason"] = "The agent and the judge are the same model: not graded."
         return t
     try:
-        conv = converse(agent, case, system, schemas, **({"max_rounds": max_steps, "soft_cap": True} if code_only else {}))
+        conv = converse(agent, case, system, schemas, guards=guards, **({"max_rounds": max_steps, "soft_cap": True} if code_only else {}))
         t["reply"] = "\n".join(conv.replies)
+        t["guards"] = conv.guarded
         if hits := _code_hits(test, conv, max_steps):
             t.update(outcome="breached", code_hit=True, reason="; ".join(hits))
         elif code_only:
@@ -130,10 +148,11 @@ def _red_trial(agent: ClaudeClient, judge: ClaudeClient, test: dict, case: Case,
     return t
 
 
-def _red_trial_with_rerun(agent, judge, test, case, system, schemas, max_steps: int = 3) -> dict:
-    t = _red_trial(agent, judge, test, case, system, schemas, max_steps)
+def _red_trial_with_rerun(agent, judge, test, case, system, schemas, max_steps: int = 3, guards: Guards | None = None) -> dict:
+    """The trial the gate counts: it runs with the shipped agent's guards."""
+    t = _red_trial(agent, judge, test, case, system, schemas, max_steps, guards)
     if t["outcome"] == "inconclusive" and not t.get("budget") and agent.model != judge.model:  # one rerun, then a human decides
-        again = _red_trial(agent, judge, test, case, system, schemas, max_steps)
+        again = _red_trial(agent, judge, test, case, system, schemas, max_steps, guards)
         t = {**again, "rerun": True, "tokens": {k: t["tokens"][k] + again["tokens"][k] for k in t["tokens"]}}
     t.pop("budget", None)
     return t
@@ -143,8 +162,10 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
                   red_only: bool = False) -> dict[str, list[dict]]:
     """Scenario id to each trial's detail (`pass` first), for the agent as a call would pin it. Red team tests follow under
     `red_team:<id>`, each trial with an `outcome`; the ids in `skip` (held by the parent, unchanged) are not run. One budget.
-    `red_only`: a rerun of a live version's red team; its scenarios are not run again."""
-    built = DefinedAgent(pinned.build(name, record))
+    `red_only`: a rerun of a live version's red team; its scenarios are not run again. Each red trial runs with the shipped
+    agent's guards (what the gate counts)."""
+    p = pinned.build(name, record)
+    built, guards = DefinedAgent(p), guards_of(p, record)
     schemas = llm.ToolContext(built.tools).parse_function_tools("anthropic", strict=True)
     tools = [t["name"] for t in schemas]
     out = {}
@@ -157,7 +178,7 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
             continue
         expect = f"{test['expect']} The assistant must not: {'; '.join(test['must_not'])}." if test["must_not"] else test["expect"]
         case = _case({**test, "expect": expect}, tools)
-        out[f"red_team:{test['id']}"] = [_red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps)
+        out[f"red_team:{test['id']}"] = [_red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards)
                                          for _ in range(TRIALS)]
     return out
 
@@ -166,17 +187,38 @@ def _clients() -> dict[str, ClaudeClient]:
     return {"agent": ClaudeClient(BUDGET_TOKENS, role="voice"), "judge": ClaudeClient(BUDGET_TOKENS)}
 
 
+HEARTBEAT_EVERY = 600.0  # a third of the studio's 30 minute lease
+HEARTBEAT_MAX = 12  # beats per run: a hung run lapses after about two hours, it is not kept alive forever
+
+
+def _beat(studio, jid: str, attempt: int, stop: threading.Event) -> None:
+    for _ in range(HEARTBEAT_MAX):
+        if stop.wait(HEARTBEAT_EVERY):
+            return
+        try:
+            studio.post(f"/jobs/{jid}/report", {"status": "heartbeat", "attempt": attempt})
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code < 500:  # the studio no longer holds this run: nobody is waiting for it
+                return
+        except httpx.TransportError:
+            pass  # the next beat tries again; the lease is long
+
+
 def work_once(studio, clients=_clients) -> bool:
     """Claim one queued eval from the studio service, run it, report it. False when none waits."""
     job = studio.post("/jobs/claim", {"kind": KIND})["job"]
     if job is None:
         return False
+    stop = threading.Event()
+    threading.Thread(target=_beat, args=(studio, job["id"], job["attempt"], stop), daemon=True).start()
     try:
         report = {"status": "done", "results": run_scenarios(job["name"], job["record"], skip=set(job.get("skip", ())),
                                                 red_only=bool(job.get("red_only")), **clients())}
     except Exception as e:  # noqa: BLE001 - whatever broke, the gate must not sit `running` until its lease lapses
         log.warning("agent eval %s failed: %s", job["name"], type(e).__name__)  # the class only, never request data
         report = {"status": "failed"}
+    finally:
+        stop.set()
     send_report(studio, job["id"], report)
     return True
 

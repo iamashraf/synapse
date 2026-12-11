@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Generic, TypeVar
 
+from synapse.envcfg import env_setting
 from synapse.studio.approval import ApprovalRow
 from synapse.studio.blocks.common import NAME, VERSION, canonical_json, version_sha
 from synapse.versioned import utcnow
@@ -156,8 +157,21 @@ def _schema_v11(db: sqlite3.Connection) -> None:
     db.executescript((Path(__file__).with_name("schema_v11.sql")).read_text())
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4, _schema_v5,
-                                                         _schema_v6, _schema_v7, _schema_v8, _schema_v9, _schema_v10, _schema_v11]
+def _schema_v12(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema_v12.sql")).read_text())
+
+
+def _schema_v13(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema_v13.sql")).read_text())
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4, _schema_v5, _schema_v6,
+                                                         _schema_v7, _schema_v8, _schema_v9, _schema_v10, _schema_v11, _schema_v12, _schema_v13]
+
+
+def max_attempts() -> int:
+    """How many times a lapsed job is claimed before it is failed: a worker that dies on a job must not repeat it forever."""
+    return env_setting("STUDIO_CLAIM_ATTEMPTS", "3", int, 1, 10)
 
 
 def _j(data) -> str | None:
@@ -472,12 +486,14 @@ class Store:
 
     def put_gate(self, kind: str, name: str, version: str, *, status: str, version_sha: str, report_sha: str,
                  report: dict, catalogue_sha256: str | None, floor_sha256: str | None, packs_sha256: str | None) -> None:
+        """Any write resets the claim count; only a claim of a waiting gate sets it again (gate_claimed)."""
         _check(kind, name, version)
         text = _body_text(report)
 
         def go() -> None:
-            self._db.execute("INSERT INTO gates VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kind, name, version) DO UPDATE SET "
-                             "status=excluded.status, version_sha=excluded.version_sha, report_sha=excluded.report_sha, "
+            self._db.execute("INSERT INTO gates (kind, name, version, status, version_sha, report_sha, report, catalogue_sha256, "
+                             "floor_sha256, packs_sha256, at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kind, name, version) DO UPDATE SET "
+                             "attempts=0, status=excluded.status, version_sha=excluded.version_sha, report_sha=excluded.report_sha, "
                              "report=excluded.report, catalogue_sha256=excluded.catalogue_sha256, "
                              "floor_sha256=excluded.floor_sha256, packs_sha256=excluded.packs_sha256, at=excluded.at",
                              (kind, name, version, status, version_sha, report_sha, text, catalogue_sha256, floor_sha256,
@@ -493,6 +509,32 @@ class Store:
                                  (kind, name, version)).fetchone()
         return Gate(*r[:6], json.loads(r[6]), *r[7:]) if r else None
 
+    def gate_attempts(self, kind: str, name: str, version: str) -> int:
+        with self._lock:
+            r = self._db.execute("SELECT attempts FROM gates WHERE kind=? AND name=? AND version=?", (kind, name, version)).fetchone()
+        return r[0] if r else 0
+
+    def claim(self, table: str, where: str, args: tuple, now: str, lapsed: str, *, cols: str = "rowid",
+              stamp: str = "at", failed: str = "failed") -> tuple[list[tuple], tuple | None]:
+        """Claim the oldest waiting row of `table` that `where` keeps: queued, or running with `stamp` older than `lapsed`.
+        A lapsed row already claimed max_attempts() times is set to `failed` instead. Returns (dead, got): `dead` is the `cols` of
+        the rows failed now; `got` is (attempt number, *cols) of the claimed row, or None when nothing waits. The attempt number
+        is the claim's fencing token: a later claim of the row makes it larger. `table`, `where`, `cols`, `stamp` are code, never input."""
+        with self._lock:
+            dead = self._db.execute(f"UPDATE {table} SET status=?, {stamp}=? WHERE {where} AND status='running' AND {stamp} < ? "
+                                    f"AND attempts >= ? RETURNING {cols}", (failed, now, *args, lapsed, max_attempts())).fetchall()
+            got = self._db.execute(f"UPDATE {table} SET status='running', attempts=attempts+1, {stamp}=? WHERE rowid=(SELECT rowid FROM "
+                                   f"{table} WHERE {where} AND (status='queued' OR (status='running' AND {stamp} < ?)) "
+                                   f"ORDER BY {stamp}, rowid LIMIT 1) RETURNING attempts, {cols}", (now, *args, lapsed)).fetchone()
+        return dead, got
+
+    def renew_gate(self, kind: str, name: str, version: str, attempt: int) -> bool:
+        """A worker is still running this gate's eval: restart its lease. False when the gate is not running, or was claimed
+        again (`attempt` is the number its claim got)."""
+        with self._lock:
+            return self._db.execute("UPDATE gates SET at=? WHERE kind=? AND name=? AND version=? AND status='running' AND attempts=?",
+                                    (self._now(), kind, name, version, attempt)).rowcount == 1
+
     def waiting_agent_gates(self, lapsed: str) -> list[tuple[str, str]]:
         """Agent gates queued for a model eval, and running ones older than `lapsed`, oldest first."""
         with self._lock:
@@ -507,17 +549,14 @@ class Store:
                                      "(status='running' AND at >= ?))", (name, lapsed)).fetchone()
             if open_:
                 return False
-            self._db.execute("INSERT OR REPLACE INTO proposal_requests VALUES (?,?,?,'queued',?)",
+            self._db.execute("INSERT OR REPLACE INTO proposal_requests (name, findings, requested_by, status, at) VALUES (?,?,?,'queued',?)",
                              (name, json.dumps(findings), requested_by, self._now()))
             return True
 
     def claim_proposal_request(self, lapsed: str) -> tuple[str, list[str]] | None:
-        """The oldest queued request (or a running one older than `lapsed`), marked running in the same statement."""
-        with self._lock:
-            r = self._db.execute("UPDATE proposal_requests SET status='running', at=? WHERE name=(SELECT name FROM "
-                                 "proposal_requests WHERE status='queued' OR (status='running' AND at < ?) ORDER BY at LIMIT 1) "
-                                 "RETURNING name, findings", (self._now(), lapsed)).fetchone()
-        return (r[0], json.loads(r[1])) if r else None
+        """The oldest queued request (or a running one older than `lapsed`), marked running; see `claim`."""
+        _, got = self.claim("proposal_requests", "1=1", (), self._now(), lapsed, cols="name, findings")
+        return (got[1], json.loads(got[2])) if got else None
 
     def finish_proposal_request(self, name: str, status: str) -> bool:
         """running -> done or failed; False when that request is not running."""

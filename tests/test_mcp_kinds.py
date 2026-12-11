@@ -252,7 +252,7 @@ def test_the_sample_upstream_serves_branch_hours():
 
 
 LOAN = {"name": "loan_status", "impl": "loan_status", "backend": "mcp", "title": "Loan status", "config": {"min_tier": "voice_verified", "max_calls": 3},
-        "mcp": {"server": "sample", "tool": "loan_status", "write": False, "data_class": "customer_data",
+        "mcp": {"server": "sample", "tool": "loan_status", "write": False,
                 "params": [{"name": "account_ref", "type": "string", "pattern": "C21[0-9]{2}", "max_length": 5}],
                 "result": [{"name": n, "type": "string"} for n in ("outstanding_balance", "next_due_date", "instalment_amount", "rate", "status")]}}
 

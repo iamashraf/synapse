@@ -182,12 +182,11 @@ def test_accept_with_stale_rev_412(env):
     assert env.store.get_draft("template", "t_new").body == {"title": "t3"}
 
 
-def test_accept_writes_draft_as_the_admin_with_proposed_by(env):
+def test_accept_writes_draft_as_the_admin(env):
     ctx = env.ctx()
     p = env.staging.propose(ctx, "template", "t_new", None, {"title": "t"})
     d = env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0)
     assert d.updated_by == "alice" and d.editors == ("alice",)
-    assert env.store._db.execute("SELECT proposed_by FROM drafts").fetchone() == (ctx.session.id,)
     assert env.rows("assistant_proposals", "status='accepted'") == 1
     assert [e.action for e in env.chain.events][-2:] == ["studio.draft_save", "studio.assistant_accept"]
     assert env.chain.events[-1].sha and env.chain.events[-1].ref == "block:t_new"

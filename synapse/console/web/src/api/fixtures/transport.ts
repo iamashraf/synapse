@@ -49,8 +49,8 @@ function route(method: Method, path: string, handle: Route['handle'], needs?: st
   return { method, pattern: new RegExp(`^${source}$`), names, handle, ...(needs === undefined ? {} : { needs }) };
 }
 
-function meWire({ id, name, role, liveUpdates, home, ...rest }: Me) {
-  return { user: { id, name, role }, ...rest, ...(home === null ? {} : { home }), live_updates: liveUpdates };
+function meWire({ id, name, role, liveUpdates, passwordChangeRequired, home, ...rest }: Me) {
+  return { user: { id, name, role }, ...rest, ...(home === null ? {} : { home }), live_updates: liveUpdates, must_change_password: passwordChangeRequired };
 }
 
 function failure(status: number, code: string, message: string, details?: Record<string, unknown>): Reply {

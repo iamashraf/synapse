@@ -55,16 +55,16 @@ def test_waiting_and_queue_counts_oldest_first_with_a_masked_label(w):
 
 def test_long_wait_alert_only_after_the_queue_target(w):
     e = queue_one(w)
-    assert mon(w)["alerts"] == []
+    assert [a for a in mon(w)["alerts"] if a["kind"] == "long_wait"] == []
     w.t += e.snapshot.sl_target_s + 5
-    a = mon(w)["alerts"]
+    a = [x for x in mon(w)["alerts"] if x["kind"] == "long_wait"]
     assert [(x["kind"], x["id"], x["detail_code"]) for x in a] == [("long_wait", staff_monitor._id(e.eid, "wait"), "waited_for_person")]
     assert a[0]["waited_seconds"] == e.snapshot.sl_target_s + 5 and a[0]["call_id"] == CALL
 
 
 def test_guard_lock_alert_is_immediate_and_clears_when_the_call_leaves_the_queue(w):
     e = queue_one(w, CALL2, "account_locked", "account_locked")
-    a = mon(w)["alerts"]
+    a = [x for x in mon(w)["alerts"] if x["kind"] != "nobody_ready"]
     assert [(x["kind"], x["detail_code"], x["waited_seconds"]) for x in a] == [("guard_lock", "policy_block", None)]
     w.app.state.escalation.cancel(CALL2)
     assert mon(w)["alerts"] == [] and e.eid
@@ -174,3 +174,73 @@ def test_call_starts_that_get_no_agent_raise_one_service_alert_and_a_working_sta
     w.t += 60
     assert mon(w)["alerts"] == []
 
+
+
+# ---- nobody ready, abandoned calls, unstaffed counts -------------------------------------------------------
+def kinds(out):
+    return [a["kind"] for a in out["alerts"]]
+
+
+def test_nobody_ready_alert_names_the_queue_links_the_oldest_call_and_clears_when_someone_is_ready(w):
+    e = queue_one(w)  # zed is signed in but not ready
+    w.t += 7
+    a = [x for x in mon(w)["alerts"] if x["kind"] == "nobody_ready"]
+    assert len(a) == 1 and a[0]["call_id"] == CALL and a[0]["detail_code"] == "everyone_not_ready"
+    assert a[0]["queue"] == next(q["name"] for q in mon(w)["queues"] if q["waiting"] == 1) and a[0]["waited_seconds"] == 7
+    assert a[0]["id"] == staff_monitor._id(e.qid, "nobody_ready") and not re.search(r"\d{3}", a[0]["caller_label"])
+    w.c.put("/staff/presence", json={"state": "ready"}, headers=w.h("zed"))
+    assert "nobody_ready" not in kinds(mon(w))
+
+
+def test_nobody_ready_says_when_everyone_is_on_a_call(w):
+    w.offer("ann")  # ann is ringing for the first call
+    w.app.state.escalation.trigger(CALL2, "front_door", "caller_request", "asked_for_person")
+    w.app.state.escalation.tick()
+    a = [x for x in mon(w)["alerts"] if x["kind"] == "nobody_ready"]
+    assert [(x["call_id"], x["detail_code"]) for x in a] == [(CALL2, "everyone_busy")]
+
+
+def test_a_caller_who_leaves_the_queue_is_abandoned_with_wait_and_queue_for_an_hour(w):
+    e = queue_one(w)
+    w.t += 12
+    w.app.state.escalation.call_ended(CALL)
+    out = mon(w)
+    a = [x for x in out["alerts"] if x["kind"] == "call_abandoned"]
+    assert len(a) == 1 and a[0]["call_id"] == CALL and a[0]["waited_seconds"] == 12 and a[0]["queue"]
+    assert out["abandoned"] == [{"id": staff_monitor._id(e.eid, "abandoned"), "call_id": CALL, "caller_label": a[0]["caller_label"],
+                                 "queue_name": a[0]["queue"], "waited_seconds": 12, "at": a[0]["raised_at"]}]
+    assert "nobody_ready" not in kinds(out)  # nobody waits any more
+    w.t += 3601
+    out = mon(w)
+    assert out["abandoned"] == [] and "call_abandoned" not in kinds(out)
+
+
+def test_a_call_a_person_answered_is_not_abandoned(w):
+    w.offer("ann")
+    eid = w.app.state.escalation.store.open_escalation_of(CALL).eid
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("ann")).status_code == 200
+    w.app.state.escalation.call_ended(CALL)
+    assert mon(w)["abandoned"] == []
+
+
+def test_unstaffed_calls_are_counted_today_by_why(w):
+    eng = w.app.state.escalation
+    eng.trigger(CALL, "front_door", "caller_request", "asked_for_person")  # nobody signed in at all
+    assert eng.store.open_escalation_of(CALL) is None
+    assert mon(w)["unstaffed"] == {"nobody_signed_in": 1, "outside_hours": 0}
+    base = [e for e in eng.store.queued_since(0) if e.state == "unstaffed"][0]
+    with w.app.state.lock, eng.store.tx():
+        eng.store.put(replace(base, eid="e9", call_id=CALL2, snapshot=replace(base.snapshot, hours_open=False)))
+    assert mon(w)["unstaffed"] == {"nobody_signed_in": 1, "outside_hours": 1}
+
+
+def test_a_live_call_whose_tool_result_crossed_its_limit_raises_one_alert_with_the_count_and_agent(w):
+    cid = w.c.post("/calls").json()["call_id"]
+    call = w.app.state.calls[cid]
+    assert not [a for a in mon(w)["alerts"] if a["kind"] == "tool_over_limit"]
+    call["over_limit"], call["over_limit_at"] = 2, w.t
+    a = [x for x in mon(w)["alerts"] if x["kind"] == "tool_over_limit"]
+    assert [(x["call_id"], x["count"], x["detail_code"]) for x in a] == [(cid, 2, "result_over_limit")]
+    assert a[0]["agent"] == call["record"].active
+    out = mon(w)
+    AlertView.model_validate({"alerts": out["alerts"], "truncated": out["truncated"], "server_time": out["server_time"]})

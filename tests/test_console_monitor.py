@@ -14,6 +14,7 @@ QUEUE = {"id": "general", "name": "General", "waiting": 1, "oldest_wait_seconds"
 
 
 def env_with(tmp_path, **data):
+    tmp_path.mkdir(exist_ok=True)
     env = calls_env(tmp_path)
     u = env.app.state.ctx.users
     u.add_user("bob", PW, "agent")
@@ -145,3 +146,20 @@ def test_team_presence_passes_the_metric_windows_through_and_keeps_nulls(tmp_pat
 def test_team_presence_refuses_a_metric_that_is_not_a_number(tmp_path):
     env = env_with(tmp_path, metrics={"hour": {"service_level": "lots"}, "today": None})
     assert env.sup.get("/api/team/presence").status_code == 503
+
+
+def test_the_queue_page_carries_abandoned_calls_and_the_unstaffed_counts_and_defaults_to_none(tmp_path):
+    gone = {"id": H, "call_id": CALL, "caller_label": "Call ref ABCD", "queue_name": "General", "waited_seconds": 12, "at": "2026-11-14T09:29:00Z"}
+    env = env_with(tmp_path, abandoned=[gone], unstaffed={"nobody_signed_in": 1, "outside_hours": 2})
+    r = env.sup.get("/api/queue/overview").json()
+    assert r["abandoned"] == [gone] and r["unstaffed"] == {"nobody_signed_in": 1, "outside_hours": 2}
+    r = env_with(tmp_path / "b").sup.get("/api/queue/overview").json()
+    assert r["abandoned"] == [] and r["unstaffed"] == {"nobody_signed_in": 0, "outside_hours": 0}
+
+
+def test_a_queue_alert_names_its_queue_and_a_limit_alert_its_count(tmp_path):
+    out = {**ALERT, "id": "e" * 32, "kind": "call_abandoned", "detail_code": "left_in_queue", "queue": "General", "waited_seconds": 12}
+    lim = {**ALERT, "id": "d" * 32, "kind": "tool_over_limit", "detail_code": "result_over_limit", "count": 3, "waited_seconds": None}
+    env = env_with(tmp_path, alerts=[out, lim])
+    got = env.sup.get("/api/alerts").json()["alerts"]
+    assert got == [out, lim] and "queue" not in env_with(tmp_path / "b", alerts=[ALERT]).sup.get("/api/alerts").json()["alerts"][0]

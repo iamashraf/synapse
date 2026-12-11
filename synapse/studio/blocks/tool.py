@@ -1,7 +1,6 @@
 """Tool definitions: an admin picks an impl from the closed catalogue and may only tighten its tier and cap."""
 import math
 import re
-from dataclasses import dataclass
 from typing import Annotated, Literal, Mapping, Sequence
 
 from pydantic import Field, StringConstraints, model_serializer, model_validator
@@ -50,8 +49,17 @@ class OpSpec(Strict):
     result: list[ResultField] = Field(min_length=1, max_length=8)
     read_back: str = Field("", max_length=200)
     timeout: float = Field(2.0, ge=0.5, le=5.0)
-    # an older body's tool-level tick; a new body's public is derived from its result fields (see `public`)
-    data_class: Literal["customer_data", "public"] = "customer_data"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _old_tool_tick(cls, data):
+        """An older body's tool-level `data_class: public` tick becomes the class of each result field that has none."""
+        if isinstance(data, dict) and "data_class" in data:
+            data = dict(data)
+            if data.pop("data_class") == "public":
+                data["result"] = [{**r, "data_class": r.get("data_class") or "public"} if isinstance(r, dict) else r
+                                  for r in data.get("result") or []]
+        return data
 
     @property
     def writes(self) -> bool:
@@ -61,12 +69,27 @@ class OpSpec(Strict):
     def public_fields(self) -> frozenset[str]:
         return frozenset(r.name for r in self.result if r.data_class == "public")
 
+    def listed(self, data) -> list | None:
+        """The records under `items` in a parsed answer; None when the answer is one record (or not shaped as declared)."""
+        return data[self.items] if self.items and isinstance(data, dict) and isinstance(data.get(self.items), list) else None
+
+    def rows(self, data) -> list:
+        """The records of a parsed answer, one list either way."""
+        return found if (found := self.listed(data)) is not None else [data]
+
+    def shown(self, data):
+        """What Explain and Langfuse may show of a parsed answer: each field the admin declared public as it is, every other
+        value "[withheld]". None when the answer is not a record or a list of them."""
+        keep = self.public_fields
+        row = lambda r: {k: x if k in keep else "[withheld]" for k, x in r.items()} if isinstance(r, dict) else "[withheld]"  # noqa: E731
+        if (found := self.listed(data)) is not None:
+            return {self.items: [row(r) for r in found]}
+        return row(data) if isinstance(data, dict) else None
+
     @property
     def public(self) -> bool:
-        """May the whole result be shown (Explain, quality check, Langfuse)? Every result field is public, or an older body's
-        tool-level tick stands while no field has chosen."""
-        return all(r.data_class == "public" for r in self.result) or (
-            self.data_class == "public" and all(r.data_class is None for r in self.result))
+        """May the whole result be shown (Explain, quality check, Langfuse)? Every result field is public."""
+        return all(r.data_class == "public" for r in self.result)
 
     @property
     def own(self) -> bool:
@@ -196,8 +219,6 @@ class ToolDef(Strict):
         for k in KINDS:  # a body, and so its locked sha, holds only its own kind: builtin and http bodies are as before
             if d[k] is None:
                 del d[k]
-            elif d[k].get("data_class") == "customer_data":  # the default stays out, so a body from before it keeps its sha
-                del d[k]["data_class"]
             if k in d:
                 for r in d[k]["result"]:  # likewise an undecided field: it stays out
                     if r.get("data_class") is None:
@@ -213,13 +234,6 @@ class ToolDef(Strict):
 
 def spec_of(td: "ToolDef") -> OpSpec | None:
     return None if td.backend == "builtin" else getattr(td, td.backend)
-
-
-@dataclass(frozen=True)
-class Grant:
-    tool: str
-    min_tier: str
-    max_calls: int
 
 
 _MSG = {
@@ -241,7 +255,6 @@ _MSG = {
     "param_invalid": "parameter repeats, has a bad pattern or range, or is an enum with no choices",
     "path_param_unknown": "path names a parameter that is not declared",
     "tier_below_data": "customer data and writes need a verified caller",
-    "public_not_allowed": "only a read open to an unverified caller can return public information",
     "public_field_not_allowed": "a public result field needs a read open to an unverified caller that changes nothing",
     "route_above_invalid": "a limit needs a whole-number result field and a finite number",
     "data_class_required": "choose public or personal for each result field",
@@ -302,8 +315,6 @@ def _kind_issues(td: ToolDef, new: bool) -> list[tuple[str, str]]:
         found.append(("sql_invalid", "sql.query"))
     if (h.writes or h.own) and not tier_at_least(td.config.min_tier, "voice_verified"):
         found.append(("tier_below_data", "config.min_tier"))
-    if h.public and (h.writes or td.config.min_tier != "unverified"):
-        found.append(("public_not_allowed", f"{td.backend}.result"))
     if new and any(r.data_class is None for r in h.result):  # only a draft: a published body's None reads as personal
         found.append(("data_class_required", f"{td.backend}.result"))
     if any(r.route_above is not None and (r.type != "integer" or not math.isfinite(r.route_above)) for r in h.result):

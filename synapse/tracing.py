@@ -10,7 +10,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from collections.abc import Callable, Mapping, Sequence
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from synapse.errlog import warn_limited
 from synapse.ids import HEX32 as _CALL_ID_RE
@@ -27,7 +27,12 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, Spa
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
-from synapse.guard import _CUE, _ITEM_RE, _RUN, RULE_IDS, _CueState, _weight, mask_digits, redact_keypad, redact_secrets
+from synapse.guard import patterns
+from synapse.guard import unquote, _CUE, _ITEM_RE, _RUN, RULE_IDS, _CueState, _weight, mask_digits, redact_keypad, redact_secrets
+from synapse.guard.masks import mask_all
+
+if TYPE_CHECKING:
+    from synapse.studio.blocks.tool import OpSpec
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
@@ -73,17 +78,20 @@ class CallSpanProcessor(SpanProcessor):
             warn_limited("trace span extra ids", e)
 
 
-_WORD = r"(?:zero|one|two|three|four|five|six|seven|eight|nine)"
+_WORD = patterns._WORD
 _LAST4 = re.compile(rf"(\bending\s+)(?:\d{{4}}(?!\d)|{_WORD}(?:[\s,.-]+{_WORD}){{3}}\b)", re.I)
 
 
 def mask_text(text: str, bare: bool = True, dates: bool = False) -> str:
-    """The chain, in order: redact_secrets (tokens, keys, ids), redact_keypad (a run of 4 or more digits, number words,
+    """The chain, in order: redact_secrets (tokens, keys, ids), the whole guard mask library (mask_all: email, sort code, phone,
+    NI number; before redact_keypad, so an email's digits are not cut out of it), redact_keypad (a run of 4 or more digits, number words,
     doubles, dashes and spaces of any kind is withheld, and every number on a line that names a secret: pin, cvv, otp),
     mask_digits (card numbers, a PIN after "pin"; not mask_output, which would turn digit words into "ending ..."), _LAST4
     (a card's last four after "ending", in digits or words), then the digit-word rule below (a long run of digit words). A
-    year or an amount in content text is withheld too: failing safe costs a masked year."""
-    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(redact_secrets(text), bare=bare, dates=dates)))
+    year or an amount in content text is withheld too: failing safe costs a masked year. A value an agent hides from the caller
+    must not reach Langfuse readable, and an agent's own extra masks are a subset of the library, so none needs its profile here."""
+    text = mask_all(redact_secrets(text))  # secrets first, so the phone pattern cannot cut into a hex token
+    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(text, bare=bare, dates=dates)))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))
@@ -184,8 +192,8 @@ def _mask_status(status: Status, call_id: str = "") -> Status:
 
 WITHHELD = "[content withheld]"
 
-# A tool's result leaves for Langfuse only when its ToolSpec is data_class public. It rides the
-# tool span and the next model request's history; a customer-data, unknown or unnamed tool's result is withheld in each.
+# A tool's result leaves for Langfuse only when its ToolSpec is data_class public; a studio tool's, field by field (its spec's
+# `shown`). It rides the tool span and the next model request's history; a personal, unknown or unnamed tool's result is withheld in each.
 TOOL_RESULT_KEYS = ("lk.pii.function_tool.output", "gen_ai.tool.call.result")
 _HISTORY_KEYS = ("gen_ai.input.messages", "lk.pii.chat_ctx")
 _RESULT_PARTS = {"tool_call_response": "response", "function_call_output": "output"}
@@ -193,8 +201,9 @@ _public: frozenset[str] | None = None
 # the connector tools this process last offered whose owner-declared data_class is public (workers.connector_tools sets it
 # at each offer); a tool never offered here is unknown, so withheld
 _public_connectors: frozenset[str] = frozenset()
-# the studio tools (http, sql, mcp) the agent last built here whose pinned version says public (workers.mcp_tools.make_tools)
-_public_studio: frozenset[str] = frozenset()
+# the studio tools (http, sql, mcp) the agent last built here, with their pinned specs (workers.mcp_tools.make_tools): a spec
+# with every field public passes whole, one with some public fields shows those
+_studio: dict[str, "OpSpec"] = {}
 
 
 def set_public_connector_tools(names) -> None:
@@ -202,9 +211,9 @@ def set_public_connector_tools(names) -> None:
     _public_connectors = frozenset(names)  # replaced whole: the export thread reads either the old set or the new one
 
 
-def set_public_studio_tools(names) -> None:
-    global _public_studio
-    _public_studio = frozenset(names)
+def set_studio_tools(specs: dict[str, "OpSpec"]) -> None:
+    global _studio
+    _studio = dict(specs)  # replaced whole, as above
 
 
 def public_tool(name: str) -> bool:
@@ -223,7 +232,22 @@ def _public_tools() -> frozenset[str]:
         except Exception as e:  # the specs cannot be read: every result is withheld
             log.error("tool specs unavailable for trace export: %s", type(e).__name__)
             _public = frozenset()
-    return _public | _public_connectors | _public_studio
+    return _public | _public_connectors | frozenset(n for n, s in _studio.items() if s.public)
+
+
+def _result_shown(name, value):
+    """A tool's result as it may leave: whole when the tool is public; a studio tool with public fields, only those (spec.shown);
+    anything else withheld."""
+    if name in _public_tools():
+        return value
+    if isinstance(value, str) and (spec := _studio.get(name)) is not None and spec.public_fields:
+        try:
+            shown = spec.shown(json.loads(unquote(value, "tool_result")))
+        except ValueError:
+            return WITHHELD
+        if shown is not None:
+            return json.dumps(shown, ensure_ascii=False)
+    return WITHHELD
 
 
 def _history_without_results(text: str) -> str:
@@ -239,8 +263,8 @@ def _history_without_results(text: str) -> str:
     if not results:
         return WITHHELD
     for r in results:
-        if (r.get("name") or names.get(r.get("id") or r.get("call_id"))) not in _public_tools():
-            r[_RESULT_PARTS[r["type"]]] = WITHHELD
+        k = _RESULT_PARTS[r["type"]]
+        r[k] = _result_shown(r.get("name") or names.get(r.get("id") or r.get("call_id")), r.get(k))
     return json.dumps(doc)
 
 
@@ -250,8 +274,7 @@ def _without_results(attrs: Mapping | None) -> Mapping | None:
     out = dict(attrs)
     if any(k in out for k in TOOL_RESULT_KEYS):
         name = out.get("lk.function_tool.name") or out.get("gen_ai.tool.name")
-        if name not in _public_tools():
-            out |= {k: WITHHELD for k in TOOL_RESULT_KEYS if k in out}
+        out |= {k: _result_shown(name, out[k]) for k in TOOL_RESULT_KEYS if k in out}
     for k in _HISTORY_KEYS:
         if isinstance(v := out.get(k), str) and any(t in v for t in _RESULT_PARTS):
             out[k] = _history_without_results(v)

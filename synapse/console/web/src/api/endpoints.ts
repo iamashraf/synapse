@@ -1,5 +1,5 @@
 import {
-  parseAcceptHandoff, parseAgentPresenceAck, parseApproval, parseApprovalList, parseCorrectAck, parseCorrectionView, parseHeartbeat, parseAside, parseDecideAck, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck, parseTransferOut, parseTransferTargets,
+  parseAcceptHandoff, parseAgentPresenceAck, parseApproval, parseApprovalList, parseCorrectAck, parseCorrectionView, parseHeartbeat, parseAside, parseDecideAck, parseMonitorStart, parseDeclineAck, parseEndAck, parseEndCallAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck, parseTransferOut, parseTransferTargets,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList, parseShadowedLines,
   parseLoginResult, parseMe, parsePresenceAck, parsePublishResult, parseValidation,
 } from './schemas';
@@ -112,6 +112,7 @@ export const endpoints = {
   monitorStop: endpoint('monitorStop', 'DELETE', '/api/calls/{id}/monitor', nothing),
   monitorRenew: endpoint('monitorRenew', 'POST', '/api/calls/{id}/monitor/renew', nothing),
   takeOver: endpoint('takeOver', 'POST', '/api/calls/{id}/take-over', parseAcceptHandoff),
+  endCall: endpoint('endCall', 'POST', '/api/calls/{id}/end', parseEndCallAck),
   agentEnd: endpoint<'/api/agent/escalations/{eid}/end', ReturnType<typeof parseEndAck>, HandBackBody | undefined>('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
   agentEndCall: endpoint('agentEndCall', 'POST', '/api/agent/escalations/{eid}/end-call', parseEndAck),
   agentTransferTargets: endpoint('agentTransferTargets', 'GET', '/api/agent/escalations/{eid}/transfer-targets', parseTransferTargets),
@@ -179,12 +180,13 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('GET', '/api/agent/aside'),
 ];
 
-/** Supervisor listen-in, whisper (permission calls.monitor) and take-over (calls.take_over), gateway agent_api.py. Only features/monitor may call them. */
+/** Supervisor listen-in, whisper (permission calls.monitor) take-over (calls.take_over) and end call (calls.end), gateway agent_api.py. Only features/monitor may call them. */
 export const monitorRoutes: readonly Route[] = [
   contractRoute('POST', '/api/calls/{id}/monitor'),
   contractRoute('DELETE', '/api/calls/{id}/monitor'),
   contractRoute('POST', '/api/calls/{id}/monitor/renew'),
   contractRoute('POST', '/api/calls/{id}/take-over'),
+  contractRoute('POST', '/api/calls/{id}/end'),
 ];
 
 /** Staff review, coaching and card correction (gateway agent_api.py). Only features/approvals and features/alerts may call them. */

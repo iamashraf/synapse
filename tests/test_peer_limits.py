@@ -2,15 +2,15 @@
 from synapse.callstate.limits import ESCALATION_WINDOW, InMemoryCallLimiter, Refusal
 
 
-def limiter(per_peer=3, escalations=3, max_clients=10000, max_seconds=1800.0, ceiling=1000):
-    return InMemoryCallLimiter(1000, 60.0, 100, max_seconds, max_clients, 100, max_per_peer=per_peer,
+def limiter(per_peer=3, escalations=3, max_clients=10000, token_ttl=1800.0, ceiling=1000):
+    return InMemoryCallLimiter(1000, 60.0, 100, token_ttl, max_clients, 100, max_per_peer=per_peer,
                                escalations_per_hour=escalations, escalations_global_hour=ceiling)
 
 
 def test_a_peer_at_its_live_call_cap_is_refused_and_other_peers_are_not():
-    lim = limiter(per_peer=2, max_seconds=100.0)
+    lim = limiter(per_peer=2, token_ttl=100.0)
     assert [lim.admit("gw", float(i), f"c{i}", peer="p1") for i in range(2)] == [None, None]
-    assert lim.admit("gw", 2.0, "c2", peer="p1") == Refusal("peer_cap", 98.0)  # frees when its oldest call hits max_seconds
+    assert lim.admit("gw", 2.0, "c2", peer="p1") == Refusal("peer_cap", 60.0)  # one window
     assert lim.admit("gw", 2.0, "c3", peer="p2") is None
     assert lim.admit("gw", 2.0, "c4") is None  # no peer key: only today's per-client cap applies
     lim.release("c0")
@@ -18,9 +18,8 @@ def test_a_peer_at_its_live_call_cap_is_refused_and_other_peers_are_not():
 
 
 def test_a_lapsed_call_frees_its_peer_slot_and_the_peer_table_empties():
-    lim = limiter(per_peer=1, max_seconds=100.0)
+    lim = limiter(per_peer=1, token_ttl=100.0)
     lim.admit("gw", 0.0, "c0", peer="p1")
-    lim.mark_joined("c0")
     assert lim.admit("gw", 100.0, "c1", peer="p1") is None
     lim.release("c1")
     assert lim._per_peer == {} and lim._peer_of == {}

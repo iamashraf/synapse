@@ -9,11 +9,10 @@ from synapse.errlog import task_failed
 from synapse.flow import classifier
 from synapse.flow.catalogue import DEFAULT as CATALOGUE
 from synapse.workers import lines, pace
-from synapse.guard import screen
+from synapse.guard.levels import screen_at
 from synapse.workers.base import SynapseAgent, resolve
 from synapse.workers.closing import end
-from synapse.workers.common import guard_kind, guard_rules, guard_turn, record_dropped
-from synapse.workers.common import guard_kind, screen
+from synapse.workers.common import guard_turn, record_dropped
 from synapse.workers.human import queued_now, speak_answer, start_fault_handoff
 from synapse.workers.flow_engine import PositionView
 
@@ -36,8 +35,8 @@ class Holding(Agent):
         if (engine := getattr(self.session.userdata, "engine", None)) is not None:
             engine.turn_completed(new_message.text_content)
         raw = new_message.text_content or ""
-        if screen(raw).flagged:
-            await self.session.userdata.client.guard_flag(guard_kind(raw), guard_rules(raw))
+        if (found := screen_at(raw, "standard")).flagged:
+            await self.session.userdata.client.guard_flag(found.kind, found.reasons)
         guard_turn(new_message, self.session.userdata.call_id)
         record_dropped(self.session, new_message)
         if getattr(self.session.userdata, "fault", None) is not None:

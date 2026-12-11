@@ -10,7 +10,7 @@ import json
 import logging
 import time
 
-from synapse.callstate.limits import env_setting
+from synapse.envcfg import env_setting
 from synapse.callstate.service_alerts import Tracker
 
 from .callstate_client import CallStateDown

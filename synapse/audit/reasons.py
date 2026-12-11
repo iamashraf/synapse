@@ -63,10 +63,11 @@ _TEMPLATES = [
     "tool_config_invalid", "tool_not_in_step", "tool_no_flow",
     "tool_unavailable", "tool_breaker_open", "tool_bad_shape", "tool_gate_unavailable",
     "breaker open", "breaker opened", "breaker closed", "breaker half open",
-    "output_filtered", "first_token_deadline", "model_failed",
+    "output_filtered", "first_token_deadline", "model_failed", "turn_wall", "tool call limit",
+    "input over its limit", "a tool result was withheld by the screen", "topic_blocked", "reply_masked", "reply_capped",
     "context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld", "cost_limit", "repeat_limit",
     "route_unknown_target", "route_not_in_step", "route_busy", "route_finish_first", "route_provider_down", "route_no_edge", "route_verify_first", "route_refused", "route_handed", "route_interrupted", "route_failed", "route_record_invalid", "memory_transcript", "memory_summary",
-    "hangup", "caller_left", "goodbye", "lapse", "turn_limit", "no_colleague", "flow_end", "agent_fault", "flow fault", "observer_end", "staff_end", "closed",
+    "hangup", "caller_left", "goodbye", "lapse", "turn_limit", "no_colleague", "flow_end", "agent_fault", "loop", "flow fault", "observer_end", "staff_end", "closed",
     "job queued", "job claimed", "job reclaimed", "job said", "job limit", "job unavailable", "job ended", "job done", "job abandoned",
 ]
 

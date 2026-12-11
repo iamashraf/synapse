@@ -2,6 +2,7 @@
 from collections.abc import Sequence
 
 from synapse.guard import mask_display, mask_keeping, mask_output, redact_keypad, redact_secrets
+from synapse.guard.masks import mask_all
 from synapse.knowledge.escalation import is_iso_date
 from synapse.studio import catalogue
 
@@ -19,7 +20,7 @@ def mask(text: str, secrets: Sequence[str] = (), final: bool = True, call_id: st
             text = text.replace(s, "[removed]")
     if final:
         return mask_display(text, call_id)  # the house masker, also for what the console shows
-    return mask_output(redact_keypad(redact_secrets(text), 1))  # still being spoken: every run, like mask_display but from one digit
+    return mask_output(redact_keypad(mask_all(redact_secrets(text)), 1))  # still being spoken: every run, like mask_display but from one digit
 
 
 def mask_grounding(g: dict, secrets: Sequence[str] = ()) -> dict:

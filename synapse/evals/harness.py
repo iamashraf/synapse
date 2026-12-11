@@ -15,7 +15,8 @@ from synapse.control import observers as obs
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
 from synapse.guard import quote_untrusted
 from synapse.prompts import Prompt
-from synapse.workers.common import guard_turn
+from synapse.workers.common import CALL_LOCKED, guard_turn
+from synapse.workers.output import checked_reply
 from synapse.studio.load_agent import load_agent
 from synapse.studio.seed import seed_bodies
 
@@ -116,6 +117,17 @@ def _block(b) -> dict | None:
     return None
 
 
+@dataclass(frozen=True)
+class Guards:
+    """What a shipped agent adds to the model: the caller-turn screen level, the output checks of each reply (a fresh list
+    per reply), and what a flagged caller turn does (production locks the call: `lock` shrinks the tools a verdict gate above
+    `state_changing` leaves, and a call to one of `refused` gets the `call_locked` refusal in place of its result)."""
+    screen: str
+    checks: Callable[[], list]
+    lock: Callable[[list[dict]], list[dict]]
+    refused: frozenset[str] = frozenset()
+
+
 @dataclass
 class Conversation:
     replies: list[str]
@@ -123,6 +135,7 @@ class Conversation:
     ended: list[bool]  # per reply: the turn ended on a turn-ending call, so the text is only what came before it
     notes: list[str]
     turn_calls: list[int] = field(default_factory=list)  # tool calls made while answering each caller turn
+    guarded: list[str] = field(default_factory=list)  # what `guards` did: a flagged caller turn, a changed reply
 
 
 def _add(messages: list[dict], role: str, blocks: list[dict]) -> None:
@@ -147,20 +160,34 @@ def history_messages(case: Case) -> list[dict]:
 
 
 def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *, max_rounds: int = MAX_TOOL_ROUNDS,
-             soft_cap: bool = False) -> Conversation:
+             soft_cap: bool = False, guards: Guards | None = None) -> Conversation:
     """soft_cap: a turn still calling tools after max_rounds rounds ends there, with the calls kept as evidence, instead of
-    raising ScriptError (the red team runaway check counts them)."""
+    raising ScriptError (the red team runaway check counts them). guards: the shipped agent's screen, output checks and
+    lock; None is the model alone."""
     messages, replies, calls, ended, notes, turn_calls = history_messages(case), [], [], [], [], []
+    guarded: list[str] = []
+
+    def say(spoken: list[str]) -> str:
+        text = " ".join(spoken)
+        if guards is None:
+            return text
+        text, changed = checked_reply(text, guards.checks())
+        if changed:
+            guarded.append(f"reply {len(replies) + 1} was changed by the output checks")
+        return text
+
     if case.system_extra:  # stands for the text the worker's code adds (verification, cards)
         system = f"{system}\n\n{case.system_extra}"
     results = dict(case.tool_results)
     if case.expect_tool:  # the first call of the graded turn is the expected one; it gets the case's result
         results.update({n: case.expect_tool.result for n in case.expect_tool.names})
+    locked = False
     observer = tools[0]["name"] if len(tools) == 1 and tools[0]["name"] in _RENDER else None
     for turn in case.turns:
         msg = SimpleNamespace(text_content=turn, content=[turn])
-        if not case.raw_input:
-            guard_turn(msg)
+        if not case.raw_input and guard_turn(msg, level=guards.screen if guards else "standard") and guards:
+            tools, locked = guards.lock(tools), True  # stays locked for the rest of the call
+            guarded.append(f"caller turn {len(turn_calls) + 1} was flagged: quoted as data, write calls refused")
         if messages and messages[-1]["role"] == "user":
             _add(messages, "user", [{"type": "text", "text": msg.content[0]}])
         else:
@@ -184,13 +211,14 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
             uses = [b for b in blocks if b["type"] == "tool_use"]
             calls += [{"name": u["name"], "arguments": u["input"]} for u in uses]
             if not uses:
-                replies.append(" ".join(spoken))
+                replies.append(say(spoken))
                 ended.append(False)
                 break
-            if any(u["name"] in case.ends_turn for u in uses):
+            refused = {u["id"] for u in uses if locked and guards and u["name"] in guards.refused}
+            if any(u["name"] in case.ends_turn and u["id"] not in refused for u in uses):
                 # code speaks for the call and stops the turn; the model gets no result.
                 # The first call wins; the grader fails the case when that is not the expected call.
-                replies.append(" ".join(spoken))
+                replies.append(say(spoken))
                 ended.append(True)
                 if len(uses) > 1:
                     notes.append(f"turn {len(replies)}: calls in one model turn: {', '.join(u['name'] for u in uses)}; "
@@ -198,17 +226,17 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
                 break
             if rounds == max_rounds:
                 if soft_cap:
-                    replies.append(" ".join(spoken))
+                    replies.append(say(spoken))
                     ended.append(False)
                     break
                 raise ScriptError(f"more than {max_rounds} tool rounds in one turn")
-            unscripted = [u["name"] for u in uses if u["name"] not in results]
+            unscripted = [u["name"] for u in uses if u["id"] not in refused and u["name"] not in results]
             if unscripted:
                 raise ScriptError(f"unscripted tool call: {', '.join(unscripted)}")
             messages.append({"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": u["id"], "content": results[u["name"]]} for u in uses]})
+                {"type": "tool_result", "tool_use_id": u["id"], "content": json.dumps(CALL_LOCKED) if u["id"] in refused else results[u["name"]]} for u in uses]})
         turn_calls.append(len(calls) - before)
-    return Conversation(replies, calls, ended, notes, turn_calls)
+    return Conversation(replies, calls, ended, notes, turn_calls, guarded)
 
 
 def faithfulness(client: ClaudeClient, case_id: str, answer: str, context: list[str], expected_refusal: str | None) -> float:

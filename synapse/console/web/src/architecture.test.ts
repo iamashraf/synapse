@@ -129,10 +129,14 @@ describe('security in the browser (spec 6.4)', () => {
     expect(filesContaining(/\beval\s*\(|new Function\s*\(/)).toEqual([]);
   });
 
-  it('keeps localStorage to the theme, recent usernames and per-user flow layouts and nothing else in storage', () => {
+  it('keeps localStorage to the theme, recent usernames, per-user flow layouts and sound on/off flags and nothing else in storage', () => {
     // The second file holds usernames only, never a password or token. The third holds step positions only.
-    expect(filesContaining(/localStorage/)).toEqual(['/src/app/theme.tsx', '/src/auth/recentUsernames.ts', '/src/features/flows/editor/layoutStore.ts']);
+    expect(filesContaining(/localStorage/)).toEqual(['/src/app/theme.tsx', '/src/auth/recentUsernames.ts', '/src/features/flows/editor/layoutStore.ts', '/src/ui/sound.ts']);
     expect(filesContaining(/sessionStorage|indexedDB|document\.cookie/)).toEqual([]);
+  });
+
+  it('names the sound storage keys in ui/sound.ts only; features import SOUND_KEYS', () => {
+    expect(filesContaining(/synapse\.(sound|desk)\./).filter((f) => !f.endsWith('.test.ts') && !f.endsWith('.test.tsx'))).toEqual(['/src/ui/sound.ts']);
   });
 
   it('opens external links only through ExternalLink, which sets rel', () => {

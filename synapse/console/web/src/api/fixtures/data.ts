@@ -35,6 +35,7 @@ const person = (key: FixtureUserKey, id: string, name: string, roles: readonly R
   nav: [...serverRoles[key].nav, ...fixtureOnlyNav],
   csrf: FIXTURE_CSRF,
   liveUpdates: true,
+  passwordChangeRequired: false,
 });
 
 export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {

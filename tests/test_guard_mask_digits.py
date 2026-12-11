@@ -150,3 +150,13 @@ def test_a_raw_digit_transcript_cannot_reach_the_model_before_guard_turn(tmp_pat
         await asyncio.sleep(0.3)
     h.runner.run(go())
     assert h.llm.requests == [] and activity._preemptive_generation is None
+
+
+def test_phone_mask_has_digit_boundaries_and_keeps_real_phones():
+    from synapse.guard.floor import FLOOR_SHA256, compute_sha
+    from synapse.guard.masks import PATTERNS
+    ph = PATTERNS["phone"]
+    assert ph.search("1234567890123456789012") is None
+    assert ph.sub("X", "call 07700 900 123 now") == "call X now"
+    assert ph.sub("X", "+44 7700 900123") == "X"
+    assert compute_sha() == FLOOR_SHA256

@@ -36,6 +36,8 @@ BACK_AT_MENU = "You're back at the main menu. What else can I help you with?"
 FINISH_FIRST = "Let me finish this request first. Then I can transfer you."
 MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give me a moment, or say that again."
 FILTER_APOLOGY = MODEL_TROUBLE
+LOOP_STUCK = "I keep trying the same thing and it is not working, and I cannot reach a colleague. Please tell me something different, or call back later."
+LOOP_END = "I am sorry, I am not getting anywhere and no colleague is free. Please call back later. Goodbye."
 MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this call. Please call back in a few minutes. Goodbye."
 TTS_DOWN_TEXT = "Sorry, I'm having trouble with my voice."
 STT_DOWN_TEXT = "Sorry, I'm having trouble hearing you."
@@ -49,7 +51,6 @@ FILLER = ("Right, let me check that for you.", "Still looking, thanks for waitin
 FILLER_FIRST = (FILLER[0], "Let me have a look.", "Bear with me a moment.", "Let me just pull that up.")
 FILLERS = frozenset((*FILLER, *FILLER_FIRST))  # every waiting line: never a turn's answer
 DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace
-FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY)
 FILLER_INTERVAL = 3.4
 from synapse.workers.escalation_lines import ESCALATION, FAULT_GAVE_UP, FAULT_HANDOFF, FAULT_NO_TEAM, FAULT_RETRY, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
@@ -80,7 +81,7 @@ _HOW = {"voice_verified": "by voice", "strong_verified": "fully (the keypad, or 
 _VERIFIED_NOTE = ("Call system update: the caller HAS verified {how} (tier: {tier}). This is a fact from the "
                   "call system and overrides anything said earlier in this call about verification: do not say the caller is "
                   "unverified and do not ask them to verify. Use your tools for what they ask.")
-_UNVERIFIED_NOTE = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
+_UNVERIFIED_NOTE = ("Call system update: the caller is not verified. Actions and lookups of earlier calls need "
                     "verification on the on-screen keypad first.")
 SYSTEMS_DOWN = "Sorry, I can't check that right now. Please use the keypad on the page."
 ID_PLACEHOLDER = "[customer ID]"
@@ -135,7 +136,7 @@ def voice_ok() -> str:
 
 
 KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
-_UNVERIFIED_NOTE_CHAT = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
+_UNVERIFIED_NOTE_CHAT = ("Call system update: the caller is not verified. Actions and lookups of earlier calls need "
                          "verification first. This chat has no keypad: the caller types or speaks the answers in the chat, or asks for a person.")
 
 
@@ -325,7 +326,7 @@ def fixed_lines() -> tuple[str, ...]:
     is warmed. Lines with a variable part are not here."""
     return (GREETING, MENU_TRANSFER, BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
-            CHANGE_DONE, CHANGE_NOT_CONFIRMED, CHANGE_FAILED, CHANGE_ASK_AGAIN, CHANGE_UNKNOWN, FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, ORDER_OTHER_DROPPED, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, STT_DOWN_TEXT, LAPSE, TURN_LIMIT, STILL_THERE, FEEDBACK_ASK, GOODBYE,
+            CHANGE_DONE, CHANGE_NOT_CONFIRMED, CHANGE_FAILED, CHANGE_ASK_AGAIN, CHANGE_UNKNOWN, FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, ORDER_OTHER_DROPPED, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, LOOP_STUCK, LOOP_END, RESUME_LINE, STT_DOWN_TEXT, LAPSE, TURN_LIMIT, STILL_THERE, FEEDBACK_ASK, GOODBYE,
             FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
             VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, TOOL_UNAVAILABLE, BANK_DOWN, WAITING_NOTICE, ACK_LINE,
             ADVICE_DISCLOSURE, PARTIAL_LINE, ANSWER_LOST, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, FAULT_NO_TEAM, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))

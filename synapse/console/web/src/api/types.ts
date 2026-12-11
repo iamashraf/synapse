@@ -55,6 +55,7 @@ export const PERMISSIONS = [
   'calls.watch',
   'calls.monitor',
   'calls.take_over',
+  'calls.end',
   'cost.read',
   'desk.handle',
   'desk.transfer',

@@ -14,7 +14,6 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from synapse.guard import mask_display
-from synapse.guard.email import mask_email
 from .routes_table import LINES, OWN, PROXIED
 from .session import MAX_STREAMS, Session, Sessions
 
@@ -279,7 +278,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
                                 headers={"X-Keypad-Token": s.fb_keypad})
         except httpx.HTTPError:
             pass
-        row = {"at": int(clock()), "line": s.line, "rating": rating, "comment": mask_display(mask_email(comment))}
+        row = {"at": int(clock()), "line": s.line, "rating": rating, "comment": mask_display(comment)}
         feedback.append(row)
         if feedback_file:
             with feedback_file.open("a") as f:

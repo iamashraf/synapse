@@ -36,14 +36,14 @@ def test_effective_never_below_floor_exhaustive():
         eff = profile.effective(FLOOR, p)
         assert profile.at_least_as_strict(eff, FLOOR) and profile.at_least_as_strict(eff, p)
         if profile.at_least_as_strict(FLOOR, p):
-            assert eff == replace(FLOOR, refusal=ref)
+            assert eff == replace(FLOOR, refusal=ref, max_reply_sentences=sent)  # the admin sets the cap
         n += 1
     assert n > 70000
 
 
-def test_loose_profile_value_gives_floor():
+def test_the_admin_sets_the_sentence_cap_above_the_floor():
     loose = Profile("standard", "state_changing", frozenset(), frozenset(), "out_of_scope", 5, frozenset())
-    assert profile.effective(FLOOR, loose).max_reply_sentences == 3
+    assert profile.effective(FLOOR, loose).max_reply_sentences == 5
 
 
 def test_effective_unions_masks_and_topics():
@@ -93,3 +93,23 @@ def test_every_library_mask_has_a_pattern():
 def test_no_network_needed(monkeypatch):
     monkeypatch.setattr(socket, "socket", lambda *a, **k: pytest.fail("network"))
     assert profile.effective(FLOOR, FLOOR) == FLOOR
+
+
+def test_each_output_check_reports_its_rule_id_once_and_never_the_text():
+    seen = []
+    cap, mask = profile.MaxSentencesCheck(1, seen.append), profile.ExtraMaskCheck({"email"}, seen.append)
+    topic = profile.TopicCheck({"investment_advice"}, "no.", seen.append)
+    cap.push("A."), cap.push("B."), cap.push("C.")
+    mask.push("fine."), mask.push("a@b.co.uk"), mask.push("c@d.co.uk")
+    topic.push("Buy some stocks."), topic.push("More stocks.")
+    assert seen == ["reply_capped", "reply_masked", "topic_blocked"]
+
+
+def test_strict_rule_ids_are_on_the_closed_list_and_reach_the_flag_body():
+    from synapse.guard import RULE_IDS
+    from synapse.guard.levels import screen_at
+    for text in ("see www.evil.example now", "```run```", "<b>hi</b>", "use freeze_card please"):
+        reasons = screen_at(text, "strict").reasons
+        assert reasons and set(reasons) <= RULE_IDS
+        assert screen_at(text, "strict").kind == "other"
+    assert screen_at("see www.evil.example now", "standard").reasons == []  # the standard screen does not flag it

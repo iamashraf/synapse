@@ -535,10 +535,10 @@ def test_turn_and_spoken_posts_run_on_the_langgraph_engine(clock):
 
 # --- flow-engine-followups-r
 
-def test_unset_flow_engine_gives_the_direct_engine(monkeypatch):
+def test_unset_flow_engine_gives_the_langgraph_engine(monkeypatch):
     monkeypatch.delenv("FLOW_ENGINE", raising=False)
     e = make_engine(None, client=FakeClient())
-    assert type(e) is flow_direct.DirectEngine
+    assert type(e) is LangGraphEngine
 
 
 def test_main_refuses_a_foreign_base_url_under_langgraph(monkeypatch):

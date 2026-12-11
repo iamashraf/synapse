@@ -57,3 +57,4 @@ export {
   useRouter,
   type RouteParams,
 } from './router';
+export { beep, LOUD_ALERT_KINDS, SOUND_KEYS, unlockSound, useLocalFlag, useNewIdBeep } from './sound';

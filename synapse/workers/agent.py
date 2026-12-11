@@ -19,8 +19,8 @@ from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, CloseR
 from synapse.errlog import task_failed
 from synapse import otel
 from synapse.entry_agent import FRONT_DOOR
-from synapse.guard import cue_state, names_cue, unquote_caller
-from synapse.callstate.limits import env_setting
+from synapse.guard import cue_state, names_cue, unquote
+from synapse.envcfg import env_setting
 from synapse.callstate.store import END_REASONS
 from synapse.providers.factory import make_livekit_llm
 from synapse.providers.secrets import check_secret_env, secret_from_env
@@ -38,7 +38,7 @@ from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence,
                                     report_closed, retry_first_report, save_call_memory, turn_timings, vad_min_silence, watch_finals)
 from synapse.workers.faults import (DependencyHealth, default_probes, install_fault_handlers, load_fixed_audio,
                                     tts_down_wav)
-from synapse.workers.flow_engine import ENGINES, make_engine
+from synapse.workers.flow_engine import engine_name, make_engine
 from synapse.workers.flow_steps import Holding, StepRealiser
 from synapse.livekit_grants import AGENT_PREFIX
 from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_without_session, fault_again, person_may_come,
@@ -613,7 +613,7 @@ async def entrypoint(ctx: JobContext):
                 if item.role == "assistant":
                     grounding, deps.grounding = deps.grounding, None
                 if item.role == "user":
-                    text = unquote_caller(text)
+                    text = unquote(text, "caller_speech")
                 who = "caller" if item.role == "user" else "agent"
                 seg = interim.take_seg() if who == "caller" else live_sink.take_seg() if live_sink is not None else None
                 partials.finish(who, seg)
@@ -818,8 +818,7 @@ def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
     otel.setup("agent", global_meter=True)
     use_livekit_credentials()
-    if os.environ.get("FLOW_ENGINE", "direct") not in ENGINES:
-        raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")
+    engine_name()
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
     # in the main process: a fault in a job process's own prewarm would leave every call failing behind a green health check

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from livekit import api
 
-from synapse.callstate.app import CHAT_MAX_SECONDS, LiveKitDispatcher
+from synapse.callstate.app import CHAT_ROOM_TIMEOUT_S, LiveKitDispatcher
 from test_callstate_chat_inbound import chat_call
 from test_callstate_store import client, make_app
 
@@ -49,7 +49,7 @@ def test_chat_room_is_created_with_the_chat_life_before_the_agent_and_deleted_at
     app = make_app(tmp_path, dispatcher=d)
     call = chat_call(app)
     room = f"call-{call['call_id']}"
-    assert d.log == [("create", room, int(CHAT_MAX_SECONDS)), ("dispatch", room)]  # before the dispatch: its implicit room has the 300 s default
+    assert d.log == [("create", room, int(CHAT_ROOM_TIMEOUT_S)), ("dispatch", room)]  # before the dispatch: its implicit room has the 300 s default
     assert end(app, call).status_code == 200
     assert deleted(d, room)
 
@@ -88,9 +88,9 @@ def test_livekit_dispatcher_sends_the_timeout_and_treats_a_gone_room_as_deleted(
     lk = SimpleNamespace(room=Rooms())
     d = LiveKitDispatcher.__new__(LiveKitDispatcher)
     monkeypatch.setattr(d, "_run", lambda use: asyncio.run(use(lk)))
-    d.create_room("call-x", 7200)
+    d.create_room("call-x", 86400)
     d.delete_room("call-x")
-    assert isinstance(sent[0], api.CreateRoomRequest) and (sent[0].name, sent[0].empty_timeout, sent[0].departure_timeout) == ("call-x", 7200, int(CHAT_MAX_SECONDS))
+    assert isinstance(sent[0], api.CreateRoomRequest) and (sent[0].name, sent[0].empty_timeout, sent[0].departure_timeout) == ("call-x", 86400, int(CHAT_ROOM_TIMEOUT_S))
     assert isinstance(sent[1], api.DeleteRoomRequest) and sent[1].room == "call-x"
 
 

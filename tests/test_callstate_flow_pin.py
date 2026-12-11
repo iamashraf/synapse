@@ -45,7 +45,7 @@ def fl(tmp_path):
 def make(fl, **kw):
     root, prompts, tmp = fl
     disp = Dispatcher()
-    kw.setdefault("limiter", InMemoryCallLimiter(1000, 60.0, 1000, 1800.0, 100, 1000, 600.0))  # many calls, one client
+    kw.setdefault("limiter", InMemoryCallLimiter(1000, 60.0, 1000, 600.0, 100, 1000))  # many calls, one client
     app = create_app(dispatcher=disp, audit_path=str(tmp / "audit.jsonl"), flows_root=root, prompts_root=prompts, **kw)
     return app, TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}), disp
 
@@ -134,7 +134,7 @@ def test_client_cannot_send_entry_flow_or_version(fl, body):
 
 
 def test_refused_call_dispatches_no_worker_and_releases_the_slot(fl):
-    limiter = InMemoryCallLimiter(20, 60.0, 1, 1800.0, 100, 3, 600.0)  # one line only
+    limiter = InMemoryCallLimiter(20, 60.0, 1, 600.0, 100, 3)  # one line only
     app, c, disp = make(fl, limiter=limiter)
     assert c.post("/calls", json={"line": "nope"}).status_code == 503
     assert disp.calls == []

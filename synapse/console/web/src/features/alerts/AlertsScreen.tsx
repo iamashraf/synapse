@@ -15,7 +15,7 @@ import './AlertsScreen.css';
 
 const STALE_MS = 30_000;
 
-const whereOf = (alert: Alert): string => (alert.call ? `${alert.call.callerLabel}, ${alert.call.line}` : alert.target ? messages.target(alert.target.agent, alert.target.version, alert.target.measure) : messages.service);
+const whereOf = (alert: Alert): string => (alert.call ? [alert.call.callerLabel, alert.call.line, alert.queue].filter((x) => x !== null).join(', ') : alert.target ? messages.target(alert.target.agent, alert.target.version, alert.target.measure) : messages.service);
 /** A guard lock or a service problem interrupts; everything else waits its turn. */
 const urgent = (alert: Alert): boolean => alert.kind === 'guard_lock' || alert.call === null;
 
@@ -35,11 +35,13 @@ function Row({ alert, resolved, receivedAt, stale, tabIndex, coach, lines, perfo
           {call ? (
             <>
               <b><UntrustedText text={call.callerLabel} /></b>
-              <span className="muted"><UntrustedText text={call.line} /></span>
+              {call.line !== null && <span className="muted"><UntrustedText text={call.line} /></span>}
+              {alert.queue !== null && <span className="muted"><UntrustedText text={messages.queueName(alert.queue)} /></span>}
+              {alert.agent !== null && alert.target === null && <span className="muted"><UntrustedText text={messages.agentName(alert.agent)} /></span>}
             </>
           ) : <b>{alert.target ? messages.target(alert.target.agent, alert.target.version, alert.target.measure) : messages.service}</b>}
         </div>
-        <span className="sm">{detail}</span>
+        <span className="sm">{detail}{alert.count !== null && <> {messages.times(alert.count)}</>}</span>
         <span className="xs muted">
           {formatClock(alert.raisedAt)}
           {alert.waitedSeconds !== null && <> · {messages.waited} <Timer since={receivedAt - alert.waitedSeconds * 1000} frozen={stale || resolved} /></>}
@@ -49,7 +51,7 @@ function Row({ alert, resolved, receivedAt, stale, tabIndex, coach, lines, perfo
         {call && coach && !resolved && <CoachControl callId={call.id} caller={call.callerLabel} />}
       </div>
       {call && (
-        <Button size="sm" tabIndex={tabIndex} aria-label={messages.openCallLabel(call.callerLabel, call.line)} data-alert-open onClick={onOpen}>
+        <Button size="sm" tabIndex={tabIndex} aria-label={messages.openCallLabel(call.callerLabel, call.line ?? alert.queue ?? messages.unknownLine)} data-alert-open onClick={onOpen}>
           {messages.openCall}
         </Button>
       )}

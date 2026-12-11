@@ -18,7 +18,7 @@ from livekit import rtc
 from livekit.agents import Agent, AgentTask, StopResponse
 from livekit.agents.beta.workflows import TaskGroup
 from synapse import tiers
-from synapse.callstate.limits import env_setting
+from synapse.envcfg import env_setting
 from synapse.guard import screen
 from synapse.knowledge.answers import asks_for_human
 from synapse.voiceprint.features import to_16k_mono, trim_silence

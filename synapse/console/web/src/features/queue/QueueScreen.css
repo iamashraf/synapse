@@ -2,6 +2,7 @@
 .queue { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 .queue-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-3); }
 .queue-grid { display: grid; grid-template-columns: 3fr 2fr; gap: var(--s-4); align-items: start; }
+.queue-waiting tr[data-over-target='true'] { background: var(--warning-bg); }
 .queue-line { margin: 0; padding: var(--s-4) var(--s-3); color: var(--text-2); }
 .queue-open { display: inline-flex; align-items: center; min-height: var(--target-min); padding: 0 var(--s-1); }
 @media (max-width: 48rem) { .queue-open { min-height: var(--target-touch); } }
@@ -31,9 +32,16 @@
   .queue-waiting td:nth-child(3) { grid-column: 1; grid-row: 3; }
   .queue-waiting td:nth-child(4) { grid-column: 2; grid-row: 3; }
   .queue-waiting td:nth-child(6) { grid-column: 1 / -1; grid-row: 4; }
+  .queue-waiting td:nth-child(7) { grid-column: 1 / -1; grid-row: 5; }
   /* agents: name + status / since / open */
   .queue-agents td:nth-child(1) { grid-column: 1; grid-row: 1; }
   .queue-agents td:nth-child(2) { grid-column: 2; grid-row: 1; }
   .queue-agents td:nth-child(3) { grid-column: 1 / -1; grid-row: 2; }
   .queue-agents td:nth-child(4) { grid-column: 1 / -1; grid-row: 3; }
+  .queue-agents td:nth-child(5) { grid-column: 1 / -1; grid-row: 4; }
+  /* abandoned: caller + waited / queue + left */
+  .queue-abandoned td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .queue-abandoned td:nth-child(3) { grid-column: 2; grid-row: 1; }
+  .queue-abandoned td:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .queue-abandoned td:nth-child(4) { grid-column: 2; grid-row: 2; }
 }

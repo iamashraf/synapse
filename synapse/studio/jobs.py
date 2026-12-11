@@ -37,7 +37,7 @@ class JobStore:
 
     def _get(self, jid: str) -> JobRow | None:
         return self._row(self._s._db.execute(
-            "SELECT id, session, message_id, status, attempt FROM studio_jobs WHERE id=?", (jid,)).fetchone())
+            "SELECT id, session, message_id, status, attempts FROM studio_jobs WHERE id=?", (jid,)).fetchone())
 
     def get(self, jid: str) -> JobRow | None:
         with self._s._lock:
@@ -65,16 +65,15 @@ class JobStore:
 
     def claim(self, kind: str, *, identity: str) -> JobRow | None:
         def go() -> JobRow | None:
-            lapsed = (self._clock() - LEASE).isoformat()
-            r = self._s._db.execute(
-                "SELECT id, status FROM studio_jobs WHERE kind=? AND (status='queued' OR (status='running' AND updated_at < ?)) "
-                "ORDER BY created_at, rowid LIMIT 1", (kind, lapsed)).fetchone()
-            if r is None:
+            now = self._clock()
+            dead, got = self._s.claim("studio_jobs", "kind=?", (kind,), now.isoformat(), (now - LEASE).isoformat(),
+                                      cols="id", stamp="updated_at", failed="abandoned")  # a dead one: its worker died on it each time
+            for _ in dead:
+                self._audit(FINAL["abandoned"], identity)
+            if got is None:
                 return None
-            self._audit("job reclaimed" if r[1] == "running" else "job claimed", identity)
-            self._s._db.execute("UPDATE studio_jobs SET status='running', attempt=attempt+1, updated_at=? WHERE id=?",
-                                (self._clock().isoformat(), r[0]))
-            return self._get(r[0])
+            self._audit("job reclaimed" if got[0] > 1 else "job claimed", identity)  # a failed audit rolls the claim back with it
+            return self._get(got[1])
 
         return self._s._write(go)
 

@@ -19,16 +19,20 @@ const parseWireAlert = object({
   agent: optional(str),
   version: optional(str),
   measure: optional(str),
+  /** A nobody_ready or call_abandoned alert: the queue it is about. A limit alert: the agent and how many rows (loops, cost stops, over-limit results) are behind it. */
+  queue: optional(str),
+  count: optional(num),
 });
 const parseAlert = (value: unknown) => {
   const w = parseWireAlert(value);
-  let call: { readonly id: string; readonly callerLabel: string; readonly line: string } | null = null;
+  let call: { readonly id: string; readonly callerLabel: string; readonly line: string | null } | null = null;
   if (w.call_id !== null) {
-    if (w.caller_label === null || w.line === null) throw new Error('a call alert needs its caller label and line');
+    // The line is null for an alert read from the worker's audit trail, which knows the call but not its line.
+    if (w.caller_label === null) throw new Error('a call alert needs its caller label');
     call = { id: w.call_id, callerLabel: w.caller_label, line: w.line };
   }
   const target = w.agent !== undefined && w.version !== undefined && w.measure !== undefined ? { agent: w.agent, version: w.version, measure: w.measure } : null;
-  return { id: w.id, kind: w.kind, call, target, detailCode: w.detail_code, raisedAt: w.raised_at, waitedSeconds: w.waited_seconds };
+  return { id: w.id, kind: w.kind, call, target, detailCode: w.detail_code, raisedAt: w.raised_at, waitedSeconds: w.waited_seconds, queue: w.queue ?? null, count: w.count ?? null, agent: w.agent ?? null };
 };
 export type Alert = ReturnType<typeof parseAlert>;
 

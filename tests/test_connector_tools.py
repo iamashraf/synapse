@@ -260,8 +260,8 @@ def ask(tmp_path, verified, n=1, **args):
     return h
 
 
-def test_unverified_caller_is_refused_for_customer_data_and_nothing_is_fetched(tmp_path, monkeypatch):
-    w = active_crm(tmp_path / "a", monkeypatch, data_class="customer_data")  # an undeclared min_tier is the same
+def test_unverified_caller_is_refused_for_personal_data_and_nothing_is_fetched(tmp_path, monkeypatch):
+    w = active_crm(tmp_path / "a", monkeypatch, data_class="personal")  # an undeclared min_tier is the same
     h = ask(tmp_path / "h", verified=False)
     assert h.tool_outputs() == [f"Refused: {connector_tools.REFUSED['tool_tier']}. Do not retry; explain to the caller."] and w.hits == []
     assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_tier"
@@ -273,9 +273,9 @@ def test_verified_caller_is_allowed(tmp_path, monkeypatch):
     assert "gold" in h.tool_outputs()[0] and w.hits == ["/customers/C1001"]
 
 
-def test_undeclared_connector_is_customer_data_at_strong_verified():
+def test_undeclared_connector_is_personal_data_at_strong_verified():
     c = load_connectors_text({"connectors": [{"id": "crm", "host": HOST, "port": 443, "path": "/a/{customer}"}]})["crm"]
-    assert (c.data_class, c.min_tier) == ("customer_data", "strong_verified")
+    assert (c.data_class, c.min_tier) == ("personal", "strong_verified")
     for bad in ({"data_class": "secret"}, {"min_tier": "root"}, {"min_tier": "unverified"}):  # customer data cannot be declared open
         with pytest.raises(ValueError):
             load_connectors_text({"connectors": [{"id": "crm", "host": HOST, "port": 443, "path": "/a/{customer}", **bad}]})
@@ -1050,8 +1050,8 @@ def test_a_customer_data_path_names_the_server_filled_customer_and_never_a_model
     entry = {"id": "crm", "host": HOST, "port": 443, "path": "/customers/{customer}"}
     section = {"pattern": "[a-z]+", "description": "The section."}
     assert load_connectors_text({"connectors": [entry]})["crm"]
-    for bad, why in (({"path": "/customers"}, "a customer_data path names"),
-                     ({"path": "/customers/{cid}", "params": {"cid": section}}, "a customer_data path names"),
+    for bad, why in (({"path": "/customers"}, "a personal path names"),
+                     ({"path": "/customers/{cid}", "params": {"cid": section}}, "a personal path names"),
                      ({"params": {"customer": section}}, "never a model param"),
                      ({"data_class": "public", "min_tier": "unverified"}, "names exactly its params"),
                      ({"data_class": "public", "min_tier": "unverified", "params": {"customer": section}}, "never a model param")):

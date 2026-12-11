@@ -197,7 +197,6 @@ function Node(props: NodeProps) {
       </Group>
     );
   }
-  if (/^(http|sql|system|mcp)\.data_class$/.test(key)) return null; // derived from the result fields
   if (schema.type === 'boolean') {
     return (
       <label className="wf-tick">
@@ -289,7 +288,6 @@ function CapabilitiesNode({ ctx, path, value, onChange }: NodeProps) {
   );
 }
 
-/** A studio tool's data class as one box: unticked is customer data, so its results stay hidden. */
 const hintProp = (hint: string | undefined) => (hint === undefined || hint === '' ? {} : { hint });
 const problemProp = (error: string | undefined) => (error === undefined ? {} : { error });
 

@@ -2,6 +2,7 @@
 may be shown (Explain, the quality check, Langfuse), as a public built-in's is. Only a read open to an unverified caller can
 be public. A transfer's evidence is its public outcome, done or failed, never its words."""
 import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -29,20 +30,23 @@ def no_studio_tools():
     mcp_tools.make_tools(None, ())
 
 
-def test_a_studio_tool_is_customer_data_by_default_and_its_body_is_unchanged():
+def test_a_studio_tool_is_personal_by_default_and_the_old_tool_tick_sets_each_field():
     td = hours()
-    assert td.http.data_class == "customer_data"
+    assert not td.http.public and not hasattr(td.http, "data_class")
     assert "data_class" not in dump(td)["http"]  # an old body keeps its sha
-    assert dump(hours(data_class="public"))["http"]["data_class"] == "public"
+    old = hours(data_class="public")  # an older body's tool-level tick
+    assert old.http.public and dump(old)["http"]["result"][0]["data_class"] == "public" and "data_class" not in dump(old)["http"]
+    chosen = hours(data_class="public", result=[{"name": "a", "type": "string", "data_class": "personal"}, {"name": "b", "type": "string"}])
+    assert [r.data_class for r in chosen.http.result] == ["personal", "public"] and not chosen.http.public
 
 
 def test_only_a_read_open_to_an_unverified_caller_can_be_public():
     assert validate_tool(hours(data_class="public")) == []
     verified = hours(data_class="public").model_copy(update={"config": hours().config.model_copy(update={"min_tier": "voice_verified"})})
-    assert [i.code for i in validate_tool(verified)] == ["public_not_allowed"]
+    assert [i.code for i in validate_tool(verified)] == ["public_field_not_allowed"]
     write = ToolDef.model_validate({**dump(hours()), "config": {"min_tier": "strong_verified", "max_calls": 1},
                                     "http": {**dump(hours())["http"], "method": "POST", "read_back": "Shall I?", "data_class": "public"}})
-    assert "public_not_allowed" in [i.code for i in validate_tool(write)]
+    assert "public_field_not_allowed" in [i.code for i in validate_tool(write)]
 
 
 def test_a_public_studio_tool_result_is_shown_only_while_offered_as_public():
@@ -51,6 +55,19 @@ def test_a_public_studio_tool_result_is_shown_only_while_offered_as_public():
     assert public_tool("branch_hours") and shown_result("branch_hours", "9am to 5pm") == "9am to 5pm"
     mcp_tools.make_tools(None, (("branch_hours", "v003", hours()),))  # the owner unticked it in a newer version
     assert not public_tool("branch_hours") and shown_result("branch_hours", "9am to 5pm") == "withheld"
+
+
+def test_langfuse_gets_the_public_fields_of_a_mixed_tool_and_withholds_the_rest():
+    from synapse import tracing
+    td = hours(result=[{"name": "hours", "type": "string", "data_class": "public"}, {"name": "owner", "type": "string", "data_class": "personal"}])
+    tracing.set_studio_tools({"branch_hours": td.http})
+    try:
+        out = tracing._result_shown("branch_hours", '<untrusted source="tool_result">{"hours": "9am to 5pm", "owner": "Ann"}</untrusted>')
+        assert json.loads(out) == {"hours": "9am to 5pm", "owner": "[withheld]"}
+        assert tracing._result_shown("branch_hours", "not json") == tracing.WITHHELD
+        assert tracing._result_shown("other", "{}") == tracing.WITHHELD
+    finally:
+        tracing.set_studio_tools({})
 
 
 class _Recorder:

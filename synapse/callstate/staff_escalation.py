@@ -70,6 +70,8 @@ ERRORS = {
     "take_over_rate_limited": (429, "Too many take-over requests. Try again in a minute."),
     "take_over_claimed": (409, "Someone else has just taken this call."),
     "separation_of_duties": (403, "You cannot unlock a customer whose call you handled."),
+    "end_forbidden": (403, "You cannot end calls."),
+    "end_refused": (409, "This call has already ended or cannot be found."),
 }
 REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request",
            "invalid_disposition": "invalid_disposition", "bad_target": "bad_target", "target_unavailable": "target_unavailable",
@@ -82,7 +84,7 @@ AUDIT_REASON = {"not_offered_to_you": "not offered to you", "session_expired": "
                 "bad_target": "escalation transfer refused", "target_unavailable": "escalation transfer refused",
                 "transfer_limit": "escalation transfer refused", "take_over_forbidden": "role not allowed",
                 "take_over_refused": "take-over refused", "take_over_busy": "take-over refused", "take_over_rate_limited": "rate_limit", "take_over_claimed": "take-over claimed",
-                "separation_of_duties": "own call unlock refused"}
+                "separation_of_duties": "own call unlock refused", "end_forbidden": "role not allowed", "end_refused": "call ended"}
 
 
 class TakeOverBody(BaseModel):  # what the console knows of the taker: shown on the team wall, never caller data
@@ -582,6 +584,13 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             state, _ = refusing(lambda: eng.wrapup_saved(user, body.disposition))
         return {"eid": m.eid, "state": m.state, "presence": state, "disposition": body.disposition}
 
+    def _closed(call_id: str):
+        """The engine's bookkeeping after a person ended a call. The end has happened either way."""
+        try:  # outside any hold: the engine takes its lock itself
+            eng.call_ended(call_id)
+        except Exception as exc:
+            log.error("escalation call_ended failed: %s", type(exc).__name__)
+
     @r.post("/staff/escalations/{eid}/end_call")
     def staff_end_call(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):
         """The owner of the live escalation ends the call (end reason staff_end). Call-state's one end: pending actions
@@ -593,11 +602,23 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                 raise Refused("conflict")
             rec.call_id = e.call_id
             end_call(e.call_id)
-        try:  # outside the lock, as the closed route: the engine takes it itself; the end has happened either way
-            eng.call_ended(e.call_id)
-        except Exception as exc:
-            log.error("escalation call_ended failed: %s", type(exc).__name__)
+        _closed(e.call_id)  # outside the lock
         return {"eid": eid, "state": "ended"}
+
+    @r.post("/staff/calls/{call_id}/end")
+    def end_by_staff(call_id: str, rec: Rec = Depends(closing), user: str = Depends(user_of), x_staff_role: str = Header("")):
+        """A supervisor the console vouches for ends a stale or stuck call (end reason staff_end). The chain row and the
+        audit row name them (rec.who); a call that has ended, or cannot be found, gets one answer."""
+        rec.call_id = call_id if CALL_ID.fullmatch(call_id) else None
+        rec.who = (user.lower(), x_staff_role or "none")
+        rec.ok = "staff ended call"
+        if x_staff_role != "supervisor":
+            raise Refused("end_forbidden")
+        if end_call is None or rec.call_id is None or call_ended(call_id):
+            raise Refused("end_refused")
+        end_call(call_id)
+        _closed(call_id)
+        return {"call_id": call_id, "state": "ended"}
 
     def relay(call_id, identity, event):
         """The staff identity the escalation was accepted by, and nobody else, moves it; a repeat of an event it already had changes nothing."""

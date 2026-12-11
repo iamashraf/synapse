@@ -469,7 +469,7 @@ describe('flow editing', () => {
   describe('problems', () => {
     const issues = [
       { code: 'unreachable_step', severity: 'error', step: 'greet', message: 'Step greet has no way out.' },
-      { code: 'no_end', severity: 'error', message: 'The flow has no way to end the call.' },
+      { code: 'no_terminal', severity: 'error', message: 'The flow has no way to end the call.' },
     ];
     const withIssues = () => {
       setTransport((request) => (request.url.includes('/flows/validate') ? Promise.resolve(new Response(JSON.stringify({ ok: false, issues, coverage: { edges: 1, covered: 1 } }), { status: 200 })) : fixtureTransport(request)));

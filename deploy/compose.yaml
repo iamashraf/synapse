@@ -181,7 +181,6 @@ services:
       MAX_CONCURRENT_CALLS: "12"
       HANDOFF_HOP_LIMIT: "6"  # handoffs per call
       MAX_CALLS_PER_CLIENT: "12"  # = MAX_CONCURRENT_CALLS: Podman port publishing may show every caller as the gateway address, so one "client" is everyone
-      CALL_MAX_SECONDS: "1800"  # a call never ended frees its slot after this
       CALL_LIMIT_MAX_CLIENTS: "10000"
       CALL_TOKEN_TTL: "600"  # room token lifetime in seconds, 60 to 3600
       # the customer gateway's per-peer caps; they apply only to calls the gateway names with CUSTOMER_PEER_TOKEN_FILE (demo layer)
@@ -567,6 +566,7 @@ services:
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       OBSERVER_SPEND_CAP_USD: ${OBSERVER_SPEND_CAP_USD:-2}  # USD per UTC day, kept across restarts; cloud only
       OBSERVER_SPEND_FILE: /var/lib/observer/spend.json
+      OBSERVER_INTERVENTIONS: ${OBSERVER_INTERVENTIONS:-}  # the kinds it may propose (coach, flag, lock); empty: score only
     secrets: [langfuse_secret_key]
     volumes:
       - ../results/stack/staff_token:/run/observer/staff:ro

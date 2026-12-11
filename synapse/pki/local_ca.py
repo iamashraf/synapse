@@ -4,7 +4,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal
 from urllib.parse import urlsplit
 
 from cryptography import x509
@@ -24,12 +24,6 @@ class Issued:
     key_pem: bytes
     ca_pem: bytes  # every CA a peer should trust while a rollover is under way
     not_after: datetime
-
-
-class Issuer(Protocol):
-    """The one place that issues."""
-
-    def issue(self, spec: IdentitySpec, role: Role, now: datetime) -> Issued: ...
 
 
 class CAExistsError(Exception):

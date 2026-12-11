@@ -14,6 +14,8 @@ const decision = object({
   agent: optional(nullable(str)), version: optional(nullable(str)), grant: optional(nullable(str)), tier: optional(nullable(str)),
   routeReason: field('route_reason', optional(nullable(str))), admittedBy: field('admitted_by', optional(nullable(str))),
   queue: optional(nullable(str)),
+  by: optional(nullable(str)), // who acted: a sign-in name, an agent id, a rule id or a closed code
+  byKind: field('by_kind', optional(nullable(str))), // person, agent, rule, code, caller or clock
   turn: optional(nullable(num)),
 });
 const prompt = object({
@@ -35,6 +37,7 @@ const workerEvent = object({
   outcome: literal('success', 'refused', 'error'),
   reason: nullable(str),
   tool: nullable(str),
+  by: optional(nullable(str)), byKind: field('by_kind', optional(nullable(str))),
 });
 const observedStatus = literal('ok', 'error', 'timeout', 'dropped', 'spend_cap', 'cap_unreadable', 'no_prompt', 'no_model', 'off', 'not_reported', 'ok_stronger');
 /** What one observer did with one line of the turn. */

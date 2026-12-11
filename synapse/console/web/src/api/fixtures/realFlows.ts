@@ -1,6 +1,6 @@
 /**
- * Three real flows for canvas geometry tests, transcribed by hand from flows/account_line/v001.yaml,
- * flows/general_line/v002.yaml and flows/main_line/v005.yaml in the same wire shape as lostCardLine.ts:
+ * A real flow for canvas geometry tests, transcribed by hand from flows/main_line/v005.yaml
+ * in the same wire shape as lostCardLine.ts:
  * step fields on the node, one edge per `on` entry in file order, `line` from the step's `lines` map.
  */
 import type { FlowEdge, FlowGraph, FlowNode } from '../types';
@@ -8,41 +8,6 @@ import type { FlowEdge, FlowGraph, FlowNode } from '../types';
 const node = (id: string, type: string, rest: Record<string, FlowNode[string]> = {}): FlowNode => ({ ...rest, id, type });
 const edge = (from: string, event: string, to: string, line?: string): FlowEdge => ({ from, event, to, ...(line === undefined ? {} : { line }) });
 const agent = (id: string, name: string, tools: string[], extra: Record<string, FlowNode[string]> = {}) => node(id, 'agent', { agent: name, ...extra, tools, max_turns: 200, timeout_s: 1800 });
-
-/** A line from front to bye passes the account step: the level skip. */
-export const accountLineV1: FlowGraph = {
-  schema: 1,
-  flow: 'account_line',
-  description: 'DRAFT demo-2 account case. Front door verifies, lost_card agent (the only one implementing the balance and transactions tools) answers; read-only, no dispute.',
-  start: 'front',
-  nodes: [
-    agent('front', 'front_door', ['check_verification', 'verify_caller'], { entry_line: 'GREETING' }),
-    agent('account', 'lost_card', ['check_balance', 'list_transactions']),
-    node('bye', 'end'),
-  ],
-  edges: [
-    edge('front', 'handoff_lost_card', 'account', 'TRANSFER_LINE'), edge('front', 'timeout', 'bye'), edge('front', 'max_turns', 'bye'),
-    edge('account', 'handoff_front_door', 'front', 'BACK_AT_MENU'), edge('account', 'timeout', 'bye'), edge('account', 'max_turns', 'bye'),
-  ],
-};
-
-/** Lines from front to human and bye pass under the help step's attachment row. */
-export const generalLineV2: FlowGraph = {
-  schema: 1,
-  flow: 'general_line',
-  description: 'Branch hours and fees. Front door, then general_help answering from the knowledge base. No bank tools, no verification. Callers can ask for a person.',
-  start: 'front',
-  nodes: [
-    agent('front', 'front_door', [], { entry_line: 'GREETING' }),
-    agent('help', 'general_help', ['search_knowledge']),
-    node('human', 'escalate', { queue: 'general' }),
-    node('bye', 'end'),
-  ],
-  edges: [
-    edge('front', 'handoff_human', 'human'), edge('front', 'handoff_general_help', 'help', 'TRANSFER_LINE'), edge('front', 'timeout', 'bye'), edge('front', 'max_turns', 'bye'),
-    edge('help', 'handoff_human', 'human'), edge('help', 'handoff_front_door', 'front', 'BACK_AT_MENU'), edge('help', 'timeout', 'bye'), edge('help', 'max_turns', 'bye'),
-  ],
-};
 
 /** The live front-door line: four specialists that hand across, and fan-in to human and bye. */
 export const mainLineV5: FlowGraph = {

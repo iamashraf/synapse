@@ -98,6 +98,19 @@ def test_no_tests_blocks_only_an_agent_that_writes_or_holds_personal_data(studio
     assert _high_stakes({**body, "grants": []}, studio.activeset()) is False  # nothing to attack: "not run"
 
 
+def test_high_stakes_reads_an_http_tool_without_assumed_capabilities():
+    from synapse.studio.blocks.tool import ToolDef
+    def tool(method, data_class):
+        return ToolDef.model_validate({"name": "t_http", "impl": "t_http", "title": "T", "config": {"min_tier": "unverified", "max_calls": 1},
+                                       "backend": "http", "http": {"app": "crm", "method": method, "path": "/x",
+                                                                   "result": [{"name": "a", "type": "string", "data_class": data_class}]}})
+    def high(td):
+        return _high_stakes({"grants": ["t_http"]}, SimpleNamespace(tools={"t_http": (None, td)}))
+    assert high(tool("POST", "public")) is True
+    assert high(tool("GET", "public")) is False
+    assert high(tool("GET", "personal")) is True
+
+
 def test_the_gate_needs_the_judge_on_another_model_than_the_agent(studio):
     v = candidate(studio, attack())
     studio.models_differ = lambda: False

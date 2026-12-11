@@ -102,3 +102,16 @@ def test_the_block_list_says_a_tools_kind_so_the_tools_screen_can_list_studio_to
     assert env.draft().status_code == 201
     got = {i["name"]: i for i in env.call("GET", B).json()["items"]}
     assert got[MOVE.name]["backend"] == "http" and "backend" not in got["g_one"]
+
+
+def test_guardrail_form_offers_only_escalations_that_change_behaviour():
+    """prompt_injection and caller_asks_for_person are always on in call-state, so the form must not offer them; old bodies still validate."""
+    from synapse.guard import floor
+    from synapse.guard.profile import OFFERED_ESCALATIONS
+    from synapse.studio.assistant.tools import GUARDRAIL_EXAMPLE
+    from synapse.studio.blocks.guardrail import GuardrailDef
+    got = [c["value"] for c in forms.form("guardrail", "g", builtin_activeset())["choices"]["escalate_on"]]
+    assert got == ["sentiment_negative_twice", "tool_refused_twice"] == sorted(OFFERED_ESCALATIONS)
+    assert set(GUARDRAIL_EXAMPLE["escalate_on"]) <= OFFERED_ESCALATIONS  # the assistant's copyable example changes behaviour too
+    assert {"prompt_injection", "caller_asks_for_person"} <= floor.ESCALATIONS
+    GuardrailDef.model_validate({**GUARDRAIL_EXAMPLE, "escalate_on": ["prompt_injection", "tool_refused_twice"]})  # an old body still validates

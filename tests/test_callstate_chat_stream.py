@@ -416,6 +416,7 @@ def test_a_voice_call_continued_in_chat_outlives_the_caller_leaving_the_room_unt
     async def body():
         for c in (cid, pid):
             lister.set(c)  # caller and agent in the room
+            app.state.limiter.mark_joined(c)  # a joined call is never lapsed by time: the watcher's sweep would end an unjoined one
         await tick(0)
         r = await open_(cid, "")  # the page follows the call's transcript
         await r.body_iterator.__anext__()

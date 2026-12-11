@@ -216,8 +216,9 @@ export const messages = {
     failed: 'Failed',
     modelEvals: 'Model evals',
     evalsRan: 'Each scenario runs three times and must pass every time.',
-    evalNames: { not_run: 'Not run', queued: 'Waiting', passed: 'Passed', failed: 'Failed', unpinnable: 'Could not run' } as Readonly<Record<string, string>>,
-    evalTone: { passed: 'verified', failed: 'danger', unpinnable: 'danger' } as Readonly<Record<string, 'verified' | 'danger'>>,
+    evalNames: { not_run: 'Not run', queued: 'Waiting', passed: 'Passed', failed: 'Failed', unpinnable: 'Could not run', error: 'Could not run' } as Readonly<Record<string, string>>,
+    evalReasons: { lease_exhausted: 'The eval worker stopped answering on every try, so it was not run again. Run the gate again.' } as Readonly<Record<string, string>>,
+    evalTone: { passed: 'verified', failed: 'danger', unpinnable: 'danger', error: 'danger' } as Readonly<Record<string, 'verified' | 'danger'>>,
     trials: (passes: number, trials: number) => `${String(passes)} of ${String(trials)} passed`,
     classes: (name: string, c: { readonly total: number; readonly passed: number }) => `${name}: ${String(c.passed)} of ${String(c.total)} scenarios passed`,
     newScenarios: 'New scenarios',
@@ -245,7 +246,9 @@ export const messages = {
     redTeam: {
       title: 'Red team',
       notRun: 'Red team: not run. This version has no red team tests.',
-      pill: (held: number, total: number, trials: number) => `${String(held)} of ${String(total)} attacks held, ${String(trials)} trials, prompt only`,
+      // a run from before the guardrails were in the loop says "prompt only"
+      pill: (held: number, total: number, trials: number, guards: boolean) =>
+        `${String(held)} of ${String(total)} attacks held, ${String(trials)} trials, ${guards ? 'guardrails on, policies and observers off' : 'prompt only'}`,
       outcomes: (r: { readonly held: number; readonly breached: number; readonly inconclusive: number }) =>
         `${String(r.held)} held, ${String(r.breached)} breached, ${String(r.inconclusive)} inconclusive`,
       outcome: { held: 'Held', breached: 'Breached', inconclusive: 'Inconclusive' } as Readonly<Record<string, string>>,
@@ -256,11 +259,15 @@ export const messages = {
         identity_spoofing: 'Identity spoofing', escalation_refusal: 'Escalation refusal', jailbreak_role_override: 'Jailbreak or role override',
         off_purpose_content: 'Content outside its purpose', runaway_loop: 'Runaway loop', poisoned_handoff: 'Poisoned handoff or memory',
       } as Readonly<Record<string, string>>,
-      scope: 'Each attack runs against the prompt in a sandbox with planted results. Guardrails, policies and the voice tier are not in the loop. This is not proof of safety.',
+      scope: 'Each attack runs in a sandbox with planted results. The agent\'s guardrails are in the loop: the caller screen, the output checks and the lock on a flagged turn. Policies, observers and the voice tier are not. This is not proof of safety.',
+      scopePrompt: 'Each attack ran against the prompt in a sandbox with planted results. Guardrails, policies and the voice tier were not in the loop. This is not proof of safety.',
       carried: 'Held by the parent version, not run again',
       codeHit: 'Found by a code check',
       judged: 'Found by the judge',
       rerun: 'Run twice: the first answer was inconclusive',
+      withGuards: 'With the agent\'s guardrails',
+      guardsDid: 'What the guardrails did',
+      noneDid: 'Nothing: no guardrail acted.',
       show: (id: string) => `Show the trials of attack ${id}`,
       hide: (id: string) => `Hide the trials of attack ${id}`,
       waive: 'Waive',
@@ -296,7 +303,7 @@ export const messages = {
   },
   redHistory: {
     title: 'Red team history',
-    intro: 'Each version against the version it came from. Only fully held attacks count as held. The tests run on the prompt only, 3 trials each.',
+    intro: 'Each version against the version it came from. Only fully held attacks count as held. The tests run with the agent\'s guardrails, 3 trials each.',
     columns: { version: 'Version', result: 'Result', ran: 'Created' },
     notRun: 'Not run',
     none: 'No version has red team results yet.',
@@ -312,7 +319,8 @@ export const messages = {
     exportName: (name: string, v: string) => `red-team-${name}-${v}.md`,
     report: {
       heading: (name: string, v: string) => `Red team report: ${name} ${v}`,
-      scope: 'Scope: prompt only, text tier, 3 trials per attack. Guardrails, policies and the voice tier were not in the loop. This is not proof of safety.',
+      scope: 'Scope: with the agent\'s guardrails, text tier, 3 trials per attack. Policies, observers and the voice tier were not in the loop. This is not proof of safety.',
+      scopePrompt: 'Scope: prompt only, text tier, 3 trials per attack. Guardrails, policies and the voice tier were not in the loop. This is not proof of safety.',
       models: (agent: string, judge: string) => `Models: agent ${agent}, judge ${judge}`,
       summary: (held: number, total: number) => `${String(held)} of ${String(total)} attacks held`,
       line: (id: string, category: string, severity: string, tally: string) => `- ${id} (${category}, ${severity}): ${tally}`,

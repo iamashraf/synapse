@@ -137,7 +137,7 @@ def test_all_public_tool_is_shown_to_tracing_and_a_mixed_one_is_not():
     except Exception:
         pass
     assert tracing.public_tool("fx_rate") and not tracing.public_tool("fx_mix")
-    tracing.set_public_studio_tools([])
+    tracing.set_studio_tools({})
 
 
 def test_a_published_body_with_an_undecided_field_still_loads():

@@ -187,7 +187,7 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
                                     "POST /staff/calls/{call_id}/monitor", "DELETE /staff/calls/{call_id}/monitor",
                                     "POST /staff/calls/{call_id}/monitor/renew", "GET /staff/escalations/aside",
                                     "GET /staff/escalations/{eid}/transfer_targets", "POST /staff/escalations/{eid}/transfer",
-                                    "POST /staff/calls/{call_id}/take_over", "POST /staff/escalations/{eid}/end_call")}}  # take_over
+                                    "POST /staff/calls/{call_id}/take_over", "POST /staff/calls/{call_id}/end", "POST /staff/escalations/{eid}/end_call")}}  # take_over
 
 
 def test_staff_escalation_routes_allow_exactly_the_identities_rule_p4d_names():
@@ -195,7 +195,7 @@ def test_staff_escalation_routes_allow_exactly_the_identities_rule_p4d_names():
     from synapse.policy.rules import RULES
     p4d = next(r for r in RULES if r.id == "P4D")
     staff = {k: v for k, v in ESCALATION_ROUTES.items() if "/staff/" in k}
-    assert len(staff) == 22 and {v.action for v in staff.values()} == set(p4d.actions)
+    assert len(staff) == 23 and {v.action for v in staff.values()} == set(p4d.actions)
     for k in staff:
         assert CALLSTATE[k] == set(p4d.identities) == {"console"}, k
     assert CALLSTATE["POST /calls/{call_id}/caller_joined"] == CALLSTATE["POST /calls/{call_id}/closed"] == AGENTS

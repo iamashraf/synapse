@@ -62,7 +62,7 @@ class Wired:
         self.snap = snap or self.snapshot()
         app = create_app(dispatcher=Dispatcher(), audit_path=str(self.tmp / "audit.jsonl"), flows_root=self.flows,
                          prompts_root=self.prompts, studio_snapshot=self.snap,
-                         limiter=InMemoryCallLimiter(1000, 60.0, 1000, 1800.0, 100, 1000, 600.0))
+                         limiter=InMemoryCallLimiter(1000, 60.0, 1000, 600.0, 100, 1000))
         self.app = app
         return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
 
@@ -449,7 +449,7 @@ def test_callstate_builds_the_snapshot_from_its_environment(w, monkeypatch):
     monkeypatch.setenv("STUDIO_PUBLISHED", str(w.pub))
     monkeypatch.setenv("STUDIO_BUNDLE_KEY_DIR", str(w.keys))
     app = create_app(dispatcher=Dispatcher(), audit_path=str(w.tmp / "audit.jsonl"), flows_root=w.flows,
-                     prompts_root=PROMPTS_ROOT, limiter=InMemoryCallLimiter(1000, 60.0, 1000, 1800.0, 100, 1000, 600.0))
+                     prompts_root=PROMPTS_ROOT, limiter=InMemoryCallLimiter(1000, 60.0, 1000, 600.0, 100, 1000))
     c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
     r = c.post("/calls", json={"line": LINE, "test": True})
     assert r.status_code == 200, r.text

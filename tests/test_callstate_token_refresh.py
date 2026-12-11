@@ -70,7 +70,7 @@ def test_refreshes_are_rate_limited_per_call(tmp_path):
 
 def test_a_refresh_never_counts_as_a_new_live_call_and_never_extends_an_unjoined_one(tmp_path):
     clock = Clock()
-    lim = InMemoryCallLimiter(100, 60.0, 100, 1800.0, 100, 2, token_ttl=60)
+    lim = InMemoryCallLimiter(100, 60.0, 100, 60, 100, 2)
     app = make_app(tmp_path, limiter=lim, clock=clock)
     call = client(app).post("/calls").json()
     client(app).post("/calls")  # the client's second and last live call

@@ -57,6 +57,9 @@ class LiveKitRoomLister:
             self._session = None
 
 
+CALLER_GONE_S = 15  # a caller missing from the room this long ends the call
+
+
 class _Seen:
     """What the watcher remembers about one call. Memory only: after a restart the timers start again."""
 
@@ -71,13 +74,15 @@ class _Seen:
 
 class AgentWatcher:
     def __init__(self, app_state, lister: RoomLister, redispatch: Callable[[str, bool], bool], end_call: Callable[[str, str], None],
-                 *, on_error: Callable[[str, str], None] | None = None, clock=time.monotonic, interval=2.0, gone_grace=4.0, join_timeout=10.0, caller_gone_grace=15.0, limit=2,
+                 *, on_error: Callable[[str, str], None] | None = None, clock=time.monotonic, interval=2.0, gone_grace=4.0, join_timeout=10.0, caller_gone_grace=CALLER_GONE_S, limit=2,
                  starts: AgentStarts | None = None, person: Callable[[str], bool] | None = None,
-                 hand_over: Callable[[str], bool] | None = None, chat_open: Callable[[str], bool] | None = None):
+                 hand_over: Callable[[str], bool] | None = None, chat_open: Callable[[str], bool] | None = None,
+                 reap: Callable[[], None] | None = None):
         self.state, self.lister, self.redispatch, self.end_call = app_state, lister, redispatch, end_call
         self.chat_open = chat_open  # call id -> its caller's chat page is there (call-state's chat streams); None: never
         self.person = person  # call id -> a person has the call or is coming to it (the escalation engine); None: never
         self.hand_over = hand_over  # call id -> queued it for a person (True) or nobody can take it (False); None: never
+        self.reap = reap  # call-state's lapse sweep, so a stack nobody calls still ends a lapsed call; None: never
         self.on_error = on_error
         self.clock, self.interval, self.gone_grace, self.join_timeout = clock, interval, gone_grace, join_timeout
         self.caller_gone_grace, self.limit = caller_gone_grace, limit
@@ -85,6 +90,11 @@ class AgentWatcher:
         self._seen: dict[str, _Seen] = {}
 
     async def tick(self) -> None:
+        if self.reap:
+            try:
+                await asyncio.to_thread(self.reap)  # takes the app lock: never on the loop
+            except Exception as e:
+                log.warning("watcher reap failed: %s", type(e).__name__)
         live = await asyncio.to_thread(self._live)  # the app lock can be held for a whole request: never wait for it on the loop
         self._seen = {c["id"]: self._seen.get(c["id"]) or _Seen(c) for c in live}
         if self.starts:

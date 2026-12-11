@@ -379,3 +379,88 @@ def test_a_chat_whose_session_failed_without_humans_is_told_and_ended(monkeypatc
         await run_shutdown(ctx)
     asyncio.run(go())
     _ended_honestly(ctx, lines.CHAT.FAULT_NO_TEAM)
+
+
+def test_the_end_row_reaches_explain_naming_the_person(cs):
+    from synapse.callstate.explain import read_call_explain
+    call, eid = accepted(cs)
+    assert end_call(cs, eid).status_code == 200
+    items = read_call_explain(cs.audit, call["call_id"])["items"]
+    assert [i["by"] for i in items if i["action"] == "staff.escalation_end_call"] == ["ann"]
+
+
+# ---- a supervisor ends a stale or stuck call (staff_end) -------------------------------------------------
+def sup_end(cs, cid, user="sue", role="supervisor"):
+    return con(cs.app, user, role).post(f"/staff/calls/{cid}/end")
+
+
+def test_staff_end_is_a_person_reason_the_worker_cannot_claim():
+    from synapse.audit.reasons import registered
+    assert END_REASONS["staff_end"] == "person" and registered("staff_end") and "staff_end" not in WORKER_END_REASONS
+
+
+def test_a_supervisor_ends_a_call_nobody_holds_one_chain_row_names_them(cs):
+    call = at_replace(cs.app, cs.c)
+    cid = call["call_id"]
+    r = sup_end(cs, cid)
+    assert r.status_code == 200 and r.json() == {"call_id": cid, "state": "ended"}
+    got = cs.app.state.calls[cid]
+    assert (got["state"], got["ended_reason"]) == ("ended", "staff_end")
+    assert wait_deleted(cs.rooms) == [got["room"]]
+    ends = chain_ends(cs.chain)
+    assert [x["reason"] for x in ends] == ["staff_end"]
+    rows = [json.loads(x) for x in cs.audit.read_text().splitlines()]
+    row = [x for x in rows if x.get("action") == "staff.call_end"][-1]  # the row Explain reads: a person, named by the vouched staff id
+    assert (row["outcome"], row["reason"], row["call_id"]) == ("ok", "staff ended call", cid)
+    from synapse.callstate.explain import actor_of
+    assert actor_of({**row, "staff_user": "sue"}) == ("sue", "person")
+    crows = [json.loads(x) for f in sorted(cs.chain.log_dir.glob("audit-*.jsonl")) for x in f.read_text().splitlines()]
+    named = [x for x in crows if x["action"] == "staff.call_end" and x["kind"] == "outcome"]
+    assert [(x["reason"], x["subject"]["user"], x["subject"]["role"]) for x in named] == [("staff ended call", "sue", "supervisor")]  # the chain names them
+
+
+def test_a_supervisor_ends_a_call_held_by_a_person_and_the_desk_goes_to_wrap_up(cs):
+    call, eid = accepted(cs)
+    assert sup_end(cs, call["call_id"]).status_code == 200
+    eng = cs.app.state.escalation
+    assert eng.store.get(eid).state == "closed" and eng.store.presence("ann").state == "wrap_up"
+    assert cs.app.state.calls[call["call_id"]]["ended_reason"] == "staff_end"
+
+
+@pytest.mark.parametrize("role", ["agent", "", "admin"])
+def test_only_a_supervisor_role_may_end_a_call_this_way(cs, role):
+    call = at_replace(cs.app, cs.c)
+    r = sup_end(cs, call["call_id"], "bob", role)
+    assert (r.status_code, r.json()["error"]["code"]) == (403, "end_forbidden")
+    assert cs.app.state.calls[call["call_id"]]["state"] != "ended" and chain_ends(cs.chain) == []
+
+
+def test_a_call_that_has_ended_or_is_unknown_is_refused_and_keeps_its_reason(cs):
+    call = at_replace(cs.app, cs.c)
+    cid = call["call_id"]
+    assert cs.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    for target in (cid, "f" * 32, "not-an-id"):
+        r = sup_end(cs, target)
+        assert (r.status_code, r.json()["error"]["code"]) == (409, "end_refused")
+    assert cs.app.state.calls[cid]["ended_reason"] == "hangup" and [x["reason"] for x in chain_ends(cs.chain)] == ["hangup"]
+
+
+def test_the_end_runs_under_the_engine_lock_so_a_hand_back_cannot_land_between(cs):
+    call, eid = accepted(cs)
+    eng, calls, cid = cs.app.state.escalation, cs.app.state.calls, call["call_id"]
+    orig, at_release = eng.lock, []
+
+    class Probe:
+        def __enter__(self):
+            return orig.__enter__()
+
+        def __exit__(self, *a):
+            at_release.append(calls[cid]["state"])
+            return orig.__exit__(*a)
+
+    eng.lock = Probe()
+    try:
+        assert end_call(cs, eid).status_code == 200
+    finally:
+        eng.lock = orig
+    assert at_release[0] == "ended"  # the call was ended before the lock was released

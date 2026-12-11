@@ -4,7 +4,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from synapse.callstate.app import create_app
-from synapse.callstate.limits import InMemoryCallLimiter
 
 ORIGIN = "http://127.0.0.1:8800"
 
@@ -60,30 +59,9 @@ def test_unjoined_call_past_the_token_life_is_ended_expired(env):
     assert len(_expired_rows(audit, call)) == 1
 
 
-def test_joined_call_past_the_30_minute_limit_is_ended_expired(env):
-    c, clk, audit = env
-    call = _new(c, joined=True)
-    clk.t += 1801  # CALL_MAX_SECONDS default 1800
-    c.post("/calls")  # any create reaps
-    assert _state(c, call) == "ended"
-    assert len(_expired_rows(audit, call)) == 1
-    c.post("/calls")  # a second reap adds no second row
-    assert len(_expired_rows(audit, call)) == 1
-
-
-def test_joined_call_is_lapsed_once_at_max_seconds_and_its_slot_is_freed():
-    lim = InMemoryCallLimiter(10, 60.0, 100, 1800.0, 100, 100, token_ttl=600.0)
-    lim.admit("a", 0.0, "joined")
-    lim.mark_joined("joined")
-    assert lim.take_lapsed(1799.0) == [] and "joined" in lim._live
-    assert lim.take_lapsed(1800.0) == ["joined"] and "joined" not in lim._live
-    assert lim.take_lapsed(1801.0) == []
-
-
 @pytest.fixture
 def chat_env(tmp_path, monkeypatch):
     monkeypatch.setenv("CALL_TOKEN_TTL", "60")
-    monkeypatch.setenv("CALL_MAX_SECONDS", "300")
     clk = Clock()
     mk = lambda: TestClient(create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=clk,  # noqa: E731
                                        state_db=str(tmp_path / "state.db")), base_url=ORIGIN, headers={"Origin": ORIGIN})
@@ -110,27 +88,6 @@ def test_chat_with_a_message_outlives_the_token_ttl(chat_env):
     clk.t += 61
     c.post("/calls")  # any request reaps
     assert not _ended(c, call)
-
-
-def test_chat_with_a_message_ends_at_call_max_seconds(chat_env):
-    mk, clk, audit = chat_env
-    c = mk()
-    call = _chat(c)
-    _say(c, call)
-    clk.t += 301
-    c.post("/calls")
-    assert _ended(c, call) and len(_expired_rows(audit, call)) == 1
-
-
-def test_spamming_cannot_keep_a_chat_alive_past_call_max_seconds(chat_env):
-    mk, clk, _ = chat_env
-    c = mk()
-    call = _chat(c)
-    codes = []
-    for _ in range(12):  # a message every 29 s, well inside the chat's own idle limit
-        codes.append(_say(c, call).status_code)
-        clk.t += 29
-    assert codes[:11] == [200] * 11 and codes[11] == 409 and _ended(c, call)  # the 300 s limit counts from the first message
 
 
 def test_chat_with_no_message_still_lapses_at_the_token_ttl(chat_env):
@@ -200,7 +157,6 @@ def test_a_failing_store_write_leaves_the_chat_unjoined(chat_env, monkeypatch):
 
 @pytest.fixture
 def idle_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("CALL_MAX_SECONDS", "1800")
     clk = Clock()
     mk = lambda: TestClient(create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=clk,  # noqa: E731
                                        state_db=str(tmp_path / "state.db")), base_url=ORIGIN, headers={"Origin": ORIGIN})
@@ -231,17 +187,6 @@ def test_a_message_at_599_s_keeps_the_chat(idle_env):
     clk.t += 599
     c.post("/calls")
     assert not _ended(c, call)
-
-
-def test_spam_every_500_s_ends_at_call_max_seconds(idle_env):
-    mk, clk, _ = idle_env
-    c = mk()
-    call = _chat(c)
-    codes = []
-    for _ in range(5):
-        codes.append(_say(c, call).status_code)
-        clk.t += 500
-    assert codes[:4] == [200] * 4 and codes[4] == 409 and _ended(c, call)  # the 5th is at 2000 s
 
 
 def test_idle_clock_survives_a_restart(idle_env):

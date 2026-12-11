@@ -150,13 +150,6 @@ def test_hop_limit_not_in_document():
     assert "hop" not in loader.canonical(committed_doc()).decode().lower()
 
 
-def test_timeout_equals_call_max_seconds_default():
-    source = (Path(__file__).resolve().parents[1] / "synapse" / "callstate" / "app.py").read_text()
-    default = float(re.search(r'env_setting\("CALL_MAX_SECONDS",\s*"(\d+)"', source).group(1))
-    agents = [s for s in committed_doc().steps.values() if isinstance(s, AgentStep)]
-    assert agents and {s.timeout_s for s in agents} == {default} == {1800}
-
-
 def test_confirm_timeout_covers_worst_case_task():
     client = CallStateClient("call", "token", agent="lost_card")
     request_timeout = client._http.timeout.read

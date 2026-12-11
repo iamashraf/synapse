@@ -17,6 +17,7 @@ from .calls_api import CallsConfig, Id, Stamp, _cause, _down, _trace
 from .callstate_client import CallStateDown
 from .masking import Masked, check_models, safe
 from .target_alerts import TargetAlerts
+from .worker_alerts import WorkerAlerts
 from .users import fold
 
 log = logging.getLogger("synapse.console")
@@ -79,12 +80,31 @@ class Waiting(BaseModel):
     queue_name: Masked
     offered_to: safe(r"[A-Za-z0-9_.-]{1,64}", lenient=True) = None
     since: Stamp
+    target_seconds: int | None = None  # the queue's service-level target
+
+
+class Abandoned(BaseModel):
+    """A caller who left while waiting for a person (last hour): the queue and the wait, no personal value."""
+    id: Id
+    call_id: Id
+    caller_label: Masked
+    queue_name: Masked
+    waited_seconds: int
+    at: Stamp
+
+
+class Unstaffed(BaseModel):
+    """Today's calls that found no one: nobody signed in, or the queue was closed for the hours."""
+    nobody_signed_in: int = 0
+    outside_hours: int = 0
 
 
 class QueueView(BaseModel):
     waiting: list[Waiting]
     agents: list[Member]
     server_time: Stamp
+    abandoned: list[Abandoned] = []
+    unstaffed: Unstaffed = Unstaffed()
 
 
 class Alert(BaseModel):
@@ -97,6 +117,8 @@ class Alert(BaseModel):
     detail_code: safe(r"[a-z_]{1,32}", lenient=True) = None
     raised_at: Stamp
     waited_seconds: int | None = None
+    queue: Masked | None = Field(None, exclude_if=lambda v: v is None)  # the queue a nobody_ready or call_abandoned alert is about
+    count: int | None = Field(None, exclude_if=lambda v: v is None)  # recent rows behind a limit alert (loops, cost stops, over-limit results)
     # a target_missed alert names its agent version and measure; the other alerts leave them out
     agent: safe(r"[a-z][a-z_]{0,31}") | None = Field(None, exclude_if=lambda v: v is None)
     version: safe(r"v[0-9]{3}") | None = Field(None, exclude_if=lambda v: v is None)
@@ -124,7 +146,7 @@ def scoped(ctx, me, members: list[dict]) -> list[dict]:
     return [m for m in members if fold(str(m.get("id", ""))) in ours]
 
 
-def build_router(calls: CallsConfig, targets: TargetAlerts | None = None) -> APIRouter:
+def build_router(calls: CallsConfig, targets: TargetAlerts | None = None, worker: WorkerAlerts | None = None) -> APIRouter:
     r = APIRouter(prefix="/api")
     client = calls.client
 
@@ -149,11 +171,12 @@ def build_router(calls: CallsConfig, targets: TargetAlerts | None = None) -> API
     @r.get("/queue/overview", response_model=QueueView)
     async def queue(request: Request, who: Subject = Depends(require(ACTION))):
         return await fetch(request, who, lambda raw, ctx, me: QueueView.model_validate({
-            "waiting": raw["waiting"], "agents": scoped(ctx, me, raw["members"]), "server_time": raw["server_time"]}))
+            "waiting": raw["waiting"], "agents": scoped(ctx, me, raw["members"]), "server_time": raw["server_time"],
+            "abandoned": raw.get("abandoned") or [], "unstaffed": raw.get("unstaffed") or {}}))
 
     @r.get("/alerts", response_model=AlertView)
     async def alerts(request: Request, who: Subject = Depends(require(ACTION))):
-        extra = await targets.alerts() if targets is not None else []
+        extra = [*(await targets.alerts() if targets is not None else []), *(await worker.alerts() if worker is not None else [])]
         return await fetch(request, who, lambda raw, ctx, me: AlertView.model_validate({
             "alerts": [*extra, *raw["alerts"]], "truncated": raw["truncated"], "server_time": raw["server_time"]}))
 

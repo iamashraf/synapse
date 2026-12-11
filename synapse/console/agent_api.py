@@ -43,6 +43,11 @@ class HeartbeatOut(BaseModel):
     reason: str | None
 
 
+class Ended(BaseModel):
+    call_id: str
+    state: Literal["ended"]
+
+
 class Wrapup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     disposition: Literal["resolved", "callback_needed", "transferred", "no_answer"]
@@ -338,6 +343,13 @@ def build_router(calls: CallsConfig) -> APIRouter:
         team = request.app.state.ctx.users.team_of(who.user.id)
         body = {"display_name": who.user.name[:64], "team": team[1][:32] if team else None}
         return desk_history(await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/take_over", body, "calls.take_over", supervisor(who), call_id=call_of(call_id)))
+
+    @mon.post("/api/calls/{call_id}/end", response_model=Ended)
+    async def end_live_call(call_id: str, request: Request, who: Subject = Depends(require("calls.end"))):
+        """A supervisor ends a stale or stuck call. Call-state ends it (reason staff_end), names the supervisor in its own rows and says no to a call that has ended."""
+        if not CALL_ID.fullmatch(call_id):
+            raise ApiError(409, "end_refused", "This call has already ended or cannot be found.")
+        return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/end", None, "calls.end", supervisor(who), call_id=call_of(call_id))
 
     @mon.post("/api/calls/{call_id}/monitor/renew")
     async def monitor_renew(call_id: str, request: Request, who: Subject = Depends(require("calls.monitor"))):

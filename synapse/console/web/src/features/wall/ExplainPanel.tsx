@@ -51,7 +51,8 @@ const toolOf = (d: Decision): string | null =>
 const actionName = (d: Decision): string => {
   const name = m.actions[d.action] ?? plain(d.action);
   const tool = toolOf(d);
-  return tool === null ? name : `${name} (${tool})`;
+  const named = tool === null ? name : `${name} (${tool})`;
+  return d.by == null ? named : `${named} ${m.by(m.actor(d.by, d.byKind, d.version))}`;
 };
 /** The badge: a guard row by its reason, never "Allowed"; a refusal, a hold and the guard in the warning tone. */
 function badge(d: Decision): { text: string; warn: boolean } | null {
@@ -65,10 +66,12 @@ function DecisionItem({ d }: { readonly d: Decision }) {
   return (
     <li data-testid="explain-decision" data-action={d.action}>
       <span className="mono xs muted">{d.at === null ? m.unknownTime : formatClock(d.at)}</span>
-      <span>{m.actions[d.action] ?? plain(d.action)}</span>
+      <span>{(d.action === 'reply_guard' && d.reason !== null ? m.replyGuard[d.reason] : undefined) ?? m.actions[d.action] ?? plain(d.action)}</span>
+      {d.by != null && <span className="sm">{m.by(m.actor(d.by, d.byKind, d.version))}</span>}
+      {d.action === 'tool.event' && d.outcome === 'over_limit' && <span className="sm">{m.stops['over_limit']}</span>}
       {b !== null && <Pill tone={b.warn ? 'warning' : 'verified'}>{b.text}</Pill>}
       {d.step !== null && <span className="sm muted">{m.moved(plain(d.step), null)}</span>}
-      {toolOf(d) !== null ? <span className="sm mono">{m.tool(toolOf(d) ?? '')}</span> : d.reason !== null && <span className="sm">{m.reason}: {plain(d.reason)}</span>}
+      {toolOf(d) !== null ? <span className="sm mono">{m.tool(toolOf(d) ?? '')}</span> : d.reason !== null && d.action !== 'reply_guard' && <span className="sm">{m.reason}: {plain(d.reason)}</span>}
       {d.queue != null && <span className="sm">{`${m.queue}: ${plain(d.queue)}`}</span>}
       {d.rules.length > 0 && <span className="sm">{m.rules}: {d.rules.map(plain).join(', ')}</span>}
       {d.rule != null && <span className="xs muted">{m.rule} <span className="mono">{d.rule}</span></span>}
@@ -84,7 +87,9 @@ function WorkerItem({ w }: { readonly w: WorkerEvent }) {
       <span>{m.workerActions[w.action] ?? plain(w.action)}</span>
       <Pill tone={w.outcome === 'success' ? 'verified' : 'warning'}>{m.workerOutcomes[w.outcome]}</Pill>
       {w.tool !== null && <span className="sm mono">{m.tool(w.tool)}</span>}
-      {w.reason !== null && <span className="sm">{m.reason}: {plain(w.reason)}</span>}
+      {(m.stops[w.reason ?? ''] ?? null) !== null && w.by != null ? <span className="sm">{m.stops[w.reason ?? '']}</span>
+        : w.reason !== null && <span className="sm">{m.reason}: {plain(w.reason)}</span>}
+      {w.by != null && <span className="sm">{m.by(m.actor(w.by, w.byKind, null))}</span>}
     </li>
   );
 }

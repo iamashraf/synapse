@@ -1,6 +1,52 @@
 {
   "components": {
     "schemas": {
+      "Abandoned": {
+        "description": "A caller who left while waiting for a person (last hour): the queue and the wait, no personal value.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "caller_label": {
+            "title": "Caller Label",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "queue_name": {
+            "title": "Queue Name",
+            "type": "string"
+          },
+          "waited_seconds": {
+            "title": "Waited Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "call_id",
+          "caller_label",
+          "queue_name",
+          "waited_seconds",
+          "at"
+        ],
+        "title": "Abandoned",
+        "type": "object"
+      },
       "ActionItem": {
         "properties": {
           "action": {
@@ -117,6 +163,17 @@
             ],
             "title": "Caller Label"
           },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
           "detail_code": {
             "anyOf": [
               {
@@ -157,6 +214,17 @@
               }
             ],
             "title": "Measure"
+          },
+          "queue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue"
           },
           "raised_at": {
             "anyOf": [
@@ -1609,6 +1677,7 @@
               "joined",
               "guard_flag",
               "tool_refused",
+              "reply_guard",
               "request_freeze",
               "confirm_freeze",
               "freeze_card",
@@ -1642,6 +1711,7 @@
               "staff.escalation_transfer",
               "staff.escalation_hand_back",
               "staff.escalation_end_call",
+              "staff.call_end",
               "staff.wrapup",
               "voice_leg",
               "chat_leg",
@@ -1682,6 +1752,36 @@
               }
             ],
             "title": "At"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "by_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "person",
+                  "agent",
+                  "rule",
+                  "code",
+                  "caller",
+                  "clock"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By Kind"
           },
           "grant": {
             "anyOf": [
@@ -1902,6 +2002,25 @@
           "sha256"
         ],
         "title": "DraftOut",
+        "type": "object"
+      },
+      "Ended": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "state": {
+            "const": "ended",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "state"
+        ],
+        "title": "Ended",
         "type": "object"
       },
       "ErasureIn": {
@@ -4548,6 +4667,14 @@
       },
       "QueueView": {
         "properties": {
+          "abandoned": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Abandoned"
+            },
+            "title": "Abandoned",
+            "type": "array"
+          },
           "agents": {
             "items": {
               "$ref": "#/components/schemas/Member"
@@ -4565,6 +4692,13 @@
               }
             ],
             "title": "Server Time"
+          },
+          "unstaffed": {
+            "$ref": "#/components/schemas/Unstaffed",
+            "default": {
+              "nobody_signed_in": 0,
+              "outside_hours": 0
+            }
           },
           "waiting": {
             "items": {
@@ -6269,6 +6403,23 @@
         "title": "UnlockOut",
         "type": "object"
       },
+      "Unstaffed": {
+        "description": "Today's calls that found no one: nobody signed in, or the queue was closed for the hours.",
+        "properties": {
+          "nobody_signed_in": {
+            "default": 0,
+            "title": "Nobody Signed In",
+            "type": "integer"
+          },
+          "outside_hours": {
+            "default": 0,
+            "title": "Outside Hours",
+            "type": "integer"
+          }
+        },
+        "title": "Unstaffed",
+        "type": "object"
+      },
       "UploadIn": {
         "additionalProperties": false,
         "properties": {
@@ -6782,6 +6933,17 @@
               }
             ],
             "title": "Since"
+          },
+          "target_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Seconds"
           }
         },
         "required": [
@@ -7069,7 +7231,9 @@
               "turn.output",
               "turn.context",
               "flow.graph",
-              "memory.save"
+              "memory.save",
+              "turn.loop",
+              "turn.cost"
             ],
             "title": "Action",
             "type": "string"
@@ -7084,6 +7248,36 @@
               }
             ],
             "title": "At"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "by_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "person",
+                  "agent",
+                  "rule",
+                  "code",
+                  "caller",
+                  "clock"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By Kind"
           },
           "outcome": {
             "enum": [
@@ -8656,6 +8850,46 @@
           }
         },
         "summary": "Call Cost"
+      }
+    },
+    "/api/calls/{call_id}/end": {
+      "post": {
+        "description": "A supervisor ends a stale or stuck call. Call-state ends it (reason staff_end), names the supervisor in its own rows and says no to a call that has ended.",
+        "operationId": "end_live_call_api_calls__call_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ended"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Live Call"
       }
     },
     "/api/calls/{call_id}/explain": {

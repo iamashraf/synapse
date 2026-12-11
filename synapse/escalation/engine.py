@@ -22,7 +22,7 @@ from .model import (FINAL_STATES, Escalation, EscalationEvent, Hooks, MediaUnava
                     PresenceEvent, Queue, QueueEvent, Snapshot, mode_of)
 from .router import pick_offers, pick_routed
 from .settings import Change, RoutingDoc, diff, validate_routing
-from .store import EscalationStore
+from .store import SKILL_FALLBACK_S, EscalationStore
 
 log = logging.getLogger("synapse.escalation")
 
@@ -313,9 +313,8 @@ class EscalationEngine:
             self.store.add_directive(call_id, None, "escalation_limit", now)
             return Moved(None, "refused", "cap", ev.priority, ("escalation_limit",), "active")
         q = self.store.queue_for(agent_name, self.queue_of(call_id, agent_name))
-        fb = self.store.setting("skill_fallback_s")
         open_now = is_open(parse_hours(q.hours), q.tz, now)
-        snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60 if fb is None else fb, open_now)
+        snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, self._fallback(), open_now)
         signed_in = any(pres.signed_in(p, now) for p in self.store.all_presence())
         m = machine.step(None, ev, None, machine.StepCtx(now, signed_in, open_now, snap))
         e = Escalation(eid=_new_eid(), call_id=call_id, kind=kind, qid=q.qid, state="queued",
@@ -386,8 +385,7 @@ class EscalationEngine:
     def _take_from_ai(self, op, call_id, user, ai, now) -> Moved:
         agent_name, kind, attachment = ai
         q = self.store.queue_for(agent_name, self.queue_of(call_id, agent_name))
-        fb = self.store.setting("skill_fallback_s")
-        snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60 if fb is None else fb, True)
+        snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, self._fallback(), True)
         e = Escalation(eid=_new_eid(), call_id=call_id, kind=kind, qid=q.qid, state="live", priority="high",
                        trigger="supervisor_flag", reason="supervisor", queued_at=now, offered_to=None, offer_expires=None,
                        owner=user, accepted_at=now, connect_deadline=None, live_at=now, ended_at=None, outcome=None,
@@ -421,8 +419,7 @@ class EscalationEngine:
             if self.store.transfers_of(e.call_id) >= _MAX_TRANSFERS:
                 raise EscalationRefused("transfer_limit")
             self._move(op, e, machine.Transfer(user, qid))
-            fb = self.store.setting("skill_fallback_s")
-            snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60 if fb is None else fb, open_now)
+            snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, self._fallback(), open_now)
             old = queues.get(e.qid)
             new = Escalation(eid=_new_eid(), call_id=e.call_id, kind=e.kind, qid=qid, state="queued", priority=e.priority,
                              trigger="transfer", reason=e.reason, queued_at=now, offered_to=None, offer_expires=None,
@@ -644,13 +641,11 @@ class EscalationEngine:
             if p.state == "wrap_up" and p.wrapup_until is not None and p.wrapup_until <= now:
                 self._after_wrap(op, replace(p, wrapup_expired=(e := self._wrapped(p)) and e.eid), e)
         queued = [e for e in self.store.all_open() if e.state == "queued"]
-        fb = self.store.setting("skill_fallback_s")
         mode = m if (m := self.store.setting("routing_mode")) in (1, 2) else 0  # junk stored value = default; 0 (unset): the idle-longest pick; 1: rules; 2: rules then scored
         queues = {q.qid: q for q in self.store.queues()}
         agents = self.store.all_presence()
-        fb = 60 if fb is None else fb
         if not mode:
-            for eid, user in pick_offers(queued, agents, queues, now, fallback_s=fb):
+            for eid, user in pick_offers(queued, agents, queues, now, fallback_s=self._fallback()):
                 out.append(self._move(op, self.store.get(eid), machine.Offer(user)))
             return out
         opens = {}
@@ -737,10 +732,13 @@ class EscalationEngine:
         shown = open_ if role == "supervisor" else [e for e in open_ if e.offered_to == user]
         return QueueView(counts, tuple(shown))
 
+    def _fallback(self) -> int:
+        fb = self.store.setting("skill_fallback_s")
+        return SKILL_FALLBACK_S if fb is None else fb
+
     def routing(self) -> RoutingDoc:
         with self.lock:
-            fb = self.store.setting("skill_fallback_s")
-            return RoutingDoc(tuple(self.store.queues()), self.store.queue_map(), 60 if fb is None else fb)
+            return RoutingDoc(tuple(self.store.queues()), self.store.queue_map(), self._fallback())
 
     def save_routing(self, doc, *, actor, reason) -> list[Change]:
         new = validate_routing(doc)

@@ -1,3 +1,6 @@
+import { agentLabel } from '@/ui';
+
+const sentence = (code: string): string => code.replace(/[_-]/g, ' ').trim().toLowerCase();
 const count = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 
 export const explainMessages = {
@@ -70,6 +73,8 @@ export const explainMessages = {
     'turn.context': 'Context compacted',
     'flow.graph': 'LangGraph run',
     'memory.save': 'Memory saved',
+    'turn.loop': 'Repeated tool stopped',
+    'turn.cost': 'Cost budget reached',
   } as Readonly<Record<string, string>>,
   workerOutcomes: { success: 'Done', refused: 'Refused', error: 'Failed' },
   engine: (name: string) => `Flow engine: ${name}`,
@@ -93,6 +98,20 @@ export const explainMessages = {
   moved: (step: string, event: string | null) => (event === null ? `Moved to ${step}` : `Moved to ${step} (${event})`),
   reason: 'Reason',
   queue: 'Queue',
+  by: (who: string) => `by ${who}`,
+  /** Who acted, in words, from the server's actor and its kind: a person's name, an agent with its version, a rule or the system. */
+  actor: (who: string, kind: string | null | undefined, version: string | null | undefined): string =>
+    kind === 'agent' ? `${agentLabel(who)} agent${version == null ? '' : ` ${version}`}`
+      : kind === 'rule' ? (/^P\d/.test(who) ? `Policy ${who}` : `Rule: ${sentence(who)}`)
+        : kind === 'code' ? `System: ${sentence(who)}`
+          : kind === 'caller' ? 'The caller' : kind === 'clock' ? 'The clock' : who,
+  /** A stop code wrote, in one sentence: nothing it does is silent. */
+  stops: {
+    repeat_limit: 'The same tool with the same arguments kept being used, so the call went to a person.',
+    loop: 'The same tool kept repeating and nobody came, so the call was ended.',
+    cost_limit: 'The call\'s cost budget was reached, so the call went to a person.',
+    over_limit: 'A tool result went over its limit.',
+  } as Readonly<Record<string, string>>,
   rules: 'Guard rules',
   policy: 'Policy',
   rule: 'Policy rule',
@@ -100,6 +119,8 @@ export const explainMessages = {
   /** The guard's row is audited as allowed (the lock is call-state's own act): its badge names what happened instead. */
   guard: { 'guard lock engaged': 'Locked', 'guard escalation requested': 'Escalated', 'guard escalation not queued': 'Escalation not queued' } as Readonly<Record<string, string>>,
   guardOther: 'Flagged',
+  /** A studio guardrail's output checks: one row per reply, the rule id as the reason, never the words. */
+  replyGuard: { topic_blocked: 'A blocked topic stopped part of the reply', reply_masked: 'A masked value was hidden in the reply', reply_capped: 'The sentence cap cut the reply short' } as Readonly<Record<string, string>>,
   actions: {
     chat_verify_start: 'Chat identity check',
     otp_issued: 'One-time code sent',
@@ -111,6 +132,7 @@ export const explainMessages = {
     joined: 'Specialist joined the call',
     guard_flag: 'Message flagged, call locked',
     tool_refused: 'Tool refused by the AI worker',
+    reply_guard: 'Reply guard',
     request_freeze: 'Freeze read back',
     confirm_freeze: 'Caller confirmed the freeze',
     freeze_card: 'Card frozen',
@@ -144,6 +166,7 @@ export const explainMessages = {
     'staff.escalation_transfer': 'A person transferred the call',
     'staff.escalation_hand_back': 'A person handed back to the AI',
     'staff.escalation_end_call': 'A person ended the call',
+    'staff.call_end': 'A supervisor ended the call',
     'staff.wrapup': 'A person wrapped up the call',
     voice_leg: 'Chat moved to voice',
     chat_leg: 'Call added a chat',

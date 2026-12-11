@@ -133,6 +133,7 @@ function decisionActs(d: Decision): Act[] {
     ...(d.outcome === null ? [] : [[m.evidence.outcome, plain(d.outcome)] as Row]),
     ...(d.reason === null ? [] : [[m.evidence.reason, plain(d.reason)] as Row]),
     ...(d.rules.length === 0 ? [] : [[m.evidence.rules, d.rules.map(plain).join(', ')] as Row]),
+    ...(d.by == null ? [] : [[m.evidence.by, explainMessages.actor(d.by, d.byKind, d.version)] as Row]),
     ...clock(d.at),
   ];
   const base = { kind: 'other' as const, quiet: false, pill: null, rows };
@@ -144,7 +145,7 @@ function decisionActs(d: Decision): Act[] {
     return [{ ...base, icon: 'shield-alert', tone: 'warning', title: m.refused(plain(d.action)), text: d.reason === null ? m.noWhy : plain(d.reason) }];
   }
   if (d.action === 'handoff' || d.action === 'joined') return [];
-  return [{ ...base, icon: 'check', tone: null, title: decisionName(d), text: d.reason === null ? m.noWhy : plain(d.reason) }];
+  return [{ ...base, icon: 'check', tone: null, title: decisionName(d), text: d.action === 'tool.event' && d.outcome === 'over_limit' ? (explainMessages.stops['over_limit'] ?? '') : d.reason === null ? m.noWhy : plain(d.reason) }];
 }
 
 function turnActs(turn: ExplainTurn): Act[] {
@@ -153,8 +154,8 @@ function turnActs(turn: ExplainTurn): Act[] {
     return {
       kind: 'other', quiet: false, pill: null, icon: w.outcome === 'success' ? 'check' : 'alert', tone: w.outcome === 'success' ? null : 'warning',
       title: w.outcome === 'refused' ? m.refused(what) : w.outcome === 'error' ? m.failed(what) : w.tool === null ? what : m.used(what),
-      text: w.reason === null ? '' : plain(w.reason),
-      rows: [[m.evidence.recorded, m.evidence.kinds.worker], ...clock(w.at)],
+      text: w.by != null && explainMessages.stops[w.reason ?? ''] !== undefined ? (explainMessages.stops[w.reason ?? ''] ?? '') : w.reason === null ? '' : plain(w.reason),
+      rows: [[m.evidence.recorded, m.evidence.kinds.worker], ...(w.by == null ? [] : [[m.evidence.by, explainMessages.actor(w.by, w.byKind, null)] as Row]), ...clock(w.at)],
     };
   });
   const g = turn.grounding;

@@ -119,12 +119,11 @@ ESCALATION_ROUTES: dict[str, RouteSpec] = {
         "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/{eid}/hand_back": "staff.escalation_hand_back",
         "POST /staff/escalations/{eid}/end_call": "staff.escalation_end_call",
         "POST /staff/calls/{call_id}/monitor": "staff.monitor_start", "DELETE /staff/calls/{call_id}/monitor": "staff.monitor_stop",
-        "POST /staff/calls/{call_id}/take_over": "staff.take_over",
+        "POST /staff/calls/{call_id}/take_over": "staff.take_over", "POST /staff/calls/{call_id}/end": "staff.call_end",
         "GET /staff/escalations/aside": "staff.escalation_aside", "POST /staff/calls/{call_id}/monitor/renew": "staff.monitor_renew",
         "GET /staff/routing/mode": "staff.routing_mode_read", "PUT /staff/routing/mode": "staff.routing_mode_set",
         "GET /staff/escalations/{eid}/transfer_targets": "staff.transfer_targets", "POST /staff/escalations/{eid}/transfer": "staff.escalation_transfer"}.items()},
 }
-MEMORY_ROUTES: dict[str, RouteSpec] = {}
 KNOWLEDGE_ROUTES: dict[str, RouteSpec] = {
     "GET /answers": RouteSpec("knowledge.answers_read", _I, static=True),  # the console identity only
     "GET /answers/misses": RouteSpec("knowledge.answers_read", _I, static=True),

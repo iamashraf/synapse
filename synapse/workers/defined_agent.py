@@ -1,11 +1,14 @@
 """Agents defined as data: one class, built from the record call-state pinned on the call (synapse.workers.pinned)."""
 import functools
+import logging
 from collections.abc import Callable
 
 from synapse.guard.profile import output_checks
 from synapse.workers import mcp_tools, providers_wiring
 from synapse.workers.base import SynapseAgent
 from synapse.workers.pinned import Pinned, Refused, build, entry_tier, known, lookup, menu, register  # noqa: F401  the one import for workers
+
+log = logging.getLogger(__name__)
 
 
 class DefinedAgent(SynapseAgent):
@@ -22,7 +25,14 @@ class DefinedAgent(SynapseAgent):
         super().__init__(**{"instructions": pinned.text, **own, **kw})  # replay and sim pass a candidate text
 
     def make_checks(self):
-        return [*super().make_checks(), *(output_checks(self.pinned.guard) if self.pinned.guard else ())]
+        return [*super().make_checks(), *(output_checks(self.pinned.guard, self._report_reply) if self.pinned.guard else ())]
+
+    def _report_reply(self, code: str) -> None:
+        """An output check acted: one audit row by its rule id, never the text. Best effort, in the background."""
+        try:
+            self.session.userdata.client.refused_soon(code)
+        except Exception as e:  # a missing session or loop must never cost the reply
+            log.warning("reply guard report failed: %s", type(e).__name__)
 
     def granted(self) -> tuple[str, ...]:
         return self.pinned.grants

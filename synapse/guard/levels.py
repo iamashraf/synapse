@@ -2,14 +2,8 @@
 import re
 
 from synapse.flow.catalogue import DEFAULT
-from synapse.guard import ScreenResult, screen
+from synapse.guard import _STRICT_RULES, ScreenResult, screen
 
-_STRICT_RULES = [
-    ("url", re.compile(r"(?i)https?://|\bwww\.")),
-    ("code_fence", re.compile(r"```")),
-    ("html_tag", re.compile(r"(?i)<[a-z/!]")),
-    ("long_blob_24", re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")),
-]
 _NAMES = frozenset(t.name for t in DEFAULT.tools) | frozenset(a for t in DEFAULT.tools for a in t.call_actions) | DEFAULT.runnable_actions
 _TOOL_NAME = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, _NAMES))) + r")\b", re.IGNORECASE)
 

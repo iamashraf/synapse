@@ -1,4 +1,3 @@
-import math
 import os
 import re
 import threading
@@ -20,7 +19,7 @@ class CallLimiter(Protocol):
     def mark_joined(self, call_id: str) -> None: ...  # the caller is in the room; unknown ids are ignored
     def clear(self) -> None: ...  # forget every call and every client's history (test posture reset only)
     def restore(self, call_id: str, client: str, admitted: float, joined: bool) -> None: ...  # a call reloaded after a restart
-    def take_lapsed(self, now: float) -> list[str]: ...  # ids of calls that expired (unjoined past the token life, or joined past max seconds) since the last call; each is returned once
+    def take_lapsed(self, now: float) -> list[str]: ...  # ids of calls that expired (unjoined past the token life) since the last call; each is returned once
 
 
 OVERFLOW = "\0overflow"  # shared key for every client that arrives while the table is full; no real address contains NUL
@@ -37,7 +36,7 @@ class InMemoryCallLimiter:
     peers) cannot flood the team either.
 
     A call nobody joined expires `token_ttl` seconds after admission (its room token is dead by then); a joined call
-    expires after `max_seconds`.
+    never expires by time (the room decides). A cap refusal's retry hint is one window.
 
     When the client table is full, new clients share one overflow bucket with the same per-client limits, so memory
     stays bounded and known clients are unaffected.
@@ -48,18 +47,17 @@ class InMemoryCallLimiter:
     instance.
     """
 
-    def __init__(self, rate_limit: int, window: float, max_concurrent: int, max_seconds: float, max_clients: int,
-                 max_per_client: int, token_ttl: float | None = None, max_per_peer: int = 3, escalations_per_hour: int = 10,
+    def __init__(self, rate_limit: int, window: float, max_concurrent: int, token_ttl: float, max_clients: int,
+                 max_per_client: int, max_per_peer: int = 3, escalations_per_hour: int = 10,
                  escalations_global_hour: int = 120):
         self.rate_limit, self.window, self.max_concurrent = rate_limit, window, max_concurrent
-        self.max_seconds, self.max_clients, self.max_per_client = max_seconds, max_clients, max_per_client
-        self.token_ttl = max_seconds if token_ttl is None else min(token_ttl, max_seconds)  # unjoined calls never outlive joined ones
+        self.token_ttl, self.max_clients, self.max_per_client = token_ttl, max_clients, max_per_client
         self._lock = threading.Lock()
         self._clients: dict[str, list[float]] = {}  # admit times; dict order is least recently admitted first
         self._live: dict[str, tuple[float, str]] = {}  # call_id -> (admit time, client key); oldest first
         self._per_client: dict[str, int] = {}  # client key -> live calls
         self._joined: set[str] = set()  # live calls whose caller is in the room
-        self._lapsed: list[str] = []  # calls that expired (unjoined past the token life, or joined past max seconds), until take_lapsed hands them over
+        self._lapsed: list[str] = []  # calls that expired (unjoined past the token life), until take_lapsed hands them over
         self.max_per_peer, self.escalations_per_hour, self.escalations_global_hour = max_per_peer, escalations_per_hour, escalations_global_hour
         self._peer_of: dict[str, str] = {}  # live call_id -> peer key; memory only, never stored or logged
         self._per_peer: dict[str, int] = {}  # peer key -> live calls; bounded by the live calls themselves
@@ -75,13 +73,11 @@ class InMemoryCallLimiter:
             if len(times) >= self.rate_limit:
                 return Refusal("rate_limit", times[0] + self.window - now)
             if self._per_client.get(key, 0) >= self.max_per_client:
-                oldest = next(t for t, k in self._live.values() if k == key)
-                return Refusal("client_cap", oldest + self.max_seconds - now)
+                return Refusal("client_cap", self.window)
             if peer is not None and self._per_peer.get(peer, 0) >= self.max_per_peer:
-                oldest = next(self._live[c][0] for c, p in self._peer_of.items() if p == peer)
-                return Refusal("peer_cap", oldest + self.max_seconds - now)
+                return Refusal("peer_cap", self.window)
             if len(self._live) >= self.max_concurrent:
-                return Refusal("concurrent_cap", next(iter(self._live.values()))[0] + self.max_seconds - now)
+                return Refusal("concurrent_cap", self.window)
             times.append(now)
             self._clients.pop(key, None)  # re-insert so the dict stays ordered by last admit
             self._clients[key] = times
@@ -160,25 +156,11 @@ class InMemoryCallLimiter:
 
     def _expire(self, now: float) -> None:
         for call_id, (admitted, _) in list(self._live.items()):  # not just the oldest: a younger unjoined call can be due first
-            joined = call_id in self._joined
-            if admitted <= now - (self.max_seconds if joined else self.token_ttl):
+            if call_id not in self._joined and admitted <= now - self.token_ttl:
                 self._drop(call_id)
                 self._lapsed.append(call_id)
         while self._clients and next(iter(self._clients.values()))[-1] <= now - self.window:
             del self._clients[next(iter(self._clients))]
-
-
-def env_setting(name: str, default: str, kind: type, low: float, high: float = math.inf) -> int | float:
-    """Read one numeric setting; a value that does not parse or breaks its range stops startup."""
-    raw = os.environ.get(name, default)
-    try:
-        value = kind(raw)
-        ok = math.isfinite(value) and value >= low and value <= high and (low > 0 or value > 0)
-    except ValueError:
-        ok = False
-    if not ok:
-        raise ValueError(f"{name} must be a {kind.__name__} from {low} to {high}")  # the raw value is not echoed
-    return value
 
 
 def env_list(name: str, default: list[str], valid: re.Pattern) -> list[str]:

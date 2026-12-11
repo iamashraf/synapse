@@ -39,7 +39,7 @@ def dispatch_all(root: Path, tmp: Path) -> dict:
     """POST /calls once per dial number and once per line key. Returns {line: (by_number, by_key)}, each
     (line, flow, version, step) or the HTTP status when refused."""
     app = create_app(dispatcher=_Disp(), audit_path=str(tmp / "audit.jsonl"), flows_root=root,
-                     limiter=InMemoryCallLimiter(1000, 60.0, 1000, 1800.0, 100, 1000, 600.0))
+                     limiter=InMemoryCallLimiter(1000, 60.0, 1000, 600.0, 100, 1000))
     c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
 
     def one(body):

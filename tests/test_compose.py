@@ -201,7 +201,7 @@ def test_knowledge_answer_db_is_on_a_named_volume_and_the_root_stays_read_only()
     assert "knowledge-data" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
 
 
-def test_image_creates_the_knowledge_and_customer_data_folders_owned_by_the_app_user():
+def test_image_creates_the_state_data_console_and_customer_folders_owned_by_the_app_user():
     assert re.search(r"mkdir -p /state /data /data/console /data/customer && chown app /state /data /data/console /data/customer", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
 
 

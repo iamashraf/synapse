@@ -244,6 +244,18 @@ def test_handoff_outside_step_list_refused_403(env):
     assert app.state.calls[call["call_id"]]["record"].hops == 0
 
 
+def test_handoff_ping_pong_hits_the_hop_limit_and_queues_a_person(env):
+    """front <-> lost_card never trips max_turns (turns reset on every move): the hop limit (default 6) stops it."""
+    app, c, _, _ = env
+    call = new(c)
+    for i in range(6):
+        to, other = ("lost_card", "front_door") if i % 2 == 0 else ("front_door", "lost_card")
+        assert c.post(url(call, "/handoff"), json={"to": to}, headers=w(call)).status_code == 200
+        assert c.post(url(call, "/joined?flow=true"), json={"agent": to}, headers=w(call)).status_code == 200
+    r = c.post(url(call, "/handoff"), json={"to": "lost_card"}, headers=w(call))
+    assert (r.status_code, r.json()["detail"]) == (403, "hop limit reached")
+
+
 def test_refused_handoff_logs_the_reason_code_and_no_body(env, caplog):
     app, c, _, _ = env
     call = new(c)

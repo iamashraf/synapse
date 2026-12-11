@@ -213,15 +213,6 @@ def test_unjoined_call_past_the_token_life_is_ended_expired(env):
     assert len(_expired_rows(audit, call)) == 1
 
 
-def test_joined_call_past_the_30_minute_limit_is_ended_expired(env):
-    c, clk, audit = env
-    call = _new(c, joined=True)
-    clk.t += 1801  # CALL_MAX_SECONDS default 1800
-    c.post("/calls")  # any create reaps
-    assert _state(c, call) == "ended"
-    assert len(_expired_rows(audit, call)) == 1
-
-
 def test_fake_pin_card_and_tokens_never_reach_audit_rows_or_logs(env, caplog):
     c, _, audit = env
     caplog.set_level(logging.DEBUG)

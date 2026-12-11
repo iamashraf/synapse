@@ -197,3 +197,20 @@ def test_verify_first_names_the_level_from_the_pin():
     assert '"strong"' in lines.verify_first(AGENT)
     da.register({"other_helper": pin(name="other_helper", entry_tier="voice_verified", grants=["list_cards"])})
     assert '"voice"' in lines.verify_first("other_helper")
+
+
+def test_a_guardrail_agent_reports_what_its_output_checks_did():
+    import dataclasses
+    from synapse.guard.floor import FLOOR
+    da.register({AGENT: pin()})
+    agent = resolve(AGENT)()
+    agent.pinned = dataclasses.replace(agent.pinned, guard=dataclasses.replace(
+        FLOOR, blocked_topics=frozenset({"investment_advice"}), extra_masks=frozenset({"email"}), refusal="cannot_advise", max_reply_sentences=1))
+    seen = []
+    agent._report_reply = seen.append
+    checks = agent.make_checks()
+    for s in ("Mail a@b.co.uk.", "Buy some stocks.", "Extra."):
+        pieces = [s]
+        for c in checks:
+            pieces = [o for p in pieces for o in c.push(p)]
+    assert seen == ["reply_masked", "topic_blocked", "reply_capped"]

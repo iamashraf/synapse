@@ -17,6 +17,7 @@ import {
   Timer,
   UntrustedText,
   formatDuration,
+  formatClock,
   formatDurationWords,
   href,
   timeMs,
@@ -27,9 +28,12 @@ import {
   StatTile,
   type IconName,
   type Tone,
+  SOUND_KEYS,
+  useLocalFlag,
+  useNewIdBeep,
 } from '@/ui';
 import { messages } from './messages';
-import { DEFAULT_WAIT_LIMIT_SECONDS, useQueueOverview, type QueueAgent, type WaitingCaller } from './queries';
+import { DEFAULT_WAIT_LIMIT_SECONDS, useLoudAlertIds, useQueueOverview, type AbandonedCall, type QueueAgent, type WaitingCaller } from './queries';
 import { queueTestIds } from './testIds';
 import './QueueScreen.css';
 
@@ -84,8 +88,11 @@ function Held<Row>({ rows, getId, className, children }: HeldProps<Row>) {
   );
 }
 
-export default function QueueScreen() {
+export default function QueueScreen({ endCall }: { readonly endCall?: (callId: string, label: string) => ReactNode } = {}) {
   const query = useQueueOverview();
+  const [soundOn, setSoundOn] = useLocalFlag(SOUND_KEYS.alerts, false);
+  const loud = useLoudAlertIds(soundOn);
+  const sound = useNewIdBeep(loud.data, soundOn);
   const { navigate } = useRouter();
   const now = useNow();
 
@@ -100,6 +107,7 @@ export default function QueueScreen() {
   /** The browser clock is not trusted: server_time plus the time passed since the answer arrived. */
   const serverAt = (clock: number) => serverMs + (stale ? age : clock - received);
   const waitedSeconds = (since: string) => Math.max(0, (serverAt(now) - (timeMs(since) ?? serverMs)) / 1000);
+  const overTarget = (row: WaitingCaller) => waitedSeconds(row.since) > (row.targetSeconds ?? limit);
 
   const agentName = new Map((data?.agents ?? []).map((agent) => [agent.id, agent.name]));
 
@@ -140,7 +148,7 @@ export default function QueueScreen() {
           {row.offeredTo !== null && agentName.has(row.offeredTo) && (
             <span className="xs">{messages.offeredTo} <UntrustedText text={agentName.get(row.offeredTo) ?? ''} /></span>
           )}
-          {waitedSeconds(row.since) > limit && <Pill tone="warning">{messages.overLimit}</Pill>}
+          {overTarget(row) && <Pill tone="warning">{messages.overLimit}</Pill>}
         </span>
       ),
     },
@@ -168,6 +176,14 @@ export default function QueueScreen() {
       ),
     },
     { id: 'open', header: messages.columns.call, nowrap: true, cell: (row) => callLink(row.callId, messages.openCall, 'queue-open') },
+    ...(endCall ? [{ id: 'end', header: messages.columns.end, nowrap: true, cell: (row: WaitingCaller) => (row.callId === null ? null : endCall(row.callId, row.callerLabel)) } satisfies Column<WaitingCaller>] : []),
+  ];
+
+  const abandonedColumns: readonly Column<AbandonedCall>[] = [
+    { id: 'caller', header: messages.abandonedColumns.caller, cell: (row) => callLink(row.callId, <b><UntrustedText text={row.callerLabel} /></b>) },
+    { id: 'queue', header: messages.abandonedColumns.queue, nowrap: true, cell: (row) => <UntrustedText text={row.queueName} srLabel="" /> },
+    { id: 'waited', header: messages.abandonedColumns.waited, align: 'end', nowrap: true, cell: (row) => formatDurationWords(row.waitedSeconds) },
+    { id: 'left', header: messages.abandonedColumns.left, nowrap: true, cell: (row) => formatClock(row.at) },
   ];
 
   const agentColumns: readonly Column<QueueAgent>[] = [
@@ -184,6 +200,7 @@ export default function QueueScreen() {
       cell: (row) => formatDurationWords(waitedSeconds(row.since)),
     },
     { id: 'call', header: messages.columns.call, nowrap: true, cell: (row) => callLink(row.callId, messages.openCall, 'queue-open') },
+    ...(endCall ? [{ id: 'end', header: messages.columns.end, nowrap: true, cell: (row: QueueAgent) => (row.callId === null ? null : endCall(row.callId, row.name)) } satisfies Column<QueueAgent>] : []),
   ];
 
   const longest = data?.waiting[0] ? formatDuration(waitedSeconds(data.waiting[0].since)) : messages.none;
@@ -236,7 +253,7 @@ export default function QueueScreen() {
                   columns={waitingColumns}
                   rows={shown}
                   getRowId={(row) => row.id}
-                  rowAttrs={(row) => ({ 'data-testid': queueTestIds.waitingRow, 'data-call-id': row.callId ?? '' })}
+                  rowAttrs={(row) => ({ 'data-testid': queueTestIds.waitingRow, 'data-call-id': row.callId ?? '', 'data-over-target': overTarget(row) ? 'true' : 'false' })}
                   spine={() => 'ai'}
                   stale={stale}
                   onActivate={(row) => { openCall(row.callId); }}
@@ -268,6 +285,27 @@ export default function QueueScreen() {
               <SkeletonRows label={messages.loading} rows={3} columns={[30, 30, 10, 10]} />
             )}
           </Panel>
+          <Panel title={messages.abandonedTitle} headingLevel={2} body="flat" actions={data?.abandoned && <Badge count={data.abandoned.length} />}>
+            {data ? (
+              <div className="queue-abandoned">
+                <Table
+                  label={messages.abandonedTable}
+                  columns={abandonedColumns}
+                  rows={data.abandoned ?? []}
+                  getRowId={(row) => row.id}
+                  rowAttrs={(row) => ({ 'data-testid': queueTestIds.abandonedRow, 'data-call-id': row.callId })}
+                  stale={stale}
+                  onActivate={(row) => { openCall(row.callId); }}
+                  empty={<p className="queue-line">{messages.emptyAbandoned}</p>}
+                />
+                {data.unstaffed && (data.unstaffed.nobodySignedIn > 0 || data.unstaffed.outsideHours > 0) && (
+                  <p className="queue-line sm muted" data-testid={queueTestIds.unstaffed}>{messages.unstaffed(data.unstaffed.nobodySignedIn, data.unstaffed.outsideHours)}</p>
+                )}
+              </div>
+            ) : (
+              <SkeletonRows label={messages.loading} rows={2} columns={[30, 20, 10, 10]} />
+            )}
+          </Panel>
         </div>
       </>
     );
@@ -279,6 +317,8 @@ export default function QueueScreen() {
         title={messages.title}
         actions={
           <>
+            {sound.blocked && <Button size="sm" onClick={sound.enable}>{messages.sound.off}</Button>}
+            <label className="sm"><input type="checkbox" checked={soundOn} onChange={(e) => { setSoundOn(e.target.checked); if (e.target.checked) sound.enable(); }} /> {messages.sound.label}</label>
             {data && <span className="sm muted">{messages.updated(Math.floor(age / 1000))}</span>}
             <Button size="sm" onClick={retry}>{messages.refresh}</Button>
           </>

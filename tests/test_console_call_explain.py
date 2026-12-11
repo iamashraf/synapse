@@ -104,7 +104,7 @@ def test_reasons_are_masked_and_extra_fields_never_leave(tmp_path):
     assert r.status_code == 200
     decision = r.json()["turns"][0]["decisions"][0]
     assert set(decision) == {"at", "action", "outcome", "reason", "rules", "step", "policy_sha256", "rule",
-                             "agent", "version", "sha256", "grant", "tier", "route_reason", "admitted_by", "queue", "turn"}
+                             "agent", "version", "sha256", "grant", "tier", "route_reason", "admitted_by", "by", "by_kind", "queue", "turn"}
     assert "code wrong" in decision["reason"]
     for planted in (*PLANTED, "CARD-1", "f" * 32, "p-1", "hello", "lost card"):
         assert planted not in r.text, planted  # nor the caller's or agent's words: the transcript panel shows those
@@ -232,9 +232,9 @@ def test_worker_rows_sit_beside_the_decisions_of_their_turn(tmp_path):
     first, second, after = body["turns"]
     # 10:00:05.9 is in the answer's own second: it led to that answer
     assert first["worker"] == [{"at": "2026-12-01T10:00:05.900000Z", "action": "turn.model", "outcome": "error",
-                                "reason": "first_token_deadline", "tool": None}]
+                                "reason": "first_token_deadline", "tool": None, "by": None, "by_kind": None}]
     assert second["worker"] == [{"at": "2026-12-01T10:00:18.250000Z", "action": "tools.call", "outcome": "success",
-                                 "reason": "tool_ok", "tool": "crm_lookup"}]
+                                 "reason": "tool_ok", "tool": "crm_lookup", "by": None, "by_kind": None}]
     assert [(w["action"], w["tool"]) for w in after["worker"]] == [("tools.call", None), ("flow.graph", None)]  # tool:* names none
     assert PIN not in json.dumps(body)  # another call's, a staff member's and an unknown action's rows never show
 
@@ -439,3 +439,24 @@ def test_a_graph_call_turn_with_no_pinned_decision_takes_the_prompt_from_the_gra
 def test_an_escalation_raise_carries_its_queue(tmp_path):
     rows = [{"at": "2026-12-01T10:00:04Z", "action": "escalation.raise", "outcome": "ok", "reason": "escalation queued", "queue": "general"}]
     assert get(env_with(tmp_path, decisions=rows))["turns"][0]["decisions"][0]["queue"] == "general"
+
+
+def test_a_staff_decision_carries_the_person_and_nothing_else_about_them(tmp_path):
+    row = {"at": "2026-12-01T10:00:31Z", "action": "staff.escalation_accept", "outcome": "ok", "reason": "escalation offer accepted",
+           "rule": "P4D", "by": "demo-agent-1", "staff_id": "stf-0001", "staff_email": "d@x.test"}
+    r = env_with(tmp_path, decisions=[row]).sup.get(f"/api/calls/{CALL}/explain")
+    assert r.status_code == 200
+    d = [d for t in r.json()["turns"] for d in t["decisions"]][0]
+    assert d["by"] == "demo-agent-1" and "stf-0001" not in r.text and "d@x.test" not in r.text
+
+
+def test_loop_and_cost_stops_show_as_code_and_the_decisions_carry_their_actor(tmp_path):
+    rows = [wrow("turn.loop", "error", "repeat_limit", ts="2026-12-01T10:00:05.900000Z", resource="agent:front_door"),
+            wrow("turn.cost", "error", "cost_limit", ts="2026-12-01T10:00:18.250000Z", resource="agent:front_door")]
+    flow = [{"at": "2026-12-01T10:00:03Z", "action": "tool.event", "outcome": "over_limit", "reason": "x", "by": "result_limit", "by_kind": "code"}]
+    body = get(env_with_worker(tmp_path, rows))
+    assert [(w["action"], w["by"], w["by_kind"]) for t in body["turns"] for w in t["worker"]] == [("turn.loop", "repeat_limit", "code"), ("turn.cost", "cost_budget", "code")]
+    sub = tmp_path / "b"
+    sub.mkdir()
+    d = get(env_with(sub, decisions=flow))["turns"][0]["decisions"][0]
+    assert (d["by"], d["by_kind"]) == ("result_limit", "code")

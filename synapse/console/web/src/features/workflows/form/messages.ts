@@ -49,7 +49,7 @@ export const formMessages = {
     items: 'Only when the answer holds a list: the key that holds it.',
     result: 'Only these fields reach the specialist.',
     'result.route_above': 'Optional, for a whole-number field. A result above this number moves the call along the flow\'s over-limit edge. The number is never stored, logged or shown.',
-    'result.data_class': 'Public: safe for anyone and for the model to see. Personal: the model sees it masked (digits and names hidden), and logs and Explain withhold it. Choose one for each field. A tool whose fields are all public shows its result in Explain.',
+    'result.data_class': 'Public: safe for anyone and for the model to see. Personal: the model sees it masked (digits and names hidden), and logs and Explain withhold it. Choose one for each field.',
   } as Readonly<Record<string, string>>,
   hints: {
     name: 'The id. It cannot change.',
@@ -80,7 +80,7 @@ export const formMessages = {
     screen: 'Strict screens more of what callers say.',
     verdict_gate: 'Which replies a second check reads before the caller hears them.',
     refusal: 'What the specialist says when it must refuse.',
-    escalate_on: 'Any of these sends the call to a person.',
+    escalate_on: 'These also send the call to a person. Always on, with or without a choice here: the caller asks for a person, and a caller turn that tries to give the model orders. A screen flag of another kind locks the call but does not hand it over.',
     scope: 'Leave both empty to apply everywhere.',
     constraints: 'Every condition must hold for the action to run.',
   } as Readonly<Record<string, string>>,
@@ -117,7 +117,7 @@ export const formMessages = {
   } as Readonly<Record<string, Readonly<Record<string, string>>>>,
   redTeam: {
     scope: 'Prompt only, text tier',
-    scopeNote: 'These tests try the prompt and the tools it is given. Guardrails, policies and the voice tier are not in the loop.',
+    scopeNote: 'These tests try the prompt and the tools it is given, with the agent\'s guardrails. Policies, observers and the voice tier are not in the loop.',
     template: 'Start from a template',
     pick: 'Choose a template',
     max: (n: number) => `At most ${String(n)} tests.`,

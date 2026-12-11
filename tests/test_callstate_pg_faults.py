@@ -184,7 +184,7 @@ def test_a_database_restart_under_load_gives_only_503s_and_everything_works_afte
     deadlocks0 = admin.execute("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()").fetchone()[0]
     admin.close()
     app = create_app(dispatcher=Disp(), audit_path=str(tmp_path / "a.jsonl"), watch=False,
-                     limiter=InMemoryCallLimiter(100000, 60.0, 20, 1800.0, 100, 60, 600.0))
+                     limiter=InMemoryCallLimiter(100000, 60.0, 20, 600.0, 100, 60))
     statuses: list[int] = []
     restarted = threading.Event()
 

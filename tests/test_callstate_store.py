@@ -460,7 +460,7 @@ def test_repeat_caller_joined_is_audited_once_also_after_restart(tmp_path):
 
 def lim(per_client=3, cap=12):
     from synapse.callstate.limits import InMemoryCallLimiter
-    return InMemoryCallLimiter(100, 60.0, cap, 1800.0, 100, per_client, 600.0)
+    return InMemoryCallLimiter(100, 60.0, cap, 600.0, 100, per_client)
 
 
 def age(tmp_path, call, seconds):

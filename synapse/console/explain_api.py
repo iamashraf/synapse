@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 
 from synapse.prompts.registry import load_registry, promoted_how
 from synapse.versioned import iso_z
+from synapse.callstate.explain import EXPLAIN_ACTIONS
 from synapse.interventions import REJECT_REASONS
 from synapse.workers import lines
 
@@ -40,21 +41,16 @@ from .tools_api import ToolsConfig, _chain_iter, tail_rows
 
 log = logging.getLogger(__name__)
 
-EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
-                   "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
-                   "order_card", "take_over", "flow",
-                   "request_dispute", "confirm_dispute", "get_balance", "list_transactions", "list_cards", "open_dispute", "tool.connector_call", "tool.breaker",
-                   "tool.check", "tool.write", "tool.confirm", "tool.event",
-                   "coach", "intervention", "field_fix", "review", "review_claim", "review_decide", "escalation.raise",
-                   "escalation.cancel", "staff.escalation_accept", "staff.escalation_decline", "staff.escalation_transfer",
-                   "staff.escalation_hand_back", "staff.escalation_end_call", "staff.wrapup", "voice_leg", "chat_leg", "feedback")
 Action = Literal[EXPLAIN_ACTIONS]
 LenientSha = safe(r"[0-9a-f]{64}", lenient=True)
 FlowPin = safe(r"[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,32}", lenient=True)
 Rule = safe(r"[a-z][a-z0-9_]{0,63}")
 StaffId = safe(r"[a-z0-9._-]{1,64}", lenient=True)  # a console staff id (prompts_api._staff), never a name
 PolicyRule = safe(r"P[0-9A-Za-z-]{1,8}", lenient=True)  # the policy library's rule id (audit/row.py)
-WORKER_ACTIONS = ("tools.call", "turn.model", "turn.output", "turn.context", "flow.graph", "memory.save")
+WORKER_ACTIONS = ("tools.call", "turn.model", "turn.output", "turn.context", "flow.graph", "memory.save", "turn.loop", "turn.cost")
+ByKind = Literal["person", "agent", "rule", "code", "caller", "clock"]
+# the worker rows fixed code wrote; the other worker rows name no actor (the audit row holds none)
+WORKER_BY = {"turn.loop": "repeat_limit", "turn.cost": "cost_budget"}
 WORKER_MAX = 200
 ENGINES = {"engine_direct": "direct", "engine_langgraph": "langgraph"}
 
@@ -65,6 +61,8 @@ class WorkerEvent(BaseModel):
     outcome: Literal["success", "refused", "error"]
     reason: Masked | None = None
     tool: Name = None
+    by: Name = None  # who acted, set server-side by the action: a fixed code for the loop and cost stops
+    by_kind: ByKind | None = None
 
 
 class Decision(BaseModel):
@@ -83,6 +81,8 @@ class Decision(BaseModel):
     tier: Name = None
     route_reason: Name = None  # the edge a hand-off took
     admitted_by: Name = None
+    by: Name = None  # who acted: a sign-in name, an agent id (its version is `version`), a rule id or a closed code, derived from the audit row (callstate/explain.py)
+    by_kind: ByKind | None = None
     queue: Name = None  # the queue an escalation raise put the call in
     turn: int | None = None  # the transcript line a coach or intervention row was on
 
@@ -448,7 +448,8 @@ def worker_rows(tools: ToolsConfig, call_id: str) -> dict:
     mine = sorted(((res, r) for res, r in rows if r.get("call_id") == call_id and r.get("actor") == "worker"), key=lambda x: str(x[1].get("ts")))
     engine = next((ENGINES[r["reason"]] for _, r in reversed(mine) if r.get("action") == "flow.engine" and r.get("reason") in ENGINES), None)
     items = [{"at": r.get("ts"), "action": r["action"], "outcome": r.get("outcome"), "reason": r.get("reason"),
-              "tool": res[5:] if isinstance(res, str) and res.startswith("tool:") and res != "tool:*" else None}
+              "tool": res[5:] if isinstance(res, str) and res.startswith("tool:") and res != "tool:*" else None,
+              **({"by": WORKER_BY[r["action"]], "by_kind": "code"} if r["action"] in WORKER_BY else {})}
              for res, r in mine if r.get("action") in WORKER_ACTIONS]
     if len(items) > WORKER_MAX and state == "ok":
         state = "truncated"

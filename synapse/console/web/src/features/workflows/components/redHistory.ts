@@ -18,12 +18,12 @@ export function compareRedTeam(parent: readonly RedRow[], rows: readonly RedRow[
 }
 
 /** The plain-text (Markdown) report of one version. Every value is text from the gate report; nothing is rendered as markup. */
-export function redTeamReport(name: string, version: string, rows: readonly RedRow[], parent?: { readonly version: string; readonly rows: readonly RedRow[] }): string {
+export function redTeamReport(name: string, version: string, rows: readonly RedRow[], guards: boolean, parent?: { readonly version: string; readonly rows: readonly RedRow[] }): string {
   const t = messages.redHistory.report;
   const g = messages.gate.redTeam;
   const runs = rows.flatMap((r) => r.runs ?? []);
   const names = (pick: 'agent' | 'judge') => [...new Set(runs.map((x) => x.model[pick]).filter((x): x is string => x !== undefined))].join(', ') || messages.gate.unknownModel;
-  const lines = [`# ${t.heading(name, version)}`, '', t.scope, '', t.models(names('agent'), names('judge')), t.summary(rows.filter(held).length, rows.length), ''];
+  const lines = [`# ${t.heading(name, version)}`, '', guards ? t.scope : t.scopePrompt, '', t.models(names('agent'), names('judge')), t.summary(rows.filter(held).length, rows.length), ''];
   for (const r of rows) {
     lines.push(t.line(r.id, g.category[r.category] ?? r.category, g.severity[r.severity] ?? r.severity, g.outcomes(r)));
     if (r.waiver) lines.push(t.waiver(r.waiver.by, r.waiver.reason, r.waiver.at));

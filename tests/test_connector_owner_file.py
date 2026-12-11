@@ -69,7 +69,11 @@ def test_a_minimal_entry_takes_the_defaults(tmp_path):
     c = load(tmp_path, PLAIN)["crm"]
     assert c == Connector("crm", "crm.example.com", 443, "/customers/{customer}/{section}", (("section", "[a-z]+"),), timeout=2.0,
                           typed=(("section", Param("[a-z]+")),))
-    assert c.retries == 1 and c.result == () and c.description == "" and c.data_class == "customer_data"
+    assert c.retries == 1 and c.result == () and c.description == "" and c.data_class == "personal"
+
+
+def test_an_older_file_that_says_customer_data_reads_as_personal(tmp_path):
+    assert load(tmp_path, {**PLAIN, "data_class": "customer_data"})["crm"].data_class == "personal"
 
 
 def test_a_bare_regex_param_stops_start_up(tmp_path):

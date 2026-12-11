@@ -7,7 +7,7 @@ export const messages = {
     teamDown: 'The floor numbers and team are not available right now. The calls below still update.',
     kpi: { title: 'Floor now', window: 'Floor window', hour: 'Hour', today: 'Today', serviceLevel: 'Service level', oldestWait: 'Oldest wait', containment: 'Containment', escalation: 'Escalation rate',
       nobody: 'Nobody waiting', target: (clock: string) => `target ${clock}`, over: 'over target' },
-    attention: { title: 'Service alerts, approvals and queues', loading: 'Loading alerts, approvals and queues', partial: 'Some sources did not load, so this list may be short.', approval: 'Approval waiting',
+    attention: { soundOff: 'Sound is off, click to enable', title: 'Service alerts, approvals and queues', loading: 'Loading alerts, approvals and queues', partial: 'Some sources did not load, so this list may be short.', approval: 'Approval waiting',
       queue: (name: string) => `${name} queue over target`, openCall: 'Open call', review: 'Review', openQueue: 'Open queue', openAlerts: 'Open alerts', target: (agent: string, version: string, measure: string) => `${agent} ${version}, ${measure.replaceAll('_', ' ')}`,
       kinds: {
         long_wait: 'Long wait', guard_lock: 'Locked by the guard',
@@ -172,7 +172,7 @@ const endedReasons: Readonly<Record<string, string>> = {
   hangup: 'Caller hung up', caller_left: 'Caller left (connection closed)', goodbye: 'Agent said goodbye',
   lapse: 'Agent ended: caller silent', turn_limit: 'Agent ended: turn limit', no_colleague: 'Agent ended: no colleague free',
   flow_end: 'Agent ended: flow finished', agent_fault: 'Agent ended: system fault', observer_end: 'Ended by the observer',
-  staff_end: 'Ended by the person on the call',
+  staff_end: 'Ended by a person',
   closed: 'Closed by the system', expired: 'Timed out',
 };
 const chatEndedReasons: Readonly<Record<string, string>> = { ...endedReasons, hangup: 'Customer ended the chat' };

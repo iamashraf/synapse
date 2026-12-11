@@ -1,7 +1,8 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { ConfirmDialog } from './ConfirmDialog';
 import { Table, sortRows, type Column, type SortState } from './Table';
 
 interface Row {
@@ -150,6 +151,17 @@ describe('Table', () => {
       const withButton: readonly Column<Row>[] = [{ id: 'n', header: 'N', cell: (row) => <button type="button">{row.name}</button> }];
       render(<Table label="Calls" columns={withButton} rows={rows} getRowId={(row) => row.id} onActivate={onActivate} />);
       await userEvent.click(screen.getByRole('button', { name: 'Beta' }));
+      expect(onActivate).not.toHaveBeenCalled();
+    });
+
+    it('does not open the row for clicks and keys inside a dialog rendered in its cell', async () => {
+      const onActivate = vi.fn();
+      const withDialog: readonly Column<Row>[] = [{ id: 'n', header: 'N', cell: (row) => <ConfirmDialog open title="Sure" consequence={`Consequence ${row.id}`} confirmLabel="Yes" onConfirm={vi.fn()} onCancel={vi.fn()} /> }];
+      render(<Table label="Calls" columns={withDialog} rows={rows.slice(0, 1)} getRowId={(row) => row.id} onActivate={onActivate} />);
+      await userEvent.click(screen.getByText('Consequence b'));
+      await userEvent.keyboard('{ArrowDown}{Home}{End}');
+      expect(onActivate).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByText('Consequence b'), { key: 'Enter' });
       expect(onActivate).not.toHaveBeenCalled();
     });
   });

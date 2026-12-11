@@ -39,13 +39,15 @@ const parseMeWire = object({
   /** Held in memory only. */
   csrf: str,
   liveUpdates: field('live_updates', bool),
+  /** The account must set a new password first: the server answers 403 to everything else. Absent from an older server. */
+  passwordChangeRequired: field('must_change_password', optional(bool)),
 });
 
 export const parseMe = (value: unknown, path?: string) => {
-  const { user, roles, home, ...rest } = parseMeWire(value, path);
+  const { user, roles, home, passwordChangeRequired, ...rest } = parseMeWire(value, path);
   // A home that is not an app path ("/x") is ignored: the console computes one from the nav instead.
   const safeHome = home !== undefined && /^\/(?!\/)/.test(home) ? home : null;
-  return { ...user, roles: (roles?.length ? roles : [user.role]) as readonly (typeof ROLES)[number][], home: safeHome, ...rest };
+  return { ...user, roles: (roles?.length ? roles : [user.role]) as readonly (typeof ROLES)[number][], home: safeHome, passwordChangeRequired: passwordChangeRequired === true, ...rest };
 };
 
 export const parsePresenceAck = object({
@@ -341,6 +343,8 @@ export const parseAside = object({ aside: nullable(object({ token: str, wsUrl: f
 export const parseDeclineAck = object({ eid: str, state: str });
 /** Hand-back's answer. With a summary the disposition is saved at once: `presence` is where the person goes (no wrap-up form). */
 export const parseEndAck = object({ eid: str, state: str, presence: optional(str), disposition: optional(str) });
+/** call-state's answer to a supervisor ending a call. */
+export const parseEndCallAck = object({ call_id: str, state: str });
 export const parseWrapupAck = object({ state: str, disposition: literal('resolved', 'callback_needed', 'transferred', 'no_answer') });
 
 // Staff review of a pending action (gateway agent_api.py, call-state review_routes.py). Closed codes and card handles only.

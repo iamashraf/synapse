@@ -49,16 +49,16 @@ def test_a_loop_goes_to_a_person_once_and_the_call_is_not_ended(tmp_path, monkey
     assert h.deps.mode == "waiting" and not h.deps.end_reason
 
 
-def test_with_nobody_to_take_it_the_model_answers_as_before(tmp_path, monkeypatch):
+def test_with_nobody_to_take_it_the_fixed_line_is_said_then_the_call_ends(tmp_path, monkeypatch):
     asked = []
 
     async def nobody(trigger, reason, attachment):
         asked.append(reason)
         raise RuntimeError("no route")
     h = loop_call(tmp_path, monkeypatch, nobody)
-    assert asked == ["cannot_help"] and h.rows == [("turn.loop", "error", "repeat_limit")]
-    assert not h.deps.end_reason
-    assert h.assistant_texts().count("Not yet.") == REPEAT_LIMIT + 1  # every turn answered
+    assert asked == ["cannot_help"] and h.rows == [("turn.loop", "error", "repeat_limit"), ("turn.loop", "error", "loop")]
+    assert h.deps.end_reason == "no_colleague"
+    assert h.assistant_texts().count("Not yet.") == REPEAT_LIMIT - 1  # the model is not asked after the fixed line
 
 
 def test_three_in_a_row_is_not_a_loop(tmp_path, monkeypatch):

@@ -526,7 +526,7 @@ def test_a_resume_that_failed_says_the_fault_line_in_full_and_never_ends(tmp_pat
 
 
 def test_a_caller_who_keeps_talking_to_a_faulted_call_nobody_can_take_is_told_again_then_the_call_ends(tmp_path):
-    # no humans flag: nobody can come. Silence already ends such a call (away.py); talking must not hold it to CALL_MAX_SECONDS
+    # no humans flag: nobody can come. Silence already ends such a call (away.py); talking must not hold it open
     from synapse.workers.resume import ResumeFailed
     h = watched(harness(tmp_path, start=ResumeFailed))
     idle(h, 2)

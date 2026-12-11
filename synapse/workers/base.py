@@ -21,6 +21,7 @@ from livekit.agents.telemetry import tracer
 from livekit.agents.utils import is_given
 
 from synapse import tiers
+from synapse.envcfg import env_setting
 from synapse.entry_agent import FRONT_DOOR
 from synapse.errlog import task_failed, warn_limited
 from synapse.callmemory import CallMemory
@@ -33,8 +34,8 @@ from synapse.tools.spec import builtin_specs
 from synapse.tracing import emit_span
 from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
-from synapse.workers.closing import can_close, enabled as closing_enabled, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
-from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, audit_rows, guard_kind, guard_rules, guard_turn,
+from synapse.workers.closing import can_close, enabled as closing_enabled, end as end_assistant, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
+from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, audit_rows, guard_turn,
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
@@ -59,6 +60,7 @@ def no_such_agent(targets) -> str:
     return f"{NO_SUCH_AGENT_HEAD} at this step. The teams you can transfer to here: {', '.join(targets)}." if targets else NO_SUCH_AGENT
 STEP_REFUSED = "That is not available at this step. Nothing was done. Do not tell the caller it was done."
 STEP_REFUSED_TOOL = "step_refused"
+WAY_OUT = ("request_human", "end_call")  # the tools a locked or capped call keeps: the way to a person and the way out
 # Seconds before the caller hears the fixed trouble line; under agent.LLM_CONN's 5 s attempt timeout.
 FIRST_TOKEN_DEADLINE = 4.5
 # An agent's first model call has no cached prompt: it gets this longer deadline.
@@ -164,6 +166,8 @@ async def settle_expect(deps: CallDeps) -> None:
 
 
 ROUTE_REASONS = ("caller_asked", "caller_need", "out_of_scope", "task_done")  # transfer's reason; anything else is audited as other
+TURN_WALL_S = env_setting("TURN_WALL_S", "60", float, 10, 300)  # total seconds one model reply may take, first token to last
+TOOL_MAX_CALLS = env_setting("TOOL_MAX_CALLS", "40", int, 5, 500)  # tool calls one call may make, all tools together
 REPEAT_LIMIT = 4  # above call-state's MAX_VOICE_ATTEMPTS (3), so a caller's verify retries never trip it
 
 
@@ -321,7 +325,7 @@ def gated_tools(tools: list, gate: str, locked: bool) -> list:
     """A guardrail above `state_changing` leaves a locked call only the way to a person and the way out."""
     if gate == "state_changing" or not locked:
         return tools
-    return [t for t in tools if getattr(t, "id", None) in ("request_human", "end_call")]
+    return [t for t in tools if getattr(t, "id", None) in WAY_OUT]
 
 
 class SynapseAgent(Agent):
@@ -441,7 +445,21 @@ class SynapseAgent(Agent):
         titles = pinned.team_titles()
         return [MaskCheck(), *([TeamNames(titles)] if titles else ())]
 
+    def _cap_tools(self, chat_ctx, tools):
+        """Past TOOL_MAX_CALLS tool calls on the call, the model is offered only the way to a person and the way out."""
+        deps = self.session.userdata
+        seen = deps.__dict__.setdefault("tool_seen", set())
+        seen.update(i.call_id for i in chat_ctx.items if i.type == "function_call")  # shortcut: ids of a compacted call count once and stay
+        if len(seen) < TOOL_MAX_CALLS:
+            return tools
+        if not getattr(deps, "tool_capped", False):
+            deps.tool_capped = True
+            log.warning("call %s: %d tool calls: no more tools are offered", deps.call_id, len(seen))
+            audit_rows(deps.call_id, self.label, [("tool_refused", "refused", "tool call limit")])
+        return [t for t in tools if getattr(t, "id", None) in WAY_OUT]
+
     async def llm_node(self, chat_ctx, tools, model_settings):
+        tools = self._cap_tools(chat_ctx, tools)
         if self.verdict_gate != "state_changing":
             tools = gated_tools(tools, self.verdict_gate, getattr(self.session.userdata.client, "locked", False))
         if node := self._hooks.get("llm_node"):
@@ -463,6 +481,20 @@ class SynapseAgent(Agent):
             async for chunk in stream:
                 yield chunk
 
+    async def _turn_wall(self, deps, failures, told: bool):
+        """The reply passed TURN_WALL_S: one model failure on the streak, so enough of them hand the call to a person."""
+        failures.streak += 1
+        log.warning("call %s: the model's reply passed %s s (%d in a row)", deps.call_id, TURN_WALL_S, failures.streak)
+        audit_rows(deps.call_id, self.label, [("turn.model", "error", "turn_wall")])
+        if failures.streak >= self.session.conn_options.max_unrecoverable_errors:
+            keep_reply(self.session)
+            now = not getattr(deps, "fault_hold", False)
+            start_fault_handoff(deps, self.session, said=now)
+            if now:
+                yield fault_line(deps)
+        elif not told:
+            yield deps.lines.MODEL_TROUBLE
+
     async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck], sampling: dict | None = None,
                             retry: bool = True):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the caller hears
@@ -474,12 +506,19 @@ class SynapseAgent(Agent):
         deps = self.session.userdata
         if getattr(deps, "fault", None) is not None:
             return
-        if not getattr(deps, "repeat_handed", False) and repeated_tool(chat_ctx.items) is not None:
-            deps.repeat_handed = True  # once a call: with nobody to take it the model goes on as before
+        if getattr(deps, "repeat_handed", "") != "person" and repeated_tool(chat_ctx.items) is not None:
             log.warning("call %s: one tool called %d times in a row with the same arguments", deps.call_id, REPEAT_LIMIT)
+            if getattr(deps, "repeat_handed", "") == "nobody":  # asked once already and nobody came: end it
+                audit_rows(deps.call_id, self.label, [("turn.loop", "error", "loop")])
+                end_assistant(self.session, "no_colleague", deps.lines.LOOP_END)
+                return
             audit_rows(deps.call_id, self.label, [("turn.loop", "error", "repeat_limit")])
             if await hand_to_person(deps, self.session, "cannot_help", trigger="ai_flag"):
+                deps.repeat_handed = "person"  # a person is coming: the model goes on as before
                 return
+            deps.repeat_handed = "nobody"
+            yield deps.lines.LOOP_STUCK  # the model is not asked this turn
+            return
         if demo_fault(deps):
             log.warning("call %s: demo fault injected: the model is not asked", deps.call_id)
             audit_rows(deps.call_id, self.label, [("turn.model", "error", "model_failed")])
@@ -494,14 +533,22 @@ class SynapseAgent(Agent):
         it = checked_text(node, checks, failures.filtered_reply).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
         told = False
+        loop = asyncio.get_running_loop()
+        wall = loop.time() + TURN_WALL_S  # the whole reply, however slowly the provider drips it
         try:
             deadline = HANDOFF_FIRST_TOKEN_DEADLINE if self._cold_prompt else FIRST_TOKEN_DEADLINE
             self._cold_prompt = False
-            await asyncio.wait({first}, timeout=deadline)
+            await asyncio.wait({first}, timeout=min(deadline, TURN_WALL_S))
             if not first.done():
                 told = True
                 failures.deadlines += 1
                 yield deps.lines.MODEL_TROUBLE + " "
+            if not first.done():
+                await asyncio.wait({first}, timeout=max(wall - loop.time(), 0))
+            if not first.done():
+                async for line in self._turn_wall(deps, failures, told):
+                    yield line
+                return
             try:
                 chunk = await first
             except StopAsyncIteration:
@@ -536,7 +583,15 @@ class SynapseAgent(Agent):
                 return
             failures.streak = 0
             yield chunk
-            async for chunk in it:
+            while True:
+                try:
+                    chunk = await asyncio.wait_for(it.__anext__(), max(wall - loop.time(), 0))
+                except StopAsyncIteration:
+                    break
+                except TimeoutError:
+                    async for line in self._turn_wall(deps, failures, True):
+                        yield line
+                    return
                 yield chunk
         finally:
             if not first.done():
@@ -581,8 +636,8 @@ class SynapseAgent(Agent):
             warn_limited("turn hook", e)
         if taken:  # the screen still reads it, so an injection locks the call
             raw = new_message.text_content or ""
-            if screen_at(raw, self.screen_level).flagged:
-                await self.session.userdata.client.guard_flag(guard_kind(raw), guard_rules(raw))
+            if (found := screen_at(raw, self.screen_level)).flagged:
+                await self.session.userdata.client.guard_flag(found.kind, found.reasons)
             self._record_held(new_message)
             raise StopResponse()
         raw = new_message.text_content or ""
@@ -597,7 +652,8 @@ class SynapseAgent(Agent):
             await self._tell_verification(turn_ctx)
             return
         if flagged:  # the lock lands in call-state before the model can call a tool
-            await deps.client.guard_flag(guard_kind(raw), guard_rules(raw))
+            found = screen_at(raw, self.screen_level)
+            await deps.client.guard_flag(found.kind, found.reasons)
         await self._offer_connector_tools(deps.call_id, turn_ctx)
         await self._tell_verification(turn_ctx)
         if deps.digit_pace is not None:

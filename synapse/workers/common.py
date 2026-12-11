@@ -17,7 +17,7 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import PUBLIC_VALUE, cue_state, mask_display, quote_untrusted, screen
+from synapse.guard import PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, quote_untrusted, screen
 from synapse.guard.levels import screen_at
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
@@ -92,6 +92,7 @@ def once(fn: Callable[[], Awaitable[None]]) -> Callable[[], asyncio.Future]:
     return start
 
 
+CALL_LOCKED = {"refused": "call locked"}  # what a write tool answers once a caller turn locked the call; the eval harness answers the same
 WITHHELD = "[content withheld: flagged as possible instructions]"
 
 
@@ -108,7 +109,7 @@ class TurnEvidence:
     """Timings for the per-turn metrics line, collected since the last assistant line was logged. Seconds and counts only,
     keyed by the names of our own tools and routes: never a word of the call."""
 
-    MAX = 8
+    MAX = PUBLIC_VALUES_MAX
 
     def __init__(self) -> None:
         self.ledger = UsageLedger()  # never reset
@@ -187,7 +188,7 @@ class TurnEvidence:
 
     def tool(self, name: str, seconds: float, attempts: int | None = None, args: dict | None = None, result=None,
              outcome: str | None = None, started: float | None = None, shown: str | None = None, public: list[str] | None = None) -> None:
-        """One tool run. Its arguments and result pass the customer-data hiding here (shown_args, shown_result)."""
+        """One tool run. Its arguments and result pass the personal-data hiding here (shown_args, shown_result)."""
         self._add(self.tools.setdefault(name, []), seconds)
         if len(self.tool_runs) < self.MAX:
             self.tool_runs.append({"_at": time.monotonic() - float(seconds) if started is None else started, "name": name, "s": round(float(seconds), 3), **({"attempts": attempts} if attempts is not None else {}),
@@ -246,15 +247,14 @@ _TOOL_NAME = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 HANDLE = re.compile(r"(?:card|txn)-[0-9]{1,2}")  # this call's own handles: never a bank id or a card number
 _ARG_KEY = re.compile(r"[a-z_]{1,32}")
 _CODE = re.compile(r"[a-z_]{1,32}")
-RESULT_MAX = 200
-WITHHELD = "withheld"
+SHOWN_WITHHELD = "withheld"  # what Explain shows for a value it keeps; call-state compares it
 TRANSFER_OUTCOMES = ("done", "failed")  # a transfer's evidence (base.timed_tool): public, it holds no customer data
 
 
 def shown_args(args: dict) -> dict:
     """A tool call's arguments as Explain may show them: the names, and a value only when it is a flag or this call's own
     handle. Anything else the model typed (a reason, a query, a name) is withheld: it can be the caller's words."""
-    return {k: v if type(v) is bool or isinstance(v, str) and HANDLE.fullmatch(v) else WITHHELD
+    return {k: v if type(v) is bool or isinstance(v, str) and HANDLE.fullmatch(v) else SHOWN_WITHHELD
             for k, v in list(args.items())[:8] if isinstance(k, str) and _ARG_KEY.fullmatch(k)}
 
 
@@ -263,7 +263,7 @@ def shown_result(name: str, result) -> str:
     from synapse.tracing import public_tool
     if name == "transfer" and result in TRANSFER_OUTCOMES:
         return result
-    return mask_display(result if isinstance(result, str) else json.dumps(result, default=str))[:RESULT_MAX] if public_tool(name) else WITHHELD
+    return mask_display(result if isinstance(result, str) else json.dumps(result, default=str))[:RESULT_MAX] if public_tool(name) else SHOWN_WITHHELD
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}")  # call-state's shape for the turn's model id
 ATTEMPTS_MAX = 20  # call-state's bound on one tool run's attempts
 
@@ -272,11 +272,9 @@ def _tool_run(r) -> bool:
     return isinstance(r, dict) and isinstance(r.get("name"), str) and bool(_TOOL_NAME.fullmatch(r["name"])) and _seconds(r.get("s")) \
         and ("attempts" not in r or (type(r["attempts"]) is int and 0 <= r["attempts"] <= ATTEMPTS_MAX)) \
         and ("args" not in r or isinstance(r["args"], dict) and len(r["args"]) <= 8 and all(
-            _ARG_KEY.fullmatch(k) and (type(v) is bool or v == WITHHELD or isinstance(v, str) and HANDLE.fullmatch(v)) for k, v in r["args"].items())) \
+            _ARG_KEY.fullmatch(k) and (type(v) is bool or v == SHOWN_WITHHELD or isinstance(v, str) and HANDLE.fullmatch(v)) for k, v in r["args"].items())) \
         and ("from_s" not in r or _seconds(r["from_s"])) \
         and ("result" not in r or isinstance(r["result"], str) and len(r["result"]) <= RESULT_MAX) \
-        and ("public" not in r or isinstance(r["public"], list) and len(r["public"]) <= 8 and all(
-            isinstance(v, str) and re.fullmatch(PUBLIC_VALUE, v) for v in r["public"])) \
         and ("outcome" not in r or isinstance(r["outcome"], str) and bool(_CODE.fullmatch(r["outcome"])))
 
 
@@ -437,7 +435,7 @@ class CallStateClient:
     async def _action(self, name, *, flow=False, **body):
         if self.guard_unsent and not await self.guard_flag():
             await self.refused_locked()
-            return {"refused": "call locked"}
+            return dict(CALL_LOCKED)
         r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, headers=self._sid(), **_flow_query(flow))
         if r.status_code == 409 and r.json().get("reverify"):
             return {"refused": "state is unverified"}
@@ -984,16 +982,6 @@ def watch_finals(session, client, background: set) -> None:
             t = asyncio.create_task(client.guard_flag(r.kind, r.reasons))
             background.add(t)
             t.add_done_callback(background.discard)
-
-
-def guard_rules(text: str) -> list[str]:
-    """The closed guard rule ids a flagged turn tripped, for call-state's audit row; never the text."""
-    return screen(text).reasons
-
-
-def guard_kind(text: str) -> str:
-    """The class of a flagged turn, "injection" or "other": an enum for call-state, never the text."""
-    return screen(text).kind
 
 
 def _spoken_date(ts: str) -> str:

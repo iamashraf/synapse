@@ -31,6 +31,7 @@ from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_ap
 from . import performance
 from .errors import ApiError
 from .target_alerts import TargetAlerts
+from .worker_alerts import WorkerAlerts
 from synapse.prompts.registry import PROMPTS_ROOT
 from . import explain_api
 from .calls_api import CallsConfig, Watcher, build_router as build_calls_router, make_hub
@@ -245,7 +246,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(answers_api.build_router(answers or answers_api.AnswersConfig()))
         app.include_router(documents_api.build_router(documents or documents_api.DocumentsConfig()))
         reader = performance.Reader(calls, tools or tools_api.ToolsConfig(), db)
-        app.include_router(monitor_api.build_router(calls, TargetAlerts(calls.client, reader)))
+        app.include_router(monitor_api.build_router(calls, TargetAlerts(calls.client, reader), WorkerAlerts(tools or tools_api.ToolsConfig())))
         app.include_router(adopt.build_router(calls))
         app.include_router(cost_api.build_router())
         app.include_router(health_api.build_router(tools or tools_api.ToolsConfig(), calls))

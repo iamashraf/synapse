@@ -86,6 +86,14 @@ describe('the schema form on the real agent schema', () => {
     expect(screen.getByLabelText('Values').tagName).toBe('TEXTAREA');
   });
 
+  it('offers only the escalations that change behaviour and says the others are always on', () => {
+    render(<Harness form={kind('guardrail')} />);
+    const group = screen.getByRole('group', { name: 'Hand to a person when' });
+    expect(within(group).getAllByRole('checkbox').map((c) => c.parentElement?.textContent)).toEqual(['sentiment_negative_twice', 'tool_refused_twice']);
+    expect(within(group).queryByLabelText(/prompt_injection|caller_asks_for_person/)).toBeNull();
+    expect(screen.getByText(/Always on, with or without a choice here/)).toBeTruthy();
+  });
+
   it('groups the fields into titled sections with an index, in plain words', () => {
     render(<Harness form={kind('tool')} />);
     const index = screen.getByRole('navigation', { name: 'Sections' });

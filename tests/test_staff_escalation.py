@@ -1366,3 +1366,17 @@ def test_the_transfer_routes_are_wired_to_P4D_and_the_console_identity_only(w):
         assert all(r.identities == {"console"} for r in RULES if action in r.actions and r.effect != "deny"), action  # no second grant
         method, path = key.split(" ", 1)
         assert any(getattr(r, "path", None) == path and method in getattr(r, "methods", ()) for r in w.app.routes), key
+
+
+def test_every_staff_row_reaches_explain_with_the_session_person(w):
+    from synapse.callstate.explain import read_call_explain
+    eid = w.offer("ann")
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("ann"))
+    eng = w.app.state.escalation
+    eng.track_seen(CALL)
+    w.c.post(f"/staff/escalations/{eid}/hand_back", headers={**w.h("ann"), "X-Staff-Id": "ann-id"})
+    eid2 = w.offer("bob")
+    w.c.post(f"/staff/escalations/{eid2}/decline", headers={**w.h("bob"), "X-Staff-Id": "ignored", "Content-Type": "application/json"}, json={"by": "mallory"})
+    items = read_call_explain(w.audit_path, CALL)["items"]
+    assert [(i["action"], i["by"]) for i in items if i["action"].startswith("staff.")] == [
+        ("staff.escalation_accept", "ann"), ("staff.escalation_hand_back", "ann"), ("staff.escalation_decline", "bob")]

@@ -37,7 +37,7 @@ describe('request', () => {
     setCsrfToken('secret');
     const calls = fake(() => json(200, me));
     const result = await request(endpoints.me);
-    expect(result).toEqual({ id: 'u1', name: 'Test', role: 'agent', permissions: ['calls.read'], nav: [], csrf: 'c', liveUpdates: true, roles: ['agent'], home: null });
+    expect(result).toEqual({ id: 'u1', name: 'Test', role: 'agent', permissions: ['calls.read'], nav: [], csrf: 'c', liveUpdates: true, roles: ['agent'], home: null, passwordChangeRequired: false });
     expect(calls[0]?.method).toBe('GET');
     expect(calls[0]?.url).toBe('/api/me');
     expect(calls[0]?.headers['Accept']).toBe('application/json');

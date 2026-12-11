@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { Button, DroppedNote, EmptyState, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, StatTile, UntrustedText, formatDuration, href, presenceTone, useRouter } from '@/ui';
+import { Button, DroppedNote, EmptyState, LOUD_ALERT_KINDS, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, StatTile, UntrustedText, formatDuration, href, presenceTone, SOUND_KEYS, useLocalFlag, useNewIdBeep, useRouter } from '@/ui';
 import { useFloorAlerts, useFloorTeam, type FloorTeam, type FloorWindow } from './floorQueries';
 import { messages } from './messages';
 
@@ -54,6 +54,8 @@ function Strip({ team }: { readonly team: FloorTeam }) {
 function Attention({ team }: { readonly team: FloorTeam | undefined }) {
   const { navigate } = useRouter();
   const alerts = useFloorAlerts();
+  const [soundOn] = useLocalFlag(SOUND_KEYS.alerts, false);
+  const sound = useNewIdBeep(alerts.data?.alerts.filter((a) => LOUD_ALERT_KINDS.includes(a.kind)).map((a) => a.id), soundOn);
   const canApprove = useCan()('approvals.decide');
   const approvals = useQuery({ ...apiQuery(endpoints.approvals), enabled: canApprove, refetchInterval: 10_000, retry: false });
   const items: Attention[] = [
@@ -75,7 +77,7 @@ function Attention({ team }: { readonly team: FloorTeam | undefined }) {
   const failed = [alerts, approvals].some((q) => q.isError && !(isApiError(q.error) && q.error.forbidden));
   return (
     <PanelErrorBoundary what={f.attention.title.toLowerCase()}>
-      <Panel title={f.attention.title} headingLevel={2} body="flat" footer={failed ? <span className="xs muted">{f.attention.partial}</span> : undefined}>
+      <Panel title={f.attention.title} headingLevel={2} body="flat" actions={sound.blocked ? <Button size="sm" onClick={sound.enable}>{f.attention.soundOff}</Button> : undefined} footer={failed ? <span className="xs muted">{f.attention.partial}</span> : undefined}>
         {pending && items.length === 0 ? <SkeletonRows label={f.attention.loading} /> : items.length === 0 ? (
           <EmptyState title={f.attention.empty.title}>{f.attention.empty.body}</EmptyState>
         ) : (

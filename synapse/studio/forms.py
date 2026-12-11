@@ -4,6 +4,7 @@ from collections import Counter
 
 from synapse import tiers
 from synapse.guard import floor
+from synapse.guard.profile import OFFERED_ESCALATIONS
 from synapse.providers.roles import agent_model_roles
 from synapse.studio import catalogue
 from synapse.studio.activeset import ActiveSet
@@ -54,7 +55,7 @@ def form(kind: str, name: str, active: ActiveSet) -> dict | None:
         choices, template = _tool(name)
     elif kind == "guardrail":
         choices = {"extra_masks": _plain(floor.MASK_LIBRARY), "blocked_topics": _plain(floor.TOPICS),
-                   "refusal": _plain(floor.REFUSALS), "escalate_on": _plain(floor.ESCALATIONS)}
+                   "refusal": _plain(floor.REFUSALS), "escalate_on": _plain(OFFERED_ESCALATIONS)}
         template = {"extra_masks": [], "blocked_topics": [], "escalate_on": [], "knowledge": {"citations": "required", "max_passages": 3}}
     elif kind == "policy":
         choices = {"constraints.action": _plain(x for x in policy.ACTIONS if x.startswith(policy._NARROWABLE)),

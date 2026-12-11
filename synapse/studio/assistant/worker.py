@@ -33,7 +33,6 @@ NO_KEY_MESSAGE = "The assistant is not set up: ask an admin to configure the ass
 class NoKeyError(ModelUnavailable):
     """No usable key: a model outage that is the operator's to fix, so the turn says so (code no_key)."""
 HISTORY_MESSAGES = 20
-MAX_ATTEMPTS = 2  # a lapsed turn is claimed again once
 
 
 @dataclass(frozen=True)
@@ -272,9 +271,7 @@ class AssistantWorker:
         job = self.queue.claim(JOB_KIND, identity=IDENTITY)
         if job is None:
             return False
-        if job.attempt > MAX_ATTEMPTS:
-            self.queue.report(job.id, "abandoned")
-        elif job.attempt > 1 and self.port.staged_since(job.session, job.message_id):
+        if job.attempt > 1 and self.port.staged_since(job.session, job.message_id):
             self.queue.report(job.id, "done")  # a proposal is already staged; running the turn again would stage a second
         else:
             r = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock, prompt=self.prompt)

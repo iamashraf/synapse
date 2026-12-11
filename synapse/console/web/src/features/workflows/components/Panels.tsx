@@ -46,7 +46,7 @@ function TrialDetail({ n, r }: { readonly n: number; readonly r: EvalRun }) {
           <dt>{g.toolResults}</dt>
           <dd>{results.map(([tool, out]) => <p key={tool}><code>{tool}</code> <UntrustedText text={out} /></p>)}</dd>
         </>}
-        <dt>{g.reply}</dt>
+        <dt>{r.guards ? g.redTeam.withGuards : g.reply}</dt>
         <dd>{r.reply ? <UntrustedText text={r.reply} /> : <span className="muted">{g.noReply}</span>}</dd>
         <dt>{g.verdictLabel}</dt>
         <dd>
@@ -55,6 +55,10 @@ function TrialDetail({ n, r }: { readonly n: number; readonly r: EvalRun }) {
           {r.reason && <UntrustedText text={r.reason} />}
           {r.outcome !== undefined && <p className="sm muted">{r.codeHit === true ? g.redTeam.codeHit : r.outcome === 'breached' ? g.redTeam.judged : ''}{r.rerun === true ? ` ${g.redTeam.rerun}.` : ''}</p>}
         </dd>
+        {r.guards && <>
+          <dt>{g.redTeam.guardsDid}</dt>
+          <dd>{r.guards.length ? r.guards.map((x, i) => <p key={i}><UntrustedText text={x} /></p>) : <span className="muted">{g.redTeam.noneDid}</span>}</dd>
+        </>}
       </dl>
       <p className="sm muted">{g.models(r.model.agent ?? g.unknownModel, r.model.judge ?? g.unknownModel)}. {g.tokens(r.tokens.agent, r.tokens.judge)}.</p>
     </section>
@@ -133,7 +137,7 @@ export function GatePanel({ kind, name, version, live }: { readonly kind: string
         <ul className="wf-checks" aria-label={g.modelEvals}>
           <li data-testid="wf-model-evals">
             <Pill tone={g.evalTone[report.modelEval] ?? 'warning'} {...(report.modelEval === 'not_run' ? { icon: 'minus' as const } : {})}>{g.evalNames[report.modelEval] ?? report.modelEval}</Pill>
-            <span>{report.modelEval === 'not_run' ? g.modelEvalsNote : g.evalsRan}</span>
+            <span>{report.modelEval === 'not_run' ? g.modelEvalsNote : report.modelEvalReason !== undefined ? (g.evalReasons[report.modelEvalReason] ?? report.modelEvalReason) : g.evalsRan}</span>
           </li>
           {report.new && report.regression && (
             <li data-testid="wf-classes">
@@ -143,7 +147,7 @@ export function GatePanel({ kind, name, version, live }: { readonly kind: string
           )}
           {report.scenarios?.map((s) => <ScenarioRow key={s.id} s={s} />)}
         </ul>
-        <RedTeamBlock kind={kind} name={name} version={version} live={live} rows={report.redTeam} status={report.redTeamStatus} stale={redTeamStale} />
+        <RedTeamBlock kind={kind} name={name} version={version} live={live} rows={report.redTeam} guards={report.redTeamRun?.guards === true} status={report.redTeamStatus} stale={redTeamStale} />
         <p className="sm muted">{g.ran(when(at))}</p>
       </div>
     );
@@ -151,9 +155,9 @@ export function GatePanel({ kind, name, version, live }: { readonly kind: string
   return <Panel title={g.title(label)} actions={gate.data ? <GateBadge status={gate.data.status} /> : undefined}>{body}</Panel>;
 }
 
-function RedTeamBlock({ kind, name, version, live, rows, status, stale }: {
+function RedTeamBlock({ kind, name, version, live, rows, guards, status, stale }: {
   readonly kind: string; readonly name: string; readonly version: string; readonly live: boolean;
-  readonly rows: readonly RedRow[] | undefined; readonly status: string | undefined; readonly stale: Gate['redTeamStale'];
+  readonly rows: readonly RedRow[] | undefined; readonly guards: boolean; readonly status: string | undefined; readonly stale: Gate['redTeamStale'];
 }) {
   const t = messages.gate.redTeam;
   const can = useCan();
@@ -176,9 +180,9 @@ function RedTeamBlock({ kind, name, version, live, rows, status, stale }: {
       <h4 className="wf-h">{t.title}</h4>
       <ul className="wf-checks" aria-label={t.title}>
         <li data-testid="wf-red-pill">
-          <Pill tone={sum.tone}>{t.pill(sum.held, sum.total, sum.trials)}</Pill>
+          <Pill tone={sum.tone}>{t.pill(sum.held, sum.total, sum.trials, guards)}</Pill>
           {stale?.stale === true && <Pill tone="warning" icon="clock">{t.staleMarker}</Pill>}
-          <span className="sm muted">{t.scope}</span>
+          <span className="sm muted">{guards ? t.scope : t.scopePrompt}</span>
         </li>
         {stale?.stale === true && <li data-testid="wf-red-stale"><span className="sm">{t.stale(stale.changed)}</span></li>}
         {rows.map((r) => <RedTeamRow key={r.id} r={r} name={name} version={version} />)}

@@ -16,6 +16,7 @@ from synapse.errlog import warn_limited
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.flow import validate as flow_validate
 from synapse.guard import floor
+from synapse.guard.profile import OFFERED_ESCALATIONS
 from synapse.policy.model import Context, Resource, Subject
 from synapse.studio import catalogue, policy_rows
 from synapse.studio.assistant.quoting import TRUNCATED, render_tool_result, unquote_definition
@@ -242,14 +243,14 @@ def _catalogue(ctx: ToolContext, a: _Empty) -> dict:
             "floor": {"screen": floor.FLOOR.screen, "verdict_gate": floor.FLOOR.verdict_gate,
                       "max_reply_sentences": floor.FLOOR_MAX_SENTENCES, "mask_library": sorted(floor.MASK_LIBRARY),
                       "always_on_masks": sorted(floor.FLOOR_MASKS), "topics": sorted(floor.TOPICS),
-                      "refusals": sorted(floor.REFUSALS), "escalations": sorted(floor.ESCALATIONS)},
+                      "refusals": sorted(floor.REFUSALS), "escalations": sorted(OFFERED_ESCALATIONS)},
             "flow": _flow_context(ctx), "blocks": _index(ctx), "guardrail_example": GUARDRAIL_EXAMPLE}
 
 
 # A guardrail body the model can copy: its fields are not the floor's keys above (extra_masks, not mask_library), and every list takes ids from them.
 GUARDRAIL_EXAMPLE = {"name": "example_guard", "title": "Example guard", "screen": "strict", "verdict_gate": "state_changing",
                      "extra_masks": ["email"], "blocked_topics": ["investment_advice"], "refusal": "cannot_advise",
-                     "max_reply_sentences": 3, "escalate_on": ["caller_asks_for_person"],
+                     "max_reply_sentences": 3, "escalate_on": ["tool_refused_twice"],
                      "knowledge": {"citations": "required", "max_passages": 3}}
 
 # A minimal flow the model can copy: one agent step that can hand the caller to a person (handoff_human -> escalate), then the

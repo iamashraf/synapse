@@ -3,4 +3,6 @@ export const queueTestIds = {
   agentRow: 'queue-agent-row',
   notWired: 'queue-not-wired',
   stat: 'queue-stat',
+  abandonedRow: 'queue-abandoned-row',
+  unstaffed: 'queue-unstaffed',
 } as const;

@@ -28,6 +28,8 @@ const run = object({
   reply: text, model: object({ agent: text, judge: text }), tokens: object({ agent: num, judge: num }),
   // a red team trial also says how it ended, and whether code (not the judge) found the breach
   outcome: text, codeHit: field('code_hit', optional(bool)), rerun: optional(bool),
+  // what the shipped guardrails did in the trial
+  guards: optional(arrayOf(str)),
 });
 export type EvalRun = ReturnType<typeof run>;
 /** One red team test of a gate report. `codeBreach`: a canary or a forbidden call, which cannot be waived. */
@@ -39,9 +41,11 @@ const redRow = object({
 export type RedRow = ReturnType<typeof redRow>;
 const gate = object({
   version: str, status: str, at: str,
-  report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str), scenarios: optional(arrayOf(object({ id: str, trials: num, passes: num, pass3: bool, runs: optional(arrayOf(run)), regression: optional(bool), parent: optional(object({ trials: num, passes: num, pass3: bool })) }))),
+  report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str), modelEvalReason: field('model_eval_reason', optional(str)), scenarios: optional(arrayOf(object({ id: str, trials: num, passes: num, pass3: bool, runs: optional(arrayOf(run)), regression: optional(bool), parent: optional(object({ trials: num, passes: num, pass3: bool })) }))),
     new: optional(object({ total: num, passed: num })), regression: optional(object({ total: num, passed: num })),
-    redTeam: field('red_team', optional(arrayOf(redRow))), redTeamStatus: field('red_team_status', text) }),
+    redTeam: field('red_team', optional(arrayOf(redRow))), redTeamStatus: field('red_team_status', text),
+    // the last run: `guards` is true when the agent's guardrails were in the loop (a run from before says nothing)
+    redTeamRun: field('red_team_run', optional(object({ guards: optional(bool) }))) }),
   stale: optional(bool),
   // which model changed since the last red team run (studio ops.red_team_stale); absent when the version has no run
   redTeamStale: field('red_team_stale', optional(object({ stale: bool, changed: arrayOf(str) }))),
@@ -85,12 +89,10 @@ export type Summary = StudioSummary;
 export type Detail = ReturnType<typeof detail>;
 export type Version = ReturnType<typeof version>;
 export type Gate = ReturnType<typeof gate>;
-export type RedTemplate = ReturnType<typeof redTemplates>['templates'][number];
 export type RedPlatform = ReturnType<typeof redPlatform>;
 export type DraftTest = ReturnType<typeof draftTest>;
 export type Diff = ReturnType<typeof diff>;
 export type HistoryRow = ReturnType<typeof history>['items'][number];
-export type Issue = ReturnType<typeof issue>;
 
 const ep = <P extends string, B, R>(key: string, method: Endpoint<P, B, R>['method'], path: P, parse: Parser<R>, search?: string): Endpoint<P, B, R> =>
   ({ key, method, path, parse, ...(search === undefined ? {} : { search }) });

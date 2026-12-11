@@ -80,7 +80,7 @@ def test_set_mode_refuses_an_unknown_mode():
 def test_every_constant_escalation_line_is_a_fixed_line():
     constant = [t for t in ESCALATION.values() if "{" not in t]
     assert len(constant) == 9 and set(constant) <= set(lines.fixed_lines())
-    assert len(fixed_audio.sentences()) == 133  # the brand rename merged one line with another (was 134); CHANGE_DONE adds one new sentence (134); the http write lines (CHANGE_*) add five (133); ANSWER_LOST adds two (131); ORDER_OTHER_DROPPED adds one (128); TOOL_UNAVAILABLE adds one (128); FAULT_NO_TEAM adds one (127); the fault handoff lines add six, RESUME_FAILED and MODEL_UNAVAILABLE take three (126); the filler rewrite adds one (123); FEEDBACK_ASK and GOODBYE add two (122); STILL_THERE adds one (120); TURN_LIMIT adds two (119); the take-over line adds two sentences (117); was 105, then 114; the escalation cap line adds one (115); FILTER_APOLOGY now reuses MODEL_TROUBLE (112); "transferred" adds one new sentence, its second is the queued line's (113); ENTRY_ASK joins the set (114); the multi-sentence lines are cached per sentence
+    assert len(fixed_audio.sentences()) == 136  # LOOP_STUCK and LOOP_END add three (136); the brand rename merged one line with another (was 134); CHANGE_DONE adds one new sentence (134); the http write lines (CHANGE_*) add five (133); ANSWER_LOST adds two (131); ORDER_OTHER_DROPPED adds one (128); TOOL_UNAVAILABLE adds one (128); FAULT_NO_TEAM adds one (127); the fault handoff lines add six, RESUME_FAILED and MODEL_UNAVAILABLE take three (126); the filler rewrite adds one (123); FEEDBACK_ASK and GOODBYE add two (122); STILL_THERE adds one (120); TURN_LIMIT adds two (119); the take-over line adds two sentences (117); was 105, then 114; the escalation cap line adds one (115); FILTER_APOLOGY now reuses MODEL_TROUBLE (112); "transferred" adds one new sentence, its second is the queued line's (113); ENTRY_ASK joins the set (114); the multi-sentence lines are cached per sentence
 
 
 # 5. "queued" is not spoken twice
@@ -148,7 +148,7 @@ def test_the_watcher_ending_a_call_tells_the_engine(w, monkeypatch):
 
 
 def test_the_expiry_reaper_ending_a_call_tells_the_engine(tmp_path, monkeypatch):
-    lim = InMemoryCallLimiter(10, 60.0, 100, 1800.0, 100, 100, token_ttl=600.0)
+    lim = InMemoryCallLimiter(10, 60.0, 100, 600.0, 100, 100)
     w = World(tmp_path, monkeypatch, limiter=lim)
     cid, _ = _call(w)
     seen = []

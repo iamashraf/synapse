@@ -48,13 +48,13 @@ prices = "free"
 forced_tool_via = "response_format"  # Ollama /v1 has no tool_choice: a forced tool goes as a JSON-schema reply
 capabilities = { streaming = true, tools = true, usage = "exact", token_count = "probe", context_window = 32768 }
 
-[roles."voice.lost_card"]
+[roles."observer.quality"]
 provider = "ollama-local"
 ```
 
 3. Run the stack with `deploy/compose.local-models.yaml`. Its `model-relay` service is the only route to Ollama, and it forwards chat and model-list calls only. See [local-models.md](local-models.md).
 4. Probe the server: `python -m synapse.providers probe ollama-local`. It tests each declared capability and the real context size.
-5. Gate the prompt: `python -m synapse.evals.regate lost_card --provider ollama-local --held-out pass --red-team pass`.
+5. Gate the prompt: `python -m synapse.evals.regate quality --provider ollama-local --held-out pass --red-team pass`.
 6. Check the result: `python -m synapse.providers status` and `python -m synapse.providers check --stack`.
 
 ## Example: the OpenAI API
@@ -75,9 +75,9 @@ prices = { input = 0.0, output = 0.0 }  # fill in from the provider's price page
 
 ## Prompts are gated per model
 
-A prompt version approved on one model is not active on another. Until `regate` passes, `status` shows `v005 NOT GATED FOR <model>` and the role is refused. A caller sent to that agent hears "Sorry, I can't transfer you right now."
+A prompt version approved on one model is not active on another. Until `regate` passes, `status` shows `v005 NOT GATED FOR <model>` and the role is refused. Only agents with a registry prompt (the observers) are gated this way; a studio agent is gated by the studio's agent eval.
 
-To try a model first, set `SYNAPSE_UNGATED_AGENTS=lost_card` in the shell that starts the worker. The row then reads `UNGATED (override)` and every start logs it. The setting is read from the environment only.
+To try a model first, set `SYNAPSE_UNGATED_AGENTS=quality` in the shell that starts the worker. The row then reads `UNGATED (override)` and every start logs it. The setting is read from the environment only.
 
 ## What to expect from a small local model
 

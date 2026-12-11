@@ -11,7 +11,7 @@ from synapse.tools.spec import CONTROL, TIMEOUTS, BadShape, ToolSpec, builtin_sp
 
 def spec(**kw):
     base = dict(name="lookup_crm", kind="connector", title="CRM", side_effect="read", min_tier="unverified",
-                data_class="customer_data", timeout_s=3.0, max_calls=5)
+                data_class="personal", timeout_s=3.0, max_calls=5)
     return ToolSpec(**{**base, **kw})
 
 
@@ -29,7 +29,7 @@ def test_side_effect_from_actions_with_overrides():
 def test_kind_and_data_class():
     s = builtin_specs()
     assert s["search_knowledge"].data_class == "public"
-    assert {n for n, x in s.items() if x.data_class == "customer_data"} == set(s) - {"search_knowledge"}
+    assert {n for n, x in s.items() if x.data_class == "personal"} == set(s) - {"search_knowledge"}
     assert s["transfer"].kind == "control"
 
 

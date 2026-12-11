@@ -59,10 +59,6 @@ async def stream(url, pcm, frame_ms, tail_s):
     return clip_s, events
 
 
-def text_of(msgs):
-    return "".join(m.get("delta", "") for m in msgs if m.get("type") == "delta")
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("clip")

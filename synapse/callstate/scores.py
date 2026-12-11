@@ -15,7 +15,7 @@ import httpx
 
 from synapse.providers.secrets import secret_from_env
 from synapse.tls.clients import async_transport
-from synapse.tracing import exporter_headers
+from synapse.tracing import exporter_headers, mask_text
 
 log = logging.getLogger("synapse.callstate.scores")
 
@@ -60,7 +60,7 @@ def langfuse_body(s: Score) -> dict:
     else:
         body["sessionId"] = s.call_id
     if s.comment:
-        body["comment"] = s.comment
+        body["comment"] = mask_text(s.comment)
     return body
 
 

@@ -57,7 +57,7 @@ A first version has no parent. The gate then checks the required frozen blocks a
 
 ### When regate is needed
 
-`promote` gates the version for the model it runs on. The startup check asks only for the models of `voice.front_door` and its fallbacks. Run `regate` only when another model serves a role, for example a new voice entry:
+`promote` gates the version for the model it runs on. The startup check asks only for the models of the roles that have a registry prompt (`observer.*`, `supervisor`) and their fallbacks. Run `regate` only when another model serves a role, for example a new voice entry:
 
 ```sh
 .venv/bin/python -m synapse.evals.regate A --provider <entry> --held-out pass --red-team pass

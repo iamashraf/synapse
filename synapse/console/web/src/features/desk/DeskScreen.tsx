@@ -2,10 +2,11 @@ import { useCallback, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type AcceptHandoff, type Offer } from '@/api';
 import { useCan, useMe } from '@/auth';
-import { Banner, ConfirmDialog, DroppedNote, EmptyState, Field, Select, ErrorState, ForbiddenState, matchPath, PageHeader, PanelErrorBoundary, SkeletonRows, useNow, useRouter } from '@/ui';
+import { SOUND_KEYS, useLocalFlag, Banner, Button, ConfirmDialog, DroppedNote, EmptyState, Field, Select, ErrorState, ForbiddenState, matchPath, PageHeader, PanelErrorBoundary, SkeletonRows, useNow, useRouter } from '@/ui';
 import { ActiveCall } from './ActiveCall';
 import { messages as m } from './messages';
 import { OfferCard } from './OfferCard';
+import { askForAttention, useOfferAlert } from './offerAlert';
 import { presenceNotice } from './presenceError';
 import { PresenceToggle, type DeskPresence } from './PresenceToggle';
 import { lastBeatSeq, useBeatLimited, useNotePresence, useSetPendingReplies, useOffers, useServerPresence } from './queries';
@@ -100,6 +101,8 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   const setPending = useSetPendingReplies();
   const offers = useOffers(presence === 'ready' && !taken);
   const notePresence = useNotePresence();
+  const [sound, setSound] = useLocalFlag(SOUND_KEYS.desk, true);
+  const alertState = useOfferAlert(presence === 'ready' && !taken ? offers.data?.offers : undefined, sound);
   const announcement = useAnnouncement(offers.data?.offers);
 
   const setStatus = useMutation({
@@ -190,9 +193,12 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
     <div className="desk col g4">
       <PageHeader title={m.title} actions={
         <div className="row g2">
+          {alertState.blocked && <Button size="sm" onClick={alertState.enable}>{m.alert.soundOff}</Button>}
+          <label className="sm"><input type="checkbox" checked={sound} onChange={(e) => { setSound(e.target.checked); }} /> {m.alert.sound}</label>
           {presence === 'not_ready' && awayWhy && <span className="sm muted" data-testid={deskTestIds.awayReason}>{m.presence.awayFor(m.presence.reasons[awayWhy])}</span>}
           <PresenceToggle value={presence} onChange={(next) => {
             if (next === presence || setStatus.isPending) return;
+            if (next === 'ready') askForAttention();
             if (next === 'not_ready') setPickingAway(true); else setStatus.mutate(next);
           }} />
         </div>

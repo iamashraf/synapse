@@ -350,7 +350,7 @@ def build_world(tmp_path, *, transport=None, clock=None, staff_secret=DEFAULT_ST
         os.environ["STAFF_TOKEN_FILE"] = str(path)
     disp = Dispatcher()
     cs = callstate_app(dispatcher=disp, audit_path=str(tmp_path / "audit.jsonl"), flows_root=root, prompts_root=prompts,
-                       clock=clock, limiter=InMemoryCallLimiter(1000, 60.0, 1000, 1800.0, 100, 1000, 600.0))
+                       clock=clock, limiter=InMemoryCallLimiter(1000, 60.0, 1000, 600.0, 100, 1000))
     if callable(transport) and not isinstance(transport, httpx.AsyncBaseTransport):
         transport = CallableTransport(transport)
     transport = transport or httpx.ASGITransport(app=Peer(PolicyMiddleware(cs, CALLSTATE), "console"))

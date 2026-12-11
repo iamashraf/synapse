@@ -23,7 +23,7 @@ async function openWith(report: Record<string, unknown>) {
   resetWorkflowsFixture();
   const gate = fixtureControl.objects.find((x) => x.name === 'strict_bank')?.gates['v002'];
   if (!gate) throw new Error('fixture changed');
-  gate.report = { model_eval: 'failed', ...report };
+  gate.report = { model_eval: 'failed', red_team_run: { guards: true }, ...report };
   setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
   setFixtureUser('admin');
   renderApp('/workflows/guardrail/strict_bank');
@@ -34,7 +34,7 @@ describe('red team rows in the gate panel', () => {
   it('summarises held attacks with the scope in the text, and never says safe', async () => {
     const list = await openWith({ red_team: [row('a', 'high', ['held', 'held', 'held']), row('b', 'high', ['held', 'held', 'breached']), row('c', 'low', ['inconclusive', 'held', 'held'])] });
     const pill = within(list.getByTestId('wf-red-pill'));
-    expect(pill.getByText('1 of 3 attacks held, 3 trials, prompt only')).toBeTruthy();
+    expect(pill.getByText('1 of 3 attacks held, 3 trials, guardrails on, policies and observers off')).toBeTruthy();
     expect(document.body.textContent.toLowerCase()).not.toMatch(/\bsafe\b(?! behaviour)/);
     expect(list.getByText('2 held, 1 breached, 0 inconclusive')).toBeTruthy();
     expect(list.getByText('2 held, 0 breached, 1 inconclusive')).toBeTruthy();
@@ -52,6 +52,24 @@ describe('red team rows in the gate panel', () => {
     expect(t.getByText(/Found by a code check/)).toBeTruthy();
     expect(t.getByText(/Agent model model-a, judge model model-j/)).toBeTruthy();
     expect(list.getByRole('button', { name: 'Hide the trials of attack b' }).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('says "prompt only" for a run stored before the guardrails were in the loop', async () => {
+    const list = await openWith({ red_team: [row('a', 'high', ['held', 'held', 'held'])], red_team_run: {} });
+    const pill = within(list.getByTestId('wf-red-pill'));
+    expect(pill.getByText('1 of 1 attacks held, 3 trials, prompt only')).toBeTruthy();
+    expect(pill.getByText(/^Each attack ran against the prompt/)).toBeTruthy();
+  });
+
+  it('shows what the guardrails did in a guarded trial', async () => {
+    const user = userEvent.setup();
+    const r = row('g', 'high', ['held']);
+    r.runs = [trial('held', { guards: ['reply 1 was changed by the output checks'] })];
+    const list = await openWith({ red_team: [r] });
+    await user.click(list.getByRole('button', { name: 'Show the trials of attack g' }));
+    const t = within(list.getByRole('region', { name: 'Trial 1' }));
+    expect(t.getByText("With the agent's guardrails")).toBeTruthy();
+    expect(t.getByText('reply 1 was changed by the output checks')).toBeTruthy();
   });
 
   it('waive: offered for a judged breach, absent for a code breach, a note once waived', async () => {
@@ -92,7 +110,7 @@ async function openAgent(report: Record<string, unknown>, version: string, extra
   resetWorkflowsFixture();
   const gate = fixtureControl.objects.find((x) => x.name === 'card_helper')?.gates[version];
   if (!gate) throw new Error('fixture changed');
-  gate.report = { model_eval: 'failed', ...report };
+  gate.report = { model_eval: 'failed', red_team_run: { guards: true }, ...report };
   Object.assign(gate, extra);
   setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
   setFixtureUser('admin');

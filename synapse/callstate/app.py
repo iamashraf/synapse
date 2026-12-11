@@ -71,7 +71,8 @@ from synapse.policy import agent_identity
 from synapse.policy.service import PEER_AGENT, Decider, DecisionGuard, check_alignment, check_routes
 from synapse.tls import policies
 from synapse.tls.clients import _check, livekit_session
-from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
+from synapse.envcfg import env_setting
+from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list
 from . import customer_refs as refs
 from . import flowstate, pgconn
 from .flowsnap import Flows
@@ -82,8 +83,7 @@ from synapse.policy.agent_view import NO_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
 from .scores import ScoreSink, score_sink as langfuse_score_sink
 from .store import DB_ERRORS, END_REASONS, WORKER_END_REASONS, StaleCall, Store
-from synapse.guard.email import mask_email
-from synapse.escalation.model import Queue
+from synapse.escalation.store import default_queue
 
 CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
 from .transcript import add_line, mask, sources as transcript_sources, tool_results
@@ -94,7 +94,7 @@ from .ctx import Ctx
 from .staff_auth import staff_auth
 from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
                           REASON_OTP_DEAD, REASON_OTP_EXPIRED, REASON_OTP_WRONG, REASON_TIER_TOO_LOW, REASON_TOO_MANY_ATTEMPTS, VoicePrints)
-from .watcher import AgentWatcher, LiveKitRoomLister, RoomLister
+from .watcher import CALLER_GONE_S, AgentWatcher, LiveKitRoomLister, RoomLister
 from synapse.policy.calls import flow_handoff_refusal, flow_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
 from synapse.guard import chat_secret, mask_display
@@ -117,8 +117,14 @@ COST_HEADER, COST_USD = "X-Synapse-Cost", re.compile(r"[0-9]{1,4}(\.[0-9]{1,9})?
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}")
 # closed list of refusals the worker may report: wire code -> (audit action, audit reason). verify_first is a hand-off the
 # worker answered "verify first" without asking call-state: a hand-off row, not a policy denial
-WORKER_REFUSALS = {"call_locked": ("tool_refused", "call locked"), "step_refused": ("tool_refused", "tool_not_in_step"),
-                   "verify_first": ("handoff", "verify first")}
+# (audit action, outcome, reason). reply_guard rows are the output checks of a studio guardrail (rule id as the reason, never the
+# matched or masked text): a blocked topic is a refusal, a mask or a cap changes the reply
+WORKER_REFUSALS = {"call_locked": ("tool_refused", "refused", "call locked"), "step_refused": ("tool_refused", "refused", "tool_not_in_step"),
+                   "verify_first": ("handoff", "refused", "verify first"),
+                   "input_over_limit": ("tool_refused", "refused", "input over its limit"),
+                   "result_withheld": ("tool_refused", "refused", "a tool result was withheld by the screen"),
+                   "topic_blocked": ("reply_guard", "refused", "topic_blocked"), "reply_masked": ("reply_guard", "changed", "reply_masked"),
+                   "reply_capped": ("reply_guard", "changed", "reply_capped")}
 # worker refusal rows written per call; past it they are counted and folded into one row at the call's end, so a caller
 # who provokes refusals cannot push real ones past the 100-row read cap of Refused attempts (callstate/refusals.py)
 WORKER_REFUSAL_ROWS = 20
@@ -135,7 +141,7 @@ MAX_VOICE_BODY = 65536  # a probe is 256 floats and an enrolment up to five; onl
 VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/(verify|enrol)")
 ENDED_REASONS = frozenset(END_REASONS)  # store.py's closed vocabulary: the staff routes return it unmasked
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
-ESCALATION_HOLD_S = float(os.environ.get("FLOW_ESCALATION_HOLD_S", "3600"))  # longest a queued or live escalation freezes a step's timeout
+VOICE_DEPARTURE_S = 4 * CALLER_GONE_S  # LiveKit backstop: a voice room closes this long after the last caller leaves, after call-state's own caller-gone end
 ESCALATE_MAX_BODY = 16384  # attachment up to 12288 bytes plus the trigger and reason
 CHAT_VOICE_RATE = 16000  # a spoken chat answer: 16 kHz mono PCM16, from 0.5 s to 8 s
 CHAT_VOICE_MIN, CHAT_VOICE_MAX = CHAT_VOICE_RATE, 8 * 2 * CHAT_VOICE_RATE
@@ -162,7 +168,9 @@ REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "peer
 HTTP = {"origin": (403, "forbidden"), **{k: (429, v) for k, v in REFUSED.items()}, "bad token": (403, "bad token"),
         "call ended": (409, "call ended"), "already verified": (409, "already verified"), "account locked": (401, VERIFY_FAILED)}  # a locked id reads as a wrong PIN: no account oracle
 # chat, per call: 5 messages in 10 s, 500 characters each, 200 in all, 10 min idle (from the last accepted message), 2 h from the first message
-CHAT_RATE, CHAT_WINDOW, CHAT_MAX_CHARS, CHAT_MAX_MESSAGES, CHAT_IDLE, CHAT_MAX_SECONDS = 5, 10.0, 500, 200, 600.0, 7200.0
+CHAT_RATE, CHAT_WINDOW, CHAT_MAX_CHARS, CHAT_MAX_MESSAGES, CHAT_IDLE = 5, 10.0, 500, 200, 600.0
+# LiveKit backstop for a chat room: the agent is not counted as a participant, so a chat-only room is "empty" from creation. Only delete_room ends the room
+CHAT_ROOM_TIMEOUT_S = 86400
 CHAT_LINES = {"rate": "Please wait a moment before sending another message.",
               "too_long": "Please keep each message under 500 characters.",
               "session_cap": "This chat has reached its message limit.",
@@ -248,7 +256,7 @@ class LiveKitDispatcher:
         creation; 20 s after the last caller leaves, as on Continue in chat) would close a live chat. LiveKit applies the
         timeouts only when it creates the room, so this must come before the dispatch. call-state ends a call whose caller has
         gone, and the worker closes a voice-only call on the caller's disconnect, so the long departure is only a backstop."""
-        self._run(lambda lk: lk.room.create_room(api.CreateRoomRequest(name=room, empty_timeout=empty_timeout, departure_timeout=int(CHAT_MAX_SECONDS))))
+        self._run(lambda lk: lk.room.create_room(api.CreateRoomRequest(name=room, empty_timeout=empty_timeout, departure_timeout=int(CHAT_ROOM_TIMEOUT_S) if empty_timeout else VOICE_DEPARTURE_S)))
 
     def delete_room(self, room):
         """Delete a room, disconnecting everyone in it. A room that is already gone is success; any other error raises."""
@@ -279,11 +287,16 @@ class LiveKitDispatcher:
 
 
 
-def _best_effort(fn, room, call_id) -> None:
-    try:
-        fn(room)
-    except Exception as e:  # the type only
-        log.warning("call %s: room not deleted: %s", call_id, type(e).__name__)
+def _best_effort(fn, room, call_id, *, attempts=3, sleeps=(0.5, 1.5), sleep=time.sleep) -> None:
+    """Delete the room, retrying after each failure; the last failure is a warning with the call id, never an error to the end."""
+    for i in range(attempts):
+        try:
+            return fn(room)
+        except Exception as e:  # the type only
+            if i == attempts - 1:
+                log.warning("call %s: room not deleted after %d tries: %s", call_id, attempts, type(e).__name__)
+            else:
+                sleep(sleeps[min(i, len(sleeps) - 1)])
 
 
 def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, sleeps=(0.3, 0.9), sleep=time.sleep) -> None:
@@ -676,14 +689,14 @@ def owner_need(tool: str) -> str:
 
 
 def owner_class(tool: str) -> str:
-    """The owner's data_class for a registered tool, by owner_need's rule; anything missing or unreadable is customer_data."""
+    """The owner's data_class for a registered tool, by owner_need's rule; anything missing or unreadable is personal."""
     try:
         from synapse.console.tools_api import load_connectors
         d = json.loads(Path(os.environ["TOOLS_EXPORT"]).read_text())
         row = next(t for t in d["tools"] if t["name"] == tool)
         return load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE"))[row["connector"]].data_class
     except (OSError, ValueError, KeyError, TypeError, StopIteration):
-        return "customer_data"
+        return "personal"
 
 
 def tool_connector(tool: str) -> str | None:
@@ -1048,7 +1061,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     rate = env_setting("CALL_RATE_LIMIT", "20", int, 1)
     window = env_setting("CALL_RATE_WINDOW", "60", float, 0)
     cap = env_setting("MAX_CONCURRENT_CALLS", "12", int, 1)
-    max_seconds = env_setting("CALL_MAX_SECONDS", "1800", float, 0)
     max_clients = env_setting("CALL_LIMIT_MAX_CLIENTS", "10000", int, 1)
     per_client = env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)
     per_peer = env_setting("MAX_CALLS_PER_PEER", "3", int, 1)  # live calls per customer-gateway peer
@@ -1091,7 +1103,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             read_delay = math.nan
         if not test_posture or not 0 < read_delay <= 10:
             raise ValueError("TEST_READ_DELAY is a number of seconds from 0 to 10 and needs SYNAPSE_TEST_POSTURE=1")
-    limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl,
+    limiter = limiter or InMemoryCallLimiter(rate, window, cap, token_ttl, max_clients, per_client,
                                              max_per_peer=per_peer, escalations_per_hour=escalations_per_hour,
                                              escalations_global_hour=escalations_global)
     # the customer gateway names its real client in X-Synapse-Peer; only a request carrying this shared token is believed. It
@@ -1527,10 +1539,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         part, eng = call.get("flow"), getattr(app.state, "escalation", None)
         if part is not None and eng is not None:
             if eng.mode(call["id"]) != "active":
-                since = part.setdefault("held_since", time.time())
-                if time.time() - since < ESCALATION_HOLD_S:
-                    flowstate.rearm(part, clock())  # a person has the call: the step's window waits (until the hold cap)
-                    return
+                part["held_since"] = part.get("held_since") or time.time()  # the key name stays so stored flows load
+                flowstate.rearm(part, clock())  # a person has the call: the step's window waits; the escalation engine bounds the wait
+                return
             elif part.pop("held_since", None) is not None:
                 flowstate.rearm(part, clock())  # back with the agent: a fresh window, not the one that ran out meanwhile
         if escalated_back(call):
@@ -2110,7 +2121,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise Reverify(409, "reverify")
 
     def reap():
-        """End the calls nobody joined within the room token's life; their line is already free, and a late join must not use them."""
+        """End the calls nobody joined within the room token's life; their line is already free, and a late join must not use them.
+        A joined call is never ended by elapsed time: the room decides (the watcher), or a supervisor."""
         for cid in limiter.take_lapsed(clock()):
             if (call := calls.get(cid)) and call["state"] != "ended":
                 finish(call, "expired", "expired")
@@ -2162,7 +2174,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not d.allow:  # before any call, token or dispatch exists
                 headers = None
                 if refusal:
-                    retry = str(max(1, math.ceil(min(refusal.retry_after, window))))  # a call-cap wait can be up to CALL_MAX_SECONDS; callers retry sooner
+                    retry = str(max(1, math.ceil(refusal.retry_after)))  # at most one window
                     headers = {"Retry-After": retry}
                 deny(d, headers=headers)
             out = start_call(cid, client, body)
@@ -2194,7 +2206,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
         if create := getattr(dispatcher, "create_room", None):
             try:  # before the dispatch, whose implicit room would get LiveKit's default timeouts; best effort: without it the call still runs
-                create(f"call-{cid}", int(CHAT_MAX_SECONDS) if calls[cid].get("channel", "voice") != "voice" else 0)
+                create(f"call-{cid}", int(CHAT_ROOM_TIMEOUT_S) if calls[cid].get("channel", "voice") != "voice" else 0)
             except Exception as e:
                 log.warning("call %s: chat room not created: %s", cid, type(e).__name__)
         dispatch_with_retry(dispatcher, "agent", f"call-{cid}", meta, sleep=dispatch_sleep)
@@ -2971,7 +2983,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     @app.post("/calls/{call_id}/caller_joined")
     def caller_joined(call_id: str, body: CallerJoined, _gate=worker_gate("call.caller_joined", lapse=True)):
-        # the worker reports the caller is in the room, so the call keeps its line for CALL_MAX_SECONDS, not CALL_TOKEN_TTL
+        # the worker reports the caller is in the room, so the call keeps its line until it ends, not for CALL_TOKEN_TTL
         call = get_call(call_id)  # the worker is authenticated and the decision made by the gate
         reap()
         first = False
@@ -3102,10 +3114,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if call["state"] == "ended":
                     raise HTTPException(409, "call ended")
                 if refused:  # a refusal the worker made on its own (no call-state action ran): one row, the lock is untouched
-                    call["worker_refusals"] = call.get("worker_refusals", 0) + 1
-                    if call["worker_refusals"] <= WORKER_REFUSAL_ROWS:
-                        action, reason = WORKER_REFUSALS[refused]
-                        audit(call, action, "refused", reason, **{} if turn is None else {"turn": turn})
+                    action, outcome, reason = WORKER_REFUSALS[refused]
+                    key = "reply_guard_rows" if action == "reply_guard" else "worker_refusals"  # own budget: a chatty reply check never hides a real refusal
+                    call[key] = call.get(key, 0) + 1
+                    if call[key] <= WORKER_REFUSAL_ROWS:
+                        audit(call, action, outcome, reason, **{} if turn is None else {"turn": turn})
                     return
                 if not call.get("guard_locked"):
                     call["guard_locked"] = True
@@ -3456,8 +3469,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "tool.breaker", "changed", "breaker half open")
             call["connector_calls"] = call.get("connector_calls", 0) + 1
             audit(call, action, "allowed", body.tool, rule=d.rule_id)
-            # a customer_data connector reads the verified caller's own record: call-state names whose, never the model
-            return {"ok": True, **({"customer": call["customer_id"]} if owner_class(body.tool) == "customer_data" else {})}
+            # a personal connector reads the verified caller's own record: call-state names whose, never the model
+            return {"ok": True, **({"customer": call["customer_id"]} if owner_class(body.tool) == "personal" else {})}
 
     def http_tool(call, tool, version, refuse) -> tuple[dict, bool]:
         """The pinned body of an http tool this call may run now, and whether it reads the caller's own record: the same checks
@@ -3576,6 +3589,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(403, d.reason)
             audit(call, action, "allowed", body.tool, rule=d.rule_id,
                   fields={"tool_version": body.version, "tool_outcome": body.outcome, "latency_ms": body.latency_ms})
+            if body.outcome == "over_limit":  # memory only, as the staff monitor reads it: the alert is for a live call
+                call["over_limit"], call["over_limit_at"] = call.get("over_limit", 0) + 1, time.time()
             if body.outcome == "over_limit" and (part := call.get("flow")) is not None and "over_limit" in flowstate.step_of(part).on:
                 try:  # a result crossed its limit: take the step's own edge (to a person); no edge, nothing moves
                     flowstate.enter(part, "over_limit", clock(), time.time(), flow_audit(call, quiet=True))
@@ -3785,7 +3800,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 log.error("call %s: end row refused: %s", call["id"], type(e).__name__)
         store.wake_inbound(call["id"])  # the worker's parked chat poll answers 409 now: its job ends with the call
         if delete := getattr(dispatcher, "delete_room", None):
-            # every channel: a chat room lives up to CHAT_MAX_SECONDS, and a voice caller whose agent is gone hears silence
+            # every channel: a chat room has no end of its own, and a voice caller whose agent is gone hears silence
             # until they hang up. The delete ends the page's call (its one rejoin is refused, the call being ended). Off the
             # request (some callers hold the lock), never failing the end
             threading.Thread(target=_best_effort, args=(delete, call["room"], call["id"]), daemon=True).start()
@@ -3909,7 +3924,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             call["feedback_done"] = True
             at = iso_z(time.time())
             store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.feedback",
-                               "data": {"rating": body.rating, "comment": mask_display(mask_email(body.comment))}}])
+                               "data": {"rating": body.rating, "comment": mask_display(body.comment)}}])
             audit(call, "feedback", "allowed")
         return {"state": "thanks"}
 
@@ -4006,7 +4021,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             now = clock()
             with lock:
                 chat = call.get("chat")
-                lapsed = chat and (now - chat["last"] > CHAT_IDLE or now - chat["start"] > CHAT_MAX_SECONDS)
+                lapsed = chat and now - chat["last"] > CHAT_IDLE
                 if lapsed and call["state"] != "ended":
                     finish(call, "message", "expired")
             joined_now = False
@@ -4014,7 +4029,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if call["state"] == "ended":
                     decider.attempt(subject, d, call_id=call_id, customer=customer)
                     raise ChatRefused(409, "ended")
-                chat = call.setdefault("chat", {"start": now, "last": now, "count": 0, "recent": []})
+                chat = call.setdefault("chat", {"last": now, "count": 0, "recent": []})
                 chat["recent"] = [t for t in chat["recent"] if now - t < CHAT_WINDOW]
                 reason = ("rate" if len(chat["recent"]) >= CHAT_RATE else "session_cap" if chat["count"] >= CHAT_MAX_MESSAGES
                           else "too_long" if len(body.text) > CHAT_MAX_CHARS else None)
@@ -4205,7 +4220,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         app.router.routes.extend(esc_router.routes)
         if demo_seed:  # the demo's second queue, so a transfer has somewhere to go; no agent maps to it
             with app.state.escalation.store.tx():
-                app.state.escalation.store.ensure_queue(Queue("default", "Default", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0))
+                app.state.escalation.store.ensure_queue(default_queue("default", "Default"))
 
     if test_posture:
         @app.post("/test/reset_bank")
@@ -4308,8 +4323,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         to_person(call, "no agent")
         return person_on(call_id)
 
-    app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock, starts=service.starts,
-                                     person=person_on, hand_over=hand_over, chat_open=chat_open)
+    app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock, starts=service.starts, caller_gone_grace=CALLER_GONE_S,
+                                     person=person_on, hand_over=hand_over, chat_open=chat_open, reap=reap)
 
 
     sdk = os.environ.get("SDK_DIST")

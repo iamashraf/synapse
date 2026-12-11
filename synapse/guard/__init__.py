@@ -9,6 +9,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 
 from synapse.guard import patterns
+from synapse.guard.masks import mask_all
 from synapse.errlog import warn_limited
 from synapse.guard.fixed_lines import FIXED
 
@@ -28,13 +29,10 @@ def quote_untrusted(text: str, source: str) -> str:
     return f'<untrusted source="{source}">{text}</untrusted>'
 
 
-_CALLER_QUOTE = re.compile(r'<untrusted source="caller_speech">(.*)</untrusted>', re.S)
-
-
-def unquote_caller(text: str) -> str:
-    """A flagged caller turn as people read it (the transcript, the caller's own bubble): the words, still masked, without the
-    quote that is for the model only. Anything else is returned as it is."""
-    m = _CALLER_QUOTE.fullmatch(text)
+def unquote(text: str, source: str) -> str:
+    """The text inside quote_untrusted's quote for `source` (a flagged caller turn as people read it, a tool result as parsed):
+    without the quote that is for the model only. Anything else is returned as it is."""
+    m = re.fullmatch(rf'<untrusted source="{re.escape(source)}">(.*)</untrusted>', text, re.S)
     return m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&") if m else text
 
 
@@ -76,7 +74,15 @@ _LOOSE_RULES = [
 ]
 
 
-RULE_IDS = frozenset({"invisible_chars", "encoded_blob"} | {t for t, _ in _RULES} | {t for t, _ in _LOOSE_RULES})
+# the strict level's rules (applied by guard/levels.py); their ids ride in the same flag body, so Explain can say which rule locked the call
+_STRICT_RULES = [
+    ("url", re.compile(r"(?i)https?://|\bwww\.")),
+    ("code_fence", re.compile(r"```")),
+    ("html_tag", re.compile(r"(?i)<[a-z/!]")),
+    ("long_blob_24", re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")),
+]
+STRICT_RULE_IDS = frozenset({t for t, _ in _STRICT_RULES} | {"tool_name"})
+RULE_IDS = frozenset({"invisible_chars", "encoded_blob"} | {t for t, _ in _RULES} | {t for t, _ in _LOOSE_RULES}) | STRICT_RULE_IDS
 
 
 def screen(text: str) -> ScreenResult:
@@ -115,7 +121,7 @@ def mask_speech(text: str) -> str:
     return re.sub(r" +([.,!?])", r"\1", re.sub(r" {2,}", " ", text))
 
 
-_ONES = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
+_ONES = patterns._WORD
 _TEENS = r"(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)"
 _TENS = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
 _B, _E = r"(?<![^\W_])", r"(?![^\W_])"  # word edges where "_" also counts as an edge ("four_eight")
@@ -371,8 +377,7 @@ class _CueState:
     def step(self, call_id: str, text: str) -> bool:
         """One final line of the call: True when an earlier cue is still live for it. A line that carries a cue renews the window."""
         t = self.clock()
-        n = unicodedata.normalize("NFKC", text)
-        cue = bool(_CUE.search(n) or _CARD_CUE.search(n) or _BIRTH.search(n))
+        cue = names_cue(text)
         with self.lock:
             while self.d and next(iter(self.d.values()))[2] <= t:
                 self.d.popitem(last=False)
@@ -424,10 +429,12 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
         strict = True
     if text in FIXED:
         return text
-    return mask_output(redact_keypad(redact_secrets(text), 1 if strict else 4, dates=strict, years=years and not strict,
+    return mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else 4, dates=strict, years=years and not strict,
                                      durations=durations and not strict))
 
 
+PUBLIC_VALUES_MAX = 8  # declared-public values one tool run lists
+RESULT_MAX = 200  # one tool run's result text
 PUBLIC_VALUE = r"[A-Za-z0-9 .+/_@-]{1,40}"  # what a declared-public result value may look like: no quote, bracket or comma, so it cannot reshape the text around it
 
 
@@ -466,7 +473,7 @@ def mask_partial(raw: str, secrets=()) -> tuple[str, bool]:
             i -= 1
         kept = kept[:i]
     lost_digit = any(c.isdigit() for c in raw[len(kept):])
-    kept = redact_secrets(kept)  # before the hold below: cutting a finished token's tail could drop it under the rule's length
+    kept = mask_all(redact_secrets(kept))  # before the hold below: cutting a finished token's tail could drop it under the rule's length
     tail = kept
     while True:  # a trailing run of numbers, date words and separators may be a number still being said
         stripped = tail.rstrip()

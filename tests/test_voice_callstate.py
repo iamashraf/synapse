@@ -54,7 +54,7 @@ def make_env(tmp_path, voiceprints="default", threshold=0.5, pepper=PEPPER, cloc
     app = create_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / f"{name}.jsonl"), voiceprints=voiceprints,
                      voice_threshold=threshold, dob_pepper=pepper, tracer_provider=tracer_provider,
                      state_db=str(tmp_path / f"{name}.db"),
-                     limiter=InMemoryCallLimiter(1000, 60, 1000, 1800, 10000, 1000, 600), **kw)
+                     limiter=InMemoryCallLimiter(1000, 60, 1000, 600, 10000, 1000), **kw)
     c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
     with app.state.lock, app.state.store.tx():
         for cid in (voiceprints._t if consent and voiceprints is not None else ()) or ("C1001",) * (consent and voiceprints is None):  # as the enrolment that stored each template left it

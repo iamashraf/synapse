@@ -12,7 +12,7 @@ from livekit.agents import llm
 
 from synapse.errlog import task_failed
 from synapse.callmemory import CallMemory
-from synapse.callstate.limits import env_setting
+from synapse.envcfg import env_setting
 from synapse.tracing import emit_span
 from synapse.workers.base import INSTRUCTIONS_ID, RECORD_WAIT, SynapseAgent
 from synapse.workers.common import WITHHELD, audit_rows, safe_tool_result

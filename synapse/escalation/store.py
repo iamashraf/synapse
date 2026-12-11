@@ -17,6 +17,13 @@ class EscalationUnavailable(Exception):
     pass
 
 
+SKILL_FALLBACK_S = 60  # how long a queued escalation waits for a skilled agent before any agent may take it
+
+
+def default_queue(qid: str, name: str) -> Queue:
+    return Queue(qid, name, (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)
+
+
 def _guard(fn: Callable) -> Callable:
     def wrapped(*a, **kw):
         try:
@@ -95,9 +102,8 @@ class EscalationStore:
             if not self.conn.execute("SELECT 1 FROM schema_version").fetchone():
                 self.conn.execute("INSERT INTO schema_version VALUES(?)", (1,))
             if not self.conn.execute("SELECT 1 FROM queues").fetchone():
-                g = Queue("general", "General", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)
-                self.put_queues([g], {FRONT_DOOR: "general"})
-                self.set_setting("skill_fallback_s", 60)
+                self.put_queues([default_queue("general", "General")], {FRONT_DOOR: "general"})
+                self.set_setting("skill_fallback_s", SKILL_FALLBACK_S)
 
     @contextmanager
     def tx(self):

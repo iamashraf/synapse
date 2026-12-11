@@ -192,6 +192,22 @@ describe('signed out', () => {
   });
 });
 
+describe('must change password', () => {
+  it('shows the set-password card instead of the shell while /api/me says so', async () => {
+    setTransport((request) => {
+      if (request.url === '/api/me') {
+        return fixtureTransport(request).then(async (reply) => Response.json({ ...(await reply.json() as object), must_change_password: true }));
+      }
+      return fixtureTransport(request);
+    });
+    setFixtureUser('supervisor');
+    window.history.replaceState(null, '', '/wall');
+    render(<App queryClient={testQueryClient()} createSource={() => idleSource} />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Set your password' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
+  });
+});
+
 describe('sign-in and sign-out', () => {
   it('after sign-in keeps the intended page when it is inside the nav', async () => {
     await signInAt('supervisor', '/queue');

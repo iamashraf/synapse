@@ -42,6 +42,7 @@ def test_a_result_over_its_limit_routes_the_call_and_the_value_stays_out(env, mo
     part = env.h.app.state.calls[env.h.call_id]["flow"]  # the store hands back a fresh copy after each change
     assert part["pos"]["step"] == "person" and part["trace"][-1]["event"] == "over_limit"
     assert env.events()[-1][1] == "over_limit"
+    assert env.h.app.state.calls[env.h.call_id]["over_limit"] == 1  # the staff monitor's alert reads this count
     seen = json.dumps([env.h.audit(), part["trace"], call["flow"]["pos"]], default=str)
     assert str(AMOUNT) not in seen and "1000" not in json.dumps(env.h.audit()[-3:])
 

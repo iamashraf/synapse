@@ -48,4 +48,19 @@ export const messages = {
       generic: { title: 'The call was not taken over', body: 'Try again. The call is not affected.' },
     },
   },
+  endCall: {
+    title: 'End this call',
+    caption: 'For a call that is stuck or has no one on it. The call ends for the caller and your name is recorded.',
+    button: 'End call',
+    buttonLabel: (caller: string) => `End call, ${caller}`,
+    ended: 'This call has already ended.',
+    consequence: 'The call ends at once for the caller and cannot be undone. Anyone handling it goes to wrap-up. Your name is recorded as the person who ended it.',
+    errors: {
+      end_refused: { title: 'This call cannot be ended', body: 'It has already ended, or it cannot be found. Nothing was changed.' },
+      end_forbidden: { title: 'You cannot end calls', body: 'Your role does not allow it.' },
+      dependency_down: { title: 'Ending calls is unavailable', body: 'The call service is not answering. The call is not affected.' },
+      not_configured: { title: 'Ending calls is not set up', body: 'The console cannot reach the call service. Check the staff token.' },
+      generic: { title: 'The call was not ended', body: 'Try again. The call is not affected.' },
+    },
+  },
 } as const;

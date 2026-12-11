@@ -89,14 +89,6 @@ def test_each_ending_path_sets_ended_reason_and_time(tmp_path, monkeypatch, how,
     assert got["state"] == "ended" and got["ended_reason"] == reason and got["ended_at"] > 0
 
 
-def test_a_lapsed_call_ends_as_expired(tmp_path, monkeypatch):
-    app, c, clk = build(tmp_path, monkeypatch)
-    cid = new(c, app)["call_id"]
-    clk.t += 100_000  # past the room token's life with nobody joined
-    c.post("/calls")  # reap runs on the next call
-    assert app.state.calls[cid]["ended_reason"] == "expired"
-
-
 # task 2: events written inside mutate
 
 def events(app):
@@ -344,7 +336,7 @@ def test_an_untraced_call_has_a_null_trace_id_everywhere(tmp_path, monkeypatch):
     assert c.get("/staff/events?after=0", headers=H).json()["items"][0]["trace_id"] is None
 
 
-@pytest.mark.parametrize("how,reason", [("keypad", "hangup"), ("worker_end", "closed"), ("closed", "closed"), ("expired", "expired")])
+@pytest.mark.parametrize("how,reason", [("keypad", "hangup"), ("worker_end", "closed"), ("closed", "closed")])
 def test_staff_detail_shows_each_ending_reason(tmp_path, monkeypatch, how, reason):
     app, c, clk = build(tmp_path, monkeypatch)
     call = new(c, app)
@@ -353,13 +345,10 @@ def test_staff_detail_shows_each_ending_reason(tmp_path, monkeypatch, how, reaso
         c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
     elif how == "worker_end":
         c.post(f"/calls/{cid}/end", headers=w(call))
-    elif how == "closed":
-        c.post(f"/calls/{cid}/closed", headers=w(call))
     else:
-        clk.t += 100_000
-        c.post("/calls")
+        c.post(f"/calls/{cid}/closed", headers=w(call))
     assert c.get(f"/staff/calls/{cid}", headers=H).json()["ended_reason"] == reason
-    assert events(app)[-1 if how != "expired" else -2]["data"] == {"reason": reason, "channel": "voice"}
+    assert events(app)[-1]["data"] == {"reason": reason, "channel": "voice"}
 
 
 # only safe values are stored where the staff routes return them unmasked
@@ -527,13 +516,11 @@ def test_a_step_timeout_waits_while_a_person_is_queued_or_live_and_runs_fresh_af
     assert now() == "bye"
 
 
-def test_the_hold_cap_lets_a_stuck_escalation_expire(tmp_path, monkeypatch):
-    import synapse.callstate.app as cs
-    monkeypatch.setattr(cs, "ESCALATION_HOLD_S", 0.0)
+def test_a_call_a_person_holds_never_fires_the_step_timeout(tmp_path, monkeypatch):
     monkeypatch.setenv("ESCALATION_HUMANS", "1")
     app, c, clk = flow_app(tmp_path, monkeypatch)
     call = new(c, app)
     go_lost_card(c, call)
     monkeypatch.setattr(app.state.escalation, "mode", lambda cid: "waiting")
-    clk.t += 10_000
-    assert c.get(f"/staff/calls/{call['call_id']}", headers=H).json()["step"] == "bye"
+    clk.t += 100 * 3600
+    assert c.get(f"/staff/calls/{call['call_id']}", headers=H).json()["step"] == "lost_card"

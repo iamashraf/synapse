@@ -275,7 +275,6 @@ class Staging:
                 saved = self.store.create_draft(kind, name, body, actor=subject.user)
             else:
                 saved = self.store.put_draft(kind, name, body, expected_rev=base_rev, actor=subject.user)
-            self.store._db.execute("UPDATE drafts SET proposed_by=? WHERE kind=? AND name=?", (sid, kind, name))
             return saved
 
         who = SubjectRef(identity="studio", listener="internal", audience="control", user=subject.user, role=subject.role)

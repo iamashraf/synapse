@@ -3,7 +3,6 @@ import { createFixtureCaller } from './fixtureCaller';
 import { createRealCaller } from './realCaller';
 
 export type Channel = 'call' | 'chat';
-/** `lost` is detected in the browser; the others are the server's reasons. */
 /** call-state's store.END_REASONS, plus `lost` (the page's own: the connection dropped). */
 export type EndReason = 'hangup' | 'caller_left' | 'goodbye' | 'lapse' | 'turn_limit' | 'no_colleague' | 'flow_end' | 'agent_fault'
   | 'observer_end' | 'staff_end' | 'closed' | 'expired' | 'lost';

@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from livekit.agents import AgentTask, StopResponse
 
 from synapse.errlog import task_failed
-from synapse.workers.common import VAD_PREFIX_PADDING, guard_kind, guard_rules, guard_turn, record_dropped
+from synapse.guard.levels import screen_at
+from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn, record_dropped
 
 log = logging.getLogger(__name__)
 WAIT_SECONDS = 20.0
@@ -136,7 +137,8 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         raw = new_message.text_content or ""
         flagged = guard_turn(new_message, self.session.userdata.call_id)
         if flagged:
-            await self.session.userdata.client.guard_flag(guard_kind(raw), guard_rules(raw))
+            found = screen_at(raw, "standard")
+            await self.session.userdata.client.guard_flag(found.kind, found.reasons)
         verdict = self._decide((new_message.text_content or "") if flagged else raw)
         if verdict == "yes":
             more = await self._caller_resumed(base)
@@ -145,7 +147,8 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
                 new_message.content = [raw]
                 flagged = guard_turn(new_message, self.session.userdata.call_id)
                 if flagged:
-                    await self.session.userdata.client.guard_flag(guard_kind(raw), guard_rules(raw))
+                    found = screen_at(raw, "standard")
+                    await self.session.userdata.client.guard_flag(found.kind, found.reasons)
                 verdict = self._decide((new_message.text_content or "") if flagged else raw) if more[0] else "unclear"
         # the framework drops a turn that stops the response: record the caller's words here
         self._chat_ctx.items.append(new_message)

@@ -15,13 +15,13 @@ from datetime import date
 import httpx
 from livekit.agents import RunContext, StopResponse, function_tool
 
-from synapse.guard import PUBLIC_VALUE, mask_display
+from synapse.guard import PUBLIC_VALUE, PUBLIC_VALUES_MAX, mask_display, unquote
 from synapse.guard.patterns import NUMBER
 from synapse.mcpserver.client import call_tool
 from synapse.studio.blocks.tool import ToolDef, args_schema, check_args, read_back, spec_of
 from synapse.tls.clients import async_transport
-from synapse.tracing import set_public_studio_tools
-from synapse.workers.common import RESULT_MAX, answer, safe_tool_result
+from synapse.tracing import set_studio_tools
+from synapse.workers.common import RESULT_MAX, WITHHELD, answer, safe_tool_result
 from synapse.workers.connector_tools import BAD_PARAMS, GATE_REASONS, REFUSED
 
 log = logging.getLogger(__name__)
@@ -109,16 +109,14 @@ def _model_view(result, spec):
     """The result as the model gets it: a field the owner declared public passes whole, every other value is masked."""
     keep = spec.public_fields
     row = lambda r: {k: x if k in keep else _masked(x) for k, x in r.items()} if isinstance(r, dict) else _masked(r)  # noqa: E731
-    if spec.items and isinstance(result, dict) and isinstance(result.get(spec.items), list):
-        return {**_masked({k: x for k, x in result.items() if k != spec.items}), spec.items: [row(r) for r in result[spec.items]]}
+    if (found := spec.listed(result)) is not None:
+        return {**_masked({k: x for k, x in result.items() if k != spec.items}), spec.items: [row(r) for r in found]}
     return row(result)
 
 
 def _parsed(out):
-    if isinstance(out, str) and (m := re.fullmatch(r'<untrusted source="tool_result">(.*)</untrusted>', out, re.S)):
-        out = m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")  # run_read returns the model's quoted form
     try:
-        return json.loads(out)
+        return json.loads(unquote(out, "tool_result") if isinstance(out, str) else out)  # run_read returns the model's quoted form
     except (TypeError, ValueError):
         return None
 
@@ -128,11 +126,10 @@ def public_values(out, spec) -> list[str]:
     after it (call-state, the console) to leave unmasked. Built from the spec's field names only, never from text in the
     result; a value that is not a plain string or number of the safe shape is left out, so it stays masked."""
     data = _parsed(out)
-    rows = data[spec.items] if spec.items and isinstance(data, dict) and isinstance(data.get(spec.items), list) else [data]
-    found = [x for r in rows if isinstance(r, dict) for k, x in r.items() if k in spec.public_fields
+    found = [x for r in spec.rows(data) if isinstance(r, dict) for k, x in r.items() if k in spec.public_fields
              and isinstance(x, str | int | float) and not isinstance(x, bool)]
     shown = [x if isinstance(x, str) else json.dumps(x) for x in found]
-    return list(dict.fromkeys(v for v in shown if re.fullmatch(PUBLIC_VALUE, v)))[:8]
+    return list(dict.fromkeys(v for v in shown if re.fullmatch(PUBLIC_VALUE, v)))[:PUBLIC_VALUES_MAX]
 
 
 def explained(out, spec) -> str | None:
@@ -140,15 +137,8 @@ def explained(out, spec) -> str | None:
     data = _parsed(out)
     if data is None:
         return None
-    keep = spec.public_fields
-    row = lambda r: {k: x if k in keep else "[withheld]" for k, x in r.items()} if isinstance(r, dict) else "[withheld]"  # noqa: E731
-    if spec.items and isinstance(data, dict) and isinstance(data.get(spec.items), list):
-        data = {spec.items: [row(r) for r in data[spec.items]]}
-    elif isinstance(data, dict):
-        data = row(data)
-    else:
-        return None
-    return json.dumps(data, ensure_ascii=False)[:RESULT_MAX]
+    data = spec.shown(data)
+    return None if data is None else json.dumps(data, ensure_ascii=False)[:RESULT_MAX]
 
 
 def _date(v: str) -> str:
@@ -198,7 +188,10 @@ async def run_read(host, context: RunContext, name: str, version: str, args: dic
     except Exception as e:
         _unavailable(context, name, type(e).__name__)
     if out.get("ok"):
-        return safe_tool_result(json.dumps(_model_view(out.get("result"), spec_of(td)), ensure_ascii=False))
+        text = safe_tool_result(json.dumps(_model_view(out.get("result"), spec_of(td)), ensure_ascii=False))
+        if text == WITHHELD:  # the screen kept the result from the model: one audit row, never the text
+            context.userdata.client.refused_soon("result_withheld")
+        return text
     if (text := _refused(out)) is not None:
         return text
     if out.get("status") == 404:
@@ -263,7 +256,7 @@ async def _write(context: RunContext, name: str, version: str, td: ToolDef, args
 
 def make_tools(host, http: tuple) -> list:
     """One LiveKit tool per pinned tool the MCP server runs. It also tells the trace exporter which of them are public."""
-    set_public_studio_tools(name for name, _, td in http if spec_of(td).public)
+    set_studio_tools({name: spec_of(td) for name, _, td in http})
     out = []
     for name, version, td in http:
         schema = {"name": name, "description": f"{td.title}. {td.note}".strip(" ."), "parameters": args_schema(spec_of(td))}
@@ -275,13 +268,14 @@ def _runner(host, name, version, td):
     # a closure, not default parameters: LiveKit looks up a type hint for every parameter of the tool function
     async def run(raw_arguments: dict, context: RunContext) -> str:
         if (args := check_args(spec_of(td), raw_arguments)) is None:
+            context.userdata.client.refused_soon("input_over_limit")  # no call-state call ran: this is its only audit row
             return BAD_PARAMS
         started, out = time.perf_counter(), None
         try:
             out = await (run_read(host, context, name, version, args, td) if not spec_of(td).writes
                          else run_write(host, context, name, version, td, args))
             return out
-        finally:  # the turn's evidence: the result is withheld unless the pinned version is public (common.shown_result)
+        finally:  # the turn's evidence: a result shows only the fields the pinned version declares public (shown, public)
             if (evidence := getattr(context.userdata, "evidence", None)) is not None:
                 evidence.tool(name, time.perf_counter() - started, args=args, result=out,
                               shown=explained(out, spec_of(td)) if spec_of(td).public_fields else None,

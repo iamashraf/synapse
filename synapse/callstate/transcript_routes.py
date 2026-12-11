@@ -7,7 +7,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synapse.versioned import iso_z
 from synapse.callmemory import RECALL_ITEM_MAX, RECALL_ITEMS, SUMMARY_MAX
-from synapse.guard import PUBLIC_VALUE, cue_state, mask_display, mask_keeping, mask_partial, screen
+from synapse.guard import PUBLIC_VALUE, PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, mask_keeping, mask_partial, screen
 from synapse.tiers import tier_ok
 
 from .ctx import Ctx
@@ -60,8 +60,8 @@ class ToolRun(BaseModel):
     # names, flags and this call's handles only; anything else arrives as "withheld" (workers/common.py shown_args)
     args: dict[Annotated[str, Field(pattern=r"^[a-z_]{1,32}$")], bool | Annotated[str, Field(pattern=r"^(?:(?:card|txn)-[0-9]{1,2}|withheld)$")]] | None = Field(None, max_length=8)
     # the worker's list of declared-public field values (workers/mcp_tools.py public_values); `result` keeps them, masks the rest
-    public: list[Annotated[str, Field(pattern=f"^{PUBLIC_VALUE}$")]] | None = Field(None, max_length=8)
-    result: Annotated[str, Field(max_length=200), AfterValidator(lambda v, info: mask_keeping(v, info.data.get("public") or []))] | None = None  # a public tool's, masked again
+    public: list[Annotated[str, Field(pattern=f"^{PUBLIC_VALUE}$")]] | None = Field(None, max_length=PUBLIC_VALUES_MAX)
+    result: Annotated[str, Field(max_length=RESULT_MAX), AfterValidator(lambda v, info: mask_keeping(v, info.data.get("public") or []))] | None = None  # a public tool's, masked again
     outcome: str | None = Field(None, pattern=r"^[a-z_]{1,32}$")
     from_s: Seconds | None = None  # start, from the turn's first tool: overlapping runs were parallel
 

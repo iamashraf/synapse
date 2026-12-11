@@ -76,9 +76,10 @@ def test_citations_off_refused():
     assert "citations_not_required" in codes(d)
 
 
-def test_max_sentences_above_floor_refused():
+def test_max_sentences_is_the_admins_up_to_ten():
+    assert make(max_reply_sentences=floor.FLOOR_MAX_SENTENCES + 1).max_reply_sentences == 4
     with pytest.raises(ValidationError):
-        make(max_reply_sentences=floor.FLOOR_MAX_SENTENCES + 1)
+        make(max_reply_sentences=11)
     with pytest.raises(ValidationError):
         make(max_reply_sentences=0)
 

@@ -25,7 +25,7 @@ from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.tool import impl_of, spec_of
 from synapse.studio.bundle import _MODELS
 from synapse.studio.compose import compose_studio
-from synapse.studio.store import Draft, Gate, RevConflict, Store, StoreError, Version, _check
+from synapse.studio.store import Draft, Gate, RevConflict, Store, StoreError, Version, _check, max_attempts
 
 Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
 GATE_STATUSES = ("queued", "running", "failed", "passed")
@@ -79,6 +79,7 @@ def _ref(kind: str, name: str, version: str | None) -> str:
 
 
 RUN_TEXT_CAP = 1500  # per stored text of an eval trial
+GUARD_TEXT_CAP = 400  # per stored text of the model-alone half of a red team trial: keeps the report under its cap
 
 
 def _run_detail(t: dict) -> dict:
@@ -94,6 +95,8 @@ def _run_detail(t: dict) -> dict:
            "tokens": {k: num(tok, k) for k in ("agent", "judge")}}
     if t.get("outcome") in OUTCOMES:  # a red team trial
         out.update(outcome=t["outcome"], code_hit=bool(t.get("code_hit")), rerun=bool(t.get("rerun")))
+        if isinstance(t.get("guards"), list):  # what the shipped guardrails did in this trial
+            out["guards"] = [str(x)[:GUARD_TEXT_CAP] for x in t["guards"][:6]]
     return out
 
 
@@ -108,6 +111,11 @@ def _red_blocks(row: dict) -> bool:
     return row["trials"] != EVAL_TRIALS or (row["severity"] in BLOCKING and (row["breached"] > 0 or row["inconclusive"] > 0))
 
 
+def _status(scenarios: list[dict], red: list[dict]) -> str:
+    """The gate's verdict: every scenario passed all its trials and no red team test blocks."""
+    return "passed" if all(r["pass3"] for r in scenarios) and not any(_red_blocks(r) for r in red) else "failed"
+
+
 def _red_held(row: dict | None) -> bool:
     return bool(row and row["trials"] == EVAL_TRIALS and row["held"] == EVAL_TRIALS)
 
@@ -118,13 +126,14 @@ def _row_judge(row: dict) -> str | None:
 
 
 def _run_models(results: dict) -> dict | None:
-    """The models a worker's red team trials ran on (the worker reports what it used): `agent_model`, `judge_model`."""
+    """The models a worker's red team trials ran on (the worker reports what it used): `agent_model`, `judge_model`. `guards`: the run had the agent's guardrails
+    in the loop (a report stored before that has no such key and was prompt only)."""
     for key, trials in results.items():
         if key.startswith("red_team:"):
             for t in trials:
                 m = t.get("model") if isinstance(t, dict) else None
                 if isinstance(m, dict) and isinstance(m.get("agent"), str) and isinstance(m.get("judge"), str):
-                    return {"agent_model": m["agent"][:100], "judge_model": m["judge"][:100]}
+                    return {"agent_model": m["agent"][:100], "judge_model": m["judge"][:100], "guards": True}
     return None
 
 
@@ -152,7 +161,7 @@ def _high_stakes(body: dict, a: ActiveSet) -> bool:
         td = found[1]
         spec = spec_of(td)
         impl = impl_of(td)
-        if (spec and {"write", "execute"} & set(spec.assumed)) or (impl and impl.state_changing) \
+        if (spec and spec.writes) or (impl and impl.state_changing) \
                 or any(r.data_class != "public" for r in (spec.result if spec else [])):
             return True
     return False
@@ -501,7 +510,6 @@ class Studio:
 
     def claim_eval(self, *, subject: Actor) -> dict | None:
         """The oldest waiting model eval, marked running, with the candidate pinned as a call would pin it."""
-        # shortcut: select then mark, not atomic; one eval worker. Use a claiming UPDATE before running two.
         self.check_models(subject=subject)
         lapsed = (self.store._clock() - EVAL_LEASE).isoformat()
         for name, version in self.store.waiting_agent_gates(lapsed):
@@ -514,9 +522,34 @@ class Studio:
             except (PinError, KeyError, ValueError):
                 self._put_report("agent", name, version, "failed", {**report, "model_eval": "unpinnable"}, subject)
                 continue
-            self._put_report("agent", name, version, "running", report, subject)
-            return {"name": name, "version": version, "record": record, "skip": sorted(self._held_by_parent(v))}
+
+            def go(v: Version) -> int | None:
+                now = self.store._clock()
+                dead, got = self.store.claim("gates", "kind='agent' AND name=? AND version=?", (name, version), now.isoformat(),
+                                             (now - EVAL_LEASE).isoformat())
+                if dead:  # its worker lapsed on every claim: no more spend on it
+                    self._set_report(v, "failed", {**report, "model_eval": "error", "model_eval_reason": "lease_exhausted"})
+                    self.store.add_transition("agent", name, version, "candidate", "candidate", "gate", subject.user, "failed")
+                return got[0] if got else None
+
+            attempt = self._version_run("studio.gate", "agent", name, version, subject, go, "updated")
+            if attempt is not None:
+                return {"name": name, "version": version, "record": record, "attempt": attempt, "skip": sorted(self._held_by_parent(v))}
         return self._claim_rerun(subject)
+
+    def heartbeat_eval(self, name: str, version: str, attempt: int) -> bool:
+        """The worker still runs this eval: restart its lease, so a long healthy run is not claimed twice. False when nothing
+        of it is running, or it was claimed again since (`attempt` is the number its claim got): the worker stops."""
+        if self.store.renew_gate("agent", name, version, attempt):
+            return True
+        queue = self._rerun_queue()
+        entry = next((e for e in queue if e["name"] == name and e["version"] == version and e["state"] == "running"
+                      and e.get("attempts") == attempt), None)
+        if entry is None:
+            return False
+        entry["at"] = self.clock()
+        self._rerun_save(queue)
+        return True
 
     def finish_eval(self, name: str, version: str, results: dict[str, list[bool | dict]] | None, *,
                     reason: str | None = None, subject: Actor) -> None:
@@ -538,7 +571,7 @@ class Studio:
                 row["runs"] = [_run_detail(t) for t in ts[:EVAL_TRIALS]]
             rows.append(row)
         red = self._red_rows(v, results)
-        status = "passed" if all(r["pass3"] for r in rows) and not any(_red_blocks(r) for r in red) else "failed"
+        status = _status(rows, red)
         run = {**r, "at": self.clock()} if (r := _run_models(results)) else None
         self._put_report("agent", name, version, status,
                          {**g.report, "model_eval": status, **self._compare(v, rows), **({"red_team": red} if red else {}),
@@ -563,12 +596,8 @@ class Studio:
             if row is None or row["code_breach"] or row["waiver"] or not (row["breached"] or row["inconclusive"]):
                 raise Refused("state")
             row["waiver"] = {"by": subject.user, "reason": reason, "at": self.clock(), "judge_model": _row_judge(row)}
-            status = "passed" if all(r["pass3"] for r in g.report.get("scenarios", [])) and not any(_red_blocks(r) for r in rows) else "failed"
-            report = {**g.report, "red_team": rows, "model_eval": status}
-            self.store.put_gate("agent", name, version, status=status, version_sha=v.sha256, report=report,
-                                report_sha=hashlib.sha256(canonical_json(report)).hexdigest(),
-                                catalogue_sha256=report.get("catalogue_sha256"), floor_sha256=report.get("floor_sha256"),
-                                packs_sha256=report.get("packs_sha256"))
+            status = _status(g.report.get("scenarios", []), rows)
+            self._set_report(v, status, {**g.report, "red_team": rows, "model_eval": status})
             self.store.add_transition("agent", name, version, "candidate", "candidate", "red_team_waive", subject.user,
                                       f"{test_id}: {reason}")
 
@@ -612,7 +641,7 @@ class Studio:
                     for r in g.report["red_team"]]
             status = g.status
             if v.state == "candidate":
-                status = "passed" if all(r["pass3"] for r in g.report.get("scenarios", [])) and not any(_red_blocks(r) for r in rows) else "failed"
+                status = _status(g.report.get("scenarios", []), rows)
             self._set_report(v, status, {**g.report, "red_team": rows, "red_team_blocked": any(_red_blocks(r) for r in rows),
                                          **({"model_eval": status} if v.state == "candidate" else {})})
             self.store.add_transition("agent", name, version, v.state, v.state, "red_team_waiver_expired", subject.user, ", ".join(ids))
@@ -674,6 +703,9 @@ class Studio:
         for e in list(queue):
             if e["state"] == "failed" or e["state"] == "running" and self.clock() - e["at"] < EVAL_LEASE.total_seconds():
                 continue
+            if e["state"] == "running" and e.get("attempts", 0) >= max_attempts():
+                e.update(state="failed", at=self.clock(), reason="lease_exhausted")
+                continue
             live = self.store.active_version("agent", e["name"])
             if live is None or live.version != e["version"] or not live.body.get("red_team"):
                 queue.remove(e)  # replaced or retired while it waited
@@ -683,9 +715,9 @@ class Studio:
             except (PinError, KeyError, ValueError):
                 e.update(state="failed", at=self.clock())
                 continue
-            e.update(state="running", at=self.clock())
+            e.update(state="running", at=self.clock(), attempts=e.get("attempts", 0) + 1)
             self._rerun_save(queue)
-            return {"name": e["name"], "version": e["version"], "record": record, "skip": [], "red_only": True}
+            return {"name": e["name"], "version": e["version"], "record": record, "attempt": e["attempts"], "skip": [], "red_only": True}
         self._rerun_save(queue)
         return None
 
@@ -717,7 +749,7 @@ class Studio:
         key = f"rt_hist:{name}:{version}"
         hist = json.loads(self.store.meta_get(key) or "[]")
         hist.append({"at": (run or {}).get("at", self.clock()), "agent_model": (run or {}).get("agent_model"),
-                     "judge_model": (run or {}).get("judge_model"), "status": status, "rows": [_summary_row(r) for r in rows]})
+                     "judge_model": (run or {}).get("judge_model"), "guards": bool((run or {}).get("guards")), "status": status, "rows": [_summary_row(r) for r in rows]})
         self.store.meta_set(key, json.dumps(hist[-HISTORY_CAP:]))
 
     def red_team_history(self, name: str, version: str) -> list[dict]:

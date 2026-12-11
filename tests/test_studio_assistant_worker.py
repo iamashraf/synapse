@@ -312,12 +312,12 @@ def test_worker_identity_is_studio_assistant_not_runner():
     assert worker.IDENTITY == "studio-assistant"
 
 
-def test_restart_reclaims_lapsed_turn_once(env):
+def test_restart_reclaims_lapsed_turn(env):  # the cap on claims is the queue's (Store.claim), not the worker's
     m = Model([say("again")])
-    q = Queue([env.ask(attempt=2), env.ask(attempt=3)])
+    q = Queue([env.ask(attempt=2)])
     w = AssistantWorker(q, env.port, m, prompt="P", limits=env.limits, clock=env.clock)
-    assert w.run_once() and w.run_once()
-    assert [r[1] for r in q.reports] == ["said", "abandoned"] and len(m.inputs) == 1
+    assert w.run_once()
+    assert [r[1] for r in q.reports] == ["said"] and len(m.inputs) == 1
 
 
 def test_no_retry_after_a_proposal_was_staged(env):

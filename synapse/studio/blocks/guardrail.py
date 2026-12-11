@@ -8,6 +8,8 @@ from synapse.guard import floor
 from synapse.guard.profile import at_least_as_strict
 from synapse.studio.blocks.common import BlockIssue, Strict, Text
 
+MAX_REPLY_SENTENCES = 10
+
 
 class KnowledgeAnswers(Strict):
     citations: Literal["required"]
@@ -22,7 +24,7 @@ class GuardrailDef(Strict):
     extra_masks: list[Name] = Field(max_length=4)
     blocked_topics: list[Name] = Field(max_length=4)
     refusal: Name
-    max_reply_sentences: int = Field(ge=1, le=floor.FLOOR_MAX_SENTENCES)
+    max_reply_sentences: int = Field(ge=1, le=MAX_REPLY_SENTENCES)
     escalate_on: list[Name] = Field(max_length=len(floor.ESCALATIONS))  # like masks and topics: at most the whole table
     knowledge: KnowledgeAnswers
 

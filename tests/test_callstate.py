@@ -610,7 +610,7 @@ def test_forwarded_header_does_not_change_the_client(tmp_path):
 
 @pytest.mark.parametrize("name,value", [
     ("CALL_RATE_LIMIT", "0"), ("CALL_RATE_LIMIT", "x"), ("CALL_RATE_WINDOW", "0"), ("CALL_RATE_WINDOW", "nan"),
-    ("MAX_CONCURRENT_CALLS", "0"), ("MAX_CALLS_PER_CLIENT", "0"), ("CALL_MAX_SECONDS", "-1"), ("CALL_LIMIT_MAX_CLIENTS", "1.5"),
+    ("MAX_CONCURRENT_CALLS", "0"), ("MAX_CALLS_PER_CLIENT", "0"), ("CALL_LIMIT_MAX_CLIENTS", "1.5"),
     ("CALL_TOKEN_TTL", "59"), ("CALL_TOKEN_TTL", "3601"), ("CALL_TOKEN_TTL", ""),
 ])
 def test_bad_limit_setting_stops_startup(tmp_path, monkeypatch, name, value):
@@ -881,7 +881,7 @@ def test_a_joined_call_keeps_its_line_past_the_token_ttl(tmp_path):
     c.post(f"/calls/{call['call_id']}/caller_joined", json=SID1, headers=worker(call))
     clock.t += 1700
     assert verify(c, call).status_code == 200
-    clock.t += 200  # past CALL_MAX_SECONDS: the line is freed (existing behaviour); the call is not ended by the backstop
+    clock.t += 200  # a joined call keeps its line; cap > 1
     assert c.post("/calls").status_code == 200
 
 

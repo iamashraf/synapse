@@ -195,8 +195,8 @@ class ConnectorRuntime:
                 return GATE_REASONS.get(g["refused"], "tool_denied")
             granted = True
             # whose record: the verified caller call-state named in the grant, never an id the model typed
-            who = g.get("customer") if conn.data_class == "customer_data" else None
-            if conn.data_class == "customer_data" and not (isinstance(who, str) and who):
+            who = g.get("customer") if conn.data_class == "personal" else None
+            if conn.data_class == "personal" and not (isinstance(who, str) and who):
                 denied = True  # nothing fetched: the grant is handed back as cancelled, never counted
                 return "tool_denied"
             path = conn.path.format(**filled, **({"customer": quote(who, safe="")} if who else {}))
@@ -226,7 +226,7 @@ class ConnectorRuntime:
             masked = out.data.model_copy(update={k: mask_display(v) for k, v in out.data if isinstance(v, str)})
             # customer data: the whole JSON as well, so a number field (a card or account number) is withheld too
             text = masked.model_dump_json()
-            return safe_tool_result(mask_display(text) if spec.data_class == "customer_data" else text)
+            return safe_tool_result(mask_display(text) if spec.data_class == "personal" else text)
         if out.status == "refused":
             return f"Refused: {REFUSED.get(out.reason, REFUSED['tool_denied'])}. Do not retry; explain to the caller."
         return self._unavailable(name, call_id, out.reason, context)

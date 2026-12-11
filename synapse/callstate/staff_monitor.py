@@ -3,6 +3,7 @@
 Ids, codes, names and counts only. Caller text never enters: a waiting caller is shown by a call reference, not a number.
 """
 import hashlib
+import re
 
 from synapse.versioned import iso_z
 from synapse.callstate.ctx import Ctx
@@ -13,7 +14,9 @@ from synapse.escalation.engine import EscalationEngine
 MAX_ALERTS = 50
 OBSERVER_ALERTS = {("sentiment", "frustrated"), ("sentiment", "angry"), ("sentiment", "distressed"), ("quality", "weak")}  # (signal, value) -> an alert
 LOCK_REASONS = {"account_locked": "policy_block", "guard_flag": "injection_suspected"}
+AGENT = re.compile(r"[a-z][a-z_]{0,31}")  # the console's alert agent field
 WAITING = ("queued", "offered")
+ABANDONED_S = 3600  # an abandoned call shows on the Queue page and in Alerts for this long
 _TAG = str.maketrans("0123456789", "GHJKLMNPQR")  # no digit run ever leaves: the one masker would withhold it
 
 
@@ -64,19 +67,45 @@ def _window(rows, now: float, today: bool) -> dict | None:
             "escalation_rate": None, "containment_rate": None, "consults": None}
 
 
-def windows(store, now: float) -> dict:
-    """Last hour and today (UTC midnight; queues carry a tz but the desk has no one site zone yet). One read, bounded by time."""
-    day = now - now % 86400
-    rows = store.queued_since(min(day, now - 3600))
-    return {"hour": _window([e for e in rows if e.queued_at >= now - 3600], now, False),
-            "today": _window([e for e in rows if e.queued_at >= day], now, True)}
+def day_start(now: float) -> float:
+    """UTC midnight; queues carry a tz but the desk has no one site zone yet."""
+    return now - now % 86400
+
+
+def windows(rows, now: float) -> dict:
+    """Last hour and today, from rows read since min(day_start, now - ABANDONED_S)."""
+    return {"hour": _window([e for e in rows if e.queued_at >= now - ABANDONED_S], now, False),
+            "today": _window([e for e in rows if e.queued_at >= day_start(now)], now, True)}
+
+
+def _abandoned(rows, now: float):
+    """A caller who left while queued or offered: the row closed with the call's end and no person ever accepted. Last hour."""
+    return [e for e in rows if e.state == "closed" and e.outcome == "call_ended" and e.accepted_at is None
+            and e.ended_at is not None and e.ended_at >= now - ABANDONED_S]
+
+
+def _unstaffed(rows, now: float) -> dict:
+    """Today's calls that went unstaffed, by why: nobody signed in, or the queue was closed for the hours."""
+    today = [e for e in rows if e.state == "unstaffed" and e.queued_at >= day_start(now)]
+    return {"nobody_signed_in": sum(e.snapshot.hours_open for e in today), "outside_hours": sum(not e.snapshot.hours_open for e in today)}
+
+
+def _nobody_ready(members) -> str | None:
+    """Why no one can take a waiting call, or None when someone is ready.
+    shortcut: skills are ignored (a ready person without the skill still counts as ready); add a skill match when routing needs it."""
+    states = {m["presence"] for m in members}
+    if "ready" in states:
+        return None
+    return "everyone_busy" if "on_call" in states else "everyone_not_ready" if states - {"offline"} else "nobody_signed_in"
 
 
 def view(ctx: Ctx, eng: EscalationEngine) -> dict:
     with eng.lock:
         now, open_, people, queues = eng.clock(), eng.store.all_open(), eng.store.all_presence(), eng.store.queues()
-        metrics = windows(eng.store, now)
+        recent = eng.store.queued_since(min(day_start(now), now - ABANDONED_S))
+        metrics = windows(recent, now)
     names = {q.qid: q.name for q in queues}
+    targets = {q.qid: q.sl_target_s for q in queues}
     busy = {(e.owner if e.state in ("connecting", "live") else e.offered_to): e.call_id
             for e in open_ if e.state in ("connecting", "live", "offered") and (e.owner or e.offered_to)}
     waiting = [e for e in open_ if e.state in WAITING]
@@ -112,10 +141,31 @@ def view(ctx: Ctx, eng: EscalationEngine) -> dict:
         if call_id in live and name == "flag":
             alerts.append({"id": _id(call_id, "observer_flag"), "kind": "observer_flag", "call_id": call_id, "caller_label": _label(call_id),
                            "line": _line(ctx, call_id), "detail_code": "flag", "raised_at": at, "waited_seconds": None})
+    for q in queues:  # waiting and nobody ready: the caller queues until max_wait with no one told
+        w = sorted((e for e in waiting if e.qid == q.qid and e.state == "queued"), key=lambda e: e.queued_at)
+        if w and (why := _nobody_ready(members)):
+            alerts.append({"id": _id(q.qid, "nobody_ready"), "kind": "nobody_ready", "call_id": w[0].call_id, "caller_label": _label(w[0].call_id),
+                           "line": _line(ctx, w[0].call_id), "queue": q.name, "detail_code": why, "raised_at": iso_z(w[0].queued_at),
+                           "waited_seconds": int(now - w[0].queued_at)})
+    gone = [{"id": _id(e.eid, "abandoned"), "call_id": e.call_id, "caller_label": _label(e.call_id), "queue_name": names.get(e.qid, e.qid),
+             "waited_seconds": int(e.ended_at - e.queued_at), "at": iso_z(e.ended_at)} for e in _abandoned(recent, now)]
+    for g in gone:
+        alerts.append({"id": g["id"], "kind": "call_abandoned", "call_id": g["call_id"], "caller_label": g["caller_label"],
+                       "line": _line(ctx, g["call_id"]), "queue": g["queue_name"], "detail_code": "left_in_queue",
+                       "raised_at": g["at"], "waited_seconds": g["waited_seconds"]})
+    for c in snapshots:  # a tool result crossed its limit: the flow's edge (or a person) deals with it, staff should know
+        if c["id"] in live and c.get("over_limit"):
+            active = getattr(c.get("record"), "active", None)
+            alerts.append({"id": _id(c["id"], "over_limit"), "kind": "tool_over_limit", "call_id": c["id"], "caller_label": _label(c["id"]),
+                           "line": _line(ctx, c["id"]), "detail_code": "result_over_limit", "raised_at": iso_z(c.get("over_limit_at") or now),
+                           "waited_seconds": None, "count": c["over_limit"],
+                           **({"agent": active} if isinstance(active, str) and AGENT.fullmatch(active) else {})})
     alerts.sort(key=lambda a: a["raised_at"], reverse=True)
     # a service alert has no call; it comes first and is never cut by the cap on call alerts
     service = ctx.service.alerts(snapshots, [q["waiting"] for q in counts], signals, now) if ctx.service else []
     return {"server_time": iso_z(now), "members": members, "queues": counts, "metrics": metrics,
             "waiting": [{"id": _id(e.eid, "wait"), "call_id": e.call_id, "caller_label": _label(e.call_id), "reason": e.reason,
-                         "queue_name": names.get(e.qid, e.qid), "offered_to": e.offered_to, "since": iso_z(e.queued_at)} for e in waiting],
+                         "queue_name": names.get(e.qid, e.qid), "offered_to": e.offered_to, "since": iso_z(e.queued_at),
+                         "target_seconds": targets.get(e.qid)} for e in waiting],
+            "abandoned": sorted(gone, key=lambda g: g["at"], reverse=True), "unstaffed": _unstaffed(recent, now),
             "alerts": service + alerts[:MAX_ALERTS], "truncated": len(alerts) > MAX_ALERTS}

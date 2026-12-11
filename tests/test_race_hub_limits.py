@@ -53,7 +53,7 @@ def test_rate_limit_admits_exactly_the_limit_under_a_race():
 
 def test_call_limiter_never_exceeds_the_concurrent_cap_or_double_counts():
     for _ in range(20):
-        lim = InMemoryCallLimiter(rate_limit=1000, window=60.0, max_concurrent=5, max_seconds=600.0, max_clients=100,
+        lim = InMemoryCallLimiter(rate_limit=1000, window=60.0, max_concurrent=5, token_ttl=600.0, max_clients=100,
                                   max_per_client=100, max_per_peer=100)
         refused = race_ok(N * 2, lambda i: lim.admit(f"client{i % 4}", 10.0, f"call{i:02d}"))
         assert sum(r is None for r in refused) == 5
@@ -66,7 +66,7 @@ def test_call_limiter_never_exceeds_the_concurrent_cap_or_double_counts():
 
 def test_escalation_ceiling_admits_exactly_the_ceiling_under_a_race():
     for _ in range(20):
-        lim = InMemoryCallLimiter(rate_limit=1000, window=60.0, max_concurrent=100, max_seconds=600.0, max_clients=100,
+        lim = InMemoryCallLimiter(rate_limit=1000, window=60.0, max_concurrent=100, token_ttl=600.0, max_clients=100,
                                   max_per_client=100, escalations_per_hour=100, escalations_global_hour=6)
         refused = race_ok(N * 2, lambda i: lim.admit_escalation(f"call{i:02d}", 10.0))
         assert sum(r is None for r in refused) == 6

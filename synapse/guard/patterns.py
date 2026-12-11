@@ -1,5 +1,5 @@
-"""The one place the number, PIN, digit-word and id patterns live. The speech check, the stored-text mask and the trace
-exporter all use these; nothing else defines them."""
+"""The one place the PIN, digit-word and id patterns live (and the digit-word list the number-run mask in guard/__init__.py
+and the trace exporter reuse)."""
 import re
 
 DIGIT_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")

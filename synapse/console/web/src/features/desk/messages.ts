@@ -32,6 +32,7 @@ export const messages = {
     loading: 'Checking for a call you have open',
     otherCall: { title: 'You have a different call open.', body: 'The call in the address is not yours, so your open call is shown.' },
   },
+  alert: { title: 'Call offered', notification: 'A call is waiting', sound: 'Sound', soundOff: 'Sound is off, click to enable' },
   offers: {
     title: 'Offers',
     offlineTitle: 'You are offline',

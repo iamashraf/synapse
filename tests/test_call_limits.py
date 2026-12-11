@@ -4,8 +4,8 @@ import time
 from synapse.callstate.limits import InMemoryCallLimiter, Refusal
 
 
-def limiter(rate=3, window=60.0, cap=100, max_seconds=1800.0, max_clients=10000, per_client=100):
-    return InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client)
+def limiter(rate=3, window=60.0, cap=100, token_ttl=1800.0, max_clients=10000, per_client=100):
+    return InMemoryCallLimiter(rate, window, cap, token_ttl, max_clients, per_client)
 
 
 def test_rate_limit_admits_up_to_limit_then_refuses():
@@ -43,7 +43,7 @@ def test_concurrent_cap_refuses_when_full_and_frees_on_release():
     lim = limiter(cap=2)
     assert lim.admit("a", 0.0, "c0") is None
     assert lim.admit("b", 1.0, "c1") is None
-    assert lim.admit("c", 2.0, "c2") == Refusal("concurrent_cap", 1798.0)
+    assert lim.admit("c", 2.0, "c2") == Refusal("concurrent_cap", 60.0)
     lim.release("c0")
     lim.release("unknown")  # releasing twice or a stranger is harmless
     assert lim.admit("c", 3.0, "c2") is None
@@ -57,17 +57,17 @@ def test_cap_refusal_does_not_count_against_the_rate():
     assert lim.admit("b", 2.0, "c1") is None
 
 
-def test_stale_call_frees_its_slot_after_max_seconds():
-    lim = limiter(cap=1, max_seconds=100.0)
+def test_unjoined_call_frees_its_slot_after_the_token_ttl():
+    lim = limiter(cap=1, token_ttl=100.0)
     lim.admit("a", 0.0, "c0")
     assert lim.admit("b", 99.0, "c1") is not None
     assert lim.admit("b", 100.0, "c1") is None
 
 
 def test_client_at_its_live_call_cap_is_refused_and_others_are_not():
-    lim = limiter(per_client=2, max_seconds=100.0)
+    lim = limiter(per_client=2)
     assert [lim.admit("a", float(i), f"c{i}") for i in range(2)] == [None, None]
-    assert lim.admit("a", 2.0, "c2") == Refusal("client_cap", 98.0)  # frees when its oldest call hits max_seconds
+    assert lim.admit("a", 2.0, "c2") == Refusal("client_cap", 60.0)  # one window
     assert lim.admit("b", 2.0, "c3") is None
     lim.release("c0")
     assert lim.admit("a", 3.0, "c2") is None
@@ -150,8 +150,8 @@ def test_the_thread_test_fails_without_the_lock():
     assert hammer(lim, forced=True) == 40  # all 40 read size 0 before any records, so every one is admitted
 
 
-def test_a_call_nobody_joins_expires_after_the_token_ttl_but_a_joined_one_lasts_to_max_seconds():
-    lim = InMemoryCallLimiter(10, 60.0, 100, 1800.0, 100, 100, token_ttl=600.0)
+def test_a_call_nobody_joins_expires_after_the_token_ttl_but_a_joined_one_never_lapses():
+    lim = InMemoryCallLimiter(10, 60.0, 100, 600.0, 100, 100)
     lim.admit("a", 0.0, "unjoined")
     lim.admit("a", 1.0, "joined")
     lim.mark_joined("joined")
@@ -159,19 +159,13 @@ def test_a_call_nobody_joins_expires_after_the_token_ttl_but_a_joined_one_lasts_
     assert lim.take_lapsed(600.0) == ["unjoined"]
     assert lim.take_lapsed(601.0) == []  # handed over once
     assert "joined" in lim._live
-    assert lim.take_lapsed(1801.0) == ["joined"] and "joined" not in lim._live  # a joined call past max seconds is freed and reported too
+    assert lim.take_lapsed(10**9) == [] and "joined" in lim._live  # a joined call is never lapsed by time
 
 
 def test_a_younger_unjoined_call_expires_before_an_older_joined_one():
-    lim = InMemoryCallLimiter(10, 60.0, 2, 1800.0, 100, 100, token_ttl=600.0)
+    lim = InMemoryCallLimiter(10, 60.0, 2, 600.0, 100, 100)
     lim.admit("a", 0.0, "old")
     lim.mark_joined("old")
     lim.admit("b", 100.0, "young")
     assert lim.admit("c", 701.0, "new") is None  # the young one lapsed at 700, so a line is free
     assert lim.take_lapsed(701.0) == ["young"]
-
-
-def test_the_token_ttl_never_outlasts_max_seconds():
-    lim = InMemoryCallLimiter(10, 60.0, 100, 100.0, 100, 100, token_ttl=600.0)
-    lim.admit("a", 0.0, "c")
-    assert lim.take_lapsed(100.0) == ["c"]

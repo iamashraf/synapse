@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from synapse.versioned import iso_z
-from synapse.callstate.limits import env_setting
+from synapse.envcfg import env_setting
 
 
 @dataclass(frozen=True)

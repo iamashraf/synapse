@@ -63,6 +63,11 @@ interface TableProps<Row> {
   readonly detail?: (row: Row) => ReactNode;
 }
 
+// A dialog opened from a cell renders inside its <td> (no portal), so its clicks and keys bubble to the row.
+const IN_DIALOG = 'dialog, [role="dialog"]';
+// A control inside a cell keeps its own click, Enter and Space.
+const OWN_INPUT = `a, button, input, select, textarea, ${IN_DIALOG}`;
+
 export function Table<Row>({
   label,
   columns,
@@ -88,7 +93,8 @@ export function Table<Row>({
   const tabbable = [focusedId, selectedId].find((id) => id !== undefined && ids.includes(id)) ?? firstId;
 
   const onRowKey = (event: KeyboardEvent<HTMLTableRowElement>, row: Row) => {
-    if ((event.key === 'Enter' || event.key === ' ') && onActivate) {
+    if (event.target instanceof Element && event.target.closest(IN_DIALOG)) return;
+    if ((event.key === 'Enter' || event.key === ' ') && onActivate && !(event.target instanceof Element && event.target.closest(OWN_INPUT))) {  // a control inside the row keeps its own Enter and Space
       event.preventDefault();
       onActivate(row);
       return;
@@ -111,7 +117,7 @@ export function Table<Row>({
   // One click opens the row. A second click of a double-click (detail 2) must not open it again,
   // and a click on a link or button inside a cell belongs to that control.
   const onRowClick = (event: MouseEvent<HTMLTableRowElement>, row: Row) => {
-    if (event.detail > 1 || (event.target instanceof Element && event.target.closest('a, button, input, select, textarea'))) return;
+    if (event.detail > 1 || (event.target instanceof Element && event.target.closest(OWN_INPUT))) return;
     onActivate?.(row);
   };
 

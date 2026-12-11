@@ -44,7 +44,7 @@ def make(tmp_path, monkeypatch, staff=True):
     else:
         monkeypatch.delenv("STAFF_TOKEN_FILE", raising=False)
     app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), flows_root=root,
-                     prompts_root=prompts, limiter=InMemoryCallLimiter(1000, 60.0, 1000, 1800.0, 100, 1000, 600.0))
+                     prompts_root=prompts, limiter=InMemoryCallLimiter(1000, 60.0, 1000, 600.0, 100, 1000))
     return app, TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}), root, prompts
 
 

@@ -29,7 +29,7 @@ class ToolSpec(BaseModel, frozen=True):
     side_effect: Literal["read", "write"]
     confirm: Literal["none", "readback"] = "none"
     min_tier: str
-    data_class: Literal["public", "customer_data"]
+    data_class: Literal["public", "personal"]
     timeout_s: float = Field(ge=0.5, le=30)
     retries: int = Field(default=0, ge=0, le=2)
     breaker: str | None = None
@@ -95,9 +95,9 @@ def builtin_specs() -> dict[str, ToolSpec]:
     out = {i.id: ToolSpec(
         name=i.id, kind=i.kind, title=i.title, min_tier=i.min_tier, max_calls=i.max_calls, timeout_s=TIMEOUTS[i.id],
         side_effect="write" if i.state_changing or i.id in _WRITES else "read", confirm=i.confirm or "none",
-        data_class="public" if i.id in _PUBLIC else "customer_data") for i in IMPLS}
+        data_class="public" if i.id in _PUBLIC else "personal") for i in IMPLS}
     out |= {n: ToolSpec(name=n, kind="control", title=_CONTROL_TITLES[n], side_effect="write", min_tier="unverified",
-                        data_class="customer_data", timeout_s=TIMEOUTS[n], max_calls=1) for n in CONTROL}
+                        data_class="personal", timeout_s=TIMEOUTS[n], max_calls=1) for n in CONTROL}
     return out
 
 

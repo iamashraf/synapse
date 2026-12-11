@@ -26,8 +26,6 @@ class Clock:
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     clk = Clock()
-    # a joined call is otherwise ended at CALL_MAX_SECONDS (1800): long enough here to reach the chat's own 2 h cap
-    monkeypatch.setenv("CALL_MAX_SECONDS", "100000")
     app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=clk,
                      state_db=str(tmp_path / "state.db"))
     c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
@@ -218,18 +216,6 @@ def test_a_chat_with_no_accepted_line_is_ended_when_idle_after_a_restart(env, mo
     assert app.state.calls[call["call_id"]]["state"] == "ended"
 
 
-def test_two_hour_maximum_ends_the_chat(env):
-    c, clk, call, _ = env
-    say(c, call, "hi")
-    for _ in range(12):  # never idle 10 min, but 7188 s in all
-        clk.t += 599
-        assert say(c, call, "hi").status_code == 200
-    clk.t += 599  # 7787 s: past 2 h
-    r = say(c, call, "hi")
-    assert r.status_code == 409 and r.json()["detail"] == cs_app.CHAT_LINES["ended"]
-    assert len(stored(c, call)) == 13
-
-
 def test_keypad_token_pasted_in_chat_is_masked(env):
     import re
     c, _, call, tmp = env
@@ -252,7 +238,6 @@ MARK = "zebrapin"  # planted with a card number in every flooded message: it mus
 @pytest.fixture
 def chained(tmp_path, monkeypatch):
     clk = Clock()
-    monkeypatch.setenv("CALL_MAX_SECONDS", "100000")
     monkeypatch.setattr(cs_app, "CHAT_IDLE", 1e9)  # this flood is refusals only; the idle end is tested on its own
     keygen(tmp_path / "keys")
     chain = Chain("callstate", tmp_path / "chain", KeyRing(tmp_path / "keys"))

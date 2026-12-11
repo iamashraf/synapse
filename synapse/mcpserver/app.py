@@ -83,7 +83,7 @@ def shape(spec: OpSpec, data) -> dict:
 def done(spec: OpSpec, data) -> dict:
     """The shaped answer. `_over` (never sent on) says a result field crossed its route_above: only call() reads it."""
     result = shape(spec, data)
-    rows = result[spec.items] if spec.items else [result]
+    rows = spec.rows(result)
     over = any(f.route_above is not None and type(r.get(f.name)) is int and r[f.name] > f.route_above for f in spec.result for r in rows)
     return {"ok": True, "result": result, **({"_over": True} if over else {})}
 

@@ -210,3 +210,67 @@ describe('queue screen', () => {
     expect(tone('Not ready')).toContain('tone-unverified');
   });
 });
+
+describe('queue target and sound', () => {
+  it('marks a row over its own queue target, ahead of the default limit', async () => {
+    fixtureControl.payload = { ...wireOverview, wait_limit_seconds: 9999, waiting: wireOverview.waiting.map((w, i) => ({ ...w, target_seconds: i === 0 ? 30 : 600 })) };
+    await openQueue();
+    const rows = bodyRows(waitingTable());
+    expect(rows[0]?.getAttribute('data-over-target')).toBe('true');
+    expect(within(must(rows[0])).getByText('Over limit')).toBeTruthy();
+    expect(rows[1]?.getAttribute('data-over-target')).toBe('false');
+  });
+  it('keeps the alert sound off until the toggle is turned on', async () => {
+    await openQueue();
+    const box = screen.getByRole('checkbox', { name: 'Sound for new alerts' });
+    expect((box as HTMLInputElement).checked).toBe(false);
+    await userEvent.click(box);
+    expect(window.localStorage.getItem('synapse.sound.alerts')).toBe('1');
+    window.localStorage.clear();
+  });
+});
+
+describe('callers who left and unstaffed calls', () => {
+  const gone = { id: 'g1', call_id: 'c_93', caller_label: 'Call ref GHJK', queue_name: 'Cards', waited_seconds: 75, at: '2026-11-14T09:13:00Z' };
+  const withLeft = { ...wireOverview, abandoned: [gone], unstaffed: { nobody_signed_in: 1, outside_hours: 2 } };
+
+  it('lists a caller who left with the queue and the wait, and says how many calls found nobody', async () => {
+    fixtureControl.payload = withLeft;
+    await openQueue();
+    const table = await screen.findByRole('table', { name: 'Callers who left the queue in the last hour, newest first' });
+    const [row] = bodyRows(table);
+    expect(within(must(row)).getByText('Call ref GHJK')).toBeTruthy();
+    expect(within(must(row)).getByText('Cards')).toBeTruthy();
+    expect(within(must(row)).getByText(/1 min/)).toBeTruthy();
+    expect(screen.getByTestId(queueTestIds.unstaffed).textContent).toBe('Today 1 call found nobody signed in and 2 came outside opening hours.');
+  });
+
+  it('says so when no one left, and shows no unstaffed line when none went unstaffed', async () => {
+    fixtureControl.payload = { ...wireOverview, abandoned: [], unstaffed: { nobody_signed_in: 0, outside_hours: 0 } };
+    await openQueue();
+    expect(await screen.findByText('No caller left the queue in the last hour.')).toBeTruthy();
+    expect(screen.queryByTestId(queueTestIds.unstaffed)).toBeNull();
+  });
+
+  it('parses an older server that sends neither', () => {
+    const parsed = parseQueueOverview(wireOverview);
+    expect(parsed.abandoned).toBeUndefined();
+    expect(parseQueueOverview(withLeft).abandoned?.[0]).toMatchObject({ callId: 'c_93', waitedSeconds: 75, queueName: 'Cards' });
+  });
+
+  it('offers End call on a waiting row and on an agent who holds a call, to a supervisor only', async () => {
+    await openQueue();
+    expect(within(waitingTable()).getAllByRole('button', { name: /^End call/ })).toHaveLength(2);
+    expect(within(agentsTable()).getAllByRole('button', { name: /^End call/ })).toHaveLength(2);
+    expect(within(must(bodyRows(agentsTable())[1])).queryByRole('button', { name: /^End call/ })).toBeNull(); // Mira Chen holds no call
+  });
+
+  it('asks before it ends anything, with the irreversible consequence in plain words', async () => {
+    await openQueue();
+    await userEvent.click(must(within(waitingTable()).getAllByRole('button', { name: /^End call/ })[0]));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/cannot be undone/)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+  });
+});

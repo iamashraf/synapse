@@ -34,7 +34,7 @@ RULES: tuple[Rule, ...] = (
     # the staff routes as call-state serves them: the console's identity (X-Staff-Token is checked by call-state), decided by the guard.
     # P43-P48 name the staff-gateway identity with a role, which no certificate or session carries in this tree
     Rule("P4D", F({"staff.presence_set", "staff.heartbeat", "staff.leaving", "staff.wrapup", "staff.offers_read", "staff.escalation_accept",
-                   "staff.escalation_decline", "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_end_call", "staff.escalation_mine", "staff.escalations_handled", "staff.monitor_read", "staff.monitor_start", "staff.monitor_renew", "staff.monitor_stop", "staff.take_over", "staff.escalation_aside",
+                   "staff.escalation_decline", "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_end_call", "staff.escalation_mine", "staff.escalations_handled", "staff.monitor_read", "staff.monitor_start", "staff.monitor_renew", "staff.monitor_stop", "staff.take_over", "staff.call_end", "staff.escalation_aside",
                    "staff.routing_mode_read", "staff.routing_mode_set", "staff.transfer_targets", "staff.escalation_transfer"}),
          listeners=INTERNAL, identities=F({"console"})),
     # documents the actor of a tick move (the engine's audit callable); never decided for a request

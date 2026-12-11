@@ -31,8 +31,6 @@ export const EXIT_INSET = 6;
 /** The note under a shared exit card: its top gap and height. */
 export const NOTE_GAP = 6;
 export const NOTE_H = 18;
-/** Card bottom to the bottom of the attachment labels: an AI step is 157 px tall in all (spike). */
-export const ATTACH_BELOW = 97;
 /** An attachment label is at least this wide, centred under its circle; a row with longer words gets wider labels (rowOf). */
 export const LABEL_W = 48;
 /** Past this width a label's longest word breaks inside: the text stays whole, on more lines. */

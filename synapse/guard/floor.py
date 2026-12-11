@@ -35,16 +35,13 @@ FLOOR = Profile("standard", "state_changing", frozenset(), frozenset(), "out_of_
 
 
 def compute_sha() -> str:
-    def listed(s):
-        return sorted(s)
-
     body = {
-        "floor": {"screen": FLOOR.screen, "verdict_gate": FLOOR.verdict_gate, "extra_masks": listed(FLOOR.extra_masks),
-                  "blocked_topics": listed(FLOOR.blocked_topics), "refusal": FLOOR.refusal,
-                  "max_reply_sentences": FLOOR.max_reply_sentences, "escalate_on": listed(FLOOR.escalate_on)},
-        "constants": {"screen_order": SCREEN_ORDER, "gate_order": GATE_ORDER, "mask_library": listed(MASK_LIBRARY),
-                      "floor_masks": listed(FLOOR_MASKS), "topics": listed(TOPICS), "refusals": listed(REFUSALS),
-                      "escalations": listed(ESCALATIONS), "floor_max_sentences": FLOOR_MAX_SENTENCES},
+        "floor": {"screen": FLOOR.screen, "verdict_gate": FLOOR.verdict_gate, "extra_masks": sorted(FLOOR.extra_masks),
+                  "blocked_topics": sorted(FLOOR.blocked_topics), "refusal": FLOOR.refusal,
+                  "max_reply_sentences": FLOOR.max_reply_sentences, "escalate_on": sorted(FLOOR.escalate_on)},
+        "constants": {"screen_order": SCREEN_ORDER, "gate_order": GATE_ORDER, "mask_library": sorted(MASK_LIBRARY),
+                      "floor_masks": sorted(FLOOR_MASKS), "topics": sorted(TOPICS), "refusals": sorted(REFUSALS),
+                      "escalations": sorted(ESCALATIONS), "floor_max_sentences": FLOOR_MAX_SENTENCES},
     }
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 

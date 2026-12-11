@@ -139,6 +139,38 @@ describe('explain panel', () => {
     expect(within(esc).getByText('Escalated to a person')).toBeTruthy();
     expect(within(esc).getByText('Queue: General')).toBeTruthy();
   });
+  it('names the person behind a staff move', async () => {
+    const turns = body().turns;
+    const dec = (action: string, by: string | null) => ({ at: '2026-12-01T10:00:15Z', action, outcome: 'ok', reason: null, rules: [], step: null, policy_sha256: null, by });
+    answer(body({ turns: [{ ...turns[1], decisions: [dec('staff.escalation_accept', 'demo-agent-1'), dec('escalation.raise', null)] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const [accept, raise] = (await screen.findAllByTestId('explain-decision')) as [HTMLElement, HTMLElement];
+    expect(within(accept).getByText('A person accepted the call')).toBeTruthy();
+    expect(within(accept).getByText('by demo-agent-1')).toBeTruthy();
+    expect(within(raise).queryByText(/^by /)).toBeNull();
+  });
+  it('names the actor of every kind in plain words and says the three stops in a sentence', async () => {
+    const turns = body().turns;
+    const dec = (action: string, by: string, by_kind: string, extra = {}) => ({ at: '2026-12-01T10:00:15Z', action, outcome: 'ok', reason: null, rules: [], step: null, policy_sha256: null, by, by_kind, ...extra });
+    const w = (action: string, reason: string) => ({ at: '2026-12-01T10:00:16Z', action, outcome: 'error', reason, tool: null, by: reason === 'repeat_limit' ? 'repeat_limit' : 'cost_budget', by_kind: 'code' });
+    answer(body({ turns: [{ ...turns[1], decisions: [
+      dec('staff.wrapup', 'sam', 'person'), dec('freeze_card', 'returns', 'agent', { version: 'v003' }), dec('freeze_card', 'P8', 'rule', { outcome: 'refused' }),
+      dec('reply_guard', 'topic_blocked', 'rule'), dec('otp_verify', 'identity_check', 'code'), dec('confirm_freeze', 'caller', 'caller'),
+      dec('tool.event', 'result_limit', 'code', { outcome: 'over_limit', reason: 'lookup' })],
+    worker: [w('turn.loop', 'repeat_limit'), w('turn.cost', 'cost_limit')] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    for (const t of ['by sam', 'by returns agent v003', 'by Policy P8', 'by Rule: topic blocked', 'by System: identity check', 'by The caller', 'by System: result limit', 'by System: repeat limit', 'by System: cost budget']) {
+      expect(within(dialog).getAllByText(t).length).toBeGreaterThan(0);
+    }
+    expect(within(dialog).getByText('A tool result went over its limit.')).toBeTruthy();
+    expect(within(dialog).getByText('The same tool with the same arguments kept being used, so the call went to a person.')).toBeTruthy();
+    expect(within(dialog).getByText('The call\'s cost budget was reached, so the call went to a person.')).toBeTruthy();
+  });
   it('names a guard row by what happened, a hold and a join, in plain words', async () => {
     const d = (action: string, outcome: string, reason: string) => ({ at: '2026-12-01T10:00:15Z', action, outcome, reason, rules: [], step: null, policy_sha256: null });
     const turns = body().turns;
@@ -158,6 +190,21 @@ describe('explain panel', () => {
     expect(within(hold).getByText('Flow held the call')).toBeTruthy();
     expect(within(joined).getByText('Specialist joined the call')).toBeTruthy();
     expect(within(joined).getByText('Allowed')).toBeTruthy();
+  });
+
+  it('says in plain words what a studio guardrail did to a reply, without the rule id as a reason', async () => {
+    const d = (action: string, outcome: string, reason: string) => ({ at: '2026-12-01T10:00:15Z', action, outcome, reason, rules: [], step: null, policy_sha256: null });
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], decisions: [d('reply_guard', 'refused', 'topic_blocked'), d('reply_guard', 'changed', 'reply_masked'), d('reply_guard', 'changed', 'reply_capped'), d('tool_refused', 'refused', 'input over its limit')] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    for (const text of ['A blocked topic stopped part of the reply', 'A masked value was hidden in the reply', 'The sentence cap cut the reply short']) {
+      expect(within(dialog).getByText(text)).toBeTruthy();
+    }
+    expect(within(dialog).queryByText(/topic_blocked|reply_masked/)).toBeNull();
+    expect(within(dialog).getByText(/input over its limit/i)).toBeTruthy();
   });
 
   it('shows bank tool calls, connector gates and people\'s decisions with a calm badge for done', async () => {

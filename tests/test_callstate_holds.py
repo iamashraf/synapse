@@ -75,7 +75,7 @@ def test_lock_hold_per_route_under_load(tmp_path, monkeypatch):
     with monkeypatch.context() as m:  # Store's one lock (P1), for this app only
         m.setattr(store_mod.Store, "lock_factory", staticmethod(lambda: timed_lock))
         app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"),
-                         limiter=InMemoryCallLimiter(100000, 60.0, CAP, 1800.0, 100, CALLS, 600.0))
+                         limiter=InMemoryCallLimiter(100000, 60.0, CAP, 600.0, 100, CALLS))
     timed_lock.holds.clear()  # startup is not a route
     statuses = []
 

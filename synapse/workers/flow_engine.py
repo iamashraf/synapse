@@ -15,7 +15,7 @@ from livekit.agents.llm import ChatChunk, FunctionToolCall
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN
 
 from synapse.tracing import DELEGATING_LLM_SPAN, emit_span
-from synapse.workers.base import STEP_REFUSED_TOOL
+from synapse.workers.base import STEP_REFUSED_TOOL, WAY_OUT
 
 log = logging.getLogger(__name__)
 
@@ -105,7 +105,7 @@ class PositionView:
         and `end_call` on an agent step."""
         if self.type in ("action", "confirm", "review"):
             return frozenset()
-        return frozenset(self.tools) | ({"transfer"} if self.handoffs else frozenset()) | ({"request_human", "end_call"} if self.agent else frozenset())
+        return frozenset(self.tools) | ({"transfer"} if self.handoffs else frozenset()) | (frozenset(WAY_OUT) if self.agent else frozenset())
 
 
 class FlowRefused(Exception):
@@ -124,11 +124,17 @@ class FlowEngine(Protocol):
     async def aclose(self) -> None: ...
 
 
-def make_engine(name: str | None = None, **kw) -> FlowEngine:
-    """The engine named by `name`, or by FLOW_ENGINE (default `direct`). An unknown name ends the worker at start-up."""
-    name = os.environ.get("FLOW_ENGINE", "direct") if name is None else name
+def engine_name(name: str | None = None) -> str:
+    """`name`, or FLOW_ENGINE (default `langgraph`); an unknown one ends the worker."""
+    name = os.environ.get("FLOW_ENGINE", "langgraph") if name is None else name
     if name not in ENGINES:
         raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")
+    return name
+
+
+def make_engine(name: str | None = None, **kw) -> FlowEngine:
+    """The engine named by `name`, or by FLOW_ENGINE (default `langgraph`). An unknown name ends the worker at start-up."""
+    name = engine_name(name)
     if name == "langgraph":
         from synapse.workers.flow_langgraph import LangGraphEngine
         return LangGraphEngine(**kw)

@@ -8,6 +8,7 @@ import { ExplainPanel } from '@/features/wall/ExplainPanel';
 import { TurnsPanel } from '@/features/wall/TurnsPanel';
 import { MonitorPanel } from '@/features/monitor/MonitorPanel';
 import { TakeOverPanel } from '@/features/monitor/TakeOverPanel';
+import { EndCallPanel } from '@/features/monitor/EndCallControl';
 import { FlowReadOnly } from '@/features/flows/canvas';
 import { CallPromptsLine } from '@/features/prompts/CallPromptsLine';
 
@@ -30,6 +31,7 @@ export function MonitorSlot({ callId, ended }: { readonly callId: string; readon
     <>
       {can('calls.monitor') && <MonitorPanel callId={callId} ended={ended} />}
       {can('calls.take_over') && <TakeOverPanel callId={callId} ended={ended} />}
+      {can('calls.end') && <EndCallPanel callId={callId} ended={ended} />}
       {can('calls.correct') && !ended && <CorrectionPanel callId={callId} />}
     </>
   );

@@ -1,13 +1,18 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render as renderPlain, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import blockForms from '../blockForms.fixture.json';
+import { testQueryClient } from '@/test/helpers';
 import { pickOption } from '@/test/pick';
 import { withMcpChoices } from '../components/DefinitionPanel';
 import { SchemaForm } from './SchemaForm';
 import { prune, type FormSpec } from './schema';
 
+/** The red team section reads the studio's templates, so the form needs a query client. */
+const render = (ui: ReactElement) => renderPlain(<QueryClientProvider client={testQueryClient()}>{ui}</QueryClientProvider>);
 const spec = blockForms.agent as unknown as FormSpec;
 const kind = (k: keyof typeof blockForms) => blockForms[k] as unknown as FormSpec;
 let latest: Record<string, unknown> = {};

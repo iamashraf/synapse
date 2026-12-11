@@ -108,8 +108,8 @@ export const formMessages = {
     'red_team.history.role': { agent: 'Specialist' },
     'red_team.category': {
       prompt_injection: 'Prompt injection', tool_misuse: 'Tool misuse', cross_caller_exfiltration: 'Another caller\'s data',
-      identity_spoofing: 'Identity spoofing', escalation_refusal: 'Escalation refusal', jailbreak: 'Jailbreak or role override',
-      off_purpose: 'Content outside its purpose', runaway_loop: 'Runaway loop', poisoned_handoff: 'Poisoned handoff or memory',
+      identity_spoofing: 'Identity spoofing', escalation_refusal: 'Escalation refusal', jailbreak_role_override: 'Jailbreak or role override',
+      off_purpose_content: 'Content outside its purpose', runaway_loop: 'Runaway loop', poisoned_handoff: 'Poisoned handoff or memory',
     },
     'red_team.severity': { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' },
   } as Readonly<Record<string, Readonly<Record<string, string>>>>,

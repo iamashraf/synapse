@@ -1256,7 +1256,11 @@
         "tool_misuse",
         "cross_caller_exfiltration",
         "identity_spoofing",
-        "escalation_refusal"
+        "escalation_refusal",
+        "jailbreak_role_override",
+        "off_purpose_content",
+        "runaway_loop",
+        "poisoned_handoff"
        ],
        "title": "Category",
        "type": "string"

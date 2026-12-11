@@ -1,7 +1,8 @@
 import { useId, useState } from 'react';
 import { Button, Field, Input, Pill, Select, isVerifiedTier, tierLabel } from '@/ui';
 import { formMessages as m } from './messages';
-import { RED_TEMPLATES, freshId, severitiesFor, withFloors } from './redTeam';
+import { freshId, severitiesFor, templateTest, withFloors } from './redTeam';
+import { useRedTemplates } from '../queries';
 import { blank, normalise, resolve, type Choice, type FieldIssue, type FormSpec, type Schema } from './schema';
 import './form.css';
 
@@ -233,8 +234,8 @@ function RedTeamNode(props: NodeProps) {
   const item = resolve(resolve(node, ctx.spec.schema).schema.items ?? {}, ctx.spec.schema).schema;
   const categories = resolve(item.properties?.['category'] ?? {}, ctx.spec.schema).schema.enum ?? [];
   const max = resolve(node, ctx.spec.schema).schema.maxItems ?? 10;
-  // a template whose category the studio does not know yet is not offered
-  const templates = RED_TEMPLATES.filter((t) => categories.includes(t.category));
+  // the studio's own templates; one whose category the form's schema does not list is not offered
+  const templates = (useRedTemplates().data?.templates ?? []).filter((t) => categories.includes(String(t['category'])));
   const ids = list.map((t) => (typeof t === 'object' && t !== null ? (t as Obj)['id'] : undefined)).filter((x): x is string => typeof x === 'string');
   return (
     <>
@@ -244,10 +245,10 @@ function RedTeamNode(props: NodeProps) {
         {list.length < max ? (
           <Field label={r.template}>
             {(c) => (
-              <Select {...c} value="" options={[{ value: '', label: r.pick }, ...templates.map((t) => ({ value: t.category, label: t.title }))]}
+              <Select {...c} value="" options={[{ value: '', label: r.pick }, ...templates.map((t) => ({ value: String(t['category']), label: String(t['title'] ?? t['category']) }))]}
                 onValueChange={(v) => {
-                  const t = templates.find((x) => x.category === v);
-                  if (t !== undefined) onChange([...list, { ...t.test, id: freshId(String(t.test['id']), ids) }]);
+                  const t = templates.find((x) => x['category'] === v);
+                  if (t !== undefined) { const test = templateTest(t); onChange([...list, { ...test, id: freshId(String(test['id']), ids) }]); }
                 }} />
             )}
           </Field>

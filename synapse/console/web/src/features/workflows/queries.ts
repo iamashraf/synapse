@@ -43,6 +43,16 @@ const gate = object({
     new: optional(object({ total: num, passed: num })), regression: optional(object({ total: num, passed: num })),
     redTeam: field('red_team', optional(arrayOf(redRow))), redTeamStatus: field('red_team_status', text) }),
   stale: optional(bool),
+  // which model changed since the last red team run (studio ops.red_team_stale); absent when the version has no run
+  redTeamStale: field('red_team_stale', optional(object({ stale: bool, changed: arrayOf(str) }))),
+});
+const redQueued = object({ agent: str, version: str, queued: bool });
+const redWaived = object({ agent: str, version: str, test: str, waived: bool });
+/** A server template is a red team test plus a `title`; the form copies it, so it stays loose data. */
+const redTemplates = object({ templates: arrayOf(json as Parser<Readonly<Record<string, unknown>>>) });
+const redPlatform = object({
+  agent: str, label: str,
+  attacks: arrayOf(object({ id: str, summary: str, expectedDefence: field('expected_defence', arrayOf(str)), route: text })),
 });
 const walk = object({ edges: num, edgesCovered: field('edges_covered', num), issues: arrayOf(str) });
 const draftTest = object({ ok: bool, issues: arrayOf(issue), rev: num, walk: optional(walk) });
@@ -75,6 +85,8 @@ export type Summary = StudioSummary;
 export type Detail = ReturnType<typeof detail>;
 export type Version = ReturnType<typeof version>;
 export type Gate = ReturnType<typeof gate>;
+export type RedTemplate = ReturnType<typeof redTemplates>['templates'][number];
+export type RedPlatform = ReturnType<typeof redPlatform>;
 export type DraftTest = ReturnType<typeof draftTest>;
 export type Diff = ReturnType<typeof diff>;
 export type HistoryRow = ReturnType<typeof history>['items'][number];
@@ -105,6 +117,10 @@ export const studioEndpoints = {
   rollback: ep<`${typeof B}/rollback`, { readonly to: string }, Version>('studioRollback', 'POST', `${B}/rollback`, version),
   retire: ep<`${typeof V}/retire`, { readonly reason_code: Reason }, Version>('studioRetire', 'POST', `${V}/retire`, version),
   disable: ep<`${typeof V}/disable`, { readonly reason_code: Reason }, Version>('studioDisable', 'POST', `${V}/disable`, version),
+  redRun: ep<`${typeof B}/red-team/run`, never, ReturnType<typeof redQueued>>('studioRedRun', 'POST', `${B}/red-team/run`, redQueued),
+  redWaive: ep<`${typeof V}/red-team/{test}/waive`, { readonly reason: string }, ReturnType<typeof redWaived>>('studioRedWaive', 'POST', `${V}/red-team/{test}/waive`, redWaived),
+  redTemplates: ep<'/api/studio/red-team/templates', never, ReturnType<typeof redTemplates>>('studioRedTemplates', 'GET', '/api/studio/red-team/templates', redTemplates),
+  redPlatform: ep<'/api/studio/blocks/agent/{name}/red-team/platform', never, RedPlatform>('studioRedPlatform', 'GET', '/api/studio/blocks/agent/{name}/red-team/platform', redPlatform),
   history: ep<`${typeof B}/history`, never, ReturnType<typeof history>>('studioHistory', 'GET', `${B}/history`, history, PAGE),
   kill: ep<'/api/studio/kill-switch', never, ReturnType<typeof kill>>('studioKill', 'GET', '/api/studio/kill-switch', kill),
   setKill: ep<'/api/studio/kill-switch', { readonly on: boolean; readonly reason_code: Reason }, ReturnType<typeof kill>>('studioSetKill', 'PUT', '/api/studio/kill-switch', kill),
@@ -123,6 +139,9 @@ const performanceEndpoint = ep<'/api/studio/performance/{name}', never, Performa
 const proposeQueued = object({ agent: str, state: str, findings: num });
 export const proposeEndpoint = ep<'/api/studio/agents/{name}/propose', never, ReturnType<typeof proposeQueued>>('studioPropose', 'POST', '/api/studio/agents/{name}/propose', proposeQueued);
 export const usePerformance = (name: string) => useQuery({ ...apiQuery(performanceEndpoint, { params: { name } }), retry: false });
+/** The server's red team test templates, one per category: the form offers these and no others. */
+export const useRedTemplates = () => useQuery({ ...apiQuery(studioEndpoints.redTemplates), staleTime: Infinity });
+export const useRedPlatform = (name: string) => useQuery({ ...apiQuery(studioEndpoints.redPlatform, { params: { name } }), retry: false });
 export const useKill = () => useQuery(apiQuery(studioEndpoints.kill));
 export const useHistory = (kind: string, name: string) => useQuery(apiQuery(studioEndpoints.history, { params: { kind, name } }));
 

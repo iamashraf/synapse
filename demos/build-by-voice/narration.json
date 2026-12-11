@@ -1,0 +1,175 @@
+[
+ {
+  "id": "open-idea",
+  "text": "So far we typed to the Builder chat. This time we speak to it.",
+  "caption": "Build by voice"
+ },
+ {
+  "id": "open-steps",
+  "text": "Four stops. Our voice becomes text. The assistant drafts a flow. A person reviews it. Then the same release rules apply.",
+  "caption": "Voice, text, draft, review"
+ },
+ {
+  "id": "open-rule",
+  "text": "Speaking changes how we ask. It does not change who approves.",
+  "caption": "Same approval rules"
+ },
+ {
+  "id": "chat-open",
+  "text": "This is the Builder chat. Start chat opens a conversation with the assistant.",
+  "caption": "Builder chat",
+  "actAt": 2.46
+ },
+ {
+  "id": "chat-box",
+  "text": "This box is where we would type. We will leave it empty.",
+  "caption": "We will not type"
+ },
+ {
+  "id": "voice-start",
+  "text": "Start voice input turns the microphone on.",
+  "caption": "Start voice input",
+  "actAt": 0.92
+ },
+ {
+  "id": "voice-status",
+  "text": "The status line says Listening. We do not press Send. A pause sends what we said.",
+  "caption": "A pause sends it"
+ },
+ {
+  "id": "voice-banner",
+  "text": "One difference from typing. With voice on, a valid proposal is saved as a draft by itself. A draft still changes nothing for callers, and nothing is published.",
+  "caption": "Voice can only make drafts"
+ },
+ {
+  "id": "voice-ask",
+  "text": "Now we speak our request. We say nothing else until it ends.",
+  "caption": "Our spoken request"
+ },
+ {
+  "id": "voice-hearing",
+  "text": "The status changes to Hearing you, so we know it is picking up our voice.",
+  "caption": "Hearing you"
+ },
+ {
+  "id": "voice-writing",
+  "text": "We stopped, so it says: Writing down what you said. Our speech is being turned into text.",
+  "caption": "Writing down what you said"
+ },
+ {
+  "id": "voice-sent",
+  "text": "Here is our request as text, so we can check it heard us correctly. It went to the assistant as a message from You. The box stayed empty.",
+  "caption": "Check what it heard"
+ },
+ {
+  "id": "reply-wait",
+  "text": "The assistant is working on a draft.",
+  "caption": "The assistant is drafting"
+ },
+ {
+  "id": "reply-text",
+  "text": "The assistant answers in words first. It lists the steps, and the assumptions it made where we were not specific.",
+  "caption": "Its answer, and its assumptions"
+ },
+ {
+  "id": "prop-card",
+  "text": "On the right is the proposal. The title names the flow the assistant chose from our speech.",
+  "caption": "The proposal"
+ },
+ {
+  "id": "prop-saved",
+  "text": "The label says Saved as draft. That is voice mode saving it for us. It changes nothing for callers.",
+  "caption": "Saved as draft"
+ },
+ {
+  "id": "prop-risk",
+  "text": "The other label says Low risk. A person still decides what happens next.",
+  "caption": "Low risk"
+ },
+ {
+  "id": "prop-steps",
+  "text": "The steps are listed. One agent step, one step for a person, and one that ends the call.",
+  "caption": "Three steps"
+ },
+ {
+  "id": "prop-agent",
+  "text": "The agent step has three ways out. A request for a person, the turn limit, and a timeout.",
+  "caption": "Three ways out of the agent step"
+ },
+ {
+  "id": "prop-walk",
+  "text": "The walk-through says every path is covered. Each way out leads somewhere, so no call can get stuck.",
+  "caption": "Every path covered"
+ },
+ {
+  "id": "prop-fix",
+  "text": "If it misheard us, Undo this change removes the draft change. Or we can simply speak again.",
+  "caption": "Misheard? Undo, or speak again"
+ },
+ {
+  "id": "voice-stop",
+  "text": "Stop voice input turns the microphone off.",
+  "caption": "Stop voice input",
+  "actAt": 0.96
+ },
+ {
+  "id": "rel-open",
+  "text": "Review draft shows the whole draft. A person reads it before it goes anywhere.",
+  "caption": "A person reviews the draft",
+  "actAt": 0.6
+ },
+ {
+  "id": "rel-submit",
+  "text": "Submit as a candidate makes version 1. A version can never be edited.",
+  "caption": "Version 1, locked",
+  "actAt": 1.1
+ },
+ {
+  "id": "rel-gate",
+  "text": "In Workflows we run the gate. For a flow, these are rule checks. No AI model is involved.",
+  "caption": "The gate: rule checks",
+  "actAt": 1.46
+ },
+ {
+  "id": "rel-checks",
+  "text": "The same three checks as in the flow video: valid against the current studio set, every connection walked, every locked version current.",
+  "caption": "The same three checks"
+ },
+ {
+  "id": "rel-pass",
+  "text": "The gate passed.",
+  "caption": "Gate passed"
+ },
+ {
+  "id": "rel-test",
+  "text": "Promote to test.",
+  "caption": "Test",
+  "actAt": 0.82
+ },
+ {
+  "id": "rel-live",
+  "text": "Promote to live. It asks for the password again. A spoken request does not skip that.",
+  "caption": "Live still needs the password",
+  "actAt": 0.76
+ },
+ {
+  "id": "rel-done",
+  "text": "Version 1 is live. We spoke it, and it went through the same release path.",
+  "caption": "Live"
+ },
+ {
+  "id": "rel-history",
+  "text": "History lists each step: published, gate run, promoted to test, promoted to live.",
+  "caption": "The record"
+ },
+ {
+  "id": "end-line",
+  "text": "Putting it on a phone number works the same as in the flow video.",
+  "caption": "A phone number works as before"
+ },
+ {
+  "id": "end-close",
+  "text": "Voice made the request, and only a draft. Review, gate, test and live stayed exactly the same.",
+  "caption": "Voice changes the input only"
+ }
+]

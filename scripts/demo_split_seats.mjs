@@ -1,12 +1,12 @@
 // Splits screen recordings that hold several seats (each begins with the 0.6 s black sync marker) and runs the narrated mux.
-// Usage: node scripts/demo_split_seats.mjs <case dir> [videos=admin,staff] [seat with its own video=customer]
+// Usage: node scripts/demo_split_seats.mjs <case dir> [videos=admin,staff] [seat with its own video=customer] [seat cut from <videos> that also has call-audio.webm]
 // Reads <dir>/cues.json (markers), <dir>/<videos>.webm in marker order, <dir>/<other>.webm with <dir>/call-audio.webm; writes <dir>/<id>-demo.mp4.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { FRAME_BAR } from '../e2e/demo/frame.mjs'; // the marker is black only below the browser frame bar
 
-const [dir, videos = 'admin,staff', other = 'customer'] = process.argv.slice(2);
+const [dir, videos = 'admin,staff', other = 'customer', callSeat = ''] = process.argv.slice(2);
 const run = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28 });
 const log = JSON.parse(readFileSync(`${dir}/cues.json`, 'utf8'));
 const seats = Object.entries(log.markers).sort((a, b) => a[1] - b[1]).map(([s]) => s);
@@ -27,6 +27,6 @@ for (const s of seats) {
   const cut = run('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(Math.max(0, m.at - 0.05)), ...(next ? ['-t', String(next.at - m.at + 0.05)] : []), '-i', `${dir}/${m.video}.webm`,
     '-c:v', 'libvpx', '-b:v', '3M', '-deadline', 'realtime', '-cpu-used', '4', '-an', part]);
   if (cut.status !== 0) throw new Error(cut.stderr);
-  args.push('--seat', `${s}=${part}`);
+  args.push('--seat', `${s}=${part}${s === callSeat ? `,${dir}/call-audio.webm` : ''}`);
 }
 process.exit(spawnSync('node', args, { stdio: 'inherit' }).status ?? 1);

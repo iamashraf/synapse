@@ -11187,6 +11187,86 @@
         "summary": "Studio Get Blocks Agent Name Impact"
       }
     },
+    "/api/studio/blocks/agent/{name}/red-team/platform": {
+      "get": {
+        "operationId": "studio_get_blocks_agent_name_red_team_platform_api_studio_blocks_agent__name__red_team_platform_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Agent Name Red Team Platform"
+      }
+    },
+    "/api/studio/blocks/agent/{name}/red-team/run": {
+      "post": {
+        "operationId": "studio_post_blocks_agent_name_red_team_run_api_studio_blocks_agent__name__red_team_run_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Agent Name Red Team Run"
+      }
+    },
+    "/api/studio/blocks/agent/{name}/versions/{v}/red-team/compare": {
+      "get": {
+        "operationId": "studio_get_blocks_agent_name_versions_v_red_team_compare_api_studio_blocks_agent__name__versions__v__red_team_compare_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Agent Name Versions V Red Team Compare"
+      }
+    },
+    "/api/studio/blocks/agent/{name}/versions/{v}/red-team/history": {
+      "get": {
+        "operationId": "studio_get_blocks_agent_name_versions_v_red_team_history_api_studio_blocks_agent__name__versions__v__red_team_history_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Agent Name Versions V Red Team History"
+      }
+    },
+    "/api/studio/blocks/agent/{name}/versions/{v}/red-team/{test}/waive": {
+      "post": {
+        "operationId": "studio_post_blocks_agent_name_versions_v_red_team_test_waive_api_studio_blocks_agent__name__versions__v__red_team__test__waive_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Agent Name Versions V Red Team Test Waive"
+      }
+    },
     "/api/studio/blocks/{kind}/{name}": {
       "get": {
         "operationId": "studio_get_blocks_kind_name_api_studio_blocks__kind___name__get",
@@ -12006,6 +12086,22 @@
           }
         },
         "summary": "Performance"
+      }
+    },
+    "/api/studio/red-team/templates": {
+      "get": {
+        "operationId": "studio_get_red_team_templates_api_studio_red_team_templates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Red Team Templates"
       }
     },
     "/api/studio/stepup": {

@@ -82,17 +82,27 @@ def _convert_tool_choice(tc: dict) -> str | dict:
     raise ValueError(f"unsupported tool_choice {kind}")
 
 
-def forced_tool(kw: dict, entry: Resolved) -> str | None:
-    """The tool name when this request forces one and the entry sends it as a JSON-schema reply (forced_tool_via
-    response_format); None otherwise. tool_choice "any" counts only with exactly one tool: more cannot be emulated."""
+def forced_tool(kw: dict, entry: Resolved) -> tuple[str, ...]:
+    """The tool names a forced request may answer with when the entry sends it as a JSON-schema reply (forced_tool_via
+    response_format): the named tool, or every tool for tool_choice "any". Empty otherwise."""
     tc, tools = kw.get("tool_choice"), kw.get("tools") or []
     if entry.forced_tool_via != "response_format" or not tc or not tools or tc["type"] not in ("tool", "any"):
-        return None
-    if tc["type"] == "any":
-        if len(tools) != 1:
-            raise ValueError("tool_choice any with several tools cannot be sent as a JSON-schema reply")
-        return tools[0]["name"]
-    return tc["name"]
+        return ()
+    return tuple(t["name"] for t in tools) if tc["type"] == "any" else (tc["name"],)
+
+
+def _forced_schema(forced: tuple[str, ...], tools: list[dict]) -> dict:
+    """One tool: its own input schema. Several ("any"): a tagged union {"tool": name, "input": that tool's arguments},
+    so the server constrains both the choice and the arguments that go with it."""
+    by_name = {t["name"]: t["input_schema"] for t in tools}
+    missing = [n for n in forced if n not in by_name]
+    if missing:
+        raise ValueError(f"tool_choice names {missing[0]}, which is not in tools")
+    if len(forced) == 1:
+        return by_name[forced[0]]
+    return {"type": "object", "anyOf": [
+        {"type": "object", "properties": {"tool": {"const": n}, "input": by_name[n]}, "required": ["tool", "input"],
+         "additionalProperties": False} for n in forced]}
 
 
 def to_openai_request(kw: dict, entry: Resolved) -> dict:
@@ -110,11 +120,9 @@ def to_openai_request(kw: dict, entry: Resolved) -> dict:
     tools = kw.pop("tools", None)
     tc = kw.pop("tool_choice", None)
     if forced:
-        # no tools on the wire: the server constrains the reply to the tool's schema, from_openai_reply makes it a tool_use
-        tool = next((t for t in tools if t["name"] == forced), None)
-        if tool is None:
-            raise ValueError(f"tool_choice names {forced}, which is not in tools")
-        req["response_format"] = {"type": "json_schema", "json_schema": {"name": forced, "schema": tool["input_schema"]}}
+        # no tools on the wire: the server constrains the reply to the schema, from_openai_reply makes it a tool_use
+        name = forced[0] if len(forced) == 1 else "tool_call"
+        req["response_format"] = {"type": "json_schema", "json_schema": {"name": name, "schema": _forced_schema(forced, tools)}}
     elif tools:
         req["tools"] = [{"type": "function", "function": {
             "name": t["name"], **({"description": t["description"]} if "description" in t else {}),
@@ -144,17 +152,22 @@ def _tool_block(tc) -> Block | None:
     return Block("tool_use", id=tc.id, name=fn.name, input=args)
 
 
-def _forced_block(text: str | None, name: str) -> Block:
-    """A JSON-schema reply as the tool_use the caller asked for. Input None when it is not a JSON object: the caller's
-    schema check (observer, judge) refuses it, so a bad reply is never taken as an answer."""
+def _forced_block(text: str | None, forced: tuple[str, ...]) -> Block:
+    """A JSON-schema reply as the tool_use the caller asked for. Input None when it is not a JSON object, or (several
+    tools) not {"tool": one of them, "input": an object}: the caller's check refuses it, so a bad reply is never taken
+    as an answer."""
     try:
         args = json.loads(text or "")
     except ValueError:
         args = None
+    name = forced[0]
+    if len(forced) > 1:
+        tool = args.get("tool") if isinstance(args, dict) else None
+        name, args = (tool, args.get("input")) if tool in forced else (None, None)
     return Block("tool_use", id=f"forced_{name}", name=name, input=args if isinstance(args, dict) else None)
 
 
-def from_openai_reply(resp, forced: str | None = None) -> Message:
+def from_openai_reply(resp, forced: tuple[str, ...] = ()) -> Message:
     choice = resp.choices[0] if resp.choices else None
     blocks: list[Block] = []
     if choice is not None:

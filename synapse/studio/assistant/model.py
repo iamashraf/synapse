@@ -1,4 +1,5 @@
-"""The assistant's model: its own key from a file, and a spend cap. STUDIO_ANTHROPIC_KEY_FILE names a mode-600 file; unset,
+"""The assistant's model: the role `builder`, and a spend cap. A non-Claude entry (the local profile) is used as configured,
+like any other role's. A Claude entry uses the assistant's own key from a file: STUDIO_ANTHROPIC_KEY_FILE names a mode-600 file; unset,
 unreadable or empty means no key, and every model call is refused (the service still starts). The key is read once, held only
 in the SDK, and no log line ever carries it or the file's content. STUDIO_SPEND_CAP_USD (default 20) stops model calls once the
 usage ledger's cost reaches it.
@@ -98,8 +99,8 @@ def _sdk_login(_path=None):
     return factory._build(r, is_async=False)
 
 
-def build_model(env=os.environ, *, make=_sdk, ledger: UsageLedger | None = None, kept=None):
-    cap = spend_cap(env)
+def _claude_sdk(env, make):
+    """The builder's Claude entry on the studio's own credential: (sdk, kind), or None when none is configured."""
     login = env.get(LOGIN_FLAG) == "1"
     path = env.get(KEY_ENV)
     if login:
@@ -108,12 +109,35 @@ def build_model(env=os.environ, *, make=_sdk, ledger: UsageLedger | None = None,
         kind = "anthropic-key"
     if not path:
         log.warning("no key configured (%s unset): model calls are refused", KEY_ENV)
-        return NoKey()
+        return None
+    return make(path), kind
+
+
+def build_model(env=os.environ, *, make=_sdk, ledger: UsageLedger | None = None, kept=None, registry=None):
+    """The role `builder` as configured. A Claude entry runs on the studio's own key (or the opt-in login) and only on
+    ASSISTANT_MODELS; any other entry (a local model) is built like every other role's, once the role's start-up check
+    passes (it needs a forced tool, so an openai-compatible entry must have passed its probe)."""
+    from synapse.providers import factory
+    from synapse.providers.config import load_config
+    from synapse.providers.registry import Providers, RoleUnavailable
+    cap = spend_cap(env)
     try:
-        sdk = make(path)
-    except Exception as e:  # noqa: BLE001  a bad file or config: refuse model calls, say which kind of failure, never the text
-        log.warning("key not usable (%s): model calls are refused", type(e).__name__)
+        reg = registry or Providers(load_config())
+        r = reg.resolve("builder")
+        if r.kind.startswith("anthropic"):
+            got = _claude_sdk(env, make)
+        else:
+            reg.startup_check(["builder"]).raise_for("builder")
+            got = factory.make_sdk("builder", registry=reg), r.kind
+    except RoleUnavailable as e:  # config text only (entry names, what the role lacks), as the observer logs it
+        log.warning("builder entry refused (%s): model calls are refused", "; ".join(e.reasons))
         return NoKey()
+    except Exception as e:  # noqa: BLE001  a bad file or config: refuse model calls, say which kind of failure, never the text
+        log.warning("model not usable (%s): model calls are refused", type(e).__name__)
+        return NoKey()
+    if got is None:
+        return NoKey()
+    sdk, kind = got
     m = ClaudeForced(SpendCapped(sdk, ledger if ledger is not None else UsageLedger(), cap, kept))
     m.credential_kind = kind  # a word, never a path or a value
     return m

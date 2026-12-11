@@ -45,6 +45,9 @@ def test_overlay_takes_every_model_service_off_egress_and_mounts_the_local_file(
         assert ".config/anthropic:" not in str(o[name]["volumes"]), name
     assert {"type": "tmpfs", "target": LOGIN} in o["agent"]["volumes"]
     assert o["agent"]["environment"]["STT_URL"] == "http://model-relay:8711/v1"
+    for name in ("observer", "studio-assistant"):  # both force a tool: their entry's probe record must be readable
+        assert "../results/providers:/app/results/providers:ro" in o[name]["volumes"], name
+        assert "model-relay" in o[name]["depends_on"], name
 
 
 def test_the_relay_forwards_only_ollama_chat_and_models_and_whisper():

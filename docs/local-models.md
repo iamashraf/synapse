@@ -99,7 +99,7 @@ Known gaps:
 
 ## What degrades
 
-- The studio assistant still requires an Anthropic entry (spec B3). Under `local` it answers every ask with its outage line.
+- The studio assistant runs on the builder role's entry (`ollama-t3`), 13 GB and slow. It refuses every ask with its outage line until that entry is probed.
 - Voice prompts are gated for Haiku only. The voice agents refuse to start until each prompt is regated on `ollama-t2`. `SYNAPSE_UNGATED_AGENTS` is not passed into the agent container today.
 - Cold loads take seconds. `qwen3:1.7b` took about 3 s for its first summary, close to the 3.5 s summary timeout. Warm the models before calls.
 - Each observer resolves its own `observer.<name>` binding (`guardrail`, `sentiment`, `quality`, `reviewer`), falling back to `roles.observer` (`ollama-t2`).

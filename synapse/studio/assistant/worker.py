@@ -30,6 +30,12 @@ NO_DRAFT_MESSAGE = "I could not draft this yet. Tell me what you want changed, o
 NO_KEY_MESSAGE = "The assistant is not set up: ask an admin to configure the assistant key. Nothing was changed."
 
 
+def model_allowed(kind: str | None, model: str | None) -> bool:
+    """A Claude model must be one the assistant was built for (ALLOWED_MODELS); an SDK that names no kind counts as Claude.
+    Any other kind is the builder role's own entry, admitted by the role's start-up check (forced_tool, probe) in model.py."""
+    return model in ALLOWED_MODELS or (kind is not None and not kind.startswith("anthropic"))
+
+
 class NoKeyError(ModelUnavailable):
     """No usable key: a model outage that is the operator's to fix, so the turn says so (code no_key)."""
 HISTORY_MESSAGES = 20
@@ -262,8 +268,8 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
 class AssistantWorker:
     def __init__(self, queue: JobQueue, port: Port, model: ForcedModel, *, prompt: str, limits: AssistantLimits,
                  clock: Callable[[], float]):
-        if model.model not in ALLOWED_MODELS:
-            raise ValueError("the assistant runs on Sonnet 5.5 or Haiku 5.5 only")
+        if not model_allowed(getattr(model, "kind", None), model.model):
+            raise ValueError("the assistant runs on Sonnet 5.5, Haiku 5.5 or the builder role's own non-Claude entry")
         self.queue, self.port, self.model, self.prompt, self.limits, self.clock = queue, port, model, prompt, limits, clock
 
     def run_once(self) -> bool:
@@ -280,7 +286,7 @@ class AssistantWorker:
 
 
 class ClaudeForced:
-    """The forced-tool call over ClaudeClient (the role `builder`). Tool names go out with `_` for `.`."""
+    """The forced-tool call over ClaudeClient (the role `builder`, any provider kind). Tool names go out with `_` for `.`."""
 
     def __init__(self, sdk: Any = None):
         from synapse.providers.factory import make_sdk  # lazy: building the SDK reads the provider config
@@ -291,13 +297,17 @@ class ClaudeForced:
         resolved = getattr(self._sdk, "resolved", None)
         return resolved.model if resolved else None
 
+    @property
+    def kind(self) -> str | None:
+        return getattr(getattr(self._sdk, "resolved", None), "kind", None)
+
     def call(self, system, messages, tools_, *, budget_tokens):
-        if self.model not in ALLOWED_MODELS:
+        if not model_allowed(self.kind, self.model):
             raise ValueError("model not allowed")
         client = ClaudeClient(budget_tokens, self._sdk, role="builder")
         r = client.create("assistant", max_tokens=MAX_TOKENS, system=system, tools=tools_, tool_choice={"type": "any"},
                           messages=messages)
         block = next((b for b in r.content if b.type == "tool_use"), None)
-        if block is None:
+        if block is None or not isinstance(block.input, dict):  # an emulated forced reply that was not valid JSON has input None
             raise ModelRejected("no tool call")
         return ModelReply(tools.from_wire(block.name), dict(block.input), client.used)

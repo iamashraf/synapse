@@ -71,7 +71,7 @@ provider = "ollama-t3"
 timeout_s = 120.0
 retries = 1
 
-[roles.builder]  # bound for status only: the studio assistant still refuses non-Anthropic entries (spec B3)
+[roles.builder]  # the studio assistant; its forced tool goes as a JSON-schema union of its tools
 provider = "ollama-t3"
 
 [roles.optimiser]

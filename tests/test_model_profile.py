@@ -18,10 +18,12 @@ from synapse.control.spend import DaySpend
 from synapse.evals.judge import JudgeError, Verdict, ask_judge
 from synapse.evals.client import ClaudeClient
 from synapse.evals.regate import build_client
-from synapse.providers import factory
-from synapse.providers.adapters import OpenAICompatSDK, to_openai_request
-from synapse.providers.capabilities import config_hash
+from synapse.providers import factory, probe
+from synapse.providers import roles as agent_roles
+from synapse.providers.adapters import OpenAICompatSDK
+from synapse.providers.capabilities import ProbeRecord, config_hash, probe_path
 from synapse.providers.config import ConfigError, ProvidersConfig, load_config
+from synapse.providers.gating import UNGATED_ENV
 from synapse.providers.registry import Providers
 from synapse.providers.roles import ROLES
 from synapse.usage import UsageLedger
@@ -91,7 +93,8 @@ def test_local_refuses_a_client_rebuilt_as_anthropic():
         reg.require_clean_anthropic_env(r)
 
 
-def test_the_studio_assistant_refuses_model_calls_under_local(monkeypatch):
+def test_the_studio_assistant_claude_builders_still_refuse_under_local(monkeypatch):
+    """The Claude path (the assistant's own key or the login) stays refused under local; build_model never takes it there."""
     from synapse.studio.assistant import model as M
     monkeypatch.setenv("SYNAPSE_MODEL_PROFILE", "local")
     monkeypatch.delenv("SYNAPSE_PROVIDERS_FILE", raising=False)
@@ -100,23 +103,70 @@ def test_the_studio_assistant_refuses_model_calls_under_local(monkeypatch):
             make("/k")
 
 
-def test_no_cloud_calls_under_profile_local_at_the_registry(monkeypatch):
-    """Every role and every entry of the shipped local file resolves to a local openai-compatible client; building each
-    role's SDK never constructs an Anthropic client."""
-    cfg = load_config(env={"SYNAPSE_MODEL_PROFILE": "local"})
-    reg = Providers(cfg, env={})
-
+def _no_anthropic_client(monkeypatch):
     def boom(*a, **k):
         raise AssertionError("an Anthropic client was built under the local profile")
     monkeypatch.setattr(anthropic, "Anthropic", boom)
     monkeypatch.setattr(anthropic, "AsyncAnthropic", boom)
-    for role in reg.all_roles():
+
+
+def _probed(cfg: ProvidersConfig, root: Path, env: dict | None = None) -> Providers:
+    """A passing probe record for every entry as configured, as `python -m synapse.providers probe` writes it (no server)."""
+    checks = dict.fromkeys(("server_identity", "streaming", "tools", "forced_tool", "usage", "context_window"), True)
+    for name, e in cfg.providers.items():
+        probe._write(probe_path(name, root), ProbeRecord(name, e.model, config_hash(e), "2026-12-11T00:00:00+00:00", checks, passed=True))
+    return Providers(cfg, env={} if env is None else env, root=root)
+
+
+def test_the_studio_assistant_runs_on_the_builder_entry_under_local(tmp_path, monkeypatch, caplog):
+    """No key file and no login: the builder role's own local entry, built as any role's. Unprobed, the role is refused."""
+    from synapse.studio.assistant import model as M
+    from synapse.studio.assistant.worker import AssistantWorker
+    _no_anthropic_client(monkeypatch)
+    cfg = load_config(env={"SYNAPSE_MODEL_PROFILE": "local"})
+    assert isinstance(M.build_model({}, registry=Providers(cfg, env={}, root=tmp_path)), M.NoKey)
+    assert "has not been probed" in caplog.text
+    m = M.build_model({M.LOGIN_FLAG: "1"}, registry=_probed(cfg, tmp_path))  # the login flag does not override the entry
+    assert isinstance(m, M.ClaudeForced) and m.credential_kind == "openai-compatible"
+    assert (m.model, m._sdk.resolved.entry_name) == ("gpt-oss:20b", "ollama-t3")
+    AssistantWorker(None, None, m, prompt="p", limits=None, clock=lambda: 0.0)  # the worker accepts it
+
+
+def test_an_assistant_turn_reaches_a_local_server_with_all_its_tools(tmp_path):
+    from synapse.studio.assistant import model as M, tools
+    schemas = tools.wire_schemas()
+    with FakeOpenAI([Text('{"tool": "say", "input": {"text": "Done."}}')]) as srv:
+        cfg = ProvidersConfig.model_validate(local_cfg(t1={**COMPAT, "base_url": srv.base_url, "forced_tool_via": "response_format"}))
+        # a real turn starts with the prefetched catalogue.read call and its result (worker.run_turn)
+        history = [*HELLO, {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "catalogue_read", "input": {}}]},
+                   {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "{}"}]}]
+        reply = M.build_model({}, registry=_probed(cfg, tmp_path)).call("s", history, schemas, budget_tokens=1_000_000)
+    assert (reply.tool, reply.args) == ("say", {"text": "Done."})
+    sent = srv.requests[0]["messages"]
+    assert sent[2]["tool_calls"][0]["function"]["name"] == "catalogue_read" and sent[3]["role"] == "tool"
+    union = srv.requests[0]["response_format"]["json_schema"]["schema"]["anyOf"]
+    assert [b["properties"]["tool"]["const"] for b in union] == [s["name"] for s in schemas]
+
+
+def test_no_cloud_calls_under_profile_local_at_the_registry(tmp_path, monkeypatch):
+    """Every role (and a voice.<agent> and observer.<name>) of the shipped local file resolves to a local openai-compatible
+    entry, passes the start-up check `python -m synapse.providers check` runs, and builds its SDK, client and LiveKit LLM
+    with no Anthropic client, no login and no key. The voice prompts are gated for Haiku only: that gate is about prompt
+    quality, not the provider binding, so it is waived here by its own override."""
+    _no_anthropic_client(monkeypatch)
+    agents = sorted(agent_roles.names())
+    reg = _probed(load_config(env={"SYNAPSE_MODEL_PROFILE": "local"}), tmp_path, env={UNGATED_ENV: ",".join(agents)})
+    every = [*reg.all_roles(), "voice.front_door", "observer.guardrail"]
+    assert reg.startup_check(every, agents=agents).failed() == {}
+    for role in every:
         r = reg.resolve(role)
         for name in (r.entry_name, *r.fallback, *([r.escalate] if r.escalate else [])):
             x = reg.resolve(role, entry=name)
             assert x.kind == "openai-compatible" and not x.data_leaves_machine, (role, name)
         sdk = factory.make_sdk(role, registry=reg)
         assert isinstance(sdk._inner, OpenAICompatSDK), role
+        assert factory.make_client(role, budget_tokens=1000, registry=reg).resolved.kind == "openai-compatible", role
+    assert type(factory.make_livekit_llm("voice", agent="front_door", registry=reg)).__module__.startswith("livekit.plugins.openai")
     assert all(row["data_leaves_machine"] is False and row["profile"] == "local" for row in reg.public_status())
     assert set(ROLES) <= set(reg.all_roles())
 
@@ -219,16 +269,34 @@ def test_a_reply_that_is_not_json_is_a_judge_error_never_an_answer():
             ask_judge(client, "c1", "Verdict", Verdict, "grade this")
 
 
-def test_entry_without_options_sends_none_and_any_with_several_tools_is_refused():
+def test_entry_without_options_sends_none():
     with FakeOpenAI() as srv:
         sdk = _compat_sdk(srv)
         sdk.create(max_tokens=10, messages=HELLO, tools=[VERDICT], tool_choice={"type": "tool", "name": "Verdict"})
     assert "reasoning_effort" not in srv.requests[0] and srv.requests[0]["tool_choice"]["function"]["name"] == "Verdict"
-    r = replace(Providers(ProvidersConfig.model_validate(local_cfg(t1={**COMPAT, "forced_tool_via": "response_format"})),
-                          env={}).resolve("eval.judge"))
-    other = {**VERDICT, "name": "Other"}
-    with pytest.raises(ValueError, match="several tools"):
-        to_openai_request({"messages": HELLO, "tools": [VERDICT, other], "tool_choice": {"type": "any"}}, r)
+
+
+OTHER = {"name": "Other", "description": "Other.", "input_schema": {"type": "object", "properties": {"n": {"type": "integer"}}}}
+
+
+@pytest.mark.parametrize("reply,want", [
+    ('{"tool": "Other", "input": {"n": 2}}', ("Other", {"n": 2})),
+    ('{"tool": "Invented", "input": {"n": 2}}', (None, None)),  # a name outside the tools is never taken
+    ('{"tool": "Other", "input": [2]}', ("Other", None)),
+    ('{"n": 2}', (None, None)),
+    ("not json", (None, None)),
+])
+def test_any_with_several_tools_goes_as_a_tagged_union_and_comes_back_as_that_tool(reply, want):
+    """The studio assistant forces one of several tools (tool_choice any): each branch pairs a tool name with its arguments."""
+    with FakeOpenAI([Text(reply)]) as srv:
+        r = _compat_sdk(srv, forced_tool_via="response_format").create(
+            max_tokens=10, messages=HELLO, tools=[VERDICT, OTHER], tool_choice={"type": "any"})
+    fmt = srv.requests[0]["response_format"]["json_schema"]
+    assert "tools" not in srv.requests[0] and fmt["name"] == "tool_call"
+    assert [b["properties"]["tool"]["const"] for b in fmt["schema"]["anyOf"]] == ["Verdict", "Other"]
+    assert fmt["schema"]["anyOf"][1]["properties"]["input"] == OTHER["input_schema"]
+    [b] = r.content
+    assert (b.type, b.name, b.input) == ("tool_use", *want)
 
 
 def test_auto_mode_sends_the_one_tool_with_choice_auto():

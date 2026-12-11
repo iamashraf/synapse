@@ -197,3 +197,37 @@ def test_the_rolling_summary_reads_a_relabelled_history():
     relabel_calls(ctx)
     lines = RollingSummary(SimpleNamespace(history=ctx), None)._spoken()
     assert lines and "4821" not in " ".join(lines)
+
+
+def test_the_memory_save_holds_the_label_for_a_read_back():
+    import asyncio
+    from types import SimpleNamespace
+    from synapse.workers.common import save_call_memory
+    m, ctx, _ = turn("ORD-4821")
+    readback(ctx)
+    ctx.items.append(user("thanks"))
+    saved = {}
+
+    class Mem:
+        call_id = "c1"
+
+        async def save(self, kind, text):
+            saved[kind] = text
+    sess = SimpleNamespace(history=ctx, userdata=None)
+    try:
+        asyncio.run(save_call_memory(sess, Mem()))
+    except Exception:
+        pass
+    assert "transcript" in saved and "4821" not in saved["transcript"]
+
+
+def test_the_knowledge_question_is_the_stored_label_not_the_value():
+    m, ctx, _ = turn("ORD-4821")
+    assert "4821" not in (m.text_content or "")
+
+
+def test_a_lost_extra_falls_back_to_the_label_for_the_model():
+    m, ctx, _ = turn("ORD-4821")
+    m.extra.clear()  # the extras did not survive the copy
+    sent = slot_request_ctx(ctx, OWN)
+    assert "4821" not in said(sent)

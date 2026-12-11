@@ -1,7 +1,7 @@
 """A call's transcript lines: masked before they are stored, masked again when they are read. Pure: no I/O."""
 from collections.abc import Sequence
 
-from synapse.guard import mask_display, mask_output, redact_keypad, redact_secrets
+from synapse.guard import mask_display, mask_keeping, mask_output, redact_keypad, redact_secrets
 from synapse.knowledge.escalation import is_iso_date
 from synapse.studio import catalogue
 
@@ -124,8 +124,12 @@ def grants_of(call: dict) -> dict:
 def tool_results(line: dict, secrets: Sequence[str] = ()) -> list[dict]:
     """[{name, result}] of the line's tool runs that kept a result: the worker already withheld every non-public one
     (workers/common.py shown_result), so a result here is a public tool's or the literal "withheld". Masked like the text."""
-    return [{"name": t["name"], "result": mask(t["result"], secrets)} for t in (line.get("timings") or {}).get("tools") or []
-            if isinstance(t.get("result"), str)]
+    out = []
+    for t in (line.get("timings") or {}).get("tools") or []:
+        if isinstance(t.get("result"), str):
+            keep = [v for v in t.get("public") or [] if not any(s and s in v for s in secrets)]  # a token is never a public value
+            out.append({"name": t["name"], "result": mask_keeping(t["result"], keep, lambda x: mask(x, secrets)), **({"public": keep} if keep else {})})
+    return out
 
 
 TIMING_KEYS = ("stt_s", "llm_ttft_s", "tts_ttfb_s")

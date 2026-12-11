@@ -34,7 +34,7 @@ from .authz import authorize
 from .calls_api import CallsConfig, Id, MemoryCounts, Name, PathItem, Source, Stamp, TurnTiming, Watcher
 from .cost_api import CostReport
 from .errors import ApiError
-from .masking import Masked, safe
+from .masking import KeptMasked, Masked, PublicValue, safe
 from .store import tx
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
 
@@ -180,7 +180,8 @@ class PostCallReview(BaseModel):
 
 class ToolResult(BaseModel):
     name: Name
-    result: Masked  # a public tool's result, or "withheld" (the worker decides: workers/common.py shown_result)
+    public: list[PublicValue] = Field(default_factory=list, max_length=8, exclude=True)  # the worker's declared-public values: `result` keeps them; not served on
+    result: KeptMasked  # a public tool's result, or "withheld" (the worker decides: workers/common.py shown_result)
 
 
 class QualityCheck(BaseModel):

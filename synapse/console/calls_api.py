@@ -34,7 +34,7 @@ from .errors import ApiError
 from .store import tx
 from .throttle import RateLimit
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
-from .masking import Masked, safe
+from .masking import KeptMasked, Masked, PublicValue, safe
 from synapse.ids import HEX32 as CALL_ID
 
 log = logging.getLogger("synapse.console")
@@ -192,7 +192,8 @@ class ToolRun(BaseModel):
     s: Seconds
     attempts: int | None = Field(None, ge=0, le=20)
     args: dict[ArgName, bool | ArgValue] | None = Field(None, max_length=8)  # names, flags and the call's handles; else "withheld"
-    result: Masked | None = None  # a public tool's result, masked again; "withheld" for every other tool
+    public: list[PublicValue] | None = Field(None, max_length=8, exclude=True)  # the worker's declared-public values: `result` keeps them; not served on
+    result: KeptMasked | None = None  # a public tool's result, masked again; "withheld" for every other tool
     outcome: Name = None
     from_s: Seconds | None = None
 

@@ -17,7 +17,7 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import cue_state, mask_display, quote_untrusted, screen
+from synapse.guard import PUBLIC_VALUE, cue_state, mask_display, quote_untrusted, screen
 from synapse.guard.levels import screen_at
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
@@ -186,13 +186,14 @@ class TurnEvidence:
             self.more += 1
 
     def tool(self, name: str, seconds: float, attempts: int | None = None, args: dict | None = None, result=None,
-             outcome: str | None = None, started: float | None = None, shown: str | None = None) -> None:
+             outcome: str | None = None, started: float | None = None, shown: str | None = None, public: list[str] | None = None) -> None:
         """One tool run. Its arguments and result pass the customer-data hiding here (shown_args, shown_result)."""
         self._add(self.tools.setdefault(name, []), seconds)
         if len(self.tool_runs) < self.MAX:
             self.tool_runs.append({"_at": time.monotonic() - float(seconds) if started is None else started, "name": name, "s": round(float(seconds), 3), **({"attempts": attempts} if attempts is not None else {}),
                                    **({"args": shown_args(args)} if args else {}),
                                    **({"result": shown if shown is not None else shown_result(name, result)} if result is not None else {}),
+                                   **({"public": public} if public and shown is not None else {}),  # declared-public values of `shown` (mcp_tools.public_values)
                                    **({"outcome": outcome} if outcome else {})})
 
     def _offsets(self) -> list[dict]:
@@ -274,6 +275,8 @@ def _tool_run(r) -> bool:
             _ARG_KEY.fullmatch(k) and (type(v) is bool or v == WITHHELD or isinstance(v, str) and HANDLE.fullmatch(v)) for k, v in r["args"].items())) \
         and ("from_s" not in r or _seconds(r["from_s"])) \
         and ("result" not in r or isinstance(r["result"], str) and len(r["result"]) <= RESULT_MAX) \
+        and ("public" not in r or isinstance(r["public"], list) and len(r["public"]) <= 8 and all(
+            isinstance(v, str) and re.fullmatch(PUBLIC_VALUE, v) for v in r["public"])) \
         and ("outcome" not in r or isinstance(r["outcome"], str) and bool(_CODE.fullmatch(r["outcome"])))
 
 

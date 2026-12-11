@@ -428,6 +428,22 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
                                      durations=durations and not strict))
 
 
+PUBLIC_VALUE = r"[A-Za-z0-9 .+/_@-]{1,40}"  # what a declared-public result value may look like: no quote, bracket or comma, so it cannot reshape the text around it
+
+
+def mask_keeping(text: str, keep, mask=mask_display) -> str:
+    """`mask`, except a value in `keep` (the worker's list of declared-public field values, shaped PUBLIC_VALUE) that stands
+    whole as a JSON value (between quotes, a colon, comma or bracket) passes. Any other digits, and any value not in `keep`, are masked."""
+    keep = sorted({k for k in keep if isinstance(k, str) and re.fullmatch(PUBLIC_VALUE, k)}, key=len, reverse=True)
+    if not keep:
+        return mask(text)
+    out, at = [], 0
+    for m in re.finditer(r'(?<=["\[:,])(?:%s)(?=["},\]])' % "|".join(map(re.escape, keep)), text):
+        out += [mask(text[at:m.start()]), m.group()]
+        at = m.end()
+    return "".join(out) + mask(text[at:])
+
+
 # a word at the end that may still become part of a number or a date ("the fourteenth of", "March", "two hundred and")
 _HELD_WORD = re.compile(rf"(?i)\w*\d\w*|{_ONES}|{_TEENS}|{_TENS}|hundred|thousand|double|triple|{_ORD}|{_DMONTH}|of|the|and")
 _HELD_NUMBER = re.compile(rf"(?i)\w*\d\w*|{_ONES}|{_TEENS}|{_TENS}|hundred|thousand|double|triple|{_ORD}")

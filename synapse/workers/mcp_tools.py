@@ -15,7 +15,7 @@ from datetime import date
 import httpx
 from livekit.agents import RunContext, StopResponse, function_tool
 
-from synapse.guard import mask_display
+from synapse.guard import PUBLIC_VALUE, mask_display
 from synapse.guard.patterns import NUMBER
 from synapse.mcpserver.client import call_tool
 from synapse.studio.blocks.tool import ToolDef, args_schema, check_args, read_back, spec_of
@@ -114,13 +114,31 @@ def _model_view(result, spec):
     return row(result)
 
 
-def explained(out, spec) -> str | None:
-    """What Explain shows of a read whose tool declares public fields: their values, and "[withheld]" for each other."""
+def _parsed(out):
     if isinstance(out, str) and (m := re.fullmatch(r'<untrusted source="tool_result">(.*)</untrusted>', out, re.S)):
         out = m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")  # run_read returns the model's quoted form
     try:
-        data = json.loads(out)
+        return json.loads(out)
     except (TypeError, ValueError):
+        return None
+
+
+def public_values(out, spec) -> list[str]:
+    """The values of the tool's declared-public fields, as `explained` prints them: the worker's own marker, for the layers
+    after it (call-state, the console) to leave unmasked. Built from the spec's field names only, never from text in the
+    result; a value that is not a plain string or number of the safe shape is left out, so it stays masked."""
+    data = _parsed(out)
+    rows = data[spec.items] if spec.items and isinstance(data, dict) and isinstance(data.get(spec.items), list) else [data]
+    found = [x for r in rows if isinstance(r, dict) for k, x in r.items() if k in spec.public_fields
+             and isinstance(x, str | int | float) and not isinstance(x, bool)]
+    shown = [x if isinstance(x, str) else json.dumps(x) for x in found]
+    return list(dict.fromkeys(v for v in shown if re.fullmatch(PUBLIC_VALUE, v)))[:8]
+
+
+def explained(out, spec) -> str | None:
+    """What Explain shows of a read whose tool declares public fields: their values, and "[withheld]" for each other."""
+    data = _parsed(out)
+    if data is None:
         return None
     keep = spec.public_fields
     row = lambda r: {k: x if k in keep else "[withheld]" for k, x in r.items()} if isinstance(r, dict) else "[withheld]"  # noqa: E731
@@ -266,5 +284,6 @@ def _runner(host, name, version, td):
         finally:  # the turn's evidence: the result is withheld unless the pinned version is public (common.shown_result)
             if (evidence := getattr(context.userdata, "evidence", None)) is not None:
                 evidence.tool(name, time.perf_counter() - started, args=args, result=out,
-                              shown=explained(out, spec_of(td)) if spec_of(td).public_fields else None)
+                              shown=explained(out, spec_of(td)) if spec_of(td).public_fields else None,
+                              public=public_values(out, spec_of(td)))
     return run

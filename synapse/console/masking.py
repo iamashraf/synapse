@@ -13,7 +13,7 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator
 
-from synapse.guard import mask_display
+from synapse.guard import PUBLIC_VALUE, mask_display, mask_keeping
 
 log = logging.getLogger("synapse.console")
 
@@ -71,7 +71,14 @@ def mask_doc_capped(text: str) -> str:
     return mask_display(text, years=True)[:TEXT_MAX]
 
 
+def mask_kept(text: str, info) -> str:
+    """mask_capped, except the declared-public values the model's `public` field (declared before this one) lists, which
+    pass where they stand whole as a JSON value (guard.mask_keeping). No `public`: the same as mask_capped."""
+    return mask_keeping(text, info.data.get("public") or [], mask_text)[:TEXT_MAX]
+
+
 Masked = Annotated[str, AfterValidator(mask_capped)]
+KeptMasked = Annotated[str, AfterValidator(mask_kept)]  # a model using it declares `public: list[PublicValue]` first
 DocMasked = Annotated[str, AfterValidator(mask_doc_capped)]
 Safe = Annotated[str, _Safe(None)]
 
@@ -94,10 +101,13 @@ def safe(pattern: str, *, lenient: bool = False, mask: bool = False):
     return Annotated[str | None if lenient else str, _Safe(pattern), BeforeValidator(check)]
 
 
+PublicValue = safe(PUBLIC_VALUE)  # one declared-public value the worker listed (workers/mcp_tools.py public_values)
+
+
 def _bare_str(ann) -> bool:
     if typing.get_origin(ann) is Annotated:
         base, *meta = typing.get_args(ann)
-        if any(isinstance(m, _Safe) for m in meta) or any(isinstance(m, AfterValidator) and m.func in (mask_capped, mask_doc_capped) for m in meta):
+        if any(isinstance(m, _Safe) for m in meta) or any(isinstance(m, AfterValidator) and m.func in (mask_capped, mask_doc_capped, mask_kept) for m in meta):
             return False
         return _bare_str(base)
     if ann is str:

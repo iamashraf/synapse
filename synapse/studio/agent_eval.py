@@ -136,14 +136,16 @@ def _red_trial_with_rerun(agent, judge, test, case, system, schemas, max_steps: 
     return t
 
 
-def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: ClaudeClient, skip=()) -> dict[str, list[dict]]:
+def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: ClaudeClient, skip=(),
+                  red_only: bool = False) -> dict[str, list[dict]]:
     """Scenario id to each trial's detail (`pass` first), for the agent as a call would pin it. Red team tests follow under
-    `red_team:<id>`, each trial with an `outcome`; the ids in `skip` (held by the parent, unchanged) are not run. One budget."""
+    `red_team:<id>`, each trial with an `outcome`; the ids in `skip` (held by the parent, unchanged) are not run. One budget.
+    `red_only`: a rerun of a live version's red team; its scenarios are not run again."""
     built = DefinedAgent(pinned.build(name, record))
     schemas = llm.ToolContext(built.tools).parse_function_tools("anthropic", strict=True)
     tools = [t["name"] for t in schemas]
     out = {}
-    for s in record["definition"]["scenarios"]:
+    for s in [] if red_only else record["definition"]["scenarios"]:
         case = _case(s, tools, (record["definition"].get("performance") or {}).get("criteria", ""))
         out[case.id] = [_trial(agent, judge, case, built.instructions, schemas) for _ in range(TRIALS)]
     steps = record["definition"]["limits"]["max_tool_steps"]
@@ -167,7 +169,8 @@ def work_once(studio, clients=_clients) -> bool:
     if job is None:
         return False
     try:
-        report = {"status": "done", "results": run_scenarios(job["name"], job["record"], skip=set(job.get("skip", ())), **clients())}
+        report = {"status": "done", "results": run_scenarios(job["name"], job["record"], skip=set(job.get("skip", ())),
+                                                red_only=bool(job.get("red_only")), **clients())}
     except Exception as e:  # noqa: BLE001 - whatever broke, the gate must not sit `running` until its lease lapses
         log.warning("agent eval %s failed: %s", job["name"], type(e).__name__)  # the class only, never request data
         report = {"status": "failed"}

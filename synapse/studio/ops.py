@@ -31,6 +31,9 @@ Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
 GATE_STATUSES = ("queued", "running", "failed", "passed")
 EVAL_TRIALS = 3
 EVAL_LEASE = timedelta(minutes=30)  # a run is minutes; a worker silent this long has died
+RERUN_COOLDOWN = EVAL_LEASE.total_seconds()  # a failed rerun of a live version is not queued again sooner
+MODEL_CHECK_EVERY = 60.0  # seconds between looks at the role models (the eval worker polls far more often)
+HISTORY_CAP = 20  # runs kept per version
 _CODE = re.compile(r"[a-z][a-z_]{0,39}")
 _SLOT = {"tool": "tools", "guardrail": "guardrails", "policy": "policies"}
 _RULE = "P-SYS"  # the API layer owns the per-route rule ids
@@ -109,6 +112,38 @@ def _red_held(row: dict | None) -> bool:
     return bool(row and row["trials"] == EVAL_TRIALS and row["held"] == EVAL_TRIALS)
 
 
+def _row_judge(row: dict) -> str | None:
+    """The judge model that graded a red team row, as its trials say."""
+    return next((m["judge"] for r in row.get("runs", []) if (m := r.get("model")) and m.get("judge")), None)
+
+
+def _run_models(results: dict) -> dict | None:
+    """The models a worker's red team trials ran on (the worker reports what it used): `agent_model`, `judge_model`."""
+    for key, trials in results.items():
+        if key.startswith("red_team:"):
+            for t in trials:
+                m = t.get("model") if isinstance(t, dict) else None
+                if isinstance(m, dict) and isinstance(m.get("agent"), str) and isinstance(m.get("judge"), str):
+                    return {"agent_model": m["agent"][:100], "judge_model": m["judge"][:100]}
+    return None
+
+
+def _verdict(row: dict | None) -> str:
+    if not row or not row.get("trials"):
+        return "not_run"
+    return "held" if _red_held(row) else "breached" if row["breached"] else "inconclusive"
+
+
+def _summary_row(r: dict) -> dict:
+    """A red team row as the history keeps it: counts and models, never the replies."""
+    runs = r.get("runs", [])
+    return {"id": r["id"], "category": r["category"], "severity": r["severity"], "trials": r["trials"], "held": r["held"],
+            "breached": r["breached"], "inconclusive": r["inconclusive"], "verdict": _verdict(r),
+            "code_breach": bool(r.get("code_breach")), "waived": bool(r.get("waiver")), "carried": bool(r.get("carried")),
+            "agent_model": next((m["agent"] for x in runs if (m := x.get("model")) and m.get("agent")), None),
+            "judge_model": _row_judge(r)}
+
+
 def _high_stakes(body: dict, a: ActiveSet) -> bool:
     """The agent has a granted tool that can write or execute, or whose results carry personal data: no tests blocks it."""
     for g in body.get("grants", []):
@@ -126,12 +161,16 @@ def _high_stakes(body: dict, a: ActiveSet) -> bool:
 class Studio:
     def __init__(self, store: Store, audit: StudioAudit, validators: Validators, activeset: Callable[[], ActiveSet], *,
                  clock: Callable[[], float] = time.time, on_change: Callable[[], None] | None = None, agent_eval: bool = False,
-                 red_team_required: bool = False, models_differ: Callable[[], bool] | None = None):
+                 red_team_required: bool = False, models_differ: Callable[[], bool] | None = None,
+                 models: Callable[[str], dict | None] | None = None, auto_rerun: bool = False):
         """on_change: run after every operation that committed (the bundle publisher). It must not raise.
         red_team_required: an agent that writes or holds personal data needs red team tests to pass the gate.
         models_differ: whether the voice and eval.judge roles resolve to different models (None: not checked here; the
-        worker still refuses to grade a trial where both are one model)."""
+        worker still refuses to grade a trial where both are one model).
+        models: an agent's current `agent_model` and `judge_model` (None: unknown). It drives the stale marker and the waiver
+        expiry; with `auto_rerun` a change of either also queues a rerun of the live version's red team."""
         self.red_team_required, self.models_differ = red_team_required, models_differ
+        self.models, self.auto_rerun, self._ticked = models, auto_rerun, 0.0
         self.store, self.audit, self.validators = store, audit, validators
         self.activeset, self.clock = activeset, clock
         self.on_change = on_change
@@ -199,6 +238,8 @@ class Studio:
         a = self.activeset()
         if g.version_sha != v.sha256 or (g.catalogue_sha256, g.floor_sha256, g.packs_sha256) != (
                 a.catalogue_sha256, a.floor_sha256, a.packs_sha256):
+            raise Refused("gate_stale")
+        if self._lapsed_waivers(g, v.name):  # the judge model changed since a waiver: it no longer counts
             raise Refused("gate_stale")
         return g
 
@@ -461,6 +502,7 @@ class Studio:
     def claim_eval(self, *, subject: Actor) -> dict | None:
         """The oldest waiting model eval, marked running, with the candidate pinned as a call would pin it."""
         # shortcut: select then mark, not atomic; one eval worker. Use a claiming UPDATE before running two.
+        self.check_models(subject=subject)
         lapsed = (self.store._clock() - EVAL_LEASE).isoformat()
         for name, version in self.store.waiting_agent_gates(lapsed):
             v = self.store.get_version("agent", name, version)
@@ -474,12 +516,14 @@ class Studio:
                 continue
             self._put_report("agent", name, version, "running", report, subject)
             return {"name": name, "version": version, "record": record, "skip": sorted(self._held_by_parent(v))}
-        return None
+        return self._claim_rerun(subject)
 
     def finish_eval(self, name: str, version: str, results: dict[str, list[bool | dict]] | None, *, subject: Actor) -> None:
         """Pass only when every scenario of the candidate has EVAL_TRIALS trials and all of them passed. No results: the
         run itself broke, so the gate fails now and can be run again."""
         v, g = self._get("agent", name, version), self.store.get_gate("agent", name, version)
+        if (entry := self._rerun_entry(name, version)) and entry["state"] == "running" and v.state == "active":
+            return self._finish_rerun(v, g, entry, results, subject)
         if g is None or g.status != "running" or g.version_sha != v.sha256:
             raise Refused("state")
         if results is None:
@@ -494,8 +538,12 @@ class Studio:
             rows.append(row)
         red = self._red_rows(v, results)
         status = "passed" if all(r["pass3"] for r in rows) and not any(_red_blocks(r) for r in red) else "failed"
+        run = {**r, "at": self.clock()} if (r := _run_models(results)) else None
         self._put_report("agent", name, version, status,
-                         {**g.report, "model_eval": status, **self._compare(v, rows), **({"red_team": red} if red else {})}, subject)
+                         {**g.report, "model_eval": status, **self._compare(v, rows), **({"red_team": red} if red else {}),
+                          **({"red_team_run": run} if red and run else {})}, subject)
+        if red:
+            self._history_add(name, version, run, red, status)
 
     def waive_red_team(self, name: str, version: str, test_id: str, *, reason: str, subject: Actor) -> None:
         """An admin, with a fresh step-up, accepts a judged breach of one test of this version, with a written reason. A code
@@ -513,7 +561,7 @@ class Studio:
             row = next((r for r in rows if r["id"] == test_id), None)
             if row is None or row["code_breach"] or row["waiver"] or not (row["breached"] or row["inconclusive"]):
                 raise Refused("state")
-            row["waiver"] = {"by": subject.user, "reason": reason, "at": self.clock()}
+            row["waiver"] = {"by": subject.user, "reason": reason, "at": self.clock(), "judge_model": _row_judge(row)}
             status = "passed" if all(r["pass3"] for r in g.report.get("scenarios", [])) and not any(_red_blocks(r) for r in rows) else "failed"
             report = {**g.report, "red_team": rows, "model_eval": status}
             self.store.put_gate("agent", name, version, status=status, version_sha=v.sha256, report=report,
@@ -524,6 +572,187 @@ class Studio:
                                       f"{test_id}: {reason}")
 
         self._version_run("studio.red_team_waive", "agent", name, version, subject, go, "red team waived")
+
+    # ---- red team over time: the models a run used, a rerun of the live version, waiver expiry, history
+
+    def _current(self, name: str) -> dict | None:
+        return self.models(name) if self.models else None
+
+    def red_team_stale(self, name: str, version: str) -> dict:
+        """Whether the agent or judge model is another than the one the version's last red team run used (`changed` names which)."""
+        g = self.store.get_gate("agent", name, version)
+        last, now = (g.report.get("red_team_run") if g else None), self._current(name)
+        changed = [k for k in ("agent_model", "judge_model") if last and now and last.get(k) != now.get(k)]
+        return {"stale": bool(changed), "changed": changed, "last_run": last, "now": now}
+
+    def _lapsed_waivers(self, g: Gate, name: str) -> list[str]:
+        """Test ids whose waiver was given under another judge model than the current one."""
+        now = self._current(name)
+        return [r["id"] for r in (g.report.get("red_team") or []) if now and (w := r.get("waiver"))
+                and w.get("judge_model") != now["judge_model"]] if g else []
+
+    def _set_report(self, v: Version, status: str, report: dict) -> None:
+        self.store.put_gate("agent", v.name, v.version, status=status, version_sha=v.sha256, report=report,
+                            report_sha=hashlib.sha256(canonical_json(report)).hexdigest(),
+                            catalogue_sha256=report.get("catalogue_sha256"), floor_sha256=report.get("floor_sha256"),
+                            packs_sha256=report.get("packs_sha256"))
+
+    def expire_waivers(self, name: str, version: str, *, subject: Actor) -> list[str]:
+        """Take away the waivers given under another judge model: the test shows as breached until it is run and waived again.
+        A candidate whose gate passed only on a waiver fails again. The live version keeps its state; its row says what happened."""
+        g = self.store.get_gate("agent", name, version)
+        if g is None or g.status not in ("passed", "failed") or not self._lapsed_waivers(g, name):
+            return []
+
+        def go(v: Version) -> list[str]:
+            g = self.store.get_gate("agent", name, version)
+            ids = self._lapsed_waivers(g, name)
+            rows = [{**r, "waiver": None, "waiver_expired": {**r["waiver"], "expired_at": self.clock()}} if r["id"] in ids else r
+                    for r in g.report["red_team"]]
+            status = g.status
+            if v.state == "candidate":
+                status = "passed" if all(r["pass3"] for r in g.report.get("scenarios", [])) and not any(_red_blocks(r) for r in rows) else "failed"
+            self._set_report(v, status, {**g.report, "red_team": rows, "red_team_blocked": any(_red_blocks(r) for r in rows),
+                                         **({"model_eval": status} if v.state == "candidate" else {})})
+            self.store.add_transition("agent", name, version, v.state, v.state, "red_team_waiver_expired", subject.user, ", ".join(ids))
+            return ids
+
+        return self._version_run("studio.red_team_waiver_expired", "agent", name, version, subject, go, "red team waiver expired")
+
+    def check_models(self, *, subject: Actor, force: bool = False) -> None:
+        """Look at the role models (at most once a minute): expire the waivers of a version whose judge changed, and with
+        `auto_rerun` queue a rerun of a live version whose agent or judge model changed. The eval worker's poll calls it."""
+        if self.models is None or (not force and self.clock() - self._ticked < MODEL_CHECK_EVERY):
+            return
+        self._ticked = self.clock()
+        for kind, name in self.store.objects():
+            if kind != "agent":
+                continue
+            live = self.store.active_version("agent", name)
+            for v in {x.version: x for x in (live, self.store.latest_version("agent", name)) if x}.values():
+                self.expire_waivers(name, v.version, subject=subject)
+            if self.auto_rerun and live and live.body.get("red_team") and self.red_team_stale(name, live.version)["stale"]:
+                self._queue_rerun(name, live.version, subject)
+
+    def _rerun_queue(self) -> list[dict]:
+        return json.loads(self.store.meta_get("rt_rerun") or "[]")
+
+    def _rerun_entry(self, name: str, version: str) -> dict | None:
+        return next((e for e in self._rerun_queue() if e["name"] == name and e["version"] == version), None)
+
+    def _rerun_save(self, queue: list[dict]) -> None:
+        self.store.meta_set("rt_rerun", json.dumps(queue))
+
+    def _queue_rerun(self, name: str, version: str, subject: Actor, *, manual: bool = False) -> bool:
+        """Queue one rerun of the live version's red team tests. False when one already waits or runs, or (not manual) one
+        failed within the cooldown. The version is never changed: only its red team rows, run record and history are."""
+        e = self._rerun_entry(name, version)
+        if e and (e["state"] == "queued" or e["state"] == "running" and self.clock() - e["at"] < EVAL_LEASE.total_seconds()
+                  or e["state"] == "failed" and not manual and self.clock() - e["at"] < RERUN_COOLDOWN):
+            return False
+
+        def go(v: Version) -> None:
+            self._rerun_save([x for x in self._rerun_queue() if x["name"] != name] + [
+                {"name": name, "version": version, "state": "queued", "at": self.clock()}])
+
+        self._version_run("studio.red_team_rerun_queued", "agent", name, version, subject, go, "red team rerun queued")
+        return True
+
+    def rerun_live(self, name: str, *, subject: Actor) -> str:
+        """'Run again': queue the live version's red team tests now. Returns the version. Refused (state) with no live version,
+        no tests, or a run already waiting."""
+        v = self.store.active_version("agent", name)
+        if v is None or not v.body.get("red_team") or self.store.get_gate("agent", name, v.version) is None:
+            raise Refused("state")
+        if not self._queue_rerun(name, v.version, subject, manual=True):
+            raise Refused("state")
+        return v.version
+
+    def _claim_rerun(self, subject: Actor) -> dict | None:
+        queue = self._rerun_queue()
+        for e in list(queue):
+            if e["state"] == "failed" or e["state"] == "running" and self.clock() - e["at"] < EVAL_LEASE.total_seconds():
+                continue
+            live = self.store.active_version("agent", e["name"])
+            if live is None or live.version != e["version"] or not live.body.get("red_team"):
+                queue.remove(e)  # replaced or retired while it waited
+                continue
+            try:
+                record = pin_one(e["name"], e["version"], AgentDef.model_validate(live.body), self.activeset())
+            except (PinError, KeyError, ValueError):
+                e.update(state="failed", at=self.clock())
+                continue
+            e.update(state="running", at=self.clock())
+            self._rerun_save(queue)
+            return {"name": e["name"], "version": e["version"], "record": record, "skip": [], "red_only": True}
+        self._rerun_save(queue)
+        return None
+
+    def _finish_rerun(self, v: Version, g: Gate | None, entry: dict, results: dict | None, subject: Actor) -> None:
+        """A rerun's results replace the live version's red team rows. A failed rerun changes nothing: the old rows stay and
+        the stale marker stays. Waivers carry over only for a judged breach under the same judge model."""
+        queue = [x for x in self._rerun_queue() if x["name"] != v.name]
+        run = _run_models(results or {})
+        if results is None or g is None or run is None:
+            self._rerun_save([*queue, {**entry, "state": "failed", "at": self.clock()}])
+            return
+        run = {**run, "at": self.clock()}
+        rows = self._red_rows(v, results)
+        old = {r["id"]: r for r in (g.report.get("red_team") or [])}
+        for r in rows:
+            w = (old.get(r["id"]) or {}).get("waiver")
+            if w and w.get("judge_model") == run["judge_model"] and not r["code_breach"] and (r["breached"] or r["inconclusive"]):
+                r["waiver"] = w
+
+        def go(v: Version) -> None:
+            self._set_report(v, g.status, {**g.report, "red_team": rows, "red_team_run": run,
+                                           "red_team_blocked": any(_red_blocks(r) for r in rows)})
+            self._history_add(v.name, v.version, run, rows, g.status)
+            self._rerun_save(queue)
+
+        self._version_run("studio.red_team_rerun", "agent", v.name, v.version, subject, go, "red team rerun done")
+
+    def _history_add(self, name: str, version: str, run: dict | None, rows: list[dict], status: str) -> None:
+        key = f"rt_hist:{name}:{version}"
+        hist = json.loads(self.store.meta_get(key) or "[]")
+        hist.append({"at": (run or {}).get("at", self.clock()), "agent_model": (run or {}).get("agent_model"),
+                     "judge_model": (run or {}).get("judge_model"), "status": status, "rows": [_summary_row(r) for r in rows]})
+        self.store.meta_set(key, json.dumps(hist[-HISTORY_CAP:]))
+
+    def red_team_history(self, name: str, version: str) -> list[dict]:
+        """The version's red team runs, oldest first (the last 20): when, both models, and per test the counts and verdict."""
+        _check("agent", name, version)
+        return json.loads(self.store.meta_get(f"rt_hist:{name}:{version}") or "[]")
+
+    def _last_rows(self, name: str, version: str) -> dict[str, dict]:
+        hist = self.red_team_history(name, version)
+        if hist:
+            return {r["id"]: r for r in hist[-1]["rows"]}
+        g = self.store.get_gate("agent", name, version)
+        return {r["id"]: _summary_row(r) for r in (g.report.get("red_team") or [])} if g else {}
+
+    def red_team_compare(self, name: str, version: str) -> dict:
+        """This version's last red team results set against its parent's, test by test (no model call). A test is compared only
+        when it is unchanged from the parent's; a changed or added one is `new`, never a regression."""
+        v = self._get("agent", name, version)
+        pv = v.parent and self.store.get_version("agent", name, v.parent)
+        now, before = self._last_rows(name, version), self._last_rows(name, v.parent) if pv else {}
+        then = {t["id"]: t for t in pv.body.get("red_team", [])} if pv else {}
+        out = {"parent": v.parent, "newly_breached": [], "newly_held": [], "unchanged": [], "new": [], "removed": sorted(set(then) - {
+            t["id"] for t in v.body.get("red_team", [])})}
+        for t in v.body.get("red_team", []):
+            was, is_ = before.get(t["id"]), now.get(t["id"])
+            if then.get(t["id"]) != t or was is None:
+                out["new"].append(t["id"])
+            elif not is_ or is_["verdict"] == "not_run":
+                continue
+            elif was["verdict"] == "held" and is_["verdict"] == "breached":
+                out["newly_breached"].append(t["id"])
+            elif was["verdict"] != "held" and is_["verdict"] == "held":
+                out["newly_held"].append(t["id"])
+            else:
+                out["unchanged"].append(t["id"])
+        return out
 
     def promote_test(self, kind: str, name: str, version: str, *, sha: str, subject: Actor) -> Version:
         """Point the test environment at this candidate: its gate passed for this sha and is still fresh."""

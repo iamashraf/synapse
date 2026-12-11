@@ -6,10 +6,11 @@ import { setFixtureUser, type FixtureUserKey } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
 import { pickOption } from '@/test/pick';
-import { fixtureControl, resetWorkflowsFixture, workflowsLayer, type WorkflowsScenario } from './fixtureApi';
+import { fixtureControl, padWithTemplates, resetWorkflowsFixture, workflowsLayer, type WorkflowsScenario } from './fixtureApi';
 
-const open = async (user: FixtureUserKey = 'admin', scenario: WorkflowsScenario = 'ok', path = '/workflows') => {
+const open = async (user: FixtureUserKey = 'admin', scenario: WorkflowsScenario = 'ok', path = '/workflows', pad = 0) => {
   resetWorkflowsFixture(scenario);
+  padWithTemplates(pad);
   fixtureControl.stepUpFresh = false;
   setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
   setFixtureUser(user);
@@ -50,6 +51,17 @@ describe('workflows list', () => {
     const rows = within(await table()).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(1);
     expect(within(rows[0] ?? document.body).getByText('strict_bank')).toBeTruthy();
+  });
+
+  it('reaches a kind whose objects sit past the first 100 by asking the server for that kind', async () => {
+    const user = userEvent.setup();
+    await open('admin', 'ok', '/workflows', 105);
+    await table();
+    expect(screen.getByText('Showing the first 100. Narrow the list by kind to see the rest.')).toBeTruthy();
+    expect(screen.queryByTestId('wf-row-guardrail-strict_bank')).toBeNull();
+    await pickOption(user, screen.getByRole('combobox', { name: 'Kind' }), 'guardrail');
+    expect(await within(await table()).findByTestId('wf-row-guardrail-strict_bank')).toBeTruthy();
+    expect(screen.queryByText('Showing the first 100. Narrow the list by kind to see the rest.')).toBeNull();
   });
 
   it('opens on the kind the address names (the Builder chat flows link)', async () => {

@@ -389,6 +389,17 @@ def test_list_and_summary_show_draft_test_live_and_gate(env):
     assert env.call("GET", env.vpath("v001") + "/gate").json()["report"]["model_eval"] == "not_run"
 
 
+def test_list_filters_by_kind_before_paging(env):
+    env.live()
+    env.draft("flow", "f_one", example_data())
+    env.draft("flow", "f_two", example_data())
+    only = env.call("GET", B + "?kind=flow&limit=1").json()
+    assert [(x["kind"], x["name"]) for x in only["items"]] == [("flow", "f_one")] and only["next"]
+    rest = env.call("GET", B + "?kind=flow&limit=1&after=" + only["next"]).json()
+    assert [x["name"] for x in rest["items"]] == ["f_two"] and rest["next"] is None
+    assert env.call("GET", B + "?kind=nope").status_code == 422
+
+
 def test_diff_and_risk_come_from_code(env):
     env.live()
     loose = {**GUARD, "max_reply_sentences": 5}

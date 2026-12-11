@@ -568,6 +568,9 @@ def test_one_admin_takes_a_guardrail_from_draft_to_live_through_the_real_studio(
         mine, theirs = a.get(G + tail).json(), direct.get("/internal/studio/v1/blocks/guardrail/g_one" + tail).json()
         assert mine == theirs, tail
     assert a.get(f"{A}/blocks?limit=1").json() == direct.get("/internal/studio/v1/blocks?limit=1").json()
+    kinded = a.get(f"{A}/blocks?kind=guardrail").json()["items"]
+    assert kinded and {x["kind"] for x in kinded} == {"guardrail"}  # the proxy forwards kind
+    assert kinded == direct.get("/internal/studio/v1/blocks?kind=guardrail").json()["items"]
     store.close()
 
 

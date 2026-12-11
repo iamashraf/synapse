@@ -28,17 +28,18 @@ export default function WorkflowsScreen() {
 }
 
 function ObjectList() {
-  const query = useBlocks();
   const me = useMe();
   const [kind, setKind] = useState<string>(() => KINDS.find((k) => k === new URLSearchParams(window.location.search).get('kind')) ?? 'all');
+  const query = useBlocks(kind);
+  const everything = useBlocks('all'); // the same query as `query` while the kind is 'all'
   if (query.isError) {
     if (isApiError(query.error) && query.error.forbidden) return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('studio.read')} yours={roleName(me.roles)} />;
     return <ErrorState title={messages.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{messages.error.body}</ErrorState>;
   }
   if (!query.data) return <SkeletonRows label={messages.loading} />;
-  const all = query.data.items;
-  const create = <NewObject taken={(k: string) => all.filter((o) => o.kind === k).map((o) => o.name)} />;
-  if (all.length === 0) {
+  const rows = query.data.items;
+  const create = <NewObject taken={(k: string) => (k === kind ? rows : everything.data?.items ?? []).filter((o) => o.kind === k).map((o) => o.name)} />;
+  if (kind === 'all' && rows.length === 0) {
     return (
       <>
         <EmptyState title={m.emptyTitle} action={<>{create}<Can action="studio.chat"><Link to="/builder" className="btn sm">{m.toBuilder}</Link></Can></>}>
@@ -48,8 +49,6 @@ function ObjectList() {
       </>
     );
   }
-  const rows = kind === 'all' ? all : all.filter((o) => o.kind === kind);
-  const present = KINDS.filter((k) => all.some((o) => o.kind === k));
   const columns: readonly Column<Summary>[] = [
     {
       id: 'name', header: m.columns.name, sortValue: (o) => o.name,
@@ -78,7 +77,7 @@ function ObjectList() {
           <span className="wf-filter">
             <label className="sm muted" htmlFor="wf-kind">{m.filter}</label>
             <Select id="wf-kind" value={kind} onValueChange={setKind}
-              options={[{ value: 'all', label: m.all }, ...present.map((k) => ({ value: k, label: messages.kindLabel(k) }))]} />
+              options={[{ value: 'all', label: m.all }, ...KINDS.map((k) => ({ value: k, label: messages.kindLabel(k) }))]} />
           </span>
           {create}
         </>

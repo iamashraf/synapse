@@ -166,7 +166,8 @@ ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)?"
 FORWARD = {"if-match": re.compile(r'"?([0-9]{1,9}|[0-9a-f]{64})"?'), "if-none-match": re.compile(r"\*"),
            "idempotency-key": re.compile(r"[0-9a-fA-F-]{36}")}
 QUERY = {"from": re.compile(r"v[0-9]{3}|draft"), "to": re.compile(r"v[0-9]{3}|draft"), "version": VERSION,
-         "limit": re.compile(r"[0-9]{1,3}"), "after": re.compile(r"[A-Za-z0-9_-]{1,200}")}
+         "limit": re.compile(r"[0-9]{1,3}"), "after": re.compile(r"[A-Za-z0-9_-]{1,200}"),
+         "kind": re.compile(r"tool|guardrail|policy|template|agent|flow|binding")}
 # keys whose values are shas, times and page cursors: they pass ONLY on a full match; staff-written subtrees never pass unmasked
 SAFE = {"sha256": SHA, "version_sha": SHA, "report_sha": SHA, "catalogue_sha256": SHA, "floor_sha256": SHA,
         "packs_sha256": SHA, "created_at": ISO, "updated_at": ISO, "at": ISO, "next": QUERY["after"]}

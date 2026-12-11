@@ -113,6 +113,10 @@ const fresh = (scenario: WorkflowsScenario) => ({
  * Tests and the fixture demo set the state here. `?workflows=kill_on` (or empty, error, forbidden, slow) picks a scenario on load.
  */
 export const fixtureControl = fresh(initialScenario());
+/** Tests only: `count` template objects placed before every seed object, so a page of 100 holds none of the seeds. */
+export const padWithTemplates = (count: number): void => {
+  fixtureControl.objects.unshift(...Array.from({ length: count }, (_, i) => obj({ kind: 'template', name: `pad_${String(i).padStart(3, '0')}` })));
+};
 export function resetWorkflowsFixture(scenario: WorkflowsScenario = 'ok'): void {
   Object.assign(fixtureControl, fresh(scenario));
 }
@@ -372,7 +376,12 @@ async function studio(r: TransportRequest): Promise<Response | undefined> {
   if (path === '/api/studio/red-team/templates') return can(NEEDS.read) ? reply(200, { templates: TEMPLATES }) : failure(403, 'forbidden');
   if (path === '/api/studio/blocks') {
     if (!can(NEEDS.read)) return failure(403, 'forbidden');
-    return reply(200, { items: scenario === 'empty' ? [] : fixtureControl.objects.map(summary), next: null });
+    // like the studio: the kind filter applies before the page, and `next` says whether more follow
+    const q = new URLSearchParams(search);
+    const kind = q.get('kind');
+    const all = scenario === 'empty' ? [] : fixtureControl.objects.filter((o) => kind === null || o.kind === kind);
+    const limit = Number(q.get('limit') ?? 25);
+    return reply(200, { items: all.slice(0, limit).map(summary), next: all.length > limit ? 'more' : null });
   }
   const impact = /^\/api\/studio\/blocks\/agent\/([a-z_]+)\/impact$/.exec(path);
   if (impact) {

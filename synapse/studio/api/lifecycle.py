@@ -182,7 +182,10 @@ def _issues(issues) -> list[dict]:
 
 def lc_blocks(call):
     call.authorize()
-    keys = sorted(f"{k}:{n}" for k, n in call.studio.store.objects())
+    kind = call.request.query_params.get("kind")  # filtered before paging, so a kind past the first page is still reachable
+    if kind is not None and kind not in KINDS:
+        raise ApiError(422, "bad_request")
+    keys = sorted(f"{k}:{n}" for k, n in call.studio.store.objects() if kind in (None, k))
     return _reply(page_of(keys, call.page(), key=lambda x: x, render=lambda x: _summary(call.studio.store, *x.split(":"))))
 
 

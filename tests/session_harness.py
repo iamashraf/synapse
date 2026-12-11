@@ -30,6 +30,7 @@ from synapse.providers.factory import make_livekit_llm
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, TurnEvidence
 from synapse.studio.load_agent import load_agent
+from peer import Peer
 from seed_agents import FrontDoor
 from synapse.workers.providers_wiring import check_roles, pinned_by
 
@@ -143,7 +144,8 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
 
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
-                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False, flows_root=None, providers=None, channel="voice"):
+                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False, flows_root=None, providers=None, channel="voice", peer=None):
+        self.peer = peer
         self.providers = providers
         self.fail_on = fail_on
         self.engine_on, self.engine = engine, None  # a DirectEngine on the call's flow (the start agent is then the flow's)
@@ -172,8 +174,10 @@ class Harness:
         self.call_id = call["call_id"]
         self.keypad_token = call["keypad_token"]
         self.evidence = TurnEvidence()
+        # a peer states the worker's certificate identity, so call-state's agent identity check runs (none: it is skipped)
+        worker_transport = httpx.ASGITransport(app=Peer(self.app, self.peer)) if self.peer else transport
         real = CallStateClient(self.call_id, self.app.state.calls[self.call_id]["worker_token"], agent="front_door",
-                               base_url=BASE, transport=transport, evidence=self.evidence)
+                               base_url=BASE, transport=worker_transport, evidence=self.evidence)
         self._real_client = real
         real.caller_sid = "PA_first"  # worker requests carry the caller's sid
         await real.caller_joined("PA_first")  # verify needs a recorded participant
@@ -418,17 +422,17 @@ class Harness:
 
 def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
             hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None,
-            delay=None, audio=0.0, tts=None, engine=False, flows_root=None, providers=None, channel="voice") -> Harness:
+            delay=None, audio=0.0, tts=None, engine=False, flows_root=None, providers=None, channel="voice", peer=None) -> Harness:
     """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
     moment the handoff item appears, so a run ends before the new agent's first model call. `delay` maps a call-state
     method to the seconds it takes to answer. `audio` > 0 gives the session a fake voice and speaker (tests/fake_audio.py):
     every sentence takes that many seconds to play; `tts` gives the session that voice instead (with the fake speaker).
-    `providers` (a Providers, see openai_providers) runs the worker's start-up check into the call's userdata and, when no
+    `peer` ("agent") presents that certificate identity to call-state, so its agent identity check runs. `providers` (a Providers, see openai_providers) runs the worker's start-up check into the call's userdata and, when no
     `llm` is given, builds the session model from its voice role, as the worker does."""
     return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
                    client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
                    stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts, engine=engine,
-                   flows_root=flows_root, providers=providers, channel=channel)
+                   flows_root=flows_root, providers=providers, channel=channel, peer=peer)
 
 
 def lost_card_harness(tmp_path, **kw) -> Harness:

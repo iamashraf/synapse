@@ -66,6 +66,7 @@ FIRST_TOKEN_DEADLINE = 4.5
 # An agent's first model call has no cached prompt: it gets this longer deadline.
 HANDOFF_FIRST_TOKEN_DEADLINE = 6.0
 INSTRUCTIONS_ID = "lk.agent_task.instructions"  # the library's id for the instructions message; its value must not change
+PLAYOUT_WAIT = 30.0  # seconds a transfer waits for the old agent's own speech before it asks for the handoff anyway
 RECORD_WAIT = 1.5  # seconds a caller turn waits for the call record before it goes on without the verification check
 
 
@@ -757,7 +758,12 @@ class SynapseAgent(Agent):
         for attempt in range(2):
             try:
                 if attempt:
-                    refused = (await deps.client.request_handoff(self.label)).get("refused")
+                    # call.handoff is the previous agent's act (policy/agent_identity.py): claim it for this request, then restore
+                    deps.client.set_agent(self._previous[0] if self._previous else self.label)
+                    try:
+                        refused = (await deps.client.request_handoff(self.label)).get("refused")
+                    finally:
+                        deps.client.set_agent(self.label)
                     if refused == "already active":
                         return True
                     if refused:
@@ -967,6 +973,10 @@ class SynapseAgent(Agent):
             self._claim = None
             route("refused", "route_verify_first")
             return self._verify_hint(target)
+        try:  # the target joins only after this speech has played: call-state's join window starts at the request, so ask after it
+            await asyncio.wait_for(context.wait_for_playout(), PLAYOUT_WAIT)
+        except Exception as e:  # a failed or late wait never drops the transfer
+            log.warning("call %s: wait for speech before handoff to %s: %s", context.userdata.call_id, target, type(e).__name__)
         try:
             # the record first: a handoff it cannot carry is refused before call-state counts a hop or holds a pending handoff
             gaps = handoff_gaps(await client.get_record())

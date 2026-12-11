@@ -4,7 +4,7 @@ import time
 
 import anyio.to_thread
 import pytest
-from fake_llm import call, calls, say
+from fake_llm import Response, call, calls, say
 from session_harness import Boom, Down, fake_job_ctx, harness, lost_card_harness, run_shutdown
 
 from livekit.agents import llm
@@ -655,3 +655,53 @@ def test_a_record_read_refused_for_a_stale_sid_goes_to_a_person_not_a_new_agent(
     h.run("back")
     assert TRANSFER_DID_NOT_HAPPEN in h.assistant_texts()
     assert h.session.current_agent.label == "lost_card" and not h.deps.end_reason
+
+
+# ---- a handoff is requested after the old agent's own speech has played, and its retry claims the old agent ----------
+
+def test_a_lapsed_join_with_an_agent_peer_is_requested_again_as_the_old_agent_and_joined(tmp_path):
+    h = harness(tmp_path, verified=True, peer="agent", responses=[call("x", "transfer", target="lost_card")])
+    lapse_pending(h, 1)
+    h.run("x")
+    agree(h, "lost_card")
+    assert h.record()["hops"] == 2 and len(h.llm.requests) == 2
+
+
+def long_reply_then_transfer(tmp_path, monkeypatch, **kw):
+    monkeypatch.setenv("HANDOFF_TIMEOUT", "0.5")
+    reply = Response("x", content="A long knowledge answer.", tool_calls=call("x", "transfer", target="lost_card").tool_calls)
+    return harness(tmp_path, verified=True, peer="agent", audio=1.5, responses=[reply, say(CONTINUE, "Here.")], **kw)
+
+
+def test_speech_before_the_handoff_that_outlasts_the_timeout_still_joins(tmp_path, monkeypatch):
+    h = long_reply_then_transfer(tmp_path, monkeypatch)
+    h.run("x")
+    agree(h, "lost_card")
+    assert h.record()["hops"] == 1  # no lapse: the clock started after the speech
+
+
+def test_a_handoff_with_nothing_playing_is_requested_at_once(tmp_path):
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
+    seen = []
+    plain = h.deps.client.request_handoff
+
+    async def spy(to, reason=None):
+        seen.append(time.monotonic())
+        return await plain(to, reason)
+    h.deps.client.request_handoff = spy
+    start = time.monotonic()
+    h.run("x")
+    agree(h, "lost_card")
+    assert seen and seen[0] - start < 0.5
+
+
+def test_an_error_while_waiting_for_the_speech_still_requests_the_handoff(tmp_path, monkeypatch):
+    from livekit.agents import RunContext
+
+    async def boom(self):
+        raise RuntimeError("no generation")
+    monkeypatch.setattr(RunContext, "wait_for_playout", boom)
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
+    h.run("x")
+    agree(h, "lost_card")
+    assert h.record()["hops"] == 1

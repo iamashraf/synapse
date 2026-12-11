@@ -1,0 +1,355 @@
+[
+ {
+  "id": "open-recap",
+  "text": "In the last video we built the parts: a tool, a guardrail, a policy, a document and agents.",
+  "caption": "The parts so far"
+ },
+ {
+  "id": "open-gap",
+  "text": "Parts alone do not take a call. Something must decide which agent speaks, and when.",
+  "caption": "Who speaks, and when?"
+ },
+ {
+  "id": "open-flow",
+  "text": "That is the flow. It is a fixed map. Each stop is a step, and a step can be an agent.",
+  "caption": "A flow is a fixed map"
+ },
+ {
+  "id": "open-split",
+  "text": "The flow decides which agent handles each step. The agent decides only what to say inside its step.",
+  "caption": "The flow routes. The agent speaks."
+ },
+ {
+  "id": "open-engine",
+  "text": "LangGraph, an open source library for multi-agent systems, runs the map. A call can only move along the paths we draw.",
+  "caption": "LangGraph runs the map"
+ },
+ {
+  "id": "open-plan",
+  "text": "We build a small flow: two agents, a way to a person, and an end. Then we give it a phone number.",
+  "caption": "What we build"
+ },
+ {
+  "id": "open-rules",
+  "text": "The release rules are the same as before: draft, gate, test, then live.",
+  "caption": "Same release path"
+ },
+ {
+  "id": "inv-open",
+  "text": "Workflows lists everything built so far. We filter by kind.",
+  "caption": "Everything built so far",
+  "actAt": 3.0
+ },
+ {
+  "id": "inv-agents",
+  "text": "Specialist agents. These two are live: Exchange rate helper, and Branch hours helper.",
+  "caption": "Two live agents"
+ },
+ {
+  "id": "inv-live",
+  "text": "A flow can only use agents that are live. The gate will check that when we release the flow.",
+  "caption": "Only live agents"
+ },
+ {
+  "id": "chat-open",
+  "text": "We describe the flow in the Builder chat. It is an assistant that drafts a flow from plain words.",
+  "caption": "Describe it in plain words",
+  "actAt": 4.9
+ },
+ {
+  "id": "chat-send",
+  "text": "We ask for the two agents, a hand off to a person, and an end.",
+  "caption": "Our request",
+  "actAt": 0.7
+ },
+ {
+  "id": "chat-wait",
+  "text": "The assistant is writing. Its answer is only a proposal. Nothing is saved until we say so.",
+  "caption": "A proposal, not a change"
+ },
+ {
+  "id": "chat-proposal",
+  "text": "Here is the proposal. We read it before we accept it, the same as any draft from a colleague.",
+  "caption": "Read before accepting"
+ },
+ {
+  "id": "chat-save",
+  "text": "Save as draft. A draft changes nothing for callers.",
+  "caption": "A draft changes nothing",
+  "actAt": 0.3
+ },
+ {
+  "id": "chat-open-ws",
+  "text": "Open in workspace. The chat stays beside the flow.",
+  "caption": "Flow workspace",
+  "actAt": 0.3
+ },
+ {
+  "id": "map-canvas",
+  "text": "This is the flow drawn as a map. Each box is a step. Each arrow is a connection.",
+  "caption": "The flow as a map"
+ },
+ {
+  "id": "map-pills",
+  "text": "The label says Draft. No version is live yet.",
+  "caption": "Still a draft"
+ },
+ {
+  "id": "map-start",
+  "text": "The first box is Start. A call always begins here.",
+  "caption": "Where a call begins"
+ },
+ {
+  "id": "step-open",
+  "text": "We open this step. Step settings show what it does.",
+  "caption": "Step settings",
+  "actAt": 0.3
+ },
+ {
+  "id": "step-agent",
+  "text": "Agent: which specialist runs here. We chose Exchange rate helper.",
+  "caption": "Which agent runs here"
+ },
+ {
+  "id": "step-tools",
+  "text": "Tools: what the agent may use in this step. Only the ones ticked.",
+  "caption": "Tools for this step"
+ },
+ {
+  "id": "step-turns",
+  "text": "Turn limit: how many times the caller and agent may go back and forth before the step must end.",
+  "caption": "Turn limit"
+ },
+ {
+  "id": "step-time",
+  "text": "Time limit: how many seconds the step may take.",
+  "caption": "Time limit"
+ },
+ {
+  "id": "step-note",
+  "text": "Nothing here says where the call goes next. That belongs to the connections.",
+  "caption": "Routing is not in the agent"
+ },
+ {
+  "id": "conn-open",
+  "text": "Connections. Each row is one outcome of this step, and where it leads.",
+  "caption": "Outcomes and where they lead",
+  "actAt": 0.2
+ },
+ {
+  "id": "conn-handoff",
+  "text": "Hand off: Branch hours helper. If the caller needs opening hours, the call moves to that agent.",
+  "caption": "Hand off to another agent"
+ },
+ {
+  "id": "conn-only",
+  "text": "The agent can only hand off along a connection that exists. It cannot invent a path.",
+  "caption": "Only drawn paths"
+ },
+ {
+  "id": "conn-human",
+  "text": "Hand off: human. This leads to a person. It is how a caller who asks for one gets one.",
+  "caption": "The way to a person"
+ },
+ {
+  "id": "conn-guard",
+  "text": "Last video, the guardrail said: hand the call to a person when the caller asks. This connection is where that call goes.",
+  "caption": "Where the guardrail sends the call"
+ },
+ {
+  "id": "conn-timeout",
+  "text": "Timed out, and Turn limit reached. Every step needs a way out, so no call can loop forever.",
+  "caption": "Every step has an exit"
+ },
+ {
+  "id": "hours-step",
+  "text": "The second agent step is the same idea. It can hand back to the first agent.",
+  "caption": "The second agent",
+  "actAt": 0.9
+ },
+ {
+  "id": "hours-back",
+  "text": "Hand off: Exchange rate helper. A caller can move back.",
+  "caption": "Back to the first agent"
+ },
+ {
+  "id": "person-step",
+  "text": "This step sends the caller to a person. Queue is the group of people who take these calls.",
+  "caption": "Queue of people",
+  "actAt": 0.5
+ },
+ {
+  "id": "person-desk",
+  "text": "A person picks the call up from the Desk. That is where the call lands.",
+  "caption": "People answer at the Desk"
+ },
+ {
+  "id": "end-step",
+  "text": "And this step ends the call.",
+  "caption": "End",
+  "actAt": 0.3
+ },
+ {
+  "id": "fix-open",
+  "text": "One edit by hand. This agent has no way to a person yet, so we add one.",
+  "caption": "One hand edit",
+  "actAt": 0.8
+ },
+ {
+  "id": "fix-add",
+  "text": "Add connection. The event is Hand off: human, and it goes to the person step.",
+  "caption": "Add the way to a person",
+  "actAt": 0.3
+ },
+ {
+  "id": "fix-problems",
+  "text": "Problems checks the map before we save. It shows no problems.",
+  "caption": "Checked before saving"
+ },
+ {
+  "id": "fix-save",
+  "text": "Save draft. The map is stored, and no caller is affected.",
+  "caption": "Saved as a draft",
+  "actAt": 0.4
+ },
+ {
+  "id": "fix-rev",
+  "text": "Every save makes a new draft revision, and every revision is kept.",
+  "caption": "Each save is kept"
+ },
+ {
+  "id": "rel-submit",
+  "text": "Submit. This publishes version 1, which can never be edited.",
+  "caption": "Version 1, locked",
+  "actAt": 0.2
+ },
+ {
+  "id": "rel-open",
+  "text": "Workflows is where a version is released. The buttons are the same as for agents.",
+  "caption": "The release page"
+ },
+ {
+  "id": "rel-gate",
+  "text": "Run gate. For a flow, these are rule checks. No AI model is involved.",
+  "caption": "The gate: rule checks",
+  "actAt": 0.3
+ },
+ {
+  "id": "rel-check1",
+  "text": "First check: the object is valid against the current studio set. Every agent and tool the flow names exists and is live.",
+  "caption": "Every part exists and is live"
+ },
+ {
+  "id": "rel-check2",
+  "text": "Second: the flow walk covers every connection with no problem.",
+  "caption": "Every connection walked"
+ },
+ {
+  "id": "rel-check3",
+  "text": "Third: every locked version is still current. The flow is tied to the exact agent versions it was built with.",
+  "caption": "Tied to exact agent versions"
+ },
+ {
+  "id": "rel-pass",
+  "text": "Gate passed.",
+  "caption": "Gate passed"
+ },
+ {
+  "id": "rel-test",
+  "text": "Promote to test.",
+  "caption": "Test",
+  "actAt": 0.5
+ },
+ {
+  "id": "rel-live",
+  "text": "Promote to live. As before, going live asks for the password again.",
+  "caption": "Live needs a second confirmation",
+  "actAt": 0.6
+ },
+ {
+  "id": "rel-done",
+  "text": "Flow version 1 is live.",
+  "caption": "Live"
+ },
+ {
+  "id": "rel-history",
+  "text": "History records each step: published, gate run, promoted to test, promoted to live.",
+  "caption": "The record"
+ },
+ {
+  "id": "line-open",
+  "text": "A live flow still has no phone number. The Phone numbers page connects a number to a flow.",
+  "caption": "Connect a number to the flow"
+ },
+ {
+  "id": "line-add",
+  "text": "Put a studio flow on a line.",
+  "caption": "Put a flow on a line",
+  "actAt": 1.0
+ },
+ {
+  "id": "line-flow",
+  "text": "Studio flow lists only flows with a live version. We pick ours.",
+  "caption": "Pick the live flow",
+  "actAt": 3.7
+ },
+ {
+  "id": "line-id",
+  "text": "Line ID is the internal id. Name is what people see.",
+  "caption": "Line ID and name",
+  "actAt": 0.7
+ },
+ {
+  "id": "line-number",
+  "text": "Phone number is optional. A number belongs to one line only.",
+  "caption": "One number, one line",
+  "actAt": 1.0
+ },
+ {
+  "id": "line-takes",
+  "text": "Who it takes says who may reach this line. We choose Callers.",
+  "caption": "Who it takes",
+  "actAt": 3.2
+ },
+ {
+  "id": "line-draft",
+  "text": "Save as a draft. A line is released like every other part, with the same path.",
+  "caption": "A line has versions too",
+  "actAt": 0.7
+ },
+ {
+  "id": "line-gate",
+  "text": "Publish, run the gate, promote to test, promote to live.",
+  "caption": "Same four steps"
+ },
+ {
+  "id": "line-checks",
+  "text": "The gate checks that the flow version exists, passes its own checks, and that no other line has this number.",
+  "caption": "Flow and number checked"
+ },
+ {
+  "id": "line-live",
+  "text": "The line is live. The number now runs our flow.",
+  "caption": "Line live"
+ },
+ {
+  "id": "line-list",
+  "text": "The Phone numbers page now lists it under Studio lines, with its Test and Live versions.",
+  "caption": "Studio lines"
+ },
+ {
+  "id": "close-recap",
+  "text": "So a call follows a map we drew. Each agent handles its own step, and a person is one connection away.",
+  "caption": "Map, agents, a person"
+ },
+ {
+  "id": "close-record",
+  "text": "The flow and the line each have a version, a gate result, and a named person in the audit log.",
+  "caption": "Versioned, gated, recorded"
+ },
+ {
+  "id": "close-next",
+  "text": "Next, we call the number, and explain every step of the call.",
+  "caption": "Next: The Call"
+ }
+]

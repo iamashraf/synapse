@@ -89,7 +89,7 @@ export const finalFilter = (gainDb, tp) => `volume=${gainDb}dB,aresample=${rate 
 // file is measured after the encode: the encode runs at the lock's ceiling, and again with a lower one while the file is more than PEAK_SLACK_DB
 // above the lock's true peak (the promise: at or under lock TP + 0.5 = -1.5 dBTP). encode(tp) writes the file, measure() reads its true peak.
 export const PEAK_SLACK_DB = 0.5;
-export function fitPeak({ lockTp, encode, measure, tries = 3 }) {
+export function fitPeak({ lockTp, encode, measure, tries = Number(process.env.MUX_PEAK_TRIES ?? 3) }) {
   let tp = lockTp;
   for (let n = 1; ; n++) {
     encode(tp);

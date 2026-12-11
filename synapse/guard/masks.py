@@ -9,10 +9,16 @@ PATTERNS: dict[str, re.Pattern[str]] = {
     "ni_number": re.compile(r"\b[A-CEGHJ-PR-TW-Z]{2}\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]\b", re.IGNORECASE),
 }
 
+_SEP = r"(?:\.|\s{1,3}dot\s{1,3})"  # speech-to-text writes "@" as "at" and "." as "dot"
+_LABEL = r"[A-Za-z0-9-]{1,63}"
+# Not choosable per agent (PATTERNS is the floor's mask library and its sha): mask_all alone applies it. A dotted domain is
+# required, so "at 5 pm" and "meet me at the station" stay; "look at example.com" is masked (it reads as local at domain).
+SPOKEN_EMAIL = re.compile(rf"(?<![\w.])\w{{1,32}}(?:{_SEP}\w{{1,32}}){{0,4}}\s{{1,3}}at\s{{1,3}}{_LABEL}(?:{_SEP}{_LABEL}){{0,5}}{_SEP}[A-Za-z]{{2,10}}(?![\w-])", re.IGNORECASE)
+
 
 def mask_all(text: str) -> str:
     """The whole library: the one place every shown or stored text hides these values. An agent's own extra masks (speech) are a subset."""
-    return apply_masks(text, PATTERNS)
+    return SPOKEN_EMAIL.sub("[withheld]", apply_masks(text, PATTERNS))
 
 
 def apply_masks(text: str, ids: Iterable[str]) -> str:

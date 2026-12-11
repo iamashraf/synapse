@@ -384,3 +384,25 @@ def test_an_ungrounded_reply_over_withheld_results_is_unverifiable_not_weak(tmp_
         j = TurnJob(CID, 2, "", "", "Your balance is up.", results, "", True, {})
         asyncio.run(eng.observe("quality", j))
         assert [v for n, v, _ in cs.signals if n == "quality"] == [want], results
+
+
+def test_the_quality_judge_sees_a_public_value_as_given_and_a_personal_one_withheld():
+    from synapse.control.observers import run_quality
+    from synapse.control.service import jobs_from_events
+    event = {"id": CID, "kind": "call.transcript", "data": {"who": "agent", "seq": 3, "text": "The rate is one point oh eight five.", "final": True, "tools": [
+        {"name": "fx_rate", "result": '{"currency":"EUR","rate":"1.0850"}', "public": ["EUR", "1.0850"]},
+        {"name": "check_balance", "result": "withheld"}]}}
+    (job,) = jobs_from_events([event])
+    seen = []
+
+    class Model:
+        async def ask(self, name, system, user, schema, timeout):
+            seen.append(user)
+
+        def system(self, name):
+            return ""
+
+    asyncio.run(run_quality(Model(), job.agent_text, job.untrusted, 1.0, job.public))
+    assert '"rate":"1.0850"' in seen[0] and "check_balance: withheld" in seen[0]
+    asyncio.run(run_quality(Model(), job.agent_text, job.untrusted, 1.0))  # no declared-public list: masked as before
+    assert '"rate":"[number withheld]"' in seen[1]

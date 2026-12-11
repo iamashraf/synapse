@@ -9,7 +9,7 @@ from typing import Any, Literal
 from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synapse.guard import mask_display, quote_untrusted
+from synapse.guard import mask_display, mask_keeping, quote_untrusted
 from synapse.providers.legacy import LEGACY_MODEL
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
 
@@ -169,9 +169,9 @@ def _user(*parts: str) -> str:
     return "\n".join(p for p in parts if p)
 
 
-def _quote(text: str, source: str) -> str:
-    """Card numbers, PINs and tokens are withheld before any part reaches the model."""
-    return quote_untrusted(mask_display(text), source)
+def _quote(text: str, source: str, keep=()) -> str:
+    """Card numbers, PINs and tokens are withheld before any part reaches the model. keep: a tool's declared-public values."""
+    return quote_untrusted(mask_keeping(text, keep) if keep else mask_display(text), source)
 
 
 async def run_sentiment(model: ObserverModel, text: str, summary: str, timeout: float) -> Observation:
@@ -180,15 +180,15 @@ async def run_sentiment(model: ObserverModel, text: str, summary: str, timeout: 
         SentimentOut, timeout)
 
 
-async def run_guard(model: ObserverModel, text: str, untrusted: list[str], summary: str, timeout: float) -> Observation:
+async def run_guard(model: ObserverModel, text: str, untrusted: list[str], summary: str, timeout: float, keep=()) -> Observation:
     return await model.ask("guardrail", model.system("guardrail"), _user(
         _quote(summary, "call_record") if summary else "", _quote(text, "caller_speech"),
-        *(_quote(u, "tool_result") for u in untrusted)), GuardOut, timeout)
+        *(_quote(u, "tool_result", keep) for u in untrusted)), GuardOut, timeout)
 
 
-async def run_quality(model: ObserverModel, agent_text: str, tool_outputs: list[str], timeout: float) -> Observation:
+async def run_quality(model: ObserverModel, agent_text: str, tool_outputs: list[str], timeout: float, keep=()) -> Observation:
     return await model.ask("quality", model.system("quality"), _user(
-        _quote(agent_text, "call_record"), *(_quote(t, "tool_result") for t in tool_outputs)),
+        _quote(agent_text, "call_record"), *(_quote(t, "tool_result", keep) for t in tool_outputs)),
         QualityOut, timeout)
 
 

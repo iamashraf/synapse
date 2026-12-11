@@ -232,9 +232,9 @@ def test_worker_rows_sit_beside_the_decisions_of_their_turn(tmp_path):
     first, second, after = body["turns"]
     # 10:00:05.9 is in the answer's own second: it led to that answer
     assert first["worker"] == [{"at": "2026-12-01T10:00:05.900000Z", "action": "turn.model", "outcome": "error",
-                                "reason": "first_token_deadline", "tool": None, "by": None, "by_kind": None}]
+                                "reason": "first_token_deadline", "tool": None, "by": "front_door", "by_kind": "agent"}]
     assert second["worker"] == [{"at": "2026-12-01T10:00:18.250000Z", "action": "tools.call", "outcome": "success",
-                                 "reason": "tool_ok", "tool": "crm_lookup", "by": None, "by_kind": None}]
+                                 "reason": "tool_ok", "tool": "crm_lookup", "by": "crm_lookup", "by_kind": "code"}]
     assert [(w["action"], w["tool"]) for w in after["worker"]] == [("tools.call", None), ("flow.graph", None)]  # tool:* names none
     assert PIN not in json.dumps(body)  # another call's, a staff member's and an unknown action's rows never show
 
@@ -460,3 +460,23 @@ def test_loop_and_cost_stops_show_as_code_and_the_decisions_carry_their_actor(tm
     sub.mkdir()
     d = get(env_with(sub, decisions=flow))["turns"][0]["decisions"][0]
     assert (d["by"], d["by_kind"]) == ("result_limit", "code")
+
+
+def test_an_unverifiable_quality_verdict_is_explained_not_a_503(tmp_path):
+    env = env_with(tmp_path)
+    env.cs.explain_map[CALL]["observers"] = {"coverage": [], "review": None, "quality": [
+        {"turn": 3, "value": "unverifiable", "reason": "tool result withheld", "tools": [{"name": "check_balance", "result": "withheld"}]}]}
+    turns = [t for t in get(env)["turns"] if t["quality"]]
+    assert [t["quality"]["value"] for t in turns] == ["unverifiable"]
+
+
+def test_the_console_quality_values_are_the_ones_call_state_writes():
+    import typing
+    from synapse.callstate.signals import VALUES
+    from synapse.console.explain_api import QualityCheck
+    from synapse.console.calls_api import WallRow, WatchValue
+    from synapse.callstate.overview import RANK
+    assert set(typing.get_args(QualityCheck.model_fields["value"].annotation)) == set(VALUES["quality"])
+    assert all(set(RANK[n]) <= set(VALUES[n]) for n in RANK)  # the wall reads a subset of what call-state accepts
+    assert set(typing.get_args(typing.get_args(WallRow.model_fields["mood"].annotation)[0])) == set(VALUES["sentiment"])
+    assert set(typing.get_args(WatchValue)) == {v for vals in RANK.values() for v in vals}  # the wall's own subset: unverifiable is neutral there

@@ -10,6 +10,7 @@ The call page joins a call over QUIC by default. The browser sends and receives 
 |---|---|
 | livekit | Config `deploy/livekit.quic.yaml` (the mTLS config plus a `webtransport` listener on UDP 9990), publish `127.0.0.1:9990/udp` |
 | callstate | `CALLER_TRANSPORT=moq`, `LIVEKIT_WT_PORT=9990`, `LIVEKIT_WT_CERT_HASH`, `LIVEKIT_WS_URL=wss://127.0.0.1:9980` |
+| console, customer | `LIVEKIT_WS_URL` (their CSP `connect-src`) is the same value as call-state's. `stack.sh` exports it once as `CALLER_LIVEKIT_WS_URL`; the pinned WebTransport certificate covers `127.0.0.1`, `call.localhost` and `localhost` |
 | call page | Unchanged. In MoQ mode it blocks `RTCPeerConnection` so a failed MoQ session fails visibly |
 | SDK | `SDK_DIST` defaults to the forked SDK build (`$G/client-sdk-js/dist`) |
 

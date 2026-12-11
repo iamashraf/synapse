@@ -38,18 +38,33 @@ def test_quic_livekit_config_is_the_mtls_one_plus_a_webtransport_listener():
 
 def test_overlay_publishes_the_listener_and_points_the_call_page_at_it():
     s = yaml.safe_load((DEPLOY / "compose.quic.yaml").read_text())["services"]
-    assert set(s) == {"livekit", "callstate"}
+    assert set(s) == {"livekit", "callstate", "console"}
     port = yaml.safe_load((DEPLOY / "livekit.quic.yaml").read_text())["webtransport"]["port"]
     assert s["livekit"]["ports"] == [f"127.0.0.1:{port}:{port}/udp"]
     assert "./livekit.quic.yaml:/etc/livekit.yaml:ro" in s["livekit"]["volumes"]
     env = s["callstate"]["environment"]
     assert env["CALLER_TRANSPORT"] == "moq" and env["LIVEKIT_WT_PORT"] == str(port)
-    assert env["LIVEKIT_WT_CERT_HASH"] == "${LIVEKIT_WT_CERT_HASH:-}" and env["LIVEKIT_WS_URL"].startswith("wss://127.0.0.1:")
+    assert env["LIVEKIT_WT_CERT_HASH"] == "${LIVEKIT_WT_CERT_HASH:-}" and ":-wss://127.0.0.1:" in env["LIVEKIT_WS_URL"]
 
 
-def test_quic_customer_csp_follows_the_url_call_state_hands_out():
-    url = yaml.safe_load((DEPLOY / "compose.quic.yaml").read_text())["services"]["callstate"]["environment"]["LIVEKIT_WS_URL"]
-    assert f"CALLER_LIVEKIT_WS_URL={url}" in STACK.read_text()
+def test_quic_call_state_console_and_customer_csp_share_one_url():
+    s = yaml.safe_load((DEPLOY / "compose.quic.yaml").read_text())["services"]
+    urls = {s[n]["environment"]["LIVEKIT_WS_URL"] for n in ("callstate", "console")}
+    assert len(urls) == 1
+    default = re.fullmatch(r"\$\{CALLER_LIVEKIT_WS_URL:-(.+)\}", urls.pop()).group(1)
+    assert f"CALLER_LIVEKIT_WS_URL={default}" in STACK.read_text()
+    cust = yaml.safe_load((DEPLOY / "compose.demo-mtls.yaml").read_text())["services"]["customer"]["environment"]["LIVEKIT_WS_URL"]
+    assert cust == "${CALLER_LIVEKIT_WS_URL:-wss://call.localhost:9980}"
+
+
+def test_each_page_csp_allows_exactly_the_url_call_state_hands_out():
+    from synapse.console import app as console
+    from synapse.customer import app as customer
+    for url in ("wss://127.0.0.1:9980", "wss://call.localhost:9980"):  # QUIC on, QUIC off
+        csp = console.csp_for(console.livekit_ws({"LIVEKIT_WS_URL": url}))
+        assert f"connect-src 'self' {url};" in csp
+    assert console.livekit_ws({"LIVEKIT_WS_URL": "wss://*"}) == console.DEFAULT_LIVEKIT_WS
+    assert " wss:;" not in console.CSP and " wss: " not in customer.csp_for(None)
 
 
 def compose_run(tmp_path, *args, **flags):

@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from synapse.prompts.registry import load_registry, promoted_how
 from synapse.versioned import iso_z
 from synapse.callstate.explain import EXPLAIN_ACTIONS
+from synapse.callstate.signals import VALUES as SIGNAL_VALUES
 from synapse.interventions import REJECT_REASONS
 from synapse.workers import lines
 
@@ -49,9 +50,20 @@ StaffId = safe(r"[a-z0-9._-]{1,64}", lenient=True)  # a console staff id (prompt
 PolicyRule = safe(r"P[0-9A-Za-z-]{1,8}", lenient=True)  # the policy library's rule id (audit/row.py)
 WORKER_ACTIONS = ("tools.call", "turn.model", "turn.output", "turn.context", "flow.graph", "memory.save", "turn.loop", "turn.cost")
 ByKind = Literal["person", "agent", "rule", "code", "caller", "clock"]
-# the worker rows fixed code wrote; the other worker rows name no actor (the audit row holds none)
+# the worker rows fixed code wrote (a worker row under no agent or tool names no actor, bar the memory writer)
 WORKER_BY = {"turn.loop": "repeat_limit", "turn.cost": "cost_budget"}
 WORKER_MAX = 200
+
+
+def worker_actor(action: str, res) -> dict:
+    """Who a worker row acted for, from the row alone: a fixed stop, the agent the row is under, the tool run or the memory writer."""
+    if action in WORKER_BY:
+        return {"by": WORKER_BY[action], "by_kind": "code"}
+    if isinstance(res, str) and res.startswith("agent:"):
+        return {"by": res[6:], "by_kind": "agent"}
+    if isinstance(res, str) and res.startswith("tool:"):
+        return {"by": "tool_config" if res == "tool:*" else res[5:], "by_kind": "code"}
+    return {"by": "call_memory", "by_kind": "code"} if action == "memory.save" else {}
 ENGINES = {"engine_direct": "direct", "engine_langgraph": "langgraph"}
 
 
@@ -186,7 +198,7 @@ class ToolResult(BaseModel):
 
 class QualityCheck(BaseModel):
     """The quality observer's newest verdict on the reply, its reason, and the tool results it was judged against."""
-    value: Literal["ok", "weak"]
+    value: Literal[SIGNAL_VALUES["quality"]]  # type: ignore[valid-type]  the one list call-state accepts
     reason: Masked = ""
     tools: list[ToolResult] = Field(default_factory=list, max_length=8)
 
@@ -449,7 +461,7 @@ def worker_rows(tools: ToolsConfig, call_id: str) -> dict:
     engine = next((ENGINES[r["reason"]] for _, r in reversed(mine) if r.get("action") == "flow.engine" and r.get("reason") in ENGINES), None)
     items = [{"at": r.get("ts"), "action": r["action"], "outcome": r.get("outcome"), "reason": r.get("reason"),
               "tool": res[5:] if isinstance(res, str) and res.startswith("tool:") and res != "tool:*" else None,
-              **({"by": WORKER_BY[r["action"]], "by_kind": "code"} if r["action"] in WORKER_BY else {})}
+              **worker_actor(r["action"], res)}
              for res, r in mine if r.get("action") in WORKER_ACTIONS]
     if len(items) > WORKER_MAX and state == "ok":
         state = "truncated"

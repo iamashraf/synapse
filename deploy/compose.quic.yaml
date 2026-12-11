@@ -13,6 +13,9 @@ services:
     environment:
       CALLER_TRANSPORT: moq
       # an IP, not call.localhost: Chrome tries ::1 first for QUIC and does not fall back, and the publish is IPv4 only
-      LIVEKIT_WS_URL: wss://127.0.0.1:9980
+      LIVEKIT_WS_URL: ${CALLER_LIVEKIT_WS_URL:-wss://127.0.0.1:9980}  # one source with the console and customer CSP below: stack.sh exports CALLER_LIVEKIT_WS_URL
       LIVEKIT_WT_PORT: "9990"
       LIVEKIT_WT_CERT_HASH: ${LIVEKIT_WT_CERT_HASH:-}  # set by stack.sh from the certificate on every compose call
+  console:
+    environment:
+      LIVEKIT_WS_URL: ${CALLER_LIVEKIT_WS_URL:-wss://127.0.0.1:9980}  # the desk's CSP connect-src must allow the URL call-state hands the desk

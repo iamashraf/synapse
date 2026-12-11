@@ -131,6 +131,8 @@ class Rec:
     ok: str = "ok"
     who: tuple[str, str] | None = None  # (staff id, role) the console vouched for, when the chain row should name them
     queue: str | None = None  # the queue a raise put the call in: Explain names it
+    trigger: str | None = None  # the closed trigger a raise came with: Explain names who raised by it
+    agent: str | None = None  # the specialist active when a raise came with ai_flag
 
 
 def _fail(code: str) -> JSONResponse:
@@ -325,7 +327,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def resource(eid):
         return f"esc:{eid}" if eid and ESC_ID.fullmatch(eid) else None  # a path eid is the caller's text: only an id shape is kept
 
-    def audit(request, action, outcome, reason, eid=None, call_id=None, queue=None):
+    def audit(request, action, outcome, reason, eid=None, call_id=None, queue=None, trigger=None, agent=None):
         """The legacy log's row, checked as the chain row it mirrors: the rule and subject the request was decided on."""
         state = request.scope.get("state", {})
         d, s = state.get("decision"), state.get("subject")
@@ -345,7 +347,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         trace = store.trace_of(ev.call_id) if ev.call_id else None  # a call's row carries its trace id, as app.audit's do
         write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": ev.call_id,
                      "customer_id": None, "action": ev.action, "outcome": outcome, "reason": ev.reason,
-                     "resource": ev.resource, **({"queue": queue} if queue else {}), **({"trace_id": trace[0]} if trace else {}), **staff_of(request)}])
+                     "resource": ev.resource, **({"queue": queue} if queue else {}), **({"trigger": trigger} if trigger else {}), **({"acting_agent": agent} if agent else {}), **({"trace_id": trace[0]} if trace else {}), **staff_of(request)}])
 
     @contextmanager
     def logged(request, rec):
@@ -356,7 +358,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             refused = isinstance(e, RequestValidationError) or (isinstance(e, HTTPException) and e.status_code < 500)
             audit(request, rec.action, "refused" if refused else "error", reason_of(e), rec.eid, rec.call_id)
             raise
-        audit(request, rec.action, "ok", rec.ok, rec.eid, rec.call_id, rec.queue)
+        audit(request, rec.action, "ok", rec.ok, rec.eid, rec.call_id, rec.queue, rec.trigger, rec.agent)
 
     def refusing(fn):
         """fn(), with the engine's refusals raised as Refused (the fixed error body, the registered audit reason)."""
@@ -812,7 +814,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                                          attachment=body.attachment.model_dump() if body.attachment else person_note(call, body.reason),
                                          kind="chat" if call.get("channel") == "chat" else "voice",
                                          admit=(lambda: ctx.escalation_gate(call_id)) if ctx.escalation_gate else None))
-        rec.eid = m.eid
+        rec.eid, rec.trigger = m.eid, body.trigger
+        rec.agent = body.trigger == "ai_flag" and call["record"].active or None
         rec.queue = m.eid and getattr(eng.store.get(m.eid), "qid", None)
         if m.eid is None:  # the per-peer cap: no row, the fixed line, the call stays with the AI
             rec.ok = request.scope.setdefault("state", {})["act_reason"] = "escalation limit"  # the chain row too, still ok

@@ -347,3 +347,13 @@ def test_rows_filter_by_call_id_for_any_audit_reader_and_a_bad_id_is_refused(tmp
     masked = client(e, "superuser").get(f"/api/audit?call_id={mine}").json()
     assert masked["total"] == 2 and mine not in json.dumps(masked)  # filtered on the stored id, still never shown to this role
     assert e.sup.get("/api/audit?call_id=nothex").status_code == 422
+
+
+def test_a_denied_end_call_names_who_tried_to_a_viewer_who_may_see_them(tmp_path):
+    e = plain(tmp_path)
+    assert e.admin.post("/api/calls/" + "c" * 32 + "/end", headers=e.admin.h).status_code == 403
+    for viewer in (client(e, "superuser"), e.admin):  # a superuser sees all; the admin sees themself
+        (row,) = viewer.get("/api/audit?action=calls.end&outcome=denied").json()["items"]
+        assert row["actor"] == str(e.admin.id) and row["actor_name"] == "alice"
+    (row,) = e.sup.get("/api/audit?action=calls.end&outcome=denied").json()["items"]  # by design: a supervisor may not read an admin's name
+    assert row["actor"] == str(e.admin.id) and row["actor_name"] is None

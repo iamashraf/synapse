@@ -145,3 +145,29 @@ def test_every_decision_names_its_actor_server_side_and_leaks_no_id(tmp_path):
 def test_an_agent_act_with_no_acting_agent_stays_unnamed(tmp_path):
     p = rows(tmp_path, row("get_balance", "allowed", "x"))
     assert "by" not in read_call_explain(p, "c1")["items"][0]
+
+
+def test_every_explain_action_and_worker_row_names_an_actor():
+    from synapse.callstate.explain import EXPLAIN_ACTIONS, actor_of
+    from synapse.console.explain_api import WORKER_ACTIONS, worker_actor
+    base = {"call_id": "c1", "outcome": "allowed", "reason": "x"}
+    # what the row really carries per writer: a staff row its sign-in name, an agent row its acting agent, an MCP-relayed row
+    # (tool.check, tool.write, tool.event) its deciding rule and a worker's escalation raise its trigger
+    extra = {"tool.event": {"reason": "crm_lookup", "rule": "P8ME"}, "tool.check": {"rule": "P8M"}, "tool.write": {"rule": "P8M"},
+             "escalation.raise": {"reason": "escalation queued", "trigger": "hop_limit"}, "reply_guard": {"reason": "pii_leak"},
+             "tool_refused": {"reason": "call locked"}, "coach": {"actor": "coach_1"}, "intervention": {"actor": "obs_1"}}
+    for a in EXPLAIN_ACTIONS:
+        row = {**base, "action": a, "staff_user": "ann", "acting_agent": "lost_card", **extra.get(a, {})}
+        assert actor_of(row) is not None, a
+        if a in ("tool.event", "tool.check", "tool.write", "escalation.raise"):  # no acting agent: the MCP relay and the route write none
+            assert actor_of({**row, "acting_agent": None}) is not None, a
+    assert actor_of({**base, "action": "tool.event", "reason": "crm_lookup"}) == ("crm_lookup", "code")
+    assert actor_of({**base, "action": "tool.check", "rule": "P8M"}) == ("P8M", "rule")
+    assert actor_of({**base, "action": "escalation.raise", "trigger": "caller_request"}) == ("caller", "caller")
+    assert actor_of({**base, "action": "escalation.raise", "trigger": "ai_flag", "acting_agent": "billing"}) == ("billing", "agent")
+    assert actor_of({**base, "action": "escalation.raise", "reason": "escalation limit"}) == ("escalation_limit", "code")
+    for a in WORKER_ACTIONS:
+        for res in ("agent:billing", "tool:crm_lookup", "tool:*", None):
+            if a == "memory.save" or res:
+                assert worker_actor(a, res).get("by_kind"), (a, res)
+    assert worker_actor("turn.model", None) == {}  # a worker row under no agent or tool holds nothing to name

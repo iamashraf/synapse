@@ -7,7 +7,7 @@ import asyncio
 import logging
 import os
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from opentelemetry import context as otel_context
@@ -49,6 +49,7 @@ class TurnJob:
     summary: str
     final: bool
     carrier: dict[str, str]
+    public: list[str] = field(default_factory=list)  # declared-public field values of the tool results: shown as given, not masked again
 
 
 class Engine:
@@ -172,7 +173,7 @@ class Engine:
 
     async def _guard(self, job: TurnJob) -> str:
         obs, trace_id, obs_id = await self._run(job, "guard", "guardrail", lambda m: run_guard(
-            m, job.caller_text, job.untrusted, job.summary, self._timeout("guard", GUARD_TIMEOUT_S)))
+            m, job.caller_text, job.untrusted, job.summary, self._timeout("guard", GUARD_TIMEOUT_S), job.public))
         if obs.output is None:
             await self.cs.post_verdict(job.call_id, job.turn, "error", "none", obs.error or "error")
             await self.cs.post_signal(job.call_id, job.turn, "guard", "error", obs.error or "")
@@ -219,7 +220,7 @@ class Engine:
 
     async def _quality(self, job: TurnJob) -> str:
         obs, trace_id, obs_id = await self._run(job, "quality", "quality", lambda m: run_quality(
-            m, job.agent_text, job.untrusted, self._timeout("quality", OBSERVER_TIMEOUT_S)))
+            m, job.agent_text, job.untrusted, self._timeout("quality", OBSERVER_TIMEOUT_S), job.public))
         q: QualityOut | None = obs.output
         if q is None:
             return status_of(obs)

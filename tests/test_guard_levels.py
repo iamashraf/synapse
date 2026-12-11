@@ -67,3 +67,18 @@ def test_phone_masked():
 def test_masks_leave_dates_and_amounts():
     t = "£1,240.50 on 6 Nov"
     assert masks.apply_masks(t, sorted(masks.PATTERNS)) == t
+
+
+def test_a_spoken_email_is_masked_by_the_whole_library_only():
+    import time
+    from synapse.guard.floor import FLOOR_SHA256, compute_sha
+    assert compute_sha() == FLOOR_SHA256 and "email_spoken" not in masks.PATTERNS  # not a choosable id: the floor's sha is unchanged
+    assert masks.mask_all("it is anna.demo at example.com ok") == "it is [withheld] ok"
+    assert masks.mask_all("anna dot demo at example dot co dot uk") == "[withheld]"
+    for kept in ("at 5 pm in the office", "meet me at the station dot com", "the rate at 1.0850 today"):
+        assert masks.mask_all(kept) == kept
+    assert masks.mask_all("look at example.com for details") == "[withheld] for details"  # reads as local at domain: masked on purpose
+    t = time.perf_counter()
+    for big in ("a at " + "b dot " * 1700, "a " * 5000, "a at " + "b." * 5000, "a" * 10000):
+        masks.mask_all(big)
+    assert time.perf_counter() - t < 1

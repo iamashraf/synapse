@@ -2,6 +2,7 @@
 swaps the view in, only for the turn it was said in and only for an agent that declares the class, a tool call that carries the
 value is relabelled once the turn is answered, and every decision is a span without the value."""
 import pytest
+from types import SimpleNamespace
 
 from livekit.agents import llm
 from synapse.guard import cue_state
@@ -231,3 +232,29 @@ def test_a_lost_extra_falls_back_to_the_label_for_the_model():
     m.extra.clear()  # the extras did not survive the copy
     sent = slot_request_ctx(ctx, OWN)
     assert "4821" not in said(sent)
+
+
+def test_relabel_text_shows_the_label_for_a_value_the_caller_passed():
+    from synapse.workers.common import relabel_text
+    m, ctx, _ = turn("ORD-4821")
+    assert relabel_text(ctx, "I found order ORD-4821, ship Friday") == "I found order [order ref], ship Friday"
+    assert relabel_text(ctx, "order 4821 is out") == "order [order ref] is out"
+    assert relabel_text(ctx, "nothing here") == "nothing here"
+    assert relabel_text(SimpleNamespace(), "ORD-4821") == "ORD-4821"  # a history without items
+
+
+def test_the_transcript_line_for_an_agent_read_back_shows_the_label(monkeypatch):
+    import asyncio
+    from tests.test_chat_channel import _entry_ctx
+    from synapse.workers import agent
+    m, ctx, _ = turn("ORD-4821")
+
+    async def go():
+        job = _entry_ctx(monkeypatch, "chat")
+        await agent.entrypoint(job)
+        job.session.history = ctx
+        job.session.handlers["conversation_item_added"](SimpleNamespace(item=SimpleNamespace(
+            id="a1", type="message", role="assistant", text_content="I found order ORD-4821", metrics={})))
+        await asyncio.sleep(0.05)
+        return [(w, t) for w, t, _ in job.lines]
+    assert asyncio.run(go()) == [("agent", "I found order [order ref]")]

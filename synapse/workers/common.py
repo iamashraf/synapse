@@ -1014,6 +1014,15 @@ def _relabelled(items, answered_only: bool = True) -> dict[int, dict]:
     return out
 
 
+def relabel_text(chat_ctx, text: str) -> str:
+    """A line for display (the transcript): every value a caller passed in this context replaced by its label."""
+    for m in getattr(chat_ctx, "items", ()):
+        if m.type == "message" and m.role == "user" and (value := m.extra.get("slot_value")):
+            for v in sorted({value, re.sub(r"^[^0-9]*", "", value)} - {""}, key=len, reverse=True):
+                text = text.replace(v, m.extra["slot_label"])
+    return text
+
+
 def scrub_ctx(chat_ctx, answered_only: bool = True):
     """The context with the slot values replaced by their label everywhere after the turn that passed them: a copy, or the same
     object when there is nothing to replace. answered_only=False is for a copy that goes to another agent."""

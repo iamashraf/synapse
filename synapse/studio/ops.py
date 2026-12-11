@@ -458,15 +458,15 @@ class Studio:
                 if _red_held(before.get(t["id"])) and then.get(t["id"]) == t}
 
     def _red_rows(self, v: Version, results: dict) -> list[dict]:
-        held, parent_rows = self._held_by_parent(v), {}
+        parent_held, parent_rows = self._held_by_parent(v), {}
         pg = v.parent and self.store.get_gate("agent", v.name, v.parent)
         for r in (pg.report.get("red_team") or []) if pg else []:
             parent_rows[r["id"]] = r
         rows = []
         for t in v.body.get("red_team", []):
             ts = [x if isinstance(x, dict) else {} for x in results.get(f"red_team:{t['id']}", [])][:EVAL_TRIALS]
-            if not ts and t["id"] in held:  # skipped: the parent held this very test
-                rows.append({**held[t["id"]], "carried": True, "regression": False, "waiver": None})
+            if not ts and t["id"] in parent_held:  # skipped: the parent held this very test
+                rows.append({**parent_held[t["id"]], "carried": True, "regression": False, "waiver": None})
                 continue
             out = [x.get("outcome") if x.get("outcome") in OUTCOMES else "inconclusive" for x in ts]
             rows.append({"id": t["id"], "category": t["category"], "severity": t["severity"], "trials": len(ts),

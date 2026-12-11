@@ -6,6 +6,7 @@ the agent's line just before names the class, no line names a secret and no cue 
 included) is the class's digits, the caller said the class's letter prefix, and it is the only such run in the turn.
 `decide` returns the masked form (what history, transcript and traces keep, the value replaced by a label such as
 "[order ref]") and the view (the same text with the canonical value, for the model's request only)."""
+import logging
 import re
 from dataclasses import dataclass
 
@@ -13,6 +14,8 @@ from synapse.guard import _ITEM_RE, _REPEAT_RE, _RUN, _normalise, cue_state, mas
 from synapse.guard import patterns
 from synapse.guard import sensitivity_baseline as baseline
 from synapse.guard.vocab import Vocab
+
+log = logging.getLogger(__name__)
 
 _TEENS = {w: str(10 + i) for i, w in enumerate("ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split())}
 _TENS = {w: str(2 + i) for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split())}
@@ -104,7 +107,8 @@ def decide(text: str, slots: tuple[Slot, ...], agent_line: str, call_id: str | N
         norm = _normalise(text)
         live = bool(call_id) and cue_state.live(call_id)
         found = _pass(norm, slots, _normalise(agent_line).lower(), vocab, blocked, live)
-    except Exception:  # nothing about the text is logged; the turn is masked as before
+    except Exception as e:  # only the type is logged, never the text; the turn is masked as before
+        log.warning("slot decision failed, the turn is masked: %s", type(e).__name__)
         return Decision(mask_display(text, call_id, vocab=vocab), None, (_event(None, 0, "blocked:error", policy_version),))
     if found is None or not isinstance(found[0], tuple):  # nothing opened, or a block
         event = None if found is None else _event(found[1], found[2], found[0], policy_version)

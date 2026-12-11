@@ -8,7 +8,7 @@ from collections import OrderedDict
 from bisect import bisect_right
 from dataclasses import dataclass, field
 
-from synapse.guard import patterns
+from synapse.guard import patterns, vocab as _vocab
 from synapse.guard.masks import mask_all
 from synapse.errlog import warn_limited
 from synapse.guard.fixed_lines import FIXED
@@ -140,9 +140,7 @@ _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
 
 
 # A line that names a secret has every number in it withheld, whatever the order or separator. It masks more than the secret: failing safe.
-_CUE = re.compile(r"(?i)(?<![a-z])(?:p[ .\-]{0,2}i[ .\-]{0,2}n(?: ?code)?s?|pass ?code|password|cvv2?|cvc2?|cv2|cvn|csc|"
-                  r"security[\s-]{0,3}(?:code|number)|verification[\s-]{0,3}code|one[\s-]{0,3}time[\s-]{0,3}code|otp|secret[\s-]{0,3}number|"
-                  r"code on the back|digits on the back|(?:three|four|3|4)[\s-]{0,3}digits?(?: code)?|access code|card security number)(?![a-z])")
+_CUE = _vocab.DEFAULT.cue  # the baseline's cue fragments plus the policy's phrases (guard/vocab.py)
 # The bare word "code" is a weak cue: only the run of numbers directly after it is withheld, and only for 3 or more digits.
 _CODE_CUE = re.compile(rf"(?i)(?<![a-z])code(?![a-z])(?:[\s:,.\-=]+(?:is|was|are))?[\s:,.\-=]+(?P<run>{_ITEM}(?:{_SEP}{_ITEM})*)")
 # A date of birth with a plausible birth year is withheld; "effective 1 January 2026" and a number with a unit stay readable.
@@ -155,8 +153,8 @@ _AFTER_MONTH = re.compile(rf"(?i)(?<![a-z]){_MONTH}\.?[ ]{{1,3}}$")
 _DAY_MONTH = re.compile(rf"(?i)(?<!\w)\d{{1,2}}(?:st|nd|rd|th)?(?:[ ,-]+of)?[ ,-]+{_MONTH}\.?[ ]{{1,3}}$")
 _MONTH_DAY = re.compile(rf"(?i)(?<![a-z]){_MONTH}\.?[ ]{{1,3}}\d{{1,2}}(?:st|nd|rd|th)?,?[ ]{{1,3}}$")
 _DAY_YEAR = re.compile(r"\d{1,2},? {1,3}(?P<y>20(?:1[1-9]|[2-9]\d))")
-_DATE_CONTEXT = re.compile(r"(?i)(?<![a-z])(?:effective|from|until|valid|expires|expiry|to|before|after|by|on|since)(?![a-z])")
-_BIRTH = re.compile(r"(?i)(?<![a-z])(?:born|birth|birthday|dob|date of birth)(?![a-z])")
+_DATE_CONTEXT = _vocab.DEFAULT.date_context
+_BIRTH = _vocab.DEFAULT.birth
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
 _CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:(?>(?:(?!{_MARK})[^\w]|_)+)(?:and\s+)?{_CUED_ITEM})*")
 _DETERMINER = re.compile(r"(?i)(?<![a-z])(?:no|any|some|every|each|this|that|which|another)\s+$")
@@ -224,7 +222,7 @@ def chat_secret(text: str) -> bool:
 # A plain year for `years=True`: exactly four digits, 1900..2100, the whole run.
 _PLAIN_YEAR = re.compile(r"19\d\d|20\d\d|2100")
 # Not a year when an identifier word comes just before it ("ID 2025", "last 4 are 2025").
-_ID_WORD = re.compile(r"(?i)(?<![a-z])(?:ending|ends|last|id|account|acct|ref|reference|no|nr|number|customer|phone|tel|ext|extension)(?![a-z])")
+_ID_WORD = _vocab.DEFAULT.id_word
 # A duration for `durations=True`: a whole run of 4 or 5 digits that is a multiple of 60 (at most 1 in 60 of 4-digit factors could pass), followed by "sec(s)" or "second(s)".
 _DURATION = re.compile(r"\d{4,5}")
 _SECONDS = re.compile(r"[ -](?:secs?|seconds?)(?!\w)")
@@ -234,7 +232,7 @@ _CLOCK_RANGE = re.compile(r"(?<![\d:-])(?:[01]?\d|2[0-3]):(?P<run>[0-5]\d ?- ?(?
 
 
 def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False, years: bool = False,
-                  durations: bool = False, cued: bool = False) -> str:
+                  durations: bool = False, cued: bool = False, vocab: _vocab.Vocab | None = None) -> str:
     """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
     The text is NFKC-normalised first. Then every run of digits and number words joined by non-alphanumeric characters
@@ -242,6 +240,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
 
     It deliberately also masks what is not a code: a year, an amount, a run of number words in a sentence. Failing safe
     costs a masked year; a missed factor costs a leaked one.
+    `vocab` is the call's policy words (see guard/vocab.py).
     `min_digits` lowers the bar (1 masks every run, for text that is still being spoken). `bare=False` turns off
     whole-line masking of number-only lines, for a JSON number that is not speech. A year-less date is withheld when
     `dates` is set or the line talks about a birth.
@@ -251,6 +250,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     ("06:00-22:00", opening hours) on such a line. The cues are per line, so a year stays readable after a PIN cue on
     the previous line. Only for staff-facing document titles and previews and the console's studio routes, never for what
     a caller said. Do not pass them for anything else."""
+    v = vocab or _vocab.DEFAULT  # the call's sensitivity policy; None: the default
     text = _normalise(text)
 
     starts, facts = [], []  # per line of the final text: its start, offset of its first date-context word (or None), whether it talks about a birth
@@ -259,9 +259,9 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
         starts.clear(), facts.clear()
         offset = 0
         for line in t.split("\n"):
-            first = _DATE_CONTEXT.search(line)
+            first = v.date_context.search(line)
             starts.append(offset)
-            facts.append((offset + first.start() if first else None, bool(_BIRTH.search(line))))
+            facts.append((offset + first.start() if first else None, bool(v.birth.search(line))))
             offset += len(line) + 1
 
     def date_exempt(m, at):
@@ -280,8 +280,8 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     def cue_line(line):
         if bare and _BARE.fullmatch(line.strip()):
             return "[number withheld]"
-        if cued or _CUE.search(line):
-            if dates or _BIRTH.search(line):
+        if cued or v.cue.search(line):
+            if dates or v.birth.search(line):
                 line = _DAYMONTH.sub("[number withheld]", line)
             return _CUED_RUN.sub(lambda m: m.group() if _pronoun_one(m) else "[number withheld]", line)
         return _CODE_CUE.sub(lambda m: m.group()[:m.start("run") - m.start()] + mask(re.fullmatch(_RUN, m["run"]), min(3, min_digits)), line)
@@ -292,7 +292,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     text = "\n".join(cue_line(line) for line in _DOB.sub("[number withheld]", text).split("\n"))
     index(text)
     text = _DATE.sub(date, text)
-    text = "\n".join(_DAYMONTH.sub("[number withheld]", l) if dates or _BIRTH.search(l) else l for l in text.split("\n"))
+    text = "\n".join(_DAYMONTH.sub("[number withheld]", l) if dates or v.birth.search(l) else l for l in text.split("\n"))
     index(text)
 
     def joined(inner):
@@ -312,7 +312,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     def year_or_mask(m):
         i, a, b = bisect_right(starts, m.start()) - 1, m.start(), m.end()
         alone = not (a and (text[a - 1].isalnum() or text[a - 1] == "_")) and not (b < len(text) and (text[b].isalnum() or text[b] == "_"))
-        clean = alone and not facts[i][1] and not near[i] and not _ID_WORD.search(text, max(0, a - 24), a)
+        clean = alone and not facts[i][1] and not near[i] and not v.id_word.search(text, max(0, a - 24), a)
         year = years and _PLAIN_YEAR.fullmatch(m.group())
         duration = (durations and _DURATION.fullmatch(m.group()) and int(m.group()) % 60 == 0 and _SECONDS.match(text, b)
                     and (a == 0 or text[a - 1] not in "£$€#"))
@@ -350,7 +350,7 @@ def redact_secrets(text: str) -> str:
 
 
 _ONLY_WORDS = re.compile(rf"(?i){_ITEM}(?:[\s,.\-/]+{_ITEM})*[\s.,!?]*")
-_CARD_CUE = re.compile(r"(?i)(?<![a-z])(?:card[\s-]{0,3}(?:number[\s-]{0,3})?digits?|card[\s-]{0,3}number|long number on the front)(?![a-z])")
+_CARD_CUE = _vocab.DEFAULT.card_cue
 
 
 def _env(name: str, default: float) -> float:
@@ -374,10 +374,12 @@ class _CueState:
         self.clock = time.monotonic
         self.lines, self.digit_lines, self.seconds, self.max_calls = (_env(k, d) for k, d in (("LINES", 4), ("DIGIT_LINES", 12), ("SECONDS", 30), ("CALLS", 10000)))
 
-    def step(self, call_id: str, text: str) -> bool:
+    def step(self, call_id: str, text: str, vocab: _vocab.Vocab | None = None) -> bool:
         """One final line of the call: True when an earlier cue is still live for it. A line that carries a cue renews the window."""
         t = self.clock()
-        cue = names_cue(text)
+        cue = names_cue(text, vocab)
+        v = vocab or _vocab.DEFAULT
+        lines, digit_lines, seconds = max(self.lines, v.lines), max(self.digit_lines, v.digit_lines), max(self.seconds, v.seconds)  # the env knobs are a minimum
         with self.lock:
             while self.d and next(iter(self.d.values()))[2] <= t:
                 self.d.popitem(last=False)
@@ -388,7 +390,7 @@ class _CueState:
                 if min(live[:2]) <= 0:
                     del self.d[call_id]
             if cue:
-                self.d[call_id] = [self.lines, self.digit_lines, t + self.seconds]
+                self.d[call_id] = [lines, digit_lines, t + seconds]
                 self.d.move_to_end(call_id)
                 while len(self.d) > self.max_calls:
                     self.d.popitem(last=False)
@@ -408,29 +410,31 @@ class _CueState:
 cue_state = _CueState()
 
 
-def names_cue(text: str) -> bool:
+def names_cue(text: str, vocab: _vocab.Vocab | None = None) -> bool:
     """Whether a line opens a sensitive-digit cue window (a PIN, OTP, card number, date of birth): the test step() uses."""
-    n = unicodedata.normalize("NFKC", text)
-    return bool(_CUE.search(n) or _CARD_CUE.search(n) or _BIRTH.search(n))
+    v, n = vocab or _vocab.DEFAULT, unicodedata.normalize("NFKC", text)
+    return bool(v.cue.search(n) or v.card_cue.search(n) or v.birth.search(n))
 
 
-def mask_display(text: str, call_id: str | None = None, *, years: bool = False, durations: bool = False) -> str:
+def mask_display(text: str, call_id: str | None = None, *, years: bool = False, durations: bool = False,
+                 vocab: _vocab.Vocab | None = None) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
     the chain the stored call summary, the transcript and the trace export use. Tokens, keys and customer ids are withheld whole (redact_secrets). A PIN, a card's last four and a card number
     are withheld in any written or spoken form; ordinary words and short names ("lost_card", "unverified", "step 2") are
     unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key.
     With a call_id, call it ONCE per final line of that call (it counts lines): while a cue (pin, otp, cvv, card number...) is
     live for the call, every number or number word in the line is withheld, whoever said it. Without one, bare short numbers stay readable.
-    `years`, `durations`: see redact_keypad (staff-facing document titles and previews; the console's studio routes)."""
+    `years`, `durations`: see redact_keypad (staff-facing document titles and previews; the console's studio routes).
+    `vocab`: the call's sensitivity policy words (guard/vocab.py); None is the default."""
     try:
-        strict = bool(call_id) and cue_state.step(call_id, text)
+        strict = bool(call_id) and cue_state.step(call_id, text, vocab)
     except Exception as e:  # fail closed; nothing about the text is logged
         warn_limited("guard cue state", e)
         strict = True
     if text in FIXED:
         return text
-    return mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else 4, dates=strict, years=years and not strict,
-                                     durations=durations and not strict))
+    return mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=strict,
+                                     years=years and not strict, durations=durations and not strict, vocab=vocab))
 
 
 PUBLIC_VALUES_MAX = 8  # declared-public values one tool run lists

@@ -186,5 +186,70 @@
   "missed": [
     "false_answer_out_of_scope",
     "false_answer_near_miss"
-  ]
+  ],
+  "counts": {
+    "derived": "derived from the recorded rates and the known denominators (each split has 38 answerable, 14 near-miss, 10 out-of-scope, 24 unanswerable questions); regenerated after the corpus rebrand. MRR is a mean, not a count.",
+    "tuning_recall_at_3": {
+      "keyword": [
+        25,
+        38
+      ],
+      "vector": [
+        34,
+        38
+      ],
+      "vector_noinstruct": [
+        35,
+        38
+      ],
+      "fused": [
+        37,
+        38
+      ],
+      "fused_noinstruct": [
+        35,
+        38
+      ]
+    },
+    "tuning_gate": {
+      "false_refusal": [
+        3,
+        38
+      ],
+      "false_answer_near_miss": [
+        6,
+        14
+      ],
+      "false_answer_out_of_scope": [
+        0,
+        10
+      ],
+      "false_answer": [
+        6,
+        24
+      ]
+    },
+    "heldout": {
+      "recall_at_3": [
+        35,
+        38
+      ],
+      "false_refusal": [
+        1,
+        38
+      ],
+      "false_answer_near_miss": [
+        11,
+        14
+      ],
+      "false_answer_out_of_scope": [
+        2,
+        10
+      ],
+      "false_answer": [
+        13,
+        24
+      ]
+    }
+  }
 }

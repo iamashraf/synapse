@@ -198,15 +198,14 @@ export const joinAudioArgs = ({ parts, durs, starts, fade = 0.5, out }) => {
 };
 
 // seats joined with a cross-fade: [{ dur }] seconds -> ffmpeg args (fps 10, crf 30, the lock's audio encode like the single path)
-// vdurs (optional): each part's video stream length; a video shorter than its audio (mpdecimate drops a static tail) is held on its last frame, or xfade would start the next seat after the video ended
+// every part's video is held on its last frame for durs[i] more seconds, then cut to exactly durs[i]: the container's stream duration (mpdecimate, vfr, a late first frame) is not the frames' real length, and xfade needs the exact length
 // starts (optional): a cut part (seatWindow) is trimmed to starts[i] .. starts[i] + durs[i] on its own clock; undefined leaves the part whole
 // gainDb: the final linear gain to the lock's loudness (measured on joinAudioArgs' output), then the true-peak limiter
-export function joinArgs({ parts, durs, vdurs = [], starts = [], fade = 0.5, out, gainDb = 0, lock = loadLock(), aac = false, tp = lock.loudness.TP }) {
+export function joinArgs({ parts, durs, starts = [], fade = 0.5, out, gainDb = 0, lock = loadLock(), aac = false, tp = lock.loudness.TP }) {
   const v = [];
   parts.forEach((_, i) => {
     const s = starts[i], cut = s !== undefined ? `trim=start=${+s.toFixed(3)}:end=${+(s + durs[i]).toFixed(3)},` : '';
-    const hold = Math.max(0, durs[i] - ((vdurs[i] ?? durs[i] + (s ?? 0)) - (s ?? 0)));
-    v.push(`[${i}:v]fps=10,format=yuv420p,${cut}setpts=PTS-STARTPTS${hold > 0 ? `,tpad=stop_mode=clone:stop_duration=${+(hold + 0.2).toFixed(2)}` : ''}[v${i}]`);
+    v.push(`[${i}:v]fps=10:start_time=0,format=yuv420p,${cut}setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${+durs[i].toFixed(3)},trim=end=${+durs[i].toFixed(3)},setpts=PTS-STARTPTS[v${i}]`);
   });
   let vl = 'v0', sum = 0;
   for (let k = 1; k < parts.length; k++) {
@@ -217,7 +216,7 @@ export function joinArgs({ parts, durs, vdurs = [], starts = [], fade = 0.5, out
   const { a, al } = joinAudio({ parts, durs, starts, fade });
   a.push(`[${al}]${finalFilter(gainDb, tp)}[aout]`);
   return ['-y', '-hide_banner', ...parts.flatMap((p) => ['-i', p]), '-filter_complex', [...v, ...a].join(';'), '-map', `[${vl}]`, '-map', '[aout]',
-    '-c:v', 'libx264', '-preset', 'slow', '-crf', '30', '-pix_fmt', 'yuv420p', ...encodeArgs(lock, aac), '-movflags', '+faststart', out];
+    '-fps_mode', 'cfr', '-r', '10', '-c:v', 'libx264', '-preset', 'slow', '-crf', '30', '-pix_fmt', 'yuv420p', ...encodeArgs(lock, aac), '-movflags', '+faststart', out];
 }
 
 export const END_TAIL_S = 0.4; // quiet kept after a seat's last line (narrate.mjs TAIL_MS)
@@ -337,7 +336,6 @@ export function run(argv, { exec = spawnSync } = {}) {
   const wins = seats.map((seat, i) => seatWindow(log, seat, durations, { ...cuts.get(seat), last: i === seats.length - 1, fade, holds: plans[i].holds, clips: plans[i].clips }));
   seats.forEach((seat, i) => (i || wins[i].start > 0) && checkFirstCue(plans[i].clips, { seat, win: wins[i], fade })); // a later seat fades in; a cut seat starts mid-take
   const full = parts.map((p) => (o.dry ? 0 : probeSeconds(p, exec)));
-  const vdurs = parts.map((p) => (o.dry ? 0 : probeSeconds(p, exec, 'stream=duration', ['-select_streams', 'v'])));
   // a dry run has no part to probe: an open-ended window is 0 s long there
   const durs = wins.map((w, i) => (o.dry ? (w.end ?? w.start) : Math.min(w.end ?? full[i], full[i])) - w.start);
   const starts = wins.map((w, i) => (w.start > 0 || (w.end !== undefined && (o.dry || w.end < full[i])) ? w.start : undefined));
@@ -348,7 +346,7 @@ export function run(argv, { exec = spawnSync } = {}) {
     gainDb = gainTo(lock.loudness.I, loudness(exec, wav).I);
   }
   const encode = (tp) => {
-    const args = joinArgs({ parts, durs, vdurs: o.dry ? [] : vdurs, starts, fade, out, gainDb, lock, aac: o.aac, tp });
+    const args = joinArgs({ parts, durs, starts, fade, out, gainDb, lock, aac: o.aac, tp });
     if (o.dry) console.log(['ffmpeg', ...args].join(' '));
     else if (exec('ffmpeg', args, { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg join failed');
   };

@@ -117,14 +117,17 @@ test('two-seat cue log: cues and markers per seat, seats in story order, single 
   assert.throws(() => parseCueLog('{"marker":1,"markers":{"a":"x"},"cues":[]}'), /markers/);
 });
 
+test('joinArgs: every part is held on its last frame, then cut to exactly its audio length, whatever the stream duration says', () => {
+  const a = joinArgs({ parts: ['v.mp4', 'p.mp4'], durs: [103.5, 20], starts: [0, undefined], fade: 0.5, out: 'o.mp4' }).join(' ');
+  assert.match(a, /\[0:v\]fps=10:start_time=0,format=yuv420p,trim=start=0:end=103.5,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=103.5,trim=end=103.5,setpts=PTS-STARTPTS\[v0\]/); // a first frame at 1.2 s is filled back to 0; frames shorter than the audio are held, longer ones cut
+  assert.match(a, /-fps_mode cfr -r 10/); // a decimated stretch must not lose frames
+});
+
 test('joinArgs cross-fades the seats; chapter times follow the joined timeline', () => {
   const a = joinArgs({ parts: ['c.mp4', 's.mp4'], durs: [30, 20], fade: 0.5, out: 'o.mp4' }).join(' ');
   assert.match(a, /xfade=transition=fade:duration=0.5:offset=29.5/);
   assert.match(a, /acrossfade=d=0.5/);
-  assert.doesNotMatch(a, /tpad/);
-  const held = joinArgs({ parts: ['c.mp4', 's.mp4'], durs: [30, 20], vdurs: [28.5, 20], fade: 0.5, out: 'o.mp4' }).join(' '); // a video 1.5 s shorter than its audio is held on its last frame
-  assert.match(held, /\[0:v\]fps=10,format=yuv420p,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=1.7\[v0\]/);
-  assert.doesNotMatch(held, /\[1:v\][^;]*tpad/);
+  assert.match(a, /\[1:v\]fps=10:start_time=0,format=yuv420p,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=20,trim=end=20,setpts=PTS-STARTPTS\[v1\]/);
   const t = chapterTimes(two, [30, 20], 0.5);
   assert.deepEqual(t.map((c) => [c.title, +c.at.toFixed(2)]), [['Ask', 0.4], ['Check', 30.9]]); // 1 s - 0.6 marker; 29.5 + 2 - 0.6
   assert.equal(chapterText([{ title: 'A', at: 65.2 }]), '1:05 A\n');
@@ -156,12 +159,10 @@ test('seatWindow: a non-final seat ends at its last line (+ tail + fade), the fi
 
 test('joinArgs trims a cut part (video and audio) and the offsets follow the cut lengths; chapter times shift by the cut start', () => {
   const a = joinArgs({ parts: ['c.mp4', 's.mp4'], durs: [10, 20], starts: [2, undefined], fade: 0.5, out: 'o.mp4' }).join(' ');
-  assert.match(a, /\[0:v\]fps=10,format=yuv420p,trim=start=2:end=12,setpts=PTS-STARTPTS\[v0\]/);
+  assert.match(a, /\[0:v\]fps=10:start_time=0,format=yuv420p,trim=start=2:end=12,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=10,trim=end=10,setpts=PTS-STARTPTS\[v0\]/);
   assert.match(a, /\[0:a\][^;]*atrim=start=2:end=12,asetpts=PTS-STARTPTS,apad=whole_dur=10\[a0\]/);
-  assert.match(a, /\[1:v\]fps=10,format=yuv420p,setpts=PTS-STARTPTS\[v1\]/);
+  assert.match(a, /\[1:v\]fps=10:start_time=0,format=yuv420p,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=20,trim=end=20,setpts=PTS-STARTPTS\[v1\]/);
   assert.match(a, /offset=9.5/);
-  const held = joinArgs({ parts: ['c.mp4', 's.mp4'], durs: [10, 20], vdurs: [11, 20], starts: [2], fade: 0.5, out: 'o.mp4' }).join(' ');
-  assert.match(held, /\[0:v\][^;]*tpad=stop_mode=clone:stop_duration=1.2\[v0\]/); // 9 s of video from 2 s, the part is 10 s
   assert.deepEqual(chapterTimes(two, [30, 20], 0.5, [0, 1]).map((c) => +c.at.toFixed(2)), [0.4, 29.9]); // 29.5 + 2 - 0.6 - 1
 });
 

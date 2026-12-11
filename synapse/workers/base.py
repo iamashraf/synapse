@@ -39,6 +39,7 @@ from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, 
                                     load_recall, recall_query, record_dropped, relabel_calls, scrub_ctx, slot_request_ctx)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
+from synapse.workers.pinned import live_view
 from synapse.workers.output import MaskCheck, SentenceCheck, TeamNames, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
@@ -335,6 +336,7 @@ class SynapseAgent(Agent):
     slots: tuple = ()  # identifier classes this agent's tools declare under the pinned sensitivity policy (guard.slots)
     vocab = None  # that policy's word lists; None: the code default
     policy_version: str = ""
+    _pin = None  # the Pinned this agent was built from; its policy is re-read against call-state's live view each turn
     _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
     GRANTED: ClassVar[tuple[str, ...]] = ()  # catalogue impl ids
@@ -626,6 +628,18 @@ class SynapseAgent(Agent):
         for hook in self._hooks.get("before_turn", ()):
             await hook(turn_ctx, new_message)
 
+    async def _sync_policy(self) -> None:
+        """Before each guard decision: the pinned caller-data policy, as call-state says it stands now. A disable or tightening
+        applies to this call at once, a loosening to new calls only, an unreadable record passes nothing (pinned.live_view)."""
+        if self._pin is None or self._pin.policy is None:
+            return
+        try:
+            live = (await asyncio.wait_for(self.session.userdata.client.get_record(), RECORD_WAIT)).get("sensitivity_live", {})
+        except Exception as e:
+            log.warning("call %s: could not read the live policy: %s", getattr(self.session.userdata, "call_id", "?"), type(e).__name__)
+            live = None
+        self.slots, self.vocab, self.policy_version = live_view(self._pin, live)
+
     async def _screen_turn(self, turn_ctx, new_message) -> None:
         self._claim = None
         taken = answering = False
@@ -650,6 +664,7 @@ class SynapseAgent(Agent):
             call_id = getattr(self.session.userdata, "call_id", None)
         except RuntimeError:
             call_id = None
+        await self._sync_policy()
         if self.slots:  # the last turn's tool calls and read-back no longer carry its identifier
             relabel_calls(self.session.history)
             relabel_calls(self._chat_ctx)

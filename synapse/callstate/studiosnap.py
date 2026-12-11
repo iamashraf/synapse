@@ -288,6 +288,16 @@ class StudioSnapshot:
         off = idx.bundle.disabled if idx is not None else frozenset()
         return frozenset(n for n, a in pinned.items() if f"agent/{n}/{a.get('version')}" in off)
 
+    def sensitivity_live(self) -> dict:
+        """What a call in progress needs to apply a disable or tightening of the caller-data policy: the kill switch, the
+        disabled versions and the active policy. {} with no verified bundle: the pin stands."""
+        idx = self.index
+        if idx is None:
+            return {}
+        vb, act = idx.bundle, idx.bundle.activeset.sensitivity
+        return {"kill": self.kill, "disabled": sorted(r.split("/")[2] for r in vb.disabled if r.startswith("sensitivity/") and r.count("/") == 2),
+                "active": {"version": act[0].version, "sha256": act[0].sha256, "policy": act[1].model_dump(mode="json")} if act else None}
+
     def call_target(self, flow: str):
         """A call step's target as flow.store.call_targets resolves it, studio first: None when the studio has no active
         version of `flow` (the caller then asks flows/); ("studio", None) when it has one that cannot serve (dropped,

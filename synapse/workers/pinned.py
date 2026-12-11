@@ -8,7 +8,7 @@ factory the worker holds, or a tool of another kind (http, sql, system, mcp) wit
 the MCP server. Anything else refuses the agent."""
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from synapse.guard.floor import FLOOR_SHA256, Profile
 from synapse.guard.sensitivity_baseline import SENSITIVITY_BASELINE_SHA
@@ -23,6 +23,7 @@ from synapse.studio.blocks.sensitivity import SensitivityDef, compile_vocab, slo
 from synapse.studio.blocks.tool import ToolDef, validate_tool
 from synapse.studio.catalogue import CATALOGUE_SHA
 from synapse.studio.compose import compose_studio
+from synapse.studio.lifecycle import _sensitivity_loosened as sensitivity_loosened
 from synapse.studio.packs import PACKS_SHA256
 
 log = logging.getLogger(__name__)
@@ -58,6 +59,33 @@ class Pinned:
     slots: tuple[Slot, ...] = ()  # the identifier classes its tools declare and the pinned policy defines; () passes nothing
     vocab: Vocab | None = None  # the pinned policy's word lists; None: the code default
     policy_version: str = ""
+    policy: SensitivityDef | None = None  # kept so a live tightening can be applied to the call in progress (live_view)
+    policy_sha: str = ""
+    tools: dict = field(default_factory=dict)
+
+
+def live_view(p: Pinned, live: dict | None) -> tuple[tuple[Slot, ...], Vocab | None, str]:
+    """(slots, vocab, policy version) for this turn. `live` is call-state's view of the active policy (the record's
+    `sensitivity_live`): {} when it knows nothing (the pin stands), None when the read failed (nothing passes). The kill switch,
+    a disabled pinned version, no active policy or an invalid one pass nothing. A policy that is not looser than the pinned one
+    takes over; a looser one waits for the next call."""
+    if p.policy is None or live == {}:
+        return p.slots, p.vocab, p.policy_version
+    off = ((), p.vocab, p.policy_version)
+    if live is None or live.get("kill") or p.policy_version in live.get("disabled", ()) or not live.get("active"):
+        return off
+    act = live["active"]
+    if act.get("sha256") == p.policy_sha:
+        return p.slots, p.vocab, p.policy_version
+    try:
+        new = SensitivityDef.model_validate(act["policy"])
+    except (KeyError, TypeError, ValueError):
+        return off
+    if sensitivity_loosened(p.policy.model_dump(mode="json"), new.model_dump(mode="json")):
+        return p.slots, p.vocab, p.policy_version
+    if validate_sensitivity(new) or sha256_of(new) != act.get("sha256"):
+        return off
+    return slots_for(new, p.tools), compile_vocab(new), str(act.get("version") or "")
 
 
 def build(name: str, rec: dict) -> Pinned:
@@ -101,7 +129,8 @@ def build(name: str, rec: dict) -> Pinned:
                   model_role=a.model_role, speed=a.voice.speed, min_delay_s=a.turn.min_delay_s,
                   interruptions=a.turn.interruptions, max_tool_steps=a.limits.max_tool_steps, http=http,
                   version=str(rec.get("version") or ""), slots=slots_for(policy, tools),
-                  vocab=compile_vocab(policy) if policy else None, policy_version=str(sens.get("version") or ""))
+                  vocab=compile_vocab(policy) if policy else None, policy_version=str(sens.get("version") or ""),
+                  policy=policy, policy_sha=str(sens.get("sha256") or ""), tools=tools)
 
 
 # One job per process: the registry holds only this call's pinned agents.

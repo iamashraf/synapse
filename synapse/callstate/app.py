@@ -3162,6 +3162,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 extra["handback"] = {"id": hb["id"], **{k: hb["args"][k] for k in ("done", "todo", "mood", "identity_checked")}}
             if (fix := hitl.open_fix(bank, call_id)) is not None:  # a person corrected the pending card: the worker reads it back
                 extra["correction"] = {"id": fix["id"]}
+            if studio is not None and any((a.get("sensitivity") or {}).get("policy") for a in pinned_agents(call).values()):
+                studio.check_reload()  # a disable or tightening of the caller-data policy reaches this call at its next turn
+                extra["sensitivity_live"] = studio.sensitivity_live()
             return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
                     "chat_consumed": call.get("chat_consumed", 0),
                     "directive_after": eng.directive_cursor(call_id) if (eng := getattr(app.state, "escalation", None)) is not None else 0,

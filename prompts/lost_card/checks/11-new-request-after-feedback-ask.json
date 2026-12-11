@@ -24,7 +24,7 @@
       "text": "Before you go, how was your call with us today?"
     }
   ],
-  "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask.\n\nCall system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
+  "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask.\n\nCall system update: the caller's cards, from our records: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
   "turns": [
     "Actually, can you freeze my debit card? I think I've lost it."
   ],

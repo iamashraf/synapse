@@ -1716,6 +1716,17 @@
             ],
             "title": "Policy Sha256"
           },
+          "queue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue"
+          },
           "reason": {
             "anyOf": [
               {
@@ -10044,6 +10055,23 @@
           }
         },
         "summary": "Logout"
+      }
+    },
+    "/api/mcp/servers": {
+      "get": {
+        "description": "Read-only: servers an operator registered on the gateway (MCP_UPSTREAMS), with their tools. Never an error status.",
+        "operationId": "mcp_servers_api_mcp_servers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Mcp Servers"
       }
     },
     "/api/me": {

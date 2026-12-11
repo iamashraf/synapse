@@ -309,7 +309,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
             got = (await cfg.mcp.get("/servers")).json()["items"]
             items = [{"name": s["name"], "host": s["host"], "reachable": bool(s["reachable"]),
                       "tools": [{"name": t["name"], "description": t["description"]} for t in s["tools"]]} for s in got]
-        except Exception:  # transport, status, bad shape: one fixed answer, no upstream text
+        except Exception:  # noqa: BLE001 transport, status, bad shape: one fixed answer, no upstream text, nothing to log
             return {"status": "unreachable", "items": []}
         return {"status": "ok", "items": items}
 

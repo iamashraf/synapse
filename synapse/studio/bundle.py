@@ -30,6 +30,7 @@ from synapse.studio.blocks.agent import AgentDef, Directory, validate_agent
 from synapse.studio.blocks.common import VERSION, canonical_json, version_sha
 from synapse.studio.blocks.guardrail import GuardrailDef, validate_guardrail
 from synapse.studio.blocks.policy import PolicyDef, validate_policy_def
+from synapse.studio.blocks.sensitivity import SensitivityDef, validate_sensitivity
 from synapse.studio.blocks.template import TemplateDef, validate_template
 from synapse.studio.blocks.tool import ToolDef, validate_tool
 from synapse.studio.catalogue import CATALOGUE_SHA
@@ -40,10 +41,10 @@ SCHEMA = 1
 KEEP = 5
 _POINTER = re.compile(r"bundle-[0-9]{6,}")
 _CURRENT = re.compile(r"(bundle-[0-9]{6,}) ([0-9]+)")  # the pointer file: bundle name, then a generation that only grows
-_BLOCK_PATH = re.compile(r"blocks/(tool|guardrail|policy|template|agent)/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.json")
+_BLOCK_PATH = re.compile(r"blocks/(tool|guardrail|policy|template|agent|sensitivity)/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.json")
 _FLOW_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.json")
 _LOCKS_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.locks\.json")
-_MODELS = {"tool": ToolDef, "guardrail": GuardrailDef, "policy": PolicyDef, "template": TemplateDef, "agent": AgentDef}
+_MODELS = {"tool": ToolDef, "guardrail": GuardrailDef, "policy": PolicyDef, "template": TemplateDef, "agent": AgentDef, "sensitivity": SensitivityDef}
 _LEFTOVER = re.compile(r"\.(tmp-kill-|tmp-current-|old-bundle-|tmp-bundle-)")
 _KILL_PREFIX = b"synapse.studio.kill.v1\0"
 _RETRIES = 4  # a reader that loses the race with retention re-reads CURRENT
@@ -135,7 +136,7 @@ def locks_check(locks: dict, aset: ActiveSet) -> list:
     """Every lock is of a block kind. The reader has already matched each lock's sha to a MAC'd file. Whether a locked
     agent can still serve is decided per line (studiosnap), never for the whole bundle (one stale flow must not wedge every
     later publish)."""
-    return [key for key in locks if key.partition(":")[0] not in ("tool", "guardrail", "policy", "agent", "template")]
+    return [key for key in locks if key.partition(":")[0] not in ("tool", "guardrail", "policy", "agent", "template", "sensitivity")]
 
 
 def _mac(key: bytes, m: dict) -> str:
@@ -520,6 +521,7 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
     keep("tool", validate_tool)
     keep("guardrail", validate_guardrail)
     keep("policy", validate_policy_def)
+    keep("sensitivity", validate_sensitivity)
     # a dropped tool takes its name with it: a tightened override of a built-in never falls back to the looser built-in,
     # so every agent that grants it, and every flow that locks it or that agent, drops too
     gone = {k[1] for k in bad if k[0] == "tool" and k in active}
@@ -530,7 +532,7 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
                   agents={n: a for n, (_, a) in agents.items()}, tags=DOMAIN_TAGS, queues=None)
     keep("agent", lambda a: validate_agent(a, d))  # one pass: an agent names other agents only for intent overlap
     aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=pick["agent"],
-                     templates=pick["template"], unevaluated=frozenset(pick["agent"]) - frozenset(m.evaluated), catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,
+                     templates=pick["template"], sensitivity=next(iter(pick["sensitivity"].values()), None), unevaluated=frozenset(pick["agent"]) - frozenset(m.evaluated), catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,
                      packs_sha256=m.packs_sha256)
     staged = {}
     for env, entries in m.staged.items():

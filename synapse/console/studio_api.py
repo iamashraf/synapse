@@ -158,7 +158,7 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
 
 
 LC_BASE = "/internal/studio/v1"
-KINDS = ("tool", "guardrail", "policy", "template", "agent", "flow", "binding")
+KINDS = ("tool", "guardrail", "policy", "template", "agent", "flow", "binding", "sensitivity")
 NAME = re.compile(r"[a-z][a-z_]{0,31}")
 DRAFT_CAP, BODY_CAP, STEPUP_CAP = 64 * 1024, 8 * 1024, 1024
 SHA = re.compile(r"[0-9a-f]{64}")

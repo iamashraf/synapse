@@ -1858,5 +1858,327 @@
    "model_role": "voice",
    "scenarios": []
   }
+ },
+ "sensitivity": {
+  "schema": {
+   "$defs": {
+    "ClassDef": {
+     "additionalProperties": false,
+     "properties": {
+      "id": {
+       "maxLength": 32,
+       "title": "Id",
+       "type": "string"
+      },
+      "kind": {
+       "enum": [
+        "secret",
+        "personal",
+        "identifier",
+        "public"
+       ],
+       "title": "Kind",
+       "type": "string"
+      },
+      "title": {
+       "maxLength": 60,
+       "title": "Title",
+       "type": "string"
+      },
+      "labels": {
+       "default": [],
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 8,
+       "title": "Labels",
+       "type": "array"
+      },
+      "shape": {
+       "anyOf": [
+        {
+         "$ref": "#/$defs/Shape"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "model_view": {
+       "enum": [
+        "mask",
+        "pass_when_expected",
+        "pass"
+       ],
+       "title": "Model View",
+       "type": "string"
+      },
+      "stored": {
+       "enum": [
+        "mask",
+        "label"
+       ],
+       "title": "Stored",
+       "type": "string"
+      },
+      "examples": {
+       "anyOf": [
+        {
+         "$ref": "#/$defs/Examples"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "id",
+      "kind",
+      "title",
+      "model_view",
+      "stored"
+     ],
+     "title": "ClassDef",
+     "type": "object"
+    },
+    "CueWindow": {
+     "additionalProperties": false,
+     "properties": {
+      "lines": {
+       "maximum": 20,
+       "minimum": 4,
+       "title": "Lines",
+       "type": "integer"
+      },
+      "digit_lines": {
+       "maximum": 60,
+       "minimum": 12,
+       "title": "Digit Lines",
+       "type": "integer"
+      },
+      "seconds": {
+       "maximum": 300,
+       "minimum": 30,
+       "title": "Seconds",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "lines",
+      "digit_lines",
+      "seconds"
+     ],
+     "title": "CueWindow",
+     "type": "object"
+    },
+    "Examples": {
+     "additionalProperties": false,
+     "properties": {
+      "passes": {
+       "default": [],
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 8,
+       "title": "Passes",
+       "type": "array"
+      },
+      "masks": {
+       "default": [],
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 8,
+       "title": "Masks",
+       "type": "array"
+      }
+     },
+     "title": "Examples",
+     "type": "object"
+    },
+    "Shape": {
+     "additionalProperties": false,
+     "properties": {
+      "prefix": {
+       "maxLength": 8,
+       "title": "Prefix",
+       "type": "string"
+      },
+      "digits": {
+       "items": {
+        "type": "integer"
+       },
+       "maxItems": 2,
+       "minItems": 2,
+       "title": "Digits",
+       "type": "array"
+      }
+     },
+     "required": [
+      "prefix",
+      "digits"
+     ],
+     "title": "Shape",
+     "type": "object"
+    }
+   },
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "const": "sensitivity",
+     "title": "Name",
+     "type": "string"
+    },
+    "title": {
+     "maxLength": 60,
+     "title": "Title",
+     "type": "string"
+    },
+    "cue_window": {
+     "$ref": "#/$defs/CueWindow"
+    },
+    "min_digits": {
+     "maximum": 4,
+     "minimum": 1,
+     "title": "Min Digits",
+     "type": "integer"
+    },
+    "cues": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 200,
+     "title": "Cues",
+     "type": "array"
+    },
+    "card_cues": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 50,
+     "title": "Card Cues",
+     "type": "array"
+    },
+    "date_context": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 100,
+     "title": "Date Context",
+     "type": "array"
+    },
+    "id_words": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 100,
+     "title": "Id Words",
+     "type": "array"
+    },
+    "classes": {
+     "items": {
+      "$ref": "#/$defs/ClassDef"
+     },
+     "maxItems": 16,
+     "title": "Classes",
+     "type": "array"
+    }
+   },
+   "required": [
+    "name",
+    "title",
+    "cue_window",
+    "min_digits",
+    "cues",
+    "card_cues",
+    "date_context",
+    "id_words",
+    "classes"
+   ],
+   "title": "SensitivityDef",
+   "type": "object"
+  },
+  "choices": {},
+  "template": {
+   "name": "sensitivity",
+   "title": "Caller data classes",
+   "cue_window": {
+    "lines": 4,
+    "digit_lines": 12,
+    "seconds": 30
+   },
+   "min_digits": 4,
+   "cues": [
+    "cv2",
+    "cvn",
+    "csc",
+    "security number",
+    "verification code",
+    "secret number",
+    "code on the back",
+    "digits on the back",
+    "access code",
+    "card security number",
+    "three digit",
+    "three digits",
+    "three digit code",
+    "three digits code",
+    "four digit",
+    "four digits",
+    "four digit code",
+    "four digits code",
+    "3 digit",
+    "3 digits",
+    "3 digit code",
+    "3 digits code",
+    "4 digit",
+    "4 digits",
+    "4 digit code",
+    "4 digits code"
+   ],
+   "card_cues": [
+    "card digit",
+    "card digits",
+    "card number digit",
+    "card number digits",
+    "long number on the front"
+   ],
+   "date_context": [
+    "effective",
+    "from",
+    "until",
+    "valid",
+    "expires",
+    "expiry",
+    "to",
+    "before",
+    "after",
+    "by",
+    "on",
+    "since"
+   ],
+   "id_words": [
+    "ending",
+    "ends",
+    "last",
+    "id",
+    "account",
+    "acct",
+    "ref",
+    "reference",
+    "no",
+    "nr",
+    "number",
+    "customer",
+    "phone",
+    "tel",
+    "ext",
+    "extension"
+   ],
+   "classes": []
+  }
  }
 }

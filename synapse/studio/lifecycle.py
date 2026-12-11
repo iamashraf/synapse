@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
+from synapse.guard.vocab import default_policy
 from synapse.tiers import TIERS
 from synapse.studio.blocks.common import canonical_json
 
@@ -60,6 +61,32 @@ def _guardrail_loosened(p: dict, b: dict) -> bool:
     return not (isinstance(old, int) and isinstance(new, int)) or new > old
 
 
+def _sensitivity_loosened(p: dict, b: dict) -> bool:
+    """A loosening lets more through: fewer cue or id words, more date-context words (a year after them reads as a date), a
+    shorter withheld run or window, a class added or widened (more labels, a wider shape, a new prefix)."""
+    if any(not _set(p.get(f)) <= _set(b.get(f)) for f in ("cues", "card_cues", "id_words")) or not _set(b.get("date_context")) <= _set(p.get("date_context")):
+        return True
+    if (b.get("min_digits") or 0) < (p.get("min_digits") or 0):
+        return True
+    if any((b.get("cue_window") or {}).get(k, 0) < v for k, v in (p.get("cue_window") or {}).items()):
+        return True
+    old = {c.get("id"): c for c in p.get("classes") or ()}
+    for c in b.get("classes") or ():
+        o = old.get(c.get("id"))
+        if o is None:
+            if c.get("model_view") != "mask":
+                return True
+            continue
+        shape, oshape = c.get("shape") or {}, o.get("shape") or {}
+        lo, hi = shape.get("digits") or (0, 0)
+        olo, ohi = oshape.get("digits") or (0, 0)
+        if (c.get("model_view") != o.get("model_view") and c.get("model_view") != "mask") or not set(c.get("labels") or ()) <= set(o.get("labels") or ()):
+            return True
+        if shape.get("prefix") != oshape.get("prefix") or lo < olo or hi > ohi:
+            return True
+    return False
+
+
 def _table() -> dict[str, str]:
     """The risk class per change type (risk_table.json), read on each call so an edit applies without a restart. Anything
     unreadable or not R0/R1 counts as R1. The class only labels a change on the diff ("Raises risk"); nobody else must approve it."""
@@ -82,6 +109,8 @@ def risk_of(kind: str, parent: dict | None, body: dict, *, op: str = "activate")
         return risk_of_change(f"binding.{op}")
     if kind in ("agent", "flow") and parent is None:
         return risk_of_change(f"{kind}.new")
+    if parent is None and kind == "sensitivity":
+        parent = default_policy()  # the first version loosens whatever it drops from the code's default
     if parent is None:
         return "R0"
     if kind == "agent":
@@ -94,6 +123,8 @@ def risk_of(kind: str, parent: dict | None, body: dict, *, op: str = "activate")
         changed = not _set(parent.get("constraints")) <= _set(body.get("constraints"))
     elif kind == "flow":
         changed = any(parent.get(f) != body.get(f) for f in ("steps", "start", "locks"))
+    elif kind == "sensitivity":
+        changed = _sensitivity_loosened(parent, body)
     else:
         return "R0"  # template (stores nothing a call runs) and binding with a non-bind op
     return risk_of_change(f"{kind}.edit") if changed else "R0"

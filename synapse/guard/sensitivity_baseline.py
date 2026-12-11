@@ -17,4 +17,8 @@ CUES: dict[str, tuple[str, ...]] = {
     "birth": (r"born", r"birth", r"birthday", r"dob", r"date[\s-]{0,3}of[\s-]{0,3}birth"),
 }
 
-SENSITIVITY_BASELINE_SHA = hashlib.sha256(json.dumps({"classes": CLASSES, "cues": CUES}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+# Words an identifier class's id, title or label may never contain: the gate refuses a class that names a secret.
+NAME_WORDS: tuple[str, ...] = ("pin", "pins", "otp", "cvv", "cvc", "cv2", "password", "passcode", "security", "secret", "code", "card",
+                               "birth", "born", "birthday", "dob", "customer", "account", "verification", "access")
+
+SENSITIVITY_BASELINE_SHA = hashlib.sha256(json.dumps({"classes": CLASSES, "cues": CUES, "names": NAME_WORDS}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()

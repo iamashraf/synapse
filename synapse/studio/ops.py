@@ -153,7 +153,7 @@ def _high_stakes(body: dict, a: ActiveSet) -> bool:
         spec = spec_of(td)
         impl = impl_of(td)
         if (spec and {"write", "execute"} & set(spec.assumed)) or (impl and impl.state_changing) \
-                or any(r.data_class == "personal" for r in (spec.result if spec else [])):
+                or any(r.data_class != "public" for r in (spec.result if spec else [])):
             return True
     return False
 
@@ -518,7 +518,8 @@ class Studio:
             return {"name": name, "version": version, "record": record, "skip": sorted(self._held_by_parent(v))}
         return self._claim_rerun(subject)
 
-    def finish_eval(self, name: str, version: str, results: dict[str, list[bool | dict]] | None, *, subject: Actor) -> None:
+    def finish_eval(self, name: str, version: str, results: dict[str, list[bool | dict]] | None, *,
+                    reason: str | None = None, subject: Actor) -> None:
         """Pass only when every scenario of the candidate has EVAL_TRIALS trials and all of them passed. No results: the
         run itself broke, so the gate fails now and can be run again."""
         v, g = self._get("agent", name, version), self.store.get_gate("agent", name, version)
@@ -527,7 +528,7 @@ class Studio:
         if g is None or g.status != "running" or g.version_sha != v.sha256:
             raise Refused("state")
         if results is None:
-            return self._put_report("agent", name, version, "failed", {**g.report, "model_eval": "error"}, subject)
+            return self._put_report("agent", name, version, "failed", {**g.report, "model_eval": "error", **({"model_eval_reason": reason[:300]} if reason else {})}, subject)
         rows = []
         for s in v.body["scenarios"]:
             ts = [t if isinstance(t, dict) else {"pass": t} for t in results.get(s["id"], [])]

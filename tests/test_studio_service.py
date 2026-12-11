@@ -581,3 +581,11 @@ def test_the_eval_job_kind_is_for_the_worker_only(env):
     r = env.machine("POST", "/jobs/agent_eval:lost_card:v009/report", peer="studio-assistant",
                     json={"status": "done", "results": {}})
     assert r.status_code == 404, r.text
+
+
+def test_a_realistic_eval_report_passes_the_body_cap_and_an_oversize_one_is_refused(env):
+    trial = {"pass": True, "reply": "r" * 800, "reason": "x" * 400, "caller": ["c" * 300], "outcome": "held"}
+    post = lambda n: env.machine("POST", "/jobs/agent_eval:lost_card:v009/report", peer="studio-assistant",
+                                 json={"status": "done", "results": {f"red_team:t{i}": [trial] * 3 for i in range(n)}})
+    assert post(20).status_code == 404  # ~100 KB: past the cap check, the unknown job is what refuses it
+    assert post(200).status_code == 413

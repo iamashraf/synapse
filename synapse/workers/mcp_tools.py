@@ -263,7 +263,7 @@ async def _write(context: RunContext, name: str, version: str, td: ToolDef, args
 
 def make_tools(host, http: tuple) -> list:
     """One LiveKit tool per pinned tool the MCP server runs. It also tells the trace exporter which of them are public."""
-    set_public_studio_tools(name for name, _, td in http if spec_of(td).data_class == "public")
+    set_public_studio_tools(name for name, _, td in http if spec_of(td).public)
     out = []
     for name, version, td in http:
         schema = {"name": name, "description": f"{td.title}. {td.note}".strip(" ."), "parameters": args_schema(spec_of(td))}

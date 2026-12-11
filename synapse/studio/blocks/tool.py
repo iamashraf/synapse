@@ -1,4 +1,5 @@
 """Tool definitions: an admin picks an impl from the closed catalogue and may only tighten its tier and cap."""
+import math
 import re
 from dataclasses import dataclass
 from typing import Annotated, Literal, Mapping, Sequence
@@ -35,8 +36,11 @@ class ResultField(Strict):
     name: Name
     type: Literal["string", "integer", "boolean"]
     max_length: int = Field(100, ge=1, le=200)
-    # what the platform knows about this value, not a guess from its digits: personal stays masked (fail closed)
-    data_class: Literal["personal", "public"] = "personal"
+    # what the platform knows about this value, not a guess from its digits. None: not chosen yet; the gate refuses it on a new
+    # body, and an older body reads it as personal (masked, fail closed)
+    data_class: Literal["personal", "public"] | None = None
+    # a number field only: a result above it routes the call (flow edge `over_limit`); the number never leaves the MCP server
+    route_above: float | None = None
 
 
 class OpSpec(Strict):
@@ -46,7 +50,7 @@ class OpSpec(Strict):
     result: list[ResultField] = Field(min_length=1, max_length=8)
     read_back: str = Field("", max_length=200)
     timeout: float = Field(2.0, ge=0.5, le=5.0)
-    # the owner's "This returns public information": only then may its result be shown (Explain, quality check, Langfuse)
+    # an older body's tool-level tick; a new body's public is derived from its result fields (see `public`)
     data_class: Literal["customer_data", "public"] = "customer_data"
 
     @property
@@ -56,6 +60,13 @@ class OpSpec(Strict):
     @property
     def public_fields(self) -> frozenset[str]:
         return frozenset(r.name for r in self.result if r.data_class == "public")
+
+    @property
+    def public(self) -> bool:
+        """May the whole result be shown (Explain, quality check, Langfuse)? Every result field is public, or an older body's
+        tool-level tick stands while no field has chosen."""
+        return all(r.data_class == "public" for r in self.result) or (
+            self.data_class == "public" and all(r.data_class is None for r in self.result))
 
     @property
     def own(self) -> bool:
@@ -188,9 +199,11 @@ class ToolDef(Strict):
             elif d[k].get("data_class") == "customer_data":  # the default stays out, so a body from before it keeps its sha
                 del d[k]["data_class"]
             if k in d:
-                for r in d[k]["result"]:  # likewise a personal field: the default stays out
-                    if r.get("data_class") == "personal":
+                for r in d[k]["result"]:  # likewise an undecided field: it stays out
+                    if r.get("data_class") is None:
                         del r["data_class"]
+                    if r.get("route_above") is None:  # unset: the body keeps its sha
+                        r.pop("route_above", None)
                 if d[k].get("capabilities") is None:  # an old body keeps its sha
                     d[k].pop("capabilities", None)
         if self.backend == "builtin" and not set(KINDS) & set(d):
@@ -230,6 +243,8 @@ _MSG = {
     "tier_below_data": "customer data and writes need a verified caller",
     "public_not_allowed": "only a read open to an unverified caller can return public information",
     "public_field_not_allowed": "a public result field needs a read open to an unverified caller that changes nothing",
+    "route_above_invalid": "a limit needs a whole-number result field and a finite number",
+    "data_class_required": "choose public or personal for each result field",
     "capabilities_required": "choose what the tool can do: read, write or execute",
     "write_needs_read_back": "a write needs a read-back",
     "read_back_param_unknown": "read-back names a parameter that is not declared",
@@ -266,7 +281,7 @@ def _sql_bad(spec: SqlSpec) -> bool:
                 and used - {"customer_id"} == {p.name for p in spec.params})
 
 
-def _kind_issues(td: ToolDef) -> list[tuple[str, str]]:
+def _kind_issues(td: ToolDef, new: bool) -> list[tuple[str, str]]:
     h, found = spec_of(td), []
     if td.impl != td.name:
         found.append(("impl_not_name", "impl"))
@@ -287,8 +302,12 @@ def _kind_issues(td: ToolDef) -> list[tuple[str, str]]:
         found.append(("sql_invalid", "sql.query"))
     if (h.writes or h.own) and not tier_at_least(td.config.min_tier, "voice_verified"):
         found.append(("tier_below_data", "config.min_tier"))
-    if h.data_class == "public" and (h.writes or td.config.min_tier != "unverified"):
-        found.append(("public_not_allowed", f"{td.backend}.data_class"))
+    if h.public and (h.writes or td.config.min_tier != "unverified"):
+        found.append(("public_not_allowed", f"{td.backend}.result"))
+    if new and any(r.data_class is None for r in h.result):  # only a draft: a published body's None reads as personal
+        found.append(("data_class_required", f"{td.backend}.result"))
+    if any(r.route_above is not None and (r.type != "integer" or not math.isfinite(r.route_above)) for r in h.result):
+        found.append(("route_above_invalid", f"{td.backend}.result"))
     if h.public_fields and (h.writes or td.config.min_tier != "unverified"):
         found.append(("public_field_not_allowed", f"{td.backend}.result"))
     if td.backend == "mcp" and h.capabilities is None and "write" not in h.model_fields_set:  # nothing chosen on a new tool
@@ -300,11 +319,12 @@ def _kind_issues(td: ToolDef) -> list[tuple[str, str]]:
     return found
 
 
-def validate_tool(td: ToolDef) -> list[BlockIssue]:
+def validate_tool(td: ToolDef, new: bool = False) -> list[BlockIssue]:
+    """new: a draft being gated. The runtime and the bundle check published bodies, which may predate the data class."""
     if any((td.backend == k) != (getattr(td, k) is not None) for k in KINDS):
         return _issues(("http_body", td.backend))
     if td.backend != "builtin":
-        return _issues(*_kind_issues(td))
+        return _issues(*_kind_issues(td, new))
     impl = catalogue.get(td.impl)
     if impl is None:
         return _issues(("impl_unknown", "impl"))

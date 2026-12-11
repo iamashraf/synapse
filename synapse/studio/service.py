@@ -101,7 +101,7 @@ def make_validators(store: Store) -> dict:
     return {**VALIDATORS, "flow": lambda body, active: _flow(body, active, flow_block.targets(store)), "binding": _binding(store)}
 
 
-VALIDATORS = {"tool": _validator(ToolDef, validate_tool), "guardrail": _validator(GuardrailDef, validate_guardrail),
+VALIDATORS = {"tool": _validator(ToolDef, lambda td: validate_tool(td, new=True)), "guardrail": _validator(GuardrailDef, validate_guardrail),
               "policy": _validator(PolicyDef, validate_policy_def),
               "agent": _validator(AgentDef, validate_agent, lambda a: a.directory()),
               "template": _validator(TemplateDef, validate_template, lambda a: a.to_flow_catalogue()), "flow": _flow}

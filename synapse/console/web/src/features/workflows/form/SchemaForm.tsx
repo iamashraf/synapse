@@ -197,7 +197,7 @@ function Node(props: NodeProps) {
       </Group>
     );
   }
-  if (/^(http|sql|system|mcp)\.data_class$/.test(key)) return <PublicTick {...props} />;
+  if (/^(http|sql|system|mcp)\.data_class$/.test(key)) return null; // derived from the result fields
   if (schema.type === 'boolean') {
     return (
       <label className="wf-tick">
@@ -290,21 +290,6 @@ function CapabilitiesNode({ ctx, path, value, onChange }: NodeProps) {
 }
 
 /** A studio tool's data class as one box: unticked is customer data, so its results stay hidden. */
-function PublicTick({ ctx, path, value, onChange }: NodeProps) {
-  const id = useId();
-  const problem = serverProblem(ctx, path);
-  return (
-    <div className="wf-group">
-      <label className="wf-tick">
-        <input type="checkbox" checked={value === 'public'} aria-describedby={problem === undefined ? `${id}-h` : `${id}-e`}
-          onChange={(e) => { onChange(e.target.checked ? 'public' : 'customer_data'); }} />
-        <span>{m.publicInfo}</span>
-      </label>
-      {problem === undefined ? <p className="hint" id={`${id}-h`}>{m.publicInfoHint}</p> : <p className="err" id={`${id}-e`}>{problem}</p>}
-    </div>
-  );
-}
-
 const hintProp = (hint: string | undefined) => (hint === undefined || hint === '' ? {} : { hint });
 const problemProp = (error: string | undefined) => (error === undefined ? {} : { error });
 

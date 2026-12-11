@@ -5,6 +5,7 @@ task, timeout, model binding (observer.<name>) and failure count. A slow or fail
 reports, per line, what it did (coverage), so a call's Explain shows which observer saw which line and which did not.
 Call-state masks every line on write (it holds the per-call cue state), so /staff/events is the only source used."""
 import asyncio
+import functools
 import logging
 import os
 import re
@@ -137,7 +138,9 @@ class ObserverService:
             if len(self._heard) > HEARD_MAX:
                 self._heard.popitem(last=False)
         # an agent line before the caller spoke is the greeting: it answers nothing, so quality does not judge it
-        names = (["guard", "sentiment"] if job.caller_text else []) + (["quality"] if job.agent_text and job.call_id in self._heard else [])
+        # a line code speaks (workers/lines.py) is not the model's answer: quality does not judge it
+        names = (["guard", "sentiment"] if job.caller_text else []) + (
+            ["quality"] if job.agent_text and job.call_id in self._heard and not _is_fixed(job.agent_text) else [])
         for n in names:
             if n == "guard" and not self.engine.guard:
                 if self.coverage is not None:
@@ -161,6 +164,16 @@ class ObserverService:
     async def run(self, stop: asyncio.Event) -> None:
         tasks = [lane.run(stop) for lane in (*self.lanes.values(), self.reviewer)]
         await asyncio.gather(*tasks, *([self.coverage.run(stop)] if self.coverage is not None else []))
+
+
+@functools.cache
+def _fixed() -> frozenset[str]:
+    from synapse.workers.lines import fixed_lines  # lazy: the workers module is heavy and only needed to compare
+    return frozenset(fixed_lines())
+
+
+def _is_fixed(text: str) -> bool:
+    return text.strip() in _fixed()
 
 
 def carrier_of(event: dict) -> dict[str, str]:

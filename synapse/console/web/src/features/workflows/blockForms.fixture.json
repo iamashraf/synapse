@@ -292,13 +292,32 @@
        "type": "integer"
       },
       "data_class": {
-       "default": "personal",
-       "enum": [
-        "personal",
-        "public"
+       "anyOf": [
+        {
+         "enum": [
+          "personal",
+          "public"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
        ],
-       "title": "Data Class",
-       "type": "string"
+       "default": null,
+       "title": "Data Class"
+      },
+      "route_above": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Route Above"
       }
      },
      "required": [

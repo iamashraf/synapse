@@ -173,7 +173,7 @@ function StepColumns({ step, onOpen }: { readonly step: Step; readonly onOpen: (
         {findings.map((f) => {
           const title = m.watchers[f.watcher];
           return (
-            <Item key={`${f.watcher}-${String(f.line)}`} icon={f.watcher === 'guard' ? 'shield-check' : f.watcher === 'sentiment' ? 'activity' : 'eye'} title={title} tone={f.tone} text={f.raised || !f.ran ? f.reason : ''} pill={f.value} quiet={!f.raised}
+            <Item key={`${f.watcher}-${String(f.line)}`} icon={f.watcher === 'guard' ? 'shield-check' : f.watcher === 'sentiment' ? 'activity' : 'eye'} title={title} tone={f.tone} text={f.raised || !f.ran || f.value === m.values['quality']?.['unverifiable'] ? f.reason : ''} pill={f.value} quiet={!f.raised}
               onOpen={() => { onOpen({ title: `${title}: ${f.value}`, quote: f.reason, rows: f.rows, history: f.history }); }} />
           );
         })}

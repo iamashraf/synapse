@@ -507,3 +507,33 @@ def test_the_staff_record_shows_the_readback_playing_then_heard(tmp_path, monkey
     assert readback() == "playing" and c.get("/staff/calls", headers=H).json()["items"][0]["readback"] == "playing"
     assert c.post(f"/calls/{cid}/flow/entered", json={"step": step}, headers=w(call)).status_code == 200
     assert readback() == "heard"
+
+
+@pytest.mark.parametrize("mode", ["waiting", "passive"])
+def test_a_step_timeout_waits_while_a_person_is_queued_or_live_and_runs_fresh_after(tmp_path, monkeypatch, mode):
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    app, c, clk = flow_app(tmp_path, monkeypatch)
+    call = new(c, app)
+    go_lost_card(c, call)
+    now = lambda: c.get(f"/staff/calls/{call['call_id']}", headers=H).json()["step"]
+    monkeypatch.setattr(app.state.escalation, "mode", lambda cid: mode)
+    clk.t += 10_000
+    assert now() == "lost_card"  # past the step's window, but a person has the call
+    clk.t += 10_000
+    assert now() == "lost_card"
+    monkeypatch.setattr(app.state.escalation, "mode", lambda cid: "active")  # the escalation is over
+    assert now() == "lost_card"  # the window began again on return
+    clk.t += 10_000
+    assert now() == "bye"
+
+
+def test_the_hold_cap_lets_a_stuck_escalation_expire(tmp_path, monkeypatch):
+    import synapse.callstate.app as cs
+    monkeypatch.setattr(cs, "ESCALATION_HOLD_S", 0.0)
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    app, c, clk = flow_app(tmp_path, monkeypatch)
+    call = new(c, app)
+    go_lost_card(c, call)
+    monkeypatch.setattr(app.state.escalation, "mode", lambda cid: "waiting")
+    clk.t += 10_000
+    assert c.get(f"/staff/calls/{call['call_id']}", headers=H).json()["step"] == "bye"

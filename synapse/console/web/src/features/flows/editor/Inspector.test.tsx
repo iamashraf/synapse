@@ -518,6 +518,28 @@ describe('Inspector connections', () => {
     expect(connect).toHaveBeenCalledWith('greet', 'bye', 'timeout');
   });
 
+  it('offers the optional over_limit edge on an agent step only, with a plain hint', async () => {
+    const ed = { updateNode: () => undefined, editGraph: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
+    const connect = vi.fn();
+    const g: FlowGraph = { ...lostCardV5, edges: lostCardV5.edges.filter((e) => !(e.from === 'lost_card' && e.event === 'timeout')) };
+    render(<Inspector graph={g} catalogue={fixtureCatalogue} selection={{ kind: 'node', id: 'lost_card' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={connect} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add connection' }));
+    const form = within(screen.getByRole('form', { name: 'Connect this step' }));
+    const event = form.getByRole('combobox', { name: 'Event' });
+    expect(await optionLabels(event)).toContain('Tool result over its limit');
+    await pickLabel(event, 'Tool result over its limit');
+    expect(form.getByText(/Taken when a tool result goes over the limit/)).toBeTruthy();
+    await userEvent.click(form.getByRole('button', { name: 'Add connection' }));
+    expect(connect).toHaveBeenCalledWith('lost_card', expect.any(String), 'over_limit');
+  });
+
+  it('does not offer over_limit on a step that is not an agent', async () => {
+    const ed = { updateNode: () => undefined, editGraph: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
+    render(<Inspector graph={sayGraph()} catalogue={real} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={() => undefined} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add connection' }));
+    expect(await optionLabels(within(screen.getByRole('form', { name: 'Connect this step' })).getByRole('combobox', { name: 'Event' }))).not.toContain('Tool result over its limit');
+  });
+
   it('shows the friendly event with its raw key beside it, and gives each blocked add its own reason', async () => {
     const ed = { updateNode: () => undefined, editGraph: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
     render(<Inspector graph={sayGraph()} catalogue={real} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={() => undefined} />);

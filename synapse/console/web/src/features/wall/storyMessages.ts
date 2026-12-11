@@ -72,7 +72,7 @@ export const storyMessages = {
   values: {
     guard: { none: 'No risk', low: 'Low risk', medium: 'Medium risk', high: 'High risk' },
     sentiment: { calm: 'Calm', frustrated: 'Frustrated', angry: 'Angry', distressed: 'Distressed' },
-    quality: { ok: 'OK', weak: 'Weak' },
+    quality: { ok: 'OK', weak: 'Weak', unverifiable: 'Could not be checked' },
   } as Readonly<Record<string, Readonly<Record<string, string>>>>,
   checked: 'Checked',
   checkFailed: 'Check failed',

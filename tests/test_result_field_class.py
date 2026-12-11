@@ -12,7 +12,7 @@ def mk(result, tier="unverified", **kw):
                                    "mcp": {"server": "fx", "tool": "rate", "write": False, "result": result, **kw}})
 
 
-RATE = mk([{"name": "rate", "type": "string", "data_class": "public"}, {"name": "balance", "type": "integer"}])
+RATE = mk([{"name": "rate", "type": "string", "data_class": "public"}, {"name": "balance", "type": "integer", "data_class": "personal"}])
 
 
 def test_a_public_field_reaches_the_model_and_a_personal_or_undeclared_one_stays_masked():
@@ -37,7 +37,7 @@ def test_explain_shows_public_values_and_withholds_the_rest():
 
 def test_old_specs_are_unchanged():
     td = mk([{"name": "rate", "type": "string"}])
-    assert td.mcp.result[0].data_class == "personal" and "data_class" not in dump(td)["mcp"]["result"][0]
+    assert td.mcp.result[0].data_class is None and "data_class" not in dump(td)["mcp"]["result"][0]
     assert dump(RATE)["mcp"]["result"][0]["data_class"] == "public"
 
 
@@ -97,3 +97,48 @@ def test_explain_reads_the_result_the_model_is_given_quoted():
     from synapse.workers.common import safe_tool_result
     quoted = safe_tool_result(json.dumps(_model_view({"rate": "1.0850", "balance": 5}, RATE.mcp)))
     assert json.loads(explained(quoted, RATE.mcp)) == {"rate": "1.0850", "balance": "[withheld]"}
+
+
+def test_a_new_field_with_no_data_class_is_refused_and_an_explicit_choice_is_not():
+    undecided = mk([{"name": "rate", "type": "string"}])
+    assert undecided.mcp.result[0].data_class is None
+    assert "data_class_required" in {i.code for i in validate_tool(undecided, new=True)}
+    for c in ("personal", "public"):
+        assert "data_class_required" not in {i.code for i in validate_tool(mk([{"name": "rate", "type": "string", "data_class": c}]), new=True)}
+
+
+def test_choosing_personal_is_kept_and_an_undecided_body_keeps_its_sha():
+    assert dump(mk([{"name": "rate", "type": "string", "data_class": "personal"}]))["mcp"]["result"][0]["data_class"] == "personal"
+    assert "data_class" not in dump(mk([{"name": "rate", "type": "string"}]))["mcp"]["result"][0]
+
+
+def test_an_undecided_field_stays_masked_like_personal():
+    out = _model_view({"rate": "1.0850", "balance": 5}, mk([{"name": "rate", "type": "string"}]).mcp)
+    assert out["rate"] != "1.0850"
+
+
+def test_a_tool_is_public_when_every_result_field_is_public():
+    pub = lambda *cs: mk([{"name": f"f_{chr(97+i)}", "type": "string", **({"data_class": c} if c else {})} for i, c in enumerate(cs)]).mcp.public  # noqa: E731
+    assert pub("public", "public") and not pub("public", "personal") and not pub("public", None) and not pub(None)
+
+
+def test_an_older_tool_ticked_public_stays_public():
+    assert mk([{"name": "rate", "type": "string"}], data_class="public").mcp.public
+
+
+def test_all_public_tool_is_shown_to_tracing_and_a_mixed_one_is_not():
+    from synapse import tracing
+    from synapse.workers.mcp_tools import make_tools
+    allp = mk([{"name": "rate", "type": "string", "data_class": "public"}])
+    mixed = ToolDef.model_validate({**allp.model_dump(), "name": "fx_mix", "impl": "fx_mix", "mcp": {**allp.model_dump()["mcp"], "result": [
+        {"name": "rate", "type": "string", "data_class": "public"}, {"name": "b", "type": "string", "data_class": "personal"}]}})
+    try:
+        make_tools(type("H", (), {})(), (("fx_rate", 1, allp), ("fx_mix", 1, mixed)))
+    except Exception:
+        pass
+    assert tracing.public_tool("fx_rate") and not tracing.public_tool("fx_mix")
+    tracing.set_public_studio_tools([])
+
+
+def test_a_published_body_with_an_undecided_field_still_loads():
+    assert "data_class_required" not in {i.code for i in validate_tool(mk([{"name": "rate", "type": "string"}]))}

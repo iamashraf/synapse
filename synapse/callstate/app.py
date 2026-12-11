@@ -135,6 +135,7 @@ MAX_VOICE_BODY = 65536  # a probe is 256 floats and an enrolment up to five; onl
 VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/(verify|enrol)")
 ENDED_REASONS = frozenset(END_REASONS)  # store.py's closed vocabulary: the staff routes return it unmasked
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
+ESCALATION_HOLD_S = float(os.environ.get("FLOW_ESCALATION_HOLD_S", "3600"))  # longest a queued or live escalation freezes a step's timeout
 ESCALATE_MAX_BODY = 16384  # attachment up to 12288 bytes plus the trigger and reason
 CHAT_VOICE_RATE = 16000  # a spoken chat answer: 16 kHz mono PCM16, from 0.5 s to 8 s
 CHAT_VOICE_MIN, CHAT_VOICE_MAX = CHAT_VOICE_RATE, 8 * 2 * CHAT_VOICE_RATE
@@ -724,7 +725,7 @@ class ToolEventBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
     version: str = Field(max_length=16, pattern=r"^[a-z0-9]+$")
-    outcome: Literal["ok", "refused", "bad_params", "rate_limited", "failed", "unavailable", "unknown"]
+    outcome: Literal["ok", "refused", "bad_params", "rate_limited", "failed", "unavailable", "unknown", "over_limit"]
     latency_ms: int = Field(ge=0, le=600_000)
 
 
@@ -1523,6 +1524,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def flow_expire(call):
         """Lazy expiry: the clock moves a position whose time is up, before any route reads or changes it."""
+        part, eng = call.get("flow"), getattr(app.state, "escalation", None)
+        if part is not None and eng is not None:
+            if eng.mode(call["id"]) != "active":
+                since = part.setdefault("held_since", time.time())
+                if time.time() - since < ESCALATION_HOLD_S:
+                    flowstate.rearm(part, clock())  # a person has the call: the step's window waits (until the hold cap)
+                    return
+            elif part.pop("held_since", None) is not None:
+                flowstate.rearm(part, clock())  # back with the agent: a fresh window, not the one that ran out meanwhile
         if escalated_back(call):
             flowstate.resume(call["flow"], clock(), time.time(), flow_audit(call))
         if call.get("flow") is not None:
@@ -3566,6 +3576,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(403, d.reason)
             audit(call, action, "allowed", body.tool, rule=d.rule_id,
                   fields={"tool_version": body.version, "tool_outcome": body.outcome, "latency_ms": body.latency_ms})
+            if body.outcome == "over_limit" and (part := call.get("flow")) is not None and "over_limit" in flowstate.step_of(part).on:
+                try:  # a result crossed its limit: take the step's own edge (to a person); no edge, nothing moves
+                    flowstate.enter(part, "over_limit", clock(), time.time(), flow_audit(call, quiet=True))
+                except Refused:
+                    pass  # audited by enter; the position stays
         return Response(status_code=204)
 
     @app.post("/calls/{call_id}/action/connector_result")
@@ -3633,7 +3648,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             check_caller(c, sid, read=read, chat_ok=True)
         call = get_call(call_id)
         flush_loads()
-        if call.get("flow") is not None and (flowstate.due_event(call["flow"], clock()) or escalated_back(call)):
+        if call.get("flow") is not None and (flowstate.due_event(call["flow"], clock()) or escalated_back(call) or call["flow"].get("held_since")):
             with mutate(call_id) as c:
                 flow_expire(c)
         call = get_call(call_id)
@@ -4087,7 +4102,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if call_id not in calls and (gone := store.get_ended(call_id)):  # after a restart ended calls are only in the store
             return gone
         call = get_call(call_id)
-        if call["state"] != "ended" and call.get("flow") is not None and (flowstate.due_event(call["flow"], clock()) or escalated_back(call)):
+        if call["state"] != "ended" and call.get("flow") is not None and (flowstate.due_event(call["flow"], clock()) or escalated_back(call) or call["flow"].get("held_since")):
             with mutate(call_id) as c:
                 flow_expire(c)
         with lock:

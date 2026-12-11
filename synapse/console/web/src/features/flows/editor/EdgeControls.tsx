@@ -78,6 +78,7 @@ export function EdgeControls({ edge, events, taken, catalogue, steps, reason, is
           {m.delete}
         </Button>
       </div>
+      {edge.event === 'over_limit' && <p className="hint">{m.overLimitHint}</p>}
       {custom && (
         <Field label={m.eventCustom} hint={m.eventPrefix(prefixes)} {...(error === undefined ? {} : { error })}>
           {(c) => <Input {...c} {...lockProps(c, disabled, reasonId)} readOnly={disabled} value={draft ?? edge.event} onChange={(event) => { setDraft(event.target.value); setError(undefined); }} onBlur={commit} />}

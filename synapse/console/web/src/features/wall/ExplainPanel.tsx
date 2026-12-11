@@ -371,7 +371,7 @@ function wrongs(call: CallExplain): string[] {
     ...call.turns.flatMap((t) => [
       ...(t.cut === true ? [st.cut] : []),
       ...t.decisions.filter((d) => d.outcome === 'refused').map((d) => st.refused(actionName(d))),
-      ...t.decisions.filter((d) => d.action === 'tool.event' && d.outcome !== 'ok' && d.outcome !== 'refused').map((d) => st.failed(actionName(d))),
+      ...t.decisions.filter((d) => d.action === 'tool.event' && d.outcome !== 'ok' && d.outcome !== 'refused' && d.outcome !== 'over_limit').map((d) => st.failed(actionName(d))),
       ...t.worker.filter((w) => w.outcome !== 'success').map((w) => (w.outcome === 'refused' ? st.refused : st.failed)(w.tool ?? m.workerActions[w.action] ?? plain(w.action))),
     ]),
     ...(call.gaps ?? []).map((g) => st.gaps[g.code](plain(g.what))),

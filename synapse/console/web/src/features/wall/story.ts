@@ -89,9 +89,11 @@ function findingOf(watcher: Watcher, last: Signal, history: readonly Signal[], t
   const line = last.turn;
   const word = (v: string) => (v === 'error' ? m.checkFailed : (m.values[watcher]?.[v] ?? plain(v)));
   const tone = RAISED[last.value] ?? null;
+  // "Could not be checked" is neither a failure nor a pass: it is not raised, and it never counts toward "all fine".
+  const checked = last.value !== 'unverifiable';
   const tools = watcher === 'quality' ? (turn?.quality?.tools ?? []) : [];
   return {
-    watcher, line, value: word(last.value), raised: tone !== null, ran: last.value !== 'error', known: true, tone, reason: last.reason,
+    watcher, line, value: word(last.value), raised: tone !== null, ran: last.value !== 'error', known: checked, tone, reason: last.reason,
     rows: [
       [m.evidence.watcher, m.watcherAgents[watcher]],
       [m.evidence.judged, watcher === 'quality' ? m.evidence.agentLine(line) : m.evidence.callerLine(line)],
@@ -111,7 +113,7 @@ function observedFinding(turn: ExplainTurn, watcher: Watcher, line: number, stat
   const value = quality !== null ? (m.values['quality']?.[quality.value] ?? quality.value) : ran ? m.checked : m.notChecked;
   const tone = quality?.value === 'weak' ? 'warning' : null;
   return {
-    watcher, line, value, raised: tone !== null, ran, known: quality !== null, tone,
+    watcher, line, value, raised: tone !== null, ran, known: quality !== null && quality.value !== 'unverifiable', tone,
     reason: quality?.reason ?? (ran ? m.notRecorded : (explainMessages.observers.statuses[status] ?? plain(status))),
     rows: [
       [m.evidence.watcher, m.watcherAgents[watcher]],

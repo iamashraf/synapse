@@ -157,10 +157,19 @@ describe('the schema form on the real agent schema', () => {
       expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /^Write/ }).checked).toBe(false);
     });
 
-    it('gives each result field a Data class that starts as Personal', () => {
+    it('gives each result field a Data class and no tool-level public tick', () => {
       render(<Harness form={mcpForm({ server: 's', tool: 't', capabilities: ['read'], params: [], result: [{ name: 'rate', type: 'string', max_length: 100, data_class: 'personal' }] })} />);
       expect(screen.getByRole('combobox', { name: 'Data class' }).textContent).toContain('Personal');
       expect(screen.getByText(/Public: safe for anyone and for the model to see/)).toBeTruthy();
+      expect(screen.queryByText(/hidden from the model/)).toBeNull();
+    });
+
+    it('offers each result field an optional limit that sends the call to a person', async () => {
+      const user = userEvent.setup();
+      render(<Harness form={mcpForm({ server: 's', tool: 't', capabilities: ['read'], params: [], result: [{ name: 'amount', type: 'integer', max_length: 100, data_class: 'personal' }] })} />);
+      await user.type(screen.getByRole('spinbutton', { name: 'Send the call to a person above' }), '1000');
+      expect(((latest['mcp'] as { result: { route_above: number }[] }).result[0] as { route_above: number }).route_above).toBe(1000);
+      expect(screen.getByText(/never stored, logged or shown/)).toBeTruthy();
     });
   });
 });

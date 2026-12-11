@@ -29,6 +29,7 @@ class ClaimBody(Strict):
 class ReportBody(Strict):
     status: str
     attempt: int | None = None
+    reason: Annotated[str, StringConstraints(max_length=300)] | None = None  # why the worker gave up an eval
     results: dict[str, list[bool | dict]] | None = None  # an agent eval: scenario id to each trial's pass, or its detail
 
 
@@ -122,7 +123,7 @@ def report(call):
     kind, _, ref = call.path["jid"].partition(":")
     if kind == EVAL_KIND:
         name, _, version = ref.partition(":")
-        _studio(lambda: call.studio.finish_eval(name, version, None if call.body.status == "failed" else call.body.results or {}, subject=_actor(call)))
+        _studio(lambda: call.studio.finish_eval(name, version, None if call.body.status == "failed" else call.body.results or {}, reason=call.body.reason, subject=_actor(call)))
         return Reply({"id": call.path["jid"], "state": "done"})
     if kind == PROPOSAL_KIND:
         if call.body.status not in ("done", "failed") or not NAME.fullmatch(ref):

@@ -497,7 +497,7 @@ export const messages = {
     } as Readonly<Record<string, string>>,
     eventLabels: {
       timeout: 'Timed out', max_turns: 'Turn limit reached', yes: 'Yes', no: 'No', unclear: 'Unclear', failed: 'Failed', ok: 'Done',
-      refused: 'Refused', error: 'Error', done: 'Done', collected: 'Collected', handoff: 'Handed off',
+      refused: 'Refused', over_limit: 'Tool result over its limit', error: 'Error', done: 'Done', collected: 'Collected', handoff: 'Handed off',
     } as Readonly<Record<string, string>>,
     eventPatterns: {
       confirm: (tool: string) => `Confirm: ${tool}`,
@@ -562,6 +562,7 @@ export const messages = {
       eventPrefix: (prefixes: readonly string[]) => `Starts with ${prefixes.join(' or ')}`,
       eventPrefixError: (prefixes: readonly string[]) => `Must start with ${prefixes.join(' or ')} and continue.`,
       eventTaken: 'This step already has an edge for that event.',
+      overLimitHint: 'Taken when a tool result goes over the limit set for it. Optional.',
       tooManyEvents: (max: number) => `A step can have ${String(max)} outcomes at most. Delete one first.`,
       goesTo: 'Goes to',
       says: 'Says',

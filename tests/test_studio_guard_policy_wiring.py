@@ -213,6 +213,9 @@ class Engine:
     def __init__(self):
         self.asked = []
 
+    def mode(self, call_id):
+        return "active"
+
     def trigger(self, call_id, agent, *a, **kw):
         self.asked.append(agent)
         return SimpleNamespace(eid="e1", mode="ai", row="R1")

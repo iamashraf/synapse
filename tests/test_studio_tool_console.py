@@ -19,7 +19,7 @@ def live(env):  # noqa: F811
 def tool_body(env):
     body = env.call("GET", f"{B}/tool/{TOOL}/schema").json()["template"]
     body["title"] = "Customer profile"
-    body["http"] |= {"path": "/customers/{customer_id}/profile", "result": [{"name": "segment", "type": "string"}]}
+    body["http"] |= {"path": "/customers/{customer_id}/profile", "result": [{"name": "segment", "type": "string", "data_class": "personal"}]}
     return body
 
 

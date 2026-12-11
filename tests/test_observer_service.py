@@ -359,3 +359,28 @@ def test_quality_does_not_judge_the_opening_line_before_the_caller_spoke(tmp_pat
     svc.submit(job(1, text="hello"))
     svc.submit(job(2, text="", agent_text="Sure."))
     assert len(svc.lanes["quality"].q) == 1
+
+
+def quality(grounded):
+    return tool_reply("QualityOut", {"on_policy": True, "grounded": grounded, "progressed": True, "reason": "r"})
+
+
+def test_a_line_code_speaks_is_not_judged_by_quality(tmp_path):
+    from synapse.workers.lines import GOODBYE, LAPSE, STILL_THERE
+    eng, cs, _ = build(tmp_path, RoutedSDK(QualityOut=quality(False)))
+    svc = ObserverService(eng, coverage=Coverage(cs))
+    svc.submit(job(1))
+    for t, line in enumerate((STILL_THERE, LAPSE, GOODBYE), 2):
+        svc.submit(job(t, text="", agent_text=line))
+    svc.submit(job(9, text="", agent_text="Your fee is five pounds."))
+    assert svc.lanes["quality"].pending[CID] == 1
+
+
+def test_an_ungrounded_reply_over_withheld_results_is_unverifiable_not_weak(tmp_path):
+    for results, grounded, want in ((["check_balance: withheld"], False, "unverifiable"), (["check_balance: withheld"], True, "ok"),
+                                    (["search_knowledge: open 9 to 5"], False, "weak"), ([], False, "weak"),
+                                    (["check_balance: withheld", "search_knowledge: open 9 to 5"], False, "weak")):
+        eng, cs, _ = build(tmp_path, RoutedSDK(QualityOut=quality(grounded)))
+        j = TurnJob(CID, 2, "", "", "Your balance is up.", results, "", True, {})
+        asyncio.run(eng.observe("quality", j))
+        assert [v for n, v, _ in cs.signals if n == "quality"] == [want], results

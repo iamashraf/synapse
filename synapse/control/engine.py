@@ -224,7 +224,10 @@ class Engine:
         if q is None:
             return status_of(obs)
         reason = mask_display(q.reason)[:200]
-        await self.cs.post_signal(job.call_id, job.turn, "quality", "ok" if q.on_policy and q.grounded and q.progressed else "weak", reason)
+        # every tool result withheld from the judge: "not grounded" is not a finding, it cannot be checked
+        blind = bool(job.untrusted) and all(t.rsplit(": ", 1)[-1] == "withheld" for t in job.untrusted)
+        verdict = "ok" if q.on_policy and q.grounded and q.progressed else "unverifiable" if blind and q.on_policy and q.progressed else "weak"
+        await self.cs.post_signal(job.call_id, job.turn, "quality", verdict, reason)
         for name, value in ((sc.QUALITY_ON_POLICY, q.on_policy), (sc.QUALITY_GROUNDED, q.grounded),
                             (sc.QUALITY_PROGRESSED, q.progressed)):
             self._score(job, name, value, trace_id, obs_id, reason)

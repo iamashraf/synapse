@@ -52,7 +52,7 @@ export function raised(row: WallRow): Mark[] {
   return [
     ...(guard ? [{ icon: 'shield-alert' as const, text: word('guard', guard.value), tone: guard.value === 'high' ? 'danger' as const : 'warning' as const }] : []),
     ...(sentiment ? [{ icon: 'activity' as const, text: word('sentiment', sentiment.value), tone: moodLevel(sentiment.value) === 2 ? 'danger' as const : 'warning' as const }] : []),
-    ...(quality ? [{ icon: 'eye' as const, text: storyMessages.answerShort(word('quality', quality.value)), tone: 'warning' as const }] : []),
+    ...(quality && quality.value !== 'unverifiable' ? [{ icon: 'eye' as const, text: storyMessages.answerShort(word('quality', quality.value)), tone: 'warning' as const }] : []),
   ];
 }
 

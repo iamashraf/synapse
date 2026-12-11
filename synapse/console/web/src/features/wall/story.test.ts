@@ -36,6 +36,15 @@ describe('buildStory on recorded calls', () => {
     expect(quality(buildStory(detail(JSON.parse(detHours)), explain(withWeak)))).toEqual([]);
   });
 
+  it('reads an unverifiable answer check as neutral: not raised, never "all fine"', () => {
+    const base = JSON.parse(exHours) as { turns: { seq: number | null; role?: string }[]; signals?: object[] };
+    const s0 = real(detHours, exHours);
+    const turn = s0.steps.flatMap((x) => x.findings).find((f) => f.watcher === 'quality')?.line ?? 0;
+    const s = buildStory(detail(JSON.parse(detHours)), explain({ ...base, signals: [...(base.signals ?? []).filter((x) => (x as { name?: string }).name !== 'quality'), { seq: 98, at: null, name: 'quality', value: 'unverifiable', turn, reason: 'No tool result to judge against', by: null }] }));
+    const f = s.steps.flatMap((x) => x.findings).find((x) => x.watcher === 'quality');
+    expect(f).toMatchObject({ value: 'Could not be checked', raised: false, tone: null, known: false, ran: true });
+  });
+
   it('names the document answered from, and says when nothing good enough was found', () => {
     const s = real(detLoans, exLoans);
     expect(s.steps.map((x) => x.title)).toEqual(['Greeting', 'Handover to Products loans', 'Answered from Personal Loan', 'Document search', 'Customer ended the chat', 'Review']);

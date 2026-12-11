@@ -201,6 +201,17 @@ describe('explain panel', () => {
     expect(within(dialog).getByText('Tool check')).toBeTruthy();
   });
 
+  it('says a tool result over its limit in plain words, and does not call it a failure', async () => {
+    const turns = body().turns;
+    const d = (action: string, outcome: string, rule: string) => ({ at: '2026-12-01T10:00:15Z', action, outcome, reason: 'refund_amount', rules: [], step: null, policy_sha256: null, rule });
+    answer(body({ turns: [{ ...turns[1], worker: [], decisions: [d('tool.event', 'over_limit', 'P8ME')] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(screen.queryByTestId('story-wrong')).toBeNull();
+    fireEvent.click(within(row('3')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog')).getByText('Tool result over its limit')).toBeTruthy();
+  });
+
   it('shows a one-word refusal of a tool check as its reason, never as a tool name', async () => {
     const turns = body().turns;
     answer(body({ turns: [{ ...turns[1], worker: [], decisions: [{ at: '2026-12-01T10:00:15Z', action: 'tool.check', outcome: 'refused', reason: 'forbidden', rules: [], step: null, policy_sha256: null }] }] }));
@@ -417,6 +428,16 @@ describe('explain panel', () => {
       if (!guard || !sentiment) throw new Error('observer lines expected');
       expect(within(sentiment).getByText('not reported (line 2)').className).toContain('tone-warning');
       expect(within(guard).getByText('saw every line')).toBeTruthy();
+    });
+
+    it('words an unverifiable quality verdict in plain words', async () => {
+      const turns = body().turns;
+      answer(body({ observers: [], turns: [{ ...turns[1], quality: { value: 'unverifiable', reason: 'No tool result', tools: [] } }] }));
+      renderWithProviders(<ExplainPanel callId={ID} />);
+      await screen.findByRole('table', { name: 'Turns to explain' });
+      fireEvent.click(within(row('3')).getByRole('button'));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(within(dialog).getByRole('region', { name: 'Observers on this reply' })).getByTestId('explain-quality').textContent).toBe('Quality could not be checked: No tool result');
     });
 
     it('shows the quality verdict, its reason and the tool results it was judged against', async () => {

@@ -80,6 +80,14 @@ def shape(spec: OpSpec, data) -> dict:
     return {spec.items: [one(r) for r in rows[:ITEMS_MAX]]}
 
 
+def done(spec: OpSpec, data) -> dict:
+    """The shaped answer. `_over` (never sent on) says a result field crossed its route_above: only call() reads it."""
+    result = shape(spec, data)
+    rows = result[spec.items] if spec.items else [result]
+    over = any(f.route_above is not None and type(r.get(f.name)) is int and r[f.name] > f.route_above for f in spec.result for r in rows)
+    return {"ok": True, "result": result, **({"_over": True} if over else {})}
+
+
 def run_sql(path: str, spec: SqlSpec, args: dict, customer: str | None, write: bool) -> list[dict]:
     """The owner's one statement, values bound by name. A read opens the file read-only, so it can change nothing."""
     db = sqlite3.connect(f"file:{path}?mode={'rw' if write else 'ro'}", uri=True, timeout=spec.timeout)
@@ -135,9 +143,10 @@ class Runner:
         except Exception as e:  # a fault here is a failed call, never a dropped one
             log.warning("tool %s failed: %s", tool, type(e).__name__)
         finally:
+            over = out.pop("_over", False)  # the value stays here: only the fact goes to call-state
             if isinstance(version, str) and re.fullmatch(r"[a-z0-9]{1,16}", version):
                 outcome = out["outcome"] if not out["ok"] else {200: "ok", 403: "refused"}.get(out.get("status", 200), "failed")
-                self._event(call_id, tool, version, outcome, self.clock() - t0)
+                self._event(call_id, tool, version, "over_limit" if over and outcome == "ok" else outcome, self.clock() - t0)
         return out
 
     async def relay(self, call_id: str, name: str, arguments, headers: dict) -> dict:
@@ -209,7 +218,7 @@ class Runner:
             if resp.status_code >= 400:  # the app's answer: no such record, already delivered
                 return {"ok": False, "outcome": "failed", "status": resp.status_code}
             try:
-                return {"ok": True, "result": shape(spec, resp.json())}
+                return done(spec, resp.json())
             except ValueError:
                 return {"ok": False, "outcome": "unknown" if write else "failed"}
         return {"ok": False, "outcome": "unavailable"}
@@ -241,7 +250,7 @@ class Runner:
         except (TimeoutError, httpx.HTTPError):
             return {"ok": False, "outcome": "unknown" if write else "unavailable"}
         try:
-            return {"ok": True, "result": shape(spec, data)}
+            return done(spec, data)
         except ValueError:
             return {"ok": False, "outcome": "unknown" if write else "failed"}
 

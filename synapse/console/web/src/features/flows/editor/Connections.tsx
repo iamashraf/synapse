@@ -13,7 +13,8 @@ import { MAX_EVENTS } from './state';
 
 const m = messages.editor.inspector;
 const CUSTOM = '\u0000custom';
-const noEvents = { fixed: [], prefixes: [] } as const;
+const OVER_LIMIT = 'over_limit';
+const noEvents: { readonly fixed: readonly string[]; readonly prefixes: readonly string[] } = { fixed: [], prefixes: [] };
 
 interface Props {
   readonly node: FlowGraph['nodes'][number];
@@ -33,7 +34,9 @@ interface Props {
 /** The outgoing edges of one step as rows, the steps that lead here, and the form that adds an edge. The caller always names the event. */
 export function Connections({ node, graph, catalogue, edit, connect, reason, issues, focusEdge, pendingTarget }: Props) {
   const keys = edgeIds(graph);
-  const events = catalogue.stepTypes.find((t) => t.type === node.type)?.events ?? noEvents;
+  const listed = catalogue.stepTypes.find((t) => t.type === node.type)?.events ?? noEvents;
+  // over_limit is an optional agent edge the catalogue does not list as a required event.
+  const events = node.type === 'agent' && !listed.fixed.includes(OVER_LIMIT) ? { ...listed, fixed: [...listed.fixed, OVER_LIMIT] } : listed;
   const outgoing = graph.edges.flatMap((e, i) => { const id = keys[i]; return e.from === node.id && id !== null && id !== undefined ? [{ e, id }] : []; });
   const incoming = graph.edges.filter((e) => e.to === node.id);
   const steps = graph.nodes.map((n) => n.id);
@@ -143,6 +146,7 @@ function ConnectForm({ graph, from, events, catalogue, initialTo, onAdd, onCance
         )}
       </Field>
       {!custom && event !== '' && eventLabel(event, catalogue) !== event && <span className="flows-key mono" aria-hidden="true">{event}</span>}
+      {event === OVER_LIMIT && <p className="hint">{m.overLimitHint}</p>}
       {custom && (
         <Field label={m.eventCustom} hint={m.eventPrefix(events.prefixes)} {...(error !== undefined ? { error } : {})}>
           {(c) => <Input {...c} value={other} onChange={(e) => { setOther(e.target.value); setError(undefined); }} />}

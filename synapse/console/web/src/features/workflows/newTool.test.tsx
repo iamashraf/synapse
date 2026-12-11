@@ -60,21 +60,4 @@ describe('a new tool', () => {
     expect(puts()[1]?.body).toMatchObject({ body: { name: 'crm_profile', impl: 'crm_profile', backend: 'http', http: { path: '/customers/1', result: [{ name: 'segment' }] } } });
     expect((puts()[1]?.body as { body: { http: object } }).body.http).toHaveProperty('items', null);
   }, 30000);
-
-  it('returns customer data until the owner ticks public information', async () => {
-    const user = userEvent.setup();
-    renderApp('/workflows');
-    await user.click(await screen.findByRole('button', { name: 'New studio object' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Tool' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'New tool' }));
-    await user.type(dialog.getByLabelText('Id'), 'branch_hours');
-    await user.click(dialog.getByRole('button', { name: 'Create draft' }));
-    await user.type(await screen.findByLabelText('Title'), 'Branch hours');
-    const tick = screen.getByRole('checkbox', { name: 'This returns public information' });
-    expect((tick as HTMLInputElement).checked).toBe(false);
-    await user.click(tick);
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
-    await screen.findByText('Draft saved.');
-    expect(puts()[1]?.body).toMatchObject({ body: { http: { data_class: 'public' } } });
-  }, 30000);
 });

@@ -26,7 +26,8 @@ from synapse.studio.api.page import PageParams, page_params
 from synapse.studio.api.staff import StaffContext
 
 BASE = "/internal/studio/v1"
-BODY_CAPS = {"small": 8 * 1024, "layout": 16 * 1024, "document": 64 * 1024}
+BODY_CAPS = {"small": 8 * 1024, "layout": 16 * 1024, "document": 64 * 1024,
+             "report": 256 * 1024}  # an eval report: ~100 trials of <=~2.5 KB after the worker trims each to RUN_TEXT_CAP
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,8 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/jobs", "studio.job_work", "job_submit", request=jobs_api.SubmitBody, principal="machine"),
     Route("GET", BASE + "/jobs/{jid}", "studio.job_work", "job_status", principal="machine"),
     Route("POST", BASE + "/jobs/claim", "studio.job_work", "job_claim", request=jobs_api.ClaimBody, principal="machine"),
-    Route("POST", BASE + "/jobs/{jid}/report", "studio.job_work", "job_report", request=jobs_api.ReportBody, principal="machine"),
+    Route("POST", BASE + "/jobs/{jid}/report", "studio.job_work", "job_report", request=jobs_api.ReportBody, principal="machine",
+          body_cap=BODY_CAPS["report"]),
     Route("POST", BASE + "/assistant/port/{op}", "studio.job_work", "port_call", request=jobs_api.PortBody, principal="machine",
           body_cap=BODY_CAPS["document"]),
     # the improvement loop (synapse/loop/studio_agent.py): read a live agent, propose new prompt fields as a candidate

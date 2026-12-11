@@ -39,6 +39,7 @@ export const formMessages = {
     'params.minimum': 'Smallest number', 'params.maximum': 'Largest number', result: 'Result fields', 'result.name': 'Name',
     'result.type': 'Type', 'result.max_length': 'Longest value, in characters', read_back: 'Read-back to the caller',
     timeout: 'Time limit, in seconds', server: 'MCP server', tool: 'Tool on that server', 'result.data_class': 'Data class',
+    'result.route_above': 'Send the call to a person above',
     db: 'Database', query: 'Query', op: 'Operation', app: 'System', method: 'Method', path: 'Path',
   } as Readonly<Record<string, string>>,
   connectionHints: {
@@ -47,7 +48,8 @@ export const formMessages = {
     timeout: 'The call fails after this long.',
     items: 'Only when the answer holds a list: the key that holds it.',
     result: 'Only these fields reach the specialist.',
-    'result.data_class': 'Public: safe for anyone and for the model to see. Personal: hidden from the model and from logs, shown masked.',
+    'result.route_above': 'Optional, for a whole-number field. A result above this number moves the call along the flow\'s over-limit edge. The number is never stored, logged or shown.',
+    'result.data_class': 'Public: safe for anyone and for the model to see. Personal: the model sees it masked (digits and names hidden), and logs and Explain withhold it. Choose one for each field. A tool whose fields are all public shows its result in Explain.',
   } as Readonly<Record<string, string>>,
   hints: {
     name: 'The id. It cannot change.',
@@ -142,8 +144,6 @@ export const formMessages = {
     none: 'Choose at least one.',
     assumed: 'Assumed from an older setting that said it can change data. Choose to confirm.',
   },
-  publicInfo: 'This returns public information',
-  publicInfoHint: 'Only for a read any caller may hear, such as opening hours. Ticked, its results show in Why, quality checks and traces.',
   include: (label: string) => `Add ${label.toLowerCase()}`,
   add: (label: string) => `Add ${label.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')}`,
   remove: (label: string, n: number) => `Remove ${label.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')} ${String(n)}`,

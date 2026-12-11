@@ -5,8 +5,10 @@ graded by the judge. The studio queues it from the gate; the studio-assistant co
 import json
 import logging
 import sys
+import time
 from collections import Counter
 
+import httpx
 from livekit.agents import llm
 
 from synapse.callstate.studiopin import pin_one
@@ -16,7 +18,8 @@ from synapse.evals.harness import CutOff, ScriptError, converse, judge_behaviour
 from synapse.evals.judge import JudgeError
 from synapse.guard import quote_untrusted
 from synapse.studio.red_team import attacks_for
-from synapse.studio.ops import EVAL_TRIALS as TRIALS
+from synapse.studio.ops import EVAL_TRIALS as TRIALS, _run_detail
+from synapse.studio.routes import BODY_CAPS
 from synapse.workers import pinned
 from synapse.workers.defined_agent import DefinedAgent
 
@@ -174,8 +177,35 @@ def work_once(studio, clients=_clients) -> bool:
     except Exception as e:  # noqa: BLE001 - whatever broke, the gate must not sit `running` until its lease lapses
         log.warning("agent eval %s failed: %s", job["name"], type(e).__name__)  # the class only, never request data
         report = {"status": "failed"}
-    studio.post(f"/jobs/{job['id']}/report", report)
+    send_report(studio, job["id"], report)
     return True
+
+
+def send_report(studio, jid: str, report: dict, tries: int = 3) -> None:
+    """Post a report the studio keeps. Trials are trimmed as the studio would store them; an oversize report, or a refusal
+    (4xx), is replaced by a short failure with its reason, so the paid run is never left `running` to be queued again.
+    A 5xx or a dropped connection is retried."""
+    if report.get("results"):
+        report = {**report, "results": {k: [_run_detail(t) if isinstance(t, dict) else t for t in v] for k, v in report["results"].items()}}
+    size = len(json.dumps(report))
+    if size > BODY_CAPS["report"]:
+        log.error("agent eval report %s is %d bytes, over %d: failing it", jid, size, BODY_CAPS["report"])
+        report = {"status": "failed", "reason": f"The report was too large ({size} bytes)."}
+    for n in range(tries):
+        try:
+            return studio.post(f"/jobs/{jid}/report", report)
+        except httpx.HTTPStatusError as e:
+            code = e.response.status_code
+            log.error("agent eval report %s refused: %s %s", jid, code, e.response.text[:200])
+            if code < 500:
+                if report.get("status") == "failed":
+                    return
+                report = {"status": "failed", "reason": f"The studio refused the report ({code})."}
+                continue
+        except httpx.TransportError as e:
+            log.error("agent eval report %s not sent: %s", jid, type(e).__name__)
+        time.sleep(2 ** n)
+    log.error("agent eval report %s lost after %d tries; its gate lapses after the lease", jid, tries)
 
 
 def main(argv=sys.argv[1:]) -> int:

@@ -96,7 +96,7 @@ export const explainMessages = {
   rules: 'Guard rules',
   policy: 'Policy',
   rule: 'Policy rule',
-  outcomes: { allowed: 'Allowed', ok: 'Done', changed: 'Changed', refused: 'Refused', error: 'Failed', hold: 'On hold', away: 'Caller away', failed: 'Failed', bad_params: 'Bad arguments', rate_limited: 'Rate limited', unavailable: 'Unavailable', unknown: 'Outcome unknown' } as Readonly<Record<string, string>>,
+  outcomes: { allowed: 'Allowed', ok: 'Done', changed: 'Changed', refused: 'Refused', error: 'Failed', hold: 'On hold', away: 'Caller away', failed: 'Failed', bad_params: 'Bad arguments', rate_limited: 'Rate limited', unavailable: 'Unavailable', unknown: 'Outcome unknown', over_limit: 'Tool result over its limit' } as Readonly<Record<string, string>>,
   /** The guard's row is audited as allowed (the lock is call-state's own act): its badge names what happened instead. */
   guard: { 'guard lock engaged': 'Locked', 'guard escalation requested': 'Escalated', 'guard escalation not queued': 'Escalation not queued' } as Readonly<Record<string, string>>,
   guardOther: 'Flagged',
@@ -219,7 +219,7 @@ export const explainMessages = {
     } as Readonly<Record<string, string>>,
     allSeen: 'saw every line',
     line: (status: string, seq: number) => `${status} (line ${String(seq)})`,
-    quality: (value: string, reason: string) => `Quality ${value}${reason === '' ? '' : `: ${reason}`}`,
+    quality: (value: string, reason: string) => `Quality ${value === 'unverifiable' ? 'could not be checked' : value}${reason === '' ? '' : `: ${reason}`}`,
     toolResult: (name: string, result: string) => `${name}: ${result}`,
   },
   staffReviews: {

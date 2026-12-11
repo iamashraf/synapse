@@ -14,7 +14,7 @@ from .ctx import Ctx
 from .scores import Score
 from .transcript import mask, tool_results
 
-VALUES = {"sentiment": ("calm", "frustrated", "angry", "distressed"), "quality": ("ok", "weak"),
+VALUES = {"sentiment": ("calm", "frustrated", "angry", "distressed"), "quality": ("ok", "weak", "unverifiable"),
           "guard": ("none", "low", "medium", "high", "error"),
           "supervisor": ("none", "coach", "flag", "lock", "error")}  # what was decided on the line: history only
 

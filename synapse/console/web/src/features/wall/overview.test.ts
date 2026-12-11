@@ -40,6 +40,11 @@ describe('wall row words', () => {
     expect(did(row).map((d) => d.text)).toEqual(['Flagged', 'Coach note × 2', 'Passed to a person']);
     expect(raised(quiet)).toEqual([]);
   });
+
+  it('does not raise a quality verdict that could not be checked', () => {
+    const row = { ...quiet, worst: { quality: { value: 'unverifiable' } } };
+    expect(raised(row)).toEqual([]);
+  });
 });
 
 describe('wall list', () => {

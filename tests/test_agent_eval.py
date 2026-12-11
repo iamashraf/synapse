@@ -282,3 +282,64 @@ def test_a_trial_that_cannot_be_graded_records_why_and_fails(studio):
     got = agent_eval.run_scenarios("lost_card", rec, agent=ClaudeClient(10**9, Down(), role="voice"), judge=ClaudeClient(10**9, Fake()))
     t = next(iter(got.values()))[0]
     assert t["pass"] is False and "Unavailable" in t["reason"] and t["verdict"] is None
+
+
+def _worker(studio, v, post):
+    class Http:
+        def post(self, path, body):
+            if path == "/jobs/claim":
+                job = studio.claim_eval(subject=WORKER)
+                return {"job": None if job is None else {"id": "agent_eval:lost_card:" + job["version"], **job}}
+            return post(path, body)
+    return Http()
+
+
+def _refuse(code):
+    def post(path, body):
+        import httpx
+        raise httpx.HTTPStatusError("x", request=httpx.Request("POST", "http://s" + path),
+                                    response=httpx.Response(code, text="too_large"))
+    return post
+
+
+def test_a_refused_report_fails_the_gate_with_a_reason_and_is_not_queued_again(studio, monkeypatch):
+    v = candidate(studio)
+    studio.run_gate("agent", "lost_card", v.version, subject=ALICE)
+    sent = []
+
+    def post(path, body):
+        sent.append(body)
+        if "results" in body:
+            _refuse(413)(path, body)
+        studio.finish_eval("lost_card", v.version, None, reason=body.get("reason"), subject=WORKER)
+
+    monkeypatch.setattr(agent_eval.time, "sleep", lambda s: None)
+    clients = lambda: {"agent": ClaudeClient(10**9, Fake(), role="voice"), "judge": ClaudeClient(10**9, Fake())}
+    assert agent_eval.work_once(_worker(studio, v, post), clients)
+    g = studio.store.get_gate("agent", "lost_card", v.version)
+    assert g.status == "failed" and g.report["model_eval"] == "error" and "413" in g.report["model_eval_reason"]
+    assert len(sent) == 2  # a 4xx is not retried
+    assert studio.store.waiting_agent_gates("9999") == []  # no lease re-queue of a failed gate
+
+
+def test_a_transient_report_error_is_retried_then_the_results_land(studio, monkeypatch):
+    v = candidate(studio)
+    studio.run_gate("agent", "lost_card", v.version, subject=ALICE)
+    n = []
+
+    def post(path, body):
+        n.append(1)
+        if len(n) < 3:
+            _refuse(503)(path, body)
+        studio.finish_eval("lost_card", v.version, body["results"], subject=WORKER)
+
+    monkeypatch.setattr(agent_eval.time, "sleep", lambda s: None)
+    clients = lambda: {"agent": ClaudeClient(10**9, Fake(), role="voice"), "judge": ClaudeClient(10**9, Fake())}
+    assert agent_eval.work_once(_worker(studio, v, post), clients)
+    assert studio.store.get_gate("agent", "lost_card", v.version).status == "passed"
+
+
+def test_an_oversize_report_is_failed_before_it_is_sent(studio):
+    sent = []
+    agent_eval.send_report(type("H", (), {"post": lambda s, p, b: sent.append(b)})(), "j", {"status": "done", "results": {"a": "x" * 600_000}})
+    assert sent == [{"status": "failed", "reason": sent[0]["reason"]}] and "too large" in sent[0]["reason"]

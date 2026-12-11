@@ -14,7 +14,7 @@ from synapse.entry_agent import FRONT_DOOR
 from synapse.callmemory import SUMMARY_MAX
 from synapse.guard import mask_display
 from synapse.workers import lines
-from synapse.workers.common import safe_tool_result, summarise
+from synapse.workers.common import safe_tool_result, scrub_ctx, summarise
 
 HANDOFF_TURNS = 6  # spoken messages carried across
 SUMMARY_ASK = "in at most 150 words: what the caller needed, every fact they gave or were told, and what was done or is still open"
@@ -111,7 +111,7 @@ class RollingSummary:
         return self._off or bool(getattr(getattr(self._session, "userdata", None), "forgotten", False))
 
     def _spoken(self) -> list[str]:
-        return [f"{'Caller' if m.role == 'user' else 'Agent'}: {m.text_content}" for m in self._session.history.messages()
+        return [f"{'Caller' if m.role == 'user' else 'Agent'}: {m.text_content}" for m in scrub_ctx(self._session.history).messages()
                 if m.role in ("user", "assistant") and m.text_content]
 
     def restart(self) -> None:

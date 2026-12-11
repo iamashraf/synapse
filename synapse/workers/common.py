@@ -984,48 +984,67 @@ def _slot_turn_open(items, n: int) -> bool:
     return not any(i.type == "message" and (i.role == "user" or i.role == "assistant") for i in items[n + 1:])
 
 
-def _relabelled(items) -> dict[int, str]:
-    """index -> arguments of each tool call that came after a caller turn whose slot value has been answered, with the value
-    (and its digits alone) replaced by the label. The model's own call keeps the value while its turn is open."""
-    out = {}
+def _relabelled(items, answered_only: bool = True) -> dict[int, dict]:
+    """index -> the fields to replace, for every item after a caller turn that passed a slot value: a tool call's arguments, a
+    tool's output and any other message's text, with the value (and its digits alone) replaced by the label. The model's own
+    call and reply keep the value while that turn is open, unless answered_only is False (a copy for another agent)."""
+    out: dict[int, dict] = {}
     for n, m in enumerate(items):
-        if m.type == "message" and m.role == "user" and (value := m.extra.get("slot_value")) and not _slot_turn_open(items, n):
-            for k in range(n + 1, len(items)):
-                if items[k].type == "function_call" and (items[k].arguments or ""):
-                    text = out.get(k, items[k].arguments)
-                    for v in sorted({value, re.sub(r"^[^0-9]*", "", value)} - {""}, key=len, reverse=True):
-                        text = text.replace(v, m.extra["slot_label"])
-                    if text != items[k].arguments:
-                        out[k] = text
+        if not (m.type == "message" and m.role == "user" and (value := m.extra.get("slot_value"))):
+            continue
+        if answered_only and _slot_turn_open(items, n):
+            continue
+        olds = sorted({value, re.sub(r"^[^0-9]*", "", value)} - {""}, key=len, reverse=True)
+
+        def swap(text):
+            for v in olds:
+                text = text.replace(v, m.extra["slot_label"])
+            return text
+        for k in range(n + 1, len(items)):
+            i = items[k]
+            field = {"function_call": "arguments", "function_call_output": "output"}.get(i.type)
+            if i.type == "message" and i.role != "user":
+                field = "content"
+            if field is None:
+                continue
+            now = out.get(k, {}).get(field, [i.text_content] if field == "content" else getattr(i, field))
+            text = now[0] if field == "content" else now
+            if text and (new := swap(text)) != text:
+                out.setdefault(k, {})[field] = [new] if field == "content" else new
+    return out
+
+
+def scrub_ctx(chat_ctx, answered_only: bool = True):
+    """The context with the slot values replaced by their label everywhere after the turn that passed them: a copy, or the same
+    object when there is nothing to replace. answered_only=False is for a copy that goes to another agent."""
+    changes = _relabelled(chat_ctx.items, answered_only)
+    if not changes:
+        return chat_ctx
+    out = chat_ctx.copy()
+    for k, upd in changes.items():
+        out.items[k] = chat_ctx.items[k].model_copy(update=upd)
     return out
 
 
 def slot_request_ctx(chat_ctx, classes):
     """The context the model is sent. The newest caller turn carries its slot view (the identifier the agent asked for) in place
-    of the label while the agent has not replied to it, and only for an agent that declares the class (`classes`). A tool call
-    that carries the value of an answered turn is sent with the label. The stored context is never changed here. The same
-    object when nothing changes."""
+    of the label while the agent has not replied to it, and only for an agent that declares the class (`classes`). Everything
+    said after an answered turn holds the label. The stored context is never changed here. The same object when nothing changes."""
     items = chat_ctx.items
     turns = [n for n, i in enumerate(items) if i.type == "message" and i.role == "user"]
-    swap = None
+    out = scrub_ctx(chat_ctx)
     if turns and (view := items[turns[-1]].extra.get("slot_view")) and items[turns[-1]].extra.get("slot_class") in classes \
             and _slot_turn_open(items, turns[-1]):
-        swap = (turns[-1], view)
-    calls = _relabelled(items)
-    if swap is None and not calls:
-        return chat_ctx
-    out = chat_ctx.copy()
-    if swap:
-        out.items[swap[0]] = items[swap[0]].model_copy(update={"content": [swap[1]]})
-    for k, text in calls.items():
-        out.items[k] = items[k].model_copy(update={"arguments": text})
+        out = out.copy() if out is chat_ctx else out
+        out.items[turns[-1]] = items[turns[-1]].model_copy(update={"content": [view]})
     return out
 
 
 def relabel_calls(chat_ctx) -> None:
-    """The stored context, in place: the tool calls of answered turns hold the label, as the caller's own turn does."""
-    for k, text in _relabelled(chat_ctx.items).items():
-        chat_ctx.items[k].arguments = text
+    """The stored context, in place: everything said after an answered turn holds the label, as the caller's own turn does."""
+    for k, upd in _relabelled(chat_ctx.items).items():
+        for field, v in upd.items():
+            setattr(chat_ctx.items[k], field, v)
 
 
 def record_dropped(session, message) -> None:

@@ -36,7 +36,7 @@ from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, end as end_assistant, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, agent_line_before, audit_rows, guard_turn,
-                                    load_recall, recall_query, record_dropped, relabel_calls, slot_request_ctx)
+                                    load_recall, recall_query, record_dropped, relabel_calls, scrub_ctx, slot_request_ctx)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
 from synapse.workers.output import MaskCheck, SentenceCheck, TeamNames, checked_text
@@ -649,6 +649,7 @@ class SynapseAgent(Agent):
             call_id = getattr(self.session.userdata, "call_id", None)
         except RuntimeError:
             call_id = None
+        relabel_calls(self.session.history)
         relabel_calls(self._chat_ctx)  # the last turn's tool calls no longer carry its identifier
         flagged = guard_turn(new_message, call_id, self.screen_level, slots=self.slots, vocab=self.vocab,
                              agent_line=agent_line_before(turn_ctx.items, new_message), policy_version=self.policy_version)
@@ -1000,7 +1001,7 @@ class SynapseAgent(Agent):
             else:
                 record = {**CallMemory().model_dump(), **raw}  # only the optional fields (summary, recall) take defaults
                 if not context.speech_handle.interrupted:
-                    ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target, notes=context.userdata.lines)
+                    ctx = handoff_context(scrub_ctx(context.session.history, False), record, handoff_reason(self.label, target), target, notes=context.userdata.lines)
                     engine = getattr(context.userdata, "engine", None)
                     step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
                     route("success", "route_handed")

@@ -7,7 +7,7 @@ from livekit.agents import llm
 from synapse.guard import cue_state
 from synapse.guard.slots import Slot
 from synapse.workers import common
-from synapse.workers.common import agent_line_before, guard_turn, relabel_calls, slot_request_ctx
+from synapse.workers.common import agent_line_before, guard_turn, relabel_calls, scrub_ctx, slot_request_ctx
 
 ORDER = Slot("order_ref", ("order number",), "ORD-", (4, 4), "orders_lookup", "order_ref")
 ASK = "What is your order number?"
@@ -139,3 +139,61 @@ def test_without_slots_guard_turn_is_as_before():
     m = user("my pin is 4821")
     guard_turn(m, "c2")
     assert "4821" not in m.text_content and "slot_view" not in m.extra
+
+
+def readback(ctx, text="I found order ORD-4821, it ships Friday."):
+    ctx.add_message(role="assistant", content=text)
+
+
+def said(ctx):
+    return " | ".join(t for t in texts(ctx) if t)
+
+
+def test_the_agents_read_back_holds_the_label_once_the_turn_is_answered_in_the_request():
+    m, ctx, _ = turn("ORD-4821")
+    readback(ctx)
+    ctx.items.append(user("thanks"))
+    sent = slot_request_ctx(ctx, OWN)
+    assert "4821" not in said(sent) and "[order ref]" in said(sent)
+    assert "ORD-4821" in said(ctx)  # the request copy only
+
+
+def test_the_stored_context_and_the_history_are_relabelled_in_place():
+    m, ctx, _ = turn("ORD-4821")
+    readback(ctx)
+    relabel_calls(ctx)
+    assert "4821" not in said(ctx) and "[order ref]" in said(ctx)
+
+
+def test_the_read_back_of_the_open_turn_is_left_alone():
+    m, ctx, _ = turn("ORD-4821")
+    ctx.items.append(llm.FunctionCallOutput(call_id="t1", name="orders_lookup", output="order ORD-4821 shipped", is_error=False))
+    relabel_calls(ctx)
+    assert "ORD-4821" in ctx.items[-1].output
+
+
+def test_a_handoff_copy_never_carries_the_value_even_in_the_open_turn():
+    from synapse.workers.handoff import handoff_context
+    m, ctx, _ = turn("ORD-4821")
+    readback(ctx)
+    out = handoff_context(scrub_ctx(ctx), {"tier": "unverified", "active": "x", "summary": "", "facts": {}, "done": [], "pending": []}, "reason", "other")
+    assert "4821" not in said(out)
+
+
+def test_compaction_input_holds_the_label():
+    from synapse.workers.compaction import trimmed
+    m, ctx, _ = turn("ORD-4821")
+    readback(ctx)
+    ctx.items.append(user("thanks"))
+    out, _ = trimmed(slot_request_ctx(ctx, OWN), llm.ChatMessage(role="system", content=["note"]))
+    assert "4821" not in said(out)
+
+
+def test_the_rolling_summary_reads_a_relabelled_history():
+    from types import SimpleNamespace
+    from synapse.workers.handoff import RollingSummary
+    m, ctx, _ = turn("ORD-4821")
+    readback(ctx)
+    relabel_calls(ctx)
+    lines = RollingSummary(SimpleNamespace(history=ctx), None)._spoken()
+    assert lines and "4821" not in " ".join(lines)

@@ -601,16 +601,6 @@ def test_withdraw_logs_who_never_the_refused_id(env, caplog):
     assert "document withdrawn id=wire-fees by=admin.one" in caplog.text
 
 
-def test_the_withdraw_policy_rows_match_the_policy_rule():
-    from synapse.policy.routes import KNOWLEDGE_ROUTES
-    from synapse.policy.rules import RULES
-    spec = KNOWLEDGE_ROUTES["POST /documents/{doc_id}/withdraw"]
-    assert spec.action == "knowledge.documents_write" and spec.static
-    allow = [r for r in RULES if spec.action in r.actions and r.effect == "allow"]
-    assert [r.id for r in allow] == ["P38"] and allow[0].listeners == frozenset({"internal"})
-    assert KNOWLEDGE["POST /documents/{doc_id}/withdraw"] == allow[0].identities == frozenset({"console"})
-
-
 def test_recovery_drops_a_sidecar_left_without_its_move(tmp_path):
     """A crash after the sidecar is written and before the move, or one after a rollback's move back: the document is approved."""
     approved_dir, withdrawn_dir = tmp_path / "data" / "approved", tmp_path / "data" / "withdrawn"

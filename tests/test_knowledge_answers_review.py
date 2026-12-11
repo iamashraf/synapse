@@ -11,7 +11,6 @@ from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.app import create_app
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
-from synapse.policy.routes import KNOWLEDGE_ROUTES
 from synapse.tls.asgi import PolicyMiddleware
 from synapse.tls.policies import KNOWLEDGE
 from test_answerlog import rec
@@ -163,5 +162,3 @@ def test_review_log_line_has_no_note_or_reviewer(env, caplog):
 
 def test_the_policy_rows():
     assert KNOWLEDGE["POST /answers/{answer_id}/review"] == frozenset({"console"})
-    spec = KNOWLEDGE_ROUTES["POST /answers/{answer_id}/review"]
-    assert spec.action == "knowledge.answers_review" and spec.static

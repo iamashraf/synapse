@@ -4653,7 +4653,8 @@
           "value": {
             "enum": [
               "ok",
-              "weak"
+              "weak",
+              "unverifiable"
             ],
             "title": "Value",
             "type": "string"

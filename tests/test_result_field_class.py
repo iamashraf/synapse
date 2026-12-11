@@ -91,3 +91,9 @@ def test_capabilities_cannot_be_empty_and_a_public_field_needs_read_only():
     f = [{"name": "rate", "type": "string", "data_class": "public"}]
     assert validate_tool(mk(f, capabilities=["read"])) == []
     assert "public_field_not_allowed" in {i.code for i in validate_tool(mk(f, capabilities=["read", "execute"], read_back="ok?"))}
+
+
+def test_explain_reads_the_result_the_model_is_given_quoted():
+    from synapse.workers.common import safe_tool_result
+    quoted = safe_tool_result(json.dumps(_model_view({"rate": "1.0850", "balance": 5}, RATE.mcp)))
+    assert json.loads(explained(quoted, RATE.mcp)) == {"rate": "1.0850", "balance": "[withheld]"}

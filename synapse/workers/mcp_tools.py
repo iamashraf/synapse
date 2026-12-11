@@ -116,6 +116,8 @@ def _model_view(result, spec):
 
 def explained(out, spec) -> str | None:
     """What Explain shows of a read whose tool declares public fields: their values, and "[withheld]" for each other."""
+    if isinstance(out, str) and (m := re.fullmatch(r'<untrusted source="tool_result">(.*)</untrusted>', out, re.S)):
+        out = m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")  # run_read returns the model's quoted form
     try:
         data = json.loads(out)
     except (TypeError, ValueError):

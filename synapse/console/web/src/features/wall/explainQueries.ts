@@ -13,6 +13,7 @@ const decision = object({
   rule: optional(nullable(str)), // the policy rule id that decided the act; absent from an older console
   agent: optional(nullable(str)), version: optional(nullable(str)), grant: optional(nullable(str)), tier: optional(nullable(str)),
   routeReason: field('route_reason', optional(nullable(str))), admittedBy: field('admitted_by', optional(nullable(str))),
+  queue: optional(nullable(str)),
   turn: optional(nullable(num)),
 });
 const prompt = object({

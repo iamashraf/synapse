@@ -100,3 +100,8 @@ def test_an_unverified_callers_refused_memory_save_is_not_a_fault():
     for tier, kept in (("unverified", 0), ("verified", 1)):
         out = assemble("a" * 32, {**src, "call": {"state": "ended", "tier": tier}})
         assert sum(len(t["worker"]) for t in out["turns"]) == kept, tier
+
+
+def test_an_escalation_raise_row_names_its_queue(tmp_path):
+    p = rows(tmp_path, row("escalation.raise", "ok", "escalation queued", queue="general", resource="esc:abc"))
+    assert read_call_explain(p, "c1")["items"][0]["queue"] == "general"

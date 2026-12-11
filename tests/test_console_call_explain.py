@@ -104,7 +104,7 @@ def test_reasons_are_masked_and_extra_fields_never_leave(tmp_path):
     assert r.status_code == 200
     decision = r.json()["turns"][0]["decisions"][0]
     assert set(decision) == {"at", "action", "outcome", "reason", "rules", "step", "policy_sha256", "rule",
-                             "agent", "version", "sha256", "grant", "tier", "route_reason", "admitted_by", "turn"}
+                             "agent", "version", "sha256", "grant", "tier", "route_reason", "admitted_by", "queue", "turn"}
     assert "code wrong" in decision["reason"]
     for planted in (*PLANTED, "CARD-1", "f" * 32, "p-1", "hello", "lost card"):
         assert planted not in r.text, planted  # nor the caller's or agent's words: the transcript panel shows those
@@ -434,3 +434,8 @@ def test_a_graph_call_turn_with_no_pinned_decision_takes_the_prompt_from_the_gra
         (1, "front_door", "v007", "graph_line@v001"), (3, "front_door", "v007", "graph_line@v001")]
     env.cs.explain_map[CALL] = {"items": DECISIONS, "truncated": False, "graph": rows}  # a pinned decision row still wins
     assert get(env)["turns"][0]["prompt"]["version"] == "v006"
+
+
+def test_an_escalation_raise_carries_its_queue(tmp_path):
+    rows = [{"at": "2026-12-01T10:00:04Z", "action": "escalation.raise", "outcome": "ok", "reason": "escalation queued", "queue": "general"}]
+    assert get(env_with(tmp_path, decisions=rows))["turns"][0]["decisions"][0]["queue"] == "general"

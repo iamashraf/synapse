@@ -128,6 +128,17 @@ describe('explain panel', () => {
     expect(within(steps).queryByText('Not recorded for this reply')).toBeNull();
   });
 
+  it('shows the queue on an escalation raise', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], decisions: [{ at: '2026-12-01T10:00:15Z', action: 'escalation.raise', outcome: 'ok', reason: 'escalation queued', rules: [], step: null, policy_sha256: null, queue: 'general' }] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    const esc = within(dialog).getByTestId('explain-decision');
+    expect(within(esc).getByText('Escalated to a person')).toBeTruthy();
+    expect(within(esc).getByText('Queue: General')).toBeTruthy();
+  });
   it('names a guard row by what happened, a hold and a join, in plain words', async () => {
     const d = (action: string, outcome: string, reason: string) => ({ at: '2026-12-01T10:00:15Z', action, outcome, reason, rules: [], step: null, policy_sha256: null });
     const turns = body().turns;

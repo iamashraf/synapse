@@ -92,6 +92,7 @@ export const explainMessages = {
   stayed: (step: string) => `Stayed at ${step}`,
   moved: (step: string, event: string | null) => (event === null ? `Moved to ${step}` : `Moved to ${step} (${event})`),
   reason: 'Reason',
+  queue: 'Queue',
   rules: 'Guard rules',
   policy: 'Policy',
   rule: 'Policy rule',

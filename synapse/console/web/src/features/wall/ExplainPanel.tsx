@@ -69,6 +69,7 @@ function DecisionItem({ d }: { readonly d: Decision }) {
       {b !== null && <Pill tone={b.warn ? 'warning' : 'verified'}>{b.text}</Pill>}
       {d.step !== null && <span className="sm muted">{m.moved(plain(d.step), null)}</span>}
       {toolOf(d) !== null ? <span className="sm mono">{m.tool(toolOf(d) ?? '')}</span> : d.reason !== null && <span className="sm">{m.reason}: {plain(d.reason)}</span>}
+      {d.queue != null && <span className="sm">{`${m.queue}: ${plain(d.queue)}`}</span>}
       {d.rules.length > 0 && <span className="sm">{m.rules}: {d.rules.map(plain).join(', ')}</span>}
       {d.rule != null && <span className="xs muted">{m.rule} <span className="mono">{d.rule}</span></span>}
       {d.policySha256 !== null && <span className="xs muted">{m.policy} <span className="mono" title={d.policySha256}>{d.policySha256.slice(0, 12)}</span></span>}

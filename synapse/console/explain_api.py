@@ -83,6 +83,7 @@ class Decision(BaseModel):
     tier: Name = None
     route_reason: Name = None  # the edge a hand-off took
     admitted_by: Name = None
+    queue: Name = None  # the queue an escalation raise put the call in
     turn: int | None = None  # the transcript line a coach or intervention row was on
 
 

@@ -649,10 +649,11 @@ class SynapseAgent(Agent):
             call_id = getattr(self.session.userdata, "call_id", None)
         except RuntimeError:
             call_id = None
-        relabel_calls(self.session.history)
-        relabel_calls(self._chat_ctx)  # the last turn's tool calls no longer carry its identifier
+        if self.slots:  # the last turn's tool calls and read-back no longer carry its identifier
+            relabel_calls(self.session.history)
+            relabel_calls(self._chat_ctx)
         flagged = guard_turn(new_message, call_id, self.screen_level, slots=self.slots, vocab=self.vocab,
-                             agent_line=agent_line_before(turn_ctx.items, new_message), policy_version=self.policy_version)
+                             agent_line=agent_line_before(turn_ctx.items, new_message) if self.slots else "", policy_version=self.policy_version)
         try:
             deps = self.session.userdata
         except RuntimeError:

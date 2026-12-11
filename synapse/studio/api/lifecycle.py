@@ -143,7 +143,18 @@ def _summary(store, kind: str, name: str) -> dict:
             "canary": {"version": canary[3], "share": canary[4]} if canary else None,
             "live": {"version": live.version, "sha256": live.sha256, "disabled": live.disabled, "regate": live.regate}
             if live else None, "gate": g.status if g else None} | (
-        {"backend": body.get("backend", "builtin")} if kind == "tool" and isinstance(body, dict) else {})
+        {"backend": body.get("backend", "builtin")} if kind == "tool" and isinstance(body, dict) else {}) | _capabilities(body)
+
+
+def _capabilities(body) -> dict:
+    """An MCP tool's capabilities for the list; a body from before them is judged by its write flag and marked assumed."""
+    mcp = body.get("mcp") if isinstance(body, dict) else None
+    if not isinstance(mcp, dict):
+        return {}
+    caps = mcp.get("capabilities")
+    if isinstance(caps, list):
+        return {"capabilities": caps}
+    return {"capabilities": ["write", "execute"] if mcp.get("write", True) else ["read"], "capabilities_assumed": True}
 
 
 def _all_versions(store, kind: str, name: str) -> list:

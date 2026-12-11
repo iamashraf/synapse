@@ -32,7 +32,7 @@ export const formMessages = {
     'params.choices': 'Allowed values', 'params.pattern': 'Allowed pattern', 'params.max_length': 'Longest value, in characters',
     'params.minimum': 'Smallest number', 'params.maximum': 'Largest number', result: 'Result fields', 'result.name': 'Name',
     'result.type': 'Type', 'result.max_length': 'Longest value, in characters', read_back: 'Read-back to the caller',
-    timeout: 'Time limit, in seconds', server: 'MCP server', tool: 'Tool on that server', write: 'It can change data',
+    timeout: 'Time limit, in seconds', server: 'MCP server', tool: 'Tool on that server', 'result.data_class': 'Data class',
     db: 'Database', query: 'Query', op: 'Operation', app: 'System', method: 'Method', path: 'Path',
   } as Readonly<Record<string, string>>,
   connectionHints: {
@@ -41,7 +41,7 @@ export const formMessages = {
     timeout: 'The call fails after this long.',
     items: 'Only when the answer holds a list: the key that holds it.',
     result: 'Only these fields reach the specialist.',
-    write: 'Untick only when the tool only reads. A tool that changes data needs a read-back.',
+    'result.data_class': 'Public: safe for anyone and for the model to see. Personal: hidden from the model and from logs, shown masked.',
   } as Readonly<Record<string, string>>,
   hints: {
     name: 'The id. It cannot change.',
@@ -85,6 +85,7 @@ export const formMessages = {
   /** Words for fixed values, by field (with or without its section). Others are shown in sentence case. */
   values: {
     backend: { builtin: 'Built-in', http: 'HTTP call', sql: 'SQL query', system: 'System call', mcp: 'MCP tool' },
+    'result.data_class': { personal: 'Personal', public: 'Public' },
     type: { string: 'Text', integer: 'Whole number', enum: 'One of a list', boolean: 'Yes or no' },
     app: { crm: 'CRM' }, op: { now: 'Current time' },
     verdict_gate: { state_changing: 'Actions that change data', all_actions: 'Every action', every_turn: 'Every reply' },
@@ -101,6 +102,19 @@ export const formMessages = {
   none: 'None',
   choose: 'Choose',
   changesData: 'Changes data',
+  /** An MCP tool declares what it can do; a write or an execute needs the caller's confirmation in a flow. */
+  capabilities: {
+    legend: 'Capabilities',
+    options: [
+      { value: 'read', label: 'Read', hint: 'Looks things up and changes nothing.' },
+      { value: 'write', label: 'Write', hint: 'Changes stored data.' },
+      { value: 'execute', label: 'Execute', hint: 'Triggers an action in another system, such as sending a message or starting a payment, even if it stores nothing.' },
+    ] as readonly { readonly value: string; readonly label: string; readonly hint: string }[],
+    readOnly: 'No confirmation step needed.',
+    confirm: 'Flows must confirm with the caller before this runs.',
+    none: 'Choose at least one.',
+    assumed: 'Assumed from an older setting that said it can change data. Choose to confirm.',
+  },
   publicInfo: 'This returns public information',
   publicInfoHint: 'Only for a read any caller may hear, such as opening hours. Ticked, its results show in Why, quality checks and traces.',
   include: (label: string) => `Add ${label.toLowerCase()}`,

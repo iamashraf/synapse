@@ -1,5 +1,5 @@
 import type { Endpoint } from './endpoints';
-import { bool, droppedOf, field, nullable, num, object, optional, rowsOf, str, type Parser } from './validate';
+import { arrayOf, bool, droppedOf, field, nullable, num, object, optional, rowsOf, str, type Parser } from './validate';
 
 /** One studio object as GET /api/studio/blocks lists it (synapse/console/studio_api.py). Shared: Workflows, Call flows and Phone numbers read it. */
 export const studioSummaryFields = {
@@ -13,6 +13,9 @@ export const studioSummaryFields = {
   gate: nullable(str),
   /** A tool's kind: builtin, http, sql, system or mcp. */
   backend: optional(str),
+  /** An MCP tool's capabilities (read, write, execute); assumed when its body predates them. */
+  capabilities: optional(arrayOf(str)),
+  assumed: field('capabilities_assumed', optional(bool)),
 };
 const summary = object(studioSummaryFields);
 const listOf = object({ items: rowsOf(summary), dropped: field('items', droppedOf(summary)), next: nullable(str) });

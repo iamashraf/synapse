@@ -117,6 +117,11 @@ function StudioToolsPanel() {
   const columns: readonly Column<(typeof rows)[number]>[] = [
     { id: 'tool', header: messages.columns.tool, cell: (o) => <span className="tools-nowrap"><b>{o.title ?? o.name}</b> <Link to={href('/workflows/:kind/:name', { kind: 'tool', name: o.name })} className="mono" aria-label={m.open(o.name)}>{o.name}</Link></span>, sortValue: (o) => o.title ?? o.name },
     { id: 'kind', header: messages.columns.kind, nowrap: true, cell: (o) => m.kinds[o.backend ?? ''] ?? o.backend },
+    { id: 'capabilities', header: m.capabilities, cell: (o) => (o.capabilities === undefined ? null : (
+      <span className="tools-nowrap">
+        {o.capabilities.map((c) => <Pill key={c} tone={c === 'read' ? 'verified' : 'warning'}>{m.capability[c] ?? c}</Pill>)}
+        {o.assumed === true && <span className="sm muted"> {m.assumed}</span>}
+      </span>)) },
     { id: 'state', header: messages.columns.state, nowrap: true, cell: (o) => (o.live ? <Pill tone={o.live.disabled ? 'warning' : 'verified'}>{o.live.disabled ? m.disabled : m.live(o.live.version)}</Pill> : <Pill tone="unverified">{m.notLive}</Pill>) },
   ];
   return (

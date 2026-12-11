@@ -35,7 +35,7 @@ describe('a new tool', () => {
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
     await screen.findByText('Draft saved.');
     const body = (puts()[1]?.body as { body: Record<string, unknown> }).body;
-    expect(body).toMatchObject({ backend: 'mcp', impl: 'hours', mcp: { write: true } });
+    expect(body).toMatchObject({ backend: 'mcp', impl: 'hours', mcp: { capabilities: null } });
     expect(body).not.toHaveProperty('http');
   }, 30000);
 

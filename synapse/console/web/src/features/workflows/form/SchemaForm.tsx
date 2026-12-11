@@ -82,7 +82,10 @@ export function SchemaForm({ spec, value, issues, onChange }: {
     // shortcut: what was typed in the old kind's section is dropped, keep it aside if people switch back and forth
     const body = Object.fromEntries(Object.entries(next).filter(([k]) => !kinds.includes(k) && !(k === 'impl' && next['impl'] === name)));
     const section = sections[to];
-    onChange({ ...body, ...(section === undefined ? {} : { [to]: blank(resolve(section, spec.schema).schema, spec.schema), impl: name }) });
+    const fresh = section === undefined ? undefined : blank(resolve(section, spec.schema).schema, spec.schema) as Record<string, unknown>;
+    // a new MCP tool has nothing chosen: its write flag is left out, so it is not mistaken for an older tool's assumed one
+    if (to === 'mcp' && fresh !== undefined) delete fresh['write'];
+    onChange({ ...body, ...(fresh === undefined ? {} : { [to]: fresh, impl: name }) });
   };
   const ctx = { spec: { ...spec, choices }, issues, root: value };
   const formId = useId();
@@ -151,6 +154,8 @@ function Node(props: NodeProps) {
     choices = [...choices, { value }];
   }
 
+  if (key === 'mcp.write') return null; // derived from the capabilities
+  if (key === 'mcp.capabilities') return <CapabilitiesNode {...props} />;
   if (schema.properties !== undefined) {
     const on = typeof value === 'object' && value !== null;
     return (
@@ -182,7 +187,7 @@ function Node(props: NodeProps) {
       </Group>
     );
   }
-  if (key.endsWith('.data_class')) return <PublicTick {...props} />;
+  if (/^(http|sql|system|mcp)\.data_class$/.test(key)) return <PublicTick {...props} />;
   if (schema.type === 'boolean') {
     return (
       <label className="wf-tick">
@@ -209,6 +214,36 @@ function Node(props: NodeProps) {
   }
   // a cleared "or null" field is null again: the studio refuses an empty name
   return <ScalarNode {...props} node={schema} required={required} onChange={(v) => { onChange(optional && v === '' ? null : v); }} />;
+}
+
+/** What an MCP tool can do. A body from before this list shows what its write flag implies, as assumed, until a choice is made. */
+function CapabilitiesNode({ ctx, path, value, onChange }: NodeProps) {
+  const id = useId();
+  const c = m.capabilities;
+  const mcp = ctx.root['mcp'] as Obj | undefined;
+  const old = value === undefined && mcp !== undefined && 'write' in mcp;
+  const chosen = Array.isArray(value) ? value as string[] : old ? (mcp['write'] === false ? ['read'] : ['write', 'execute']) : [];
+  const problem = serverProblem(ctx, path);
+  const note = chosen.length === 0 ? c.none : chosen.every((v) => v === 'read') ? c.readOnly : c.confirm;
+  return (
+    <fieldset className="wf-group" aria-describedby={`${id}-n`}>
+      <legend>{c.legend}</legend>
+      {old && <p className="hint">{c.assumed}</p>}
+      <div className="wf-picks">
+        {c.options.map((o) => (
+          <label key={o.value} className="wf-tick">
+            <input type="checkbox" checked={chosen.includes(o.value)}
+              onChange={(e) => {
+                const next = c.options.map((x) => x.value).filter((v) => (v === o.value ? e.target.checked : chosen.includes(v)));
+                onChange(next.length === 0 ? null : next);
+              }} />
+            <span className="wf-pick"><span>{o.label}</span><span className="xs muted">{o.hint}</span></span>
+          </label>
+        ))}
+      </div>
+      <p className={chosen.length === 0 || problem !== undefined ? 'err' : 'hint'} id={`${id}-n`}>{problem ?? note}</p>
+    </fieldset>
+  );
 }
 
 /** A studio tool's data class as one box: unticked is customer data, so its results stay hidden. */

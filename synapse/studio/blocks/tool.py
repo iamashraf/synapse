@@ -230,6 +230,7 @@ _MSG = {
     "tier_below_data": "customer data and writes need a verified caller",
     "public_not_allowed": "only a read open to an unverified caller can return public information",
     "public_field_not_allowed": "a public result field needs a read open to an unverified caller that changes nothing",
+    "capabilities_required": "choose what the tool can do: read, write or execute",
     "write_needs_read_back": "a write needs a read-back",
     "read_back_param_unknown": "read-back names a parameter that is not declared",
     "result_unknown": "a result names a field the op does not give (now gives date, time and weekday)",
@@ -290,6 +291,8 @@ def _kind_issues(td: ToolDef) -> list[tuple[str, str]]:
         found.append(("public_not_allowed", f"{td.backend}.data_class"))
     if h.public_fields and (h.writes or td.config.min_tier != "unverified"):
         found.append(("public_field_not_allowed", f"{td.backend}.result"))
+    if td.backend == "mcp" and h.capabilities is None and "write" not in h.model_fields_set:  # nothing chosen on a new tool
+        found.append(("capabilities_required", "mcp.capabilities"))
     if h.writes and not h.read_back.strip():
         found.append(("write_needs_read_back", f"{td.backend}.read_back"))
     if set(re.findall(r"\{([^}]*)\}", h.read_back)) - set(names):

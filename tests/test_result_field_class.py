@@ -68,6 +68,22 @@ def test_an_older_body_is_never_downgraded_and_keeps_its_sha():
     assert dump(mk([{"name": "rate", "type": "string"}], capabilities=["read"]))["mcp"]["capabilities"] == ["read"]
 
 
+def test_a_new_tool_with_nothing_chosen_is_refused_but_an_older_body_is_not():
+    body = {"name": "fx_rate", "impl": "fx_rate", "backend": "mcp", "title": "Rate", "config": {"min_tier": "voice_verified", "max_calls": 2},
+            "mcp": {"server": "fx", "tool": "rate", "read_back": "ok?", "result": [{"name": "rate", "type": "string"}]}}
+    assert "capabilities_required" in {i.code for i in validate_tool(ToolDef.model_validate(body))}
+    assert "capabilities_required" not in {i.code for i in validate_tool(ToolDef.model_validate({**body, "mcp": {**body["mcp"], "write": True}}))}
+    assert "capabilities_required" not in {i.code for i in validate_tool(ToolDef.model_validate({**body, "mcp": {**body["mcp"], "capabilities": ["read"]}}))}
+
+
+def test_the_list_row_carries_capabilities_and_marks_an_assumed_one():
+    from synapse.studio.api.lifecycle import _capabilities
+    assert _capabilities({"mcp": {"write": False}}) == {"capabilities": ["read"], "capabilities_assumed": True}
+    assert _capabilities({"mcp": {"write": True}})["capabilities"] == ["write", "execute"]
+    assert _capabilities({"mcp": {"capabilities": ["read"], "write": False}}) == {"capabilities": ["read"]}
+    assert _capabilities({"http": {}}) == {}
+
+
 def test_capabilities_cannot_be_empty_and_a_public_field_needs_read_only():
     import pytest
     with pytest.raises(ValueError):

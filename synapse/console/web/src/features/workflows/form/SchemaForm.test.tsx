@@ -122,4 +122,40 @@ describe('the schema form on the real agent schema', () => {
     await user.type(box, 'x');
     expect(screen.getByText('This is not valid JSON. The last valid value is kept.')).toBeTruthy();
   });
+
+  describe('an MCP tool\'s capabilities and result data class', () => {
+    const mcpForm = (mcp: Record<string, unknown>): FormSpec => ({ ...kind('tool'), template: { ...kind('tool').template, backend: 'mcp', mcp } });
+
+    it('starts a new tool with nothing chosen and asks for a choice; Write and Execute need a confirm, Read does not', async () => {
+      const user = userEvent.setup();
+      render(<Harness form={mcpForm({ server: 'sample', tool: 'rate', params: [], result: [] })} />);
+      const group = within(screen.getByRole('group', { name: 'Capabilities' }));
+      for (const l of ['Read', 'Write', 'Execute']) expect(group.getByRole<HTMLInputElement>('checkbox', { name: new RegExp(`^${l}`) }).checked).toBe(false);
+      expect(group.getByText('Choose at least one.')).toBeTruthy();
+      expect(screen.queryByRole('checkbox', { name: 'It can change data' })).toBeNull();
+      await user.click(group.getByRole('checkbox', { name: /^Read/ }));
+      expect(group.getByText('No confirmation step needed.')).toBeTruthy();
+      expect((latest['mcp'] as Record<string, unknown>)['capabilities']).toEqual(['read']);
+      await user.click(group.getByRole('checkbox', { name: /^Execute/ }));
+      expect(group.getByText('Flows must confirm with the caller before this runs.')).toBeTruthy();
+      expect((latest['mcp'] as Record<string, unknown>)['capabilities']).toEqual(['read', 'execute']);
+    });
+
+    it('shows an older write tool as Write and Execute, assumed, and a read-only one as Read', () => {
+      const { unmount } = render(<Harness form={mcpForm({ server: 's', tool: 't', write: true, params: [], result: [] })} />);
+      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /^Write/ }).checked).toBe(true);
+      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /^Execute/ }).checked).toBe(true);
+      expect(screen.getByText(/Assumed from an older setting/)).toBeTruthy();
+      unmount();
+      render(<Harness form={mcpForm({ server: 's', tool: 't', write: false, params: [], result: [] })} />);
+      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /^Read/ }).checked).toBe(true);
+      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /^Write/ }).checked).toBe(false);
+    });
+
+    it('gives each result field a Data class that starts as Personal', () => {
+      render(<Harness form={mcpForm({ server: 's', tool: 't', capabilities: ['read'], params: [], result: [{ name: 'rate', type: 'string', max_length: 100, data_class: 'personal' }] })} />);
+      expect(screen.getByRole('combobox', { name: 'Data class' }).textContent).toContain('Personal');
+      expect(screen.getByText(/Public: safe for anyone and for the model to see/)).toBeTruthy();
+    });
+  });
 });

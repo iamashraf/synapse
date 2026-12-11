@@ -1017,7 +1017,7 @@ def _relabelled(items, answered_only: bool = True) -> dict[int, dict]:
 def scrub_ctx(chat_ctx, answered_only: bool = True):
     """The context with the slot values replaced by their label everywhere after the turn that passed them: a copy, or the same
     object when there is nothing to replace. answered_only=False is for a copy that goes to another agent."""
-    changes = _relabelled(chat_ctx.items, answered_only)
+    changes = _relabelled(chat_ctx.items, answered_only) if hasattr(chat_ctx, "items") else None  # a stand-in history has no items
     if not changes:
         return chat_ctx
     out = chat_ctx.copy()

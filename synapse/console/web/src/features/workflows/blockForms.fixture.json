@@ -240,6 +240,19 @@
        "maxItems": 16,
        "title": "Choices",
        "type": "array"
+      },
+      "sensitivity": {
+       "anyOf": [
+        {
+         "maxLength": 32,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Sensitivity"
       }
      },
      "required": [

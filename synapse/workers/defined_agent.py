@@ -16,6 +16,7 @@ class DefinedAgent(SynapseAgent):
         self.pinned, self.label, self.tags = pinned, pinned.name, pinned.tags  # before the base reads them
         self.screen_level = pinned.guard.screen if pinned.guard else "standard"
         self.verdict_gate = pinned.guard.verdict_gate if pinned.guard else "state_changing"
+        self.slots, self.vocab, self.policy_version = pinned.slots, pinned.vocab, pinned.policy_version
         self.min_delay_s, self.max_tool_steps = pinned.min_delay_s, pinned.max_tool_steps
         own = {} if pinned.interruptions else {"turn_handling": {"interruption": {"enabled": False}}}
         if model := providers_wiring.agent_llm(pinned.model_role):

@@ -19,6 +19,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, quote_untrusted, screen
 from synapse.guard.levels import screen_at
+from synapse.guard.slots import decide
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
@@ -944,20 +945,48 @@ async def retry_first_report(client, on_fail, pause: float = 2.0, tries: int = 3
     on_fail()
 
 
-def guard_turn(message, call_id: str | None = None, level: str = "standard") -> bool:
+def guard_turn(message, call_id: str | None = None, level: str = "standard", *, slots=(), vocab=None, agent_line: str = "",
+               policy_version: str = "") -> bool:
     """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display), and as quoted
     data when the screen flags them. The screen reads the raw text; only masked text is stored. Code that needs the digits
-    reads them before this runs. Returns whether the screen flagged the turn."""
+    reads them before this runs. Returns whether the screen flagged the turn.
+
+    slots: the identifier classes this agent's tools declare (guard.slots). A value that passes is stored as its label
+    ("[order ref]"); the same text with the value goes in message.extra["slot_view"] and only the model request swaps it in
+    (slot_request_ctx). vocab: the pinned policy's word lists; None is the code default."""
     text = message.text_content or ""
-    masked = mask_display(text, call_id)
     flagged = screen_at(text, level).flagged  # a studio guardrail may ask for the strict level; standard is the floor
+    d = decide(text, tuple(slots), agent_line, call_id, vocab, blocked="flagged" if flagged else None, policy_version=policy_version)
+    masked = d.masked
+    for e in d.events:  # ids and a closed decision, never the value
+        emit_span("guard.slot", {f"synapse.guard.slot.{k}": v for k, v in e.items() if v != ""}, call_id or "")
     if flagged:
         message.content = [quote_untrusted(masked, "caller_speech")]
     else:
         emit_span("guard.verdict", {"synapse.guard.verdict": "allow", "synapse.guard.check": "screen"}, call_id or "")
         if masked != text:
             message.content = [masked]
+        if d.view is not None:
+            message.extra["slot_view"], message.extra["slot_masked"] = d.view, masked
     return flagged
+
+
+def agent_line_before(items, message) -> str:
+    """What the agent said in the message just before this caller turn; "" when the line before it is anyone else's. An ask
+    that another turn has come between is not an ask."""
+    prior = [i for i in items if i.type == "message" and i is not message]
+    return (prior[-1].text_content or "") if prior and prior[-1].role == "assistant" else ""
+
+
+def slot_request_ctx(chat_ctx):
+    """The context the model is sent: the newest caller turn carries its slot view (the identifier it was asked for) in place
+    of the label, until a newer caller turn exists. The stored context is never changed. The same object when nothing swaps."""
+    turns = [(n, i) for n, i in enumerate(chat_ctx.items) if i.type == "message" and i.role == "user"]
+    if not turns or not (view := turns[-1][1].extra.get("slot_view")):
+        return chat_ctx
+    out = chat_ctx.copy()
+    out.items[turns[-1][0]] = turns[-1][1].model_copy(update={"content": [view]})
+    return out
 
 
 def record_dropped(session, message) -> None:

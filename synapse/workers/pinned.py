@@ -11,10 +11,14 @@ import os
 from dataclasses import dataclass
 
 from synapse.guard.floor import FLOOR_SHA256, Profile
+from synapse.guard.sensitivity_baseline import SENSITIVITY_BASELINE_SHA
+from synapse.guard.slots import Slot
+from synapse.guard.vocab import Vocab
 from synapse.providers.gating import ungated_agents
 from synapse.studio.blocks.guardrail import GuardrailDef, to_profile, validate_guardrail
 from synapse.studio import catalogue
 from synapse.studio.blocks.agent import AgentDef
+from synapse.studio.blocks.sensitivity import SensitivityDef, compile_vocab, slots_for, validate_sensitivity
 from synapse.studio.blocks.tool import ToolDef, validate_tool
 from synapse.studio.catalogue import CATALOGUE_SHA
 from synapse.studio.compose import compose_studio
@@ -50,6 +54,9 @@ class Pinned:
     max_tool_steps: int = 3
     http: tuple[tuple[str, str, ToolDef], ...] = ()  # (name, pinned version, body) of each tool the MCP server runs, by name
     version: str = ""  # the studio version, for the agent span
+    slots: tuple[Slot, ...] = ()  # the identifier classes its tools declare and the pinned policy defines; () passes nothing
+    vocab: Vocab | None = None  # the pinned policy's word lists; None: the code default
+    policy_version: str = ""
 
 
 def build(name: str, rec: dict) -> Pinned:
@@ -65,8 +72,14 @@ def build(name: str, rec: dict) -> Pinned:
         entry = rec["entry_tier"]
         guard = GuardrailDef.model_validate(rec["guardrail"]) if rec.get("guardrail") is not None else None
         http = tuple((g, rec["tool_versions"][g], td) for g, td in sorted(tools.items()) if td.backend != "builtin")
+        sens = rec.get("sensitivity") or {}
+        policy = SensitivityDef.model_validate(sens["policy"]) if sens.get("policy") is not None else None
     except (KeyError, TypeError, ValueError):
         raise Refused("body_invalid") from None
+    if sens and sens.get("baseline_sha256") != SENSITIVITY_BASELINE_SHA:
+        raise Refused("stale_image")
+    if policy and validate_sensitivity(policy):
+        raise Refused("body_invalid")
     if a.name != name or set(tools) != set(a.grants):
         raise Refused("body_invalid")
     if (guard.name if guard else None) != a.guardrail or (guard and validate_guardrail(guard)):
@@ -86,7 +99,8 @@ def build(name: str, rec: dict) -> Pinned:
                   connectors=tuple(a.connectors), guard=to_profile(guard) if guard else None,
                   model_role=a.model_role, speed=a.voice.speed, min_delay_s=a.turn.min_delay_s,
                   interruptions=a.turn.interruptions, max_tool_steps=a.limits.max_tool_steps, http=http,
-                  version=str(rec.get("version") or ""))
+                  version=str(rec.get("version") or ""), slots=slots_for(policy, tools),
+                  vocab=compile_vocab(policy) if policy else None, policy_version=str(sens.get("version") or ""))
 
 
 # One job per process: the registry holds only this call's pinned agents.
@@ -98,6 +112,8 @@ def register(pinned: dict) -> None:
     """Called with every flow view; each (name, pinned sha256) is verified once. A refusal is kept, and logged once."""
     for name, rec in (pinned or {}).items():
         sha = rec.get("sha256") if isinstance(rec, dict) else None
+        if isinstance(rec, dict) and (rec.get("sensitivity") or {}).get("sha256"):
+            sha = f"{sha}:{rec['sensitivity']['sha256']}"  # a policy change is verified again, whatever the agent
         if name in _built and _built[name][0] == sha:
             continue
         try:

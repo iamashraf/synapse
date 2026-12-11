@@ -95,6 +95,14 @@ def declared(tools: Mapping) -> dict[str, list[tuple[str, str]]]:
     return out
 
 
+def tool_issues(td, active) -> list[BlockIssue]:
+    """A param declares only a class the active policy defines as an identifier: never a baseline secret, never one the policy
+    keeps masked. With no active policy no class is defined."""
+    own = {c.id for c in active.sensitivity[1].classes if c.kind == "identifier"} if active.sensitivity else set()
+    return [BlockIssue("sensitivity_class_unknown", f"{td.backend}.params", "the param names a class the active policy does not define as an identifier")
+            for cid in declared({td.name: td}) if cid not in own]
+
+
 def slots_for(policy: SensitivityDef | None, tools: Mapping) -> tuple[Slot, ...]:
     """The slots a set of tool bodies opens under a policy: each param that declares an identifier class the policy defines
     as pass_when_expected, with a valid shape. A class the policy does not hold (or holds otherwise) opens nothing."""

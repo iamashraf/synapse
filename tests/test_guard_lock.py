@@ -129,8 +129,8 @@ def test_mutant_lock_cleared_on_a_new_turn(tmp_path, monkeypatch):
     real = base.guard_turn
     holder = {}
 
-    def clears(message, call_id=None, level="standard"):
-        flagged = real(message, call_id, level)
+    def clears(message, call_id=None, level="standard", **kw):
+        flagged = real(message, call_id, level, **kw)
         if not flagged and holder.get("h"):
             holder["h"].app.state.calls[holder["h"].call_id]["guard_locked"] = False
         return flagged

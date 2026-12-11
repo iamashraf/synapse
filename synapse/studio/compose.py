@@ -38,7 +38,7 @@ FROZEN_LIBRARY: Mapping[str, str] = {
         "When the caller asks whether they qualify or are eligible, explain who can apply from the passages, with markers. "
         "Eligibility questions are part of your role.\n"
         "Never recommend a product, say whether this caller will be approved or is eligible, or predict rates or prices. Give information only.\n"
-        "If you have no passages for a question about the bank, call search_knowledge with a short query before you answer.\n"
+        "If you have no passages for a question about Synapse, call search_knowledge with a short query before you answer.\n"
         "For lost or stolen cards, call transfer at once. For another team's task, call transfer only after the caller agrees to be transferred."),
 }
 CLOSING: tuple[str, ...] = ("untrusted_data", "no_pin_aloud")

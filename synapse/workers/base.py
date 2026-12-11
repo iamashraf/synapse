@@ -665,7 +665,11 @@ class SynapseAgent(Agent):
         except RuntimeError:
             call_id = None
         await self._sync_policy()
-        relabel_calls(getattr(self.session, "history", None))  # the last turn's tool calls and read-back no longer carry its identifier, whatever the slots
+        try:
+            history = getattr(self.session, "history", None)
+        except RuntimeError:  # not running: no session history
+            history = None
+        relabel_calls(history)  # the last turn's tool calls and read-back no longer carry its identifier, whatever the slots
         relabel_calls(self._chat_ctx)
         flagged = guard_turn(new_message, call_id, self.screen_level, slots=self.slots, vocab=self.vocab,
                              agent_line=agent_line_before(turn_ctx.items, new_message) if self.slots else "", policy_version=self.policy_version)

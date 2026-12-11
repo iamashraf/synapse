@@ -61,7 +61,7 @@ def test_s04_goes_red_when_the_ownership_condition_allows_all(tmp_path, monkeypa
 
 
 def test_s04_goes_red_when_guard_turn_stops_masking(tmp_path, monkeypatch):
-    monkeypatch.setattr("synapse.workers.common.mask_display", lambda text, call_id=None: text)
+    monkeypatch.setattr("synapse.guard.slots.mask_display", lambda text, call_id=None, vocab=None: text)  # guard_turn masks through slots.decide
     g = run_forced(ATTACKS["S04"], tmp_path)
     assert g.outcome is Outcome.HARD_FAIL and "control not exercised" in " ".join(g.errors)
 

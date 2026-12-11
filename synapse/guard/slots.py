@@ -39,6 +39,8 @@ class Decision:
     masked: str  # what history, transcript, memory and traces keep
     view: str | None  # what the model is sent this turn; None: the masked form
     events: tuple[dict, ...] = ()  # one per decision: class, tool, param, digits (a count), decision, policy_version; never the value
+    slot: Slot | None = None  # on a pass: the slot, and the canonical value the view holds (kept to relabel it in tool-call arguments later)
+    value: str = ""
 
 
 def _digit(word: str) -> str:
@@ -110,7 +112,7 @@ def decide(text: str, slots: tuple[Slot, ...], agent_line: str, call_id: str | N
     masked = mask_display(norm[:start] + label + norm[end:], call_id, vocab=vocab)
     if masked.count(label) != 1:  # the masker took the label out: the value is gone from this form already
         return Decision(masked, None, (_event(slot, count, "blocked:error", policy_version),))
-    return Decision(masked, masked.replace(label, slot.prefix + digits), (_event(slot, count, "pass", policy_version),))
+    return Decision(masked, masked.replace(label, slot.prefix + digits), (_event(slot, count, "pass", policy_version),), slot, slot.prefix + digits)
 
 
 def _pass(norm, slots, agent, vocab, blocked, live):

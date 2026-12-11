@@ -66,13 +66,13 @@ class Pinned:
 
 def live_view(p: Pinned, live: dict | None) -> tuple[tuple[Slot, ...], Vocab | None, str]:
     """(slots, vocab, policy version) for this turn. `live` is call-state's view of the active policy (the record's
-    `sensitivity_live`): {} when it knows nothing (the pin stands), None when the read failed (nothing passes). The kill switch,
+    `sensitivity_live`). An empty or failed view, the kill switch,
     a disabled pinned version, no active policy or an invalid one pass nothing. A policy that is not looser than the pinned one
     takes over; a looser one waits for the next call."""
-    if p.policy is None or live == {}:
+    if p.policy is None:
         return p.slots, p.vocab, p.policy_version
     off = ((), p.vocab, p.policy_version)
-    if live is None or live.get("kill") or p.policy_version in live.get("disabled", ()) or not live.get("active"):
+    if not live or live.get("kill") or p.policy_version in live.get("disabled", ()) or not live.get("active"):
         return off
     act = live["active"]
     if act.get("sha256") == p.policy_sha:

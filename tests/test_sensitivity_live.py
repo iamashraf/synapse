@@ -21,9 +21,8 @@ def pin():
     return pinned.build("order_helper", record(v2()))
 
 
-def test_nothing_known_keeps_the_pin():
-    p = pin()
-    assert pinned.live_view(p, {}) == (p.slots, p.vocab, p.policy_version)
+def test_nothing_known_about_a_pinned_policy_passes_nothing():
+    assert pinned.live_view(pin(), {})[0] == ()
 
 
 def test_an_unreadable_record_passes_nothing():
@@ -136,10 +135,32 @@ def test_the_worker_applies_the_live_view_before_it_guards_a_turn():
     rec[0] = RuntimeError("down")
     asyncio.run(SynapseAgent._sync_policy(agent))
     assert agent.slots == ()  # unreadable: nothing passes
-    rec[0] = {}  # a record from a call-state that knows nothing
+    rec[0] = {}  # a record from a call-state that knows nothing: fail closed
     asyncio.run(SynapseAgent._sync_policy(agent))
-    assert agent.slots == p.slots
+    assert agent.slots == ()
     agent._pin = None
     n = len(reads)
     asyncio.run(SynapseAgent._sync_policy(agent))
     assert len(reads) == n  # an agent with no pinned policy asks nothing
+
+
+def test_the_kill_switch_read_from_a_real_kill_record_reaches_a_live_call(tmp_path, monkeypatch):
+    from test_studio_wiring import Wired
+    from synapse.studio.api import staff
+    monkeypatch.setattr(staff, "TEST_ENABLED", True)
+    w = Wired(tmp_path)
+    try:
+        w.live_flow()
+        w.live_binding()
+        w.callstate()
+        w.env.store.meta_set("kill_switch", "1")
+        w.env.store.meta_incr("desired_seq")
+        w.publisher.run()
+        w.tick()
+        w.snap.check_reload()
+        assert w.snap.kill and w.snap.index is None  # _load dropped the index, as a real kill does
+        out = w.snap.sensitivity_live()
+        assert out["kill"] is True
+        assert pinned.live_view(pin(), out)[0] == ()
+    finally:
+        w.env.store.close()

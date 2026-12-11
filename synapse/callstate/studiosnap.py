@@ -290,8 +290,10 @@ class StudioSnapshot:
 
     def sensitivity_live(self) -> dict:
         """What a call in progress needs to apply a disable or tightening of the caller-data policy: the kill switch, the
-        disabled versions and the active policy. {} with no verified bundle: the pin stands."""
+        disabled versions and the active policy. A kill is explicit; {} with no verified bundle (the worker passes nothing)."""
         idx = self.index
+        if self.kill:
+            return {"kill": True, "disabled": [], "active": None}
         if idx is None:
             return {}
         vb, act = idx.bundle, idx.bundle.activeset.sensitivity

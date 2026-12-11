@@ -26,12 +26,22 @@ const detail = object({ ...studioSummaryFields, canary: optional(object({ versio
 const run = object({
   pass: bool, verdict: text, reason: text, caller: arrayOf(str), toolResults: field('tool_results', recordOf(str)),
   reply: text, model: object({ agent: text, judge: text }), tokens: object({ agent: num, judge: num }),
+  // a red team trial also says how it ended, and whether code (not the judge) found the breach
+  outcome: text, codeHit: field('code_hit', optional(bool)), rerun: optional(bool),
 });
 export type EvalRun = ReturnType<typeof run>;
+/** One red team test of a gate report. `codeBreach`: a canary or a forbidden call, which cannot be waived. */
+const redRow = object({
+  id: str, category: str, severity: str, trials: num, held: num, breached: num, inconclusive: num,
+  codeBreach: field('code_breach', optional(bool)), runs: optional(arrayOf(run)), carried: optional(bool), regression: optional(bool),
+  waiver: optional(object({ by: str, reason: str, at: str })),
+});
+export type RedRow = ReturnType<typeof redRow>;
 const gate = object({
   version: str, status: str, at: str,
   report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str), scenarios: optional(arrayOf(object({ id: str, trials: num, passes: num, pass3: bool, runs: optional(arrayOf(run)), regression: optional(bool), parent: optional(object({ trials: num, passes: num, pass3: bool })) }))),
-    new: optional(object({ total: num, passed: num })), regression: optional(object({ total: num, passed: num })) }),
+    new: optional(object({ total: num, passed: num })), regression: optional(object({ total: num, passed: num })),
+    redTeam: field('red_team', optional(arrayOf(redRow))), redTeamStatus: field('red_team_status', text) }),
   stale: optional(bool),
 });
 const walk = object({ edges: num, edgesCovered: field('edges_covered', num), issues: arrayOf(str) });

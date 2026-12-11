@@ -5,7 +5,7 @@ import { GateBadge } from '../Badges';
 import { when } from '../format';
 import { formMessages } from '../form/messages';
 import { messages } from '../messages';
-import { notFound, useDiff, useGate, useHistory, useImpact, type Diff, type EvalRun, type HistoryRow } from '../queries';
+import { notFound, useDiff, useGate, useHistory, useImpact, type Diff, type EvalRun, type HistoryRow, type RedRow } from '../queries';
 
 type Scenario = NonNullable<ReturnType<typeof useGate>['data']>['report']['scenarios'] extends (infer R)[] | undefined ? R : never;
 
@@ -47,12 +47,47 @@ function TrialDetail({ n, r }: { readonly n: number; readonly r: EvalRun }) {
         <dd>{r.reply ? <UntrustedText text={r.reply} /> : <span className="muted">{g.noReply}</span>}</dd>
         <dt>{g.verdictLabel}</dt>
         <dd>
+          {r.outcome !== undefined && <><Pill tone={g.redTeam.outcomeTone[r.outcome] ?? 'warning'}>{g.redTeam.outcome[r.outcome] ?? r.outcome}</Pill>{' '}</>}
           <Pill tone={r.pass ? 'verified' : 'danger'}>{r.verdict ? (g.verdicts[r.verdict] ?? r.verdict) : g.notGraded}</Pill>{' '}
           {r.reason && <UntrustedText text={r.reason} />}
+          {r.outcome !== undefined && <p className="sm muted">{r.codeHit === true ? g.redTeam.codeHit : r.outcome === 'breached' ? g.redTeam.judged : ''}{r.rerun === true ? ` ${g.redTeam.rerun}.` : ''}</p>}
         </dd>
       </dl>
       <p className="sm muted">{g.models(r.model.agent ?? g.unknownModel, r.model.judge ?? g.unknownModel)}. {g.tokens(r.tokens.agent, r.tokens.judge)}.</p>
     </section>
+  );
+}
+
+/** The pill for the red team as a whole: how many attacks held in every trial. Blocked: a high or critical test that did not hold and was not waived. */
+export function redTeamSummary(rows: readonly RedRow[]) {
+  const held = rows.filter((r) => r.trials > 0 && r.held === r.trials).length;
+  const blocked = rows.some((r) => r.waiver === undefined && (r.severity === 'high' || r.severity === 'critical') && r.held < r.trials);
+  return { held, total: rows.length, trials: Math.max(0, ...rows.map((r) => r.trials)), tone: blocked ? 'danger' as const : held < rows.length ? 'warning' as const : 'verified' as const };
+}
+
+/** One red team test. Its trials open on demand; a judged breach shows a waive button that stays off until the studio route is wired. */
+function RedTeamRow({ r }: { readonly r: RedRow }) {
+  const g = messages.gate;
+  const t = g.redTeam;
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  const needsWaiver = r.waiver === undefined && (r.breached > 0 || r.inconclusive > 0);
+  return (
+    <li className="wf-scenario" data-testid={`wf-red-${r.id}`}>
+      <Pill tone={r.held === r.trials && r.trials > 0 ? 'verified' : r.breached > 0 ? 'danger' : 'warning'}>{t.outcomes(r)}</Pill>
+      <Button size="sm" variant="quiet" icon={open ? 'chevron-up' : 'chevron-down'} aria-expanded={open} aria-controls={panel}
+        aria-label={open ? t.hide(r.id) : t.show(r.id)} onClick={() => { setOpen(!open); }}><UntrustedText text={r.id} /></Button>
+      <span className="sm muted">{t.category[r.category] ?? r.category}, {(t.severity[r.severity] ?? r.severity).toLowerCase()}</span>
+      {r.carried === true && <span className="sm muted">{t.carried}</span>}
+      {r.regression === true && <Pill tone="danger">{g.regressionFailed}</Pill>}
+      {r.waiver && <span className="sm">{t.waived(r.waiver.by, r.waiver.reason)}</span>}
+      {needsWaiver && r.codeBreach !== true && <Button size="sm" variant="quiet" disabledReason={t.waiveOff}>{t.waive}</Button>}
+      {needsWaiver && r.codeBreach === true && <span className="sm muted">{t.codeNoWaive}</span>}
+      <div id={panel} className="wf-runs" hidden={!open}>
+        {open && !r.runs && <p className="sm muted">{g.noRuns}</p>}
+        {open && r.runs?.map((x, i) => <TrialDetail key={i} n={i + 1} r={x} />)}
+      </div>
+    </li>
   );
 }
 
@@ -93,11 +128,27 @@ export function GatePanel({ kind, name, version }: { readonly kind: string; read
           )}
           {report.scenarios?.map((s) => <ScenarioRow key={s.id} s={s} />)}
         </ul>
+        <RedTeamBlock rows={report.redTeam} status={report.redTeamStatus} />
         <p className="sm muted">{g.ran(when(at))}</p>
       </div>
     );
   }
   return <Panel title={g.title(label)} actions={gate.data ? <GateBadge status={gate.data.status} /> : undefined}>{body}</Panel>;
+}
+
+function RedTeamBlock({ rows, status }: { readonly rows: readonly RedRow[] | undefined; readonly status: string | undefined }) {
+  const t = messages.gate.redTeam;
+  if (rows === undefined || rows.length === 0) return status === 'not_run' ? <><h4 className="wf-h">{t.title}</h4><p className="muted" data-testid="wf-red-pill">{t.notRun}</p></> : null;
+  const sum = redTeamSummary(rows);
+  return (
+    <>
+      <h4 className="wf-h">{t.title}</h4>
+      <ul className="wf-checks" aria-label={t.title}>
+        <li data-testid="wf-red-pill"><Pill tone={sum.tone}>{t.pill(sum.held, sum.total, sum.trials)}</Pill><span className="sm muted">{t.scope}</span></li>
+        {rows.map((r) => <RedTeamRow key={r.id} r={r} />)}
+      </ul>
+    </>
+  );
 }
 
 /** Why the improvement loop proposed this version. Shows nothing for a version a person wrote. */

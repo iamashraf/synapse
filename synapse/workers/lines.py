@@ -11,7 +11,7 @@ from synapse.guard.fixed_lines import CHAT_VERIFY, SPOKEN
 from synapse.guard.patterns import say_digits
 from synapse.tracing import emit_span
 
-GREETING = "Hello, you're through to Synapse Bank. How can I help today?"
+GREETING = "Hello, you're through to the assistant."
 HOP_LIMIT = "Sorry, I can't transfer you again on this call."
 TRANSFER_NOT_POSSIBLE = "Sorry, I can't transfer you right now."
 TRANSFER_DID_NOT_HAPPEN = "Sorry, the transfer didn't happen. You're still with the same team. What do you need?"

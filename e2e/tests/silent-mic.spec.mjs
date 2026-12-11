@@ -15,7 +15,7 @@ const SILENT_MIC = `navigator.mediaDevices.getUserMedia = async () => new AudioC
 // the control: the page's own silent source (a zero-offset ConstantSource) does nothing. On the test page (no microphone at all) nothing then
 // feeds the published track
 const NO_SILENT_SOURCE = `AudioContext.prototype.createConstantSource = function () { return { offset: {}, connect() {}, start() {}, stop() {} }; };`;
-const GREETING = "Hello, you're through to Synapse Bank. How can I help today?";
+const GREETING = "Hello, you're through to the assistant.";
 const WINDOW_MS = 25000;
 const rowsOf = (callId, action) => audit(callId).filter((r) => r.action === action);
 

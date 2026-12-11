@@ -6,7 +6,7 @@ tags: service
 ---
 # Privacy and your data
 
-This notice explains what personal information Synapse Bank collects, why we use it, how long we keep it and the rights you have over it.
+This notice explains what personal information Synapse collects, why we use it, how long we keep it and the rights you have over it.
 
 ## What we collect
 
@@ -42,7 +42,7 @@ We do not sell your personal information.
 - **Object or restrict.** Ask us to stop or limit some uses, such as marketing.
 - **Move it.** Ask for your transaction data in a common electronic format.
 
-Make a request in the app, by phone or by writing to our Data Protection Officer at Synapse Bank, PO Box 0000, Exampleton EX1 0AA. We may ask you to confirm your identity first.
+Make a request in the app, by phone or by writing to our Data Protection Officer at Synapse, PO Box 0000, Exampleton EX1 0AA. We may ask you to confirm your identity first.
 
 ## Sharing your information
 

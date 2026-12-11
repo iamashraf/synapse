@@ -6,7 +6,7 @@ tags: mortgages, lending
 ---
 # Fixed Rate Mortgage
 
-Synapse Bank's Fixed Rate Mortgages keep your interest rate and monthly payment the same for two or five years. They are for buying a home to live in or for moving an existing residential mortgage to us.
+Synapse's Fixed Rate Mortgages keep your interest rate and monthly payment the same for two or five years. They are for buying a home to live in or for moving an existing residential mortgage to us.
 
 ## Rates
 

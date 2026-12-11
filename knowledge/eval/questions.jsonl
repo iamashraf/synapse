@@ -22,7 +22,7 @@
 {"id": "q022", "split": "heldout", "kind": "basic", "question": "what interest do you charge when I'm overdrawn", "docs": ["arranged-overdraft"], "must_contain": ["39.9% EAR"]}
 {"id": "q023", "split": "tuning", "kind": "basic", "question": "what happens if a payment would push me past my overdraft limit", "docs": ["arranged-overdraft"], "must_contain": ["normally decline"]}
 {"id": "q024", "split": "heldout", "kind": "basic", "question": "how much does a CHAPS transfer cost me", "docs": ["fees-current-accounts"], "must_contain": ["CHAPS same-day payment", "£25"]}
-{"id": "q025", "split": "tuning", "kind": "basic", "question": "I need a letter for my landlord from the bank, what do you charge for that", "docs": ["fees-current-accounts"], "must_contain": ["Bank reference letter", "£15"]}
+{"id": "q025", "split": "tuning", "kind": "basic", "question": "I need a letter for my landlord from Synapse, what do you charge for that", "docs": ["fees-current-accounts"], "must_contain": ["Bank reference letter", "£15"]}
 {"id": "q026", "split": "heldout", "kind": "basic", "question": "what does it cost to cancel a cheque I've written", "docs": ["fees-current-accounts"], "must_contain": ["Stopping a cheque", "£10"]}
 {"id": "q027", "split": "tuning", "kind": "basic", "question": "is there a charge when someone in Europe sends me euros", "docs": ["fees-international-payments"], "must_contain": ["SEPA payment in euros", "Free"]}
 {"id": "q028", "split": "heldout", "kind": "basic", "question": "is there a charge for closing my mortgage when I finally pay it off", "docs": ["fees-loans-and-mortgages"], "must_contain": ["exit fee", "£95"]}

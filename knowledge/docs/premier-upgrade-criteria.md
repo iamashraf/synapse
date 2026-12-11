@@ -12,10 +12,10 @@ This sheet sets out how existing customers are assessed for an upgrade to the Pr
 
 An existing Everyday Current Account holder qualifies for an upgrade if, over the last 3 complete months:
 
-- at least £3,000 was paid into the account in each month from a source other than the customer's own Synapse Bank accounts; or
-- the customer's average combined savings balance with Synapse Bank was £50,000 or more.
+- at least £3,000 was paid into the account in each month from a source other than the customer's own Synapse accounts; or
+- the customer's average combined savings balance with Synapse was £50,000 or more.
 
-In addition, the customer must have made no missed payments on any Synapse Bank product in the last 6 months.
+In addition, the customer must have made no missed payments on any Synapse product in the last 6 months.
 
 Customers who do not meet these figures can still be considered by the Premier team if they expect to meet them within 3 months, for example after starting a new job. The team can approve these upgrades for a trial period of 6 months.
 

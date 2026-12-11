@@ -6,7 +6,7 @@ tags: accounts
 ---
 # Account closure and dormant accounts
 
-This policy covers how you can close a Synapse Bank account, when we may close one, and what happens to accounts that are not used for a long time.
+This policy covers how you can close a Synapse account, when we may close one, and what happens to accounts that are not used for a long time.
 
 ## Closing your account
 

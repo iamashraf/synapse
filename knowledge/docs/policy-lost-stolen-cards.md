@@ -6,7 +6,7 @@ tags: cards
 ---
 # Lost and stolen cards
 
-This policy explains what to do if a Synapse Bank debit or credit card is lost, stolen or kept by a cash machine, and who pays for transactions made with it.
+This policy explains what to do if a Synapse debit or credit card is lost, stolen or kept by a cash machine, and who pays for transactions made with it.
 
 ## Report it straight away
 
@@ -37,7 +37,7 @@ Unauthorised transactions are refunded under our fraud refund policy, normally b
 
 ## Card kept by a cash machine
 
-If a cash machine keeps your card, freeze it in the app and call us. If the machine is inside a Synapse Bank service centre during opening hours, staff may be able to return it the same day after checking your identity. Otherwise we cancel it and send a replacement.
+If a cash machine keeps your card, freeze it in the app and call us. If the machine is inside a Synapse service centre during opening hours, staff may be able to return it the same day after checking your identity. Otherwise we cancel it and send a replacement.
 
 ## Help while abroad
 

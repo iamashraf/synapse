@@ -30,7 +30,7 @@ Withdrawals go to your linked current account and arrive the same day if request
 
 ## Transfers in and out
 
-You can move ISA savings from another provider to Synapse Bank without losing their tax-free status. Start the transfer in the app; do not withdraw the money yourself, or it loses its ISA status.
+You can move ISA savings from another provider to Synapse without losing their tax-free status. Start the transfer in the app; do not withdraw the money yourself, or it loses its ISA status.
 
 - Cash ISA transfers in normally complete within 15 working days.
 - Money transferred in from previous tax years does not count towards this year's allowance.

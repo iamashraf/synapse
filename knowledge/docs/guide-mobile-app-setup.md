@@ -4,9 +4,9 @@ approved_by: customer-operations
 effective_date: 2026-01-01
 tags: service
 ---
-# Setting up the Synapse Bank app
+# Setting up the Synapse app
 
-The Synapse Bank app is the main way to manage your accounts. This guide covers installing it, registering, logging in and what to do if you get locked out.
+The Synapse app is the main way to manage your accounts. This guide covers installing it, registering, logging in and what to do if you get locked out.
 
 ## Before you start
 
@@ -14,9 +14,9 @@ You need:
 
 - a phone running iOS 16 or later, or Android 10 or later;
 - the mobile number you gave us when you opened your account, on the same phone;
-- your Synapse Bank debit card, or your account number and date of birth if you only hold savings.
+- your Synapse debit card, or your account number and date of birth if you only hold savings.
 
-Download the app from your phone's official app store. Search for Synapse Bank and check the publisher name before installing.
+Download the app from your phone's official app store. Search for Synapse and check the publisher name before installing.
 
 ## Registering
 

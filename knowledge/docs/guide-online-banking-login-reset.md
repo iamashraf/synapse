@@ -6,11 +6,11 @@ tags: service
 ---
 # Online banking sign-in help
 
-This guide helps with signing in to Synapse Bank online banking, which you do through the Synapse Bank app. It covers forgotten online banking sign-in details and what to do if you cannot log in to online banking.
+This guide helps with signing in to Synapse online banking, which you do through the Synapse app. It covers forgotten online banking sign-in details and what to do if you cannot log in to online banking.
 
 ## Forgotten online banking sign-in details
 
-If you forgot your online banking sign-in details, open the app and choose Forgotten passcode. Confirm your Synapse Bank card details. We text a 6-digit activation code to your registered mobile number, which expires after 10 minutes. Type it in and choose a new 6-digit passcode.
+If you forgot your online banking sign-in details, open the app and choose Forgotten passcode. Confirm your Synapse card details. We text a 6-digit activation code to your registered mobile number, which expires after 10 minutes. Type it in and choose a new 6-digit passcode.
 
 ## Online banking and the app
 

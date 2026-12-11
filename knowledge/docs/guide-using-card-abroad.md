@@ -6,7 +6,7 @@ tags: cards, international
 ---
 # Using your card abroad
 
-Synapse Bank debit and credit cards work in most countries. This guide covers what to do before you travel, how to avoid extra costs while you are away and what to do if something goes wrong.
+Synapse debit and credit cards work in most countries. This guide covers what to do before you travel, how to avoid extra costs while you are away and what to do if something goes wrong.
 
 ## Before you travel
 

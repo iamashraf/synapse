@@ -14,7 +14,7 @@ Your balance is the amount of money in your account. To check your balance, use 
 
 ## Check my balance in the app
 
-Open the Synapse Bank app and log in. Your accounts and their balances are in the app, and you can see your recent transactions there too. If you have not set up the app yet, the app set-up guide shows how.
+Open the Synapse app and log in. Your accounts and their balances are in the app, and you can see your recent transactions there too. If you have not set up the app yet, the app set-up guide shows how.
 
 ## Check my balance by phone
 

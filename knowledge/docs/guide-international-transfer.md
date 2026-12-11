@@ -6,7 +6,7 @@ tags: international, payments
 ---
 # Sending money abroad
 
-This guide explains how to send a payment from a Synapse Bank current account to a bank account in another country. The fees are in the international payment fee table.
+This guide explains how to send a payment from a Synapse current account to a bank account in another country. The fees are in the international payment fee table.
 
 ## What you need
 

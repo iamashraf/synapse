@@ -6,7 +6,7 @@ tags: service
 ---
 # Opening hours and contact details
 
-This guide lists the ways to reach Synapse Bank and when each one is open. Lines for lost cards and fraud are open around the clock.
+This guide lists the ways to reach Synapse and when each one is open. Lines for lost cards and fraud are open around the clock.
 
 ## When are you open? Weekend hours
 
@@ -38,7 +38,7 @@ Yes. We have 12 branches, which we call service centres. Find the nearest branch
 
 ## Service centres
 
-Service centres are our branches. Synapse Bank has 12 service centres where you can pay in cash and cheques, collect a card kept by a cash machine or get help in person. They are open Monday to Friday from 9am to 5pm and Saturday from 9am to 1pm, and closed on Sundays. Find the nearest one in the app under Help.
+Service centres are our branches. Synapse has 12 service centres where you can pay in cash and cheques, collect a card kept by a cash machine or get help in person. They are open Monday to Friday from 9am to 5pm and Saturday from 9am to 1pm, and closed on Sundays. Find the nearest one in the app under Help.
 
 Cash paid in at a service centre reaches your account straight away. There is no charge.
 
@@ -48,8 +48,8 @@ On bank holidays the general enquiries line and service centres are open from 9a
 
 ## Where do I send a letter?
 
-You can write to us by post to Synapse Bank, PO Box 0000, Exampleton EX1 0AA. We reply within 5 working days.
+You can write to us by post to Synapse, PO Box 0000, Exampleton EX1 0AA. We reply within 5 working days.
 
 ## Writing to us
 
-Synapse Bank, PO Box 0000, Exampleton EX1 0AA. We reply to letters within 5 working days. Do not send cards, cash or cheques by post to this address.
+Synapse, PO Box 0000, Exampleton EX1 0AA. We reply to letters within 5 working days. Do not send cards, cash or cheques by post to this address.

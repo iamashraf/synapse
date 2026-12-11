@@ -11,7 +11,7 @@ An arranged overdraft is a borrowing limit agreed in advance on your current acc
 ## Limits and eligibility
 
 - Arranged overdraft limits range from £100 to £5,000.
-- You must be 18 or older and have a Synapse Bank Everyday or Premier Current Account.
+- You must be 18 or older and have a Synapse Everyday or Premier Current Account.
 - Apply in the app. We assess your income, spending and credit record, and most decisions are made the same day.
 - You can lower your limit or remove it in the app at any time, as long as your balance is above the new limit.
 

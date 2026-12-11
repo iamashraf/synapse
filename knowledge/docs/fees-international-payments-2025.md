@@ -23,7 +23,7 @@ The recipient's bank, or a bank in the middle of the chain, could take its own c
 
 ## Exchange rates in 2025
 
-Payments in another currency were converted at the Synapse Bank exchange rate, which included a margin of 2.25% over the wholesale market rate. The rate was shown before you confirmed and was held for 30 seconds.
+Payments in another currency were converted at the Synapse exchange rate, which included a margin of 2.25% over the wholesale market rate. The rate was shown before you confirmed and was held for 30 seconds.
 
 ## Receiving money from abroad in 2025
 
@@ -33,7 +33,7 @@ Payments in another currency were converted at the Synapse Bank exchange rate, w
 | SWIFT payment of £100 or less | Free |
 | SWIFT payment over £100 | £9 |
 
-Incoming payments in a foreign currency were converted to sterling at the Synapse Bank exchange rate on the day they arrived.
+Incoming payments in a foreign currency were converted to sterling at the Synapse exchange rate on the day they arrived.
 
 ## Cut-off times and changes in 2025
 

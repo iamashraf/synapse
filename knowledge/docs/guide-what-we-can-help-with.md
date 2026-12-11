@@ -4,9 +4,9 @@ approved_by: customer-operations
 effective_date: 2026-01-01
 tags: service
 ---
-# What Synapse Bank can help you with
+# What Synapse can help you with
 
-This guide says what Synapse Bank can do for you, how we can help you, what services we offer and what you can ask our virtual assistant. It also says what the assistant cannot do.
+This guide says what Synapse can do for you, how we can help you, what services we offer and what you can ask our virtual assistant. It also says what the assistant cannot do.
 
 ## What can you do? What can I ask you? What services do you offer?
 

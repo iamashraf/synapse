@@ -6,12 +6,12 @@ tags: accounts
 ---
 # Everyday Current Account
 
-The Everyday Current Account is Synapse Bank's standard account for paying bills, receiving wages and spending with a debit card. It has no monthly fee and no minimum monthly deposit.
+The Everyday Current Account is Synapse's standard account for paying bills, receiving wages and spending with a debit card. It has no monthly fee and no minimum monthly deposit.
 
 ## Who can open one
 
 - Applicants must be 18 or older and live in the United Kingdom.
-- You need a UK mobile number and an email address, because the account is managed in the Synapse Bank app.
+- You need a UK mobile number and an email address, because the account is managed in the Synapse app.
 - We check your identity and run a soft search of your credit history. A soft search is not visible to other lenders.
 - Each person can hold one Everyday Current Account in their sole name and one joint account with one other person.
 - There is no minimum opening balance.

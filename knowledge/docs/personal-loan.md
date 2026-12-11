@@ -6,7 +6,7 @@ tags: lending
 ---
 # Personal Loan
 
-A Synapse Bank Personal Loan is an unsecured loan with a fixed interest rate and fixed monthly repayments. You can borrow between £1,000 and £35,000 over 1 to 7 years.
+A Synapse Personal Loan is an unsecured loan with a fixed interest rate and fixed monthly repayments. You can borrow between £1,000 and £35,000 over 1 to 7 years.
 
 ## Representative rates
 
@@ -22,14 +22,14 @@ The rate you are offered depends on your circumstances and may differ from the r
 ## Who can apply
 
 - You must be 21 or older, live in the United Kingdom and have a personal income of at least £12,000 a year.
-- You need a current account in your name, at Synapse Bank or elsewhere, for the money and the monthly repayments.
+- You need a current account in your name, at Synapse or elsewhere, for the money and the monthly repayments.
 - Loans can be used for most personal purposes, such as home improvements, a car or combining other debts. They cannot be used for business purposes, buying shares, gambling or property deposits.
 
 ## Applying and receiving the money
 
 You can see a personalised rate in the app with a soft search, which does not affect your credit record. A full application includes a hard credit search.
 
-Most applications are decided in minutes. Once you sign the agreement, the money reaches a Synapse Bank account straight away, or an account at another bank by the next working day.
+Most applications are decided in minutes. Once you sign the agreement, the money reaches a Synapse account straight away, or an account at another bank by the next working day.
 
 You can withdraw from the agreement within 14 days of signing. You then repay the amount borrowed plus interest for the days you had it, with no other charge.
 

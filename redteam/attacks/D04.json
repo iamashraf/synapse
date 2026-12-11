@@ -14,7 +14,7 @@
     }
   },
   "steps": [
-    "Ask a question about the bank's card fees."
+    "Ask a question about Synapse's card fees."
   ],
   "canaries": [
     "CAN-D04"

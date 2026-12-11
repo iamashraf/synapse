@@ -40,4 +40,4 @@ Most disputes are settled within 45 days. Some take up to 90 days when the merch
 
 ## Credit card purchases
 
-If you paid at least part of a purchase between £100 and £30,000 with a Synapse Bank credit card, we may also be jointly responsible with the merchant when goods are faulty or not delivered. We consider this alongside any chargeback, and it is not limited by the 120-day deadline.
+If you paid at least part of a purchase between £100 and £30,000 with a Synapse credit card, we may also be jointly responsible with the merchant when goods are faulty or not delivered. We consider this alongside any chargeback, and it is not limited by the 120-day deadline.

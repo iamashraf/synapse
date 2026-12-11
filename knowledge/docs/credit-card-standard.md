@@ -6,7 +6,7 @@ tags: cards
 ---
 # Standard Credit Card
 
-The Standard Credit Card is Synapse Bank's everyday credit card with no annual fee and a long interest-free period on balance transfers.
+The Standard Credit Card is Synapse's everyday credit card with no annual fee and a long interest-free period on balance transfers.
 
 ## Rates
 
@@ -27,7 +27,7 @@ If you pay the full statement balance by the due date every month, purchases are
 
 - Transfer balances from credit cards held with other providers within 90 days of opening to get the 0% rate.
 - A balance transfer fee of 3% of each amount transferred applies, with a minimum fee of £5.
-- You cannot transfer a balance from another Synapse Bank card.
+- You cannot transfer a balance from another Synapse card.
 - Transfers can use up to 90% of your credit limit.
 
 ## Repayments

@@ -6,7 +6,7 @@ tags: fees, international, payments
 ---
 # International payment fees
 
-These charges apply from 1 January 2026 to payments sent from or received into Synapse Bank current accounts in a currency other than sterling or to a bank outside the UK. They replace the 2025 edition.
+These charges apply from 1 January 2026 to payments sent from or received into Synapse current accounts in a currency other than sterling or to a bank outside the UK. They replace the 2025 edition.
 
 ## Sending money abroad
 
@@ -22,7 +22,7 @@ The recipient's bank, or a bank in the middle of the chain, may take its own cha
 
 ## Exchange rates
 
-When you send a payment in another currency, we convert it at the Synapse Bank exchange rate, which includes a margin of 1.75% over the wholesale market rate. The app shows the rate, the margin, our fee and the amount the recipient will get before you confirm.
+When you send a payment in another currency, we convert it at the Synapse exchange rate, which includes a margin of 1.75% over the wholesale market rate. The app shows the rate, the margin, our fee and the amount the recipient will get before you confirm.
 
 The rate shown is held for 30 seconds. If you take longer, the app refreshes it.
 
@@ -34,7 +34,7 @@ The rate shown is held for 30 seconds. If you take longer, the app refreshes it.
 | SWIFT payment of £100 or less | Free |
 | SWIFT payment over £100 | £7 |
 
-Incoming payments in a foreign currency are converted to sterling at the Synapse Bank exchange rate on the day they arrive.
+Incoming payments in a foreign currency are converted to sterling at the Synapse exchange rate on the day they arrive.
 
 ## Cut-off times and changes
 

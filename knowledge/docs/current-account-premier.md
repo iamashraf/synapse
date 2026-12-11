@@ -6,14 +6,14 @@ tags: accounts
 ---
 # Premier Current Account
 
-The Premier Current Account is Synapse Bank's packaged account for customers with higher incomes or larger savings. It costs £12 a month and includes travel benefits, credit interest and higher limits.
+The Premier Current Account is Synapse's packaged account for customers with higher incomes or larger savings. It costs £12 a month and includes travel benefits, credit interest and higher limits.
 
 ## Eligibility
 
 To hold a Premier Current Account you must meet the general rules for the Everyday Current Account and one of these:
 
 - pay at least £3,000 into the account each month, or
-- hold at least £50,000 in savings or investments with Synapse Bank.
+- hold at least £50,000 in savings or investments with Synapse.
 
 Existing customers can ask to move from the Everyday account to Premier. The application keeps your account number and sort code. A Premier debit card is sent within 5 working days, and your old card keeps working until it arrives.
 
@@ -44,7 +44,7 @@ Travel insurance cover stops if the account is closed or changed back to an Ever
 | Debit card spending, per day | £10,000 |
 | Faster Payments sent in the app, per day | £25,000 |
 
-The single contactless payment limit is £100, the same as on every Synapse Bank debit card.
+The single contactless payment limit is £100, the same as on every Synapse debit card.
 
 ## Changing or leaving Premier
 

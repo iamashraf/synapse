@@ -6,7 +6,7 @@ tags: service
 ---
 # Complaints
 
-If something has gone wrong, we want to hear about it and put it right. This policy explains how to complain to Synapse Bank, how long each stage takes and what you can do if you are not satisfied with our answer.
+If something has gone wrong, we want to hear about it and put it right. This policy explains how to complain to Synapse, how long each stage takes and what you can do if you are not satisfied with our answer.
 
 ## How to complain
 
@@ -14,7 +14,7 @@ You can complain in whichever way suits you:
 
 - by phone on 020 7946 0100, Monday to Friday 8am to 8pm and Saturday 9am to 5pm, closed on Sundays;
 - in the app, using the chat and choosing Make a complaint;
-- by letter to Synapse Bank Complaints, PO Box 0000, Exampleton EX1 0AA.
+- by letter to Synapse Complaints, PO Box 0000, Exampleton EX1 0AA.
 
 Tell us what happened, when it happened, how it affected you and what you would like us to do. There is no charge for making a complaint, and complaining does not affect how we treat you.
 

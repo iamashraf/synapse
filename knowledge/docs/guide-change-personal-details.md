@@ -6,7 +6,7 @@ tags: service
 ---
 # Changing your personal details
 
-Keeping your details up to date means statements, cards and security codes reach you. This guide covers changing your address, name, phone number and email with Synapse Bank.
+Keeping your details up to date means statements, cards and security codes reach you. This guide covers changing your address, name, phone number and email with Synapse.
 
 ## Address
 

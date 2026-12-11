@@ -6,7 +6,7 @@ tags: fees, lending, mortgages
 ---
 # Loan and mortgage fees
 
-This table lists the charges for Synapse Bank Personal Loans and Fixed Rate Mortgages. Interest rates are in the product sheets.
+This table lists the charges for Synapse Personal Loans and Fixed Rate Mortgages. Interest rates are in the product sheets.
 
 ## Personal loan charges
 

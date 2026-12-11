@@ -6,7 +6,7 @@ tags: fees, accounts
 ---
 # Current account fees
 
-This table lists the charges for Synapse Bank's Everyday and Premier Current Accounts. Charges for using a debit card outside the UK are in the card fee table, and charges for payments to other countries are in the international payment fee table.
+This table lists the charges for Synapse's Everyday and Premier Current Accounts. Charges for using a debit card outside the UK are in the card fee table, and charges for payments to other countries are in the international payment fee table.
 
 ## Account fees
 

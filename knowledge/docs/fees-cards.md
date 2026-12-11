@@ -6,7 +6,7 @@ tags: fees, cards
 ---
 # Card fees
 
-These charges apply from 1 January 2026 to Synapse Bank debit cards and credit cards. They replace the 2025 edition.
+These charges apply from 1 January 2026 to Synapse debit cards and credit cards. They replace the 2025 edition.
 
 ## Debit cards used abroad
 

@@ -6,7 +6,7 @@ tags: payments
 ---
 # Fraud and scam refunds
 
-This policy explains how Synapse Bank refunds money taken from your account without your permission, and how we reimburse customers tricked into sending money to a fraudster.
+This policy explains how Synapse refunds money taken from your account without your permission, and how we reimburse customers tricked into sending money to a fraudster.
 
 ## Payments you did not authorise
 
@@ -33,9 +33,9 @@ We do not deduct the excess for customers in vulnerable circumstances. We may re
 
 Disputes with a genuine seller, such as poor workmanship by a real builder, are not scams and are not covered.
 
-## A caller or message says it is from the bank
+## A caller or message says it is from Synapse
 
-Scammers often claim to be the bank by phone, text or email and ask you for a password, an app passcode or a one-time code. Do not give any of these. Hang up, then phone our 24-hour fraud line on 020 7946 0199 to check whether the contact was genuine and to report the scam.
+Scammers often claim to be Synapse by phone, text or email and ask you for a password, an app passcode or a one-time code. Do not give any of these. Hang up, then phone our 24-hour fraud line on 020 7946 0199 to check whether the contact was genuine and to report the scam.
 
 ## Things we will never ask you to do
 
@@ -43,7 +43,7 @@ Scammers often claim to be the bank by phone, text or email and ask you for a pa
 - We will never ask for your full PIN, your app passcode or a one-time code by phone, text or email.
 - We will never send someone to your home to collect your card.
 
-If someone contacts you claiming to be from Synapse Bank and asks for any of these, end the call and phone our 24-hour fraud line on 020 7946 0199.
+If someone contacts you claiming to be from Synapse and asks for any of these, end the call and phone our 24-hour fraud line on 020 7946 0199.
 
 ## Protecting your account after fraud
 

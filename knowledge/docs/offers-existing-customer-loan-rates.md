@@ -6,11 +6,11 @@ tags: offers, lending
 ---
 # Existing customer loan offers
 
-This sheet sets out the personal loan rates and offers available only to existing Synapse Bank customers. The offers are personal to each customer and depend on their account history and any pre-approved amount.
+This sheet sets out the personal loan rates and offers available only to existing Synapse customers. The offers are personal to each customer and depend on their account history and any pre-approved amount.
 
 ## Loyalty loan rates
 
-Customers who have held a Synapse Bank current account for at least 12 months, with their salary or main income paid into it, qualify for the loyalty loan rates.
+Customers who have held a Synapse current account for at least 12 months, with their salary or main income paid into it, qualify for the loyalty loan rates.
 
 | Amount borrowed | Loyalty APR, fixed | Standard representative APR |
 |---|---|---|
@@ -26,12 +26,12 @@ Some customers have a pre-approved loan amount, shown in the app under Borrowing
 
 - A pre-approved amount is a firm offer, subject only to confirming income and that circumstances have not changed.
 - Accepting it involves a hard credit search, but no further documents.
-- The money arrives in the Synapse Bank current account within 1 hour of signing.
+- The money arrives in the Synapse current account within 1 hour of signing.
 - Pre-approved amounts range from £1,000 to £15,000.
 
 ## Topping up an existing loan
 
-Customers with a Synapse Bank Personal Loan who have made at least 6 monthly repayments on time can top it up. The existing loan is repaid and replaced with a new single loan for the combined amount, at the loyalty rate for the new total.
+Customers with a Synapse Personal Loan who have made at least 6 monthly repayments on time can top it up. The existing loan is repaid and replaced with a new single loan for the combined amount, at the loyalty rate for the new total.
 
 No early repayment charge is applied to the loan being replaced in a top-up.
 
@@ -39,6 +39,6 @@ No early repayment charge is applied to the loan being replaced in a top-up.
 
 The loyalty rates and pre-approved offers are not available to customers who:
 
-- have missed a payment on any Synapse Bank product in the last 12 months;
+- have missed a payment on any Synapse product in the last 12 months;
 - have an active arrangement to pay or a payment plan with our support team;
 - hold only savings accounts with us.

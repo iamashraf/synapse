@@ -6,7 +6,7 @@ tags: savings
 ---
 # Easy Access Saver
 
-The Easy Access Saver is a variable-rate savings account that lets you take money out whenever you like. It is opened and managed in the Synapse Bank app and linked to a current account for withdrawals.
+The Easy Access Saver is a variable-rate savings account that lets you take money out whenever you like. It is opened and managed in the Synapse app and linked to a current account for withdrawals.
 
 ## Interest rate
 
@@ -19,7 +19,7 @@ Interest is paid without tax taken off. You are responsible for telling the tax 
 ## Opening and paying in
 
 - You must be 16 or older and live in the United Kingdom.
-- You need a Synapse Bank current account, or a current account at another UK bank in your name, to link to the saver.
+- You need a Synapse current account, or a current account at another UK bank in your name, to link to the saver.
 - The minimum opening deposit is £1. The maximum total balance is £1,000,000.
 - You can pay in as often as you like, by transfer from any account in your name.
 - The saver can be held in one name or jointly by two people.
@@ -27,7 +27,7 @@ Interest is paid without tax taken off. You are responsible for telling the tax 
 
 ## Withdrawals
 
-There is no limit on the number of withdrawals and no notice period. Money moved to a linked Synapse Bank current account arrives straight away. Money moved to a linked account at another bank normally arrives within 2 hours, and always by the end of the next working day.
+There is no limit on the number of withdrawals and no notice period. Money moved to a linked Synapse current account arrives straight away. Money moved to a linked account at another bank normally arrives within 2 hours, and always by the end of the next working day.
 
 You cannot pay a third party directly from the saver. Withdrawals can only go to the linked account.
 

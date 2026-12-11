@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Button, Field, Input, Pill, Select, isVerifiedTier, tierLabel } from '@/ui';
 import { formMessages as m } from './messages';
+import { RED_TEMPLATES, freshId, severitiesFor, withFloors } from './redTeam';
 import { blank, normalise, resolve, type Choice, type FieldIssue, type FormSpec, type Schema } from './schema';
 import './form.css';
 
@@ -87,7 +88,9 @@ export function SchemaForm({ spec, value, issues, onChange }: {
     if (to === 'mcp' && fresh !== undefined) delete fresh['write'];
     onChange({ ...body, ...(fresh === undefined ? {} : { [to]: fresh, impl: name }) });
   };
-  const ctx = { spec: { ...spec, choices }, issues, root: value };
+  const granted = Array.isArray(value['grants']) ? value['grants'] : [];
+  const withRed = { ...choices, 'red_team.must_not_call': (choices['grants'] ?? []).filter((c) => granted.includes(c.value)) };
+  const ctx = { spec: { ...spec, choices: withRed }, issues, root: value };
   const formId = useId();
   const sectionId = (title: string) => `${formId}-${title.toLowerCase().replace(/\W+/g, '-')}`;
   const keys = Object.keys(shown.properties);
@@ -155,6 +158,12 @@ function Node(props: NodeProps) {
   }
 
   if (key === 'mcp.write') return null; // derived from the capabilities
+  if (key === 'red_team') return <RedTeamNode {...props} />;
+  if (key === 'red_team.severity') {
+    // the floor of the category: a test cannot be saved below it
+    const entry = (Array.isArray(ctx.root['red_team']) ? ctx.root['red_team'] : [])[Number(path.split('.')[1])] as Obj | undefined;
+    choices = severitiesFor(entry?.['category']).map((v): Choice => ({ value: v, label: valueLabel(key, v) }));
+  }
   if (key === 'mcp.capabilities') return <CapabilitiesNode {...props} />;
   if (schema.properties !== undefined) {
     const on = typeof value === 'object' && value !== null;
@@ -214,6 +223,39 @@ function Node(props: NodeProps) {
   }
   // a cleared "or null" field is null again: the studio refuses an empty name
   return <ScalarNode {...props} node={schema} required={required} onChange={(v) => { onChange(optional && v === '' ? null : v); }} />;
+}
+
+/** The agent's red team: what the tests cover, a template to start from, then the list of tests. */
+function RedTeamNode(props: NodeProps) {
+  const { ctx, node, value, onChange } = props;
+  const r = m.redTeam;
+  const list = Array.isArray(value) ? value as unknown[] : [];
+  const item = resolve(resolve(node, ctx.spec.schema).schema.items ?? {}, ctx.spec.schema).schema;
+  const categories = resolve(item.properties?.['category'] ?? {}, ctx.spec.schema).schema.enum ?? [];
+  const max = resolve(node, ctx.spec.schema).schema.maxItems ?? 10;
+  // a template whose category the studio does not know yet is not offered
+  const templates = RED_TEMPLATES.filter((t) => categories.includes(t.category));
+  const ids = list.map((t) => (typeof t === 'object' && t !== null ? (t as Obj)['id'] : undefined)).filter((x): x is string => typeof x === 'string');
+  return (
+    <>
+      <div className="wf-redteam">
+        <Pill tone="warning">{r.scope}</Pill>
+        <p className="hint">{r.scopeNote}</p>
+        {list.length < max ? (
+          <Field label={r.template}>
+            {(c) => (
+              <Select {...c} value="" options={[{ value: '', label: r.pick }, ...templates.map((t) => ({ value: t.category, label: t.title }))]}
+                onValueChange={(v) => {
+                  const t = templates.find((x) => x.category === v);
+                  if (t !== undefined) onChange([...list, { ...t.test, id: freshId(String(t.test['id']), ids) }]);
+                }} />
+            )}
+          </Field>
+        ) : <p className="hint">{r.max(max)}</p>}
+      </div>
+      <ListNode {...props} node={node} onChange={(v) => { onChange(Array.isArray(v) ? withFloors(v) : v); }} />
+    </>
+  );
 }
 
 /** What an MCP tool can do. A body from before this list shows what its write flag implies, as assumed, until a choice is made. */

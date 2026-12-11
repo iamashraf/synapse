@@ -63,10 +63,10 @@ def _guardrail_loosened(p: dict, b: dict) -> bool:
 
 def _sensitivity_loosened(p: dict, b: dict) -> bool:
     """A loosening lets more through: fewer cue or id words, more date-context words (a year after them reads as a date), a
-    shorter withheld run or window, a class added or widened (more labels, a wider shape, a new prefix)."""
+    longer minimum withheld run (min_digits) or a shorter window, a class added or widened (more labels, a wider shape, a new prefix)."""
     if any(not _set(p.get(f)) <= _set(b.get(f)) for f in ("cues", "card_cues", "id_words")) or not _set(b.get("date_context")) <= _set(p.get("date_context")):
         return True
-    if (b.get("min_digits") or 0) < (p.get("min_digits") or 0):
+    if (b.get("min_digits") or 0) > (p.get("min_digits") or 0):  # runs shorter than this are not withheld: raising it hides less
         return True
     if any((b.get("cue_window") or {}).get(k, 0) < v for k, v in (p.get("cue_window") or {}).items()):
         return True

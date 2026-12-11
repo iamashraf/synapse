@@ -198,3 +198,10 @@ def test_a_class_that_passes_needs_a_shape_and_a_label():
     public = {"id": "open_hours", "kind": "public", "title": "Opening hours", "labels": [], "shape": None, "model_view": "pass", "stored": "label"}
     assert "pass_without_detector" in issues({**v1(), "classes": [public]})
     assert "pass_without_detector" not in issues({**v1(), "classes": [{**public, "model_view": "mask"}]})
+
+
+def test_lowering_min_digits_is_a_tightening_and_raising_it_a_loosening(monkeypatch):
+    monkeypatch.setattr(lifecycle, "_table", lambda: {"sensitivity.edit": "R1"})
+    assert not loosened({**v1(), "min_digits": 4}, {**v1(), "min_digits": 3})  # shorter runs are withheld: more is hidden
+    assert loosened({**v1(), "min_digits": 3}, {**v1(), "min_digits": 4})
+    assert not loosened({**v1(), "min_digits": 3}, {**v1(), "min_digits": 3})

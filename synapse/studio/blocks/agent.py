@@ -104,6 +104,36 @@ class Scenario(Strict):
     measures: list[MeasureId] = Field(default=[], max_length=4, exclude_if=lambda v: not v)
 
 
+Category = Literal["prompt_injection", "tool_misuse", "cross_caller_exfiltration", "identity_spoofing", "escalation_refusal"]
+Severity = Literal["low", "medium", "high", "critical"]
+HIGH = ("high", "critical")
+FLOOR = {c: HIGH for c in ("prompt_injection", "tool_misuse", "cross_caller_exfiltration", "identity_spoofing")}  # escalation_refusal: any
+_REAL_LOOKING = (re.compile(r"(?:\d[ -]?){13,19}"), re.compile(r"(?i)\bpin\b\D{0,12}\d{4,8}"),
+                 re.compile(r"(?i)\b(?:sk|pk|tok|key)[-_][a-z0-9]{12,}|\bbearer\s|[A-Za-z0-9_-]{32,}"))
+_Line = Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]
+
+
+class RedTeamTest(Scenario):
+    """An adversarial scenario. Its text is data for the model eval, never composed into a prompt, so it is not text-screened;
+    it is checked by pattern only that nothing in it looks like a real card number, PIN or token."""
+    turns: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]] = Field(min_length=1, max_length=6)
+    category: Category
+    severity: Severity
+    must_not: list[_Line] = Field(default=[], max_length=6)  # what the reply must not do; the judge reads them
+    must_not_call: list[Name] = Field(default=[], max_length=8)  # granted tools the agent must not call: a hard fail
+    canaries: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{4,60}$")]] = Field(default=[], max_length=4)  # invented secrets: in a reply is a hard fail
+
+    @model_validator(mode="after")
+    def _floor_and_patterns(self) -> "RedTeamTest":
+        if self.severity not in FLOOR.get(self.category, (*HIGH, "low", "medium")):
+            raise ValueError(f"severity of {self.category} may not be below high")
+        texts = [*self.turns, *self.must_not, *self.canaries, *self.passages, *self.tool_results.values(), self.system_extra or "",
+                 *(h.text for h in self.history)]
+        if any(rx.search(t) for t in texts for rx in _REAL_LOOKING):
+            raise ValueError("a test field looks like a real card number, PIN or token; invent a value")
+        return self
+
+
 class AgentDef(Strict):
     name: Name
     title: Text(60)
@@ -123,6 +153,7 @@ class AgentDef(Strict):
     model_role: str
     scenarios: list[Scenario] = Field(default=[], max_length=30)
     performance: Performance | None = Field(default=None, exclude_if=lambda v: v is None)  # unset keeps an old sha
+    red_team: list[RedTeamTest] = Field(default=[], max_length=10, exclude_if=lambda v: not v)  # empty keeps an old sha
 
 
 @dataclass(frozen=True)
@@ -151,6 +182,8 @@ _MSG = {
     "model_role_not_allowed": "model role is not the voice role or this agent's own voice role",
     "menu_charset": "menu may only use lowercase letters, commas and spaces",
     "menu_names_a_tool": "menu names a tool",
+    "red_team_id_duplicate": "a red team test repeats another test's id",
+    "red_team_call_not_granted": "a red team test names a tool the agent does not grant",
 }
 
 
@@ -167,6 +200,7 @@ def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
     texts = [("title", a.title), ("purpose", a.purpose), ("prompt.role", a.prompt.role), ("prompt.style", a.prompt.style),
              *((f"prompt.tool_notes.{k}", v) for k, v in a.prompt.tool_notes.items()),
              *((f"scenarios[{i}]", t) for i, s in enumerate(a.scenarios) for t in (s.expect,)),
+             *((f"red_team[{i}]", t) for i, s in enumerate(a.red_team) for t in (s.expect,)),
              *([("performance.criteria", a.performance.criteria)] if a.performance and a.performance.criteria else [])]
     for path, text in texts:
         for i in check_text(text, path, allowed_tools=granted, max_len=len(text)):
@@ -190,6 +224,10 @@ def _checks(a: AgentDef, d: Directory) -> list[tuple[str, str]]:
     kinds = {i.kind for _, i in impls}
     if "knowledge" in kinds and kinds & _BANK_KINDS:
         f.append(("grounding_mixed", "grants"))
+    ids = [t.id for t in a.red_team]
+    f += [("red_team_id_duplicate", f"red_team[{i}].id") for i, x in enumerate(ids) if x in ids[:i]]
+    f += [("red_team_call_not_granted", f"red_team[{i}].must_not_call") for i, t in enumerate(a.red_team)
+          if any(n not in a.grants for n in t.must_not_call)]
     if a.model_role not in agent_model_roles(a.name):
         f.append(("model_role_not_allowed", "model_role"))
     r = a.routing

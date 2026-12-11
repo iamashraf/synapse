@@ -9,7 +9,7 @@ from synapse.knowledge.passages import DOMAIN_TAGS, SHARED, Passage
 METHOD: Literal["keyword", "vector", "fused"] = "fused"
 QUERY_INSTRUCTION_ON: bool = True
 GATE_SIGNAL: Literal["bm25_top", "cosine_top"] = "cosine_top"
-GATE_FLOOR: float = 0.6559138298034668   # hard floor: below it the agent cannot confirm and offers a human, whatever is configured
+GATE_FLOOR: float = 0.65620157122612   # hard floor: below it the agent cannot confirm and offers a human, whatever is configured
 GATE_THRESHOLD: float = GATE_FLOOR   # configurable above the floor only (see effective_threshold)
 TOP_K = 3
 LOW_CONFIDENCE_MARGIN = 0.05   # a pass this close to the gate offers the caller a human

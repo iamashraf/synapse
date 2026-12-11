@@ -103,7 +103,7 @@
     "METHOD": "fused",
     "QUERY_INSTRUCTION_ON": true,
     "GATE_SIGNAL": "cosine_top",
-    "GATE_THRESHOLD": 0.6559138298034668
+    "GATE_THRESHOLD": 0.65620157122612
   },
   "heldout": {
     "recall_at_3": 0.9210526315789473,

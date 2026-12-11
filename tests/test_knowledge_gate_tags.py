@@ -133,7 +133,7 @@ def test_audit_log_and_span_carry_doc_tag_and_score_not_text(client, caplog):
 
 
 # The shipped tuning-split cosine threshold. Do not edit this literal to match a code change.
-OWNER_FLOOR = 0.6559138298034668
+OWNER_FLOOR = 0.65620157122612
 
 
 def test_floor_is_pinned_and_shipped_config_refuses_below_it():

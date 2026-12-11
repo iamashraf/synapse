@@ -61,13 +61,23 @@ def test_refused(body, code):
     assert code in issues(body)
 
 
-@pytest.mark.parametrize("shape", [{"prefix": "", "digits": [4, 4]}, {"prefix": "", "digits": [3, 5]}, {"prefix": "", "digits": [6, 8]}])
+@pytest.mark.parametrize("shape", [{"prefix": "", "digits": [4, 4]}, {"prefix": "", "digits": [3, 5]}, {"prefix": "", "digits": [6, 8]},
+                                   {"prefix": "", "digits": [7, 11]}, {"prefix": "", "digits": [8, 8]}, {"prefix": "", "digits": [3, 3]}])
 def test_a_bare_four_to_six_digit_shape_is_refused(shape):  # PIN confusion
     assert "identifier_pin_shaped" in issues(with_class(shape=shape, examples=None))
 
 
-def test_a_bare_three_digit_shape_and_a_prefixed_four_digit_shape_are_allowed():
-    assert issues(with_class(shape={"prefix": "", "digits": [3, 3]}, examples=None)) == set()
+@pytest.mark.parametrize("prefix, code", [("C", "shape_invalid"), ("C-", "shape_invalid"), ("ACC-", "identifier_baseline_shape"),
+                                          ("CARD-", "identifier_baseline_shape"), ("TXN-", "identifier_baseline_shape"), ("ORD", "shape_invalid")])
+def test_a_prefix_must_be_two_letters_and_a_separator_and_never_a_baseline_id_shape(prefix, code):
+    assert code in issues(with_class(shape={"prefix": prefix, "digits": [4, 4]}, examples=None))
+
+
+def test_a_shape_that_matches_the_customer_id_is_refused():
+    assert {"shape_invalid", "identifier_baseline_shape"} & issues(with_class(shape={"prefix": "C", "digits": [4, 4]}, examples=None))
+
+
+def test_a_prefixed_four_digit_shape_is_allowed():
     assert issues(with_class(shape={"prefix": "ORD-", "digits": [4, 6]}, examples=None)) == set()
 
 

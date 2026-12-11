@@ -10,12 +10,13 @@ from pydantic import Field
 from synapse.flow.model import Name
 from synapse.guard import names_cue
 from synapse.guard import sensitivity_baseline as baseline
+from synapse.guard.patterns import INTERNAL_ID
 from synapse.guard.slots import Slot, decide
 from synapse.guard.vocab import FLOOR_MIN_DIGITS, FLOOR_WINDOW, LITERAL, Vocab, compile_vocab as _compile
 from synapse.studio.blocks.common import BlockIssue, Strict, Text
 
 Kind = Literal["secret", "personal", "identifier", "public"]
-_PREFIX = re.compile(r"[A-Z]{1,6}-?")
+_PREFIX = re.compile(r"[A-Z]{2,6}-")  # two letters and a separator at least: a bare digit run or "C" + digits is a baseline value
 _NAME_WORDS = re.compile(r"(?i)(?<![a-z])(?:" + "|".join(baseline.NAME_WORDS) + r")(?![a-z])")
 
 
@@ -64,9 +65,10 @@ _MSG = {
     "kind_downgraded": "a class cannot move from secret or personal to identifier or public",
     "identifier_names_secret": "an identifier's id, title or label names a secret",
     "identifier_card_shape": "an identifier shape must be 3 to 11 digits",
-    "identifier_pin_shaped": "an identifier of 4 to 6 digits needs a letter prefix the caller says",
+    "identifier_pin_shaped": "an identifier needs a letter prefix the caller says: a digits-only run could be a PIN, an account or a card",
+    "identifier_baseline_shape": "the shape can match a customer id, account, card or transaction id",
     "identifier_no_label": "an identifier needs a phrase that names it",
-    "shape_invalid": "the shape needs a prefix of up to 6 capital letters and a hyphen, or none, and a digit range",
+    "shape_invalid": "the shape needs a prefix of 2 to 6 capital letters and a hyphen, and a digit range",
     "class_in_use": "an active tool declares this class: it cannot go, or change its shape or kind",
     "examples_failed": "an example does not pass or mask as stated",
     "literal_invalid": "a phrase is lowercase letters, digits, spaces, hyphens and apostrophes, up to 40 characters",
@@ -121,11 +123,17 @@ def _shape_issues(c: ClassDef) -> list[str]:
     if c.shape is None:
         return ["shape_invalid"]
     lo, hi = c.shape.digits
-    if (c.shape.prefix and not _PREFIX.fullmatch(c.shape.prefix)) or not 1 <= lo <= hi <= 32:
+    if not 1 <= lo <= hi <= 32:
+        return ["shape_invalid"]
+    if not c.shape.prefix:
+        return ["identifier_pin_shaped"]  # a digits-only run of any length could be a PIN, an account number or a card
+    if not _PREFIX.fullmatch(c.shape.prefix):
         return ["shape_invalid"]
     if hi >= 12 or lo < 3:
         return ["identifier_card_shape"]
-    return ["identifier_pin_shaped"] if not c.shape.prefix and lo <= 6 and hi >= 4 else []
+    if any(INTERNAL_ID.search(_sample(c, n)) for n in range(lo, hi + 1)):  # the customer id, account, card and transaction shapes
+        return ["identifier_baseline_shape"]
+    return []
 
 
 def _sample(c: ClassDef, n: int) -> str:

@@ -250,7 +250,7 @@ def test_recorded_constants_are_the_shipped_constants():
     assert RESULTS["constants"] == {"METHOD": search.METHOD, "QUERY_INSTRUCTION_ON": search.QUERY_INSTRUCTION_ON,
                                     "GATE_SIGNAL": search.GATE_SIGNAL, "GATE_THRESHOLD": search.GATE_THRESHOLD}
     assert RESULTS["constants"] == RESULTS["tuning"]["recommended"]
-    assert RESULTS["commit"] == "6a7bdf98f25131638fb4370974be2f054e758e5d"
+    assert RESULTS["commit"] == "3512ae4e36f694b503e6666c3ba61f673dd4a40c"
 
 
 @pytest.mark.parametrize("part", ["tuning_gate", "heldout"])

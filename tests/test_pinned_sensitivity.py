@@ -15,7 +15,7 @@ from synapse.studio.seed import seed_bodies
 from synapse.workers import pinned
 
 HTTP = {"app": "crm", "method": "GET", "path": "/customers/{customer_id}/orders/{order_ref}",
-        "params": [{"name": "order_ref", "type": "string", "sensitivity": "order_ref"}],
+        "params": [{"name": "order_ref", "type": "string", "pattern": "ORD-[0-9]{4}", "max_length": 8, "sensitivity": "order_ref"}],
         "result": [{"name": "status", "type": "string", "data_class": "personal"}]}
 TOOL = t.ToolDef(name="orders_lookup", impl="orders_lookup", backend="http", title="Order", http=HTTP,
                  config={"min_tier": "voice_verified", "max_calls": 3})
@@ -84,3 +84,11 @@ def test_an_old_record_with_no_sensitivity_key_still_builds_with_no_slot():
     rec = record()
     del rec["sensitivity"]
     assert pinned.build("order_helper", rec).slots == ()
+
+
+def test_a_policy_body_that_does_not_match_its_sha_refuses_the_agent():
+    rec = record(v2())
+    rec["sensitivity"]["policy"]["title"] = "Edited after the gate"
+    with pytest.raises(pinned.Refused) as e:
+        pinned.build("order_helper", rec)
+    assert e.value.code == "body_invalid"

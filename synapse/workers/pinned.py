@@ -18,6 +18,7 @@ from synapse.providers.gating import ungated_agents
 from synapse.studio.blocks.guardrail import GuardrailDef, to_profile, validate_guardrail
 from synapse.studio import catalogue
 from synapse.studio.blocks.agent import AgentDef
+from synapse.studio.blocks.common import sha256_of
 from synapse.studio.blocks.sensitivity import SensitivityDef, compile_vocab, slots_for, validate_sensitivity
 from synapse.studio.blocks.tool import ToolDef, validate_tool
 from synapse.studio.catalogue import CATALOGUE_SHA
@@ -78,7 +79,7 @@ def build(name: str, rec: dict) -> Pinned:
         raise Refused("body_invalid") from None
     if sens and sens.get("baseline_sha256") != SENSITIVITY_BASELINE_SHA:
         raise Refused("stale_image")
-    if policy and validate_sensitivity(policy):
+    if policy and (validate_sensitivity(policy) or sha256_of(policy) != sens.get("sha256")):  # the body is the one that was gated
         raise Refused("body_invalid")
     if a.name != name or set(tools) != set(a.grants):
         raise Refused("body_invalid")

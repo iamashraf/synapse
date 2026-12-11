@@ -26,7 +26,7 @@ def codes(td, policy=None):
     return {i.code for i in service.VALIDATORS["tool"](dump(td), a)}
 
 
-P = {"name": "order_ref", "type": "string", "sensitivity": "order_ref"}
+P = {"name": "order_ref", "type": "string", "pattern": "ORD-[0-9]{4}", "max_length": 8, "sensitivity": "order_ref"}
 
 
 def test_a_param_that_declares_a_defined_identifier_class_passes():
@@ -61,3 +61,13 @@ def test_a_class_the_policy_keeps_secret_is_refused():
 ])
 def test_a_declaration_needs_one_string_param(params):
     assert "sensitivity_param_invalid" in codes(mk(params), v2())
+
+
+@pytest.mark.parametrize("name", ["pin_code", "card_number", "customer_id_ref", "dob"])
+def test_a_param_named_like_a_secret_cannot_declare_an_identifier(name):
+    assert "param_names_secret" in codes(mk([{**P, "name": name}]), v2())
+
+
+@pytest.mark.parametrize("change", [{"pattern": ""}, {"pattern": "[0-9]{4}"}, {"pattern": "ORD-[0-9]{4}|[0-9]{12}"}, {"max_length": 5}])
+def test_a_param_whose_own_pattern_does_not_fit_the_class_shape_is_refused(change):
+    assert "param_shape_mismatch" in codes(mk([{**P, **change}]), v2())

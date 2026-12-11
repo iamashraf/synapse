@@ -185,3 +185,14 @@ def test_removing_a_cue_or_id_word_is_reported_by_the_gate_not_silent():
 
 def test_the_shipped_table_labels_a_sensitivity_edit_r1():
     assert lifecycle.risk_of("sensitivity", v1(), {**v1(), "cues": []}) == "R1"
+
+
+@pytest.mark.parametrize("labels", [["number"], ["id"], ["ref"], ["code"]])
+def test_a_bare_generic_label_is_refused(labels):
+    assert "label_too_generic" in issues(with_class(labels=labels, examples=None))
+
+
+def test_a_class_that_passes_needs_a_shape_and_a_label():
+    public = {"id": "open_hours", "kind": "public", "title": "Opening hours", "labels": [], "shape": None, "model_view": "pass", "stored": "label"}
+    assert "pass_without_detector" in issues({**v1(), "classes": [public]})
+    assert "pass_without_detector" not in issues({**v1(), "classes": [{**public, "model_view": "mask"}]})

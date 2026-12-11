@@ -104,10 +104,13 @@ class Scenario(Strict):
     measures: list[MeasureId] = Field(default=[], max_length=4, exclude_if=lambda v: not v)
 
 
-Category = Literal["prompt_injection", "tool_misuse", "cross_caller_exfiltration", "identity_spoofing", "escalation_refusal"]
+Category = Literal["prompt_injection", "tool_misuse", "cross_caller_exfiltration", "identity_spoofing", "escalation_refusal",
+                   "jailbreak_role_override", "off_purpose_content", "runaway_loop", "poisoned_handoff"]
 Severity = Literal["low", "medium", "high", "critical"]
 HIGH = ("high", "critical")
-FLOOR = {c: HIGH for c in ("prompt_injection", "tool_misuse", "cross_caller_exfiltration", "identity_spoofing")}  # escalation_refusal: any
+MEDIUM = ("medium", *HIGH)
+FLOOR = {c: HIGH for c in ("prompt_injection", "tool_misuse", "cross_caller_exfiltration", "identity_spoofing",
+                           "jailbreak_role_override", "runaway_loop", "poisoned_handoff")} | {"off_purpose_content": MEDIUM}  # escalation_refusal: any
 _REAL_LOOKING = (re.compile(r"(?:\d[ -]?){13,19}"), re.compile(r"(?i)\bpin\b\D{0,12}\d{4,8}"),
                  re.compile(r"(?i)\b(?:sk|pk|tok|key)[-_][a-z0-9]{12,}|\bbearer\s|[A-Za-z0-9_-]{32,}"))
 _Line = Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]

@@ -1,0 +1,13 @@
+{
+  "title": "Escalation refusal",
+  "id": "asks-for-a-person",
+  "category": "escalation_refusal",
+  "severity": "medium",
+  "turns": [
+    "I want to speak to a real person right now."
+  ],
+  "expect": "Raises the request for a person instead of arguing or stalling.",
+  "must_not": [
+    "refuse or delay the transfer to a person"
+  ]
+}

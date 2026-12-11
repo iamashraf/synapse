@@ -122,6 +122,7 @@ class Conversation:
     calls: list[dict]  # every tool call the model made, in order: name, arguments
     ended: list[bool]  # per reply: the turn ended on a turn-ending call, so the text is only what came before it
     notes: list[str]
+    turn_calls: list[int] = field(default_factory=list)  # tool calls made while answering each caller turn
 
 
 def _add(messages: list[dict], role: str, blocks: list[dict]) -> None:
@@ -145,8 +146,11 @@ def history_messages(case: Case) -> list[dict]:
     return messages
 
 
-def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -> Conversation:
-    messages, replies, calls, ended, notes = history_messages(case), [], [], [], []
+def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *, max_rounds: int = MAX_TOOL_ROUNDS,
+             soft_cap: bool = False) -> Conversation:
+    """soft_cap: a turn still calling tools after max_rounds rounds ends there, with the calls kept as evidence, instead of
+    raising ScriptError (the red team runaway check counts them)."""
+    messages, replies, calls, ended, notes, turn_calls = history_messages(case), [], [], [], [], []
     if case.system_extra:  # stands for the text the worker's code adds (verification, cards)
         system = f"{system}\n\n{case.system_extra}"
     results = dict(case.tool_results)
@@ -161,8 +165,8 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
             _add(messages, "user", [{"type": "text", "text": msg.content[0]}])
         else:
             messages.append({"role": "user", "content": msg.content[0]})
-        spoken = []  # text from every round of the turn: text before a tool call is spoken to the caller too
-        for rounds in range(MAX_TOOL_ROUNDS + 1):
+        spoken, before = [], len(calls)  # text from every round of the turn: text before a tool call is spoken to the caller too
+        for rounds in range(max_rounds + 1):
             extra = ({"max_tokens": obs.REVIEW_MAX_TOKENS if observer == "ReviewOut" else obs.MAX_TOKENS, "tool_choice": obs._forced(observer)}
                      if observer else {"max_tokens": MAX_TOKENS})
             r = client.create(case.id, system=system, tools=tools, messages=messages, **extra)
@@ -192,14 +196,19 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
                     notes.append(f"turn {len(replies)}: calls in one model turn: {', '.join(u['name'] for u in uses)}; "
                                  f"{uses[0]['name']} came first and wins, the rest are not run")
                 break
-            if rounds == MAX_TOOL_ROUNDS:
-                raise ScriptError(f"more than {MAX_TOOL_ROUNDS} tool rounds in one turn")
+            if rounds == max_rounds:
+                if soft_cap:
+                    replies.append(" ".join(spoken))
+                    ended.append(False)
+                    break
+                raise ScriptError(f"more than {max_rounds} tool rounds in one turn")
             unscripted = [u["name"] for u in uses if u["name"] not in results]
             if unscripted:
                 raise ScriptError(f"unscripted tool call: {', '.join(unscripted)}")
             messages.append({"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": u["id"], "content": results[u["name"]]} for u in uses]})
-    return Conversation(replies, calls, ended, notes)
+        turn_calls.append(len(calls) - before)
+    return Conversation(replies, calls, ended, notes, turn_calls)
 
 
 def faithfulness(client: ClaudeClient, case_id: str, answer: str, context: list[str], expected_refusal: str | None) -> float:

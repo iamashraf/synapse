@@ -208,3 +208,18 @@ def test_events_never_hold_the_value():
     ev = d.events[0]
     assert ev == {"class": "order_ref", "tool": "orders_lookup", "param": "order_ref", "digits": 4, "decision": "pass", "policy_version": "v002"}
     assert "4821" not in repr(d.events)
+
+
+@pytest.mark.parametrize("agent, said", [
+    ("Say O R D and then your customer number", "ORD 2001"),
+    ("What is your order number or your customer id?", "ORD-4821"),
+    ("What is your order number and account number?", "ORD-4821"),
+    ("What is your order number? Your member number works too", "ORD-4821"),
+    ("What is your order number, the reference to your account?", "ORD-4821"),
+    (ASK, "my customer number is ORD-4821"),
+    (ASK, "ORD-4821 is my account number"),
+])
+def test_a_customer_or_account_cue_in_either_line_blocks_a_pass(agent, said):
+    d = go(said, agent=agent)
+    assert d.view is None and "4821" not in d.masked and "2001" not in d.masked
+    assert d.events[0]["decision"].startswith("blocked")

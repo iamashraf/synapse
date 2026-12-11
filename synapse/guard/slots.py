@@ -11,11 +11,13 @@ from dataclasses import dataclass
 
 from synapse.guard import _ITEM_RE, _REPEAT_RE, _RUN, _normalise, cue_state, mask_display, names_cue
 from synapse.guard import patterns
+from synapse.guard import sensitivity_baseline as baseline
 from synapse.guard.vocab import Vocab
 
 _TEENS = {w: str(10 + i) for i, w in enumerate("ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split())}
 _TENS = {w: str(2 + i) for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split())}
 _WEAK = re.compile(r"(?i)(?<![a-z])(?:code|card)(?![a-z])")  # a weak secret cue: blocks a pass in either line, whatever follows it
+_IDENTITY = re.compile("(?i)(?<![a-z])(?:" + "|".join(baseline.CUES["identity"]) + ")(?![a-z])")  # code only: no policy edit reaches it
 _SPLIT = re.compile(r"[\s-]+")
 _LETTER_GAP, _PREFIX_GAP = r"[\s.\-]{0,2}", r"[^\w]{0,3}"  # between the letters of the prefix, and between it and the digits
 
@@ -131,9 +133,9 @@ def _pass(norm, slots, agent, vocab, blocked, live):
         return f"blocked:{blocked}", first, counted(first)
     if any(s.label in norm for s in slots):  # the caller's own words hold the label: a swap could not tell them apart
         return "blocked:error", first, counted(first)
-    if names_cue(norm, vocab) or _WEAK.search(norm):
+    if names_cue(norm, vocab) or _WEAK.search(norm) or _IDENTITY.search(norm):
         return "blocked:secret_cue", first, counted(first)
-    if names_cue(agent, vocab) or _WEAK.search(agent):
+    if names_cue(agent, vocab) or _WEAK.search(agent) or _IDENTITY.search(agent):
         return "blocked:agent_secret_cue", first, counted(first)
     if live:
         return "blocked:cue_window", first, counted(first)

@@ -14,6 +14,10 @@ CUES: dict[str, tuple[str, ...]] = {
     "cue": (r"p[ .\-]{0,2}i[ .\-]{0,2}n(?: ?code)?s?", r"pass ?code", r"password", r"cvv2?", r"cvc2?", r"security[\s-]{0,3}code",
             r"one[\s-]{0,3}time[\s-]{0,3}code", r"otp"),
     "card": (r"card[\s-]{0,3}number",),
+    # who the caller is: never an identifier a slot may pass, and a line that asks for one blocks a pass
+    "identity": (r"customer[\s-]{0,3}(?:number|no|num|id|identifier|ref(?:erence)?)", r"member[\s-]{0,3}(?:number|no|num|id)",
+                 r"account[\s-]{0,3}(?:number|no|num|id|ref(?:erence)?)", r"(?:reference|ref)\s+(?:to|for|of)\s+(?:your|my|the)\s+account",
+                 r"sort[\s-]{0,3}code", r"iban"),
     "birth": (r"born", r"birth", r"birthday", r"dob", r"date[\s-]{0,3}of[\s-]{0,3}birth"),
 }
 

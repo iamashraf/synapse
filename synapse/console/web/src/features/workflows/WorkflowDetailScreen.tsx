@@ -5,6 +5,7 @@ import { Button, EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, EnvPills, GateBadge, LiveNote } from './Badges';
 import { ChangesPanel, GatePanel, HistoryPanel, ImpactPanel, ProposalNote } from './components/Panels';
+import { RedTeamHistory } from './components/RedTeamHistory';
 import { DefinitionPanel, FORM_KINDS } from './components/DefinitionPanel';
 import { DraftCard } from './components/DraftCard';
 import { PerformancePanel } from './components/PerformancePanel';
@@ -95,6 +96,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
             )}
           </div>
         )}
+        {kind === 'agent' && selected && <PanelErrorBoundary what="the red team history"><RedTeamHistory name={name} versions={versions} selected={selected} /></PanelErrorBoundary>}
         {kind === 'agent' && <PanelErrorBoundary what="the performance"><PerformancePanel name={name} /></PanelErrorBoundary>}
         <PanelErrorBoundary what="the history"><HistoryPanel kind={kind} name={name} /></PanelErrorBoundary>
       </div>

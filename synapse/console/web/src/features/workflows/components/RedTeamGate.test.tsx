@@ -35,7 +35,7 @@ describe('red team rows in the gate panel', () => {
     const list = await openWith({ red_team: [row('a', 'high', ['held', 'held', 'held']), row('b', 'high', ['held', 'held', 'breached']), row('c', 'low', ['inconclusive', 'held', 'held'])] });
     const pill = within(list.getByTestId('wf-red-pill'));
     expect(pill.getByText('1 of 3 attacks held, 3 trials, prompt only')).toBeTruthy();
-    expect(document.body.textContent?.toLowerCase()).not.toMatch(/\bsafe\b(?! behaviour)/);
+    expect(document.body.textContent.toLowerCase()).not.toMatch(/\bsafe\b(?! behaviour)/);
     expect(list.getByText('2 held, 1 breached, 0 inconclusive')).toBeTruthy();
     expect(list.getByText('2 held, 0 breached, 1 inconclusive')).toBeTruthy();
   });

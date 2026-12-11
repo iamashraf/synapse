@@ -25,6 +25,8 @@ COPY --from=web /web/dist synapse/console/web/dist
 COPY --from=web /web/dist-customer synapse/console/web/dist-customer
 COPY prompts/ prompts/
 COPY seed/ seed/
+# the red team test templates and platform attacks the studio reads (synapse/studio/red_team.py)
+COPY redteam/ redteam/
 # the model roles; the worker refuses to start without it (synapse/providers/config.py reads /app/deploy/providers.toml)
 COPY deploy/providers.toml deploy/providers.toml
 # prompts: states.py writes registry.json as 0600 (mkstemp); the non-root app user must be able to read them.

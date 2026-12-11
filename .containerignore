@@ -6,5 +6,6 @@ synapse/console/web/dist-customer
 !deploy
 !prompts
 !seed
+!redteam
 !scripts/verify_manifest.py
 **/__pycache__

@@ -52,7 +52,7 @@ def test_call_state_serves_the_tool_runs_on_the_turn_and_the_console_keeps_them(
     runs = [{"name": "lookup_crm", "s": 1.5, "attempts": 2}]
     got = turns([{"seq": 3, "at": "2026-12-01T10:00:20Z", "who": "agent", "timings": {"stt_s": [], "tools": runs}}])
     assert got[0]["tools"] == runs
-    assert TurnTiming.model_validate(got[0]).model_dump()["tools"] == [{**runs[0], "args": None, "result": None, "outcome": None, "from_s": None}]
+    assert TurnTiming.model_validate(got[0]).model_dump()["tools"] == [{**runs[0], "args": None, "public": None, "result": None, "outcome": None, "from_s": None}]
 
 
 def test_a_connector_tool_run_lands_in_the_turns_evidence(tmp_path, monkeypatch):

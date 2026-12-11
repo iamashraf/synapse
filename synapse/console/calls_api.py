@@ -192,7 +192,7 @@ class ToolRun(BaseModel):
     s: Seconds
     attempts: int | None = Field(None, ge=0, le=20)
     args: dict[ArgName, bool | ArgValue] | None = Field(None, max_length=8)  # names, flags and the call's handles; else "withheld"
-    public: list[PublicValue] | None = Field(None, max_length=8, exclude=True)  # the worker's declared-public values: `result` keeps them; not served on
+    public: list[PublicValue] | None = Field(None, max_length=8)  # the worker's declared-public values: `result` keeps them; served, as the route validates its own dump again
     result: KeptMasked | None = None  # a public tool's result, masked again; "withheld" for every other tool
     outcome: Name = None
     from_s: Seconds | None = None

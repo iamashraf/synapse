@@ -139,7 +139,7 @@ def test_explain_puts_the_quality_check_with_its_tool_results_on_its_reply():
     out = assemble("c" * 32, {"call": call, "decisions": found, "worker": {"state": "ok", "items": [], "engine": None}, "cost": None})
     [t] = [t for t in out["turns"] if t["seq"] == 1]
     assert t["quality"] == {"value": "ok", "reason": "matches the hours",
-                            "tools": [{"name": "search_knowledge", "result": "Open 9am to 5pm"}, {"name": "check_balance", "result": "withheld"}]}
+                            "tools": [{"name": "search_knowledge", "public": [], "result": "Open 9am to 5pm"}, {"name": "check_balance", "public": [], "result": "withheld"}]}
 
 
 def test_explain_without_a_quality_check_says_none():

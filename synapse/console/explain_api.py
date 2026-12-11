@@ -180,7 +180,7 @@ class PostCallReview(BaseModel):
 
 class ToolResult(BaseModel):
     name: Name
-    public: list[PublicValue] = Field(default_factory=list, max_length=8, exclude=True)  # the worker's declared-public values: `result` keeps them; not served on
+    public: list[PublicValue] = Field(default_factory=list, max_length=8)  # the worker's declared-public values: `result` keeps them; served, as the route validates its own dump again
     result: KeptMasked  # a public tool's result, or "withheld" (the worker decides: workers/common.py shown_result)
 
 

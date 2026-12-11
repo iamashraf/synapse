@@ -5737,6 +5737,14 @@
             ],
             "title": "Name"
           },
+          "public": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Public",
+            "type": "array"
+          },
           "result": {
             "title": "Result",
             "type": "string"
@@ -5820,6 +5828,21 @@
               }
             ],
             "title": "Outcome"
+          },
+          "public": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public"
           },
           "result": {
             "anyOf": [

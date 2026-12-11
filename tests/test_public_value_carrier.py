@@ -89,3 +89,12 @@ def test_tool_results_and_the_console_run_keep_it_and_old_lines_are_unchanged():
     r = ConsoleRun.model_validate({"name": "fx_rate", "s": 0.1, "result": a["result"], "public": ["1.0850"]})
     assert r.result == a["result"]
     assert "1.0850" not in ConsoleRun.model_validate({"name": "fx_rate", "s": 0.1, "result": '{"rate":"1.0850"}'}).result
+
+
+def test_the_console_routes_dump_and_validate_again_and_still_keep_it():
+    # the call and explain routes return model_dump() under a response_model: FastAPI validates the dump a second time
+    from synapse.console.explain_api import ToolResult
+    run = {"name": "fx_rate", "s": 0.1, "result": '{"rate":"1.0850","b":"4821"}', "public": ["1.0850"]}
+    for model in (ConsoleRun, ToolResult):
+        again = model.model_validate(model.model_validate(run).model_dump())
+        assert again.result == '{"rate":"1.0850","b":"[number withheld]"}'

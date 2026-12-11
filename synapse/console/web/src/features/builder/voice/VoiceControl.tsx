@@ -105,6 +105,7 @@ export function VoiceControl({ disabledReason, waiting, onText, onActive, escape
         {status}{waiting > 0 && <> {m.waiting(waiting)}</>}
         {notice !== null && <span className="builder-voice-notice">{m[notice]}</span>}
       </div>
+      <p className="sm builder-voice-hint">{m.hint}</p>
     </div>
   );
 }

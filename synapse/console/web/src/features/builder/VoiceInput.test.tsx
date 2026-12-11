@@ -43,6 +43,15 @@ const speak = async (heard: string) => {
 const log = () => screen.findByRole('log', { name: 'Conversation' });
 
 describe('builder voice input', () => {
+  it('shows the privacy hint whether voice is off or on', async () => {
+    renderApp('/builder');
+    await userEvent.click(await screen.findByRole('button', { name: 'Start chat' }));
+    expect(await screen.findByText(/Audio is not stored/)).toBeTruthy();
+    await userEvent.click(await screen.findByRole('button', { name: 'Start voice input' }));
+    await screen.findByRole('button', { name: 'Stop voice input' });
+    expect(screen.getByText(/Audio is not stored/)).toBeTruthy();
+  });
+
   it('asks for the microphone only on click and says it is listening', async () => {
     renderApp('/builder');
     await userEvent.click(await screen.findByRole('button', { name: 'Start chat' }));

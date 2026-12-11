@@ -100,7 +100,7 @@ export const messages = {
     hearing: 'Hearing you',
     transcribing: 'Writing down what you said',
     waiting: (n: number) => `${String(n)} waiting for the assistant to finish`,
-    hint: 'Speech is turned into text on this server and sent as a chat message. Voice never saves or publishes anything by itself.',
+    hint: 'Speech is turned into text on this server and sent as a chat message. Audio is not stored.',
     denied: 'Microphone access is blocked. Allow it in the browser address bar, then start voice input again.',
     unsupported: 'This browser cannot record here. Type your message instead.',
     failed: 'The microphone could not start. Type your message instead.',

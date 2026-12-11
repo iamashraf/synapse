@@ -7,7 +7,7 @@
   "tool.edit": "R0",
   "guardrail.edit": "R0",
   "policy.edit": "R0",
-  "sensitivity.edit": "R0",
+  "sensitivity.edit": "R1",
   "binding.bind": "R0",
   "binding.rebind": "R0"
 }

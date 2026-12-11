@@ -168,3 +168,20 @@ def test_an_active_policy_reaches_the_active_set_and_a_bad_one_is_left_out(tmp_p
     store.set_state("sensitivity", "sensitivity", v.version, "retired", None)
     store.set_state("sensitivity", "sensitivity", w.version, "active", None)
     assert store_activeset(store).sensitivity is None
+
+
+def test_removing_a_cue_or_id_word_is_reported_by_the_gate_not_silent():
+    body = copy.deepcopy(v1())
+    body["cues"].remove("access code")
+    assert "cue_removed" in issues(body, Active(v1()))
+    assert "cue_removed" in issues(body)  # no active policy: compared with the code default
+    body = copy.deepcopy(v1())
+    body["id_words"].remove("ref")
+    assert "cue_removed" in issues(body, Active(v1()))
+    body = copy.deepcopy(v1())
+    body["cues"].append("member number")  # adding is a tightening
+    assert "cue_removed" not in issues(body, Active(v1()))
+
+
+def test_the_shipped_table_labels_a_sensitivity_edit_r1():
+    assert lifecycle.risk_of("sensitivity", v1(), {**v1(), "cues": []}) == "R1"

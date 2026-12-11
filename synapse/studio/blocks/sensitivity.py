@@ -12,7 +12,7 @@ from synapse.guard import names_cue
 from synapse.guard import sensitivity_baseline as baseline
 from synapse.guard.patterns import INTERNAL_ID
 from synapse.guard.slots import Slot, decide
-from synapse.guard.vocab import FLOOR_MIN_DIGITS, FLOOR_WINDOW, LITERAL, Vocab, compile_vocab as _compile
+from synapse.guard.vocab import FLOOR_MIN_DIGITS, FLOOR_WINDOW, LITERAL, Vocab, default_policy, compile_vocab as _compile
 from synapse.studio.blocks.common import BlockIssue, Strict, Text
 
 Kind = Literal["secret", "personal", "identifier", "public"]
@@ -72,6 +72,7 @@ _MSG = {
     "class_in_use": "an active tool declares this class: it cannot go, or change its shape or kind",
     "examples_failed": "an example does not pass or mask as stated",
     "literal_invalid": "a phrase is lowercase letters, digits, spaces, hyphens and apostrophes, up to 40 characters",
+    "cue_removed": "a cue or id word of the active policy (or the default) is removed: that lets numbers through that were withheld",
     "duplicate_entry": "a list or the classes repeat an entry",
 }
 _LISTS = ("cues", "card_cues", "date_context", "id_words")
@@ -161,6 +162,8 @@ def validate_sensitivity(s: SensitivityDef, active=None) -> list[BlockIssue]:
         found += [("literal_invalid", f"{f}[{i}]") for i, w in enumerate(items) if not LITERAL.fullmatch(w)]
         if len(set(items)) != len(items):
             found.append(("duplicate_entry", f))
+    base = active.sensitivity[1].model_dump(mode="json") if active is not None and active.sensitivity else default_policy()
+    found += [("cue_removed", f"{f}[{w}]"[:60]) for f in ("cues", "card_cues", "id_words") for w in sorted(set(base[f]) - set(getattr(s, f)))]
     if len({c.id for c in s.classes}) != len(s.classes):
         found.append(("duplicate_entry", "classes"))
     previous = {c.id: c for c in active.sensitivity[1].classes} if active is not None and active.sensitivity else {}

@@ -19,6 +19,7 @@ from synapse.policy.service import Decider, DecisionGuard, ListenerGate, check_r
 from synapse.studio import policy_rows
 from synapse.studio.api import jobs as jobs_api
 from synapse.studio.api import lifecycle as lifecycle_api
+from synapse.studio.api import red_team as red_team_api
 from synapse.studio.api.errors import ApiError, api_error_for_status, error_response, request_id_of
 from synapse.studio.api.idem import Idempotency
 from synapse.studio.api.page import PageParams, page_params
@@ -111,6 +112,14 @@ ROUTES: tuple[Route, ...] = (
     Route("GET", BASE + "/flow-catalogue", "studio.read", "flow_catalogue"),
     Route("GET", BASE + "/kill-switch", "studio.read", "lc_kill_get"),
     Route("PUT", BASE + "/kill-switch", "studio.kill_switch", "lc_kill_put", request=lifecycle_api.KillBody),
+    # red team. Handlers live in synapse/studio/api/red_team.py
+    Route("GET", BASE + "/red-team/templates", "studio.read", "rt_templates"),
+    Route("GET", BASE + "/blocks/agent/{name}/red-team/platform", "studio.read", "rt_platform"),
+    Route("POST", BASE + "/blocks/agent/{name}/red-team/run", "studio.red_team_run", "rt_run"),
+    Route("POST", BASE + "/blocks/agent/{name}/versions/{v}/red-team/{test}/waive", "studio.red_team_waive", "rt_waive",
+          request=red_team_api.WaiveBody),
+    Route("GET", BASE + "/blocks/agent/{name}/versions/{v}/red-team/history", "studio.read", "rt_history"),
+    Route("GET", BASE + "/blocks/agent/{name}/versions/{v}/red-team/compare", "studio.read", "rt_compare"),
 )
 HANDLERS: dict[str, Callable[["Call"], Any]] = {}
 
@@ -344,4 +353,5 @@ from synapse.studio.api import drafts as _drafts  # noqa: E402
 HANDLERS.update(_assistant.HANDLERS)
 HANDLERS.update(jobs_api.HANDLERS)
 HANDLERS.update(lifecycle_api.HANDLERS)
+HANDLERS.update(red_team_api.HANDLERS)
 HANDLERS.update(_drafts.HANDLERS)

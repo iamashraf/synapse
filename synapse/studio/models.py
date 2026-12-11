@@ -45,4 +45,5 @@ def switches(env: Mapping[str, str] = os.environ) -> dict:
 
     return {"agent_eval": on("STUDIO_AGENT_EVAL"), "red_team_required": on("STUDIO_RED_TEAM_REQUIRED"),
             "models_differ": differ if on("STUDIO_JUDGE_DIFFERS") else None,
-            "models": models if on("STUDIO_RED_TEAM_RERUN") or on("STUDIO_JUDGE_DIFFERS") else None}
+            "models": models if on("STUDIO_RED_TEAM_RERUN") or on("STUDIO_JUDGE_DIFFERS") else None,
+            "auto_rerun": on("STUDIO_RED_TEAM_RERUN")}

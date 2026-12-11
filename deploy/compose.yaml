@@ -455,6 +455,9 @@ services:
       AUDIT_DIR: /audit
       AUDIT_KEY_DIR: /run/audit-keys
       STUDIO_AGENT_EVAL: ${STUDIO_AGENT_EVAL:-1}  # 1: an agent's gate waits for its model eval (profile studio-assistant runs it)
+      STUDIO_RED_TEAM_REQUIRED: ${STUDIO_RED_TEAM_REQUIRED:-0}  # 1: gate check red_team_present, an agent that writes or holds personal data needs red team tests
+      STUDIO_JUDGE_DIFFERS: ${STUDIO_JUDGE_DIFFERS:-0}  # 1: gate check judge_differs, the voice and eval.judge roles must resolve to different models
+      STUDIO_RED_TEAM_RERUN: ${STUDIO_RED_TEAM_RERUN:-0}  # 1: a changed agent or judge model queues a rerun of a live agent's red team (paid)
       STUDIO_PUBLISHED: /published  # the signed bundle call-state reads: written after every change and every 5 s
       STUDIO_BUNDLE_KEY_DIR: /run/studio-bundle-keys  # its own MAC ring, never the audit key: the reader holds this one
       ASSISTANT_DAILY_TOKENS_PER_ADMIN: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN:-200000}  # the caps the route shows; studio-assistant enforces them

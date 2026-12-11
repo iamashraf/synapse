@@ -155,6 +155,7 @@ def _report(versions: dict[str, str | None]) -> None:
 
 def main(env=os.environ) -> int:
     from synapse.studio.audit import StudioAudit
+    from synapse.studio.models import switches
     from synapse.studio.service import _chain, make_publisher, make_validators
     from synapse.studio.store import Store
     if env.get("AUDIT_DIR") and env.get("AUDIT_KEY_DIR"):
@@ -168,7 +169,7 @@ def main(env=os.environ) -> int:
     publisher = make_publisher(store, env)
     studio = Studio(store, StudioAudit(_chain(env)), make_validators(store),
                     lambda: bundle.store_activeset(store), on_change=publisher.run if publisher else None,
-                    agent_eval=env.get("STUDIO_AGENT_EVAL") == "1")
+                    **switches(env))
     _report(seed(studio))
     return 0
 

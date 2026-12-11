@@ -39,6 +39,7 @@ from synapse.studio.blocks.policy import PolicyDef, validate_policy_def
 from synapse.studio.blocks.template import TemplateDef, validate_template
 from synapse.studio.blocks.tool import ToolDef, validate_tool
 from synapse.studio.jobs import JobStore
+from synapse.studio.models import switches
 from synapse.studio.ops import Studio
 from synapse.studio.store import Store
 
@@ -220,7 +221,7 @@ def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = No
     # the active studio agents and tools, so a flow can name a studio agent; built-ins only on a stored fault
     studio = Studio(store, StudioAudit(chain), make_validators(store), lambda: bundle.store_activeset(store),
                     on_change=publisher.run if publisher else None,
-                    agent_eval=env.get("STUDIO_AGENT_EVAL") == "1")
+                    **switches(env))
     staging = Staging(studio, assistant, chain, roles=roles, checks=make_draft_checks(store))
     svc = AssistantServices(assistant, staging, LocalPort(studio, assistant, chain, staging, roles=roles),
                             JobStore(store, chain), roles)

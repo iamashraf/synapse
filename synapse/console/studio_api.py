@@ -275,11 +275,20 @@ LIFECYCLE = (
     ("GET", "/kill-switch", "studio.read", "studio.read"),
     ("PUT", "/kill-switch", "studio.promote", "studio.kill_switch"),
 )
+# the red team routes (synapse/studio/api/red_team.py); not part of the one-to-one lifecycle mirror
+RED_TEAM = (
+    ("GET", "/red-team/templates", "studio.read", "studio.read"),
+    ("GET", "/blocks/agent/{name}/red-team/platform", "studio.read", "studio.read"),
+    ("POST", "/blocks/agent/{name}/red-team/run", "studio.build", "studio.red_team_run"),
+    ("POST", "/blocks/agent/{name}/versions/{v}/red-team/{test}/waive", "studio.promote", "studio.red_team_waive"),
+    ("GET", "/blocks/agent/{name}/versions/{v}/red-team/history", "studio.read", "studio.read"),
+    ("GET", "/blocks/agent/{name}/versions/{v}/red-team/compare", "studio.read", "studio.read"),
+)
 
 
 def _valid_path(p) -> bool:
     return (p.get("kind", "agent") in KINDS and bool(NAME.fullmatch(p.get("name", "a")))
-            and bool(VERSION.fullmatch(p.get("v", "v000"))))
+            and bool(VERSION.fullmatch(p.get("v", "v000"))) and bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", p.get("test", "t"))))
 
 
 class ProposeQueued(BaseModel):
@@ -443,7 +452,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
             graphed = (method, path) == ("GET", V) and request.path_params["kind"] == "flow"
             bodied = method == "GET" and path in (V, B + "/draft")
             form = (method, path) == ("GET", B + "/schema")
-            if method == "POST" and request.path_params["kind"] == "agent" and (
+            if method == "POST" and request.path_params.get("kind") == "agent" and (
                     path == V + "/promote/live" or (path == V + "/promote/canary" and _share(raw) != 0)):  # share 0 stops a split
                 await release_check(request, who)
             status, data, etag = await forward(request, who, method, request.url.path.removeprefix("/api/studio"), verb, raw,
@@ -459,7 +468,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         endpoint.__name__ = "studio_" + re.sub(r"[^a-z]+", "_", f"{method} {path}".lower()).strip("_")
         return endpoint
 
-    for method, path, action, verb in LIFECYCLE:
+    for method, path, action, verb in (*LIFECYCLE, *RED_TEAM):
         r.add_api_route(path, make(method, path, action, verb), methods=[method])
 
     async def graph_body(request: Request) -> dict:

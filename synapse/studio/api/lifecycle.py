@@ -249,7 +249,10 @@ def lc_gate_get(call):
     g = call.studio.store.get_gate(v.kind, v.name, v.version)
     if g is None:
         raise _none()
-    return _reply(_gate_view(g))
+    out = _gate_view(g)
+    if v.kind == "agent" and g.report.get("red_team_run"):  # which model changed since the last red team run
+        out["red_team_stale"] = call.studio.red_team_stale(v.name, v.version)
+    return _reply(out)
 
 
 def lc_diff(call):

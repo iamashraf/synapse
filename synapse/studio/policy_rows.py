@@ -27,6 +27,8 @@ STUDIO_RULES: tuple[Rule, ...] = (
     _staff("P52", {"studio.submit"}, {A, D}, "draft_owner_or_admin"),
     Rule("P53", F({"studio.gate_report"}), listeners=INTERNAL, identities=F({"studio-runner"})),
     _staff("P54", {"studio.approve"}, {A}, "stepup_fresh"),
+    _staff("P55", {"studio.red_team_waive"}, {A}, "stepup_fresh"),  # accept a judged red team breach: the reason is audited
+    _staff("P55R", {"studio.red_team_run"}, {A, D}),  # run the live version's red team tests again (spends model tokens)
     _staff("P54R", {"studio.reject"}, {A, D, S}, "stepup_fresh", "reason_code_valid"),  # the designer or a supervisor discards a candidate
     _staff("P56", {"studio.activate"}, {A, D}, "stepup_fresh"),
     _staff("P57", {"studio.retire"}, {A}, "stepup_fresh", "reason_code_valid"),
@@ -42,7 +44,8 @@ STUDIO_RULES: tuple[Rule, ...] = (
     _staff("P62", {"studio.audit_read"}, {A, U}),
 )
 _CHANGING = {"studio.draft", "studio.submit", "studio.gate_report", "studio.approve", "studio.reject",
-             "studio.activate", "studio.rollback", "studio.retire", "studio.disable", "studio.kill_switch", "studio.bind", "studio.job_work", "studio.propose"}
+             "studio.activate", "studio.rollback", "studio.retire", "studio.disable", "studio.kill_switch", "studio.bind", "studio.job_work", "studio.propose",
+             "studio.red_team_waive", "studio.red_team_run"}
 STUDIO_ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _CHANGING) for a in sorted({a for r in STUDIO_RULES for a in r.actions})}
 

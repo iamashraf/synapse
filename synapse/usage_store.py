@@ -352,7 +352,7 @@ def ledger() -> Ledger:
     with _GUARD:
         if _LEDGER is None:
             from synapse.providers.config import load_config
-            enforce = os.environ.get("SPEND_ENFORCE") or "shadow"
+            enforce = os.environ.get("SPEND_ENFORCE") or "on"
             if enforce not in ("on", "shadow", "off"):
                 log.error("SPEND_ENFORCE is not on, shadow or off: using on")
                 enforce = "on"

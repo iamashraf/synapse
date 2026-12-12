@@ -858,10 +858,10 @@ def test_langfuse_redis_has_a_maxmemory_below_its_cgroup_limit():
 LEDGER_USERS = ("agent", "observer", A)
 
 
-def test_every_paid_model_service_shares_the_usage_ledger_volume_and_enforce_defaults_to_shadow():
+def test_every_paid_model_service_shares_the_usage_ledger_volume_and_enforce_defaults_to_on():
     for name in LEDGER_USERS:
         assert env(name)["USAGE_DB"] == "/var/lib/usage/usage.db", name
-        assert env(name)["SPEND_ENFORCE"] == "${SPEND_ENFORCE:-shadow}", name
+        assert env(name)["SPEND_ENFORCE"] == "${SPEND_ENFORCE:-on}", name
         assert "usage:/var/lib/usage" in svc(name)["volumes"], name
     assert sorted([s for s in services() if any(str(v).startswith("usage:") for v in svc(s).get("volumes", []))]) == sorted(LEDGER_USERS)
     assert yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]["usage"] in (None, {})  # a named volume, never a bind

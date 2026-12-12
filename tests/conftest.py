@@ -27,9 +27,9 @@ def letter_only_random_ids(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_usage_ledger(monkeypatch):
-    """A test never reaches a real usage ledger (USAGE_DB) or a budget mode set in the shell; one that wants a ledger sets its own."""
+    """A test never reaches a real usage ledger (USAGE_DB) or a budget mode set in the shell (budgets are off here); one that wants a ledger sets its own."""
     monkeypatch.delenv("USAGE_DB", raising=False)
-    monkeypatch.delenv("SPEND_ENFORCE", raising=False)
+    monkeypatch.setenv("SPEND_ENFORCE", "off")  # a test that wants a cap sets its own mode (the shipped default is on)
     try:
         from synapse import usage_store
     except ImportError:  # a pytest run inside a test's own folder (test_network_guard) has no synapse

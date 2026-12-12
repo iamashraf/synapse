@@ -228,6 +228,6 @@ def test_the_real_compose_shows_its_ledger_volume_and_enforce_mode(capsys):
     problems_, line = ledger_status()
     assert problems_ == []
     assert line == ("usage ledger: volume usage file /var/lib/usage/usage.db; SPEND_ENFORCE "
-                    "agent=${SPEND_ENFORCE:-shadow}, observer=${SPEND_ENFORCE:-shadow}, studio-assistant=${SPEND_ENFORCE:-shadow}")
+                    "agent=${SPEND_ENFORCE:-on}, observer=${SPEND_ENFORCE:-on}, studio-assistant=${SPEND_ENFORCE:-on}")
     assert main(["check", "--stack"]) == 0
     assert "usage ledger: volume usage" in capsys.readouterr().out

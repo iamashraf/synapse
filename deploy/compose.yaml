@@ -111,11 +111,11 @@ x-worker-env: &worker-env
   HF_HUB_OFFLINE: "1"
 
 # The usage ledger (synapse/usage_store.py): one SQLite file on the named volume `usage`, shared by every service that calls a
-# paid model. It must stay a named volume: a host bind mount gives unreliable file locks. SPEND_ENFORCE: shadow logs what a
-# budget would refuse and sends; on refuses (fail closed); off checks nothing. `python -m synapse.providers check --stack` shows both.
+# paid model. It must stay a named volume: a host bind mount gives unreliable file locks. SPEND_ENFORCE: on (the default) refuses
+# (fail closed); shadow logs what a budget would refuse and sends; off checks nothing. `python -m synapse.providers check --stack` shows both.
 x-usage-ledger: &usage-ledger
   USAGE_DB: /var/lib/usage/usage.db
-  SPEND_ENFORCE: ${SPEND_ENFORCE:-shadow}
+  SPEND_ENFORCE: ${SPEND_ENFORCE:-on}
 
 services:
   livekit:

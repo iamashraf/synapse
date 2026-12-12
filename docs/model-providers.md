@@ -101,7 +101,7 @@ Every model request emits one usage event. With `USAGE_DB` set to a SQLite file,
 - A sandbox request on a capped budget reserves its worst-case cost first. It is refused with `BudgetExceeded` when that would pass the cap, or when the ledger cannot be read. The caller never sends it.
 - A request that times out counts at the estimate. A request that fails before it was sent releases its hold.
 - A live request (the observers) never waits on the file. It reads a status refreshed every 10 seconds. A voice turn is not in any budget and is never refused for money.
-- `SPEND_ENFORCE` is `shadow` (default: log what would be refused, send), `on` (refuse) or `off` (no budget check, events still kept).
+- `SPEND_ENFORCE` is `on` (default: refuse, fail closed), `shadow` (log what would be refused, send) or `off` (no budget check, events still kept).
 - Raising `cap_usd` in the file is the audited top-up: the next start writes a `budget_changes` row with the old and new cap.
 
 ## Data leaving the machine

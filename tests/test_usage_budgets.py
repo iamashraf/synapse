@@ -186,3 +186,18 @@ def test_a_live_observer_is_refused_once_the_day_is_spent_and_a_voice_turn_never
     with pytest.raises(BudgetExceeded):
         asyncio.run(make_async_sdk("observer", agent="sentiment").messages.create(max_tokens=100, messages=[]))
     asyncio.run(make_async_sdk("summariser").messages.create(max_tokens=100, messages=[]))  # no budget covers it
+
+
+def test_the_shipped_default_is_on_and_a_first_run_ledger_seeds_its_budgets_and_refuses_nothing_at_start(sent, tmp_path, monkeypatch):
+    monkeypatch.delenv("SPEND_ENFORCE", raising=False)
+    monkeypatch.setenv("USAGE_DB", str(tmp_path / "first.db"))
+    led = usage_store.ledger()
+    assert led.enforce == "on"
+    sdk = make_sdk("builder")
+    sdk.messages.create(max_tokens=50, messages=[{"role": "user", "content": "hi"}])
+    assert len(sent) == 1 and set(load_config().budgets) <= set(led.store().status(list(load_config().budgets)))
+
+
+def test_a_value_other_than_on_shadow_off_fails_closed(monkeypatch):
+    monkeypatch.setenv("SPEND_ENFORCE", "nonsense")
+    assert usage_store.ledger().enforce == "on"

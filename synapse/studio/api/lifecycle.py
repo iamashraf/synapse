@@ -18,6 +18,7 @@ from synapse.studio.audit import StudioUnavailable
 from synapse.studio.blocks.common import NAME, VERSION, Strict, version_sha
 from synapse.studio.blocks.tool import builtin_tooldefs
 from synapse.studio.ops import Actor, Refused, _ref
+from synapse.studio.policy_rows import A, D
 from synapse.studio.store import KINDS, MAX_PAGE, RevConflict, StoreError
 
 
@@ -286,9 +287,12 @@ def lc_history(call):
         "reason": t.reason, "at": t.at}))
 
 
+_MAY_ACTIVATE = frozenset({A, D})  # the roles of rule P56 (studio.activate)
+
+
 def lc_impact(call):
-    """Active flows whose locks name this agent. An admin's read of one version records that they saw it: promoting
-    that version to live needs it."""
+    """Active flows whose locks name this agent. A read of one version by someone who may activate records that they saw
+    it: promoting that version to live needs it."""
     call.authorize()
     _, name, ok = _target(call)
     store = call.studio.store
@@ -298,7 +302,7 @@ def lc_impact(call):
         raise _none()
     flows = [{"name": f.name, "version": f.version, "state": f.state} for f in store.all_active()
              if f.kind == "flow" and f"agent:{name}" in (f.locks or {})]
-    if want is not None and call.subject.role == "admin":  # a fact promotion reads: audited like a change
+    if want is not None and call.subject.role in _MAY_ACTIVATE:  # a fact promotion reads: audited like a change
         sha = next(v.sha256 for v in vs if v.version == want)
 
         def seen():

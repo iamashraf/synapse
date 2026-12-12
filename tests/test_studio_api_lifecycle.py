@@ -426,6 +426,13 @@ def test_impact_lists_the_flows_that_lock_an_agent_and_records_the_admin_read(en
     shaped(env.call("GET", f"{B}/agent/a_one/impact?version=v009"), 404)
 
 
+def test_a_designer_who_may_activate_has_their_impact_read_recorded(env):
+    """A flow designer may take an agent live, so their read counts; an auditor, who may not, leaves no record."""
+    env.store.add_version("agent", "a_one", {"x": 1}, parent=None, locks=None, compiled_sha256=None, actor="ann", editors=("ann",))
+    env.call("GET", f"{B}/agent/a_one/impact?version=v001", user="dee", role="studio_designer")
+    assert env.store.impact_seen("agent", "a_one", "v001") == {"dee"}
+
+
 def test_kill_switch_reads_and_turns(env):
     assert env.call("GET", R.BASE + "/kill-switch", role="auditor").json() == {"on": False, "reason_code": None}
     assert env.call("PUT", R.BASE + "/kill-switch", json={"on": True, "reason_code": "incident"}).status_code == 200

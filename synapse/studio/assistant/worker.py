@@ -16,7 +16,7 @@ from synapse.providers.capabilities import ASSISTANT_MODELS
 from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.studio.assistant import tools
 from synapse.studio.assistant.limits import AssistantLimits
-from synapse.studio.assistant.intake import intake, parse_message
+from synapse.studio.assistant.intake import stored
 from synapse.studio.assistant.quoting import render_tool_result, render_user_turn, system_preamble
 from synapse.studio.assistant.store import AssistantStore, Session
 from synapse.studio.assistant.tools import ToolContext, ToolResult, current_role
@@ -114,8 +114,7 @@ class LocalPort:
         out: list[dict] = []
         for m in self.assistant.messages(sid, limit=HISTORY_MESSAGES, newest=True).items:
             if m["role"] == "admin":
-                msg = parse_message(m["payload"])
-                role, blocks = "user", render_user_turn(msg, intake(msg))
+                role, blocks = "user", render_user_turn(None, stored(m["payload"]))
             elif m["role"] == "assistant":
                 role, blocks = "assistant", [{"type": "text", "text": m["payload"]["say"]}]
             else:

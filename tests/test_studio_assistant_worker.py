@@ -554,3 +554,13 @@ def test_history_tells_the_model_what_a_saved_proposal_replaced(env):
     last = env.port.history(env.session.id)[-1]["content"]
     text = " ".join(b.get("text", "") for b in last)
     assert "the first words" in text and "description" in text and "the edited words" not in text
+
+
+def test_history_renders_a_stored_message_that_masking_made_longer_than_the_intake_limit(env):
+    """Masking can grow a 2000 character paste past MAX_TEXT; the stored row must not crash every later turn."""
+    stored = ("x@y.zz and 1234567 " * 400)[:2000]
+    from synapse.studio.assistant.intake import intake, parse_message
+    masked = intake(parse_message({"text": stored})).payload()
+    assert len(masked["text"]) > 2000
+    env.assistant.add_message(env.session.id, "admin", masked)
+    assert "withheld" in json.dumps(env.port.history(env.session.id)[-1])

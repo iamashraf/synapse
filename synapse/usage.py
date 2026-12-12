@@ -167,10 +167,15 @@ def add_sink(sink: Callable[[UsageEvent], None]) -> None:
     _SINKS.append(sink)
 
 
+def _store_sink(e: UsageEvent) -> None:
+    from synapse.usage_store import record  # lazy: the store imports this module
+    record(e)
+
+
 def emit(e: UsageEvent) -> None:
-    """To the log and every sink. Never raises: a failing sink must not fail a model request."""
+    """To the log, the durable ledger (USAGE_DB) and every sink. Never raises: a failing sink must not fail a model request."""
     log.info("usage_event %s", json.dumps(event_json(e)))
-    for sink in _SINKS:
+    for sink in (*_SINKS, _store_sink):
         try:
             sink(e)
         except Exception as err:  # the type only

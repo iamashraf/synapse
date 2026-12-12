@@ -102,19 +102,19 @@ def test_no_staff_or_a_peer_that_is_not_the_gateway_is_refused(env):
 
 def test_a_role_the_policy_does_not_allow_is_403(env):
     sid = env.session()
-    assert events(env, sid, f"ann;agent;{NOW}").status_code in (403, 404)
+    assert events(env, sid, f"adm-0102;agent;{NOW}").status_code in (403, 404)
 
 
 def test_the_per_user_cap_is_429_and_a_closed_stream_frees_its_slot(env):
     sid = env.session()
-    held = [feeds.SLOTS.take("alice"), feeds.SLOTS.take("alice")]
+    held = [feeds.SLOTS.take("adm-0101"), feeds.SLOTS.take("adm-0101")]
     assert events(env, sid).status_code == 429
     assert events(env, sid, BOB).status_code == 404  # the cap is per user
     held.pop()()
     assert events(env, sid).status_code == 200
-    assert feeds.SLOTS.count("alice") == 1  # the finished stream released its own
+    assert feeds.SLOTS.count("adm-0101") == 1  # the finished stream released its own
     held.pop()()
-    assert feeds.SLOTS.count("alice") == 0
+    assert feeds.SLOTS.count("adm-0101") == 0
 
 
 def test_the_per_process_cap_is_429(env):
@@ -127,17 +127,17 @@ def test_the_per_process_cap_is_429(env):
 
 
 def test_a_release_is_idempotent(env):
-    release = feeds.SLOTS.take("alice")
+    release = feeds.SLOTS.take("adm-0101")
     release()
     release()
-    assert feeds.SLOTS.count("alice") == 0 and feeds.SLOTS.total == 0
+    assert feeds.SLOTS.count("adm-0101") == 0 and feeds.SLOTS.total == 0
 
 
 def gen_of(env, sid, cursor=None):
     """The chat generator itself, so a test can change the store between two events."""
     svc = env.svc
-    release = feeds.SLOTS.take("alice")
-    return feeds.chat_events(svc, sid, "alice", cursor, release)
+    release = feeds.SLOTS.take("adm-0101")
+    return feeds.chat_events(svc, sid, "adm-0101", cursor, release)
 
 
 def run(coro):
@@ -191,7 +191,7 @@ def test_an_admin_who_is_no_longer_staff_gets_revoked_and_the_feed_ends(env, mon
     async def go():
         g = gen_of(env, sid)
         out = [await anext(g)]
-        env.assistant_roles.pop("alice")
+        env.assistant_roles.pop("adm-0101")
         async for x in g:
             out.append(x)
         return out
@@ -296,7 +296,7 @@ def test_no_staff_is_401_on_the_gate_feed(lc):
 
 
 def test_the_gate_cap_is_429(lc):
-    held = [feeds.SLOTS.take("ann"), feeds.SLOTS.take("ann")]
+    held = [feeds.SLOTS.take("adm-0102"), feeds.SLOTS.take("adm-0102")]
     assert gate_events(lc).status_code == 429
     for h in held:
         h()
@@ -306,7 +306,7 @@ def test_gate_events_are_started_progress_settled_in_order_and_hold_no_report(lc
     monkeypatch.setattr(feeds, "MAX_S", 5.0)
 
     async def go():
-        release = feeds.SLOTS.take("ann")
+        release = feeds.SLOTS.take("adm-0102")
         g = feeds.gate_events(lc.store, "guardrail", "g_one", "v001", release)
         task = asyncio.ensure_future(anext(g))
         await asyncio.sleep(0.03)

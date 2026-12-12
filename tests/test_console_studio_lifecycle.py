@@ -209,7 +209,7 @@ def test_the_path_maps_one_to_one_and_only_the_known_headers_go_through(env, ali
     got = env.fake.seen[-1]
     assert got.url.path == "/internal/studio/v1/blocks/guardrail/g_one/versions/v001/promote/live"
     assert got.headers["if-match"] == f'"{SHA}"' and got.headers["idempotency-key"] == key
-    assert got.headers["x-synapse-staff"] == "alice;admin;"
+    assert got.headers["x-synapse-staff"] == "adm-0001;admin;"
     for k in ("authorization", "x-peer", "x-forwarded-for", "cookie", "x-csrf-token", "origin"):
         assert k not in got.headers, k
 
@@ -270,9 +270,9 @@ def test_the_draft_says_when_masking_changed_the_body_and_the_schema_is_not_rewr
 def summary():
     return {"kind": "guardrail", "name": "g_one", "draft_rev": 2, "latest": {"version": "v002", "state": "gated"},
             "test": {"version": "v001", "sha256": SHA}, "live": {"version": "v001", "sha256": SHA, "disabled": False, "regate": False},
-            "gate": "passed", "draft": {"rev": 2, "updated_by": "alice", "updated_at": ISO, "editors": ["alice"], "last_validation": None},
+            "gate": "passed", "draft": {"rev": 2, "updated_by": "adm-0001", "updated_at": ISO, "editors": ["alice"], "last_validation": None},
             "versions": {"items": [{"kind": "guardrail", "name": "g_one", "version": "v001", "parent": None, "sha256": SHA,
-                                    "state": "active", "created_by": "alice", "created_at": ISO, "locks": None}], "next": "Z3VhcmQ"}}
+                                    "state": "active", "created_by": "adm-0001", "created_at": ISO, "locks": None}], "next": "Z3VhcmQ"}}
 
 
 def test_shas_versions_names_and_times_survive_masking(env, alice):
@@ -470,7 +470,7 @@ def test_a_supervisor_may_step_up_to_disable(env):
     path, body = f"{G}/versions/v001/disable", {"reason_code": "incident"}
     assert stepup(env, sam, challenge(env, sam, "POST", path, body, None)).status_code == 200
     env.send(sam, "POST", path, body)
-    assert env.staff_header() == f"sam;supervisor;{env.clock.t!r}"
+    assert env.staff_header() == f"sup-0001;supervisor;{env.clock.t!r}"
 
 
 def test_another_session_of_the_same_user_does_not_inherit_the_grant(env, alice):
@@ -572,7 +572,7 @@ def test_one_admin_takes_a_guardrail_from_draft_to_live_through_the_real_studio(
     assert summary_["live"] == {"version": v, "sha256": sha, "disabled": False, "regate": False}
     assert summary_["versions"]["items"][0]["created_at"] == store.get_version("guardrail", "g_one", v).created_at
     direct = TestClient(Peer(app), base_url="http://studio:8804", headers={"x-peer": "staff-gateway",
-                                                                          "x-synapse-staff": "alice;admin;"})
+                                                                          "x-synapse-staff": "adm-0001;admin;"})
     for tail in ("", "/draft", f"/versions/{v}", f"/versions/{v}/gate", "/history", "/versions", f"/diff?from={v}&to=draft"):
         mine, theirs = a.get(G + tail).json(), direct.get("/internal/studio/v1/blocks/guardrail/g_one" + tail).json()
         assert mine == theirs, tail
@@ -614,7 +614,7 @@ def test_alice_alone_takes_her_own_high_risk_change_live_through_the_real_studio
     assert stepped(env, a, "POST", live, headers=h2).status_code == 200
     assert store.active_version("guardrail", "g_one").version == v2 and store.approvals("guardrail", "g_one", v2) == []
     t = [x for x in store.transitions("guardrail", "g_one") if x.version == v2 and x.op == "activate"]
-    assert [x.actor for x in t] == ["alice"]
+    assert [x.actor for x in t] == ["adm-0001"]
     store.close()
 
 
@@ -633,7 +633,7 @@ def test_bob_rejects_alices_candidate_with_a_step_up_through_the_real_studio(tmp
     r = env.send(b, "POST", path, body, headers=h)
     assert r.status_code == 200 and r.json()["state"] == "rejected", r.text
     assert store.get_version("guardrail", "g_one", v).state == "rejected"
-    assert [(x.approver, x.decision) for x in store.approvals("guardrail", "g_one", v)] == [("bob", "reject")]
+    assert [(x.approver, x.decision) for x in store.approvals("guardrail", "g_one", v)] == [("adm-0002", "reject")]
     store.close()
 
 
@@ -643,7 +643,7 @@ def test_a_console_route_can_require_a_grant_itself(env, alice):
     from synapse.console.errors import ApiError
     db, uid = env.ctx.sessions.path, env.ctx.users.find("alice")
     sid = alice.cookies.get(env.ctx.cookie_name)
-    ch = grants.digest("alice", "POST", "/api/prompts/x/release", "", b"{}")
+    ch = grants.digest("adm-0001", "POST", "/api/prompts/x/release", "", b"{}")
     with pytest.raises(ApiError) as e:
         grants.require(db, uid, sid, ch, env.clock())
     assert (e.value.status, e.value.code, e.value.details) == (403, "step_up_required", {"challenge": ch})
@@ -657,17 +657,17 @@ def test_a_console_route_can_require_a_grant_itself(env, alice):
 def test_a_stacked_person_sends_every_persona_to_the_studio_and_the_audit_row_names_them(env):
     dana = env.login("dana")
     assert env.send(dana, "GET", f"{A}/blocks").status_code == 200
-    assert env.staff_header() == "dana;studio_designer,supervisor;"
+    assert env.staff_header() == "fd-0002;studio_designer,supervisor;"
     assert dana.post("/api/studio/chat/sessions", headers=dana.h).status_code < 500
-    assert env.staff_header() == "dana;studio_designer,supervisor;"
+    assert env.staff_header() == "fd-0002;studio_designer,supervisor;"
     roles = {x["role"] for x in env.audit.rows if x["action"].startswith("studio") and "role" in x}
     assert roles == {"flow_designer,supervisor"}
 
 
 @pytest.mark.parametrize("value,want", [
-    ("dana;studio_designer,supervisor;", ("studio_designer", {"studio_designer", "supervisor"})),
-    ("alice;admin;", ("admin", {"admin"})),
-    ("dana;studio_designer,,supervisor;", None), ("dana;,admin;", None), ("dana;admin,;", None), ("dana;Admin;", None),
+    ("fd-0002;studio_designer,supervisor;", ("studio_designer", {"studio_designer", "supervisor"})),
+    ("adm-0001;admin;", ("admin", {"admin"})),
+    ("adm-0002;studio_designer,,supervisor;", None), ("adm-0002;,admin;", None), ("adm-0002;admin,;", None), ("adm-0002;Admin;", None),
 ])
 def test_the_studio_reads_a_role_list_and_the_first_is_the_primary(value, want):
     from starlette.requests import Request
@@ -678,10 +678,10 @@ def test_the_studio_reads_a_role_list_and_the_first_is_the_primary(value, want):
 
 def test_a_single_role_still_sends_one_role(env, alice):
     env.send(alice, "GET", f"{A}/blocks")
-    assert env.staff_header() == "alice;admin;"
+    assert env.staff_header() == "adm-0001;admin;"
     dee = env.login("dee")
     env.send(dee, "GET", f"{A}/blocks")
-    assert env.staff_header() == "dee;studio_designer;"
+    assert env.staff_header() == "fd-0001;studio_designer;"
 
 
 def _to_test(env, c):

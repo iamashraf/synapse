@@ -46,7 +46,7 @@ def test_a_request_is_claimed_once_and_ends_as_a_gated_candidate(tmp_path, monke
     assert v.state == "candidate" and v.parent == live.version and v.created_by == "improvement-loop"
     assert env.app.state.studio.store.active_version("agent", NAME).sha256 == live.sha256  # nothing released
     rows = [m for m in env.chain.rows if m.action == "studio.propose_request"]
-    assert {m.reason for m in rows} >= {"job queued", "job claimed", "job done"} and any(m.subject.user == "alice" for m in rows)
+    assert {m.reason for m in rows} >= {"job queued", "job claimed", "job done"} and any(m.subject.user == "adm-0101" for m in rows)
 
 
 def test_a_failed_rewrite_is_reported_and_a_new_request_is_taken(tmp_path, monkeypatch):
@@ -63,7 +63,7 @@ def test_only_a_designer_or_admin_asks_and_the_body_is_bounded(tmp_path, monkeyp
     env = env_with_seed(tmp_path, monkeypatch)
     for role in ("supervisor", "auditor", "operator"):
         r = env.http.post(env_path(PATH), json={"findings": FINDINGS},
-                          headers={"x-peer": "staff-gateway", "x-test-staff": f"sam;{role};{NOW}"})
+                          headers={"x-peer": "staff-gateway", "x-test-staff": f"adm-0107;{role};{NOW}"})
         assert r.status_code == 403, role
     assert env.machine("POST", PATH, json={"findings": FINDINGS}).status_code in (401, 403)  # never the worker itself
     for bad in ([], ["x" * 401], ["ok"] * 21):

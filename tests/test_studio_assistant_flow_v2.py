@@ -31,11 +31,11 @@ class Env:
         self.assistant = AssistantStore(self.store, clock=self.clock)
         self.studio = Studio(self.store, StudioAudit(self.chain), service.make_validators(self.store),
                              seeded_activeset, clock=lambda: NOW)
-        self.staging = Staging(self.studio, self.assistant, self.chain, roles={"alice": "admin"}.get,
+        self.staging = Staging(self.studio, self.assistant, self.chain, roles={"adm-0101": "admin"}.get,
                                checks=service.make_draft_checks(self.store))
 
     def ctx(self):
-        s = self.assistant.create_session("alice", "admin")
+        s = self.assistant.create_session("adm-0101", "admin")
         return tools.ToolContext(s, ALICE, self.studio, self.assistant, self.chain, stager=self.staging)
 
 
@@ -74,7 +74,7 @@ def test_a_proposal_is_compile_checked_as_the_canvas_is(env, monkeypatch):
 
 def test_an_edit_by_chat_keeps_state_set_when_and_the_call_step(env):
     """The model reads the flow, changes one field, and proposes what it read: nothing typed is dropped."""
-    saved = env.store.create_draft("flow", NAME, v2_body(), actor="alice")
+    saved = env.store.create_draft("flow", NAME, v2_body(), actor="adm-0101")
     ctx = env.ctx()
     read = call_tool(ctx, "flows.read", {"name": NAME})
     assert read.ok and read.data["issues"] == [] and read.data["draft_rev"] == saved.rev
@@ -94,7 +94,7 @@ def test_an_edit_by_chat_keeps_state_set_when_and_the_call_step(env):
 def test_flows_read_names_each_issue_with_its_path(env):
     bad = v2_body()
     bad["steps"]["front"]["set"]["handoff_lost_card"]["nope"] = 1
-    env.store.create_draft("flow", NAME, bad, actor="alice")
+    env.store.create_draft("flow", NAME, bad, actor="adm-0101")
     issues = call_tool(env.ctx(), "flows.read", {"name": NAME}).data["issues"]
     found = [i for i in issues if i["code"] == "state_key_undeclared"]
     assert found and found[0]["path"] == "steps.front.set.handoff_lost_card.nope" and found[0]["message"]
@@ -115,7 +115,7 @@ def test_flows_read_refuses_a_body_it_cannot_show_whole(env):
                        "goal": "help the caller with the one card question they ask about today " * 2,
                        "on": {"timeout": "bye", "max_turns": f"s{i + 1}", "handoff_human": "person"}} for i in range(37)}
     steps |= {"s37": {"type": "escalate", "queue": "general"}, "person": {"type": "escalate", "queue": "general"}, "bye": {"type": "end"}}
-    env.store.create_draft("flow", "big_line", {"schema": 1, "flow": "big_line", "start": "s0", "steps": steps}, actor="alice")
+    env.store.create_draft("flow", "big_line", {"schema": 1, "flow": "big_line", "start": "s0", "steps": steps}, actor="adm-0101")
     assert call_tool(env.ctx(), "flows.read", {"name": "big_line"}).code == "limit"
 
 
@@ -145,7 +145,7 @@ def test_submit_and_flows_read_use_the_same_resolver(env):
     ghost = data()
     with_call(target="ghost_line", carry=())(ghost)
     assert "call_unknown_flow" in codes(env.studio.validators["flow"](ghost, seeded_activeset()))
-    env.store.create_draft("flow", NAME, ghost, actor="alice")
+    env.store.create_draft("flow", NAME, ghost, actor="adm-0101")
     assert [i["code"] for i in call_tool(env.ctx(), "flows.read", {"name": NAME}).data["issues"]] == ["call_unknown_flow"]
 
 

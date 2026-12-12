@@ -40,8 +40,8 @@ def w(tmp_path, monkeypatch):
 def by_chat(w, kind: str, name: str, body: dict) -> dict:
     """The model proposes a new block; the admin accepts every change. Returns the saved draft body."""
     assistant = AssistantStore(w.env.store)
-    stager = Staging(w.env.s, assistant, w.env.chain, roles={"alice": "admin"}.get, checks=make_draft_checks(w.env.store))
-    ctx = tools.ToolContext(assistant.create_session("alice", "admin"), ALICE, w.env.s, assistant, w.env.chain, stager=stager)
+    stager = Staging(w.env.s, assistant, w.env.chain, roles={"adm-0101": "admin"}.get, checks=make_draft_checks(w.env.store))
+    ctx = tools.ToolContext(assistant.create_session("adm-0101", "admin"), ALICE, w.env.s, assistant, w.env.chain, stager=stager)
     out = call_tool(ctx, "draft.propose", {"kind": kind, "name": name, "base_rev": None, "body": body})
     assert out.ok and out.data["status"] == "staged", out.data
     d = stager.accept(ALICE, out.data["id"], [c["id"] for c in out.data["diff"]["changes"]], if_match_rev=0)

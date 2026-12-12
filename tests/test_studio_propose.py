@@ -64,7 +64,7 @@ def test_stale_base_unchanged_text_and_a_second_open_proposal_are_refused(seeded
     v = ask(seeded)
     with pytest.raises(Refused, match="state"):
         ask(seeded)
-    seeded.reject("agent", NAME, v.version, reason_code="wording", subject=Actor("alice", "admin", "browser", None))
+    seeded.reject("agent", NAME, v.version, reason_code="wording", subject=Actor("adm-0101", "admin", "browser", None))
     assert ask(seeded).state == "candidate"
 
 

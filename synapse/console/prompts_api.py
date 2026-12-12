@@ -288,7 +288,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
     def spend(request: Request, who: Subject, sha: str, raw: bytes, verb: str, res: str) -> float:
         """Spend the grant for this exact request, then the attempt row (fail closed: no row, no change)."""
         now = clock()
-        stepup.require(db, who.user.id, who.sid, stepup.digest(who.user.name, "POST", request.url.path, sha, raw), now)
+        stepup.require(db, who.user.id, who.sid, stepup.digest(who.user.staff_id, "POST", request.url.path, sha, raw), now)
         audit(request.app.state.ctx, who.user.staff_id, verb, res, "attempt", "ok", role=who.user.role)
         return now
 

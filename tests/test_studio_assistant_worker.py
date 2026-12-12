@@ -77,12 +77,12 @@ class Spy:
 
 
 class Env:
-    def __init__(self, tmp_path, user="alice"):
+    def __init__(self, tmp_path, user="adm-0101"):
         self.store, self.chain, self.clock = Store(tmp_path / "s.db"), Chain(), Clock()
         self.assistant = AssistantStore(self.store)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS},
                              seeded_activeset, clock=lambda: 10_000.0)
-        self.roles = {"alice": "admin"}
+        self.roles = {"adm-0101": "admin"}
         self.staging = Staging(self.studio, self.assistant, self.chain, roles=self.roles.get)
         self.spy = Spy()
         self.port = LocalPort(self.studio, self.assistant, self.chain, self.staging, roles=self.roles.get)
@@ -101,7 +101,7 @@ class Env:
         return [m["payload"] for m in self.assistant.messages(self.session.id).items if m["role"] == "assistant"]
 
     def status(self):
-        return self.assistant.get_session(self.session.id, user="alice").status
+        return self.assistant.get_session(self.session.id, user="adm-0101").status
 
 
 @pytest.fixture
@@ -121,7 +121,7 @@ def test_turn_runs_tools_then_say_and_stores_messages(env):
     sys_, msgs, names = m.inputs[1]
     assert "PROMPT" in sys_ and "untrusted" in sys_ and "draft_propose" in names and "catalogue_read" in names
     assert msgs[-1]["content"][0]["type"] == "tool_result" and "impls" in msgs[-1]["content"][0]["content"]
-    assert env.assistant.get_session(env.session.id, user="alice").tokens == 200
+    assert env.assistant.get_session(env.session.id, user="adm-0101").tokens == 200
 
 
 def test_tool_results_are_rendered_never_raw(env, monkeypatch):
@@ -134,7 +134,7 @@ def test_tool_results_are_rendered_never_raw(env, monkeypatch):
 
 @pytest.mark.parametrize("cap", ["turns", "session_tokens", "mid_turn_tokens", "daily"])
 def test_loop_stops_at_each_cap(env, cap):
-    other = env.assistant.create_session("alice", "admin")
+    other = env.assistant.create_session("adm-0101", "admin")
     if cap == "turns":
         env.assistant.add_usage(env.session.id, 0, turns=40)
     elif cap == "session_tokens":
@@ -329,10 +329,10 @@ def test_worker_claims_only_assistant_turn_jobs(env):
 
 def test_worker_identity_is_studio_assistant_not_runner():
     ctx = Context(now=0.0, wall=datetime.fromtimestamp(0, UTC))
-    s = Subject("studio-assistant", "internal", user="alice", role="admin")
+    s = Subject("studio-assistant", "internal", user="adm-0101", role="admin")
     for action in ("studio.gate_report", "studio.gate_run", "studio.activate", "studio.approve", "studio.draft"):
         if action in policy_rows.ACTIONS:
-            assert not policy_rows.decide(s, action, Resource("x", attrs={"session_user": "alice"}), ctx).allow, action
+            assert not policy_rows.decide(s, action, Resource("x", attrs={"session_user": "adm-0101"}), ctx).allow, action
     assert worker.IDENTITY == "studio-assistant"
 
 
@@ -364,7 +364,7 @@ def test_worker_has_no_callstate_or_bank_url_setting():
 
 
 def test_session_isolation_one_session_per_job(env):
-    other = env.assistant.create_session("bob", "admin")
+    other = env.assistant.create_session("adm-0103", "admin")
     env.assistant.add_message(other.id, "admin", {"text": "SECRET-OTHER-SESSION", "attachments": []})
     m = Model([say()])
     env.turn(m)
@@ -432,19 +432,19 @@ def test_tool_calls_run_as_the_assistant_identity_with_the_admins_rights(env):
     port = LocalPort(env.studio, env.assistant, env.chain, Stager(), roles=env.roles.get)
     r = port.call_tool(env.session.id, "draft.propose", {"kind": "template", "name": "t_one", "body": {"title": "x"}})
     assert r.ok and env.spy.ctx.subject.identity == "studio-assistant"
-    assert (env.spy.ctx.subject.user, env.spy.ctx.subject.role) == ("alice", "admin")
+    assert (env.spy.ctx.subject.user, env.spy.ctx.subject.role) == ("adm-0101", "admin")
 
 
 def test_demoted_admin_loses_write_tools_at_once(env):
-    env.store.create_draft("agent", "a", {"title": "x"}, actor="alice")
+    env.store.create_draft("agent", "a", {"title": "x"}, actor="adm-0101")
     sid = env.session.id
     calls = {"draft.propose": {"kind": "template", "name": "t_one", "body": {"title": "x"}},
              "gate.request": {"kind": "agent", "name": "a"}}
     assert all(env.port.call_tool(sid, t, a).ok for t, a in calls.items())
-    env.roles["alice"] = "auditor"
+    env.roles["adm-0101"] = "auditor"
     assert {t: env.port.call_tool(sid, t, a).code for t, a in calls.items()} == dict.fromkeys(calls, "forbidden")
     assert env.port.call_tool(sid, "catalogue.read", {}).ok
-    env.roles["alice"] = None
+    env.roles["adm-0101"] = None
     assert all(not env.port.call_tool(sid, t, a).ok for t, a in calls.items())
     for tool, args in (("say", {"text": "hi"}), ("catalogue.read", {})):
         assert env.port.call_tool(sid, tool, args).code == "forbidden"
@@ -479,7 +479,7 @@ def test_role_denial_writes_an_audit_row(env, lookup):
     env.port.roles = lookup
     assert env.port.call_tool(env.session.id, "draft.propose", {"kind": "template", "name": "t_one", "body": {}}).code == "forbidden"
     (e,) = [e for e in env.chain.events if e.action == "studio.assistant_tool"]
-    assert (e.decision, e.reason, e.subject.identity, e.subject.user) == ("deny", "refused", "studio-assistant", "alice")
+    assert (e.decision, e.reason, e.subject.identity, e.subject.user) == ("deny", "refused", "studio-assistant", "adm-0101")
     assert e.ref == f"block:assistant/{env.session.id[:8]}" and e.sha and "template" not in e.model_dump_json()
 
 
@@ -538,12 +538,12 @@ def test_session_cap_is_an_env_setting():
 def test_history_tells_the_model_what_a_saved_proposal_replaced(env):
     """An undo needs the old values (body and description): earlier tool rounds are not replayed, so code states them."""
     from synapse.studio.assistant.tools import ToolContext
-    ctx = ToolContext(env.session, Subject("studio-assistant", "internal", user="alice", role="admin"), env.studio, env.assistant,
+    ctx = ToolContext(env.session, Subject("studio-assistant", "internal", user="adm-0101", role="admin"), env.studio, env.assistant,
                       env.chain, stager=env.staging)
     first = {"title": "t", "description": "the first words"}
-    env.studio.store.create_draft("agent", "card_agent", first, actor="alice")
+    env.studio.store.create_draft("agent", "card_agent", first, actor="adm-0101")
     p = env.staging.propose(ctx, "agent", "card_agent", 1, {**first, "description": "the edited words"})
-    env.staging.accept(Subject("staff-gateway", "internal", user="alice", role="admin"), p.id, ["c0"], if_match_rev=1)
+    env.staging.accept(Subject("staff-gateway", "internal", user="adm-0101", role="admin"), p.id, ["c0"], if_match_rev=1)
     env.ask("undo that")
     last = env.port.history(env.session.id)[-1]["content"]
     text = " ".join(b.get("text", "") for b in last)

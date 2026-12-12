@@ -22,7 +22,7 @@ from synapse.studio.routes import Call, Reply, Route
 from synapse.studio.store import Store
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=timezone.utc).timestamp()
-ADMIN = f"ann;admin;{NOW}"
+ADMIN = f"adm-0102;admin;{NOW}"
 
 
 class Chain:
@@ -68,7 +68,7 @@ def _note(call: Call):
 
 @h("approve")
 def _approve(call: Call):
-    call.authorize({"risk": "R0", "author": "x", "pool": frozenset({"x", "ann"}), "mode": "auto", "kind": "block"})
+    call.authorize({"risk": "R0", "author": "x", "pool": frozenset({"x", "adm-0102"}), "mode": "auto", "kind": "block"})
     sha = require_if_match(call.request, kind="sha")
     return call.once(lambda: Reply({"sha": sha, "n": len(effects.append(1) or effects)}))
 
@@ -190,7 +190,7 @@ def test_error_shape_everywhere(env):
                          (503, "publish_pending")]:
         assert shaped(env.get("/status", params={"s": status, "c": code}), status)["code"] == code
     assert shaped(env.get("/read", headers={"x-test-staff": ""}), 401)["code"] == "no_staff"
-    assert shaped(env.get("/read", headers={"x-test-staff": "eve;auditor_x;"}), 403)["code"] == "forbidden"
+    assert shaped(env.get("/read", headers={"x-test-staff": "adm-0105;auditor_x;"}), 403)["code"] == "forbidden"
     assert shaped(env.get("/nothing"), 404)["code"] == "not_found"
     assert shaped(env.post("/n", content=b"{}"), 415)["code"] == "unsupported_media_type"
     assert shaped(env.post("/n", content=b"x" * 9000, headers={"content-type": "application/json"}), 413)["code"] == "too_large"
@@ -200,7 +200,7 @@ def test_error_shape_everywhere(env):
 
 
 def test_403_names_rule_and_reason(env):
-    e = shaped(env.get("/read", headers={"x-test-staff": "eve;knowledge_reviewer;"}), 403)
+    e = shaped(env.get("/read", headers={"x-test-staff": "adm-0105;knowledge_reviewer;"}), 403)
     assert (e["rule_id"], e["reason"]) == ("P29", "role not allowed")
 
 
@@ -296,7 +296,7 @@ def test_idempotency_key_reused_with_other_body_422(env):
 def test_idempotency_is_per_user(env):
     k = {"idempotency-key": "6f1c1b8e-0000-4000-8000-000000000003", "if-match": f'"{SHA}"'}
     env.post("/approve", headers=k, content=b"{}")
-    r = env.post("/approve", headers={**k, "x-test-staff": f"bob;admin;{NOW}"}, content=b"{}")
+    r = env.post("/approve", headers={**k, "x-test-staff": f"adm-0103;admin;{NOW}"}, content=b"{}")
     assert "idempotent-replay" not in r.headers and effects == [1, 1]
 
 

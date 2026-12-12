@@ -48,7 +48,7 @@ def test_a_proposal_claim_is_not_made_when_the_audit_chain_is_down(tmp_path):
     from synapse.studio.audit import StudioUnavailable
     from test_studio_ops import Env
     env = Env(tmp_path)
-    assert env.store.put_proposal_request("lost_card", ["f"], "alice", "2000-01-01T00:00:00+00:00")
+    assert env.store.put_proposal_request("lost_card", ["f"], "adm-0101", "2000-01-01T00:00:00+00:00")
     env.chain.down = True
     with pytest.raises(StudioUnavailable):
         env.s.claim_proposal(subject=WORKER)

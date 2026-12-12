@@ -181,9 +181,9 @@ class EscalationEngine:
                  queue_of: Callable[[str, str], str | None] = lambda call_id, agent: None,
                  hold_s: float = 0.0, any_queue: bool = False):
         """hold_s: with nobody signed in, hold the caller this long for a person (R22); 0 says "nobody" at once (R1).
-        any_queue: a call whose queue has no free skilled agent is offered to any ready agent at once."""
+        any_queue: a call whose queue has no free skilled agent is offered to any ready agent at once.
+        fence(): run under the lock before every move; it raises to refuse the move (a caller fenced out since its check)."""
         self.queue_of, self.hold_s, self.any_queue = queue_of, hold_s, any_queue
-        """fence(): run under the lock before every move; it raises to refuse the move (a caller fenced out since its check)."""
         self.store, self.events, self.hooks = store, events, hooks or NoHooks()
         self.audit, self.clock, self.lock, self.fence = audit, clock, lock or threading.RLock(), fence
 

@@ -4,6 +4,7 @@
  * thing, and it can be told to be slow, empty, broken or forbidden (see Scenario).
  */
 import type { Method } from '../endpoints';
+import { DISPOSITIONS } from '../schemas';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
 import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEndCall, fixtureHandBack, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTakeOver, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
@@ -271,7 +272,7 @@ const routes: readonly Route[] = [
     const reasons = refuseReasons(flow, version, 'bind');
     if (reasons.length > 0) return failure(409, 'bind_refused', 'This version cannot be bound.', { reasons });
     const bare = (n: string | null) => n?.replaceAll(' ', '') ?? null;
-    if (number != null && currentLines().some((l) => l.id !== line.id && bare(l.number) === number)) return failure(409, 'number_taken', 'That number is already on another line.');
+    if (number != null && currentLines().some((l) => l.id !== line.id && bare(l.number) === bare(number))) return failure(409, 'number_taken', 'That number is already on another line.');
     fixtureBind(line.id, flow, version, number);
     return { status: 200, body: { ...wireLine({ ...line, flow, version, ...(number === undefined ? {} : { number }), boundAt: new Date().toISOString() }), can: can(permissions, 'lines.read', 'lines.bind') } };
   }, 'lines.bind'),
@@ -363,7 +364,7 @@ const routes: readonly Route[] = [
   route('DELETE', '/api/calls/{id}/monitor', () => ({ status: 200, body: { ok: true } }), 'calls.monitor'),
   route('POST', '/api/agent/wrapup', ({ body }) => {
     const disposition = (body as { disposition?: unknown } | undefined)?.disposition;
-    return typeof disposition === 'string' && ['resolved', 'callback_needed', 'transferred', 'no_answer'].includes(disposition)
+    return typeof disposition === 'string' && (DISPOSITIONS as readonly string[]).includes(disposition)
       ? (fixtureWrapped(), { status: 200, body: { state: 'ready', disposition } })
       : failure(422, 'invalid_disposition', 'That disposition is not allowed.');
   }, 'desk.handle'),

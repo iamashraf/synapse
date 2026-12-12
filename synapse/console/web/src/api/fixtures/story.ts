@@ -1,5 +1,5 @@
 /** A made-up angry lost-card call on the wire: coach note, supervisor "none", score-only proposal, flag. Tests and the dev fixture call use it. */
-const at = (s: number) => `2026-12-09T10:0${String(Math.floor(s / 60))}:${String(s % 60).padStart(2, '0')}Z`;
+const at = (s: number) => new Date(Date.UTC(2026, 11, 9, 10, 0, s)).toISOString().replace('.000Z', 'Z');
 const line = (seq: number, s: number, who: 'caller' | 'agent', text: string) => ({ seq, at: at(s), who, text });
 
 export const angryDetail = {

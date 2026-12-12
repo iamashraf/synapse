@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { addFixtureLayer, apiQuery, bool, droppedOf, field, literal, nullable, num, object, rowsOf, str, type Endpoint } from '@/api';
+import { addFixtureLayer, apiQuery, bool, DISPOSITIONS, droppedOf, field, literal, nullable, num, object, rowsOf, str, type Endpoint } from '@/api';
 
 export const PAGE = 20; // the server's page size; it caps it too
-export const DISPOSITIONS = ['resolved', 'callback_needed', 'transferred', 'no_answer'] as const;
 const row = object({
   call: str, channel: literal('voice', 'chat'), line: nullable(str), at: nullable(str), seconds: nullable(num), state: literal('live', 'ended'),
   disposition: nullable(literal(...DISPOSITIONS)), taken_over: bool, not_connected: bool, summary: bool, transferred_to: nullable(str),

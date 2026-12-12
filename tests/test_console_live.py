@@ -23,8 +23,13 @@ def setup(tmp_path, readers=()):
     return env
 
 
-def frames(env, c, after=1.0, kill=None):
-    r = sse(env, c, LIVE, after=after, kill=kill)
+def frames(env, c, after=None, kill=None):
+    """Read the stream. Without `after` it ends once the stream is on its second pass (snapshot and audit row sent), not at a wall-clock time."""
+    if after is not None or kill is not None:
+        r = sse(env, c, LIVE, after=after or 0, kill=kill)
+    else:
+        with first_pass_done() as done:
+            r = sse(env, c, LIVE, after=0, kill=lambda: (done.wait(30), env.app.state.ctx.sessions.destroy_user(c.id)))
     return r, parse(r.text)
 
 

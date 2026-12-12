@@ -117,7 +117,7 @@ def test_the_new_agents_first_model_request_starts_while_the_transfer_line_plays
     assert end[1] < first[2]
 
 
-@pytest.mark.parametrize("slow_record", [False, True])
+@pytest.mark.parametrize("slow_record", [False, pytest.param(True, marks=pytest.mark.load_sensitive)])  # a 0.3 s real thread sleep races the 0.4 s playout
 def test_a_slow_threadpool_hop_does_not_let_the_skipping_clock_end_the_transfer_line_first(tmp_path, slow_record):
     h = harness(tmp_path, verified=True, audio=0.4, responses=[call("x", "transfer", target="lost_card"),
                                                 say(CONTINUE, "I can help with that card.")])

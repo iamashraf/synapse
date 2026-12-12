@@ -369,11 +369,18 @@ class Studio:
 
     def claim_proposal(self, *, subject: Actor) -> dict | None:
         lapsed = (self.store._clock() - PROPOSAL_LEASE).isoformat()
-        got = self.store.claim_proposal_request(lapsed)
-        if got is None:
+        if (waiting := self.store.waiting_proposal_request(lapsed)) is None:
             return None
-        self._run("studio.propose_request", _ref("agent", got[0], None), None, subject, lambda: None, "job claimed")
-        return {"name": got[0], "findings": got[1]}
+
+        def go() -> dict:  # the claim and its audit rows stand or fall together: a down chain leaves the request queued
+            if (got := self.store.claim_proposal_request(lapsed)) is None:
+                raise Refused("state")
+            return {"name": got[0], "findings": got[1]}
+
+        try:
+            return self._run("studio.propose_request", _ref("agent", waiting, None), None, subject, go, "job claimed")
+        except Refused:  # another worker took it first
+            return None
 
     def finish_proposal(self, name: str, ok: bool, *, subject: Actor) -> None:
         def go() -> None:

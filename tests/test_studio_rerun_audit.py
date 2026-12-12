@@ -42,3 +42,15 @@ def test_lease_exhaustion_is_audited(studio):
     assert studio.claim_eval(subject=WORKER) is None
     assert [e.kind for e in rows(studio, "red team rerun lease exhausted")] == ["outcome"]
     assert [e["state"] for e in studio._rerun_queue()] == ["failed"]
+
+
+def test_a_proposal_claim_is_not_made_when_the_audit_chain_is_down(tmp_path):
+    from synapse.studio.audit import StudioUnavailable
+    from test_studio_ops import Env
+    env = Env(tmp_path)
+    assert env.store.put_proposal_request("lost_card", ["f"], "alice", "2000-01-01T00:00:00+00:00")
+    env.chain.down = True
+    with pytest.raises(StudioUnavailable):
+        env.s.claim_proposal(subject=WORKER)
+    env.chain.down = False
+    assert env.s.claim_proposal(subject=WORKER)["name"] == "lost_card"  # still queued, not stuck running for the lease

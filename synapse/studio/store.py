@@ -533,6 +533,13 @@ class Store:
                              (name, json.dumps(findings), requested_by, self._now()))
             return True
 
+    def waiting_proposal_request(self, lapsed: str) -> str | None:
+        """The agent of the oldest request `claim_proposal_request` would claim, or None."""
+        with self._lock:
+            r = self._db.execute("SELECT name FROM proposal_requests WHERE status='queued' OR (status='running' AND at < ?) "
+                                 "ORDER BY at, rowid LIMIT 1", (lapsed,)).fetchone()
+        return r[0] if r else None
+
     def claim_proposal_request(self, lapsed: str) -> tuple[str, list[str]] | None:
         """The oldest queued request (or a running one older than `lapsed`), marked running; see `claim`."""
         _, got = self.claim("proposal_requests", "1=1", (), self._now(), lapsed, cols="name, findings")

@@ -17,7 +17,7 @@ FINDINGS = ["Measure latency_p95 missed: 4.2 against target 3 over 3 calls.", "R
 def client(reply=None):
     seen = []
 
-    def create(purpose, *, max_tokens, messages):
+    def create(purpose, *, max_tokens, system, messages):
         seen.append(messages[0]["content"])
         text = reply if reply is not None else json.dumps({"role": "You help with lost cards.", "style": "Be brief.",
                                                            "reason": "replies ran long"})

@@ -94,7 +94,7 @@ function Chat({ sid, name, dirty, onVoice, onPending, onDown, escapeScope }: Pro
           <h3>{m.proposals} {pending.length > 0 && <span className="builder-ws-count">{pending.length}</span>}</h3>
           {others > 0 && <span className="sm">{m.moreElsewhere(others)}</span>}
         </div>
-        {saveFailed !== null && <Banner tone="warning" title={chat.voice.saveFailed(saveFailed)} />}
+        {saveFailed !== null && <Banner tone="warning" title={saveFailed} />}
         {held.map((name) => <Banner key={name} tone="warning" title={chat.voice.held(name)} />)}
         {proposals.isError && !isDown(proposals.error) && <Banner tone="warning" title={chat.proposalsFailed} />}
         {dirty && pending.length > 0 && <p className="sm builder-ws-reason"><Icon name="lock" /> {m.dirtyReason}</p>}

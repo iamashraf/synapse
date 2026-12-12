@@ -283,6 +283,7 @@ def test_reads_that_verify_the_whole_worker_trail_are_rate_limited_per_session(t
     r = env.sup.get(f"/api/calls/{CALL}/explain")
     assert r.status_code == 429 and r.headers["Retry-After"] == "60"
     assert env.sup.get(f"/api/calls/{CALL}").status_code == 200  # the call's own detail reads no trail: not limited
+    assert env.sup.get(f"/api/calls/{'f' * 32}/explain").status_code == 404  # another call counts on its own, so it is not 429
 
 
 # ---- observers: coverage per line and the post-call review ----

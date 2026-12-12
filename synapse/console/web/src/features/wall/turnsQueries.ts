@@ -36,6 +36,6 @@ export const callTurnsEndpoint: Endpoint<'/api/calls/{id}/turns', never, CallTur
   key: 'callTurns', method: 'GET', path: '/api/calls/{id}/turns', parse: callTurns,
 };
 
-/** As the actions panel: a live call refetches every 30 s (the first load of a session writes one audit row), an ended call is read once. */
+/** As the actions panel: a live call refetches every 30 s (the first load of a session writes one audit row), an ended call is read once. A focus change does not refetch: each read verifies the whole audit chain. */
 export const useCallTurns = (id: string, live: boolean) =>
-  useQuery({ ...apiQuery(callTurnsEndpoint, { params: { id } }), refetchInterval: live ? 30000 : false });
+  useQuery({ ...apiQuery(callTurnsEndpoint, { params: { id } }), refetchInterval: live ? 30000 : false, refetchOnWindowFocus: false });

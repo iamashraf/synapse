@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { isApiError } from '@/api';
-import { Banner, Button, ErrorState, Link, Pill, SkeletonRows, UntrustedText } from '@/ui';
+import { Banner, Button, ErrorState, href, Link, Pill, SkeletonRows, UntrustedText } from '@/ui';
 import { messages } from '../messages';
 import { useDraft, useSubmitDraft } from '../queries';
 
@@ -11,7 +11,7 @@ export function DraftReview({ kind, name }: { readonly kind: string; readonly na
   const draft = useDraft(kind, name);
   const submit = useSubmitDraft(kind, name);
   const head = useId();
-  const workflow = <Link to={`/workflows/${kind}/${name}`}>{m.openWorkflow}</Link>;
+  const workflow = <Link to={href('/workflows/:kind/:name', { kind, name })}>{m.openWorkflow}</Link>;
 
   const failed = (e: unknown) => {
     const s = isApiError(e) ? e.status : undefined;

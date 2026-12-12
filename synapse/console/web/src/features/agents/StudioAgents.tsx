@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { request, saveDraft, studioForm, useBlocks, type StudioSummary } from '@/api';
-import { Can, StepUpProvider, useCan, useGuard } from '@/auth';
+import { isApiError, request, saveDraft, studioForm, useBlocks, type StudioSummary } from '@/api';
+import { Can, StepUpCancelled, StepUpProvider, useCan, useGuard } from '@/auth';
 import { Button, Dialog, DialogBody, DialogFooter, EmptyState, ErrorState, Field, Input, Link, Panel, Pill, SkeletonRows, Table, formatVersion, href, useRouter, type Column } from '@/ui';
 import { messages } from './messages';
 
@@ -76,7 +76,9 @@ function NewAgent({ taken, onCancel }: { readonly taken: readonly string[]; read
           {(c) => <Input {...c} value={name} maxLength={32} autoComplete="off" autoFocus onChange={(e) => { setName(e.target.value); setProblem(undefined); }} />}
         </Field>
         </form>
-        {create.isError && <p className="err" role="alert">{m.failed}</p>}
+        {create.isError && !(create.error instanceof StepUpCancelled) && (
+          <p className="err" role="alert">{isApiError(create.error) && (create.error.status === 409 || create.error.status === 412) ? m.nameTaken : m.failed}</p>
+        )}
       </DialogBody>
       <DialogFooter>
         <Button onClick={onCancel}>{m.cancel}</Button>

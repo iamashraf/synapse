@@ -1,4 +1,4 @@
-import { agentLabel, EmptyState, formatDateTime, Icon, PageHeader, Panel, Pill, SkeletonRows, Table, UntrustedText, useParams, useRouter, type Column } from '@/ui';
+import { agentLabel, EmptyState, formatDateTime, Icon, Link, PageHeader, Panel, Pill, SkeletonRows, Table, UntrustedText, useParams, type Column } from '@/ui';
 import { useCan } from '@/auth';
 import { checkKeys, messages as m } from './messages';
 import { CachePill, Outcome, ReviewPill, score } from './outcome';
@@ -56,10 +56,9 @@ function Detail({ a }: { readonly a: AnswerDetail }) {
 
 export default function AnswerDetailScreen() {
   const { aid } = useParams('/knowledge/answers/:aid');
-  const { navigate } = useRouter();
   const query = useAnswer(aid);
   const a = query.data;
-  const back = <a href="/knowledge/answers" onClick={(event) => { event.preventDefault(); navigate('/knowledge/answers'); }}>{m.detail.back}</a>;
+  const back = <Link to="/knowledge/answers" current={false}>{m.detail.back}</Link>;
   return (
     <div className="an">
       {a ? (

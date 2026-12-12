@@ -18,7 +18,6 @@ export const messages = {
   openCallLabel: (caller: string, line: string) => `Open call, ${caller}, ${line}`,
   resolved: 'Resolved',
   waited: 'waited',
-  hint: 'Arrow keys move between alerts. Enter opens the call.',
   newAlerts: (n: number) => `${String(n)} new ${n === 1 ? 'alert' : 'alerts'}`,
   show: 'Show',
   announce: (kind: string, where: string) => `New alert: ${kind}, ${where}`,

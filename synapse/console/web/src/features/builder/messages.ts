@@ -4,7 +4,6 @@ export const messages = {
   nothingActive: 'Nothing goes live from chat. A draft still goes through its approval steps before anyone can use it.',
   forbiddenWhat: 'the builder chat',
   flowsLink: 'Pick a flow to edit with its canvas and chat',
-  signedOut: 'Your session ended. Sign in again to use the builder chat.',
   down: 'The assistant is not running.',
   downNext: 'Your flows and drafts still work. Try again in a minute, or ask an administrator to start the studio assistant.',
   unconfigured: 'The assistant is not set up on this server.',

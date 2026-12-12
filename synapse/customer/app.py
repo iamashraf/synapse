@@ -92,9 +92,9 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
     """upstream: a client whose base URL is call-state. origin: this page's exact origin (what call-state allows and every POST must carry).
     peer_token: the secret shared with call-state; with it, POST /calls names the browser's address so call-state can cap per peer."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    rendered: dict = {}
     sessions, cookie = Sessions(clock), COOKIE_LOOPBACK if insecure_loopback_cookies else COOKIE
     app.state.sessions = sessions
-    feedback: list[dict] = []
 
     def err(status: int, code: str, headers: dict | None = None) -> JSONResponse:
         return JSONResponse({"error": code}, status_code=status, headers=headers)
@@ -223,16 +223,20 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         sid, s = session_of(request)
         if s.streams >= MAX_STREAMS:
             raise Fail(429, "rate")
+        s.streams += 1  # taken before the await: two requests cannot both pass the cap
         last = request.headers.get("last-event-id", "")
         headers = {"X-Keypad-Token": s.keypad, **({"Last-Event-ID": last} if last.isdigit() and len(last) <= 19 else {})}
         try:
-            r = await upstream.send(upstream.build_request("GET", f"/calls/{s.call_id}/chat/stream", headers=headers), stream=True)
-        except httpx.HTTPError:
-            raise Fail(503, "unavailable") from None
-        if r.status_code != 200:
-            await r.aclose()
-            raise _fail_from(r)
-        s.streams += 1
+            try:
+                r = await upstream.send(upstream.build_request("GET", f"/calls/{s.call_id}/chat/stream", headers=headers), stream=True)
+            except httpx.HTTPError:
+                raise Fail(503, "unavailable") from None
+            if r.status_code != 200:
+                await r.aclose()
+                raise _fail_from(r)
+        except BaseException:  # a refusal or a client that left: the slot goes back
+            s.streams -= 1
+            raise
         open_ = [True]
 
         async def release():
@@ -282,7 +286,6 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         except httpx.HTTPError:
             pass
         row = {"at": int(clock()), "line": s.line, "rating": rating, "comment": mask_display(comment)}
-        feedback.append(row)
         if feedback_file:
             with feedback_file.open("a") as f:
                 f.write(json.dumps(row) + "\n")
@@ -321,8 +324,10 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         if f is not None and f != index:
             return FileResponse(f, headers={"Cache-Control": "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"})
         if LIVEKIT_WS != _DEFAULT_WS:
-            page = index.read_text("utf-8").replace(_DEFAULT_WS, LIVEKIT_WS)
-            return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+            stamp = index.stat().st_mtime_ns
+            if rendered.get("stamp") != stamp:  # re-read only when the build changed the file
+                rendered.update(stamp=stamp, page=index.read_text("utf-8").replace(_DEFAULT_WS, LIVEKIT_WS))
+            return HTMLResponse(rendered["page"], headers={"Cache-Control": "no-store"})
         return FileResponse(index, headers={"Cache-Control": "no-store"})
 
     return app

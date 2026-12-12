@@ -106,3 +106,19 @@ def test_a_bad_variable_stops_with_one_message_and_records_nothing(tmp_path, bad
     r = subprocess.run([sys.executable, str(PKI), "renew"], env=env, capture_output=True, text=True, cwd=REPO)
     assert r.returncode == 1 and len(r.stderr.strip().splitlines()) == 1 and "SYNAPSE_PKI_LEAF_HOURS" in r.stderr
     assert not leafhours.leaf_hours_path(tmp_path).exists()
+
+
+def test_atomic_write_syncs_the_file_before_the_rename(tmp_path, monkeypatch):
+    from synapse.pki import store
+    seen = []
+    monkeypatch.setattr(store.os, "fsync", lambda fd: seen.append(fd))
+    store.atomic_write(tmp_path / "f", b"x")
+    assert len(seen) == 1 and (tmp_path / "f").read_bytes() == b"x"
+
+
+def test_leaf_lifetime_uses_the_one_hours_rule():
+    from synapse.pki.spec import leaf_lifetime
+    assert leaf_lifetime("48") == timedelta(hours=48)
+    for bad in ("8", "721", "abc"):
+        with pytest.raises(ValueError):
+            leaf_lifetime(bad)

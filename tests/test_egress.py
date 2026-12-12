@@ -571,6 +571,17 @@ def test_http_forward_refuses_a_body_framed_two_ways_and_a_bad_header():
     run(go())
 
 
+def test_http_forward_refuses_a_repeated_content_length():
+    async def go():
+        async with Http().up() as up:
+            async with running(http_policy(up.port)) as (_, fwd):
+                twice = await exchange(fwd, b"POST /v1/chat/completions HTTP/1.1\r\nContent-Length: 2\r\n"
+                                            b"Content-Length: 9\r\n\r\n")
+            assert status(twice) == 400 and up.got == []
+
+    run(go())
+
+
 def test_log_has_decision_and_counts_but_nothing_from_the_request(caplog):
     caplog.set_level(logging.INFO, logger="synapse.egress")
 

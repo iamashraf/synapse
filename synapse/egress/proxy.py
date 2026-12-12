@@ -271,15 +271,18 @@ def _http_head(head: bytes, routes: frozenset[tuple[str, str]], target: tuple[st
         raise _Refuse(400, "bad request line")
     if (method, path) not in routes:
         raise _Refuse(403, "route not allowed")  # the path is not logged: it is the client's text
-    kept, names = [], set()
+    kept, names, lengths = [], set(), 0
     for line in lines[1:]:
         if not (m := _FIELD.fullmatch(line)):
             raise _Refuse(400, "bad header")
         name = m.group(1).lower()
         names.add(name)
+        lengths += name == b"content-length"
         if name not in _DROPPED:
             kept.append(line)
     if b"transfer-encoding" in names and b"content-length" in names:
+        raise _Refuse(400, "ambiguous body length")
+    if lengths > 1:
         raise _Refuse(400, "ambiguous body length")
     host = f"{target[0]}:{target[1]}".encode()
     return b"\r\n".join([lines[0], b"Host: " + host, *kept, b"Connection: close"]) + b"\r\n\r\n", f"{method} {path}"

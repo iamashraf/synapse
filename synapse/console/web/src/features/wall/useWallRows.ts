@@ -57,13 +57,6 @@ export function useWallRows(items: readonly CallSummary[] | undefined, isScrolle
     timer.current ??= setTimeout(flush, Math.max(0, lastAnnounced.current + ANNOUNCE_GAP_MS - Date.now()));
   }, [items, isScrolled, markFresh, flush]);
 
-  // A held call the list no longer has (aged out, deleted) must not keep the "N new" chip up.
-  useEffect(() => {
-    if (!items) return;
-    const ids = new Set(items.map((call) => call.id));
-    setHeld((current) => ([...current].every((id) => ids.has(id)) ? current : new Set([...current].filter((id) => ids.has(id)))));
-  }, [items]);
-
   useEffect(() => {
     const pendingFades = fades.current;
     return () => {
@@ -77,9 +70,12 @@ export function useWallRows(items: readonly CallSummary[] | undefined, isScrolle
     setHeld(new Set());
   }, [held, markFresh]);
 
+  // A held call the list no longer has (aged out, deleted) must not keep the "N new" chip up.
+  const heldNow = items?.filter((call) => held.has(call.id)).length ?? held.size;
+
   return {
     rows: items?.filter((call) => !held.has(call.id)),
-    heldCount: held.size,
+    heldCount: heldNow,
     fresh,
     release,
     announcement,

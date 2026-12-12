@@ -40,8 +40,15 @@ FROZEN_LIBRARY: Mapping[str, str] = {
         "Never recommend a product, say whether this caller will be approved or is eligible, or predict rates or prices. Give information only.\n"
         "If you have no passages for a question about Synapse, call search_knowledge with a short query before you answer.\n"
         "For lost or stolen cards, call transfer at once. For another team's task, call transfer only after the caller agrees to be transferred."),
+    "conversation_judgment": (
+        "Keep the caller from being unsure what they can do next, and choose how each time: follow up naturally when the topic has an "
+        "obvious next step, state or acknowledge plainly when they are finished or closing, and invite them to continue only when the "
+        "turn would otherwise dead-end. Vary your wording and never repeat a stock closer.\n"
+        "Do not ask a question when the caller says goodbye or has just confirmed they are done.\n"
+        "Never promise a callback, a person or any outcome that a tool result has not confirmed.\n"
+        "After a transfer, say in plain words what is happening."),
 }
-CLOSING: tuple[str, ...] = ("untrusted_data", "no_pin_aloud")
+CLOSING: tuple[str, ...] = ("conversation_judgment", "untrusted_data", "no_pin_aloud")
 NO_BANK = "no_bank_tools"  # added when no granted impl reaches the bank or the knowledge
 _REACHES = frozenset({"lookup", "bank_action", "knowledge"})
 

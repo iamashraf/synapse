@@ -12,21 +12,21 @@ from synapse.guard.patterns import say_digits
 from synapse.tracing import emit_span
 
 GREETING = "Hello, how can I help you today?"
-HOP_LIMIT = "Sorry, I can't transfer you again on this call. What can I help you with?"
-TRANSFER_NOT_POSSIBLE = "Sorry, I can't transfer you right now. What can I help you with?"
+HOP_LIMIT = "Sorry, I can't transfer you again on this call. What do you need?"
+TRANSFER_NOT_POSSIBLE = "Sorry, I can't transfer you right now. What do you need?"
 TRANSFER_DID_NOT_HAPPEN = "Sorry, the transfer didn't happen. You're still with the same team. What do you need?"
 FREEZE_NOT_CONFIRMED = "Okay, I haven't frozen anything. What would you like to do?"
 FREEZE_FAILED = "Sorry, I couldn't freeze that card, so nothing has changed. Would you like me to try again?"
 FREEZE_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I freeze it?"
-CHANGE_DONE = "Done. I've made that change for you. Is there anything else?"
+CHANGE_DONE = "Done. I've made that change for you."
 CHANGE_NOT_CONFIRMED = "Okay, I haven't changed anything. What would you like to do?"
 CHANGE_FAILED = "Sorry, I couldn't make that change, so nothing has changed. Would you like me to try again?"
 CHANGE_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I go ahead?"
 CHANGE_UNKNOWN = "Sorry, I can't tell whether that change went through. I'm passing you to a colleague who can check."
 FREEZE_OTHER_DROPPED = "I haven't asked about your other card. Tell me if you still want it frozen."
 FREEZE_DONE_LATE = "The bank was slow to answer, but your card is frozen."
-FREEZE_ALREADY = "That card is already frozen. Is there anything else I can help with?"
-ORDER_ALREADY = "A replacement for that card has already been ordered. Is there anything else I can help with?"
+FREEZE_ALREADY = "That card is already frozen."
+ORDER_ALREADY = "A replacement for that card has already been ordered."
 ORDER_OTHER_DROPPED = "Tell me if you still want your other card replaced."
 FREEZE_UNKNOWN = ("I can't tell whether your card was frozen. Please don't assume either way. "
                   "Check your card in the banking app, or ask me again in a moment.")
@@ -56,11 +56,11 @@ from synapse.workers.escalation_lines import ESCALATION, FAULT_GAVE_UP, FAULT_HA
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
 RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do not repeat anything already done. "
                    "Ask the caller what they still need.")
-KNOWLEDGE_DOWN = "Sorry, I can't look that up right now. Please try again in a moment. Is there anything else I can help with?"
-TOOL_UNAVAILABLE = "Sorry, I can't get that information right now. Please try again in a moment. Is there anything else I can help with?"
+KNOWLEDGE_DOWN = "Sorry, I can't look that up right now. Please try again in a moment."
+TOOL_UNAVAILABLE = "Sorry, I can't get that information right now. Please try again in a moment."
 WAITING_NOTICE = ("Our team hasn't picked up yet, and I can't help while you wait. You can keep holding, or say carry on and I'll "
                   "help you myself. You can also start a chat or call back later.")
-BANK_DOWN = "Sorry, I can't reach our systems right now. Please try again in a moment. Is there anything else I can help with?"
+BANK_DOWN = "Sorry, I can't reach our systems right now. Please try again in a moment."
 ENTRY_ASK = "What would you like to know?"
 ACK_LINE = "You're welcome. Let me know if there's anything else."
 ADVICE_DISCLOSURE = "I can tell you about our products, but I can't give advice or say what's right for you."
@@ -68,8 +68,8 @@ PARTIAL_LINE = "I can't confirm the rest of that from our information."
 ANSWER_LOST = "Sorry, my answer was cut off before you heard it. Please ask me again if you still need it."
 HUMAN_OFFER = "Would you like me to pass your question to our team?"
 REGULATED_OFFER = "Our team can help with this directly. Would you like me to pass your question to them?"
-ESCALATION_NOTED = "I've passed your question to our team. No one is free to talk right now. What else can I help with?"
-ESCALATION_FAILED = "Sorry, I couldn't pass that to our team just now. What can I help you with?"
+ESCALATION_NOTED = "I've passed your question to our team. There's no one free to talk right now, so I'll keep helping you myself."
+ESCALATION_FAILED = "Sorry, I couldn't pass that to our team just now. What do you need?"
 CONTINUE = "Answer the caller's latest request now. Do not ask them to repeat it."
 # Notes to the model, built by code: never spoken, never carrying anything the caller said or typed.
 SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outcome lines) appear in this conversation as "
@@ -290,7 +290,8 @@ def cards_note(cards: list[dict]) -> str:
 
 def knowledge_refusal() -> str:
     """The line for a question the bank's information does not answer."""
-    return "Sorry, I don't have that in our information."
+    return ("Sorry, I don't have that in our information. I can help with cards, balances and recent transactions, "
+            "products and loans, or general questions about Synapse.")
 
 
 def filler(step: int) -> str | None:

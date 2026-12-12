@@ -8,9 +8,9 @@ from synapse.workers import escalation_lines as lines
 ESCALATION_EXPECTED = [
     ("queued", "I'll get a member of our team for you. It may take a minute or two."),
     ("reassure", "Thanks for waiting. You're still in the queue for the team."),
-    ("nobody", "No one on the team is free right now, so I'll keep helping you. What can I help you with?"),
-    ("outside_hours", "Our team isn't available right now, so I'll keep helping you. What can I help you with?"),
-    ("timeout", "Sorry, the team is still busy. I'll keep helping you. What can I help you with?"),
+    ("nobody", "Nobody on the team is free right now, so I'll keep helping you. What do you need?"),
+    ("outside_hours", "Our team isn't available right now, so I'll keep helping you. What do you need?"),
+    ("timeout", "Sorry, the team is still busy. I'll keep helping you. What do you need?"),
     ("accepted", "Thanks for waiting. I'm putting you through to {display_name} now."),
     ("back_to_ai", "Hi, it's the assistant again. Let me pick up from here."),
     ("transferred", "I'm passing you to another team. It may take a minute or two."),
@@ -47,16 +47,28 @@ def test_no_line_has_an_em_dash_or_a_placeholder_left_over():
         assert "—" not in out and not re.search(r"[{}]", out)
 
 
-def test_shared_prompt_ends_turns_with_a_next_step_and_forbids_promises():
+def test_shared_md_is_unchanged_and_the_judgment_rules_live_in_the_composer():
     from pathlib import Path
+    from synapse.studio.compose import CLOSING, FROZEN_LIBRARY
     shared = (Path(__file__).parent.parent / "prompts" / "shared.md").read_text()
-    assert "End every turn with one short question or offer" in shared
-    assert "Never promise a callback" in shared
+    assert "End every turn" not in shared and "judgment" not in shared
+    block = FROZEN_LIBRARY["conversation_judgment"]
+    assert "conversation_judgment" in CLOSING
+    assert "Never promise a callback" in block and "Do not ask a question when the caller says goodbye" in block
+    assert "plain words what is happening" in block and "never repeat a stock closer" in block
+    assert "every turn" not in block.lower() and "anything else" not in block.lower()
 
 
-def test_fixed_dead_end_lines_end_with_a_question():
+def test_dead_end_and_error_lines_carry_a_next_step_and_the_rest_are_statements():
     from synapse.workers import lines as w
-    spoken = [*(lines.ESCALATION[k] for k in lines.DEAD_ENDS), w.UNAVAILABLE, w.HOP_LIMIT, w.TRANSFER_NOT_POSSIBLE, w.FREEZE_FAILED,
-              w.CHANGE_DONE, w.CHANGE_FAILED, w.FREEZE_ALREADY, w.ORDER_ALREADY, w.KNOWLEDGE_DOWN, w.TOOL_UNAVAILABLE,
-              w.BANK_DOWN, w.ESCALATION_NOTED, w.ESCALATION_FAILED, w.GREETING]
-    assert all(t.endswith("?") for t in spoken), [t for t in spoken if not t.endswith("?")]
+    offers = [*(lines.ESCALATION[k] for k in lines.DEAD_ENDS), w.UNAVAILABLE, w.HOP_LIMIT, w.TRANSFER_NOT_POSSIBLE,
+              w.FREEZE_FAILED, w.CHANGE_FAILED, w.ESCALATION_FAILED]
+    assert all(t.endswith("?") for t in offers), [t for t in offers if not t.endswith("?")]
+    statements = [w.CHANGE_DONE, w.FREEZE_ALREADY, w.ORDER_ALREADY, w.ESCALATION_NOTED, w.KNOWLEDGE_DOWN, w.ACK_LINE,
+                  lines.ESCALATION["accepted"], lines.ESCALATION["reassure"]]
+    assert not any(t.endswith("?") for t in statements), [t for t in statements if t.endswith("?")]
+
+
+def test_greeting_asks_how_it_can_help():
+    from synapse.workers import lines as w
+    assert w.GREETING == "Hello, how can I help you today?"

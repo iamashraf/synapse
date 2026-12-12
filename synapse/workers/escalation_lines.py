@@ -6,9 +6,9 @@ from synapse.guard.fixed_lines import SPOKEN
 ESCALATION: dict[str, str] = {
     "queued": SPOKEN["QUEUED"],
     "reassure": "Thanks for waiting. You're still in the queue for the team.",
-    "nobody": "No one on the team is free right now, so I'll keep helping you. What can I help you with?",
-    "outside_hours": "Our team isn't available right now, so I'll keep helping you. What can I help you with?",
-    "timeout": "Sorry, the team is still busy. I'll keep helping you. What can I help you with?",
+    "nobody": "Nobody on the team is free right now, so I'll keep helping you. What do you need?",
+    "outside_hours": "Our team isn't available right now, so I'll keep helping you. What do you need?",
+    "timeout": "Sorry, the team is still busy. I'll keep helping you. What do you need?",
     "accepted": "Thanks for waiting. I'm putting you through to {display_name} now.",
     "back_to_ai": "Hi, it's the assistant again. Let me pick up from here.",
     "transferred": SPOKEN["TRANSFERRED"],
@@ -16,7 +16,7 @@ ESCALATION: dict[str, str] = {
     "escalation_limit": "I can't ask the team again just now. Would you like me to keep helping, or would you rather call back later?",
 }
 
-UNAVAILABLE = "I can't put you through to a person right now. What can I help you with?"
+UNAVAILABLE = "I can't put you through to a person right now. What do you need?"
 
 NO_COLLEAGUE = "I am sorry, I cannot reach a colleague right now. Please call back later. Goodbye."
 FAULT_HANDOFF = "Sorry, I'm having trouble on my side, so I'm passing you to a colleague. Please stay on the line."

@@ -2574,6 +2574,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def otp_hash(call_id, cid, code) -> bytes:
         return hmac.new(dob_pepper.encode(), f"{call_id}:{cid}:{code}".encode(), "sha256").digest()
 
+    # The send runs inside the mutate on purpose. A failed send marks the new row used: it counts toward MAX_OTP_ISSUES,
+    # is never live, and the caller may ask again. If the mutate fails after a good send (a database error), the
+    # rollback drops the row: the code reached the phone but nothing can match it, and the issue is not counted.
+    # So a code is never live without its stored hash. Moving the send out of the mutate was considered and left as is.
     def do_chat_verify_start(call_id, body, sid):
         with mutate(call_id) as call:
             if call["state"] == "ended":

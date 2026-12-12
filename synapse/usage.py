@@ -16,7 +16,6 @@ from typing import Any, Literal
 
 from livekit.agents.metrics import LLMMetrics
 
-from synapse import otel
 from synapse.envcfg import env_setting
 from synapse.evals.client import MODEL
 
@@ -236,14 +235,12 @@ class UsageLedger:
         with scoped(**({"run_id": run_id} if run_id else {})):
             emit(event_of(role=role or agent, entry="", model=model, kind="livekit", input=fresh,
                           cache_read=_n(m.prompt_cached_tokens), cache_write=_n(m.cache_creation_tokens),
-                          output=_n(m.completion_tokens), seconds=m.duration, ttft_s=m.ttft if m.ttft >= 0 else None))
+                          output=_n(m.completion_tokens), seconds=getattr(m, "duration", None), ttft_s=ttft if (ttft := getattr(m, "ttft", -1)) >= 0 else None))
 
-    def record_sdk(self, agent: str, usage: Any, model: str = MODEL, seconds: float | None = None) -> None:
+    def record_sdk(self, agent: str, usage: Any, model: str = MODEL) -> None:
         g = lambda k: getattr(usage, k, 0) or 0  # noqa: E731
         self.record(agent, input=g("input_tokens"), cache_read=g("cache_read_input_tokens"),
                     cache_creation=g("cache_creation_input_tokens"), output=g("output_tokens"), model=model)
-        otel.genai(model, g("input_tokens") + g("cache_read_input_tokens") + g("cache_creation_input_tokens"),
-                   g("output_tokens"), seconds)
 
     def record_counts(self, agent: str, u: Any, model: str = MODEL) -> None:
         """An observer's Usage (input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens)."""

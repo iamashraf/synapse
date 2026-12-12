@@ -124,15 +124,3 @@ A **mismatch** is a different flow step sequence or tool-call sequence, a hold (
 
 - `lib/caller.mjs`: open a call, say a line, wait for the agent to finish, read the transcript and agent states.
 - `lib/stack.mjs`: the audit log, memory rows, logs and listeners, read from outside the services.
-
-## Scripted WAV caller
-
-`demo/wav_caller.py` (local tooling: `e2e/demo/` is not in the repo) joins a voice call with the Python LiveKit client, plays a WAV, records the agent's reply and ends the call after the first reply. It needs `uv`, makes a real model call and books one entry in the spend ledger (`demo/spend_gate.py`).
-
-```sh
-DEMO_LLM_OK=1 uv run --with livekit e2e/demo/wav_caller.py main OUTDIR e2e/demo/wav/caller-balance.wav --live
-```
-
-- Args: line key (`main`, `lost_card`, `balance`, `loans`, `general`), output dir, one or more 16 kHz mono WAVs. Output: `agent.wav` and `result.json`.
-- A good run has `greeted`, `agent_heard` and `end_status: 200` in `result.json`.
-- Read the transcript in the console, on the call detail page, as a supervisor.

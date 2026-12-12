@@ -153,7 +153,6 @@
 "tests/test_demo_assets_guard.py": 1.5,
 "tests/test_demo_connector.py": 2.0,
 "tests/test_demo_customer_script.py": 0.8,
-"tests/test_demo_narration_script.py": 1.2,
 "tests/test_demo_scripts.py": 33.7,
 "tests/test_desk_history_contract.py": 4.0,
 "tests/test_dob_parse.py": 0.1,

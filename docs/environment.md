@@ -29,5 +29,3 @@ These variables are read in code but are not set in `deploy/compose.yaml`. Each 
 | `TOOLS_AUDIT_FILE` | `/var/lib/synapse/tools-audit/tools-audit.jsonl` | Tool audit file the console and the call story read. |
 | `VOICEPRINT_THRESHOLD` | `0.5` | Match score a voiceprint needs to count as the same voice. |
 | `MANIFEST` | `deploy/manifest.toml` | Manifest `scripts/verify_manifest.py` checks. |
-| `NARRATOR_VOICE` / `NARRATOR_SPEED` | `tara` / `1.05` | Voice and tempo factor for `scripts/tts_orpheus/gen.py`. |
-| `ASR_MIN` / `ASR_REROLLS` | `0.85` / `2` | Minimum transcript match and re-rolls for the same narration script. |

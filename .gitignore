@@ -30,7 +30,7 @@ synapse/console/node_modules/
 
 # Demo run output stays out of git: videos, audio, traces.
 results/demo-out/
-# Candidate demo takes and the owner's local approvals (demos/player/README.md, "Review and commit"). Never committed.
+# Candidate demo takes and the owner's local approvals (the review tooling in the demo sources, outside the repo). Never committed.
 results/review/
 .video-tmp/
 *.webm
@@ -58,6 +58,7 @@ data/
 !/demos/index.html
 !/demos/player/
 !/demos/*.mp4
+# Stay ignored until the on-disk copies move to demos-src.
 /e2e/demo/
 /e2e/tests/demo-*.test.mjs
 /e2e/tests/sv-lib.test.mjs

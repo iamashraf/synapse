@@ -79,7 +79,7 @@ export async function openCall({ real = false, init = null } = {}) {
 }
 
 // The call's masked transcript as [t, who, text] (who: caller, agent or person; state() leaves system lines out), read from the console API as supervisor
-// (DEMO_ROSTER), as e2e/demo/cx-voice.mjs does. The record
+// (DEMO_ROSTER). The record
 // stamps whole seconds, so t is this process's clock when a poll first saw the line (`every` ms apart); a line that changes in place
 // (a partial made final) keeps its first t. Lines are posted when they finish, as the room stream logged them.
 const WATCHERS = new WeakMap();

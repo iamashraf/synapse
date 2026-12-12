@@ -4,7 +4,7 @@ import logging
 import time
 
 import pytest
-from fake_llm import say
+from fake_llm import Response, call, say
 from session_harness import lost_card_harness
 
 from livekit.agents import FlushSentinel, llm
@@ -12,6 +12,8 @@ from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers import base, lines
 from synapse.workers.lines import FILTER_APOLOGY
 from session_harness import LostCard
+from synapse.guard import quote_untrusted
+from synapse.guard.profile import MaxSentencesCheck, TopicCheck
 from synapse.workers.output import MAX_HOLD_CHARS, MaskCheck, SentenceBuffer, TeamNames, checked_text
 
 
@@ -305,3 +307,45 @@ def test_the_caller_hears_a_team_title_never_its_id(monkeypatch):
     check = TeamNames(pinned.team_titles())
     assert check.push("Cards fall under our lost_card team, or general_help. ") == ["Cards fall under our Cards team, or General help. "]
     assert check.push("You lost a card? ") == ["You lost a card? "] and check.finish() == []
+
+
+LIST_OUTPUT = quote_untrusted("card-1: debit card ending 1111, active\ncard-2: credit card ending 2222, active", "tool_result")
+
+
+def _tool_round(text: str):
+    """Round 1 speaks `text` and calls list_cards; the reply after the tool output is round 2, a new llm_node call."""
+    return Response("my cards", content=text, tool_calls=call("my cards", "list_cards").tool_calls)
+
+
+def test_sentence_cap_holds_across_a_tool_round(tmp_path, monkeypatch):
+    monkeypatch.setattr(DefinedAgent, "make_checks", lambda self: [MaskCheck(), MaxSentencesCheck(2)])
+    h = lost_card_harness(tmp_path, responses=[_tool_round("One. Two. "), say(LIST_OUTPUT, "Three. Four.")])
+    h.run("my cards")
+    spoken = " ".join(h.assistant_texts())
+    assert "One." in spoken and "Two." in spoken and "Three" not in spoken and "Four" not in spoken
+
+
+def test_cap_remainder_carries_into_the_tool_round(tmp_path, monkeypatch):
+    monkeypatch.setattr(DefinedAgent, "make_checks", lambda self: [MaskCheck(), MaxSentencesCheck(2)])
+    h = lost_card_harness(tmp_path, responses=[_tool_round("One. "), say(LIST_OUTPUT, "Two. Three.")])
+    h.run("my cards")
+    spoken = " ".join(h.assistant_texts())
+    assert "One." in spoken and "Two." in spoken and "Three" not in spoken
+
+
+def test_a_topic_refusal_stays_refused_after_a_tool_round(tmp_path, monkeypatch):
+    monkeypatch.setattr(DefinedAgent, "make_checks",
+                        lambda self: [MaskCheck(), TopicCheck(["investment_advice"], "I can't advise on that.")])
+    h = lost_card_harness(tmp_path, responses=[_tool_round("Buy some stocks. "), say(LIST_OUTPUT, "You have two cards.")])
+    h.run("my cards")
+    spoken = " ".join(h.assistant_texts())
+    assert "I can't advise on that." in spoken and "stocks" not in spoken and "two cards" not in spoken
+
+
+def test_each_new_reply_gets_fresh_checks(tmp_path, monkeypatch):
+    monkeypatch.setattr(DefinedAgent, "make_checks", lambda self: [MaskCheck(), MaxSentencesCheck(1)])
+    h = lost_card_harness(tmp_path, responses=[say("hi", "Hello. Extra."), say("again", "Hi again. More.")])
+    h.run("hi")
+    h.run("again")
+    spoken = " ".join(h.assistant_texts())
+    assert "Hello." in spoken and "Hi again." in spoken and "Extra" not in spoken and "More" not in spoken

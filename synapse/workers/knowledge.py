@@ -618,7 +618,7 @@ class Grounding:
         check = KnowledgeCheck(self.sources.reply, refusal="" if after_reply else self._refusal_line(), partial=lines.PARTIAL_LINE,
                                disclosure=lines.ADVICE_DISCLOSURE, after_answer=after)
         self._model_calls += 1
-        made = self.agent.make_checks()
+        made = self.agent.reply_checks()  # one set per reply: the cap and a topic refusal hold across tool rounds
         # the sentence cap goes first, so it never drops a line the knowledge check adds (disclosure, offer, refusal)
         cap = [c for c in made if isinstance(c, MaxSentencesCheck)]
         stream = self._model_stream(ctx, tools, model_settings, [*cap, check, *(c for c in made if c not in cap)], self._sampling())

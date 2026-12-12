@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import time
+import weakref
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -452,6 +453,18 @@ class SynapseAgent(Agent):
         titles = pinned.team_titles()
         return [MaskCheck(), *([TeamNames(titles)] if titles else ())]
 
+    def reply_checks(self) -> list[SentenceCheck]:
+        """make_checks() once per reply. The answer after a tool call is a new llm_node call under the same speech handle
+        (agent_activity.py:4197 passes it on, :987 sets it in the context), so the sentence cap and a topic refusal carry
+        across tool rounds; a new reply gets new checks. No handle (a direct llm_node call): new checks each time."""
+        from synapse.workers.knowledge import _reply_speech  # lazy: knowledge imports this module
+        if (speech := _reply_speech()) is None:
+            return self.make_checks()
+        made = self.__dict__.setdefault("_reply_checks", weakref.WeakKeyDictionary())
+        if speech not in made:
+            made[speech] = self.make_checks()
+        return made[speech]
+
     def _cap_tools(self, chat_ctx, tools):
         """Past TOOL_MAX_CALLS tool calls on the call, the model is offered only the way to a person and the way out."""
         deps = self.session.userdata
@@ -474,7 +487,7 @@ class SynapseAgent(Agent):
         if node := self._hooks.get("llm_node"):
             stream = node[0](chat_ctx, tools, model_settings)
         else:
-            stream = self._model_stream(chat_ctx, tools, model_settings, self.make_checks())
+            stream = self._model_stream(chat_ctx, tools, model_settings, self.reply_checks())
         try:
             async for chunk in stream:
                 yield chunk

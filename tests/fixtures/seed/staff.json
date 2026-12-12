@@ -1,0 +1,8 @@
+{
+  "teams": [{"name": "Sample team"}],
+  "users": [
+    {"name": "sample-supervisor", "roles": ["supervisor"], "team": "Sample team"},
+    {"name": "sample-designer", "roles": ["flow_designer"]},
+    {"name": "sample-agent", "roles": ["agent"], "team": "Sample team"}
+  ]
+}

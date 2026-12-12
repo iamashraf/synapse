@@ -4,6 +4,7 @@ graded by the judge. The studio queues it from the gate; the studio-assistant co
 `python -m synapse.studio.agent_eval <seed agent>` runs one seed by hand (paid)."""
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -15,8 +16,8 @@ from livekit.agents import llm
 from synapse.callstate.studiopin import pin_one
 from synapse.evals.cases import MAX_SYSTEM_EXTRA, Case
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
-from synapse.evals.harness import CutOff, Guards, ScriptError, converse, judge_behaviour
-from synapse.evals.judge import JudgeError
+from synapse.evals.harness import CutOff, Guards, ScriptError, behaviour_prompt, converse, judge_behaviour
+from synapse.evals.judge import JudgeError, Verdict, judge_answer, judge_request
 from synapse.flow.catalogue import DEFAULT
 from synapse.guard import quote_untrusted
 from synapse.guard.profile import output_checks
@@ -94,8 +95,35 @@ def _transcript(case: Case, conv) -> str:
                      if earlier else graded)
 
 
-def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, schemas: list[dict]) -> dict:
-    """One graded run, with what the gate shows: the input, the reply, the verdict and reason, models and tokens used."""
+def _verdict(t: dict, v: Verdict) -> None:
+    t.update(verdict=v.verdict, reason=v.reason, **{"pass": v.verdict == "pass"})
+
+
+def _ungraded(t: dict, e: Exception) -> None:
+    t["reason"] = f"Could not be graded: {type(e).__name__}."  # a trial that could not be graded never passes
+    t["ungraded"] = isinstance(e, ClaudeUnavailable)  # the model was unavailable (a 429, a drop): not a verdict; the rest are verdicts
+
+
+def _judge_batch(judge: ClaudeClient, pending: list) -> None:
+    """Judge every queued trial in one batch. A trial whose item failed is ungraded (the job reports failed), never a pass."""
+    reqs = {f"trial-{i}": judge_request("record_verdict", Verdict, prompt) for i, (_, prompt) in enumerate(pending)}
+    try:
+        got = judge.create_batch(reqs)
+    except BudgetExceeded as e:
+        got = {cid: e for cid in reqs}
+    for (t, _), r in zip(pending, got.values()):
+        try:
+            if isinstance(r, Exception):
+                raise r
+            _verdict(t, judge_answer(r, "record_verdict", Verdict))
+            t["tokens"]["judge"] = r.usage.input_tokens + r.usage.output_tokens
+        except (BudgetExceeded, ClaudeUnavailable, JudgeError) as e:
+            _ungraded(t, e)
+
+
+def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, schemas: list[dict], pending: list | None = None) -> dict:
+    """One graded run, with what the gate shows: the input, the reply, the verdict and reason, models and tokens used.
+    With `pending` the judge is not asked here: the trial and its prompt are queued for `_judge_batch`."""
     before = agent.used, judge.used
     t = {"pass": False, "caller": list(case.turns),
          "tool_results": {k: v for k, v in case.tool_results.items() if v != NO_RESULT}, "reply": "",
@@ -105,12 +133,12 @@ def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, sc
         t["reply"] = "\n".join(conv.replies)
         if any(not r.strip() and not ended for r, ended in zip(conv.replies, conv.ended)):
             t["reason"] = "The agent gave an empty reply."
+        elif pending is not None:
+            pending.append((t, behaviour_prompt(case.behaviour, _transcript(case, conv))))
         else:
-            v = judge_behaviour(judge, case.id, case.behaviour, _transcript(case, conv))
-            t.update(verdict=v.verdict, reason=v.reason, **{"pass": v.verdict == "pass"})
+            _verdict(t, judge_behaviour(judge, case.id, case.behaviour, _transcript(case, conv)))
     except (BudgetExceeded, ClaudeUnavailable, JudgeError, CutOff, ScriptError) as e:
-        t["reason"] = f"Could not be graded: {type(e).__name__}."  # a trial that could not be graded never passes
-        t["ungraded"] = isinstance(e, ClaudeUnavailable)  # the model was unavailable (a 429, a drop): not a verdict; the rest are verdicts
+        _ungraded(t, e)
     t["tokens"] = {"agent": agent.used - before[0], "judge": judge.used - before[1]}
     return t
 
@@ -185,22 +213,26 @@ def _regraded(run, retries: int, backoff_s: float, sleep):
 
 
 def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: ClaudeClient, skip=(),
-                  red_only: bool = False, retries: int = 0, backoff_s: float = UNGRADED_BACKOFF_S,
+                  red_only: bool = False, batch: bool = False, retries: int = 0, backoff_s: float = UNGRADED_BACKOFF_S,
                   sleep=time.sleep) -> dict[str, list[dict]]:
     """Scenario id to each trial's detail (`pass` first), for the agent as a call would pin it. Red team tests follow under
     `red_team:<id>`, each trial with an `outcome`; the ids in `skip` (held by the parent, unchanged) are not run. One budget.
+    `batch`: the scenario trials' judge calls go out as one Message Batch when the judge's entry can batch (red team trials
+    stay one call at a time); otherwise nothing changes.
     `red_only`: a rerun of a live version's red team; its scenarios are not run again. Each red trial runs with the shipped
     agent's guards (what the gate counts)."""
     p = pinned.build(name, record)
     built, guards = DefinedAgent(p), guards_of(p, record)
     schemas = llm.ToolContext(built.tools).parse_function_tools("anthropic", strict=True)
     tools = [t["name"] for t in schemas]
-    out = {}
+    out, pending = {}, [] if batch and judge.can_batch else None
     for s in [] if red_only else record["definition"]["scenarios"]:
         case = _case(s, tools, (record["definition"].get("performance") or {}).get("criteria", ""),
                      passage_cap(record))
-        out[case.id] = [_regraded(lambda: _trial(agent, judge, case, built.instructions, schemas), retries, backoff_s, sleep)
+        out[case.id] = [_regraded(lambda: _trial(agent, judge, case, built.instructions, schemas, pending), retries, backoff_s, sleep)
                         for _ in range(TRIALS)]
+    if pending:
+        _judge_batch(judge, pending)
     steps = record["definition"]["limits"]["max_tool_steps"]
     for test in record["definition"].get("red_team", []):
         if test["id"] in skip:
@@ -211,6 +243,11 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
             _regraded(lambda: _red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards),
                       retries, backoff_s, sleep) for _ in range(TRIALS)]
     return out
+
+
+def _batch_wanted() -> bool:
+    """STUDIO_EVAL_BATCH=1 (default off): the worker judges a gate's scenario trials as one batch, which can take hours."""
+    return os.environ.get("STUDIO_EVAL_BATCH") == "1"
 
 
 def _clients() -> dict[str, ClaudeClient]:
@@ -243,7 +280,7 @@ def work_once(studio, clients=_clients) -> bool:
     threading.Thread(target=_beat, args=(studio, job["id"], job["attempt"], stop), daemon=True).start()
     try:
         results = run_scenarios(job["name"], job["record"], skip=set(job.get("skip", ())), red_only=bool(job.get("red_only")),
-                                retries=UNGRADED_RETRIES, **clients())
+                                batch=_batch_wanted(), retries=UNGRADED_RETRIES, **clients())
         if any(t.get("ungraded") for ts in results.values() for t in ts):  # still no verdict: an error to run again, not a failed scenario
             report = {"status": "failed", "reason": "The model was unavailable for some trials."}
         else:

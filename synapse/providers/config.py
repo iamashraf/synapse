@@ -43,6 +43,7 @@ class CapabilitiesDecl(_Strict):  # None = not declared
     token_count: Literal["api", "probe", "none"] | None = None
     caching: Literal["ephemeral", "automatic", "none"] | None = None
     context_window: int | None = Field(None, ge=1_000, le=2_000_000)
+    batch: bool | None = None  # Message Batches (capabilities.py)
     sampling: bool | None = None  # accepts temperature and top_p (capabilities.py)
 
 

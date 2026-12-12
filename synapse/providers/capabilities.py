@@ -27,6 +27,7 @@ class Capabilities:
     caching: str  # ephemeral | automatic | none
     context_window: int | None
     thinking_disable: bool = False
+    batch: bool = False  # Message Batches (providers/batch.py): cheaper, answers within 24 h, for work nobody waits on
     sampling: bool = False  # temperature and top_p go only where true: no Claude entry takes them (adapters.PASSED_THROUGH)
 
     def has(self, need: str) -> bool:
@@ -38,7 +39,7 @@ def _builtin(entry: ProviderEntry) -> dict:
     if entry.kind.startswith("anthropic"):
         return dict(streaming=True, tools=True, forced_tool=not entry.model.startswith(NO_FORCED_TOOL),
                     usage="exact", token_count="api", caching="ephemeral", context_window=None,
-                    thinking_disable=entry.model.startswith(THINKING_DISABLE))
+                    thinking_disable=entry.model.startswith(THINKING_DISABLE), batch=entry.kind == "anthropic-key")
     if entry.kind == "openai":
         return dict(streaming=True, tools=True, forced_tool=True, usage="exact", token_count="probe",
                     caching="automatic", context_window=None, sampling=True)

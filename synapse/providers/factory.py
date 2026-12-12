@@ -32,6 +32,14 @@ class BoundSDK:
     def create(self, **kw):
         return self._inner.messages.create(**{**_one_tool_auto(kw, self.resolved), "model": self.resolved.model})
 
+    def batch_params(self, kw):
+        """What create would send, for a batch item."""
+        return {**_one_tool_auto(kw, self.resolved), "model": self.resolved.model}
+
+    @property
+    def batches(self):
+        return self._inner.messages.batches
+
     def count_tokens(self, **kw):
         return self._inner.messages.count_tokens(**{**kw, "model": self.resolved.model})
 

@@ -67,6 +67,8 @@ class ServerTls:
             log.warning("tls reload refused for %s: %s", self.listener.name, e)
             return False
         self._current, self._fingerprint, self._refused = fresh, fingerprint, None
+        # This one mutates the live context on purpose: OpenSSL keeps the listening context's verify store when a handshake switches
+        # contexts, so a new CA is trusted only if it is added here. Nothing removes the old CA: a server drops it only on restart.
         with contextlib.suppress(ssl.SSLError, OSError):
             self.context.load_verify_locations(cafile=str(self.listener.folder / "ca.crt"))
         log.info("tls reloaded for %s", self.listener.name)

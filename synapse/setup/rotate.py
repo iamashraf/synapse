@@ -161,6 +161,8 @@ def _after_pki(ctx: Ctx, is_ca: bool) -> None:
     print("Langfuse is restarted and callstate-postgres reloaded by restart_langfuse.sh, only when STACK_MTLS=1", file=ctx.out)
     if is_ca:
         agent = "agent" + (f" {CUSTOMER}" if customer else "")
+        print("long-running TLS servers keep accepting client certificates from the old CA until they restart; if the old CA key leaked, "
+              f"recreate them all: {_overlay()} scripts/stack.sh recreate".strip() + f" {names}", file=ctx.out)
         print("livekit-tls serves a leaf from the new CA within 30 seconds and an agent started earlier trusts only the old CA: "
               "recreate it right now, not later", file=ctx.out)
         print(f"{_overlay()} scripts/stack.sh recreate {agent}".strip(), file=ctx.out)

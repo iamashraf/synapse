@@ -427,9 +427,9 @@ def test_409_that_shows_a_move_adopts_it_silently(clock):
     asyncio.run(go())
 
 
-def test_403_stops_engine_silently(clock, caplog):
+def test_403_bad_token_stops_engine_silently(clock, caplog):
     async def go():
-        e, c = engine(events=[{"refused": "forbidden", "status": 403}])
+        e, c = engine(events=[{"refused": "bad token", "status": 403}])
         await e.start()
         with caplog.at_level(logging.INFO):
             await e.deliver("timeout")
@@ -438,6 +438,16 @@ def test_403_stops_engine_silently(clock, caplog):
         assert [x for x in c.calls if x[0] == "event"] == [("event", "timeout", "front", 0)]
         assert e.session.said == [] and e.session.shut == [] and e._timer is None
         assert sum(CALL in r.getMessage() for r in caplog.records if "stale" in r.getMessage()) == 1
+    asyncio.run(go())
+
+
+def test_other_403_goes_to_a_person_not_a_silent_stop(clock):
+    async def go():
+        e, c = engine(events=[{"refused": "forbidden", "status": 403}])
+        await e.start()
+        await e.deliver("timeout")
+        assert not e._stopped and e.holds == 1 and e.session.said == [lines.MODEL_TROUBLE]
+        await e.aclose()
     asyncio.run(go())
 
 
@@ -795,7 +805,7 @@ def test_after_a_hand_back_a_flow_that_faults_again_goes_straight_to_a_person(cl
 
 def test_resume_never_wakes_a_stale_or_closed_engine_and_a_failed_read_goes_to_a_person(clock):
     async def go():
-        e, c = engine(events=[{"refused": "forbidden", "status": 403}])
+        e, c = engine(events=[{"refused": "bad token", "status": 403}])
         await e.start()
         await e.deliver("timeout")
         reads = len(c.calls)

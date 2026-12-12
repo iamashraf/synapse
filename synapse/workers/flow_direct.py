@@ -129,7 +129,7 @@ class DirectEngine:
     async def deliver(self, event: str, detail: Mapping[str, str] | None = None, *, speak: bool = True, said: bool = False,
                       away: bool = False, at: PositionView | None = None) -> PositionView:
         """A worker event: written ahead to call-state, then realised. 409: the position moved or the event was not
-        due, so it is read again and nothing is said. 403: this worker is stale. `away`: the caller stayed silent after
+        due, so it is read again and nothing is said. 403 `bad token`: this worker is stale; any other 403 is a hold. `away`: the caller stayed silent after
         STILL_THERE, so call-state takes a timeout into an end step before its deadline."""
         if self._stopped:
             return self.view
@@ -152,8 +152,11 @@ class DirectEngine:
                 log.warning("call %s: event %s refused by call-state: not a worker event (event_refused)", self.client.call_id, event)
                 self._report("event_refused")
                 return self.view
-            case 403:
+            case 403 if r.get("refused") == "bad token":
                 await self._stop()
+                return self.view
+            case 403:
+                await self.hold("event_refused")
                 return self.view
             case 409 if r.get("refused") == "too_many_transitions":
                 await self.hold("transition_limit")

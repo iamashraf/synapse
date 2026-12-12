@@ -51,10 +51,12 @@ def create_app(db_path) -> FastAPI:
         db.execute("BEGIN IMMEDIATE")  # two starts at once seed once
         for ddl in SCHEMA:
             db.execute(ddl)
-        if not db.execute("SELECT 1 FROM customers").fetchone():
-            db.executemany("INSERT INTO customers VALUES(?,?,?,?)", CUSTOMERS)
-            db.executemany("INSERT INTO past_calls VALUES(?,?,?,?)", PAST_CALLS)
-            db.executemany("INSERT INTO tickets(customer_id,topic,status,note,opened) VALUES(?,?,?,?,?)", TICKETS)
+        known = {r[0] for r in db.execute("SELECT id FROM customers")}
+        # seed rows are upserted on every start, so a renamed or added demo customer reaches an existing volume; runtime tickets stay
+        db.executemany("INSERT INTO customers VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                       "name=excluded.name, segment=excluded.segment, preferred_channel=excluded.preferred_channel", CUSTOMERS)
+        db.executemany("INSERT INTO past_calls VALUES(?,?,?,?)", [r for r in PAST_CALLS if r[0] not in known])
+        db.executemany("INSERT INTO tickets(customer_id,topic,status,note,opened) VALUES(?,?,?,?,?)", [r for r in TICKETS if r[0] not in known])
 
     def customer(db, cid):
         row = db.execute("SELECT name, segment, preferred_channel FROM customers WHERE id=?", (cid,)).fetchone()

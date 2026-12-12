@@ -34,3 +34,12 @@ def test_ended_call_leaves_memory_after_ttl_but_not_before(c):
     c.post("/calls")  # reap runs on every call start
     assert young in c.app.state.calls and young in c.app.state.vers
     assert old not in c.app.state.calls and old not in c.app.state.vers
+
+
+def test_eviction_resolves_a_held_commit_so_no_suspect_entry_outlives_its_call(c):
+    old = _ended_call(c)
+    st = c.app.state
+    st.calls[old]["ended_at"] = time.time() - 100000
+    st.suspect[old] = (st.calls[old], st.vers[old])  # a lost commit reply, not landed
+    c.post("/calls")
+    assert old not in st.calls and old not in st.suspect

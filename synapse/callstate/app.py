@@ -1261,6 +1261,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # every write; the row lock is what keeps these counters right once calls run in parallel (lock-design ladder rung 2)
     for_update = " FOR UPDATE" if store.backend == "postgres" else ""
     suspect: dict[str, tuple[dict, int]] = {}  # call id -> (copy, version) of a change whose COMMIT reply was lost
+    app.state.suspect = suspect  # exposed for tests
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
@@ -2142,6 +2143,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 call_ended(cid)
         with lock:  # an ended call is read from the store once its keypad token has stopped working (see caller_gate)
             for cid in [cid for cid, c in calls.items() if c["state"] == "ended" and c.get("ended_at") is not None and time.time() - c["ended_at"] > _ended_ttl()]:
+                if cid in suspect:  # a change whose commit reply was lost: its version says if it landed; unsure (db down), keep the call
+                    try:
+                        resolve_suspect(cid, calls[cid])
+                    except HTTPException:
+                        continue
                 del calls[cid]
                 vers.pop(cid, None)
 

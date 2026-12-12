@@ -825,7 +825,7 @@ def test_a_lost_takeover_report_is_made_up_by_the_mismatch_read(tmp_path):
         client.caller_sid = "PA_thief"  # the intruder joined and the worker's report was lost
         assert await client.get_state() == {"state": "unverified"}  # the read fails closed
         await asyncio.sleep(0.1)  # the background report lands
-        assert await client.get_state() == {"state": "unverified", "tier": "unverified"}  # now bound to the thief, unverified
+        assert await client.get_state() == {"state": "unverified", "tier": "unverified", "agent": "front_door"}  # now bound to the thief, unverified
     run_call(tmp_path, scenario)
     rows = [json.loads(line) for line in (tmp_path / "a.jsonl").read_text().splitlines()]
     assert [r["action"] for r in rows].count("caller_rejoined") == 1

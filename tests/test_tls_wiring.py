@@ -166,10 +166,10 @@ def test_memory_and_knowledge_listen_with_mtls(main, folder, port, no_tls_env, m
 
 def test_legacy_main_still_serves_plain_http(no_tls_env, monkeypatch):
     seen = {}
-    monkeypatch.setattr(callstate_main, "create_app", lambda: "app")
+    monkeypatch.setattr(callstate_main, "create_app", lambda strict_identity: seen.update(strict=strict_identity) or "app")
     monkeypatch.setattr(callstate_main, "serve", lambda app, host, port: seen.update(app=app, host=host, port=port))
     callstate_main.main()
-    assert seen == {"app": "app", "host": "127.0.0.1", "port": 8800}
+    assert seen == {"app": "app", "host": "127.0.0.1", "port": 8800, "strict": False}  # plain HTTP stays lenient
 
 
 # Host and Origin

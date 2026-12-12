@@ -510,9 +510,13 @@ def test_reader_waits_for_its_own_item_not_any_caller_item(monkeypatch):
             emit(llm.ChatMessage(role="assistant", content=["REPLY"]))
 
     src = SimpleNamespace(typed_ids=set(), acks=[])
+
+    async def ack_chat(eid):
+        src.acks.append(eid)
+    src.ack_chat = ack_chat
     r = ChatReader(src, Sess(), lambda w, t: True, item_wait=0.05)
     asyncio.run(r.handle({"id": 1, "text": "TYPED"}))
-    assert r.cursor == 0 and src.acks == []
+    assert r.cursor == 1 and src.acks == [1]  # workers-1:L3: the turn was not recorded, so it is dropped after one try, not held
 
 
 def test_chat_call_reports_a_voice_leg_caller_already_in_the_room_with_no_join_event(monkeypatch):

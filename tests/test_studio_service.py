@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from fake_claude import FakeSDK, tool_reply
 from synapse.evals.client import BudgetExceeded
+from synapse.providers.config import config_sha
 from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.studio import jobs, service
 from synapse.studio import routes as R
@@ -94,7 +95,7 @@ def env(tmp_path, monkeypatch):
 
 def test_health_needs_a_peer_identity(env):
     assert env.http.get("/healthz").status_code == 401
-    assert env.http.get("/healthz", headers={"x-peer": "studio-assistant"}).json() == {"status": "ok"}
+    assert env.http.get("/healthz", headers={"x-peer": "studio-assistant"}).json() == {"status": "ok", "config_sha": config_sha()}
 
 
 def test_unauthenticated_submit_is_refused_and_creates_no_job(env):

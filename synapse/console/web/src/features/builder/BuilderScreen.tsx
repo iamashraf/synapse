@@ -5,7 +5,7 @@ import { Banner, Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, L
 import { ChatPanel, jobOf } from './components/ChatPanel';
 import { ProposalCard } from './components/ProposalCard';
 import { messages as m } from './messages';
-import { endChatQuietly, isDown, isUnconfigured, useEndChat, useMessages, useProposals, useSend, useStartChat } from './queries';
+import { endChatQuietly, isDown, isUnconfigured, useChat, useEndChat, useSend, useStartChat } from './queries';
 import { useVoiceAutoSave } from './useVoiceAutoSave';
 import './builder.css';
 
@@ -59,8 +59,7 @@ export default function BuilderScreen() {
 }
 
 function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (kind: 'down' | 'unconfigured') => void; readonly onNew: () => void }) {
-  const thread = useMessages(sid);
-  const proposals = useProposals(sid);
+  const { thread, proposals } = useChat(sid);
   const { voice, onVoice, hold, setWaiting, saveFailed, held, down } = useVoiceAutoSave(sid, proposals, undefined, thread, onDown);
   const undo = useSend(sid);
   const end = useEndChat(sid);

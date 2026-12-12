@@ -130,12 +130,12 @@ def validate_structure(doc: FlowDoc) -> list[Issue]:
             if sid in reachable and sid not in can_exit:
                 add("no_exit", sid, "no end or escalate step can be reached from here")
 
-    # a cycle that waits for no one (confirm and action steps only) could spin without the caller or a timeout
-    loose = {sid for sid, s in doc.steps.items() if s.type in ("confirm", "action")}
+    # a cycle that waits for no one (confirm, action and say steps only) could spin without the caller or a timeout
+    loose = {sid for sid, s in doc.steps.items() if s.type in ("confirm", "action", "say")}
     loose_edges = {sid: edges[sid] & loose for sid in loose}
     for sid in sorted(loose):
         if sid in _reach(loose_edges[sid], loose_edges):
-            add("cycle_unbounded", sid, "on a cycle of confirm and action steps with no agent, collect or say")
+            add("cycle_unbounded", sid, "on a cycle of confirm, action and say steps with no agent, collect or say")
     return issues
 
 

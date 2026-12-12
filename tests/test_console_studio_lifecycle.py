@@ -516,7 +516,7 @@ def real_studio(tmp_path, activeset=seeded_activeset):
     wall = lambda: datetime.fromtimestamp(clock(), timezone.utc)  # noqa: E731
     store = Store(tmp_path / "s.db", clock=wall)
     s = Studio(store, StudioAudit(Chain()), make_validators(store), activeset, clock=clock)
-    app = R.build_app(s, None, staff.GatewayStaff(), decider=R.studio_decider(Chain(), wall=wall), ports={8804: "internal"})
+    app = R.build_app(s, staff.GatewayStaff(), decider=R.studio_decider(Chain(), wall=wall), ports={8804: "internal"})
     client = httpx.AsyncClient(base_url="http://studio:8804", transport=httpx.ASGITransport(app=Peer(app)),
                                headers={"x-peer": "staff-gateway"})
     env = Env(tmp_path, client)

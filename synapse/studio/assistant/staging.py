@@ -3,12 +3,10 @@ validators and the same revision check a human save uses. A gate request is stag
 Risk comes from lifecycle.risk_of over the bodies, never from anything the assistant says."""
 import json
 import secrets
-from collections.abc import Callable, Mapping
-from dataclasses import replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
 from synapse.audit.row import SubjectRef
 from synapse.flow import simulate
@@ -337,17 +335,14 @@ class Staging:
         actor = Actor(subject.user, subject.role, "browser", subject.stepup_at)
         try:
             v = self.studio.submit(kind, name, expected_rev=rev, subject=actor)
-        except Refused as e:
+        except BaseException as e:  # whatever stopped the submit, the request goes back to staged
             self._release(request_id)
-            raise (ApiError(400, "validation_failed", e.issues) if e.code == "invalid" else ApiError(409, "state_conflict")) from None
-        except RevConflict as e:
-            self._release(request_id)
-            raise ApiError(412, "stale_revision", current_rev=e.current_rev) from None
-        except StudioUnavailable:
-            self._release(request_id)
-            raise ApiError(503, "studio_unavailable") from None
-        except BaseException:
-            self._release(request_id)
+            if isinstance(e, Refused):
+                raise (ApiError(400, "validation_failed", e.issues) if e.code == "invalid" else ApiError(409, "state_conflict")) from None
+            if isinstance(e, RevConflict):
+                raise ApiError(412, "stale_revision", current_rev=e.current_rev) from None
+            if isinstance(e, StudioUnavailable):
+                raise ApiError(503, "studio_unavailable") from None
             raise
         return {"kind": kind, "name": name, "version": v.version, "state": v.state}
 
@@ -355,6 +350,3 @@ class Staging:
         with self.store._lock:
             self.store._db.execute("UPDATE assistant_gate_requests SET status='staged', confirmed_by=NULL WHERE id=?", (request_id,))
 
-
-class _Empty:
-    body: dict[str, Any] = {}

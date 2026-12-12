@@ -298,6 +298,20 @@ def test_cli_exit_codes(root, tmp_path, monkeypatch, capsys):
     assert cli.main(argv) == 3
 
 
+def test_cli_watch_refuses_without_a_replaced_version_to_compare(root, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_client", lambda agent, budget: client())
+    assert cli.main(["watch", "--agent", AGENT, "--root", str(root)]) == 2
+    assert "no replaced version" in capsys.readouterr().err
+
+
+def test_cli_propose_runs_under_the_timeout(root, tmp_path, monkeypatch):
+    findings = tmp_path / "f.txt"
+    findings.write_text("a finding\n")
+    monkeypatch.setattr(cli, "build_studio", lambda env: None)
+    monkeypatch.setattr(cli.studio_agent, "run", lambda *a, **k: signal.raise_signal(signal.SIGALRM))
+    assert cli.main(["propose", "--agent", AGENT, "--findings", str(findings)]) == 3
+
+
 def test_cli_refuses_a_judge_that_is_the_subject(root, monkeypatch, capsys):
     """A file with one entry: the judge would grade itself, so the run is refused, not run (the shipped file has claude-judge)."""
     from synapse.providers import config as C

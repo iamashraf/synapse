@@ -46,9 +46,7 @@ def unquote_definition(value: Any) -> Any:
 def render_user_turn(msg: UserMessage | None, flags: IntakeResult) -> list[dict]:
     blocks = [{"type": "text", "text": flags.text}]  # the masked text, never msg.text
     for part in flags.attachments:
-        quoted = quote_untrusted(part.text, "admin_paste")
-        head = '<untrusted source="admin_paste">'
-        blocks.append({"type": "text", "text": f'{head[:-1]} name="{part.name}">' + quoted[len(head):]})  # name is pattern-limited
+        blocks.append({"type": "text", "text": quote_untrusted(part.text, "admin_paste", name=part.name)})
         if part.flagged:
             blocks.append({"type": "text", "text": FLAGGED_NOTE})
     return blocks

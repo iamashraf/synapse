@@ -283,6 +283,11 @@ def test_the_guardrail_example_the_catalogue_offers_is_a_valid_guardrail():
     assert validate_guardrail(GuardrailDef.model_validate(GUARDRAIL_EXAMPLE)) == []
 
 
+def test_the_catalogue_puts_the_example_before_the_long_block_index(env):
+    keys = list(call_tool(env.ctx(), "catalogue.read", {}).data)
+    assert keys.index("guardrail_example") < keys.index("blocks")
+
+
 def test_blocks_read_never_hands_back_a_cut_body(env):
     big = {"purpose": "p", "title": "t", "x": "y" * 13_000}
     env.store.create_draft("agent", "big", big, actor="alice")

@@ -13,7 +13,7 @@ from synapse.loop import replay
 from synapse.providers.config import ProvidersConfig
 from synapse.providers.factory import make_livekit_llm
 from synapse.providers.registry import Providers
-from synapse.sim.llm import BudgetedLLM
+from synapse.sim.llm import budgeted_llm
 from synapse.sim.scenario import Keypad, Say
 
 CARD = "4111 1111 1111 1234"
@@ -140,7 +140,7 @@ def test_make_livekit_llm_builds_a_named_entry_without_the_role_fallback(tmp_pat
 def test_budgeted_llm_passes_the_entry_on(monkeypatch):
     seen = {}
     monkeypatch.setattr("synapse.sim.llm.make_livekit_llm", lambda role, **kw: seen.update(kw) or FakeLLM([]))
-    BudgetedLLM(ClaudeClient(1000, sdk=FakeSDK([])), "c", entry="b")
+    budgeted_llm(ClaudeClient(1000, sdk=FakeSDK([])), "c", entry="b")
     assert seen["entry"] == "b"
 
 

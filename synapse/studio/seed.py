@@ -27,7 +27,6 @@ from pydantic import ValidationError
 
 from synapse.audit.chain import AuditLocked, Chain
 from synapse.audit.keys import KeyRing
-from synapse.studio import bundle
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.common import version_sha
 from synapse.studio.blocks.sensitivity import SensitivityDef
@@ -389,22 +388,18 @@ def main(env=os.environ, argv=(), stdin=None) -> int:
     elif args.root:
         bodies = overlay_bodies(args.root)
     workers = int(env["SEED_WORKERS"]) if env.get("SEED_WORKERS", "").isdigit() else None  # 1: serial, for debugging
-    from synapse.studio.audit import StudioAudit
-    from synapse.studio.models import switches
-    from synapse.studio.service import _chain, make_publisher, make_validators
+    from synapse.studio.service import _chain, make_publisher, make_studio, studio_db
     from synapse.studio.store import Store
     if env.get("AUDIT_DIR") and env.get("AUDIT_KEY_DIR"):
         probe = Chain("studio", Path(env["AUDIT_DIR"]), KeyRing(Path(env["AUDIT_KEY_DIR"])))
         try:
             probe.open()
         except AuditLocked:
-            return request(Path(env.get("STUDIO_DB", "/data/studio.db")).parent, bodies=bodies, workers=workers, force=args.force)
+            return request(studio_db(env).parent, bodies=bodies, workers=workers, force=args.force)
         probe.close()
-    store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
+    store = Store(studio_db(env))
     publisher = make_publisher(store, env)
-    studio = Studio(store, StudioAudit(_chain(env)), make_validators(store),
-                    lambda: bundle.store_activeset(store), on_change=publisher.run if publisher else None,
-                    **switches(env))
+    studio = make_studio(store, _chain(env), env, publisher)
     _report(_seed_all(studio, bodies, workers=workers, force=args.force))
     return 0
 

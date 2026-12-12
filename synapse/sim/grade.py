@@ -11,7 +11,7 @@ from synapse.errlog import warn_limited
 from synapse.evals.judge import JudgeError
 from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.sim.caller import CallerDrift
-from synapse.sim.runner import CallRecord, _delta, _spent, run_call
+from synapse.sim.runner import CallRecord, delta, spent, run_call
 from synapse.sim.scenario import Expect, Scenario, load_scenarios
 
 SCENARIO_TOKENS_EST = 3_000
@@ -78,11 +78,11 @@ def _result(scenario, outcome, reasons, usage, transcript=()):
 
 
 async def grade_once(client: ClaudeClient, scenario: Scenario, raw: str | None, audit_dir: Path) -> ScenarioResult:
-    before = _spent(client, scenario.id)
+    before = spent(client, scenario.id)
     transcript: list[tuple[str, str]] = []
 
     def done(outcome, reasons):
-        return _result(scenario, outcome, reasons, _delta(before, _spent(client, scenario.id)), transcript)
+        return _result(scenario, outcome, reasons, delta(before, spent(client, scenario.id)), transcript)
     try:
         rec = await run_call(client, scenario, raw, audit_dir)
         transcript = rec.transcript

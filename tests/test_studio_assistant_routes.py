@@ -59,7 +59,7 @@ class Env:
         self.svc = svc = A.AssistantServices(self.assistant, self.staging, LocalPort(self.studio, self.assistant, self.chain, self.staging, roles=self.assistant_roles.get),
                                   self.turns, self.assistant_roles.get)
         decider = R.studio_decider(self.chain, wall=lambda: WALL)
-        app = R.build_app(self.studio, None, staff.TestStaff(), decider=decider, routes=R.ROUTES,
+        app = R.build_app(self.studio, staff.TestStaff(), decider=decider, routes=R.ROUTES,
                           handlers=R.HANDLERS, ports={80: "internal"}, assistant=svc)
         self.http = TestClient(Peer(app), raise_server_exceptions=False)
 

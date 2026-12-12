@@ -327,6 +327,13 @@ def test_events_pass_through_resume_and_stream_cap(env):
     assert env.c.get("/customer/events").status_code == 429
 
 
+def test_a_refused_stream_gives_its_slot_back(env):
+    env.start()
+    env.status["/calls/" + CALL + "/chat/stream"] = 500
+    assert env.c.get("/customer/events").status_code == 503
+    assert next(iter(env.app.state.sessions.by_id.values())).streams == 0
+
+
 def test_idle_expiry_and_absolute_cap(env):
     """M19: idle expiry; M20: absolute cap."""
     env.start()

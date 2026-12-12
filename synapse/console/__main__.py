@@ -382,7 +382,7 @@ def main(argv: list[str]) -> int:
     o = sub.add_parser("openapi")
     o.add_argument("--check", action="store_true")
     sd = sub.add_parser("seed")
-    sd.add_argument("--out", help="the roster file (default secrets/demo-roster.md)")
+    sd.add_argument("--out", help="the roster file (default .secrets/demo/demo-roster.md)")
     sd.add_argument("--rotate", "--reset-passwords", dest="reset_passwords", action="store_true")
     sd.add_argument("--forget", action="store_true")
     u = sub.add_parser("users").add_subparsers(dest="users_cmd", required=True)

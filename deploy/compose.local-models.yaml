@@ -61,6 +61,13 @@ services:
     depends_on:
       model-relay: {condition: service_healthy}
 
+  # The studio reads the same local file and profile as the agent, so its gates compare the models calls run on.
+  studio:
+    environment:
+      <<: *local-env
+    volumes:
+      - ./providers.local.toml:/app/deploy/providers.local.toml:ro
+
   # The assistant runs on the builder role's entry (ollama-t3). It needs that entry's probe record (the role forces a tool);
   # without it the assistant answers every ask with its outage line.
   studio-assistant:

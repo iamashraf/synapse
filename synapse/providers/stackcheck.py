@@ -15,7 +15,7 @@ from synapse.providers.roles import role_def
 COMPOSE = REPO_ROOT / "deploy" / "compose.yaml"
 TOML_TARGET = "/app/deploy/providers.toml"
 RESULTS_TARGET = "/app/results/providers"
-MODEL_SERVICES = ("agent", "observer")  # the compose services that call models and so read the config and the probe records
+MODEL_SERVICES = ("agent", "observer", "studio")  # the compose services that call models and so read the config and the probe records
 
 
 @dataclass(frozen=True)

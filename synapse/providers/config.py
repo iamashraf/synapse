@@ -1,5 +1,6 @@
 """The provider config: a strict schema over deploy/providers.toml. Error messages name the file, the entry and the
 field, never a value, so a key pasted into the file cannot reach a log."""
+import hashlib
 import ipaddress
 import os
 import re
@@ -205,9 +206,21 @@ def model_profile(env: Mapping[str, str] = os.environ) -> str | None:
     return v
 
 
+def config_path(env: Mapping[str, str] = os.environ) -> Path:
+    return Path(env.get("SYNAPSE_PROVIDERS_FILE") or REPO_ROOT / "deploy" / PROFILES[model_profile(env) or "cloud"])
+
+
+def config_sha(env: Mapping[str, str] = os.environ) -> str | None:
+    """sha256 of the config file in effect, so two services can show they read the same bytes; None when it cannot be read."""
+    try:
+        return hashlib.sha256(config_path(env).read_bytes()).hexdigest()
+    except (OSError, ConfigError):
+        return None
+
+
 def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -> ProvidersConfig:
     profile = model_profile(env)
-    path = Path(path or env.get("SYNAPSE_PROVIDERS_FILE") or REPO_ROOT / "deploy" / PROFILES[profile or "cloud"])
+    path = Path(path or config_path(env))
     cfg = _read_config(path)
     if profile is not None and cfg.policy.profile != profile:
         # e.g. the profile says local but the file in effect is the image's cloud one: never run on it

@@ -3,7 +3,7 @@ import argparse
 import json
 import sys
 
-from synapse.providers.config import ConfigError, load_config
+from synapse.providers.config import ConfigError, config_sha, load_config
 from synapse.providers.registry import Providers
 from synapse.providers import roles as agent_roles
 
@@ -58,6 +58,7 @@ def main(argv: list[str] | None = None, providers: Providers | None = None) -> i
         for line in found:
             print(f"STACK {line}")
         print("note: only deploy/compose.yaml was read. The overlays stack.sh adds (local models, mTLS, relay) and providers.local.toml are not checked, so their egress and mounts are not.")
+        print(f"note: config sha256 {config_sha()} (each service's /healthz shows the one it reads)")
         return 1 if found else 0
     report = p.startup_check(roles, agents=agent_roles.names() if not a.roles else ())
     for note in report.notes:

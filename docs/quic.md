@@ -12,7 +12,7 @@ The call page joins a call over QUIC by default. The browser sends and receives 
 | callstate | `CALLER_TRANSPORT=moq`, `LIVEKIT_WT_PORT=9990`, `LIVEKIT_WT_CERT_HASH`, `LIVEKIT_WS_URL=wss://127.0.0.1:9980` |
 | console, customer | `LIVEKIT_WS_URL` (their CSP `connect-src`) is the same value as call-state's. `stack.sh` exports it once as `CALLER_LIVEKIT_WS_URL`; the pinned WebTransport certificate covers `127.0.0.1`, `call.localhost` and `localhost` |
 | call page | Unchanged. In MoQ mode it blocks `RTCPeerConnection` so a failed MoQ session fails visibly |
-| SDK | `SDK_DIST` defaults to the forked SDK build (`$G/client-sdk-js/dist`) |
+| SDK | `SDK_DIST` defaults to the forked SDK build (`vendor/client-sdk-js/dist`, in the repo) |
 
 ## The three forks
 
@@ -22,7 +22,7 @@ QUIC needs three forks, pinned by commit in `deploy/manifest.toml` (`[[build]]` 
 |---|---|
 | `livekit-quic` | `iamashraf/livekit-quic`, `quic-moq` |
 | `moqtransport-quic` | `iamashraf/moqtransport-quic`, `hang-interop` |
-| `client-sdk-js` | `iamashraf/client-sdk-js`, `quic-moq` |
+| `client-sdk-js` | `iamashraf/client-sdk-js`, `quic-moq` (cloned to `vendor/client-sdk-js` in the repo, not `$G`) |
 
 `scripts/fetch_forks.sh` clones each one shallow at its pin, moves an existing one to the pin, and builds the SDK `dist` (`pnpm install --frozen-lockfile && pnpm build`) when it is missing. It refuses a checkout with local changes or another origin. `scripts/setup.sh` runs it before the image build. It needs `git` and `pnpm`.
 

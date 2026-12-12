@@ -1,9 +1,14 @@
 """Makes the word-error clips (16 kHz mono int16 WAV) from scripts/wer_refs.json into results/wer/ (git-ignored).
 
 Run from the repo root: `.venv/bin/python scripts/wer_set.py`. macOS `say` + `afconvert` only; the kokoro tier is
-made only if kokoro_onnx is importable (nothing is installed). Deterministic given SEED."""
+made only if kokoro_onnx is importable (nothing is installed). Deterministic given SEED.
+
+`--clips DIR` makes the manifest from your own recordings instead: DIR holds one 16 kHz mono WAV per item id
+(`card_last4-01.wav`), they are checked and copied in as the `owner-voice` tier, and the other tiers are not made."""
+import argparse
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -96,8 +101,31 @@ def kokoro_tier(items, models):
     return res
 
 
-def main():
+def owner_tier(items, clips_dir):
+    """Manifest rows for DIR/<item id>.wav; a file that is no item, or not 16 kHz mono, stops the run (read_wav checks the format)."""
+    ids = {it["id"] for it in items}
+    rows = []
+    for f in sorted(Path(clips_dir).glob("*.wav")):
+        if f.stem not in ids:
+            raise SystemExit(f"{f.name}: not an item id in wer_refs.json")
+        read_wav(f)
+        p = OUT / "clips" / "owner-voice" / f.name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, p)
+        rows.append({"clip": str(p.relative_to(OUT)), "item": f.stem, "tier": "owner-voice"})
+    if not rows:
+        raise SystemExit(f"no .wav files in {clips_dir}")
+    return rows
+
+
+def main(clips=None):
     items = json.loads((ROOT / "scripts" / "wer_refs.json").read_text())
+    if clips:
+        OUT.mkdir(parents=True, exist_ok=True)
+        manifest = owner_tier(items, clips)
+        (OUT / "manifest.json").write_text(json.dumps(manifest, indent=1))
+        print(f"owner-voice: {len(manifest)} clips")
+        return
     manifest, clean = [], {}
     for k, it in enumerate(items):
         voice = VOICES[k % len(VOICES)]
@@ -121,4 +149,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
+    ap.add_argument("--clips", metavar="DIR", help="score your own recordings (one WAV per item id) instead of making the synthetic tiers")
+    main(ap.parse_args().clips)

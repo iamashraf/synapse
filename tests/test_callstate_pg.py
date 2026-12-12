@@ -304,8 +304,8 @@ def test_reset_removes_the_volume_with_the_other_synapse_volumes():
 
 def test_certificate_renewal_reloads_the_database_without_a_restart():
     hook = (ROOT / "scripts" / "restart_langfuse.sh").read_text()
-    assert "podman container exists synapse-callstate-postgres-1" in hook
-    assert "podman kill --signal HUP synapse-callstate-postgres-1" in hook
+    assert 'podman container exists "$P-callstate-postgres-1"' in hook
+    assert 'podman kill --signal HUP "$P-callstate-postgres-1"' in hook
 
 
 def test_the_deadline_watchdog_cuts_a_late_statement_while_its_guard_cannot_end(monkeypatch):

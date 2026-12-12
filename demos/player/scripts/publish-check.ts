@@ -63,7 +63,7 @@ export function repoRoots(from: string): string[] {
 export function loadSecrets(roots: string[]): string[] {
   const out = new Set<string>();
   for (const root of roots) {
-    const roster = join(root, 'secrets/demo-roster.md');
+    const roster = join(root, '.secrets/demo/demo-roster.md');
     if (existsSync(roster)) {
       let cols: number[] = [];
       for (const l of readFileSync(roster, 'utf8').split('\n')) {

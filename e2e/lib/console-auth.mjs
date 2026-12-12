@@ -5,8 +5,8 @@ import { ROLES, parseRoster } from './roles.mjs';
 
 const REPO = resolve(import.meta.dirname, '../..');
 export const CONSOLE = process.env.DEMO_CONSOLE ?? 'http://127.0.0.1:8900';
-// secrets/ is gitignored and absent from a fresh worktree: point DEMO_ROSTER at a copy.
-const ROSTER = process.env.DEMO_ROSTER ?? `${REPO}/secrets/demo-roster.md`;
+// .secrets/ is gitignored and absent from a fresh worktree: point DEMO_ROSTER at a copy.
+const ROSTER = process.env.DEMO_ROSTER ?? `${REPO}/.secrets/demo/demo-roster.md`;
 export const roster = () => parseRoster(readFileSync(ROSTER, 'utf8'));
 
 // Console sign-in over the API (login returns 204, CSRF comes from GET /api/me) for the browser context, so the UI opens signed in.

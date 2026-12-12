@@ -33,9 +33,8 @@ describe('pre-publish scan', () => {
   });
   it('reads secret values from the roster, the seed callers and one-line secret files', () => {
     const root = mkdtempSync(join(tmpdir(), 'pc-'));
-    mkdirSync(join(root, 'secrets'));
     mkdirSync(join(root, '.secrets/demo'), { recursive: true });
-    writeFileSync(join(root, 'secrets/demo-roster.md'), '| name | roles | password | invite code |\n|---|---|---|---|\n| demo-a | agent | Pw_fake_123456 | INV-fake-99 |\n');
+    writeFileSync(join(root, '.secrets/demo/demo-roster.md'), '| name | roles | password | invite code |\n|---|---|---|---|\n| demo-a | agent | Pw_fake_123456 | INV-fake-99 |\n');
     writeFileSync(join(root, '.secrets/demo/seed-callers.env'), 'customer-id\tA Demo\tC9001\npin\tA Demo\t1357\ndob\tA Demo\t1990-01-02\n');
     writeFileSync(join(root, '.secrets/demo/token'), 'fake-token-value-abcdef\n');
     const s = loadSecrets([root]);

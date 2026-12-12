@@ -1,4 +1,4 @@
-# 7. Caller simulator and console tour
+# 5. Caller simulator and console tour
 
 The console is the staff app at http://localhost:8900/. This section covers the caller simulator, what each role sees, live listening, workflows and privacy.
 
@@ -27,7 +27,7 @@ Workflows (`/workflows`) lists everything the studio holds: tools, guardrails, p
 4. Promote to test. This needs a passed gate.
 5. Go live. This needs the version in test and a gate that is still current. For a specialist, the impact list must be opened first.
 
-Roll back makes a new version from an older one, and that version goes through the gate again. Go live, roll back, retire and the kill switch ask for your password again (step-up, 5 minutes). A supervisor may read and disable only. The History table lists each step with who did it, when, and on which version. Section 8 shows how live versions reach callers.
+Roll back makes a new version from an older one, and that version goes through the gate again. Go live, roll back, retire and the kill switch ask for your password again (step-up, 5 minutes). A supervisor may read and disable only. The History table lists each step with who did it, when, and on which version. Section 6 shows how live versions reach callers.
 
 ## Privacy page
 

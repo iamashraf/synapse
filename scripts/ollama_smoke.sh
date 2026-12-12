@@ -1,8 +1,8 @@
 #!/bin/sh
 # Smoke-test models over Ollama's OpenAI-compatible /v1, ONE AT A TIME.
 # Usage: ollama_smoke.sh [--host H] [--role R] [model ...]   (default: models in the manifest)
-# Needs curl and jq. Unloads each model after its test (keep_alive 0). Never
-# deletes or stops anything, and never touches a model it was not asked to test.
+# Needs curl and jq. Unloads each model it loaded after its test (keep_alive 0); one already in memory (Ollama /api/ps)
+# stays, so a live stack is not evicted. Never deletes or stops anything, and never touches a model it was not asked to test.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -27,7 +27,9 @@ if [ -z "$models" ]; then
 fi
 
 post() { curl -s -m 180 "$V1/chat/completions" -H 'Content-Type: application/json' -d "$1"; }
-unload() { curl -s -m 30 "$HOST/api/generate" -d "{\"model\":\"$1\",\"keep_alive\":0}" >/dev/null || true; }
+# models already loaded before this run: left loaded
+was_loaded=$(curl -s -m 5 "$HOST/api/ps" | jq -r '.models[]?.name' 2>/dev/null || true)
+unload() { printf '%s\n' "$was_loaded" | grep -qxF "$1" && return 0; curl -s -m 30 "$HOST/api/generate" -d "{\"model\":\"$1\",\"keep_alive\":0}" >/dev/null || true; }
 
 printf '%-14s %-9s %-9s %-6s %-7s %s\n' MODEL FIRST_S TOTAL_S TOOL SCHEMA THINK_OFF
 for m in $models; do

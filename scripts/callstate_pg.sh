@@ -7,10 +7,10 @@
 #   callstate_pg.sh voice DIR          the voice consent and opt-out rows as DIR/voice.json: backup_store.py re-applies later erasures
 #   callstate_pg.sh restore FILE DB    restore a dump into a NEW database DB, made here and owned by callstate. Never into callstate
 #                                      or an existing database: a restore never writes the live store. Swapping it in is a manual step.
-# CALLSTATE_PG_CONTAINER names the container (default synapse-callstate-postgres-1).
+# CALLSTATE_PG_CONTAINER names the container (default <COMPOSE_PROJECT, default synapse>-callstate-postgres-1).
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
-C="${CALLSTATE_PG_CONTAINER:-synapse-callstate-postgres-1}"
+C="${CALLSTATE_PG_CONTAINER:-${COMPOSE_PROJECT:-synapse}-callstate-postgres-1}"
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
 

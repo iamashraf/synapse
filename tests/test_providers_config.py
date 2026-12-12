@@ -154,3 +154,13 @@ def test_speech_defaults_and_a_custom_section(tmp_path):
 @pytest.mark.parametrize("body", ['voices=[]', 'voices=["a","a"]', 'voices=["bad name"]', 'model="-x"', 'bogus=1'])
 def test_a_bad_speech_section_is_refused(tmp_path, body):
     assert "speech" in refused(tmp_path, f'default="a"\n[providers.a]\n{COMPAT}[speech]\n{body}\n')
+
+
+def test_config_sha_is_the_files_digest_and_none_when_unreadable(tmp_path):
+    import hashlib
+
+    from synapse.providers.config import config_sha
+    f = tmp_path / "p.toml"
+    f.write_bytes(b"x = 1\n")
+    assert config_sha({"SYNAPSE_PROVIDERS_FILE": str(f)}) == hashlib.sha256(b"x = 1\n").hexdigest()
+    assert config_sha({"SYNAPSE_PROVIDERS_FILE": str(tmp_path / "none.toml")}) is None

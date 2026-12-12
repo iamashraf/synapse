@@ -13,8 +13,9 @@
 set -eu
 [ "${DEMO_WIPE_CONFIRM:-}" = 1 ] || { echo "set DEMO_WIPE_CONFIRM=1 to back up and wipe the demo customer data" >&2; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+P="${COMPOSE_PROJECT:-synapse}"
 IMG="${APP_IMAGE:-localhost/synapse-app:latest}"
-VOL="${STATE_VOLUME:-synapse_callstate_state}"
+VOL="${STATE_VOLUME:-${P}_callstate_state}"
 MEM="$ROOT/results/stack/memory"
 TS="$(date +%Y%m%d-%H%M%S)"
 BK="${BACKUP_DIR:-$ROOT/results/demo-out}/wipe-$TS"

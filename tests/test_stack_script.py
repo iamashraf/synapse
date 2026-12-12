@@ -50,7 +50,7 @@ def harness(tmp_path, args, stdin=None, existing=(), exec_fails=False):
     (out / "callstate").mkdir(parents=True, exist_ok=True)
     (out / "memory").mkdir(exist_ok=True)
     script = (
-        'set -eu\nROOT=%s\nOUT=%s\nENV_FILE=%s/.env\n' % (tmp_path, out, tmp_path)
+        'set -eu\nP=synapse\nROOT=%s\nOUT=%s\nENV_FILE=%s/.env\n' % (tmp_path, out, tmp_path)
         + re.search(r'^SYNAPSE_VOLUMES=.*\nLANGFUSE_VOLUMES=.*$', TEXT, re.M).group(0) + "\n"
         + fn("data_dir", "reset() {") + fn("reset", "status() {")
         + 'down() { echo DOWN; }\ncompose() { echo "compose $*" >> "%s"; }\nreset %s\n' % (log, args)

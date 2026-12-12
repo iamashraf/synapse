@@ -1,4 +1,4 @@
-# 8. Flow Studio
+# 6. Flow Studio
 
 A flow is the script a line follows: its steps, its specialist agents and its tools. This section shows how to validate, publish, bind and roll back a flow. The browser steps are unverified.
 

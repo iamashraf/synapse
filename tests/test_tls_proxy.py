@@ -258,6 +258,47 @@ def test_proxy_caps_connections_per_listener(pki, monkeypatch):
         assert exchange(px.ports[0], raw_ctx(live, None)) == b"ping"
 
 
+def _held(port, ctx, n):
+    held = []
+    for _ in range(n):
+        raw = socket.create_connection(("127.0.0.1", port), timeout=5)
+        s = ctx.wrap_socket(raw, server_hostname="livekit")
+        s.sendall(b"hold")
+        assert s.recv(16) == b"hold"
+        held.append(s)
+    return held
+
+
+def test_one_address_cannot_use_every_slot_and_the_cap_is_logged_once_a_minute(pki, monkeypatch, caplog):
+    _, live = pki
+    monkeypatch.setattr(proxy, "MAX_PER_PEER", 2)
+    caplog.set_level("WARNING", logger="synapse.tls.proxy")
+    with Upstream() as up, ProxyThread([ProxyListener("127.0.0.1", 0, live / "livekit-server", False)], up.port) as px:
+        held = _held(px.ports[0], raw_ctx(live, None), 2)
+        try:
+            assert [exchange(px.ports[0], raw_ctx(live, None)) for _ in range(3)] == [b"", b"", b""]
+        finally:
+            [s.close() for s in held]
+        time.sleep(0.3)
+        assert exchange(px.ports[0], raw_ctx(live, None)) == b"ping"  # the slots came back
+    capped = [r for r in caplog.records if "connections from one address" in r.getMessage()]
+    assert len(capped) == 1
+
+
+def test_an_idle_connection_on_the_browser_listener_is_closed_but_a_busy_one_is_not(pki, monkeypatch):
+    _, live = pki
+    monkeypatch.setattr(proxy, "IDLE_TIMEOUT", 0.6)
+    with Upstream() as up, ProxyThread([ProxyListener("127.0.0.1", 0, live / "livekit-server", False)], up.port) as px:
+        raw = socket.create_connection(("127.0.0.1", px.ports[0]), timeout=5)
+        with raw, raw_ctx(live, None).wrap_socket(raw, server_hostname="livekit") as s:
+            for _ in range(4):  # 1.2 s of traffic every 0.3 s: longer than the idle limit, never idle
+                s.sendall(b"x")
+                assert s.recv(16) == b"x"
+                time.sleep(0.3)
+            s.settimeout(4)
+            assert s.recv(16) == b""  # then silence: the proxy closes it
+
+
 def test_parse_listeners():
     got = parse_listeners(["0.0.0.0:9980:/run/synapse/tls/server"], ["0.0.0.0:3443:/run/synapse/tls/server:agent,callstate"])
     assert got == [ProxyListener("0.0.0.0", 9980, Path("/run/synapse/tls/server"), False),

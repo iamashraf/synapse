@@ -71,7 +71,7 @@ The build fails, naming file, line and rule but never the match, on:
 - emails outside reserved domains (`example.com`, `.test`, `.local` and the like)
 - URL hosts other than `localhost`, `127.0.0.1` and `*.localhost`: private addresses, dotless names, `.internal` and similar
 - `/Users/` and `/home/` paths
-- values from `secrets/demo-roster.md` (password and invite columns), `.secrets/demo/seed-callers.env` (PIN, birth date, card digits) and one-line files under `.secrets/`, read from this checkout and the main checkout if present
+- values from `.secrets/demo/demo-roster.md` (password and invite columns), `.secrets/demo/seed-callers.env` (PIN, birth date, card digits) and one-line files under `.secrets/`, read from this checkout and the main checkout if present
 
 ## Adding a video
 

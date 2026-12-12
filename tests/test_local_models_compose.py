@@ -36,7 +36,7 @@ def overlay() -> dict:
 
 def test_overlay_takes_every_model_service_off_egress_and_mounts_the_local_file():
     o = overlay()
-    assert set(o) == {"model-relay", *MODEL_SERVICES}
+    assert set(o) == {"model-relay", "studio", *MODEL_SERVICES}
     for name in MODEL_SERVICES:
         assert o[name]["networks"] == {"!override": ["offline"]}, name
         env = o[name]["environment"]
@@ -45,6 +45,8 @@ def test_overlay_takes_every_model_service_off_egress_and_mounts_the_local_file(
         assert not any(str(v).split(":")[0].endswith(".config/anthropic") for v in o[name]["volumes"]), name  # no host login
     for name in ("agent", "observer"):  # a named source: compose would hand a source-less entry the old container's login
         assert f"no-ant-login:{LOGIN}:ro" in o[name]["volumes"], name
+    studio = o["studio"]  # already offline in compose.yaml: it only needs the profile env and the same file as the agent
+    assert studio["environment"]["SYNAPSE_MODEL_PROFILE"] == "local" and "./providers.local.toml:/app/deploy/providers.local.toml:ro" in studio["volumes"]
     assert o["agent"]["environment"]["STT_URL"] == "http://model-relay:8711/v1"
     for name in ("observer", "studio-assistant"):  # both force a tool: their entry's probe record must be readable
         assert "../results/providers:/app/results/providers:ro" in o[name]["volumes"], name

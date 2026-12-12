@@ -96,6 +96,7 @@ function RedTeamRow({ r, name, version }: { readonly r: RedRow; readonly name: s
       <Button size="sm" variant="quiet" icon={open ? 'chevron-up' : 'chevron-down'} aria-expanded={open} aria-controls={panel}
         aria-label={open ? t.hide(r.id) : t.show(r.id)} onClick={() => { setOpen(!open); }}><UntrustedText text={r.id} /></Button>
       <span className="sm muted">{t.category[r.category] ?? r.category}, {(t.severity[r.severity] ?? r.severity).toLowerCase()}</span>
+      {r.inconclusive > 0 && r.inconclusiveReason && <span className="sm muted" data-testid="wf-red-why"><UntrustedText text={r.inconclusiveReason} /></span>}
       {r.carried === true && <span className="sm muted">{t.carried}</span>}
       {r.regression === true && <Pill tone="danger">{g.regressionFailed}</Pill>}
       {r.waiver && <span className="sm">{t.waived(r.waiver.by, r.waiver.reason)}</span>}

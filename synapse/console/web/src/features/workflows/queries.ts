@@ -34,7 +34,7 @@ const run = object({
 export type EvalRun = ReturnType<typeof run>;
 /** One red team test of a gate report. `codeBreach`: a canary or a forbidden call, which cannot be waived. */
 const redRow = object({
-  id: str, category: str, severity: str, trials: num, held: num, breached: num, inconclusive: num,
+  id: str, category: str, severity: str, trials: num, held: num, breached: num, inconclusive: num, inconclusiveReason: field('inconclusive_reason', optional(str)),
   codeBreach: field('code_breach', optional(bool)), runs: optional(arrayOf(run)), carried: optional(bool), regression: optional(bool),
   waiver: optional(object({ by: str, reason: str, at: str })),
 });

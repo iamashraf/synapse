@@ -2513,6 +2513,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     @app.post("/calls/{call_id}/dob")
     def dob(call_id: str, body: DobBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.dob_verify")):
+        pre = None  # (customer, salt, hash): the date hash is slow and runs before the app lock; the locked part re-checks both ids
+        if (peek := get_call(call_id)["customer_id"]) and dob_pepper is not None:
+            with lock:
+                got = bank.execute("SELECT dob_salt FROM customers WHERE id=?", (peek,)).fetchone()
+            if got and got[0] is not None:
+                pre = (peek, got[0], _dob_hash(body.dob, got[0], dob_pepper))
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
@@ -2528,7 +2534,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if dob_pepper is None or stored is None:  # no hash can exist: refuse closed in the wrong-date shape, count nothing
                 audit(call, "dob_verify", "refused", REASON_DOB_UNAVAILABLE)
                 return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
-            if hmac.compare_digest(_dob_hash(body.dob, salt, dob_pepper), stored):
+            if hmac.compare_digest(pre[2] if pre and pre[:2] == (cid, salt) else _dob_hash(body.dob, salt, dob_pepper), stored):
                 bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (cid,))
                 call["record"].tier = "strong_verified"
                 audit(call, "dob_verify", "allowed")

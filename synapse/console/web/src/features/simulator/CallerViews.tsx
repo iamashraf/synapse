@@ -136,7 +136,7 @@ function VerifyForm({ chat, who, onVerify, onIdentity }: { readonly chat: boolea
   const submit = async () => {
     const pin = pinRef.current?.value ?? '';
     const last4 = last4Ref.current?.value ?? '';
-    if (status === 'busy' || !pin || last4.length !== 4) return;
+    if (status === 'busy' || pin.length < 4 || last4.length !== 4) return;
     setStatus('busy');
     clear();
     // The transport adds the customer id itself; the page never sees it.
@@ -341,7 +341,7 @@ export function Ended({ c }: { readonly c: Caller }) {
   const chat = c.target?.channel === 'chat';
   const toast = useToast();
   const copy = () => {
-    void navigator.clipboard.writeText(c.ref ?? '').then(() => { toast.push({ tone: 'success', title: m.copied }); }, () => undefined);
+    void navigator.clipboard.writeText(c.ref ?? '').then(() => { toast.push({ tone: 'success', title: m.copied }); }, () => { toast.push({ tone: 'danger', title: messages.card.copyFailed }); });
   };
   const t = c.target;
   return (
@@ -376,7 +376,7 @@ export function Ended({ c }: { readonly c: Caller }) {
 export function ProblemView({ c, problem }: { readonly c: Caller; readonly problem: Problem }) {
   const m = messages.problem;
   const chat = c.target?.channel === 'chat';
-  const text = problem.limit ? m.cause.rate : problem.kind === 'service' ? (chat ? m.cause.serviceChat : m.cause.serviceCall) : m.cause[problem.kind];
+  const text = problem.limit === 'rate' ? m.cause.rate : problem.kind === 'service' ? (chat ? m.cause.serviceChat : m.cause.serviceCall) : m.cause[problem.kind];
   const t = c.target;
   return (
     <div className="caller-cols">

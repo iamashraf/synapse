@@ -33,7 +33,7 @@ import {
   useNewIdBeep,
 } from '@/ui';
 import { messages } from './messages';
-import { DEFAULT_WAIT_LIMIT_SECONDS, useLoudAlertIds, useQueueOverview, type AbandonedCall, type QueueAgent, type WaitingCaller } from './queries';
+import { DEFAULT_WAIT_LIMIT_SECONDS, POLL_MS, useLoudAlertIds, useQueueOverview, type AbandonedCall, type QueueAgent, type WaitingCaller } from './queries';
 import { queueTestIds } from './testIds';
 import './QueueScreen.css';
 
@@ -236,7 +236,7 @@ export default function QueueScreen({ endCall }: { readonly endCall?: (callId: s
         {pollFailed ? (
           <ErrorState title={messages.error.title} onRetry={retry} reference={reference}>{messages.error.body}</ErrorState>
         ) : (
-          stale && <Banner tone="warning" title={messages.staleBanner(formatDuration(age / 1000)).title}>{messages.staleBanner('').body}</Banner>
+          stale && <Banner tone="warning" title={messages.staleBanner(formatDuration(age / 1000), POLL_MS / 1000).title}>{messages.staleBanner('', POLL_MS / 1000).body}</Banner>
         )}
         <div className="queue-stats" role="group" aria-label={messages.summary}>
           {stats.map(([label, value]) => (

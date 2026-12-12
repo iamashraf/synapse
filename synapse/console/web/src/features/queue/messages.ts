@@ -39,5 +39,5 @@ export const messages = {
   },
   forbidden: 'Queue and agents needs the supervisor role. An administrator grants roles under Users. Ask them to add Supervisor, then sign in again.',
   error: { title: 'The queue did not refresh.', body: 'The server did not answer. Rows below are the last good view and are marked stale.', first: 'The queue did not load.', firstBody: 'The server did not answer. Your account is fine.' },
-  staleBanner: (age: string) => ({ title: `Showing data from ${age} ago.`, body: 'Retrying every 5 seconds.' }),
+  staleBanner: (age: string, everySeconds: number) => ({ title: `Showing data from ${age} ago.`, body: `Retrying every ${String(everySeconds)} seconds.` }),
 } as const;

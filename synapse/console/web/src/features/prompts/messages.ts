@@ -110,7 +110,7 @@ export const messages = {
     improve: 'Improve this',
     code: 'Reason',
     note: 'Note',
-    noteCount: (used: number) => `${String(used)} of 200 characters`,
+    noteCount: (used: number, max: number) => `${String(used)} of ${String(max)} characters`,
     noteHint: 'Masked before it is stored. Do not paste caller details.',
     callId: 'Call id (optional)',
     callIdHint: '32 letters and digits, from the call page.',

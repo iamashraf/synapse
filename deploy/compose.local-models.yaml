@@ -27,7 +27,7 @@ services:
     environment:
       EGRESS_HTTP_FORWARD: 11434=host.containers.internal:11434
       EGRESS_HTTP_ROUTES: POST /v1/chat/completions,GET /v1/models
-      EGRESS_FORWARD: 8711=host.containers.internal:8711  # Whisper for the agent, plain TCP (as the stt-relay)
+      EGRESS_FORWARD: 8711=host.containers.internal:8711,8713=host.containers.internal:8713  # Whisper and, under STACK_TTS_MLX=1, the MLX speech server, plain TCP (as the stt-relay)
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3128/healthz', timeout=3)"]
       interval: 5s

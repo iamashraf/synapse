@@ -1,0 +1,135 @@
+"""STACK_TTS_MLX=1: speech from a second host-native mlx_audio process (Kokoro on Metal, port 8713). Opt in; the default path and the
+`tts` container are untouched. Fake podman and no servers: only the flag, the compose layering and the script text are checked."""
+import os
+import subprocess
+import tomllib
+from pathlib import Path
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[1]
+TEXT = (REPO / "scripts" / "stack.sh").read_text()
+FNS = TEXT[TEXT.index("otel_gate() {"):TEXT.index("demo_banner()")]
+OVERLAY = REPO / "deploy" / "compose.tts-mlx.yaml"
+MODEL = "mlx-community/Kokoro-82M-bf16"
+
+
+def compose_call(tmp_path, env):
+    """Runs stack.sh's own compose() against a fake podman; returns the words podman got and the TTS_MLX_URL it saw."""
+    b = tmp_path / "bin"
+    b.mkdir(exist_ok=True)
+    log = tmp_path / "podman.log"
+    (b / "podman").write_text(f'#!/bin/sh\necho "url=[${{TTS_MLX_URL-UNSET}}] $*" >> "{log}"\n')
+    (b / "podman").chmod(0o755)
+    e = {k: v for k, v in os.environ.items() if not k.startswith(("STACK_", "SYNAPSE_", "TTS_"))}
+    e |= {"PATH": f"{b}:{os.environ['PATH']}", **env}
+    script = f'ROOT="/r"\nOUT="/r/results/stack"\nENV_FILE="/r/.env"\nmkdir -p "$OUT" 2>/dev/null\n{FNS}\ncompose up -d\n'
+    r = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env=e)
+    assert r.returncode == 0, r.stderr
+    url, rest = log.read_text().strip().split(" ", 1)
+    return url, rest.split()
+
+
+def files(args):
+    return [args[i + 1] for i, a in enumerate(args) if a == "-f"]
+
+
+def test_off_by_default_no_overlay_and_no_url(tmp_path):
+    url, args = compose_call(tmp_path, {})
+    assert url == "url=[UNSET]" and "/r/deploy/compose.tts-mlx.yaml" not in files(args)
+
+
+@pytest.mark.parametrize("env,want", [
+    ({}, "http://host.containers.internal:8713/v1"),
+    ({"STACK_MTLS": "1"}, "https://host.containers.internal:8713/v1"),
+    ({"SYNAPSE_MODEL_PROFILE": "local"}, "http://model-relay:8713/v1"),
+], ids=["plain", "mtls", "local-models"])
+def test_the_flag_layers_the_overlay_last_and_points_the_agent_at_the_host(tmp_path, env, want):
+    url, args = compose_call(tmp_path, {"STACK_TTS_MLX": "1", **env})
+    fs = files(args)
+    assert fs[0] == "/r/deploy/compose.yaml" and fs[-1] == "/r/deploy/compose.tts-mlx.yaml", fs  # the last file wins: it overrides the mtls TTS_URL
+    assert url == f"url=[{want}]"
+
+
+def test_the_flag_is_strict(tmp_path):
+    for bad in ("2", "true", "yes"):
+        r = subprocess.run(["sh", str(REPO / "scripts" / "stack.sh"), "status"], capture_output=True, text=True, timeout=30,
+                           env={**os.environ, "STACK_TTS_MLX": bad})
+        assert r.returncode == 1 and "STACK_TTS_MLX must be unset, 0 or 1" in r.stderr and "nothing started" in r.stderr
+
+
+def test_the_script_parses():
+    assert subprocess.run(["sh", "-n", str(REPO / "scripts" / "stack.sh")]).returncode == 0
+
+
+def test_up_starts_warms_both_voices_and_down_stops_it():
+    assert '--port 8713' in TEXT and "synapse.tls.serve_tts --folder" in TEXT
+    assert 'PIDFILE_TTS="$OUT/tts-mlx.pid"' in TEXT
+    assert "af_heart" in TEXT and "am_liam" in TEXT and 'TTS_MLX_MODEL="${TTS_MLX_MODEL:-' + MODEL + '}"' in TEXT
+    # down stops it whatever the flag says, so unsetting the flag and running down is the rollback's clean-up
+    down = TEXT[TEXT.index("\ndown() {"):TEXT.index("\nreset() {")] if "\nreset() {" in TEXT else TEXT[TEXT.index("\ndown() {"):]
+    assert "tts_mlx_pid" in down and 'rm -f "$PIDFILE_TTS"' in down
+
+
+def test_the_default_up_path_does_not_start_it():
+    up = TEXT[TEXT.index("\nup() {"):TEXT.index("# Langfuse has no headless way")]
+    assert '[ "${STACK_TTS_MLX:-0}" = 1 ]' in up
+    assert up.index("\n  warm_stt\n") < up.index("\n    warm_tts_mlx\n") < up.index("compose up -d $up_flags")
+
+
+def test_the_overlay_sets_only_the_agents_speech_settings():
+    d = yaml.safe_load(OVERLAY.read_text())
+    assert list(d["services"]) == ["agent"]
+    e = d["services"]["agent"]["environment"]
+    assert set(e) == {"TTS_URL", "TTS_MODEL", "TTS_MODEL_REV", "TTS_HEALTH_PATH"}
+    assert e["TTS_MODEL"] == MODEL and e["TTS_HEALTH_PATH"] == "/v1/models" and "TTS_MLX_URL" in e["TTS_URL"]
+    assert e["TTS_MODEL_REV"] != "1"  # the cache of ONNX audio is never mixed with MLX audio
+
+
+def test_the_relay_forwards_the_speech_port_for_the_local_profile():
+    from tests.test_local_models_compose import overlay  # the file has `!override` tags that plain safe_load refuses
+    fwd = overlay()["model-relay"]["environment"]["EGRESS_FORWARD"]
+    assert "8713=host.containers.internal:8713" in fwd.split(",") and "8711=host.containers.internal:8711" in fwd.split(",")
+
+
+def test_setup_installs_the_spacy_wheel_only_after_the_hash_check_and_the_sync():
+    s = (REPO / "scripts" / "setup.sh").read_text()
+    sync, check, install = s.index("uv sync --locked --project"), s.index("verify_manifest.py\" files --strict"), s.index("en_core_web_sm-3.8.0-py3-none-any.whl")
+    assert sync < check < install
+    assert "--no-deps --offline" in s and 'if [ -f "$wheel" ]' in s
+
+
+def test_the_manifest_pins_the_mlx_model_and_the_spacy_wheel_failing_closed():
+    m = tomllib.loads((REPO / "deploy" / "manifest.toml").read_text())
+    by = {e["name"]: e for e in m["file"]}
+    want = {"kokoro-82m-bf16-weights", "kokoro-82m-bf16-config", "kokoro-82m-bf16-voice-af_heart", "kokoro-82m-bf16-voice-am_liam",
+            "en_core_web_sm-3.8.0-wheel"}
+    assert want <= set(by)
+    for n in want:
+        e = by[n]
+        assert e["optional"] is True  # absent on a machine that does not run the flag: no failure
+        assert e["approved"] is True and len(e["sha256"]) == 64
+        if "PLACEHOLDER" in e.get("note", ""):  # a hash not yet known: it can never match a real file, so a fetch fails closed
+            assert set(e["sha256"]) == {"0"}
+
+
+def test_the_default_path_is_untouched_by_the_flags_files():
+    from tests.test_mtls_hops import merged
+    text = yaml.safe_load((REPO / "deploy" / "compose.yaml").read_text())
+    assert text["services"]["tts"]["image"] == "localhost/synapse-tts:latest"  # the container stays: it is the rollback
+    assert text["x-worker-env"]["TTS_URL"] == "http://tts:8712/v1"
+    agent_env = text["services"]["agent"]["environment"]
+    assert agent_env["TTS_MODEL_REV"] == "${TTS_MODEL_REV:-1}"
+    assert not {"TTS_MODEL", "TTS_HEALTH_PATH", "TTS_SERVER_NAME"} & set(agent_env)
+    assert merged()["agent"]["environment"]["TTS_URL"] == "https://tts:8712/v1"  # mtls without the flag
+
+
+def test_the_overlay_wins_over_the_mtls_file_and_changes_only_the_agents_speech_settings():
+    from tests.test_mtls_hops import merge, merged
+    mtls = merged()
+    out = merge(mtls, yaml.safe_load(OVERLAY.read_text())["services"])
+    assert out["agent"]["environment"]["TTS_URL"].startswith("${TTS_MLX_URL")
+    assert {n for n in out if out[n] != mtls[n]} == {"agent"}
+    before, after = mtls["agent"]["environment"], out["agent"]["environment"]
+    assert {k for k in after if after[k] != before.get(k)} == {"TTS_URL", "TTS_MODEL", "TTS_MODEL_REV", "TTS_HEALTH_PATH"}

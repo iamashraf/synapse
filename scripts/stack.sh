@@ -30,6 +30,9 @@ remember_choices() {
   [ "${STACK_QUIC:-0}" != 1 ] || [ "${STACK_MTLS:-0}" = 1 ] || { echo "STACK_QUIC=1 needs STACK_MTLS=1 (or set STACK_QUIC=0); nothing started" >&2; exit 1; }
 }
 remember_choices "${1-}"
+# STACK_TTS_MLX=1 (opt in): speech from a second host-native mlx_audio process (Kokoro on Metal, 127.0.0.1:8713) instead of the tts container; strict like STACK_MTLS.
+# The container stays in the stack, so unsetting the flag is the whole rollback.
+case "${STACK_TTS_MLX-0}" in 0 | 1) ;; *) echo "STACK_TTS_MLX must be unset, 0 or 1 (got '$STACK_TTS_MLX'); nothing started" >&2; exit 1 ;; esac
 # SYNAPSE_MODEL_PROFILE=local: every model call goes to Ollama on this Mac (deploy/providers.local.toml, compose.local-models.yaml)
 case "${SYNAPSE_MODEL_PROFILE-cloud}" in cloud | local | "") ;; *) echo "SYNAPSE_MODEL_PROFILE must be unset, cloud or local; nothing started" >&2; exit 1 ;; esac
 if [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ]; then
@@ -38,6 +41,7 @@ if [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ]; then
 fi
 ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"
+PIDFILE_TTS="$OUT/tts-mlx.pid"
 # The compose services are listed once, here. The call data folders "callstate memory" (mounted at /data; reset deletes
 # exactly these) and the six published ports are spelled out where used.
 SERVICES="livekit tts callstate memory knowledge agent langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio langfuse-web langfuse-worker"
@@ -71,7 +75,16 @@ compose() {
   # set and empty, never unset: the process env wins over the --env-file in both compose tools, so neither a
   # caller's nor an .env line's profile list can start the held otel services past the gate; profiles are chosen here
   export COMPOSE_PROFILES=
-  # first here, so it is the last file: under mTLS the local profile's speech-to-text goes back to Whisper's TLS listener
+  # STACK_TTS_MLX=1: the overlay sets the agent's TTS_URL, model and health path; first here, so it is the very last file and beats compose.mtls.yaml's TTS_URL
+  unset TTS_MLX_URL
+  if [ "${STACK_TTS_MLX:-0}" = 1 ]; then
+    if [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ]; then TTS_MLX_URL=http://model-relay:8713/v1  # the offline agent reaches the host only through the relay
+    elif [ "${STACK_MTLS:-0}" = 1 ]; then TTS_MLX_URL=https://host.containers.internal:8713/v1
+    else TTS_MLX_URL=http://host.containers.internal:8713/v1; fi
+    export TTS_MLX_URL
+    set -- -f "$ROOT/deploy/compose.tts-mlx.yaml" "$@"
+  fi
+  # under mTLS the local profile's speech-to-text goes back to Whisper's TLS listener (after compose.local-models.yaml, which it overrides)
   [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.local-models-mtls.yaml" "$@"
   # the local model profile's network and mount changes win over every other overlay
   [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && set -- -f "$ROOT/deploy/compose.local-models.yaml" "$@"
@@ -196,6 +209,28 @@ w.writeframes(b"".join(struct.pack("<h", int(2000 * math.sin(2 * math.pi * 220 *
   rm -f "$clip"
 }
 
+# STACK_TTS_MLX=1: the second mlx_audio process. Same pidfile, health and mTLS handling as Whisper, port 8713. The model
+# loads on the first request, so each voice the worker uses is asked for once before compose starts (first audio ~0.3 s, not a cold 2 s+).
+TTS_MLX_MODEL="${TTS_MLX_MODEL:-mlx-community/Kokoro-82M-bf16}"  # what deploy/compose.tts-mlx.yaml sets as TTS_MODEL (a test compares the two)
+tts_mlx_pid() {
+  [ -f "$PIDFILE_TTS" ] || return 1
+  pid="$(cat "$PIDFILE_TTS")"
+  case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+  ps -p "$pid" -o command= 2>/dev/null | grep -Eq 'mlx_audio[.]server|synapse[.]tls[.]serve_tts' || return 1
+  echo "$pid"
+}
+tts_mlx_healthy() { stt_curl ops -s -o /dev/null -m 2 --fail "$(stt_scheme)://127.0.0.1:8713/v1/models"; }
+warm_tts_mlx() {
+  for voice in af_heart am_liam; do
+    if stt_curl agent -s -o /dev/null -m 120 --fail -H 'Content-Type: application/json' \
+         -d "{\"model\":\"$TTS_MLX_MODEL\",\"input\":\"Warming up.\",\"voice\":\"$voice\",\"response_format\":\"wav\"}" "$(stt_scheme)://127.0.0.1:8713/v1/audio/speech"; then
+      echo "warmed the MLX speech server with voice $voice"
+    else
+      echo "could not warm the MLX speech server with voice $voice (the first caller turn may be slow); the start goes on" >&2
+    fi
+  done
+}
+
 port_busy() {
   if [ "$2" = udp ]; then lsof -nP -iUDP:"$1" -t >/dev/null 2>&1
   else lsof -nP -iTCP:"$1" -sTCP:LISTEN -t >/dev/null 2>&1; fi
@@ -226,6 +261,10 @@ report() {
   elif [ "${STACK_MTLS:-0}" != 1 ] && stt_pid >/dev/null; then
     printf '%-11s %s\n' whisper "running unhealthy - (no answer over http; a mTLS stack needs STACK_MTLS=1)"; ok=1
   else printf '%-11s %s\n' whisper "stopped - -"; ok=1; fi
+  if [ "${STACK_TTS_MLX:-0}" = 1 ]; then
+    if tts_mlx_pid >/dev/null && tts_mlx_healthy; then printf '%-11s %s\n' tts-mlx "running healthy 8713/tcp=127.0.0.1:8713"
+    else printf '%-11s %s\n' tts-mlx "stopped - -"; ok=1; fi
+  fi
   return "$ok"
 }
 
@@ -543,6 +582,10 @@ up() {
       exit 1
     fi
   done
+  if [ "${STACK_TTS_MLX:-0}" = 1 ] && ! tts_mlx_pid >/dev/null && port_busy 8713 tcp; then
+    echo "port 8713/tcp is in use by something else; free it and retry" >&2
+    exit 1
+  fi
 
   for img in synapse-app synapse-tts synapse-livekit; do
     command podman image exists "localhost/$img:latest" || {
@@ -590,6 +633,29 @@ up() {
     sleep 1
   done
   warm_stt
+
+  if [ "${STACK_TTS_MLX:-0}" = 1 ]; then
+    if ! tts_mlx_pid >/dev/null; then
+      if [ "${STACK_MTLS:-0}" = 1 ]; then  # the Whisper certificate (names egress, host.containers.internal): the CA allows no new names
+        HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
+          "$ROOT/.venv-stt/bin/python" -m synapse.tls.serve_tts --folder "$live_pki/stt-server" \
+          < /dev/null > "$OUT/tts-mlx.log" 2>&1 &
+      else
+        HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
+          "$ROOT/.venv-stt/bin/python" -m mlx_audio.server --host 127.0.0.1 --port 8713 --log-dir "$OUT/tts-mlx-logs" \
+          < /dev/null > "$OUT/tts-mlx.log" 2>&1 &
+      fi
+      echo "$!" > "$PIDFILE_TTS"
+      echo "started the MLX speech server (pid $(cat "$PIDFILE_TTS"), log $OUT/tts-mlx.log)"
+    fi
+    i=0
+    until tts_mlx_healthy; do
+      i=$((i + 1))
+      [ "$i" -lt 120 ] || { echo "the MLX speech server is not answering on 127.0.0.1:8713, see $OUT/tts-mlx.log (unset STACK_TTS_MLX to use the tts container)" >&2; exit 1; }
+      sleep 1
+    done
+    warm_tts_mlx
+  fi
 
   if [ "$partial" = 1 ]; then up_flags=--no-recreate; else up_flags=; fi
   compose up -d $up_flags --wait || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
@@ -646,6 +712,15 @@ down() {
     echo "stopped Whisper (pid $pid)"
   fi
   rm -f "$PIDFILE"
+  # whatever the flag says now: it may have been on at the last up
+  if pid="$(tts_mlx_pid)"; then
+    kill "$pid"
+    i=0
+    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 20 ]; do i=$((i + 1)); sleep 1; done
+    if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid"; fi
+    echo "stopped the MLX speech server (pid $pid)"
+  fi
+  rm -f "$PIDFILE_TTS"
   if [ -f "$PKI_PIDFILE" ]; then
     pid="$(cat "$PKI_PIDFILE")"
     case "$pid" in '' | *[!0-9]*) ;; *) ps -p "$pid" -o command= 2>/dev/null | grep -q 'scripts/pki[.]py watch' && { kill "$pid"; echo "stopped the certificate renewer (pid $pid)"; } ;; esac

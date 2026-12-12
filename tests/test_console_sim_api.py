@@ -189,6 +189,11 @@ def test_stream_stops_when_the_staff_session_ends(sim, monkeypatch):
     assert r.status_code == 200 and r.text.count("data:") < 50
 
 
+def test_the_staff_session_is_rechecked_at_least_every_second():
+    from synapse.console import sim_api
+    assert sim_api.RECHECK_S <= 1.0
+
+
 class _Long(httpx.AsyncByteStream):
     def __init__(self, env):
         self.env = env

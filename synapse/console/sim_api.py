@@ -34,7 +34,7 @@ MAPPED = {400: (400, "bad_request", "The request is not valid."), 401: (410, "ex
           413: (413, "body_too_large", "The request body is too large."), 422: (422, "invalid_request", "The call service refused this."),
           429: (429, "rate_limited", "Too many requests. Try again in a minute.")}
 
-RECHECK_S = 5.0  # how often a stream asks again whether the staff session still holds (two SQLite reads)
+RECHECK_S = 1.0  # how often a stream asks again whether the staff session still holds (two SQLite reads)
 
 
 @dataclass

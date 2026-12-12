@@ -22,8 +22,8 @@ HOURS = {"central": "Mon-Fri 09:00-17:00, Sat 10:00-13:00", "airport": "Daily 06
 LOANS = {"C2104": {"outstanding_balance": "6400.00", "next_due_date": "2026-12-28", "instalment_amount": "250.00", "rate": "7.9", "status": "active"}}
 NO_LOAN = {"outstanding_balance": "0.00", "next_due_date": "none", "instalment_amount": "0.00", "rate": "0.0", "status": "no loan"}
 # keyed by order_ref. The upstream's own rule: it refuses a refund above REFUND_LIMIT, the number a refund_quote tool declares as route_above.
-ORDERS = {"ORD-4821": {"item": "mug", "status": "damaged", "amount": 140, "customer_name": "Ana Demo"},
-          "ORD-4822": {"item": "lamp", "status": "damaged", "amount": 60, "customer_name": "Ana Demo"}}
+ORDERS = {"ORD-481": {"item": "mug", "status": "damaged", "amount": 140, "customer_name": "Ana Demo"},
+          "ORD-482": {"item": "lamp", "status": "damaged", "amount": 60, "customer_name": "Ana Demo"}}
 REFUND_LIMIT = 100
 TOOLS = {"rate": "Exchange rate of a currency in USD.", "branch_hours": "Opening hours of a branch.",
          "loan_status": "A customer's loan: balance, next due date, instalment, rate and status.",

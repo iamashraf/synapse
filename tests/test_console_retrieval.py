@@ -170,3 +170,27 @@ def test_an_embedding_model_that_is_not_installed_is_refused(env, tmp_path):
     assert r.status_code == 422 and r.json()["error"]["code"] == "embedding_unknown"
     assert rows(env)[-1] == ("retrieval.update", "scope:general_help", "refused", "embedding_unknown")
     assert not (tmp_path / "knowledge_settings.json").exists()
+
+
+def test_two_saves_at_once_both_land(env, tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from synapse.console import retrieval_api
+    real = retrieval_api.load_settings
+    monkeypatch.setattr(retrieval_api, "load_settings", lambda p: (lambda got: (time.sleep(0.3), got)[1])(real(p)))  # a slow read lets a second save interleave
+    (tmp_path / "knowledge_settings.json").write_text("{}")
+    ts = [threading.Thread(target=put, args=(env.admin, s)) for s in ("general_help", "products_loans")]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert set(load_settings(tmp_path / "knowledge_settings.json")) == {"general_help", "products_loans"}
+
+
+def test_a_failed_write_leaves_no_temp_file(env, tmp_path, monkeypatch):
+    from synapse.console import retrieval_api
+    monkeypatch.setattr(retrieval_api.json, "dump", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    try:
+        put(env.admin)
+    except OSError:
+        pass
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".ks-")] == []

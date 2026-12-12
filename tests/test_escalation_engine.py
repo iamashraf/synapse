@@ -865,6 +865,30 @@ def test_media_lost_for_20_s_returns_the_call_to_the_ai_and_media_ok_cancels_it(
     assert env.store.presence("u1").state == "wrap_up"
 
 
+def test_a_call_that_lost_its_media_keeps_the_wrap_up_open_until_a_note_is_saved(env):
+    from synapse.escalation.engine import FORCED_NOTE_S
+    eid = to_live(env)
+    env.eng.media_lost(CALL, env.t)
+    env.t += 20
+    env.eng.heartbeat("u1")
+    env.eng.tick()
+    p = env.store.presence("u1")
+    assert p.state == "wrap_up" and p.wrapup_until - env.t == max(env.store.get(eid).snapshot.wrapup_s, FORCED_NOTE_S)
+    with pytest.raises(EscalationRefused, match="note_required"):
+        env.eng.set_presence("u1", "ready")
+    assert env.store.presence("u1").state == "wrap_up"
+    assert env.eng.wrapup_saved("u1", "resolved")[0] == "ready"
+    assert env.store.get(eid).outcome == "resolved"
+
+
+def test_a_normal_hand_back_wrap_up_can_still_be_left_by_hand(env):
+    to_live(env)
+    env.eng.hand_back(CALL)
+    assert env.store.presence("u1").state == "wrap_up"
+    env.eng.set_presence("u1", "ready")
+    assert env.store.presence("u1").state == "ready"
+
+
 def test_take_over_changes_the_owner_and_the_old_agent_goes_to_wrap_up(env):
     eid = to_live(env)
     env.sign_in("u2")

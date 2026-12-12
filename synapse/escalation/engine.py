@@ -38,6 +38,7 @@ _MEDIA_LOST_S = 20
 _MAX_TRANSFERS = 3
 _LEFT_PAGES = 8
 _LATE_SAVE_S = 30 * 60
+FORCED_NOTE_S = 10 * 60  # the least wrap-up a person gets after their call lost its media: they owe a note
 
 
 def _is_shape(k, v) -> bool:
@@ -115,7 +116,8 @@ def _set_presence(eng, op, e, fx, now, said):
     eng._put_presence(op, replace(
         p, state=fx.state, reason=fx.reason, since=now,
         last_idle_at=now if fx.state == "ready" else p.last_idle_at,
-        wrapup_until=now + e.snapshot.wrapup_s if wrap else None, wrapup_extended=False,
+        wrapup_until=now + (max(e.snapshot.wrapup_s, FORCED_NOTE_S) if fx.forced_note else e.snapshot.wrapup_s) if wrap else None,
+        wrapup_extended=False,
         wrapup_expired=None if fx.state in ("wrap_up", "on_call") else p.wrapup_expired))
     return e
 
@@ -509,6 +511,8 @@ class EscalationEngine:
             err = pres.valid_move(cur.state if cur else "offline", cur.reason if cur else None, state, reason)
             if err:
                 raise EscalationRefused(err)
+            if cur is not None and cur.state == "wrap_up" and (w := self._wrapped(cur)) is not None and w.outcome == "media_lost":
+                raise EscalationRefused("note_required")  # a call that lost its media owes a note; the wrap-up ends by saving one or by its timeout
             base = cur or Presence(user, "offline", None, now, now, None, (), None, user, None, False)
             if base.state == "wrap_up":
                 base = replace(base, wrapup_expired=(e := self._wrapped(base)) and e.eid)

@@ -72,6 +72,7 @@ def check_text(text: str, path: str, *, allowed_tools: frozenset[str] = frozense
         found.append("text_screen")
     if _DIGITS.search(text):
         found.append("digit_run")
+    from synapse.studio import catalogue  # noqa: F401  importing it registers the tool names; a lazy import avoids the cycle
     if any(w in _TOOL_NAMES and w not in allowed_tools for w in _WORD.findall(low)):
         found.append("unknown_tool_name")
     return [BlockIssue(code, path, _MSG[code]) for code in found]

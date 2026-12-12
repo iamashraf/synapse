@@ -49,6 +49,8 @@ def create_app(db_path) -> FastAPI:
 
     @app.get("/healthz")
     def healthz():
+        with connect() as db:
+            db.execute("SELECT 1 FROM orders LIMIT 1")  # a DB that cannot answer is not healthy: the error is a 500
         return {"ok": True}
 
     @app.get("/customers/{customer_id}/delivery")

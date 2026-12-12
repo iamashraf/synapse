@@ -23,6 +23,7 @@ from synapse.guard.profile import output_checks
 from synapse.studio.blocks.tool import ToolDef, spec_of
 from synapse.workers.output import MaskCheck
 from synapse.studio.red_team import attacks_for
+from synapse.studio.jobs import EVAL_KIND
 from synapse.studio.ops import EVAL_TRIALS as TRIALS, _run_detail
 from synapse.studio.routes import BODY_CAPS
 from synapse.workers import pinned
@@ -31,7 +32,6 @@ from synapse.workers.defined_agent import DefinedAgent
 log = logging.getLogger(__name__)
 UNGRADED_RETRIES, UNGRADED_BACKOFF_S = 3, 20.0  # a rate-limited trial waits 20, 40, 80 s before the gate counts it as an error
 BUDGET_TOKENS = 800_000  # per client and run: a runaway stops well inside the spend cap
-KIND = "agent_eval"  # synapse.studio.api.jobs.EVAL_KIND
 ENDS_TURN = ("transfer", "end_call", "request_freeze", "order_replacement_card")  # the session speaks for them; no result
 NO_RESULT = "Not available in this test."
 
@@ -236,7 +236,7 @@ def _beat(studio, jid: str, attempt: int, stop: threading.Event) -> None:
 
 def work_once(studio, clients=_clients) -> bool:
     """Claim one queued eval from the studio service, run it, report it. False when none waits."""
-    job = studio.post("/jobs/claim", {"kind": KIND})["job"]
+    job = studio.post("/jobs/claim", {"kind": EVAL_KIND})["job"]
     if job is None:
         return False
     stop = threading.Event()
@@ -287,6 +287,9 @@ def send_report(studio, jid: str, report: dict, tries: int = 3) -> None:
 
 def main(argv=sys.argv[1:]) -> int:
     from synapse.studio.load_agent import seed_activeset
+    if len(argv) != 1:
+        print("usage: python -m synapse.studio.agent_eval <agent name>", file=sys.stderr)
+        return 2
     name = argv[0]
     record = pin_record(name, seed_activeset())
     results = run_scenarios(name, record, **_clients())

@@ -50,11 +50,9 @@ def decide_guard(watch: CallWatch, turn: int, risk: str) -> list[Intervention] |
                f"trend={sentiment_trend(watch.labels)}", f"risky_turns={watch.risky_turns}")
     if watch.locked or not risky:
         return []
-    if risk == "high":
-        watch.locked = True
+    if risk == "high":  # the caller sets watch.locked once call-state accepted the lock
         return [Intervention("lock", reason="high injection risk", signals=signals)]
     if watch.risky_turns >= MAX_RISKY_TURNS:
-        watch.locked = True
         return [Intervention("lock", reason="repeated risky turns", signals=signals)]
     return Conflict(signals)
 

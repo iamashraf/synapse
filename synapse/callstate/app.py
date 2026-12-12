@@ -1229,7 +1229,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                            "store's own transaction, and SQLite has no saver that can join it")
     # the graph engine: one compiled graph per (flow, sha256), shared by every call; None while FLOW_EXEC is not graph
     graphs = app.state.graphs = graphhost.GraphCache(hosted=True) if flow_exec == "graph" else None
-    lock = store._tx  # one RLock for the one shared connection: writes that take only store.tx() (signals, interventions) serialise with the routes too
+    lock = store.lock  # one RLock for the one shared connection: writes that take only store.tx() (signals, interventions) serialise with the routes too
     bank = store.conn
     with store.migrating():  # Postgres: one startup at a time across processes (K_MIGRATE); each step is its own K_WRITE transaction
         hitl.init(bank)
@@ -1344,7 +1344,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 try:
                     audit_chain.write(r)
                 except Exception as e:
-                    decider._degrade(e)
+                    decider.degrade(e)
 
     def outbox_of(rows):
         """A change's audit rows as outbox entries: a JSONL row as it is, a chain row as its event with the customer's ref, never
@@ -1371,7 +1371,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         try:
                             audit_chain.write(AuditEvent.model_validate_json(r))
                         except Exception as e:
-                            decider._degrade(e)
+                            decider.degrade(e)
                             if isinstance(e, AuditUnavailable):  # the chain is down now; a row it refuses would be refused forever
                                 raise
                     done = i

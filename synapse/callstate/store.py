@@ -280,6 +280,11 @@ class Store:
         """Readiness: on Postgres the singleton connection is up and still holds K_SINGLETON (it reconnects and re-takes it)."""
         return self._singleton.alive() if self._singleton is not None else True
 
+    @property
+    def lock(self):
+        """The one lock over the one connection (create_app uses it as the app's lock)."""
+        return self._tx
+
     @contextmanager
     def tx(self):
         """BEGIN IMMEDIATE ... COMMIT, or ROLLBACK on any exception (which then propagates)."""

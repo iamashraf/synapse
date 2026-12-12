@@ -3,7 +3,7 @@
 JsonlAudit is NOT tamper-evident (no chain, no ordering or completeness proof): demo only, never for real customer data.
 Keep its file on a persistent volume in a 0700 directory (created so here) and set max_bytes to rotate it.
 
-Rows have no free-text field: `reason` is a code from a closed set. `actor` is a user id, or None when the user
+Rows have no free-text field: `reason` is a code from a closed set. `actor` is a staff id (rows stored before the staff id held a numeric user id), or None when the user
 is unknown (a failed sign-in never records the typed name, a hash of it or a source address).
 """
 import json

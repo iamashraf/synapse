@@ -69,6 +69,18 @@ describe('explain panel', () => {
     expect(within(within(dialog).getByRole('region', { name: 'Knowledge used' })).getByText('Unknown')).toBeTruthy();
   });
 
+  it('keeps every turn and the review when a newer server sends a new outcome, verdict, review status or staff reason', async () => {
+    const b = body({ review: { status: 'deferred' }, reviews: [{ at: null, tool: 'card_status', outcome: 'escalated', reason: 'needs_call', note: null }] });
+    const t = b.turns[1] as { worker: { outcome: string }[]; grounding: { checks: { citation: string } } };
+    t.worker[0]!.outcome = 'deferred';
+    t.grounding.checks.citation = 'skipped';
+    answer(b);
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(screen.getAllByTestId('call-explain-row')).toHaveLength(3);
+    expect(screen.queryByText(/could not read/i)).toBeNull();
+  });
+
   it.each([['uncited', 'Answer not in the documents (no cited source)'], ['model_error', 'Model failed, caller offered a person']])('labels the %s grounding status in plain words', async (status, text) => {
     const b = body();
     (b.turns[1] as { grounding: { status: string } }).grounding.status = status;

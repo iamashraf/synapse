@@ -441,6 +441,14 @@ class NotFound(HTTPException):
         super().__init__(404)
 
 
+class ConnectorRefused(HTTPException):
+    """A connector gate refusal. `code` is the worker's reason (tool_cap, tool_tier ...): the worker reads it, never the words."""
+
+    def __init__(self, detail: str, code: str):
+        super().__init__(403, detail)
+        self.code = code
+
+
 class Reverify(HTTPException):
     """A request carried a new participant's sid: the verification is dropped and the answer says so."""
 
@@ -1190,6 +1198,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.exception_handler(staff_escalation.Refused)
     def esc_refused(request, exc):
         return staff_escalation._fail(exc.detail)
+
+    @app.exception_handler(ConnectorRefused)
+    def connector_refused(request, exc):
+        return JSONResponse({"detail": exc.detail, "code": exc.code}, status_code=403)
 
     @app.exception_handler(SidRequired)
     def sid_required(request, exc):
@@ -3450,7 +3462,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                decider.ctx(call_facts(call, studio)), call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
                 audit(call, action, "refused", d.reason, rule=d.rule_id)
-                raise HTTPException(403, d.reason)
+                raise ConnectorRefused(d.reason, "tool_tier") if d.reason.startswith("tier too low") else HTTPException(403, d.reason)
             armed.on = True
             refuse_while_held(call, action)
             if ref == "tool:*":  # unregistered: refused without the name
@@ -3458,7 +3470,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(403, "unknown tool")
             if call.get("flow") is None:  # no flow position, so no step lists the tool
                 audit(call, action, "refused", "no flow")
-                raise HTTPException(403, "no flow")
+                raise ConnectorRefused("no flow", "tool_no_flow")
             try:
                 flow_expire(call)  # an overdue step moves on first, as on the other routes
                 info = flowstate.step_info(call.get("flow"))
@@ -3467,18 +3479,18 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 info = None
             if body.tool not in (info or {}).get("tools", ()):
                 audit(call, action, "refused", "not in step")
-                raise HTTPException(403, "not in step")
+                raise ConnectorRefused("not in step", "tool_not_in_step")
             if body.tool not in (agent_view(call, studio) or NO_AGENTS).connectors(call["record"].active):  # the step AND the definition
                 audit(call, action, "refused", "not granted")
                 raise HTTPException(403, "not granted")
             if call.get("connector_calls", 0) >= connector_cap:  # before the breaker: a capped call never takes the probe slot
                 audit(call, action, "refused", "call cap reached")
-                raise HTTPException(403, "call cap reached")
+                raise ConnectorRefused("call cap reached", "tool_cap")
             key = f"connector:{c}" if (c := tool_connector(body.tool)) else None
             slot = breaker.allow(key, call_id, body.req) if key else "closed"
             if slot is None:  # not counted: an open breaker's refusal is not a fetch outcome
                 audit(call, action, "refused", "breaker open")
-                raise HTTPException(403, "breaker open")
+                raise ConnectorRefused("breaker open", "tool_breaker_open")
             if key:
                 taken.append(key)
             if slot == "probe":

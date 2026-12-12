@@ -79,7 +79,7 @@ describe('studio specialists', () => {
     await screen.findAllByText('Test v1');
     await user.click(screen.getByRole('button', { name: 'Show the flows that use this specialist' }));
     await screen.findByText(/main_line/);
-    await act(user, 'Promote to live');
+    await act(user, 'Go live');
     expect((await screen.findAllByText('Live v1')).length).toBeGreaterThan(0);
   }, 30000);
 

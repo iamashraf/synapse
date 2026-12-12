@@ -8,7 +8,7 @@ export const messages = {
     loading: 'Loading your specialists',
     error: 'Could not read the studio.',
     emptyTitle: 'No specialists of your own yet',
-    emptyBody: 'Create one, test it, then promote it to live.',
+    emptyBody: 'Create one, test it, then go live.',
     untitled: 'Untitled',
     live: (v: string) => `Live ${v}`,
     test: (v: string) => `Test ${v}`,

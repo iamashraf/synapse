@@ -30,7 +30,7 @@ const items = (m: HTMLElement) => within(m).getAllByRole('menuitem').map((i) => 
 /** The step's button when it is the next one, else its More item. */
 const choose = async (user: UserEvent, v: string, label: string) => {
   await screen.findByTestId(`wf-version-v00${v.slice(1)}`);
-  if (label === 'Run gate' || label.startsWith('Promote')) await row(v).findByRole('button', { name: /^(Run gate|Promote)/ });
+  if (label === 'Run gate' || (label.startsWith('Promote') || label === 'Go live')) await row(v).findByRole('button', { name: /^(Run gate|Promote|Go live)/ });
   const next = row(v).queryByRole('button', { name: label });
   await user.click(next ?? within(await menu(user, v)).getByRole('menuitem', { name: label }));
 };
@@ -181,10 +181,10 @@ describe('workflow detail: roles', () => {
   it('shows the next step as a button and only the possible rest under More', async () => {
     const user = userEvent.setup();
     await open();
-    expect(await row('v2').findByRole('button', { name: 'Promote to live' })).toBeTruthy();
+    expect(await row('v2').findByRole('button', { name: 'Go live' })).toBeTruthy();
     expect(items(await menu(user, 'v2'))).toEqual(['Run gate', 'Roll back to this', 'Reject']);
     await user.keyboard('{Escape}');
-    expect(row('v1').queryByRole('button', { name: /^(Run gate|Promote)/ })).toBeNull();
+    expect(row('v1').queryByRole('button', { name: /^(Run gate|Promote|Go live)/ })).toBeNull();
     expect(items(await menu(user, 'v1'))).toEqual(['Retire', 'Disable']);
     await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Publish' })).toBeTruthy();
@@ -194,7 +194,7 @@ describe('workflow detail: roles', () => {
   it.each([
     ['not run', undefined, null, 'Run gate'],
     ['passed, not in test', 'passed', null, 'Promote to test'],
-    ['passed, in test', 'passed', 'v002', 'Promote to live'],
+    ['passed, in test', 'passed', 'v002', 'Go live'],
     ['failed, in test', 'failed', 'v002', 'Run gate'],
   ] as const)('picks the next step for a candidate: gate %s', async (_name, status, test, next) => {
     resetWorkflowsFixture();
@@ -209,7 +209,7 @@ describe('workflow detail: roles', () => {
     renderApp('/workflows/guardrail/strict_bank');
     await screen.findByTestId('wf-version-v002');
     expect(await row('v2').findByRole('button', { name: next })).toBeTruthy();
-    expect(row('v2').getAllByRole('button', { name: /^(Run gate|Promote)/ })).toHaveLength(1);
+    expect(row('v2').getAllByRole('button', { name: /^(Run gate|Promote|Go live)/ })).toHaveLength(1);
   });
 
   it('gives a supervisor read, Reject and Disable only', async () => {
@@ -219,7 +219,7 @@ describe('workflow detail: roles', () => {
     await user.keyboard('{Escape}');
     expect(items(await menu(user, 'v2'))).toEqual(['Reject']);
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('button', { name: /^(Run gate|Promote)/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Run gate|Promote|Go live)/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Test draft' })).toBeNull();
   });
@@ -237,7 +237,7 @@ describe('workflow detail: roles', () => {
     const user = userEvent.setup();
     await open('/workflows/agent/card_helper');
     const impactCalls = () => fixtureControl.calls.filter((c) => c.url.includes('/impact'));
-    const live = await row('v2').findByRole('button', { name: 'Promote to live' });
+    const live = await row('v2').findByRole('button', { name: 'Go live' });
     expect(live.getAttribute('aria-disabled')).toBe('true');
     expect(within(await menu(user, 'v2')).getByText('Open the specialist impact first')).toBeTruthy();  // split
     await user.keyboard('{Escape}');
@@ -246,7 +246,7 @@ describe('workflow detail: roles', () => {
     await user.click(within(panel).getByRole('button', { name: 'Show the flows that use this specialist' }));
     expect(await within(panel).findByText('main_line')).toBeTruthy();
     expect(impactCalls().map((c) => c.url)).toEqual(['/api/studio/blocks/agent/card_helper/impact?version=v002']);
-    expect(row('v2').getByRole('button', { name: 'Promote to live' }).getAttribute('aria-disabled')).toBeNull();
+    expect(row('v2').getByRole('button', { name: 'Go live' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('draws a studio flow in the Definition panel', async () => {
@@ -339,14 +339,14 @@ describe('workflow detail: each step sends the right request', () => {
     expect(within(dialog).queryByText(/Model evals are not run/)).toBeNull();
   });
 
-  it('promotes to live with If-Match on the sha, asks for the password, and retries once with the same key', async () => {
+  it('goes live with If-Match on the sha, asks for the password, and retries once with the same key', async () => {
     const user = userEvent.setup();
     await open();
-    await choose(user, 'v2', 'Promote to live');
-    const dialog = await screen.findByRole('dialog', { name: 'Promote strict_bank v2 to live' });
+    await choose(user, 'v2', 'Go live');
+    const dialog = await screen.findByRole('dialog', { name: 'Go live with strict_bank v2' });
     expect(within(dialog).getByText(/v1 is retired/)).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Promote to live' }));
-    expect(await screen.findByRole('dialog', { name: 'Confirm it is you to promote strict_bank v2 to live' })).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Go live' }));
+    expect(await screen.findByRole('dialog', { name: 'Confirm it is you to go live with strict_bank v2' })).toBeTruthy();
     await stepUp(user);
     expect(await screen.findByText('v2 is live in the studio.')).toBeTruthy();
     const calls = posts('/versions/v002/promote/live');
@@ -400,9 +400,9 @@ describe('workflow detail: each step sends the right request', () => {
       if (r.url.endsWith('/stepup') && answer?.ok) fixtureControl.grant = null;
       return answer ?? fixtureTransport(r);
     });
-    await choose(user, 'v2', 'Promote to live');
-    const dialog = await screen.findByRole('dialog', { name: 'Promote strict_bank v2 to live' });
-    await user.click(within(dialog).getByRole('button', { name: 'Promote to live' }));
+    await choose(user, 'v2', 'Go live');
+    const dialog = await screen.findByRole('dialog', { name: 'Go live with strict_bank v2' });
+    await user.click(within(dialog).getByRole('button', { name: 'Go live' }));
     await stepUp(user);
     expect(await within(dialog).findByText('The password check did not hold. Try the step again.')).toBeTruthy();
     expect(posts('/versions/v002/promote/live')).toHaveLength(2);
@@ -414,10 +414,10 @@ describe('workflow detail: one flow designer, no second person', () => {
   const FREEZE = '/workflows/flow/card_freeze';
   const sha = (v: number) => fixtureControl.objects.find((o) => o.name === 'card_freeze')?.versions[v - 1]?.sha256 ?? '';
 
-  it('needs no approval step: Promote to live is open once the gate and test pass', async () => {
+  it('needs no approval step: Go live is open once the gate and test pass', async () => {
     const user = userEvent.setup();
     await open(FREEZE);
-    const live = await row('v1').findByRole('button', { name: 'Promote to live' });
+    const live = await row('v1').findByRole('button', { name: 'Go live' });
     expect(live.getAttribute('aria-disabled')).toBeNull();
     expect(items(await menu(user, 'v1'))).not.toContain('Approve');
   });
@@ -462,8 +462,8 @@ describe('workflow detail: one flow designer, no second person', () => {
   it('asks for the password again for the next step: a grant pays for one request', async () => {
     const user = userEvent.setup();
     await open();
-    await choose(user, 'v2', 'Promote to live');
-    await user.click(within(await screen.findByRole('dialog', { name: 'Promote strict_bank v2 to live' })).getByRole('button', { name: 'Promote to live' }));
+    await choose(user, 'v2', 'Go live');
+    await user.click(within(await screen.findByRole('dialog', { name: 'Go live with strict_bank v2' })).getByRole('button', { name: 'Go live' }));
     await stepUp(user);
     expect(await screen.findByText('v2 is live in the studio.')).toBeTruthy();
     await choose(user, 'v2', 'Disable');

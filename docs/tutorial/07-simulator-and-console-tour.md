@@ -25,9 +25,9 @@ Workflows (`/workflows`) lists everything the studio holds: tools, guardrails, p
 2. Publish. This makes an immutable version.
 3. Run the gate on that version. The checks are code: validator, flow walk, locks, and the effect on active specialists. Model evals show as "Not run".
 4. Promote to test. This needs a passed gate.
-5. Promote to live. This needs the version in test and a gate that is still current. For a specialist, the impact list must be opened first.
+5. Go live. This needs the version in test and a gate that is still current. For a specialist, the impact list must be opened first.
 
-Roll back makes a new version from an older one, and that version goes through the gate again. Promote to live, roll back, retire and the kill switch ask for your password again (step-up, 5 minutes). A supervisor may read and disable only. The History table lists each step with who did it, when, and on which version. Section 8 shows how live versions reach callers.
+Roll back makes a new version from an older one, and that version goes through the gate again. Go live, roll back, retire and the kill switch ask for your password again (step-up, 5 minutes). A supervisor may read and disable only. The History table lists each step with who did it, when, and on which version. Section 8 shows how live versions reach callers.
 
 ## Privacy page
 

@@ -453,6 +453,29 @@ def test_other_403_goes_to_a_person_not_a_silent_stop(clock):
     asyncio.run(go())
 
 
+def test_other_403_on_a_turn_post_holds_and_the_second_goes_to_a_person(clock):
+    async def go():
+        e, c = engine(turn=lambda: {"refused": "forbidden", "status": 403})
+        await e.start()
+        await e._post_turn()
+        assert not e._stopped and e.holds == 1 and e.session.said == [lines.MODEL_TROUBLE]
+        await e._post_turn()
+        await tick()
+        assert e.holds == 2 and e.session.userdata.fault is not None
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_bad_token_403_on_a_turn_post_stops_the_engine(clock):
+    async def go():
+        e, c = engine(turn=lambda: {"refused": "bad token", "status": 403})
+        await e.start()
+        await e._post_turn()
+        assert e._stopped and e.holds == 0 and e.session.said == []
+        await e.aclose()
+    asyncio.run(go())
+
+
 def test_observed_rearms_timer_to_new_step_deadline(clock):
     async def go():
         e, c = engine()

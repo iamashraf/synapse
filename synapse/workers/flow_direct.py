@@ -383,8 +383,10 @@ class DirectEngine:
             log.warning("call %s: flow turn not counted: %s", self.client.call_id, type(e).__name__)
             r = {"refused": "unreachable"}
         if r.get("status") == 403:
-            return await self._stop()
-        if "refused" not in r:
+            if r.get("refused") == "bad token":
+                return await self._stop()
+            await self.hold("event_refused")
+        elif "refused" not in r:
             await self._pinned(r)
             old, new = self.view, self._view(r)
             await self.observed(r)

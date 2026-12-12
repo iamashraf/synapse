@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import wer_set  # noqa: E402
@@ -56,3 +57,15 @@ def test_derive_is_deterministic_and_covers_tiers():
 def test_kokoro_is_skipped_when_not_importable(monkeypatch):
     monkeypatch.setattr(wer_set, "have_kokoro", lambda: False)
     assert wer_set.kokoro_tier([{"id": "a", "say_text": "yes"}], Path("/nonexistent")) == []
+
+
+def test_owner_clips_become_the_owner_voice_tier_and_a_stray_file_stops_the_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(wer_set, "OUT", tmp_path / "out")
+    d = tmp_path / "mine"
+    d.mkdir()
+    wer_set.write_wav(d / "card_last4-01.wav", tone(1.0))
+    items = [{"id": "card_last4-01"}]
+    assert wer_set.owner_tier(items, d) == [{"clip": "clips/owner-voice/card_last4-01.wav", "item": "card_last4-01", "tier": "owner-voice"}]
+    wer_set.write_wav(d / "other.wav", tone(1.0))
+    with pytest.raises(SystemExit, match="not an item id"):
+        wer_set.owner_tier(items, d)

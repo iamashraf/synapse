@@ -5,6 +5,7 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 G="${G:-$HOME/github_space}"
+VENDOR="${VENDOR_DIR:-$ROOT/vendor}"  # the SDK dist is mounted into the console, so its checkout lives in the repo (git-ignored)
 PY="${PYTHON:-$ROOT/.venv/bin/python}"
 command -v git >/dev/null 2>&1 || { echo "git not found; install it first" >&2; exit 1; }
 
@@ -17,6 +18,7 @@ for e in tomllib.load(open(sys.argv[1], "rb"))["build"]:
 
 while read -r name remote commit; do
   d="$G/$name"
+  [ "$name" != client-sdk-js ] || d="$VENDOR/$name"
   if [ -d "$d/.git" ]; then
     [ "$(git -C "$d" remote get-url origin 2>/dev/null)" = "$remote" ] || { echo "$d is not a clone of $remote; leaving it alone" >&2; exit 1; }
   else
@@ -36,8 +38,8 @@ done <<PINS
 $pins
 PINS
 
-# the call page loads the forked SDK from $G/client-sdk-js/dist (compose SDK_DIST)
-sdk="$G/client-sdk-js"
+# the call page loads the forked SDK from vendor/client-sdk-js/dist (compose SDK_DIST)
+sdk="$VENDOR/client-sdk-js"
 # dist/.commit names the commit the dist was built from: a pin change rebuilds
 if [ "$(cat "$sdk/dist/.commit" 2>/dev/null)" != "$(git -C "$sdk" rev-parse HEAD)" ]; then
   command -v pnpm >/dev/null 2>&1 || { echo "pnpm not found; it builds the client SDK dist ($sdk)" >&2; exit 1; }

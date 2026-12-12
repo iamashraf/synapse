@@ -23,6 +23,11 @@ def test_fake_id_fails_even_when_the_body_holds_it(s):
     assert not ids_registered(s, [P])
 
 
+@pytest.mark.parametrize("s", ["Source: card-fees-ab1 [1].", "Source: ard-fees-ab12 [1]."])
+def test_partial_id_fails(s):
+    assert not ids_registered(s, [P])
+
+
 def test_marker_numbers_are_not_ids():
     assert ids_registered("Fine [1][2].", [P])
 

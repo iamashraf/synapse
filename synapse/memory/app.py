@@ -305,7 +305,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         so no late job can land while the rest runs. Then each mapped Mem0 point, then delete_all for any point the map
         lost (the store purges Mem0's history after each), then the rows here. The count is rows and facts, not jobs (a
         job points at a transcript counted already). Then the 1-hour fence and one audit row (`action`, the customer and the
-        count, never content), for both DELETE routes. The caller runs compact() after."""
+        count, never content), for both DELETE routes. The caller runs compact() after, outside the lock."""
         db.execute("INSERT OR REPLACE INTO erased(customer_id,ts) VALUES(?,?)", (cust, stamp()))
         db.execute("DELETE FROM jobs WHERE customer_id=?", (cust,))
         db.commit()
@@ -331,7 +331,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             drop_facts(ids)
             db.commit()
             audit({"action": "memory.retention", "count": len(ids)})
-            compact()
+        compact()  # after the lock (see forget)
         return len(ids)
 
     def purge():
@@ -362,9 +362,10 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         cust, ts, tier = st["customer_id"], stamp(), st.get("tier", "unverified")
         with lock:
             purge()
-            cur = db.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",
-                             (mask_display(body.text), cust, body.kind, ts))
             fenced = db.execute("SELECT 1 FROM forgotten WHERE customer_id=?", (cust,)).fetchone()
+            # a save after an erasure (staff, retention) must not bring the text back: the hang-up still answers 200
+            cur = None if fenced else db.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",
+                                                 (mask_display(body.text), cust, body.kind, ts))
             if body.kind == "transcript":
                 db.execute("DELETE FROM checkpoints WHERE call_id=?", (call_id,))
                 if not fenced:
@@ -379,7 +380,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                 db.execute("UPDATE episodes SET summary=? WHERE call_id=? AND customer_id=?",
                            (mask_display(body.text)[:800], call_id, cust))
             db.commit()
-        return {"id": cur.lastrowid}
+        return {"id": cur.lastrowid if cur else None}
 
     @app.put("/calls/{call_id}/checkpoint")
     def put_checkpoint(call_id: str, body: CheckpointBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
@@ -437,7 +438,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         cust = st["customer_id"]
         with lock:
             n = erase(cust, "forget_call")
-            compact()
+        compact()  # after the lock: the erasure is committed, fenced and audited, and Mem0 serialises its own VACUUM
         return {"deleted": n}
 
     @app.delete("/customers/{customer_id}/memory")
@@ -450,7 +451,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             raise HTTPException(403, "forbidden")
         with lock:
             n = erase(customer_id, "forget_customer")
-            compact()
+        compact()  # after the lock, as in forget
         return {"deleted": n}
 
     @app.post("/jobs/claim")
@@ -568,6 +569,6 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     reconcile()
     sweep()
-    app.state.sweep, app.state.store = sweep, store
+    app.state.sweep, app.state.store, app.state.lock = sweep, store, lock  # lock: exposed for tests
     app.state.close = lambda: _store and _store.pop().close()
     return app

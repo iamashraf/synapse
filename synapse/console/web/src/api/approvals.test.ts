@@ -23,9 +23,9 @@ describe('approval parsers', () => {
     expect(JSON.stringify(approvals)).not.toContain('1234');
   });
 
-  it('drops a row with an unknown action, card kind or state and keeps the rest', () => {
+  it('drops a row with an unknown card kind or state and keeps the rest', () => {
     const { approvals, dropped } = parseApprovalList({ approvals: [
-      { ...row, id: 'bad-tool', tool: 'transfer_money' },
+      { ...row, id: 'no-tool', tool: undefined },
       { ...row, id: 'bad-card', card: { card: 'card-1', kind: 'gold', status: 'active' } },
       { ...row, id: 'bad-state', state: 'approved' },
       { ...row, id: 'no-version', version: undefined },
@@ -33,6 +33,11 @@ describe('approval parsers', () => {
     ] });
     expect(approvals.map((a) => a.id)).toEqual(['good']);
     expect(dropped).toBe(4);
+  });
+
+  it('keeps a held runtime-built tool the screen has no label for', () => {
+    const { approvals } = parseApprovalList({ approvals: [{ ...row, id: 'rt', tool: 'refund_fee', card: null }] });
+    expect(approvals.map((a) => a.tool)).toEqual(['refund_fee']);
   });
 
   it('still rejects a list that is not an array', () => {

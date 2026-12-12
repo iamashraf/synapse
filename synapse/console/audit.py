@@ -41,7 +41,7 @@ REASONS = frozenset({"sign_in_failed", "live_view", "rate_limit", "locked", "sha
 
 class AuditWriter(Protocol):
     def write(self, actor: int | str | None, action: str, resource: str, outcome: str,
-              call_id: str | None = None, reason: str | None = None, role: str | None = None) -> None: ...
+              call_id: str | None = None, reason: str | None = None, role: str | None = None, known=frozenset()) -> None: ...
 
 
 class JsonlAudit:
@@ -50,7 +50,7 @@ class JsonlAudit:
     def __init__(self, path: Path, clock, max_bytes: int | None = None):
         self.path, self.clock, self.max_bytes, self._lock = Path(path), clock, max_bytes, threading.Lock()
 
-    def write(self, actor, action, resource, outcome, call_id=None, reason=None, role=None) -> None:
+    def write(self, actor, action, resource, outcome, call_id=None, reason=None, role=None, known=frozenset()) -> None:  # known: only the chain scans
         if reason is not None and reason not in REASONS:
             raise ValueError("reason must be one of the closed codes")
         ts = datetime.fromtimestamp(self.clock(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")

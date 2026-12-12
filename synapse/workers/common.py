@@ -490,7 +490,7 @@ class CallStateClient:
         try:  # the rule ids are a closed list, never text
             r = await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(),
                                       json={"kind": kind, **({"rules": sorted(rules)} if rules else {})})
-            ended = r.status_code == 409 and r.json().get("detail") == "call ended"
+            ended = r.status_code == 404 or (r.status_code == 409 and r.json().get("detail") == "call ended")  # 404: evicted after the ended TTL
             self.guard_unsent = not (r.status_code in (202, 204) or ended)
             if r.status_code == 204 or ended:  # 202: locked, but the escalation did not queue: a later flag retries it
                 self.flagged.add(kind)

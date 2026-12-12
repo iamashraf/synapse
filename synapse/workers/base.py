@@ -64,9 +64,9 @@ STEP_REFUSED = "That is not available at this step. Nothing was done. Do not tel
 STEP_REFUSED_TOOL = "step_refused"
 WAY_OUT = ("request_human", "end_call")  # the tools a locked or capped call keeps: the way to a person and the way out
 # Seconds before the caller hears the fixed trouble line; under agent.LLM_CONN's 5 s attempt timeout.
-FIRST_TOKEN_DEADLINE = 4.5
+FIRST_TOKEN_DEADLINE = env_setting("FIRST_TOKEN_DEADLINE", "4.5", float, 0.5, 60)  # raise with LLM_ATTEMPT_TIMEOUT for a slow local model
 # An agent's first model call has no cached prompt: it gets this longer deadline.
-HANDOFF_FIRST_TOKEN_DEADLINE = 6.0
+HANDOFF_FIRST_TOKEN_DEADLINE = env_setting("HANDOFF_FIRST_TOKEN_DEADLINE", "6.0", float, 0.5, 60)
 INSTRUCTIONS_ID = "lk.agent_task.instructions"  # the library's id for the instructions message; its value must not change
 PLAYOUT_WAIT = 30.0  # seconds a transfer waits for the old agent's own speech before it asks for the handoff anyway
 RECORD_WAIT = 1.5  # seconds a caller turn waits for the call record before it goes on without the verification check
@@ -423,7 +423,9 @@ class SynapseAgent(Agent):
         if may == ():
             return
         from synapse.workers import connector_tools
-        now = [t for t in connector_tools.offered(self._connectors, call_id) if may is None or t.id in may]
+        # the export read and a stale-export audit row (fsync) run on the audit thread, never the event loop; rows keep their order
+        offered = await asyncio.get_running_loop().run_in_executor(connector_tools.audit_pool(), connector_tools.offered, self._connectors, call_id)
+        now = [t for t in offered if may is None or t.id in may]
         if [t.id for t in now] == [t.id for t in self._connector_tools]:
             return
         self._connector_tools = now
@@ -925,8 +927,12 @@ class SynapseAgent(Agent):
                     log.warning("call %s: entry fallback line failed: %s", deps.call_id, type(e2).__name__)
             return
         label, ctx = self._previous
-        step = deps.engine.agent_step() if deps.engine is not None else None
-        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, humans=self._humans, **({"step": step} if step else {})))
+        try:
+            step = deps.engine.agent_step() if deps.engine is not None else None
+            self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, humans=self._humans, **({"step": step} if step else {})))
+        except Exception as e:  # the previous agent was retired or failed its checks mid-call: a person takes over
+            log.warning("call %s: rejoin of %s failed: %s", deps.call_id, label, type(e).__name__)
+            start_fault_handoff(deps, self.session)
 
     async def _no_edge(self, deps: CallDeps, target: str) -> tuple[list[str] | None, str | None]:
         """With no flow engine, call-state's own position says whether the step has a handoff edge to `target`. Only an agent step

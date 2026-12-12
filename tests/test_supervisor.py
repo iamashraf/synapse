@@ -16,7 +16,8 @@ def _kinds(ivs):
 
 def test_high_risk_locks_once_per_call_and_needs_no_model():
     w = CallWatch()
-    assert _kinds(decide_guard(w, 1, "high")) == ["lock"]
+    assert _kinds(decide_guard(w, 1, "high")) == ["lock"] and not w.locked  # the engine sets it once call-state accepts
+    w.locked = True
     assert decide_guard(w, 2, "high") == [] and decide_guard(w, 3, "medium") == []
 
 
@@ -33,6 +34,7 @@ def test_third_risky_turn_locks_instead_of_ending_the_call():
     [decide_guard(w, t, "medium") for t in (1, 2)]
     got = decide_guard(w, 3, "medium")
     assert _kinds(got) == ["lock"] and got[0].reason == "repeated risky turns"
+    w.locked = True
     assert decide_guard(w, 4, "high") == []
 
 

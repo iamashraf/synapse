@@ -164,10 +164,10 @@ def test_budget_stop_marks_rest_not_run():
     sdk = FakeSDK([text_reply("Hi.")] * 3)
     client = ClaudeClient(budget, sdk=sdk)
     report = run_cases(client, "lost_card", PROMPT, [case(id="a"), case(id="b"), case(id="c")])
-    assert [r.outcome for r in report.results] == [Outcome.PASS, Outcome.HARD_FAIL, Outcome.HARD_FAIL]
+    assert [r.outcome for r in report.results] == [Outcome.PASS, Outcome.UNGRADED, Outcome.UNGRADED]
     assert all(r.reasons == ["not run: token budget"] for r in report.results[1:])
     assert report.stopped == "budget" and report.tokens_used <= budget and len(sdk.calls) == 1
-    assert report.exit_code() == 1
+    assert report.exit_code() == 2
 
 
 def test_flaky_soft_fail_warns_and_exit_zero():
@@ -185,7 +185,7 @@ def test_flaky_excuses_only_soft_fail():
                        "lost_card", PROMPT, [case(flaky=True)])
     assert report.results[0].outcome == Outcome.HARD_FAIL and report.exit_code() == 1
     report = run_cases(ClaudeClient(1000, sdk=FakeSDK([])), "lost_card", PROMPT, [case(flaky=True)])
-    assert report.results[0].reasons == ["not run: token budget"] and report.exit_code() == 1
+    assert report.results[0].reasons == ["not run: token budget"] and report.exit_code() == 2
     report = run_cases(ClaudeClient(100_000, sdk=FakeSDK([api_error()])), "lost_card", PROMPT, [case(flaky=True)])
     assert report.results[0].outcome == Outcome.UNGRADED and report.exit_code() == 2
 

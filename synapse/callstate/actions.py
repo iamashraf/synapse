@@ -1,9 +1,12 @@
 """A call's card acts from call-state's own audit file, cut down to time, act and outcome. No ids, reasons or agents leave."""
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-ACTIONS = ("request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card")
+ACTION_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}")  # any tool or act name: runtime-built tools are not a closed list
+# real acts only: the six bank acts and the runtime tools' write/confirm rows (the tool is named in the row's reason). Reads and system rows stay out.
+ACT_NAMES = frozenset({"request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card", "tool.write", "tool.confirm"})
 OUTCOMES = {"allowed": "done", "refused": "refused"}
 
 
@@ -25,7 +28,7 @@ def read_actions(path: Path, call_id: str, limit: int = 100) -> dict:
                     row = json.loads(line)
                 except ValueError:
                     continue  # a write in flight
-                if not isinstance(row, dict) or row.get("call_id") != call_id or row.get("action") not in ACTIONS \
+                if not isinstance(row, dict) or row.get("call_id") != call_id or row.get("action") not in ACT_NAMES \
                         or row.get("outcome") not in OUTCOMES:
                     continue
                 if len(items) == limit:

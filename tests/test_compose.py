@@ -556,8 +556,7 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
     assert "console_data" not in str(cs) and "console.db" not in str(cs)
 
 
-DEMO_LIMITS = {"agent": {"mem_limit": "2g"}, "customer": {"cpus": 0.25, "mem_limit": "256m"}, "tts": {"cpus": 2, "mem_limit": "8g"}, "langfuse-clickhouse": {"mem_limit": "2560m"},
-               "knowledge": {"mem_limit": "1g"},
+DEMO_LIMITS = {"customer": {"cpus": 0.25, "mem_limit": "256m"}, "tts": {"cpus": 2, "mem_limit": "8g"}, "langfuse-clickhouse": {"mem_limit": "2560m"},
                "demo-crm": {"cpus": 0.25, "mem_limit": "128m"}, "egress": {"cpus": 0.25, "mem_limit": "128m"},
                "retrieval-seed": {"cpus": 0.25, "mem_limit": "128m"}}
 
@@ -711,8 +710,8 @@ def test_every_worker_service_env_has_knowledge_url():
         assert s["environment"].get("KNOWLEDGE_URL") == "http://knowledge:8802", n
 
 
-def test_demo_agent_has_mem_limit_2g_and_memswap_limit_3g():
-    agent = demo_doc()["services"]["agent"]
+def test_base_agent_has_mem_limit_2g_and_memswap_limit_3g():
+    agent = svc("agent")
     assert agent["mem_limit"] == "2g" and agent["memswap_limit"] == "3g"
 
 
@@ -750,7 +749,7 @@ def test_voice_path_has_no_swap_where_no_oom_is_recorded(tmp_path, demo, mtls):
         if d == demo:
             assert got[n]["memswap_limit"] == got[n]["mem_limit"], n
     if demo == "0":
-        assert "memswap_limit" not in got["tts"] and "memswap_limit" not in got["agent"]
+        assert "memswap_limit" not in got["tts"] and got["agent"]["memswap_limit"] == "3g"
 
 
 def test_tls_sidecars_have_small_limits_without_swap():
@@ -822,3 +821,23 @@ def test_stack_sh_remembers_the_mcp_and_ant_login_choices_and_refuses_mcp_withou
     assert run("up", STACK_MCP="yes").returncode == 1
     bare = run("up", STACK_DEMO="0", STACK_MTLS="1")
     assert bare.returncode == 1 and "STACK_DEMO=1" in bare.stderr
+
+
+def _bytes(v) -> int:
+    m = re.fullmatch(r"(\d+)([kmg]?)", str(v).lower())
+    return int(m[1]) * {"": 1, "k": 1 << 10, "m": 1 << 20, "g": 1 << 30}[m[2]]
+
+
+def test_demo_memory_never_below_base():
+    base = services()
+    demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
+    for name, d in demo.items():
+        for key in ("mem_limit", "memswap_limit"):
+            if key in (d or {}) and key in base.get(name, {}):
+                assert _bytes(d[key]) >= _bytes(base[name][key]), f"{name}.{key}"
+
+
+def test_base_memory_holds_measured_peaks():
+    # measured peaks: knowledge index build ~545 MB, agent job past 1g (cgroup OOM)
+    for name, floor in {"knowledge": "1g", "agent": "2g", }.items():
+        assert _bytes(svc(name)["mem_limit"]) >= _bytes(floor), name

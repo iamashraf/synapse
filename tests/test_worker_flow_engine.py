@@ -339,10 +339,12 @@ def clock(monkeypatch):
     class Clock:
         delays: list[float] = []
         release: asyncio.Event | None = None
+        loop = None
 
         async def sleep(self, delay):
             self.delays.append(delay)
-            self.release = self.release or asyncio.Event()
+            if self.loop is not asyncio.get_running_loop():  # a test may run several asyncio.run loops: an Event binds to one
+                self.loop, self.release = asyncio.get_running_loop(), asyncio.Event()
             await self.release.wait()
     c = Clock()
     c.delays = []
@@ -427,9 +429,9 @@ def test_409_that_shows_a_move_adopts_it_silently(clock):
     asyncio.run(go())
 
 
-def test_403_stops_engine_silently(clock, caplog):
+def test_403_bad_token_stops_engine_silently(clock, caplog):
     async def go():
-        e, c = engine(events=[{"refused": "forbidden", "status": 403}])
+        e, c = engine(events=[{"refused": "bad token", "status": 403}])
         await e.start()
         with caplog.at_level(logging.INFO):
             await e.deliver("timeout")
@@ -438,6 +440,39 @@ def test_403_stops_engine_silently(clock, caplog):
         assert [x for x in c.calls if x[0] == "event"] == [("event", "timeout", "front", 0)]
         assert e.session.said == [] and e.session.shut == [] and e._timer is None
         assert sum(CALL in r.getMessage() for r in caplog.records if "stale" in r.getMessage()) == 1
+    asyncio.run(go())
+
+
+def test_other_403_goes_to_a_person_not_a_silent_stop(clock):
+    async def go():
+        e, c = engine(events=[{"refused": "forbidden", "status": 403}])
+        await e.start()
+        await e.deliver("timeout")
+        assert not e._stopped and e.holds == 1 and e.session.said == [lines.MODEL_TROUBLE]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_other_403_on_a_turn_post_holds_and_the_second_goes_to_a_person(clock):
+    async def go():
+        e, c = engine(turn=lambda: {"refused": "forbidden", "status": 403})
+        await e.start()
+        await e._post_turn()
+        assert not e._stopped and e.holds == 1 and e.session.said == [lines.MODEL_TROUBLE]
+        await e._post_turn()
+        await tick()
+        assert e.holds == 2 and e.session.userdata.fault is not None
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_bad_token_403_on_a_turn_post_stops_the_engine(clock):
+    async def go():
+        e, c = engine(turn=lambda: {"refused": "bad token", "status": 403})
+        await e.start()
+        await e._post_turn()
+        assert e._stopped and e.holds == 0 and e.session.said == []
+        await e.aclose()
     asyncio.run(go())
 
 
@@ -479,6 +514,31 @@ def test_timer_firing_delivers_timeout_and_a_not_due_answer_is_harmless(clock):
         await tick(20)
         assert [x for x in c.calls if x[0] == "event"] == [("event", "timeout", "front", 0)] * 2
         assert clock.delays[1] >= flow_direct.RETRY_FLOOR and e.view.step == "bye" and e.session.said == [lines.LAPSE]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_lost_deadline_post_is_retried_once_then_goes_to_a_person(clock):
+    async def go():
+        e, c = engine(events=[OSError("down"), OSError("down")])
+        await e.start()
+        await tick()
+        clock.release.set()
+        await tick(20)
+        assert [x for x in c.calls if x[0] == "event"] == [("event", "timeout", "front", 0)] * 2
+        assert clock.delays[1] == flow_direct.RETRY_FLOOR and e.session.userdata.fault is not None
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_lost_deadline_post_that_works_on_the_retry_moves_on(clock):
+    async def go():
+        e, c = engine(events=[OSError("down"), d("bye", seq=1)])
+        await e.start()
+        await tick()
+        clock.release.set()
+        await tick(20)
+        assert e.view.step == "bye" and e.session.userdata.fault is None
         await e.aclose()
     asyncio.run(go())
 
@@ -795,7 +855,7 @@ def test_after_a_hand_back_a_flow_that_faults_again_goes_straight_to_a_person(cl
 
 def test_resume_never_wakes_a_stale_or_closed_engine_and_a_failed_read_goes_to_a_person(clock):
     async def go():
-        e, c = engine(events=[{"refused": "forbidden", "status": 403}])
+        e, c = engine(events=[{"refused": "bad token", "status": 403}])
         await e.start()
         await e.deliver("timeout")
         reads = len(c.calls)

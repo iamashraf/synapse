@@ -40,12 +40,12 @@ from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.sqlsafe import ident
 from synapse.providers.secrets import secret_from_env
 from synapse.audit.keys import KeyRing
-from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.audit.row import AuditEvent, RegisteredRef, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.actions import read_actions
 from synapse.callstate.breaker import Breaker
 from synapse.tools.spec import builtin_specs
-from synapse.callstate import graphexec, graphhost
+from synapse.callstate import graphexec, graphhost, staff_monitor
 from synapse.callstate.explain import read_call_explain
 from synapse.callstate.refusals import read_call_refusals, read_refusals
 from synapse.callstate.health_calls import read_call_health
@@ -314,11 +314,6 @@ def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, s
 
 def _scrypt(pin: str, salt: bytes) -> bytes:
     return hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1)
-
-
-def _burn_scrypt() -> None:
-    """The cost of one PIN check, on the answers that skip it (a locked account, an unknown id): no timing tells the three apart."""
-    _scrypt("0000", bytes(16))
 
 
 def _dob_hash(dob_iso: str, salt: bytes, pepper: str) -> bytes:
@@ -666,7 +661,7 @@ def tool_ref(tool: str) -> str:
     The body is model input: an unregistered name never goes into a row."""
     try:
         if any(t["name"] == tool for t in json.loads(Path(os.environ["TOOLS_EXPORT"]).read_text())["tools"]):
-            return f"tool:{tool}"
+            return RegisteredRef(f"tool:{tool}")
     except (OSError, ValueError, KeyError, TypeError):  # unset env or unreadable export: nothing is registered
         pass
     return "tool:*"
@@ -798,7 +793,7 @@ def pinned_agents(call: dict) -> dict:
 
 def agent_ref(call: dict, name: str) -> str | None:
     """The audit ref of an agent pinned on this call. Any other name is model input: no ref."""
-    return f"agent:{name}" if name in pinned_agents(call) else None
+    return RegisteredRef(f"agent:{name}") if name in pinned_agents(call) else None
 
 
 def routing_queue(call: dict, name: str) -> str | None:
@@ -1132,7 +1127,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     async def lifespan(_):
         task = asyncio.create_task(app.state.watcher.run()) if watch else None
         if (eng := getattr(app.state, "escalation", None)) is not None:  # only with ESCALATION_HUMANS=1
-            app.state.stop_ticker = staff_escalation.start_ticker(eng)
+            app.state.stop_ticker = staff_escalation.start_ticker(eng, alerts=lambda: staff_monitor.view(ctx, eng))
         purge = asyncio.create_task(purge_loop(store, lock, lambda rows: write_rows(rows), calls))
         drain = asyncio.create_task(scores.run()) if hasattr(scores, "run") else None
         try:
@@ -1261,6 +1256,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # every write; the row lock is what keeps these counters right once calls run in parallel (lock-design ladder rung 2)
     for_update = " FOR UPDATE" if store.backend == "postgres" else ""
     suspect: dict[str, tuple[dict, int]] = {}  # call id -> (copy, version) of a change whose COMMIT reply was lost
+    app.state.suspect = suspect  # exposed for tests
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
@@ -1291,7 +1287,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     if audit_chain is not None:  # chain rows carry the ref too: one wrap covers the Decider, system and fold rows
         chain_write = audit_chain.write
-        audit_chain.write = lambda e: chain_write(e.model_copy(update={"customer": cref(e.customer)}) if e.customer else e)
+        audit_chain.write = lambda e, known=frozenset(): chain_write(e.model_copy(update={"customer": cref(e.customer)}) if e.customer else e, known)
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None, evidence=None, rule=None, route_reason=None, fields=None):
         set_outcome(outcome, reason)
@@ -2140,6 +2136,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 chat_left.pop(cid, None)
                 finish(call, "caller_gone", "caller_left")
                 call_ended(cid)
+        with lock:  # an ended call is read from the store once its keypad token has stopped working (see caller_gate)
+            for cid in [cid for cid, c in calls.items() if c["state"] == "ended" and c.get("ended_at") is not None and time.time() - c["ended_at"] > _ended_ttl()]:
+                if cid in suspect:  # a change whose commit reply was lost: its version says if it landed; unsure (db down), keep the call
+                    try:
+                        resolve_suspect(cid, calls[cid])
+                    except HTTPException:
+                        continue
+                del calls[cid]
+                vers.pop(cid, None)
 
     @app.get("/healthz")
     def healthz():
@@ -2352,6 +2357,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             d = decider.decide(request, subject, "call.verify", Resource("call", call_id), decider.ctx(), call_id=call_id)
             deny(d, authed=False)
         allowed = False
+        with lock:  # the salt alone: the PIN hash is slow and must not hold every call's lock
+            srow = bank.execute("SELECT salt FROM customers WHERE id=?", (body.customer_id,)).fetchone()
+        pre_salt = srow[0] if srow else bytes(16)
+        pre_hash = _scrypt(body.pin, pre_salt)  # one PIN hash on every path (known, locked, unknown id): no timing tells them apart
         try:
             with escalate_after(call_id) as fire, mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
                 if call["state"] != "ended" and call.get("caller_sid") is None:  # no recorded participant to bind the verification to: a later joiner would count as the first
@@ -2381,7 +2390,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     elif d.reason == "account locked":
                         audit({**call, "customer_id": None}, "verify", "refused", "account locked")
                         tried(call_id, known)
-                        _burn_scrypt()
                         keypad_miss("account locked")
                     deny(d)
                 allowed = True
@@ -2392,12 +2400,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     raise HTTPException(401, VERIFY_FAILED)
 
                 if row is None:
-                    # unknown account: same answer, same cost and same third-miss escalation as a known one (no account oracle)
-                    _burn_scrypt()
+                    # unknown account: same answer, same cost (pre_hash above) and same third-miss escalation as a known one (no account oracle)
                     keypad_miss("id not verified")
                     bad_credentials()
                 salt, pin_hash, _, _ = row
-                ok = hmac.compare_digest(_scrypt(body.pin, salt), pin_hash)
+                ok = hmac.compare_digest(pre_hash if salt == pre_salt else _scrypt(body.pin, salt), pin_hash)  # a salt changed since the read: rehash
                 ok &= bank.execute("SELECT 1 FROM cards WHERE customer_id=? AND last4=?",
                                    (body.customer_id, body.card_last4)).fetchone() is not None
                 if not ok:
@@ -2506,6 +2513,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     @app.post("/calls/{call_id}/dob")
     def dob(call_id: str, body: DobBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.dob_verify")):
+        pre = None  # (customer, salt, hash): the date hash is slow and runs before the app lock; the locked part re-checks both ids
+        if (peek := get_call(call_id)["customer_id"]) and dob_pepper is not None:
+            with lock:
+                got = bank.execute("SELECT dob_salt FROM customers WHERE id=?", (peek,)).fetchone()
+            if got and got[0] is not None:
+                pre = (peek, got[0], _dob_hash(body.dob, got[0], dob_pepper))
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
@@ -2521,7 +2534,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if dob_pepper is None or stored is None:  # no hash can exist: refuse closed in the wrong-date shape, count nothing
                 audit(call, "dob_verify", "refused", REASON_DOB_UNAVAILABLE)
                 return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
-            if hmac.compare_digest(_dob_hash(body.dob, salt, dob_pepper), stored):
+            if hmac.compare_digest(pre[2] if pre and pre[:2] == (cid, salt) else _dob_hash(body.dob, salt, dob_pepper), stored):
                 bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (cid,))
                 call["record"].tier = "strong_verified"
                 audit(call, "dob_verify", "allowed")

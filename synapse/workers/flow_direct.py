@@ -129,7 +129,7 @@ class DirectEngine:
     async def deliver(self, event: str, detail: Mapping[str, str] | None = None, *, speak: bool = True, said: bool = False,
                       away: bool = False, at: PositionView | None = None) -> PositionView:
         """A worker event: written ahead to call-state, then realised. 409: the position moved or the event was not
-        due, so it is read again and nothing is said. 403: this worker is stale. `away`: the caller stayed silent after
+        due, so it is read again and nothing is said. 403 `bad token`: this worker is stale; any other 403 is a hold. `away`: the caller stayed silent after
         STILL_THERE, so call-state takes a timeout into an end step before its deadline."""
         if self._stopped:
             return self.view
@@ -152,8 +152,11 @@ class DirectEngine:
                 log.warning("call %s: event %s refused by call-state: not a worker event (event_refused)", self.client.call_id, event)
                 self._report("event_refused")
                 return self.view
-            case 403:
+            case 403 if r.get("refused") == "bad token":
                 await self._stop()
+                return self.view
+            case 403:
+                await self.hold("event_refused")
                 return self.view
             case 409 if r.get("refused") == "too_many_transitions":
                 await self.hold("transition_limit")
@@ -335,13 +338,18 @@ class DirectEngine:
             self._timer = asyncio.create_task(self._fire(max(view.deadline_in, floor)))
 
     async def _fire(self, delay: float) -> None:
-        try:
-            await sleep(delay)
-            await self.deliver("timeout")
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            log.warning("call %s: timeout not delivered: %s", self.client.call_id, type(e).__name__)
+        for attempt in (1, 2):
+            try:
+                await sleep(delay)
+                await self.deliver("timeout")
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log.warning("call %s: timeout not delivered (try %d): %s", self.client.call_id, attempt, type(e).__name__)
+                delay = RETRY_FLOOR
+        # the deadline may be the only thing that moves this step on: a person takes the call, it is never parked
+        start_fault_handoff(self.session.userdata, self.session)
 
     def _enqueue(self, post: Callable[[], Awaitable]) -> None:
         if self._queue is None:
@@ -375,8 +383,10 @@ class DirectEngine:
             log.warning("call %s: flow turn not counted: %s", self.client.call_id, type(e).__name__)
             r = {"refused": "unreachable"}
         if r.get("status") == 403:
-            return await self._stop()
-        if "refused" not in r:
+            if r.get("refused") == "bad token":
+                return await self._stop()
+            await self.hold("event_refused")
+        elif "refused" not in r:
             await self._pinned(r)
             old, new = self.view, self._view(r)
             await self.observed(r)

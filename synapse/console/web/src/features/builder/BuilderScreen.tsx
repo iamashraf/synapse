@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
-import { Banner, Button, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, SkeletonRows } from '@/ui';
+import { Banner, Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, SkeletonRows } from '@/ui';
 import { ChatPanel, jobOf } from './components/ChatPanel';
 import { ProposalCard } from './components/ProposalCard';
 import { messages as m } from './messages';
@@ -69,6 +69,7 @@ function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (
         {voice && <Banner tone="ai" title={m.voice.on} />}
         {saveFailed !== null && <Banner tone="warning" title={saveFailed} />}
         {held.map((name) => <Banner key={name} tone="warning" title={m.voice.held(name)} />)}
+        <DroppedNote count={proposals.data?.dropped} />
         {proposals.data ? (
           proposals.data.items.length === 0 ? (
             <EmptyState title={m.noProposalsTitle}>{m.noProposalsBody}</EmptyState>

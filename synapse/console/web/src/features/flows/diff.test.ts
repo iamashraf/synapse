@@ -28,6 +28,16 @@ describe('diffGraphs', () => {
   });
 });
 
+describe('diffGraphs state', () => {
+  it('sees a state-only edit, counts it and says so in the impact line', () => {
+    const d = diffGraphs(graph({ state: { n: 'int' } }), graph({ state: { n: 'str' } }));
+    expect(d.state).toBe(true);
+    expect(isSame(d)).toBe(false);
+    expect(impactSummary(d)).toContain('data declarations changed');
+    expect(isSame(diffGraphs(graph({ state: { n: 'int' } }), graph({ state: { n: 'int' } })))).toBe(true);
+  });
+});
+
 describe('diffMarks', () => {
   it('marks v4 to v5: the new step, the changed step, one new tool and the six new connections', () => {
     const { marks, merged } = diffMarks(lostCardV4, lostCardV5);

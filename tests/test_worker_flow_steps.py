@@ -251,6 +251,21 @@ def test_collect_whose_event_post_fails_says_trouble_and_listens_once_more():
     run(go)
 
 
+def test_say_whose_ok_post_fails_retries_once_then_goes_to_a_person():
+    async def go():
+        r = Rig(fixture())
+        fails = [0]
+
+        async def down(*a, **kw):
+            fails[0] += 1
+            raise OSError("call-state down")
+        r.client.flow_event = down
+        await r.start()
+        assert fails[0] == 2 and lines.FAULT_HANDOFF in r.session.said and r.session.userdata.fault is not None
+        assert not r.session.shut and r.session.userdata.end_reason == ""
+    run(go)
+
+
 def test_collect_with_call_state_fully_down_is_never_silent_and_goes_to_a_person():
     async def go():
         r = Rig(fixture())

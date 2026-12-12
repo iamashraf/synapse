@@ -46,7 +46,7 @@ class AnswerCache:
         if not rows:
             return None
         score, best = max(((float(r[1] @ vector), r) for r in rows), key=lambda x: x[0])
-        return {"spoken": best[2], "cited": best[3]} if score >= similarity - 1e-6 else None
+        return {"spoken": best[2], "cited": best[3], "source": best[4]} if score >= similarity - 1e-6 else None
 
     def drop(self, answer_id: str) -> None:
         with self._lock:

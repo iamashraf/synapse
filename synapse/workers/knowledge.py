@@ -34,7 +34,7 @@ from synapse.knowledge.quote import Formatted
 from synapse.tls.clients import async_transport
 from synapse.tracing import AGENT_HEADER
 from synapse.workers import lines, pace
-from synapse.workers.escalation_lines import escalation_line
+from synapse.workers.escalation_lines import ESCALATION, escalation_line
 from synapse.workers.human import speak_answer
 from synapse.workers.base import INSTRUCTIONS_ID, CallDeps, timed_tool
 from synapse.workers.closing import can_close, close, say_goodbye
@@ -266,6 +266,7 @@ class Grounding:
         self._last_q, self._last_status = "", ""  # the caller's last question, masked, and its reply's status: for an escalation
         self._topic = ""  # the last answered question, masked: a follow-up below the floor is searched again with it
         self._hit: dict | None = None  # the cached answer the last search offered
+        self._cache_source: str | None = None  # the cached answer's id when this reply was a hit
         self._cache: tuple[str | None, str | None] = (None, None)  # (hit or miss, the key to store under) for this reply's record
 
     def _metric(self, ev) -> None:
@@ -403,7 +404,7 @@ class Grounding:
             log.warning("call %s: escalation failed: %s", deps.call_id, type(e).__name__)
             status, line = "failed", lines.ESCALATION_FAILED
         else:
-            if state != "unstaffed":
+            if state != "unstaffed" and reply.get("mode") != "waiting":
                 log.warning("call %s: escalation answered with state %s", deps.call_id, state)
             else:
                 deps.unstaffed = True
@@ -412,6 +413,9 @@ class Grounding:
             status, line = "noted", None
             if any(escalation_line(d.get("key", "")) for d in reply.get("directives") or []):
                 speak_answer(deps, self.session, reply)
+            elif reply.get("mode") == "waiting":  # queued for a person, whatever the directives say: never "nobody is available"
+                speak_answer(deps, self.session, reply)
+                line = ESCALATION["queued"]
             else:
                 status, line = ("noted", lines.ESCALATION_NOTED) if state == "unstaffed" else ("unclear", lines.UNAVAILABLE)
         log.info(json.dumps({"event": "knowledge_escalation", "call_id": deps.call_id, "agent": self.label, "escalation": status}))
@@ -598,7 +602,7 @@ class Grounding:
             if result and question and cacheable(ctx, at, self.agent.instructions, self.agent._base_instructions, self._asked):
                 hit, shown = self._hit, list(self.sources.reply.values())
                 if hit and set(hit["cited"]) <= {p["passage_id"] for p in shown}:
-                    self._cache = ("hit", None)
+                    self._cache, self._cache_source = ("hit", None), hit.get("source")
                     used = [p for p in shown if p["passage_id"] in hit["cited"]]
                     self._record("cited", hit["cited"], list(dict.fromkeys(p["document"] for p in used)), spoken=hit["spoken"], shown=used)
                     yield hit["spoken"]
@@ -695,6 +699,7 @@ class Grounding:
                 "top_k": self._cfg.top_k, "citation_required": True, **self._sampling()}
         cache, cache_key = self._cache
         self._cache = (None, None)
+        source, self._cache_source = self._cache_source, None
         if cache:
             line["cache"] = cache
         if escalation:
@@ -720,7 +725,7 @@ class Grounding:
             "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10],
             "checks": checks, "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
-            "gate_score": self._gate, "tags": line["tags"], "low_confidence": self._low, "searched_tags": list(self.tags), "cache": cache, "cache_key": cache_key, "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
+            "gate_score": self._gate, "tags": line["tags"], "low_confidence": self._low, "searched_tags": list(self.tags), "cache": cache, "cache_key": cache_key, "cache_source": source, "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
         deps.grounding = self._grounding(status, passages, shown, checks)  # before the draft's gate score is reset
         self._asked = ""
         self._reset_draft()

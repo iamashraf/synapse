@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseCallDetail, setTransport } from '@/api';
+import { parseCallDetail, setTransport, type TransportRequest } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { angryDetail, angryExplain } from '@/api/fixtures/story';
 import { fixtureTransport } from '@/api/fixtures/transport';
@@ -100,5 +100,25 @@ describe('call story', () => {
     setFixtureUser('agent');
     renderWithProviders(<CallStory call={parseCallDetail(angryDetail)} turns={[]} />);
     expect(await screen.findByText(/call story is not available/)).toBeTruthy();
+  });
+
+  it('does not refetch the story on window focus, and says so when a poll fails', async () => {
+    const calls = { explain: 0 };
+    setTransport((request: TransportRequest) => {
+      if (!request.url.includes('/explain')) return fixtureTransport(request);
+      calls.explain += 1;
+      return calls.explain === 1 ? fixtureTransport(request) : Promise.resolve(new Response('{}', { status: 429, headers: { 'content-type': 'application/json' } }));
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await show({ ...angryDetail, state: 'live', ended_reason: null, ended_at: null });
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(calls.explain).toBe(1);
+      expect(screen.queryByText(/not updating/)).toBeNull();
+      await vi.advanceTimersByTimeAsync(6000);
+      await waitFor(() => { expect(screen.getByText(/not updating/)).toBeTruthy(); });
+    } finally { vi.useRealTimers(); }
   });
 });

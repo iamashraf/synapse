@@ -217,9 +217,12 @@ class LangGraphEngine(DirectEngine):
         the step before it. An action step is not entered: the graph waits on the step before it."""
         view, step, seq = job.view, job.view.step, job.view.seq
         job.entries, job.events = [], deque()
-        stalled = self._stalled(step)
+        stalled, seen = self._stalled(step), {step}
         while stalled and (before := self._before(step)):
             step, seq = before[0], seq - 1
+            if step in seen:  # a say/action cycle of a pinned doc: never spin the worker's loop
+                raise FlowRefused("flow_cycle")
+            seen.add(step)
             stalled = self._stalled(step)
         wait = is_waiting(self._doc.steps[step]) and (view.effects_done or step != view.step)
         if wait:

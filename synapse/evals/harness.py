@@ -377,7 +377,7 @@ def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
                     reasons.append(f"faithfulness {scores['faithfulness']:.2f} under {case.threshold}")
             outcome = Outcome.SOFT_FAIL if reasons else Outcome.PASS
     except BudgetExceeded:
-        outcome, reasons = Outcome.HARD_FAIL, [NOT_RUN]
+        outcome, reasons = Outcome.UNGRADED, [NOT_RUN]  # unmeasured, not failed: the gate stays undecided
     except ScriptError as e:
         outcome, reasons = Outcome.HARD_FAIL, [f"invalid case: {e}"]
     except CutOff as e:
@@ -393,7 +393,7 @@ def run_cases(client: ClaudeClient, agent: str, prompt: Prompt, cases: list[Case
     tools, start, results, stopped = tool_schemas(agent), client.used, [], None
     for case in cases:
         if stopped:
-            results.append(CaseResult(case.id, Outcome.HARD_FAIL, [NOT_RUN], [], {}, Usage(), case.flaky))
+            results.append(CaseResult(case.id, Outcome.UNGRADED, [NOT_RUN], [], {}, Usage(), case.flaky))
             continue
         r = run_case(client, case, prompt.text, tools)
         if r.reasons == [NOT_RUN]:

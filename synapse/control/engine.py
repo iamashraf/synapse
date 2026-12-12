@@ -157,8 +157,9 @@ class Engine:
     def _sends(self, iv: Intervention, evidence: int | None) -> bool:
         return iv.kind in self.kinds and evidence is not None
 
-    async def _propose(self, job: TurnJob, ivs: list[Intervention], evidence: int | None) -> None:
-        """Only listed kinds, and only with the signal seq that backs them; call-state decides."""
+    async def _propose(self, job: TurnJob, ivs: list[Intervention], evidence: int | None) -> set[str]:
+        """Only listed kinds, and only with the signal seq that backs them; call-state decides. The kinds it accepted."""
+        landed: set[str] = set()
         for iv in ivs:
             if not self._sends(iv, evidence):
                 why = "not listed (score-only)" if iv.kind not in self.kinds else "its signal did not land"
@@ -168,8 +169,10 @@ class Engine:
                     self._told.add((job.call_id, iv.kind))
                     log.info("intervention not proposed: %s kind=%s call=%s", why, iv.kind, job.call_id)
                 continue
-            await self.cs.post_intervention(job.call_id, iv, job.turn, [evidence])
+            if await self.cs.post_intervention(job.call_id, iv, job.turn, [evidence]):
+                landed.add(iv.kind)
             self._score(job, sc.INTERVENTION, iv.kind, None, None, iv.reason)
+        return landed
 
     async def _guard(self, job: TurnJob) -> str:
         obs, trace_id, obs_id = await self._run(job, "guard", "guardrail", lambda m: run_guard(
@@ -193,9 +196,11 @@ class Engine:
                 decision = [Intervention("flag", reason="supervisor unavailable", signals=decision.signals)]
             if said is not None:
                 by, why = "model", said
-            if any(i.kind == "lock" for i in decision):
-                watch.locked = True
-        await self._propose(job, decision, seq)
+        landed = await self._propose(job, decision, seq)
+        if "lock" in landed:
+            watch.locked = True
+        elif any(i.kind == "lock" for i in decision):  # refused or never sent: a person must look, and the lock is proposed again
+            await self._propose(job, [Intervention("flag", reason="lock not applied", signals=decision[0].signals)], seq)
         await self.cs.post_verdict(job.call_id, job.turn, verdict, risk, reason)
         self._score(job, sc.GUARD_RISK, risk, trace_id, obs_id, reason)
         self._score(job, sc.GUARD_VERDICT, verdict, trace_id, obs_id)

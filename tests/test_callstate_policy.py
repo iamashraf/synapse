@@ -847,7 +847,7 @@ def test_audit_down_refuses_a_handoff_and_changes_nothing(env, monkeypatch):
     call = mk(c)
     verify(c, call)  # the tier gate wants a verified caller; verified before the audit goes down
 
-    def boom(event):
+    def boom(event, known=frozenset()):
         raise AuditUnavailable("down")
     monkeypatch.setattr(chain, "write", boom)
     r = handoff(c, call)

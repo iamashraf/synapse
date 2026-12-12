@@ -52,7 +52,7 @@ class ActiveSet:
 
     def directory(self) -> Directory:
         return Directory(tools={n: td for n, (_, td) in self.tools.items()}, guardrails=set(self.guardrails),
-                         policies=set(self.policies), agents={n: a for n, (_, a) in self.agents.items()},
+                         policies=set(self.policies), policy_scopes={n: pd.scope.agents for n, (_, pd) in self.policies.items()}, agents={n: a for n, (_, a) in self.agents.items()},
                          tags=set(self.tags), queues=None)
 
     def to_flow_catalogue(self) -> Catalogue:

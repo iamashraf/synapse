@@ -54,6 +54,21 @@ describe('explain panel', () => {
     expect(within(row('after')).getByText('After the last reply')).toBeTruthy();
   });
 
+  it('shows a status a newer server adds as Unknown, never failing the page or dropping the turn', async () => {
+    const b = body({ decisions: 'partial', worker: 'sampled', engine: 'quantum' });
+    (b.turns[1] as { grounding: { status: string } }).grounding.status = 'half_answered';
+    answer(b);
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(screen.getAllByTestId('call-explain-row')).toHaveLength(3);
+    expect(screen.getByTestId('explain-engine').textContent).toBe('Flow engine: Unknown');
+    expect(screen.getByText(/^Unknown: this console does not know the state of the checks/)).toBeTruthy();
+    expect(screen.getByText(/^Unknown: this console does not know the state of the agent worker/)).toBeTruthy();
+    fireEvent.click(within(row('3')).getByRole('button', { name: /^Why the AI replied as it did at / }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(within(dialog).getByRole('region', { name: 'Knowledge used' })).getByText('Unknown')).toBeTruthy();
+  });
+
   it('opens the drawer for one reply with every section, and gives focus back on Escape', async () => {
     answer(body());
     renderWithProviders(<ExplainPanel callId={ID} />);

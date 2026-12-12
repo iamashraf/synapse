@@ -528,7 +528,7 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
     tools = {**{n: t for n, t in base.tools.items() if n not in gone}, **pick["tool"]}
     agents = pick["agent"]
     # Tags are the closed set in code. Queues live in call-state, which escalates to the default queue for an unknown one.
-    d = Directory(tools={n: td for n, (_, td) in tools.items()}, guardrails=set(pick["guardrail"]), policies=set(pick["policy"]),
+    d = Directory(tools={n: td for n, (_, td) in tools.items()}, guardrails=set(pick["guardrail"]), policies=set(pick["policy"]),  # no policy_scopes: a scope that excludes an agent is checked at publish; here it would drop a live agent
                   agents={n: a for n, (_, a) in agents.items()}, tags=DOMAIN_TAGS, queues=None)
     keep("agent", lambda a: validate_agent(a, d))  # one pass: an agent names other agents only for intent overlap
     aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=pick["agent"],

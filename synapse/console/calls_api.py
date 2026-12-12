@@ -27,6 +27,7 @@ from opentelemetry.propagate import extract
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from . import events, masking
+from synapse.callstate.actions import ACT_NAMES, ACTION_RE as ACTION_PATTERN
 from .auth import Subject, audit_off, require, signed_in
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
@@ -151,8 +152,11 @@ class CallDetail(CallItem):
     memory: MemoryCounts | None = None  # counts of what memory gave the call (call-state's recalled_*), never content
 
 
-ACTIONS = ("request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card")
-ActionName = Literal["request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card"]
+ACTION_RE = ACTION_PATTERN.pattern
+ActionName = safe(ACTION_RE)  # any tool or act name: runtime-built tools are not a closed list
+
+
+ACTIONS = ACT_NAMES  # the call-actions view shows real acts only; tool names elsewhere (ActionName) stay open
 ActionOutcome = Literal["done", "refused"]
 
 
@@ -594,8 +598,15 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
             can = _can(who.user)
             wall = lambda row: {**ov, "attention": attention(ov, row.get("state") == "live", opened.get(row.get("id")))} \
                 if watch and isinstance(ov := row.get("overview"), dict) else None  # noqa: E731
-            return CallList(items=[CallListItem.model_validate({**row, "can": can, "overview": wall(row)}, context={"call_id": row.get("id")})
-                                   for row in rows]).model_dump()
+            items = []
+            for row in rows:  # one row the wall cannot read is dropped, never the whole wall
+                try:
+                    items.append(CallListItem.model_validate({**row, "can": can, "overview": wall(row)}, context={"call_id": row.get("id")}))
+                except (ValidationError, TypeError, AttributeError) as e:
+                    log.warning(json.dumps({"event": "calls_row_dropped", "error_type": type(e).__name__}))
+            if rows and not items:
+                raise TypeError("no readable row")  # every row bad is a broken feed, not one odd row: the usual 503
+            return CallList(items=items).model_dump()
         except (CallStateDown, ValidationError, TypeError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "error_type": type(e).__name__}))
             raise await asyncio.to_thread(_down, request, who, None, _cause(e)) from None

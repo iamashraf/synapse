@@ -178,3 +178,13 @@ def test_option_label_that_is_a_fixed_event_name_refused():
 
 def test_ordinary_option_labels_pass():
     assert "option_label_reserved" not in codes(_menu_flow(["card", "other"]))
+
+
+def test_cycle_of_say_and_action_unbounded():
+    def f(d):
+        steps(d)["do_it"] = {"type": "action", "action": "list_cards", "timeout_s": 10,
+                             "on": {"ok": "ack", "refused": "lost_card", "error": "lost_card"}}
+        steps(d)["ack"] = {"type": "say", "line": "GREETING", "timeout_s": 10, "on": {"ok": "do_it"}}
+        steps(d)["freeze_confirm"]["on"].update(yes="do_it")
+    got = validate_structure(mutate(f))
+    assert {"do_it", "ack"} <= {i.step for i in got if i.code == "cycle_unbounded"}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Banner, Button, DroppedNote, EmptyState, formatClock, formatDateTime, Icon, PageHeader, Pill, Segmented, SkeletonRows, Table, UntrustedText, href, useRouter, type Column } from '@/ui';
+import { Banner, Button, DroppedNote, EmptyState, formatClock, formatDateTime, PageHeader, Pill, Segmented, SkeletonRows, Table, UntrustedText, href, useRouter, type Column } from '@/ui';
 import { itemKeys, messages as m } from './messages';
 import { Problem } from './Problem';
 import { useReviewList, type ListState, type ReviewRow } from './queries';
@@ -23,7 +23,7 @@ const columns: readonly Column<ReviewRow>[] = [
     header: m.list.columns.verdict,
     cell: (r) => (
       <span className="row q-pills">
-        {r.verdict === 'flagged' ? <Pill tone="warning">{m.list.flagged}</Pill> : <Pill tone="verified">{m.list.ok}</Pill>}
+        {r.verdict === 'flagged' ? <Pill tone="warning">{m.list.flagged}</Pill> : r.verdict === 'ok' ? <Pill tone="verified">{m.list.ok}</Pill> : <Pill tone="unverified">{m.list.notChecked}</Pill>}
         {itemKeys.filter((k) => r.flags.includes(k)).map((k) => <Pill key={k} tone="unverified" icon="flag">{m.flags[k]}</Pill>)}
       </span>
     ),
@@ -59,7 +59,6 @@ export default function QualityListScreen() {
       <div className="row q-bar">
         <Segmented label={m.list.filterLabel} value={state} options={states.map((s) => ({ value: s, label: m.list.filters[s] }))} onChange={pick} />
         {snap?.state === state && <span className="sm">{m.list.count(shown.length)}</span>}
-        <span className="sm muted"><Icon name="info" size="sm" /> {m.list.audit}</span>
       </div>
       {held > 0 && (
         <Banner tone="ai" title={m.list.newCalls(held)} action={<Button size="sm" onClick={() => { if (latest) setSnap({ state, rows: order(latest) }); }}>{m.list.show}</Button>} />
@@ -71,7 +70,7 @@ export default function QualityListScreen() {
           columns={columns}
           rows={shown}
           getRowId={(r) => r.call_id}
-          rowAttrs={(r) => ({ 'data-verdict': r.verdict })}
+          rowAttrs={(r) => ({ 'data-verdict': r.verdict ?? 'none' })}
           onActivate={(r) => { navigate(href('/quality/:cid', { cid: r.call_id })); }}
           empty={<EmptyState title={m.list.empty[state].title}>{m.list.empty[state].body}</EmptyState>}
         />

@@ -703,14 +703,17 @@ describe('caller page: chat', () => {
   });
 
   it('can stay in the chat while switching', async () => {
-    const f = fake({ switchToCall: () => new Promise(() => undefined) });
+    let signal: AbortSignal | undefined;
+    const f = fake({ switchToCall: (s) => { signal = s; return new Promise(() => undefined); } });
     const u = await startChat(f);
     f.emit({ type: 'message', message: { id: 'a1', from: 'ai', text: 'Earlier line', at: 1_000 } });
     await u.click(screen.getByRole('button', { name: /Switch to a call/ }));
     expect(await screen.findByRole('heading', { level: 2, name: /Switching to a call/ })).toBeTruthy();
     expect(screen.getByText('Earlier line')).toBeTruthy();
+    expect(signal?.aborted).toBe(false);
     await u.click(screen.getByRole('button', { name: 'Stay in the chat' }));
     expect(await screen.findByRole('heading', { level: 2, name: /You are chatting on/ })).toBeTruthy();
+    expect(signal?.aborted).toBe(true);
   });
 
   it('says you are still in the chat when the microphone is blocked on a switch', async () => {

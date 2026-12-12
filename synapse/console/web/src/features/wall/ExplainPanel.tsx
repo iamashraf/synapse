@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError } from '@/api';
-import { agentLabel, Banner, Button, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
+import { agentLabel, Banner, Button, DroppedNote, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
 import { explainMessages as m } from './explainMessages';
 import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type GraphNode, type Observed, type ObserverSummary, type PostCallReview, type StaffReview, type WorkerEvent } from './explainQueries';
 
@@ -446,8 +446,11 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
       <div data-testid="call-explain" className="col">
         {q.data ? (
           <>
+            <DroppedNote count={q.data.dropped} />
             {q.data.decisions === 'unavailable' && <Banner tone="warning" title={m.decisionsUnavailableTitle}>{m.decisionsUnavailable}</Banner>}
             {q.data.decisions === 'truncated' && <p className="sm muted">{m.decisionsTruncated}</p>}
+            {q.data.decisions === 'unknown' && <p className="sm muted">{m.decisionsUnknown}</p>}
+            {q.data.worker === 'unknown' && <p className="sm muted">{m.workerUnknown}</p>}
             {q.data.worker === 'unavailable' && <p className="sm muted">{m.workerUnavailable}</p>}
             {q.data.worker === 'truncated' && <p className="sm muted">{m.workerTruncated}</p>}
             {q.data.engine !== undefined && <p className="sm muted" data-testid="explain-engine">{m.engine(m.engines[q.data.engine])}</p>}

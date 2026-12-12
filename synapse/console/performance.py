@@ -16,7 +16,7 @@ from synapse import measures
 from .calls_api import CallsConfig
 from .callstate_client import CallStateDown
 from .errors import ApiError
-from .health_api import CALLS_TIMEOUT, _cost_by_call
+from .health_api import CALLS_TIMEOUT, _cost_by_call, well_formed
 from .store import tx
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
 
@@ -99,7 +99,7 @@ class Reader:
             raise ApiError(503, "dependency_down", "The call records cannot be read right now.") from None
         first = (datetime.now(timezone.utc) - timedelta(days=measures.WINDOW_DAYS - 1)).date().isoformat()
         return [{**c, "errors": errors.get(c["call_id"], [])} for c in items
-                if c["day"] >= first and any(a["agent"] == agent for a in c.get("agents", []))]
+                if well_formed(c) and c["day"] >= first and any(isinstance(a, dict) and a.get("agent") == agent for a in c.get("agents") or [])]
 
     async def __call__(self, agent: str, targets: list[dict]) -> dict:
         calls = await self.calls_for(agent)

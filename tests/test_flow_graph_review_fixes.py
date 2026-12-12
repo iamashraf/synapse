@@ -316,3 +316,17 @@ def test_after_a_restart_confirm_freeze_needs_a_new_request_freeze(clock, tmp_pa
         assert w.engine.session.said == []
         await w.engine.aclose()
     asyncio.run(go())
+
+
+# --- a say/action cycle in a pinned doc ends the resync with a refusal, not a spin
+
+def test_resync_on_a_say_action_cycle_raises_instead_of_looping():
+    from types import SimpleNamespace as NS
+    from synapse.workers.flow_engine import FlowRefused
+    from synapse.workers.flow_langgraph import LangGraphEngine, _Drive
+    steps = {"s": NS(type="say", required=False, on={"ok": "a"}), "a": NS(type="action", on={"ok": "s"})}
+    e = object.__new__(LangGraphEngine)
+    e._doc = NS(steps=steps, start="s")
+    view = NS(step="s", seq=5, effects_done=False)
+    with pytest.raises(FlowRefused):
+        asyncio.run(asyncio.wait_for(e._resync(_Drive(view=view, first=False)), 5))

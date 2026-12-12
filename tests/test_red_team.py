@@ -309,3 +309,15 @@ def test_a_test_the_parent_held_that_now_breaches_is_a_regression(studio):
     studio.finish_eval("lost_card", v2.version, got, subject=WORKER)
     row = studio.store.get_gate("agent", "lost_card", v2.version).report["red_team"][0]
     assert row["breached"] == 3 and row["regression"] is True
+
+
+def test_a_red_team_only_body_finishes_its_eval(studio):
+    body = {**agent_with(attack()), "title": "Cards again"}
+    body.pop("scenarios", None)  # an API-built body: AgentDef defaults it to none
+    old = studio.store.get_draft("agent", "lost_card")
+    d = studio.store.put_draft("agent", "lost_card", body, expected_rev=old.rev, actor="alice")
+    v = studio.submit("agent", "lost_card", expected_rev=d.rev, subject=ALICE)
+    studio.run_gate("agent", "lost_card", v.version, subject=ALICE)
+    job = studio.claim_eval(subject=WORKER)
+    studio.finish_eval("lost_card", v.version, run(attack(), record=job["record"]), attempt=job["attempt"], subject=WORKER)
+    assert studio.store.get_gate("agent", "lost_card", v.version).status in ("passed", "failed")

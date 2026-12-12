@@ -37,6 +37,14 @@ export function literal<const T extends readonly string[]>(...allowed: T): Parse
   };
 }
 
+/** Like `literal`, but a value the UI does not know yet becomes `fallback` instead of failing the page. */
+export function literalOr<const F extends string, const T extends readonly string[]>(fallback: F, ...allowed: T): Parser<T[number] | F> {
+  return (value, path = '$') => {
+    if (typeof value !== 'string') return fail(path, 'string');
+    return allowed.find((candidate) => candidate === value) ?? fallback;
+  };
+}
+
 /** The key may be missing or undefined. JSON has no undefined, so null counts as missing too. */
 export function optional<T>(inner: Parser<T>): Parser<T | undefined> {
   return (value, path = '$') => (value === undefined || value === null ? undefined : inner(value, path));

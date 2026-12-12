@@ -1,6 +1,7 @@
 import random
 
 from synapse.escalation.model import Escalation, Presence, Queue, Snapshot
+from synapse.escalation.presence import HEARTBEAT_TTL
 from synapse.escalation.router import pick_offers
 
 NOW = 1000.0
@@ -50,7 +51,7 @@ def test_longest_idle_ready_agent_is_chosen():
 
 def test_only_ready_agents_with_a_fresh_heartbeat_are_eligible():
     ags = [agent(s, state=s) for s in ("not_ready", "reserved", "on_call", "wrap_up", "offline")]
-    ags.append(agent("stale", hb=NOW - 45))
+    ags.append(agent("stale", hb=NOW - HEARTBEAT_TTL))
     assert pick([esc()], ags) == []
 
 

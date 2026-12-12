@@ -71,3 +71,4 @@ data/
 /scripts/tts_orpheus/
 /tests/test_demo_narration_script.py
 /tests/test_demo_graph_flow.py
+.registry.lock

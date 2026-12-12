@@ -229,6 +229,14 @@ def test_a_transcript_saved_after_a_staff_forget_queues_no_job_and_no_episode(en
         assert db.execute("SELECT count(*) FROM jobs").fetchone() == (0,)
 
 
+def test_a_transcript_saved_after_a_staff_forget_is_not_stored_or_recallable(env):
+    c, _, _, data = env
+    assert c.delete("/customers/C1001/memory", headers=STAFF).status_code == 200
+    end_call(c, text=f"caller: my dog is {CANARY}")
+    with sqlite3.connect(data / "m.db") as db:
+        assert db.execute("SELECT count(*) FROM mem").fetchone() == (0,)
+
+
 def test_the_callers_own_forget_fences_and_audits_too(env):
     c, _, _, data = env
     add_fact(c, "Prefers email")
@@ -238,3 +246,28 @@ def test_the_callers_own_forget_fences_and_audits_too(env):
     assert claim(c).json() == {}
     rows = [json.loads(x) for x in (data / "audit.jsonl").read_text().splitlines()]
     assert {k: v for k, v in rows[-1].items() if k != "ts"} == {"action": "forget_call", "customer_id": "C1001", "deleted": 3}
+
+
+@pytest.mark.parametrize("route", ["call", "staff"])
+def test_the_vacuum_runs_after_the_app_lock_is_released(env, monkeypatch, route):
+    """One forget must not hold every call's checkpoint and recall for as long as two VACUUMs take."""
+    import threading
+    c, _, _, data = env
+    plant(c, data)
+    held, real = [], Mem0Store.vacuum
+
+    def spy(self):
+        got = []
+
+        def probe():  # a second thread: the app lock is an RLock, so its owner always gets it
+            got.append(c.app.state.lock.acquire(timeout=0.05))
+            if got[0]:
+                c.app.state.lock.release()
+        t = threading.Thread(target=probe)
+        t.start()
+        t.join()
+        held.append(not got[0])
+        return real(self)
+    monkeypatch.setattr(Mem0Store, "vacuum", spy)
+    forget(c, route)
+    assert held and not any(held)

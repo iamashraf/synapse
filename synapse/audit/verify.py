@@ -63,15 +63,16 @@ def chain_dirs(root: Path) -> list[Path]:
         d for d in root.iterdir() if WORKER_DIR.match(d.name) and d.is_dir() and not d.is_symlink() and has_chain(d))
 
 
-def walk_segment(path: Path, keys: KeyRing, last: Last | None,
-                 tolerate_tail: bool = False) -> tuple[Last | None, int, ChainError | None]:
+def walk_segment(path: Path, keys: KeyRing, last: Last | None, tolerate_tail: bool = False,
+                 raw: bytes | None = None) -> tuple[Last | None, int, ChainError | None]:
     """Check every row of one segment against `last` (None: this segment starts a chain). Returns the new last row,
     the number of rows checked, and the first error. `tolerate_tail`: an unterminated last line is a write in flight
-    (never acknowledged, the writer cuts it on open), so a live reader skips it; chain.head still catches a cut tail."""
+    (never acknowledged, the writer cuts it on open), so a live reader skips it; chain.head still catches a cut tail.
+    `raw`: the segment's bytes, when the caller already read them."""
     def err(line: int, seq: int, code: str):
         return ChainError(path.name, line, seq, code)
 
-    lines = path.read_bytes().split(b"\n")
+    lines = (path.read_bytes() if raw is None else raw).split(b"\n")
     if lines and (lines[-1] == b"" or tolerate_tail):
         lines.pop()
     parsed = []
@@ -143,14 +144,24 @@ def head_error(log_dir: Path, last: Last | None, h=...) -> str | None:
     return None if (h["seq"], h["mac"]) == (last.seq, last.mac) or h["seq"] < last.seq else "truncated"
 
 
-def verify_dir(log_dir: Path, keys: KeyRing, tolerate_tail: bool = False, _again: bool = False) -> VerifyReport:
+def verify_dir(log_dir: Path, keys: KeyRing, tolerate_tail: bool = False, _again: bool = False, memo: dict | None = None) -> VerifyReport:
+    """`memo`: a reader that polls passes one dict; a closed segment that verified is then walked once per (the key ring, sha256 of its bytes,
+    the row it must link to). The bytes are hashed on every read, so an altered segment misses the memo and is walked and reported."""
     log_dir = Path(log_dir)
     rep = VerifyReport(ok=True, broken_files=sorted(p.name for p in log_dir.glob("audit-*.jsonl.broken")))
     last = None
     head = read_head(log_dir) if tolerate_tail else ...  # a live reader reads the head first: the log is then never behind it
     segs = segments(log_dir)
+    ring_id = hashlib.sha256(b"".join(k.encode() + keys.key(k) for k in keys.kids())).hexdigest()  # a rotated or replaced key misses the memo
     for seg in segs:
-        last, n, error = walk_segment(seg, keys, last, tolerate_tail and seg == segs[-1])
+        raw = seg.read_bytes() if memo is not None and seg != segs[-1] else None
+        key = (ring_id, hashlib.sha256(raw).hexdigest(), last) if raw is not None else None
+        if key and key in memo:
+            last, n, error = memo[key]
+        else:
+            last, n, error = walk_segment(seg, keys, last, tolerate_tail and seg == segs[-1], raw)
+            if key and not error:
+                memo[key] = (last, n, None)
         rep.rows += n
         rep.segments += 1
         if error:
@@ -161,7 +172,7 @@ def verify_dir(log_dir: Path, keys: KeyRing, tolerate_tail: bool = False, _again
     # No head when read but rows past seq 0 now: the writer was mid-creation at the read. It writes the head before row 1, so a
     # second pass sees it; a head that is still missing was removed.
     if tolerate_tail and head is None and last is not None and last.seq > 0 and not _again:
-        return verify_dir(log_dir, keys, tolerate_tail, _again=True)
+        return verify_dir(log_dir, keys, tolerate_tail, _again=True, memo=memo)
     if not new_dir and (code := head_error(log_dir, last, head)):
         rep.ok, rep.error = False, ChainError(HEAD, 0, last.seq if last else -1, code)
     return rep

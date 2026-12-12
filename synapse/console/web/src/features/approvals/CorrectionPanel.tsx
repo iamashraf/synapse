@@ -59,7 +59,7 @@ export function CorrectionPanel({ callId }: { readonly callId: string }) {
       <div className="col g3">
         {query.isError && <Banner tone="warning" title={m.stale.title}>{m.stale.body}</Banner>}
         <div className="col g1">
-          <b>{m.actions[fix.action]}</b>
+          <b>{(m.actions as Readonly<Record<string, string>>)[fix.action] ?? fix.action}</b>
           {query.data && <span className="sm muted"><UntrustedText text={query.data.callerLabel} /></span>}
           <span className="sm appr-cardline">{m.captured}: <CardLine card={fix.current} /></span>
         </div>

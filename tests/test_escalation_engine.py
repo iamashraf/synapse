@@ -10,6 +10,7 @@ from synapse.audit import reasons
 from synapse.escalation import machine
 from synapse.escalation.engine import _LATE_SAVE_S, MOVE_REASON, EscalationEngine, EscalationRefused
 from synapse.escalation.model import EscalationEvent, MediaUnavailable, Queue, State
+from synapse.escalation.presence import HEARTBEAT_TTL
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
 
 CALL, CALL2, CALL3, CALL4 = "a" * 32, "b" * 32, "c" * 32, "d" * 32
@@ -258,16 +259,15 @@ def test_decline_by_someone_else_is_refused(env):
     assert env.store.get(r.eid).state == "offered"
 
 
-def test_accept_without_media_hooks_is_refused_and_nothing_changes(tmp_path):
+def test_accept_without_media_hooks_is_refused_and_the_offer_goes_back_to_the_queue(tmp_path):
     env = Env(tmp_path / "n.db")
     env.sign_in("u1")
     r = env.trigger()
     env.eng.tick()
-    before = env.store.get(r.eid)
     with pytest.raises(MediaUnavailable):
         env.eng.accept("u1", r.eid)
-    assert env.store.get(r.eid) == before and env.store.presence("u1").state == "reserved"
-    assert env.sink.events[-1][1:] == ("escalation", env.sink.events[-1][2]) and env.sink.events[-1][2]["state"] == "offered"
+    assert env.store.get(r.eid).state == "queued" and env.store.presence("u1").state == "ready"
+    assert env.sink.kinds("escalation")[-1][2]["state"] == "queued"
 
 
 def test_a_failing_mint_hook_is_refused_the_same_way(tmp_path):
@@ -277,7 +277,7 @@ def test_a_failing_mint_hook_is_refused_the_same_way(tmp_path):
     env.eng.tick()
     with pytest.raises(MediaUnavailable):
         env.eng.accept("u1", r.eid)
-    assert env.store.get(r.eid).state == "offered"
+    assert env.store.get(r.eid).state == "queued"
 
 
 def test_accept_with_a_fake_hook_goes_connecting_then_live_on_track_seen(env):
@@ -361,7 +361,7 @@ def test_wrap_up_without_extension_ends_at_120_s(env):
 
 def test_heartbeat_silence_marks_connection_lost_and_a_later_heartbeat_does_not_make_the_agent_ready_again(env):
     env.sign_in("u1")
-    env.t += 46
+    env.t += HEARTBEAT_TTL + 1
     env.eng.tick()
     p = env.store.presence("u1")
     assert (p.state, p.reason) == ("not_ready", "connection_lost")
@@ -620,7 +620,7 @@ def chat_live(env, user="u1", call=CALL):
 
 def test_chat_owner_silent_past_ttl_returns_to_ai_after_grace(env):
     eid = chat_live(env)
-    env.t += 46
+    env.t += HEARTBEAT_TTL + 1
     env.eng.tick()
     e = env.store.get(eid)
     assert (e.state, e.media_lost_since) == ("live", env.t)
@@ -658,7 +658,7 @@ def test_leaving_on_a_live_chat_returns_it_after_the_grace_and_keeps_on_call(env
 
 def test_voice_escalation_ignores_heartbeat_age(env):
     eid = to_live(env)
-    env.t += 46
+    env.t += HEARTBEAT_TTL + 1
     env.eng.tick()
     assert (env.store.get(eid).state, env.store.get(eid).media_lost_since) == ("live", None)
     lost = env.t
@@ -714,7 +714,7 @@ def test_a_left_user_gets_no_offer_for_the_heartbeat_ttl_then_the_expiry_sets_no
     env.eng.leaving("u1", "p1")
     env.t += 30
     r = env.trigger()
-    env.t += 14
+    env.t += HEARTBEAT_TTL - 31
     env.eng.tick()
     p = env.store.presence("u1")
     assert (p.state, p.left_at is not None, env.store.get(r.eid).state) == ("ready", True, "queued")
@@ -730,7 +730,7 @@ def test_a_beat_from_the_page_that_left_is_ignored(env):
     env.eng.leaving("u1", "p1")
     env.t += 2
     env.eng.heartbeat("u1", "p1")
-    env.t += 43
+    env.t += HEARTBEAT_TTL - 2
     env.eng.tick()
     assert (env.store.presence("u1").state, env.store.presence("u1").reason) == ("not_ready", "connection_lost")
 
@@ -788,7 +788,7 @@ def test_leaving_changes_no_state(env):
     env.sign_in("u1", "not_ready", "break")
     before = state_of(env.store.presence("u1"))
     env.eng.leaving("u1", "p1")
-    env.t += 44
+    env.t += HEARTBEAT_TTL - 1
     env.eng.tick()
     assert state_of(env.store.presence("u1")) == before
 

@@ -10,7 +10,7 @@ const POLL_MS = 30_000;
 
 const row = object({
   call_id: str, caller_label: str, line: str, ended_at: str,
-  verdict: literal('ok', 'flagged'), flags: arrayOf(itemKey),
+  verdict: nullable(literal('ok', 'flagged')), flags: arrayOf(itemKey),
   review_state: literal('unreviewed', 'reviewed'), reviewed_by: nullable(str),
 });
 export type ReviewRow = ReturnType<typeof row>;
@@ -71,7 +71,8 @@ const fetchReview = (cid: string, signal?: AbortSignal) =>
   request(reviewEndpoint, { params: { cid }, ...(signal ? { signal } : {}) });
 
 export function useReview(cid: string) {
-  return useQuery({ queryKey: reviewKey(cid), queryFn: ({ signal }) => fetchReview(cid, signal) });
+  // every read writes an audit row (reviews.read): a window focus must not read again
+  return useQuery({ queryKey: reviewKey(cid), queryFn: ({ signal }) => fetchReview(cid, signal), refetchOnWindowFocus: false });
 }
 
 /** Confirmed, not optimistic: nothing changes on screen until the server answers. */

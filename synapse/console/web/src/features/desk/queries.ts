@@ -8,7 +8,7 @@ export const HEARTBEAT_MS = 15_000;
 
 /** The offers for this agent. Only polls while the agent is Ready and holds no call. */
 export function useOffers(enabled: boolean) {
-  return useQuery({ ...apiQuery(endpoints.agentOffers), enabled, refetchInterval: enabled ? OFFER_POLL_MS : false, staleTime: 0 });
+  return useQuery({ ...apiQuery(endpoints.agentOffers), enabled, refetchInterval: enabled ? OFFER_POLL_MS : false, refetchIntervalInBackground: true, staleTime: 0 });
 }
 
 export const ASIDE_POLL_MS = 4000;

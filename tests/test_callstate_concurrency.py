@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 import synapse.callstate.app as cs_app
-from test_callstate_store import client, make_app, mk
+from test_callstate_store import client, make_app, mk, verify
 
 T = 5  # seconds: the longest any wait here may take before the test fails instead of hanging
 
@@ -454,3 +454,57 @@ def test_an_oversize_bodys_refusal_hook_runs_off_the_event_loop():
         await mw(scope, asgi_receive, send)
         assert out[0]["status"] == 413
     assert loop_stays_free(work)
+
+
+def test_the_pin_hash_runs_outside_the_app_lock(tmp_path, monkeypatch):
+    """One keypad verify must not hold every other call's lock for the length of a scrypt."""
+    app = make_app(tmp_path)
+    call = mk(app)
+    held, real = [], cs_app._scrypt
+
+    def spy(pin, salt):
+        got = []
+
+        def probe():  # a second thread: the lock is an RLock, so the owner always gets it
+            got.append(app.state.lock.acquire(timeout=0.05))
+            if got[0]:
+                app.state.lock.release()
+        t = threading.Thread(target=probe)
+        t.start()
+        t.join()
+        held.append(not got[0])
+        return real(pin, salt)
+    monkeypatch.setattr(cs_app, "_scrypt", spy)
+    assert verify(app, call).status_code == 200
+    assert held and not any(held)
+
+
+def test_the_dob_hash_runs_outside_the_app_lock(tmp_path, monkeypatch):
+    pepper = "p" * 32
+    app = make_app(tmp_path, dob_pepper=pepper)
+    call = mk(app)
+    cid, salt = "C1001", bytes(range(16))
+    with app.state.lock:
+        app.state.bank.execute("UPDATE customers SET dob_salt=?, dob_hash=? WHERE id=?", (salt, cs_app._dob_hash("1990-02-03", salt, pepper), cid))
+        app.state.bank.commit()
+    c = app.state.calls[call["call_id"]]
+    c["customer_id"], c["record"].tier = cid, "voice_verified"
+    held, real = [], cs_app._dob_hash
+
+    def spy(dob, salt, pepper):
+        got = []
+
+        def probe():
+            got.append(app.state.lock.acquire(timeout=0.05))
+            if got[0]:
+                app.state.lock.release()
+        t = threading.Thread(target=probe)
+        t.start()
+        t.join()
+        held.append(not got[0])
+        return real(dob, salt, pepper)
+    monkeypatch.setattr(cs_app, "_dob_hash", spy)
+    r = client(app).post(f"/calls/{call['call_id']}/dob", json={"dob": "1990-02-03"},
+                         headers={"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": "PA_first"})
+    assert r.json() == {"verified": True}
+    assert held and not any(held)

@@ -45,6 +45,28 @@ describe('FlowReadOnly', () => {
     expect(screen.queryByText('Could not load this flow version.')).toBeNull();
   });
 
+  it('says a vanished flow version is gone and lists the call steps instead', async () => {
+    setFixtureUser('supervisor');
+    renderWithProviders(
+      <FlowReadOnly
+        flow="dr_gone_flow"
+        version="v009"
+        source="studio"
+        currentStep="b"
+        path={[
+          { step: 'a', event: 'done', at: 't1' },
+          { step: 'b', event: 'yes', at: 't2' },
+          { step: 'a', event: 'again', at: 't3' },
+        ]}
+      />,
+    );
+    expect(await screen.findByText('This flow version is no longer in the studio.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+    const steps = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(steps.map((li) => li.textContent)).toEqual(['a', 'b']);
+    expect(steps[1]?.getAttribute('aria-current')).toBe('step');
+  });
+
   it('has a compact size', async () => {
     setFixtureUser('supervisor');
     renderWithProviders(<FlowReadOnly flow="card-lost" version="v002" currentStep={null} path={[]} size="compact" />);

@@ -112,3 +112,15 @@ def test_a_stamp_without_a_version_does_not_hide_the_rows_version():
     rows = {"items": [{"at": "2026-12-01T10:00:02Z", "action": "joined", "outcome": "allowed", "acting_agent": "x", "prompt_version": "v006"}]}
     out = assemble(CALL, src([line(3, "agent")], decisions=rows, call={"actors": [{"seq": 3, "agent": "x"}]}))
     assert out["turns"][0]["prompt"]["version"] == "v006" and out["gaps"] == []
+
+
+def _gaps(*acts):
+    d = {"items": [{"at": "2026-12-01T10:00:02Z", "action": a, "outcome": "allowed", **({"reason": r} if r else {})} for a, r in acts]}
+    return {(g["code"], g["what"]) for g in assemble(CALL, src([line(0, "caller"), line(3, "agent")], decisions=d,
+                                                                call={"actors": [{"seq": 3, "agent": "x", "version": "v1", "sha256": "a" * 64}]}))["gaps"]}
+
+
+def test_runtime_tool_pairs_are_flagged_when_open():
+    assert ("open_pair", "pay") in _gaps(("tool.write", "pay"))
+    assert ("open_pair", "pay") not in _gaps(("tool.write", "pay"), ("tool.confirm", "pay"))
+    assert ("open_pair", "card_freeze") in _gaps(("request_freeze", None))

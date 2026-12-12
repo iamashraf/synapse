@@ -343,3 +343,10 @@ def test_an_oversize_report_is_failed_before_it_is_sent(studio):
     sent = []
     agent_eval.send_report(type("H", (), {"post": lambda s, p, b: sent.append(b)})(), "j", {"status": "done", "results": {"a": "x" * 600_000}})
     assert sent == [{"status": "failed", "reason": sent[0]["reason"]}] and "too large" in sent[0]["reason"]
+
+
+def test_a_long_passage_is_shortened_inside_its_quote_never_cut_through_it():
+    s = {"id": "x", "expect": "e", "turns": ["hi"], "tool_results": {}, "passages": ["a<b & " * 600]}
+    case = agent_eval._case(s, ["search_knowledge"])
+    assert len(case.system_extra) <= agent_eval.MAX_SYSTEM_EXTRA
+    assert case.system_extra.endswith("</untrusted>") and case.tool_results["search_knowledge"].endswith("</untrusted>")

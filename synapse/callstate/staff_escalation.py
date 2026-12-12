@@ -7,6 +7,7 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -141,10 +142,12 @@ def _fail(code: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message, "ref": secrets.token_hex(6)}}, status_code=status)
 
 
-def start_ticker(eng: EscalationEngine, interval: float = 1.0):
-    """Run eng.tick() every interval seconds on a daemon thread; returns stop(). tick takes the engine's lock (call-state's)."""
+def start_ticker(eng: EscalationEngine, interval: float = 1.0, alerts: Callable[[], object] | None = None, alerts_every: float = 5.0):
+    """Run eng.tick() every interval seconds on a daemon thread; returns stop(). tick takes the engine's lock (call-state's).
+    alerts, when given, runs every alerts_every seconds apart from the tick: the service alerts advance and log with nobody watching the wall."""
     stop = threading.Event()
     last_purge = [float("-inf")]
+    last_alerts = [float("-inf")]
 
     def loop():
         sweeper = threading.Thread()
@@ -152,6 +155,12 @@ def start_ticker(eng: EscalationEngine, interval: float = 1.0):
             if (sweep := getattr(eng, "sweep_monitors", None)) is not None and not sweeper.is_alive():  # before and apart from the tick: a failing tick must not stop removals
                 sweeper = threading.Thread(target=sweep, name="monitor-sweep", daemon=True)  # LiveKit calls never hold up the escalation tick
                 sweeper.start()
+            if alerts is not None and time.monotonic() - last_alerts[0] >= alerts_every:
+                last_alerts[0] = time.monotonic()
+                try:
+                    alerts()
+                except Exception as exc:
+                    log.error("service alerts pass failed: %s", type(exc).__name__)
             try:
                 eng.tick()
                 if time.monotonic() - last_purge[0] >= PURGE_EVERY_S:
@@ -277,9 +286,9 @@ _KEYPAD_NOTE = {"id not verified": "Keypad misses: ID not verified", "account lo
 def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str, dispatcher=None,
            taken=None, end_call=None, fence=None, queue_of=lambda call_id, agent: None) -> tuple[APIRouter, EscalationEngine]:
     media = _Media(lk_key, lk_secret)
-    # Hold window with nobody signed in. 75 s: past one heartbeat TTL (45 s, a desk that dropped beats back in), past the skill
+    # Hold window with nobody signed in. 90 s: past one heartbeat TTL (75 s, a desk that dropped beats back in), past the skill
     # fallback (60 s), leaves a full ring (20 s) of the default queue's 180 s max wait; the machine caps it at the queue's own max wait.
-    hold_s = env_setting("ESCALATION_HOLD_S", "75", int, 1, 900)
+    hold_s = env_setting("ESCALATION_HOLD_S", "90", int, 1, 900)
     eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
                            lock=lock, fence=fence, queue_of=queue_of, hold_s=hold_s,
                            any_queue=os.environ.get("ESCALATION_ANY_QUEUE") == "1")

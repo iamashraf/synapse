@@ -482,6 +482,18 @@ PAIRS = (("escalation.raise", ("escalation.cancel", "staff.escalation_accept", "
          ("request_dispute", ("confirm_dispute", "open_dispute"), "dispute"))
 
 
+def _pair(row: dict) -> tuple[str | None, str | None]:
+    """(the pair this row opens, the pair it closes): the bank PAIRS, or a runtime tool's write and confirm, which
+    call-state audits as tool.write / tool.confirm with the tool's name as the reason."""
+    a = row["action"]
+    for opening, closing, what in PAIRS:
+        if a == opening or a in closing:
+            return (what, None) if a == opening else (None, what)
+    if a in ("tool.write", "tool.confirm") and row.get("reason"):
+        return (row["reason"], None) if a == "tool.write" else (None, row["reason"])
+    return None, None
+
+
 def story_gaps(call: dict, rows: list[dict], turns: list[dict], observers: list[dict] | None) -> list[dict]:
     """Pairs and expected components are judged once the call has ended; a missing version at any time."""
     out = []
@@ -491,12 +503,13 @@ def story_gaps(call: dict, rows: list[dict], turns: list[dict], observers: list[
             out.append({"code": "unversioned", "what": p["agent"], "seq": t["seq"]})
     out += [{"code": "unversioned", "what": r["acting_agent"]} for r in rows if r.get("acting_agent") and not r.get("prompt_version")]
     if call.get("state") == "ended":
-        for opening, closing, what in PAIRS:
+        for what in {p for r in rows if (p := _pair(r)[0])}:
             open_ = False
             for r in rows:
-                if r["action"] == opening and r.get("outcome") != "refused":
+                opens, closes = _pair(r)
+                if opens == what and r.get("outcome") != "refused":
                     open_ = True
-                elif r["action"] in closing:
+                elif closes == what:
                     open_ = False
             if open_:
                 out.append({"code": "open_pair", "what": what})

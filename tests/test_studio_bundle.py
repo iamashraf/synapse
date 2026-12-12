@@ -836,3 +836,14 @@ def test_a_leftover_final_dir_that_current_does_not_name_is_replaced_by_the_fres
     env.write()
     assert env.read().manifest.seq == 1 and not (env.current_dir() / "stale.txt").exists()
     assert not [p for p in env.root.iterdir() if p.name.startswith((".old-bundle-", ".tmp-bundle-"))]
+
+
+def test_an_active_agent_whose_policy_scope_excludes_it_is_not_dropped_from_the_bundle(env):
+    """The scope check is publish-time. A live agent with such a policy never had it apply; deploy must not drop it."""
+    p = policy()
+    env.put("policy", "p_two", dump(p.model_copy(update={"name": "p_two", "scope": p.scope.model_copy(update={"agents": ["other_agent"]})})))
+    env.put("agent", "card_replacement", agent_body(policies=["p_one", "p_two"]))
+    env.bump()
+    env.write()
+    vb = env.read()
+    assert "card_replacement" in vb.activeset.agents and not any(k.startswith("agent/") for k in vb.dropped)

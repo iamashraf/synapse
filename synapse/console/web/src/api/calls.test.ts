@@ -77,11 +77,11 @@ describe('call parsers: nulls from the gateway', () => {
     expect(parsed).toMatchObject({ step: null, stepType: null, agent: null, startedAt: null, stepEnteredAt: null, tier: null });
   });
 
-  it('keeps the good items when one has a null id; a wrong type is still a failure', () => {
+  it('keeps the good items when one has a null id or a wrong type', () => {
     const list = parseCallList({ items: [{ ...item, id: 'g1' }, { ...item, id: null }, { ...item, id: 'g2' }], next: null });
     expect(list.items.map((c) => c.id)).toEqual(['g1', 'g2']);
     expect(list.dropped).toBe(1);
-    expect(() => parseCallList({ items: [{ ...item, id: 5 }], next: null })).toThrow(ShapeError);
+    expect(parseCallList({ items: [{ ...item, id: 5 }, { ...item, id: 'g3' }], next: null })).toMatchObject({ dropped: 1, items: [{ id: 'g3' }] });
     expect(() => parseCall({ ...item, id: null })).toThrow(ShapeError);
     expect(() => parseCallDetail({ ...detail, id: null })).toThrow(ShapeError);
   });
@@ -121,7 +121,7 @@ describe('call parsers', () => {
 
   it('parses the list with its cursor', () => {
     expect(parseCallList({ items: [item], next: null }).items).toHaveLength(1);
-    expect(() => parseCallList({ items: [{ ...item, id: 1 }], next: null })).toThrow(ShapeError);
+    expect(parseCallList({ items: [{ ...item, id: 1 }], next: null })).toMatchObject({ items: [], dropped: 1 });
   });
 
   it('parses the detail and rejects a bad transcript, path or graph_ref', () => {

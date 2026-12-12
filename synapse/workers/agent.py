@@ -79,7 +79,8 @@ ANSWER_BUDGET = 5.0  # the last answer record: two tries of 2 s
 
 
 # The framework owns retries (the vendor client's are off, so they do not multiply).
-LLM_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=5.0)
+# A local model can need more: LLM_ATTEMPT_TIMEOUT (seconds), with base.FIRST_TOKEN_DEADLINE kept under it.
+LLM_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=env_setting("LLM_ATTEMPT_TIMEOUT", "5", float, 1, 60))
 # The SDK client does not retry, so these are the only retries.
 SPEECH_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=3.0)
 

@@ -480,6 +480,22 @@ def test_a_join_refused_twice_on_the_way_back_stays_with_the_specialist(tmp_path
     assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
 
 
+def test_a_rejoin_whose_previous_agent_can_no_longer_load_goes_to_a_person(tmp_path, monkeypatch):
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
+    lapse_pending(h, 2)
+
+    from synapse.workers import base
+    real = base.resolve
+
+    def gone(label):  # only the way back fails; the specialist loaded fine
+        if label == "front_door":
+            raise KeyError(label)
+        return real(label)
+    monkeypatch.setattr(base, "resolve", gone)
+    h.run("x")
+    assert h.deps.fault is not None and h.assistant_texts()[-1] != GREETING  # a fault line, not dead air
+
+
 def test_a_join_committed_in_call_state_whose_answer_was_lost_counts_as_joined(tmp_path):
     h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
     real, left = h.deps.client.mark_joined, [1]
@@ -680,7 +696,8 @@ def test_speech_before_the_handoff_that_outlasts_the_timeout_still_joins(tmp_pat
     assert h.record()["hops"] == 1  # no lapse: the clock started after the speech
 
 
-def test_a_handoff_with_nothing_playing_is_requested_at_once(tmp_path):
+def test_a_handoff_with_nothing_playing_is_requested_at_once(tmp_path, monkeypatch):
+    monkeypatch.setattr("synapse.workers.base.PLAYOUT_WAIT", 5.0)  # a waiting transfer takes 5 s; the 2 s budget only absorbs a loaded host
     h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
     seen = []
     plain = h.deps.client.request_handoff
@@ -692,7 +709,7 @@ def test_a_handoff_with_nothing_playing_is_requested_at_once(tmp_path):
     start = time.monotonic()
     h.run("x")
     agree(h, "lost_card")
-    assert seen and seen[0] - start < 0.5
+    assert seen and seen[0] - start < 2.0
 
 
 def test_an_error_while_waiting_for_the_speech_still_requests_the_handoff(tmp_path, monkeypatch):

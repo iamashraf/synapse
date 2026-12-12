@@ -408,6 +408,21 @@ def test_claude_forced_sends_any_tool_choice_and_maps_wire_names():
         ClaudeForced(sdk=_sdk_with(api_error())).call("s", [], [], budget_tokens=10_000)
 
 
+def test_the_cap_counts_uncached_input_and_output_not_cached_tokens():
+    r = tool_reply("say", {"text": "hi"}, 50, 10)
+    r.usage.cache_read_input_tokens, r.usage.cache_creation_input_tokens = 5000, 3000
+    sdk = FakeSDK([r])
+    sdk.resolved = SimpleNamespace(model=SONNET)
+    assert ClaudeForced(sdk=sdk).call("s", [{"role": "user", "content": "hi"}], tools.wire_schemas(), budget_tokens=100_000).tokens == 60
+
+
+def test_a_crashed_turn_is_reported_unavailable_not_left_to_be_retried_and_paid_twice(env):
+    q = Queue([env.ask()])
+    w = AssistantWorker(q, env.port, Model([RuntimeError("boom")]), prompt="P", limits=env.limits, clock=env.clock)
+    assert w.run_once() is True
+    assert [r[1] for r in q.reports] == ["unavailable"] and env.says()[-1]["code"] == "unavailable"
+
+
 def _sdk_with(err):
     s = FakeSDK([err])
     s.resolved = SimpleNamespace(model=SONNET)

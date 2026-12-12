@@ -532,6 +532,11 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
         if body.verdict == "incorrect":
             cache.drop(answer_id)
+            try:
+                if source := (answer_log.get(answer_id) or {}).get("cache_source"):   # a hit record: the cached answer it served
+                    cache.drop(source)
+            except Exception as e:
+                log.warning("answer review: cache source lookup failed: %s", type(e).__name__)
         log.info("answer review answer_id=%s verdict=%s", answer_id, body.verdict)
         return {"answer_id": answer_id, "review": {"verdict": body.verdict, "reviewed_at": reviewed_at}}
 

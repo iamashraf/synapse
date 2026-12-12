@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -151,6 +152,23 @@ def test_a_handler_that_decides_allow_passes(toy):
 
 def test_a_denied_request_is_not_turned_into_a_500(toy):
     assert toy[2].get("/secret", headers={"x-aud": "memory"}).status_code == 403
+
+
+def test_static_decision_runs_off_the_event_loop(tmp_path):
+    t, chain, client = build(tmp_path, port=PUBLIC_PORT, peer="browser")
+    real, on_loop = t.decider.decide_static, []
+
+    def spy(*a, **k):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)  # the audit write's fsync would stall every call
+        except RuntimeError:
+            on_loop.append(False)
+        return real(*a, **k)
+
+    t.decider.decide_static = spy
+    assert client.get("/page").status_code == 200
+    assert on_loop == [False]
 
 
 def test_static_route_is_decided_by_the_guard_and_not_audited_on_allow(tmp_path):

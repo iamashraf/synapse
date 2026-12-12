@@ -2,7 +2,7 @@
 
 Rows come from ended calls in call-state. Every string that leaves goes through the calls models (masked) and then
 this module's own models, so no raw transcript text and no unmasked comment leaves. The call's summary is its masked
-transcript only; verdict is always "ok", flags empty, quality_verdict null.
+transcript only; verdict is null (no check ran), flags empty, quality_verdict null.
 A score is kept in the console store with the actor and time; `version` is optimistic concurrency (409 when stale).
 """
 import asyncio
@@ -54,7 +54,7 @@ class Row(BaseModel):
     caller_label: Label
     line: Name
     ended_at: Stamp
-    verdict: Literal["ok", "flagged"]
+    verdict: Literal["ok", "flagged"] | None = None
     flags: list[Item]
     review_state: Literal["unreviewed", "reviewed"]
     reviewed_by: Person = None
@@ -134,7 +134,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
     client = calls.client
 
     def saved_of(cid: str) -> dict:
-        with store.tx(db) as c:
+        with store.read(db) as c:
             row = c.execute("SELECT scorecard, scored_by, scored_at, version FROM review_scores WHERE call_id=?", (cid,)).fetchone()
         if row is None:
             return {"scorecard": _empty(), "scored_by": None, "scored_at": None, "version": 0}
@@ -167,7 +167,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         try:
             with _trace(request):
                 found = await client.list_calls("ended", 50)
-            with store.tx(db) as c:
+            with store.read(db) as c:
                 by = dict(c.execute("SELECT call_id, scored_by FROM review_scores").fetchall())
             rows = []
             for x in found:
@@ -177,7 +177,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
                 done = by.get(cid)
                 rows.append({"call_id": cid, "caller_label": f"Call {cid[-8:]}", "line": x.get("line") or "unknown",
                              "ended_at": _stamp_ok(x.get("ended_at")) or x.get("step_entered_at") or x.get("started_at"),
-                             "verdict": "ok", "flags": [], "review_state": "unreviewed" if done is None else "reviewed", "reviewed_by": done})
+                             "verdict": None, "flags": [], "review_state": "unreviewed" if done is None else "reviewed", "reviewed_by": done})
             rows = [x for x in rows if state == "all" or x["review_state"] == state]
             return RowList.model_validate({"reviews": rows}).model_dump()
         except (CallStateDown, ValidationError, TypeError) as e:
@@ -189,6 +189,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         if not CALL_ID.fullmatch(cid):
             raise ApiError(404, "not_found", "Nothing was found here.")
         d = await ended_call(request, who, cid, "reviews.read")
+        await audit_off(request.app.state.ctx, who.user.id, "reviews.read", f"review:{cid}", "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
         role = authorize(who.user, "reviews.score").allowed
         can = role and d["handled"] is False  # separation of duties: someone else scores a call you handled
         acts = []

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { CallDetail } from '@/api';
-import { Button, Dialog, DialogBody, DialogFooter, Icon, Pill, SkeletonRows, StatTile, UntrustedText, cx, formatClock, timeMs, toneClass } from '@/ui';
+import { Banner, Button, Dialog, DroppedNote, DialogBody, DialogFooter, Icon, Pill, SkeletonRows, StatTile, UntrustedText, cx, formatClock, timeMs, toneClass } from '@/ui';
 import { useCallExplain, type PostCallReview } from './explainQueries';
 import { buildStory, type Act, type Finding, type Row, type Step, type Story } from './story';
 import { storyMessages as m } from './storyMessages';
@@ -215,6 +215,8 @@ export function CallStory({ call, turns }: { readonly call: CallDetail; readonly
 
   return (
     <div className="story" data-testid={wallTestIds.story}>
+      {query.isError && <Banner tone="warning" title={m.stale} />}
+      <DroppedNote count={query.data.dropped} />
       <Gist story={story} onPick={pick} />
       <Blueprint story={story} chat={call.channel === 'chat'} selected={step.key} follow={picked === null} onPick={pick} />
       <section className="panel story-detail" ref={section}>

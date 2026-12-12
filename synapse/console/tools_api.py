@@ -215,6 +215,9 @@ def _row(r) -> dict:  # the author's id (created_by) is audit data and never lea
     return {"name": r[0], "title": r[1], "connector": r[2], "state": r[3], "builtin": False}
 
 
+_VERIFIED: dict = {}  # shortcut: grows by one small entry per closed segment ever read, until the console restarts
+
+
 def _chain_iter(root: Path, keys: Path):
     """Yields (resource, trail row) for every row of every worker chain directory under `root`; each is verified, none is shown unverified.
     A write in flight (an unterminated last line) is not an error: the reader skips it."""
@@ -225,7 +228,7 @@ def _chain_iter(root: Path, keys: Path):
         except FileNotFoundError:
             return
         for d in chain_dirs(root):
-            rep = verify_dir(d, ring, tolerate_tail=True)
+            rep = verify_dir(d, ring, tolerate_tail=True, memo=_VERIFIED)
             if not rep.ok:  # a tampered, cut or forked chain is never shown as a trail
                 raise ApiError(503, "audit_chain_broken", "The tool audit trail failed its integrity check.", {"code": rep.error.code})
             for seg in segments(d):
@@ -320,8 +323,8 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
 
     @r.get("/tools", response_model=ToolList)
     async def list_tools(who: Subject = Depends(require("tools.read"))):
-        def read():  # in a thread: BEGIN IMMEDIATE may wait 5 s for the write lock
-            with store.tx(db) as c:
+        def read():  # in a thread: the file read may wait
+            with store.read(db) as c:
                 return [_row(x) for x in c.execute("SELECT name,title,connector,state,created_by FROM tools ORDER BY name")]
         rows = await asyncio.to_thread(read)
         states = await breaker_states(callstate) if rows else None
@@ -378,7 +381,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
 
     @r.get("/tools/{name}/canary")
     def get_canary(name: str, _: Subject = Depends(require("tools.read"))):
-        with store.tx(db) as c:
+        with store.read(db) as c:
             row = c.execute("SELECT canary_share,canary_calls FROM tools WHERE name=?", (name,)).fetchone()
         if row is None:
             raise ApiError(404, "not_found", "Nothing was found here.")

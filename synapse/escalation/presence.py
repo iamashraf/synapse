@@ -3,7 +3,9 @@ from dataclasses import replace
 
 from .model import Presence
 
-HEARTBEAT_TTL = 45.0
+# 75 s: browsers throttle a hidden desk tab's timers to about one per minute, so 75 s survives one throttled beat.
+# A stale seat costs at most one failed offer: the offer path already falls back after its timeout.
+HEARTBEAT_TTL = 75.0
 _SELF_STATES = ("ready", "not_ready", "offline")
 _SELF_REASONS = ("break", "meal", "training", "meeting")
 

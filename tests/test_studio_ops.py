@@ -542,6 +542,14 @@ def test_run_gate_fails_on_validator_issues(env):
     refused("gate_failed", lambda: env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE))
 
 
+def test_run_gate_fails_a_policy_scoped_to_an_unknown_flow_and_passes_a_real_one(env):
+    env.live("flow", "f_one", BODY)
+    ok = gate_run(env, env.candidate("policy", "p_ok", {"scope": {"agents": [], "flows": ["f_one"]}}))
+    assert ok.status == "passed" and checks(ok)["scope_flows_known"] is True
+    bad = gate_run(env, env.candidate("policy", "p_typo", {"scope": {"agents": [], "flows": ["f_onee"]}}))
+    assert bad.status == "failed" and checks(bad)["scope_flows_known"] is False
+
+
 def test_run_gate_walks_a_flow_and_fails_one_that_does_not_load_or_leaves_an_edge(env):
     from flow_fixtures import example_data
     ok = gate_run(env, env.candidate("flow", "f_one", example_data()))

@@ -34,6 +34,8 @@ def wired(tmp_path, monkeypatch, pol, guard=GUARDRAIL):
     monkeypatch.setenv("CALL_ALLOW_TEST_LINES", "1")
     w = AgentWired(tmp_path)
     w.live("guardrail", "g_cards", guard)
+    for f in pol["scope"]["flows"]:  # the gate refuses a scope naming a flow that is not live
+        w.live_flow(name=f)
     w.live("policy", "p_cards", pol)
     w.env.s.activeset = lambda: bundle.store_activeset(w.env.store)  # so the agent validates against them
     w.live("agent", AGENT, body(name=AGENT, guardrail="g_cards", policies=["p_cards"], knowledge_tags=[], routing=None))
@@ -283,3 +285,11 @@ def test_an_unreadable_pinned_guardrail_still_locks_and_asks_for_a_person(tmp_pa
         assert w.app.state.calls[cid]["guard_locked"] and eng.asked == [AGENT]
     finally:
         w.env.store.close()
+
+
+def test_a_policy_scoped_to_no_active_agent_is_dropped_with_a_reason(caplog):
+    typo = {**REC, "policies": [policy({"kind": "deny", "action": "bank.list_cards"}, agents=("lost_crad",))]}
+    base = Decision(True, "bank.list_cards", "P3", "ok", "sha")
+    with caplog.at_level("WARNING"):
+        assert narrow_pinned(base, ctx(typo)) is base
+    assert "p_cards dropped" in caplog.text

@@ -43,6 +43,7 @@ def job(turn=1, text="hello", agent_text="", call=CID):
 class CS:
     def __init__(self):
         self.signals, self.other, self.coverage, self.reviews, self.decided = [], [], [], [], []
+        self.proposed, self.accept = [], True
 
     async def post_signal(self, call_id, turn, name, value, reason, **kw):
         if name == "supervisor":
@@ -51,8 +52,10 @@ class CS:
         self.signals.append((name, value, reason))
         return len(self.signals)
 
-    async def post_intervention(self, *a):
+    async def post_intervention(self, call_id, iv, *a):
         self.other.append("iv")
+        self.proposed.append(iv.kind)
+        return self.accept
 
     async def post_verdict(self, *a):
         self.other.append("verdict")
@@ -337,6 +340,7 @@ def test_the_guard_posts_a_supervisor_row_only_when_there_was_a_decision_to_make
     sdk = RoutedSDK(SentimentOut=sent("calm"), GuardOut=guarded("low"),
                     SupervisorOut=tool_reply("SupervisorOut", {"action": "none", "reason": f"an odd line, {SECRET}"}))
     eng, cs, _ = build(tmp_path, sdk, guard=True)
+    eng.kinds = frozenset({"lock"})
     asyncio.run(eng.observe("guard", job(1)))
     assert cs.decided == []
     sdk.by_tool["GuardOut"] = guarded("medium")
@@ -347,7 +351,19 @@ def test_the_guard_posts_a_supervisor_row_only_when_there_was_a_decision_to_make
     sdk.by_tool["GuardOut"] = guarded("high")
     asyncio.run(eng.observe("guard", job(3)))
     asyncio.run(eng.observe("guard", job(4)))  # already locked: a risky turn, nothing more to decide
-    assert cs.decided[1:] == [(3, "lock", "high injection risk", "rules", None, False), (4, "none", "already locked", "rules", None, None)]
+    assert cs.decided[1:] == [(3, "lock", "high injection risk", "rules", None, True), (4, "none", "already locked", "rules", None, None)]
+
+
+def test_a_refused_lock_is_not_marked_locked_but_flagged_and_proposed_again(tmp_path):
+    eng, cs, _ = build(tmp_path, RoutedSDK(GuardOut=guarded("high")), guard=True)
+    eng.kinds, cs.accept = frozenset({"lock", "flag"}), False  # call-state answers 409 (stale evidence, no person to ask)
+    asyncio.run(eng.observe("guard", job(1)))
+    asyncio.run(eng.observe("guard", job(2)))
+    assert cs.proposed == ["lock", "flag", "lock", "flag"]  # a failed lock never counts as locked, and a person is told
+    cs.accept = True
+    asyncio.run(eng.observe("guard", job(3)))
+    asyncio.run(eng.observe("guard", job(4)))
+    assert cs.proposed[4:] == ["lock"]  # accepted once: locked, nothing more to send
 
 
 def test_quality_does_not_judge_the_opening_line_before_the_caller_spoke(tmp_path):

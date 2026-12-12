@@ -294,8 +294,12 @@ class AssistantWorker:
         if job.attempt > 1 and self.port.staged_since(job.session, job.message_id):
             self.queue.report(job.id, "done")  # a proposal is already staged; running the turn again would stage a second
         else:
-            r = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock, prompt=self.prompt)
-            self.queue.report(job.id, r.status)
+            try:
+                status = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock,
+                                  prompt=self.prompt).status
+            except Exception:  # run_turn already told the admin; reporting ends the job, so the turn is not retried and paid twice
+                status = "unavailable"
+            self.queue.report(job.id, status)
         return True
 
 
@@ -324,4 +328,5 @@ class ClaudeForced:
         block = next((b for b in r.content if b.type == "tool_use"), None)
         if block is None or not isinstance(block.input, dict):  # an emulated forced reply that was not valid JSON has input None
             raise ModelRejected("no tool call")
-        return ModelReply(tools.from_wire(block.name), dict(block.input), client.used)
+        u = client.usage["assistant"]  # the cap counts fresh input and output; a re-sent, cached prompt is not spend against it
+        return ModelReply(tools.from_wire(block.name), dict(block.input), u.input_tokens + u.output_tokens)

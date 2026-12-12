@@ -53,7 +53,7 @@ def test_list_row_keys_are_exactly_the_parser_keys(env):
     rows = env.sup.get("/api/reviews?state=all").json()["reviews"]
     assert [r["call_id"] for r in rows] == [CALL]
     assert set(rows[0]) == keys_of(object_block("row")) == {"call_id", "caller_label", "line", "ended_at", "verdict", "flags", "review_state", "reviewed_by"}
-    assert rows[0]["verdict"] == "ok" and rows[0]["flags"] == [] and rows[0]["review_state"] == "unreviewed" and rows[0]["reviewed_by"] is None
+    assert rows[0]["verdict"] is None and rows[0]["flags"] == [] and rows[0]["review_state"] == "unreviewed" and rows[0]["reviewed_by"] is None
 
 
 def test_the_label_ends_as_the_call_id_ends(env):
@@ -180,6 +180,11 @@ def test_score_is_audited_attempt_then_success_and_stale_refused(env):
     put(env.sup)
     rows = [(r["actor"], r["outcome"], r["reason"]) for r in env.audit.rows if r["action"] == "reviews.score"]
     assert rows == [(env.sup.id, "attempt", "ok"), (env.sup.id, "success", "ok"), (env.sup.id, "attempt", "ok"), (env.sup.id, "refused", "stale_base")]
+
+
+def test_opening_a_review_is_audited(env):
+    env.sup.get(f"/api/reviews/{CALL}")
+    assert [(r["actor"], r["outcome"]) for r in env.audit.rows if r["action"] == "reviews.read"] == [(env.sup.id, "success")]
 
 
 def test_audit_failure_fails_closed_and_stores_nothing(env):

@@ -322,7 +322,7 @@ def test_flaky_budget_stop_is_never_excused(reg):
     report = gate(ClaudeClient(1100, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert "not run: token budget" in json.dumps(report.checks_report)
-    assert report.checks == "fail" and report.decision != "promote"
+    assert report.checks == "ungraded" and report.decision == "undecided"
 
 
 def test_flaky_soft_fail_is_not_promoted(reg):

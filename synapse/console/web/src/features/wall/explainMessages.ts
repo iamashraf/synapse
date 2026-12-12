@@ -36,6 +36,8 @@ export const explainMessages = {
   workerTruncated: 'Showing the first 200 agent worker rows of this call.',
   decisionsUnavailableTitle: 'Checks and actions are missing',
   decisionsUnavailable: 'Call-state did not answer for them. Steps, knowledge and timings still show.',
+  decisionsUnknown: 'Unknown: this console does not know the state of the checks and actions list.',
+  workerUnknown: 'Unknown: this console does not know the state of the agent worker rows.',
   decisionsTruncated: 'Showing the first 200 checks and actions of this call.',
   columns: { time: 'Reply at', prompt: 'Prompt', happened: 'Checks and actions', open: 'Explain' },
   after: 'After the last reply',
@@ -78,7 +80,7 @@ export const explainMessages = {
   } as Readonly<Record<string, string>>,
   workerOutcomes: { success: 'Done', refused: 'Refused', error: 'Failed' },
   engine: (name: string) => `Flow engine: ${name}`,
-  engines: { direct: 'Direct', langgraph: 'LangGraph' },
+  engines: { direct: 'Direct', langgraph: 'LangGraph', unknown: 'Unknown' },
   graph: {
     title: 'Flow graph runs',
     label: 'Flow graph node runs',
@@ -176,6 +178,7 @@ export const explainMessages = {
   grounding: {
     answered: (score: string | null) => (score === null ? 'Answered from the knowledge base' : `Answered from the knowledge base, gate score ${score}`),
     refused_below_floor: (score: string | null) => (score === null ? 'Declined: no passage was close enough' : `Declined: no passage was close enough, gate score ${score}`),
+    unknown: () => 'Unknown',
   },
   checksLabel: 'Answer checks',
   checks: { citation: 'Citation check', figures: 'Figures check', advice: 'Advice check', currency: 'Currency check' },

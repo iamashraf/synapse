@@ -62,7 +62,7 @@ def test_a_public_answer_is_served_to_the_next_unverified_caller(env):
     pid = public_id(client)
     assert "cached" not in ask(client)
     store(client, pid)
-    assert ask(client, call="c2")["cached"] == {"spoken": SPOKEN, "cited": [pid]}
+    assert ask(client, call="c2")["cached"] == {"spoken": SPOKEN, "cited": [pid], "source": f"{1:032x}"}
     assert "cached" not in ask(client, key="b" * 32)        # another agent version
     assert "cached" not in ask(client, agent="loans")       # another agent
     assert "cached" not in ask(client, key=None)
@@ -123,6 +123,15 @@ def test_an_incorrect_review_evicts_and_a_changed_index_misses(env):
     client.post(f"/answers/{1:032x}/review", json={"verdict": "incorrect", "reviewer": "sup.ana"}, headers={"Authorization": "Bearer " + "w" * 48})
     assert "cached" not in ask(client)
     assert index.version != index.without(next(p.doc_id for p in index.passages)).version
+
+
+def test_an_incorrect_review_of_a_hit_record_evicts_the_cached_answer(env):
+    client, _, _ = env
+    pid = public_id(client)
+    store(client, pid)
+    store(client, pid, n=2, cache="hit", cache_key=None, cache_source=f"{1:032x}")   # the worker's record of the call that heard the cached answer
+    client.post(f"/answers/{2:032x}/review", json={"verdict": "incorrect", "reviewer": "sup.ana"}, headers={"Authorization": "Bearer " + "w" * 48})
+    assert "cached" not in ask(client)
 
 
 def test_only_a_near_identical_question_hits():

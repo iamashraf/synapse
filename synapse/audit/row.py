@@ -90,14 +90,19 @@ _CUSTOMER_REF = re.compile(r"cus_[a-z]{30}")
 _REF_TOKEN = re.compile(r"[a-z0-9_/-]{24,}")  # a ref is a name: only a long run that holds a digit looks like a secret
 
 
-def scan(event: AuditEvent) -> None:
+class RegisteredRef(str):
+    """A `tool:`/`agent:` ref its caller built only after checking the name against the registry. Policy passes it to scan() as known."""
+
+
+def scan(event: AuditEvent, known: frozenset[str] = frozenset()) -> None:
     """Reject a digit run, 'Bearer ' or a token-shaped run in the caller-supplied fields. Never scans the writer's own
-    fields (ts, hashes), which are long hex by design."""
+    fields (ts, hashes), which are long hex by design. A field that is exactly an entry of `known` (a full `tool:<id>` or
+    `agent:<id>` ref, or a bare tool id under the `tool:` prefix) is skipped: the caller got it from its registry, never from input."""
     s = event.subject
     customer = None if event.customer and _CUSTOMER_REF.fullmatch(event.customer) else event.customer
     for value in (event.action, event.reason, event.resource, customer,
                   s.identity, s.listener, s.audience, s.user, s.role):
-        if value is None:
+        if value is None or value in known or (value.startswith("tool:") and value[5:] in known):
             continue
         if _DIGITS.search(value) or "Bearer " in value or _TOKEN.search(value):
             raise AuditRefused("audit field looks like a secret")  # the value is never repeated

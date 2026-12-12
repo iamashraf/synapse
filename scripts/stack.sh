@@ -24,6 +24,12 @@ remember_choices() {
       *) echo "$k must be unset, 0 or 1 (got '$v'); nothing started" >&2; exit 1 ;;
     esac
   done
+  # the model profile is remembered like the overlays (its values are cloud|local, not 0|1); a bad value is refused below
+  f="${STACK_CHOICE_DIR:-$OUT}/choice.SYNAPSE_MODEL_PROFILE"
+  case "${SYNAPSE_MODEL_PROFILE-}" in
+    "") if [ -f "$f" ]; then export SYNAPSE_MODEL_PROFILE="$(cat "$f")"; echo "SYNAPSE_MODEL_PROFILE=$SYNAPSE_MODEL_PROFILE (remembered in $f; set SYNAPSE_MODEL_PROFILE=cloud to drop it)" >&2; fi ;;
+    cloud | local) case "${1-}" in "" | status | logs) ;; *) mkdir -p "${f%/*}"; echo "$SYNAPSE_MODEL_PROFILE" > "$f" ;; esac ;;
+  esac
   case "${1-}" in "" | status | logs | down) return 0 ;; esac
   [ "${STACK_MCP:-0}" != 1 ] || [ "${STACK_MTLS:-0}" = 1 ] || { echo "STACK_MCP=1 needs STACK_MTLS=1 (or set STACK_MCP=0); nothing started" >&2; exit 1; }
   [ "${STUDIO_USE_ANT_LOGIN:-0}" != 1 ] || [ "${STACK_DEMO:-0}" = 1 ] || { echo "STUDIO_USE_ANT_LOGIN=1 needs STACK_DEMO=1 (or set STUDIO_USE_ANT_LOGIN=0); nothing started" >&2; exit 1; }

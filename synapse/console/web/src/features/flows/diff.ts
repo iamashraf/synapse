@@ -8,6 +8,8 @@ export interface FieldChange { readonly name: string; readonly from: string; rea
 export interface GraphDiff {
   readonly start: { readonly from: string; readonly to: string } | null;
   readonly description: boolean;
+  /** The flow's declared data (schema 2 `state`) differs. */
+  readonly state: boolean;
   readonly added: readonly FlowNode[];
   readonly removed: readonly FlowNode[];
   readonly changed: readonly { readonly id: string; readonly type: string; readonly fields: readonly FieldChange[] }[];
@@ -37,6 +39,7 @@ export function diffGraphs(a: FlowGraph, b: FlowGraph): GraphDiff {
   return {
     start: a.start === b.start ? null : { from: a.start, to: b.start },
     description: a.description !== b.description,
+    state: show(a.state) !== show(b.state),
     added: b.nodes.filter((n) => !before.has(n.id)),
     removed: a.nodes.filter((n) => !after.has(n.id)),
     changed,
@@ -46,7 +49,7 @@ export function diffGraphs(a: FlowGraph, b: FlowGraph): GraphDiff {
 }
 
 export const isSame = (d: GraphDiff): boolean =>
-  d.start === null && !d.description && [d.added, d.removed, d.changed, d.edgesAdded, d.edgesRemoved].every((l) => l.length === 0);
+  d.start === null && !d.description && !d.state && [d.added, d.removed, d.changed, d.edgesAdded, d.edgesRemoved].every((l) => l.length === 0);
 
 const names = (value: unknown): string[] => (Array.isArray(value) ? value.filter((t): t is string => typeof t === 'string') : []);
 
@@ -108,6 +111,6 @@ export function impactSummary(d: GraphDiff): string {
   if (parts.length > 0) return `${parts.join(', ')}.`;
   // Nothing in the steps: say what else changed, if anything.
   const c = messages.diff.count;
-  const rest = [d.edgesAdded.length > 0 && c.edgesAdded(d.edgesAdded.length), d.edgesRemoved.length > 0 && c.edgesRemoved(d.edgesRemoved.length), d.start !== null && c.start, d.description && c.description].filter((p): p is string => p !== false);
+  const rest = [d.edgesAdded.length > 0 && c.edgesAdded(d.edgesAdded.length), d.edgesRemoved.length > 0 && c.edgesRemoved(d.edgesRemoved.length), d.start !== null && c.start, d.description && c.description, d.state && c.state].filter((p): p is string => p !== false);
   return rest.length === 0 ? m.none : `${m.noSteps} ${rest.join(', ')}.`;
 }

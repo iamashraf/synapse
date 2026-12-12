@@ -752,6 +752,16 @@ def test_chain_is_the_default_sink_the_route_reads_it_and_the_shape_is_unchanged
     assert all(set(i) == {"ts", "actor", "action", "outcome", "reason", "call_id"} for i in items)
 
 
+def test_audit_row_names_a_registered_long_tool_but_refuses_an_unregistered_long_lowercase_name(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch, percent=100, chain=True)
+    rt = connector_tools.from_env(client=OPEN)
+    registered, invented = "a_long_runtime_built_tool_name", "qzxwvutsrponmlkjihgfedcbazxy"
+    monkeypatch.setattr(rt, "_read", lambda: {registered: ("active", "crm", 0, [])})
+    rt._audit("success", "tool_ok", CID, registered)
+    with pytest.raises(connector_tools.Refused):
+        rt._audit("refused", "tool_inactive", CID, invented)
+
+
 def test_tampered_chain_row_makes_the_route_report_it_not_show_it(tmp_path, monkeypatch):  # mutant: verify skipped
     _, env = chain_world(tmp_path, monkeypatch)
     assert env.admin.get("/api/tools/lookup_crm/audit").status_code == 200

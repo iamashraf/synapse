@@ -854,9 +854,15 @@ console_tls_ok() {
   [ "${STACK_CONSOLE_TLS:-0}" != 1 ] || curl -sf -o /dev/null -m 2 --cacert "$live_pki/ops-client/ca.crt" \
     --resolve console.localhost:8943:127.0.0.1 https://console.localhost:8943/api/health
 }
+# STACK_MTLS=1 makes 8800 the https browser listener, no client certificate (compose.mtls.yaml); the CA check as for console-tls
+callstate_curl() {  # callstate_curl PATH curl-args...
+  p="$1"; shift
+  if [ "${STACK_MTLS:-0}" = 1 ]; then curl --cacert "$live_pki/ops-client/ca.crt" "$@" "https://127.0.0.1:8800$p"
+  else curl "$@" "http://127.0.0.1:8800$p"; fi
+}
 seed_ready() {
   case "$1" in
-    callstate) curl -sf -o /dev/null -m 2 http://127.0.0.1:8800/ ;;
+    callstate) callstate_curl / -sf -o /dev/null -m 2 ;;
     console) curl -sf -o /dev/null -m 2 http://127.0.0.1:8900/api/health && console_tls_ok ;;
     *) case "$(service_line "$1-1")" in "running healthy "*) return 0 ;; *) return 1 ;; esac ;;  # memory, knowledge, tts publish no host port
   esac
@@ -874,7 +880,7 @@ seed() {
     done
   done
   # the token reaches curl on stdin only (header name, then the file), never as an argument, so `sh -x` cannot show it
-  out="$({ printf 'X-Staff-Token: '; cat "$OUT/staff_token" 2>/dev/null; } | curl -s -m 5 -w '\n%{http_code}' -H @- http://127.0.0.1:8800/staff/bank/counts 2>/dev/null)" || out=""
+  out="$({ printf 'X-Staff-Token: '; cat "$OUT/staff_token" 2>/dev/null; } | callstate_curl /staff/bank/counts -s -m 5 -w '\n%{http_code}' -H @- 2>/dev/null)" || out=""
   code="$(printf '%s\n' "$out" | tail -n 1)"
   case "$code" in
     200) ;;

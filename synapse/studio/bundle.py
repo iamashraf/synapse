@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import ValidationError
 
@@ -205,8 +206,19 @@ def _evaluated(store: Store, v) -> bool:
     return g is not None and g.version_sha == v.sha256 and g.report.get("model_eval") == "passed"
 
 
-def _snapshot(store: Store):
-    """One transaction, so the sequence number and the content agree."""
+class _Snapshot(NamedTuple):
+    seq: int
+    active: list
+    blocks: dict
+    disabled: tuple
+    kill: bool
+    bindings: dict
+    staged: dict
+    evaluated: frozenset  # (agent name, version) whose gate passed the model eval
+
+
+def _snapshot(store: Store) -> _Snapshot:
+    """One transaction, so the sequence number, the content and the gate reads agree."""
     def go():
         seq = int(store.meta_get("desired_seq") or 0)
         active = [v for v in store.all_active() if not v.regate]  # a flagged item is inactive until a new version of it is activated
@@ -240,7 +252,8 @@ def _snapshot(store: Store):
                 continue
             v = blocks[(kind, name, ver)] = store.get_version(kind, name, ver)
             staged.setdefault(env, {})[name] = {"version": ver, "share": share, "calls": calls, "evaluated": _evaluated(store, v)}
-        return seq, active, blocks, disabled, store.meta_get("kill_switch") == "1", bindings, staged
+        evaluated = frozenset((n, ver) for (k, n, ver), v in blocks.items() if k == "agent" and _evaluated(store, v))
+        return _Snapshot(seq, active, blocks, disabled, store.meta_get("kill_switch") == "1", bindings, staged, evaluated)
 
     return store.transaction(go)
 
@@ -294,7 +307,7 @@ def write_bundle(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, 
 
 def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime,
              check: tuple[FlowCheck, FlowCheck] | None = None) -> Manifest:
-    seq, active, versions, disabled, kill, bindings, staged = _snapshot(store)
+    seq, active, versions, disabled, kill, bindings, staged, evaluated = _snapshot(store)
     _write_kill(out_root, keys, kill, seq)  # first: a failed bundle build must not lose a kill
     files: dict[str, bytes] = {"bindings.json": canonical_json(bindings)}
     for (kind, name, ver), v in versions.items():
@@ -308,14 +321,13 @@ def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime,
          "floor_sha256": FLOOR_SHA256, "packs_sha256": PACKS_SHA256, "kill_switch": kill, "disabled": list(disabled),
          "files": {p: hashlib.sha256(b).hexdigest() for p, b in files.items()}, "mac": "",
          "active": sorted(f"{v.kind}/{v.name}/{v.version}" for v in active if v.kind != "binding"),
-         "evaluated": sorted([v.name for v in active if v.kind == "agent" and _evaluated(store, v)]
+         "evaluated": sorted([v.name for v in active if v.kind == "agent" and (v.name, v.version) in evaluated]
                              # a superseded agent a flow still locks, as name@version
                              + [f"{n}@{ver}" for (k, n, ver), v in versions.items()
-                                if k == "agent" and v.state == "retired" and _evaluated(store, v)]),
+                                if k == "agent" and v.state == "retired" and (n, ver) in evaluated]),
          **({"staged": staged} if staged else {})}
     m["mac"] = _mac(keys.key(kid), m)
 
-    out_root.mkdir(parents=True, exist_ok=True)
     final, tmp = out_root / f"bundle-{seq:06d}", out_root / f".tmp-bundle-{uuid.uuid4().hex}"
     if int(store.meta_get("published_seq") or 0) >= seq and _names_intact(out_root, final.name):
         return _manifest(json.loads((final / "manifest.json").read_bytes()))
@@ -384,7 +396,8 @@ def store_activeset(store: Store) -> ActiveSet:
     """The studio's own view of what is active, built by the same models and checks the reader uses (so a flow the studio
     validates against its agents is checked the same way in call-state). A block that fails its own check is left out, as
     the reader leaves it out; built-ins only on a bundle-wide fault."""
-    _, active, versions, _, _, _, _ = _snapshot(store)
+    snap = _snapshot(store)
+    active, versions = snap.active, snap.blocks
     names = {(v.kind, v.name, v.version) for v in active if v.kind not in ("flow", "binding")}
     data = {f"blocks/{k}/{n}/{v}.json": canonical_json(x.body) for (k, n, v), x in versions.items() if (k, n, v) in names}
     data["bindings.json"] = b"{}"

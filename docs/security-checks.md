@@ -13,7 +13,7 @@
 | `tls` | `verify=False`, `ssl._create_unverified_context` | a CA file path for `verify` |
 | `web-html` | `dangerouslySetInnerHTML`, `.innerHTML`, `.outerHTML`, `insertAdjacentHTML`, `document.write` in the web apps | text nodes and JSX |
 
-Python is checked under `synapse/`, `scripts/` and `deploy/` with `ast`, so comments and strings never trigger it. Web sources are checked under `synapse/console/web/src`, `synapse/console/web/customer/src` and `demos/player/src`. Test files are skipped.
+Python is checked under `synapse/`, `scripts/` and `deploy/` with `ast`, so comments and strings never trigger it. Web sources are checked under `synapse/console/web/src` and `synapse/console/web/customer/src`. Test files are skipped.
 
 ## Writing SQL that passes
 

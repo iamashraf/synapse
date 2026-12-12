@@ -305,7 +305,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         so no late job can land while the rest runs. Then each mapped Mem0 point, then delete_all for any point the map
         lost (the store purges Mem0's history after each), then the rows here. The count is rows and facts, not jobs (a
         job points at a transcript counted already). Then the 1-hour fence and one audit row (`action`, the customer and the
-        count, never content), for both DELETE routes. The caller runs compact() after."""
+        count, never content), for both DELETE routes. The caller runs compact() after, outside the lock."""
         db.execute("INSERT OR REPLACE INTO erased(customer_id,ts) VALUES(?,?)", (cust, stamp()))
         db.execute("DELETE FROM jobs WHERE customer_id=?", (cust,))
         db.commit()
@@ -331,7 +331,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             drop_facts(ids)
             db.commit()
             audit({"action": "memory.retention", "count": len(ids)})
-            compact()
+        compact()  # after the lock (see forget)
         return len(ids)
 
     def purge():
@@ -438,7 +438,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         cust = st["customer_id"]
         with lock:
             n = erase(cust, "forget_call")
-            compact()
+        compact()  # after the lock: the erasure is committed, fenced and audited, and Mem0 serialises its own VACUUM
         return {"deleted": n}
 
     @app.delete("/customers/{customer_id}/memory")
@@ -451,7 +451,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             raise HTTPException(403, "forbidden")
         with lock:
             n = erase(customer_id, "forget_customer")
-            compact()
+        compact()  # after the lock, as in forget
         return {"deleted": n}
 
     @app.post("/jobs/claim")
@@ -569,6 +569,6 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     reconcile()
     sweep()
-    app.state.sweep, app.state.store = sweep, store
+    app.state.sweep, app.state.store, app.state.lock = sweep, store, lock  # lock: exposed for tests
     app.state.close = lambda: _store and _store.pop().close()
     return app

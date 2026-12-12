@@ -571,7 +571,8 @@ def test_public_origin_may_sign_in_and_lookalikes_may_not(tmp_path, dev):
     assert c.post("/api/login", json=body, headers={"Origin": public, "Sec-Fetch-Site": "same-site"}).status_code == 403
     r = c.post("/api/login", json=body, headers={"Origin": public})
     assert r.status_code == 204
-    assert ("Secure" in r.headers["set-cookie"]) is (not dev)
+    assert "Secure" in r.headers["set-cookie"]  # deploy M2: the TLS front door's cookie is Secure whatever the base flag says
     plain = ("http://" if dev else "https://") + HOST
     for origin in (public, plain):
-        assert TestClient(app, base_url=plain).post("/api/login", json=body, headers={"Origin": origin}).status_code == 204, origin
+        r = TestClient(app, base_url=plain).post("/api/login", json=body, headers={"Origin": origin})
+        assert r.status_code == 204 and ("Secure" in r.headers["set-cookie"]) is (not dev), origin  # the plain loopback port keeps the base flag

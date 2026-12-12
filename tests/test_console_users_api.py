@@ -463,7 +463,13 @@ def test_bad_activations_do_not_lock_the_user_out_of_login_and_are_still_limited
     assert anon.post("/api/login", json={"username": "newbie", "password": NEWPW}).status_code == 204
 
 
-def test_activation_is_limited_per_source(w):
+def test_activation_is_limited_per_name_not_per_source(w):
+    """console-1 M7: behind the TLS proxy every peer is the proxy, so a source key would be one bucket for everyone."""
     anon = w.client()
+    keys = []
+    real = w.app.state.ctx.limiter.allow
+    w.app.state.ctx.limiter.allow = lambda k: (keys.append(k), real(k))[1]
     codes = [act(anon, name=f"ghost{i}", code="x").status_code for i in range(31)]
-    assert codes[:30] == [401] * 30 and codes[30] == 429
+    assert codes == [401] * 31  # 31 different names from one address: no shared bucket
+    assert len(set(keys)) == 31 and all(k.startswith("act:") and "testclient" not in k and "127.0.0.1" not in k for k in keys)
+    assert act(anon, name="GHOST0 ", code="x").status_code == 401 and keys[-1] == keys[0]  # folded: case and spaces do not make a new bucket

@@ -154,6 +154,23 @@ def desk_history(out):
     return {**out, "history": lines, "history_dropped": (dropped if type(dropped) is int and dropped >= 0 else 0) + bad}
 
 
+DESK_STRUCTURAL = {"token", "listen", "speak", "ws_url", "room", "eid", "call_id", "identity", "id", "state", "at", "ts", "started_at", "who", "next", "can", "trace_id", "trace_ref"}
+
+
+def desk_masked(v, key=None):
+    """Every string of a desk body goes through the house masker, bar the structural keys (join credential, room, ids, times, enums):
+    a card number in any other field, known or not, is withheld."""
+    if key in DESK_STRUCTURAL:
+        return v
+    if isinstance(v, str):
+        return masking.mask_text(v)
+    if isinstance(v, dict):
+        return {k: desk_masked(x, k) for k, x in v.items()}
+    if isinstance(v, list):
+        return [desk_masked(x, key) for x in v]
+    return v
+
+
 def _down(*a) -> ApiError:
     e = _calls_down(*a)
     if e.code == "not_configured":
@@ -197,7 +214,8 @@ def build_router(calls: CallsConfig) -> APIRouter:
     client = calls.client
 
     async def proxy(request: Request, who: Subject, method: str, path: str, body: dict | None = None,
-                    audited: str | None = None, role: str | None = None, call_id: str | None = None, action: str = ACTION) -> dict:
+                    audited: str | None = None, role: str | None = None, call_id: str | None = None, action: str = ACTION,
+                    masked: bool = True) -> dict:
         if audited:
             await audit_off(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok", call_id=call_id, role=who.user.role)
         if client is None:
@@ -217,7 +235,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
             raise await asyncio.to_thread(_down, request, who, call_id, _cause(e), audited or action) from None
         if audited:
             await asyncio.to_thread(_outcome, request, who, audited, "success", "ok", call_id)
-        return out
+        return desk_masked(out) if masked else out  # masked=False only where a strict response model follows
 
     def eid_of(eid: str) -> str:
         if not EID.fullmatch(eid):
@@ -375,7 +393,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
         if not calls_reads.allow(who.sid):
             await audit_off(ctx, who.user.id, action, request.url.path, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
-        out = await proxy(request, who, "GET", f"/staff/escalations/handled?offset={offset}", action=action)
+        out = await proxy(request, who, "GET", f"/staff/escalations/handled?offset={offset}", action=action, masked=False)
         try:
             page = HandledPage.model_validate(out).model_dump()
         except ValidationError:

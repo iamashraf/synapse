@@ -54,6 +54,11 @@ class Ctx:
     limiter: RateLimit = field(default_factory=lambda: RateLimit(time.time))
     slots: threading.BoundedSemaphore = field(default_factory=lambda: threading.BoundedSemaphore(SCRYPT_SLOTS))
 
+    def secure_for(self, request: Request) -> bool:
+        """Secure when the console is set up for it, or when this request came in on a TLS front-door name (CONSOLE_PUBLIC_ORIGINS)
+        while the base flag is off for the plain loopback port. The cookie name stays that of the base flag."""
+        return self.secure_cookie or "https://" + request.headers.get("host", "") in self.origins
+
     @property
     def cookie_name(self) -> str:
         return "__Host-session" if self.secure_cookie else "session"
@@ -172,7 +177,7 @@ def _locked(ctx: Ctx, actor, wait: int):
     return e
 
 
-def _attempt(ctx: Ctx, body: LoginBody, device: str, replace: str | None):
+def _attempt(ctx: Ctx, body: LoginBody, device: str, replace: str | None, secure: bool):
     uid = ctx.users.find(body.username)
     actor = ctx.users.get_any(uid).staff_id if uid else None
     # an unknown name gets a bucket too (keyed by a hash, never stored in the audit), so both answer alike
@@ -209,9 +214,9 @@ def _attempt(ctx: Ctx, body: LoginBody, device: str, replace: str | None):
         ctx.sessions.destroy(sid)
         raise
     out = Response(status_code=204)
-    out.set_cookie(ctx.cookie_name, sid, httponly=True, samesite="strict", secure=ctx.secure_cookie, path="/")
+    out.set_cookie(ctx.cookie_name, sid, httponly=True, samesite="strict", secure=secure, path="/")
     out.set_cookie(DEVICE_COOKIE, ctx.throttle.new_device(user.id, device), max_age=DEVICE_MAX_AGE, httponly=True,
-                   samesite="strict", secure=ctx.secure_cookie, path="/")
+                   samesite="strict", secure=secure, path="/")
     return out
 
 
@@ -258,7 +263,7 @@ def _activate(ctx: Ctx, body: ActivateBody):
     return Response(status_code=204)
 
 
-def _change_password(ctx: Ctx, who: Subject, body: PasswordBody, device: str):
+def _change_password(ctx: Ctx, who: Subject, body: PasswordBody, device: str, secure: bool):
     u = who.user
     dev = ctx.throttle.device_bucket(u.id, device)
     busy = _guarded(ctx, str(u.id), dev, u.staff_id, "password.change", f"user:{u.staff_id}")
@@ -293,7 +298,7 @@ def _change_password(ctx: Ctx, who: Subject, body: PasswordBody, device: str):
     if u.role == "superuser" and u.name == "superuser":
         seedfile_cleanup.after_first_change(ctx.bootstrap_file)
     out = Response(status_code=204)
-    out.set_cookie(ctx.cookie_name, sid, httponly=True, samesite="strict", secure=ctx.secure_cookie, path="/")
+    out.set_cookie(ctx.cookie_name, sid, httponly=True, samesite="strict", secure=secure, path="/")
     return out
 
 
@@ -309,15 +314,16 @@ def build_router() -> APIRouter:
             raise ApiError(413, "body_too_large", "The request body is too large.")
         body = _read_login(ctx, request, await request.body())
         return await run_in_threadpool(_attempt, ctx, body, request.cookies.get(DEVICE_COOKIE, ""),
-                                       request.cookies.get(ctx.cookie_name))
+                                       request.cookies.get(ctx.cookie_name), ctx.secure_for(request))
 
     @r.post("/logout", status_code=204)
     def logout(request: Request, who: Subject = Depends(require("session.logout"))):
         ctx = _ctx(request)
+        secure = ctx.secure_for(request)
         ctx.sessions.destroy(who.sid)
         audit(ctx, who.user.staff_id, "logout", "session", "success", "ok")
         out = Response(status_code=204)
-        out.delete_cookie(ctx.cookie_name, httponly=True, samesite="strict", secure=ctx.secure_cookie, path="/")
+        out.delete_cookie(ctx.cookie_name, httponly=True, samesite="strict", secure=secure, path="/")
         return out
 
     @r.get("/me")
@@ -332,7 +338,7 @@ def build_router() -> APIRouter:
     async def password(request: Request, who: Subject = Depends(require("session.password"))):
         ctx = _ctx(request)
         body = _read_login(ctx, request, await request.body(), PasswordBody)
-        return await run_in_threadpool(_change_password, ctx, who, body, request.cookies.get(DEVICE_COOKIE, ""))
+        return await run_in_threadpool(_change_password, ctx, who, body, request.cookies.get(DEVICE_COOKIE, ""), ctx.secure_for(request))
 
     @r.post("/activate", status_code=204, responses={400: {}, 401: {}, 429: {}},
             openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": ActivateBody.model_json_schema()}}}})
@@ -342,7 +348,8 @@ def build_router() -> APIRouter:
         if declared.isdigit() and int(declared) > LOGIN_BODY_MAX:
             raise ApiError(413, "body_too_large", "The request body is too large.")
         body = _read_login(ctx, request, await request.body(), ActivateBody)
-        if not ctx.limiter.allow("act:" + (request.client.host if request.client else "")):
+        # keyed on the name: behind the TLS proxy every peer address is the proxy's, so an address key is one bucket for everyone
+        if not ctx.limiter.allow("act:" + hashlib.sha256(fold(body.username).encode()).hexdigest()[:16]):
             e = error_response(429, "rate_limited", "Too many attempts. Try again later.")
             e.headers["Retry-After"] = "60"
             return e

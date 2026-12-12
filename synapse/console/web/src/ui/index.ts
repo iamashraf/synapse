@@ -1,7 +1,7 @@
 /** The public surface of ui/. Features import from '@/ui', never from a file inside it. */
 export { Autocomplete, type AutocompleteItem } from './Autocomplete';
 export { LazyAutocomplete } from './LazyAutocomplete';
-export { Avatar, initials, type Presence } from './Avatar';
+export { Avatar, type Presence } from './Avatar';
 export { Banner } from './Banner';
 export { Button } from './Button';
 export { ConfirmDialog } from './ConfirmDialog';
@@ -34,14 +34,14 @@ export { TabBar, tabId } from './Tabs';
 export { Skeleton, SkeletonRows } from './Skeleton';
 export { EmptyState, ErrorState, ForbiddenNotice, ForbiddenState } from './States';
 export { Stepper } from './Stepper';
-export { Table, sortRows, type Column, type SortState, type Spine } from './Table';
+export { Table, type Column, type SortState, type Spine } from './Table';
 export { Tabs, type TabItem } from './Tabs';
 export { Thread, type ThreadMessage } from './Thread';
 export { Timer, formatDuration } from './Timer';
-export { Toast, ToastProvider, useToast, type ToastInput, type ToastTone } from './Toast';
+export { ToastProvider, useToast, type ToastInput, type ToastTone } from './Toast';
 export { formatClock, formatDate, formatDateTime, formatDurationWords, timeMs, useNow } from './time';
 export { presenceTone } from './presence';
-export { toneClass, toneIcon, type Tone } from './tone';
+export { toneClass, type Tone } from './tone';
 export { Transcript, type Turn } from './Transcript';
 export { transcriptTestIds } from './transcriptTestIds';
 export { SlotsProvider, useSlots, type Slots } from './slots';

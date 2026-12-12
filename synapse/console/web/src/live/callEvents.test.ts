@@ -241,6 +241,20 @@ describe('call events: cache', () => {
       expect(parseLiveEvent('call.transcript_cut', '{')).toBeUndefined();
     });
 
+    it('a cut marks the line of its own speaker when two speakers share a seq', () => {
+      applyLiveEvent(client, line(40, 'agent line', 'agent'));
+      applyLiveEvent(client, line(40, 'caller line', 'caller'));
+      applyLiveEvent(client, cut(40, undefined, 'agent'));
+      expect(turns().filter((t) => t.seq === 40).map((t) => [t.who, t.truncated === true])).toEqual([['agent', true], ['caller', false]]);
+    });
+
+    it('a cut that came first waits for the line of its own speaker', () => {
+      applyLiveEvent(client, cut(41, undefined, 'agent'));
+      applyLiveEvent(client, line(41, 'caller line', 'caller'));
+      applyLiveEvent(client, line(41, 'agent line', 'agent'));
+      expect(turns().filter((t) => t.seq === 41).map((t) => [t.who, t.truncated === true])).toEqual([['caller', false], ['agent', true]]);
+    });
+
     it('call.transcript keeps seq, final and channel when sent, and parses without them', () => {
       expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'agent', text: 'hi', seq: 4, final: true, channel: 'chat+voice' }))
         .toEqual({ type: 'call.transcript', id: 'a', at: AT, who: 'agent', text: 'hi', seq: 4, final: true, channel: 'chat+voice' });

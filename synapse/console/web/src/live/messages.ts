@@ -5,4 +5,6 @@ export const liveMessages = {
   busyTitle: 'Live updates are off in this tab.',
   busyBody: 'Too many console tabs are open for this sign-in. Close one, then try again.',
   retry: 'Try again',
+  reconnecting: (attempt: number) => `Reconnecting (attempt ${String(attempt)}).`,
+  showingFrom: (time: string) => ` Showing data from ${time}.`,
 };

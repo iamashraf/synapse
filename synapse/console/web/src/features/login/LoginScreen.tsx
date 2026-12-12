@@ -55,7 +55,7 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
       setPassword('');
       if (result.kind === 'second_factor') setFailure({ kind: 'secondFactor' });
       else {
-        remember(username);
+        remember(username.trim());
         if ((await onSignedIn()) === false) setFailure({ kind: 'sessionLost' });
       }
     } catch (error) {

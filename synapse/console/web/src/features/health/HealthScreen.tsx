@@ -9,7 +9,6 @@ import './HealthScreen.css';
 
 const SCALE_S = 10;
 const n = new Intl.NumberFormat('en');
-/** Whole cents when the figure is whole cents, else four decimals so a small cost is not rounded away. */
 const seconds = (v: number | null) => (v === null ? '-' : v.toFixed(1));
 const percent = (v: number | null) => (v === null ? '-' : String(Math.round(v * 100)));
 const options = PERIODS.map((d) => ({ value: String(d), label: messages.periodLabel(d) }));

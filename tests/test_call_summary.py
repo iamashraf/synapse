@@ -209,6 +209,23 @@ async def test_a_fenced_call_stops_the_summariser(monkeypatch):
     assert len(sdk.prompts) == 1
 
 
+class HtmlConflict(Client):
+    """A proxy answers 409 with a body that is not JSON."""
+
+    async def save_summary(self, text):
+        import httpx
+        req = httpx.Request("PUT", "http://x/calls/c1/summary")
+        raise httpx.HTTPStatusError("409", request=req, response=httpx.Response(409, text="<html>busy</html>", request=req))
+
+
+@sync
+async def test_a_409_that_is_not_json_does_not_escape_the_summary_task(monkeypatch):
+    sdk = FakeSdk()
+    r, msgs = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1, HtmlConflict())
+    r.turn(); await settle(r)
+    assert r._task.exception() is None and r._off is False
+
+
 @sync
 async def test_a_resumed_worker_builds_on_the_stored_summary(monkeypatch):
     """A new worker has none of the earlier turns: its first summary must cover them through the stored one, not drop them."""

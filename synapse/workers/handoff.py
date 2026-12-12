@@ -11,11 +11,13 @@ import httpx
 from livekit.agents import llm
 
 from synapse.entry_agent import FRONT_DOOR
+from synapse.errlog import task_failed
 from synapse.callmemory import SUMMARY_MAX
 from synapse.guard import mask_display
 from synapse.workers import lines
 from synapse.workers.common import safe_tool_result, scrub_ctx, summarise, without_slot_extra
 
+SUMMARY_WINDOW = 20000  # characters of transcript sent to the summary model
 HANDOFF_TURNS = 6  # spoken messages carried across
 SUMMARY_ASK = "in at most 150 words: what the caller needed, every fact they gave or were told, and what was done or is still open"
 SUMMARY_TOKENS = 320
@@ -35,8 +37,15 @@ def handoff_gaps(record: dict) -> list[str]:
 def handoff_reason(src: str, dst: str) -> str:
     if dst == FRONT_DOOR:
         return f"{src} sent the caller back to the main menu"
-    from synapse.workers.lines import _menu
-    return f"{src} sent the caller to {dst}, the team for {_menu(dst)}"
+    return f"{src} sent the caller to {dst}, the team for {lines.menu_for(dst)}"
+
+
+def _detail(response: httpx.Response) -> str | None:
+    """The `detail` of a JSON error body; None when the body is not JSON."""
+    try:
+        return response.json().get("detail")
+    except (ValueError, AttributeError):
+        return None
 
 
 def _quoted(values) -> str:
@@ -152,7 +161,8 @@ class RollingSummary:
     def _request(self, spoken: list[str]) -> asyncio.Task:
         self._done = len(spoken)
         prior = [f"summary of the call before these lines: {self._prior}"] if self._prior else []
-        self._task = asyncio.create_task(self._write(mask_display("\n".join(prior + spoken[self.covered:]))[-20000:], len(spoken)))
+        self._task = asyncio.create_task(self._write(mask_display("\n".join(prior + spoken[self.covered:]))[-SUMMARY_WINDOW:], len(spoken)))
+        self._task.add_done_callback(task_failed("call summary"))
         self._background.add(self._task)
         self._task.add_done_callback(self._background.discard)
         return self._task
@@ -164,7 +174,7 @@ class RollingSummary:
                 await self._client.save_summary(text)
                 self._prior, self.covered = text[:SUMMARY_MAX], lines_in
         except Exception as e:
-            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 409 and e.response.json().get("detail") == "summary off":
+            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 409 and _detail(e.response) == "summary off":
                 self._off = True
             why = ""  # never the body: a validation 422 echoes the text
             if isinstance(e, httpx.HTTPStatusError):

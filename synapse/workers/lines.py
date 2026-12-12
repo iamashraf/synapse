@@ -10,6 +10,7 @@ from synapse import entry_agent, tiers
 from synapse.guard.fixed_lines import CHAT_VERIFY, SPOKEN
 from synapse.guard.patterns import say_digits
 from synapse.tracing import emit_span
+from synapse.workers.escalation_lines import ESCALATION, FAULT_GAVE_UP, FAULT_HANDOFF, FAULT_NO_TEAM, FAULT_RETRY, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
 
 GREETING = "Hello, how can I help you today?"
 HOP_LIMIT = "Sorry, I can't transfer you again on this call. What do you need?"
@@ -53,7 +54,6 @@ FILLER_FIRST = (FILLER[0], "Let me have a look.", "Bear with me a moment.", "Let
 FILLERS = frozenset((*FILLER, *FILLER_FIRST))  # every waiting line: never a turn's answer
 DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace
 FILLER_INTERVAL = 3.4
-from synapse.workers.escalation_lines import ESCALATION, FAULT_GAVE_UP, FAULT_HANDOFF, FAULT_NO_TEAM, FAULT_RETRY, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
 RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do not repeat anything already done. "
                    "Ask the caller what they still need.")
@@ -124,10 +124,10 @@ _PINNED_TRANSFER = re.compile(re.escape(_PUT_THROUGH) + r"[a-z][a-z, ]{2,59}\.")
 def transfer_line(target: str) -> str:
     if target == entry_agent.FRONT_DOOR:
         return MENU_TRANSFER
-    return f"{_PUT_THROUGH}{_menu(target)}."
+    return f"{_PUT_THROUGH}{menu_for(target)}."
 
 
-def _menu(name: str) -> str:
+def menu_for(name: str) -> str:
     from synapse.workers import pinned
     return pinned.menu(name)
 

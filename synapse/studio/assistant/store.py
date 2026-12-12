@@ -23,7 +23,7 @@ class Session:
     id: str
     user: str
     role: str
-    status: str  # open, or ended_misuse, ended_caps, closed
+    status: str  # open, or ended_misuse, limit, expired, closed
     turns: int
     tokens: int
     created_at: str
@@ -144,7 +144,7 @@ class AssistantStore:
             self._s._db.execute("UPDATE assistant_sessions SET tokens=tokens+?, turns=turns+?, last_at=? WHERE id=?",
                                 (tokens, turns, self._now(), sid))
             s = self._get(sid)
-            self._s.meta_set(self._day_key(s.user), str(self.daily_tokens(s.user) + tokens))
+            self._s.meta_add(self._day_key(s.user), tokens)
         return s
 
     def spend(self) -> int:
@@ -174,7 +174,7 @@ class AssistantStore:
 
     def set_status(self, sid: str, status: str) -> Session:
         with self._s._lock:
-            self._s._db.execute("UPDATE assistant_sessions SET status=? WHERE id=?", (status, sid))
+            self._s._db.execute("UPDATE assistant_sessions SET status=? WHERE id=? AND status='open'", (status, sid))
         return self._get(sid)
 
     def add_misuse(self, sid: str) -> int:

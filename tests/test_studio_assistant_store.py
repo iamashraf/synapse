@@ -174,3 +174,18 @@ def test_beat_runs_the_retention_purge_in_a_long_running_service(env):
     clock.t += timedelta(days=31)
     a.beat()
     assert a.get_session(s.id, user="alice") is None
+
+
+def test_set_status_never_overwrites_a_session_that_already_ended(env):
+    a, _, _ = env
+    s = a.create_session("alice", "admin")
+    a.close(s.id)
+    assert a.set_status(s.id, "ended_misuse").status == "closed"
+
+
+def test_add_usage_adds_to_the_day_total_in_one_statement(env):
+    a, _, _ = env
+    s = a.create_session("alice", "admin")
+    a.add_usage(s.id, 10)
+    a.add_usage(s.id, 5)
+    assert a.daily_tokens("alice") == 15

@@ -3,14 +3,13 @@ tool call made as the session's admin, until `say` or a cap. Everything the mode
 render_tool_result. The worker holds no key, no report credential and no route to the money services, the gateway or call state."""
 import json
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient
-from concurrent.futures import ThreadPoolExecutor
-
 from synapse.audit.chain import AuditUnavailable
 from synapse.errlog import warn_limited
+from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient
 from synapse.policy.model import Subject
 from synapse.providers.capabilities import ASSISTANT_MODELS
 from synapse.providers.errors import ModelRejected, ModelUnavailable

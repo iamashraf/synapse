@@ -177,3 +177,10 @@ STT = _table({
     "POST /v1/audio/transcriptions": {"agent", "console"},
     "GET /v1/models": {"agent", "ops"},
 })
+
+# The host-native speech server (mlx_audio, serve_tts.py; STACK_TTS_MLX=1). Not the `tts` container's TTS above: it has no /healthz,
+# so its health is the model list.
+TTS_HOST = _table({
+    "POST /v1/audio/speech": AGENTS,
+    "GET /v1/models": AGENTS | {"ops"},
+})

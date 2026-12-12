@@ -338,6 +338,16 @@ describe('real caller: voice', () => {
     expect(joinRoom).not.toHaveBeenCalled();
   });
 
+  it('a switch cancelled while the voice-leg request is open aborts that request', async () => {
+    const { t, requests } = withRoom(() => Promise.reject(new Error('must not join')), (u) => (u === '/api/sim/calls' ? json({ call_id: 'c1', keypad_token: 'tok' }) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'main', 'c');
+    const ctl = new AbortController();
+    void t.switchToCall(ctl.signal).catch(() => undefined);
+    await vi.waitFor(() => { expect(requests.some((r) => r.url.endsWith('/voice-leg'))).toBe(true); });
+    ctl.abort();
+    expect(requests.find((r) => r.url.endsWith('/voice-leg'))?.init.signal?.aborted).toBe(true);
+  });
+
   it('mute with no voice room fails', async () => {
     await expect(withRoom(() => Promise.reject(new Error('x'))).t.mute(true)).rejects.toBeInstanceOf(TransportError);
   });

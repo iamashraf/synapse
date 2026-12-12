@@ -79,12 +79,12 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   const abort = new AbortController();
 
   const isClosed = () => closed; // a function, so TypeScript does not narrow `closed` across awaits
-  const call = (path: string, body?: unknown) => {
+  const call = (path: string, body?: unknown, stay?: AbortSignal) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers[KEYPAD_HEADER] = token;
     const csrf = getCsrfToken();
     if (csrf !== undefined) headers['X-CSRF-Token'] = csrf;
-    return doFetch(path, { method: 'POST', signal: abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return doFetch(path, { method: 'POST', signal: stay ? AbortSignal.any([abort.signal, stay]) : abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   };
   /** The demo route's callers by name. Invalid entries are dropped; a repeated name (valid or not) fails the whole response (empty). An empty result (any failure, wrong shape) is not cached: the next call retries. A non-empty one is cached for the page. */
   const loadIdentities = () => {
@@ -197,7 +197,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     },
     async switchToCall(signal) {
       if (!callId) throw new TransportError('session');
-      const res = await call(callerEndpoints.voiceLeg(callId)).catch(() => { throw new TransportError('service'); });
+      const res = await call(callerEndpoints.voiceLeg(callId), undefined, signal).catch(() => { throw new TransportError('service'); });
       if (!res.ok) throw await refusal(res);
       const leg = (await res.json().catch(() => ({}))) as { token?: unknown; livekit?: { ws_url?: unknown } | null };
       await enter(leg.livekit?.ws_url, leg.token, signal);

@@ -1,7 +1,7 @@
 """Pure escalation state machine: (state, event, row, ctx) -> Move. No clock, no I/O; the engine applies effects."""
 from dataclasses import dataclass
 
-from .model import Escalation, Snapshot
+from .model import FINAL_STATES, OPEN_STATES, Escalation, Snapshot
 
 @dataclass(frozen=True)
 class Trigger:
@@ -130,8 +130,7 @@ class StepCtx:
 
 
 CONNECT_S = 15
-OPEN = ("queued", "offered", "connecting", "live")
-FINAL = ("unstaffed", "returned", "closed")
+OPEN, FINAL = OPEN_STATES, FINAL_STATES
 
 # (state, event class name) -> row id
 TABLE: dict[tuple[str | None, str], str] = {
@@ -148,7 +147,7 @@ TABLE: dict[tuple[str | None, str], str] = {
     ("live", "HandBack"): "R12",
     ("live", "MediaLost"): "R13",
     ("live", "TakeOver"): "R14",
-    **{(s, "CallEnded"): "R15" for s in OPEN + FINAL},
+    **{(s, "CallEnded"): "R15" for s in OPEN | FINAL},
     ("queued", "ReassureDue"): "R17",
     **{(s, "Trigger"): "R18" for s in OPEN},
     ("live", "Transfer"): "R19",

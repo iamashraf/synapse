@@ -63,7 +63,6 @@ from synapse.guard.floor import Profile as GuardProfile
 from synapse.guard.profile import RUNTIME as RUNTIME_GUARD, effective
 from synapse.studio.blocks.guardrail import GuardrailDef, to_profile
 from synapse.studio.blocks.tool import KINDS, ToolDef, check_args, spec_of
-from synapse import seedfile
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
@@ -76,6 +75,7 @@ from synapse.tls import policies
 from synapse.tls.clients import _check, livekit_session
 from synapse.envcfg import env_setting
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list
+from . import bankdata
 from . import customer_refs as refs
 from . import flowstate, pgconn
 from .flowsnap import Flows
@@ -438,9 +438,9 @@ def _bank_tables(db: sqlite3.Connection) -> None:
     pgconn.add_unique(db, "disputes_one_per_txn", "disputes", "txn_id")  # one dispute per transaction, past the route's check too
 
 
-def _seed(db: sqlite3.Connection, creds: "SeedCredentials | None" = None, record: Callable[["SeedCredentials"], None] | None = None):
-    """The tables always; the demo customers only when `creds` is given (SYNAPSE_DEMO_SEED=1): without it the bank starts empty.
-    `record` runs before the commit, so a seed whose credentials could not be written leaves no customers behind."""
+def _seed(db: sqlite3.Connection, creds: "SeedCredentials | None" = None):
+    """The tables always; the sample customers only when `creds` is given, which only a hermetic in-process app does (tests, the
+    simulator). A started service always begins empty: `python -m synapse.callstate seed-bank` inserts the bank."""
     with _immediate(db):  # the counts are read under the lock: two starts at once seed once
         _bank_tables(db)
         if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0]:  # a restart: the bank on disk is the bank
@@ -449,11 +449,10 @@ def _seed(db: sqlite3.Connection, creds: "SeedCredentials | None" = None, record
             return
         if creds:
             _insert_seed(db, creds)
-            if record:
-                record(creds)
 
 
-SEED_CARD_PLAN = (("CARD-1001-A", "C1001", "debit"), ("CARD-1001-B", "C1001", "credit"), ("CARD-1002-A", "C1002", "debit"))
+CUSTOMERS = bankdata.customers()  # the sample bank, from seed/sample-bank/customers.json
+SEED_CARD_PLAN = bankdata.card_plan(CUSTOMERS)
 
 
 class SeedCredentials(NamedTuple):
@@ -462,33 +461,23 @@ class SeedCredentials(NamedTuple):
     last4: dict[str, str]
 
 
-def new_seed_credentials() -> SeedCredentials:
+def new_seed_credentials(rows: list[dict] = CUSTOMERS) -> SeedCredentials:
     """Fresh random PINs and distinct card endings, one set per seeded bank."""
+    plan = bankdata.card_plan(rows)
     last4: dict[str, str] = {}
-    for card_id, _, _ in SEED_CARD_PLAN:
+    for card_id, _, _ in plan:
         while (v := f"{secrets.randbelow(10000):04d}") in last4.values():
             pass
         last4[card_id] = v
-    return SeedCredentials({cid: f"{secrets.randbelow(10000):04d}" for cid in sorted({c for _, c, _ in SEED_CARD_PLAN})}, last4)
+    return SeedCredentials({r["id"]: f"{secrets.randbelow(10000):04d}" for r in rows}, last4)
 
 
 def seed_credentials(demo: bool) -> SeedCredentials | None:
-    """None unless the demo flag is on: a stack without it holds no customer, PIN or card nobody chose."""
-    return new_seed_credentials() if demo else None
+    """None: a started service holds no customer, PIN or card nobody chose. Tests patch this to the simulator's fixture."""
+    return None
 
 
-def _write_seed_credentials(path: str) -> Callable[[SeedCredentials], None]:
-    """Writes the credentials to the 0600 seed file (section `bank`: customer-id, pin, debit-last4 and credit-last4 per customer)."""
-    def write(creds: SeedCredentials) -> None:
-        entries = []
-        for cid, pin in creds.pins.items():
-            entries += [("customer-id", cid, cid), ("pin", cid, pin)]
-        entries += [(f"{kind}-last4", cid, creds.last4[card_id]) for card_id, cid, kind in SEED_CARD_PLAN]
-        seedfile.write_section(Path(path), "bank", entries)
-    return write
-
-
-DEMO_CALLERS = {"C1001": "Marta Lindqvist", "C1002": "Daniel Osei"}  # the demo simulator's names for the seed customers
+DEMO_CALLERS = {r["id"]: r["name"] for r in CUSTOMERS}  # the demo simulator's names for the seed customers
 
 
 ACCOUNT_TABLES = (
@@ -498,25 +487,22 @@ ACCOUNT_TABLES = (
     "CREATE TABLE IF NOT EXISTS card_orders(order_id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, customer_id TEXT)")
 
 
-def _insert_accounts(db: sqlite3.Connection):
-    db.executemany("INSERT INTO accounts VALUES(?,?,?)", [("ACC-1001", "C1001", 125040), ("ACC-1002", "C1002", 98000)])
-    db.executemany("INSERT INTO transactions VALUES(?,?,?,?,?)", [
-        ("TXN-1001", "C1001", "2026-11-10", -4250, "Corner Cafe"),
-        ("TXN-1002", "C1001", "2026-11-11", -18999, "Northwind Electronics"),
-        ("TXN-1003", "C1001", "2026-11-12", 250000, "Salary"),
-        ("TXN-2001", "C1002", "2026-11-11", -1500, "City Transit")])
+def _insert_accounts(db: sqlite3.Connection, rows: list[dict] = CUSTOMERS):
+    db.executemany("INSERT INTO accounts VALUES(?,?,?)", [(r["account"]["id"], r["id"], r["account"]["balance_cents"]) for r in rows])
+    db.executemany("INSERT INTO transactions VALUES(?,?,?,?,?)",
+                   [(t["id"], r["id"], t["posted"], t["amount_cents"], t["description"]) for r in rows for t in r["transactions"]])
 
 
-def _insert_seed(db: sqlite3.Connection, creds: SeedCredentials):
-    """The bank's seed rows, inside the caller's transaction: a fresh database and the test reset share them."""
-    rows = []
+def _insert_seed(db: sqlite3.Connection, creds: SeedCredentials, rows: list[dict] = CUSTOMERS):
+    """The bank's seed rows, inside the caller's transaction: the seed-bank one-shot and the test reset share them."""
+    seeded = []
     for cid, pin in creds.pins.items():
         salt = secrets.token_bytes(16)
-        rows.append((cid, salt, _scrypt(pin, salt)))
-    db.executemany("INSERT INTO customers(id,salt,pin_hash) VALUES(?,?,?)", rows)
-    db.executemany("INSERT INTO cards VALUES(?,?,?,?,?)", [(card_id, cid, creds.last4[card_id], kind, "active") for card_id, cid, kind in SEED_CARD_PLAN])
-    _insert_accounts(db)
-    refs.ensure(db, DEMO_CALLERS)  # a test reset keeps the refs it finds: the audit trail stays joinable
+        seeded.append((cid, salt, _scrypt(pin, salt)))
+    db.executemany("INSERT INTO customers(id,salt,pin_hash) VALUES(?,?,?)", seeded)
+    db.executemany("INSERT INTO cards VALUES(?,?,?,?,?)", [(card_id, cid, creds.last4[card_id], kind, "active") for card_id, cid, kind in bankdata.card_plan(rows)])
+    _insert_accounts(db, rows)
+    refs.ensure(db, {r["id"]: r["name"] for r in rows})  # a test reset keeps the refs it finds: the audit trail stays joinable
 
 
 class SidRequired(HTTPException):
@@ -1184,11 +1170,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         raise ValueError("SYNAPSE_CHAT_VERIFY=1 needs a one-time code sender: set OTP_SENDER (demo_phone in the demo stack)")
     chat_raw: dict[tuple[str, int], tuple[str, str | bytes, float]] = {}  # (call, row id) -> (kind, raw text or spoken PCM, expiry); memory only, never stored
     demo_seed = os.environ.get("SYNAPSE_DEMO_SEED") == "1"  # likewise: without it /demo/simulator does not exist
-    seed_file = os.environ.get("SEED_CREDENTIALS_FILE")  # where the seeded customers' random PINs and card endings are written (0600)
     seed_creds = seed_creds or seed_credentials(demo_seed)  # explicit only for a hermetic in-process app (tests, the simulator)
-    record_seed = _write_seed_credentials(seed_file) if seed_file else None
-    if seed_creds and not record_seed and demo_seed:
-        log.warning("the bank seed's credentials are written nowhere: set SEED_CREDENTIALS_FILE")
     voice_enrol = os.environ.get("SYNAPSE_VOICE_ENROL") == "1"  # off by default: the route answers 404 without it
     simulator = os.environ.get("SYNAPSE_SIMULATOR") == "1"  # demo only: the phone panel route
     reset_token = ((rt := secret_from_env("TEST_RESET_TOKEN", required=False)) and rt.reveal() or "") if test_posture else ""
@@ -1350,7 +1332,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     bank = store.conn
     with store.migrating():  # Postgres: one startup at a time across processes (K_MIGRATE); each step is its own K_WRITE transaction
         hitl.init(bank)
-        _seed(bank, seed_creds, record_seed)
+        _seed(bank, seed_creds)
         _migrate(bank, dob_pepper, wall_clock())
     if seeded:  # the operator's sealed seed is the demo roster's enrolment: it carries consent, once (an erased customer has no template to re-consent)
         with store.tx():
@@ -4367,8 +4349,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                             bank.execute(f"DELETE FROM {table}")
                         if seed_creds:  # no flag, no demo customers: the reset leaves the bank empty
                             _insert_seed(bank, seed_creds)
-                            if record_seed:
-                                record_seed(seed_creds)
                 except DB_ERRORS:
                     set_outcome("refused", "state unavailable")
                     raise HTTPException(503, "state unavailable") from None

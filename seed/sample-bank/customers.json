@@ -1,0 +1,24 @@
+{
+  "customers": [
+    {
+      "id": "C1001",
+      "name": "Marta Lindqvist",
+      "cards": [{"id": "CARD-1001-A", "kind": "debit"}, {"id": "CARD-1001-B", "kind": "credit"}],
+      "account": {"id": "ACC-1001", "balance_cents": 125040},
+      "transactions": [
+        {"id": "TXN-1001", "posted": "2026-11-10", "amount_cents": -4250, "description": "Corner Cafe"},
+        {"id": "TXN-1002", "posted": "2026-11-11", "amount_cents": -18999, "description": "Northwind Electronics"},
+        {"id": "TXN-1003", "posted": "2026-11-12", "amount_cents": 250000, "description": "Salary"}
+      ]
+    },
+    {
+      "id": "C1002",
+      "name": "Daniel Osei",
+      "cards": [{"id": "CARD-1002-A", "kind": "debit"}],
+      "account": {"id": "ACC-1002", "balance_cents": 98000},
+      "transactions": [
+        {"id": "TXN-2001", "posted": "2026-11-11", "amount_cents": -1500, "description": "City Transit"}
+      ]
+    }
+  ]
+}

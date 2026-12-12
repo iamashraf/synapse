@@ -54,7 +54,7 @@ LIST_CAP = 100   # the most rows one GET /answers returns
 CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
 REVIEW_PATH = re.compile(r"/answers/[^/]+/review")
 VERIFIED_STATES = {"verified", "voice_verified", "strong_verified"}
-DEFAULT_DOCS = Path(__file__).resolve().parents[2] / "knowledge" / "docs"
+DEFAULT_DOCS = Path(__file__).resolve().parents[2] / "seed" / "sample-bank" / "knowledge" / "docs"
 
 
 class CallStateClient(Protocol):

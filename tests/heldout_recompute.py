@@ -12,9 +12,9 @@ from scripts.eval_retrieval import evaluate, load_questions
 from synapse.knowledge.embed import BgeEmbedder, model_dir
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
-from test_knowledge_corpus import DOCS
+from test_knowledge_corpus import DOCS, ROOT as KNOWLEDGE
 
-RESULTS = json.loads((DOCS.parent / "eval" / "results.json").read_text(encoding="utf-8"))
+RESULTS = json.loads((KNOWLEDGE / "eval" / "results.json").read_text(encoding="utf-8"))
 METRICS = ("recall_at_3", "mrr", "false_refusal", "false_answer_out_of_scope", "false_answer_near_miss")
 
 

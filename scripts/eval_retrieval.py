@@ -21,7 +21,7 @@ from synapse.knowledge.passages import Passage, load_corpus  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 QUESTIONS = ROOT / "knowledge" / "eval" / "questions.jsonl"
-DOCS = ROOT / "knowledge" / "docs"
+DOCS = ROOT / "seed" / "sample-bank" / "knowledge" / "docs"
 TIER = "verified"
 UNANSWERABLE = {"near_miss", "out_of_scope"}
 KINDS = ("basic", "constrained", "conflicting", "near_miss", "out_of_scope")

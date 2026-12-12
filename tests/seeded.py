@@ -1,4 +1,4 @@
-"""The seed agents as tests use them. tests/fixtures/seed is a copy of seed/studio/ (test_seeded keeps the two equal), and
+"""The seed agents as tests use them. tests/fixtures/seed is a copy of seed/sample-bank/studio/ and seed/platform/ (test_seeded keeps the two equal), and
 CATALOGUE is the flow catalogue a studio seeded from it serves, built here without running the lifecycle (test_seeded
 checks it against a real seeded store)."""
 import os

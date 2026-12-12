@@ -396,6 +396,9 @@ def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: 
     reg = _read_registry(root, missing_ok=True)
     entry = reg.flows.setdefault(flow, FlowEntry(versions={}, transitions=[]))
     if version is None:
+        active = _active(entry)
+        if active is not None and entry.versions[active].sha256 == digest:  # the body already published: no new vNNN
+            return Change(flow, active, None, None, (), f"flows: {flow} {active} already added")
         version = f"v{max((int(k[1:]) for k in entry.versions), default=0) + 1:03d}"
     check_names(flow, version)
     if version in entry.versions:

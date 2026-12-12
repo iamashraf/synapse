@@ -1,0 +1,14 @@
+{"lines": [
+  {"id": "main", "label": "Main line", "number": "+15550100001", "flow": "main_line", "version": "v005", "exposure": "public"},
+  {"id": "person", "label": "Person line", "number": "+15550100002", "flow": "person_line", "version": "v001", "exposure": "public"},
+  {"id": "lost_card", "label": "Lost or stolen card", "number": "+15550100003", "flow": "lost_card_line", "version": "v005", "exposure": "public"},
+  {"id": "product", "label": "Product questions", "number": "+15550100004", "flow": "product_line", "version": "v002", "exposure": "public"},
+  {"id": "chat_to_call", "label": "Chat to call", "number": "+15550100005", "flow": "chat_to_call_line", "version": "v002", "exposure": "public"},
+  {"id": "balance", "label": "Balance and recent activity", "number": "+15550100006", "flow": "account_line", "version": "v002", "exposure": "public"},
+  {"id": "dispute", "label": "Dispute a charge", "number": "+15550100007", "flow": "dispute_line", "version": "v001", "exposure": "public"},
+  {"id": "replace_card", "label": "Replace a card", "number": "+15550100008", "flow": "replace_card_line", "version": "v002", "exposure": "public"},
+  {"id": "loans", "label": "Loans and rates", "number": "+15550100009", "flow": "product_line", "version": "v002", "exposure": "public"},
+  {"id": "general", "label": "Branch hours and fees", "number": "+15550100010", "flow": "general_line", "version": "v002", "exposure": "public"},
+  {"id": "reviewed_order", "label": "Replace a card, reviewed", "number": "+15550100011", "flow": "reviewed_order_line", "version": "v001", "exposure": "public"},
+  {"id": "upset_caller", "label": "Upset caller (demo)", "number": "+15550100012", "flow": "main_line", "version": "v005", "exposure": "public"}
+]}

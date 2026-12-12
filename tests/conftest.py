@@ -42,8 +42,8 @@ def no_usage_ledger(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def fixed_seed_credentials(request, monkeypatch):
-    """A stack seeds random keypad credentials, and only with SYNAPSE_DEMO_SEED=1. Tests that call as C1001 or C1002 get the
-    simulator's fixed fixture (synapse/sim/seed.py) with or without the flag; @pytest.mark.real_seed keeps the real behaviour."""
+    """A started call-state seeds nothing (the seed-bank one-shot does). Tests that call as C1001 or C1002 get the simulator's
+    fixed fixture (synapse/sim/seed.py) through the hermetic seam, with or without the flag; @pytest.mark.real_seed keeps the real start."""
     if request.node.get_closest_marker("real_seed"):
         return
     try:

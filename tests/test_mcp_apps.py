@@ -6,14 +6,14 @@ import yaml
 from fastapi.testclient import TestClient
 
 from synapse.callstate.app import DEMO_CALLERS, SEED_CARD_PLAN
-from synapse.callstate.demo_seed import _PLAN
+from synapse.callstate import bankdata, demo_seed
 from synapse.crm.app import create_app as crm_app
 from synapse.delivery.app import create_app as delivery_app
 
 ROOT = Path(__file__).resolve().parent.parent
-NAMES = {**DEMO_CALLERS, **{cid: name for cid, name, _ in _PLAN}}
+NAMES = {**DEMO_CALLERS, **demo_seed.NAMES}
 CRM_NAMES = {**NAMES, "C2002": "Bo Demo"}  # the CRM names Bo without the bank's test label
-CARDS = {(c[1], c[0]) for c in SEED_CARD_PLAN} | {(cid, card) for cid, _, cards in _PLAN for card, _ in cards}
+CARDS = {(c[1], c[0]) for c in SEED_CARD_PLAN} | {(r["id"], c["id"]) for r in bankdata.callers() for c in r["cards"]}
 
 
 @pytest.fixture

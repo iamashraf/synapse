@@ -138,3 +138,13 @@ def test_the_shell_never_migrates_the_live_studio_database(tmp_path):
         studio_catalogue({"STUDIO_DB": str(db)})
     con = sqlite3.connect(db)
     assert con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == str(len(MIGRATIONS) - 1)
+
+
+def test_cli_add_with_a_version_and_the_published_body_again_mint_nothing(env, capsys):
+    assert run(env, "add", "lost_card_line", str(env[2]), "--version", "v001") == 0
+    run(env, "publish", "lost_card_line", "v001", "--reason", "go")
+    assert run(env, "add", "lost_card_line", str(env[2]), "--version", "v001") == 0  # same content, same version
+    assert run(env, "add", "lost_card_line", str(env[2])) == 0  # the active body, no version named
+    assert "already added" in capsys.readouterr().out
+    assert [v["version"] for v in store.list_flows(env[0])[0]["versions"]] == ["v001"] and len(store._audit_lines(env[0])) == 2
+    assert run(env, "add", "lost_card_line", str(env[3])) == 0 and [v["version"] for v in store.list_flows(env[0])[0]["versions"]] == ["v001", "v002"]

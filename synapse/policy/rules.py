@@ -113,7 +113,7 @@ RULES: tuple[Rule, ...] = (
 
          listeners=INTERNAL, identities=F({"console"})),
     Rule("P31", F({"staff.call_state_read", "staff.voice_status", "staff.voice_summary"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
-    Rule("P32", F({"staff.bank_counts"}), listeners=INTERNAL, identities=F({"e2e"})),  # stack.sh seed: counts only, no PII
+    Rule("P32", F({"staff.bank_counts"}), listeners=INTERNAL, identities=F({"e2e"})),  # the bank seed check: counts only, no PII
     Rule("P33", F({"staff.customer_forget"}), listeners=INTERNAL, identities=F({"retention", "console"})),  # full forget: retention, and the console (its superuser-only /admin/privacy page); no call binding
     Rule("P34", F({"staff.dob_unlock", "staff.pin_unlock"}), listeners=INTERNAL, identities=F({"retention", "console"})),  # lifts a date-of-birth or keypad lock; audited. console: the supervisor's lock page
     Rule("P35", F({"staff.simulator_phone"}), listeners=INTERNAL, identities=F({"console"})),  # demo only: the console's phone panel reads the pending code; the route exists only with SYNAPSE_SIMULATOR=1
@@ -140,7 +140,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "call.forget_me", "call.forget_confirm", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock", "staff.pin_unlock",
           "staff.flows_reload", "staff.signal_write", "staff.intervention_write", "staff.verdict_write", "staff.coach", "staff.approval_claim",
           "staff.approval_decide", "staff.field_fix", "call.review_cancel", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
-          "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_end_call", "staff.escalation_mine", "staff.routing_mode_set", "staff.monitor_start", "staff.monitor_stop", "staff.escalation_transfer", "staff.take_over", "staff.call_end"}
+          "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_end_call", "staff.escalation_mine", "staff.routing_mode_set", "staff.routing_save", "staff.monitor_start", "staff.monitor_stop", "staff.escalation_transfer", "staff.take_over", "staff.call_end"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a not in ("bank.list_cards", "bank.get_balance", "bank.list_transactions")),
                   audit_allow=a not in ("health.read", "page.read", "presence.heartbeat", "call.transcript_live", "call.caller_verification", "staff.heartbeat", "staff.leaving", "staff.monitor_read", "staff.escalation_aside", "staff.monitor_renew"))

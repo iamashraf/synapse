@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 EVAL_DIR = ROOT / "knowledge" / "eval"
-DOCS = ROOT / "knowledge" / "docs"
+DOCS = ROOT / "seed" / "sample-bank" / "knowledge" / "docs"
 TUNE = EVAL_DIR / "answers_tune.jsonl"
 UNANSWERABLE = {"near_miss", "out_of_scope"}
 

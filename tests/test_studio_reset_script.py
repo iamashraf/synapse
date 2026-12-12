@@ -71,7 +71,7 @@ def test_yes_base_deletes_exactly_the_list_and_orders_the_calls(tmp_path):
     assert calls(tmp_path)[3].startswith("run --rm --network none --read-only --tmpfs /tmp --user app")
     assert calls(tmp_path)[4:] == ["start synapse-studio-1 synapse-studio-assistant-1", "healthcheck run synapse-studio-1",
                                    "exec -i synapse-studio-1 python -m synapse.studio.seed --stdin", "start synapse-callstate-1"]
-    base = json.loads((tmp_path / "stdin.json").read_text())  # ONE payload: the base agents and seed/slates/_base
+    base = json.loads((tmp_path / "stdin.json").read_text())  # ONE payload: the base agents and seed/sample-bank/mcp-apps
     assert {"crm_profile", "delivery_track"} <= set(base["tool"]) and set(base["binding"]) == {"mcp_demo"}
     assert {"front_door", "general_help", "lost_card", "products_loans", "mcp_demo_agent"} <= set(base["agent"])
     assert base["binding"]["mcp_demo"]["number"] is None and "drafts" not in base
@@ -112,7 +112,7 @@ def test_draft_files_go_under_drafts_and_the_dry_run_lists_base(tmp_path):
     assert r.returncode == 0, r.stderr
     got = json.loads((tmp_path / "stdin.json").read_text())
     assert got["agent"]["a1"] == {"y": 2} and got["drafts"] == {"agent": {"d1": {"x": 1}}}
-    assert dry.returncode == 3 and "seed/slates/_base" in dry.stdout
+    assert dry.returncode == 3 and "seed/sample-bank/mcp-apps" in dry.stdout
     for text in ("replay watermark resets", "pointer_stale", "queue 'general' and presence", "set an agent Ready (heartbeat under 45 s)", "STACK_MTLS=1 STACK_MCP=1"):
         assert text in dry.stdout, text
 

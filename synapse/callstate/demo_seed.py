@@ -5,7 +5,7 @@ Clear them in the memory container before the next demo call (see RESEED_NOTE).
 
 Runbook: the seedfile holds plaintext credentials, so write it to /tmp inside the container (--out /tmp/seed.env), never
 under /data (the persistent volume). Command: `python -m synapse.callstate seed-callers --out /tmp/seed.env [--reset]` with
-SYNAPSE_DEMO_SEED=1 and DOB_PEPPER_FILE set. How it is run on the shared machine (no `podman exec` here) is the owner's and
+SYNAPSE_DEMO_SEED=1 and DOB_PEPPER_FILE set. `seed-bank` does the same for C1001 and C1002 (section `bank`). How it is run on the shared machine (no `podman exec` here) is the owner's and
 coordinator's choice of delivery method. `--add` seeds only the ids that do not exist yet (the fresh C2004..C2006) and
 deletes only orphan rows keyed to those ids; `--reset` replaces C2001..C2003 only, and `--reset --all` replaces all six.
 
@@ -25,22 +25,25 @@ from synapse import seedfile
 from synapse.providers.secrets import SecretFileError, read_secret_file
 from synapse.sqlsafe import ident
 
+from synapse.demo_secrets import DEMO_DOBS
+
+from . import bankdata
 from . import customer_refs as refs
 from . import pgconn
-from .app import DEMO_CONTACTS, _dob_hash, _scrypt
+from .app import DEMO_CONTACTS, CUSTOMERS, _dob_hash, _insert_seed, _scrypt, new_seed_credentials
 from .store import DB_ERRORS, Store
 
-_PLAN = (  # (customer id, label, [(card id, kind)]) with fake labels only
-    ("C2001", "Ana Demo", [("CARD-2001-A", "debit")]),
-    ("C2002", "Bo Demo (DOB check fails)", [("CARD-2002-A", "debit")]),
-    ("C2003", "Cy Demo", [("CARD-2003-A", "debit"), ("CARD-2003-B", "credit")]),
-    ("C2004", "Dee Demo", [("CARD-2004-A", "debit")]),
-    ("C2005", "Eli Demo", [("CARD-2005-A", "debit")]),
-    ("C2006", "Fay Demo", [("CARD-2006-A", "debit"), ("CARD-2006-B", "credit")]),
-)
-IDS = tuple(p[0] for p in _PLAN)
-NAMES = {cid: label for cid, label, _ in _PLAN}  # the demo plan's labels: an added customer may not take one
-BASE_IDS = IDS[:3]  # what a plain seed and --reset replace; the fresh ones are added once (--add) and replaced only with --all
+
+
+def caller_plan(rows: list[dict]) -> list[tuple[str, str, list[tuple[str, str]], bool]]:
+    """(customer id, label, [(card id, kind)], decoy) per caller of callers.json."""
+    return [(r["id"], r["label"], [(c["id"], c["kind"]) for c in r["cards"]], bool(r.get("decoy"))) for r in rows]
+
+
+_CALLERS = bankdata.callers()  # seed/sample-bank/callers.json
+IDS = tuple(r["id"] for r in _CALLERS)
+NAMES = {r["id"]: r["label"] for r in _CALLERS}  # the demo plan's labels: an added customer may not take one
+BASE_IDS = tuple(r["id"] for r in _CALLERS if r.get("base"))  # what a plain seed and --reset replace; the fresh ones are added once (--add) and replaced only with --all
 _REFUSE_FLAG = "demo seed refused: set SYNAPSE_DEMO_SEED=1"
 _REFUSE_TLS = "demo seed refused: the product posture (SYNAPSE_REQUIRE_TLS=1) never holds demo callers"
 RESEED_NOTE = ("demo callers reseeded: the memory service still holds their old call summaries; clear them "
@@ -118,13 +121,15 @@ def _old_entries(out_path: str) -> list[tuple[str, ...]]:
 
 
 def seed_demo(db_path: str, out_path: str, *, reset: bool = False, add: bool = False, all_ids: bool = False,
-              env=os.environ, write_section=None) -> bool:
+              env=os.environ, write_section=None, callers: list[dict] = _CALLERS) -> bool:
     """True when existing rows were replaced (a reseed). `add` seeds only the missing ids and replaces nothing."""
     require_demo(env)
     if all_ids and not reset:
         raise ValueError("--all needs --reset")  # alone it would replace C2001..C2003 whenever a fresh caller is missing
     write_section = write_section or seedfile.write_section  # tests inject a recorder
     pepper = _pepper(env)
+    plan_all = caller_plan(callers)
+    IDS, BASE_IDS = tuple(p[0] for p in plan_all), tuple(r["id"] for r in callers if r.get("base"))
     db = pgconn.tool_conn(db_path)  # backend and server from the process environment, like call-state
     try:
         tables = pgconn.tables(db)
@@ -145,15 +150,15 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, add: bool = F
             for t in ("voice_consent", "dob_failure_log", "otp", "voice_optout", "card_orders", "call_tries"):  # stale state must not attach to the re-seeded person; only the scope
                 if t in tables:
                     db.execute(f"DELETE FROM {t} WHERE customer_id IN ({marks})", scope)
-            plan = [p for p in _PLAN if p[0] in scope]
-            labels = {label for _, label, _ in plan}
+            plan = [p for p in plan_all if p[0] in scope]
+            labels = {p[1] for p in plan}
             # shortcut: read then write is two lock holds; fine for a one-shot container, lock across both if two seeds can race
             kept = [e for e in _old_entries(out_path) if len(e) < 2 or e[1] not in labels]  # other callers' credentials survive
             refs.create_table(db)
             for cid in scope:  # a replaced caller is a new person: rows holding the old ref must not lead to them
                 refs.erase(db, cid, remint=False)
-            for cid, label, cards in plan:
-                entries += insert_customer(db, cid, label, cards, DEMO_CONTACTS[cid], pepper, used, decoy=cid == "C2002")
+            for cid, label, cards, decoy in plan:
+                entries += insert_customer(db, cid, label, cards, DEMO_CONTACTS[cid], pepper, used, decoy=decoy)
             write_section(Path(out_path), "callers", kept + entries)  # SeedFileError propagates (path-free text); the DB commits only after the file is written
             db.execute("COMMIT")
         except BaseException:
@@ -163,6 +168,50 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, add: bool = F
     finally:
         db.close()
     return have > 0
+
+
+def seed_bank(db_path: str, out_path: str, *, rows: list[dict] = CUSTOMERS, env=os.environ, write_section=None) -> bool:
+    """Inserts the sample customers that are missing, with random PINs and card endings, and writes them to the seed file's `bank`
+    section. True when anything was inserted; all present means unchanged, and the file is not touched. The date of birth takes the
+    path _migrate uses, so no restart is needed."""
+    require_demo(env)
+    write_section = write_section or seedfile.write_section
+    pepper = _pepper(env)
+    db = pgconn.tool_conn(db_path)
+    try:
+        if not {"customers", "cards"} <= pgconn.tables(db):
+            raise ValueError(_NO_TABLES)
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            have = {r[0] for r in db.execute("SELECT id FROM customers")}
+            new = [r for r in rows if r["id"] not in have]
+            if not new:
+                db.execute("ROLLBACK")
+                return False
+            ids = {r["id"] for r in new}
+            kept = [e for e in (seedfile.read_section(Path(out_path), "bank") if Path(out_path).exists() else []) if len(e) < 2 or e[1] not in ids]
+            refs.create_table(db)
+            for cid in ids:  # an orphan mapping of a deleted row must not attach to the new person
+                refs.erase(db, cid, remint=False)
+            creds = new_seed_credentials(new)
+            _insert_seed(db, creds, new)
+            entries = []
+            for r in new:
+                cid = r["id"]
+                db.execute("UPDATE customers SET contact=? WHERE id=?", (DEMO_CONTACTS.get(cid), cid))
+                if cid in DEMO_DOBS:
+                    store_dob(db, cid, DEMO_DOBS[cid].isoformat(), pepper)
+                entries += [("customer-id", cid, cid), ("pin", cid, creds.pins[cid])]
+                entries += [(f"{c['kind']}-last4", cid, creds.last4[c["id"]]) for c in r["cards"]]
+            write_section(Path(out_path), "bank", kept + entries)  # the DB commits only after the file is written
+            db.execute("COMMIT")
+        except BaseException:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+            raise
+    finally:
+        db.close()
+    return True
 
 
 NAME = re.compile(r"[A-Z][A-Za-z .'-]{1,39}")  # a display name, letters only: the seed file keys entries by it
@@ -331,11 +380,31 @@ def add_main(argv: list[str]) -> int:
     return 0
 
 
+def bank_main(argv: list[str]) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="python -m synapse.callstate seed-bank")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--db", default=os.environ.get("STATE_DB", "results/state.db"))
+    ap.add_argument("--data", default=str(bankdata.DATA_DIR / "customers.json"))
+    a = ap.parse_args(argv)
+    try:
+        added = seed_bank(a.db, a.out, rows=bankdata.customers(a.data))
+    except (ValueError, OSError, KeyError, seedfile.SeedFileError) as e:  # a bad data file names itself; a SeedFileError is path-free text
+        print(e, file=sys.stderr)
+        return 1
+    except DB_ERRORS as e:
+        print(f"the state database refused the write ({type(e).__name__}); nothing was changed, run it again", file=sys.stderr)
+        return 1
+    print("bank seeded" if added else "bank unchanged")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="python -m synapse.callstate seed-callers")
     ap.add_argument("--out", required=True)
     ap.add_argument("--db", default=os.environ.get("STATE_DB", "results/state.db"))
+    ap.add_argument("--data", default=str(bankdata.DATA_DIR / "callers.json"))
     ap.add_argument("--reset", action="store_true", help="replace C2001..C2003 (with --all: every demo caller)")
     ap.add_argument("--all", action="store_true", help="with --reset: replace every demo caller, the fresh C2004..C2006 too")
     ap.add_argument("--add", action="store_true", help="seed only the demo callers that do not exist yet; replaces nothing")
@@ -345,7 +414,7 @@ def main(argv: list[str]) -> int:
     if a.all and not a.reset:
         ap.error("--all needs --reset")
     try:
-        reseeded = seed_demo(a.db, a.out, reset=a.reset, add=a.add, all_ids=a.all)
+        reseeded = seed_demo(a.db, a.out, reset=a.reset, add=a.add, all_ids=a.all, callers=bankdata.callers(a.data))
     except ValueError as e:
         print(e, file=sys.stderr)
         return 1

@@ -76,7 +76,7 @@ def login(c, name, pw):
 def test_creates_the_roster_accounts_and_a_mode_0600_roster(env, capsys):
     assert run(env) == 0
     r, f = roster(env), env / "roster.md"
-    assert f.stat().st_mode & 0o777 == 0o600 and "seed-credentials.txt" in f.read_text().splitlines()[0]
+    assert f.stat().st_mode & 0o777 == 0o600 and "bank.env" in f.read_text().splitlines()[0]
     assert sorted(r) == sorted(ACTIVE + INVITED)
     for n in ACTIVE:
         assert len(r[n]["password"]) >= 24 and r[n]["code"] == ""

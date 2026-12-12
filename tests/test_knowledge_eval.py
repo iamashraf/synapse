@@ -12,7 +12,7 @@ from synapse.knowledge.embed import BgeEmbedder, model_dir
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import Passage, load_corpus
 from knowledge_fakes import count_words, drop_floor_for_fake_scores, write
-from test_knowledge_corpus import DOCS
+from test_knowledge_corpus import DOCS, ROOT as KNOWLEDGE
 
 
 def P(doc_id: str, text: str = "x") -> Passage:
@@ -227,7 +227,7 @@ def test_shipped_gate_is_lowest_false_answer_within_the_ceiling(real_index):
             assert g["false_answer"] >= chosen["false_answer"], threshold
 
 
-RESULTS = json.loads((DOCS.parent / "eval" / "results.json").read_text(encoding="utf-8"))
+RESULTS = json.loads((KNOWLEDGE / "eval" / "results.json").read_text(encoding="utf-8"))
 MISSED = {
     "false_answer_out_of_scope": "held-out miss at 6a7bdf9: out-of-scope not refused 0.200 (2 of 10) > ceiling 0.10",
     "false_answer_near_miss": "held-out miss at 6a7bdf9: near-miss not refused 0.786 (11 of 14) > ceiling 0.50",

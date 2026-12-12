@@ -7,7 +7,7 @@
 # Without --yes it prints what it would delete and do, exits 3 and changes nothing (never prompts).
 # Steps: stop callstate, studio-assistant, studio; delete the studio DB files, seed request/result and the CHILDREN of /published
 # (never the folders or volumes); start studio and studio-assistant; wait for studio healthy; ONE seed request of the base seed,
-# seed/slates/_base (the MCP sample set, every run) and the demo overlay, so the model evals of all agents overlap; start callstate LAST.
+# seed/sample-bank/mcp-apps (the MCP sample set, every run) and the demo overlay, so the model evals of all agents overlap; start callstate LAST.
 # A fresh callstate process has an empty replay watermark, so it accepts the studio's fresh bundle (the studio writes KILL seq 0,
 # bundle-000000 and CURRENT itself): no kill record or sequence bump is needed.
 # Never runs rm, volume, prune, down or compose. Volume names are fixed here, never read from the environment.
@@ -33,8 +33,8 @@ case "$DEMO" in
   [a-z]*) case "$DEMO" in *[!a-z0-9_-]*) usage ;; esac; [ "${#DEMO}" -le 41 ] || usage ;;
   *) usage ;;
 esac
-BASE_SET="$ROOT/seed/slates/_base"
-[ -d "$BASE_SET" ] || { echo "no folder seed/slates/_base (nothing was touched)" >&2; exit 2; }
+BASE_SET="$ROOT/seed/sample-bank/mcp-apps"
+[ -d "$BASE_SET" ] || { echo "no folder seed/sample-bank/mcp-apps (nothing was touched)" >&2; exit 2; }
 OVERLAY=""
 if [ "$DEMO" != base ]; then
   OVERLAY="$ROOT/seed/slates/$DEMO"
@@ -51,7 +51,7 @@ if [ "$YES" -ne 1 ]; then
   echo "  2. delete every child of /published (volume synapse_studio-published; the folder stays)"
   echo "     refuses, deleting nothing, if /data holds any other entry"
   echo "  3. podman start $STUDIO $ASSIST, wait up to 120 s for studio healthy"
-  echo "  4. ONE seed --stdin request: the base seed, seed/slates/_base (MCP sample set: crm_*, delivery_*, mcp_demo*)"
+  echo "  4. ONE seed --stdin request: the base seed, seed/sample-bank/mcp-apps (MCP sample set: crm_*, delivery_*, mcp_demo*)"
   if [ -n "$OVERLAY" ]; then echo "     and the overlay seed/slates/$DEMO (paid evals; they run side by side, STUDIO_EVAL_WORKERS at a time)"; fi
   echo "  6. podman start $CALLSTATE (last)"
   echo "notes:"
@@ -126,7 +126,7 @@ for root in sys.argv[1:]:
                 dest[name] = json.load(fh)
 print(json.dumps(out))'
 step="4 seed"
-JSON="$(python3 -c "$ASSEMBLE" "$ROOT/seed/studio" "$BASE_SET" ${OVERLAY:+"$OVERLAY"})"
+JSON="$(python3 -c "$ASSEMBLE" "$ROOT/seed/sample-bank/studio" "$BASE_SET" ${OVERLAY:+"$OVERLAY"})"
 printf '%s' "$JSON" | command podman exec -i ${SEED_WORKERS:+-e "SEED_WORKERS=$SEED_WORKERS"} "$STUDIO" python -m synapse.studio.seed --stdin
 
 step="6 start callstate"

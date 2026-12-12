@@ -1,0 +1,49 @@
+{
+  "queues": [
+    {
+      "qid": "cards",
+      "name": "Cards",
+      "skills": [
+        "cards"
+      ],
+      "hours": "always",
+      "tz": "UTC",
+      "priority": 1,
+      "ring_s": 20,
+      "max_wait_s": 180,
+      "sl_target_s": 30,
+      "wrapup_s": 120
+    },
+    {
+      "qid": "disputes",
+      "name": "Disputes",
+      "skills": [
+        "disputes"
+      ],
+      "hours": "always",
+      "tz": "UTC",
+      "priority": 1,
+      "ring_s": 30,
+      "max_wait_s": 300,
+      "sl_target_s": 60,
+      "wrapup_s": 180
+    },
+    {
+      "qid": "general",
+      "name": "General",
+      "skills": [],
+      "hours": "always",
+      "tz": "UTC",
+      "priority": 0,
+      "ring_s": 20,
+      "max_wait_s": 180,
+      "sl_target_s": 30,
+      "wrapup_s": 120
+    }
+  ],
+  "queue_map": {
+    "front_door": "general"
+  },
+  "skill_fallback_s": 60,
+  "routing_mode": 0
+}

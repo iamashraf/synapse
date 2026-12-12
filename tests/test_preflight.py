@@ -126,13 +126,14 @@ def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path, monkeypatc
     env = {**os.environ, "CALLSTATE_PORT": str(port), "LIVEKIT_API_KEY": "fake-key", "STAFF_TOKEN_FILE": str(token),
            "LIVEKIT_API_SECRET": "fake-secret-" + "x" * 32, "STATE_DB": str(tmp_path / "s.db"),
            "AUDIT_LOG": str(tmp_path / "a.jsonl"), "HANDOFF_FILE": str(tmp_path / "h.json"),
-           "FLOWS_ROOT": str(tmp_path / "flows"), "SYNAPSE_DEMO_SEED": "1", "SEED_CREDENTIALS_FILE": str(tmp_path / "bank.env")}
+           "FLOWS_ROOT": str(tmp_path / "flows"), "SYNAPSE_DEMO_SEED": "1"}
     shutil.copytree(Path(__file__).resolve().parent.parent / "flows", tmp_path / "flows")
     args = [sys.executable, "scripts/preflight_callstate.py"]
     p = preflight.start(args, env)
     try:
         base = f"http://127.0.0.1:{port}"
         assert preflight.wait_ready(base, 10)
+        assert preflight.seed_bank(tmp_path / "s.db", tmp_path / "bank.env") == 0
         bank = {(k, n): v for k, n, v in seedfile.read_section(tmp_path / "bank.env", "bank")}
         monkeypatch.setattr(preflight, "PIN", bank[("pin", "C1001")])
         monkeypatch.setattr(preflight, "LAST4", bank[("debit-last4", "C1001")])

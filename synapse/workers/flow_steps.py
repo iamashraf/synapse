@@ -13,7 +13,7 @@ from synapse.guard.levels import screen_at
 from synapse.workers.base import SynapseAgent, resolve
 from synapse.workers.closing import end
 from synapse.workers.common import guard_turn_held, record_dropped
-from synapse.workers.human import queued_now, speak_answer, start_fault_handoff
+from synapse.workers.human import queued_now, speak_answer, start_fault_handoff, turn_hook
 from synapse.workers.flow_engine import PositionView
 
 log = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ class Holding(Agent):
         if (engine := getattr(self.session.userdata, "engine", None)) is not None:
             await engine.session_started()
 
+    @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message):
         if (engine := getattr(self.session.userdata, "engine", None)) is not None:
             engine.turn_completed(new_message.text_content)

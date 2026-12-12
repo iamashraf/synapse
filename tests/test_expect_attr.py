@@ -135,3 +135,16 @@ def test_the_ask_is_cleared_when_call_state_holds_the_tier_after_a_keypad_send()
     d.client = SimpleNamespace(get_record=lambda: _done({"tier": "strong_verified"}))
     asyncio.run(settle_expect(d))
     assert sent == ["pin", ""]
+
+
+def test_a_record_read_that_never_answers_leaves_the_ask_and_returns(monkeypatch):
+    from synapse.workers import base
+    monkeypatch.setattr(base, "RECORD_WAIT", 0.05)
+    d, sent = deps_with(["unverified"])
+    asyncio.run(run_verification(d, "strong"))
+
+    async def never():
+        await asyncio.Event().wait()
+    d.client = SimpleNamespace(get_record=never)
+    asyncio.run(asyncio.wait_for(settle_expect(d), 2))
+    assert sent == ["pin"]

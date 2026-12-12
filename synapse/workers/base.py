@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import time
+import weakref
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -38,7 +39,7 @@ from synapse.workers.closing import can_close, enabled as closing_enabled, end a
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, agent_line_before, audit_rows, guard_turn,
                                     load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
-from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
+from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff, turn_hook
 from synapse.workers.pinned import live_view
 from synapse.workers.output import MaskCheck, SentenceCheck, TeamNames, checked_text
 from synapse.workers.providers_wiring import provider_ok
@@ -160,7 +161,7 @@ async def settle_expect(deps: CallDeps) -> None:
     if not deps.expecting:
         return
     try:
-        have = (await deps.client.get_record())["tier"]
+        have = (await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT))["tier"]
     except Exception as e:
         log.warning("could not read the call record: %s", type(e).__name__)
         return
@@ -452,6 +453,18 @@ class SynapseAgent(Agent):
         titles = pinned.team_titles()
         return [MaskCheck(), *([TeamNames(titles)] if titles else ())]
 
+    def reply_checks(self) -> list[SentenceCheck]:
+        """make_checks() once per reply. The answer after a tool call is a new llm_node call under the same speech handle
+        (agent_activity.py:4197 passes it on, :987 sets it in the context), so the sentence cap and a topic refusal carry
+        across tool rounds; a new reply gets new checks. No handle (a direct llm_node call): new checks each time."""
+        from synapse.workers.knowledge import _reply_speech  # lazy: knowledge imports this module
+        if (speech := _reply_speech()) is None:
+            return self.make_checks()
+        made = self.__dict__.setdefault("_reply_checks", weakref.WeakKeyDictionary())
+        if speech not in made:
+            made[speech] = self.make_checks()
+        return made[speech]
+
     def _cap_tools(self, chat_ctx, tools):
         """Past TOOL_MAX_CALLS tool calls on the call, the model is offered only the way to a person and the way out."""
         deps = self.session.userdata
@@ -474,7 +487,7 @@ class SynapseAgent(Agent):
         if node := self._hooks.get("llm_node"):
             stream = node[0](chat_ctx, tools, model_settings)
         else:
-            stream = self._model_stream(chat_ctx, tools, model_settings, self.make_checks())
+            stream = self._model_stream(chat_ctx, tools, model_settings, self.reply_checks())
         try:
             async for chunk in stream:
                 yield chunk
@@ -623,6 +636,7 @@ class SynapseAgent(Agent):
 
         return hold_backchannels(Agent.default.stt_node(self, audio, model_settings), talking, held)
 
+    @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message):
         for hook in self._hooks.get("turn_start", ()):
             hook(new_message)

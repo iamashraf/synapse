@@ -24,6 +24,7 @@ from synapse.knowledge.answers import asks_for_human
 from synapse.voiceprint.features import to_16k_mono, trim_silence
 from synapse.workers import lines
 from synapse.workers.confirm import ANSWER_MAX_DELAY
+from synapse.workers.human import turn_hook
 from synapse.workers.secret import PLACEHOLDER, divert_secret, parse_spoken_dob
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ log = logging.getLogger(__name__)
 QUIET, HOLD = 2.0, 4.0  # after an outcome: seconds of quiet to wait for, and the most it waits past the playout
 ENROL_CLIPS, ENROL_MIN_SECONDS = 3, 3.0  # clips of the caller's voice averaged into one template, and the least seconds each holds
 MAX_MISSES = 3  # unparseable answers one step accepts before it gives up
+CHECK_WAIT = 3.0  # seconds a voice or date check may take (as lookup.STATUS_WAIT); past it the step fails closed (_guarded)
 _NO_REPLY = {"preemptive_generation": {"enabled": False}}
 
 _DIGITS = {w: str(i) for i, w in enumerate(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"])}
@@ -220,6 +222,7 @@ class CallerVoiceTask(_VoiceStep):
         self._tap, self._sid = True, self._caller_sid()
         self.session.say(lines.ASK_CUSTOMER_ID)
 
+    @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         await self._guarded(self._turn, lines.SYSTEMS_DOWN)
 
@@ -254,7 +257,7 @@ class CallerVoiceTask(_VoiceStep):
             return await self._miss(lines.REASK_ID, lines.VOICE_FAILED)
         if self._rejoined():
             return await self._end("failed", lines.VOICE_FAILED)
-        r = await self._deps.client.voice_verify(cid, vec.tolist())
+        r = await asyncio.wait_for(self._deps.client.voice_verify(cid, vec.tolist()), CHECK_WAIT)
         if r.get("verified"):
             await self._end("ok", lines.voice_ok())
         elif r.get("attempts_left", 0) > 0:
@@ -278,6 +281,7 @@ class EnrolCaptureTask(_VoiceStep):
         self._tap, self._sid = True, sid if isinstance(sid, str) else None
         self.session.say(lines.ENROL_SPEAK)
 
+    @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         await self._guarded(self._turn, lines.ENROL_FAILED)
 
@@ -370,6 +374,7 @@ class DateOfBirthTask(_Step):
         else:
             self.session.say(lines.ASK_DOB)
 
+    @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         await self._guarded(self._turn, lines.SYSTEMS_DOWN)
 
@@ -383,7 +388,7 @@ class DateOfBirthTask(_Step):
             return await self._end(gone, None)
         if d is None:
             return await self._miss(lines.DOB_REASK, lines.DOB_FAILED)
-        r = await self._deps.client.verify_dob(d.isoformat())
+        r = await asyncio.wait_for(self._deps.client.verify_dob(d.isoformat()), CHECK_WAIT)
         if r.get("verified"):
             await self._end("ok", lines.DOB_OK)
         elif "refused" not in r and r.get("attempts_left", 0) > 0:

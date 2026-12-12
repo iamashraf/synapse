@@ -1346,3 +1346,17 @@ def test_a_resumed_knowledge_agent_asks_and_never_answers_a_question_nobody_aske
     h = kharness(tmp_path, knowledge={}, start=lambda **_: resumed_agent(record), responses=[say(RESUME_CONTINUE, "I don't have that.")])
     assert h.assistant_texts()[:2] == [RESUME_LINE, ENTRY_ASK]
     assert h.knowledge.calls == [] and h.knowledge_log()[-1]["status"] == "ack" and h.escalations() == []
+
+
+def test_a_blocked_topic_stays_refused_after_a_tool_round(tmp_path, placement, monkeypatch):
+    """The answer after a tool call is a new llm_node call: the reply's checks carry over, so a refusal is not followed by more."""
+    from synapse.guard.floor import FLOOR
+    from synapse.guard.profile import output_checks
+    from synapse.guard.topics import REFUSAL_LINES
+    guard = dataclasses.replace(FLOOR, blocked_topics=frozenset({"investment_advice"}), refusal="cannot_advise")
+    monkeypatch.setattr(DefinedAgent, "make_checks", lambda self: output_checks(guard))
+    first = say_then_call(Q, "You should buy shares [1]. ", "search_knowledge", query=Q)
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[first, say(tool_out(SWIFT_P, start=2), "A SWIFT payment costs £15 [2].")])
+    h.run(Q)
+    spoken = " ".join(h.assistant_texts())
+    assert REFUSAL_LINES["cannot_advise"] in spoken and "shares" not in spoken and "SWIFT payment costs" not in spoken

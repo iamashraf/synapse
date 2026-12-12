@@ -11,7 +11,7 @@ OUT = ROOT / "results" / "wer"
 
 
 def score_all(model: str, refs: dict, hyps: list) -> list:
-    return [dict(ws.score_item(refs[h["item"]], h["text"]), model=model, tier=h["tier"], kind=refs[h["item"]]["kind"],
+    return [dict(ws.score_item(refs[h["item"]], h["text"]), model=model, tier=h["tier"], clip=h["clip"], kind=refs[h["item"]]["kind"],
                  ms=h["ms"]) for h in hyps]
 
 
@@ -19,8 +19,8 @@ def verdict(rows: list, cand: str = "parakeet") -> list:
     """Pass-bar conditions as (name, ok) pairs. rows carry model/tier/flags from score_all."""
     by = lambda m: [r for r in rows if r["model"] == m]  # noqa: E731
     p, w = by(cand), by("whisper")
-    wf = {(r["tier"], r["id"]) for r in w if not r["flip"]}
-    conds = [("zero flips Whisper gets right", not any(r["flip"] and (r["tier"], r["id"]) in wf for r in p))]
+    wf = {(r["tier"], r["clip"]) for r in w if not r["flip"]}
+    conds = [("zero flips Whisper gets right", not any(r["flip"] and (r["tier"], r["clip"]) in wf for r in p))]
     for t in sorted({r["tier"] for r in rows}):
         pc = sum(r["critical_error"] for r in p if r["tier"] == t)
         wc = sum(r["critical_error"] for r in w if r["tier"] == t)

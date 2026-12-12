@@ -259,16 +259,15 @@ def test_decline_by_someone_else_is_refused(env):
     assert env.store.get(r.eid).state == "offered"
 
 
-def test_accept_without_media_hooks_is_refused_and_nothing_changes(tmp_path):
+def test_accept_without_media_hooks_is_refused_and_the_offer_goes_back_to_the_queue(tmp_path):
     env = Env(tmp_path / "n.db")
     env.sign_in("u1")
     r = env.trigger()
     env.eng.tick()
-    before = env.store.get(r.eid)
     with pytest.raises(MediaUnavailable):
         env.eng.accept("u1", r.eid)
-    assert env.store.get(r.eid) == before and env.store.presence("u1").state == "reserved"
-    assert env.sink.events[-1][1:] == ("escalation", env.sink.events[-1][2]) and env.sink.events[-1][2]["state"] == "offered"
+    assert env.store.get(r.eid).state == "queued" and env.store.presence("u1").state == "ready"
+    assert env.sink.kinds("escalation")[-1][2]["state"] == "queued"
 
 
 def test_a_failing_mint_hook_is_refused_the_same_way(tmp_path):
@@ -278,7 +277,7 @@ def test_a_failing_mint_hook_is_refused_the_same_way(tmp_path):
     env.eng.tick()
     with pytest.raises(MediaUnavailable):
         env.eng.accept("u1", r.eid)
-    assert env.store.get(r.eid).state == "offered"
+    assert env.store.get(r.eid).state == "queued"
 
 
 def test_accept_with_a_fake_hook_goes_connecting_then_live_on_track_seen(env):

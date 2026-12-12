@@ -266,14 +266,14 @@ def test_stale_presence_cannot_accept(w):
     assert w.app.state.escalation.store.get(eid).state == "offered"
 
 
-def test_media_unavailable_is_503_and_changes_nothing(w, monkeypatch):
+def test_media_unavailable_is_503_and_the_offer_goes_back_to_the_queue(w, monkeypatch):
     eid = w.offer()
     from synapse.escalation.model import MediaUnavailable
     def boom(*a, **k):
         raise MediaUnavailable("x")
     monkeypatch.setattr(w.app.state.escalation.hooks, "mint_token", boom)
     err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()), 503, "media_unavailable")
-    assert w.app.state.escalation.store.get(eid).state == "offered"
+    assert w.app.state.escalation.store.get(eid).state == "queued"
 
 
 def _live_and_back(w):

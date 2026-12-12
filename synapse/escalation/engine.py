@@ -469,7 +469,11 @@ class EscalationEngine:
         try:
             self.hooks.mint_token(e.call_id, user)
         except MediaUnavailable:
-            self._do(lambda op: self._esc_event(e))
+            # no media: the offer goes back to the queue and the agent stays ready (left=True: not barred), not ringing out as missed_offer
+            try:
+                self._do(lambda op: self._move(op, self._offered(user, eid), machine.Decline(user, left=True)))
+            except EscalationRefused:
+                pass  # the row moved on by itself meanwhile
             raise
         try:
             return self._do(lambda op: self._move(op, self._offered(user, eid), machine.Accept(user)))

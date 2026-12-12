@@ -4,6 +4,7 @@ import copy
 import json
 import re
 import threading
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -157,17 +158,28 @@ def test_4_a_partial_takes_no_deep_copy_under_the_lock(tmp_path, monkeypatch):
 
 def test_5_a_supervisor_who_loses_the_role_mid_stream_is_revoked(tmp_path, monkeypatch):
     from synapse.console import calls_api
-    from test_console_live import frames, setup
+    from test_console_live import setup
     monkeypatch.setattr(calls_api, "LIVE_RECHECK", 0.2)
     env = setup(tmp_path)
 
     def demote():  # the stored roles change while the session lives on (set_roles would also end the session)
         import sqlite3
+        for _ in range(600):  # once the stream is open (its audit row is written just before the snapshot), bounded 30 s
+            if any(x["action"] == "calls.watch" for x in env.audit.rows):
+                break
+            time.sleep(0.05)
         with sqlite3.connect(env.app.state.ctx.users.path) as db:
             db.execute("UPDATE users SET roles='agent', role='agent' WHERE id=?", (env.sup.id,))
 
-    threading.Timer(0.2, demote).start()
-    r, f = frames(env, env.sup, after=3.0)
+    from test_console_live import LIVE
+    from test_console_events import parse
+    threading.Thread(target=demote, daemon=True).start()
+    failsafe = threading.Timer(60.0, lambda: env.app.state.ctx.sessions.destroy_user(env.sup.id))
+    failsafe.start()
+    try:
+        f = parse(env.sup.get(LIVE).text)  # the stream ends itself with `revoked`
+    finally:
+        failsafe.cancel()
     assert f[-1]["event"] == "revoked"
 
 

@@ -26,6 +26,7 @@ class DaySpend:
         self.cap_usd, self.applies, self._today = cap_usd, applies, today
         self.path = Path(path) if path else None
         self.usd, self.day, self.broken = 0.0, today(), None
+        self.held = 0.0  # estimates of the calls in flight: they count against the cap until the real cost is booked
         self._lock = asyncio.Lock()
         if applies:
             self._load()
@@ -59,7 +60,23 @@ class DaySpend:
             return UNREADABLE
         if self._today() != self.day:
             self.day, self.usd = self._today(), 0.0
-        return SPEND_CAP if self.usd >= self.cap_usd else None
+        return SPEND_CAP if self.usd + self.held >= self.cap_usd else None
+
+    def hold(self, model: str, input_tokens: int, max_tokens: int) -> float:
+        """Sets aside the worst-case cost of one call about to go out; no await between refusal() and this keeps it atomic.
+        An unpriced model holds nothing: book() then treats the cap as reached."""
+        if not self.applies:
+            return 0.0
+        try:
+            p = price_of(model)
+        except KeyError:
+            return 0.0
+        usd = (input_tokens * p.input + max_tokens * p.output) / 1e6
+        self.held += usd
+        return usd
+
+    def release(self, usd: float) -> None:
+        self.held = max(0.0, self.held - usd)
 
     async def book(self, model: str, u) -> None:
         """Adds one model call's cost and writes the file before the next call (temp file, then an atomic rename)."""

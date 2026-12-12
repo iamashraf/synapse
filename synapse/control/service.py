@@ -39,14 +39,18 @@ class CappedModel(ObserverModel):
     async def _attempt(self, sdk, model, observer, *a, **kw) -> Observation:
         if why := self.spend.refusal():
             return Observation(observer, error="SpendCap" if why == SPEND_CAP else "CapUnreadable")
-        obs = await super()._attempt(sdk, model, observer, *a, **kw)
-        u = obs.usage
-        if obs.error == "TimeoutError" and not (u.input_tokens or u.output_tokens):
-            # the provider bills a call it was still running: book an estimate (chars/4 in, max_tokens out) so the cap holds
-            system, user, _schema, _timeout, *rest = a
-            u = Usage((len(system) + len(user)) // 4 + 1, rest[0] if rest else MAX_TOKENS)
-            log.warning("observer call timed out: booked an estimate observer=%s", observer)
-        await self.spend.book(model, u)
+        system, user, _schema, _timeout, *rest = a
+        held = self.spend.hold(model, (len(system) + len(user)) // 4 + 1, rest[0] if rest else MAX_TOKENS)
+        try:
+            obs = await super()._attempt(sdk, model, observer, *a, **kw)
+            u = obs.usage
+            if obs.error == "TimeoutError" and not (u.input_tokens or u.output_tokens):
+                # the provider bills a call it was still running: book an estimate (chars/4 in, max_tokens out) so the cap holds
+                u = Usage((len(system) + len(user)) // 4 + 1, rest[0] if rest else MAX_TOKENS)
+                log.warning("observer call timed out: booked an estimate observer=%s", observer)
+            await self.spend.book(model, u)
+        finally:
+            self.spend.release(held)
         return obs
 
 

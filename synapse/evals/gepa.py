@@ -99,7 +99,7 @@ def optimise(agent: str, proposer: Proposer, scorer: Scorer, spent_usd: Callable
         if not room():
             stopped = "budget"
             break
-        src_raw, src_scores = max(pool, key=lambda p: -_mean(p[1]))
+        src_raw, src_scores = max(pool, key=lambda p: _mean(p[1]))  # the best member: a rewrite of the worst is paid for and then thrown away
         failures = [c for c in src_scores if c.score < 1.0]
         if not failures:
             stopped = "no failures"

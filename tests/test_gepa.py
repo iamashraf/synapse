@@ -136,3 +136,23 @@ def test_cli_builds_its_clients_on_declared_roles(monkeypatch, capsys):
     monkeypatch.setattr(gepa, "optimise", lambda *a, **k: gepa.Result("lost_card", "v001", 0.0, 0.0, "no failures", 0.0, 0, None))
     assert gepa.main(["lost_card", "--budget-usd", "1", "--run-id", "x", "--live"]) == 0
     assert set(built) == {"eval.judge", "optimiser"} and set(built) <= set(ROLES) and "no proposal" in capsys.readouterr().out
+
+
+def test_each_round_rewrites_the_best_pool_member_not_the_worst(reg):
+    """A candidate that beats the parent without dominating it leaves both in the pool; the next rewrite starts from the better."""
+    parent = read_raw("lost_card", "v001", reg)
+    seen = []
+
+    class W(World):
+        def propose(self, parent_raw, failures):
+            seen.append(parent_raw)
+            return super().propose(parent_raw, failures)
+
+        def score(self, raw):
+            self.spent += self.cost
+            if raw == parent:
+                return [CaseScore("a", 1.0), CaseScore("b", 0.0), CaseScore("c", 0.0)]
+            return [CaseScore(c, 1.0 if f"FIX-{c}" in raw or c in "bc" else 0.0) for c in "abc"]  # a candidate trades a for b and c
+
+    run(reg, W(), rounds=2)
+    assert seen[0] == parent and seen[1] != parent

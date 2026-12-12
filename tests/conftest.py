@@ -26,6 +26,21 @@ def letter_only_random_ids(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_usage_ledger(monkeypatch):
+    """A test never reaches a real usage ledger (USAGE_DB) or a budget mode set in the shell; one that wants a ledger sets its own."""
+    monkeypatch.delenv("USAGE_DB", raising=False)
+    monkeypatch.delenv("SPEND_ENFORCE", raising=False)
+    try:
+        from synapse import usage_store
+    except ImportError:  # a pytest run inside a test's own folder (test_network_guard) has no synapse
+        yield
+        return
+    usage_store.set_ledger(None)
+    yield
+    usage_store.set_ledger(None)
+
+
+@pytest.fixture(autouse=True)
 def fixed_seed_credentials(request, monkeypatch):
     """A stack seeds random keypad credentials, and only with SYNAPSE_DEMO_SEED=1. Tests that call as C1001 or C1002 get the
     simulator's fixed fixture (synapse/sim/seed.py) with or without the flag; @pytest.mark.real_seed keeps the real behaviour."""

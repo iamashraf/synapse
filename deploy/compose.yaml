@@ -110,6 +110,13 @@ x-worker-env: &worker-env
   # never fetch models from huggingface.co at run time
   HF_HUB_OFFLINE: "1"
 
+# The usage ledger (synapse/usage_store.py): one SQLite file on the named volume `usage`, shared by every service that calls a
+# paid model. It must stay a named volume: a host bind mount gives unreliable file locks. SPEND_ENFORCE: shadow logs what a
+# budget would refuse and sends; on refuses (fail closed); off checks nothing. `python -m synapse.providers check --stack` shows both.
+x-usage-ledger: &usage-ledger
+  USAGE_DB: /var/lib/usage/usage.db
+  SPEND_ENFORCE: ${SPEND_ENFORCE:-shadow}
+
 services:
   livekit:
     <<: *hardened
@@ -393,8 +400,9 @@ services:
       - ./providers.toml:/app/deploy/providers.toml:ro
       - ../results/providers:/app/results/providers:ro
       - fixed_audio:/data/fixed-audio
+      - usage:/var/lib/usage
     environment:
-      <<: *worker-env
+      <<: [*worker-env, *usage-ledger]
       WORKER_PORT: "8821"
       FIXED_AUDIO_DIR: /data/fixed-audio  # shared by both replicas: each fixed sentence is synthesised once
       TTS_MODEL_REV: ${TTS_MODEL_REV:-1}  # the cache is per revision: bump it when the Kokoro model or voices file changes
@@ -433,7 +441,7 @@ services:
   # Needs, made by hand before `compose --profile studio-assistant up` (git-ignored under .secrets/): the studio's audit key
   # folder .secrets/audit/studio (scripts/audit_verify.py keygen), and a bearer token file .secrets/studio/token (mode 600) that
   # both services mount read-only, and a second one, .secrets/studio/gateway_token, for the console (see `secrets:`). Optional: STUDIO_ANTHROPIC_KEY_FILE, a mode-600 file holding the assistant's own key; unset,
-  # the assistant starts and refuses every model call. STUDIO_SPEND_CAP_USD caps live-call spend (default 20).
+  # the assistant starts and refuses every model call. The assistant's spend cap is the [budgets.assistant] table of providers.toml.
   studio:
     <<: *hardened
     profiles: [studio-assistant]
@@ -492,12 +500,13 @@ services:
       STUDIO_URL: http://studio:8804
       STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
       STUDIO_ANTHROPIC_KEY_FILE: /run/studio/anthropic_key
-      STUDIO_SPEND_CAP_USD: ${STUDIO_SPEND_CAP_USD:-20}
+      <<: *usage-ledger
       ASSISTANT_DAILY_TOKENS_PER_ADMIN: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN:-200000}  # per admin per UTC day; the demo stack raises it
       ASSISTANT_SESSION_TOKENS: ${ASSISTANT_SESSION_TOKENS:-60000}  # per chat; the demo stack raises it
       STUDIO_EVAL_WORKERS: ${STUDIO_EVAL_WORKERS:-4}  # 1..16 model evals at once, each on its own gate; 1 is serial
     volumes:
       - ../.secrets/studio/token:/run/studio/token:ro
+      - usage:/var/lib/usage  # the spend ledger: the assistant's $20 lifetime cap and the dev_cloud cap live here
       # the role and model config is baked into the image (synapse.Dockerfile); only the key is mounted, never the login or providers.toml
       - ${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}:/run/studio/anthropic_key:ro  # /dev/null is refused as a key: no key, no model calls
 
@@ -549,7 +558,7 @@ services:
   # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
   # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.
   # The observer (piece 9): scores masked call lines off the call path. Behind the profile `observer`, so `stack.sh up` does not start it.
-  # Needs the staff token (results/stack/staff_token, made by stack.sh) to read the masked feed; it writes only signals. OBSERVER_SPEND_CAP_USD caps model spend.
+  # Needs the staff token (results/stack/staff_token, made by stack.sh) to read the masked feed; it writes only signals. Its day cap is [budgets.observer_day] in providers.toml.
   # The observers (guard, sentiment, quality, post-call reviewer): on with the stack, in both model profiles, off the reply
   # path (the worker never calls it). Score-only unless call-state's OBSERVER_INTERVENTIONS lists a kind. Cloud: the host
   # `ant` login, read-only (it cannot refresh here: the agent's read-write mount does). Local: compose.local-models.yaml
@@ -563,12 +572,10 @@ services:
     networks: [offline, egress]
     command: ["python", "-m", "synapse.control"]
     environment:
-      <<: *tracing  # its spans join each call's trace: ids, model and token counts, never text
+      <<: [*tracing, *usage-ledger]  # tracing: its spans join each call's trace: ids, model and token counts, never text
       CALLSTATE_URL: http://callstate:8800
       STAFF_TOKEN_FILE: /run/observer/staff
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
-      OBSERVER_SPEND_CAP_USD: ${OBSERVER_SPEND_CAP_USD:-2}  # USD per UTC day, kept across restarts; cloud only
-      OBSERVER_SPEND_FILE: /var/lib/observer/spend.json
       OBSERVER_INTERVENTIONS: ${OBSERVER_INTERVENTIONS:-}  # the kinds it may propose (coach, flag, lock); empty: score only
     secrets: [langfuse_secret_key]
     volumes:
@@ -576,7 +583,7 @@ services:
       - ${HOME}/.config/anthropic:/home/app/.config/anthropic:ro
       - ./providers.toml:/app/deploy/providers.toml:ro
       - ../results/providers:/app/results/providers:ro
-      - observer-state:/var/lib/observer  # the day's spend: a restart or crash loop never resets the cap
+      - usage:/var/lib/usage  # the day's spend: a restart or crash loop never resets the cap
 
   langfuse-web:
     <<: *langfuse-app
@@ -783,7 +790,7 @@ secrets:
 
 volumes:
   fixed_audio:
-  observer-state:
+  usage:
   callstate_state:
   knowledge-data:
   callstate-audit:

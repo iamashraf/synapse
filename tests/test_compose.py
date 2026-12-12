@@ -396,15 +396,14 @@ def test_only_the_worker_mounts_the_claude_login_and_the_assistant_mounts_only_i
     key = [v for v in vols if v.endswith(":/run/studio/anthropic_key:ro")]
     assert key and key[0].startswith("${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}")
     assert env(A)["STUDIO_ANTHROPIC_KEY_FILE"] == "/run/studio/anthropic_key"
-    assert env(A)["STUDIO_SPEND_CAP_USD"] == "${STUDIO_SPEND_CAP_USD:-20}"
     assert not svc(A)["volumes"] == svc("agent")["volumes"]
 
 
 def test_the_assistant_mounts_no_providers_toml_and_no_anthropic_config_dir():
     vols = [str(v) for v in svc(A)["volumes"]]
     assert not [v for v in vols if "providers.toml" in v or ".config/anthropic" in v or "/deploy" in v], vols
-    assert sorted(v.rsplit(":", 2)[1] for v in vols) == ["/run/studio/anthropic_key", "/run/studio/token"]
-    assert all(v.endswith(":ro") for v in vols)
+    assert sorted(v.rsplit(":", 2)[1] for v in vols) == ["/run/studio/anthropic_key", "/run/studio/token", "/var/lib/usage"]  # the key, the studio token and the usage ledger
+    assert all(v.endswith(":ro") for v in vols if v != "usage:/var/lib/usage")  # the ledger is the one writable volume
 
 
 def test_the_studio_service_is_behind_the_profile_internal_only_and_hardened():
@@ -849,3 +848,22 @@ def test_base_memory_holds_measured_peaks():
 def test_langfuse_redis_has_a_maxmemory_below_its_cgroup_limit():
     cmd = " ".join(svc("langfuse-redis")["command"])
     assert "--maxmemory 144mb" in cmd and svc("langfuse-redis")["mem_limit"] == "192m"
+
+
+LEDGER_USERS = ("agent", "observer", A)
+
+
+def test_every_paid_model_service_shares_the_usage_ledger_volume_and_enforce_defaults_to_shadow():
+    for name in LEDGER_USERS:
+        assert env(name)["USAGE_DB"] == "/var/lib/usage/usage.db", name
+        assert env(name)["SPEND_ENFORCE"] == "${SPEND_ENFORCE:-shadow}", name
+        assert "usage:/var/lib/usage" in svc(name)["volumes"], name
+    assert sorted([s for s in services() if any(str(v).startswith("usage:") for v in svc(s).get("volumes", []))]) == sorted(LEDGER_USERS)
+    assert yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]["usage"] in (None, {})  # a named volume, never a bind
+    assert re.search(r"mkdir -p -m 700 /var/lib/usage && chown app /var/lib/usage", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
+
+
+def test_the_old_per_service_spend_caps_are_gone():
+    text = (ROOT / "deploy" / "compose.yaml").read_text()
+    for gone in ("STUDIO_SPEND_CAP_USD", "OBSERVER_SPEND_CAP_USD", "OBSERVER_SPEND_FILE", "observer-state"):
+        assert gone not in text

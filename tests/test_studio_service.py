@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from fake_claude import FakeSDK, tool_reply
 from synapse.evals.client import BudgetExceeded
 from synapse.providers.config import config_sha
-from synapse.providers.errors import ModelRejected, ModelUnavailable
+from synapse.providers.errors import ModelUnavailable
 from synapse.studio import jobs, service
 from synapse.studio import routes as R
 from synapse.studio.api import staff
@@ -22,8 +22,6 @@ from synapse.studio.assistant.http import HttpPort, HttpQueue, Studio
 from synapse.studio.assistant.limits import AssistantLimits
 from synapse.studio.assistant.worker import NO_KEY_MESSAGE, AssistantWorker, ModelReply
 from synapse.studio.store import Store, StoreError
-import synapse.usage as usage_mod
-from synapse.usage import UsageLedger
 from test_studio_api_foundation import Chain, Peer
 
 BASE = R.BASE
@@ -382,95 +380,22 @@ def test_the_key_is_used_by_the_client_and_never_logged(tmp_path, caplog, capsys
     caplog.set_level(logging.DEBUG)
     m = M.build_model({M.KEY_ENV: key_file(tmp_path)})
     assert isinstance(m, M.ClaudeForced) and m.model in ("claude-haiku-5-5", "claude-sonnet-5-5")
-    assert m._sdk._inner._inner.api_key == SECRET
+    assert m._sdk._inner.api_key == SECRET
     out = capsys.readouterr()
     assert SECRET not in caplog.text and SECRET not in out.out + out.err
 
-
-
-def capped(cap, *replies, model=HAIKU):
-    sdk = FakeSDK(list(replies))
-    sdk.resolved = SimpleNamespace(model=model)
-    led = UsageLedger()
-    return M.ClaudeForced(M.SpendCapped(sdk, led, cap)), sdk, led
 
 
 def call(m):
     return m.call("s", [{"role": "user", "content": "hi"}], [], budget_tokens=1_000_000)
 
 
-def test_the_cap_defaults_to_20_dollars_and_comes_from_the_env():
-    assert M.spend_cap({}) == 20.0 and M.spend_cap({M.CAP_ENV: "3.5"}) == 3.5
-    for bad in ("0", "-1", "nan", "inf", "abc"):
-        with pytest.raises(ValueError):
-            M.spend_cap({M.CAP_ENV: bad})
-
-
-def test_model_calls_stop_once_the_ledger_cost_reaches_the_cap():
-    m, sdk, led = capped(0.001, *[tool_reply("say", {"text": "x"}, 0, 2000) for _ in range(3)])
-    assert call(m).tool == "say"
-    assert led.cost_usd() == pytest.approx(0.001)
-    with pytest.raises(BudgetExceeded):
-        call(m)
-    assert len(sdk.calls) == 1
-
-
-def test_an_unpriced_model_is_refused_not_free(monkeypatch):
-    monkeypatch.delitem(usage_mod.PRICES, "claude-sonnet-5-5")
-    m, sdk, led = capped(20.0, tool_reply("say", {"text": "x"}), tool_reply("say", {"text": "x"}), model="claude-sonnet-5-5")
-    call(m)
-    with pytest.raises(ModelRejected):
-        call(m)
-    assert len(sdk.calls) == 1
-
-
-def test_a_capped_turn_ends_as_unavailable_in_the_worker(env):
+def test_a_refused_request_ends_as_unavailable_in_the_worker(env):
     sid, mid = env.ask()
-    m, sdk, led = capped(1e-9, tool_reply("catalogue_read", {}, 100, 100), tool_reply("say", {"text": "x"}))
-    env.worker(m).run_once()
-    assert env.job_rows()[-1] == "job unavailable" and len(sdk.calls) == 1
-
-
-
-class Spend:
-    """What the studio keeps for the worker: total spend in micro-dollars."""
-    def __init__(self, micro=0):
-        self.micro = micro
-
-    def spend(self):
-        return self.micro
-
-    def add_spend(self, micro):
-        self.micro += micro
-
-
-def test_spend_is_kept_across_a_restart_and_the_cap_holds():
-    kept = Spend()
-    sdk = FakeSDK([tool_reply("say", {"text": "x"}, 0, 2000)] * 3)
+    sdk = FakeSDK([tool_reply("catalogue_read", {}, 100, 100), BudgetExceeded("over")])
     sdk.resolved = SimpleNamespace(model=HAIKU)
-    m = M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 0.001, kept))
-    call(m)
-    assert kept.micro == 1000
-    again = M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 0.001, kept))
-    with pytest.raises(BudgetExceeded):
-        call(again)
-    assert len(sdk.calls) == 1
-
-
-def test_a_reply_is_kept_at_its_own_cost_even_when_another_reply_lands_in_the_shared_ledger():
-    kept = Spend()
-    sdk = FakeSDK([tool_reply("say", {"text": "x"}, 0, 2000)])
-    sdk.resolved = SimpleNamespace(model=HAIKU)
-    led = UsageLedger()
-    inner = sdk.create
-
-    def create(**kw):
-        r = inner(**kw)
-        led.record_sdk("assistant", tool_reply("say", {"text": "y"}, 0, 2000).usage, model=HAIKU)  # a second thread's reply, same ledger
-        return r
-    sdk.create = create
-    call(M.ClaudeForced(M.SpendCapped(sdk, led, 1.0, kept)))
-    assert kept.micro == 1000
+    env.worker(M.ClaudeForced(sdk)).run_once()
+    assert env.job_rows()[-1] == "job unavailable" and len(sdk.calls) == 2
 
 
 def test_the_model_call_carries_the_sdk_timeout():
@@ -478,28 +403,6 @@ def test_the_model_call_carries_the_sdk_timeout():
     sdk.resolved = SimpleNamespace(model=HAIKU)
     M.ClaudeForced(sdk, timeout_s=7.5).call("s", [{"role": "user", "content": "hi"}], [], budget_tokens=1_000_000)
     assert sdk.calls[0]["timeout"] == 7.5
-
-
-def test_a_spend_store_that_is_down_refuses_the_call():
-    class Down:
-        def spend(self):
-            raise ModelUnavailable("studio down")
-    sdk = FakeSDK([tool_reply("say", {"text": "x"})])
-    sdk.resolved = SimpleNamespace(model=HAIKU)
-    with pytest.raises(ModelUnavailable):
-        call(M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 20.0, Down())))
-    assert sdk.calls == []
-
-
-def test_the_spend_port_ops_add_up_and_refuse_a_negative_or_odd_amount(env):
-    P = lambda op, *a: env.machine("POST", f"/assistant/port/{op}", json={"args": list(a)})  # noqa: E731
-    assert P("spend").json()["result"] == 0
-    assert P("add_spend", 1500).status_code == 200 and P("add_spend", 500).status_code == 200
-    assert P("spend").json()["result"] == 2000
-    for bad in (-1, True, 1.5, "1"):
-        assert P("add_spend", bad).status_code == 422
-    assert P("spend").json()["result"] == 2000
-    assert env.machine("POST", "/assistant/port/add_spend", peer="agent", json={"args": [1]}).status_code == 403
 
 
 def test_a_job_has_a_state_of_queued_running_done_or_failed(env):
@@ -518,54 +421,9 @@ def test_a_job_has_a_state_of_queued_running_done_or_failed(env):
     assert get()["state"] == "done"
 
 
-def test_build_model_keeps_spend_in_the_given_store(tmp_path):
-    kept = Spend()
-    assert M.build_model({M.KEY_ENV: key_file(tmp_path)}, kept=kept)._sdk._kept is kept
-
-
-
 def _assistant(path, clock=None):
     from synapse.studio.assistant.store import AssistantStore
     return AssistantStore(Store(path, **({"clock": clock} if clock else {})))
-
-
-@pytest.mark.parametrize("bad", [-1, True, 1.5, float("nan"), float("inf"), "1", 10**30, None])
-def test_the_store_refuses_a_negative_odd_or_absurd_add_spend(tmp_path, bad):
-    a = _assistant(tmp_path / "s.db")
-    a.add_spend(10)
-    with pytest.raises(ValueError):
-        a.add_spend(bad)
-    assert a.spend() == 10
-
-
-def test_the_route_ceiling_is_the_stores(env):
-    from synapse.studio.assistant.store import MAX_SPEND_MICRO
-    P = lambda *a: env.machine("POST", "/assistant/port/add_spend", json={"args": list(a)})  # noqa: E731
-    assert P(MAX_SPEND_MICRO + 1).status_code == 422 and P(MAX_SPEND_MICRO).status_code == 200
-
-
-def test_add_spend_is_atomic_across_store_objects_on_one_file(tmp_path):
-    import threading
-    path = tmp_path / "s.db"
-    stores = [_assistant(path) for _ in range(4)]
-    def work(a):
-        for _ in range(50):
-            a.add_spend(7)
-    ts = [threading.Thread(target=work, args=(a,)) for a in stores]
-    [t.start() for t in ts]
-    [t.join() for t in ts]
-    assert stores[0].spend() == 4 * 50 * 7
-
-
-def test_the_cap_is_lifetime_and_only_a_new_total_lifts_it(tmp_path):
-    kept = _assistant(tmp_path / "s.db")
-    kept.add_spend(1000)
-    sdk = FakeSDK([tool_reply("say", {"text": "x"}, 0, 2000)] * 2)
-    sdk.resolved = SimpleNamespace(model=HAIKU)
-    for _ in range(2):
-        with pytest.raises(BudgetExceeded):
-            call(M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 0.001, kept)))
-    assert sdk.calls == []
 
 
 def test_a_report_from_a_lapsed_attempt_is_refused(tmp_path):

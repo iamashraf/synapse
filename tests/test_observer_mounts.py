@@ -1,5 +1,5 @@
 """The observer's mounts: files stack.sh creates (a missing bind source becomes a directory), all read-only, plus the
-read-only model login and config, and one writable named volume for the day's spend."""
+read-only model login and config, and one writable named volume for the usage ledger (the day's spend)."""
 import re
 from pathlib import Path
 
@@ -28,12 +28,12 @@ def test_every_results_stack_mount_is_made_by_stack_sh():
         assert m and f'"$OUT/{m[1]}"' in STACK_SH, f"stack.sh never creates {src}"
 
 
-def test_every_bind_mount_is_read_only_and_only_the_spend_volume_is_writable():
+def test_every_bind_mount_is_read_only_and_only_the_ledger_volume_is_writable():
     binds = [m for m in MOUNTS if m[0].startswith((".", "$"))]
     assert all(m[2] == "ro" for m in binds)
     assert ["../results/stack/staff_token", "/run/observer/staff", "ro"] in MOUNTS and LOGIN in MOUNTS
-    assert [m for m in MOUNTS if not m[0].startswith((".", "$"))] == [["observer-state", "/var/lib/observer"]]
-    assert OBSERVER["environment"]["OBSERVER_SPEND_FILE"].startswith("/var/lib/observer/")
+    assert [m for m in MOUNTS if not m[0].startswith((".", "$"))] == [["usage", "/var/lib/usage"]]
+    assert OBSERVER["environment"]["USAGE_DB"].startswith("/var/lib/usage/")
 
 
 def test_the_local_profile_replaces_the_login_with_an_empty_folder():

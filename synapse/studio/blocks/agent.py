@@ -1,7 +1,7 @@
 """Agent definition: bounded text plus grants. Nothing here is a prompt; the composer builds the prompt."""
 import re
-from dataclasses import dataclass
-from typing import Annotated, Literal, Mapping, Set
+from dataclasses import dataclass, field
+from typing import Annotated, Literal, Mapping, Sequence, Set
 
 from pydantic import Field, StringConstraints, model_validator
 
@@ -168,6 +168,7 @@ class Directory:
     agents: Mapping[str, AgentDef]
     tags: Set[str]
     queues: Set[str] | None  # None: the studio cannot see call-state's queues; an unknown one escalates to the default queue
+    policy_scopes: Mapping[str, Sequence[str]] = field(default_factory=dict)  # policy name -> scope.agents
 
 
 _MSG = {
@@ -176,6 +177,7 @@ _MSG = {
     "tool_name_in_text_not_granted": "text names a tool the agent does not grant",
     "guardrail_unknown": "guardrail is not defined",
     "policy_unknown": "policy is not defined",
+    "policy_scope_excludes_agent": "policy scope names agents but not this one, so the policy would never apply",
     "tag_unknown": "knowledge tag is not defined",
     "queue_unknown": "queue is not defined",
     "entry_tier_below_grants": "entry tier is below a granted state-changing tool's tier",
@@ -219,6 +221,8 @@ def _checks(a: AgentDef, d: Directory) -> list[tuple[str, str]]:
     if a.guardrail is not None and a.guardrail not in d.guardrails:
         f.append(("guardrail_unknown", "guardrail"))
     f += [("policy_unknown", f"policies[{i}]") for i, p in enumerate(a.policies) if p not in d.policies]
+    f += [("policy_scope_excludes_agent", f"policies[{i}]") for i, p in enumerate(a.policies)
+          if (s := d.policy_scopes.get(p)) and a.name not in s]
     f += [("tag_unknown", f"knowledge_tags[{i}]") for i, t in enumerate(a.knowledge_tags) if t not in d.tags]
     impls = [(td, i) for g in a.grants if (td := d.tools.get(g)) and (i := impl_of(td))]
     # only state-changing grants bind the entry: the others are tiered by action at call time

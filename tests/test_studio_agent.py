@@ -89,6 +89,13 @@ def test_unknown_guardrail_policy_tag_queue_refused():
     assert {"guardrail_unknown", "policy_unknown", "tag_unknown", "queue_unknown"} <= c
 
 
+def test_a_policy_whose_scope_excludes_the_agent_is_refused():
+    a = mk(policies=["p_one"])
+    assert "policy_scope_excludes_agent" in codes(a, directory(policy_scopes={"p_one": ["card_replacment"]}))
+    assert "policy_scope_excludes_agent" not in codes(a, directory(policy_scopes={"p_one": [a.name]}))
+    assert "policy_scope_excludes_agent" not in codes(a, directory(policy_scopes={"p_one": []}))  # empty scope: every agent
+
+
 def other(yes):
     return mk(name="other", routing={"menu": "other things", "intents_yes": yes,
                                      "intents_no": ["a b", "c d", "e f"], "queue": "cards_q"})

@@ -283,3 +283,11 @@ def test_an_unreadable_pinned_guardrail_still_locks_and_asks_for_a_person(tmp_pa
         assert w.app.state.calls[cid]["guard_locked"] and eng.asked == [AGENT]
     finally:
         w.env.store.close()
+
+
+def test_a_policy_scoped_to_no_active_agent_is_dropped_with_a_reason(caplog):
+    typo = {**REC, "policies": [policy({"kind": "deny", "action": "bank.list_cards"}, agents=("lost_crad",))]}
+    base = Decision(True, "bank.list_cards", "P3", "ok", "sha")
+    with caplog.at_level("WARNING"):
+        assert narrow_pinned(base, ctx(typo)) is base
+    assert "p_cards dropped" in caplog.text

@@ -1,4 +1,5 @@
 import type { Me, Permission, Role } from '@/api';
+import serverRoles from './serverRoles.json';
 
 /** Anything the server sent with a `can` list: a call, a document, a review. */
 export interface Resource {
@@ -18,31 +19,16 @@ export function can(me: Pick<Me, 'permissions'> | undefined, action: Permission,
   return resource === undefined || resource.can.includes(action);
 }
 
-// The contract's role table. Each role holds its own list; admin holds all of them.
-const READ = ['calls.read', 'approvals.decide', 'calls.correct'] as const;
-const SUPERVISE = [...READ, 'calls.watch', 'calls.monitor', 'calls.take_over', 'calls.end', 'calls.coach', 'desk.handle', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score', 'answer.read', 'answer.review', 'cost.read', 'audit.read', 'customers.unlock', 'studio.read', 'studio.disable', 'studio.stepup', 'prompts.read', 'prompts.feedback', 'prompts.release'] as const;
-// Admins hold no calls.* permission. They see flows, lines and users, not calls.
-const ADMIN = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat', 'studio.read', 'studio.build', 'studio.promote', 'studio.disable', 'studio.stepup', 'audit.read', 'erasure.run', 'prompts.read', 'prompts.feedback', 'prompts.release'] as const;
-// Mirrors the server's flow_designer entry: builds, tests and publishes; no users, no erasure, no calls.
-const FLOW_DESIGNER = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'tools.read', 'tools.draft', 'tools.transition', 'retrieval.read', 'sim.run', 'studio.chat', 'studio.read', 'studio.build', 'studio.promote', 'studio.disable', 'studio.stepup'] as const;
-// Mirrors the server's superuser entry (routes_table.py ROLE_PERMISSIONS): setup and people, no calls and no tools.
-const SUPERUSER = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.manage', 'users.read', 'users.create', 'users.disable', 'audit.read', 'erasure.run', 'studio.read'] as const;
-// insights.read: attached by role name so a new role's own list is untouched (routes_table.py INSIGHTS_ROLES).
-const INSIGHTS = 'insights.read';
-const rolePermissions: Readonly<Record<Role, readonly string[]>> = {
-  agent: [...READ, 'desk.handle', 'desk.transfer'],
-  supervisor: [...SUPERVISE, INSIGHTS],
-  flow_designer: [...FLOW_DESIGNER, INSIGHTS],
-  admin: [...ADMIN, INSIGHTS],
-  superuser: [...SUPERUSER, INSIGHTS],
-};
+// The server's role table (routes_table.py ROLE_PERMISSIONS, insights.read included). A python test pins this JSON to the server.
+// Used only to word "who can do this"; what a user may do comes from /api/me.
+const rolePermissions = serverRoles as Readonly<Record<Role, readonly string[]>>;
 const roleNames: Readonly<Record<Role, string>> = { agent: 'an agent', supervisor: 'a supervisor', flow_designer: 'a flow designer', admin: 'an administrator', superuser: 'a superuser' };
 
 export const roleName = (roles: Role | readonly Role[]): string => (typeof roles === 'string' ? roleNames[roles] : roles.map((role) => roleNames[role]).join(' and '));
 
 /** The roles that hold a permission, as one phrase: "a supervisor or an administrator". Unlisted permissions are the administrator's. */
 export function rolesFor(permission: Permission): string {
-  const names = (Object.keys(rolePermissions) as Role[]).filter((role) => rolePermissions[role].includes(permission)).map(roleName);
+  const names = (['agent', 'supervisor', 'flow_designer', 'admin', 'superuser'] as const).filter((role) => rolePermissions[role].includes(permission)).map(roleName);
   if (names.length === 0) return roleNames.admin;
   const last = names.pop();
   return names.length === 0 ? (last ?? '') : `${names.join(', ')} or ${last ?? ''}`;

@@ -167,3 +167,12 @@ def test_any_other_directive_keeps_its_own_line_on_a_human_only_step(key):
     ctx, said, engine = setup(answer={"state": "queued", "mode": "waiting", "directives": [{"seq": 1, "key": key}]})
     run(ctx)
     assert said == [escalation_line(key)] and engine.delivered == []
+
+
+def test_the_goodbye_is_warmed_and_a_chat_call_gets_its_written_wording():
+    assert NO_COLLEAGUE in lines.fixed_lines()
+    assert lines.CHAT.NO_COLLEAGUE != NO_COLLEAGUE and "Goodbye" not in lines.CHAT.NO_COLLEAGUE
+    ctx, said, _ = setup(boom=True)
+    ctx.userdata.lines = lines.CHAT
+    run(ctx)
+    assert said == [lines.CHAT.NO_COLLEAGUE]

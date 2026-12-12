@@ -233,3 +233,14 @@ def test_tool_resource_accepts_a_tool_name_or_star(value):
 def test_tool_resource_refuses_everything_else(value):
     with pytest.raises(ValueError):
         AuditEvent(**{**GOOD, "resource": value})
+
+
+def test_a_long_name_passes_the_scan_but_a_real_secret_shaped_run_does_not():
+    # H1: agent and tool names run to 32 characters and hold no digit or capital; a secret does
+    name = "a_long_runtime_built_tool_name"
+    assert 24 <= len(name) <= 32
+    scan(AuditEvent(**{**GOOD, "resource": f"tool:{name}"}))
+    scan(AuditEvent(**{**GOOD, "resource": f"agent:{name}"}))
+    for secret in ("sk_live_4eC39HqLyjWDarjtT1zdp7dc", "tool:" + "a" * 20 + "4" + "b" * 10, "a1" * 16, "Zm9vYmFyYmF6cXV4Zm9vYmFy"):
+        with pytest.raises(AuditRefused):
+            scan(AuditEvent.model_construct(**{**GOOD, "resource": secret}))

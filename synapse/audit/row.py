@@ -85,7 +85,7 @@ class AuditRow(AuditEvent):
 
 
 _DIGITS = re.compile(r"[0-9](?:[ -]?[0-9]){7,}")
-_TOKEN = re.compile(r"[A-Za-z0-9_-]{24,}")
+_TOKEN = re.compile(r"(?=[A-Za-z0-9_-]*[0-9A-Z])[A-Za-z0-9_-]{24,}")  # a long run of lowercase, _ and - is a name (up to 32 chars): a secret holds a digit or capital
 _CUSTOMER_REF = re.compile(r"cus_[a-z]{30}")
 _REF_TOKEN = re.compile(r"[a-z0-9_/-]{24,}")  # a ref is a name: only a long run that holds a digit looks like a secret
 

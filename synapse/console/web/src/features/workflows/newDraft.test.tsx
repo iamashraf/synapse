@@ -42,6 +42,14 @@ describe('a new guardrail, policy or template', () => {
   }, 30000);
 });
 
+describe('a draft id', () => {
+  it('refuses digits like the server does, with the rule in the message', async () => {
+    const dialog = await create('Policy', 'New policy', 'policy2');
+    expect(await dialog.findByText('Use lowercase letters and underscores, starting with a letter, at most 32.')).toBeTruthy();
+    expect(puts()).toHaveLength(0);
+  }, 30000);
+});
+
 describe('a blank flow', () => {
   it('saves one say step and an end, then opens the flow workspace', async () => {
     await create('Flow', 'New flow', 'front_desk');

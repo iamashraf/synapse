@@ -115,6 +115,9 @@ class UsageStore:
         with self._tx() as db:
             self._roll_and_expire(db)
             for k in keys:
+                if not enforce and (row := db.execute("SELECT spent_micro + reserved_micro + ? > cap_micro FROM budgets WHERE key = ?",
+                                                      (est, k)).fetchone()) and row[0]:
+                    log.warning("shadow: would refuse key=%s est_micro=%d", k, est)
                 cap = "AND spent_micro + reserved_micro + ? <= cap_micro" if enforce else ""
                 n = db.execute(f"UPDATE budgets SET reserved_micro = reserved_micro + ? WHERE key = ? {cap}",
                                (est, k, *((est,) if enforce else ()))).rowcount

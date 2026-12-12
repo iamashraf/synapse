@@ -139,12 +139,11 @@ def answer_question(client: ClaudeClient, q: Question, search_fn: Callable[[str]
     return r
 
 
-def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerResult, closable: bool = False) -> None:
-    refusal = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
-    spoken = [lines.ADVICE_DISCLOSURE] if asks_for_advice(q.question) else []
-    sources, low, block = Sources(), False, None
-    worker = AGENTS[r.agent]()  # its prompt and tags are the ones a call would use
-    tags = worker.tags
+def _first_search(q: Question, search_fn, today: date, r: AnswerResult, closable: bool, refusal: str, spoken: list[str],
+                  sources: Sources, tags) -> tuple[bool, str | None] | None:
+    """The search before the first model call. Returns (low confidence, passage block), or None when the question is
+    refused in code and `r` already says so."""
+    low, block = False, None
     if worth_searching(q.question):
         found = search_fn(search_query(q.question), tags)
         low = found.get("low_confidence") is True
@@ -152,21 +151,19 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
             select_current(found["passages"], asks_about_past(q.question, today)))
         if (formatted is None or not formatted.text) and not closable:
             r.status, r.spoken = "refused_in_code", " ".join([*spoken, refusal])
-            return
+            return None
         r.below_floor = formatted is None or not formatted.text
         sources.new_reply({} if r.below_floor else {p["n"]: p for p in formatted.shown})
         block = NO_PASSAGES if r.below_floor else formatted.text
     else:
         sources.new_reply({})
-    asked = SimpleNamespace(text_content=q.question, content=[q.question])
-    guard_turn(asked)
-    content = [{"type": "text", "text": asked.content[0]}] + ([{"type": "text", "text": block}] if block else [])
-    if r.below_floor:
-        content.reverse()
-    messages = [{"role": "user", "content": content}]
-    system, tools = worker.instructions, tool_schemas(r.agent)
+    return low, block
+
+
+def _run_tool_loop(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerResult, closable: bool, refusal: str,
+                   spoken: list[str], sources: Sources, tags, low: bool, system, tools, messages) -> tuple[list[str], list[str]] | None:
+    """The model rounds with their searches. Returns (raw texts, released sentences), or None when the reply was cut off."""
     raws, released, searches = [], [], 0
-    r.visible = sources.reply
     for _ in range(MAX_ROUNDS):
         start = time.perf_counter()
         try:
@@ -176,7 +173,7 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
         r.model_calls += 1
         if getattr(response, "stop_reason", None) == "max_tokens":
             r.status, r.reasons = "hard_fail", [f"reply cut off at the output limit of {MAX_TOKENS} tokens"]
-            return
+            return None
         blocks = _blocks(response)
         text, uses = "".join(b["text"] for b in blocks if b["type"] == "text"), [b for b in blocks if b["type"] == "tool_use"]
         after = lines.REGULATED_OFFER if regulated_topic(q.question) else lines.HUMAN_OFFER if low else None
@@ -223,6 +220,31 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
     else:
         r.status, r.reasons = "replaced", ["no answer within the search rounds"]
         spoken.append(refusal)
+    return raws, released
+
+
+def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerResult, closable: bool = False) -> None:
+    refusal = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
+    spoken = [lines.ADVICE_DISCLOSURE] if asks_for_advice(q.question) else []
+    sources = Sources()
+    worker = AGENTS[r.agent]()  # its prompt and tags are the ones a call would use
+    tags = worker.tags
+    searched = _first_search(q, search_fn, today, r, closable, refusal, spoken, sources, tags)
+    if searched is None:
+        return
+    low, block = searched
+    asked = SimpleNamespace(text_content=q.question, content=[q.question])
+    guard_turn(asked)
+    content = [{"type": "text", "text": asked.content[0]}] + ([{"type": "text", "text": block}] if block else [])
+    if r.below_floor:
+        content.reverse()
+    messages = [{"role": "user", "content": content}]
+    system, tools = worker.instructions, tool_schemas(r.agent)
+    r.visible = sources.reply
+    done = _run_tool_loop(client, q, search_fn, today, r, closable, refusal, spoken, sources, tags, low, system, tools, messages)
+    if done is None:
+        return
+    raws, released = done
     r.spoken = " ".join(s.strip() for s in spoken if s.strip())
     r.raw = " ".join(raws)
     r.model_text = " ".join(s.strip() for s in released)

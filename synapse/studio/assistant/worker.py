@@ -296,7 +296,8 @@ class AssistantWorker:
             try:
                 status = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock,
                                   prompt=self.prompt).status
-            except Exception:  # run_turn already told the admin; reporting ends the job, so the turn is not retried and paid twice
+            except Exception as e:  # run_turn already told the admin; reporting ends the job, so the turn is not retried and paid twice
+                warn_limited("assistant turn", e)
                 status = "unavailable"
             self.queue.report(job.id, status)
         return True

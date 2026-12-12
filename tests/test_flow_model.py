@@ -287,3 +287,8 @@ def test_load_file_refusals(tmp_path):
     (tmp_path / "b.yaml").write_bytes(b"\xff\xfe")
     with pytest.raises(FlowFormatError, match="^not_utf8"):
         load_file(tmp_path / "b.yaml")
+
+
+def test_only_plain_decimal_digits_are_an_int():
+    data = yaml.load("[30, -4, 1:30, 0755, 0x1f, 1_000]", Loader=loader._StrictLoader)
+    assert data == [30, -4, "1:30", "0755", "0x1f", "1_000"]

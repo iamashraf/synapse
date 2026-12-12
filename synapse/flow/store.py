@@ -285,7 +285,7 @@ def call_targets(bodies, root: Path = FLOWS_ROOT):
             return registry(flow)
         try:
             return loader.load_text(json.dumps(body), fmt="json")
-        except (FlowFormatError, ValueError, RecursionError):
+        except (ValueError, RecursionError):  # FlowFormatError is a ValueError
             raise CallTargetDamaged(f"call target {flow}: the studio's active version does not load") from None
     return find
 

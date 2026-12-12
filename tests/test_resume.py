@@ -313,7 +313,7 @@ def test_a_resume_that_cannot_read_the_record_tells_the_caller_and_never_resumes
 
 def test_resume_failed_says_the_fault_line_and_hands_the_call_to_a_person(tmp_path):
     h = lost_card_harness(tmp_path, start=lambda **_: ResumeFailed(), responses=[], verified=False, active="front_door")
-    h.runner.run(asyncio.sleep(0.05))
+    h.settle()
     assert h.assistant_texts()[0] == lines.FAULT_NO_TEAM and h.llm.requests == []
     assert h.deps.fault is not None and h.deps.end_reason == ""
     assert h.allowed_actions() == ["caller_joined"]

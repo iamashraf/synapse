@@ -525,7 +525,7 @@ def test_the_lock_is_released_when_the_session_closes_mid_confirmation(tmp_path)
     h = two_cards(tmp_path)
     h.run("freeze both")
     h.runner.run(h.session.aclose())
-    h.runner.run(asyncio.sleep(0.05))
+    h.settle()
     assert not h.deps.freeze_lock.locked() and h.card("card-1") == h.card("card-2") == "active"
 
 

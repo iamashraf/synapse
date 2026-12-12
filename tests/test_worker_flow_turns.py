@@ -434,7 +434,7 @@ def test_confirm_task_cancelled_returns_to_agent(tmp_path):
     h.run("freeze my debit card")
     assert isinstance(h.session.current_agent, AgentTask)
     h.runner.run(h.session.aclose())  # the task and the tool call waiting on it are cancelled
-    h.runner.run(asyncio.sleep(0.1))
+    h.settle()
     assert flow_now(h)["step"] == "lost_card" and events(h)[-1] == "failed" and h.card() == "active"
     assert not h.deps.freeze_lock.locked()
 

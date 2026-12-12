@@ -284,6 +284,18 @@ class Harness:
 
     # --- driving the call
 
+    async def _quiet(self, polls: int = 10) -> None:
+        """Return once `polls` loop polls in a row found no call-state request running on a thread
+        (virtual_clock._busy). A fixed real-time sleep would end before a loaded machine finished the request."""
+        quiet = 0
+        while quiet < polls:
+            await asyncio.sleep(0.01)
+            quiet = 0 if virtual_clock._busy else quiet + 1
+
+    def settle(self) -> None:
+        """Wait for the background posts (entered, turn, spoken) the call's tasks made on this loop."""
+        self.runner.run(self._quiet())
+
     def run(self, text: str):
         """One caller turn. A text turn skips the agent's on_user_turn_completed hook (only a spoken turn runs it), so
         it is called here first, as the framework does for speech: the guard quotes flagged text. A hook that raises
@@ -310,7 +322,7 @@ class Harness:
                 await asyncio.sleep(0.01)
                 # a confirmation left waiting for the caller is idle; one that has finished is still handing the call back
                 agent = self.session.current_agent
-                busy = (isinstance(agent, AgentTask) and agent.done()) or self.session.current_speech is not None
+                busy = (isinstance(agent, AgentTask) and agent.done()) or self.session.current_speech is not None or virtual_clock._busy
                 quiet = 0 if busy else quiet + 1
                 if quiet >= 10:
                     break

@@ -972,6 +972,23 @@ def guard_turn(message, call_id: str | None = None, level: str = "standard", *, 
     return flagged
 
 
+def remember_policy(deps, level: str, slots, vocab, version: str) -> None:
+    """The screen the owning agent applied to its latest turn (its pinned policy, as synced), kept on the call's deps for the
+    tasks and holding agents that take turns without a policy of their own."""
+    deps.screen_policy = (level, tuple(slots), vocab, version)
+
+
+def call_vocab(deps):
+    """The pinned policy's word lists for this call as last remembered; None is the code default."""
+    return (getattr(deps, "screen_policy", None) or (None, None, None, None))[2]
+
+
+def guard_turn_held(message, deps) -> bool:
+    """guard_turn for a turn no policy-owning agent screens (a read-back, a review hold, a holding agent): the remembered policy."""
+    level, slots, vocab, version = getattr(deps, "screen_policy", None) or ("standard", (), None, "")
+    return guard_turn(message, deps.call_id, level, slots=slots, vocab=vocab, policy_version=version)
+
+
 def agent_line_before(items, message) -> str:
     """What the agent said in the message just before this caller turn; "" when the line before it is anyone else's. An ask
     that another turn has come between is not an ask."""
@@ -1123,7 +1140,7 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
     lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
     if not lines:
         return
-    transcript = mask_display("\n".join([prefix, *lines] if prefix else lines))
+    transcript = mask_display("\n".join([prefix, *lines] if prefix else lines), vocab=call_vocab(getattr(session, "userdata", None)))
     try:
         await memory.save("transcript", transcript)
     except Exception as e:

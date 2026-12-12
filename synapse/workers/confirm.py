@@ -11,7 +11,7 @@ from livekit.agents import AgentTask, StopResponse
 
 from synapse.errlog import task_failed
 from synapse.guard.levels import screen_at
-from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn, record_dropped
+from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn_held, record_dropped
 
 log = logging.getLogger(__name__)
 WAIT_SECONDS = 20.0
@@ -115,7 +115,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         if self.done() or self._answered or self._heard_from is None or _faulted(self.session) \
                 or (started is not None and started < self._heard_from - VAD_PREFIX_PADDING
                     and (self._spoke_at is None or self._spoke_at < self._heard_from)):
-            guard_turn(new_message, self.session.userdata.call_id)
+            guard_turn_held(new_message, self.session.userdata)
             record_dropped(self.session, new_message)
             raise StopResponse()
         self._answered = True
@@ -135,7 +135,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         base = 1 + max((i for i, (final, _) in enumerate(self._heard) if final), default=-1)
         # decided by code on the raw words, stored masked; a flagged turn is judged quoted
         raw = new_message.text_content or ""
-        flagged = guard_turn(new_message, self.session.userdata.call_id)
+        flagged = guard_turn_held(new_message, self.session.userdata)
         if flagged:
             found = screen_at(raw, "standard")
             await self.session.userdata.client.guard_flag(found.kind, found.reasons)
@@ -145,7 +145,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
             if more is not None:
                 raw = f"{raw} {more[1]}".strip()
                 new_message.content = [raw]
-                flagged = guard_turn(new_message, self.session.userdata.call_id)
+                flagged = guard_turn_held(new_message, self.session.userdata)
                 if flagged:
                     found = screen_at(raw, "standard")
                     await self.session.userdata.client.guard_flag(found.kind, found.reasons)

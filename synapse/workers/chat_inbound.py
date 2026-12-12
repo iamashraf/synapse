@@ -11,6 +11,7 @@ from typing import Protocol
 
 from livekit.agents import StopResponse, llm
 from synapse.guard import mask_display, screen
+from synapse.workers.common import call_vocab
 
 log = logging.getLogger("synapse.workers.chat")
 WAIT = 25  # long-poll seconds; the client's timeout must be above it
@@ -71,7 +72,7 @@ class ChatReader:
             return await self._advance(eid)
         sess = self._session
         # masked here too: the hook's StopResponse path posts this text as it is
-        msg = llm.ChatMessage(role="user", content=[mask_display(str(ev["text"]), sess.userdata.call_id)])
+        msg = llm.ChatMessage(role="user", content=[mask_display(str(ev["text"]), sess.userdata.call_id, vocab=call_vocab(sess.userdata))])
         self._source.typed_ids.add(msg.id)
         self._source.origin = "chat"
         recorded = asyncio.Event()

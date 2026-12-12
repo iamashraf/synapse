@@ -36,7 +36,7 @@ from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, end as end_assistant, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, agent_line_before, audit_rows, guard_turn,
-                                    load_recall, recall_query, record_dropped, relabel_calls, scrub_ctx, slot_request_ctx)
+                                    load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
 from synapse.workers.pinned import live_view
@@ -82,6 +82,7 @@ class CallDeps:
     evidence: TurnEvidence = field(default_factory=TurnEvidence)
     mode: str = "active"  # call-state's escalation mode for this call: active, waiting or passive
     waiting_told: bool = False
+    screen_policy: tuple | None = None  # (level, slots, vocab, version) the owning agent last screened under (common.remember_policy)
     pump: object | None = None
     knowledge: "KnowledgeClient | None" = None  # None: a knowledge agent refuses
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call
@@ -666,6 +667,10 @@ class SynapseAgent(Agent):
             call_id = None
         await self._sync_policy()
         try:
+            remember_policy(self.session.userdata, self.screen_level, self.slots, self.vocab, self.policy_version)
+        except RuntimeError:  # not running
+            pass
+        try:
             history = getattr(self.session, "history", None)
         except RuntimeError:  # not running: no session history
             history = None
@@ -703,7 +708,7 @@ class SynapseAgent(Agent):
             deps = self.session.userdata
         except RuntimeError:
             return
-        new_message.content = [mask_display(new_message.text_content or "", deps.call_id)]
+        new_message.content = [mask_display(new_message.text_content or "", deps.call_id, vocab=call_vocab(deps))]
         if deps.mode in ("waiting", "passive"):
             self._chat_ctx.items.append(new_message)
             self.session._conversation_item_added(new_message)

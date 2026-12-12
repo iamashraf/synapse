@@ -23,6 +23,7 @@ SPOKEN_WAIT = 1.0
 LAPSE_EVENTS = ("timeout", "max_turns")
 HOLD_REASONS = ("graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit")
 HOLD_POST_WAIT = 1.0
+HOLD_CALL_LIMIT = 4  # holds in one call, over all its steps: a flow that flaps between steps still reaches a person
 NO_PROGRESS_LIMIT = 3
 
 
@@ -50,7 +51,8 @@ class DirectEngine:
         self.realiser = realiser or StepRealiser(client)
         self.realiser.engine = self
         self.view: PositionView | None = None
-        self.holds = 0
+        self.holds = 0  # on the current step: a move to another step zeroes it
+        self.total_holds = 0
         self._graph: Mapping | None = None
         self._sha: str | None = None  # the pinned flow the graph belongs to
         self._timer: asyncio.Task | None = None
@@ -213,6 +215,8 @@ class DirectEngine:
         if self._stopped:  # adopted after halt(), never realised: a person has the call
             self.view = new
             return
+        if new.step != self.view.step:
+            self.holds = 0
         self.view, self._idle = new, 0
         self._arm(new)
         if new.type == "end" and event in LAPSE_EVENTS:
@@ -302,18 +306,24 @@ class DirectEngine:
         if self.view.type == "agent" and self.view.agent == agent.label:
             await self.realiser.entry(self.view, self.session)
 
+    @property
+    def handing_over(self) -> bool:
+        """The second hold on a step, or the call's HOLD_CALL_LIMIT-th, goes to a person."""
+        return self.holds >= 2 or self.total_holds >= HOLD_CALL_LIMIT
+
     async def hold(self, reason: str) -> None:
-        """The graph and call-state disagree: stay on this step. The first time the caller hears the trouble line;
-        the second time the call goes to a person."""
+        """The graph and call-state disagree: stay on this step. The first time on a step the caller hears the trouble line;
+        the second time on it, or the HOLD_CALL_LIMIT-th in the call, the call goes to a person."""
         if reason not in HOLD_REASONS:  # never a step id or free text in a log or audit row
             raise ValueError("unknown hold reason")
         if self._stopped:
             return
         self.holds += 1
+        self.total_holds += 1
         log.warning("call %s: flow hold %d: %s", self.client.call_id, self.holds, reason)
         self._trace("hold", reason)
         self._report(reason)
-        if self.holds == 1:
+        if not self.handing_over:
             self.session.say(lines.MODEL_TROUBLE)
         else:
             log.warning("call %s: hold_limit, the call goes to a person", self.client.call_id)

@@ -172,7 +172,7 @@ def test_a_failing_effect_then_a_good_view_is_no_false_mismatch(clock):
         await e.observed(d("freeze_confirm", seq=3, deadline_in=100.0, path=P(("freeze_confirm", "confirm_request_freeze"))))
         await e.observed(d("lost_card", seq=5, path=P(("freeze_confirm", "confirm_request_freeze"), ("lost_card", "no"))))
         # the failed run held once (audible); the good view after it is no second, false mismatch
-        assert e.holds == 1 and e.view.step == "lost_card" and await at(e) == ("lost_card__wait",)
+        assert e.total_holds == 1 and e.holds == 0 and e.view.step == "lost_card" and await at(e) == ("lost_card__wait",)
         await e.aclose()
     asyncio.run(go())
 

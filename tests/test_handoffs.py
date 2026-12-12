@@ -696,7 +696,8 @@ def test_speech_before_the_handoff_that_outlasts_the_timeout_still_joins(tmp_pat
     assert h.record()["hops"] == 1  # no lapse: the clock started after the speech
 
 
-def test_a_handoff_with_nothing_playing_is_requested_at_once(tmp_path):
+def test_a_handoff_with_nothing_playing_is_requested_at_once(tmp_path, monkeypatch):
+    monkeypatch.setattr("synapse.workers.base.PLAYOUT_WAIT", 5.0)  # a waiting transfer takes 5 s; the 2 s budget only absorbs a loaded host
     h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
     seen = []
     plain = h.deps.client.request_handoff
@@ -708,7 +709,7 @@ def test_a_handoff_with_nothing_playing_is_requested_at_once(tmp_path):
     start = time.monotonic()
     h.run("x")
     agree(h, "lost_card")
-    assert seen and seen[0] - start < 0.5
+    assert seen and seen[0] - start < 2.0
 
 
 def test_an_error_while_waiting_for_the_speech_still_requests_the_handoff(tmp_path, monkeypatch):

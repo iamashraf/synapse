@@ -147,7 +147,7 @@ class Reply:
 @handler("health")
 def _health(call: "Call") -> Reply:
     call.authorize()
-    return Reply({"status": "ok", "config_sha": config_sha()})  # the model config it reads: compare with the agent's
+    return Reply({"status": "ok", "config_sha": config_sha()})  # the model config it reads: compare with this one; only studio serves it
 
 
 class Call:

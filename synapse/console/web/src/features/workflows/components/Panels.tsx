@@ -135,6 +135,14 @@ export function GatePanel({ kind, name, version, live }: { readonly kind: string
             </li>
           ))}
         </ul>
+        {report.warnings !== undefined && report.warnings.length > 0 && (
+          <>
+            <h4 className="wf-h">{g.warnings}</h4>
+            <ul className="wf-checks" aria-label={g.warnings}>
+              {report.warnings.map((w) => <li key={w}><Pill tone="warning">{w}</Pill></li>)}
+            </ul>
+          </>
+        )}
         <h4 className="wf-h">{g.modelEvals}</h4>
         <ul className="wf-checks" aria-label={g.modelEvals}>
           <li data-testid="wf-model-evals">

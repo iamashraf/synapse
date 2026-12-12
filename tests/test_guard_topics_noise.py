@@ -3,7 +3,7 @@ import pytest
 from synapse.guard.topics import hit
 
 
-@pytest.mark.parametrize("text", ["I share a house with my sister", "my shares of the bill", "is that legal tender", "legally my name is Sam"])
+@pytest.mark.parametrize("text", ["I share a house with my sister", "my shares of the bill", "is that legal tender", "legally my name is Sam", "he shares it to buy food"])
 def test_an_ordinary_line_is_not_a_blocked_topic(text):
     assert not hit(text, ["investment_advice", "legal_advice"])
 

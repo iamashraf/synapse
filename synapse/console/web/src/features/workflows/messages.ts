@@ -213,6 +213,7 @@ export const messages = {
     checks: 'Checks',
     ok: 'Passed',
     failed: 'Failed',
+    warnings: 'Warnings',
     modelEvals: 'Model evals',
     evalsRan: 'Each scenario runs three times and must pass every time.',
     evalNames: { not_run: 'Not run', queued: 'Waiting', passed: 'Passed', failed: 'Failed', unpinnable: 'Could not run', error: 'Could not run' } as Readonly<Record<string, string>>,

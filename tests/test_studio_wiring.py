@@ -169,8 +169,9 @@ def test_a_studio_number_flows_also_holds_stays_with_flows_and_says_so_once(w, c
                channel=CHANNEL, approval=None, now=clock, root=w.flows)
     w.tick()
     start(c, to_number="+15550000001")  # this call kicks the background reload of the changed flows/
-    for th in [th for th in threading.enumerate() if th.name == "flows-reload"]:
-        th.join(30)
+    kick = w.app.state.flows._kick  # held from the call until the reload thread is done
+    assert kick.acquire(timeout=30)
+    kick.release()
     assert pinned(w, start(c, to_number="+15550000001"))["line"] == LINE  # the next call serves the reloaded flows/
     assert [r for r in w.rows if r[1] == "shadowed"][-1] == ("studio_store", "shadowed", "none")  # the end is said too
 

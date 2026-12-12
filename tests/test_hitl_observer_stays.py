@@ -56,7 +56,7 @@ def test_the_observer_and_the_record_stay_on_after_a_take_over(tmp_path, monkeyp
     h.runner.run(take())
     h.deps.mode = "passive"
     h.run(ANGRY)
-    h.runner.run(asyncio.sleep(0.2))
+    h.settle()
     person_held(h.session, "I am Sue, I have your card")
 
     async def watch():

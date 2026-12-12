@@ -84,8 +84,7 @@ def test_a_specialist_is_told_to_go_back_to_the_front_door_with_a_refused_attemp
         call("my card is gone", "transfer", target="lost_card"),
         say(lines.verify_via_front_door(), "Let me take you back to the main menu first.")])
     h.run("my card is gone")
-    import asyncio
-    h.runner.run(asyncio.sleep(0.05))  # the refusal report goes in the background: the turn never waits on it
+    h.settle()  # the refusal report goes in the background: the turn never waits on it
     assert lines.verify_via_front_door() in h.tool_outputs()
     assert [r["action"] for r in refused(h)] == ["handoff"]
 

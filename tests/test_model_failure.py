@@ -143,7 +143,7 @@ def test_failures_in_a_row_hand_the_call_to_a_person_after_a_fixed_line_and_neve
         h.run("hi")
     texts = spoken(h)
     assert lines.FAULT_HANDOFF in texts and texts.count(lines.MODEL_TROUBLE) == limit - 1
-    h.runner.run(asyncio.sleep(0.2))
+    h.settle()
     assert h.closed == [] and h.deps.end_reason == "" and asked == [("ai_flag", "cannot_help")]
     requests = len(h.llm.requests)
     h.run("hello?")
@@ -180,7 +180,7 @@ def test_the_call_stays_open_before_the_limit_with_one_fixed_line_per_failure(tm
     h = scripted(tmp_path, ["fail"] * (limit - 1))
     for n in range(1, limit):
         h.run("hi")
-        h.runner.run(asyncio.sleep(0.2))
+        h.settle()
         assert spoken(h).count(lines.MODEL_TROUBLE) == n and lines.MODEL_CLOSING not in spoken(h) and not h.closed
 
 
@@ -188,7 +188,7 @@ def test_a_success_between_failures_resets_the_run(tmp_path):
     h = scripted(tmp_path, ["fail", "fail", "ok", "fail", "fail"])
     for _ in range(5):
         h.run("hi")
-    h.runner.run(asyncio.sleep(0.2))
+    h.settle()
     assert lines.MODEL_CLOSING not in spoken(h) and not h.closed
 
 

@@ -335,7 +335,7 @@ def flow_now(h) -> dict:
 
 
 def settle_posts(h) -> None:
-    h.runner.run(asyncio.sleep(0.1))  # the background posts (entered, turn, spoken) run on the harness's loop
+    h.settle()  # the background posts (entered, turn, spoken) run on the harness's loop
 
 
 def events(h) -> list[str]:

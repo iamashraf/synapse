@@ -760,8 +760,10 @@ def test_a_staff_forget_answers_and_audits_the_same_with_or_without_a_live_call(
     """No oracle: whether the customer is on a call now changes neither the answer nor the audit row."""
     rows = []
     for name, live in (("x", True), ("y", False)):
-        assert save(mem.c, "a", SAVED).status_code == 200  # something to forget each time
-        e = make_env(tmp_path, memory_delete=mem, name=name)
+        (tmp_path / name).mkdir()
+        m = Memory(tmp_path / name)  # its own store each time: a forget fences the customer's saves for an hour, so a second save would hold nothing
+        assert save(m.c, "a", SAVED).status_code == 200  # something to forget each time
+        e = make_env(tmp_path, memory_delete=m, name=name)
         if live:
             assert keypad(e).status_code == 200
         n = len(audit(e))

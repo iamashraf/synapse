@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 INTERVAL = 0.25  # seconds between sends: at most 4/s per speaker, call-state allows 10/s per call
 PAUSE = 1.0
+DONE_KEEP = 256  # finished segs remembered: a put for an older one cannot come
 GONE_PAUSE = 60.0
 SEND_CHARS = 2000  # the most call-state takes
 
@@ -38,7 +39,7 @@ class PartialPoster:
         self.sent: dict[str, tuple[str, str, bool]] = {}  # who -> (seg, masked text, held) last sent
         self.revs: dict[str, tuple[str, int]] = {}  # who -> (seg, last rev)
         self.paused: dict[str, float] = {}
-        self.done: set[str] = set()  # segs whose final was queued: never sent again
+        self.done: dict[str, None] = {}  # the latest DONE_KEEP segs whose final was queued, oldest first: never sent again
         self.wake = asyncio.Event()
 
     def put(self, who: str, seg: str, raw: str) -> None:
@@ -50,7 +51,9 @@ class PartialPoster:
     def finish(self, who: str, seg: str | None) -> None:
         """The final for this speaker's segment is queued: drop its pending text."""
         if seg:
-            self.done.add(seg)
+            self.done[seg] = None
+            if len(self.done) > DONE_KEEP:
+                del self.done[next(iter(self.done))]
         if seg is None or self.slots.get(who, ("",))[0] == seg:
             self.slots.pop(who, None)
 

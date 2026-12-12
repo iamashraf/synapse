@@ -11,6 +11,7 @@ import os
 import re
 import time
 from datetime import date
+from typing import NoReturn
 
 import httpx
 from livekit.agents import RunContext, StopResponse, function_tool
@@ -79,6 +80,8 @@ class BankRelay(httpx.AsyncBaseTransport):
         args = {"version": "builtin", "body": json.loads(await request.aread() or b"{}"), "flow": request.url.params.get("flow") == "true"}
         try:
             out = await mcp_call(m[1], m[2], args, url=self.url, headers={k: v for k, v in request.headers.items() if k in self.FORWARD})
+        except (httpx.TimeoutException, TimeoutError) as e:  # a write may have run: not a refused connection
+            raise httpx.ReadTimeout(f"mcp server: {type(e).__name__}", request=request) from e
         except Exception as e:
             raise httpx.ConnectError(f"mcp server: {type(e).__name__}", request=request) from e
         if out.get("ok") and isinstance(out.get("status"), int):
@@ -163,7 +166,7 @@ def _refused(out: dict) -> str | None:
     return None
 
 
-def _unavailable(context: RunContext, tool: str, code: str):
+def _unavailable(context: RunContext, tool: str, code: str) -> NoReturn:
     """The fixed line, with the offer of a person where the agent can hand the call over; the model adds nothing."""
     log.warning("call %s: tool_unavailable tool=%s reason=%s", context.userdata.call_id, tool, code)
     ln = context.userdata.lines
@@ -266,19 +269,20 @@ def make_tools(host, http: tuple) -> list:
 
 
 def _runner(host, name, version, td):
+    spec = spec_of(td)
     # a closure, not default parameters: LiveKit looks up a type hint for every parameter of the tool function
     async def run(raw_arguments: dict, context: RunContext) -> str:
-        if (args := check_args(spec_of(td), raw_arguments)) is None:
+        if (args := check_args(spec, raw_arguments)) is None:
             context.userdata.client.refused_soon("input_over_limit")  # no call-state call ran: this is its only audit row
             return BAD_PARAMS
         started, out = time.perf_counter(), None
         try:
-            out = await (run_read(host, context, name, version, args, td) if not spec_of(td).writes
+            out = await (run_read(host, context, name, version, args, td) if not spec.writes
                          else run_write(host, context, name, version, td, args))
             return out
         finally:  # the turn's evidence: a result shows only the fields the pinned version declares public (shown, public)
             if (evidence := getattr(context.userdata, "evidence", None)) is not None:
                 evidence.tool(name, time.perf_counter() - started, args=args, result=out,
-                              shown=explained(out, spec_of(td)) if spec_of(td).public_fields else None,
-                              public=public_values(out, spec_of(td)))
+                              shown=explained(out, spec) if spec.public_fields else None,
+                              public=public_values(out, spec))
     return run

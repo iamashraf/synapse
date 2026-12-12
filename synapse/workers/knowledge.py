@@ -15,6 +15,7 @@ import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime
+from typing import NamedTuple
 
 import httpx
 from livekit.agents import RunContext, StopResponse, function_tool, llm
@@ -116,7 +117,7 @@ class KnowledgeClient:
             body["cache_key"] = cache_key
         for attempt in range(2):
             try:
-                r = await self._http.post("/search", json=body, headers={"X-Caller-Sid": sid} if (sid := self._sid()) else None)
+                r = await self._http.post("/search", json=body)  # the request hook adds X-Caller-Sid
                 break
             except httpx.TransportError as e:
                 if attempt or not isinstance(e, httpx.ConnectError):
@@ -226,6 +227,14 @@ def cacheable(ctx: llm.ChatContext, at: int, instructions: str, base: str, quest
     return True
 
 
+class _Offer(NamedTuple):
+    trigger: str
+    reason: str
+    attachment: dict
+    speech: object
+    answer_id: str
+
+
 class Grounding:
     """One agent's grounding state: the search tool, and the hooks that look up, check and record every reply."""
     # the host's, read through so a handoff or a new session is seen
@@ -261,7 +270,7 @@ class Grounding:
         self._deps: CallDeps | None = None  # the session is gone when the shutdown callback flushes
         self._gate: float | None = None
         self._low = False
-        self._pending: tuple[str, str, dict, object, str] | None = None  # (trigger, reason, attachment, speech, answer_id) of the offer, until the next turn
+        self._pending: _Offer | None = None  # the offer, until the next turn
         self._offer_ended = 0.0
         self._speech = None
         self._escalation_note: str | None = None
@@ -391,7 +400,7 @@ class Grounding:
             att = KnowledgeAttachment(**fields, passages=[AttachedPassage(**{k: p[k] for k in keys}, text=p["text"][:1200]) for p in list(shown)[:6]])
         except ValueError:
             att = KnowledgeAttachment(**fields, passages=[])
-        self._pending = (trigger, topic or trigger, att.model_dump(), speech, aid)
+        self._pending = _Offer(trigger, topic or trigger, att.model_dump(), speech, aid)
         speech.add_done_callback(self._offer_done)
         return "offered"
 

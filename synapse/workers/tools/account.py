@@ -1,5 +1,6 @@
 """Account tools: balance and recent transactions, read from call-state; and the two answers every bank tool shares."""
 import logging
+from typing import NoReturn
 
 from livekit.agents import RunContext, StopResponse, function_tool
 
@@ -11,7 +12,7 @@ from synapse.workers.common import safe_tool_result
 log = logging.getLogger(__name__)
 
 
-def bank_down(context: RunContext[CallDeps], error: BaseException | None = None):
+def bank_down(context: RunContext[CallDeps], error: BaseException | None = None) -> NoReturn:
     """Call-state is unreachable: the fixed line is said, with the offer of a person where the agent can hand the call over,
     and the model adds nothing."""
     log.warning("call %s: bank_down code=bank_unreachable error=%s", getattr(context.userdata, "call_id", "?"),

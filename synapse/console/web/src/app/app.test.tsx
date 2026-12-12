@@ -187,6 +187,18 @@ describe('navigation drawer', () => {
     expect(screen.getByRole('main').hasAttribute('inert')).toBe(false);
   });
 
+  it('keeps focus inside the menu button and drawer, and makes the rest of the header inert', async () => {
+    const button = await open();
+    expect(document.querySelector('.top-end')?.hasAttribute('inert')).toBe(true);
+    expect(button.closest('[inert]')).toBeNull();
+    const links = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link');
+    links[links.length - 1]?.focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(button);
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(links[links.length - 1]);
+  });
+
   it('closes when the window widens to the wide layout, so the page is not left inert', async () => {
     const listeners: ((event: MediaQueryListEvent) => void)[] = [];
     vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({

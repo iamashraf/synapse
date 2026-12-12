@@ -294,6 +294,8 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
     if (locked) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || isTextEntry(event.target)) return;
+      // Only from the flow stage (or with nothing focused): the console header and the sidebar keep their own keys.
+      if (event.target instanceof Node && event.target !== document.body && !stage.current?.contains(event.target)) return;
       // Not on top of Publish, Reject or the leave confirm.
       if (document.querySelector('dialog[open]') !== null) return;
       event.preventDefault();

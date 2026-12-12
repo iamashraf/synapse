@@ -64,8 +64,8 @@ export function ToastProvider({ children }: { readonly children: ReactNode }) {
   const push = useCallback(
     (toast: ToastInput) => {
       const id = nextId.current++;
-      // One toast at a time: the newest replaces the last, so a run of steps never stacks over the page.
-      setItems([{ ...toast, id }]);
+      // The newest replaces the last, so a run of steps never stacks over the page. A danger toast stays until dismissed: a quieter one waits under it.
+      setItems((current) => [...(toast.tone === 'danger' ? [] : current.filter((item) => item.tone === 'danger')), { ...toast, id }]);
       if (toast.tone !== 'danger') setTimeout(() => { dismiss(id); }, AUTO_DISMISS_MS);
     },
     [dismiss],

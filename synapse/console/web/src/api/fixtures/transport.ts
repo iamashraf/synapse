@@ -16,7 +16,7 @@ import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureReject, currentLines,
   currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_EMBEDDINGS, RETRIEVAL_SAMPLING, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
 } from './data';
-import type { RetrievalBody, BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
+import type { RetrievalBody, BindBody, DraftBody, FlowGraph, Me } from '../types';
 
 interface Reply {
   readonly status: number;
@@ -97,17 +97,10 @@ const outcomeReply = ({ status, body, code }: { readonly status: number; readonl
 /** call-state's staff user: the console login name, lower-cased (review_routes.py who()). */
 const staffName = () => fixtureUsers[getFixtureUser()].name.toLowerCase();
 
-let myPresence: PresenceAck['presence'] = 'ready';
 
 const routes: readonly Route[] = [
   route('GET', '/api/me', () => ({ status: 200, body: meWire(fixtureUsers[getFixtureUser()]) })),
   route('GET', '/api/health', () => ({ status: 200, body: { ok: true, dev_banner: true } })),
-  route('PUT', '/api/me/presence', ({ body }) => {
-    const wanted = (body as { presence?: unknown } | undefined)?.presence;
-    if (wanted !== 'ready' && wanted !== 'not_ready') return failure(422, 'invalid_presence', 'Presence must be ready or not ready.');
-    myPresence = wanted;
-    return { status: 200, body: { presence: myPresence } };
-  }, 'calls.read'),
   route('GET', '/api/calls', ({ empty }) => ({ status: 200, body: wireCallList(callList(empty ? [] : fixtureCalls)) }), 'calls.watch'),
   route('GET', '/api/calls/{id}', ({ params }) => {
     if (params['id'] === angryDetail.id) return { status: 200, body: angryDetail }; // the call story's showcase; not on the wall

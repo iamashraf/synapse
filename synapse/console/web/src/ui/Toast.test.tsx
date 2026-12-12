@@ -59,6 +59,17 @@ describe('Toast', () => {
     expect(screen.getByRole('status').textContent).toContain('v1 is in test.');
   });
 
+  it('keeps a danger toast when a quieter one follows', async () => {
+    function Both() {
+      const { push } = useToast();
+      return <button type="button" onClick={() => { push({ tone: 'danger', title: 'Failed.' }); push({ tone: 'success', title: 'Saved.' }); }}>both</button>;
+    }
+    render(<ToastProvider><Both /></ToastProvider>);
+    await userEvent.click(screen.getByRole('button', { name: 'both' }));
+    expect(screen.getByRole('alert').textContent).toContain('Failed.');
+    expect(screen.getByRole('status').textContent).toContain('Saved.');
+  });
+
   it('auto-dismisses after 6 s', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(

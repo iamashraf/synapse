@@ -1,4 +1,4 @@
-import { request, studioBlocks } from '@/api';
+import { MAX_BLOCK_PAGES, request, studioBlocks } from '@/api';
 
 type Page = ReturnType<typeof studioBlocks.parse>;
 
@@ -11,7 +11,7 @@ export const allBlocksQuery = {
   queryFn: async ({ signal }: { readonly signal: AbortSignal }): Promise<Page['items']> => {
     const items: Page['items'] = [];
     const seen = new Set<string>();
-    for (let after: string | null = null; ;) {
+    for (let after: string | null = null, n = 0; n < MAX_BLOCK_PAGES; n += 1) {
       const page: Page = await request(pageAt(after), { signal });
       items.push(...page.items);
       // A cursor the server hands out twice would loop forever: stop there.
@@ -19,5 +19,6 @@ export const allBlocksQuery = {
       seen.add(page.next);
       after = page.next;
     }
+    return items; // the page cap: a server that never ends its list cannot hold the builder
   },
 };

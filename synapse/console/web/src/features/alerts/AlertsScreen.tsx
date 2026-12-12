@@ -133,7 +133,7 @@ export default function AlertsScreen() {
           <Row
             key={alert.id}
             alert={latest.get(alert.id) ?? alert}
-            resolved={!latest.has(alert.id)}
+            resolved={!latest.has(alert.id) && data?.truncated !== true} // a truncated list may just not hold it: unknown, not resolved
             receivedAt={query.dataUpdatedAt}
             stale={stale}
             tabIndex={openable.indexOf(alert) === Math.min(active, openable.length - 1) ? 0 : -1}

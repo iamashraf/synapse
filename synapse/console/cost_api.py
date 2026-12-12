@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from synapse.ids import HEX32 as CALL_ID
 from synapse.usage import hit_rate
 
+from . import masking
 from .auth import Subject, require
 from .errors import ApiError
 from .masking import safe

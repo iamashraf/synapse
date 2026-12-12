@@ -42,7 +42,7 @@ export function MissesBody({ data }: { readonly data: Misses }) {
           <ul className="ins-list" aria-label={m.misses.questions}>
             {asked.map((r) => (
               <li key={r.answerId}>
-                <span><UntrustedText text={r.question ?? ''} />{r.repeats > 1 && <span className="muted"> ({m.misses.asked(r.repeats)})</span>}</span>
+                <span><UntrustedText text={r.question ?? ''} />{r.repeats > 1 && <span className="muted"> ({m.misses.asked(r.repeats)})</span>}{r.sub !== null && <span className="muted xs"> {m.misses.reason(r.reason)}: {m.misses.sub(r.sub)}</span>}</span>
                 {can('answer.read') && <Link to={`/knowledge/answers/${r.answerId}`}>{m.misses.openAnswer}</Link>}
               </li>
             ))}

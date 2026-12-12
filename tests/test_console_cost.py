@@ -144,3 +144,10 @@ def test_cost_reads_the_rotated_usage_file_too(env):
     put(env, row(call=OTHER, voice=0.02))
     assert env.sup.get(f"/api/calls/{CALL}/cost").json()["total_usd"] == pytest.approx(0.01)
     assert env.sup.get("/api/cost?days=7").json()["total_usd"] == pytest.approx(0.03)
+
+
+def test_a_new_role_label_is_listed_after_the_known_roles(env):
+    put(env, row(voice=0.01, **{"coach.new": 0.5}), row(call=OTHER, **{"Bad Role!": 1.0}))
+    roles = [r["role"] for r in env.sup.get(f"/api/calls/{CALL}/cost").json()["roles"]]
+    assert roles == ["voice", "coach.new"]
+    assert env.sup.get(f"/api/calls/{OTHER}/cost").json()["roles"] == []

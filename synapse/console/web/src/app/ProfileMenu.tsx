@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { endpoints, request } from '@/api';
-import { useMe } from '@/auth';
+import { setLoginPrefill, useMe } from '@/auth';
 import { Avatar, Button, Popover } from '@/ui';
 import { messages } from './messages';
 import { clearSessionEnding, markSessionEnding, resetToSession } from './providers';
@@ -53,7 +53,7 @@ export function ProfileMenu({ prefs }: { readonly prefs?: ReactNode }) {
         )}
         {prefs !== undefined && <div className="row g2 profile-prefs">{prefs}</div>}
         <div className="row g2">
-          <Button size="sm" variant="quiet" onClick={() => { endSession(queryClient); }}>{messages.switchAccount}</Button>
+          <Button size="sm" variant="quiet" onClick={() => { setLoginPrefill(me.name); endSession(queryClient); }}>{messages.switchAccount}</Button>
           <Button size="sm" variant="quiet" onClick={() => { endSession(queryClient); }}>{messages.signOut}</Button>
         </div>
       </div>

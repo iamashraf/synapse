@@ -122,7 +122,7 @@ export function Connecting({ c }: { readonly c: Caller }) {
   );
 }
 
-function VerifyForm({ chat, who, onVerify, onIdentity }: { readonly chat: boolean; readonly who: string; readonly onVerify: Caller['verify']; readonly onIdentity: Caller['identity'] }) {
+function VerifyForm({ who, onVerify, onIdentity }: { readonly who: string; readonly onVerify: Caller['verify']; readonly onIdentity: Caller['identity'] }) {
   const m = messages.verify;
   // Uncontrolled: a controlled input mirrors its value into the DOM `value` attribute, which would put the PIN in the markup.
   const pinRef = useRef<HTMLInputElement>(null);
@@ -143,11 +143,11 @@ function VerifyForm({ chat, who, onVerify, onIdentity }: { readonly chat: boolea
     try { const r = await onVerify({ pin, card_last4: last4 }); setStatus(r === 'unavailable' ? 'unavailable' : r ? 'ok' : 'failed'); } catch { setStatus('failed'); }
   };
   return (
-    <details className="verify" open={chat} onToggle={(e) => { if (!e.currentTarget.open) clear(); }}>
+    <details className="verify" onToggle={(e) => { if (!e.currentTarget.open) clear(); }}>
       <summary><Icon name="shield-check" /> {m.summary}</summary>
       <form className="col g3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         {last4 !== undefined && <CallerCard name={last4 === null ? undefined : who} last4={last4 ?? undefined} />}
-        <p className="sm">{m.checkingAs(<UntrustedText text={who} />)} {chat ? m.chatWhere : m.callWhere}</p>
+        <p className="sm">{m.checkingAs(<UntrustedText text={who} />)} {m.callWhere}</p>
         <Field label={m.pin}>
           {(control) => <Input {...control} ref={pinRef} type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6} onInput={(e) => { e.currentTarget.value = digits(e.currentTarget.value, 6); }} />}
         </Field>
@@ -159,7 +159,7 @@ function VerifyForm({ chat, who, onVerify, onIdentity }: { readonly chat: boolea
           <Button type="submit" loading={status === 'busy'}>{m.submit}</Button>
           <span className="sm" role="status">{status === 'idle' ? m.notSent : status === 'busy' ? m.checking : status === 'ok' ? m.ok : status === 'unavailable' ? m.unavailable : m.failed}</span>
         </div>
-        <p className="sm">{chat ? m.neverShownChat : m.neverShown}</p>
+        <p className="sm">{m.neverShown}</p>
       </form>
     </details>
   );
@@ -198,6 +198,7 @@ function ChatVerifyForm({ who, onVerify }: { readonly who: string; readonly onVe
         )}
         <div className="row g3 wrap">
           <Button type="submit" loading={status === 'busy'}>{step === 'dob' ? m.sendCode : m.checkCode}</Button>
+          {step === 'code' && <Button onClick={() => { setStep('dob'); setStatus('idle'); }}>{m.resendCode}</Button>}
           <span className="sm" role="status">{status === 'idle' ? (step === 'dob' ? m.notSent : m.codeSent) : status === 'busy' ? m.checking : status === 'ok' ? m.ok : status === 'unavailable' ? m.unavailable : m.failed}</span>
         </div>
         <p className="sm">{m.neverShownChat}</p>
@@ -325,7 +326,7 @@ export function Live({ c }: { readonly c: Caller }) {
                     <div className="col"><Button variant="danger-solid" icon="phone-off" onClick={() => { void c.hangup(); }}>{m.hangUp}</Button><span className="sm">{c.switched ? m.hangUpKept : m.hangUpHint}</span></div>
                   </>
                 )}
-                {chat && !c.switched ? <ChatVerifyForm who={who} onVerify={c.verify} /> : <VerifyForm chat={false} who={who} onVerify={c.verify} onIdentity={c.identity} />}
+                {chat && !c.switched ? <ChatVerifyForm who={who} onVerify={c.verify} /> : <VerifyForm who={who} onVerify={c.verify} onIdentity={c.identity} />}
                 <WallLink>{chat ? ch.watch : m.watch}</WallLink>
               </div>
             </Panel>

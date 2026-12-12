@@ -19,11 +19,18 @@ export const lenientSeq: Parser<number | undefined> = (value, path = '$') => {
 
 export const ROLES = ['agent', 'supervisor', 'flow_designer', 'admin', 'superuser'] as const;
 
+/** A path inside this console: one leading slash, never `//` or `/\`, which a browser reads as another site. */
+const navPath: Parser<string> = (value, path = '$') => {
+  const text = str(value, path);
+  if (!text.startsWith('/') || text[1] === '/' || text[1] === '\\') throw new ShapeError(path, 'a path inside the console');
+  return text;
+};
+
 export const parseNavEntry = object({
   id: str,
   label: str,
   group: str,
-  path: str,
+  path: navPath,
   /** An icon name. The shell falls back to a default for an unknown one. */
   icon: str,
 });

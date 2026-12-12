@@ -105,7 +105,7 @@ def max_passages(guard: GuardrailDef | None) -> int | None:
 
 def build(name: str, rec: dict) -> Pinned:
     """The verified agent for one pinned record; Refused with the first failing check."""
-    if (rec.get("model_eval") == "not_passed" and os.environ.get(REQUIRE_EVAL_ENV) == "1"
+    if (rec.get("model_eval") != "passed" and os.environ.get(REQUIRE_EVAL_ENV) == "1"  # fail closed: a missing or odd value is a refusal
             and name not in ungated_agents(os.environ)):
         raise Refused("ungated")
     if (rec.get("catalogue_sha256"), rec.get("floor_sha256"), rec.get("packs_sha256")) != (CATALOGUE_SHA, FLOOR_SHA256, PACKS_SHA256):

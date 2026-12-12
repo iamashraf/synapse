@@ -167,6 +167,10 @@ def test_the_worker_refuses_a_definition_whose_model_eval_has_not_passed(studio,
     monkeypatch.setenv("SYNAPSE_UNGATED_AGENTS", "lost_card")
     assert pinned.build("lost_card", rec)
     assert agent_eval.pin_record("lost_card", got.activeset)["model_eval"] == "passed"  # the eval itself is never refused
+    monkeypatch.delenv("SYNAPSE_UNGATED_AGENTS")
+    for odd in ({k: v for k, v in rec.items() if k != "model_eval"}, {**rec, "model_eval": "unknown"}):
+        with pytest.raises(pinned.Refused, match="ungated"):  # a missing or odd value is refused too
+            pinned.build("lost_card", odd)
 
 
 def test_a_seed_with_the_switch_on_runs_the_eval_and_records_it(studio):

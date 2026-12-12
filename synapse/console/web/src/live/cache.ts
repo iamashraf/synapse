@@ -43,7 +43,7 @@ const MAX_SEEN_IDS = 5000;
 function seenBefore(seenIds: Set<string>, id: string): boolean {
   if (seenIds.has(id)) return true;
   seenIds.add(id);
-  if (seenIds.size > MAX_SEEN_IDS) seenIds.delete(seenIds.values().next().value as string);
+  if (seenIds.size > MAX_SEEN_IDS) for (const oldest of seenIds) { seenIds.delete(oldest); break; }
   return false;
 }
 /** Per client: SSE ids already applied, the turn objects a live event put in the cache (the rest came from a fetch), and per call the cuts (speaker and seq) whose line has not arrived yet (capped). */

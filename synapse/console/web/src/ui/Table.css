@@ -1,5 +1,6 @@
 .tblwrap { position: relative; overflow: auto; max-height: 100%; } /* contains the absolutely placed .sr spans in cells, so they cannot widen the page */
 .tblwrap.stale { opacity: .6; }
+.tbl-stale { caption-side: top; text-align: start; padding: .25rem .5rem; font-size: var(--fs-sm); color: var(--text-2); }
 .tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
 .tbl th {
   position: sticky;

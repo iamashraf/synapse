@@ -7,8 +7,17 @@ interface Options {
 type When = Date | string | number;
 
 const toDate = (when: When): Date => new Date(when);
-const make = (options: Intl.DateTimeFormatOptions, timeZone?: string) =>
-  new Intl.DateTimeFormat('en-GB', { ...options, ...(timeZone === undefined ? {} : { timeZone }) });
+// Building a formatter is slow and tables format every row: one per options and time zone.
+const formatters = new Map<string, Intl.DateTimeFormat>();
+const make = (options: Intl.DateTimeFormatOptions, timeZone?: string) => {
+  const key = JSON.stringify([options, timeZone]);
+  let format = formatters.get(key);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat('en-GB', { ...options, ...(timeZone === undefined ? {} : { timeZone }) });
+    formatters.set(key, format);
+  }
+  return format;
+};
 
 /** hh:mm:ss, 24 hour. */
 export const formatClock = (when: When, { timeZone }: Options = {}): string =>

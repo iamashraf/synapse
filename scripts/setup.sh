@@ -26,6 +26,15 @@ echo "== model files"
 "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved
 "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" files --strict
 
+# STACK_TTS_MLX=1 only: the spaCy model misaki loads (it would download it on first use, which fails offline). The wheel is an optional
+# manifest entry, hash-checked by the line above whenever the file is present; nothing is installed without it. `uv sync` above removes
+# it again, so this step stays after the sync.
+wheel="$ROOT/models/en_core_web_sm-3.8.0-py3-none-any.whl"
+if [ -f "$wheel" ]; then
+  echo "== en_core_web_sm into .venv-stt (hash verified above)"
+  uv pip install --python "$ROOT/.venv-stt/bin/python" --no-deps --offline "$wheel"
+fi
+
 echo "== e2e (npm, from e2e/package-lock.json, no install scripts)"
 (cd "$ROOT/e2e" && npm ci --ignore-scripts)
 

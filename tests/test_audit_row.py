@@ -241,7 +241,7 @@ def test_a_registered_long_name_passes_the_scan_only_when_the_caller_lists_it():
     with pytest.raises(AuditRefused):
         scan(ev)
     scan(ev, frozenset({name}))
-    scan(AuditEvent(**{**GOOD, "resource": f"agent:{name}"}), frozenset({name}))
+    scan(AuditEvent(**{**GOOD, "resource": f"agent:{name}"}), frozenset({f"agent:{name}"}))  # an agent is listed by its full ref
 
 
 def test_an_unregistered_long_lowercase_string_is_refused_even_when_other_ids_are_listed():
@@ -250,3 +250,17 @@ def test_an_unregistered_long_lowercase_string_is_refused_even_when_other_ids_ar
         scan(AuditEvent.model_construct(**{**GOOD, "resource": secret}), frozenset({"a_long_runtime_built_tool_name"}))
     with pytest.raises(AuditRefused):
         scan(AuditEvent.model_construct(**{**GOOD, "resource": "qzxwvutsrponmlkjihgfedcbazxy"}), frozenset({"x"}))
+
+
+@pytest.mark.parametrize("resource,known", [
+    ("tool:" + "a1" * 14, {"tool:" + "a1" * 14}), ("tool:" + "a1" * 14, {"a1" * 14}), ("agent:" + "a" * 20, {"agent:" + "a" * 20})])
+def test_a_registered_ref_is_exempt_from_the_token_scan(resource, known):
+    scan(AuditEvent.model_construct(**{**GOOD, "resource": resource}), frozenset(known))
+
+
+@pytest.mark.parametrize("resource,known", [
+    ("evil:" + "a1" * 14, {"a1" * 14}), ("evil:" + "a1" * 14, {"tool:" + "a1" * 14}),
+    ("agent:" + "a1" * 14, {"a1" * 14}), ("tool:" + "a1" * 14, {"agent:" + "a1" * 14})])
+def test_a_wrong_prefix_with_a_known_tail_is_still_scanned(resource, known):
+    with pytest.raises(AuditRefused):
+        scan(AuditEvent.model_construct(**{**GOOD, "resource": resource}), frozenset(known))

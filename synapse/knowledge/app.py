@@ -449,7 +449,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         if not shown <= public.keys() or not storable(body.question, body.spoken, [public[i] for i in body.cited]):
             return
         cache.put(cache_key(body.agent, body.cache_key, body.searched_tags, live.version), live.embed_query(body.question),
-                  body.spoken, body.cited, body.answer_id)
+                  body.spoken, body.cited, body.answer_id, body.question)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(RouteBodyLimit)
@@ -511,7 +511,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         out = response_body(result, body.query, count_tokens, settings=cfg)
         if body.cache_key and cache_on(cfg) and state.get("state") == "unverified" and result.status == "ok" and not out["low_confidence"] and not body.tag:
             try:
-                hit = cache.get(cache_key(scope, body.cache_key, body.tags, live.version), live.embed_query(body.query), cfg.cache_similarity)
+                hit = cache.get(cache_key(scope, body.cache_key, body.tags, live.version), live.embed_query(body.query), cfg.cache_similarity, body.query)
             except Exception as e:   # the cache never fails a search
                 log.warning("call_id=%s answer cache failed: %s", body.call_id, type(e).__name__)
                 hit = None

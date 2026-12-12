@@ -8,6 +8,8 @@ released answers is ungraded too), 3 the script crashed (not a verdict on the an
 
   --set tune      the tuning questions (default); --sample N takes the first N in id order
   --set heldout   the held-out questions, once, from a clean commit; --no-judge, --sample, --cap and --json are refused
+  --cache         no Claude: the semantic answer cache's wrong-hit rate on this set's hard negatives; exit 1 when its 95% upper bound
+                  at the default similarity passes 1%. The held-out read is one-shot like the answers gate (--no-judge etc. refused)
   --estimate      print the request and token estimate for the full tuning run and stop (reads the tuning file only)
   --client fake   tests only: the caller injects the SDK; a real client is built only without this flag
   --channel voice a closable voice call: below the floor the model sees a "no passages" note (it may end_call) instead of
@@ -27,9 +29,11 @@ from scripts.eval_retrieval import FLOORS, THRESHOLDS as RETRIEVAL_FLOORS, _buil
 from synapse.evals.answer_set import EVAL_DIR, TUNE, UNANSWERABLE, load_set  # noqa: E402
 from synapse.evals.answers import (THRESHOLDS, answer_metrics, answer_question, below_floor_report, case_record, gate_exit,  # noqa: E402
                                    goodbye_questions, in_process_search, judge_answer, retrieval_metric)
+from synapse.evals.cache_pairs import measure  # noqa: E402
 from synapse.evals.client import ClaudeClient  # noqa: E402
 from synapse.evals.harness import Outcome  # noqa: E402
 from synapse.knowledge import search  # noqa: E402
+from synapse.knowledge.settings import RetrievalSettings  # noqa: E402
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP  # noqa: E402
 
 HELDOUT = EVAL_DIR / "answers_heldout.jsonl"
@@ -38,6 +42,7 @@ PASS_THROUGH = ("false_answer_out_of_scope", "false_answer_near_miss")   # print
 # requests and tokens per question:
 # prompt development 750 requests and 1.6M tokens over 3 runs of about 210; the judged runs 1,000 requests and 1.6M over 200
 PER_QUESTION = {"answers only": (1.2, 2_540), "answers and judge": (5.0, 8_000)}
+CACHE_WRONG_HIT_MAX = 0.01
 BAR = {True: "<=", False: ">="}
 
 
@@ -56,6 +61,24 @@ def estimate() -> int:
     print("From the plan's run table, not a measurement. An upper bound: a question the search refuses makes no request. "
           "Stage 1 makes none.")
     return 0
+
+
+def _embedder():
+    from synapse.knowledge.embed import BgeEmbedder, model_dir
+    return BgeEmbedder(model_dir())
+
+
+def cache_stage(qs, out: dict) -> int:
+    """The default similarity is gated; the sweep shows where the tuning set would put it."""
+    embedder, default = _embedder(), RetrievalSettings().cache_similarity
+    got = measure(qs, lambda texts: embedder.embed(texts, query=True), sorted({0.9, 0.92, 0.94, 0.96, 0.98, default}))
+    print(f"cache: {got['stored']} stored questions, {got['negatives']} hard negatives, {got['paraphrases']} paraphrase pairs")
+    for sim, r in got["by_similarity"].items():
+        print(f"  similarity {sim:.2f}: wrong hits {r['wrong_hits']} rate {r['wrong_hit_rate']:.4f} upper {r['upper_95']:.4f}, paraphrase hits {r['paraphrase_hits']}")
+    gated = got["by_similarity"][default]
+    out["cache"] = {"default": default, **got}
+    print(f"cache gate at {default}: upper bound {gated['upper_95']:.4f} vs {CACHE_WRONG_HIT_MAX}")
+    return 0 if gated["upper_95"] <= CACHE_WRONG_HIT_MAX else 1
 
 
 def stage1(index, qs, out: dict) -> list[str]:
@@ -95,6 +118,7 @@ def main(argv: list[str], sdk=None) -> int:
     parser.add_argument("--json", type=Path)
     parser.add_argument("--client", choices=("real", "fake"), default="real")
     parser.add_argument("--estimate", action="store_true")
+    parser.add_argument("--cache", action="store_true")
     parser.add_argument("--channel", choices=("chat", "voice"), default="chat")   # voice: a closable call (answers.answer_question)
     args = parser.parse_args(argv)
     if args.estimate:
@@ -128,6 +152,8 @@ def main(argv: list[str], sdk=None) -> int:
             args.json.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
         return code
 
+    if args.cache:
+        return finish(cache_stage(qs, out))
     index, _ = _build()
     if missed := stage1(index, qs, out):
         print(f"gate: stage 1 missed {missed}; no model was called")

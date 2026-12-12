@@ -72,7 +72,7 @@ describe('explain panel', () => {
   it('keeps every turn and the review when a newer server sends a new outcome, verdict, review status or staff reason', async () => {
     const b = body({ review: { status: 'deferred' }, reviews: [{ at: null, tool: 'card_status', outcome: 'escalated', reason: 'needs_call', note: null }] });
     const t = b.turns[1] as { worker: { outcome: string }[]; grounding: { checks: { citation: string } } };
-    t.worker[0]!.outcome = 'deferred';
+    t.worker.forEach((w) => { w.outcome = 'deferred'; });
     t.grounding.checks.citation = 'skipped';
     answer(b);
     renderWithProviders(<ExplainPanel callId={ID} />);

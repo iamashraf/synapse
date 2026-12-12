@@ -11,6 +11,8 @@ export const retryUnlessClient = (count: number, error: unknown) => count < 2 &&
 
 export const useStartChat = () => useMutation({ mutationFn: () => request(endpoints.assistantSessionCreate) });
 
+/** Best effort: a failed end still leaves, as the studio expires an idle chat after 8 hours. */
+export const endChatQuietly = (id: string, keepalive = false) => { void request(endpoints.assistantSessionEnd, { params: { s: id }, keepalive }).catch(() => undefined); };
 export const useEndChat = (sid: string) => useMutation({ mutationFn: () => request(endpoints.assistantSessionEnd, { params: { s: sid } }) });
 
 export const useMessages = (sid: string) =>

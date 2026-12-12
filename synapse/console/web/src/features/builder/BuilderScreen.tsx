@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isApiError } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
 import { Banner, Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, SkeletonRows } from '@/ui';
 import { ChatPanel, jobOf } from './components/ChatPanel';
 import { ProposalCard } from './components/ProposalCard';
 import { messages as m } from './messages';
-import { isDown, isUnconfigured, useEndChat, useMessages, useProposals, useSend, useStartChat } from './queries';
+import { endChatQuietly, isDown, isUnconfigured, useEndChat, useMessages, useProposals, useSend, useStartChat } from './queries';
 import { useVoiceAutoSave } from './useVoiceAutoSave';
 import './builder.css';
 
@@ -15,6 +15,14 @@ export default function BuilderScreen() {
   const start = useStartChat();
   const [sid, setSid] = useState<string | null>(null);
   const [down, setDown] = useState<'down' | 'unconfigured' | null>(null);
+  // Leaving the page or hiding it ends the open chat, so sessions do not pile up toward the start cap.
+  const live = useRef<string | null>(null);
+  useEffect(() => { live.current = sid; }, [sid]);
+  useEffect(() => {
+    const hide = () => { if (live.current !== null) endChatQuietly(live.current, true); };
+    window.addEventListener('pagehide', hide);
+    return () => { window.removeEventListener('pagehide', hide); if (live.current !== null) endChatQuietly(live.current); };
+  }, []);
   const open = () => { setDown(null); start.mutate(undefined, { onSuccess: (s) => { setSid(s.id); }, onError: (e) => { if (isDown(e)) setDown(isUnconfigured(e) ? 'unconfigured' : 'down'); } }); };
 
   let body;

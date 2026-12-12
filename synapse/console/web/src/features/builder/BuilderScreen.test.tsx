@@ -28,6 +28,16 @@ const say = async (text: string) => {
 };
 
 describe('builder chat', () => {
+  it('ends the open chat when the screen is left', async () => {
+    const spy = vi.fn(fixtureTransport);
+    setTransport(spy);
+    const view = renderApp('/builder');
+    await userEvent.click(await screen.findByRole('button', { name: 'Start chat' }));
+    await screen.findByText('No messages yet');
+    view.unmount();
+    await waitFor(() => { expect(spy.mock.calls.some(([r]) => r.method === 'DELETE' && r.url.startsWith('/api/studio/chat/sessions/'))).toBe(true); });
+  });
+
   it('shows the empty state, then starts a chat with an empty thread', async () => {
     renderApp('/builder');
     expect(await screen.findByText('No chat open')).toBeTruthy();

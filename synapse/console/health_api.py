@@ -124,7 +124,10 @@ def build_report(items: list[dict], costs: dict[str, float | None], deadlines: s
     for (day, agent, version), cs in buckets.items():
         gaps = [t["first_audio_s"] for c in cs for t in c["turns"] if t["first_audio_s"] is not None]
         priced = [costs[c["call_id"]] for c in cs if c["call_id"] in costs]
-        n, share = len(cs), lambda hit: round(sum(map(bool, hit)) / n, 4)  # noqa: E731
+        n = len(cs)
+
+        def share(hit):
+            return round(sum(map(bool, hit)) / n, 4)
         rows.append({"day": day, "agent": agent, "version": version, "calls": n, "turns": sum(len(c["turns"]) for c in cs),
                      "cost_usd": sum(priced) if priced and None not in priced else None, "cost_calls": len(priced),
                      "budget_breaches": sum(x is not None and x > CALL_COST_BUDGET_USD for x in priced),

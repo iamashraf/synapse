@@ -5,7 +5,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from synapse.callstate.app import DEMO_CALLERS, SEED_CARDS
+from synapse.callstate.app import DEMO_CALLERS, SEED_CARD_PLAN
 from synapse.callstate.demo_seed import _PLAN
 from synapse.crm.app import create_app as crm_app
 from synapse.delivery.app import create_app as delivery_app
@@ -13,7 +13,7 @@ from synapse.delivery.app import create_app as delivery_app
 ROOT = Path(__file__).resolve().parent.parent
 NAMES = {**DEMO_CALLERS, **{cid: name for cid, name, _ in _PLAN}}
 CRM_NAMES = {**NAMES, "C2002": "Bo Demo"}  # the CRM names Bo without the bank's test label
-CARDS = {(c[1], c[0]) for c in SEED_CARDS} | {(cid, card) for cid, _, cards in _PLAN for card, _ in cards}
+CARDS = {(c[1], c[0]) for c in SEED_CARD_PLAN} | {(cid, card) for cid, _, cards in _PLAN for card, _ in cards}
 
 
 @pytest.fixture
@@ -130,3 +130,13 @@ def test_a_restart_applies_seed_edits_and_new_seed_rows_to_an_existing_volume(tm
     assert crm.get("/customers/C2006/profile").status_code == 200
     assert dl.get("/customers/C2003/delivery").status_code == 200
     assert sqlite3.connect(dl_db).execute("SELECT address FROM orders WHERE customer_id='C1001'").fetchone()[0] == "Changed Road, Leeds"
+
+
+def test_an_address_change_is_recorded_with_the_old_address(tmp_path):
+    import sqlite3
+    path = tmp_path / "d.db"
+    c = TestClient(delivery_app(path))
+    assert c.put("/customers/C1001/delivery/address", json={"address": "9 New Road, Bath"}).status_code == 200
+    assert c.put("/customers/C1002/delivery/address", json={"address": "9 New Road, Bath"}).status_code == 409
+    rows = sqlite3.connect(path).execute("SELECT customer_id, old, new FROM address_changes").fetchall()
+    assert rows == [("C1001", "14 Harbour Road, Bristol", "9 New Road, Bath")]

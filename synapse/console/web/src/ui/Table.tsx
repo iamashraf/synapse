@@ -1,6 +1,7 @@
 import { Fragment, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { messages } from './messages';
 import './Table.css';
 
 export interface Column<Row> {
@@ -125,6 +126,7 @@ export function Table<Row>({
     // Scroll wrapper: focusable so keyboard users can scroll it. The table carries the name.
     <div className={cx('tblwrap', stale && 'stale', stickyFirstColumn && 'sticky-first')} tabIndex={0}>
       <table className="tbl" aria-label={label}>
+        {stale && <caption className="tbl-stale">{messages.stale}</caption>}
         <thead>
           <tr>
             {columns.map((column) => {
@@ -145,7 +147,7 @@ export function Table<Row>({
                       }}
                     >
                       {column.header}
-                      {active && <Icon name={active.direction === 'asc' ? 'chevron-down' : 'chevron-right'} size="sm" />}
+                      {active && <Icon name={active.direction === 'asc' ? 'chevron-up' : 'chevron-down'} size="sm" />}
                     </button>
                   ) : (
                     column.header

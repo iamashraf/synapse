@@ -1,6 +1,7 @@
 """Call-state pins a flow to each call from a verified in-memory copy of flows/ (Task 7a)."""
 import json
 import sys
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -141,6 +142,13 @@ def test_refused_call_dispatches_no_worker_and_releases_the_slot(fl):
     assert c.post("/calls").status_code == 200  # the one line was not left held by the refusal
 
 
+def settle(app):
+    """A call kicks a changed flow set's reload on a thread: wait for it before reading what the call-state adopted."""
+    deadline = time.monotonic() + 10
+    while app.state.flows._kick.locked() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
 def test_pinned_flow_survives_publish_rebind_and_rollback(fl):
     root, prompts, _ = fl
     app, c, _ = make(fl)
@@ -168,6 +176,7 @@ def test_edited_flow_file_keeps_verified_snapshot_and_audits(fl):
     path = root / "lost_card_line" / "v001.yaml"
     path.write_text(path.read_text().replace("max_turns: 200", "max_turns: 201"))  # edited after publish
     second = pinned(app, c.post("/calls").json())
+    settle(app)
     assert (second["version"], second["sha256"]) == (first["version"], first["sha256"])  # the last verified copy of v001
     assert ("flow_store", "refused", "integrity") in [(a["action"], a["outcome"], a["reason"]) for a in audit_rows(fl)]
 
@@ -190,9 +199,13 @@ def test_snapshot_reload_swaps_only_when_whole_set_verifies(fl):
     add(root, prompts, EXAMPLE.replace("Front door, then the lost-card team.", "Front door (v2)."))
     publish(root, prompts, "v002")
     lines.rebind("lost_card_line", "v001", "v002", actor=ACTOR, channel=CHANNEL, reason="go", now=clock, root=root)
+    c.post("/calls")  # a changed set is adopted on a thread: this call serves v001
+    settle(app)
     assert pinned(app, c.post("/calls").json())["version"] == "v002"  # a verified change is taken
     path = root / "lost_card_line" / "v002.yaml"
     path.write_text(path.read_text().replace("max_turns: 200", "max_turns: 7"))
+    c.post("/calls")
+    settle(app)
     assert pinned(app, c.post("/calls").json())["version"] == "v002"  # a bad one is not
     assert pinned(app, c.post("/calls").json())["sha256"] == app.state.flows.snapshot.lines["main"][1].sha256
 
@@ -203,7 +216,10 @@ def test_cold_start_with_bad_flow_gives_503(fl):
     path.write_text(path.read_text().replace("max_turns: 200", "max_turns: 7"))
     app, c, disp = make(fl)
     assert c.post("/calls").status_code == 503 and disp.calls == []
+    settle(app)
     path.write_text(path.read_text().replace("max_turns: 7", "max_turns: 200"))  # fixed on disk: the next call recovers
+    c.post("/calls")
+    settle(app)
     assert c.post("/calls").status_code == 200
 
 

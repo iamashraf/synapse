@@ -300,7 +300,7 @@ def test_an_open_breaker_is_tool_breaker_open_and_tool_unavailable_with_no_fetch
     b.record("connector:crm", "other", False)
     for i in range(4):
         h.run(f"who{i}")
-        h.runner.run(asyncio.sleep(0.2))
+        h.settle()
     assert len(w.hits) == 8 and b.state("connector:crm") == "open"
     h.run("who4")
     assert len(w.hits) == 8 and [s.text for s in h.says][-1].startswith(lines.TOOL_UNAVAILABLE)

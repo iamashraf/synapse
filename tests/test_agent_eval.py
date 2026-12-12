@@ -167,6 +167,10 @@ def test_the_worker_refuses_a_definition_whose_model_eval_has_not_passed(studio,
     monkeypatch.setenv("SYNAPSE_UNGATED_AGENTS", "lost_card")
     assert pinned.build("lost_card", rec)
     assert agent_eval.pin_record("lost_card", got.activeset)["model_eval"] == "passed"  # the eval itself is never refused
+    monkeypatch.delenv("SYNAPSE_UNGATED_AGENTS")
+    for odd in ({k: v for k, v in rec.items() if k != "model_eval"}, {**rec, "model_eval": "unknown"}):
+        with pytest.raises(pinned.Refused, match="ungated"):  # a missing or odd value is refused too
+            pinned.build("lost_card", odd)
 
 
 def test_a_seed_with_the_switch_on_runs_the_eval_and_records_it(studio):
@@ -386,3 +390,8 @@ def test_a_guardrail_max_passages_caps_the_passages_a_scenario_gives_the_agent()
     assert "[2] p2" in case.system_extra and "p3" not in case.system_extra and "p3" not in case.tool_results["search_knowledge"]
     assert agent_eval.passage_cap({"guardrail": {"knowledge": {"max_passages": 2}}}) == 2
     assert agent_eval.passage_cap({"guardrail": None}) == 6
+
+
+def test_main_without_an_agent_name_prints_usage_and_exits_2(capsys):
+    assert agent_eval.main([]) == 2
+    assert "usage" in capsys.readouterr().err

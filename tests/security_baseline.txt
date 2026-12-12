@@ -5,6 +5,7 @@ synapse/callstate/store.py :: sql :: f'SELECT {COLUMNS} FROM calls {tail}' :: ta
 synapse/console/store.py :: sql :: f'INSERT INTO users({cols}) SELECT {cols} FROM users_old' :: cols are the users table's own column names from PRAGMA table_info, in a one-off migration
 synapse/studio/assistant/staging.py :: sql :: f'SELECT {cols}, s.user FROM {table} t JOIN assistant_sessions s ON s.id=t.session WHERE t.id=?' :: table and cols are literals at every _row and in_session caller (this file and studio/api/assistant.py)
 synapse/studio/store.py :: sql :: f'{sql}{cond} ORDER BY {key_col} LIMIT ?' :: _page gets sql and key_col as literals from its two callers in this file; the cursor value is bound
+synapse/studio/store.py :: sql :: Path(__file__).with_name(name).read_text() :: name is one of the repo's own schema*.sql files, named by the literal MIGRATIONS list in this file
 synapse/callstate/app.py :: sql :: 'SELECT salt,pin_hash,failures,pin_failure_at FROM customers WHERE id=?' + for_update :: for_update is the literal " FOR UPDATE" or "" by store backend; the id is bound
 synapse/callstate/app.py :: sql :: f'SELECT {k}_failures,{k}_failure_at FROM customers WHERE id=?' + for_update :: k is sqlsafe.ident(kind, FAILURE_KINDS) and for_update a backend literal; the id is bound
 synapse/callstate/hitl.py :: sql :: f"SELECT id, args FROM hitl_reviews WHERE kind='action' AND {where}" :: drop_payloads gets where as a literal from both callers (store.py retention, app.py forget); values are bound

@@ -356,3 +356,16 @@ def test_an_ended_call_stops_the_reader_and_calls_on_ended_once(code):
         await asyncio.wait_for(ChatReader(Src(), None, lambda w, t: True, on_ended=on_ended).run(), 5)
     asyncio.run(go())
     assert ended == [True] and len(polls) == 2
+
+
+def test_a_turn_that_is_not_recorded_is_dropped_audited_and_the_caller_asked_to_resend(tmp_path, monkeypatch):
+    h, r, posted = mk(tmp_path)
+    r._item_wait = 0.05
+    rows = []
+    monkeypatch.setattr("synapse.workers.chat_inbound.audit_rows", lambda *a, **k: rows.append(a))
+    monkeypatch.setattr(h.session, "generate_reply", lambda **kw: None)
+    feed(h, r, ev(1, "SECRET what is my balance"))
+    assert r.cursor == 1 and r._source.acks == [1]
+    assert lines.CHAT.RESEND in posted
+    assert [a[2] for a in rows] == [[("turn.chat", "error", "turn_not_recorded")]]
+    assert "SECRET" not in repr(rows)

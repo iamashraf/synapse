@@ -5,7 +5,7 @@ import { Banner, Button, DroppedNote, EmptyState, ForbiddenNotice, Icon } from '
 import { ChatPanel, jobOf } from '../components/ChatPanel';
 import { ProposalCard } from '../components/ProposalCard';
 import { messages as chat } from '../messages';
-import { endChatQuietly as end, isDown, isUnconfigured, useMessages, useProposals, useSend, useStartChat } from '../queries';
+import { endChatQuietly as end, isDown, isUnconfigured, useChat, useSend, useStartChat } from '../queries';
 import { useVoiceAutoSave } from '../useVoiceAutoSave';
 import { messages as m } from './messages';
 
@@ -71,8 +71,7 @@ export function WorkspaceChat(props: Props) {
 }
 
 function Chat({ sid, name, dirty, onVoice, onPending, onDown, escapeScope }: Props & { readonly sid: string; readonly onDown: (kind: 'down' | 'unconfigured') => void }) {
-  const thread = useMessages(sid);
-  const proposals = useProposals(sid);
+  const { thread, proposals } = useChat(sid);
   const mine = (p: Proposal) => p.kind === 'flow' && p.name === name;
   const { voice, onVoice: voiceChanged, hold, setWaiting, saveFailed, held, down } = useVoiceAutoSave(sid, proposals, mine, thread, onDown);
   const undo = useSend(sid);

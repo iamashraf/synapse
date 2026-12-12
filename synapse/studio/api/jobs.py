@@ -12,7 +12,7 @@ from synapse.studio.api.errors import ApiError
 from synapse.studio.api.lifecycle import _actor as _staff_actor, _studio
 from synapse.studio.assistant.store import ok_spend
 from synapse.studio.blocks.common import NAME, Strict
-from synapse.studio.jobs import KIND
+from synapse.studio.jobs import EVAL_KIND, KIND
 from synapse.studio.ops import PROPOSER, Actor
 from synapse.studio.store import StoreError
 
@@ -48,7 +48,6 @@ class ProposalBody(Strict):
     reason: str = Field(max_length=400)
 
 
-EVAL_KIND = "agent_eval"  # its queue is the gate table: a queued gate is a waiting job
 PROPOSAL_KIND = "agent_proposal"  # its queue is proposal_requests: one row per agent
 
 
@@ -174,7 +173,8 @@ def proposal(call):
     name, b = _agent(call), call.body
     actor = Actor(PROPOSER, "assistant", "browser", None)
     v = _studio(lambda: call.studio.propose(name, base_sha=b.base_sha, prompt=b.prompt, reason=b.reason, subject=actor))
-    return Reply({"version": v.version, "state": v.state, "gate": call.studio.store.get_gate("agent", name, v.version).status}, 201)
+    g = call.studio.store.get_gate("agent", name, v.version)
+    return Reply({"version": v.version, "state": v.state, "gate": g.status if g else None}, 201)
 
 
 # op -> (positional parameter names). Session ops carry the session id first and need a running job for it.

@@ -137,6 +137,15 @@ describe('alerts screen', () => {
     expect(within(at(rows(), 0)).getByRole('button', { name: /Open call/ })).toBeTruthy();
   });
 
+  it('does not mark a missing alert Resolved while the list is truncated', async () => {
+    await open();
+    setFixtureAlerts([guardLock], true);
+    await poll();
+    await waitFor(() => { expect(screen.getByText(messages.truncated)).toBeTruthy(); });
+    expect(rows()).toHaveLength(2);
+    expect(within(at(rows(), 0)).queryByText('Resolved')).toBeNull();
+  });
+
   it('opens the call at /wall/:cid with a per-row label, and has no primary button', async () => {
     await open();
     expect(document.querySelectorAll('.btn.primary')).toHaveLength(0);

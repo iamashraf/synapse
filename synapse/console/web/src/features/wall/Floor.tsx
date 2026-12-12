@@ -63,7 +63,7 @@ function Attention({ team }: { readonly team: FloorTeam | undefined }) {
       id: `alert-${a.id}`, rank: -1, tone: 'danger', kind: f.attention.kinds[a.kind] ?? f.attention.unknownKind, who: a.agent === undefined ? null : f.attention.target(a.agent, a.version ?? '', a.measure ?? ''), line: null,
       action: f.attention.openAlerts, to: href('/alerts', {}),
     } : {
-      id: `alert-${a.id}`, rank: a.kind === 'guard_lock' ? 0 : 2, tone: a.kind === 'guard_lock' ? 'danger' : 'warning',
+      id: `alert-${a.id}`, rank: a.kind === 'guard_lock' ? -2 : 2, tone: a.kind === 'guard_lock' ? 'danger' : 'warning',
       kind: f.attention.kinds[a.kind] ?? f.attention.unknownKind, who: a.caller_label, line: a.line, action: f.attention.openCall, to: href('/wall/:cid', { cid: a.call_id }),
     })),
     ...(approvals.data?.approvals ?? []).map((a): Attention => ({

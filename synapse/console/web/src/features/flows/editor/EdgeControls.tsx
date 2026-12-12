@@ -116,7 +116,7 @@ export function EdgeControls({ edge, events, taken, catalogue, steps, reason, is
       {extra}
       {issues && issues.length > 0 && (
         <ul className="flows-conn-issues">
-          {issues.map((i) => <li key={i.message}><Pill tone={i.severity === 'error' ? 'danger' : 'warning'}>{messages.editor.problems.severity[i.severity]}</Pill> <UntrustedText text={i.message} /></li>)}
+          {issues.map((i, n) => <li key={`${String(n)}:${i.message}`}><Pill tone={i.severity === 'error' ? 'danger' : 'warning'}>{messages.editor.problems.severity[i.severity]}</Pill> <UntrustedText text={i.message} /></li>)}
         </ul>
       )}
     </div>

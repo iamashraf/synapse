@@ -18,6 +18,7 @@ from synapse.workers.base import INSTRUCTIONS_ID, RECORD_WAIT, SynapseAgent
 from synapse.workers.common import WITHHELD, audit_rows, safe_tool_result, scrub_ctx
 from synapse.workers.handoff import RollingSummary, handoff_note
 from synapse.workers.human import hand_to_person
+from synapse.workers.knowledge import BLOCK_ID
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +29,6 @@ FAILED_STOP = 2
 TAIL_TURNS = 4
 REASON = "earlier turns summarised"
 PROMPT_ROOM = 4000
-BLOCK_ID = "knowledge-block:"  # knowledge.BLOCK_ID: a passage message is not a caller turn
 
 
 def fits(window: int | None, budget: int | None = None) -> bool:
@@ -154,7 +154,8 @@ class Compactor:
         await agent.update_chat_ctx(ctx)
         self._seen, self._check = _requests(self._ledger), True
         if not fresh:
-            self._failed += not deps.forgotten
+            if not deps.forgotten:
+                self._failed += 1
             reason = "summary_failed"
         else:
             self._failed = 0
@@ -168,7 +169,7 @@ class Compactor:
     def _event(self, outcome: str, reason: str, before: int, dropped: int = 0) -> None:
         """Counts and a closed reason only, never text: one audit row and one span."""
         deps = self._session.userdata
-        label = getattr(self._agent, "label", "")
+        label = getattr(self._agent or self._session.current_agent, "label", "")  # rescue() may run before idle() has set the agent
         audit_rows(deps.call_id, label, [("turn.context", outcome, reason)])
         emit_span("context.compact", {"synapse.context.reason": reason, "synapse.context.before_tokens": before,
                                       "synapse.context.dropped_lines": dropped}, deps.call_id)
@@ -198,7 +199,7 @@ class Compactor:
         self._handed = True
         deps = self._session.userdata
         audit_rows(deps.call_id, agent.label, [("turn.cost", "error", "cost_limit")])
-        return await hand_to_person(deps, self._session, "cannot_help", trigger="ai_flag")
+        return await hand_to_person(deps, self._session, "cost_limit", trigger="ai_flag")
 
     async def give_up(self) -> bool:
         """A compacted request overflowed again: a person, or False (the caller hears the closing line)."""

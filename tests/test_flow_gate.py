@@ -90,3 +90,20 @@ def test_gate_has_no_path_cap(tmp_path, monkeypatch):
     monkeypatch.setattr(simulate, "all_paths", lambda *a, **k: pytest.fail("the gate must not enumerate paths"))
     result = gate.run("lost_card_line", "v001", CATALOGUE, root=root)
     assert result.ok and result.walk.edges == 2 * n
+
+
+def test_gate_does_not_walk_a_flow_whose_structure_failed(rp, monkeypatch):
+    from synapse.studio import catalogue
+    root, prompts = rp
+    monkeypatch.setattr(catalogue, "READ_ONLY", catalogue.READ_ONLY | {"request_freeze", "confirm_freeze", "freeze_card"})
+    monkeypatch.setattr(simulate, "walk", lambda d, c: pytest.fail("walked an unsound flow"))
+    assert "confirm_target_wrong" in codes(gate.run("lost_card_line", "v001", CATALOGUE, root=root))
+
+
+@pytest.mark.parametrize("seen, shown", [("machine", "machine"), (None, "unset")])
+def test_graph_engine_off_refusal_names_the_value_it_saw(monkeypatch, seen, shown):
+    if seen is None:
+        monkeypatch.delenv("FLOW_EXEC", raising=False)
+    else:
+        monkeypatch.setenv("FLOW_EXEC", seen)
+    assert gate.graph_engine_off_text().endswith(f"(seen: {shown})")

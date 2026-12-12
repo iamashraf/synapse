@@ -41,7 +41,7 @@ def forks(tmp_path):
     (bin_ / "pnpm").write_text(f'#!/bin/sh\necho "$PWD $*" >> "{tmp_path}/pnpm.log"\n[ "$1" = build ] && mkdir -p dist\nexit 0\n')
     (bin_ / "pnpm").chmod(0o755)
     (tmp_path / "G").mkdir()
-    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "G": str(tmp_path / "G"), "PYTHON": sys.executable, "MANIFEST": str(tmp_path / "manifest.toml")}
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "G": str(tmp_path / "G"), "VENDOR_DIR": str(tmp_path / "V"), "PYTHON": sys.executable, "MANIFEST": str(tmp_path / "manifest.toml")}
 
     def write_manifest():
         (tmp_path / "manifest.toml").write_text("".join(
@@ -59,9 +59,10 @@ def test_clones_each_fork_shallow_at_its_pin_and_builds_the_sdk_once(forks):
     r = fetch(env)
     assert r.returncode == 0, r.stderr
     for n in FORKS:
-        assert git(tmp / "G" / n, "rev-parse", "HEAD") == pins[n] and git(tmp / "G" / n, "rev-parse", "--is-shallow-repository") == "true"
+        d = tmp / ("V" if n == "client-sdk-js" else "G") / n  # the SDK checkout lives under VENDOR_DIR
+        assert git(d, "rev-parse", "HEAD") == pins[n] and git(d, "rev-parse", "--is-shallow-repository") == "true"
     log = (tmp / "pnpm.log").read_text().splitlines()
-    sdk = str((tmp / "G" / "client-sdk-js").resolve())  # pnpm ran inside the SDK checkout
+    sdk = str((tmp / "V" / "client-sdk-js").resolve())  # pnpm ran inside the SDK checkout
     assert [ln.split(" ", 1) for ln in log] == [[sdk, "install --frozen-lockfile"], [sdk, "build"]]
     assert fetch(env).returncode == 0 and len((tmp / "pnpm.log").read_text().splitlines()) == 2  # idempotent: dist exists, nothing rebuilt
 
@@ -110,4 +111,4 @@ def test_a_new_sdk_pin_rebuilds_the_stale_dist(forks):
     assert fetch(env).returncode == 0
     log = (tmp / "pnpm.log").read_text().splitlines()
     assert [ln.split(" ", 1)[1] for ln in log] == ["install --frozen-lockfile", "build"] * 2
-    assert (tmp / "G" / "client-sdk-js" / "dist" / ".commit").read_text().strip() == pins["client-sdk-js"]
+    assert (tmp / "V" / "client-sdk-js" / "dist" / ".commit").read_text().strip() == pins["client-sdk-js"]

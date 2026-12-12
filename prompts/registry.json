@@ -1087,7 +1087,8 @@
           "at": "2026-12-11T03:07:15Z",
           "reason": "replaced by v005"
         }
-      ]
+      ],
+      "token_ceiling": 900
     },
     "reviewer": {
       "versions": {

@@ -153,8 +153,14 @@ def test_feedback_is_masked_listed_and_closed_list(env):
     fb = env.sup.get(f"{A}/lost_card").json()["versions"][0]["feedback"]
     assert [(f["code"], f["improve"], f["author_role"], f["call_id"]) for f in fb] == [("unclear_wording", True, "supervisor", CALL)]
     assert env.sup.post(f"{V2}/feedback", json={"code": "free text here"}, headers=env.sup.h).status_code == 422
+    assert env.sup.post(f"{V2}/feedback", json={"code": "tone", "note": "x" * 201}, headers=env.sup.h).status_code == 422  # never cut silently
     assert env.sup.post(f"{A}/lost_card/versions/v009/feedback", json={"code": "tone"}, headers=env.sup.h).status_code == 404
     assert env.agent.post(f"{V2}/feedback", json={"code": "tone"}, headers=env.agent.h).status_code == 403
+
+
+def test_diff_of_a_version_whose_file_is_gone_is_404(env):
+    (env.prompts / "lost_card" / "v002.md").unlink()
+    assert env.sup.get(f"{A}/lost_card/diff?from=v001&to=v002").status_code == 404
 
 
 def test_diff_is_plain_lines(env):

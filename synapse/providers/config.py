@@ -1,5 +1,6 @@
 """The provider config: a strict schema over deploy/providers.toml. Error messages name the file, the entry and the
 field, never a value, so a key pasted into the file cannot reach a log."""
+import hashlib
 import ipaddress
 import os
 import re
@@ -113,7 +114,29 @@ class RoleBinding(_Strict):
     retries: int | None = Field(None, ge=0, le=3)
     thinking: Literal["default", "disabled"] = "default"  # Anthropic kinds only; "disabled" needs a model that accepts it
     effort: Literal["low", "medium", "high"] | None = None  # Anthropic kinds only
-    caching: bool | Literal["static", "history"] = False  # prompt caching for the LLM the role builds (factory._with_role_settings)
+    caching: Literal["static", "history"] = "static"  # "history" adds a breakpoint on the last assistant message; an entry that does not declare ephemeral caching caches nothing (factory._with_role_settings)
+
+
+class Speech(_Strict):
+    """The text-to-speech service's model name and the voices calls are spoken in (a call takes one by its id). Not an LLM
+    entry: the worker's speech cache and its synthesis requests read it (workers/fixed_audio.py). Each voice needs a recorded
+    tts_down_<voice>.wav beside workers/audio/tts_down.wav."""
+    model: str = "kokoro"
+    voices: list[str] = Field(["af_heart", "am_liam"], min_length=1, max_length=8)
+
+    @field_validator("model")
+    @classmethod
+    def _model(cls, v: str) -> str:
+        if not MODEL_ID.fullmatch(v):
+            raise ValueError("not a model id (letters, digits and . _ : / @ -, 1 to 100 characters, no leading dash)")
+        return v
+
+    @field_validator("voices")
+    @classmethod
+    def _voices(cls, v: list[str]) -> list[str]:
+        if any(not ENTRY_NAME.fullmatch(x) for x in v) or len(set(v)) != len(v):
+            raise ValueError("a voice name is letters, digits, _ and -, 1 to 40 characters, and none repeats")
+        return v
 
 
 class Policy(_Strict):
@@ -141,6 +164,7 @@ class ProvidersConfig(_Strict):
     providers: dict[str, ProviderEntry]
     roles: dict[str, RoleBinding] = {}
     policy: Policy = Policy()
+    speech: Speech = Speech()
 
     @model_validator(mode="after")
     def _cross(self) -> "ProvidersConfig":
@@ -182,9 +206,21 @@ def model_profile(env: Mapping[str, str] = os.environ) -> str | None:
     return v
 
 
+def config_path(env: Mapping[str, str] = os.environ) -> Path:
+    return Path(env.get("SYNAPSE_PROVIDERS_FILE") or REPO_ROOT / "deploy" / PROFILES[model_profile(env) or "cloud"])
+
+
+def config_sha(env: Mapping[str, str] = os.environ) -> str | None:
+    """sha256 of the config file in effect, so two services can show they read the same bytes; None when it cannot be read."""
+    try:
+        return hashlib.sha256(config_path(env).read_bytes()).hexdigest()
+    except (OSError, ConfigError):
+        return None
+
+
 def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -> ProvidersConfig:
     profile = model_profile(env)
-    path = Path(path or env.get("SYNAPSE_PROVIDERS_FILE") or REPO_ROOT / "deploy" / PROFILES[profile or "cloud"])
+    path = Path(path or config_path(env))
     cfg = _read_config(path)
     if profile is not None and cfg.policy.profile != profile:
         # e.g. the profile says local but the file in effect is the image's cloud one: never run on it

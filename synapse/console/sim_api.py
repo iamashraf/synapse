@@ -34,6 +34,8 @@ MAPPED = {400: (400, "bad_request", "The request is not valid."), 401: (410, "ex
           413: (413, "body_too_large", "The request body is too large."), 422: (422, "invalid_request", "The call service refused this."),
           429: (429, "rate_limited", "Too many requests. Try again in a minute.")}
 
+RECHECK_S = 1.0  # how often a stream asks again whether the staff session still holds (two SQLite reads)
+
 
 @dataclass
 class SimConfig:
@@ -156,7 +158,7 @@ def build_router(sim: SimConfig) -> APIRouter:
         ctx = request.app.state.ctx
         mine = count(who.user.id)
         if len(mine) + pending.get(who.user.id, 0) >= sim.max_live or not creates.allow(str(who.user.id)):
-            await audit_off(ctx, who.user.id, "sim.create", request.url.path, "denied", "rate_limit")
+            await audit_off(ctx, who.user.staff_id, "sim.create", request.url.path, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many simulator calls. Try again in a minute.", headers={"Retry-After": "60"})
         pending[who.user.id] = pending.get(who.user.id, 0) + 1  # the slot is held across the await
         try:
@@ -169,7 +171,7 @@ def build_router(sim: SimConfig) -> APIRouter:
         if not isinstance(d.get("call_id"), str) or not CALL_ID.fullmatch(d["call_id"]) or not isinstance(d.get("keypad_token"), str):
             raise _down()
         try:
-            await audit_off(ctx, who.user.id, "sim.create", f"line:{body.line}:{body.channel}", "allowed", "ok", call_id=d["call_id"])
+            await audit_off(ctx, who.user.staff_id, "sim.create", f"line:{body.line}:{body.channel}", "allowed", "ok", call_id=d["call_id"])
         except ApiError:
             await send("POST", f"/calls/{d['call_id']}/end", ids(d["call_id"], d["keypad_token"]) if TOKEN.fullmatch(d["keypad_token"]) else {"Origin": sim.origin})
             raise
@@ -221,7 +223,7 @@ def build_router(sim: SimConfig) -> APIRouter:
         out = leg(data_of(resp))
         if "token" not in out:
             raise _down()
-        await audit_off(request.app.state.ctx, who.user.id, "sim.create", "voice-leg", "allowed", "ok", call_id=call_id)
+        await audit_off(request.app.state.ctx, who.user.staff_id, "sim.create", "voice-leg", "allowed", "ok", call_id=call_id)
         return out
 
     @r.get("/calls/{call_id}/stream", response_class=StreamingResponse,
@@ -258,10 +260,13 @@ def build_router(sim: SimConfig) -> APIRouter:
             raise _refused(up)
 
         async def gen():
+            checked = time.monotonic()  # the session was valid when the stream opened
             try:
                 async for chunk in up.aiter_raw():
-                    if not await asyncio.to_thread(signed_in, ctx, who):
-                        break
+                    if time.monotonic() - checked >= RECHECK_S:
+                        if not await asyncio.to_thread(signed_in, ctx, who):
+                            break
+                        checked = time.monotonic()
                     yield chunk
             finally:
                 await release()

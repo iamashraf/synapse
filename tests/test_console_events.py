@@ -4,12 +4,14 @@ import json
 import logging
 import threading
 import time
+from contextlib import contextmanager
+from unittest import mock
 
 import pytest
 
 from console_fixtures import CALL, PLANTED, TRACE, calls_env
 from test_console_masking import SPOKEN, leaked
-from synapse.console import events
+from synapse.console import calls_api, events
 from synapse.console.errors import ApiError
 
 NAME = "lost_card_line"
@@ -31,7 +33,24 @@ def sse(env, c, path="/api/events", after=0.4, kill=None, **kw):
     try:
         return c.get(path, **kw)
     finally:
+        t.cancel()
         t.join()
+
+
+@contextmanager
+def first_pass_done(passes=2):
+    """Yields an Event set when a stream's loop starts its `passes`-th pass. The second pass starts after the first has
+    drained and sent everything queued at the start (a stream rechecks the session before each pass), so ending it
+    then loses no frame. Passes come one per tick when idle, so `passes` also bounds the time from below."""
+    seen, done, real = [], threading.Event(), calls_api.signed_in
+
+    def counted(*a):
+        seen.append(1)
+        if len(seen) >= passes:
+            done.set()
+        return real(*a)
+    with mock.patch.object(calls_api, "signed_in", counted):
+        yield done
 
 
 def parse(text):
@@ -239,7 +258,8 @@ def test_acceptance_a_whole_call_over_one_stream_masked(tmp_path, caplog):
 
 def test_headers_retry_first_and_pings(tmp_path):
     env = calls_env(tmp_path)
-    r = sse(env, env.sup, after=0.45)
+    with first_pass_done(passes=20) as done:  # 20 idle passes are at least 1 s: ten ping intervals
+        r = sse(env, env.sup, after=0, kill=lambda: (done.wait(30), env.app.state.ctx.sessions.destroy_user(env.sup.id)))
     assert r.headers["content-type"].startswith("text/event-stream") and r.headers["cache-control"] == "no-store"
     assert r.headers["x-accel-buffering"] == "no" and r.text.startswith("retry: 2000\n\n")
     assert r.text.count(": ping") >= 2
@@ -255,10 +275,14 @@ def seeded(tmp_path, **kw):
 
 def test_resume_by_header_and_by_query_and_nothing_replays_without_an_id(tmp_path):
     env = seeded(tmp_path)
-    by_header = parse(sse(env, env.session("sam"), headers={"Last-Event-ID": "3"}).text)
-    by_query = parse(sse(env, env.session("sam"), "/api/events?last_event_id=3").text)
+
+    def read(c, *a, **kw):
+        with first_pass_done() as done:
+            return parse(sse(env, c, *a, after=0, kill=lambda: (done.wait(30), env.app.state.ctx.sessions.destroy_user(c.id)), **kw).text)
+    by_header = read(env.session("sam"), headers={"Last-Event-ID": "3"})
+    by_query = read(env.session("sam"), "/api/events?last_event_id=3")
     assert [g["id"] for g in by_header] == [g["id"] for g in by_query] == [4, 5]
-    assert parse(sse(env, env.session("sam")).text) == []
+    assert read(env.session("sam")) == []
 
 
 @pytest.mark.parametrize("last", ["99", "abc", "-1"])

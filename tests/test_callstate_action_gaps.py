@@ -2,7 +2,6 @@
 catch-all write), and a second order of one card is refused, with the database's own constraint behind it on Postgres."""
 import pytest
 
-from synapse.policy import conditions
 from test_callstate_flow_routes import act, env, new, to_lost_card, url, w  # noqa: F401 (env is a fixture)
 
 
@@ -10,7 +9,7 @@ def cards(app):
     return app.state.bank.execute("SELECT card_id, status FROM cards ORDER BY card_id").fetchall()
 
 
-def test_an_action_body_with_an_unknown_key_is_422_and_changes_nothing(env):
+def test_an_action_body_with_an_unknown_key_is_422_and_changes_nothing(env, monkeypatch):
     app, c, _, _ = env
     call = new(c)
     to_lost_card(c, call)
@@ -19,9 +18,8 @@ def test_an_action_body_with_an_unknown_key_is_422_and_changes_nothing(env):
     assert app.state.calls[call["call_id"]]["pending"] is None
 
 
-def test_open_dispute_past_the_policy_is_refused_never_a_card_write(env, monkeypatch):
+def test_open_dispute_past_the_policy_is_refused_never_a_card_write(env):
     app, c, _, _ = env
-    monkeypatch.setattr(conditions, "OFF", set())  # as if the registry turned it on before its own branch existed
     call = new(c)
     to_lost_card(c, call)
     before = cards(app)
@@ -131,7 +129,7 @@ def test_a_handoff_carries_its_closed_reason_into_call_states_own_row(env, reaso
     assert row["route_reason"] == reason
 
 
-def test_a_handoff_reason_outside_the_closed_set_is_422_and_changes_nothing(env):
+def test_a_handoff_reason_outside_the_closed_set_is_422_and_changes_nothing(env, monkeypatch):
     app, c, _, _ = env
     call = new(c)
     r = c.post(url(call, "/handoff"), json={"to": "lost_card", "reason": "because the model said so"}, headers=w(call))

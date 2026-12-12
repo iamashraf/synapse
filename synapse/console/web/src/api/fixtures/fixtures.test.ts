@@ -54,7 +54,7 @@ describe('fixture API', () => {
 
   it('keeps presence writes and 404s typed', async () => {
     setFixtureUser('agent');
-    expect(await request(endpoints.setMyPresence, { body: { presence: 'not_ready' } })).toEqual({ presence: 'not_ready' });
+    expect(await request(endpoints.agentPresence, { body: { state: 'ready' } })).toEqual({ state: 'ready' });
     setFixtureUser('supervisor');
     await expect(request(endpoints.call, { params: { id: 'nope' } })).rejects.toMatchObject({ status: 404 });
     expect((await request(endpoints.call, { params: { id: 'a210' } })).id).toBe('a210');

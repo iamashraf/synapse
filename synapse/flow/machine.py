@@ -36,12 +36,12 @@ def _step(doc: FlowDoc, step_id: str) -> Step:
     return step
 
 
-def _deadline(step: Step, now: float) -> float:
+def deadline(step: Step, now: float) -> float:
     return now + getattr(step, "timeout_s", NO_DEADLINE_S)
 
 
 def start(doc: FlowDoc, now: float) -> Position:
-    return Position(doc.start, now, _deadline(_step(doc, doc.start), now), 0, 0, False)
+    return Position(doc.start, now, deadline(_step(doc, doc.start), now), 0, 0, False)
 
 
 def apply(doc: FlowDoc, pos: Position, event: str, now: float) -> Position:
@@ -53,20 +53,20 @@ def apply(doc: FlowDoc, pos: Position, event: str, now: float) -> Position:
         raise Refused("not_due")
     if pos.transitions >= MAX_TRANSITIONS:
         raise Refused("too_many_transitions")
-    return Position(target, now, _deadline(_step(doc, target), now), 0, pos.transitions + 1, False)
+    return Position(target, now, deadline(_step(doc, target), now), 0, pos.transitions + 1, False)
 
 
 def rearm(doc: FlowDoc, pos: Position, now: float) -> Position:
     """The same position with a fresh window: after a restart, when the clock has begun again."""
-    return replace(pos, entered_at=now, deadline_at=_deadline(_step(doc, pos.step), now))
+    return replace(pos, entered_at=now, deadline_at=deadline(_step(doc, pos.step), now))
 
 
 def turn(doc: FlowDoc, pos: Position, now: float, cap: int | None = None) -> tuple[Position, str | None]:
     """A caller turn: counts it and restarts the step's timeout. The second item is "max_turns" once the count
     passes the step's limit, or `cap` (the agent's own) when smaller; the caller then applies that event."""
     step = _step(doc, pos.step)
-    moved = replace(pos, turns=pos.turns + 1, deadline_at=_deadline(step, now))
-    over = isinstance(step, AgentStep) and moved.turns > min(step.max_turns, cap or step.max_turns)
+    moved = replace(pos, turns=pos.turns + 1, deadline_at=deadline(step, now))
+    over = isinstance(step, AgentStep) and moved.turns > (step.max_turns if cap is None else min(step.max_turns, cap))
     return moved, "max_turns" if over else None
 
 

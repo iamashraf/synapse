@@ -3,20 +3,20 @@ kill switch, history, approve. One admin may do every step of any change: no sec
 Each handler asks the policy once, with the facts it read, before any change and before any 404:
 a caller who may not read gets 403, never a hint that a name exists."""
 import json
+from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from synapse.audit.row import SubjectRef
 from synapse.flow import simulate
 from synapse.flow.loader import FlowFormatError, load_text
-from synapse.studio import forms, lifecycle
+from synapse.studio import catalogue, forms, lifecycle
 from synapse.studio.api.errors import ApiError
 from synapse.studio.api.headers import require_if_match
 from synapse.studio.api.page import page_of
 from synapse.studio.assistant.staging import diff_bodies
 from synapse.studio.audit import StudioUnavailable
 from synapse.studio.blocks.common import NAME, VERSION, Strict, version_sha
-from synapse.studio.blocks.tool import builtin_tooldefs
 from synapse.studio.ops import Actor, Refused, _ref
 from synapse.studio.policy_rows import A, D
 from synapse.studio.store import KINDS, MAX_PAGE, RevConflict, StoreError
@@ -36,7 +36,7 @@ class RollbackBody(Strict):
 
 class CanaryBody(Strict):
     share: int = Field(ge=0, le=100)  # percent of real calls; 0 stops the split
-    calls: list[str] = Field(default_factory=list, max_length=20)  # call ids that always get this version
+    calls: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]] = Field(default_factory=list, max_length=20)  # call ids that always get this version
 
 
 class ReasonBody(Strict):
@@ -69,7 +69,7 @@ def _ver(call) -> str | None:
 
 
 def _builtin(kind: str, name: str) -> bool:
-    return kind == "tool" and name in builtin_tooldefs()
+    return kind == "tool" and catalogue.get(name) is not None
 
 
 def _draft_owner(call, d) -> str:
@@ -129,13 +129,13 @@ def _gate_view(g) -> dict:
             "report": g.report, "at": g.at}
 
 
-def _summary(store, kind: str, name: str) -> dict:
+def _summary(store, kind: str, name: str, staged: list) -> dict:
     d, latest, t, live = (store.get_draft(kind, name), store.latest_version(kind, name), store.test_pointer(kind, name),
                           store.active_version(kind, name))
     if t and (tv := store.get_version(kind, name, t.version)) and tv.state == "retired":
         t = None  # a retired version serves no test call (staged() skips it), so it is not shown as in test
     g = store.get_gate(kind, name, latest.version) if latest else None
-    canary = next((r for r in store.staged() if r[:3] == ("canary", kind, name) and r[4]), None)
+    canary = next((r for r in staged if r[:3] == ("canary", kind, name) and r[4]), None)
     body = (live or latest or d).body if (live or latest or d) else None
     title = body.get("title") if isinstance(body, dict) else None
     return {"kind": kind, "name": name, "title": title if isinstance(title, str) else None, "draft_rev": d.rev if d else None,
@@ -187,7 +187,8 @@ def lc_blocks(call):
     if kind is not None and kind not in KINDS:
         raise ApiError(422, "bad_request")
     keys = sorted(f"{k}:{n}" for k, n in call.studio.store.objects() if kind in (None, k))
-    return _reply(page_of(keys, call.page(), key=lambda x: x, render=lambda x: _summary(call.studio.store, *x.split(":"))))
+    staged = call.studio.store.staged()
+    return _reply(page_of(keys, call.page(), key=lambda x: x, render=lambda x: _summary(call.studio.store, *x.split(":"), staged)))
 
 
 def lc_block(call):
@@ -199,7 +200,7 @@ def lc_block(call):
         raise _none()
     vs = _all_versions(store, kind, name)
 
-    return _reply(_summary(store, kind, name) | {
+    return _reply(_summary(store, kind, name, store.staged()) | {
         "draft": _draft_view(d) if d else None,
         "versions": page_of(vs, call.page(), key=lambda v: v.version, render=_version_view)})
 
@@ -290,9 +291,21 @@ def lc_history(call):
 _MAY_ACTIVATE = frozenset({A, D})  # the roles of rule P56 (studio.activate)
 
 
+def _note_impact_seen(call, name: str, want: str, vs: list) -> None:
+    """Record that this person saw the impact of one version: promoting it to live needs it. Audited like a change."""
+    sha = next(v.sha256 for v in vs if v.version == want)
+
+    def seen():
+        with call.studio.audit.audited("studio.impact_seen", ref=_ref("agent", name, want), sha=sha, subject=_who(call),
+                                       rule_id=call.decision.rule_id):
+            call.studio.store.record_impact_seen("agent", name, want, call.subject.user)
+
+    _studio(seen)
+
+
 def lc_impact(call):
-    """Active flows whose locks name this agent. A read of one version by someone who may activate records that they saw
-    it: promoting that version to live needs it."""
+    """Active flows whose locks name this agent. Until the console calls lc_impact_seen, a read of one version by someone who
+    may activate still records that they saw it (the old behaviour: a GET that writes)."""
     call.authorize()
     _, name, ok = _target(call)
     store = call.studio.store
@@ -302,16 +315,21 @@ def lc_impact(call):
         raise _none()
     flows = [{"name": f.name, "version": f.version, "state": f.state} for f in store.all_active()
              if f.kind == "flow" and f"agent:{name}" in (f.locks or {})]
-    if want is not None and call.subject.role in _MAY_ACTIVATE:  # a fact promotion reads: audited like a change
-        sha = next(v.sha256 for v in vs if v.version == want)
-
-        def seen():
-            with call.studio.audit.audited("studio.impact_seen", ref=_ref("agent", name, want), sha=sha, subject=_who(call),
-                                           rule_id=call.decision.rule_id):
-                store.record_impact_seen("agent", name, want, call.subject.user)
-
-        _studio(seen)
+    if want is not None and call.subject.role in _MAY_ACTIVATE:
+        _note_impact_seen(call, name, want, vs)
     return _reply({"agent": name, "flows": flows, "versions": [{"version": v.version, "state": v.state} for v in vs]})
+
+
+def lc_impact_seen(call):
+    """The explicit act of having seen one version's impact. Who may do it is a policy row, not a check here."""
+    call.authorize()
+    _, name, ok = _target(call)
+    want = call.request.query_params.get("version")
+    vs = _all_versions(call.studio.store, "agent", name) if ok else []
+    if want is None or want not in {v.version for v in vs}:
+        raise _none()
+    _note_impact_seen(call, name, want, vs)
+    return _reply({"agent": name, "version": want, "seen": True})
 
 
 def lc_kill_get(call):
@@ -357,8 +375,8 @@ def lc_draft_put(call):
     try:
         saved = _studio(save)
     except ApiError as e:
-        if e.code == "state_conflict":  # "exists": a create raced another
-            raise ApiError(412, "stale_revision", current_rev=(store.get_draft(kind, name) or d).rev) from None
+        if e.code == "state_conflict" and (cur := store.get_draft(kind, name) or d) is not None:  # "exists": a create raced another
+            raise ApiError(412, "stale_revision", current_rev=cur.rev) from None
         raise
     return _reply({"kind": kind, "name": name, "rev": saved.rev}, 201 if d is None else 200, headers={"ETag": f'"{saved.rev}"'})
 
@@ -385,8 +403,8 @@ def lc_draft_test(call):
     issues = studio.check(kind, name, d.body, active)
     if issues is None:
         raise ApiError(409, "state_conflict", refusal="invalid")  # fail closed: no validator
-    store.set_validation(kind, name, d.rev, {"ok": not issues, "issues": [
-        {"code": i.code, "path": i.path, "message": i.message} for i in issues]})
+    _studio(lambda: store.set_validation(kind, name, d.rev, {"ok": not issues, "issues": [
+        {"code": i.code, "path": i.path, "message": i.message} for i in issues]}))
     out = {"ok": not issues, "issues": _issues(issues), "rev": d.rev}
     if kind == "flow" and not issues:
         out["walk"] = _walk(d.body, active)
@@ -511,5 +529,5 @@ def lc_kill_put(call):
 
 HANDLERS = {f.__name__: f for f in (
     lc_blocks, lc_block, lc_form, lc_draft_get, lc_draft_put, lc_draft_delete, lc_draft_test, lc_publish, lc_versions, lc_version, lc_diff,
-    lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_canary, lc_promote_live, lc_approve, lc_reject, lc_rollback, lc_retire, lc_disable, lc_impact,
+    lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_canary, lc_promote_live, lc_approve, lc_reject, lc_rollback, lc_retire, lc_disable, lc_impact, lc_impact_seen,
     lc_history, lc_kill_get, lc_kill_put, flow_catalogue)}

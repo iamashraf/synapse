@@ -18,12 +18,10 @@ export type ReviewRow = ReturnType<typeof row>;
 /** A bad row is dropped, not the whole list; `dropped` says how many. */
 const parseList = object({ reviews: rowsOf(row), dropped: field('reviews', droppedOf(row)) });
 
-/** Exactly the five items, each once. */
-const scorecard: Parser<{ item: ItemKey; score: Result | null; comment: string }[]> = (value, path = '$') => {
-  const cards = arrayOf(object({ item: itemKey, score: nullable(result), comment: str }))(value, path);
-  if (itemKeys.some((key) => cards.filter((c) => c.item === key).length !== 1) || cards.length !== itemKeys.length) throw new ShapeError(path, 'five scorecard items');
-  return cards;
-};
+/** Any number of items: one this console does not know is left out, and a known item that is missing reads as not scored. */
+const scorecard: Parser<{ item: ItemKey; score: Result | null; comment: string }[]> = (value, path = '$') =>
+  arrayOf(object({ item: str, score: nullable(result), comment: str }))(value, path)
+    .flatMap((c) => { const item = itemKeys.find((key) => key === c.item); return item === undefined ? [] : [{ ...c, item }]; });
 const numRecord: Parser<Record<string, number>> = (value, path = '$') => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new ShapeError(path, 'object');
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, num(v, `${path}.${k}`)]));
@@ -43,7 +41,7 @@ const parseReview = object({
   can_score_reason: (value) => (value === 'own_call' || value === 'role' ? value : null),
 });
 export type Review = ReturnType<typeof parseReview>;
-const parseSaved = object(saved);
+export const parseSaved = object(saved);
 export type Saved = ReturnType<typeof parseSaved>;
 
 export interface ScoreBody {

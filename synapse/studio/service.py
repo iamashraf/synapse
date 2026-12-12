@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing
 from synapse.flow import lines
-from synapse.flow.gate import GRAPH_ENGINE_OFF, graph_engine_on
+from synapse.flow.gate import graph_engine_off_text, graph_engine_on
 from synapse.flow.model import graph_only
 from synapse.providers.secrets import read_secret_file
 from synapse.studio import bundle, routes
@@ -53,7 +53,7 @@ def _validator(model, check, arg=None):
         try:
             m = model.model_validate(body)
         except ValidationError as e:
-            return [BlockIssue("schema", ".".join(str(p) for p in e.errors()[0]["loc"])[:40], e.errors()[0]["msg"][:80])]
+            return [BlockIssue("schema", ".".join(str(p) for p in x["loc"])[:40], x["msg"][:80]) for x in e.errors()[:10]]
         return list(check(m) if arg is None else check(m, arg(active)))
     return run
 
@@ -63,7 +63,7 @@ def _flow(body: dict, active: ActiveSet, flows=None) -> list[BlockIssue]:
     `flows` resolves call targets; the bundle and binding checks pass none and check call steps within the flow only."""
     doc, issues = flow_block.check(body, active, flows)
     if doc is not None and graph_only(doc) and not graph_engine_on():  # set, when and call run on the graph engine only (as flows/ publish)
-        issues.append(BlockIssue("graph_engine_off", "", GRAPH_ENGINE_OFF))
+        issues.append(BlockIssue("graph_engine_off", "", graph_engine_off_text()))
     return issues
 
 
@@ -135,8 +135,7 @@ class TokenPeer:
 def tls_policy() -> dict[str, frozenset[str]]:
     """Which peer may call which route, from the route table: staff routes only from the gateway, the queue and the worker's
     routes only from studio-assistant, health from any CA-issued identity."""
-    who = {"studio.job_work": {WORKER}, "health.read": {"*"}}
-    return {f"{r.method} {r.path}": frozenset(who.get(r.action, {WORKER} if r.handler == "assistant_tool" else {"staff-gateway"}))
+    return {f"{r.method} {r.path}": frozenset({"*"} if r.action == "health.read" else {WORKER} if r.principal == "machine" else {GATEWAY})
             for r in routes.ROUTES}
 
 
@@ -212,22 +211,29 @@ def make_publisher(store: Store, env=os.environ) -> Publisher | None:
     return Publisher(store, Path(root), KeyRing(Path(key_dir)))
 
 
+def studio_db(env=os.environ) -> Path:
+    return Path(env.get("STUDIO_DB", "/data/studio.db"))
+
+
+def make_studio(store: Store, chain, env, publisher: Publisher | None) -> Studio:
+    # the active studio agents and tools, so a flow can name a studio agent; built-ins only on a stored fault
+    return Studio(store, StudioAudit(chain), make_validators(store), lambda: bundle.store_activeset(store),
+                  on_change=publisher.run if publisher else None, **switches(env))
+
+
 def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = None,
                   roles: Callable[[str], str | None] | None = None, port: int = 8804) -> FastAPI:
     chain = chain or _chain(env)
     gateway = GatewayStaff()
     staff, roles = staff or gateway, roles or gateway.role
-    store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
+    store = Store(studio_db(env))
     assistant = AssistantStore(store)
     publisher = make_publisher(store, env)
-    # the active studio agents and tools, so a flow can name a studio agent; built-ins only on a stored fault
-    studio = Studio(store, StudioAudit(chain), make_validators(store), lambda: bundle.store_activeset(store),
-                    on_change=publisher.run if publisher else None,
-                    **switches(env))
+    studio = make_studio(store, chain, env, publisher)
     staging = Staging(studio, assistant, chain, roles=roles, checks=make_draft_checks(store))
     svc = AssistantServices(assistant, staging, LocalPort(studio, assistant, chain, staging, roles=roles),
                             JobStore(store, chain), roles)
-    app = routes.build_app(studio, None, staff, decider=routes.studio_decider(chain), ports={port: "internal"},
+    app = routes.build_app(studio, staff, decider=routes.studio_decider(chain), ports={port: "internal"},
                            assistant=svc)
     app.state.publisher = publisher
     app.state.studio = studio

@@ -37,7 +37,6 @@ from . import explain_api
 from .calls_api import CallsConfig, Watcher, build_router as build_calls_router, make_hub
 from .flows_api import FlowsConfig, _adopt_refused, build_router as build_flows_router
 from . import adopt
-from .adopt import make_adopter
 
 MAX_BODY = 1024 * 1024
 
@@ -90,8 +89,8 @@ def secure(path: str, headers: MutableHeaders) -> None:
 class SecurityHeaders:
     """ASGI middleware: the headers go on every response, including errors and static files."""
 
-    def __init__(self, app):
-        self.app = app
+    def __init__(self, app, hsts: bool = False):
+        self.app, self.hsts = app, hsts
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -99,7 +98,10 @@ class SecurityHeaders:
 
         async def send_with(message):
             if message["type"] == "http.response.start":
-                secure(scope["path"], MutableHeaders(scope=message))
+                headers = MutableHeaders(scope=message)
+                secure(scope["path"], headers)
+                if self.hsts:  # the cookie is Secure, so this is a TLS deployment
+                    headers["Strict-Transport-Security"] = "max-age=31536000"
             await send(message)
         await self.app(scope, receive, send_with)
 
@@ -193,7 +195,10 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             if beat:
                 beat.cancel()
             if hub is not None:
-                await hub.stop()
+                await hub.stop()  # also closes the call-state client
+            held = [getattr(cfg, a, None) for cfg, a in ((answers, "client"), (answers, "writer"), (documents, "client"), (sim, "client"),
+                                                         (transcribe, "client"), (tools, "mcp"))] + [studio]
+            await asyncio.gather(*[c.aclose() for c in held if hasattr(c, "aclose")], return_exceptions=True)  # noqa: BLE001 closing is best effort, one failed close must not stop the rest
 
     app = FastAPI(title="Synapse console", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     errors.install(app, secure)
@@ -202,7 +207,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
     app.add_middleware(_Limit, limit=max_body, overrides={("POST", "/api/documents"): max(max_body, documents_api.MAX_BODY),
                                                      ("POST", transcribe_api.PATH): max(max_body, transcribe_api.MAX_BODY)})
     app.add_middleware(HostCheck, hosts=hosts + public)
-    app.add_middleware(SecurityHeaders)  # added last, so outermost: it also covers the 413
+    app.add_middleware(SecurityHeaders, hsts=not insecure_loopback_cookies)  # added last, so outermost: it also covers the 413
 
     @app.get("/api/health")
     def health():
@@ -226,33 +231,34 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             sink = flows.publish_event
             flows = dataclasses.replace(flows, publish_event=lambda kind, payload: (sink(kind, payload), hub.publish(kind, payload)))
             if flows.adopt is _adopt_refused and calls.client is not None:
-                flows.adopt = make_adopter(calls.client, hub, flows)
+                flows.adopt = adopt.make_adopter(calls.client, hub, flows)
             app.include_router(build_flows_router(flows))
-        tools_router = tools_api.build_router(tools or tools_api.ToolsConfig(), db, clock, calls.client)
+        tools = tools or tools_api.ToolsConfig()
+        tools_router = tools_api.build_router(tools, db, clock, calls.client)
         app.include_router(tools_router)
         retrieval = retrieval or retrieval_api.RetrievalConfig()
         app.include_router(retrieval_api.build_router(retrieval))
-        if (tools or tools_api.ToolsConfig()).export:
+        if tools.export:
             tools_router.publish()
             app.state.tools_publish = tools_router.publish
             app.state.tools_every = tools.export_every
         watcher = Watcher(calls, hub, db)
-        app.include_router(build_calls_router(calls, hub, watcher, tools or tools_api.ToolsConfig()))
-        app.include_router(explain_api.build_router(calls, watcher, tools or tools_api.ToolsConfig(), db,
+        app.include_router(build_calls_router(calls, hub, watcher, tools))
+        app.include_router(explain_api.build_router(calls, watcher, tools, db,
                                                     flows.prompts_root if flows is not None else PROMPTS_ROOT))
         app.include_router(agent_api.build_router(calls))
         app.include_router(reviews_api.build_router(calls, db, clock))
         app.include_router(prompts_api.build_router(flows.prompts_root if flows is not None else PROMPTS_ROOT, calls, db, clock))
         app.include_router(answers_api.build_router(answers or answers_api.AnswersConfig()))
         app.include_router(documents_api.build_router(documents or documents_api.DocumentsConfig()))
-        reader = performance.Reader(calls, tools or tools_api.ToolsConfig(), db)
-        app.include_router(monitor_api.build_router(calls, TargetAlerts(calls.client, reader), WorkerAlerts(tools or tools_api.ToolsConfig())))
+        reader = performance.Reader(calls, tools, db)
+        app.include_router(monitor_api.build_router(calls, TargetAlerts(calls.client, reader), WorkerAlerts(tools)))
         app.include_router(adopt.build_router(calls))
         app.include_router(cost_api.build_router())
-        app.include_router(health_api.build_router(tools or tools_api.ToolsConfig(), calls))
+        app.include_router(health_api.build_router(tools, calls))
         app.include_router(erasure_api.build_router(calls))
         app.include_router(customers_api.build_router(calls))
-        app.include_router(audit_api.build_router(tools or tools_api.ToolsConfig(), calls))
+        app.include_router(audit_api.build_router(tools, calls))
         app.include_router(demo_api.build_router(calls))
         app.include_router(sim_api.build_router(sim or sim_api.SimConfig(client=None)))
         app.include_router(studio_api.build_router(studio))

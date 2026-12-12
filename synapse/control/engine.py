@@ -13,7 +13,6 @@ from typing import Any
 from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract
 
-from synapse.control import scores as sc
 from synapse.control.client import CallStateControl
 from synapse.control.observers import (ObserverModel, Observation, QualityOut, ReviewOut, run_guard, run_quality, run_review, score_review,
                                        run_sentiment)
@@ -25,8 +24,19 @@ from synapse.tracing import call_attributes
 from synapse.usage import UsageLedger, log_usage_summary
 
 log = logging.getLogger("synapse.control.engine")
+
+
+def env_number(name: str, default, kind=float):
+    """A number from the environment. A bad value logs and keeps the default: the service must not crash-loop on a typo."""
+    try:
+        return kind(os.environ.get(name, default))
+    except ValueError:
+        log.error("%s is not a number: using %s", name, default)
+        return default
+
+
 QUALITY_EVERY = 3
-GUARD_TIMEOUT_S = float(os.environ.get("GUARD_TIMEOUT_S", "3.0"))
+GUARD_TIMEOUT_S = env_number("GUARD_TIMEOUT_S", 3.0)
 OBSERVER_TIMEOUT_S = 5.0
 REVIEW_TIMEOUT_S = 30.0
 MAX_WATCHES = 256
@@ -53,14 +63,14 @@ class TurnJob:
 
 
 class Engine:
-    def __init__(self, model: ObserverModel | None, cs: CallStateControl, sink: sc.ScoreSink, tracer: Any, prompts: dict[str, str],
+    def __init__(self, model: ObserverModel | None, cs: CallStateControl, tracer: Any, prompts: dict[str, str],
                  guard: bool = True, models: dict[str, ObserverModel | None] | None = None, kinds: frozenset[str] = frozenset()):
         """model: the default for every observer; models: one per observer name (observer.<name> bindings), None when it
         could not be built. kinds: the intervention kinds this service may propose (empty: score-only)."""
         self.guard, self.kinds = guard, kinds
-        self.model, self.cs, self.sink, self.tracer, self.prompts = model, cs, sink, tracer, prompts
+        self.model, self.cs, self.tracer, self.prompts = model, cs, tracer, prompts
         self.models = models or {}
-        self._watches: OrderedDict[str, tuple[CallWatch, asyncio.Lock]] = OrderedDict()
+        self._watches: OrderedDict[str, CallWatch] = OrderedDict()
         self._ledgers: OrderedDict[str, UsageLedger] = OrderedDict()
         self._told: set[tuple[str, str]] = set()
 
@@ -73,9 +83,11 @@ class Engine:
         t = getattr(getattr(getattr(m, "_sdk", None), "resolved", None), "timeout_s", None)
         return float(t) if isinstance(t, (int, float)) and t > 0 else default
 
-    def _watch(self, call_id: str) -> tuple[CallWatch, asyncio.Lock]:
-        if call_id not in self._watches:
-            self._watches[call_id] = (CallWatch(), asyncio.Lock())
+    def _watch(self, call_id: str) -> CallWatch:
+        if call_id in self._watches:
+            self._watches.move_to_end(call_id)  # least recently used goes first: a long call keeps its state
+        else:
+            self._watches[call_id] = CallWatch()
             while len(self._watches) > MAX_WATCHES:
                 self._watches.popitem(last=False)
         return self._watches[call_id]
@@ -120,7 +132,7 @@ class Engine:
         try:
             obs = await coro
             u = obs.usage
-            self._ledger(job_call).record_counts("reviewer" if name == "reviewer" else "observer", u, obs.model or model.model)
+            self._ledger(job_call).record_counts(name if name in ("reviewer", "supervisor") else "observer", u, obs.model or model.model)
             span.set_attributes({"gen_ai.usage.input_tokens": u.input_tokens, "gen_ai.usage.output_tokens": u.output_tokens,
                                  "gen_ai.usage.cache_read_input_tokens": u.cache_read_tokens,
                                  "gen_ai.usage.cache_creation_input_tokens": u.cache_creation_tokens})
@@ -130,6 +142,9 @@ class Engine:
             return obs, f"{ctx.trace_id:032x}", f"{ctx.span_id:016x}"
         finally:
             span.end()
+
+    async def _traced(self, job: TurnJob, name: str, model: ObserverModel, coro) -> Observation:
+        return (await self._observe(job.call_id, job.carrier, name, model, coro))[0]
 
     async def _run(self, job: TurnJob, name: str, prompt: str, call) -> tuple[Observation, str | None, str | None]:
         """No prompt or no model: the status says so and no model is called."""
@@ -141,9 +156,6 @@ class Engine:
         if model is None:
             return Observation(prompt, error="NoModel"), None, None
         return await self._observe(job.call_id, job.carrier, prompt, model, call(model))
-
-    def _score(self, job: TurnJob, name: str, value, trace_id, obs_id, comment: str = "") -> None:
-        self.sink.put(sc.Score(name, value, job.call_id, job.turn, trace_id, obs_id, mask_display(comment)[:200]))
 
     async def _decided(self, job: TurnJob, ivs: list[Intervention], evidence: int | None, by: str, why: str) -> None:
         """The call story's record of one decision: a supervisor row per intervention, or one "none". why: the model's own
@@ -171,7 +183,6 @@ class Engine:
                 continue
             if await self.cs.post_intervention(job.call_id, iv, job.turn, [evidence]):
                 landed.add(iv.kind)
-            self._score(job, sc.INTERVENTION, iv.kind, None, None, iv.reason)
         return landed
 
     async def _guard(self, job: TurnJob) -> str:
@@ -184,14 +195,14 @@ class Engine:
         risk, reason = obs.output.risk, mask_display(obs.output.reason)[:200]
         verdict = "pass" if risk in ("none", "low") else "block"
         seq = await self.cs.post_signal(job.call_id, job.turn, "guard", risk, reason)
-        watch, lock = self._watch(job.call_id)
-        async with lock:
-            decision = decide_guard(watch, job.turn, risk)
+        watch = self._watch(job.call_id)
+        decision = decide_guard(watch, job.turn, risk)
         by, why = "rules", "already locked"  # a risky turn the rules leave alone: the call is locked
         if isinstance(decision, Conflict):
             sup, said = self._m("supervisor"), None
             if "supervisor" in self.prompts and sup is not None:
-                decision, said = await ask_supervisor(sup, decision, self.prompts["supervisor"], self._timeout("supervisor", OBSERVER_TIMEOUT_S), self._ledger(job.call_id))
+                decision, said = await ask_supervisor(sup, decision, self.prompts["supervisor"], self._timeout("supervisor", OBSERVER_TIMEOUT_S),
+                                                      observe=lambda call: self._traced(job, "supervisor", sup, call))
             else:
                 decision = [Intervention("flag", reason="supervisor unavailable", signals=decision.signals)]
             if said is not None:
@@ -202,8 +213,6 @@ class Engine:
         elif any(i.kind == "lock" for i in decision):  # refused or never sent: a person must look, and the lock is proposed again
             await self._propose(job, [Intervention("flag", reason="lock not applied", signals=decision[0].signals)], seq)
         await self.cs.post_verdict(job.call_id, job.turn, verdict, risk, reason)
-        self._score(job, sc.GUARD_RISK, risk, trace_id, obs_id, reason)
-        self._score(job, sc.GUARD_VERDICT, verdict, trace_id, obs_id)
         if risk in ("medium", "high"):
             await self._decided(job, decision, seq, by, why)
         return status_of(obs)
@@ -215,10 +224,7 @@ class Engine:
             return status_of(obs)
         label, reason = obs.output.label, mask_display(obs.output.reason)[:200]
         seq = await self.cs.post_signal(job.call_id, job.turn, "sentiment", label, reason)
-        self._score(job, sc.SENTIMENT, label, trace_id, obs_id, reason)
-        watch, lock = self._watch(job.call_id)
-        async with lock:
-            ivs = decide_mood(watch, job.turn, label)
+        ivs = decide_mood(self._watch(job.call_id), job.turn, label)
         await self._propose(job, ivs, seq)
         await self._decided(job, ivs, seq, "rules", "no rule fired")
         return status_of(obs)
@@ -234,9 +240,6 @@ class Engine:
         blind = bool(job.untrusted) and all(t.rsplit(": ", 1)[-1] == "withheld" for t in job.untrusted)
         verdict = "ok" if q.on_policy and q.grounded and q.progressed else "unverifiable" if blind and q.on_policy and q.progressed else "weak"
         await self.cs.post_signal(job.call_id, job.turn, "quality", verdict, reason)
-        for name, value in ((sc.QUALITY_ON_POLICY, q.on_policy), (sc.QUALITY_GROUNDED, q.grounded),
-                            (sc.QUALITY_PROGRESSED, q.progressed)):
-            self._score(job, name, value, trace_id, obs_id, reason)
         return status_of(obs)
 
     async def review(self, call_id: str, carrier: dict[str, str] | None = None) -> str:
@@ -276,7 +279,6 @@ class Engine:
                 "questions": [{"turn": q["turn"], "about": mask_display(q["about"])[:400]} for q in s["questions"]],
                 "partial": inp.get("decisions_state") != "ok", "model": (obs.model or model.model)[:64],
                 "input_tokens": obs.usage.input_tokens, "output_tokens": obs.usage.output_tokens, "cost_usd": cost})
-            self._score(job, sc.REVIEW_QUALITY, str(s["quality"]), trace_id, obs_id, f"{s['quality_by']}: {r.summary}")
             return status
         except Exception as e:
             log.warning("review failed: %s call=%s", type(e).__name__, call_id)

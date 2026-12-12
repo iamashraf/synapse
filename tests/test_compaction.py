@@ -293,6 +293,7 @@ def test_a_context_still_too_big_after_a_compaction_goes_to_a_person_once_and_co
     assert [s.text for s in h.says] == said and UNAVAILABLE not in said
 
 
+@pytest.mark.load_sensitive  # the compactor reads the call record from call-state against the 1.5 s RECORD_WAIT deadline
 def test_a_request_refused_for_its_size_is_compacted_and_answered_once(tmp_path, monkeypatch):
     h = long_call(tmp_path, monkeypatch, turns=6)
     h.compactor.budget = 10_000  # no compaction in the background: only the overflow path
@@ -433,7 +434,7 @@ def test_a_call_past_its_spend_budget_goes_to_a_person_once_and_is_never_ended(t
     h = over_budget_call(tmp_path, monkeypatch, escalate)
     talk(h, LINE.format(n=3))
     talk(h, LINE.format(n=4))
-    assert asked == [("ai_flag", "cannot_help")]
+    assert asked == [("ai_flag", "cost_limit")]
     assert h.events.count(("turn.cost", "error", "cost_limit")) == 1
     assert h.deps.mode == "waiting" and not h.deps.end_reason
 
@@ -447,7 +448,7 @@ def test_past_the_budget_with_nobody_to_take_it_the_call_goes_on(tmp_path, monke
     h = over_budget_call(tmp_path, monkeypatch, nobody)
     for n in range(3, 6):
         talk(h, LINE.format(n=n))
-    assert asked == ["cannot_help"] and not h.deps.end_reason
+    assert asked == ["cost_limit"] and not h.deps.end_reason
     assert len(h.fake.requests) >= 5  # the model still answers
 
 
@@ -460,3 +461,15 @@ def test_a_call_inside_its_budget_is_not_handed_over(tmp_path, monkeypatch):
     h = long_call(tmp_path, monkeypatch, turns=4)
     h.deps.client.escalate = escalate
     assert asked == [] and ("turn.cost", "error", "cost_limit") not in h.events
+
+
+def test_the_audit_label_is_the_current_agent_when_rescue_runs_before_idle(monkeypatch):
+    from types import SimpleNamespace
+
+    from synapse.workers import compaction
+    rows = []
+    monkeypatch.setattr(compaction, "audit_rows", lambda call_id, label, r: rows.append(label))
+    monkeypatch.setattr(compaction, "emit_span", lambda *a, **k: None)
+    session = SimpleNamespace(userdata=SimpleNamespace(call_id="c"), current_agent=SimpleNamespace(label="lost_card"))
+    compaction.Compactor(session, None, None)._event("success", "context_overflow", 0)
+    assert rows == ["lost_card"]

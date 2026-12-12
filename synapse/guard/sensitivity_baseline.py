@@ -1,4 +1,4 @@
-"""The caller-data baseline: the classes and cue phrases no policy can remove or loosen. Code, hashed so a worker can tell
+"""The caller-data baseline: the reserved class ids and cue phrases no policy can remove, loosen or redefine. Code, hashed so a worker can tell
 it has the same one as the studio that gated a policy. Everything else (the other cue lists, thresholds, identifier
 classes) is the sensitivity policy, data a studio block holds (sensitivity_default.json is its first version)."""
 import hashlib

@@ -689,3 +689,37 @@ async def test_a_catch_up_transfer_line_still_waits_for_the_person():
     await asyncio.sleep(0)
     assert g2.started and g2.said == []
     t2.cancel()
+
+
+async def test_failed_polls_back_off_to_a_cap_and_reset_on_success(monkeypatch):
+    slept = []
+
+    async def sleep(t):
+        slept.append(t)
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    async def say(t):
+        pass
+    pump = DirectivePump(None, say, lambda m: None, backoff=1.0)
+    for _ in range(6):
+        await pump._failed(OSError())
+    assert slept == [1.0, 2.0, 4.0, 8.0, 8.0, 8.0]
+
+
+async def test_a_parked_turn_whose_delivery_raises_is_kept_and_dropped_only_after_the_cap():
+    from synapse.workers import waiting
+    p = Parked()
+    calls = []
+
+    async def boom(seq, text):
+        calls.append(seq)
+        raise RuntimeError("x")
+    p.pump.person = boom
+    p.pump._park(7, "reply")
+    for _ in range(500):  # each wake is one retry round; the reply leaves the map only at the cap
+        if not p.pump._parked:
+            break
+        p.pump._wake.set()
+        await asyncio.sleep(0.01)
+    assert len(calls) == waiting.PARK_RAISES and p.pump._parked == {} and p.pump._raised == {}
+    p.pump._parker.cancel()

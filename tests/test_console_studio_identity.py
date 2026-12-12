@@ -103,3 +103,14 @@ def test_https_url_on_the_console_client_dir_still_never_carries_the_bearer(stud
     monkeypatch.setenv("TLS_CLIENT_DIR", str(live / "console-client"))
     c = studio_client({"CONSOLE_STUDIO_URL": url, "CONSOLE_STUDIO_TOKEN_FILE": f})
     assert "authorization" not in c.headers
+
+
+def test_a_non_finite_stepup_time_is_no_subject():
+    from types import SimpleNamespace
+    staff = GatewayStaff()
+
+    def subject(stepup):
+        return staff.subject(SimpleNamespace(scope={"state": {"peer": "staff-gateway"}}, headers={"x-synapse-staff": f"alice;admin;{stepup}"}))
+
+    assert subject("1700000000").stepup_at == 1700000000.0
+    assert subject("inf") is None and subject("nan") is None and subject("-inf") is None

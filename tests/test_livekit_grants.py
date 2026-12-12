@@ -84,7 +84,7 @@ def test_bad_staff_id(bad):
         g.monitor_tokens(KEY, SECRET, "c1", bad, 0, "listen")
 
 
-@pytest.mark.parametrize("bad", ["", "a" * 65, "a b", "c:1"])
+@pytest.mark.parametrize("bad", ["", "a" * 65, "a b", "c:1", "abc-aside"])
 def test_bad_call_id(bad):
     with pytest.raises(ValueError):
         g.agent_token(KEY, SECRET, bad, "ann")

@@ -68,16 +68,16 @@ def build_router(cfg: RetrievalConfig) -> APIRouter:
         if scope not in scopes(request, who):
             raise ApiError(404, "not_found", "Nothing was found here.")
         if not cfg.sampling and (body.temperature is not None or body.top_p is not None):
-            audit(ctx, who.user.id, "retrieval.update", res, "refused", "sampling_unsupported")
+            audit(ctx, who.user.staff_id, "retrieval.update", res, "refused", "sampling_unsupported")
             raise ApiError(422, "sampling_unsupported", "The model that answers knowledge questions does not accept temperature or "
                                                         "top-p. Leave both empty.")
         if body.embedding not in cfg.embeddings():
-            audit(ctx, who.user.id, "retrieval.update", res, "refused", "embedding_unknown")
+            audit(ctx, who.user.staff_id, "retrieval.update", res, "refused", "embedding_unknown")
             raise ApiError(422, "embedding_unknown", "That embedding model is not installed.")
         with write:
             have = current()
             reindex = body.index_profile != have.get(scope, RetrievalSettings()).index_profile
-            audit(ctx, who.user.id, "retrieval.update", res, "attempt", "ok")
+            audit(ctx, who.user.staff_id, "retrieval.update", res, "attempt", "ok")
             raw = {k: v.model_dump(mode="json") for k, v in have.items()} | {scope: body.model_dump(mode="json")}
             fd, tmp = tempfile.mkstemp(dir=cfg.path.parent, prefix=".ks-")
             try:
@@ -89,7 +89,7 @@ def build_router(cfg: RetrievalConfig) -> APIRouter:
             finally:
                 if os.path.exists(tmp):
                     os.unlink(tmp)   # a failed write leaves no .ks-* file behind
-        audit(ctx, who.user.id, "retrieval.update", res, "success", "ok")
+        audit(ctx, who.user.staff_id, "retrieval.update", res, "success", "ok")
         return {"scope": scope, "settings": body.model_dump(), "reindex": reindex}   # the service re-indexes on this agent's next search
 
     return r

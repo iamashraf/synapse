@@ -1,18 +1,18 @@
 #!/bin/sh
 # Nightly backup of the Synapse stores into BACKUP_ROOT/<UTC stamp>/ (0700), then the oldest beyond BACKUP_KEEP are deleted
 # (docs/runbooks/backup-restore.md). Prints store names and counts, never content.
-# Usage: [BACKUP_ROOT=results/backups] [BACKUP_KEEP=7] [BACKUP_LANGFUSE=1] [BACKUP_CALLSTATE_PG=1] [APP_IMAGE=...] scripts/backup.sh
+# Usage: [BACKUP_ROOT=results/backups] [BACKUP_KEEP=7] [BACKUP_CALLSTATE_PG=1] [APP_IMAGE=...] scripts/backup.sh
 # Credentials stay out (decision 0110): .secrets, .pki, .env and results/stack/staff_token are never sources. Each store is named
 # below; no parent folder is copied. The audit keys under .secrets/audit are read on the host to verify the chain copies, never copied.
-# Read-only on the stack: volumes are mounted :ro in throwaway containers (--network none); the Langfuse dump (opt-in) runs
-# pg_dump in the running postgres container over its local socket. Never stops, removes or creates a container's volume.
+# Read-only on the stack: volumes are mounted :ro in throwaway containers (--network none). Langfuse is shared with sibling project and is not
+# backed up here. Never stops, removes or creates a container's volume.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 BR="${BACKUP_ROOT:-$ROOT/results/backups}"
 KEEP="${BACKUP_KEEP:-7}"
 IMG="${APP_IMAGE:-localhost/synapse-app:latest}"
 PY="${PYTHON:-$ROOT/.venv/bin/python}"
-SECRETS_DIR="${SECRETS_DIR:-$ROOT/.secrets}"
+SECRETS_DIR="$ROOT/.secrets"
 case "$KEEP" in '' | *[!0-9]* | 0) echo "BACKUP_KEEP must be a whole number of at least 1" >&2; exit 2 ;; esac
 umask 077
 mkdir -p "$BR"; chmod 700 "$BR"
@@ -25,20 +25,21 @@ TS="$(date -u +%Y%m%d-%H%M%S)"
 while [ -e "$BR/$TS" ]; do sleep 1; TS="$(date -u +%Y%m%d-%H%M%S)"; done  # one folder per stamp: mv into an existing one nests
 WORK="$BR/$TS.partial"
 mkdir "$WORK"
+P="${COMPOSE_PROJECT:-synapse}"
 rc=0
 stores=""
 
 # name kind source required-file; kind bind = a host folder, vol = a podman volume (demo-only volumes are optional)
 STORES="memory bind results/stack/memory memory.db
 callstate-data bind results/stack/callstate -
-callstate-state vol synapse_callstate_state state.db
-callstate-audit vol synapse_callstate-audit -
-console vol synapse_console_data console.sqlite3
-knowledge vol synapse_knowledge-data -
-studio vol synapse_studio-data studio.db
-studio-audit vol synapse_studio-audit -
-tools-audit opt synapse_tools-audit -
-retrieval opt synapse_retrieval_cfg -"
+callstate-state vol ${P}_callstate_state state.db
+callstate-audit vol ${P}_callstate-audit -
+console vol ${P}_console_data console.sqlite3
+knowledge vol ${P}_knowledge-data -
+studio vol ${P}_studio-data studio.db
+studio-audit vol ${P}_studio-audit -
+tools-audit opt ${P}_tools-audit -
+retrieval opt ${P}_retrieval_cfg -"
 
 note() { stores="$stores${stores:+,}\"$1\":\"$2\""; echo "$1 $2"; }
 
@@ -86,15 +87,6 @@ studio studio-audit .
 tools tools-audit/chain -
 EOF
 
-lf=skipped
-if [ "${BACKUP_LANGFUSE:-0}" = 1 ]; then  # shared with sibling project: a read-only dump, Postgres only (ClickHouse and MinIO are not covered)
-  mkdir -m 700 "$WORK/langfuse"
-  if command podman exec synapse-langfuse-postgres-1 pg_dump -U postgres --format=custom postgres </dev/null > "$WORK/langfuse/postgres.dump"; then
-    chmod 600 "$WORK/langfuse/postgres.dump"; lf=ok
-  else lf=failed; rc=1; fi
-  echo "langfuse $lf"
-fi
-
 cs=skipped
 # on a Postgres store (the persisted STORE_BACKEND line of .env, that key only) the dump is not optional: state.db is the old copy
 if grep -Eq "^STORE_BACKEND=['\"]?postgres" "$ROOT/.env" 2>/dev/null; then BACKUP_CALLSTATE_PG=1; fi
@@ -105,8 +97,8 @@ if [ "${BACKUP_CALLSTATE_PG:-0}" = 1 ]; then  # call-state's own Postgres (STORE
 fi
 
 status=ok; [ "$rc" = 0 ] || status=failed
-printf '{"taken_at":"%s","status":"%s","stores":{%s},"audit":{%s},"langfuse":"%s","callstate_pg":"%s"}\n' \
-  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$status" "$stores" "$audit" "$lf" "$cs" > "$WORK/manifest.json"
+printf '{"taken_at":"%s","status":"%s","stores":{%s},"audit":{%s},"callstate_pg":"%s"}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$status" "$stores" "$audit" "$cs" > "$WORK/manifest.json"
 chmod 600 "$WORK/manifest.json"
 mv "$WORK" "$BR/$TS"
 echo "backup $status: $BR/$TS"

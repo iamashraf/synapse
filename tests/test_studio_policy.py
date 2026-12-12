@@ -135,7 +135,7 @@ def test_field_rules():
 
 
 def test_window_bad_and_duplicate():
-    for s, e in (("17:00", "09:00"), ("9:00", "17:00"), ("09:00", "24:00"), ("09:00", "09:00")):
+    for s, e in (("9:00", "17:00"), ("09:00", "24:00"), ("09:00", "09:00")):
         assert "window_bad" in codes(pol(con("window", start=s, end=e)))
     assert "duplicate_constraint" in codes(pol(con("deny"), con("deny")))
     assert codes(pol(con("deny"), con("max_calls", n=1))) == set()
@@ -169,3 +169,21 @@ def test_reasons_registered():
 
     for reason in ("narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours"):
         assert registered(reason) and any(t.fullmatch(reason) for t in REASONS.values())
+
+
+def test_a_window_with_start_after_end_runs_overnight_and_end_equal_start_is_refused():
+    w = pol(con("window", start="22:00", end="06:00"))
+    assert codes(w) == set()
+    at = lambda h: p.narrow(base(), [w], facts(wall=datetime(2026, 1, 15, h, 0, tzinfo=timezone.utc))).allow  # noqa: E731
+    assert at(23) and at(5) and not at(6) and not at(12) and not at(21)
+
+
+def test_a_window_zone_is_checked_used_and_left_out_of_the_dump_when_unset():
+    from synapse.studio.blocks.common import dump
+    w = pol(con("window", start="09:00", end="17:00", zone="America/New_York"))
+    assert codes(w) == set()
+    assert p.narrow(base(), [w], facts(wall=datetime(2026, 1, 15, 15, 0, tzinfo=timezone.utc))).allow  # 10:00 there
+    assert not p.narrow(base(), [w], facts()).allow  # 07:00 there, not 12:00 London
+    assert "zone_unknown" in codes(pol(con("window", start="09:00", end="17:00", zone="Mars/Base")))
+    assert "field_not_for_kind" in codes(pol(con("deny", zone="UTC")))
+    assert "zone" not in dump(pol(con("window", start="09:00", end="17:00")))["constraints"][0]

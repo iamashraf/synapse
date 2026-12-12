@@ -120,3 +120,8 @@ def test_machine_is_pure():
     apply(DOC, pos, "handoff_lost_card", 1.0)
     turn(DOC, pos, 1.0)
     assert dataclasses.asdict(pos) == before and machine.apply.__module__ == "synapse.flow.machine"
+
+
+def test_a_zero_agent_cap_is_a_cap_not_no_cap():
+    _, event = turn(DOC, start(DOC, 0.0), 1.0, cap=0)
+    assert event == "max_turns"

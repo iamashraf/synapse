@@ -16,6 +16,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from synapse.guard import mask_display
+
 from . import masking, store
 from .auth import Subject, audit_off, require
 from .authz import authorize
@@ -23,6 +25,7 @@ from .callstate_client import CallStateDown
 from .calls_api import ACTIONS, CALL_ID, ActionName, ActionOutcome, CallDetail, CallsConfig, Id, Name, Stamp, _cause, _down, _trace, trace_link
 from .errors import ApiError
 from .masking import Masked, mask_capped, safe
+from .users_api import sees
 
 log = logging.getLogger("synapse.console")
 ITEMS = ("verification", "policy", "grounding", "progress", "tone")
@@ -125,6 +128,12 @@ def _stamp_ok(v) -> str | None:
     return v if isinstance(v, str) and masking.FORMATS["at"].fullmatch(v) else None
 
 
+def _person(ctx, me, scored_by: str | None) -> str | None:
+    """A stored staff id as that user's name when the viewer may see them, else as stored (a name stored before the staff id passes through)."""
+    u = ctx.users.get_staff(scored_by) if scored_by else None
+    return mask_display(u.name) if u and sees(ctx, me, u) else scored_by
+
+
 def _empty() -> list[dict]:
     return [{"item": i, "score": None, "comment": ""} for i in ITEMS]
 
@@ -133,12 +142,12 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
     r = APIRouter(prefix="/api")
     client = calls.client
 
-    def saved_of(cid: str) -> dict:
+    def saved_of(cid: str, ctx, me) -> dict:
         with store.read(db) as c:
             row = c.execute("SELECT scorecard, scored_by, scored_at, version FROM review_scores WHERE call_id=?", (cid,)).fetchone()
         if row is None:
             return {"scorecard": _empty(), "scored_by": None, "scored_at": None, "version": 0}
-        return {"scorecard": json.loads(row[0]), "scored_by": row[1], "scored_at": _stamp(row[2]), "version": row[3]}
+        return {"scorecard": json.loads(row[0]), "scored_by": _person(ctx, me, row[1]), "scored_at": _stamp(row[2]), "version": row[3]}
 
     async def ended_call(request: Request, who: Subject, cid: str, action: str) -> dict:
         """The validated (masked) detail of an ended call; 404 when it is missing or still live."""
@@ -167,8 +176,9 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         try:
             with _trace(request):
                 found = await client.list_calls("ended", 50)
+            ids = [x["id"] for x in found if isinstance(x.get("id"), str) and CALL_ID.fullmatch(x["id"])]  # at most 50: well under SQLite's variable cap
             with store.read(db) as c:
-                by = dict(c.execute("SELECT call_id, scored_by FROM review_scores").fetchall())
+                by = dict(c.execute(f"SELECT call_id, scored_by FROM review_scores WHERE call_id IN ({','.join('?' * len(ids))})", ids).fetchall())
             rows = []
             for x in found:
                 cid = x.get("id")
@@ -177,7 +187,8 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
                 done = by.get(cid)
                 rows.append({"call_id": cid, "caller_label": f"Call {cid[-8:]}", "line": x.get("line") or "unknown",
                              "ended_at": _stamp_ok(x.get("ended_at")) or x.get("step_entered_at") or x.get("started_at"),
-                             "verdict": None, "flags": [], "review_state": "unreviewed" if done is None else "reviewed", "reviewed_by": done})
+                             "verdict": None, "flags": [], "review_state": "unreviewed" if done is None else "reviewed",
+                             "reviewed_by": _person(request.app.state.ctx, who.user, done)})
             rows = [x for x in rows if state == "all" or x["review_state"] == state]
             return RowList.model_validate({"reviews": rows}).model_dump()
         except (CallStateDown, ValidationError, TypeError) as e:
@@ -189,7 +200,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         if not CALL_ID.fullmatch(cid):
             raise ApiError(404, "not_found", "Nothing was found here.")
         d = await ended_call(request, who, cid, "reviews.read")
-        await audit_off(request.app.state.ctx, who.user.id, "reviews.read", f"review:{cid}", "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
+        await audit_off(request.app.state.ctx, who.user.staff_id, "reviews.read", f"review:{cid}", "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
         role = authorize(who.user, "reviews.score").allowed
         can = role and d["handled"] is False  # separation of duties: someone else scores a call you handled
         acts = []
@@ -204,7 +215,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         out = {"call_id": cid, "caller_label": f"Call {cid[-8:]}", "line": d["line"] or "unknown", "started_at": d["started_at"], "ended_at": d["ended_at"],
                "transcript": [{"at": _secs(d["started_at"], t["at"]), "who": t["who"], "text": t["text"]} for t in d["transcript"]],
                "timings": {}, "signals": [], "actions": acts, "quality_verdict": None, "trace_url": trace_link(who.user, d["trace_id"]),
-               **saved_of(cid), "can_score": can, "can_score_reason": None if can else "role" if not role else "own_call"}
+               **saved_of(cid, request.app.state.ctx, who.user), "can_score": can, "can_score_reason": None if can else "role" if not role else "own_call"}
         return Review.model_validate(out).model_dump()
 
     @r.put("/reviews/{cid}/score")
@@ -218,10 +229,10 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         if handled is None:  # call-state did not say who handled it (an older one): fail closed as a down, not as a refusal
             raise await asyncio.to_thread(_down, request, who, cid, "down", "reviews.score")
         if handled:
-            await audit_off(ctx, who.user.id, "reviews.score", res, "refused", "own_call_score", call_id=cid, role=",".join(who.user.all_roles))
+            await audit_off(ctx, who.user.staff_id, "reviews.score", res, "refused", "own_call_score", call_id=cid, role=",".join(who.user.all_roles))
             raise ApiError(403, "own_call", "You handled this call, so someone else must score it.")
         card = [{"item": s.item, "score": s.score, "comment": mask_capped(s.comment.strip())} for s in sorted(body.scores, key=lambda s: ITEMS.index(s.item))]
-        await audit_off(ctx, who.user.id, "reviews.score", res, "attempt", "ok", call_id=cid, role=",".join(who.user.all_roles))
+        await audit_off(ctx, who.user.staff_id, "reviews.score", res, "attempt", "ok", call_id=cid, role=",".join(who.user.all_roles))
         now = clock()
         with store.tx(db) as c:
             row = c.execute("SELECT version FROM review_scores WHERE call_id=?", (cid,)).fetchone()
@@ -232,12 +243,12 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
                 c.execute("INSERT INTO review_scores(call_id, scorecard, scored_by, scored_at, version) VALUES(?,?,?,?,?) "
                           "ON CONFLICT(call_id) DO UPDATE SET scorecard=excluded.scorecard, scored_by=excluded.scored_by, "
                           "scored_at=excluded.scored_at, version=excluded.version",
-                          (cid, json.dumps(card), who.user.name, now, body.expected_version + 1))
+                          (cid, json.dumps(card), who.user.staff_id, now, body.expected_version + 1))
         if stale:
-            await audit_off(ctx, who.user.id, "reviews.score", res, "refused", "stale_base", call_id=cid, role=",".join(who.user.all_roles))
+            await audit_off(ctx, who.user.staff_id, "reviews.score", res, "refused", "stale_base", call_id=cid, role=",".join(who.user.all_roles))
             raise ApiError(409, "conflict", "Someone else scored this call first. Reload it.")
-        await audit_off(ctx, who.user.id, "reviews.score", res, "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
-        return Saved.model_validate(saved_of(cid)).model_dump()
+        await audit_off(ctx, who.user.staff_id, "reviews.score", res, "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
+        return Saved.model_validate(saved_of(cid, ctx, who.user)).model_dump()
 
     return r
 

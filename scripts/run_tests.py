@@ -5,6 +5,7 @@
     scripts/run_tests.py changed         # only the tests that import what this branch changed
     scripts/run_tests.py full            # every default test incl. @slow: the one pre-merge run
     scripts/run_tests.py full --save-durations   # and rewrite tests/durations.json from this run
+    scripts/run_tests.py load            # only the @load_sensitive tests, in one process, nothing else running
     scripts/run_tests.py fast -- -x -k voice   # extra pytest arguments after --
 
 Files are packed into one shard per CPU, longest first, by tests/durations.json (only `full --save-durations`
@@ -37,6 +38,11 @@ IGNORED = re.compile(r"^(docs/|demos/|results/|[^/]+\.md$)")  # prose; a .md und
 def default_marks() -> str:
     """The -m expression in pytest.ini's addopts. A second -m replaces it, so every tier extends this one."""
     return re.search(r'-m\s+"([^"]+)"', (ROOT / "pytest.ini").read_text()).group(1)
+
+
+def load_files() -> list[str]:
+    """Test files that hold a @load_sensitive test: the load tier runs these and no other tier runs the marked tests."""
+    return sorted(str(p.relative_to(ROOT)) for p in TESTS.glob("test_*.py") if "mark.load_sensitive" in p.read_text())
 
 
 def python() -> str:
@@ -254,7 +260,7 @@ def summary(tier, wall, groups, info, outcome, secs, rerun, out) -> tuple[str, b
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("tier", choices=["fast", "changed", "full"])
+    ap.add_argument("tier", choices=["fast", "changed", "full", "load"])
     ap.add_argument("--jobs", type=int, default=os.cpu_count(), help="parallel shards (default: CPU count)")
     ap.add_argument("--timeout", type=float, default=900, help="seconds before a shard is stopped (default 900)")
     ap.add_argument("--base", default="main", help="changed tier: compare with the merge base of this ref")
@@ -264,8 +270,9 @@ def main() -> int:
     ap.add_argument("pytest_args", nargs="*", help="after --: passed to every pytest shard")
     a = ap.parse_args()
 
-    marks = default_marks() + ("" if a.tier == "full" else " and not slow")
-    files = sorted(str(p.relative_to(ROOT)) for p in TESTS.glob("test_*.py"))
+    marks = default_marks() + (" and load_sensitive" if a.tier == "load"
+                               else " and not load_sensitive" + ("" if a.tier == "full" else " and not slow"))
+    files = load_files() if a.tier == "load" else sorted(str(p.relative_to(ROOT)) for p in TESTS.glob("test_*.py"))
     if a.tier == "changed":
         picked = tests_for(changed_paths(a.base))
         if picked is not None:
@@ -276,7 +283,7 @@ def main() -> int:
             return 0
     out = ROOT / "results/test-runs" / f"{a.tier}-{time.strftime('%Y%m%d-%H%M%S')}"
     out.mkdir(parents=True)
-    groups = shards(files, a.jobs)
+    groups = shards(files, 1 if a.tier == "load" else a.jobs)  # load: one process, so nothing of ours competes
     print(f"{a.tier}: {len(files)} files in {len(groups)} shards, -m '{marks}', logs in {out}", flush=True)
     began = time.monotonic()
     info = run_shards(groups, marks, a.pytest_args, out, a.timeout)

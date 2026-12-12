@@ -30,6 +30,7 @@ class Impl:
     factory: str
     params: frozenset[str]
     entry_action: str | None
+    ends_turn: bool = False  # the session speaks for it, so an eval trial gets no canned result; not part of the sha: it shapes a test, not a call
 
     @property
     def state_changing(self) -> bool:
@@ -62,13 +63,13 @@ IMPLS: tuple[Impl, ...] = (
     Impl("request_freeze", "bank_action", "Freeze a lost card", F({"request_freeze", "confirm_freeze", "freeze_card"}),
          ("bank.request_freeze", "bank.confirm_freeze", "bank.freeze_card"), "strong_verified", 2, F({"list_cards"}), "readback",
          ("freeze_flow",), F({"confirmation", "output_mask", "policy_ownership"}),
-         "synapse.workers.tools.freeze:make_request_freeze", F(), "request_freeze"),
+         "synapse.workers.tools.freeze:make_request_freeze", F(), "request_freeze", ends_turn=True),
     # as request_freeze: call-state holds one pending record, the caller's yes is recorded by worker code, then order_card runs once
     Impl("order_replacement_card", "bank_action", "Order a replacement card",
          F({"request_order_card", "confirm_order_card", "order_card"}),
          ("bank.request_order_card", "bank.confirm_order_card", "bank.order_card"), T("request_order_card"), 2, F({"list_cards"}), "readback",
          ("verify_via_keypad", "go_by_tool_result"), F({"confirmation", "output_mask", "policy_ownership"}),
-         "synapse.workers.tools.order:make_order_replacement_card", F(), "request_order_card"),
+         "synapse.workers.tools.order:make_order_replacement_card", F(), "request_order_card", ends_turn=True),
     # as order_replacement_card, per transaction: the call's own txn handle, the caller's yes recorded, then open_dispute runs once
     Impl("open_dispute", "bank_action", "Open a dispute on a transaction",
          F({"request_dispute", "confirm_dispute", "open_dispute"}),
@@ -129,10 +130,11 @@ def check_complete(impls: Sequence[Impl] = IMPLS) -> list[str]:
 
 def catalogue_sha(impls: Iterable[Impl]) -> str:
     rows = [{f.name: sorted(v) if isinstance(v := getattr(i, f.name), frozenset) else v
-             for f in fields(i) if f.name != "factory"} for i in sorted(impls, key=lambda i: i.id)]
+             for f in fields(i) if f.name not in ("factory", "ends_turn")} for i in sorted(impls, key=lambda i: i.id)]
     return hashlib.sha256(canonical_json({"impls": rows})).hexdigest()
 
 
 CATALOGUE_SHA = catalogue_sha(IMPLS)
-assert not check_complete(IMPLS), check_complete(IMPLS)
+if missing := check_complete(IMPLS):
+    raise RuntimeError(f"catalogue incomplete: {missing}")
 register_tool_names(ALL_TOOL_NAMES)

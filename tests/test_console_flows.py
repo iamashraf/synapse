@@ -157,7 +157,7 @@ def test_first_draft_then_second_draft_on_the_latest(tmp_path):
     r = draft(env.admin, g2, {"version": "v001", "sha256": d["sha256"]})
     assert r.status_code == 201 and r.json()["version"] == "v002"
     store.verify_audit(env.root)
-    assert json.loads(store._audit_lines(env.root)[0])["actor"] == f"u{env.admin.id}"
+    assert json.loads(store._audit_lines(env.root)[0])["actor"] == env.admin.staff_id
     assert json.loads(store._audit_lines(env.root)[0])["channel"] == "console"
 
 
@@ -264,9 +264,9 @@ def test_publish_gates_activates_audits_and_emits(tmp_path):
     assert env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["state"] == "active"
     assert env.events == [("flow.published", {"flow": NAME, "version": "v001", "sha256": sha})]
     assert [(x["action"], x["outcome"], x["reason"], x["resource"], x["actor"]) for x in env.audit.rows if x["action"] == "flows.publish"] == [
-        ("flows.publish", "attempt", "ok", f"{NAME}@v001", env.admin.id), ("flows.publish", "success", "ok", f"{NAME}@v001", env.admin.id)]
+        ("flows.publish", "attempt", "ok", f"{NAME}@v001", env.admin.staff_id), ("flows.publish", "success", "ok", f"{NAME}@v001", env.admin.staff_id)]
     last = json.loads(store._audit_lines(env.root)[-1])
-    assert (last["action"], last["actor"], last["channel"]) == ("publish", f"u{env.admin.id}", "console")
+    assert (last["action"], last["actor"], last["channel"]) == ("publish", env.admin.staff_id, "console")
     assert env.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "alice"
 
 
@@ -387,10 +387,10 @@ def test_audit_rows_for_draft_denied_and_refused_hold_no_graph_content(tmp_path)
     draft(env.admin, {**g, "start": "nowhere"}, base_of(env))
     rows = env.audit.rows
     flows = [(r["actor"], r["action"], r["outcome"], r["reason"]) for r in rows if r["action"] == "flows.draft"]
-    assert (env.admin.id, "flows.draft", "success", "ok") in flows
-    assert (env.admin.id, "flows.draft", "refused", "stale_base") in flows
-    assert (env.admin.id, "flows.draft", "refused", "invalid_flow") in flows
-    assert (env.sup.id, "flows.draft", "denied", "denied") in flows
+    assert (env.admin.staff_id, "flows.draft", "success", "ok") in flows
+    assert (env.admin.staff_id, "flows.draft", "refused", "stale_base") in flows
+    assert (env.admin.staff_id, "flows.draft", "refused", "invalid_flow") in flows
+    assert (env.app.state.ctx.users.get_any(env.sup.id).staff_id, "flows.draft", "denied", "denied") in flows
     blob = json.dumps(rows)
     assert "DISTINCTIVE" not in blob and "front_door" not in blob and "lost_card_line@v001" in blob
 
@@ -468,7 +468,7 @@ def test_writes_are_limited_to_30_a_minute_per_session(tmp_path):
     r = env.admin.post("/api/flows/validate", json={"graph": {}}, headers=env.admin.h)
     assert codes(r) == "rate_limited" and r.headers["retry-after"] == "60"
     assert env.admin.get("/api/flows").status_code == 200
-    assert env.audit.rows[-1]["reason"] == "rate_limit" and env.audit.rows[-1]["actor"] == env.admin.id
+    assert env.audit.rows[-1]["reason"] == "rate_limit" and env.audit.rows[-1]["actor"] == env.app.state.ctx.users.get_any(env.admin.id).staff_id
     other = env.session("alice")
     assert other.post("/api/flows/validate", json={"graph": {}}, headers=other.h).status_code == 200
 
@@ -647,3 +647,14 @@ def test_a_draft_hash_failure_closes_the_attempt_and_writes_no_success_row(tmp_p
     assert _terminals(env, "flows.draft") == [("attempt", "ok"), ("error", "upstream_down")]
     assert store._read_registry(env.root, missing_ok=True).flows == {}
     assert "secret" not in json.dumps(env.audit.rows)
+
+
+def test_a_chain_of_old_u_id_rows_and_new_staff_id_rows_verifies_and_names_both(tmp_path):
+    """Stored rows are never rewritten: the chain verifies a `u<id>` actor as stored and readers name both forms."""
+    env = Env(tmp_path)
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{env.admin.id}", channel="console", root=env.root, cat=CATALOGUE)
+    assert draft(env.admin, example_graph(description="two"), base_of(env)).status_code == 201
+    store.verify_audit(env.root)
+    assert [json.loads(x)["actor"] for x in store._audit_lines(env.root)] == [f"u{env.admin.id}", env.admin.staff_id]
+    assert [v["by"] for v in env.admin.get("/api/flows").json()["items"][0]["versions"]] == ["alice", "alice"]
+    assert [v["by"] for v in env.sup.get("/api/flows").json()["items"][0]["versions"]] == [f"u{env.admin.id}", env.admin.staff_id]

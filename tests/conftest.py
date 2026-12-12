@@ -26,6 +26,20 @@ def letter_only_random_ids(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def fixed_seed_credentials(request, monkeypatch):
+    """A stack seeds random keypad credentials, and only with SYNAPSE_DEMO_SEED=1. Tests that call as C1001 or C1002 get the
+    simulator's fixed fixture (synapse/sim/seed.py) with or without the flag; @pytest.mark.real_seed keeps the real behaviour."""
+    if request.node.get_closest_marker("real_seed"):
+        return
+    try:
+        from synapse.callstate import app
+        from synapse.sim.seed import FIXTURE
+    except ImportError:  # a pytest run inside a test's own folder (test_network_guard) has no synapse
+        return
+    monkeypatch.setattr(app, "seed_credentials", lambda demo: FIXTURE)
+
+
+@pytest.fixture(autouse=True)
 def mcp_bank_relay(monkeypatch):
     """SYNAPSE_TEST_MCP_RELAY=1: every session harness's bank actions go through an in-process MCP server, so the existing
     bank tool tests run unchanged over the relay (MCP spec slice 6). Off by default."""

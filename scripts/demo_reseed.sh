@@ -17,8 +17,9 @@ case "${1:-}" in
 esac
 [ "${DEMO_RESEED_CONFIRM:-}" = 1 ] || { echo "set DEMO_RESEED_CONFIRM=1 to run seed-callers $FLAGS" >&2; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+P="${COMPOSE_PROJECT:-synapse}"
 IMG="${APP_IMAGE:-localhost/synapse-app:latest}"
-VOL="${STATE_VOLUME:-synapse_callstate_state}"
+VOL="${STATE_VOLUME:-${P}_callstate_state}"
 BK="${BACKUP_DIR:-$ROOT/results/demo-out}"
 SECRETS="${SECRETS_DIR:-$ROOT/.secrets/demo}"
 SEED="$SECRETS/seed-callers.env"
@@ -59,14 +60,14 @@ store_check "$names"
 if voice_store && [ "${DEMO_RESEED_NO_RECREATE:-}" != 1 ]; then
   if [ "$STORE" = sqlite ]; then
     if printf '%s\n' "$names" | grep -q '^synapse-'; then
-      if printf '%s\n' "$names" | grep -qx 'synapse-langfuse-tls-1'; then want=1; else want=0; fi
+      if printf '%s\n' "$names" | grep -qx "$P-langfuse-tls-1"; then want=1; else want=0; fi
     fi
     [ "$want" = "$mtls" ] || { echo "the running stack uses STACK_MTLS=$want but this shell has STACK_MTLS=$mtls, so nothing was changed. Rerun with STACK_MTLS=$want" >&2; exit 1; }
   fi
   [ "$(cd "$SECRETS" && pwd -P)" = "$(cd "$ROOT/.secrets/demo" 2>/dev/null && pwd -P || true)" ] \
     || { echo "call-state mounts $ROOT/.secrets/demo, not $SECRETS, so nothing was changed. Run the reseed from the checkout that holds the store, or set DEMO_RESEED_NO_RECREATE=1" >&2; exit 1; }
 fi
-if [ "$STORE" = postgres ]; then cmd="podman restart synapse-callstate-1"; else cmd="STACK_DEMO=1 STACK_MTLS=$want scripts/stack.sh recreate callstate"; fi
+if [ "$STORE" = postgres ]; then cmd="podman restart $P-callstate-1"; else cmd="STACK_DEMO=1 STACK_MTLS=$want scripts/stack.sh recreate callstate"; fi
 
 echo "1/6 backup"
 cp -p "$SEED" "$BK/seed-callers-backup-$TS.env"
@@ -133,7 +134,7 @@ if [ "${DEMO_RESEED_NO_RECREATE:-}" = 1 ]; then
 fi
 if [ "$STORE" = postgres ]; then
   echo "restart callstate (it loads the re-enrolled store)"
-  command podman restart synapse-callstate-1 >/dev/null \
+  command podman restart $P-callstate-1 >/dev/null \
     || { echo "restart failed: C2001 is enrolled in the store but call-state has not loaded it. Run: $cmd" >&2; exit 1; }
   echo "done; C2001 voice re-enrolled"
   exit 0

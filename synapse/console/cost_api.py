@@ -8,8 +8,8 @@ A role with no price shows cost_usd null and priced false ("unpriced"), never 0.
 """
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
-from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
@@ -19,9 +19,11 @@ from synapse.usage import hit_rate
 
 from .auth import Subject, require
 from .errors import ApiError
+from .masking import safe
 
-Role = Literal["voice", "summariser", "observer", "supervisor", "eval.judge", "builder"]
-ROLES = Role.__args__
+ROLES = ("voice", "summariser", "observer", "supervisor", "eval.judge", "builder")  # the known order; any other safe name follows, A to Z
+ROLE_NAME = re.compile(r"[a-z][a-z0-9._-]{0,39}")
+Role = safe(ROLE_NAME.pattern, mask=True)
 MAX_BYTES = 16 * 1024 * 1024
 COUNTS = ("requests", "input", "cache_read", "cache_creation", "output")
 
@@ -86,7 +88,7 @@ def _read() -> dict[tuple[str, str, str], dict]:
                 continue
             call, service, at = d["call_id"], d["service"], datetime.strptime(d["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
             for role, u in d["agents"].items():
-                if role in ROLES and CALL_ID.fullmatch(call) and isinstance(service, str):
+                if isinstance(role, str) and ROLE_NAME.fullmatch(role) and CALL_ID.fullmatch(call) and isinstance(service, str):
                     cost = u.get("cost_usd")
                     out[(call, role, service)] = {"at": at, **{k: _num(u.get(k)) for k in COUNTS},
                                                  "cost_usd": float(cost) if type(cost) in (int, float) else None}
@@ -107,7 +109,7 @@ def _report(rows: list[tuple[str, dict]]) -> dict:
         elif t["priced"]:
             t["cost_usd"] += r["cost_usd"]
         t["calls"].add(r["call"])
-    items = [RoleCost(**{**t, "calls": len(t["calls"]), "hit_rate": hit_rate(t["input"], t["cache_read"], t["cache_creation"])}) for t in sorted(roles.values(), key=lambda t: ROLES.index(t["role"]))]
+    items = [RoleCost(**{**t, "calls": len(t["calls"]), "hit_rate": hit_rate(t["input"], t["cache_read"], t["cache_creation"])}) for t in sorted(roles.values(), key=lambda t: (ROLES.index(t["role"]) if t["role"] in ROLES else len(ROLES), t["role"]))]
     unpriced = any(not i.priced for i in items)
     return {"roles": items, "total_usd": None if unpriced else sum(i.cost_usd for i in items), "unpriced": unpriced}
 
@@ -130,7 +132,9 @@ def build_router() -> APIRouter:
     def cost(days: int = Query(7, ge=1, le=90), who: Subject = Depends(require("cost.read"))):
         since = datetime.now(timezone.utc) - timedelta(days=days)
         rows = [(k[1], {**v, "call": k[0]}) for k, v in _read().items() if v["at"] >= since]
-        day = lambda x: x[1]["at"].date().isoformat()  # noqa: E731
+
+        def day(x):
+            return x[1]["at"].date().isoformat()
         return {**_report(rows), "by_day": [{"day": d, **_report([x for x in rows if day(x) == d])} for d in sorted({day(x) for x in rows})]}
 
     return r

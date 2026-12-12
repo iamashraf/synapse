@@ -8,13 +8,16 @@ import { STACK, audit, hasPin, redact, stackLogFiles, stackLogs, testResetToken 
 const podman = (args, timeout) => execFileSync('podman', args, { encoding: 'utf8', timeout });
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Keypad credentials from the call-state seed data. Never printed.
-export function creds(customerId) {
-  const seed = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8');
-  const pin = seed.match(new RegExp(`\\("${esc(customerId)}", "(\\d+)"\\)`))?.[1];
-  const card = seed.match(new RegExp(`"(CARD-[^"]*)", "${esc(customerId)}", "(\\d{4})", "debit"`));
-  if (!pin || !card) throw new Error(`customer ${customerId} not found in the call-state seed data`);
-  return { id: customerId, pin, last4: card[2], debit: card[1] };
+// Keypad credentials of a seeded customer: the card id from the call-state seed plan, the PIN and card ending from the 0600 file call-state
+// wrote when it seeded the bank (SYNAPSE_DEMO_SEED=1, random per bank: .secrets/demo/bank-seed/bank.env). Read at each call, never printed.
+export function creds(customerId, file = `${ROOT}/.secrets/demo/bank-seed/bank.env`) {
+  const card = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8').match(new RegExp(`\\("(CARD-[^"]*)", "${esc(customerId)}", "debit"\\)`));
+  let rows = [];
+  try { rows = readFileSync(file, 'utf8').split('\n').map((l) => l.split('\t')); } catch { /* no file: the error below */ }
+  const get = (kind) => rows.find((r) => r[0] === kind && r[1] === customerId)?.[2];
+  const [pin, last4] = [get('pin'), get('debit-last4')];
+  if (!card || !/^\d{4}$/.test(pin ?? '') || !/^\d{4}$/.test(last4 ?? '')) throw new Error(`customer ${customerId} not found in the bank seed credentials file (start the stack with STACK_DEMO=1)`);
+  return { id: customerId, pin, last4, debit: card[1] };
 }
 
 // Ends a call through the end endpoint with the call's own keypad token. Never prints the token.

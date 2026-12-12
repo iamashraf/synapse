@@ -158,3 +158,29 @@ def test_the_worker_attaches_the_watcher_to_every_call():
 
     from synapse.workers import agent
     assert "watch_away(session, deps, staff," in inspect.getsource(agent.entrypoint)
+
+
+def test_a_third_away_while_the_close_still_runs_does_not_start_another(monkeypatch):
+    from types import SimpleNamespace
+    started, release = [], asyncio.Event()
+
+    async def close(session, deps):
+        started.append(1)
+        await release.wait()
+    monkeypatch.setattr("synapse.workers.away._close", close)
+    handlers = {}
+    session = SimpleNamespace(on=lambda name: (lambda f: handlers.setdefault(name, f)), reset_away_timer=lambda: None,
+                              say=lambda *_: None, current_agent=object())
+    deps = SimpleNamespace(channel="voice", mode="active", expecting=None, engine=None, closing=None, call_id="c")
+    monkeypatch.setattr("synapse.workers.away.fault_pending", lambda d: False)
+
+    async def go():
+        watch_away(session, deps)
+        away = SimpleNamespace(new_state="away")
+        for _ in range(4):
+            handlers["user_state_changed"](away)
+            await asyncio.sleep(0)
+        release.set()
+        await asyncio.sleep(0)
+    asyncio.run(go())
+    assert started == [1]

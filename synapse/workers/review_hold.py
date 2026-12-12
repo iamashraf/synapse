@@ -9,9 +9,8 @@ import logging
 from livekit.agents import AgentTask, StopResponse
 
 from synapse.errlog import task_failed
-from synapse.guard.levels import screen_at
 from synapse.workers import lines
-from synapse.workers.common import guard_turn_held
+from synapse.workers.common import guard_turn_held, held_screen, keep_held_turn
 from synapse.workers.human import turn_hook
 from synapse.workers.waiting import is_cancel
 
@@ -40,7 +39,7 @@ class ReviewHold(AgentTask[dict]):
     async def _wait(self) -> None:
         loop = asyncio.get_running_loop()
         end, told = loop.time() + self._limit, loop.time()
-        while loop.time() < end:
+        while loop.time() < end and not self.done():
             try:
                 r = await self._client.review(self._rid)
                 if r.get("state") in DECIDED:
@@ -49,11 +48,17 @@ class ReviewHold(AgentTask[dict]):
                 raise
             except Exception as e:
                 log.warning("review read failed: %s", type(e).__name__)
+            if self.done():
+                return
             if loop.time() - told >= self._reassure and getattr(self.session.userdata, "fault", None) is None:
                 told = loop.time()
                 self.session.say(lines.review_reassure(), allow_interruptions=False)
             await asyncio.sleep(self._poll)
         self._finish({"state": "timeout"})
+
+    async def on_exit(self) -> None:
+        if self._watch is not None and self._watch is not asyncio.current_task():
+            self._watch.cancel()  # the hold can end by a path other than _finish: the poll must not outlive it
 
     def _finish(self, outcome: dict) -> None:
         if self.done():
@@ -66,12 +71,11 @@ class ReviewHold(AgentTask[dict]):
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         raw = new_message.text_content or ""
         flagged = guard_turn_held(new_message, self.session.userdata)  # masks the message before it is recorded
-        self._chat_ctx.items.append(new_message)
-        self.session._conversation_item_added(new_message)
+        keep_held_turn(self, new_message)
         if getattr(self.session.userdata, "fault", None) is not None:
             pass
         elif flagged:
-            found = screen_at(raw, "standard")
+            found = held_screen(self.session.userdata, raw)
             await self.session.userdata.client.guard_flag(found.kind, found.reasons)
         elif is_cancel(raw) and not self.done():
             try:

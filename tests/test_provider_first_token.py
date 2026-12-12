@@ -136,7 +136,7 @@ def test_caching_true_marks_the_last_system_block_and_tool(fake, tmp_path):
     async def lookup(x: str) -> str:
         """Look a thing up."""
         return x
-    model = make_livekit_llm("voice", registry=reg(fake, tmp_path, {"caching": True}))
+    model = make_livekit_llm("voice", registry=reg(fake, tmp_path, {"caching": "static"}))
     c = llm.ChatContext.empty()
     c.add_message(role="system", content="You are a bank agent.")
     c.add_message(role="user", content="hello")
@@ -191,7 +191,7 @@ def test_startup_accepts_haiku_and_effort_alone_on_sonnet(fake, tmp_path):
 
 def test_startup_refuses_thinking_effort_and_caching_off_anthropic():
     caps = {"streaming": True, "tools": True, "forced_tool": True, "usage": "exact", "caching": "none"}
-    for role in ({"effort": "low"}, {"thinking": "disabled"}, {"caching": True}):
+    for role in ({"effort": "low"}, {"thinking": "disabled"}, {"caching": "history"}):
         cfg = {"default": "o", "providers": {"o": {"kind": "openai-compatible", "model": "m", "base_url": "http://127.0.0.1:9/v1",
                                                     "capabilities": caps}}, "roles": {"voice": role}}
         rep = Providers(ProvidersConfig.model_validate(cfg), env={}).startup_check(["voice"])
@@ -199,17 +199,17 @@ def test_startup_refuses_thinking_effort_and_caching_off_anthropic():
 
 
 def test_a_voice_agent_inherits_and_can_override(fake, tmp_path):
-    r = reg(fake, tmp_path, {**SETTINGS, "caching": True})
-    r.cfg.roles["voice.front_door"] = type(r.cfg.roles["voice"])(effort="medium", caching=False)
+    r = reg(fake, tmp_path, {**SETTINGS, "caching": "history"})
+    r.cfg.roles["voice.front_door"] = type(r.cfg.roles["voice"])(effort="medium", caching="static")
     inherited, own = r.resolve("voice", "lost_card"), r.resolve("voice", "front_door")
-    assert (inherited.thinking, inherited.effort, inherited.caching) == ("disabled", "low", True)
-    assert (own.thinking, own.effort, own.caching) == ("disabled", "medium", False)
+    assert (inherited.thinking, inherited.effort, inherited.caching) == ("disabled", "low", "history")
+    assert (own.thinking, own.effort, own.caching) == ("disabled", "medium", "static")
 
 
 def test_public_status_shows_the_settings(fake, tmp_path):
-    rows = {x["role"]: x for x in reg(fake, tmp_path, {**SETTINGS, "caching": True}).public_status()}
-    assert rows["voice"]["settings"] == "thinking off, effort low, caching on"
-    assert "settings" not in rows["summariser"]
+    rows = {x["role"]: x for x in reg(fake, tmp_path, {**SETTINGS, "caching": "history"}).public_status()}
+    assert rows["voice"]["settings"] == "thinking off, effort low, caching history"
+    assert rows["summariser"]["settings"] == "caching static"
 
 
 def test_a_bad_value_is_refused_by_the_schema_without_echoing_it(tmp_path):

@@ -105,6 +105,14 @@ def sim_config(env=os.environ):
                              customers=frozenset(c.strip() for c in env.get("CONSOLE_SIM_CUSTOMERS", "").split(",") if c.strip()))
 
 
+def _client(url: str, total: float, connect: float, token: str | None = None):
+    """An httpx client over the mutual-TLS transport for the URL (https: TLS_CLIENT_DIR), with an optional read bearer."""
+    import httpx
+    from synapse.tls.clients import async_transport
+    return httpx.AsyncClient(base_url=url, transport=async_transport(url), timeout=httpx.Timeout(total, connect=connect),
+                             **({"headers": {"Authorization": "Bearer " + token}} if token else {}))
+
+
 def answers_config(env=os.environ) -> AnswersConfig:
     """CONSOLE_KNOWLEDGE_URL names the knowledge service (https gets mutual TLS as the console identity, TLS_CLIENT_DIR).
     CONSOLE_KNOWLEDGE_TOKEN_FILE is the read bearer knowledge also requires; without it the client is not built and the routes answer 503.
@@ -112,14 +120,10 @@ def answers_config(env=os.environ) -> AnswersConfig:
     url, path, write_path = env.get("CONSOLE_KNOWLEDGE_URL"), env.get("CONSOLE_KNOWLEDGE_TOKEN_FILE"), env.get("CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE")
     if not url or not path:
         return AnswersConfig()
-    import httpx
     from synapse.providers.secrets import read_secret_file
-    from synapse.tls.clients import async_transport
 
-    def client(token_path: str, entry: str) -> httpx.AsyncClient:
-        token = read_secret_file(token_path, entry=entry).reveal()
-        return httpx.AsyncClient(base_url=url, transport=async_transport(url), headers={"Authorization": "Bearer " + token},
-                                 timeout=httpx.Timeout(5.0, connect=2.0))
+    def client(token_path: str, entry: str):
+        return _client(url, 5.0, 2.0, read_secret_file(token_path, entry=entry).reveal())
     return AnswersConfig(client(path, "knowledge-read-token"), writer=client(write_path, "knowledge-write-token") if write_path else None)
 
 
@@ -128,12 +132,8 @@ def documents_config(env=os.environ) -> DocumentsConfig:
     url, path = env.get("CONSOLE_KNOWLEDGE_URL"), env.get("CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE")
     if not url or not path:
         return DocumentsConfig()
-    import httpx
     from synapse.providers.secrets import read_secret_file
-    from synapse.tls.clients import async_transport
-    token = read_secret_file(path, entry="knowledge-write-token").reveal()
-    return DocumentsConfig(httpx.AsyncClient(base_url=url, transport=async_transport(url), headers={"Authorization": "Bearer " + token},
-                                             timeout=httpx.Timeout(45.0, connect=2.0)))
+    return DocumentsConfig(_client(url, 45.0, 2.0, read_secret_file(path, entry="knowledge-write-token").reveal()))
 
 
 def transcribe_config(env=os.environ) -> TranscribeConfig:
@@ -142,11 +142,8 @@ def transcribe_config(env=os.environ) -> TranscribeConfig:
     url = env.get("CONSOLE_STT_URL")
     if not url:
         return TranscribeConfig()
-    import httpx
-    from synapse.tls.clients import async_transport
-
     from .transcribe_api import CONNECT, DEADLINE
-    return TranscribeConfig(httpx.AsyncClient(base_url=url, transport=async_transport(url), timeout=httpx.Timeout(DEADLINE, connect=CONNECT)),
+    return TranscribeConfig(_client(url, DEADLINE, CONNECT),
                             model=env.get("STT_MODEL") or TranscribeConfig.model, server_name=env.get("CONSOLE_STT_SERVER_NAME") or None)
 
 
@@ -154,9 +151,7 @@ def mcp_client(env=os.environ):
     """CONSOLE_MCP_URL names the MCP gateway (https gets mutual TLS as the console identity, TLS_CLIENT_DIR). Unset: no MCP list."""
     if not (url := env.get("CONSOLE_MCP_URL")):
         return None
-    import httpx
-    from synapse.tls.clients import async_transport
-    return httpx.AsyncClient(base_url=url, transport=async_transport(url), timeout=httpx.Timeout(8.0, connect=2.0))
+    return _client(url, 8.0, 2.0)
 
 
 def studio_client(env=os.environ):
@@ -260,7 +255,10 @@ def reset_password(users: Users, name: str, out: Path) -> int:
     try:
         Throttle(users.path, time.time).unlock(uid)
     except Exception as e:
-        _failed(users, uid, "users.reset")
+        try:  # the password did change: a failure row would say it did not
+            _row(users, uid, "users.reset", "partial", "password_reset")
+        except Exception as e2:
+            print(f"the partial audit row was not written either: {type(e2).__name__}", file=sys.stderr)
         print(f"reset stopped: {type(e).__name__}; the password WAS changed (the one-time password in {out} is in effect) but the lockouts were not cleared", file=sys.stderr)
         return 3
     print(f"one-time password file: {out}")
@@ -350,27 +348,29 @@ def run_users(a) -> int:
             return _stopped(e)
         print("disabled")
         return _audit(users, uid, "users.disable", "user_disabled")
-    if not sys.stdin.isatty():
-        print("a password can only be typed at a terminal", file=sys.stderr)
-        return 1
-    first, again = getpass.getpass("Password: "), getpass.getpass("Password again: ")
-    if first != again:
-        print("the passwords differ", file=sys.stderr)
-        return 1
-    if not _attempt(users, None, "users.create"):
-        return 3
-    try:
-        roles = [x.strip() for x in a.roles.split(",")] if a.roles else None
-        u = users.add_user(a.name, first, a.role or (roles or [""])[0], roles=roles)
-    except ValueError as e:
-        _failed(users, None, "users.create")
-        print(str(e), file=sys.stderr)
-        return 1
-    except Exception as e:
-        _failed(users, None, "users.create")
-        return _stopped(e)
-    print("user added")
-    return _audit(users, u.id, "users.create", "user_created")
+    if a.users_cmd == "add":
+        if not sys.stdin.isatty():
+            print("a password can only be typed at a terminal", file=sys.stderr)
+            return 1
+        first, again = getpass.getpass("Password: "), getpass.getpass("Password again: ")
+        if first != again:
+            print("the passwords differ", file=sys.stderr)
+            return 1
+        if not _attempt(users, None, "users.create"):
+            return 3
+        try:
+            roles = [x.strip() for x in a.roles.split(",")] if a.roles else None
+            u = users.add_user(a.name, first, a.role or (roles or [""])[0], roles=roles)
+        except ValueError as e:
+            _failed(users, None, "users.create")
+            print(str(e), file=sys.stderr)
+            return 1
+        except Exception as e:
+            _failed(users, None, "users.create")
+            return _stopped(e)
+        print("user added")
+        return _audit(users, u.id, "users.create", "user_created")
+    return 2  # argparse admits no other command
 
 
 def main(argv: list[str]) -> int:
@@ -382,7 +382,7 @@ def main(argv: list[str]) -> int:
     o = sub.add_parser("openapi")
     o.add_argument("--check", action="store_true")
     sd = sub.add_parser("seed")
-    sd.add_argument("--out", help="the roster file (default secrets/demo-roster.md)")
+    sd.add_argument("--out", help="the roster file (default .secrets/demo/demo-roster.md)")
     sd.add_argument("--rotate", "--reset-passwords", dest="reset_passwords", action="store_true")
     sd.add_argument("--forget", action="store_true")
     u = sub.add_parser("users").add_subparsers(dest="users_cmd", required=True)
@@ -413,11 +413,11 @@ def main(argv: list[str]) -> int:
         return run_users(a)
     if a.cmd == "serve":
         run_serve(host=os.environ.get("CONSOLE_LISTEN_HOST", LOOPBACK), port=a.port)
-    elif a.check:
+    elif a.cmd == "openapi" and a.check:
         if not openapi_check():
             print("openapi.json is stale: run python -m synapse.console openapi", file=sys.stderr)
             return 1
-    else:
+    elif a.cmd == "openapi":
         openapi_write()
     return 0
 

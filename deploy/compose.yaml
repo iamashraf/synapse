@@ -3,7 +3,7 @@
 # The Langfuse services (trace store and viewer) adapt the official docker-compose.yml of github.com/langfuse/langfuse at tag v4.79.0
 # (MIT licence outside its ee/ folders), read 2026-11-13. Removed: the AI gateway, every published port but the web page's (loopback),
 # the default credentials, the browser media-upload endpoint. Added: hardening, health checks, the offline and lfdata networks.
-name: synapse
+name: ${COMPOSE_PROJECT:-synapse}  # scripts/stack.sh exports it; the scripts derive container and volume names from it
 
 x-hardened: &hardened
   restart: unless-stopped
@@ -85,14 +85,8 @@ x-worker: &worker
   image: localhost/synapse-app:latest
   # egress for Anthropic's API and host.containers.internal (Whisper); not restricted to those destinations
   networks: [offline, egress]
-  secrets: [livekit_api_secret, langfuse_secret_key]
   # longer than DRAIN_TIMEOUT so a worker finishes its call before it is killed
   stop_grace_period: 130s
-  volumes:
-    - ${HOME}/.config/anthropic:/home/app/.config/anthropic:rw
-    # the model config and its probe records, read-only (python -m synapse.providers check --stack verifies this)
-    - ./providers.toml:/app/deploy/providers.toml:ro
-    - ../results/providers:/app/results/providers:ro
   depends_on:
     livekit: {condition: service_healthy}
     tts: {condition: service_healthy}
@@ -221,7 +215,7 @@ services:
       - studio-published:/published:ro  # the studio is the only writer
       - ../.secrets/studio/bundle-keys:/run/studio-bundle-keys:ro  # the bundle MAC ring, not an audit key (stack.sh ensure_studio_secrets)
       - ../flows:/flows:ro
-      - ${SDK_DIST:-${G}/client-sdk-js/dist}:/sdk:ro
+      - ${SDK_DIST:-../vendor/client-sdk-js/dist}:/sdk:ro
       - ../flows:/app/flows:ro  # the console is the only writer
     ports:
       - "127.0.0.1:8800:8800/tcp"
@@ -291,7 +285,7 @@ services:
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
       CONSOLE_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8900 (ports above)
-      # the studio hop is plain http inside the compose network, a recorded demo exception (docs/tutorial/09-security-and-tracing.md); the bearer is the staff-gateway identity
+      # the studio hop is plain http inside the compose network, a recorded demo exception (docs/tutorial/07-security-and-tracing.md); the bearer is the staff-gateway identity
       CONSOLE_STUDIO_URL: http://studio:8804
       CONSOLE_STUDIO_TOKEN_FILE: /run/secrets/studio_gateway_token
       # the answers page reads knowledge's answer log: plain http inside the compose network (https under the mtls overlay), with its own bearer
@@ -327,6 +321,8 @@ services:
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       CALLSTATE_URL: http://callstate:8800
       MEMORY_DB: /data/memory.db
+      AUDIT_DIR: /data/audit  # the hash-chained audit log beside memory.db, so a backup of /data holds the erasure rows
+      AUDIT_KEY_DIR: /run/audit-keys  # its own MAC key folder, read-only; made by scripts/stack.sh ensure_audit_key
       ORT_DISABLE_TELEMETRY: "1"
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # DELETE /customers/{id}/memory needs it as X-Staff-Token (call-state sends it)
       MEMORY_JOB_TOKEN_FILE: /run/secrets/memory_job_token  # the agent's extractor uses it on /jobs
@@ -338,6 +334,7 @@ services:
     secrets: [staff_token, langfuse_secret_key, memory_job_token]
     volumes:
       - ../results/stack/memory:/data
+      - ../.secrets/audit/memory:/run/audit-keys:ro
       - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro  # as knowledge has it; never fetched at run time
     depends_on:
       callstate: {condition: service_healthy}
@@ -390,7 +387,8 @@ services:
     memswap_limit: 3g
     command: ["python", "-m", "synapse.workers.agent", "start"]  # never `dev`: the worker refuses it
     deploy: {replicas: 2}
-    volumes:  # the worker's own (above) plus the fixed-line audio both replicas share
+    # the model config and its probe records, read-only (python -m synapse.providers check --stack verifies this)
+    volumes:  # the anthropic login and model config, plus the fixed-line audio both replicas share
       - ${HOME}/.config/anthropic:/home/app/.config/anthropic:rw
       - ./providers.toml:/app/deploy/providers.toml:ro
       - ../results/providers:/app/results/providers:ro
@@ -422,7 +420,7 @@ services:
       LANGSMITH_TRACING: "false"
       LANGCHAIN_TRACING_V2: "false"
       MEMORY_JOB_TOKEN_FILE: /run/secrets/memory_job_token  # the post-call fact extractor's bearer to memory's /jobs routes
-    secrets: [livekit_api_secret, langfuse_secret_key, memory_job_token]  # the worker's two plus the job token (a list replaces the anchor's)
+    secrets: [livekit_api_secret, langfuse_secret_key, memory_job_token]  # the job token joins the two the worker needs
     healthcheck:
       # the worker answers 503 until it has registered with LiveKit
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/', timeout=3)"]
@@ -470,6 +468,9 @@ services:
       - ../.secrets/audit/studio:/run/audit-keys:ro
       - ../.secrets/studio/bundle-keys:/run/studio-bundle-keys:ro
       - ../.secrets/studio/token:/run/studio/token:ro
+      # the same model config and probe records the agent reads, so its gates (judge_differs, red-team rerun) judge the models calls run on
+      - ./providers.toml:/app/deploy/providers.toml:ro
+      - ../results/providers:/app/results/providers:ro
       - ../flows:/app/flows:ro  # call targets: a studio flow's call step may name a flows/ flow (flow.store.call_targets)
     healthcheck:  # health needs the token too
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8804/healthz', headers={'Authorization': 'Bearer ' + open('/run/studio/token').read().strip()}), timeout=3)"]
@@ -700,6 +701,7 @@ services:
     # MINIO_ROOT_PASSWORD_FILE support is untested on this image). The value is in minio's environment only, never in inspect.
     command: ["-c", "mkdir -p /data/langfuse && MINIO_ROOT_PASSWORD=\"$$(cat /run/secrets/langfuse_minio_password)\" && [ -n \"$$MINIO_ROOT_PASSWORD\" ] && export MINIO_ROOT_PASSWORD && exec minio server --address ':9000' --console-address ':9001' /data"]
     environment:
+      MINIO_BROWSER: "off"  # the console page is off
       MINIO_ROOT_USER: ${LANGFUSE_MINIO_USER:?LANGFUSE_MINIO_USER missing from .env; run scripts/stack.sh up}  # the access key id: config
     secrets: [langfuse_minio_password]
     volumes:

@@ -2,6 +2,7 @@
 import asyncio
 import functools
 import logging
+from dataclasses import dataclass
 from typing import Literal
 
 from livekit import rtc
@@ -13,7 +14,7 @@ from synapse.livekit_grants import AGENT_PREFIX
 from synapse.tracing import emit_span
 
 from .closing import end, note_end, person_has_call
-from .escalation_lines import DEAD_ENDS, NO_COLLEAGUE, UNAVAILABLE, escalation_line
+from .escalation_lines import DEAD_ENDS, UNAVAILABLE, escalation_line
 from .waiting import MODES, set_mode
 
 log = logging.getLogger(__name__)
@@ -92,7 +93,7 @@ async def relay_staff_media(client, identity: str, event: str, tries: int = 4, p
             if 400 <= code < 500 or i == tries - 1:
                 log.warning("staff media relay (%s) not accepted: %s", event, type(e).__name__)
                 return
-            await asyncio.sleep(pause)
+            await sleep(pause)
 
 async def hear_person(track, stt, vad, post, stream_of=rtc.AudioStream) -> None:
     """A person's own voice on the call as transcript lines: their audio track through the call's speech-to-text config
@@ -137,7 +138,7 @@ async def end_call_no_colleague(deps, session) -> bool:
     engine = getattr(deps, "engine", None)
     if engine is None or not human_only(session.current_agent):
         return False
-    session.say(NO_COLLEAGUE, allow_interruptions=False)
+    _say(deps, session, deps.lines.NO_COLLEAGUE, allow_interruptions=False)
     note_end(deps, "no_colleague")
     try:
         d = await deps.client.get_flow()
@@ -218,18 +219,19 @@ async def ask_for_person(deps, session, reason: str) -> None:
         elif only and not 400 <= code < 500:  # unreachable on a person-only step: a fault, never an end
             start_fault_handoff(deps, session)
         elif not await end_call_no_colleague(deps, session):
-            session.say(UNAVAILABLE)
+            _say(deps, session, UNAVAILABLE)
     if gone:
         await end_call_no_colleague(deps, session)
 
 
+@dataclass
 class FaultHandoff:
     """deps.fault: the assistant handed the call to a person after a fault. The count of attempts is deps.fault_tries,
     kept when a person's hand-back clears the fault."""
-    def __init__(self):
-        self.retry, self.told = None, False
-        self.held = None  # while the job starts (deps.fault_hold): the `said` of a handoff that waits for release_faults
-        self.dropped = 0
+    retry: asyncio.Task | None = None
+    told: bool = False
+    held: bool | None = None  # while the job starts (deps.fault_hold): the `said` of a handoff that waits for release_faults
+    dropped: int = 0
 
 
 def fault_line(deps) -> str:

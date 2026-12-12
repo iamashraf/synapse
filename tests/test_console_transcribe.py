@@ -255,9 +255,10 @@ def test_real_requests_pass_the_filter(tmp_path, heard):
 
 def test_one_transcription_at_a_time_across_the_console_so_live_calls_keep_whisper(tmp_path):
     """Whisper is shared with live calls: the console never has two builder requests in it, across every admin."""
-    gate = asyncio.Event()
+    gate, entered = asyncio.Event(), asyncio.Event()
 
     async def slow(request):
+        entered.set()
         await gate.wait()
         return httpx.Response(200, json={"text": "add a step"})
     w = World(tmp_path)
@@ -271,7 +272,7 @@ def test_one_transcription_at_a_time_across_the_console_so_live_calls_keep_whisp
         t = httpx.AsyncClient(transport=httpx.ASGITransport(app=w.app), base_url=ORIGIN, headers={"Origin": ORIGIN})
         jar = lambda c: {**c.h, "Cookie": "; ".join(f"{k}={v}" for k, v in c.cookies.items())}
         first = asyncio.create_task(t.post(URL, headers=jar(a), json={"audio": b64(wav())}))
-        await asyncio.sleep(0.05)
+        await entered.wait()  # the first request holds Whisper
         second = await asyncio.wait_for(t.post(URL, headers=jar(b), json={"audio": b64(wav())}), 5)
         gate.set()
         return (await first).status_code, second.status_code

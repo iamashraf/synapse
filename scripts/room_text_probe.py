@@ -3,10 +3,12 @@ transcription event). Exit 0 when none arrived, 1 otherwise. Prints counts only,
 
     .venv/bin/python scripts/room_text_probe.py <call_id> [--seconds 60]
 
+The URL is wss://call.localhost:9980 when STACK_MTLS=1, else ws://127.0.0.1:9980; --url overrides it.
 Place a call first and speak (say some digits); the probe reads LIVEKIT_API_KEY from .env and the secret from .secrets/livekit/api_secret.
 """
 import argparse
 import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -42,6 +44,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(allow_abbrev=False)
     p.add_argument("call_id")
     p.add_argument("--seconds", type=int, default=60)
-    p.add_argument("--url", default="ws://127.0.0.1:9980")
+    # the mTLS stack serves the room over TLS only (no client certificate on that listener); the system keychain trusts the CA (tutorial 03)
+    p.add_argument("--url", default="wss://call.localhost:9980" if os.environ.get("STACK_MTLS") == "1" else "ws://127.0.0.1:9980")
     a = p.parse_args()
     sys.exit(asyncio.run(main(a.call_id, a.seconds, a.url)))

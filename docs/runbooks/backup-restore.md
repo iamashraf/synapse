@@ -6,7 +6,6 @@ How to run the nightly backup, and how to restore a store without bringing back 
 
 ```sh
 scripts/backup.sh                      # all stores, into results/backups/<UTC stamp>/
-BACKUP_LANGFUSE=1 scripts/backup.sh    # also pg_dump Langfuse (shared with sibling project: tell them first)
 ```
 
 It prints one line per store (`ok`, `missing`, `failed` or `absent` for a demo-only volume) and exits 1 if any store failed or an audit chain is `broken`, `missing` or `no_keys` (the backup is still kept). A second run while one is going exits 3. After a crash, remove `results/backups/.lock` once no run is going.
@@ -15,7 +14,6 @@ It prints one line per store (`ok`, `missing`, `failed` or `absent` for a demo-o
 |---|---|---|
 | `BACKUP_ROOT` | `results/backups` | where backups go (0700) |
 | `BACKUP_KEEP` | `7` | good backups kept, plus at most as many failed runs newer than the oldest of them; erased data stays in these until they are pruned |
-| `BACKUP_LANGFUSE` | `0` | `1` adds `langfuse/postgres.dump` |
 | `APP_IMAGE` | `localhost/synapse-app:latest` | the image the throwaway snapshot containers run |
 
 ## Schedule it nightly
@@ -47,7 +45,7 @@ The restore script writes a staging folder only. Steps 3 to 5 change the live st
 
    ```sh
    .venv/bin/python scripts/backup_store.py restore results/backups/<stamp> /tmp/synapse-restore \
-     --ledger results/stack/memory/audit.jsonl --ledger results/stack/memory/memory.db
+     --ledger results/stack/memory/audit --ledger results/stack/memory/audit.jsonl --ledger results/stack/memory/memory.db
    ```
 
    It builds `<staging>.partial` and renames it when every step passed; a `.partial` left behind is a failed restore, delete it. It prints counts: `erasures`, `memory_rows_removed`, `facts_removed`, `consent_rows_removed`. Pass each live ledger that still opens. It refuses with no erasure source newer than the backup. `--no-newer-source` accepts that a forget made since may come back.
@@ -66,5 +64,5 @@ Never put an older audit chain (`callstate-audit`, `studio-audit`, `tools-audit`
 
 - `.secrets`, `.secrets/audit` and `.pki` (credentials, audit keys, certificates). A bare restore needs them from your own escrow.
 - Voiceprint templates (the sealed store is under `.secrets/demo`).
-- Langfuse ClickHouse and MinIO (traces and media).
+- Langfuse (Postgres, ClickHouse and MinIO). It is shared with sibling project, so a dump would hold their traces; back it up from Langfuse itself.
 - Console sessions: everyone signs in again after a restore.

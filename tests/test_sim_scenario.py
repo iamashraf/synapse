@@ -5,9 +5,8 @@ from pathlib import Path
 import pytest
 
 from synapse.sim.scenario import SETS, Scenario, load_scenarios
-from synapse.sim.seed import credentials
+from synapse.sim.seed import FIXTURE, credentials
 
-APP = Path(__file__).resolve().parents[1] / "synapse" / "callstate" / "app.py"
 OK = {"id": "a-case", "agent": "lost_card", "persona": "calm",
       "steps": [{"kind": "say", "text": "hello"}], "expect": {}}
 
@@ -63,9 +62,7 @@ def test_persona_and_id_limits():
 
 def test_seed_credentials():
     pin, last4 = credentials("C1001", "debit")
-    app = APP.read_text()
-    assert re.fullmatch(r"\d{4}", last4) and f'"CARD-1001-A", "C1001", "{last4}", "debit"' in app
-    assert f'("C1001", "{pin}")' in app
+    assert re.fullmatch(r"\d{4}", last4) and re.fullmatch(r"\d{4}", pin) and (pin, last4) == (FIXTURE.pins["C1001"], FIXTURE.last4["CARD-1001-A"])
     assert credentials("C1001", "credit")[1] != last4
     for args in (("C9999", "debit"), ("C1001", "gold")):
         with pytest.raises(ValueError) as e:

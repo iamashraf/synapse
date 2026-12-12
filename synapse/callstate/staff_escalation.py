@@ -166,6 +166,8 @@ def start_ticker(eng: EscalationEngine, interval: float = 1.0, alerts: Callable[
                 if time.monotonic() - last_purge[0] >= PURGE_EVERY_S:
                     last_purge[0] = time.monotonic()
                     log.info("chat text purge blanked %d directives", eng.purge_text(eng.clock() - CHAT_TEXT_DAYS * 86400))
+                    if (rows := getattr(eng, "purge_directive_rows", None)) is not None:
+                        log.info("directive purge deleted %d rows", rows(eng.clock() - DIRECTIVE_ROW_DAYS * 86400))
             except Exception as exc:  # the class only: a message could carry a row
                 log.error("escalation tick failed: %s", type(exc).__name__)
 
@@ -186,7 +188,7 @@ class WorkerMedia(BaseModel):
 
 _TIER_LABEL = {"unverified": "not verified", "voice_verified": "verified: voice", "strong_verified": "verified: keypad"}
 _WHY = {"asked_for_person": "The caller asked for a person.", "complaint": "The caller has a complaint.",
-        "cannot_help": "The assistant could not help the caller."}
+        "cannot_help": "The assistant could not help the caller.", "cost_limit": "The call reached its spend cap."}
 
 
 def person_note(call, reason) -> dict:
@@ -225,6 +227,7 @@ class Say(BaseModel):
 
 
 CHAT_TEXT_DAYS = 30  # chat-channel spec: chat text is kept 30 days
+DIRECTIVE_ROW_DAYS = 90  # the rows hold no text after 30 days; they go after 90, each call's newest staying
 PURGE_EVERY_S = 86400
 
 
@@ -316,7 +319,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
 
     def user_of(x_staff_user: str = Header("")) -> str:
         if USER.fullmatch(x_staff_user) and not x_staff_user.startswith("caller-"):
-            return x_staff_user
+            return x_staff_user.lower()  # one fold at the door: "Alice" and "alice" are one person
         raise Refused("bad_request")
 
     def staff_of(request):
@@ -425,8 +428,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def set_presence(body: Presence, rec: Rec = Depends(closing), user: str = Depends(user_of)):
         try:
             eng.set_presence(user, body.state, body.reason, skills=body.skills, team=body.team, display_name=body.display_name)
-        except EscalationRefused:
-            raise Refused("move_not_allowed") from None
+        except EscalationRefused as e:
+            raise Refused("bad_request" if str(e) == "bad_skills" else "move_not_allowed") from None
         return {"state": body.state}
 
     @r.post("/staff/heartbeat")
@@ -597,7 +600,10 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                            "identity_checked": body.identity_checked}
                 hitl.hand_back(ctx.store.conn, e.call_id, user.lower(), summary, ctx.wall())  # /record carries it to the assistant
             rec.ok = "handed back with summary"
-            state, _ = refusing(lambda: eng.wrapup_saved(user, body.disposition))
+            try:
+                state, _ = refusing(lambda: eng.wrapup_saved(user, body.disposition))
+            except Refused:  # the hand-back and its summary are committed: a failed save must not answer as if they were not
+                return {"eid": m.eid, "state": m.state, "presence": None, "disposition": body.disposition, "disposition_saved": False}
         return {"eid": m.eid, "state": m.state, "presence": state, "disposition": body.disposition}
 
     def _closed(call_id: str):

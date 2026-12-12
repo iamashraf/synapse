@@ -26,9 +26,11 @@ def permissions(roles) -> list[str]:
 def nav(roles) -> list[dict]:
     """The union of what each role is shown, once per entry, grouped in NAV_GROUPS order then table order."""
     held, rs = set(permissions(roles)), set(_roles(roles))
-    rows = [e for e in NAV if held & set(e[4] if isinstance(e[4], tuple) else (e[4],)) and (e[6] is None or rs & set(e[6]))]
-    rows.sort(key=lambda e: NAV_GROUPS.index(e[2]))
-    return [{"id": i, "label": label, "group": group, "path": path, "icon": icon} for i, label, group, icon, _, path, _r in rows]
+    rows = []
+    for id_, label, group, icon, perm, path, only in NAV:
+        if held & set(perm if isinstance(perm, tuple) else (perm,)) and (only is None or rs & set(only)):
+            rows.append((NAV_GROUPS.index(group), {"id": id_, "label": label, "group": group, "path": path, "icon": icon}))
+    return [row for _, row in sorted(rows, key=lambda r: r[0])]  # stable: table order within a group
 
 
 def home(roles) -> str:
@@ -48,7 +50,6 @@ def authorize(subject: User | None, action: str, resource: dict | None = None) -
 
 
 CREATES = {"superuser": ("admin",), "admin": ("supervisor", "flow_designer"), "supervisor": ("agent",)}
-CONTROLS = CREATES
 
 
 def highest(roles) -> str:
@@ -68,4 +69,4 @@ def can_create(actor_roles, roles) -> bool:
 
 def controls(actor_roles, target_roles) -> bool:
     """Whoever holds a role that controls the target's highest role controls the person."""
-    return any(highest(target_roles) in CONTROLS.get(r, ()) for r in _roles(actor_roles))
+    return any(highest(target_roles) in CREATES.get(r, ()) for r in _roles(actor_roles))

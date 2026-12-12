@@ -1,6 +1,7 @@
 """Prompt caching as shipped: every role caches, that the cached prefix is byte-stable, and that the hit rate is measurable."""
 import json
 import logging
+from contextlib import suppress
 import os
 from types import SimpleNamespace
 
@@ -101,3 +102,111 @@ def test_the_beta_route_gets_the_same_defaults_as_the_normal_one(role):
     sdk.messages.create(**kw)
     assert beta[0].pop("betas") == ["x"]
     assert beta[0] == normal[0]
+
+
+# Every role drives its real call site against a client that records the request. A new role with no entry here fails,
+# and so does a site whose request carries no breakpoint on its static prefix (system or tools).
+NOT_CACHEABLE: dict[str, str] = {}  # role -> why its prefix is under the model's minimum cacheable size
+
+
+def _recording(role, *, is_async=False):
+    sent, reply = [], SimpleNamespace(content=[], usage=SimpleNamespace(input_tokens=0, output_tokens=0), stop_reason="end_turn")
+
+    async def acreate(**k):
+        sent.append(k)
+        return reply
+    fake = SimpleNamespace(messages=SimpleNamespace(create=acreate if is_async else lambda **k: sent.append(k) or reply))
+    r = Providers(load_config(), env={}).resolve(role)
+    return SimpleNamespace(messages=_with_role_settings(fake, r).messages, resolved=r), sent
+
+
+def _site_judge(role):
+    from synapse.evals.client import ClaudeClient
+    from synapse.evals.judge import ClaimVerdict, ask_judge
+    sdk, sent = _recording(role)
+    with suppress(Exception):
+        ask_judge(ClaudeClient(10**6, sdk, role=role), "c", "t", ClaimVerdict, "p")
+    return sent
+
+
+def _site_optimiser(role):
+    from synapse.evals.client import ClaudeClient
+    from synapse.evals.gepa import ClaudeProposer
+    from synapse.studio.improve import rewrite
+    sdk, sent = _recording(role)
+    client = ClaudeClient(10**6, sdk, role=role)
+    ClaudeProposer(client).propose("raw", [])
+    with suppress(Exception):  # the empty reply is not the point, the request is
+        rewrite(client, {"purpose": "p", "prompt": {}}, ["f"])
+    return sent
+
+
+def _site_memory(role):
+    from synapse.memory import extract
+    sdk, sent = _recording(role)
+    import synapse.providers.factory as factory
+    mp = pytest.MonkeyPatch()
+    mp.setattr(factory, "make_sdk", lambda r: sdk)
+    try:
+        extract.registry_model()(extract.build_messages("t", []))
+    finally:
+        mp.undo()
+    return sent
+
+
+def _site_observer(role):
+    import asyncio
+
+    from synapse.control.observers import ObserverModel, SupervisorOut
+    sdk, sent = _recording(role, is_async=True)
+    asyncio.run(ObserverModel(sdk).ask(role, "s", "u", SupervisorOut, 5))
+    return sent
+
+
+def _site_summariser(role):
+    import asyncio
+
+    import synapse.workers.common as common
+    sdk, sent = _recording(role, is_async=True)
+    mp = pytest.MonkeyPatch()
+    mp.setattr(common, "make_async_sdk", lambda r: sdk)
+    try:
+        with suppress(Exception):  # the empty reply is not the point, the request is
+            asyncio.run(common.summarise(None, "t", "c"))
+    finally:
+        mp.undo()
+    return sent
+
+
+def _site_builder(role):
+    from synapse.studio.assistant.worker import ClaudeForced
+    sdk, sent = _recording(role)
+    with suppress(Exception):  # the empty reply is not the point, the request is
+        ClaudeForced(sdk).call("s", [{"role": "user", "content": "u"}], [{"name": "t", "input_schema": {}}], budget_tokens=10**6)
+    return sent
+
+
+def _site_livekit(role):
+    # the livekit plugin builds the request; it goes through the same proxy with a system block and tools
+    sdk, sent = _recording(role)
+    sdk.messages.create(system=[{"type": "text", "text": "s"}], tools=[{"name": "a"}], messages=[{"role": "user", "content": "q"}])
+    return sent
+
+
+SITES = {"voice": _site_livekit, "simcaller": _site_livekit, "compactor": _site_livekit, "observer": _site_observer,
+         "supervisor": _site_observer, "summariser": _site_summariser, "memory.extract": _site_memory,
+         "eval.judge": _site_judge, "optimiser": _site_optimiser, "builder": _site_builder}
+
+
+def test_every_role_has_a_site_driver():
+    assert sorted(SITES) == sorted(ROLES)
+
+
+@pytest.mark.parametrize("role", sorted(ROLES))
+def test_every_roles_request_marks_its_static_prefix(role):
+    if role in NOT_CACHEABLE:
+        pytest.skip(NOT_CACHEABLE[role])
+    sent = SITES[role](role)
+    assert sent
+    for req in sent:
+        assert "cache_control" in json.dumps([req.get("system"), req.get("tools")]), req

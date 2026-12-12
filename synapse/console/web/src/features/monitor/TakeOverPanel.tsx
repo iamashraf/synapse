@@ -1,27 +1,22 @@
 import { useState } from 'react';
-import { endpoints, isApiError, request } from '@/api';
+import { endpoints, request } from '@/api';
 import { Banner, Button, ConfirmDialog, Panel, href, useRouter } from '@/ui';
 import { messages } from './messages';
+import { problemByCode, type Problem } from './problem';
 
 const m = messages.takeOver;
-type Errors = typeof m.errors;
-
-function problemOf(error: unknown): { readonly title: string; readonly body: string } {
-  const code = isApiError(error) ? error.code : undefined;
-  return code !== undefined && code in m.errors ? m.errors[code as keyof Errors] : m.errors.generic;
-}
 
 /** A supervisor takes the call from the assistant or from the person on it (the app shows it only with calls.take_over; the server decides). */
 export function TakeOverPanel({ callId, ended }: { readonly callId: string; readonly ended: boolean }) {
   const { navigate } = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<{ readonly title: string; readonly body: string } | undefined>();
+  const [problem, setProblem] = useState<Problem | undefined>();
   const take = () => {
     setBusy(true); setProblem(undefined);
     request(endpoints.takeOver, { params: { id: callId } }).then(
       () => { navigate(href('/desk/call/:cid', { cid: callId })); },
-      (error: unknown) => { setBusy(false); setProblem(problemOf(error)); },
+      (error: unknown) => { setBusy(false); setProblem(problemByCode(error, m.errors)); },
     );
   };
   return (

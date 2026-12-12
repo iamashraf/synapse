@@ -22,7 +22,10 @@ class Studio:
     def post(self, path: str, body: dict):
         r = self._c.post(BASE + path, json=body)
         r.raise_for_status()
-        return r.json()
+        try:
+            return r.json()
+        except ValueError:
+            raise httpx.DecodingError("body is not JSON") from None
 
 
 class HttpQueue:

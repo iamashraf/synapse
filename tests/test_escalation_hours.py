@@ -73,3 +73,9 @@ def test_named_zone_with_no_tz_data_is_refused_but_utc_and_offsets_work(monkeypa
 def test_parse_hours_refuses_bad_shapes(bad):
     with pytest.raises(ValueError):
         h.parse_hours(bad)
+
+
+def test_a_window_across_midnight_is_refused_with_the_way_to_split_it():
+    with pytest.raises(ValueError, match="split a night shift into two windows"):
+        h.parse_hours({"mon": [["22:00", "06:00"]]})
+    h.parse_hours({"mon": [["22:00", "23:59"]], "tue": [["00:00", "06:00"]]})

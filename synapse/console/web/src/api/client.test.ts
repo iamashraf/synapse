@@ -51,25 +51,42 @@ describe('request', () => {
 
   it('sends JSON and the CSRF header on a write', async () => {
     setCsrfToken('secret');
-    const calls = fake(() => json(200, { presence: 'ready' }));
-    await request(endpoints.setMyPresence, { body: { presence: 'ready' } });
+    const calls = fake(() => json(200, { state: 'ready' }));
+    await request(endpoints.agentPresence, { body: { state: 'ready' } });
     expect(calls[0]?.headers['X-CSRF-Token']).toBe('secret');
     expect(calls[0]?.headers['Content-Type']).toBe('application/json');
-    expect(calls[0]?.body).toBe('{"presence":"ready"}');
+    expect(calls[0]?.body).toBe('{"state":"ready"}');
+  });
+
+  it('drops caller Accept, Content-Type and CSRF headers whatever their case', async () => {
+    const calls = fake(() => json(200, { state: 'ready' }));
+    setCsrfToken('secret');
+    await request(endpoints.agentPresence, { body: { state: 'ready' }, headers: { accept: 'text/html', 'content-type': 'text/plain', 'x-csrf-token': 'forged' } });
+    expect(Object.keys(calls[0]?.headers ?? {}).sort()).toEqual(['Accept', 'Content-Type', 'X-CSRF-Token']);
+    expect(calls[0]?.headers['Accept']).toBe('application/json');
+    setCsrfToken(undefined);
+  });
+
+  it('rejects a missing path param as a plain error, not a retryable network error', async () => {
+    const calls = fake(() => json(200, {}));
+    // @ts-expect-error the params are required for this path
+    const error: unknown = await request(endpoints.agentSay, { body: { text: 'x' } }).catch((cause: unknown) => cause);
+    expect(error).not.toBeInstanceOf(ApiError);
+    expect(calls).toHaveLength(0);
   });
 
   it('sends extra headers such as If-Match, but never lets them replace the CSRF header', async () => {
     setCsrfToken('secret');
-    const calls = fake(() => json(200, { presence: 'ready' }));
-    await request(endpoints.setMyPresence, { body: { presence: 'ready' }, headers: { 'If-Match': '"3"', 'X-CSRF-Token': 'forged' } });
+    const calls = fake(() => json(200, { state: 'ready' }));
+    await request(endpoints.agentPresence, { body: { state: 'ready' }, headers: { 'If-Match': '"3"', 'X-CSRF-Token': 'forged' } });
     expect(calls[0]?.headers['If-Match']).toBe('"3"');
     expect(calls[0]?.headers['X-CSRF-Token']).toBe('secret');
   });
 
   it('passes keepalive to the transport only when asked, and fetch gets it', async () => {
-    const calls = fake(() => json(200, { presence: 'ready' }));
-    await request(endpoints.setMyPresence, { body: { presence: 'ready' } });
-    await request(endpoints.setMyPresence, { body: { presence: 'ready' }, keepalive: true });
+    const calls = fake(() => json(200, { state: 'ready' }));
+    await request(endpoints.agentPresence, { body: { state: 'ready' } });
+    await request(endpoints.agentPresence, { body: { state: 'ready' }, keepalive: true });
     expect([calls[0]?.keepalive, calls[1]?.keepalive]).toEqual([undefined, true]);
     const { fetchTransport } = await import('./transport');
     const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(200, {}));
@@ -82,15 +99,15 @@ describe('request', () => {
 
   it('sends the CSRF token as exactly X-CSRF-Token on every non-GET method', async () => {
     setCsrfToken('tok');
-    const calls = fake(() => json(200, { presence: 'ready' }));
-    await request(endpoints.setMyPresence, { body: { presence: 'ready' } });
+    const calls = fake(() => json(200, { state: 'ready' }));
+    await request(endpoints.agentPresence, { body: { state: 'ready' } });
     expect(Object.keys(calls[0]?.headers ?? {}).filter((name) => /csrf/i.test(name))).toEqual(['X-CSRF-Token']);
   });
 
   it('sends request body keys in snake_case and leaves nested data alone', async () => {
-    const calls = fake(() => json(200, { presence: 'ready' }));
-    await request(endpoints.setMyPresence, { body: { presence: 'ready', baseVersion: 'v1', layout: { askPin: { x: 1 } } } as never });
-    expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({ presence: 'ready', base_version: 'v1', layout: { askPin: { x: 1 } } });
+    const calls = fake(() => json(200, { state: 'ready' }));
+    await request(endpoints.agentPresence, { body: { state: 'ready', baseVersion: 'v1', layout: { askPin: { x: 1 } } } as never });
+    expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({ state: 'ready', base_version: 'v1', layout: { askPin: { x: 1 } } });
   });
 
   it('encodes path params', async () => {
@@ -127,7 +144,7 @@ describe('request', () => {
 
   it('never retries: a failing POST is sent exactly once', async () => {
     const calls = fake(() => json(500, { error: { code: 'internal', message: 'No.', ref: 'e-1' } }));
-    await failure(request(endpoints.setMyPresence, { body: { presence: 'ready' } }));
+    await failure(request(endpoints.agentPresence, { body: { state: 'ready' } }));
     expect(calls).toHaveLength(1);
   });
 

@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from synapse.errlog import warn_limited
+from synapse.knowledge.passages import SCOPE
 from synapse.providers.config import load_config
 from synapse.providers.registry import Providers
 
@@ -90,4 +91,6 @@ def load_settings(path: str | Path | None = None) -> dict[str, RetrievalSettings
     if not path:
         return {}
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    if bad := [a for a in raw if not SCOPE.fullmatch(a)]:   # a typo would never match an agent and leave it on the defaults without a word
+        raise ValueError(f"settings name no valid agent label: {sorted(bad)}")
     return {agent: RetrievalSettings(**values) for agent, values in raw.items()}

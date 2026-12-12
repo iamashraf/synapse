@@ -52,10 +52,10 @@ class ClaudeClient:
     def model(self) -> str:
         return self.resolved.model if self.resolved else MODEL
 
-    def _label(self, kwargs: dict) -> str:
+    def _label(self, judge: bool) -> str:
         return self.role
 
-    def _target(self, kwargs: dict) -> Any:
+    def _target(self, judge: bool) -> Any:
         """The SDK this call goes to. One here; regate's client sends the judge's forced-tool calls to another."""
         return self._sdk
 
@@ -95,12 +95,13 @@ class ClaudeClient:
         self.used += total_in + output_tokens
         self._largest_input = max(self._largest_input, total_in)
 
-    def create(self, case_id: str, **kwargs) -> Any:
+    def create(self, case_id: str, *, judge: bool = False, **kwargs) -> Any:
+        """`judge` marks the judge's forced-tool call, which a split client sends to the judge's SDK."""
         self.reserve(kwargs["max_tokens"])
-        target = self._target(kwargs)
+        target = self._target(judge)
         started = time.perf_counter()
         r = self._call(target.messages.create, **{**kwargs, "model": self.model})
-        self.ledger.record_sdk(self._label(kwargs), r.usage, getattr(getattr(target, "resolved", None), "model", self.model),
+        self.ledger.record_sdk(self._label(judge), r.usage, getattr(getattr(target, "resolved", None), "model", self.model),
                                time.perf_counter() - started)
         self.record(case_id, r.usage.input_tokens, r.usage.output_tokens,
                     getattr(r.usage, "cache_read_input_tokens", 0) or 0,

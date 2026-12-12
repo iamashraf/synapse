@@ -19,11 +19,18 @@ export const lenientSeq: Parser<number | undefined> = (value, path = '$') => {
 
 export const ROLES = ['agent', 'supervisor', 'flow_designer', 'admin', 'superuser'] as const;
 
+/** A path inside this console: one leading slash, never `//` or `/\`, which a browser reads as another site. */
+const navPath: Parser<string> = (value, path = '$') => {
+  const text = str(value, path);
+  if (!text.startsWith('/') || text[1] === '/' || text[1] === '\\') throw new ShapeError(path, 'a path inside the console');
+  return text;
+};
+
 export const parseNavEntry = object({
   id: str,
   label: str,
   group: str,
-  path: str,
+  path: navPath,
   /** An icon name. The shell falls back to a default for an unknown one. */
   icon: str,
 });
@@ -345,8 +352,9 @@ export const parseDeclineAck = object({ eid: str, state: str });
 /** Hand-back's answer. With a summary the disposition is saved at once: `presence` is where the person goes (no wrap-up form). */
 export const parseEndAck = object({ eid: str, state: str, presence: optional(str), disposition: optional(str) });
 /** call-state's answer to a supervisor ending a call. */
-export const parseEndCallAck = object({ call_id: str, state: str });
-export const parseWrapupAck = object({ state: str, disposition: literal('resolved', 'callback_needed', 'transferred', 'no_answer') });
+export const parseEndCallAck = object({ callId: field('call_id', str), state: str });
+export const DISPOSITIONS = ['resolved', 'callback_needed', 'transferred', 'no_answer'] as const;
+export const parseWrapupAck = object({ state: str, disposition: literal(...DISPOSITIONS) });
 
 // Staff review of a pending action (gateway agent_api.py, call-state review_routes.py). Closed codes and card handles only.
 const parseApprovalCard = object({ card: str, kind: literal('debit', 'credit'), status: literal('active', 'frozen') });

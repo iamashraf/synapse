@@ -107,7 +107,7 @@ def test_mismatch_adopts_callstate_position_and_never_moves_it_back(clock):
         assert (e.view.step, e.view.seq) == ("lost_card", 1) and await at(e) == ("lost_card__wait",)
         assert r.entered[-1] == ("lost_card", False) and len(events_posted(c)) == 1  # nothing posted back
         await e.observed(d("freeze_confirm", seq=2, deadline_in=100.0, path=P(("freeze_confirm", "confirm_request_freeze"))))
-        assert e.holds == 1 and await at(e) == ("freeze_confirm__wait",)  # the graph goes on from the adopted step
+        assert e.total_holds == 1 and e.holds == 0 and await at(e) == ("freeze_confirm__wait",)  # the graph goes on from the adopted step
         await e.aclose()
     asyncio.run(go())
 
@@ -583,14 +583,17 @@ def graph_trail(monkeypatch, tmp_path):
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
     from synapse.tracing import MaskingExporter
+    from synapse.workers.connector_tools import audit_pool
     mem, provider = InMemorySpanExporter(), TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(mem)))
     monkeypatch.setattr(flow_direct, "tracer", provider.get_tracer("test"))
     monkeypatch.setenv("TOOLS_AUDIT_JSONL", "1")
     monkeypatch.setenv("TOOLS_AUDIT_FILE", str(tmp_path / "a.jsonl"))
     spans = lambda: [s.attributes for s in mem.get_finished_spans() if s.name == "flow.graph"]  # noqa: E731
-    rows = lambda: [(r["action"], r["reason"]) for r in map(json.loads, (tmp_path / "a.jsonl").read_text().splitlines())] \
-        if (tmp_path / "a.jsonl").exists() else []  # noqa: E731
+    def rows():
+        audit_pool().submit(lambda: None).result()  # the rows are written on the audit thread, in order: wait for the queue
+        f = tmp_path / "a.jsonl"
+        return [(r["action"], r["reason"]) for r in map(json.loads, f.read_text().splitlines())] if f.exists() else []
     return spans, rows
 
 

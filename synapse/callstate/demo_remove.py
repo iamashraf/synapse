@@ -20,7 +20,7 @@ from synapse.sqlsafe import ident, marks
 from . import customer_refs as refs
 from . import graphexec, pgconn
 from .app import http_memory_delete
-from .demo_seed import _REFUSE_FLAG, _REFUSE_TLS, IDS, REMOVED_DDL, _old_entries
+from .demo_seed import IDS, REMOVED_DDL, _old_entries, require_demo
 from .otp_sender import DEMO_CONTACTS
 from .voiceprints import VoicePrints
 
@@ -66,10 +66,7 @@ def remove_customer(db_path: str, out_path: str, cid: str, *, chain: Chain, memo
                     env=os.environ) -> None:
     """Refuses (ValueError) before any change. Order: memory, voiceprint, then the bank in one transaction; every step is
     idempotent, so a run that failed part way is simply run again. RemovedUnaudited: removed, but the outcome row is missing."""
-    if env.get("SYNAPSE_DEMO_SEED") != "1":
-        raise ValueError(_REFUSE_FLAG)
-    if env.get("SYNAPSE_REQUIRE_TLS", "") not in ("", "0"):
-        raise ValueError(_REFUSE_TLS)
+    require_demo(env)
     db = pgconn.tool_conn(db_path)  # backend and server from the process environment, like call-state
     try:
         _check(db, cid)

@@ -47,22 +47,11 @@ class _Named(Strict):
     name: str = Field(**_NAME)
 
 
-class _TagsRead(Strict):
-    tag: str | None = Field(default=None, **_NAME)
-
-
 class _Propose(Strict):
     kind: _BodyKind
     name: str = Field(**_NAME)
     base_rev: int | None = Field(default=None, ge=0)
     body: dict
-
-
-class _Sandbox(Strict):
-    kind: _BodyKind
-    name: str = Field(**_NAME)
-    version: str | None = Field(default=None, pattern=f"^{VERSION.pattern}$", max_length=4)
-    text: str = Field(max_length=500)
 
 
 class _Draft(Strict):
@@ -82,17 +71,15 @@ class _Say(Strict):
 
 
 _MODELS: dict[str, type[Strict]] = {
-    "catalogue.read": _Empty, "blocks.read": _BlocksRead, "flows.read": _Named, "bindings.read": _Empty,
-    "tags.read": _TagsRead, "draft.propose": _Propose, "sandbox.run": _Sandbox, "gate.request": _Draft,
+    "catalogue.read": _Empty, "blocks.read": _BlocksRead, "flows.read": _Named,
+    "draft.propose": _Propose, "gate.request": _Draft,
     "results.read": _Version, "say": _Say,
 }
 TOOL_NAMES: tuple[str, ...] = tuple(_MODELS)
-OFFERED: tuple[str, ...] = tuple(n for n in TOOL_NAMES if n not in {"bindings.read", "tags.read", "sandbox.run"})
 SCHEMAS: Mapping[str, dict] = {n: m.model_json_schema() for n, m in _MODELS.items()}
 ACTION_OF: Mapping[str, str | None] = {
     "catalogue.read": "studio.read", "blocks.read": "studio.read", "flows.read": "studio.read",
-    "bindings.read": "studio.read", "tags.read": "studio.read", "draft.propose": "studio.draft",
-    "sandbox.run": "studio.draft", "gate.request": "studio.submit", "results.read": "studio.read", "say": None,
+    "draft.propose": "studio.draft", "gate.request": "studio.submit", "results.read": "studio.read", "say": None,
 }
 
 
@@ -101,10 +88,7 @@ _DOC = {
                        "agents, lines, step types and an example flow. It is read for you at the start of each turn."),
     "blocks.read": "Read the active blocks of one kind and your own drafts.",
     "flows.read": "Read a flow's body, in the shape draft.propose takes, with its check issues.",
-    "bindings.read": "Read the lines, numbers and exposure.",
-    "tags.read": "Read knowledge tags and at most three short excerpts.",
     "draft.propose": "Stage one complete body for the admin to accept. It writes nothing.",
-    "sandbox.run": "Run one sandbox turn on a draft or version.",
     "gate.request": ("Ask the admin to submit a saved draft for the gate. Only the admin can confirm it. A proposal is not a "
                      "saved draft until the admin accepts it: before that the request is refused with not_saved."),
     "results.read": "Read the scores and issue codes of a gate run.",
@@ -123,7 +107,7 @@ def from_wire(name: str) -> str:
 
 def wire_schemas() -> list[dict]:
     """The offered tool list in the API's form, for the model call and for the eval harness."""
-    return [{"name": wire_name(n), "description": _DOC[n], "input_schema": SCHEMAS[n]} for n in OFFERED]
+    return [{"name": wire_name(n), "description": _DOC[n], "input_schema": SCHEMAS[n]} for n in TOOL_NAMES]
 
 
 class Stager(Protocol):
@@ -133,22 +117,6 @@ class Stager(Protocol):
         """Returns an object with as_dict(), or a dict."""
 
     def stage_gate_request(self, ctx: "ToolContext", kind: str, name: str) -> dict: ...
-
-
-class Jobs(Protocol):
-    """The job queue (synapse/studio/jobs.py); only enqueue is used here."""
-
-    def enqueue(self, kind: str, payload: dict, *, user: str) -> str: ...
-
-
-class Knowledge(Protocol):
-    def tags(self) -> list[dict]: ...
-
-    def excerpts(self, tag: str, *, limit: int, chars: int) -> list[str]: ...
-
-
-class Bindings(Protocol):
-    def lines(self) -> list[dict]: ...
 
 
 class _Writer(Protocol):
@@ -163,9 +131,6 @@ class ToolContext:
     assistant: AssistantStore
     chain: _Writer
     stager: Stager | None = None
-    jobs: Jobs | None = None
-    knowledge: Knowledge | None = None
-    bindings: Bindings | None = None
 
     @property
     def store(self):
@@ -212,6 +177,18 @@ def _audit(ctx: ToolContext, action: str, args: object, decision: str, reason: s
                                            user=s.user, role=s.role)))
 
 
+_WRITES = frozenset({"draft.propose", "gate.request", "say"})  # these stage or store something: the attempt row comes first
+
+
+def _attempt(ctx: ToolContext, name: str, args: Mapping) -> None:
+    """One attempt row before a tool that writes runs. No attempt row, no change: a failed write refuses the call."""
+    s = ctx.subject
+    ctx.chain.write(AuditEvent(
+        kind="attempt", action="studio.assistant_tool", decision="allow", rule_id=_RULE, reason="allowed",
+        ref=f"block:assistant/{ctx.session.id[:8]}", sha=_sha({"tool": name, "args": args}),
+        subject=SubjectRef(identity="studio-assistant", listener="internal", audience="control", user=s.user, role=s.role)))
+
+
 def audit_refused(ctx: "ToolContext", name: str, args: Mapping) -> None:
     """One deny row for a call refused before the tool ran (no role): the admin, the session ref, the argument hash."""
     _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "deny", "refused")
@@ -244,7 +221,7 @@ def _catalogue(ctx: ToolContext, a: _Empty) -> dict:
                       "max_reply_sentences": floor.FLOOR_MAX_SENTENCES, "mask_library": sorted(floor.MASK_LIBRARY),
                       "always_on_masks": sorted(floor.FLOOR_MASKS), "topics": sorted(floor.TOPICS),
                       "refusals": sorted(floor.REFUSALS), "escalations": sorted(OFFERED_ESCALATIONS)},
-            "flow": _flow_context(ctx), "blocks": _index(ctx), "guardrail_example": GUARDRAIL_EXAMPLE}
+            "flow": _flow_context(ctx), "guardrail_example": GUARDRAIL_EXAMPLE, "blocks": _index(ctx)}
 
 
 # A guardrail body the model can copy: its fields are not the floor's keys above (extra_masks, not mask_library), and every list takes ids from them.
@@ -351,36 +328,12 @@ def _flows(ctx: ToolContext, a: _Named) -> dict:
     return out
 
 
-def _bindings(ctx: ToolContext, a: _Empty) -> dict:
-    if ctx.bindings is None:
-        raise StoreError("state", "bindings")
-    rows = [{k: v for k, v in r.items() if not (k == "body" and r.get("kind") == "shell")} for r in ctx.bindings.lines()]
-    return {"lines": rows}
-
-
-def _tags(ctx: ToolContext, a: _TagsRead) -> dict:
-    if ctx.knowledge is None:
-        raise StoreError("state", "knowledge")
-    out = {"tags": ctx.knowledge.tags()}
-    if a.tag:
-        out["excerpts"] = [t[:300] for t in ctx.knowledge.excerpts(a.tag, limit=3, chars=300)[:3]]
-    return out
-
-
 def _propose(ctx: ToolContext, a: _Propose) -> dict:
     _need(ctx, "draft.propose", {"created_by": _owner(ctx, a.kind, a.name)})
     if ctx.stager is None:
         raise StoreError("state", "stager")
     out = ctx.stager.propose(ctx, a.kind, a.name, a.base_rev, unquote_definition(a.body))
     return out if isinstance(out, dict) else out.as_dict()
-
-
-def _sandbox(ctx: ToolContext, a: _Sandbox) -> dict:
-    _need(ctx, "sandbox.run", {"created_by": _owner(ctx, a.kind, a.name)})
-    if ctx.jobs is None:
-        raise StoreError("state", "jobs")
-    payload = {"kind": a.kind, "name": a.name, "version": a.version, "text": a.text, "session": ctx.session.id}
-    return {"job": ctx.jobs.enqueue("sandbox_turn", payload, user=ctx.subject.user)}
 
 
 def _gate(ctx: ToolContext, a: _Draft) -> dict:
@@ -410,11 +363,11 @@ def _say(ctx: ToolContext, a: _Say) -> dict:
 
 
 _HANDLERS: dict[str, Callable[[ToolContext, Any], dict]] = {
-    "catalogue.read": _catalogue, "blocks.read": _blocks, "flows.read": _flows, "bindings.read": _bindings,
-    "tags.read": _tags, "draft.propose": _propose, "sandbox.run": _sandbox, "gate.request": _gate,
+    "catalogue.read": _catalogue, "blocks.read": _blocks, "flows.read": _flows,
+    "draft.propose": _propose, "gate.request": _gate,
     "results.read": _results, "say": _say,
 }
-_NO_AUTH_HERE = frozenset({"draft.propose", "sandbox.run", "gate.request"})  # these check inside, with the resource's facts
+_NO_AUTH_HERE = frozenset({"draft.propose", "gate.request"})  # these check inside, with the resource's facts
 
 
 def _misuse(ctx: ToolContext, args: object) -> ToolResult:
@@ -438,7 +391,7 @@ def _call(ctx: ToolContext, name: str, args: Mapping) -> ToolResult:
     live = ctx.assistant.get_session(ctx.session.id, user=ctx.session.user)
     if live is None or live.status != "open" or ctx.subject.user != live.user:
         return ToolResult(False, code="session_ended")
-    ctx = ToolContext(**{**ctx.__dict__, "session": live})
+    ctx = replace(ctx, session=live)
     if name not in _MODELS:
         return _misuse(ctx, {"tool": "?"})  # the unknown name is never written
     try:
@@ -448,6 +401,8 @@ def _call(ctx: ToolContext, name: str, args: Mapping) -> ToolResult:
     try:
         if name not in _NO_AUTH_HERE:
             _need(ctx, name)
+        if name in _WRITES:
+            _attempt(ctx, name, args)
         data = _HANDLERS[name](ctx, parsed)
     except _Denied:
         _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "deny", "refused")

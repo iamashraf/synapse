@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 from synapse.audit import reasons
 from synapse.audit.chain import AuditUnavailable
 from synapse.policy.service import check_routes
+from synapse.providers.config import config_sha
 from synapse.studio import routes as R
 from synapse.studio.api import errors, page, staff
 from synapse.studio.api.errors import ApiError
@@ -144,7 +145,7 @@ def env(tmp_path, monkeypatch):
     chain = Chain()
     studio = SimpleNamespace(store=Store(tmp_path / "s.db"), clock=lambda: NOW)
     decider = R.studio_decider(chain, wall=lambda: datetime.fromtimestamp(NOW, timezone.utc))
-    app = R.build_app(studio, None, staff.TestStaff(), decider=decider, routes=TEST_ROUTES, handlers=H, ports={80: "internal"})
+    app = R.build_app(studio, staff.TestStaff(), decider=decider, routes=TEST_ROUTES, handlers=H, ports={80: "internal"})
     client = TestClient(Peer(app), raise_server_exceptions=False, headers={"x-peer": "staff-gateway", "x-test-staff": ADMIN})
     client.app_obj, client.chain, client.store = app, chain, studio.store
     yield client
@@ -176,7 +177,7 @@ def test_route_with_unknown_action_or_handler_refuses_to_start(env, tmp_path):
     decider = R.studio_decider(None)
     bad = (Route("GET", "/x", "studio.nope", "health"),)
     with pytest.raises(ValueError):
-        R.build_app(SimpleNamespace(store=env.store, clock=time.time), None, None, decider=decider, routes=bad)
+        R.build_app(SimpleNamespace(store=env.store, clock=time.time), None, decider=decider, routes=bad)
 
 
 def test_no_docs_routes(env):
@@ -317,7 +318,7 @@ def test_test_staff_refuses_unless_enabled(monkeypatch):
 
 def test_machine_route_without_peer_identity_is_401(env):
     shaped(env.get("/healthz", headers={"x-peer": ""}), 401)
-    assert env.get("/healthz", headers={"x-peer": "studio-runner"}).json() == {"status": "ok"}
+    assert env.get("/healthz", headers={"x-peer": "studio-runner"}).json() == {"status": "ok", "config_sha": config_sha()}
 
 
 def test_no_2xx_without_a_decision_row(env):
@@ -375,3 +376,8 @@ def test_a_blocked_audit_write_never_stalls_the_event_loop(env, method, path, kw
             return await asyncio.gather(getattr(c, method)(path, **kw), cheap())
     _, cheap_status = asyncio.run(run())
     assert cheap_status == 200 and waited == [True]
+
+
+def test_a_handler_name_two_modules_define_is_refused():
+    with pytest.raises(ValueError, match="duplicate handler"):
+        R.handler("health")(lambda call: None)

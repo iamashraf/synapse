@@ -72,7 +72,7 @@ export function BeforeAfterPanel({ version: v }: { readonly version: Version }) 
   );
 }
 
-export function ModelChips({ models }: { readonly models: readonly string[] }) {
+function ModelChips({ models }: { readonly models: readonly string[] }) {
   const a = messages.about;
   return (
     <span className="prompts-chips">
@@ -145,7 +145,7 @@ function EvidenceBody({ evidence: ev, link }: { readonly evidence: Evidence; rea
                 {/* Admins hold no calls.watch: the call page would refuse them, so they get the id as text. */}
                 {link ? <Link to={href('/wall/:cid', { cid: x.callId })} className="mono" aria-label={e.openCall(shortId(x.callId))}>{shortId(x.callId)}</Link>
                   : <span className="mono" title={x.callId}>{shortId(x.callId)}</span>}
-                {x.marks.map((mark) => <span key={mark} className="xs muted">{mark.replace('_', ' ')}</span>)}
+                {x.marks.map((mark) => <span key={mark} className="xs muted">{mark.replaceAll('_', ' ')}</span>)}
               </li>
             ))}
           </ul>
@@ -218,7 +218,7 @@ function FeedbackForm({ agent, version }: { readonly agent: string; readonly ver
             value={note} maxLength={NOTE_MAX} autoComplete="off" onChange={(e) => { setNote(e.target.value); }} />
         )}
       </Field>
-      <span id={countId} className="xs muted prompts-count" aria-live="polite">{f.noteCount(note.length)}</span>
+      <span id={countId} className="xs muted prompts-count" aria-live="polite">{f.noteCount(note.length, NOTE_MAX)}</span>
       <label className="prompts-check"><input type="checkbox" checked={improve} onChange={(e) => { setImprove(e.target.checked); }} /> {f.improve}</label>
       <Field label={f.callId} hint={f.callIdHint} {...(touched && badId ? { error: f.callIdBad } : {})}>
         {(control) => <Input {...control} value={callId} maxLength={32} autoComplete="off" spellCheck={false} onBlur={() => { setTouched(true); }} onChange={(e) => { setCallId(e.target.value); }} />}

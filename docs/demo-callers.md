@@ -53,7 +53,7 @@ Each customer now has an opaque ref (`cus_...`) in call-state's `customer_refs` 
 
 1. Stop call-state and memory. The script refuses while either runs, and never stops anything itself.
 2. `DEMO_WIPE_CONFIRM=1 scripts/demo_wipe.sh`. It backs up `state.db`, `memory.db` and the `mem0` folder to `results/demo-out/wipe-<time>/`, then deletes them. It never touches Langfuse, other projects' volumes, or the audit logs.
-3. Start the stack. Call-state seeds C1001 and C1002 with fresh refs.
+3. Start the stack (`STACK_DEMO=1`). Call-state seeds C1001 and C1002 with fresh refs and random PINs and card endings, only because `SYNAPSE_DEMO_SEED=1` is set. It writes them to `<repo>/.secrets/demo/bank-seed/bank.env` (mode 0600, section `bank`: `customer-id`, `pin`, `debit-last4`, `credit-last4`). Without the flag the bank starts with no customers. A bank seeded before this change keeps its old C1001 and C1002 rows (known PINs): wipe it with `scripts/demo_wipe.sh` and restart to get random ones.
 4. `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all`, then `add-callers` if needed. Each caller gets a new ref.
 5. To add more: `python -m synapse.callstate add-customer --name "Gus Demo" --out /tmp/seed.env` (same gates and insert as the seed; ids C3001 up). Run it in a throwaway container on the state volume with `SYNAPSE_DEMO_SEED=1`, as step 2 of `demo_reseed.sh` runs `seed-callers`.
 
@@ -141,6 +141,7 @@ scripts/demo_voice_enrol.sh check results/demo-out/wav-voice results/demo-out/wa
 What to know:
 
 - `id.wav` speaks C2001's ID in the enrolled voice. With `SYNAPSE_VOICE_AS_STRONG=1` it authenticates as C2001 on the demo stack, so the lost-card freeze runs without a PIN. Keep the WAVs under `results/` (git-ignored) and mute the ID in published audio.
+- The match threshold is `VOICEPRINT_THRESHOLD`, default 0.5. 0.5 is an untuned demo default, not measured against real callers or telephone audio. Call-state logs the value at start. Tune it on your own recordings before real use.
 - There is no anti-spoofing. A replay or a voice clone passes. The same synthetic voice enrols and calls, so this proves the pipeline, not real-world accuracy.
 - The store folder is writable for call-state, so an erasure (console or in-call forget) removes C2001's template and consent. The key folder stays read-only.
 

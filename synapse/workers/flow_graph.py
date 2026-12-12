@@ -147,7 +147,7 @@ def is_waiting(step: Step) -> bool:
     return step.type in ("agent", "collect", "confirm", "review") or (step.type == "say" and step.required)
 
 
-def route(step_id: str, on: dict[str, str]) -> Callable[[FlowState], str]:
+def route(on: dict[str, str]) -> Callable[[FlowState], str]:
     """The router returns the event; the edge's path map turns it into the target node."""
     def choose(state: FlowState) -> str:
         if state["event"] not in on:
@@ -160,7 +160,7 @@ def graph_target(doc: FlowDoc, step: str, event: str) -> str | None:
     """The step the graph's own router picks for this event, or None when it refuses."""
     on = doc.steps[step].on
     try:
-        return on[route(step, on)({"step": step, "event": event, "seq": 0})]
+        return on[route(on)({"step": step, "event": event, "seq": 0})]
     except Refused:
         return None
 
@@ -218,7 +218,7 @@ def compile_flow(doc: FlowDoc, effects: EnterFn | None = None, *, sync: bool = F
         if typed and step.on:
             graph.add_conditional_edges(source, typed_route(step), _path_map(step))
         elif step.on:
-            graph.add_conditional_edges(source, route(sid, step.on), {e: f"{t}__enter" for e, t in step.on.items()})
+            graph.add_conditional_edges(source, route(step.on), {e: f"{t}__enter" for e, t in step.on.items()})
         else:
             graph.add_edge(source, END)
     return graph

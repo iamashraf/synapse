@@ -80,6 +80,7 @@ def test_delta_rows_have_their_own_cap_and_never_crowd_other_history(tmp_path, m
     from synapse.callstate import store as store_mod
     monkeypatch.setattr(store_mod, "EVENT_CAP", 5)
     monkeypatch.setattr(store_mod, "DELTA_CAP", 3)
+    monkeypatch.setattr(store_mod, "TRIM_EVERY", 1)  # trim on every write: the caps are exact
     s = Store(str(tmp_path / "state.db"))
 
     def row(kind, i):
@@ -400,6 +401,16 @@ def test_reset_restores_the_seed_bank_and_clears_calls_and_limits(tmp_path, monk
     assert row["action"] == "bank reset" and row["outcome"] == "allowed" and row["call_id"] is None and row["reason"] == "ok" and RESET_TOKEN not in after
     fresh = mk(a)  # the limiter forgot the old calls, so a new call starts, and C1001 can verify again
     assert verify(a, fresh).status_code == 200
+
+
+def test_reset_clears_the_per_customer_lock_and_code_rows(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    with a.state.lock, a.state.store.tx():
+        a.state.bank.execute("INSERT INTO dob_failure_log(customer_id, call_id, at) VALUES('C1001','c1',1)")
+        a.state.bank.execute("INSERT INTO otp(call_id, customer_id, code_hash, expires_at) VALUES('c1','C1001',NULL,1)")
+    assert reset(a).status_code == 200
+    for table in ("dob_failure_log", "otp"):
+        assert a.state.bank.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 
 def test_reset_is_durable_across_a_reopen(tmp_path, monkeypatch):

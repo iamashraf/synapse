@@ -68,7 +68,7 @@ def normalise(text: str, per_digit: bool = False) -> list[str]:
     t = re.sub(r"\ba (hundred|thousand)\b", r"one \1", t)
     raw = re.findall(r"£?\d[\d,]*(?:\.\d+)?(?:st|nd|rd|th)?|[a-z']+", t)
     toks: list[str] = []
-    for i, tok in enumerate(raw):
+    for tok in raw:
         toks += _num_tokens(tok, toks[-1] if toks else "", per_digit) if tok[0] in "£0123456789" else [tok]
     toks = [w for w in toks if w not in ("pounds", "pound")]
     toks = [ORD.get(w, w) for w in toks]

@@ -60,13 +60,13 @@ async def test_a_spoken_yes_then_three_clips_enrols_and_is_audited(tmp_path, on)
 
 
 @sync
-@pytest.mark.parametrize("replies", [[Speech("no thanks", 9.0, 10.0)], []])  # no, and silence
-async def test_no_or_silence_captures_and_stores_nothing(tmp_path, on, replies):
+@pytest.mark.parametrize("replies,declined", [([Speech("no thanks", 9.0, 10.0)], True), ([], False)])  # no, and silence: only a no is a decline (workers-4)
+async def test_no_or_silence_captures_and_stores_nothing(tmp_path, on, replies, declined):
     h = harness(tmp_path)
     r = await go(h, replies, settle=25.0)  # silence lapses after the confirmation wait
     assert lines.ENROL_ASK in " ".join(r.said) and lines.ENROL_SPEAK not in " ".join(r.said)
     assert not h.vp.has("C1001") and h.embedder.calls == 0
-    assert ("voice_enrol_declined", "allowed") in [(a, o) for a, o in enrol_rows(h)] and not any(a == "voice_enrol_consent" for a, _ in enrol_rows(h))
+    assert (("voice_enrol_declined", "allowed") in enrol_rows(h)) is declined and not any(a == "voice_enrol_consent" for a, _ in enrol_rows(h))
 
 
 @sync

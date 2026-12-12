@@ -7,6 +7,7 @@ this with a throwaway container using the same bind.
 secret_from_env is the one way a service reads a credential named in its environment: NAME_FILE names the file,
 a plain NAME is the transition fallback (refused under SYNAPSE_REQUIRE_SECRET_FILES=1). Standard library only:
 call-state, memory and the console import it without the provider SDKs (tests/test_secret_reads_use_helper.py)."""
+import errno
 import hmac
 import logging
 import os
@@ -74,7 +75,7 @@ def _read_checked(path: str, entry: str, *, perms: bool = True) -> bytes:
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)  # NOFOLLOW: a symlink is refused, not read
     except OSError as e:
-        raise refuse("is a symlink" if e.errno in (40, 62) else "cannot be opened") from None
+        raise refuse("is a symlink" if e.errno == errno.ELOOP else "cannot be opened") from None
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
@@ -132,7 +133,7 @@ def check_secret_env(env: Mapping[str, str] = os.environ) -> None:
 
 def secret_from_env(name: str, env: Mapping[str, str] | None = None, *, required: bool = True,
                     as_bytes: bool = False, strict_mode: bool = False) -> "Redacted | bytes | None":
-    """NAME_FILE set: the file's text minus one trailing newline (as_bytes: the exact bytes). NAME and NAME_FILE both set:
+    """NAME_FILE set: the file's text stripped, as read_secret_file does (as_bytes: the exact bytes). NAME and NAME_FILE both set:
     refused. Plain NAME only: refused under SYNAPSE_REQUIRE_SECRET_FILES=1, else used with a warning (the transition).
     Neither: None, or refused when required. The group/other and owner checks run only with strict_mode, since
     container secret mounts are often 0444 root; a host file wider than 600 is logged. Errors name the variable and the
@@ -163,7 +164,7 @@ def secret_from_env(name: str, env: Mapping[str, str] | None = None, *, required
         err = f"{path} is not valid UTF-8 text"
     if err:  # outside the except block: no __context__ keeps the raw bytes
         raise refuse(err)
-    text = text[:-1] if text.endswith("\n") else text
+    text = text.strip()   # as read_secret_file: one key file gives one value whichever reader loads it
     if not text:
         raise refuse(f"{path} is empty")
     return Redacted(text)

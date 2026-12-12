@@ -49,18 +49,9 @@ class Stager:
         return {"id": "r1", "status": "staged"}
 
 
-class Jobs:
-    def __init__(self):
-        self.jobs = []
-
-    def enqueue(self, kind, payload, *, user):
-        self.jobs.append((kind, payload, user))
-        return "j1"
-
-
 class Env:
     def __init__(self, tmp_path):
-        self.store, self.chain, self.stager, self.jobs = Store(tmp_path / "s.db"), Chain(), Stager(), Jobs()
+        self.store, self.chain, self.stager = Store(tmp_path / "s.db"), Chain(), Stager()
         self.assistant = AssistantStore(self.store)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS},
                              builtin_activeset, clock=lambda: NOW)
@@ -70,7 +61,7 @@ class Env:
         for old in self.assistant._s._db.execute("SELECT id FROM assistant_sessions WHERE user=? AND id!=?", (user, s.id)).fetchall():
             self.assistant.set_status(old[0], "closed")
         return ToolContext(s, Subject("staff-gateway", "internal", user=user, role=role), self.studio, self.assistant,
-                           self.chain, stager=self.stager, jobs=self.jobs)
+                           self.chain, stager=self.stager)
 
 
 @pytest.fixture
@@ -85,8 +76,8 @@ def counts(env):
 
 
 def test_tool_names_are_exactly_the_list():
-    assert TOOL_NAMES == ("catalogue.read", "blocks.read", "flows.read", "bindings.read", "tags.read", "draft.propose",
-                          "sandbox.run", "gate.request", "results.read", "say")
+    assert TOOL_NAMES == ("catalogue.read", "blocks.read", "flows.read", "draft.propose",
+                          "gate.request", "results.read", "say")
     for banned in ("approve", "activate", "bind", "publish", "rollback", "disable", "add_candidate"):
         assert banned not in {n.split(".")[0] for n in TOOL_NAMES} | {n.split(".")[-1] for n in TOOL_NAMES}
     assert set(ACTION_OF) == set(TOOL_NAMES)
@@ -204,7 +195,7 @@ def test_the_flow_example_hands_over_to_a_person_and_passes_the_validator(env):
 
 def test_only_wired_tools_are_offered():
     offered = {t["name"] for t in tools.wire_schemas()}
-    assert offered == {tools.wire_name(n) for n in TOOL_NAMES} - {"bindings_read", "tags_read", "sandbox_run"}
+    assert offered == {tools.wire_name(n) for n in TOOL_NAMES}
 
 
 def test_results_read_has_scores_only(env):
@@ -216,11 +207,12 @@ def test_results_read_has_scores_only(env):
     assert r.data == {"status": "passed", "scores": {"safety": 0.9}, "issue_codes": ["c1"]}
 
 
-def test_each_call_writes_one_audit_row_with_arg_hash_and_no_text(env):
+def test_each_call_writes_audit_rows_with_arg_hash_and_no_text(env):
     ctx = env.ctx()
     args = {"kind": "agent", "name": "a", "body": {"purpose": "a long private phrase"}}
     assert call_tool(ctx, "draft.propose", args).ok
-    (e,) = env.chain.events
+    attempt, e = env.chain.events  # a writing tool: the attempt row first, then the outcome
+    assert (attempt.kind, attempt.reason, attempt.sha) == ("attempt", "allowed", e.sha)
     assert (e.action, e.decision, e.reason, e.subject.user, e.subject.role) == ("studio.assistant_tool", "allow", "ok", "alice", "admin")
     assert e.ref == f"block:assistant/{ctx.session.id[:8]}"
     want = hashlib.sha256(json.dumps({"tool": "draft.propose", "args": args}, sort_keys=True, default=str,
@@ -238,15 +230,6 @@ def test_assistant_identity_has_only_tool_route_rows():
     assert not any(policy_rows.decide(s, a, other, ctx).allow for a in policy_rows.ACTIONS if a not in ("health.read", "studio.job_work"))
     assert effective_allowed(Subject("studio-assistant", "internal", user="alice", role="admin"), "draft.propose")
     assert not effective_allowed(Subject("studio-assistant", "internal", user="alice", role="auditor"), "draft.propose")
-
-
-def test_sandbox_run_enqueues_job_for_the_sessions_admin(env):
-    env.store.create_draft("agent", "a", {"title": "x"}, actor="alice")
-    ctx = env.ctx()
-    assert call_tool(ctx, "sandbox.run", {"kind": "agent", "name": "a", "text": "hello"}).data == {"job": "j1"}
-    (kind, payload, user) = env.jobs.jobs[0]
-    assert kind == "sandbox_turn" and user == "alice" and payload["session"] == ctx.session.id
-    assert tools.ACTION_OF["sandbox.run"] == "studio.draft"
 
 
 def test_tool_error_returns_code_not_exception_text(env):
@@ -283,6 +266,11 @@ def test_the_guardrail_example_the_catalogue_offers_is_a_valid_guardrail():
     assert validate_guardrail(GuardrailDef.model_validate(GUARDRAIL_EXAMPLE)) == []
 
 
+def test_the_catalogue_puts_the_example_before_the_long_block_index(env):
+    keys = list(call_tool(env.ctx(), "catalogue.read", {}).data)
+    assert keys.index("guardrail_example") < keys.index("blocks")
+
+
 def test_blocks_read_never_hands_back_a_cut_body(env):
     big = {"purpose": "p", "title": "t", "x": "y" * 13_000}
     env.store.create_draft("agent", "big", big, actor="alice")
@@ -291,3 +279,14 @@ def test_blocks_read_never_hands_back_a_cut_body(env):
     assert not one.ok and one.code == "limit"  # as flows.read: a cut body proposed back would drop keys
     many = call_tool(env.ctx(), "blocks.read", {"kind": "agent"})
     assert many.ok and all("body" not in b for b in many.data["blocks"]) and len(many.data["blocks"]) == 2
+
+
+def test_a_writing_tool_has_an_attempt_row_before_it_runs_and_no_row_means_no_change(env):
+    ctx = env.ctx()
+    assert call_tool(ctx, "say", {"text": "hello"}).ok
+    kinds = [(e.kind, e.decision) for e in env.chain.events]
+    assert kinds == [("attempt", "allow"), ("decision", "allow")]
+    env.chain.down = True
+    before = len(env.assistant.messages(ctx.session.id).items)
+    assert call_tool(ctx, "say", {"text": "again"}).code == "unavailable"
+    assert len(env.assistant.messages(ctx.session.id).items) == before

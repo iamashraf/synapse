@@ -36,7 +36,7 @@ export function CallFields({ node, graph, disabled, reasonId, issues, onPatch }:
   const target = typeof node['flow'] === 'string' ? node['flow'] : '';
   const summary = flows.data?.items.find((f) => f.name === target);
   const active = summary?.active ?? null;
-  const theirs = useQuery({ ...apiQuery(endpoints.flowVersion, { params: { name: target, version: active ?? '' } }), enabled: active !== null && target !== graph.flow });
+  const theirs = useQuery({ ...apiQuery(endpoints.flowVersion, { params: { name: target, version: active ?? '' } }), enabled: active !== null && target !== graph.flow, staleTime: Infinity });
   const theirState = target === graph.flow ? stateOf(graph) : theirs.data ? stateOf(theirs.data.graph) : undefined;
   const mine = stateOf(graph);
   const carry = carryOf(node);

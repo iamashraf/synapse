@@ -102,7 +102,7 @@ def run_on(tmp_path, monkeypatch):
         statedb.fresh()  # Postgres has one schema per test: each world starts from a new bank, as each SQLite file does
         h = SCENARIOS[name](tmp_path / name / kind)
         settle_posts(h)
-        h.runner.run(asyncio.sleep(0.3))
+        h.settle()
         rec = record(h)
         assert type(h.engine).__name__ == ("DirectEngine" if kind == "direct" else "LangGraphEngine")
         return rec

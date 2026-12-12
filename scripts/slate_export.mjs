@@ -5,7 +5,7 @@ import { parseRoster } from '../e2e/demo/roles.mjs';
 
 const CONSOLE = process.env.DEMO_CONSOLE ?? 'http://127.0.0.1:8900';
 const USER = process.env.DEMO_ADMIN ?? 'demo-admin-2';
-const roster = process.env.DEMO_ROSTER ?? new URL('../secrets/demo-roster.md', import.meta.url).pathname;
+const roster = process.env.DEMO_ROSTER ?? new URL('../.secrets/demo/demo-roster.md', import.meta.url).pathname;
 const [out, ...paths] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const pw = parseRoster(readFileSync(roster, 'utf8'))[USER];

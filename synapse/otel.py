@@ -56,7 +56,8 @@ _ENUM = re.compile(r"[a-z][a-z0-9_]{0,39}")
 METRIC_KEYS = frozenset({
     "http.request.method", "http.route", "http.response.status_code", "error.type", "server.address", "server.port",
     "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model",
-    "gen_ai.token.type", "gen_ai.tool.name", "gen_ai.agent.name", "cpu.mode", "cpython.gc.generation"})
+    "gen_ai.token.type", "gen_ai.tool.name", "gen_ai.agent.name", "cpu.mode", "cpython.gc.generation",
+    "synapse.observer", "synapse.observer.value", "synapse.prompt.version"})
 LOG_KEYS = frozenset({"exception.type"})  # not the message or stack trace: either can quote the caller
 # Loggers whose line keeps a body: the format string only (record.msg, never its arguments), masked and cut to LOG_BODY_MAX.
 # Synapse code logs with %-arguments, never f-strings (tests/test_otel.py), so the format string holds no caller data. Any
@@ -169,10 +170,12 @@ class Telemetry:
         self.token_usage = meter.create_histogram("gen_ai.client.token.usage", unit="{token}")
         self.operation_duration = meter.create_histogram("gen_ai.client.operation.duration", unit="s",
                                                          explicit_bucket_boundaries_advisory=_BUCKETS)
+        self.observer_readings = meter.create_counter("synapse.observer.readings", unit="{reading}")
         _process_metrics(meter)
         self.logger_provider = LoggerProvider(resource=resource, shutdown_on_exit=False)
         self.logger_provider.add_log_record_processor(MaskLogs())  # first: the batch processor sees the masked record
         self.logger_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
+        self.handler = self.log_handler()  # setup() attaches it to the root logger, bridge_logger() to others
 
     def log_handler(self) -> logging.Handler:
         h = _TemplateHandler(level=logging.INFO, logger_provider=self.logger_provider)
@@ -232,7 +235,6 @@ def setup(service: str, env=os.environ, *, global_meter: bool = False) -> Teleme
                       OTLPLogExporter(endpoint=f"{endpoint}/v1/logs", timeout=5, **tls))
         if global_meter:
             metrics.set_meter_provider(t.meter_provider)
-        t.handler = t.log_handler()
         logging.getLogger().addHandler(t.handler)
         _patch_httpx()
         _current = t
@@ -377,3 +379,14 @@ def genai(model: str, input_tokens: int, output_tokens: int, seconds: float | No
             t.operation_duration.record(seconds, attrs)
     except Exception as e:
         warn_limited("otel genai metric", e)
+
+
+def observer_reading(observer: str, value: str, agent: str, prompt_version) -> None:
+    """One observer reading (guard, sentiment, quality) as a count by observer, value, agent and prompt version. Never the call id."""
+    if (t := _current) is None:
+        return
+    try:
+        t.observer_readings.add(1, {"synapse.observer": observer, "synapse.observer.value": value,
+                                    "gen_ai.agent.name": agent, "synapse.prompt.version": str(prompt_version or "")})
+    except Exception as e:
+        warn_limited("otel observer metric", e)

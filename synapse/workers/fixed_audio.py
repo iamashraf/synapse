@@ -18,15 +18,16 @@ from pathlib import Path
 
 import httpx
 
+from synapse.providers.config import load_config
 from synapse.tls.client import ClientTls, RotatingTransport
 from synapse.tls.clients import _check, openai_client
 from synapse.workers import lines
 
 log = logging.getLogger(__name__)
 
-VOICES = ("af_heart", "am_liam")
+VOICES = ("af_heart", "am_liam")  # the defaults of the providers file's [speech] section
 VOICE = {"model": "kokoro", "voice": VOICES[0], "response_format": "wav"}
-VOICE_SETTING = "SPEECH_VOICE"  # one of VOICES forces that voice for every call; unset or empty: per call
+VOICE_SETTING = "SPEECH_VOICE"  # one of the configured voices forces that voice for every call; unset or empty: per call
 SAMPLE_RATE, SPEED = 24000, 1.0
 DIR_SETTING = "FIXED_AUDIO_DIR"
 REVISION_SETTING = "TTS_MODEL_REV"  # bump when the Kokoro model, voices file or speed changes: the cache is per revision
@@ -98,11 +99,10 @@ def first_cut(text: str, n: int) -> int | None:
         k = m.start() + (1 if text[m.start()] in ",;:" else 0)
         if _may_cut(text[lead:k], text[k:]):
             return k
-    for m in re.finditer(r"\s+", text[lead + n:]):
+    if m := re.search(r"\s+", text[lead + n:]):  # the first word boundary only: a later one is not tried
         k = lead + n + m.start()
         if _may_cut(text[lead:k], text[k:]):
             return k
-        return None
     return None
 
 
@@ -165,12 +165,23 @@ def sentences() -> tuple[str, ...]:
     return tuple(dict.fromkeys(s for s in found if s))
 
 
+@functools.cache
+def _speech_for(profile: str | None, file: str | None):
+    return load_config().speech
+
+
+def speech():
+    """The providers file's [speech] section. Read once per file in use: a change needs a worker restart, as every other setting."""
+    return _speech_for(os.environ.get("SYNAPSE_MODEL_PROFILE"), os.environ.get("SYNAPSE_PROVIDERS_FILE"))
+
+
 def voices() -> tuple[str, ...]:
-    """The voices calls are spoken in: SPEECH_VOICE alone when set, else all of VOICES. A bad value stops the worker at start."""
+    """The voices calls are spoken in: SPEECH_VOICE alone when set, else the providers file's speech voices. A bad value stops the worker at start."""
+    configured = tuple(speech().voices)
     forced = os.environ.get(VOICE_SETTING, "")
-    if forced and forced not in VOICES:
-        raise ValueError(f"{VOICE_SETTING} must be empty or one of {', '.join(VOICES)}")
-    return (forced,) if forced else VOICES
+    if forced and forced not in configured:
+        raise ValueError(f"{VOICE_SETTING} must be empty or one of {', '.join(configured)}")
+    return (forced,) if forced else configured
 
 
 def call_voice(call_id: str) -> str:
@@ -185,8 +196,8 @@ def key(text: str, *, model: str, voice: str, response_format: str, sample_rate:
 
 
 def model() -> str:
-    """The speech model name asked for: TTS_MODEL (the MLX server's repo id under STACK_TTS_MLX=1), else the ONNX service's `kokoro`."""
-    return os.environ.get("TTS_MODEL") or VOICE["model"]
+    """The speech model name asked for: TTS_MODEL (the MLX server's repo id under STACK_TTS_MLX=1), else the providers file's speech model."""
+    return os.environ.get("TTS_MODEL") or speech().model
 
 
 def _fixed_key(text: str, voice: str = VOICE["voice"]) -> str:

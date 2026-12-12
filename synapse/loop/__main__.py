@@ -69,11 +69,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--findings", type=Path, required=True)
     p.add_argument("--budget", type=int, default=LOOP_BUDGET_TOKENS)
     a = ap.parse_args(argv)
-    if a.cmd == "propose":
-        return _propose(a)
     signal.signal(signal.SIGALRM, _on_alarm)
     try:
         signal.alarm(LOOP_TIMEOUT_S)
+        if a.cmd == "propose":
+            return _propose(a)
         budget = getattr(a, "budget", LOOP_BUDGET_TOKENS)
         reflect = budget // 3 if a.cmd == "run" else 0  # one --budget for the run: the reflector's share comes out of it
         try:
@@ -91,7 +91,11 @@ def main(argv: list[str] | None = None) -> int:
             return 2 if rep.stopped else 0
         entry = load_registry(a.root, a.agent).agents[a.agent]
         active = next(k for k, v in entry.versions.items() if v.state == "active")
-        verdict, _ = watch(client, a.agent, active, entry.versions[active].replaced, a.root,
+        replaced = entry.versions[active].replaced
+        if replaced is None or "watch" not in entry.versions[replaced].scores:
+            print(f"refused: {a.agent} {active} has no replaced version with a watch score to compare against", file=sys.stderr)
+            return 2
+        verdict, _ = watch(client, a.agent, active, replaced, a.root,
                            audit_dir=RESULTS / "watch" / "audit", commit=commit)
         print(verdict)
         return 2 if verdict == "ungraded" else 0

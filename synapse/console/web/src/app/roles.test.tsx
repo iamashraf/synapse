@@ -7,7 +7,7 @@ import { fixtureTransport } from '@/api/fixtures/transport';
 import { idleSource, renderApp, testQueryClient } from '@/test/helpers';
 import { App } from './App';
 import navByRoles from '@/api/nav-by-roles.json';
-import { fixtureOnlyNav } from '@/api/fixtures/data';
+import { fixtureOnlyNav, fixtureUsers } from '@/api/fixtures/data';
 
 const links = () => within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link').map((l) => l.textContent);
 const headings = () => within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('heading').map((h) => h.textContent);
@@ -100,6 +100,12 @@ describe('route guard follows the nav', () => {
     });
     await openAs('supervisor', '/desk/calls');
     expect(await screen.findByText("This page is not part of your role's views.")).toBeTruthy();
+  });
+
+  it('does not tell a signed-in user that /activate is outside their role', async () => {
+    await openAs('agent', '/activate');
+    await screen.findByRole('main');
+    expect(screen.queryByText("This page is not part of your role's views.")).toBeNull();
   });
 
   it('opens a typed URL that is inside the nav, and the /lines alias', async () => {
@@ -257,6 +263,7 @@ describe('sign-in and sign-out', () => {
     expect(signedOut).toBe(true);
     expect(screen.queryByText(/session ended/i)).toBeNull();
     expect(document.activeElement).toBe(screen.getByLabelText('Username'));
+    expect(screen.getByLabelText<HTMLInputElement>('Username').value).toBe(fixtureUsers.supervisor.name);
     const keys = client.getQueryCache().getAll().map((query) => JSON.stringify(query.queryKey));
     expect(keys.filter((key) => !/^\["(me|health)"/.test(key))).toEqual([]);
   });

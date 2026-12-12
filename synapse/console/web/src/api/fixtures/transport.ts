@@ -4,6 +4,7 @@
  * thing, and it can be told to be slow, empty, broken or forbidden (see Scenario).
  */
 import type { Method } from '../endpoints';
+import { DISPOSITIONS } from '../schemas';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
 import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEndCall, fixtureHandBack, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTakeOver, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
@@ -15,7 +16,7 @@ import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureReject, currentLines,
   currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_EMBEDDINGS, RETRIEVAL_SAMPLING, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
 } from './data';
-import type { RetrievalBody, BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
+import type { RetrievalBody, BindBody, DraftBody, FlowGraph, Me } from '../types';
 
 interface Reply {
   readonly status: number;
@@ -96,17 +97,10 @@ const outcomeReply = ({ status, body, code }: { readonly status: number; readonl
 /** call-state's staff user: the console login name, lower-cased (review_routes.py who()). */
 const staffName = () => fixtureUsers[getFixtureUser()].name.toLowerCase();
 
-let myPresence: PresenceAck['presence'] = 'ready';
 
 const routes: readonly Route[] = [
   route('GET', '/api/me', () => ({ status: 200, body: meWire(fixtureUsers[getFixtureUser()]) })),
   route('GET', '/api/health', () => ({ status: 200, body: { ok: true, dev_banner: true } })),
-  route('PUT', '/api/me/presence', ({ body }) => {
-    const wanted = (body as { presence?: unknown } | undefined)?.presence;
-    if (wanted !== 'ready' && wanted !== 'not_ready') return failure(422, 'invalid_presence', 'Presence must be ready or not ready.');
-    myPresence = wanted;
-    return { status: 200, body: { presence: myPresence } };
-  }, 'calls.read'),
   route('GET', '/api/calls', ({ empty }) => ({ status: 200, body: wireCallList(callList(empty ? [] : fixtureCalls)) }), 'calls.watch'),
   route('GET', '/api/calls/{id}', ({ params }) => {
     if (params['id'] === angryDetail.id) return { status: 200, body: angryDetail }; // the call story's showcase; not on the wall
@@ -271,7 +265,7 @@ const routes: readonly Route[] = [
     const reasons = refuseReasons(flow, version, 'bind');
     if (reasons.length > 0) return failure(409, 'bind_refused', 'This version cannot be bound.', { reasons });
     const bare = (n: string | null) => n?.replaceAll(' ', '') ?? null;
-    if (number != null && currentLines().some((l) => l.id !== line.id && bare(l.number) === number)) return failure(409, 'number_taken', 'That number is already on another line.');
+    if (number != null && currentLines().some((l) => l.id !== line.id && bare(l.number) === bare(number))) return failure(409, 'number_taken', 'That number is already on another line.');
     fixtureBind(line.id, flow, version, number);
     return { status: 200, body: { ...wireLine({ ...line, flow, version, ...(number === undefined ? {} : { number }), boundAt: new Date().toISOString() }), can: can(permissions, 'lines.read', 'lines.bind') } };
   }, 'lines.bind'),
@@ -363,7 +357,7 @@ const routes: readonly Route[] = [
   route('DELETE', '/api/calls/{id}/monitor', () => ({ status: 200, body: { ok: true } }), 'calls.monitor'),
   route('POST', '/api/agent/wrapup', ({ body }) => {
     const disposition = (body as { disposition?: unknown } | undefined)?.disposition;
-    return typeof disposition === 'string' && ['resolved', 'callback_needed', 'transferred', 'no_answer'].includes(disposition)
+    return typeof disposition === 'string' && (DISPOSITIONS as readonly string[]).includes(disposition)
       ? (fixtureWrapped(), { status: 200, body: { state: 'ready', disposition } })
       : failure(422, 'invalid_disposition', 'That disposition is not allowed.');
   }, 'desk.handle'),

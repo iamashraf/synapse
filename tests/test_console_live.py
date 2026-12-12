@@ -6,7 +6,7 @@ import threading
 import time
 
 from console_fixtures import CALL, CALL2, calls_env
-from test_console_events import parse, poll, sse
+from test_console_events import first_pass_done, parse, poll, sse
 
 LIVE = f"/api/calls/{CALL}/live"
 
@@ -140,6 +140,15 @@ def test_an_agent_stream_ends_when_call_state_cannot_confirm_access(tmp_path):
         env.cs.emit("call.transcript_partial", CALL, who="agent", seg="abc", rev=9, text="after the check ", held=False, channel="voice")
         asyncio.run(env.app.state.hub.poll_once())
 
-    threading.Timer(0.2, fail).start()
-    r, f = frames(env, env.agent, after=3.0)
+    guard = threading.Timer(30, lambda: env.app.state.ctx.sessions.destroy_user(env.agent.id))
+    guard.daemon = True
+    with first_pass_done() as done:  # fail only once the stream is open and sent its snapshot
+        def kill():
+            done.wait(30)
+            fail()  # the stream then ends itself with reset; the guard ends it if it does not
+            guard.start()
+        try:
+            r, f = frames(env, env.agent, after=0, kill=kill)
+        finally:
+            guard.cancel()
     assert f[-1]["event"] == "reset" and "after the check" not in r.text

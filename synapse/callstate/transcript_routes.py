@@ -175,6 +175,7 @@ def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
     updates, finals, speaking = Window(5, 1.0), Window(20, 1.0), Window(10, 1.0)  # all per call: a rotating seq is no new key
     partials = Window(10, 1.0)  # both speakers at the worker's 4/s each stay under it
+    cuts = Window(5, 1.0)  # a barge-in marks one cut; the window only stops a loop
     summaries = Window(2, 1.0)  # the worker writes one about every three exchanges
     busy = HTTPException(429, "too many requests", headers={"Retry-After": "1"})
 
@@ -182,6 +183,8 @@ def router(ctx: Ctx) -> APIRouter:
     def transcript(call_id: str, body: LineBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
                    _gate=ctx.gate("call.transcript_write")):
         ctx.worker_call(call_id, authorization)
+        if not finals.admit(call_id, ctx.clock()):  # after auth, before the lock: a looping worker never holds it
+            raise busy
         with ctx.mutate(call_id) as call:
             if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
                 ctx.check_caller(call, x_caller_sid)
@@ -232,6 +235,8 @@ def router(ctx: Ctx) -> APIRouter:
     def cut(call_id: str, seq: int = Path(ge=0), authorization: str = Header(""), x_caller_sid: str = Header(""),
             _gate=ctx.gate("call.transcript_write")):
         ctx.worker_call(call_id, authorization)
+        if not cuts.admit(call_id, ctx.clock()):
+            raise busy
         with ctx.mutate(call_id) as call:
             if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
                 ctx.check_caller(call, x_caller_sid)

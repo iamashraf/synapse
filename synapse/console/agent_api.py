@@ -32,6 +32,7 @@ EID = re.compile(r"[0-9a-f]{12}")
 ACTION = "desk.handle"
 QID = r"^[a-z0-9_-]{1,32}$"
 TRANSFER = "agent.transfer"
+WRITE_UNKNOWN = "The result is not known. Check the desk before trying again."
 UNKNOWN = "The transfer result is not known. Trying again is safe: it never moves the call twice."
 SENT = {"ReadTimeout", "ReadError", "RemoteProtocolError", "json", "shape"}
 NOT_NOW = "This call cannot be transferred right now."
@@ -153,6 +154,23 @@ def desk_history(out):
     return {**out, "history": lines, "history_dropped": (dropped if type(dropped) is int and dropped >= 0 else 0) + bad}
 
 
+DESK_STRUCTURAL = {"token", "listen", "speak", "ws_url", "room", "eid", "call_id", "identity", "id", "state", "at", "ts", "started_at", "who", "next", "can", "trace_id", "trace_ref"}
+
+
+def desk_masked(v, key=None):
+    """Every string of a desk body goes through the house masker, bar the structural keys (join credential, room, ids, times, enums):
+    a card number in any other field, known or not, is withheld."""
+    if key in DESK_STRUCTURAL:
+        return v
+    if isinstance(v, str):
+        return masking.mask_text(v)
+    if isinstance(v, dict):
+        return {k: desk_masked(x, k) for k, x in v.items()}
+    if isinstance(v, list):
+        return [desk_masked(x, key) for x in v]
+    return v
+
+
 def _down(*a) -> ApiError:
     e = _calls_down(*a)
     if e.code == "not_configured":
@@ -196,9 +214,10 @@ def build_router(calls: CallsConfig) -> APIRouter:
     client = calls.client
 
     async def proxy(request: Request, who: Subject, method: str, path: str, body: dict | None = None,
-                    audited: str | None = None, role: str | None = None, call_id: str | None = None, action: str = ACTION) -> dict:
+                    audited: str | None = None, role: str | None = None, call_id: str | None = None, action: str = ACTION,
+                    masked: bool = True) -> dict:
         if audited:
-            await audit_off(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok", call_id=call_id, role=who.user.role)
+            await audit_off(request.app.state.ctx, who.user.staff_id, audited, request.url.path, "attempt", "ok", call_id=call_id, role=who.user.role)
         if client is None:
             raise await asyncio.to_thread(_down, request, who, call_id, "missing", audited or action)
         try:
@@ -210,10 +229,13 @@ def build_router(calls: CallsConfig) -> APIRouter:
             raise ApiError(e.status, e.code, e.message) from None
         except CallStateDown as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
+            if audited and method != "GET" and str(e) in SENT:  # the write may have landed: not "down"
+                await asyncio.to_thread(_outcome, request, who, audited, "failure", "outcome unknown", call_id)
+                raise ApiError(503, "outcome_unknown", WRITE_UNKNOWN) from None
             raise await asyncio.to_thread(_down, request, who, call_id, _cause(e), audited or action) from None
         if audited:
             await asyncio.to_thread(_outcome, request, who, audited, "success", "ok", call_id)
-        return out
+        return desk_masked(out) if masked else out  # masked=False only where a strict response model follows
 
     def eid_of(eid: str) -> str:
         if not EID.fullmatch(eid):
@@ -296,9 +318,9 @@ def build_router(calls: CallsConfig) -> APIRouter:
         if client is None:
             raise await asyncio.to_thread(_down, request, who, None, "missing", TRANSFER, res)
         if not transfers.allow(who.sid):
-            await audit_off(ctx, who.user.id, TRANSFER, res, "denied", "rate_limit", role=who.user.role)
+            await audit_off(ctx, who.user.staff_id, TRANSFER, res, "denied", "rate_limit", role=who.user.role)
             raise ApiError(429, "transfer_rate_limited", "Too many transfers. Try again in a minute.", headers={"Retry-After": "60"})
-        await audit_off(ctx, who.user.id, TRANSFER, res, "attempt", "ok", role=who.user.role)
+        await audit_off(ctx, who.user.staff_id, TRANSFER, res, "attempt", "ok", role=who.user.role)
         try:
             raw = await client.desk("POST", f"/staff/escalations/{eid}/transfer", who.user.name, body.model_dump(), who.user.role, who.user.staff_id)
             out = TransferOut.model_validate(raw)
@@ -369,16 +391,16 @@ def build_router(calls: CallsConfig) -> APIRouter:
         nothing the browser sends names a person. The first view in a console session writes one audit row."""
         ctx, action = request.app.state.ctx, "agent.calls_read"
         if not calls_reads.allow(who.sid):
-            await audit_off(ctx, who.user.id, action, request.url.path, "denied", "rate_limit")
+            await audit_off(ctx, who.user.staff_id, action, request.url.path, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
-        out = await proxy(request, who, "GET", f"/staff/escalations/handled?offset={offset}", action=action)
+        out = await proxy(request, who, "GET", f"/staff/escalations/handled?offset={offset}", action=action, masked=False)
         try:
             page = HandledPage.model_validate(out).model_dump()
         except ValidationError:
             raise await asyncio.to_thread(_down, request, who, None, "down", action) from None
         key = hashlib.sha256(who.sid.encode()).hexdigest()  # the session's hash, never in the row
         if key not in calls_seen:
-            await audit_off(ctx, who.user.id, action, request.url.path, "success", "ok")
+            await audit_off(ctx, who.user.staff_id, action, request.url.path, "success", "ok")
             calls_seen[key] = None
             if len(calls_seen) > SEEN_MAX:
                 calls_seen.popitem(last=False)
@@ -447,6 +469,6 @@ def _outcome(request: Request, who: Subject, action: str, outcome: str, reason: 
              resource: str | None = None) -> None:
     """The outcome row after call-state acted: best effort, since failing now would lose an accept's token, not undo it."""
     try:
-        request.app.state.ctx.audit.write(who.user.id, action, resource or request.url.path, outcome, call_id=call_id, reason=reason, **({"role": who.user.role} if who.user.role else {}))
+        request.app.state.ctx.audit.write(who.user.staff_id, action, resource or request.url.path, outcome, call_id=call_id, reason=reason, **({"role": who.user.role} if who.user.role else {}))
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))

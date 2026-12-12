@@ -10,8 +10,10 @@ import time
 from pathlib import Path
 
 import httpx
+import pytest
 
 from scripts import preflight
+from synapse import seedfile
 from scripts.preflight_callstate import FakeDispatcher
 
 CARD = "4111111111111111"
@@ -111,7 +113,8 @@ def test_restart_starts_the_command_again_on_the_same_env(tmp_path):
         preflight.stop(q)
 
 
-def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path):
+@pytest.mark.load_sensitive  # boots the call-state process and waits for it against a deadline
+def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path, monkeypatch):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -123,13 +126,16 @@ def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path):
     env = {**os.environ, "CALLSTATE_PORT": str(port), "LIVEKIT_API_KEY": "fake-key", "STAFF_TOKEN_FILE": str(token),
            "LIVEKIT_API_SECRET": "fake-secret-" + "x" * 32, "STATE_DB": str(tmp_path / "s.db"),
            "AUDIT_LOG": str(tmp_path / "a.jsonl"), "HANDOFF_FILE": str(tmp_path / "h.json"),
-           "FLOWS_ROOT": str(tmp_path / "flows")}
+           "FLOWS_ROOT": str(tmp_path / "flows"), "SYNAPSE_DEMO_SEED": "1", "SEED_CREDENTIALS_FILE": str(tmp_path / "bank.env")}
     shutil.copytree(Path(__file__).resolve().parent.parent / "flows", tmp_path / "flows")
     args = [sys.executable, "scripts/preflight_callstate.py"]
     p = preflight.start(args, env)
     try:
         base = f"http://127.0.0.1:{port}"
         assert preflight.wait_ready(base, 10)
+        bank = {(k, n): v for k, n, v in seedfile.read_section(tmp_path / "bank.env", "bank")}
+        monkeypatch.setattr(preflight, "PIN", bank[("pin", "C1001")])
+        monkeypatch.setattr(preflight, "LAST4", bank[("debit-last4", "C1001")])
         rep = preflight.Report()
         with httpx.Client(base_url=base, timeout=5) as c:
             steps = preflight.play_call(c, base, tmp_path / "h.json", rep, "ab" * 24)
@@ -434,6 +440,7 @@ def test_gateway_env_has_a_usage_summary_file_in_the_workspace(tmp_path):
     assert env["USAGE_SUMMARY_FILE"] == str(tmp_path / "usage.jsonl")
 
 
+@pytest.mark.load_sensitive  # boots the gateway process and waits for it against a deadline
 def test_gateway_launcher_serves_health_and_a_login_over_the_temp_flows(tmp_path):
     from synapse.console.store import init
     from synapse.console.users import Users

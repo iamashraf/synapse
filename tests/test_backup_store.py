@@ -335,6 +335,15 @@ def test_a_newer_backup_without_memory_files_is_no_erasure_source(tmp_path, live
         backup_store.restore(b, tmp_path / "staging")
 
 
+def test_a_folder_that_is_not_named_like_a_backup_is_no_erasure_source(tmp_path, live):
+    _, _, mem, st = live
+    b = take(tmp_path / "backups", "20261101-000000", mem, st)
+    other = tmp_path / "backups" / "zz-copy"
+    shutil.copytree(b, other)
+    with pytest.raises(SystemExit, match="no erasure source newer"):
+        backup_store.restore(b, tmp_path / "staging")
+
+
 def test_a_ledger_that_does_not_exist_is_refused(tmp_path, live):
     _, _, mem, st = live
     b = take(tmp_path / "backups", "20261101-000000", mem, st)

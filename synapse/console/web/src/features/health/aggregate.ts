@@ -24,11 +24,11 @@ export interface VersionRow {
 const maxOf = (xs: readonly (number | null)[]): number | null => xs.reduce<number | null>((m, x) => (x === null ? m : m === null || x > m ? x : m), null);
 const sumKnown = (xs: readonly (number | null)[]): number | null => (xs.every((x) => x === null) ? null : xs.reduce<number>((s, x) => s + (x ?? 0), 0));
 
-/** Every UTC day from the first to the last row, so a day a version was not live is a gap. */
-export function windowDays(rows: readonly HealthRow[]): string[] {
+/** Every UTC day of the chosen period, ending on the last row's day, so a day a version was not live is a gap. Without a period: first row to last. */
+export function windowDays(rows: readonly HealthRow[], period?: number): string[] {
   const days = rows.map((r) => r.day).sort();
-  const first = days[0];
   const last = days[days.length - 1];
+  const first = last !== undefined && period !== undefined ? new Date(Date.parse(last) - (period - 1) * 86_400_000).toISOString().slice(0, 10) : days[0];
   if (first === undefined || last === undefined) return [];
   const out: string[] = [];
   for (let t = Date.parse(first); t <= Date.parse(last); t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10));
@@ -40,8 +40,8 @@ const share = (rows: readonly HealthRow[], pick: (r: HealthRow) => number): numb
   return calls === 0 ? 0 : rows.reduce((s, r) => s + pick(r) * r.calls, 0) / calls;
 };
 
-export function byVersion(rows: readonly HealthRow[]): VersionRow[] {
-  const days = windowDays(rows);
+export function byVersion(rows: readonly HealthRow[], period?: number): VersionRow[] {
+  const days = windowDays(rows, period);
   const groups = new Map<string, HealthRow[]>();
   for (const r of rows) {
     const k = `${r.agent ?? ''}\u0000${r.version ?? ''}`;

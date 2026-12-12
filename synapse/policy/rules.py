@@ -62,7 +62,7 @@ RULES: tuple[Rule, ...] = (
     Rule("P5c", F({"call.caller_joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_open")),
     Rule("P6", F(BANK - CONFIRMS - RUNS), listeners=INTERNAL, identities=BANK_IDS, audiences=CAP,
-         conditions=P6_CONDITIONS + ("action_available",)),
+         conditions=P6_CONDITIONS),
     Rule("P7", F(BANK & CONFIRMS), listeners=INTERNAL, identities=BANK_IDS, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
     Rule("P7a", F(BANK & RUNS), listeners=INTERNAL, identities=BANK_IDS, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
     Rule("P8", F({"memory.save"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
@@ -71,12 +71,12 @@ RULES: tuple[Rule, ...] = (
     Rule("P8RL", F({"memory.recall"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=STRONG_CALLER, legacy=True),
     # a registered connector tool: the owner file's tier (default strong_verified) must be met; the per-call cap is the route's
     Rule("P8T", F({"tool.connector_call"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
-         conditions=("bound_to_call", "call_not_ended", "connector_tier", "guard_unlocked")),
+         conditions=("bound_to_call", "call_open", "connector_tier", "guard_unlocked")),
     # the MCP server asks before every http tool call; pin, step, tier, cap and customer are the route's own checks
-    Rule("P8M", F({"tool.check"}), listeners=INTERNAL, identities=F({"mcp"}), conditions=("call_not_ended", "guard_unlocked")),
+    Rule("P8M", F({"tool.check"}), listeners=INTERNAL, identities=F({"mcp"}), conditions=("call_open", "guard_unlocked")),
     # an http write asked for, then the caller's yes recorded by worker code; the tool's own checks are the route's
     Rule("P8W", F({"tool.write", "tool.confirm"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
-         conditions=("bound_to_call", "call_not_ended", "guard_unlocked")),
+         conditions=("bound_to_call", "call_open", "guard_unlocked")),
     # the MCP server's record of a tool call it ran: no end or lock condition, so an outcome is never lost to a later change
     Rule("P8ME", F({"tool.event"}), listeners=INTERNAL, identities=F({"mcp"})),
     # its fetch's report for the breaker: no tier, end or lock condition, so a report is never lost to a later change of the call
@@ -84,9 +84,9 @@ RULES: tuple[Rule, ...] = (
     Rule("P9", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
     Rule("P9L", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
     Rule("P10", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"knowledge"}),
-         conditions=("bound_to_call", "call_not_ended")),
+         conditions=("bound_to_call", "call_open")),
     Rule("P10L", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP,
-         conditions=("bound_to_call", "call_not_ended"), legacy=True),
+         conditions=("bound_to_call", "call_open"), legacy=True),
     # voice login: the worker's routes (the route refuses an ended call or too low a tier itself)
     # each also needs the active agent's pin to grant the tool that calls it. reset_verification only lowers the tier: any agent
     Rule("P5v", F({"call.voice_verify", "call.dob_verify", "call.chat_verify_start", "call.chat_verify_code"}),
@@ -147,6 +147,7 @@ ACTIONS: dict[str, ActionSpec] = {
     for a in sorted({a for r in RULES for a in r.actions})
 }
 check_rules(RULES, ACTIONS)
+assert _SAVES <= set(ACTIONS), "_SAVES names an action no rule has"
 
 
 @lru_cache(maxsize=1)

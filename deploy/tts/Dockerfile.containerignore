@@ -13,5 +13,6 @@
 !synapse/tls/policies.py
 !synapse/tls/probe.py
 !synapse/pki/__init__.py
+!synapse/pki/leafhours.py
 !synapse/pki/spec.py
 !synapse/entry_agent.py

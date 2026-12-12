@@ -83,23 +83,13 @@ def test_a_model_reason_is_mask_displayed_at_every_site(mem, reason):
                     SentimentOut=tool_reply("SentimentOut", {"label": "calm", "reason": reason}),
                     QualityOut=tool_reply("QualityOut", {"on_policy": True, "grounded": True, "progressed": True,
                                                          "reason": reason}))
-    eng, posts, sink, _ = build(mem, sdk)
+    eng, posts, _ = build(mem, sdk)
     asyncio.run(eng.handle(job(agent_text="Your card is frozen.", final=True)))
     sites = {p[0]: json.dumps(p[1]) for p in posts}
     assert {"verdict:pass", "signal:guard", "signal:sentiment", "signal:quality"} <= set(sites)
-    comments = [s.comment for s in sink.scores if s.comment]
-    assert len(comments) >= 5
-    for where in [*sites.values(), *comments]:
+    for where in sites.values():
         d = digits_in(where)
         assert not re.search(r"\d{4}", d), where
-
-
-def test_score_masks_an_intervention_reason(mem):
-    from synapse.control import scores as sc
-    eng, _, sink, _ = build(mem, RoutedSDK())
-    eng._score(job(), sc.INTERVENTION, "flag", None, None, "caller pin 4821 and card 4111 1111 1111 1111 ended")
-    (s,) = sink.scores
-    assert "4821" not in s.comment and "4111" not in s.comment and s.comment.startswith("caller pin")
 
 
 def test_intervention_reasons_are_digit_free_code_literals():

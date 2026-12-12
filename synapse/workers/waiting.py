@@ -9,6 +9,8 @@ from typing import Awaitable, Callable
 
 from livekit.agents import StopResponse
 
+from synapse.errlog import task_failed
+
 from .escalation_lines import DEAD_ENDS, escalation_line
 
 log = logging.getLogger(__name__)
@@ -22,6 +24,7 @@ _CANCEL = {
 }
 
 
+PARK_RAISES = 5  # a parked staff reply whose delivery raises is retried this many times, then dropped
 MODES = frozenset({"active", "waiting", "passive"})
 
 
@@ -58,6 +61,7 @@ class DirectivePump:
         self.mode = "active"
         self.coming = False  # a person accepted and is connecting: the call is theirs (closing.person_has_call)
         self._failing_since: float | None = None
+        self._fails = 0  # polls failed in a row: the pause between tries doubles to eight times the backoff
         self._tripped = False
         self.malformed = 0
         self._held: tuple[str, bool] | None = None
@@ -67,6 +71,7 @@ class DirectivePump:
         # a turn the fast tries could not deliver is parked: retried on a slow jittered timer, and at once when the caller's sid changes
         self.park_interval, self.park_jitter, self.park_tick = park_interval, park_jitter, park_tick
         self._parked: dict[int, str] = {}
+        self._raised: dict[int, int] = {}  # parked turn -> times its delivery raised
         self._parker: asyncio.Task | None = None
         self._wake = asyncio.Event()
         self._delay = backoff
@@ -92,7 +97,7 @@ class DirectivePump:
         t = asyncio.create_task(self.say(line, wait_staff=True))
         self._waiters.add(t)
         t.add_done_callback(self._waiters.discard)
-        t.add_done_callback(lambda t: t.cancelled() or t.exception() is None or log.warning("a transfer line failed: %s", type(t.exception()).__name__))
+        t.add_done_callback(task_failed("transfer line"))
 
     def _park(self, seq: int, text: str) -> None:
         self._parked[seq] = text
@@ -129,11 +134,13 @@ class DirectivePump:
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:
-                    log.warning("a parked person turn was dropped: %s", type(e).__name__)
-                    ok = True
+                    self._raised[seq] = self._raised.get(seq, 0) + 1
+                    ok = self._raised[seq] >= PARK_RAISES  # a staff reply is kept until it has raised this often
+                    log.warning("a parked person turn %s: %s", "was dropped" if ok else "raised, kept", type(e).__name__)
                 if not ok:
                     break
                 del self._parked[seq]
+                self._raised.pop(seq, None)
 
     async def _run(self) -> None:
         while True:
@@ -144,7 +151,7 @@ class DirectivePump:
             except Exception as e:
                 await self._failed(e)
                 continue
-            self._failing_since, self._tripped = None, False
+            self._failing_since, self._tripped, self._fails = None, False, 0
             early = isinstance(answer, dict) and answer.get("mode") == "passive" and self.mode == "active"
             if early:
                 self.mode = "passive"
@@ -210,7 +217,8 @@ class DirectivePump:
             self._tripped, self.mode, self.coming = True, "active", False
             log.warning("directive polls failing, back to active: %s", type(e).__name__)
             self.on_mode("active")
-        await asyncio.sleep(self.backoff)
+        self._fails += 1
+        await asyncio.sleep(min(self.backoff * 2 ** (self._fails - 1), self.backoff * 8))
 
 
 def on_pump_done(on_mode: Callable[[str], None]):

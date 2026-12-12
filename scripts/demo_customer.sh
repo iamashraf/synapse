@@ -11,8 +11,9 @@ usage() { echo 'usage: DEMO_CUSTOMER_CONFIRM=1 scripts/demo_customer.sh add "<Na
 case "$1" in add|remove) ;; *) usage ;; esac
 [ "${DEMO_CUSTOMER_CONFIRM:-}" = 1 ] || { echo "set DEMO_CUSTOMER_CONFIRM=1 to $1 a demo customer" >&2; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+P="${COMPOSE_PROJECT:-synapse}"
 IMG="${APP_IMAGE:-localhost/synapse-app:latest}"
-VOL="${STATE_VOLUME:-synapse_callstate_state}"
+VOL="${STATE_VOLUME:-${P}_callstate_state}"
 SECRETS="${SECRETS_DIR:-$ROOT/.secrets/demo}"
 SEED="$SECRETS/seed-callers.env"
 umask 077
@@ -40,7 +41,7 @@ if [ "$1" = add ]; then
 else
   # call-state's own settings: memory's erase (staff token, and its client certificate on an mTLS stack), the voiceprint
   # store, and the audit volume (the removal writes /audit/demo-admin; call-state's own chain is not touched)
-  if printf '%s\n' "$names" | grep -qx 'synapse-langfuse-tls-1'; then
+  if printf '%s\n' "$names" | grep -qx "$P-langfuse-tls-1"; then
     set -- "$@" -e MEMORY_URL=https://memory:8801 -e TLS_CLIENT_DIR=/run/synapse/tls/client
     # on Postgres pg_run mounts that folder already
     [ "$STORE" = postgres ] || set -- "$@" -v "$ROOT/.pki/live/callstate-client:/run/synapse/tls/client:ro"
@@ -52,9 +53,9 @@ else
     set -- "$@" -e VOICEPRINT_SEED=/run/demo/voiceprint/voiceprints.sealed -e VOICEPRINT_KEY_FILE=/run/demo/voiceprint-key/key \
       -v "$SECRETS/voiceprint:/run/demo/voiceprint" -v "$SECRETS/voiceprint-key:/run/demo/voiceprint-key:ro"
   fi
-  run "${STACK_NETWORK:-synapse_offline}" "$@" \
+  run "${STACK_NETWORK:-${P}_offline}" "$@" \
     -e STAFF_TOKEN_FILE=/run/secrets/staff_token -v "$ROOT/results/stack/staff_token:/run/secrets/staff_token:ro" \
-    -e AUDIT_DIR=/audit -e AUDIT_KEY_DIR=/run/audit-keys -v "${AUDIT_VOLUME:-synapse_callstate-audit}":/audit \
+    -e AUDIT_DIR=/audit -e AUDIT_KEY_DIR=/run/audit-keys -v "${AUDIT_VOLUME:-${P}_callstate-audit}":/audit \
     -v "$ROOT/.secrets/audit/callstate:/run/audit-keys:ro" "$IMG" \
     python -m synapse.callstate remove-customer --db /state/state.db --out /out/seed.env --id "$id" || rc=$?
 fi

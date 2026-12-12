@@ -150,7 +150,6 @@
 "tests/test_customer_refs.py": 0.0,
 "tests/test_demo1_contract.py": 32.5,
 "tests/test_demo1_faults.py": 21.9,
-"tests/test_demo_assets_guard.py": 1.5,
 "tests/test_demo_connector.py": 2.0,
 "tests/test_demo_customer_script.py": 0.8,
 "tests/test_demo_scripts.py": 33.7,

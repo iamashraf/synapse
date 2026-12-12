@@ -16,6 +16,7 @@ from .staff import ended_reason, live
 from .transcript import mask
 
 PING_S = 15.0  # tests shorten these
+EXPIRE_S = 5.0  # the stream asks for the call's lazy flow expiry (a write) this often; the polls between read a snapshot
 POLL_S = 0.5  # shortcut: the stream polls the call snapshot; a push from the transcript write when polling cost matters
 _ROLE = {"caller": "caller", "agent": "assistant", "person": "person"}
 MAX_STREAMS = 4  # open streams per call
@@ -56,10 +57,13 @@ async def stream(ctx: Ctx, call_id: str, after: int):
 
 
 async def _frames(ctx: Ctx, call_id: str, after: int, sent: set, shown: dict, ev: asyncio.Event):
-    state, last = None, time.monotonic()
+    state, last, expired = None, time.monotonic(), None
     while True:
         ev.clear()
-        call = await asyncio.to_thread(ctx.fresh, call_id)
+        due = expired is None or time.monotonic() - expired >= EXPIRE_S
+        call = await asyncio.to_thread(ctx.fresh if due or ctx.snapshot is None else ctx.snapshot, call_id)
+        if due:
+            expired = time.monotonic()
         secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
         for l in call.get("transcript") or []:
             if l["seq"] > after and l.get("final", True) and l["seq"] not in sent and l.get("who") in _ROLE:
@@ -131,7 +135,7 @@ def router(ctx: Ctx) -> APIRouter:
         # a worker claiming another agent than the active one (resume, swap window) gets the placeholder text, never the secret
         plain = request.scope.get("state", {}).get("redact_secrets")
         def locked():  # not between a secret row's insert and its raw slot (the message route holds the lock for both)
-            with ctx.store._tx, ctx.raw_lock or contextlib.nullcontext():  # store lock first: the message route takes it (mutate) before raw_lock
+            with ctx.store.lock, ctx.raw_lock or contextlib.nullcontext():  # store lock first: the message route takes it (mutate) before raw_lock
                 return ctx.store.inbound_after(call_id, after) if plain else with_raw(call_id, ctx.store.inbound_after(call_id, after))
         read = lambda: asyncio.to_thread(locked)
         if rows := await read():  # rows first: a message stored before the end still reaches the worker

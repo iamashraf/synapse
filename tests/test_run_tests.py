@@ -44,3 +44,16 @@ def test_a_changed_module_maps_to_the_tests_that_import_it_through_helpers():
     assert "tests/test_console_users.py" not in picked
     assert rt.tests_for(["docs/testing.md"]) == []
     assert rt.tests_for(["tests/conftest.py"]) is None
+
+
+def test_a_load_sensitive_test_runs_in_the_load_tier_and_in_no_other():
+    """The marker is registered (--strict-markers), the load tier collects every marked test, and the tiers' expression leaves them out."""
+    import subprocess
+    import sys
+
+    def collect(marks):
+        out = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", "-m", marks, *rt.load_files()],
+                             cwd=rt.ROOT, capture_output=True, text=True).stdout
+        return {line for line in out.splitlines() if "::" in line}
+    load, rest = collect(rt.default_marks() + " and load_sensitive"), collect(rt.default_marks() + " and not load_sensitive")
+    assert load and load.isdisjoint(rest)

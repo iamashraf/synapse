@@ -55,7 +55,7 @@ def default_error(status: int) -> JSONResponse:
 
 
 def install(app: FastAPI, secure) -> None:
-    """secure(request, response): adds the security headers to a response built outside the middleware stack."""
+    """secure(path, headers): adds the security headers to a response built outside the middleware stack."""
 
     @app.exception_handler(ApiError)
     async def _api(request: Request, exc: ApiError):
@@ -65,7 +65,9 @@ def install(app: FastAPI, secure) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException):
-        return default_error(exc.status_code)
+        response = default_error(exc.status_code)
+        response.headers.update(exc.headers or {})  # Allow on a 405, WWW-Authenticate on a 401
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def _invalid(request: Request, exc: RequestValidationError):

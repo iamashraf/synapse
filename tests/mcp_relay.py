@@ -34,5 +34,5 @@ class McpPerRequest(httpx.AsyncBaseTransport):
 def enable(monkeypatch, apps) -> McpPerRequest:
     t = McpPerRequest(apps)
     monkeypatch.setenv("MCP_URL", "http://mcp/mcp/")
-    monkeypatch.setattr(mcp_tools, "_TRANSPORT", t)
+    monkeypatch.setitem(mcp_tools._TRANSPORTS, "http://mcp/mcp/", t)
     return t

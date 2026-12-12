@@ -885,3 +885,22 @@ def test_a_halted_engines_realiser_realises_nothing(tmp_path):
     r.engine._stopped = True
     h.runner.run(r.enter(pv("bye"), h.session))
     assert calls == []
+
+
+def test_a_hold_count_starts_again_on_a_new_step_and_a_flapping_call_still_reaches_a_person(clock):
+    async def go():
+        e, c = engine(flow=d(seq=0, effects_done=False))
+        await e.start()
+        await e.hold("event_refused")
+        await e._take(pv("lost_card", seq=1))
+        assert e.holds == 0 and e.total_holds == 1
+        await e.hold("event_refused")
+        assert e.session.said.count(lines.MODEL_TROUBLE) == 2 and e.session.userdata.fault is None
+        steps = ["front", "lost_card", "front"]
+        for seq, step in enumerate(steps, start=2):
+            await e._take(pv(step, seq=seq))
+            await e.hold("event_refused")
+        await tick()
+        assert e.total_holds == flow_direct.HOLD_CALL_LIMIT + 1 and e.session.userdata.fault is not None
+        await e.aclose()
+    asyncio.run(go())

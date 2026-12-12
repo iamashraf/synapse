@@ -77,6 +77,7 @@ describe('How it is doing, for one agent', () => {
     shell(<AgentInsights agent="products_loans" />);
     expect(await screen.findByText('what is the swift fee')).toBeTruthy();
     expect(screen.getByText('(asked 2 times)')).toBeTruthy();
+    expect(screen.getByText('Failed a check: figures')).toBeTruthy(); // the check name sits next to its reason
     expect(screen.getAllByRole('link', { name: 'Open answer' })[0]?.getAttribute('href')).toBe(`/knowledge/answers/${'a'.repeat(32)}`);
     expect(screen.queryByRole('link', { name: /Add a document/ })).toBeNull();
   });

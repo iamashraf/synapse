@@ -11,7 +11,7 @@ import { openCall, say, synth } from '../lib/caller.mjs';
 import { hangUp } from '../lib/flow.mjs';
 
 const CONSOLE = 'http://127.0.0.1:8900';
-const PIN = '4821', CARD = '4111111111111111'; // fake values: the PIN is C1001's seeded one, the card number belongs to no one
+const PIN = '4821', CARD = '4111111111111111'; // fake values planted in speech to check the masking: no customer's PIN or card
 // a question an unverified caller is handed on for, so the step moves ("lost card" stops at verification)
 const SAY = 'What time do you open on Saturday? My PIN is four eight two one and my card number is 4111 1111 1111 1111.';
 const REASONS = ['hangup', 'closed', 'expired'];

@@ -202,3 +202,37 @@ def test_a_read_param_not_in_the_path_goes_as_the_query(env):
     env.flaky.apps["crm"] = Spy()
     assert env.run("crm_profile", {"version": "v001", "args": {"since": "2026-11-01"}})["ok"]
     assert seen == ["http://crm/customers/C1001/profile?since=2026-11-01"]
+
+
+def test_a_read_retry_waits_before_asking_again(env, monkeypatch):
+    import time
+    monkeypatch.setattr("synapse.mcpserver.app.RETRY_DELAY_S", 0.3)
+    env.flaky.fail = 1
+    t = time.monotonic()
+    assert env.run("crm_profile", {"version": "v001", "args": {}})["ok"]
+    assert time.monotonic() - t >= 0.3
+
+
+def test_a_403_that_is_not_json_is_still_a_refusal():
+    import asyncio
+
+    class Html403(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            return httpx.Response(403, text="<html>forbidden</html>")
+    runner = Runner(httpx.AsyncClient(transport=Html403(), base_url="http://cs"), {}, httpx.AsyncClient())
+    out = asyncio.run(runner.call("c1", "crm_profile", {"version": "v001", "args": {}}))
+    assert out == {"ok": False, "outcome": "refused", "reason": ""}
+
+
+def test_shape_drops_control_characters_but_keeps_newline_and_tab():
+    from synapse.mcpserver.app import shape
+    from synapse.studio.blocks.tool import HttpSpec
+    spec = HttpSpec.model_validate(PROFILE["http"])
+    assert shape(spec, {"name": "a\x00b\x1b[31m\tc\nd\x9f", "segment": "x"}) == {"name": "ab[31m\tc\nd", "segment": "x"}
+
+
+def test_a_malformed_upstream_entry_stops_the_start():
+    from synapse.mcpserver.__main__ import sources
+    assert sources({"MCP_UPSTREAMS": " a = http://h/mcp/ , b=http://i/mcp/ "})[1] == {"a": "http://h/mcp/", "b": "http://i/mcp/"}
+    with pytest.raises(ValueError):
+        sources({"MCP_UPSTREAMS": "a=http://h/mcp/,oops"})

@@ -56,3 +56,20 @@ def test_a_replaced_old_key_after_the_cache_is_reported(world):
     with pytest.raises(ApiError) as e:
         _chain_rows(root, keys, RES)
     assert (e.value.status, e.value.code) == (503, "audit_chain_broken")
+
+
+def test_closed_segments_are_parsed_once_and_rows_are_copies(world, monkeypatch):
+    """console H1 + console-3 M4: a second read parses only the open segment; a caller that edits a row does not change the cache."""
+    from synapse.console import tools_api
+    root, keys, chain, sink, walked = world
+    tools_api._PARSED.clear()
+    parsed = []
+    real = tools_api._trail_rows
+    monkeypatch.setattr(tools_api, "_trail_rows", lambda raw: (parsed.append(1), real(raw))[1])
+    first = list(tools_api._chain_iter(root, keys))
+    assert len(parsed) == len(verify.segments(chain.log_dir))
+    parsed.clear()
+    was = first[0][1]["reason"]
+    first[0][1]["reason"] = "mutated"
+    again = list(tools_api._chain_iter(root, keys))
+    assert len(parsed) == 1 and len(again) == len(first) and again[0][1]["reason"] == was  # only the open segment

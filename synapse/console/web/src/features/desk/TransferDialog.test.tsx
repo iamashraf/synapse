@@ -69,6 +69,17 @@ describe('TransferDialog', () => {
     expect(screen.getByText('Nobody ready')).toBeTruthy();
   });
 
+  it('keeps a queue that cannot take the call focusable, so its reason is reachable, and not selectable', async () => {
+    const user = userEvent.setup();
+    show();
+    const closed = (await queue('Billing')) as HTMLInputElement;
+    expect(closed.disabled).toBe(false);
+    act(() => { closed.focus(); });
+    expect(document.activeElement).toBe(closed);
+    await user.click(closed);
+    expect(closed.checked).toBe(false);
+  });
+
   it('puts focus on the first queue when it opens', async () => {
     show();
     await queue('General');

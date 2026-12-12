@@ -287,3 +287,24 @@ def test_all_open_skips_a_row_whose_json_no_longer_parses_and_lists_the_rest(tmp
     s.put(esc("e2", call_id="c2"))
     s.conn.execute("UPDATE escalations SET snapshot='{not json' WHERE eid='e1'")
     assert [e.eid for e in s.all_open()] == ["e2"]
+
+
+def test_the_schema_version_is_read_and_older_databases_are_stepped_up(tmp_path):
+    p = tmp_path / "old.db"
+    c = conn_at(p)
+    EscalationStore(c)
+    c.execute("ALTER TABLE directives DROP COLUMN author")
+    c.execute("ALTER TABLE directives DROP COLUMN taken")
+    c.execute("UPDATE schema_version SET version = 1")
+    s = EscalationStore(conn_at(p))
+    assert {"taken", "author"} <= {r[1] for r in s.conn.execute("PRAGMA table_info(directives)")}
+    assert s.conn.execute("SELECT version FROM schema_version").fetchall() == [(store_mod.SCHEMA_VERSION,)]
+
+
+def test_a_database_newer_than_the_code_is_refused(tmp_path):
+    p = tmp_path / "new.db"
+    c = conn_at(p)
+    EscalationStore(c)
+    c.execute("UPDATE schema_version SET version = ?", (store_mod.SCHEMA_VERSION + 1,))
+    with pytest.raises(EscalationUnavailable, match="newer"):
+        EscalationStore(conn_at(p))

@@ -1,6 +1,6 @@
 // Demo-3 specs. Run against a running stack:
 //   npx playwright test tests/demo3.spec.mjs --project=demo3
-// Reads the roster (secrets/demo-roster.md, never printed). Starts, resets and writes nothing, except the routing-mode PUT (gated behind
+// Reads the roster (.secrets/demo/demo-roster.md, never printed). Starts, resets and writes nothing, except the routing-mode PUT (gated behind
 // DEMO3_ALLOW_WRITES=1, skipped by default) that sets the mode it just read. No spec here calls a model, so no spend guard.
 import { test, expect, chromium } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -18,7 +18,7 @@ const MATRIX = { // path -> status per role (synapse/console/routes_table.py)
   '/api/tools': { admin: 200, supervisor: 403, agent: 403 },
 };
 
-const roster = () => Object.fromEntries(readFileSync(`${ROOT}/secrets/demo-roster.md`, 'utf8').split('\n').map((l) => l.split('|').map((c) => c.trim()))
+const roster = () => Object.fromEntries(readFileSync(`${ROOT}/.secrets/demo/demo-roster.md`, 'utf8').split('\n').map((l) => l.split('|').map((c) => c.trim()))
   .filter((c) => c.length === 8 && c[1].startsWith('demo-')).map((c) => [c[1], c[5]]));
 
 async function signIn(role) {

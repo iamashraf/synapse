@@ -26,6 +26,9 @@ log = logging.getLogger("synapse.tls.proxy")
 HANDSHAKE_TIMEOUT = 10.0
 CONNECT_TIMEOUT = 5.0
 MAX_CONNECTIONS = 256
+MAX_PER_PEER = 32  # per client address, on a listener with no client certificate: one client cannot use up every slot
+IDLE_TIMEOUT = 300.0  # seconds with no byte either way on such a listener (LiveKit pings its websockets far more often)
+CAP_LOG_EVERY = 60.0
 UPSTREAM_GRACE = 30.0
 EXIT_UPSTREAM_GONE = 3
 
@@ -39,9 +42,28 @@ class ProxyListener:
     allow: frozenset[str] = field(default_factory=frozenset)
 
 
-async def _pipe(src: asyncio.StreamReader, dst: asyncio.StreamWriter) -> None:
+class _Activity:
+    """When a connection last moved a byte in either direction, shared by its two pipes."""
+
+    def __init__(self, idle: float) -> None:
+        self.idle, self.last = idle, time.monotonic()
+
+
+async def _pipe(src: asyncio.StreamReader, dst: asyncio.StreamWriter, act: _Activity | None = None) -> None:
     try:
-        while data := await src.read(65536):
+        while True:
+            if act is None:
+                data = await src.read(65536)
+            else:
+                try:
+                    data = await asyncio.wait_for(src.read(65536), act.idle)
+                except asyncio.TimeoutError:
+                    if time.monotonic() - act.last < act.idle:
+                        continue  # the other direction moved: this one is only quiet
+                    return dst.close()
+                act.last = time.monotonic()
+            if not data:
+                break
             dst.write(data)
             await dst.drain()
         if dst.can_write_eof():
@@ -61,11 +83,30 @@ async def _close(writer: asyncio.StreamWriter) -> None:
 class _Connections:
     def __init__(self, listener: ProxyListener, upstream: tuple[str, int]) -> None:
         self.listener, self.upstream, self.active = listener, upstream, 0
+        self.per_peer: dict[str, int] = {}
+        self._last_cap_log = -CAP_LOG_EVERY
+        self._capped_since_log = 0
+
+    def _log_cap(self, why: str) -> None:
+        """One line a minute, with how many connections it refused since the last one."""
+        self._capped_since_log += 1
+        now = time.monotonic()
+        if now - self._last_cap_log >= CAP_LOG_EVERY:
+            log.warning("port %d: %s; refused %d connection(s) since the last report", self.listener.port, why, self._capped_since_log)
+            self._last_cap_log, self._capped_since_log = now, 0
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        peername = writer.get_extra_info("peername")
+        addr = str(peername[0]) if peername else ""
+        browser = not self.listener.require_client_cert  # no client certificate: anyone who can reach the port
         if self.active >= MAX_CONNECTIONS:
+            self._log_cap(f"at the cap of {MAX_CONNECTIONS} connections")
+            return await _close(writer)
+        if browser and self.per_peer.get(addr, 0) >= MAX_PER_PEER:
+            self._log_cap(f"{MAX_PER_PEER} connections from one address")
             return await _close(writer)
         self.active += 1
+        self.per_peer[addr] = self.per_peer.get(addr, 0) + 1
         up_writer = None
         try:
             if self.listener.require_client_cert:
@@ -78,9 +119,14 @@ class _Connections:
                 up_reader, up_writer = await asyncio.wait_for(asyncio.open_connection(*self.upstream), CONNECT_TIMEOUT)
             except (OSError, asyncio.TimeoutError):
                 return await _close(writer)  # never answer for the product
-            await asyncio.gather(_pipe(reader, up_writer), _pipe(up_reader, writer))
+            act = _Activity(IDLE_TIMEOUT) if browser else None
+            await asyncio.gather(_pipe(reader, up_writer, act), _pipe(up_reader, writer, act))
         finally:
             self.active -= 1
+            if self.per_peer[addr] <= 1:
+                del self.per_peer[addr]
+            else:
+                self.per_peer[addr] -= 1
             await _close(writer)
             if up_writer is not None:
                 await _close(up_writer)

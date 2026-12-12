@@ -116,7 +116,7 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false, 
       </header>
       {!plain && (
         <div className="row">
-          <Button size="sm" onClick={() => { void navigator.clipboard.writeText(JSON.stringify(proposal.diff, null, 2)).then(() => { toast.push({ tone: 'info', title: m.copied }); }); }}>{m.copy}</Button>
+          <Button size="sm" onClick={() => { void navigator.clipboard.writeText(JSON.stringify(proposal.diff, null, 2)).then(() => { toast.push({ tone: 'info', title: m.copied }); }, () => { toast.push({ tone: 'danger', title: m.copyFailed }); }); }}>{m.copy}</Button>
         </div>
       )}
       <fieldset>

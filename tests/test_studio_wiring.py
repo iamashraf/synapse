@@ -1,6 +1,7 @@
 """A studio version promoted to live reaches callers: the studio publishes a signed bundle after every operation,
 call-state verifies it read-only with its own key ring, resolves studio lines before flows/, and pins the version per call.
 Driven through the real studio HTTP routes, the real reconcile and call-state's real POST /calls."""
+import threading
 import json
 import os
 from pathlib import Path
@@ -167,7 +168,11 @@ def test_a_studio_number_flows_also_holds_stays_with_flows_and_says_so_once(w, c
     lines.bind("main", "lost_card_line", "v001", number="+15550000002", label="main", exposure="public", actor=ACTOR,
                channel=CHANNEL, approval=None, now=clock, root=w.flows)
     w.tick()
-    assert pinned(w, start(c, to_number="+15550000001"))["line"] == LINE  # the next call re-reads flows/
+    start(c, to_number="+15550000001")  # this call kicks the background reload of the changed flows/
+    kick = w.app.state.flows._kick  # held from the call until the reload thread is done
+    assert kick.acquire(timeout=30)
+    kick.release()
+    assert pinned(w, start(c, to_number="+15550000001"))["line"] == LINE  # the next call serves the reloaded flows/
     assert [r for r in w.rows if r[1] == "shadowed"][-1] == ("studio_store", "shadowed", "none")  # the end is said too
 
 

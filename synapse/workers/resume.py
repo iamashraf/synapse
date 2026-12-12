@@ -32,14 +32,26 @@ async def owns_call(client) -> bool:
     return True
 
 
+def _sid_race(e: Exception) -> bool:
+    """The record read beat the caller's sid report: call-state's 403 "caller sid required" or 409 "caller not joined"."""
+    r = getattr(e, "response", None)
+    try:
+        return r is not None and (r.status_code, r.json().get("detail")) in {(403, "caller sid required"), (409, "caller not joined")}
+    except (ValueError, AttributeError):
+        return False
+
+
 async def fetch_record(client, attempts: int = 3, delay: float = 1.0) -> dict:
-    """The call record, retried; raises the last error."""
+    """The call record, retried; raises the last error. A 4xx is an answer, except the sid race, which gets one retry."""
+    raced = False
     for i in range(attempts):
         try:
             return await client.get_record()
         except Exception as e:
-            if i == attempts - 1:
+            race = _sid_race(e)
+            if i == attempts - 1 or (isinstance(e, httpx.HTTPStatusError) and 400 <= e.response.status_code < 500 and (not race or raced)):  # a 4xx is an answer
                 raise
+            raced = raced or race
             log.warning("call %s: record read try %d failed: %s", getattr(client, "call_id", "?"), i + 1, type(e).__name__)
             await asyncio.sleep(delay)
 
@@ -64,18 +76,23 @@ class Checkpointer:
     def __init__(self, client, memory, session, prefix: asyncio.Future | None = None):
         """prefix: a task that gives the text from before the line dropped (full_transcript), for a resumed call."""
         self._client, self._memory, self._session, self._prefix = client, memory, session, prefix
-        self._done: list[str] = []
+        self._seen: tuple[list[str], list[str]] = ([], [])  # (done, pending) as last written
+        self._lock = asyncio.Lock()
 
     def _forgotten(self) -> bool:
         return getattr(getattr(self._session, "userdata", None), "forgotten", False)
 
     async def maybe(self) -> None:
+        async with self._lock:  # two overlapping turns would write twice, the older text last
+            await self._maybe()
+
+    async def _maybe(self) -> None:
         try:
             if self._forgotten():  # a late checkpoint would write deleted data back
                 return
             record = await self._client.get_record()
-            done = list(record["done"])
-            if done == self._done:
+            seen = (list(record["done"]), list(record["pending"]))
+            if seen == self._seen:
                 return
             before = await asyncio.shield(self._prefix) if self._prefix else ""
             own = "\n".join(f"{m.role}: {m.text_content}" for m in self._session.history.messages() if m.text_content)
@@ -84,7 +101,7 @@ class Checkpointer:
             if self._forgotten():
                 return
             await self._memory.checkpoint(text[-MAX_CHECKPOINT:])
-            self._done = done
+            self._seen = seen
         except Exception as e:  # the type only: an exception text can quote the caller
             log.warning("call %s: checkpoint not written: %s", getattr(self._client, "call_id", "?"), type(e).__name__)
 

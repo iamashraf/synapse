@@ -97,6 +97,12 @@ def test_dispatch_retries_then_succeeds():
     assert d.attempts == 3 and sleeps == [0.3, 0.9]
 
 
+def test_dispatch_with_more_attempts_than_sleeps_reuses_the_last_sleep():
+    d, sleeps = FlakyDispatcher(fail=3), []
+    dispatch_with_retry(d, "agent", "r", "{}", attempts=5, sleep=sleeps.append)
+    assert d.attempts == 4 and sleeps == [0.3, 0.9, 0.9]
+
+
 def test_dispatch_raises_the_last_error_after_three_attempts():
     d = FlakyDispatcher(fail=99)
     with pytest.raises(RuntimeError):

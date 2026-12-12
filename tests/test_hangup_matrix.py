@@ -254,7 +254,7 @@ def test_model_failures_never_end_the_call_they_go_to_a_person(tmp_path):
     h = scripted(tmp_path, ["fail"] * 3)
     for _ in range(3):
         h.run("hi")
-    h.runner.run(asyncio.sleep(0.2))
+    h.settle()
     assert not h.closed and h.deps.end_reason == "" and h.deps.fault is not None
 
 

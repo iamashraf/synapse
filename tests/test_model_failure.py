@@ -70,7 +70,7 @@ def spoken(h):
 
 def test_the_connect_settings_and_the_deadline_fit_the_reply_budget():
     worst = (LLM_CONN.max_retry + 1) * LLM_CONN.timeout + LLM_CONN._interval_for_retry(0)
-    assert LLM_CONN.max_retry == 1 and LLM_CONN.timeout == 5.0 and worst < 10.5
+    assert LLM_CONN.max_retry == 1 and LLM_CONN.timeout == 8.0 and worst < 16.5
     # the caller is told before the first attempt gives up: never within 0.5 s of it
     assert LLM_CONN.timeout - DEADLINE >= 0.5
     assert DEADLINE == 4.5 and DEADLINE > 1.5
@@ -101,8 +101,8 @@ def test_the_first_call_is_still_told_past_its_own_deadline(tmp_path, monkeypatc
     assert spoken(h)[-1] == lines.MODEL_TROUBLE + " Here you go." and h.deps.failures.take()["llm_deadline"] == 1
 
 
-def test_the_deadlines_stay_under_and_past_the_attempt_timeout():
-    assert COLD == 6.0 and LLM_CONN.timeout < COLD
+def test_the_deadlines_stay_under_the_attempt_timeout():
+    assert COLD == 6.0 and DEADLINE < COLD < LLM_CONN.timeout  # fix/r3-workers: a deadline must be below the attempt timeout, or the line is never due
 
 
 def test_a_fast_answer_says_nothing_extra(tmp_path):
@@ -143,7 +143,7 @@ def test_failures_in_a_row_hand_the_call_to_a_person_after_a_fixed_line_and_neve
         h.run("hi")
     texts = spoken(h)
     assert lines.FAULT_HANDOFF in texts and texts.count(lines.MODEL_TROUBLE) == limit - 1
-    h.runner.run(asyncio.sleep(0.2))
+    h.settle()
     assert h.closed == [] and h.deps.end_reason == "" and asked == [("ai_flag", "cannot_help")]
     requests = len(h.llm.requests)
     h.run("hello?")
@@ -180,7 +180,7 @@ def test_the_call_stays_open_before_the_limit_with_one_fixed_line_per_failure(tm
     h = scripted(tmp_path, ["fail"] * (limit - 1))
     for n in range(1, limit):
         h.run("hi")
-        h.runner.run(asyncio.sleep(0.2))
+        h.settle()
         assert spoken(h).count(lines.MODEL_TROUBLE) == n and lines.MODEL_CLOSING not in spoken(h) and not h.closed
 
 
@@ -188,7 +188,7 @@ def test_a_success_between_failures_resets_the_run(tmp_path):
     h = scripted(tmp_path, ["fail", "fail", "ok", "fail", "fail"])
     for _ in range(5):
         h.run("hi")
-    h.runner.run(asyncio.sleep(0.2))
+    h.settle()
     assert lines.MODEL_CLOSING not in spoken(h) and not h.closed
 
 

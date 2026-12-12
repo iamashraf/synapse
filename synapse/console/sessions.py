@@ -5,11 +5,13 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from .store import connect, tx
+from .store import connect, read, tx
 
 IDLE = 15 * 60
 ABSOLUTE = 8 * 3600
 MAX_LIVE = 5
+TOUCH = 60  # last_seen is written at most this often; PURGE_EVERY bounds how long a dead row stays
+PURGE_EVERY = 60
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,7 @@ def _h(sid: str) -> str:
 class Sessions:
     def __init__(self, path: Path, clock):
         self.path, self.clock = path, clock
+        self._purged = 0.0
 
     def _purge(self, c, now: float) -> None:
         c.execute("DELETE FROM sessions WHERE last_seen < ? OR created_at < ?", (now - IDLE, now - ABSOLUTE))
@@ -46,15 +49,22 @@ class Sessions:
         return sid, csrf
 
     def lookup(self, sid: str) -> Session | None:
+        """A read, so a request never queues on the write lock. It writes only to refresh a last_seen older than TOUCH, or to purge on a timer."""
         if not sid:
             return None
         now = self.clock()
-        with tx(self.path) as c:
-            self._purge(c, now)
-            row = c.execute("SELECT user_id, csrf FROM sessions WHERE id_hash=?", (_h(sid),)).fetchone()
-            if row:
-                c.execute("UPDATE sessions SET last_seen=? WHERE id_hash=?", (now, _h(sid)))
-        return Session(*row) if row else None
+        with read(self.path) as c:
+            row = c.execute("SELECT user_id, csrf, last_seen FROM sessions WHERE id_hash=? AND last_seen>=? AND created_at>=?",
+                            (_h(sid), now - IDLE, now - ABSOLUTE)).fetchone()
+        touch = bool(row) and now - row[2] >= TOUCH
+        if now - self._purged >= PURGE_EVERY or touch:
+            with tx(self.path) as c:
+                if now - self._purged >= PURGE_EVERY:
+                    self._purge(c, now)
+                    self._purged = now
+                if touch:
+                    c.execute("UPDATE sessions SET last_seen=? WHERE id_hash=? AND last_seen<?", (now, _h(sid), now))
+        return Session(row[0], row[1]) if row else None
 
     def peek(self, sid: str) -> bool:
         """Is the session still valid? Unlike lookup it does not refresh last_seen, so an open stream cannot keep it alive."""

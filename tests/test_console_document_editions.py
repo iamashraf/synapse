@@ -56,7 +56,7 @@ def test_an_unknown_tag_from_upstream_is_never_shown(env, up):  # noqa: F811
 def test_an_edition_forwards_supersedes_and_audits_both_documents(env, eup):
     r = post(env.admin, AP, EDITION)
     assert r.status_code == 200 and r.json()["status"] == "approved"
-    assert json.loads(eup.seen[-1].content) == {"approved_by": "alice", "supersedes": "old-fees"}
+    assert json.loads(eup.seen[-1].content) == {"approved_by": env.admin.staff_id, "supersedes": "old-fees"}
     got = [(x["action"], x["resource"].split(":")[1], x["outcome"], x["reason"]) for x in rows(env)]
     assert got == [("document.approve", "wire-fees", "attempt", "ok"), ("document.withdraw", "old-fees", "attempt", "ok"),
                    ("document.approve", "wire-fees", "success", "approved"), ("document.withdraw", "old-fees", "success", "superseded")]
@@ -64,7 +64,7 @@ def test_an_edition_forwards_supersedes_and_audits_both_documents(env, eup):
 
 def test_a_plain_approve_sends_no_supersedes_and_writes_no_withdraw_row(env, eup):
     assert post(env.admin, AP, APPROVE).status_code == 200
-    assert json.loads(eup.seen[-1].content) == {"approved_by": "alice"}
+    assert json.loads(eup.seen[-1].content) == {"approved_by": env.admin.staff_id}
     assert {x["action"] for x in rows(env)} == {"document.approve"}
 
 

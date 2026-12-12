@@ -210,6 +210,50 @@ def test_fetch_record_retries_then_raises():
     assert Counting.tries == 3
 
 
+def test_fetch_record_does_not_retry_a_4xx():
+    class Gone(Down):
+        tries = 0
+
+        async def get_record(self):
+            Gone.tries += 1
+            req = httpx.Request("GET", "http://x/record")
+            raise httpx.HTTPStatusError("404", request=req, response=httpx.Response(404, request=req))
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(fetch_record(Gone(), attempts=3, delay=0))
+    assert Gone.tries == 1
+
+
+def _status_error(code, detail):
+    req = httpx.Request("GET", "http://x/record")
+    return httpx.HTTPStatusError(str(code), request=req, response=httpx.Response(code, json={"detail": detail}, request=req))
+
+
+@pytest.mark.parametrize("code,detail", [(403, "caller sid required"), (409, "caller not joined")])
+def test_fetch_record_retries_the_sid_race_once(code, detail):
+    seen = []
+
+    class Racing:
+        async def get_record(self):
+            seen.append(1)
+            if len(seen) == 1:
+                raise _status_error(code, detail)
+            return RECORD
+    assert asyncio.run(fetch_record(Racing(), delay=0)) == RECORD and len(seen) == 2
+
+
+@pytest.mark.parametrize("code,detail", [(403, "caller sid required"), (409, "caller not joined")])
+def test_fetch_record_gives_up_when_the_sid_race_repeats(code, detail):
+    seen = []
+
+    class Stuck:
+        async def get_record(self):
+            seen.append(1)
+            raise _status_error(code, detail)
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(fetch_record(Stuck(), attempts=3, delay=0))
+    assert len(seen) == 2
+
+
 def test_fetch_record_returns_the_first_success():
     seen = []
 
@@ -269,7 +313,7 @@ def test_a_resume_that_cannot_read_the_record_tells_the_caller_and_never_resumes
 
 def test_resume_failed_says_the_fault_line_and_hands_the_call_to_a_person(tmp_path):
     h = lost_card_harness(tmp_path, start=lambda **_: ResumeFailed(), responses=[], verified=False, active="front_door")
-    h.runner.run(asyncio.sleep(0.05))
+    h.settle()
     assert h.assistant_texts()[0] == lines.FAULT_NO_TEAM and h.llm.requests == []
     assert h.deps.fault is not None and h.deps.end_reason == ""
     assert h.allowed_actions() == ["caller_joined"]
@@ -597,3 +641,37 @@ def test_no_checkpoint_is_written_when_the_forget_finishes_while_the_turn_is_rea
         await Checkpointer(Client(done=["a"]), memory, session, prefix=asyncio.ensure_future(slow_prefix())).maybe()
     asyncio.run(go())
     assert memory.written == []
+
+
+def test_a_pending_change_alone_writes_a_checkpoint():
+    client, memory = Client(done=["a"]), Memory()
+    cp = Checkpointer(client, memory, session_with(("user", "x")))
+
+    async def go():
+        await cp.maybe()
+        client.record["pending"] = ["freeze the card"]
+        await cp.maybe()
+    asyncio.run(go())
+    assert len(memory.written) == 2 and "pending: freeze the card" in memory.written[1]
+
+
+def test_two_overlapping_checkpoints_write_once_and_in_order():
+    client, memory = Client(done=["a"]), Memory()
+    gate, order = asyncio.Event(), []
+
+    class Slow(Memory):
+        async def checkpoint(self, text):
+            order.append("start")
+            await gate.wait()
+            order.append("end")
+            self.written.append(text)
+    memory = Slow()
+    cp = Checkpointer(client, memory, session_with(("user", "x")))
+
+    async def go():
+        a, b = asyncio.create_task(cp.maybe()), asyncio.create_task(cp.maybe())
+        await asyncio.sleep(0.05)
+        gate.set()
+        await asyncio.gather(a, b)
+    asyncio.run(go())
+    assert order == ["start", "end"] and len(memory.written) == 1

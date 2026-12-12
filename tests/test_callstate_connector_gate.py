@@ -37,21 +37,21 @@ def on_flow(tmp_path, monkeypatch):
 def test_a_call_with_no_flow_is_refused_and_the_cap_is_not_spent(tmp_path, monkeypatch):
     h = on_flow(tmp_path, monkeypatch)
     call(h)["flow"] = None  # what call-state does with a flow part that fails verification
-    assert gate(h) == {"refused": "no flow"}
+    assert gate(h) == {"refused": "no flow", "code": "tool_no_flow"}
     assert refusals(h)[-1]["reason"] == "no flow" and call(h).get("connector_calls", 0) == 0
 
 
 def test_a_step_that_does_not_list_the_tool_is_refused(tmp_path, monkeypatch):
     active_crm(tmp_path / "a", monkeypatch)
     h = lost_card_harness(tmp_path / "h")  # main_line v001: no step lists lookup_crm
-    assert gate(h) == {"refused": "not in step"}
+    assert gate(h) == {"refused": "not in step", "code": "tool_not_in_step"}
     assert refusals(h)[-1]["reason"] == "not in step" and call(h).get("connector_calls", 0) == 0
 
 
 def test_a_confirm_step_is_refused(tmp_path, monkeypatch):
     h = on_flow(tmp_path, monkeypatch)
     call(h)["flow"]["pos"]["step"] = "freeze_confirm"  # not an agent step: no model tools there
-    assert gate(h) == {"refused": "not in step"}
+    assert gate(h) == {"refused": "not in step", "code": "tool_not_in_step"}
 
 
 def test_a_step_that_lists_the_tool_is_allowed_and_counted(tmp_path, monkeypatch):
@@ -92,13 +92,13 @@ def test_an_overdue_step_is_expired_before_the_tool_is_checked(tmp_path, monkeyp
     # front lists the tool, but its time is up: the clock moves the call on (to the end step) before the gate reads the step
     h = on_flow(tmp_path, monkeypatch)
     call(h)["flow"]["pos"]["deadline_at"] = 0
-    assert gate(h) == {"refused": "not in step"} and call(h).get("connector_calls", 0) == 0
+    assert gate(h) == {"refused": "not in step", "code": "tool_not_in_step"} and call(h).get("connector_calls", 0) == 0
 
 
 def test_a_damaged_position_is_refused_not_an_error(tmp_path, monkeypatch):
     h = on_flow(tmp_path, monkeypatch)
     call(h)["flow"]["pos"]["step"] = "no_such_step"
-    assert gate(h) == {"refused": "not in step"} and call(h).get("connector_calls", 0) == 0
+    assert gate(h) == {"refused": "not in step", "code": "tool_not_in_step"} and call(h).get("connector_calls", 0) == 0
 
 
 def test_the_worker_maps_only_exact_refusals(tmp_path, monkeypatch):
@@ -117,6 +117,20 @@ def test_the_worker_maps_only_exact_refusals(tmp_path, monkeypatch):
         seen["why"] = why
         asyncio.run(rt.call(TOOL, "c1", {}))
         assert audit_rows(tmp_path / "a")[-1]["reason"] == reason, why
+
+
+def test_the_worker_reads_the_code_not_the_words(tmp_path, monkeypatch):
+    active_crm(tmp_path / "a", monkeypatch)
+    seen = {}
+
+    class Gate:
+        async def connector_call(self, tool, need, req):
+            return {"refused": "reworded by call-state", **seen}
+    rt = connector_tools.from_env(client=Gate())
+    for code, reason in {"tool_cap": "tool_cap", "tool_tier": "tool_tier", "tool_breaker_open": "tool_breaker_open", "made_up": "tool_denied"}.items():
+        seen["code"] = code
+        asyncio.run(rt.call(TOOL, "c1", {}))
+        assert audit_rows(tmp_path / "a")[-1]["reason"] == reason, code
 
 
 def test_a_studio_agent_gets_no_connector_tool_even_on_a_step_that_lists_it(tmp_path, monkeypatch):

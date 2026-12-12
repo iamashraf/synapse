@@ -345,6 +345,19 @@ def test_an_entry_that_cannot_be_stat_ed_fails_the_scan_closed(standin, tmp_path
             link.unlink()
 
 
+def test_an_unreadable_eval_dir_fails_closed_and_a_missing_file_is_not_protected(standin, tmp_path, monkeypatch):
+    from synapse.evals.answer_set import is_protected
+    tune = standin / "answers_tune.jsonl"
+    other = tmp_path / "other.txt"
+    other.write_bytes(b"x")
+    assert not is_protected(tmp_path / "missing.txt", standin, tune)
+
+    def boom(path):
+        raise PermissionError("denied")
+    monkeypatch.setattr(os, "scandir", boom)
+    assert is_protected(other, standin, tune)
+
+
 def test_a_copy_under_another_name_is_refused_by_content_and_a_same_size_other_file_is_not(standin, tmp_path):
     copy, other = tmp_path / "innocent_copy.txt", tmp_path / "other.txt"
     copy.write_bytes(b"secret\n")

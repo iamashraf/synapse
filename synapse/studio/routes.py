@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -16,6 +16,7 @@ from synapse.audit.chain import AuditUnavailable
 from synapse.policy.model import Decision, Resource, Subject
 from synapse.policy.routes import RouteSpec
 from synapse.policy.service import Decider, DecisionGuard, ListenerGate, check_routes, event_from_decision, route_key
+from synapse.providers.config import config_sha
 from synapse.studio import policy_rows
 from synapse.studio.api import jobs as jobs_api
 from synapse.studio.api import lifecycle as lifecycle_api
@@ -38,7 +39,6 @@ class Route:
     handler: str
     request: type[BaseModel] | None = None
     response: type[BaseModel] | None = None
-    risk: str | None = None
     principal: Literal["staff", "machine"] = "staff"  # machine: the peer identity is the subject (runner, assistant, owner-cli)
     body_cap: int = BODY_CAPS["small"]
     idempotent: bool = False
@@ -53,6 +53,7 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/assistant/sessions/{sid}/messages", "studio.assistant_use", "assistant_message_post",
           body_cap=BODY_CAPS["document"]),
     Route("GET", BASE + "/assistant/sessions/{sid}/messages", "studio.assistant_use", "assistant_messages"),
+    Route("GET", BASE + "/assistant/sessions/{sid}/events", "studio.assistant_use", "assistant_events"),
     Route("GET", BASE + "/assistant/sessions/{sid}/proposals", "studio.assistant_use", "assistant_proposals"),
     Route("GET", BASE + "/assistant/sessions/{sid}/proposals/{pid}", "studio.assistant_use", "assistant_proposal"),
     Route("POST", BASE + "/assistant/sessions/{sid}/proposals/{pid}/accept", "studio.assistant_use", "assistant_accept"),
@@ -61,9 +62,8 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/assistant/tools/{tool}", "studio.assistant_use", "assistant_tool", principal="machine",
           body_cap=BODY_CAPS["document"]),
     Route("GET", BASE + "/assistant/status", "studio.read", "assistant_status"),
-    # staff review of a draft: read it whole, submit it as a candidate. Handlers live in synapse/studio/api/drafts.py
+    # staff review of a draft: read it whole (submit is lc_publish). Handlers live in synapse/studio/api/drafts.py
     Route("GET", BASE + "/drafts/{kind}/{name}", "studio.read", "draft_get"),
-    Route("POST", BASE + "/drafts/{kind}/{name}/submit", "studio.submit", "draft_submit"),
     # the job queue, and the worker's port over HTTP. Handlers live in synapse/studio/api/jobs.py
     Route("POST", BASE + "/jobs", "studio.job_work", "job_submit", request=jobs_api.SubmitBody, principal="machine"),
     Route("GET", BASE + "/jobs/{jid}", "studio.job_work", "job_status", principal="machine"),
@@ -72,7 +72,7 @@ ROUTES: tuple[Route, ...] = (
           body_cap=BODY_CAPS["report"]),
     Route("POST", BASE + "/assistant/port/{op}", "studio.job_work", "port_call", request=jobs_api.PortBody, principal="machine",
           body_cap=BODY_CAPS["document"]),
-    # the improvement loop (synapse/loop/studio_agent.py): read a live agent, propose new prompt fields as a candidate
+    # the improvement loop (synapse/studio/improve.py): read a live agent, propose new prompt fields as a candidate
     Route("POST", BASE + "/agents/{name}/proposal/base", "studio.job_work", "proposal_base", principal="machine"),
     Route("POST", BASE + "/agents/{name}/proposal", "studio.job_work", "proposal", request=jobs_api.ProposalBody,
           principal="machine", body_cap=BODY_CAPS["small"]),
@@ -95,6 +95,7 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/gate", "studio.submit", "lc_gate_run",
           request=lifecycle_api.ConfirmBody),
     Route("GET", BASE + "/blocks/{kind}/{name}/versions/{v}/gate", "studio.read", "lc_gate_get"),
+    Route("GET", BASE + "/blocks/{kind}/{name}/versions/{v}/gate/events", "studio.read", "lc_gate_events"),
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/promote/test", "studio.submit", "lc_promote_test"),
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/promote/canary", "studio.activate", "lc_promote_canary",
           request=lifecycle_api.CanaryBody),
@@ -110,6 +111,7 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/disable", "studio.disable", "lc_disable",
           request=lifecycle_api.ReasonBody),
     Route("GET", BASE + "/blocks/agent/{name}/impact", "studio.read", "lc_impact"),
+    Route("POST", BASE + "/blocks/agent/{name}/impact-seen", "studio.impact_seen", "lc_impact_seen"),
     Route("GET", BASE + "/blocks/{kind}/{name}/history", "studio.read", "lc_history"),
     Route("GET", BASE + "/flow-catalogue", "studio.read", "flow_catalogue"),
     Route("GET", BASE + "/kill-switch", "studio.read", "lc_kill_get"),
@@ -145,7 +147,7 @@ class Reply:
 @handler("health")
 def _health(call: "Call") -> Reply:
     call.authorize()
-    return Reply({"status": "ok"})
+    return Reply({"status": "ok", "config_sha": config_sha()})  # the model config it reads: compare with this one; only studio serves it
 
 
 class Call:
@@ -160,10 +162,6 @@ class Call:
     @property
     def studio(self):
         return self.s.studio
-
-    @property
-    def bindings(self):
-        return self.s.bindings
 
     def authorize(self, attrs: Mapping[str, Any] | None = None) -> Decision:
         d = self.s.decider.decide(self.request, self.subject, self.route.action, Resource("studio", attrs=dict(attrs or {})),
@@ -201,7 +199,6 @@ class Call:
 @dataclass(frozen=True)
 class Services:
     studio: Any
-    bindings: Any
     staff: StaffContext
     decider: Decider
     idem: Idempotency
@@ -238,7 +235,7 @@ def _deny_no_staff(s: Services, request: Request, route: Route) -> None:
         if s.decider.chain is not None:
             s.decider.chain.write(event_from_decision(d, Subject(identity=peer, listener="internal"), kind="decision"))
     except AuditUnavailable as e:
-        s.decider._degrade(e)
+        s.decider.degrade(e)
     raise ApiError(401, "no_staff")
 
 
@@ -246,7 +243,7 @@ def _endpoint(s: Services, route: Route, handlers: Mapping[str, Callable[[Call],
     fn = handlers[route.handler]
     changing = s.decider.actions[route.action].state_changing
 
-    async def endpoint(request: Request) -> JSONResponse:
+    async def endpoint(request: Request) -> Response:
         # every audit write runs off the loop: the chain fsyncs under a lock that threadpool handlers also hold
         if route.principal == "staff":
             subject = s.staff.subject(request)
@@ -271,6 +268,8 @@ def _endpoint(s: Services, route: Route, handlers: Mapping[str, Callable[[Call],
             if changing and call.decision is not None:
                 await run_in_threadpool(s.decider.outcome, request, subject, route.action, ok=False, reason="not permitted")
             raise e
+        if isinstance(reply, StreamingResponse):  # a feed (api/feeds.py): the handler already authorised and took its slot
+            return reply
         if not isinstance(reply, Reply):
             reply = Reply(reply)
         out = reply.body
@@ -312,13 +311,13 @@ class _RequestId:
         await self.app(scope, receive, with_id)
 
 
-def build_app(studio, bindings, staff: StaffContext, *, decider: Decider, routes: tuple[Route, ...] = ROUTES,
+def build_app(studio, staff: StaffContext, *, decider: Decider, routes: tuple[Route, ...] = ROUTES,
               handlers: Mapping[str, Callable[[Call], Any]] | None = None, ports: Mapping[int, str] | None = None,
               assistant: Any = None) -> FastAPI:
     """Docs off; strict identity; every route decided and audited; check_routes refuses a route with no spec."""
     handlers = HANDLERS if handlers is None else handlers
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    s = Services(studio, bindings, staff, decider, Idempotency(studio.store, studio.clock), assistant)
+    s = Services(studio, staff, decider, Idempotency(studio.store, studio.clock), assistant)
     for r in routes:
         if r.action not in decider.actions or r.handler not in handlers:
             raise ValueError(f"route {r.method} {r.path} has no policy action or handler")
@@ -351,9 +350,8 @@ def build_app(studio, bindings, staff: StaffContext, *, decider: Decider, routes
 from synapse.studio.api import assistant as _assistant  # noqa: E402  (registers the assistant handlers; needs the names above)
 
 from synapse.studio.api import drafts as _drafts  # noqa: E402
+from synapse.studio.api import feeds as _feeds  # noqa: E402
 
-HANDLERS.update(_assistant.HANDLERS)
-HANDLERS.update(jobs_api.HANDLERS)
-HANDLERS.update(lifecycle_api.HANDLERS)
-HANDLERS.update(red_team_api.HANDLERS)
-HANDLERS.update(_drafts.HANDLERS)
+for _part in (_assistant, jobs_api, lifecycle_api, red_team_api, _drafts, _feeds):
+    for _name, _fn in _part.HANDLERS.items():
+        handler(_name)(_fn)  # a name two modules both define is refused

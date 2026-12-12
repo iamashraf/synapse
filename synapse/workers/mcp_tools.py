@@ -5,19 +5,21 @@ A read goes straight to the server, which asks call-state first. A write is neve
 checks the arguments, call-state keeps them as the pending write, code reads them back with the owner's template, worker
 code hears the yes, and only then does the server run the write, with the arguments call-state kept. Any fault is said by
 a fixed line: a read offers a person, and a write whose outcome is unknown hands the call to a person. Nothing here ends a call."""
+import asyncio
 import json
 import logging
 import os
 import re
 import time
-from datetime import date
+from datetime import date, timedelta
+from typing import NoReturn
 
 import httpx
 from livekit.agents import RunContext, StopResponse, function_tool
 
 from synapse.guard import PUBLIC_VALUE, PUBLIC_VALUES_MAX, mask_display, unquote
 from synapse.guard.patterns import NUMBER
-from synapse.mcpserver.client import call_tool
+from synapse.mcpserver.client import structured
 from synapse.studio.blocks.tool import ToolDef, args_schema, check_args, read_back, spec_of
 from synapse.tls.clients import async_transport
 from synapse.tracing import set_studio_tools
@@ -31,11 +33,13 @@ TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(
 CLOCK = re.compile(r"(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])")
 KEPT = re.compile(f"({TIMESTAMP.pattern}|{CLOCK.pattern})")
 NO_RECORD = "The system has no record of this for the caller. Do not retry; tell the caller."
-_TRANSPORT = None  # one mTLS transport per process: it reloads renewed certificates itself
+IDLE_S = 120.0  # an unused session closes itself: a call that ends without close_call leaves nothing behind
+_TRANSPORTS: dict[str, "_Kept"] = {}  # one mTLS transport per URL and process: it reloads renewed certificates itself
+_POOL: dict[tuple[str, str], "_Session"] = {}
 
 
 class _Kept(httpx.AsyncBaseTransport):
-    """The process's one transport, lent to each call's client: closing that client leaves it open."""
+    """The process's transport for a URL, lent to each call's client: closing that client leaves it open."""
 
     def __init__(self, inner: httpx.AsyncBaseTransport):
         self.inner = inner
@@ -47,17 +51,112 @@ class _Kept(httpx.AsyncBaseTransport):
         pass
 
 
+class _Dropped(Exception):
+    """The session closed before this request was sent, so nothing ran: safe to open a new one and send again."""
+
+
+class _Session:
+    """One open MCP session for one call. Its own task holds the client's contexts, since the transport's task group has to
+    be entered and left by one task. Requests run one at a time, each with its own headers (the token, caller sid, trace and
+    cost of that request). Any error ends the session; a request already sent is never sent again."""
+
+    def __init__(self, url: str, call_id: str, transport):
+        self.key, self.url, self.call_id, self.transport = (url, call_id), url, call_id, transport
+        self.loop = asyncio.get_running_loop()
+        self.headers: dict = {}
+        self.closed = False
+        self._sent: asyncio.Future | None = None  # the request in flight: the transport can fail it without a reply
+        self._jobs: asyncio.Queue = asyncio.Queue()
+        self._ready = self.loop.create_future()
+        self._task = asyncio.create_task(self._run())
+
+    async def _stamp(self, request: httpx.Request) -> None:
+        request.headers.update(self.headers)
+
+    async def _run(self) -> None:
+        from mcp import ClientSession, types
+        from mcp.client.streamable_http import streamable_http_client
+        try:
+            async with httpx.AsyncClient(headers={CALL_HEADER: self.call_id}, timeout=8.0, transport=self.transport,
+                                         event_hooks={"request": [self._stamp]}) as http, \
+                    streamable_http_client(self.url, http_client=http) as (r, w, _), \
+                    ClientSession(r, w, read_timeout_seconds=timedelta(seconds=8.0)) as s:
+                await s.initialize()
+                self._ready.set_result(None)
+                while True:
+                    try:
+                        job = await asyncio.wait_for(self._jobs.get(), IDLE_S)
+                    except TimeoutError:
+                        return
+                    if job is None:
+                        return
+                    req, headers, fut = job
+                    self.headers, self._sent = headers, fut
+                    try:
+                        # the request itself: ClientSession.call_tool would also fetch tools/list, and tools come from the pin
+                        res = await s.send_request(types.ClientRequest(req), types.CallToolResult)
+                    except Exception as e:
+                        if not fut.done():
+                            fut.set_exception(e)
+                        return
+                    if not fut.done():
+                        fut.set_result(res)
+        except Exception as e:
+            if not self._ready.done():
+                self._ready.set_exception(e)
+        finally:
+            self.closed = True
+            if self._sent is not None and not self._sent.done():
+                self._sent.set_exception(ConnectionError("mcp session failed"))
+            if _POOL.get(self.key) is self:
+                del _POOL[self.key]
+            while not self._jobs.empty():
+                if (job := self._jobs.get_nowait()) is not None and not job[2].done():
+                    job[2].set_exception(_Dropped())
+
+    async def call(self, tool: str, arguments: dict, headers: dict) -> dict:
+        from mcp import types
+        await self._ready
+        if self.closed:
+            raise _Dropped()
+        fut = self.loop.create_future()
+        self._jobs.put_nowait((types.CallToolRequest(params=types.CallToolRequestParams(name=tool, arguments=arguments)), headers, fut))
+        return structured(await fut)
+
+    def close(self) -> None:
+        self._jobs.put_nowait(None)
+
+
+async def close_call(call_id: str) -> None:
+    """The call is over: close its MCP sessions."""
+    for key, s in list(_POOL.items()):
+        if key[1] == call_id:
+            s.close()
+
+
 async def mcp_call(call_id: str, tool: str, arguments: dict, url: str | None = None, transport=None, headers=None) -> dict:
-    """One tools/call on the MCP server: its structured answer. McpError or an httpx error when there is none.
-    shortcut: a stateless session per call (initialize + call, two requests); keep one session per call if latency shows."""
-    global _TRANSPORT
+    """One tools/call on the MCP server: its structured answer. McpError or an httpx error when there is none. The server is
+    stateless, so a call's session is kept open between its requests only to skip the initialize round trip: each request
+    still carries its own headers. A given transport (tests) gets a session of its own for this one request."""
     url = url or os.environ.get("MCP_URL", "http://127.0.0.1:8822/mcp/")
-    if transport is None:
-        if _TRANSPORT is None:
-            _TRANSPORT = _Kept(async_transport(url) or httpx.AsyncHTTPTransport())
-        transport = _TRANSPORT
-    async with httpx.AsyncClient(headers={**(headers or {}), CALL_HEADER: call_id}, timeout=8.0, transport=transport) as http:
-        return await call_tool(url, tool, arguments, http)
+    headers = headers or {}
+    if transport is not None:
+        s = _Session(url, call_id, transport)
+        try:
+            return await s.call(tool, arguments, headers)
+        finally:
+            s.close()
+    if url not in _TRANSPORTS:
+        _TRANSPORTS[url] = _Kept(async_transport(url) or httpx.AsyncHTTPTransport())
+    for attempt in range(2):
+        s = _POOL.get((url, call_id))
+        if s is None or s.closed or s.loop is not asyncio.get_running_loop():
+            s = _POOL[(url, call_id)] = _Session(url, call_id, _TRANSPORTS[url])
+        try:
+            return await s.call(tool, arguments, headers)
+        except _Dropped:
+            if attempt:
+                raise ConnectionError("mcp session closed") from None
 
 
 class BankRelay(httpx.AsyncBaseTransport):
@@ -79,6 +178,8 @@ class BankRelay(httpx.AsyncBaseTransport):
         args = {"version": "builtin", "body": json.loads(await request.aread() or b"{}"), "flow": request.url.params.get("flow") == "true"}
         try:
             out = await mcp_call(m[1], m[2], args, url=self.url, headers={k: v for k, v in request.headers.items() if k in self.FORWARD})
+        except (httpx.TimeoutException, TimeoutError) as e:  # a write may have run: not a refused connection
+            raise httpx.ReadTimeout(f"mcp server: {type(e).__name__}", request=request) from e
         except Exception as e:
             raise httpx.ConnectError(f"mcp server: {type(e).__name__}", request=request) from e
         if out.get("ok") and isinstance(out.get("status"), int):
@@ -163,7 +264,7 @@ def _refused(out: dict) -> str | None:
     return None
 
 
-def _unavailable(context: RunContext, tool: str, code: str):
+def _unavailable(context: RunContext, tool: str, code: str) -> NoReturn:
     """The fixed line, with the offer of a person where the agent can hand the call over; the model adds nothing."""
     log.warning("call %s: tool_unavailable tool=%s reason=%s", context.userdata.call_id, tool, code)
     ln = context.userdata.lines
@@ -266,19 +367,20 @@ def make_tools(host, http: tuple) -> list:
 
 
 def _runner(host, name, version, td):
+    spec = spec_of(td)
     # a closure, not default parameters: LiveKit looks up a type hint for every parameter of the tool function
     async def run(raw_arguments: dict, context: RunContext) -> str:
-        if (args := check_args(spec_of(td), raw_arguments)) is None:
+        if (args := check_args(spec, raw_arguments)) is None:
             context.userdata.client.refused_soon("input_over_limit")  # no call-state call ran: this is its only audit row
             return BAD_PARAMS
         started, out = time.perf_counter(), None
         try:
-            out = await (run_read(host, context, name, version, args, td) if not spec_of(td).writes
+            out = await (run_read(host, context, name, version, args, td) if not spec.writes
                          else run_write(host, context, name, version, td, args))
             return out
         finally:  # the turn's evidence: a result shows only the fields the pinned version declares public (shown, public)
             if (evidence := getattr(context.userdata, "evidence", None)) is not None:
                 evidence.tool(name, time.perf_counter() - started, args=args, result=out,
-                              shown=explained(out, spec_of(td)) if spec_of(td).public_fields else None,
-                              public=public_values(out, spec_of(td)))
+                              shown=explained(out, spec) if spec.public_fields else None,
+                              public=public_values(out, spec))
     return run

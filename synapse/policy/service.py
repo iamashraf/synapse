@@ -5,6 +5,7 @@ the guard are pure ASGI classes (no BaseHTTPMiddleware, which buffers bodies). N
 or a token: log lines carry a rule id, a route key, a listener name or an error class.
 """
 import logging
+import threading
 import time
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -101,24 +102,38 @@ class ListenerGate:
         if listener != listener_of_peer(scope.get("state", {}).get("peer")):
             log.warning("listener mismatch on %s", listener)  # two independent signals disagree
             return await _refuse(scope, receive, send, 403, "forbidden")
-        spec = self.routes.get(route_key(self.starlette_app, scope) or "")
+        key = route_key(self.starlette_app, scope)
+        spec = self.routes.get(key or "")
+        scope.setdefault("state", {})["route_key"] = key  # the guard behind this gate reads it
         if spec is None or listener not in spec.listeners:
             return await _refuse(scope, receive, send, 404, "not found")
         await self.app(scope, receive, send)
 
 
 class DecisionGuard:
-    """A 2xx or 3xx answer that no policy decision allowed becomes a 500."""
+    """A 2xx or 3xx answer that no policy decision allowed becomes a 500. A websocket has no such answer to check, so one is
+    served only on a static route, which the guard decides itself; any other websocket is refused."""
 
     def __init__(self, app, starlette_app, routes: Mapping[str, RouteSpec], decider: "Decider"):
         self.app, self.starlette_app, self.routes, self.decider = app, starlette_app, routes, decider
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
+        if scope["type"] not in ("http", "websocket"):
             return await self.app(scope, receive, send)
         state = scope.setdefault("state", {})
-        key = route_key(self.starlette_app, scope)
+        key = state["route_key"] if "route_key" in state else route_key(self.starlette_app, scope)
         spec = self.routes.get(key or "")
+        if scope["type"] == "websocket":
+            if spec is None or not spec.static:
+                return await _refuse(scope, receive, send, 403, "forbidden")
+            state["action"], state["route_listeners"] = spec.action, spec.listeners
+            try:
+                decision = await anyio.to_thread.run_sync(self.decider.decide_static, scope, spec.action)
+            except HTTPException as e:
+                return await _refuse(scope, receive, send, e.status_code, e.detail)
+            if not decision.allow:
+                return await _refuse(scope, receive, send, 403, "forbidden")
+            return await self.app(scope, receive, send)
         state["decided"] = False
         peer = state.get("peer")
         relayed = peer == "mcp" and spec is not None and spec.action.startswith("bank.")  # a bank action the MCP server relays
@@ -178,13 +193,11 @@ class Decider:
         self.sha = sha or policy_sha256(rules, actions, code_bytes())
         self.narrow = narrow  # policy blocks after the library: may turn an allow into a deny, never the reverse
         self._id_seen: dict[tuple, int] = {}
+        self._id_lock = threading.Lock()  # handlers run on worker threads
 
-    def _degrade(self, err: Exception) -> None:
+    def degrade(self, err: Exception) -> None:
         log.error("audit write failed: %s", type(err).__name__)
-        try:
-            self.chain.degraded = True
-        except AttributeError:  # the chain marks itself and offers no setter
-            pass
+        self.chain.degraded = True
 
     def subject(self, request: Request, *, audience: str | None, bound_call: str | None) -> Subject:
         state = request.scope.get("state", {})
@@ -198,7 +211,7 @@ class Decider:
                     self.chain.write(event_from_decision(
                         deny, Subject(identity=None, listener="internal", audience=None), kind="decision"))
             except AuditUnavailable as e:  # the deny stands; the row is lost
-                self._degrade(e)
+                self.degrade(e)
             raise HTTPException(401, "forbidden")
         listeners = state.get("route_listeners") or frozenset()
         listener = next(iter(listeners)) if len(listeners) == 1 else ("public" if audience == "caller" else "internal")
@@ -211,9 +224,10 @@ class Decider:
         when it only would be (log mode). The row names the certificate's identity and the agent expected; never the claim."""
         reason = f"identity_mismatch: expected agent {expected}" if expected else "identity_mismatch"
         key = (subject.identity, action, call_id)  # repeats fold: the first row, then one per 50 with the count it stands for
-        n = self._id_seen[key] = self._id_seen.get(key, 0) + 1
-        if len(self._id_seen) > 4096:
-            self._id_seen.clear()
+        with self._id_lock:
+            n = self._id_seen[key] = self._id_seen.get(key, 0) + 1
+            if len(self._id_seen) > 4096:
+                self._id_seen.clear()
         if n > 1 and n % 50:
             return
         try:
@@ -223,7 +237,7 @@ class Decider:
                                                                               audience=subject.audience), call_id=call_id,
                                             customer=customer, suppressed=49 if n > 1 else 0))
         except AuditUnavailable as e:  # a refusal stands without its row; log mode lets the request through
-            self._degrade(e)
+            self.degrade(e)
 
     def ctx(self, call_facts: Any = None, **limits: float) -> Context:
         return Context(now=self.clock(), wall=self.wall(), call=call_facts, limits=limits)
@@ -273,7 +287,7 @@ class Decider:
                 self.chain.write(event_from_decision(d, subject, kind=kind, call_id=call_id, customer=customer,
                                                      resource=resource_ref, suppressed=suppressed), *_known(resource_ref))
             except AuditUnavailable as e:
-                self._degrade(e)
+                self.degrade(e)
                 if d.allow:  # nothing runs that could not be recorded
                     raise HTTPException(503, "audit unavailable") from None
 
@@ -290,7 +304,7 @@ class Decider:
                 rule_id=earlier.rule_id if earlier else "P-ERR", reason=reason, subject=ref, call_id=call_id,
                 customer=customer, resource=resource_ref, policy=earlier.policy_sha256 if earlier else "-"), *_known(resource_ref))
         except Exception as e:  # never raises: the act already happened
-            self._degrade(e)
+            self.degrade(e)
 
     def decide_static(self, scope, action: str, listener: str | None = None) -> Decision:
         """A route decided with no handler. `listener` is the one the request arrived on; without it, the peer's, else the route's."""

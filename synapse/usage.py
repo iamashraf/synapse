@@ -2,7 +2,6 @@
 import fcntl
 import json
 import logging
-import math
 import os
 from collections import Counter
 from dataclasses import dataclass, field
@@ -12,7 +11,10 @@ from typing import Any
 from livekit.agents.metrics import LLMMetrics
 
 from synapse import otel
+from synapse.envcfg import env_setting
 from synapse.evals.client import MODEL
+
+log = logging.getLogger("synapse.usage")
 
 
 @dataclass(frozen=True)
@@ -34,30 +36,30 @@ _CONFIGURED: dict[str, ModelPrice] = {}
 
 
 def register_price(model: str, price) -> None:
-    """A providers-file price for a model the PRICES table does not list. The table wins; the first registration wins."""
-    if model not in PRICES:
-        _CONFIGURED.setdefault(model, ModelPrice(price.input, price.cache_read, price.cache_write, price.output))
+    """A providers-file price. It wins over PRICES, which stays the fallback for an entry that says "builtin". The first
+    registration wins; one log line when it differs from the table."""
+    new = ModelPrice(price.input, price.cache_read, price.cache_write, price.output)
+    if _CONFIGURED.setdefault(model, new) is new and model in PRICES and PRICES[model] != new:
+        log.warning("price for %s in the providers file differs from the built-in table: the file is used", model)
 
 
 def price_of(model: str) -> ModelPrice:
     """Raises KeyError for a model with no row and no configured price: unpriced is not free."""
-    return PRICES[model] if model in PRICES else _CONFIGURED[model]
+    return _CONFIGURED[model] if model in _CONFIGURED else PRICES[model]
+
+
+def sdk_cost_usd(usage: Any, model: str = MODEL) -> float:
+    """The cost of one SDK reply's usage alone, so a caller that shares a ledger with other threads reads its own spend.
+    Raises KeyError for an unpriced model."""
+    g = lambda k: getattr(usage, k, 0) or 0  # noqa: E731
+    p = price_of(model)
+    return (g("input_tokens") * p.input + g("cache_read_input_tokens") * p.cache_read
+            + g("cache_creation_input_tokens") * p.cache_write + g("output_tokens") * p.output) / 1_000_000
 
 
 # The budget bounds ONE process's ledger (the agent worker, or the control service), not a whole call: the services
 # each log their own summary, so a call's total is the sum of its usage_summary lines by call_id.
-def _budget() -> float:
-    raw = os.environ.get("CALL_COST_BUDGET_USD", "0.05")
-    try:
-        v = float(raw)
-    except ValueError:
-        raise ValueError(f"CALL_COST_BUDGET_USD must be a positive number, got {raw!r}") from None
-    if not (math.isfinite(v) and v > 0):
-        raise ValueError(f"CALL_COST_BUDGET_USD must be a positive number, got {raw!r}")
-    return v
-
-
-CALL_COST_BUDGET_USD: float = _budget()
+CALL_COST_BUDGET_USD: float = env_setting("CALL_COST_BUDGET_USD", "0.05", float, 0)
 
 
 @dataclass

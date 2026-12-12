@@ -200,7 +200,7 @@ def trip(h):
 def test_five_unavailable_reports_open_it_and_the_gate_refuses_without_spending_the_cap(h):
     trip(h)
     spent = call(h)["connector_calls"]
-    assert gate(h) == {"refused": "breaker open"} and call(h)["connector_calls"] == spent
+    assert gate(h) == {"refused": "breaker open", "code": "tool_breaker_open"} and call(h)["connector_calls"] == spent
     assert breaker_rows(h) == ["breaker opened"]
     assert [r["reason"] for r in h.audit() if r["action"] == "tool.connector_call" and r["outcome"] == "refused"][-1] == "breaker open"
 
@@ -252,7 +252,7 @@ def test_the_cap_is_checked_before_the_probe_slot_is_taken(h, monkeypatch):
     trip(h)
     h.app.state.breaker.clock = lambda t=h.app.state.breaker.clock(): t + 31
     call(h)["connector_calls"] = 5
-    assert gate(h) == {"refused": "call cap reached"}
+    assert gate(h) == {"refused": "call cap reached", "code": "tool_cap"}
     call(h)["connector_calls"] = 0
     assert gate(h) == GRANT  # the slot was not burnt by the capped call
 

@@ -119,7 +119,7 @@ def _item(ctx, me: User, target: User, status: str, created: float) -> dict:
 
 
 def _one(ctx, me: User, uid: int) -> dict:
-    return next(_item(ctx, me, u, st, at) for u, st, at in ctx.users.all() if u.id == uid)
+    return next(_item(ctx, me, u, st, at) for u, st, at in ctx.users.all(uid))
 
 
 def sees(ctx, me: User, t: User) -> bool:
@@ -195,7 +195,7 @@ def build_router() -> APIRouter:
         _done(ctx, who, "invites.create", f"user:{t.staff_id}", "invite_created")
         return {"user": _one(ctx, who.user, t.id), "invite": {"code": code, "expires_at": iso_z(exp)}}
 
-    def change(request, who, raw, action, need):
+    def change(request, who, raw, action):
         """The shared front of disable / enable / roles: visible target, hierarchy, attempt row."""
         ctx = _ctx(request)
         t = _target(ctx, who, raw)
@@ -210,7 +210,7 @@ def build_router() -> APIRouter:
 
     @r.post("/{id}/disable", response_model=UserOne)
     def disable(id: str, request: Request, who: Subject = Depends(require("users.disable"))):
-        ctx, t, res = change(request, who, id, "users.disable", None)
+        ctx, t, res = change(request, who, id, "users.disable")
         try:
             ctx.users.disable(t.id)
         except LastSuperuser:
@@ -221,7 +221,7 @@ def build_router() -> APIRouter:
 
     @r.post("/{id}/enable", response_model=UserOne)
     def enable(id: str, request: Request, who: Subject = Depends(require("users.disable"))):
-        ctx, t, res = change(request, who, id, "users.enable", None)
+        ctx, t, res = change(request, who, id, "users.enable")
         if posture() and t.id in {i for i, _, _ in ctx.users.demo_accounts()}:
             audit(ctx, who.user.staff_id, "users.enable", res, "refused", "demo_posture")
             raise ApiError(409, "demo_posture", "A demo account can only be enabled in the demo posture.")
@@ -231,7 +231,7 @@ def build_router() -> APIRouter:
 
     @r.post("/{id}/roles", response_model=UserOne)
     def roles(id: str, body: RolesBody, request: Request, who: Subject = Depends(require("users.create"))):
-        ctx, t, res = change(request, who, id, "users.roles", None)
+        ctx, t, res = change(request, who, id, "users.roles")
         if not body.roles or any(x not in ROLES for x in body.roles):
             raise ApiError(400, "invalid_role", "That role is not valid.")
         new, me = set(body.roles), authz.highest(who.user.all_roles)

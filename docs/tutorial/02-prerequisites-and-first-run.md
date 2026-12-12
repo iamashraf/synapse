@@ -21,13 +21,19 @@ If other projects use the same podman machine, only add. Never run `down`, `stop
 scripts/setup.sh
 ```
 
-2. Start the stack with the demo and mutual TLS layers.
+2. Create every secret and certificate up front (see [Setup and secrets](../setup.md)).
+
+```sh
+scripts/synapse init
+```
+
+3. Start the stack with the demo and mutual TLS layers.
 
 ```sh
 STACK_DEMO=1 STACK_MTLS=1 scripts/stack.sh up
 ```
 
-3. Check every container.
+4. Check every container.
 
 ```sh
 STACK_DEMO=1 STACK_MTLS=1 scripts/stack.sh status

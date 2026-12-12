@@ -6,7 +6,7 @@ export type FixtureUserKey = 'agent' | 'supervisor' | 'admin' | 'admin+superviso
 
 export const fixtureUserKeys: readonly FixtureUserKey[] = ['agent', 'supervisor', 'admin', 'admin+supervisor', 'agent+supervisor', 'superuser'];
 
-function isUserKey(value: string | null): value is FixtureUserKey {
+export function isUserKey(value: string | null): value is FixtureUserKey {
   return fixtureUserKeys.some((key) => key === value);
 }
 

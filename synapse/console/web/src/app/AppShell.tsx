@@ -3,7 +3,7 @@ import type { NavEntry } from '@/api';
 import { useCan, useMe } from '@/auth';
 import { useHeartbeat, useLeaving, useServerPresence } from '@/features/desk/queries';
 import { LiveBanner } from '@/live';
-import { Icon, IconButton, Link, Segmented, Tooltip, cx, navIcon, useRouter, type IconName } from '@/ui';
+import { Icon, IconButton, Link, Segmented, Tooltip, cx, navIcon, useMediaQuery, useRouter, type IconName } from '@/ui';
 import { messages } from './messages';
 import { ProfileMenu } from './ProfileMenu';
 import { useTheme } from './theme';
@@ -20,17 +20,7 @@ interface ShellSlots {
 
 /** Under 768 px the density and theme controls move from the top bar into the profile menu, so the bar keeps one row. */
 const phoneQuery = '(max-width: 47.99rem)';
-function usePhone(): boolean {
-  const [phone, setPhone] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(phoneQuery).matches);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const list = window.matchMedia(phoneQuery);
-    const on = () => { setPhone(list.matches); };
-    list.addEventListener('change', on);
-    return () => { list.removeEventListener('change', on); };
-  }, []);
-  return phone;
-}
+const usePhone = () => useMediaQuery(phoneQuery);
 
 function iconFor(name: string): IconName {
   return navIcon(name) ?? 'layers';
@@ -95,6 +85,15 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
     if (!navOpen) return undefined;
     drawer.current?.querySelector<HTMLElement>('a')?.focus();
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') {
+        // Focus cycles through the menu button and the drawer links; the rest of the page is inert.
+        const ring = [menuButton.current, ...(drawer.current?.querySelectorAll<HTMLElement>('a[href]') ?? [])].filter((el): el is HTMLElement => el !== null);
+        const first = ring[0];
+        const last = ring[ring.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+        return;
+      }
       if (event.key !== 'Escape') return;
       setNavOpen(false);
       menuButton.current?.focus();
@@ -115,7 +114,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
 
   return (
     <div className={cx('app', rail && 'is-rail')}>
-      <a className="skip" href="#main">
+      <a className="skip" href="#main" inert={navOpen}>
         Skip to content
       </a>
       <header className="top">
@@ -130,13 +129,13 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
         >
           <Icon name="list" />
         </button>
-        <div className="brand">
+        <div className="brand" inert={navOpen}>
           <span className="mark">
             <Icon name="sliders" />
           </span>
           <span>Synapse</span>
         </div>
-        <nav className="crumb sm" aria-label="Breadcrumb">
+        <nav className="crumb sm" aria-label="Breadcrumb" inert={navOpen}>
           {current ? (
             <>
               {current.group} / <b>{crumb}</b>
@@ -145,7 +144,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
             <b>Synapse console</b>
           )}
         </nav>
-        <div className="top-end row g3">
+        <div className="top-end row g3" inert={navOpen}>
           {FixtureTools && (
             <Suspense fallback={null}>
               <FixtureTools />
@@ -162,7 +161,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
         <nav aria-label="Main">
           {groupNav(me.nav).map(({ group, items }) => (
             <div key={group} className="nav-group">
-              <h4>{group}</h4>
+              <h2>{group}</h2>
               {items.map((entry) => {
                 const link = (
                   <Link to={entry.path} className="nav" onClick={closeNav} current={entry === current}>

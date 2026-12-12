@@ -101,7 +101,7 @@ def test_line_by_names_only_users_the_viewer_may_see(tmp_path):
 
     def by(c):
         return c.get("/api/lines").json()["items"][0]["by"]
-    assert (by(zed), by(env.admin), by(env.sup)) == ("zed", f"u{zed.id}", f"u{zed.id}")
+    assert (by(zed), by(env.admin), by(env.sup)) == ("zed", zed.staff_id, zed.staff_id)
 
 
 def test_a_line_never_bound_through_the_trail_has_no_stamp(tmp_path):
@@ -136,7 +136,7 @@ def test_bind_moves_the_line_audits_and_emits(tmp_path):
     assert d["by"] == "alice" and pins(env) == {"main": (NAME, "v002")}
     assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
     assert [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "lines.bind"] == [("attempt", "ok"), ("success", "ok")]
-    assert all(x["resource"] == f"{NAME}@v002" and x["actor"] == env.admin.id for x in env.audit.rows if x["action"] == "lines.bind")
+    assert all(x["resource"] == f"{NAME}@v002" and x["actor"] == env.admin.staff_id for x in env.audit.rows if x["action"] == "lines.bind")
     store.verify_audit(env.root)
     assert json.loads(store._audit_lines(env.root)[-1])["channel"] == "console"
 

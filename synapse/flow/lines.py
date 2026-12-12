@@ -145,7 +145,9 @@ def unbind(line: str, *, actor: str, channel: str, approval: str | None = None,
     if gone is None:
         raise ValueError(f"line {line[:30]!r} is not bound")
     note = f"unbind {line} from {gone.flow}@{gone.version}" + (f" (approval {approval})" if approval else "")
-    sha = store._read_registry(root).flows[gone.flow].versions[gone.version].sha256
+    entry = store._read_registry(root).flows.get(gone.flow)
+    version = entry and entry.versions.get(gone.version)
+    sha = version.sha256 if version else store.ZERO  # the registry may have lost the entry the line still names
     _write(ep, root, lambda: store.append_audit(root, now=now, actor=actor, channel=channel, action="unbind",
                                                 flow=gone.flow, version=gone.version, sha256=sha, reason=note))
 
@@ -164,9 +166,9 @@ def rebind(flow: str, from_version: str, to_version: str, *, actor: str, channel
         ep.lines[k].version = to_version
 
     def audit() -> None:
-        for k in moved:
-            store.append_audit(root, now=now, actor=actor, channel=channel, action="rebind", flow=flow,
-                               version=to_version, sha256=sha, reason=f"{k}: {from_version} to {to_version}: {reason}")
+        store.append_audit_rows(root, [{"action": "rebind", "flow": flow, "version": to_version, "sha256": sha,
+                                        "reason": f"{k}: {from_version} to {to_version}: {reason}"} for k in moved],
+                                now=now, actor=actor, channel=channel)
 
     _write(ep, root, audit)
     return moved

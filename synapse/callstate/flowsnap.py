@@ -83,9 +83,14 @@ def _stamp(root: Path) -> tuple:
 class Flows:
     def __init__(self, root: Path, audit: Audit):
         self.root, self._audit = root, audit
+        self._kick = threading.Lock()  # one background reload at a time
         self._mutex = threading.Lock()  # in-process: stamp, read, verify and adopt are one step, so an older set cannot overwrite a newer
         self._stamp = _stamp(root)
-        self.snapshot, self._sha = self._attempt()
+        try:
+            self.snapshot, self._sha = self._attempt()
+        except LockTimeout:  # a publish holds the lock at start: no verified flow yet, and the next check retries
+            self.snapshot, self._sha, self._stamp = None, "", None
+            audit("flow_store", "refused", "lock busy")
         self._verified = self.snapshot is not None
         if self.snapshot:
             audit("flow_store", "loaded", self.snapshot.head)
@@ -134,6 +139,19 @@ class Flows:
             self._reload(FLOWS_LOCK_WAIT)
         finally:
             self._mutex.release()
+
+    def kick_reload(self) -> None:
+        """The call path's check: one stat per file, never a wait. A changed set is read and verified on a thread (a publish
+        from the console waits for reload_now instead) and the call serves the set adopted so far."""
+        if _stamp(self.root) == self._stamp or not self._kick.acquire(blocking=False):
+            return
+
+        def run():
+            try:
+                self.check_reload()
+            finally:
+                self._kick.release()
+        threading.Thread(target=run, name="flows-reload", daemon=True).start()
 
     def reload_now(self) -> bool:
         """Re-verify by content, not by stat: only a set whose hash differs from the adopted one is loaded."""

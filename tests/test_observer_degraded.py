@@ -62,3 +62,11 @@ def test_without_prompts_or_a_model_each_observer_still_reads_the_feed_and_says_
         asyncio.run(asyncio.wait_for(entry.main(), 3))
     assert sorted(posted) == [("guard", "no_prompt"), ("sentiment", "no_prompt")]
     assert sum("has no active prompt" in r.getMessage() for r in caplog.records) == len(OBSERVERS)
+
+
+def test_a_bad_number_in_the_environment_keeps_the_default(monkeypatch):
+    from synapse.control.engine import env_number
+    monkeypatch.setenv("OBS_X", "2,5")
+    assert env_number("OBS_X", 3.0) == 3.0
+    monkeypatch.setenv("OBS_X", "7")
+    assert env_number("OBS_X", 3.0) == 7.0 and env_number("OBS_X", 1, int) == 7

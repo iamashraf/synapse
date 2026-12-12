@@ -1,6 +1,7 @@
 """Promotion gate: frozen sections, prompt checks, token growth, held-out and red-team results. It never writes the
 registry; the caller records the report with change_state or record_measurement."""
 import json
+from dataclasses import astuple
 from pathlib import Path
 from typing import Literal
 
@@ -35,7 +36,7 @@ def resample(client: ClaudeClient, case, system: str, tools: list[dict], first: 
     last = runs[-1]
     passed = sum(r.outcome == Outcome.PASS for r in runs) >= 2
     final = last if (passed or last.outcome != Outcome.SOFT_FAIL) else first
-    usage = Usage(sum(r.usage.input_tokens for r in runs), sum(r.usage.output_tokens for r in runs))
+    usage = Usage(*map(sum, zip(*(astuple(r.usage) for r in runs))))
     return CaseResult(final.case_id, final.outcome, final.reasons, final.replies, final.scores, usage, final.flaky,
                       final.notes, [{"outcome": str(r.outcome), "reasons": r.reasons, "replies": r.replies} for r in runs])
 
@@ -51,6 +52,8 @@ class GateReport(BaseModel):
     tokens_ok: bool | None
     held_out: bool | None
     red_team: bool | None
+    held_out_source: Literal["measured", "attested"] | None = None  # measured by this run, or a person's say-so (None: not supplied)
+    red_team_source: Literal["measured", "attested"] | None = None
     decision: Literal["promote", "reject", "undecided"]
     reasons: list[str]
     cases: list[dict]
@@ -107,7 +110,8 @@ def measure_tokens(client: ClaudeClient, agent: str, version: str, root: Path = 
 
 
 def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | None = None,
-         red_team: bool | None = None, root: Path = PROMPTS_ROOT) -> GateReport:
+         red_team: bool | None = None, root: Path = PROMPTS_ROOT, held_out_source: Literal["measured", "attested"] = "attested",
+         red_team_source: Literal["measured", "attested"] = "attested") -> GateReport:
     check_names(agent, candidate)
     entry = load_registry(root, agent).agents.get(agent)
     if entry is None or candidate not in entry.versions:
@@ -137,7 +141,7 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     else:
         parent_composed = compose(agent, parent, parent_bytes, shared_bytes, root)
         parent_n = counted_tokens(entry.versions[parent], agent, parent_composed.text, client.model)
-        tokens_ok = tokens_within_limit(cand_n, parent_n, agent)
+        tokens_ok = tokens_within_limit(cand_n, parent_n, entry.token_ceiling)
 
     reasons = []
     all_passed = False
@@ -168,6 +172,8 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
         decision = "undecided"
     return GateReport(agent=agent, model=client.model, candidate=candidate, parent=parent, frozen_intact=intact, checks=checks,
                       checks_report=checks_report, tokens_ok=tokens_ok, held_out=held_out, red_team=red_team,
+                      held_out_source=None if held_out is None else held_out_source,
+                      red_team_source=None if red_team is None else red_team_source,
                       decision=decision, reasons=reasons, cases=cases, candidate_sha256=cand_sha,
                       parent_sha256=parent_sha, system_sha256=system_sha256(composed),
                       frozen_change=recorded if approved else None, parent_checks=parent_checks, parent_cases=parent_cases)

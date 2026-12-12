@@ -57,13 +57,15 @@ LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_MINIO_USER"
 # ensure_secret_files (migrated from a .env line when one exists, else generated), never overwritten, never printed. Compose mounts each
 # at /run/secrets/<name> (deploy/compose.yaml `secrets:`); livekit/keys is derived from the key id and livekit/api_secret.
 SECRET_FILES="LIVEKIT_API_SECRET=livekit/api_secret LANGFUSE_SECRET_KEY=langfuse/secret_key LANGFUSE_NEXTAUTH_SECRET=langfuse/nextauth_secret LANGFUSE_SALT=langfuse/salt LANGFUSE_ENCRYPTION_KEY=langfuse/encryption_key LANGFUSE_POSTGRES_PASSWORD=langfuse/postgres_password LANGFUSE_CLICKHOUSE_PASSWORD=langfuse/clickhouse_password LANGFUSE_REDIS_AUTH=langfuse/redis_auth LANGFUSE_MINIO_PASSWORD=langfuse/minio_password LANGFUSE_ADMIN_PASSWORD=langfuse/admin_password LANGFUSE_VIEWER_PASSWORD=langfuse/viewer_password TEST_RESET_TOKEN=callstate/test_reset_token MEMORY_JOB_TOKEN=memory/job_token CALLSTATE_PG_PASSWORD=callstate/pg_password CALLSTATE_PG_ADMIN_PASSWORD=callstate/pg_admin_password"
-SECRETS_DIR="${SECRETS_DIR:-$ROOT/.secrets}"
+SECRETS_DIR="$ROOT/.secrets"  # not relocatable: compose mounts ../.secrets/... in places that cannot follow an override
 export SECRETS_DIR  # absolute: compose resolves the secrets block's file sources from it
 # the containers of the one service that has replicas: agent-1 .. agent-N, N from `deploy.replicas` in compose
 N="$(sed -n '/^  agent:/,/^  [a-z]/s/.*replicas: *\([0-9][0-9]*\).*/\1/p' "$ROOT/deploy/compose.yaml" | head -1)"
 REPLICAS="$(seq 1 "${N:?no deploy.replicas for agent in deploy/compose.yaml}" | sed 's/^/agent-/' | paste -sd' ' -)"
 G="${G:-$HOME/github_space}"
 export G
+P="${COMPOSE_PROJECT:-synapse}"  # compose.yaml takes its project name from this too: container and volume names derive from it
+export COMPOSE_PROJECT="$P"
 cd "$ROOT"
 
 # STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
@@ -326,7 +328,7 @@ lf_value() {
 # True if any Langfuse volume exists, or if podman cannot say (then refusing is the safe answer).
 lf_volumes_exist() {
   v="$(command podman volume ls --format '{{.Name}}' 2>/dev/null)" || return 0
-  printf '%s\n' "$v" | grep -q '^synapse_langfuse_'
+  printf '%s\n' "$v" | grep -q "^${P}_langfuse_"
 }
 
 # The only values that are safe to generate anew when Langfuse data exists: both are read from .env at every start.
@@ -335,7 +337,7 @@ lf_regenerable() { case "$1" in LANGFUSE_NEXTAUTH_SECRET | LANGFUSE_REDIS_AUTH |
 
 lf_refuse() {
   cat >&2 <<MSG
-$1 is missing or empty (in .env, or its file under $SECRETS_DIR), and Langfuse data already exists (podman volumes synapse_langfuse_*).
+$1 is missing or empty (in .env, or its file under $SECRETS_DIR), and Langfuse data already exists (podman volumes ${P}_langfuse_*).
 It cannot be generated again: the store and login values apply only on first initialisation, and a new SALT or
 ENCRYPTION_KEY makes the stored data unreadable. The only safe path: put the original value back (its .env line or its file) from a copy.
 If the data may be lost, scripts/stack.sh reset deletes it (and every trace); the next up generates every value.
@@ -418,6 +420,7 @@ ensure_secret_files() {
 # secrets-check: names, modes and states only, never a value. Exit 1 when a file is missing or wider than 600, or compose carries an inline credential.
 secrets_check() {
   rc=0
+  shown() { case "$1" in "$SECRETS_DIR"/*) echo ".secrets/${1#"$SECRETS_DIR"/}";; *) echo "${1#"$ROOT"/}";; esac; }
   for pair in $SECRET_FILES "LIVEKIT_KEYS=livekit/keys"; do
     k="${pair%%=*}"; f="$SECRETS_DIR/${pair#*=}"
     if [ ! -f "$f" ]; then printf '%-30s %s\n' "${pair#*=}" "MISSING"; rc=1; continue; fi
@@ -451,6 +454,25 @@ secrets_check() {
     [ "$mode" = 600 ] || rc=1
     printf '%-30s mode %s  (demo direct bind)\n' "demo/customer_peer_token" "$mode"
   fi
+  # tokens and pepper that `up` makes outside SECRET_FILES (the studio and demo ones only when that part runs): checked when present
+  for f in "$ROOT/results/stack/staff_token" "$SECRETS_DIR/studio/token" "$SECRETS_DIR/studio/gateway_token" "$SECRETS_DIR/knowledge/read_token" \
+    "$SECRETS_DIR/knowledge/write_token" "$SECRETS_DIR/demo/dob_pepper"; do
+    [ -f "$f" ] || continue
+    mode="$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")"
+    [ "$mode" = 600 ] || rc=1
+    printf '%-30s mode %s\n' "$(shown "$f")" "$mode"
+  done
+  for d in "$SECRETS_DIR/audit/callstate" "$SECRETS_DIR/audit/studio" "$SECRETS_DIR/audit/tools"; do  # audit key rings: a 700 folder of 600 key files
+    [ -d "$d" ] || continue
+    m="$(stat -f %Lp "$d" 2>/dev/null || stat -c %a "$d")"
+    [ "$m" = 700 ] || { printf '%-30s folder mode %s (use 700)\n' "$(shown "$d")" "$m"; rc=1; }
+    for f in "$d"/*; do
+      [ -f "$f" ] || continue
+      mode="$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")"
+      [ "$mode" = 600 ] || rc=1
+      printf '%-30s mode %s\n' "$(shown "$f")" "$mode"
+    done
+  done
   "$ROOT/.venv/bin/python" "$ROOT/scripts/check_compose_secrets.py" || rc=1
   return "$rc"
 }
@@ -461,6 +483,8 @@ AUDIT_KEYS="${AUDIT_KEYS:-$ROOT/.secrets/audit/callstate}"
 ensure_audit_key() {
   "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$AUDIT_KEYS" --if-absent >/dev/null \
     || { echo "could not create the audit key (AUDIT_KEY_DIR source folder)" >&2; exit 1; }
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$ROOT/.secrets/audit/memory" --if-absent >/dev/null \
+    || { echo "could not create the memory audit key" >&2; exit 1; }
 }
 
 # down, reset and logs only read or tear down, but compose still needs every ${VAR:?} to parse. On a .env from before
@@ -529,6 +553,7 @@ ensure_demo_pepper() {
   fi
   chmod 600 "$f"
   d="$ROOT/.secrets/demo"
+  mkdir -p -m 700 "$d/bank-seed"  # call-state writes the seeded bank's random credentials here (bank.env, mode 600)
   mkdir -p -m 700 "$d/voiceprint" "$d/voiceprint-key"  # compose.demo.yaml mounts both folders; empty means nobody enrolled (scripts/demo_voice_enrol.sh)
   if [ -f "$d/voiceprint/key" ]; then  # one-time move: the key used to sit next to the store it seals
     if [ ! -e "$d/voiceprint-key/key" ]; then
@@ -702,12 +727,12 @@ up() {
 seed_langfuse_viewer() {
   pw="$(cat "$SECRETS_DIR/langfuse/viewer_password" 2>/dev/null)" || pw=""
   [ -n "$pw" ] || return 0
-  h="$(printf '%s' "$pw" | command podman exec -i synapse-langfuse-web-1 node -e "let p='';process.stdin.on('data',d=>p+=d).on('end',()=>process.stdout.write(require('/app/node_modules/.pnpm/'+require('fs').readdirSync('/app/node_modules/.pnpm').find(n=>n.startsWith('bcryptjs@'))+'/node_modules/bcryptjs').hashSync(p,10)))" 2>/dev/null)"
+  h="$(printf '%s' "$pw" | command podman exec -i "$P-langfuse-web-1" node -e "let p='';process.stdin.on('data',d=>p+=d).on('end',()=>process.stdout.write(require('/app/node_modules/.pnpm/'+require('fs').readdirSync('/app/node_modules/.pnpm').find(n=>n.startsWith('bcryptjs@'))+'/node_modules/bcryptjs').hashSync(p,10)))" 2>/dev/null)"
   case "$h" in '$2'[aby]'$'[0-9][0-9]'$'*) [ "${#h}" -eq 60 ] && [ -z "$(printf '%s' "${h#???????}" | tr -d './A-Za-z0-9')" ] ;; *) false ;; esac || { echo "Langfuse viewer login not seeded (could not hash the password)" >&2; return 0; }
   # the hash reaches psql as a variable (\set + :'h' quoting), never spliced into the SQL text
   printf '%s\n' "\\set h '$h'" "INSERT INTO users (id, name, email, password, updated_at) VALUES ('synapse-viewer', 'viewer', 'viewer@synapse.local', :'h', now()) ON CONFLICT (email) DO UPDATE SET password = EXCLUDED.password;" \
     "INSERT INTO organization_memberships (id, org_id, user_id, role, updated_at) VALUES ('synapse-viewer-om', 'synapse', 'synapse-viewer', 'VIEWER', now()) ON CONFLICT (org_id, user_id) DO UPDATE SET role = 'VIEWER';" \
-    | PGPASSWORD="$(cat "$SECRETS_DIR/langfuse/postgres_password" 2>/dev/null)" command podman exec -i -e PGPASSWORD synapse-langfuse-postgres-1 psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres >/dev/null 2>&1 \
+    | PGPASSWORD="$(cat "$SECRETS_DIR/langfuse/postgres_password" 2>/dev/null)" command podman exec -i -e PGPASSWORD "$P-langfuse-postgres-1" psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres >/dev/null 2>&1 \
     || { echo "Langfuse viewer login not seeded (database write failed)" >&2; return 0; }
   echo "Langfuse demo login (read-only VIEWER): viewer@synapse.local, password in $SECRETS_DIR/langfuse/viewer_password"
 }
@@ -721,8 +746,8 @@ ready() {
     echo "Langfuse shows every masked trace to every login (no per-role limit); use the viewer login for demos." ;; esac
   echo "Console: http://127.0.0.1:8900 (open this exact address)"
   [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && echo "Console (HTTPS): https://console.localhost:8943 (trust the local CA: scripts/synapse trust-ca)"
-  echo "First admin: podman exec -it synapse-console-1 python -m synapse.console users add NAME --role admin (needs a terminal)"
-  echo "Test customer: C1001, PIN 4821, card ending 1111"
+  echo "First admin: podman exec -it $P-console-1 python -m synapse.console users add NAME --role admin (needs a terminal)"
+  if [ "${STACK_DEMO:-0}" = 1 ]; then echo "Test customers C1001, C1002: PIN and card endings in $ROOT/.secrets/demo/bank-seed/bank.env (random per bank, mode 600; never printed)"; fi
 }
 
 down() {
@@ -732,7 +757,7 @@ down() {
     echo "no .env, so compose cannot stop the containers; stopping Whisper only" >&2; rc=1
   else
     # a shell without STACK_CONSOLE_TLS gives compose no console-tls, and console cannot be removed while that sidecar exists
-    if command podman container exists synapse-console-tls-1 2>/dev/null; then command podman rm -f synapse-console-tls-1 >/dev/null || true; fi
+    if command podman container exists "$P-console-tls-1" 2>/dev/null; then command podman rm -f "$P-console-tls-1" >/dev/null || true; fi
     compose down || { echo "compose down failed (is the Podman VM running?); stopping Whisper anyway" >&2; rc=1; }
   fi
   if pid="$(stt_pid)"; then
@@ -819,8 +844,8 @@ SYNAPSE_VOLUMES="fixed_audio observer-state callstate_state knowledge-data calls
 LANGFUSE_VOLUMES="langfuse_postgres_data langfuse_clickhouse_data langfuse_clickhouse_logs langfuse_minio_data langfuse_redis_data"
 remove_volumes() {
   for v in "$@"; do
-    command podman volume exists "synapse_$v" 2>/dev/null || continue
-    command podman volume rm "synapse_$v" >/dev/null && echo "removed volume synapse_$v" || echo "could not remove volume synapse_$v" >&2
+    command podman volume exists "${P}_$v" 2>/dev/null || continue
+    command podman volume rm "${P}_$v" >/dev/null && echo "removed volume ${P}_$v" || echo "could not remove volume ${P}_$v" >&2
   done
 }
 
@@ -828,7 +853,7 @@ remove_volumes() {
 confirm_wipe_instance() {
   [ -t 0 ] || { echo "refusing --wipe-langfuse-instance: stdin is not a terminal; nothing changed" >&2; exit 2; }
   echo "This deletes the whole Langfuse instance: every organization, project and trace, not only Synapse's."
-  t="$(PGPASSWORD="$(cat "$SECRETS_DIR/langfuse/postgres_password" 2>/dev/null)" command podman exec -i -e PGPASSWORD synapse-langfuse-postgres-1 psql -At -U postgres -d postgres -c "SELECT o.name || ' / ' || p.name FROM projects p JOIN organizations o ON o.id = p.org_id ORDER BY 1" 2>/dev/null)" \
+  t="$(PGPASSWORD="$(cat "$SECRETS_DIR/langfuse/postgres_password" 2>/dev/null)" command podman exec -i -e PGPASSWORD "$P-langfuse-postgres-1" psql -At -U postgres -d postgres -c "SELECT o.name || ' / ' || p.name FROM projects p JOIN organizations o ON o.id = p.org_id ORDER BY 1" 2>/dev/null)" \
     && { echo "organization / project present:"; printf '%s\n' "$t" | sed 's/^/  /'; } \
     || echo "Langfuse is not reachable, so the tenants cannot be listed"
   printf 'Type WIPE-ALL-TENANTS to continue: '
@@ -901,13 +926,13 @@ seed() {
   [ "$docs" -gt 0 ] || { echo "seed FAILED: no knowledge docs"; exit 1; }
   [ -d "$ROOT/models/bge-small-en-v1.5" ] || { echo "seed FAILED: knowledge model missing, run scripts/fetch_models.py"; exit 1; }
   echo "knowledge: already present $docs"
-  p="$(command podman exec synapse-knowledge-1 python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())" 2>/dev/null | sed -n 's/.*"passages": *\([0-9][0-9]*\).*/\1/p')"
+  p="$(command podman exec "$P-knowledge-1" python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())" 2>/dev/null | sed -n 's/.*"passages": *\([0-9][0-9]*\).*/\1/p')"
   [ -z "$p" ] || echo "knowledge: passages $p"
-  mkdir -m 700 -p "$ROOT/secrets" && chmod 700 "$ROOT/secrets"  # mkdir -m leaves an existing directory as it was
-  git -C "$ROOT" check-ignore -q secrets/demo-roster.md || { echo "seed FAILED: secrets/ not gitignored"; exit 1; }
+  mkdir -m 700 -p "$ROOT/.secrets/demo" && chmod 700 "$ROOT/.secrets" "$ROOT/.secrets/demo"  # mkdir -m leaves an existing directory as it was
+  git -C "$ROOT" check-ignore -q .secrets/demo/demo-roster.md || { echo "seed FAILED: .secrets/ not gitignored"; exit 1; }
   # The roster command runs in the console container (it writes the console user DB and audit file through its own path; this
   # script writes no database). Its output is discarded: the roster holds credentials. The container copy goes on every exit.
-  c=synapse-console-1 rf=/tmp/demo-roster.md host="$ROOT/secrets/demo-roster.md"
+  c="$P-console-1" rf=/tmp/demo-roster.md host="$ROOT/.secrets/demo/demo-roster.md"
   # the console must have the demo flag (compose.demo.yaml); only the exact value 1 passes and no other value is printed
   [ "$(command podman exec "$c" printenv SYNAPSE_DEMO_SEED 2>/dev/null)" = 1 ] || { echo "seed FAILED: console lacks SYNAPSE_DEMO_SEED=1 (start the stack with deploy/compose.demo.yaml)"; exit 1; }
   trap 'command podman exec "$c" rm -f "$rf" >/dev/null 2>&1' EXIT

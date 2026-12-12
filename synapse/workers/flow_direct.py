@@ -23,6 +23,7 @@ SPOKEN_WAIT = 1.0
 LAPSE_EVENTS = ("timeout", "max_turns")
 HOLD_REASONS = ("graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit")
 HOLD_POST_WAIT = 1.0
+HOLD_CALL_LIMIT = 4  # holds in one call, over all its steps: a flow that flaps between steps still reaches a person
 NO_PROGRESS_LIMIT = 3
 
 
@@ -50,7 +51,8 @@ class DirectEngine:
         self.realiser = realiser or StepRealiser(client)
         self.realiser.engine = self
         self.view: PositionView | None = None
-        self.holds = 0
+        self.holds = 0  # on the current step: a move to another step zeroes it
+        self.total_holds = 0
         self._graph: Mapping | None = None
         self._sha: str | None = None  # the pinned flow the graph belongs to
         self._timer: asyncio.Task | None = None
@@ -60,6 +62,7 @@ class DirectEngine:
         self._halted = False  # stopped by halt(): the one stop resume() undoes
         self._idle = 0
         self._reports: set[asyncio.Task] = set()
+        self._entered: set[Callable] = set()  # entered_after listeners still waiting for their line
 
     def agent_state(self, ev) -> None:
         """The session's `agent_state_changed`: a reply that starts speaking is outstanding until its item is reported."""
@@ -83,7 +86,12 @@ class DirectEngine:
         return StepGuardLLM(inner, lambda: self.view)
 
     def _view(self, d) -> PositionView:
-        return d if isinstance(d, PositionView) else PositionView.from_view(d, self._graph)
+        if isinstance(d, PositionView):
+            return d
+        if d.get("studio_agents"):
+            from synapse.workers import defined_agent
+            defined_agent.register(d["studio_agents"])
+        return PositionView.from_view(d, self._graph)
 
     async def _pinned(self, d) -> None:
         """A view of another pinned flow (call-state's graph engine handed the call on through a call step): the step
@@ -207,6 +215,7 @@ class DirectEngine:
         if self._stopped:  # adopted after halt(), never realised: a person has the call
             self.view = new
             return
+        moved, held = new.step != self.view.step, self.total_holds
         self.view, self._idle = new, 0
         self._arm(new)
         if new.type == "end" and event in LAPSE_EVENTS:
@@ -215,6 +224,8 @@ class DirectEngine:
             if not new.line and not said and not person_has_call(deps):
                 self.session.say(lines.TURN_LIMIT if event == "max_turns" else lines.LAPSE, allow_interruptions=False)
         await self._enter(new)
+        if moved and self.total_holds == held:  # a step realised without a hold is progress; one that held (a mismatch) is not
+            self.holds = 0
 
     async def _reread(self) -> None:
         d = await self.client.get_flow()
@@ -284,9 +295,11 @@ class DirectEngine:
             cut = bool(getattr(i, "interrupted", False)) and bool(i.text_content) and text.startswith(i.text_content)
             if i.type == "message" and i.role == "assistant" and (i.text_content == text or cut):
                 session.off("conversation_item_added", item)
+                self._entered.discard(item)
                 if not i.interrupted:
                     self.realiser.spawn(self.realiser.entered(step))
         session.on("conversation_item_added", item)
+        self._entered.add(item)
         return lambda: self.realiser.spawn(self.realiser.line_started(step))
 
     async def agent_entered(self, agent) -> None:
@@ -294,18 +307,24 @@ class DirectEngine:
         if self.view.type == "agent" and self.view.agent == agent.label:
             await self.realiser.entry(self.view, self.session)
 
+    @property
+    def handing_over(self) -> bool:
+        """The second hold on a step, or the call's HOLD_CALL_LIMIT-th, goes to a person."""
+        return self.holds >= 2 or self.total_holds >= HOLD_CALL_LIMIT
+
     async def hold(self, reason: str) -> None:
-        """The graph and call-state disagree: stay on this step. The first time the caller hears the trouble line;
-        the second time the call goes to a person."""
+        """The graph and call-state disagree: stay on this step. The first time on a step the caller hears the trouble line;
+        the second time on it, or the HOLD_CALL_LIMIT-th in the call, the call goes to a person."""
         if reason not in HOLD_REASONS:  # never a step id or free text in a log or audit row
             raise ValueError("unknown hold reason")
         if self._stopped:
             return
         self.holds += 1
+        self.total_holds += 1
         log.warning("call %s: flow hold %d: %s", self.client.call_id, self.holds, reason)
         self._trace("hold", reason)
         self._report(reason)
-        if self.holds == 1:
+        if not self.handing_over:
             self.session.say(lines.MODEL_TROUBLE)
         else:
             log.warning("call %s: hold_limit, the call goes to a person", self.client.call_id)
@@ -414,9 +433,13 @@ class DirectEngine:
     async def aclose(self) -> None:
         self._stopped, self._halted = True, False
         self._cancel_timer()
-        for t in (self._worker, *self.realiser.background, *self._reports):
-            if t is not None:
-                t.cancel()
+        for item in self._entered:
+            self.session.off("conversation_item_added", item)
+        self._entered.clear()
+        tasks = [t for t in (self._worker, *self.realiser.background, *self._reports) if t is not None and t is not asyncio.current_task()]
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)  # noqa: BLE001 the cancels have landed before the caller goes on; their outcomes are cancellations
 
     def _trace(self, how: str, event: str, view: PositionView | None = None) -> None:
         v = view or self.view

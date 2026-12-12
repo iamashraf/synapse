@@ -6,12 +6,16 @@ through draft -> approved -> canary -> active, one audited call per step. The gr
 against pending policy text and writes nothing but an audit row. Built-in catalogue tools are listed as active and read-only.
 """
 import asyncio
+import hashlib
 import json
 import logging
 import math
+import os
 import re
 import sqlite3
+import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,7 +43,6 @@ CALL_ID = re.compile(r"[\x21-\x7e]{1,64}")
 AUDIT_TAIL = 2_000_000
 _OUTCOME = {"ok": "success", "deny": "refused", "error": "error", "allow": "success"}
 TRAIL_FIELDS = ("ts", "actor", "action", "outcome", "reason", "call_id")  # a whitelist: a row never leaks anything else
-_DENY = re.compile(r"deny (tool|connector) ([a-z][a-z0-9_]{0,39})")
 
 
 @dataclass(frozen=True)
@@ -192,7 +195,6 @@ class GroundIn(_In):
     name: str = Field(max_length=40)
     connector: str | None = Field(None, max_length=40)
     tools: list[str] = Field(default=[], max_length=8)
-    policy_text: str = Field(max_length=8000)
 
 
 class ToolItem(BaseModel):
@@ -216,6 +218,18 @@ def _row(r) -> dict:  # the author's id (created_by) is audit data and never lea
 
 
 _VERIFIED: dict = {}  # shortcut: grows by one small entry per closed segment ever read, until the console restarts
+_PARSED: OrderedDict = OrderedDict()  # sha256 of a closed segment's bytes -> its trail rows, newest read last
+_PARSED_LOCK = threading.Lock()
+PARSED_MAX = 32  # segments kept parsed; the open tail is always re-read
+
+
+def _trail_rows(raw: bytes) -> list[tuple]:
+    out = []
+    for ln in raw.split(b"\n")[:-1]:
+        row = json.loads(ln)
+        out.append((row.get("resource"), {"ts": row["ts"], "actor": "worker", "action": row["action"], "outcome": _OUTCOME[row["decision"]],
+                                          "reason": row["reason"], "call_id": row.get("call_id")}))
+    return out
 
 
 def _chain_iter(root: Path, keys: Path):
@@ -231,17 +245,40 @@ def _chain_iter(root: Path, keys: Path):
             rep = verify_dir(d, ring, tolerate_tail=True, memo=_VERIFIED)
             if not rep.ok:  # a tampered, cut or forked chain is never shown as a trail
                 raise ApiError(503, "audit_chain_broken", "The tool audit trail failed its integrity check.", {"code": rep.error.code})
-            for seg in segments(d):
-                for ln in seg.read_bytes().split(b"\n")[:-1]:
-                    row = json.loads(ln)
-                    yield row.get("resource"), {"ts": row["ts"], "actor": "worker", "action": row["action"], "outcome": _OUTCOME[row["decision"]],
-                                                "reason": row["reason"], "call_id": row.get("call_id")}
-    except (ValueError, OSError):
+            segs = segments(d)
+            for seg in segs:
+                raw = seg.read_bytes()
+                if seg == segs[-1]:  # the open segment still grows: parse it every time
+                    rows = _trail_rows(raw)
+                else:  # a closed one is keyed by its bytes, so an altered segment misses the cache as it misses the verify memo
+                    key = hashlib.sha256(raw).digest()
+                    with _PARSED_LOCK:  # routes run on threadpool threads
+                        rows = _PARSED.get(key)
+                        if rows is None:
+                            rows = _PARSED[key] = _trail_rows(raw)
+                            while len(_PARSED) > PARSED_MAX:
+                                _PARSED.popitem(last=False)
+                        else:
+                            _PARSED.move_to_end(key)
+                for res, row in rows:
+                    yield res, dict(row)
+    except (ValueError, OSError, KeyError, TypeError, AttributeError):  # a verified row of an unexpected shape reads as unreadable, not a 500
         raise ApiError(503, "audit_chain_unreadable", "The tool audit trail cannot be read.") from None
 
 
 def _chain_rows(root: Path, keys: Path, res: str) -> list:
     return [i for r, i in _chain_iter(root, keys) if r == res]
+
+
+def tail_cut(files) -> bool:
+    """True when `tail_rows` leaves out older rows of a file (it is longer than AUDIT_TAIL)."""
+    for f in files:
+        try:
+            if os.path.getsize(f) > AUDIT_TAIL:
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def tail_rows(files):
@@ -290,7 +327,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         problems = ["connector: a tool is published only on a registered connector"] if connector not in cfg.connectors \
             else publish_problems(cfg.connectors[connector])
         if problems:
-            audit(ctx, who.user.id, action, res, "refused", "tool_config_invalid")
+            audit(ctx, who.user.staff_id, action, res, "refused", "tool_config_invalid")
             raise ApiError(422, "tool_checklist_failed", "This tool does not meet the tool checklist yet.", {"problems": problems})
 
     def tool_row(c, name):
@@ -318,7 +355,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
 
     @r.post("/connectors")
     def add_connector(body: ConnectorIn, request: Request, who: Subject = Depends(require("tools.draft"))):
-        audit(request.app.state.ctx, who.user.id, "connectors.add", f"connector:{body.id}", "refused", "egress_refused")
+        audit(request.app.state.ctx, who.user.staff_id, "connectors.add", f"connector:{body.id}", "refused", "egress_refused")
         raise ApiError(403, "egress_owner_only", "Connectors are registered by the owner from the shell, not in the console.")
 
     @r.get("/tools", response_model=ToolList)
@@ -342,17 +379,17 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         if not NAME_ID.fullmatch(body.name) or "_" not in body.name or body.name in RESERVED or catalogue.get(body.name):
             raise ApiError(422, "invalid_name", "Use a new name of lower-case words joined by underscores (like branch_hours), at most 32 characters.")
         if body.connector is not None and body.connector not in cfg.connectors:
-            audit(ctx, who.user.id, "tools.create", res, "refused", "egress_refused")
+            audit(ctx, who.user.staff_id, "tools.create", res, "refused", "egress_refused")
             raise ApiError(403, "connector_not_registered", "Only connectors the owner registered can be attached.")
         if body.connector is not None:  # a draft may wait for its connector; approve and later steps need one
             checklist(ctx, who, "tools.create", res, body.connector)
-        audit(ctx, who.user.id, "tools.create", res, "attempt", "ok")
+        audit(ctx, who.user.staff_id, "tools.create", res, "attempt", "ok")
         with store.tx(db) as c:
             if c.execute("SELECT 1 FROM tools WHERE name=?", (body.name,)).fetchone():
                 raise ApiError(409, "conflict", "A tool with this name exists.")
-            c.execute("INSERT INTO tools(name,title,connector,state,created_by,created_at) VALUES(?,?,?,'draft',?,?)", (body.name, body.title, body.connector, who.user.id, clock()))
+            c.execute("INSERT INTO tools(name,title,connector,state,created_by,created_at) VALUES(?,?,?,'draft',?,?)", (body.name, body.title, body.connector, who.user.staff_id, clock()))
         publish()
-        audit(ctx, who.user.id, "tools.create", res, "success", "ok")
+        audit(ctx, who.user.staff_id, "tools.create", res, "success", "ok")
         return {"name": body.name, "state": "draft"}
 
     def step(verb: str):
@@ -361,18 +398,18 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         @r.post(f"/tools/{{name}}/{verb}")
         def move(name: str, request: Request, who: Subject = Depends(require("tools.transition"))):
             ctx, res, action = request.app.state.ctx, f"tool:{name}", f"tools.{verb}"
-            audit(ctx, who.user.id, action, res, "attempt", "ok")
+            audit(ctx, who.user.staff_id, action, res, "attempt", "ok")
             with store.tx(db) as c:
                 row = tool_row(c, name) if NAME.fullmatch(name) else None
                 state = row and row[3]
                 if state is None or ORDER.index(state) + 1 != ORDER.index(to):
-                    audit(ctx, who.user.id, action, res, "refused", "transition_refused")
+                    audit(ctx, who.user.staff_id, action, res, "refused", "transition_refused")
                     raise ApiError(409, "illegal_transition", f"A {state} tool cannot move to {to}.") if state else \
                         ApiError(404, "not_found", "Nothing was found here.")
                 checklist(ctx, who, action, res, row[2])
                 c.execute("UPDATE tools SET state=? WHERE name=? AND state=?", (to, name, state))
             publish()
-            audit(ctx, who.user.id, action, res, "success", "ok")
+            audit(ctx, who.user.staff_id, action, res, "success", "ok")
             return {"name": name, "state": to}
         return move
 
@@ -390,12 +427,15 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
     @r.put("/tools/{name}/canary")
     def set_canary(name: str, body: CanaryIn, request: Request, who: Subject = Depends(require("tools.transition"))):
         ctx, res = request.app.state.ctx, f"tool:{name}"
-        audit(ctx, who.user.id, "tools.canary_set", res, "attempt", "ok")
+        audit(ctx, who.user.staff_id, "tools.canary_set", res, "attempt", "ok")
         with store.tx(db) as c:
-            tool_row(c, name)
+            row = tool_row(c, name)
+            if row[3] not in ("approved", "canary"):
+                audit(ctx, who.user.staff_id, "tools.canary_set", res, "refused", "transition_refused")
+                raise ApiError(409, "illegal_transition", f"A {row[3]} tool takes no canary share.")
             c.execute("UPDATE tools SET canary_share=?, canary_calls=? WHERE name=?", (body.share, json.dumps(body.calls), name))
         publish()
-        audit(ctx, who.user.id, "tools.canary_set", res, "success", "ok")
+        audit(ctx, who.user.staff_id, "tools.canary_set", res, "success", "ok")
         return {"share": body.share, "calls": body.calls}
 
     @r.get("/tools/{name}/audit")
@@ -422,14 +462,8 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         for n, conn in proposed.items():
             if conn is not None and conn not in cfg.connectors:
                 reasons.append({"code": "connector_unregistered", "subject": n, "line": ""})
-        for line in body.policy_text.splitlines():
-            m = _DENY.fullmatch(line.strip())
-            if not m:
-                continue
-            hit = [n for n, conn in proposed.items() if (n if m[1] == "tool" else conn) == m[2]]
-            reasons += [{"code": f"denied_{m[1]}", "subject": n, "line": mask_display(line.strip())} for n in hit]
         ok = not reasons
-        audit(request.app.state.ctx, who.user.id, "tools.ground_check", f"{body.kind}:{body.name}", "success",
+        audit(request.app.state.ctx, who.user.staff_id, "tools.ground_check", f"{body.kind}:{body.name}", "success",
               "ground_pass" if ok else "ground_fail")
         return {"ok": ok, "reasons": reasons}
 

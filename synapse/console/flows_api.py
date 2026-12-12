@@ -4,7 +4,7 @@ Every state change writes its console audit rows (closed reason codes, `flow@ver
 and calls the store with actor `u<user id>` and channel `console`. The seams are injected:
 `publish_event(kind, payload)` for the live stream, `adopt(flow, version)` so a bind is never answered 200 unless
 call-state took it. The default `adopt` refuses (a bind is never 200 without call-state); `publish_event` defaults to doing nothing.
-A publish needs no push to call-state: it re-checks the flow set's stamp at each call start and adopts a change itself.
+A publish waits for call-state to adopt the set (a call start only compares stamps and adopts a change on a thread).
 """
 import json
 import logging
@@ -27,7 +27,7 @@ import anyio
 from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
 from synapse.flow import gate
-from synapse.flow.gate import GRAPH_ENGINE_OFF
+from synapse.flow.gate import graph_engine_off_text
 from synapse.flow.catalogue import Catalogue
 from synapse.flow.connectors import ConnectorExportError, exported, publish_catalogue
 from synapse.flow.graphview import from_graph_view, graph_view
@@ -374,24 +374,25 @@ def _connector_entries(cat: Catalogue) -> list[dict]:
 
 
 def _actor(who: Subject) -> str:
-    return f"u{who.user.id}"
+    return who.user.staff_id
 
 
-_CONSOLE_ACTOR = re.compile(r"u([0-9]{1,12})")
+_CONSOLE_ACTOR = re.compile(r"u([0-9]{1,12})")   # a trail row stored before the staff id: appended rows are never rewritten
+_STAFF_ACTOR = re.compile(r"[a-z]+-[0-9]{4,}")
 _ID_LIKE = re.compile(r"u?[0-9]+|[a-z]+-[0-9]+")
 
 
 def _namer(request: Request, who: Subject) -> Callable[[str | None, str | None], str | None]:
-    """Shows a console actor `u<id>` (channel console) as that staff user's name when the viewer may see that user
-    (users_api.sees), else the actor as stored."""
+    """Shows a console actor (channel console: a staff id, or `u<id>` on rows stored before that) as that staff user's name
+    when the viewer may see that user (users_api.sees), else the actor as stored."""
     ctx, seen = request.app.state.ctx, {}
 
     def name(actor: str | None, channel: str | None) -> str | None:
         m = _CONSOLE_ACTOR.fullmatch(actor or "") if channel == CHANNEL else None
-        if m is None:
+        if m is None and not (channel == CHANNEL and _STAFF_ACTOR.fullmatch(actor or "")):
             return actor
         if actor not in seen:
-            u = ctx.users.get_any(int(m[1]))
+            u = ctx.users.get_any(int(m[1])) if m else ctx.users.get_staff(actor)
             shown = u and sees(ctx, who.user, u)
             seen[actor] = (f"{mask_display(u.name)} ({actor})" if _ID_LIKE.fullmatch(u.name) else mask_display(u.name)) if shown else actor
         return seen[actor]
@@ -423,7 +424,7 @@ def _close_attempt(ctx, who: Subject, action: str, resource: str, own: tuple = (
         raise
     except Exception as e:
         busy = isinstance(e, ApiError) and e.code == "flows_busy"
-        audit(ctx, who.user.id, action, resource, "refused" if busy else "error", "flows_busy" if busy else "upstream_down")
+        audit(ctx, who.user.staff_id, action, resource, "refused" if busy else "error", "flows_busy" if busy else "upstream_down")
         if isinstance(e, OSError):
             log.error(json.dumps({"event": "flow_store_failed", "error_type": type(e).__name__}))
             raise ApiError(503, "dependency_down", "The flow store cannot be read right now.") from None
@@ -550,7 +551,7 @@ def _latest(entry: store.FlowEntry | None) -> str | None:
 
 def _refuse(ctx_who: Subject, request: Request, action: str, resource: str, reason: str, status: int, code: str,
             message: str, details: dict | None = None) -> ApiError:
-    audit(request.app.state.ctx, ctx_who.user.id, action, resource, "refused", reason)
+    audit(request.app.state.ctx, ctx_who.user.staff_id, action, resource, "refused", reason)
     return ApiError(status, code, message, details)
 
 
@@ -637,7 +638,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             if issues:
                 raise _refuse(who, request, action, f"{name}@new", "invalid_flow", 400, "invalid_flow",
                               "The flow is not valid.", {"issues": issues})
-            audit(ctx, who.user.id, action, f"{name}@new", "attempt", "ok")
+            audit(ctx, who.user.staff_id, action, f"{name}@new", "attempt", "ok")
             try:
                 with _close_attempt(ctx, who, action, f"{name}@new"), _store_errors():
                     text = json.dumps(doc.model_dump(mode="json"), indent=2)
@@ -655,7 +656,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     write_atomic(_layout_path(cfg, name, change.version), json.dumps(layout, sort_keys=True).encode())
                 except OSError as e:
                     log.error(json.dumps({"event": "layout_not_written", "error_type": type(e).__name__}))
-            audit(ctx, who.user.id, action, f"{name}@{change.version}", "success", "ok")
+            audit(ctx, who.user.staff_id, action, f"{name}@{change.version}", "success", "ok")
             return {"version": change.version, "state": "candidate", "sha256": digest, "picture": _picture(doc)}
 
     @r.post("/flows/{name}/versions/{version}/publish", response_model=PublishOut, response_model_exclude_none=True)
@@ -668,17 +669,17 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             if body.sha256 != v.sha256:
                 raise _refuse(who, request, action, res, "sha_mismatch", 409, "sha_mismatch",
                               "The version is not the one you reviewed.")
-            audit(ctx, who.user.id, action, res, "attempt", "ok")
+            audit(ctx, who.user.staff_id, action, res, "attempt", "ok")
             try:
                 with _close_attempt(ctx, who, action, res), _store_errors():
                     store.publish(name, version, actor=_actor(who), channel=CHANNEL, approval=None,
                                   reason="published from the console", cat=cat, root=cfg.root)
             except store.PublishRefused as e:
-                message = ("The gate refused this version: " + GRAPH_ENGINE_OFF + "."
+                message = ("The gate refused this version: " + graph_engine_off_text() + "."
                            if "graph_engine_off" in e.reasons else "The gate refused this version.")
                 raise _refuse(who, request, action, res, "publish_refused", 409, "publish_refused",
                               message, {"reasons": list(e.reasons)}) from None
-            audit(ctx, who.user.id, action, res, "success", "ok")
+            audit(ctx, who.user.staff_id, action, res, "success", "ok")
             try:
                 with _store_errors():
                     gate = _registry(cfg).flows[name].versions[version].gate or {}
@@ -690,6 +691,12 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 log.error(json.dumps({"event": "publish_gate_read_failed", "error_type": type(e).__name__}))
                 checks = []
             out = {"state": "active", "gate": {"ok": True, "checks": checks}}
+        try:  # a call only compares stamps and adopts on a thread, so the publisher waits until call-state holds the set
+            cfg.adopt(name, version)  # the publish is committed: an unadopted set is picked up by the next call's stamp check
+        except NotConfigured:
+            pass
+        except Exception as e:
+            log.warning(json.dumps({"event": "publish_adopt_failed", "error_type": type(e).__name__}))
         _emit(cfg, "flow.published", {"flow": name, "version": version, "sha256": v.sha256})
         return out
 
@@ -703,14 +710,14 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             raise ApiError(400, "invalid_reason", "A reason is one line of 1 to 200 characters.") from None
         with cfg.lock:
             _version_or_404(cfg, name, version)
-            audit(ctx, who.user.id, action, res, "attempt", "ok")
+            audit(ctx, who.user.staff_id, action, res, "attempt", "ok")
             try:
                 with _close_attempt(ctx, who, action, res), _store_errors():
                     store.reject(name, version, reason, actor=_actor(who), channel=CHANNEL, root=cfg.root)
             except store.PublishRefused as e:
                 raise _refuse(who, request, action, res, "publish_refused", 409, "publish_refused",
                               "Only a candidate can be rejected.", {"reasons": list(e.reasons)}) from None
-            audit(ctx, who.user.id, action, res, "success", "ok")
+            audit(ctx, who.user.staff_id, action, res, "success", "ok")
         return {"state": "rejected"}
 
 
@@ -753,7 +760,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             if reasons:
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
                               "That version cannot be bound.", {"reasons": reasons})
-            audit(ctx, who.user.id, action, res, "attempt", "ok")
+            audit(ctx, who.user.staff_id, action, res, "attempt", "ok")
 
             def bind_to(flow: str, version: str, number: str | None = current["number"]) -> None:
                 lines.bind(line_id, flow, version, number=number, label=current["label"],
@@ -764,7 +771,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     bind_to(current["flow"], current["version"])
                 except Exception as e:
                     log.error(json.dumps({"event": "bind_rollback_failed", "error_type": type(e).__name__}))
-                    audit(ctx, who.user.id, action, res, "error", "upstream_down")
+                    audit(ctx, who.user.staff_id, action, res, "error", "upstream_down")
                     raise ApiError(503, "dependency_down", "The binding could not be put back.") from None
 
             try:
@@ -778,7 +785,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             except Exception as e:
                 log.error(json.dumps({"event": "adopt_failed", "error_type": type(e).__name__}))
                 undo()
-                audit(ctx, who.user.id, action, res, "refused", "bind_refused")
+                audit(ctx, who.user.staff_id, action, res, "refused", "bind_refused")
                 if isinstance(e, NotConfigured):
                     raise ApiError(503, "not_configured", "Live call-state is not configured here, so the binding was put back.") from None
                 raise ApiError(503, "dependency_down", "Call-state could not take the binding, so it was put back.") from None
@@ -787,7 +794,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 reason = result.reason if _CODE.fullmatch(result.reason or "") else "adopt_refused"
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
                               "Call-state did not take the binding, so it was put back.", {"reasons": [reason]})
-            audit(ctx, who.user.id, action, res, "success", "ok")
+            audit(ctx, who.user.staff_id, action, res, "success", "ok")
             out = None
             try:
                 with _store_errors():

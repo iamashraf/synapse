@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from synapse.ids import HEX32 as _CALL_ID
-from synapse.callstate.actions import _utc_z
+from synapse.callstate.actions import utc_z
 
 REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock")
 GUARD_LOCK = ("guard_flag", "allowed", "guard lock engaged")  # the one row app.py's guard_flag writes when it locks a call: read as guard_lock
@@ -36,7 +36,7 @@ def read_call_refusals(path: Path, call_id: str, limit: int = 100) -> dict:
                 if len(items) == limit:
                     truncated = True
                     break
-                items.append({"at": _utc_z(row.get("ts")), "action": name, "outcome": "refused"})
+                items.append({"at": utc_z(row.get("ts")), "action": name, "outcome": "refused"})
     except FileNotFoundError:
         pass
     return {"items": items, "truncated": truncated}
@@ -64,7 +64,7 @@ def read_refusals(path: Path, limit: int) -> dict:
         cid = row.get("call_id") if isinstance(row, dict) else None
         if (name := _name(row)) is None or not isinstance(cid, str) or not _CALL_ID.fullmatch(cid):
             continue
-        items.append({"at": _utc_z(row.get("ts")), "call_ref": cid[-6:], "action": name, "outcome": "refused"})
+        items.append({"at": utc_z(row.get("ts")), "call_ref": cid[-6:], "action": name, "outcome": "refused"})
         if len(items) == limit:
             break
     return {"items": items}

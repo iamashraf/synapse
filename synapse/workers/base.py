@@ -37,7 +37,7 @@ from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, end as end_assistant, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, agent_line_before, audit_rows, guard_turn,
-                                    load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx)
+                                    keep_held_turn, load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff, turn_hook
 from synapse.workers.pinned import live_view
@@ -46,10 +46,8 @@ from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
 
 if TYPE_CHECKING:
-    from synapse.workers.knowledge import KnowledgeClient
-
-if TYPE_CHECKING:
     from synapse.voiceprint.embedder import Embedder
+    from synapse.workers.knowledge import KnowledgeClient
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT_HEAD = "No such agent"  # every refusal of a transfer target starts with this
@@ -63,7 +61,7 @@ def no_such_agent(targets) -> str:
 STEP_REFUSED = "That is not available at this step. Nothing was done. Do not tell the caller it was done."
 STEP_REFUSED_TOOL = "step_refused"
 WAY_OUT = ("request_human", "end_call")  # the tools a locked or capped call keeps: the way to a person and the way out
-# Seconds before the caller hears the fixed trouble line; under agent.LLM_CONN's 5 s attempt timeout.
+# Seconds before the caller hears the fixed trouble line; under agent.LLM_CONN's attempt timeout (agent.py refuses a start where it is not).
 FIRST_TOKEN_DEADLINE = env_setting("FIRST_TOKEN_DEADLINE", "4.5", float, 0.5, 60)  # raise with LLM_ATTEMPT_TIMEOUT for a slow local model
 # An agent's first model call has no cached prompt: it gets this longer deadline.
 HANDOFF_FIRST_TOKEN_DEADLINE = env_setting("HANDOFF_FIRST_TOKEN_DEADLINE", "6.0", float, 0.5, 60)
@@ -339,7 +337,7 @@ class SynapseAgent(Agent):
     slots: tuple = ()  # identifier classes this agent's tools declare under the pinned sensitivity policy (guard.slots)
     vocab = None  # that policy's word lists; None: the code default
     policy_version: str = ""
-    _pin = None  # the Pinned this agent was built from; its policy is re-read against call-state's live view each turn
+    pinned = None  # the Pinned this agent was built from; its policy is re-read against call-state's live view each turn
     _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
     GRANTED: ClassVar[tuple[str, ...]] = ()  # catalogue impl ids
@@ -380,7 +378,7 @@ class SynapseAgent(Agent):
         self._cold_prompt = True
         self._humans = humans
         self._resumed = resumed
-        self._claim: str | None = None  # "transfer" or "action": what this turn has started
+        self._claim: str | None = None  # "transfer", "action", "human" or "end": what this turn has started
         self._verify_told: set[str] = set()
         self._step, self._all_tools = step, list(self._tools)
         self._connectors, self._connector_tools = None, []
@@ -663,14 +661,14 @@ class SynapseAgent(Agent):
     async def _sync_policy(self) -> None:
         """Before each guard decision: the pinned caller-data policy, as call-state says it stands now. A disable or tightening
         applies to this call at once, a loosening to new calls only, an unreadable record passes nothing (pinned.live_view)."""
-        if self._pin is None or self._pin.policy is None:
+        if self.pinned is None or self.pinned.policy is None:
             return
         try:
             live = (await asyncio.wait_for(self.session.userdata.client.get_record(), RECORD_WAIT)).get("sensitivity_live", {})
         except Exception as e:
             log.warning("call %s: could not read the live policy: %s", getattr(self.session.userdata, "call_id", "?"), type(e).__name__)
             live = None
-        self.slots, self.vocab, self.policy_version = live_view(self._pin, live)
+        self.slots, self.vocab, self.policy_version = live_view(self.pinned, live)
 
     async def _screen_turn(self, turn_ctx, new_message) -> None:
         self._claim = None
@@ -741,8 +739,7 @@ class SynapseAgent(Agent):
             return
         new_message.content = [mask_display(new_message.text_content or "", deps.call_id, vocab=call_vocab(deps))]
         if deps.mode in ("waiting", "passive"):
-            self._chat_ctx.items.append(new_message)
-            self.session._conversation_item_added(new_message)
+            keep_held_turn(self, new_message)
         else:
             record_dropped(self.session, new_message)
 
@@ -821,11 +818,7 @@ class SynapseAgent(Agent):
             try:
                 if attempt:
                     # call.handoff is the previous agent's act (policy/agent_identity.py): claim it for this request, then restore
-                    deps.client.set_agent(self._previous[0] if self._previous else self.label)
-                    try:
-                        refused = (await deps.client.request_handoff(self.label)).get("refused")
-                    finally:
-                        deps.client.set_agent(self.label)
+                    refused = (await deps.client.request_handoff(self.label, as_agent=self._previous[0] if self._previous else self.label)).get("refused")
                     if refused == "already active":
                         return True
                     if refused:

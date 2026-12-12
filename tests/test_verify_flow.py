@@ -648,3 +648,57 @@ async def test_a_date_check_that_never_answers_fails_closed(tmp_path):
     r = await asyncio.wait_for(h.run(DateOfBirthTask(h.deps), dob_turns(DOB1)), 60)
     assert heard(r) == heard_of(lines.ASK_DOB, lines.SYSTEMS_DOWN) and h.result.status == "failed"
     assert h.record()["tier"] == "voice_verified"
+
+
+def test_the_ring_keeps_the_newest_audio_in_order_and_empties_on_snapshot():
+    c = VoiceCapture()
+    rate = 1000
+    for k in range(10):  # 10 s of a rising ramp, one second a frame: the oldest two seconds are overwritten
+        ramp = (np.arange(rate, dtype=np.int16) + k * rate).astype(np.int16)
+        c.feed(rtc.AudioFrame(data=ramp.tobytes(), sample_rate=rate, num_channels=1, samples_per_channel=rate))
+    assert c.buffered_seconds() == 8
+    c.snapshot()
+    pcm, _ = c.take()
+    assert list(pcm) == list(range(2000, 10000)) and c.buffered_seconds() == 0
+    c.snapshot()
+    assert c.take() is None
+
+
+def test_double_and_triple_repeat_the_next_digit_inside_a_run():
+    from synapse.workers.verify import parse_customer_id as p
+    assert p("it is double four one two") == "C4412"
+    assert p("one triple two") == "C1222"
+    assert p("one two double oh") == "C1200"
+    assert p("double four one") is None  # three digits
+    assert p("it is double check one two three four") == "C1234"  # "double" before a non-digit is only a word
+
+
+def test_an_unclear_enrolment_answer_is_not_recorded_as_a_no(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from synapse.workers import confirm, verify
+    sent = []
+
+    class Client:
+        async def get_record(self):
+            return {"tier": "strong_verified", "voice_enrolled": False}
+
+        async def voice_enrol(self, *a):
+            sent.append(a)
+
+    def outcome(decided):
+        class CA:
+            def __init__(self, *a, **k): ...
+
+            def __await__(self):
+                async def r():
+                    return confirm.ActionOutcome(False, None, decided)
+                return r().__await__()
+        monkeypatch.setattr(confirm, "ConfirmedAction", CA)
+        monkeypatch.setenv("SYNAPSE_VOICE_ENROL", "1")
+        deps = SimpleNamespace(embedder=object(), channel="voice", enrol_offered=False, client=Client())
+        asyncio.run(verify.offer_enrolment(deps, SimpleNamespace(say=lambda t: None), tier="strong_verified"))
+    outcome(False)
+    assert sent == []
+    outcome(True)
+    assert sent == [(False, [])]

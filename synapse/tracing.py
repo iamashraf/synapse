@@ -124,8 +124,35 @@ PLAIN_KEYS = frozenset({
     "synapse.outcome", "synapse.refusal_reason", "synapse.llm_fallback", "synapse.knowledge.gate_score",
     "synapse.knowledge.tag", "synapse.knowledge.passages", "synapse.knowledge.call_id", "synapse.knowledge.agent",
     "synapse.flow", "synapse.flow.step", "synapse.flow.event", "synapse.flow.via"})
-PLAIN_PREFIXES = ("synapse.turn.", "gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.job.", "lk.interruption.", "lk.rpc.",
+PLAIN_PREFIXES = ("gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.job.", "lk.interruption.", "lk.rpc.",
                   "lk.amd.", "lk.speech.")
+
+
+# The turn_metrics span (workers.common.log_turn_metrics): exact keys, each with the one shape its value may take. Anything
+# else under synapse.turn., or a value of the wrong shape, is withheld. "num": a number or a list of them.
+_CODE = re.compile(r"[A-Za-z0-9_]{1,40}")
+TURN_KEYS: dict[str, "re.Pattern[str] | str"] = {
+    **dict.fromkeys(("transcription_delay", "end_of_turn_delay", "on_user_turn_completed_delay", "llm_node_ttft", "tts_node_ttfb", "e2e_latency",
+                     "llm_retries", "llm_errors_more", "llm_deadline", "output_filtered", "stt_s", "llm_ttft_s", "tts_ttfb_s", "first_audio_s",
+                     "end_of_turn_s", "input_tokens", "cache_read_tokens", "cache_creation_tokens", "output_tokens", "cost_usd"), "num"),
+    "role": re.compile(r"user|assistant|system|developer"), "line": re.compile(r"[a-z][a-z0-9_]{0,39}"),
+    "model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}"), "llm_errors": "codes", "memory_reads": "counts"}
+
+
+def _turn_value_ok(key: str, v) -> bool:
+    shape = TURN_KEYS.get(key.removeprefix("synapse.turn."))
+    num = lambda x: isinstance(x, int | float) and not isinstance(x, bool) and math.isfinite(x) and x >= 0
+    if shape == "num":
+        return num(v) or isinstance(v, list | tuple) and all(map(num, v))
+    if shape == "codes":
+        return isinstance(v, list | tuple) and all(isinstance(x, str) and _CODE.fullmatch(x) for x in v)
+    if shape == "counts":   # a JSON object of memory kind to count, never an id
+        try:
+            d = json.loads(v) if isinstance(v, str) else None
+        except ValueError:
+            return False
+        return isinstance(d, dict) and all(isinstance(k, str) and _CODE.fullmatch(k) and isinstance(n, int) and not isinstance(n, bool) for k, n in d.items())
+    return isinstance(shape, re.Pattern) and isinstance(v, str) and bool(shape.fullmatch(v))
 
 
 # Demo-moment spans (escalation, handoff, filler): exact keys only. These namespaces are NOT covered by the "synapse." prefix
@@ -203,6 +230,7 @@ WITHHELD = "[content withheld]"
 TOOL_RESULT_KEYS = ("lk.pii.function_tool.output", "gen_ai.tool.call.result")
 _HISTORY_KEYS = ("gen_ai.input.messages", "lk.pii.chat_ctx")
 _RESULT_PARTS = {"tool_call_response": "response", "function_call_output": "output"}
+log = logging.getLogger(__name__)
 _public: frozenset[str] | None = None
 # the connector tools this process last offered whose owner-declared data_class is public (workers.connector_tools sets it
 # at each offer); a tool never offered here is unknown, so withheld
@@ -235,9 +263,9 @@ def _public_tools() -> frozenset[str]:
         try:
             from synapse.tools.spec import builtin_specs
             _public = frozenset(n for n, s in builtin_specs().items() if s.data_class == "public")
-        except Exception as e:  # the specs cannot be read: every result is withheld
+        except Exception as e:  # the specs cannot be read: every result is withheld, and the next call tries again
             log.error("tool specs unavailable for trace export: %s", type(e).__name__)
-            _public = frozenset()
+            return frozenset()
     return _public | _public_connectors | frozenset(n for n, s in _studio.items() if s.public)
 
 
@@ -414,14 +442,17 @@ def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
     for k, v in (attrs or {}).items():
         if k in SPAN_KEYS:
             out[k] = v if _span_value_ok(k, v) else WITHHELD
-        elif _is_content(k) or (k.startswith("synapse.") and isinstance(v, str) and _DIGITS.fullmatch(v)):
-            out[k] = _mask_value(v, call_id) if _is_content(k) else WITHHELD
+        elif k.startswith("synapse.turn."):
+            out[k] = v if _turn_value_ok(k, v) else WITHHELD
+        elif _is_content(k):
+            out[k] = _mask_value(v, call_id)
+        elif k.startswith("synapse.") and isinstance(v, str) and _DIGITS.fullmatch(v):
+            out[k] = WITHHELD
         else:
             out[k] = v
     return out
 
 
-log = logging.getLogger(__name__)
 # livekit opens three spans per model request; Langfuse prices any span with a model, so only `llm_request` keeps the
 # model and the usage (llm_node and the retry attempt are plain spans), or each request is counted twice. A model that
 # wraps another (the step guard, livekit's fallback adapter) opens its own span: it names itself with a name from here, so

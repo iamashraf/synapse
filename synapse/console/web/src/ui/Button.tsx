@@ -2,6 +2,7 @@ import { useId, type ComponentProps, type MouseEvent, type ReactNode } from 'rea
 import { cx } from './cx';
 import { Icon } from './Icon';
 import { Tooltip } from './Tooltip';
+import { messages } from './messages';
 import type { IconName } from './icons';
 import './Button.css';
 
@@ -62,7 +63,7 @@ export function Button(props: ButtonProps) {
     >
       {icon && <Icon name={icon} />}
       {children}
-      {variant === 'sensitive' && <span className="btn-audited">Audited</span>}
+      {variant === 'sensitive' && <span className="btn-audited">{messages.audited}</span>}
     </button>
   );
 

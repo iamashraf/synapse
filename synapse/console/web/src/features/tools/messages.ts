@@ -58,7 +58,6 @@ export const messages = {
   dialog: {
     title: (label: string, title: string) => `${label} ${title}?`,
     consequence: (title: string, from: string, to: string, effect: string) => `${title} will move from ${from} to ${to}. ${effect} This is recorded in the audit log.`,
-    cancel: 'Cancel',
     reference: 'Reference',
   },
   done: (title: string, to: string) => ({ title: `${title} is now ${to}.`, body: 'The change is recorded in the audit log.' }),

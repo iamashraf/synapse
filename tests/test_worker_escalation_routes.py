@@ -315,3 +315,12 @@ def test_the_long_call_hand_over_is_accepted(w, reason):
     """compaction.py: code hands a long call to a person with its own trigger and reason, never a model's words."""
     cid, h = call_of(w)
     assert esc(w, cid, h, trigger="context_limit", reason=reason).status_code == 200
+
+
+def test_the_spend_cap_hand_over_is_accepted_and_the_desk_says_why(w):
+    """compaction.py: a call past its spend budget goes to a person with reason cost_limit, not cannot_help."""
+    cid, h = call_of(w)
+    r = esc(w, cid, h, trigger="ai_flag", reason="cost_limit")
+    assert r.status_code == 200
+    from synapse.callstate.staff_escalation import person_note
+    assert "spend cap" in person_note({"record": w.app.state.calls[cid]["record"], "id": cid}, "cost_limit")["summary"]

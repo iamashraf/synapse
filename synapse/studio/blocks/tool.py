@@ -32,6 +32,7 @@ class Param(Strict):
     choices: list[Name] = Field(default=[], max_length=16)
     # a sensitivity-policy identifier class this param takes: the caller's value reaches the model for one turn after the agent asks for it
     sensitivity: Name | None = None
+    description: Text(120) = ""  # what the model is told about this value; empty is left out so an older body keeps its sha
 
 
 class ResultField(Strict):
@@ -224,6 +225,8 @@ def args_schema(spec: OpSpec) -> dict:
             props[p.name] = {"type": "string", "enum": list(p.choices)}
         else:
             props[p.name] = {"type": "string", "maxLength": p.max_length, **({"pattern": f"^(?:{p.pattern})$"} if p.pattern else {})}
+        if p.description:
+            props[p.name]["description"] = p.description
     return {"type": "object", "properties": props, "required": [p.name for p in spec.params], "additionalProperties": False}
 
 
@@ -261,6 +264,8 @@ class ToolDef(Strict):
                 for p in d[k]["params"]:  # likewise a param that declares no class
                     if p.get("sensitivity") is None:
                         p.pop("sensitivity", None)
+                    if not p.get("description"):
+                        p.pop("description", None)
         if self.backend == "builtin" and not set(KINDS) & set(d):
             del d["backend"]
         return d
@@ -309,8 +314,10 @@ def impl_of(td: ToolDef) -> catalogue.Impl | None:
     """The catalogue entry of a built-in tool, or the one an http tool stands in for: a lookup with no call-state action."""
     if td.backend == "builtin":
         return catalogue.get(td.impl)
-    return catalogue.Impl(td.name, "lookup", td.title, frozenset(), (), td.config.min_tier, td.config.max_calls, frozenset(),
-                          None, ("go_by_tool_result",), frozenset({"screen_tool_result", "policy_tier"}), "", frozenset(), None)
+    return catalogue.Impl(id=td.name, kind="lookup", title=td.title, call_actions=frozenset(), policy_rows=(),
+                          min_tier=td.config.min_tier, max_calls=td.config.max_calls, companions=frozenset(), confirm=None,
+                          frozen_blocks=("go_by_tool_result",), attack_tags=frozenset({"screen_tool_result", "policy_tier"}),
+                          factory="", params=frozenset(), entry_action=None)
 
 
 def _bad_param(p: Param) -> bool:
@@ -320,6 +327,8 @@ def _bad_param(p: Param) -> bool:
         return True
     if unsafe_pattern(p.pattern):
         return True
+    if (p.pattern and p.type != "string") or (p.type != "integer" and (p.minimum, p.maximum) != (None, None)):
+        return True  # a pattern is for strings, a range for integers
     return (p.type == "enum") != bool(p.choices) or None not in (p.minimum, p.maximum) and p.minimum > p.maximum
 
 

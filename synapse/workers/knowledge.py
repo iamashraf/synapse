@@ -15,6 +15,7 @@ import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime
+from typing import NamedTuple
 
 import httpx
 from livekit.agents import RunContext, StopResponse, function_tool, llm
@@ -43,6 +44,7 @@ from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, audit_row
 log = logging.getLogger(__name__)
 TIMEOUT = 2.5
 RETRY_AFTER = 0.2
+PREFETCH_BUDGET = 3.0  # the whole prefetch, follow-up search included: two 2.5 s searches must not stack
 MAX_PASSAGES = 3
 MAX_ANSWER_BYTES = 65536
 RECORD_TIMEOUT = 2.0
@@ -116,7 +118,7 @@ class KnowledgeClient:
             body["cache_key"] = cache_key
         for attempt in range(2):
             try:
-                r = await self._http.post("/search", json=body, headers={"X-Caller-Sid": sid} if (sid := self._sid()) else None)
+                r = await self._http.post("/search", json=body)  # the request hook adds X-Caller-Sid
                 break
             except httpx.TransportError as e:
                 if attempt or not isinstance(e, httpx.ConnectError):
@@ -226,6 +228,14 @@ def cacheable(ctx: llm.ChatContext, at: int, instructions: str, base: str, quest
     return True
 
 
+class _Offer(NamedTuple):
+    trigger: str
+    reason: str
+    attachment: dict
+    speech: object
+    answer_id: str
+
+
 class Grounding:
     """One agent's grounding state: the search tool, and the hooks that look up, check and record every reply."""
     # the host's, read through so a handoff or a new session is seen
@@ -261,7 +271,7 @@ class Grounding:
         self._deps: CallDeps | None = None  # the session is gone when the shutdown callback flushes
         self._gate: float | None = None
         self._low = False
-        self._pending: tuple[str, str, dict, object, str] | None = None  # (trigger, reason, attachment, speech, answer_id) of the offer, until the next turn
+        self._pending: _Offer | None = None  # the offer, until the next turn
         self._offer_ended = 0.0
         self._speech = None
         self._escalation_note: str | None = None
@@ -391,7 +401,7 @@ class Grounding:
             att = KnowledgeAttachment(**fields, passages=[AttachedPassage(**{k: p[k] for k in keys}, text=p["text"][:1200]) for p in list(shown)[:6]])
         except ValueError:
             att = KnowledgeAttachment(**fields, passages=[])
-        self._pending = (trigger, topic or trigger, att.model_dump(), speech, aid)
+        self._pending = _Offer(trigger, topic or trigger, att.model_dump(), speech, aid)
         speech.add_done_callback(self._offer_done)
         return "offered"
 
@@ -468,10 +478,11 @@ class Grounding:
             if deps.knowledge is None:
                 return UNAVAILABLE
             masked = mask_display(text)  # leaves the process: masked
-            body = await deps.knowledge.search(search_query(masked), tags=self.tags, cache_key=self._version_key())
-            if body["status"] == NOT_IN_CONTEXT and self._topic:  # a follow-up ("am I qualified for it") names no topic itself
-                self._observe(body)
-                body = await deps.knowledge.search(search_query(f"{masked} {self._topic}"), tags=self.tags)
+            async with asyncio.timeout(PREFETCH_BUDGET):
+                body = await deps.knowledge.search(search_query(masked), tags=self.tags, cache_key=self._version_key())
+                if body["status"] == NOT_IN_CONTEXT and self._topic:  # a follow-up ("am I qualified for it") names no topic itself
+                    self._observe(body)
+                    body = await deps.knowledge.search(search_query(f"{masked} {self._topic}"), tags=self.tags)
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from synapse.callstate.app import create_app
 from synapse.callstate.store import Store
+from synapse.sim.seed import FIXTURE
 from synapse.studio.load_agent import seed_snapshot
 
 ORIGIN = "http://127.0.0.1:8800"
@@ -27,7 +28,7 @@ def die():
     os._exit(9)
 
 
-app = create_app(dispatcher=Dispatcher(), audit_path=db + ".audit", state_db=db, studio_snapshot=seed_snapshot())
+app = create_app(dispatcher=Dispatcher(), audit_path=db + ".audit", state_db=db, studio_snapshot=seed_snapshot(), seed_creds=FIXTURE)
 c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
 call = c.post("/calls").json()
 cid = call["call_id"]

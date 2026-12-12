@@ -71,7 +71,8 @@ class Env:
         assert c.post("/api/login", json={"username": name, "password": PW}).status_code == 204
         c.csrf = c.get("/api/me").json()["csrf"]
         c.h = {"X-CSRF-Token": c.csrf}
-        c.id = int(c.get("/api/me").json()["user"]["id"])
+        me = c.get("/api/me").json()["user"]
+        c.id, c.staff_id = int(me["id"]), me["staff_id"]
         return c
 
     def tree(self):

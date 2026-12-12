@@ -367,6 +367,7 @@ def test_rotate_ca_tells_the_user_to_recreate_the_agent_right_after_the_switch(t
     out = ctx.out.getvalue()
     assert "scripts/stack.sh recreate agent\n" in out and "customer needs a recreate only under" in out
     assert "right now" in out and "before the old CA retires" not in out
+    assert "keep accepting client certificates from the old CA until they restart" in out
     monkeypatch.setenv("STACK_DEMO", "1")
     monkeypatch.setenv("STACK_MTLS", "1")
     ctx, paths, _, _ = world(tmp_path / "b")

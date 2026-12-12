@@ -26,7 +26,7 @@ def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exi
         (root / "models" / "bge-small-en-v1.5").mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     if ignore:
-        (root / ".gitignore").write_text("secrets/\n")
+        (root / ".gitignore").write_text(".secrets/\n")
     b = tmp_path / "bin"
     b.mkdir()
     stub(b, "curl", f"echo \"$*\" >> \"{tmp_path}/curl.log\"; cat > \"{tmp_path}/curl_stdin\"; " + f"case \"$*\" in *bank/counts*) " + ("exit 7; " if no_response else "") + f"echo '{counts}';; esac; case \"$*\" in *http_code*) printf '\\n{bank_code}\\n';; esac; " + ("exit 0" if ready else "exit 22"))
@@ -60,7 +60,7 @@ def run(root, path, wait="2", flags="", stack_demo="1", args="", mtls=None):
     env.pop("STACK_MTLS", None)
     if mtls is not None:
         env["STACK_MTLS"] = mtls
-    return subprocess.run(["sh", *([flags] if flags else []), "-c", f'ROOT="{root}"\nOUT="{root}/results/stack"\nlive_pki="{root}/pki"\n{fns}\nseed {args}\n'], capture_output=True, text=True, timeout=30, env=env)
+    return subprocess.run(["sh", *([flags] if flags else []), "-c", f'ROOT="{root}"\nP=synapse\nOUT="{root}/results/stack"\nlive_pki="{root}/pki"\n{fns}\nseed {args}\n'], capture_output=True, text=True, timeout=30, env=env)
 
 
 def test_happy_path_lines_and_second_run_identical(tmp_path):
@@ -94,11 +94,11 @@ def test_missing_model_exits_1(tmp_path):
 def test_unignored_secrets_exits_1(tmp_path):
     root, path = setup(tmp_path, ignore=False)
     r = run(root, path)
-    assert r.returncode == 1 and "seed FAILED: secrets/ not gitignored" in r.stdout
+    assert r.returncode == 1 and "seed FAILED: .secrets/ not gitignored" in r.stdout
 
 
 def test_repo_ignores_secrets():
-    assert subprocess.run(["git", "-C", str(REPO), "check-ignore", "-q", "secrets/demo-roster.md"]).returncode == 0
+    assert subprocess.run(["git", "-C", str(REPO), "check-ignore", "-q", ".secrets/demo/demo-roster.md"]).returncode == 0
 
 
 def test_token_never_appears_under_sh_x(tmp_path):
@@ -140,8 +140,8 @@ def test_roster_is_copied_to_a_0600_file_in_a_0700_dir_and_the_container_copy_re
         r = run(root, path)
     finally:
         os.umask(old)
-    assert r.returncode == 0 and (root / "secrets" / "demo-roster.md").stat().st_mode & 0o777 == 0o600
-    assert (root / "secrets").stat().st_mode & 0o777 == 0o700
+    assert r.returncode == 0 and (root / ".secrets" / "demo" / "demo-roster.md").stat().st_mode & 0o777 == 0o600
+    assert (root / ".secrets" / "demo").stat().st_mode & 0o777 == 0o700
     log = podman_log(tmp_path)
     assert "exec synapse-console-1 sh -c umask 077; exec python -m synapse.console seed --out \"$0\" /tmp/demo-roster.md" in log
     assert log[-1] == CLEANUP and not (tmp_path / "container_roster").exists()
@@ -152,16 +152,16 @@ def test_failed_exec_exits_1_and_still_removes_the_container_copy(tmp_path):
     root, path = setup(tmp_path, exec_exit=2)
     r = run(root, path)
     assert r.returncode == 1 and "roster seed exited 2" in r.stdout and PASSWORD not in r.stdout + r.stderr
-    assert podman_log(tmp_path)[-1] == CLEANUP and not (root / "secrets" / "demo-roster.md").exists()
+    assert podman_log(tmp_path)[-1] == CLEANUP and not (root / ".secrets" / "demo" / "demo-roster.md").exists()
 
 
 def test_failed_cp_exits_1_removes_the_host_file_and_the_container_copy(tmp_path):
     root, path = setup(tmp_path, cp_fail=True)
-    (root / "secrets").mkdir()
-    (root / "secrets" / "demo-roster.md").write_text("half")
+    (root / ".secrets" / "demo").mkdir(parents=True)
+    (root / ".secrets" / "demo" / "demo-roster.md").write_text("half")
     r = run(root, path)
     assert r.returncode == 1 and "seed FAILED: roster copy failed" in r.stdout
-    assert podman_log(tmp_path)[-1] == CLEANUP and not (root / "secrets" / "demo-roster.md").exists()
+    assert podman_log(tmp_path)[-1] == CLEANUP and not (root / ".secrets" / "demo" / "demo-roster.md").exists()
 
 
 def test_cp_that_leaves_no_file_says_so_and_cleans_up(tmp_path):
@@ -179,14 +179,14 @@ def test_sh_x_shows_no_secret(tmp_path):
 def test_chmod_failure_removes_the_host_file_and_exits_1(tmp_path):
     root, path = setup(tmp_path, chmod_fail=True)
     r = run(root, path)
-    assert r.returncode == 1 and "roster file chmod failed" in r.stdout and not (root / "secrets" / "demo-roster.md").exists()
+    assert r.returncode == 1 and "roster file chmod failed" in r.stdout and not (root / ".secrets" / "demo" / "demo-roster.md").exists()
 
 
 def test_existing_secrets_dir_is_made_0700(tmp_path):
     root, path = setup(tmp_path)
-    (root / "secrets").mkdir(mode=0o755)
-    (root / "secrets").chmod(0o755)
-    assert run(root, path).returncode == 0 and (root / "secrets").stat().st_mode & 0o777 == 0o700
+    (root / ".secrets" / "demo").mkdir(parents=True, mode=0o755)
+    (root / ".secrets" / "demo").chmod(0o755)
+    assert run(root, path).returncode == 0 and (root / ".secrets" / "demo").stat().st_mode & 0o777 == 0o700
 
 
 def test_roster_command_runs_under_umask_077(tmp_path):
@@ -269,15 +269,15 @@ def test_stack_demo_banner_only_when_exactly_1(tmp_path):
 def test_second_run_where_seed_writes_no_roster_keeps_the_host_roster_untouched(tmp_path):
     root, path = setup(tmp_path)
     assert run(root, path).returncode == 0
-    host = root / "secrets" / "demo-roster.md"
+    host = root / ".secrets" / "demo" / "demo-roster.md"
     first = host.read_text()
     root2, path2 = setup(tmp_path / "again", no_roster=True)
-    (root2 / "secrets").mkdir(mode=0o700)
-    (root2 / "secrets" / "demo-roster.md").write_text(first)
-    (root2 / "secrets" / "demo-roster.md").chmod(0o600)
+    (root2 / ".secrets" / "demo").mkdir(parents=True, mode=0o700)
+    (root2 / ".secrets" / "demo" / "demo-roster.md").write_text(first)
+    (root2 / ".secrets" / "demo" / "demo-roster.md").chmod(0o600)
     r = run(root2, path2)
     assert r.returncode == 0 and r.stdout.splitlines()[-1] == "seed ok" and "roster: unchanged" in r.stdout
-    assert (root2 / "secrets" / "demo-roster.md").read_text() == first and (root2 / "secrets" / "demo-roster.md").stat().st_mode & 0o777 == 0o600
+    assert (root2 / ".secrets" / "demo" / "demo-roster.md").read_text() == first and (root2 / ".secrets" / "demo" / "demo-roster.md").stat().st_mode & 0o777 == 0o600
     assert PASSWORD not in r.stdout + r.stderr
 
 
@@ -289,8 +289,8 @@ def test_no_container_roster_and_no_host_roster_fails_naming_rotate(tmp_path):
 
 def test_flag_unset_refuses_even_when_users_exist_and_a_roster_is_on_disk(tmp_path):
     root, path = setup(tmp_path, demo_seed=None, no_roster=True)
-    (root / "secrets").mkdir(mode=0o700)
-    (root / "secrets" / "demo-roster.md").write_text("old")
+    (root / ".secrets" / "demo").mkdir(parents=True, mode=0o700)
+    (root / ".secrets" / "demo" / "demo-roster.md").write_text("old")
     r = run(root, path)
     assert r.returncode == 1 and "console lacks SYNAPSE_DEMO_SEED=1" in r.stdout and "roster: unchanged" not in r.stdout and "seed ok" not in r.stdout
     assert not any("synapse.console seed" in x for x in podman_log(tmp_path))
@@ -298,8 +298,8 @@ def test_flag_unset_refuses_even_when_users_exist_and_a_roster_is_on_disk(tmp_pa
 
 def test_flag_set_rerun_with_users_enabled_is_unchanged_rc0_and_forgotten_users_rc3(tmp_path):
     root, path = setup(tmp_path / "a", demo_seed="1", no_roster=True)
-    (root / "secrets").mkdir(mode=0o700)
-    (root / "secrets" / "demo-roster.md").write_text("old")
+    (root / ".secrets" / "demo").mkdir(parents=True, mode=0o700)
+    (root / ".secrets" / "demo" / "demo-roster.md").write_text("old")
     r = run(root, path)
     assert r.returncode == 0 and "roster: unchanged" in r.stdout and r.stdout.splitlines()[-1] == "seed ok"
     root, path = setup(tmp_path / "b", demo_seed="1", exec_exit=3)
@@ -328,7 +328,7 @@ def test_rotate_passes_through_and_the_roster_is_copied(tmp_path):
     root, path = setup(tmp_path)
     r = run(root, path, args="--rotate")
     assert r.returncode == 0 and r.stdout.splitlines()[-1] == "seed ok" and "roster: ok" in r.stdout
-    assert (root / "secrets" / "demo-roster.md").read_text().strip() == PASSWORD
+    assert (root / ".secrets" / "demo" / "demo-roster.md").read_text().strip() == PASSWORD
     assert "exec synapse-console-1 sh -c umask 077; exec python -m synapse.console seed --rotate --out \"$0\" /tmp/demo-roster.md" in podman_log(tmp_path)
 
 

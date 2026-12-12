@@ -55,7 +55,7 @@ provider = "ollama-local"
 3. Run the stack with `deploy/compose.local-models.yaml`. Its `model-relay` service is the only route to Ollama, and it forwards chat and model-list calls only. See [local-models.md](local-models.md).
 4. Probe the server: `python -m synapse.providers probe ollama-local`. It tests each declared capability and the real context size.
 5. Gate the prompt: `python -m synapse.evals.regate quality --provider ollama-local --held-out pass --red-team pass`.
-6. Check the result: `python -m synapse.providers status` and `python -m synapse.providers check --stack`.
+6. Check the result: `python -m synapse.providers status` and `python -m synapse.providers check --stack`. The stack check reads `deploy/compose.yaml` only: it does not see the overlays `stack.sh` adds or `providers.local.toml`.
 
 ## Example: the OpenAI API
 
@@ -89,6 +89,10 @@ To try a model first, set `SYNAPSE_UNGATED_AGENTS=quality` in the shell that sta
 ## Switch a role back
 
 Delete its `[roles."<role>"]` block. It returns to the default entry. Restart the worker.
+
+## Speech voices
+
+`[speech]` sets the text-to-speech model name and the voices calls are spoken in. A call takes one voice by its id. The defaults are `model = "kokoro"` and `voices = ["af_heart", "am_liam"]`. `TTS_MODEL` still overrides the model, and `SPEECH_VOICE` still forces one of the listed voices. A new voice also needs a recorded `workers/audio/tts_down_<voice>.wav`, or the worker refuses to start. Restart the worker after a change.
 
 ## Data leaving the machine
 

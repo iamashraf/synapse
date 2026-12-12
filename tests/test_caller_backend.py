@@ -237,6 +237,21 @@ def test_ended_calls_keypad_token_works_within_the_bound_and_not_after(env, monk
     assert direct(env, "GET", path, tok).status_code == 200
 
 
+@pytest.mark.parametrize("raw,ok_after_5s", [("0", False), (None, True), ("junk", True), ("-1", True)])
+def test_ended_token_seconds_zero_closes_at_the_end_and_a_bad_value_is_the_default(env, monkeypatch, raw, ok_after_5s):
+    import time
+    if raw is None:
+        monkeypatch.delenv("CALLER_ENDED_TOKEN_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("CALLER_ENDED_TOKEN_SECONDS", raw)
+    cid = env.start("chat")
+    tok = env.call(cid)["keypad_token"]
+    assert env.c.post("/customer/end", json={}, headers=H).status_code == 200
+    env.call(cid)["ended_at"] = time.time() - 5
+    status = direct(env, "GET", f"/calls/{cid}/transcript/export", tok).status_code
+    assert (status == 200) is ok_after_5s
+
+
 def test_feedback_after_memory_eviction_is_a_404_not_a_500(env):
     """H4: feedback for an ended call that left memory (restart) reaches mutate() and raises a KeyError."""
     cid = env.start("chat")

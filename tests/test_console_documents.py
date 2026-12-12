@@ -151,6 +151,20 @@ def test_upload_forwards_and_audits_hash_not_text(env, up):
     assert rs[1]["resource"] == "document:wire-fees:" + "b" * 16 and "Wire fees" not in json.dumps(rs) and BODY["content_b64"] not in json.dumps(rs)
 
 
+def test_upload_whose_success_row_fails_removes_the_draft(env, up, monkeypatch):
+    from synapse.console import documents_api
+    real = documents_api.audit_off
+
+    async def audit_off(ctx, user, action, res, outcome, *a):
+        if outcome == "success":
+            raise OSError("disk full")
+        await real(ctx, user, action, res, outcome, *a)
+
+    monkeypatch.setattr(documents_api, "audit_off", audit_off)
+    assert post(env.admin).status_code == 500
+    assert [(r.method, r.url.path) for r in up.seen] == [("POST", "/documents"), ("DELETE", "/documents/wire-fees")]
+
+
 @pytest.mark.parametrize("bad", [{**BODY, "filename": n} for n in ("../x.md", "a/b.md", "Wire.md", "x.exe", "x\x00.md", "a" * 70 + ".md", "x.md ")]
                          + [{**BODY, "audience": "all"}, {**BODY, "extra": 1}, {**BODY, "content_b64": ""}, {"filename": "a.md"}])
 def test_upload_validation_is_422_before_upstream(env, up, bad):
@@ -197,7 +211,7 @@ def test_approve_sends_the_session_user_as_approver_and_audits(env, up):
     r = post(env.admin, "/api/documents/wire-fees/approve", APPROVE)
     assert r.status_code == 200 and r.json()["status"] == "approved"
     sent = json.loads(up.seen[-1].content)
-    assert sent == {"approved_by": "alice"}
+    assert sent == {"approved_by": env.admin.staff_id}
     assert [(x["action"], x["outcome"]) for x in rows(env)] == [("document.approve", "attempt"), ("document.approve", "success")]
     assert rows(env)[-1]["reason"] == "approved"
 
@@ -308,7 +322,7 @@ def test_withdraw_audit_rows(env, wup, caplog):
     caplog.set_level("DEBUG")
     r = post(env.admin, WD, APPROVE)
     assert r.status_code == 200 and r.json() == WITHDRAWN
-    assert wup.seen[-1].url.path == "/documents/wire-fees/withdraw" and json.loads(wup.seen[-1].content) == {"withdrawn_by": "alice"}
+    assert wup.seen[-1].url.path == "/documents/wire-fees/withdraw" and json.loads(wup.seen[-1].content) == {"withdrawn_by": env.admin.staff_id}
     rs = rows(env)
     assert [(x["action"], x["outcome"], x["reason"]) for x in rs] == [("document.withdraw", "attempt", "ok"), ("document.withdraw", "success", "withdrawn")]
     assert rs[0]["resource"] == "document:wire-fees" and rs[1]["resource"] == "document:wire-fees:" + "a" * 16

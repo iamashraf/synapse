@@ -23,7 +23,7 @@ def test_paths_ignore_the_cwd(monkeypatch, tmp_path):
     assert p.watcher_pidfile == p.out_dir / "pki-watch.pid"
     q = Paths.from_env({"SYNAPSE_ROOT": str(tmp_path), "SYNAPSE_PKI_DIR": str(tmp_path / "k")})
     assert q.root == tmp_path and q.pki_dir == tmp_path / "k"
-    assert q.roster == tmp_path / "secrets/demo-roster.md"
+    assert q.roster == tmp_path / ".secrets/demo/demo-roster.md"
 
 
 def test_registry_names_are_unique_and_data_tied_rows_carry_a_refusal():

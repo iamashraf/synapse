@@ -168,6 +168,16 @@ def test_valid_switch_sets_voice_lines_and_chat_plus_voice_never_downgrades():
     assert d.channel == "chat+voice" and len(calls) == 2
 
 
+def test_the_switch_drops_the_written_chat_note_from_the_agent_prompt():
+    from types import SimpleNamespace
+
+    from synapse.workers import lines
+    fn, s, d, _ = _deps("chat")
+    s.current_agent = SimpleNamespace(_base_instructions="You are an agent.\n\n" + lines.CHAT.PROMPT_NOTE)
+    fn(s, d, '{"channel":"chat+voice"}')
+    assert s.current_agent._base_instructions == "You are an agent."
+
+
 def test_voice_call_ignores_the_switch():
     fn, s, d, calls = _deps("voice")
     fn(s, d, '{"channel":"chat+voice"}')
@@ -500,9 +510,15 @@ def test_reader_waits_for_its_own_item_not_any_caller_item(monkeypatch):
             emit(llm.ChatMessage(role="assistant", content=["REPLY"]))
 
     src = SimpleNamespace(typed_ids=set(), acks=[])
-    r = ChatReader(src, Sess(), lambda w, t: True, item_wait=0.05)
+
+    async def ack_chat(eid):
+        src.acks.append(eid)
+    src.ack_chat = ack_chat
+    posted = []
+    r = ChatReader(src, Sess(), lambda w, t: posted.append((w, t)) or True, item_wait=0.05)
     asyncio.run(r.handle({"id": 1, "text": "TYPED"}))
-    assert r.cursor == 0 and src.acks == []
+    assert ("agent", lines.CHAT.RESEND) in posted  # only the dropped path says it: taking the SPOKEN item as its own would not
+    assert r.cursor == 1 and src.acks == [1]  # workers-1:L3: the turn was not recorded, so it is dropped after one try, not held
 
 
 def test_chat_call_reports_a_voice_leg_caller_already_in_the_room_with_no_join_event(monkeypatch):

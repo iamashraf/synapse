@@ -53,8 +53,11 @@ export type WaitingCaller = QueueOverview['waiting'][number];
 export type QueueAgent = QueueOverview['agents'][number];
 export type AbandonedCall = NonNullable<QueueOverview['abandoned']>[number];
 
-export const queueOverviewEndpoint: Endpoint<'/api/queue/overview', never, QueueOverview> = {
-  key: 'queueOverview',
+/** Every read of the queue overview shares this key; a write that changes the queue invalidates it. */
+export const queueOverviewKey = ['queueOverview'] as const;
+
+const queueOverviewEndpoint: Endpoint<'/api/queue/overview', never, QueueOverview> = {
+  key: queueOverviewKey[0],
   method: 'GET',
   path: '/api/queue/overview',
   parse: parseQueueOverview,
@@ -76,7 +79,7 @@ if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await i
 
 export function useQueueOverview() {
   return useQuery({
-    queryKey: ['queueOverview'],
+    queryKey: queueOverviewKey,
     queryFn: ({ signal }) =>
       request(queueOverviewEndpoint, { signal }),
     refetchInterval: POLL_MS,

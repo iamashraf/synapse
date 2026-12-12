@@ -116,7 +116,7 @@ def test_non_waiting_enter_event_picks_the_edge():
 
 def test_compile_is_pure_of_caller_text():
     on = {"ok": "bye"}
-    router = route("front", on)
+    router = route(on)
     assert list(inspect.signature(router).parameters) == ["state"]
     from synapse.workers.flow_graph import FlowState
     assert set(FlowState.__annotations__) == {"step", "event", "seq"}

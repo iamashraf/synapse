@@ -256,8 +256,7 @@ def _apply(host: Host, part: dict, move, event: str, now: float, wall: float, au
         if fresh:  # the start step: already the position, entered by this move
             fresh, led = False, r.delta.get("event")
             continue
-        pos = machine.Position(r.step, now, now + getattr(doc.steps[r.step], "timeout_s", machine.NO_DEADLINE_S), 0,
-                               before.transitions + 1, False)
+        pos = machine.Position(r.step, now, machine.deadline(doc.steps[r.step], now), 0, before.transitions + 1, False)
         flowstate._record(part, pos, led, before.step, before.transitions, wall)
         audit("enter", r.step)
         before, led = pos, r.delta.get("event")
@@ -289,8 +288,7 @@ def _hop(host: Host, part: dict, step, values: dict, now: float, wall: float, au
     part.pop("resume", None)  # an escalation's saved position belonged to the flow that handed off
     initial = initial_state(target) | {channel(k): values[channel(k)] for k in step.carry} | {"seq": values["seq"]}
     seq = values["seq"]  # the hop is a transition: the fence's count goes on, never back
-    pos = machine.Position(target.start, now, now + getattr(target.steps[target.start], "timeout_s", machine.NO_DEADLINE_S),
-                           0, seq, False)
+    pos = machine.Position(target.start, now, machine.deadline(target.steps[target.start], now), 0, seq, False)
     flowstate._record(part, pos, HANDOFF, hop["step"], seq - 1, wall)
     audit("enter", target.start)
     _row(host, part, "__init__", initial, step=target.start, by={"kind": "call-state"}, reducers=_reducers(target))
@@ -350,7 +348,8 @@ def delete_threads(conn, call_id: str) -> None:
     if "checkpoints" not in pgconn.tables(conn):
         return
     for table in TABLES:
-        conn.execute(f"DELETE FROM {table} WHERE thread_id = ? OR thread_id LIKE ?", (call_id, call_id + "/%"))
+        # substr, not LIKE: an id with % or _ in it must not match another call's threads
+        conn.execute(f"DELETE FROM {table} WHERE thread_id = ? OR substr(thread_id, 1, ?) = ?", (call_id, len(call_id) + 1, call_id + "/"))
 
 
 _SHOWN = ("thread", "flow", "version", "node", "step", "event", "status", "started", "duration_ms", "agent", "tool", "cost", "by",
@@ -362,15 +361,21 @@ def _flow_key(k: str) -> bool:
 
 
 def timeline(conn, call_id: str, limit: int = 1000) -> list[dict]:
-    """The call's call.delta rows in order, each with the state after it: the fold starts from each thread's __init__ row
+    return timeline_cut(conn, call_id, limit)[0]
+
+
+def timeline_cut(conn, call_id: str, limit: int = 1000) -> tuple[list[dict], bool]:
+    """The newest `limit` rows as `timeline` shows them, and whether older rows were left out. The call's call.delta rows in order, each with the state after it: the fold starts from each thread's __init__ row
     and re-applies the document's reducers (a delta holds a node's write before its reducer: `add` an increment, `latch`
     the bool written). A __resync__ row overwrites. A thread whose first rows the event cap trimmed is shown `partial`, with
     no state. Only flow keys are shown (step, event, seq and author keys): any other
     key is hidden, as is anything that is not an id, a bool or a number."""
     import json
     from synapse.workers.flow_graph import capped_add
-    rows = conn.execute("SELECT at, data FROM call_events WHERE call_id = ? AND kind = 'call.delta' ORDER BY seq LIMIT ?",
-                        (call_id, limit)).fetchall()
+    rows = conn.execute("SELECT at, data FROM call_events WHERE call_id = ? AND kind = 'call.delta' ORDER BY seq DESC LIMIT ?",
+                        (call_id, limit + 1)).fetchall()
+    cut = len(rows) > limit  # a thread whose first rows fall off is shown `partial`, as when the event cap trims it
+    rows = rows[:limit][::-1]
     out, values, reducers, whole = [], {}, {}, {}
     for at, data in rows:
         d = json.loads(data) if isinstance(data, str) else data
@@ -391,4 +396,4 @@ def timeline(conn, call_id: str, limit: int = 1000) -> list[dict]:
                 r = reducers.get(th, {}).get(k)
                 v[k] = capped_add(v.get(k) or 0, x) if r == "add" else (bool(v.get(k)) or bool(x)) if r == "latch" else x
         out.append({"at": at, **{k: d[k] for k in _SHOWN if d.get(k) is not None}, "delta": delta, "state": dict(v)})
-    return out
+    return out, cut

@@ -12,7 +12,7 @@ from synapse.studio.assistant.__main__ import PROMPT_VERSION, _prompt
 
 DIR = PROMPTS_ROOT / "studio_assistant"
 RAW = (DIR / PROMPT_VERSION).read_text()
-WIRE = {tools.wire_name(n) for n in tools.OFFERED}
+WIRE = {tools.wire_name(n) for n in tools.TOOL_NAMES}
 
 
 def test_prompt_file_parses_and_frozen_sections_are_present():

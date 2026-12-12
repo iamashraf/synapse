@@ -3,9 +3,10 @@
 synapse/console/web/node_modules
 synapse/console/web/dist
 synapse/console/web/dist-customer
-!deploy
+!deploy/requirements.lock
+!deploy/requirements-langgraph.lock
+!deploy/providers.toml
 !prompts
 !seed
 !redteam
-!scripts/verify_manifest.py
 **/__pycache__

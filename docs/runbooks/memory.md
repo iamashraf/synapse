@@ -10,7 +10,8 @@ The memory service keeps episodes and facts about verified customers. This page 
 | `mem0/history.db` | Mem0's history; emptied after every write |
 | `mem0/qdrant/collection/facts/storage.sqlite` | Fact text and vectors |
 | `mem0/config.json` | Mem0's own install id; no customer data |
-| `audit.jsonl` | Actions and counts; fact rows carry call and fact ids, never text or customer ids |
+| `audit/` | The signed audit chain (key folder `.secrets/audit/memory`): erasure, fact and retention rows with call ids, customer ids and counts, never text. Verify with `scripts/audit_verify.py` |
+| `audit.jsonl` | Rows from before the chain, and any row the typed chain cannot hold. Read-only history; backup restore still reads it |
 
 Back up and restore `memory.db` and `mem0/` together. A restore of one without the other is repaired at the next start: points no map row names are deleted, map rows whose point is gone are dropped, one `memory.orphan` audit row.
 
@@ -18,7 +19,7 @@ Back up and restore `memory.db` and `mem0/` together. A restore of one without t
 
 The sweep runs at start and every 24 hours. It deletes facts 90 days past their last write. Separately, each customer holds at most 50 facts: a new fact over the cap evicts the weakest tier first, then the oldest within that tier. Claim and recall stop serving a fact the moment it expires, so the sweep only removes the bytes.
 
-- Check it ran: `grep memory.retention results/stack/memory/audit.jsonl | tail -1` shows `{"action": "memory.retention", "count": N}`. No row means nothing expired that day.
+- Check it ran: `grep memory.retention results/stack/memory/audit/audit-*.jsonl | tail -1` shows a row with `"action":"memory.retention"` and `"count":N`. No row means nothing expired that day.
 - `memory vacuum not done (SQLITE_FULL)` in the log: the facts are deleted and their pages zeroed, but VACUUM could not finish. Free disk (and `/tmp`, a tmpfs in the container), then restart `memory`: the startup sweep retries at the next expiry. To force it now: stop `memory`, `sqlite3 <file> VACUUM` on both Mem0 files above, start it.
 - Fact count: `GET /healthz` answers `{"status": "ok", "facts": N}`. Alert over 15,000: Qdrant local holds every point in memory and warns over 20,000.
 

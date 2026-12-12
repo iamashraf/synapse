@@ -31,7 +31,7 @@ export function FlowReadOnly(props: FlowReadOnlyProps) {
 
 /** Loads one flow version and shows the loading, forbidden and error states; `children` gets the data. */
 export function VersionData({ flow, version, gone, children }: { readonly flow: string; readonly version: string; readonly gone?: ReactNode; readonly children: (data: FlowVersion) => ReactNode }) {
-  const query = useQuery(apiQuery(endpoints.flowVersion, { params: { name: flow, version } }));
+  const query = useQuery({ ...apiQuery(endpoints.flowVersion, { params: { name: flow, version } }), staleTime: Infinity });
   return <Shown query={query} gone={gone}>{children}</Shown>;
 }
 

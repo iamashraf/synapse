@@ -56,8 +56,8 @@ def test_too_long():
     assert "too_long" in codes("a" * 11, max_len=10)
 
 
-def test_unknown_tool_name_refused_but_granted_one_allowed():
-    c.register_tool_names({"request_freeze", "list_cards"})
+def test_unknown_tool_name_refused_but_granted_one_allowed(monkeypatch):
+    monkeypatch.setattr(c, "_TOOL_NAMES", frozenset({"request_freeze", "list_cards"}))
     assert "unknown_tool_name" in codes("then call list_cards now")
     assert "unknown_tool_name" not in codes("then call list_cards now", allowed_tools=frozenset({"list_cards"}))
     assert "unknown_tool_name" not in codes("a plain_phrase here")
@@ -118,3 +118,11 @@ def test_tier_order():
     assert c.tier_at_least("strong_verified", "voice_verified")
     assert c.tier_at_least("voice_verified", "voice_verified")
     assert not c.tier_at_least("unverified", "voice_verified")
+
+
+def test_tool_names_screened_without_importing_the_catalogue_first():
+    import subprocess, sys
+    code = ("from synapse.studio.blocks.common import check_text;"
+            "print([i.code for i in check_text('then call list_cards now', 'p', max_len=99)])")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert "unknown_tool_name" in out

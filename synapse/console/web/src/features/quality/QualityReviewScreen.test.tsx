@@ -80,6 +80,16 @@ describe('quality review', () => {
     expect(within(group('Verification respected')).getByRole('radio', { name: 'Partly' }).getAttribute('aria-checked')).toBe('true');
   });
 
+  it('Try again after a failed save sends the same score again', async () => {
+    mount();
+    await screen.findByRole('log');
+    await scoreAll();
+    fixtureControl.putFail = true;
+    await userEvent.click(save());
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await screen.findByText(/Scored by Sol Supervisor/);
+  });
+
   it('keeps my edits behind a banner when someone else scored first', async () => {
     mount();
     await screen.findByRole('log');

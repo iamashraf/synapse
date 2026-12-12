@@ -54,7 +54,7 @@ class Resolved:
     fallback: tuple[str, ...]
     thinking: str = "default"
     effort: str | None = None
-    caching: bool = False
+    caching: str = "static"
     reasoning_effort: str | None = None
     forced_tool_via: str = "tool_choice"
     escalate: str | None = None
@@ -174,7 +174,7 @@ class Providers:
             connect_timeout_s=e.connect_timeout_s, retries=retries,
             max_tokens_param=e.max_tokens_param or ("max_completion_tokens" if e.kind == "openai" else "max_tokens"),
             price_spec=e.prices, fallback=tuple(next((b.fallback for b in bindings if b.fallback), ())),
-            thinking=thinking, effort=setting("effort", None), caching=setting("caching", False),
+            thinking=thinking, effort=setting("effort", None), caching=setting("caching", "static"),
             reasoning_effort=e.reasoning_effort, forced_tool_via=e.forced_tool_via, escalate=first("escalate"))
 
     def accepts_sampling(self, role: str, agent: str | None = None) -> bool:
@@ -228,7 +228,16 @@ class Providers:
                 return f"role {role}: entry {name} needs {host}:{port}, which the egress allow-list does not include"
         return None
 
-    def _setting_problem(self, role: str, name: str, e: ProviderEntry, caps: Capabilities) -> str | None:
+    def resolved_problem(self, role: str, r: Resolved) -> str | None:
+        """What startup_check says about an entry a caller rebuilt with replace() (the studio assistant swaps in its own key),
+        minus the key file and the probe: the role's settings and what it needs from the model."""
+        if bad := self._setting_problem(role, r.entry_name, r, r.capabilities):
+            return bad
+        if lacks := sorted(n for n in role_def(role).needs if not r.capabilities.has(n)):
+            return f"role {role}: entry {r.entry_name} (model {r.model}) lacks {', '.join(lacks)}, which the role needs"
+        return None
+
+    def _setting_problem(self, role: str, name: str, e: "ProviderEntry | Resolved", caps: Capabilities) -> str | None:
         """thinking, effort and caching are applied or refused, never silently dropped."""
         r = self.resolve(role)
         if name == r.escalate:
@@ -238,10 +247,8 @@ class Providers:
             return f"{who} is not an Anthropic entry, so the role's thinking and effort settings cannot apply"
         if r.thinking == "disabled" and not caps.thinking_disable:
             return f"{who} does not accept thinking = \"disabled\", which the role sets"
-        if r.thinking == "disabled" and r.effort not in (None, "low", "medium", "high"):
-            return f"{who}: thinking = \"disabled\" is accepted only at effort high or below"
-        if r.caching and caps.caching != "ephemeral":
-            return f"{who} does not support caching = true, which the role sets"
+        if r.caching == "history" and caps.caching != "ephemeral":
+            return f"{who} does not support caching = \"history\", which the role sets"
         return None
 
     def _foreign_base_url_in_env(self) -> bool:
@@ -326,7 +333,7 @@ class Providers:
     @staticmethod
     def _settings_text(r: Resolved) -> dict:
         parts = ([f"thinking {'off' if r.thinking == 'disabled' else r.thinking}"] if r.thinking != "default" else []) \
-            + ([f"effort {r.effort}"] if r.effort else []) + (["caching on"] if r.caching else [])
+            + ([f"effort {r.effort}"] if r.effort else []) + [f"caching {r.caching if r.capabilities.caching == 'ephemeral' else 'none'}"]
         return {"settings": ", ".join(parts)} if parts else {}
 
     def _prompt_status(self, role: str) -> str | None:

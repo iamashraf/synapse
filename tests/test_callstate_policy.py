@@ -681,7 +681,7 @@ def system_rows(chain, action):
 def test_state_and_record_rows_name_rule_p4_and_identity_agent(env):
     c, chain = env
     call = mk(c)
-    assert at(c, call, "state", "get").json() == {"state": "unverified", "tier": "unverified"}
+    assert at(c, call, "state", "get").json() == {"state": "unverified", "tier": "unverified", "agent": "front_door"}
     assert at(c, call, "record", "get").status_code == 200
     for action in ("call.read_state", "call.read_record"):
         [row] = chain_rows(chain, action=action)
@@ -837,7 +837,7 @@ def test_ended_state_still_readable_for_the_summary_window(env):
     verify(c, call)
     end(c, call, **{"X-Keypad-Token": call["keypad_token"]})
     assert at(c, call, "state", "get").json() == {"state": "ended", "tier": "strong_verified", "customer_id": "C1001", "forget_ok": True,
-                                                "episode": {"intent": "", "done": [], "pending": [], "hops": 0, "ended_reason": "hangup"}}
+                                                "agent": "front_door", "episode": {"intent": "", "done": [], "pending": [], "hops": 0, "ended_reason": "hangup"}}
     assert at(c, call, "record", "get").status_code == 200
     assert [r["decision"] for r in chain_rows(chain, action="call.read_state")] == ["allow"]
 

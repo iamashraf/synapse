@@ -1,6 +1,6 @@
 import type { Endpoint } from '@/api';
 
-export interface ChangePasswordBody {
+interface ChangePasswordBody {
   readonly current: string;
   readonly new: string;
 }

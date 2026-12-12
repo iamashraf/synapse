@@ -28,6 +28,7 @@ from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from . import events, masking
 from synapse.callstate.actions import ACT_NAMES, ACTION_RE as ACTION_PATTERN
+from synapse.callstate.refusals import REFUSAL_ACTIONS
 from .auth import Subject, audit_off, require, signed_in
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
@@ -172,8 +173,7 @@ class CallActions(BaseModel):
     truncated: bool
 
 
-REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock")
-RefusalName = Literal["chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock"]
+RefusalName = Literal[*REFUSAL_ACTIONS]
 
 
 class RefusalItem(BaseModel):
@@ -405,7 +405,7 @@ MESSAGES = {"missing": "Live calls are not configured on this server.",
 def _down(request: Request, who: Subject, call_id: str | None, cause: str = "down", action: str = "calls.read",
           resource: str | None = None) -> ApiError:
     try:
-        request.app.state.ctx.audit.write(who.user.id, action, resource or request.url.path, "failure", call_id=call_id,
+        request.app.state.ctx.audit.write(who.user.staff_id, action, resource or request.url.path, "failure", call_id=call_id,
                                           reason="upstream_down")
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
@@ -502,10 +502,10 @@ class Watcher:
         self.trail_reads = RateLimit(time.time, limit=20)
 
     async def trail_read(self, request: Request, who: Subject, call_id: str) -> None:
-        """The reads that verify the worker's whole audit chain (turns, explain): 20 a minute per session, so reopening a panel
-        in a loop cannot load the console without bound. The chain is still verified on every read that is allowed."""
-        if not self.trail_reads.allow(who.sid):
-            await audit_off(request.app.state.ctx, who.user.id, "calls.watch", request.url.path, "denied", "rate_limit", call_id=call_id)
+        """The reads that verify the worker's whole audit chain (turns, explain): 20 a minute per session and call, so reopening a panel
+        in a loop cannot load the console without bound; a second call's panel has its own count. The chain is still verified on every read that is allowed."""
+        if not self.trail_reads.allow(f"{who.sid}:{call_id}"):
+            await audit_off(request.app.state.ctx, who.user.staff_id, "calls.watch", request.url.path, "denied", "rate_limit", call_id=call_id)
             raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
 
     async def read(self, call_id: str, request: Request, who: Subject, fetch, shape: Callable[[str, dict], dict]) -> dict:
@@ -570,7 +570,7 @@ class Watcher:
 
     async def _first(self, request, who, call_id, action, reason, key) -> None:
         try:
-            await audit_off(request.app.state.ctx, who.user.id, action, request.url.path, "success", reason, call_id=call_id)
+            await audit_off(request.app.state.ctx, who.user.staff_id, action, request.url.path, "success", reason, call_id=call_id)
             self.seen[key] = None  # only after the write: a failed write leaves the next view to be audited
             if len(self.seen) > SEEN_MAX:
                 self.seen.popitem(last=False)
@@ -578,7 +578,8 @@ class Watcher:
             self.writing.pop(key, None)
 
 
-def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, tools: ToolsConfig = ToolsConfig()) -> APIRouter:
+def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, tools: ToolsConfig | None = None) -> APIRouter:
+    tools = tools or ToolsConfig()
     r = APIRouter(prefix="/api")
     client = calls.client
     _watched = watcher.read
@@ -596,8 +597,11 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 rows = await client.list_calls(state, 50, overview=watch)
             opened = await asyncio.to_thread(watcher.opens, [r["id"] for r in rows if isinstance(r.get("id"), str)]) if watch else {}
             can = _can(who.user)
-            wall = lambda row: {**ov, "attention": attention(ov, row.get("state") == "live", opened.get(row.get("id")))} \
-                if watch and isinstance(ov := row.get("overview"), dict) else None  # noqa: E731
+
+            def wall(row):
+                ov = row.get("overview")
+                return {**ov, "attention": attention(ov, row.get("state") == "live", opened.get(row.get("id")))} if watch and isinstance(ov, dict) else None
+
             items = []
             for row in rows:  # one row the wall cannot read is dropped, never the whole wall
                 try:

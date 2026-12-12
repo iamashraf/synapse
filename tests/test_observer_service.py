@@ -18,14 +18,6 @@ CID = "a" * 32
 TRACER = __import__("opentelemetry.trace", fromlist=["x"]).get_tracer("t")
 
 
-class Sink:
-    def __init__(self):
-        self.out = []
-
-    def put(self, score):
-        self.out.append(score)
-
-
 class RoutedSDK(AsyncFakeSDK):
     def __init__(self, **by_tool):
         super().__init__([])
@@ -83,8 +75,7 @@ def spend(tmp_path, cap=2.0, applies=True):
 def build(tmp_path, sdk, cs=None, cap=2.0, applies=True, guard=False):
     cs = cs or CS()
     m = CappedModel(sdk, PROMPTS, spend=spend(tmp_path, cap, applies))
-    sink = Sink()
-    return Engine(m, cs, sink, TRACER, PROMPTS, guard=guard), cs, sink
+    return Engine(m, cs, TRACER, PROMPTS, guard=guard), cs
 
 
 async def run_for(svc, seconds):
@@ -97,20 +88,20 @@ async def run_for(svc, seconds):
 
 
 def test_signal_keeps_the_masked_reason_and_nothing_else_is_written(tmp_path):
-    eng, cs, sink = build(tmp_path, AsyncFakeSDK([sent()]))
+    eng, cs = build(tmp_path, AsyncFakeSDK([sent()]))
     asyncio.run(eng.handle(job()))
     [(name, value, reason)] = cs.signals
     assert (name, value) == ("sentiment", "angry") and reason
     assert cs.other == [] and [d[1] for d in cs.decided] == ["coach"]
     for secret in ("4821", "sk-ant-", "SECRET9SECRET"):
-        assert secret not in reason and secret not in repr(sink.out)
+        assert secret not in reason
 
 
 def test_a_slow_observer_never_delays_another(tmp_path):
     """Quality takes 1 s per line; sentiment on three caller lines still finishes at once, in its own lane."""
     sdk = RoutedSDK(SentimentOut=sent("calm"), QualityOut=Delay(1.0, tool_reply(
         "QualityOut", {"on_policy": True, "grounded": True, "progressed": True, "reason": "r"})))
-    eng, cs, _ = build(tmp_path, sdk)
+    eng, cs = build(tmp_path, sdk)
     svc = ObserverService(eng, coverage=Coverage(cs))
 
     async def go():
@@ -134,7 +125,7 @@ def test_a_slow_observer_never_delays_another(tmp_path):
 def test_a_failing_observer_leaves_the_others_running_and_each_reports_coverage(tmp_path):
     from tests.fake_claude import api_error
     sdk = RoutedSDK(SentimentOut=sent("calm"), GuardOut=api_error())
-    eng, cs, _ = build(tmp_path, sdk, guard=True)
+    eng, cs = build(tmp_path, sdk, guard=True)
     svc = ObserverService(eng, coverage=Coverage(cs))
     svc.submit(job(1))
     asyncio.run(run_for(svc, 0.3))
@@ -143,7 +134,7 @@ def test_a_failing_observer_leaves_the_others_running_and_each_reports_coverage(
 
 
 def test_guard_switched_off_reports_off_for_each_caller_line(tmp_path):
-    eng, cs, _ = build(tmp_path, AsyncFakeSDK([sent()]), guard=False)
+    eng, cs = build(tmp_path, AsyncFakeSDK([sent()]), guard=False)
     svc = ObserverService(eng, coverage=Coverage(cs))
     svc.submit(job(1))
     asyncio.run(run_for(svc, 0.2))
@@ -151,7 +142,7 @@ def test_guard_switched_off_reports_off_for_each_caller_line(tmp_path):
 
 
 def test_a_full_queue_drops_the_oldest_and_reports_that_line_as_dropped(tmp_path):
-    eng, cs, _ = build(tmp_path, AsyncFakeSDK([sent()]))
+    eng, cs = build(tmp_path, AsyncFakeSDK([sent()]))
     cov = Coverage(cs)
     svc = ObserverService(eng, maxlen=2, coverage=cov)
     for t in (1, 2, 3):
@@ -163,7 +154,7 @@ def test_a_full_queue_drops_the_oldest_and_reports_that_line_as_dropped(tmp_path
 
 
 def test_spend_cap_refuses_without_a_model_call_and_reports_it(tmp_path):
-    eng, cs, _ = build(tmp_path, AsyncFakeSDK([sent()]), cap=0.0)
+    eng, cs = build(tmp_path, AsyncFakeSDK([sent()]), cap=0.0)
     assert asyncio.run(eng.handle(job())) == {"sentiment": "spend_cap"}
     assert cs.signals == []
 
@@ -181,7 +172,7 @@ def test_the_cap_survives_a_restart_and_resets_the_next_day(tmp_path):
 
 def test_an_unreadable_spend_file_stops_every_model_call(tmp_path):
     (tmp_path / "spend.json").write_text("{not json")
-    eng, cs, _ = build(tmp_path, AsyncFakeSDK([sent()]))
+    eng, cs = build(tmp_path, AsyncFakeSDK([sent()]))
     assert asyncio.run(eng.handle(job())) == {"sentiment": "cap_unreadable"}
     assert DaySpend(None, 2.0).refusal() == "cap_unreadable"
 
@@ -238,7 +229,7 @@ def test_call_end_waits_for_the_line_observers_then_reviews_then_logs_the_cost_o
     import logging
     sdk = RoutedSDK(SentimentOut=Delay(0.1, sent()), ReviewOut=tool_reply("ReviewOut", {
         "summary": "s", "asked": "", "done": False, "declined_ok": False, "confirmed": False, "fault": ""}))
-    eng, cs, _ = build(tmp_path, sdk)
+    eng, cs = build(tmp_path, sdk)
     with caplog.at_level(logging.INFO, "synapse.control.engine"):
         run_poll(eng, [LINE, ENDED])
     assert cs.signals and cs.reviews == [(CID, "ok")] and CID not in eng._ledgers
@@ -247,7 +238,7 @@ def test_call_end_waits_for_the_line_observers_then_reviews_then_logs_the_cost_o
 
 
 def test_call_ended_for_an_unseen_call_is_harmless(tmp_path):
-    eng, cs, _ = build(tmp_path, AsyncFakeSDK([]))
+    eng, cs = build(tmp_path, AsyncFakeSDK([]))
     run_poll(eng, [ENDED])
     assert not eng._ledgers
 
@@ -262,6 +253,27 @@ def test_feed_client_sends_the_staff_token_header_the_feed_checks():
     from synapse.control.service import feed_client
     c = feed_client("http://callstate:8800", "tok" * 12)
     assert c.headers["X-Staff-Token"] == "tok" * 12 and "authorization" not in c.headers
+
+
+def test_the_feed_long_polls_and_the_client_outlasts_the_wait():
+    from synapse.control.service import FEED_WAIT_S, feed_client, poll
+    seen = []
+
+    class Rec(Feed):
+        async def get(self, path, params=None):
+            seen.append(params)
+            return await super().get(path, params)
+
+    async def go():
+        stop = asyncio.Event()
+        svc = ObserverService(None, coverage=None)
+        t = asyncio.create_task(poll(svc, Rec([]), stop, every=0.01))
+        await asyncio.sleep(0.1)
+        stop.set()
+        await t
+    asyncio.run(go())
+    assert seen[0] == {} and seen[1] == {"after": 1, "wait": FEED_WAIT_S}  # the first read only learns the cursor
+    assert feed_client("http://callstate:8800", "t" * 36).timeout.read > FEED_WAIT_S
 
 
 def test_the_observer_starts_with_the_stack_and_keeps_its_spend_on_a_volume():
@@ -287,7 +299,7 @@ def test_a_feed_line_carries_its_calls_trace_so_observer_spans_join_it():
 
 
 def test_the_reviewer_gets_the_ended_calls_trace(tmp_path):
-    eng, _, _ = build(tmp_path, AsyncFakeSDK([]))
+    eng, _ = build(tmp_path, AsyncFakeSDK([]))
     seen = []
 
     async def review(call_id, carrier=None):
@@ -321,7 +333,7 @@ def guarded(risk="medium"):
 
 
 def test_every_judged_caller_line_gets_a_supervisor_row_none_included(tmp_path):
-    eng, cs, _ = build(tmp_path, AsyncFakeSDK([sent("calm"), sent("angry")]))
+    eng, cs = build(tmp_path, AsyncFakeSDK([sent("calm"), sent("angry")]))
     asyncio.run(eng.handle(job(1)))
     asyncio.run(eng.handle(job(2)))
     assert cs.decided == [(1, "none", "no rule fired", "rules", None, None),
@@ -330,7 +342,7 @@ def test_every_judged_caller_line_gets_a_supervisor_row_none_included(tmp_path):
 
 
 def test_a_listed_intervention_is_marked_sent(tmp_path):
-    eng, cs, _ = build(tmp_path, AsyncFakeSDK([sent("angry")]))
+    eng, cs = build(tmp_path, AsyncFakeSDK([sent("angry")]))
     eng.kinds = frozenset({"coach"})
     asyncio.run(eng.handle(job()))
     assert cs.decided == [(1, "coach", "angry caller", "rules", "calm_and_brief", True)] and cs.other == ["iv"]
@@ -339,7 +351,7 @@ def test_a_listed_intervention_is_marked_sent(tmp_path):
 def test_the_guard_posts_a_supervisor_row_only_when_there_was_a_decision_to_make(tmp_path):
     sdk = RoutedSDK(SentimentOut=sent("calm"), GuardOut=guarded("low"),
                     SupervisorOut=tool_reply("SupervisorOut", {"action": "none", "reason": f"an odd line, {SECRET}"}))
-    eng, cs, _ = build(tmp_path, sdk, guard=True)
+    eng, cs = build(tmp_path, sdk, guard=True)
     eng.kinds = frozenset({"lock"})
     asyncio.run(eng.observe("guard", job(1)))
     assert cs.decided == []
@@ -355,7 +367,7 @@ def test_the_guard_posts_a_supervisor_row_only_when_there_was_a_decision_to_make
 
 
 def test_a_refused_lock_is_not_marked_locked_but_flagged_and_proposed_again(tmp_path):
-    eng, cs, _ = build(tmp_path, RoutedSDK(GuardOut=guarded("high")), guard=True)
+    eng, cs = build(tmp_path, RoutedSDK(GuardOut=guarded("high")), guard=True)
     eng.kinds, cs.accept = frozenset({"lock", "flag"}), False  # call-state answers 409 (stale evidence, no person to ask)
     asyncio.run(eng.observe("guard", job(1)))
     asyncio.run(eng.observe("guard", job(2)))
@@ -368,7 +380,7 @@ def test_a_refused_lock_is_not_marked_locked_but_flagged_and_proposed_again(tmp_
 
 def test_quality_does_not_judge_the_opening_line_before_the_caller_spoke(tmp_path):
     sdk = RoutedSDK(QualityOut=tool_reply("QualityOut", {"on_policy": False, "grounded": False, "progressed": False, "reason": "r"}))
-    eng, cs, _ = build(tmp_path, sdk)
+    eng, cs = build(tmp_path, sdk)
     svc = ObserverService(eng, coverage=Coverage(cs))
     svc.submit(job(0, text="", agent_text="Welcome, how can I help?"))
     assert not svc.lanes["quality"].q  # nothing queued for the greeting
@@ -383,7 +395,7 @@ def quality(grounded):
 
 def test_a_line_code_speaks_is_not_judged_by_quality(tmp_path):
     from synapse.workers.lines import GOODBYE, LAPSE, STILL_THERE
-    eng, cs, _ = build(tmp_path, RoutedSDK(QualityOut=quality(False)))
+    eng, cs = build(tmp_path, RoutedSDK(QualityOut=quality(False)))
     svc = ObserverService(eng, coverage=Coverage(cs))
     svc.submit(job(1))
     for t, line in enumerate((STILL_THERE, LAPSE, GOODBYE), 2):
@@ -396,7 +408,7 @@ def test_an_ungrounded_reply_over_withheld_results_is_unverifiable_not_weak(tmp_
     for results, grounded, want in ((["check_balance: withheld"], False, "unverifiable"), (["check_balance: withheld"], True, "ok"),
                                     (["search_knowledge: open 9 to 5"], False, "weak"), ([], False, "weak"),
                                     (["check_balance: withheld", "search_knowledge: open 9 to 5"], False, "weak")):
-        eng, cs, _ = build(tmp_path, RoutedSDK(QualityOut=quality(grounded)))
+        eng, cs = build(tmp_path, RoutedSDK(QualityOut=quality(grounded)))
         j = TurnJob(CID, 2, "", "", "Your balance is up.", results, "", True, {})
         asyncio.run(eng.observe("quality", j))
         assert [v for n, v, _ in cs.signals if n == "quality"] == [want], results
@@ -443,3 +455,26 @@ def test_warm_calls_each_observer_entry_once_and_never_raises(caplog):
     asyncio.run(warm(models))
     assert [c["max_tokens"] for c in t2.calls] == [1] and len(t3.calls) == 1
     assert "not warmed: entry=ollama-t3 ConnectionError" in caplog.text
+
+
+def test_one_bad_feed_event_does_not_drop_the_events_behind_it():
+    import asyncio
+    import httpx
+    from synapse.control import service as svc_mod
+    good = {"id": "c1", "kind": "call.transcript", "data": {"who": "caller", "text": "hello", "seq": 1}}
+    body = {"next": 2, "items": [{"id": "c0", "kind": "call.transcript", "data": "not a dict"}, good]}
+    got, stop = [], asyncio.Event()
+
+    class Svc:
+        def submit(self, job):
+            got.append(job.call_id)
+            stop.set()
+
+        def submit_end(self, *a):
+            pass
+
+    async def go():
+        http = httpx.AsyncClient(base_url="http://cs", transport=httpx.MockTransport(lambda r: httpx.Response(200, json=body)))
+        await svc_mod.poll(Svc(), http, stop, every=0.01)
+    asyncio.run(go())
+    assert got == ["c1"]

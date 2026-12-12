@@ -13,11 +13,13 @@ import json
 import logging
 import re
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import StreamingResponse
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -29,7 +31,8 @@ from synapse.flow.loader import FlowFormatError, load_text
 from synapse.flow.store import FLOWS_ROOT, CallTargetDamaged, call_targets
 from synapse.prompts.registry import PROMPTS_ROOT
 from . import stepup as grants
-from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, audit_off, require
+from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, audit_off, require, signed_in
+from .authz import authorize
 from .errors import ApiError
 from .performance import Performance, Reader
 from .flows_api import catalogue as flow_palette, publish_check
@@ -45,6 +48,7 @@ def staff_roles(who: Subject) -> str:
 ACTION = "studio.chat"
 BASE = "/internal/studio/v1/assistant/sessions"
 DRAFTS = "/internal/studio/v1/drafts"
+BLOCKS = "/internal/studio/v1/blocks"
 SID = re.compile(r"s[0-9a-f]{16}")
 PID = re.compile(r"p[0-9a-f]{16}")
 OPAQUE = re.compile(r"[a-z][0-9a-f]{16}")
@@ -62,6 +66,158 @@ def mask(v: Any) -> Any:
     return v
 
 
+# --- server-sent event feeds (the studio's chat and gate feeds, relayed) ---------------------------------------------
+# Connect is bounded; the read timeout is long but not none: the studio pings every 15 s, so 60 s of silence is a dead peer.
+STREAM_TIMEOUT = httpx.Timeout(60.0, connect=2.0, pool=5.0)
+STREAM_MAX_S = 330.0  # the studio ends a feed at 300 s with `bye`; this is the backstop, and a client reconnects with Last-Event-ID
+RECHECK_S = 5.0  # how often an open feed asks again whether the session and the role still hold
+FEED_EVENTS = frozenset({"message", "state", "end", "bye", "revoked", "gate.started", "gate.progress", "gate.settled"})
+FEED_VALUE = re.compile(r"[A-Za-z0-9_.-]{1,40}")
+FEED_FRAME_MAX = 4096
+
+
+class Feeds:
+    """Open feeds per console session and in all; `take` raises 429 at a cap and returns the one-shot release of its slot."""
+
+    def __init__(self, per_session: int, total: int):
+        self.per_session, self.cap, self.open = per_session, total, {}
+
+    @property
+    def total(self) -> int:
+        return sum(self.open.values())
+
+    def take(self, sid: str):
+        if self.open.get(sid, 0) >= self.per_session or self.total >= self.cap:
+            raise ApiError(429, "rate_limited", "Too many streams are open.", headers={"Retry-After": "5"})
+        self.open[sid] = self.open.get(sid, 0) + 1  # no await between the check and this line: concurrent opens cannot overshoot
+        held = [True]
+
+        def release() -> None:
+            if held[0]:
+                held[0] = False
+                self.open[sid] -= 1
+                if not self.open[sid]:
+                    del self.open[sid]
+        return release
+
+
+FEEDS = Feeds(per_session=6, total=64)
+
+
+def feed_frame_ok(block: bytes) -> bool:
+    """Only ids and state go to the browser: a known event name and flat data of short opaque words, numbers and flags."""
+    try:
+        lines = block.decode().split("\n")
+    except UnicodeDecodeError:
+        return False
+    event, data = None, None
+    for line in lines:
+        if line.startswith(":"):
+            continue
+        key, _, value = line.partition(": ")
+        if key == "id" and value.isascii() and value.isdigit():
+            continue
+        if key == "event" and value in FEED_EVENTS and event is None:
+            event = value
+        elif key == "data" and data is None:
+            try:
+                data = json.loads(value)
+            except ValueError:
+                return False
+        else:
+            return False
+    if event is None:
+        return data is None  # a comment block
+    return isinstance(data, dict) and len(data) <= 8 and all(
+        isinstance(k, str) and (type(v) in (int, bool) or (isinstance(v, str) and FEED_VALUE.fullmatch(v))) for k, v in data.items())
+
+
+def feed_still_allowed(ctx, who: Subject, action: str) -> bool:
+    """Blocking sqlite: called through to_thread. The session holds, the user is enabled and their roles still grant the screen."""
+    if not signed_in(ctx, who):
+        return False
+    user = ctx.users.get(who.user.id)
+    return user is not None and authorize(user, action, {"owner_id": user.id}).allowed
+
+
+async def feed_relay(request: Request, who: Subject, client: httpx.AsyncClient | None, path: str, verb: str, action: str) -> StreamingResponse:
+    """GET `path` on the studio as the staff member and relay its event feed. The browser's cookie, CSRF token and headers never
+    go on. One audit row at open (an audit outage blocks the open); none per event. The caps are per console session and in all."""
+    ctx = request.app.state.ctx
+    release = FEEDS.take(who.sid)
+    up = None
+    open_ = [True]
+
+    async def finish() -> None:
+        if open_[0]:
+            open_[0] = False
+            release()
+            if up is not None:
+                await up.aclose()
+
+    async def outcome(result: str, code: str) -> None:
+        try:
+            await asyncio.to_thread(ctx.audit.write, who.user.staff_id, verb, request.url.path, result, reason=code, role=",".join(who.user.all_roles))
+        except Exception as e:
+            log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
+    try:
+        await audit_off(ctx, who.user.staff_id, verb, request.url.path, "attempt", "ok")
+        if client is None:
+            await outcome("error", "503")
+            raise ApiError(503, "not_configured", "The studio is not configured on this server.")
+        headers = {"X-Synapse-Staff": f"{who.user.name};{staff_roles(who)};", "Accept": "text/event-stream"}
+        last = request.headers.get("last-event-id") or request.query_params.get("last_event_id") or ""
+        if last.isascii() and last.isdigit() and len(last) <= 19:
+            headers["Last-Event-ID"] = last
+        try:
+            up = await client.send(client.build_request("GET", path, headers=headers, timeout=STREAM_TIMEOUT), stream=True)
+        except httpx.HTTPError:
+            await outcome("error", "503")
+            raise ApiError(503, "dependency_down", "The studio is not available right now.") from None
+        if up.status_code != 200:
+            code = up.status_code
+            await outcome("denied" if code in (401, 403) else "error", str(code))
+            if code in PASS:
+                raise ApiError(code, PASS[code], "The studio did not accept this request.", headers={"Retry-After": "5"} if code == 429 else None)
+            raise ApiError(503 if code == 503 else 502, "dependency_down", "The studio refused or failed.")
+    except BaseException:
+        await finish()
+        raise
+
+    async def gen():
+        started = checked = time.monotonic()
+        buf = b""
+        try:
+            async for chunk in up.aiter_raw():
+                now = time.monotonic()
+                if now - started >= STREAM_MAX_S:
+                    return
+                if now - checked >= RECHECK_S:
+                    if not await asyncio.to_thread(feed_still_allowed, ctx, who, action):
+                        return
+                    checked = now
+                buf += chunk
+                *blocks, buf = buf.split(b"\n\n")
+                if len(buf) > FEED_FRAME_MAX:
+                    return
+                for block in blocks:
+                    if not feed_frame_ok(block):  # fail closed: the studio sent more than ids and state
+                        log.error(json.dumps({"event": "studio_feed_frame_refused", "verb": verb}))
+                        return
+                    yield block + b"\n\n"
+        finally:
+            await finish()
+
+    class Counted(StreamingResponse):
+        async def __call__(self, scope, receive, send):
+            try:
+                await super().__call__(scope, receive, send)
+            finally:
+                await finish()
+
+    return Counted(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
 def graph_of(body: Any) -> dict | None:
     """The canvas view of a flow body, or None when the body does not load as a flow (never an error: the caller shows the JSON)."""
     try:
@@ -75,19 +231,20 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     r = APIRouter(prefix="/api/studio/chat")
     d = APIRouter(prefix="/api/studio/drafts")
 
-    async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None, plain: bool = False) -> Response:
+    async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None, plain: bool = False,
+                    extra: dict[str, str] | None = None) -> Response:
         ctx = request.app.state.ctx
-        await audit_off(ctx, who.user.id, audited, request.url.path, "attempt", "ok")
+        await audit_off(ctx, who.user.staff_id, audited, request.url.path, "attempt", "ok")
 
         async def done(result: str, reason: str) -> None:
             try:
-                await asyncio.to_thread(ctx.audit.write, who.user.id, audited, request.url.path, result, reason=reason, role=",".join(who.user.all_roles))
+                await asyncio.to_thread(ctx.audit.write, who.user.staff_id, audited, request.url.path, result, reason=reason, role=",".join(who.user.all_roles))
             except Exception as e:
                 log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if client is None:
             await done("error", "503")  # the attempt row always gets its outcome
             raise ApiError(503, "not_configured", "The builder assistant is not configured on this server.")
-        headers = {"X-Synapse-Staff": f"{who.user.name};{staff_roles(who)};", "Content-Type": "application/json"}
+        headers = {"X-Synapse-Staff": f"{who.user.name};{staff_roles(who)};", "Content-Type": "application/json", **(extra or {})}
         try:
             res = await client.request(method, path, content=raw, headers=headers, params=dict(request.query_params))
         except httpx.HTTPError:
@@ -126,7 +283,18 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
 
     @d.post("/{kind}/{name}/submit")
     async def draft_submit(kind: str, name: str, request: Request, who: Subject = Depends(require(ACTION))):
-        return await proxy(request, who, "POST", draft(kind, name) + "/submit", "studio.draft.submit", await request.body())
+        # the studio has one submit route (publish: If-Match and Idempotency-Key); this route keeps its body and its 200
+        try:
+            rev = json.loads(await request.body() or b"{}")["expected_rev"]
+        except (ValueError, KeyError, TypeError):
+            rev = None
+        if type(rev) is not int or rev < 0:
+            raise ApiError(422, "invalid_request", "The request is not valid.")
+        draft(kind, name)
+        res = await proxy(request, who, "POST", f"{BLOCKS}/{kind}/{name}/publish", "studio.draft.submit", b"{}",
+                          extra={"If-Match": str(rev), "Idempotency-Key": str(uuid.uuid4())})
+        res.status_code = 200 if res.status_code == 201 else res.status_code
+        return res
 
     @r.post("/sessions")
     async def create(request: Request, who: Subject = Depends(require(ACTION))):
@@ -143,6 +311,13 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     @r.get("/sessions/{s}/messages")
     async def messages(s: str, request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "GET", f"{BASE}/{sid(s)}/messages", "studio.chat.read")
+
+    @r.get("/sessions/{s}/events", response_class=StreamingResponse,
+           responses={200: {"description": "Server-sent events", "content": {"text/event-stream": {"schema": {"type": "string"}}}}})
+    async def events(s: str, request: Request, who: Subject = Depends(require(ACTION))):
+        """The chat's new message ids and its state (open or ended, a turn pending). The screen reads the content through
+        /messages and /proposals; resume with Last-Event-ID (or ?last_event_id=)."""
+        return await feed_relay(request, who, client, f"{BASE}/{sid(s)}/events", "studio.chat.stream", ACTION)
 
     @r.get("/sessions/{s}/proposals")
     async def proposals(s: str, request: Request, who: Subject = Depends(require(ACTION))):
@@ -276,6 +451,7 @@ LIFECYCLE = (
     ("POST", V + "/retire", "studio.promote", "studio.retire"),
     ("POST", V + "/disable", "studio.disable", "studio.disable"),
     ("GET", "/blocks/agent/{name}/impact", "studio.read", "studio.read"),
+    ("POST", "/blocks/agent/{name}/impact-seen", "studio.build", "studio.impact_seen"),
     ("GET", B + "/history", "studio.read", "studio.read"),
     ("GET", "/kill-switch", "studio.read", "studio.read"),
     ("PUT", "/kill-switch", "studio.promote", "studio.kill_switch"),
@@ -330,13 +506,15 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         the browser's own method, path, If-Match and body as digested above (the body is `raw`, as forwarded)."""
         ctx = request.app.state.ctx
         if not quiet:
-            await audit_off(ctx, who.user.id, verb, request.url.path, "attempt", "ok")
+            await audit_off(ctx, who.user.staff_id, verb, request.url.path, "attempt", "ok")
         if client is None:
             raise ApiError(503, "not_configured", "The studio is not configured on this server.")
         headers = {}
         for k, rx in FORWARD.items():
             if (x := request.headers.get(k)) is not None and rx.fullmatch(x.strip()):
                 headers[k] = x.strip()
+        if (kd := request.query_params.get("kind")) is not None and not QUERY["kind"].fullmatch(kd):
+            raise ApiError(422, "invalid_request", "That kind is not one the studio has.")
         challenge = None if method == "GET" else grants.digest(who.user.name, method, request.url.path,
                                                                headers.get("if-match", ""), raw or b"")
         paid = challenge is not None and await run_in_threadpool(
@@ -344,8 +522,6 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         headers["X-Synapse-Staff"] = f"{who.user.name};{staff_roles(who)};{repr(clock()) if paid else ''}"
         if raw:
             headers["Content-Type"] = "application/json"
-        if (kd := request.query_params.get("kind")) is not None and not QUERY["kind"].fullmatch(kd):
-            raise ApiError(422, "invalid_request", "That kind is not one the studio has.")
         params = {k: x for k, x in request.query_params.items() if k in QUERY and QUERY[k].fullmatch(x)}
         try:
             res = await client.request(method, LC_BASE + tail, content=raw, headers=headers, params=params)
@@ -354,7 +530,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
         try:
             if not quiet:
-                await asyncio.to_thread(ctx.audit.write, who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
+                await asyncio.to_thread(ctx.audit.write, who.user.staff_id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
         except Exception as e:
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if res.status_code >= 400:
@@ -475,6 +651,17 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         endpoint.__name__ = "studio_" + re.sub(r"[^a-z]+", "_", f"{method} {path}".lower()).strip("_")
         return endpoint
 
+    @r.get(V + "/gate/events", response_class=StreamingResponse,
+           responses={200: {"description": "Server-sent events", "content": {"text/event-stream": {"schema": {"type": "string"}}}}})
+    async def gate_events(request: Request, who: Subject = Depends(require("studio.read"))):
+        """gate.started, gate.progress and gate.settled for one version, each with the version id and the gate status only.
+        The screen reads the report through /gate when an event arrives."""
+        if not _valid_path(request.path_params):
+            raise ApiError(404, "not_found", NOT_FOUND)
+        p = request.path_params
+        return await feed_relay(request, who, client, f"{LC_BASE}/blocks/{p['kind']}/{p['name']}/versions/{p['v']}/gate/events",
+                                "studio.gate.stream", "studio.read")
+
     for method, path, action, verb in (*LIFECYCLE, *RED_TEAM):
         r.add_api_route(path, make(method, path, action, verb), methods=[method])
 
@@ -503,19 +690,22 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         status, data, etag = await forward(request, who, "PUT", f"/blocks/flow/{name}/draft", "studio.draft_save", raw)
         return Response(json.dumps(data), status, media_type="application/json", headers={"ETag": etag} if etag else None)
 
-    cached: list = [0.0, None]
+    cached: dict[int, tuple[float, tuple]] = {}  # per staff member: the studio decides who may read the catalogue
 
     async def studio_catalogue(request: Request, who: Subject, quiet: bool = False) -> tuple[Catalogue, dict]:
         """The studio's catalogue, and its active flows' bodies by name (call targets; a flow body holds no caller data)."""
-        if quiet and cached[1] is not None and clock() < cached[0]:
-            return cached[1]
+        if quiet and (hit := cached.get(who.user.id)) and clock() < hit[0]:
+            return hit[1]
         _, c, _ = await forward(request, who, "GET", "/flow-catalogue", "studio.read", None, plain=True, quiet=quiet)
         cat = Catalogue(tools=tuple(Tool(t["name"], frozenset(t["agents"]), frozenset(t["call_actions"]), t.get("searches", False), t.get("writes", False)) for t in c["tools"]),
                         line_ids=frozenset(c["line_ids"]), runnable_actions=frozenset(c["runnable_actions"]),
                         built=DEFAULT.built, agents=frozenset(c["agents"]))  # built lines are code, not studio data
         out = (cat, c.get("flows") or {})
         if quiet:
-            cached[:] = [clock() + CHECK_CATALOGUE_TTL, out]
+            now = clock()
+            for k in [k for k, v in cached.items() if v[0] <= now]:
+                del cached[k]
+            cached[who.user.id] = (now + CHECK_CATALOGUE_TTL, out)
         return out
 
     @r.get("/flow-catalogue")
@@ -537,9 +727,8 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
     def _stepup(ctx, who: Subject, body: StepUpBody, device: str):
         u = who.user
         dev = ctx.throttle.device_bucket(u.id, device)
-        busy = _guarded(ctx, u.id, str(u.id), dev)
+        busy = _guarded(ctx, str(u.id), dev, u.id, "studio.stepup", "stepup")
         if busy is not None:
-            audit(ctx, u.id, "studio.stepup", "stepup", "denied", "locked")
             return busy
         try:
             ok = ctx.users.verify(u.name, body.password) is not None
@@ -547,10 +736,10 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
             ctx.slots.release()
         if not ok:
             ctx.throttle.fail(str(u.id), dev)
-            audit(ctx, u.id, "studio.stepup", "stepup", "failure", "sign_in_failed")
+            audit(ctx, u.staff_id, "studio.stepup", "stepup", "failure", "sign_in_failed")
             raise ApiError(401, "invalid_credentials", BAD_LOGIN)
         ctx.throttle.clear(str(u.id), dev)
-        audit(ctx, u.id, "studio.stepup", "stepup", "success", "ok")  # fail closed: no row, no grant
+        audit(ctx, u.staff_id, "studio.stepup", "stepup", "success", "ok")  # fail closed: no row, no grant
         grants.mint(ctx.sessions.path, u.id, who.sid, body.challenge, clock())
         return {"expires_in_seconds": int(grants.TTL)}
 

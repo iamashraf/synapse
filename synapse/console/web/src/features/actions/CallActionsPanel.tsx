@@ -16,6 +16,7 @@ const columns: Column<ActionItem>[] = [
 export function CallActionsPanel({ callId, live = false }: { readonly callId: string; readonly live?: boolean }) {
   const q = useCallActions(callId, live);
   const e = q.error;
+  const rowIndex = new Map(q.data?.items.map((a, i) => [a, i]));
   return (
     <Panel title={m.title} footer={<span className="xs muted">{m.footer}{q.data?.truncated === true && ` ${m.truncated}`}</span>}>
       <div data-testid="call-actions">
@@ -27,7 +28,7 @@ export function CallActionsPanel({ callId, live = false }: { readonly callId: st
               label={m.title}
               columns={columns}
               rows={q.data.items}
-              getRowId={(a) => `${a.at ?? ''}-${a.action}-${a.outcome}`}
+              getRowId={(a) => `${String(rowIndex.get(a))}-${a.at ?? ''}-${a.action}-${a.outcome}`}
               rowAttrs={(a) => ({ 'data-testid': 'call-actions-row', 'data-action': a.action, 'data-outcome': a.outcome })}
             />
           )

@@ -27,6 +27,7 @@ MAX_INBOUND = 500  # chat_inbound rows per call
 DB_ERRORS = (sqlite3.Error, psycopg.Error)  # what a route maps to 503 "state unavailable", on either backend
 BACKENDS = ("sqlite", "postgres")
 
+# calls.guard_locked: 0 open, 1 locked, 2 locked and escalated (save adds the two flags, load reads them back)
 CALLS = """CREATE TABLE IF NOT EXISTS calls(
     id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
     record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL, caller_sid TEXT,
@@ -71,6 +72,7 @@ EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
 REPLACES = {k: f"DELETE FROM call_events WHERE call_id=? AND kind=? AND CAST(json_extract(data, '$.{k}') AS TEXT)=CAST(? AS TEXT)"
             for k in ("seq", "who", "name")}
 EVENT_CAP = 20000  # newest rows kept, every kind but call.delta
+TRIM_EVERY = 100  # the two cap DELETEs run on about every 100th add_events, so a cap holds to within that many writes
 DELTA_CAP = 60000  # newest call.delta rows kept: about 3 per graph move, so they get their own cap and never trim other history
 # calls columns added after the first release; on Postgres ADD COLUMN IF NOT EXISTS, so the same list builds a new table there
 ADDED_CALL_COLUMNS = (("caller_sid", "TEXT"), ("flow", "TEXT"), ("transcript", "TEXT NOT NULL DEFAULT '[]'"), ("trace_id", "TEXT"),
@@ -206,6 +208,7 @@ def signal_history(conn, call_id: str) -> list[dict]:
 
 
 class Store:
+    _adds = 0  # add_events calls so far: the cap trim runs on every TRIM_EVERY-th
     lock_factory = staticmethod(threading.RLock)  # the app's one lock; a test swaps in a timed one (tests/test_callstate_holds.py)
 
     def __init__(self, path: str, backend: str | None = None):
@@ -280,6 +283,11 @@ class Store:
         """Readiness: on Postgres the singleton connection is up and still holds K_SINGLETON (it reconnects and re-takes it)."""
         return self._singleton.alive() if self._singleton is not None else True
 
+    @property
+    def lock(self):
+        """The one lock over the one connection (create_app uses it as the app's lock)."""
+        return self._tx
+
     @contextmanager
     def tx(self):
         """BEGIN IMMEDIATE ... COMMIT, or ROLLBACK on any exception (which then propagates)."""
@@ -338,7 +346,7 @@ class Store:
              int(bool(call.get("summary_off"))), json.dumps(call.get("tool_calls") or {}), int(bool(call.get("start_fault"))))
 
     def add_events(self, rows: list[dict]) -> list[int]:
-        """Append events and trim to the newest EVENT_CAP; the new rows' seqs. Joins an open tx, else runs in its own."""
+        """Append events and, on about every TRIM_EVERY-th call, trim to the newest EVENT_CAP; the new rows' seqs. Joins an open tx, else runs in its own."""
         for r in rows:
             if set(r) - {"replaces"} != EVENT_KEYS or r.get("replaces", "seq") not in REPLACES:
                 raise ValueError("event keys must be exactly " + ", ".join(sorted(EVENT_KEYS)))
@@ -350,10 +358,12 @@ class Store:
                     self.conn.execute(REPLACES[key], (r["call_id"], r["kind"], r["data"][key]))
                 seqs.append(self.conn.execute("INSERT INTO call_events(call_id, trace_id, at, kind, data) VALUES(?,?,?,?,?) RETURNING seq",
                                               (r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"]))).fetchone()[0])
-            self.conn.execute("DELETE FROM call_events WHERE kind != 'call.delta' AND seq <= (SELECT seq FROM call_events "
-                              "WHERE kind != 'call.delta' ORDER BY seq DESC LIMIT 1 OFFSET ?)", (EVENT_CAP,))
-            self.conn.execute("DELETE FROM call_events WHERE kind = 'call.delta' AND seq <= (SELECT seq FROM call_events "
-                              "WHERE kind = 'call.delta' ORDER BY seq DESC LIMIT 1 OFFSET ?)", (DELTA_CAP,))
+            self._adds += 1
+            if self._adds % TRIM_EVERY == 0:
+                self.conn.execute("DELETE FROM call_events WHERE kind != 'call.delta' AND seq <= (SELECT seq FROM call_events "
+                                  "WHERE kind != 'call.delta' ORDER BY seq DESC LIMIT 1 OFFSET ?)", (EVENT_CAP,))
+                self.conn.execute("DELETE FROM call_events WHERE kind = 'call.delta' AND seq <= (SELECT seq FROM call_events "
+                                  "WHERE kind = 'call.delta' ORDER BY seq DESC LIMIT 1 OFFSET ?)", (DELTA_CAP,))
             self.wake_events({r["call_id"] for r in rows})
         if self.conn.in_transaction:
             write()
@@ -405,6 +415,13 @@ class Store:
                  for a, b, c, d, e, f in rows]
         return items, items[-1]["seq"] if items else seq, gap
 
+    def signal_at(self, call_id: str, turn: int, name: str) -> tuple[int, str] | None:
+        """(seq, value) of the call's newest signal for this turn and name: a retried post finds its own row."""
+        return self.conn.execute(
+            "SELECT seq, json_extract(data, '$.value') FROM call_events WHERE call_id=? AND kind='call.signal' "
+            "AND CAST(json_extract(data, '$.turn') AS TEXT)=CAST(? AS TEXT) AND json_extract(data, '$.name')=? "
+            "ORDER BY seq DESC LIMIT 1", (call_id, turn, name)).fetchone()
+
     def latest_signals(self) -> list[tuple[str, str, str, str]]:
         """(call_id, name, value, at) of the observer's newest signal per call and name; the older rows are the call's history."""
         return self.conn.execute(
@@ -413,7 +430,7 @@ class Store:
             "ORDER BY seq DESC) AS n FROM call_events WHERE kind='call.signal') WHERE n=1").fetchall()
 
     def latest_interventions(self) -> list[tuple[str, str, str, str]]:
-        """(call_id, name, value, at) of the newest intervention event per call and name (coach, flag)."""
+        """(call_id, name, value, at) of every intervention event (coach, flag), oldest first: the reader keeps the last per call and name."""
         return self.conn.execute("SELECT call_id, json_extract(data, '$.name'), json_extract(data, '$.value'), at FROM call_events "
                                  "WHERE kind='call.intervention' ORDER BY seq").fetchall()
 
@@ -618,7 +635,7 @@ class Store:
         for (cid, room, state, cust, kh, wh, rec, pend, ph, disp, a, c, created, sid, flow, transcript, trace_id,
              ended_reason, ended_at, client, joined, va, trace_span, channel, consumed, cc, gl, lma, km, so, tc, sf) in self.conn.execute(f"SELECT {COLUMNS} FROM calls {tail}", args).fetchall():
             handles = {}
-            if cust:  # same order as verify builds them
+            if cust and state != "ended":  # same order as verify builds them; an ended call acts on nothing, so no card query per row
                 ids = [r[0] for r in self.conn.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (cust,))]
                 handles = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
             out.append({"id": cid, "room": room, "state": state, "customer_id": cust, "keypad_hash": kh,

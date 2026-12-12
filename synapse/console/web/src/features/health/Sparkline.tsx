@@ -24,7 +24,7 @@ export function Sparkline({ values, scale, label }: SparklineProps) {
   const lastAt = values.findLastIndex((v) => v !== null);
   const last = lastAt < 0 ? null : values[lastAt];
   return (
-    <svg className="hl-spark" viewBox={`0 0 ${String(W)} ${String(H)}`} width={W} height={H} role="img" aria-label={label}>
+    <svg className="hl-spark" viewBox={`0 0 ${String(W)} ${String(H)}`} role="img" aria-label={label}>
       <line className="base" x1="0" x2={W} y1={H - 0.5} y2={H - 0.5} />
       <path className="ln" d={segments.join('')} />
       {last !== null && last !== undefined && <circle className="pt" cx={x(lastAt)} cy={y(last)} r="2.5" />}

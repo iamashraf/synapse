@@ -1,6 +1,7 @@
 """Knowledge search service: tier from call state, refusal gate, numbered passages. Logs carry no query text.
 
 Also keeps the answer records the workers post (POST /answers)."""
+import asyncio
 import hmac
 import json
 import logging
@@ -9,8 +10,9 @@ import re
 import threading
 import time
 import urllib.parse
+import weakref
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
@@ -18,6 +20,7 @@ import httpx
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from opentelemetry import trace
 from opentelemetry.propagate import extract
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -27,7 +30,7 @@ from synapse.bodylimit import BodyLimit
 from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.docstore import MAX_UPLOAD, DocRefused, DocStore
-from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord
+from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord, db_path
 from synapse.knowledge.backend import KnowledgeBackend, load_backend
 from synapse.knowledge.cache import AnswerCache, storable
 from synapse.knowledge.index import Index
@@ -36,7 +39,7 @@ from synapse.knowledge.settings import RetrievalSettings, embedding_dir, load_se
 from synapse.providers.secrets import SecretFileError, read_secret_file
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 from synapse.knowledge.vectorcache import VectorCache
-from synapse.tls.clients import sync_transport
+from synapse.tls.clients import async_transport, sync_transport
 
 log = logging.getLogger("synapse.knowledge")
 MAX_BODY = 4096
@@ -66,9 +69,12 @@ class HttpCallState:
     MAX_ANSWER = 16384
 
     def __init__(self, url: str | None = None, transport: httpx.BaseTransport | None = None,
-                 total_timeout: float = TOTAL_TIMEOUT):
+                 total_timeout: float = TOTAL_TIMEOUT, atransport: httpx.AsyncBaseTransport | None = None):
         self._url = (url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")).rstrip("/")
         self._client = httpx.Client(transport=transport or sync_transport(self._url), timeout=self.TIMEOUT)
+        self._atransport = atransport or (transport if isinstance(transport, httpx.AsyncBaseTransport) else None)
+        self._sync_only = transport is not None and self._atransport is None   # an injected sync transport has no async twin
+        self._aclients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._total = total_timeout
 
     def _attempt(self, url: str, headers: dict, deadline: float) -> tuple[int, bytes] | None:
@@ -85,24 +91,69 @@ class HttpCallState:
         except httpx.TransportError:
             return None
 
+    async def _aattempt(self, client: httpx.AsyncClient, url: str, headers: dict, deadline: float) -> tuple[int, bytes] | None:
+        try:
+            timeout = httpx.Timeout(max(0.01, min(self.TIMEOUT, deadline - time.monotonic())))
+            async with client.stream("GET", url, headers=headers, timeout=timeout) as r:
+                body = b""
+                async for chunk in r.aiter_bytes():
+                    body += chunk
+                    if len(body) > self.MAX_ANSWER or time.monotonic() > deadline:
+                        return None
+                return r.status_code, body
+        except httpx.TransportError:
+            return None
+
+    def _aclient(self) -> httpx.AsyncClient:
+        """One client per running loop: an async client must not outlive the loop that opened its connections."""
+        loop = asyncio.get_running_loop()
+        if (client := self._aclients.get(loop)) is None:
+            self._aclients[loop] = client = httpx.AsyncClient(transport=self._atransport or async_transport(self._url), timeout=self.TIMEOUT)
+        return client
+
+    @staticmethod
+    def _decide(answer: tuple[int, bytes] | None) -> dict | None:
+        """The state body, None for a retry; PermissionError or ConnectionError otherwise."""
+        if answer is not None and answer[0] in (401, 403, 404):
+            raise PermissionError
+        if answer is not None and answer[0] < 500:
+            try:
+                body = json.loads(answer[1]) if answer[0] == 200 else None
+            except ValueError:
+                body = None
+            if not isinstance(body, dict):
+                raise ConnectionError
+            return body
+        return None
+
+    def _call(self, call_id: str, token: str, caller_sid: str) -> tuple[str, dict]:
+        return (f"{self._url}/calls/{urllib.parse.quote(call_id, safe='')}/state",
+                {"Authorization": f"Bearer {token}", **({"X-Caller-Sid": caller_sid} if caller_sid else {})})
+
     def get_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
-        headers = {"Authorization": f"Bearer {token}", **({"X-Caller-Sid": caller_sid} if caller_sid else {})}
-        url = f"{self._url}/calls/{urllib.parse.quote(call_id, safe='')}/state"
+        url, headers = self._call(call_id, token, caller_sid)
         deadline = time.monotonic() + self._total
         for attempt in range(2):   # a GET is safe to retry once
-            answer = self._attempt(url, headers, deadline)
-            if answer is not None and answer[0] in (401, 403, 404):
-                raise PermissionError
-            if answer is not None and answer[0] < 500:
-                try:
-                    body = json.loads(answer[1]) if answer[0] == 200 else None
-                except ValueError:
-                    body = None
-                if not isinstance(body, dict):
-                    raise ConnectionError
+            if (body := self._decide(self._attempt(url, headers, deadline))) is not None:
                 return body
             if attempt == 0 and time.monotonic() + self.RETRY_AFTER < deadline:
                 time.sleep(self.RETRY_AFTER)
+            elif attempt == 0:
+                break
+        raise ConnectionError
+
+    async def aget_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
+        """get_state without holding a worker thread through the retry pause."""
+        if self._sync_only:
+            return await asyncio.to_thread(self.get_state, call_id, token, caller_sid)
+        url, headers = self._call(call_id, token, caller_sid)
+        client = self._aclient()
+        deadline = time.monotonic() + self._total
+        for attempt in range(2):
+            if (body := self._decide(await self._aattempt(client, url, headers, deadline))) is not None:
+                return body
+            if attempt == 0 and time.monotonic() + self.RETRY_AFTER < deadline:
+                await asyncio.sleep(self.RETRY_AFTER)
             elif attempt == 0:
                 break
         raise ConnectionError
@@ -175,6 +226,12 @@ class BearerShape:
         await self.app(scope, receive, send)
 
 
+def _bearer_ok(scope, token: bytes) -> bool:
+    header = dict(scope["headers"]).get(b"authorization", b"")
+    given = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
+    return len(given) <= MAX_TOKEN and hmac.compare_digest(given, token)
+
+
 class ReadGate:
     """ASGI middleware for the answer-log reads (GET /answers, GET /answers/{id}): a shared-secret bearer on top of the peer identity.
 
@@ -188,9 +245,7 @@ class ReadGate:
         if scope["type"] == "http" and scope["method"] == "GET" and (scope["path"] == "/answers" or scope["path"].startswith("/answers/")):
             if self.token is None:
                 return await JSONResponse({"detail": "not configured"}, status_code=503)(scope, receive, send)
-            header = dict(scope["headers"]).get(b"authorization", b"")
-            given = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
-            if len(given) > MAX_TOKEN or not hmac.compare_digest(given, self.token):
+            if not _bearer_ok(scope, self.token):
                 return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
         await self.app(scope, receive, send)
 
@@ -207,9 +262,7 @@ class WriteGate(ReadGate):
         if path == "/documents" or path.startswith("/documents/") or (scope.get("method") == "POST" and REVIEW_PATH.fullmatch(path)):
             if self.token is None:
                 return await JSONResponse({"detail": "not configured"}, status_code=503)(scope, receive, send)
-            header = dict(scope["headers"]).get(b"authorization", b"")
-            given = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
-            if len(given) > MAX_TOKEN or not hmac.compare_digest(given, self.token):
+            if not _bearer_ok(scope, self.token):
                 return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
         await self.app(scope, receive, send)
 
@@ -272,7 +325,7 @@ def answer_view(a: dict, full: bool) -> dict:
 
 def _dirs() -> tuple[Path, Path, Path, Path]:
     """(the bank's own documents, drafts, approved uploads, withdrawn ones); the last three sit in the data volume beside the answer log."""
-    data = Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent
+    data = db_path().parent
     return (Path(os.environ.get("KNOWLEDGE_DOCS") or DEFAULT_DOCS), Path(os.environ.get("KNOWLEDGE_DRAFTS") or data / "drafts"),
             Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"), Path(os.environ.get("KNOWLEDGE_WITHDRAWN") or data / "withdrawn"))
 
@@ -283,17 +336,24 @@ def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index], Ca
         return (*load_backend(spec), None)
     docs, _, approved, _ = _dirs()   # never drafts, never withdrawn
 
+    kept: dict[tuple, tuple] = {}   # profile -> (embedder or counter, memory-only cache): kept across rebuilds, so a change embeds only new passages
+    kept_lock = threading.Lock()
+
     def for_profile(profile: tuple[int, int, str]) -> Index:   # memory-only vector cache: the default one is pruned to the default index
         tokens, overlap, name = profile
+        with kept_lock:
+            if (hit := kept.get(profile)) is None:
+                kept[profile] = hit = (embed.BgeEmbedder(embedding_dir(name)) if search.needs_embedder()
+                                       else embed.TokenCounter(embedding_dir(name)), VectorCache())
+        tool, cache = hit
         if not search.needs_embedder():
-            return Index.build(load_corpus(docs, embed.TokenCounter(embedding_dir(name)).count_tokens, tokens, overlap, extra=approved))
-        embedder = embed.BgeEmbedder(embedding_dir(name))
-        return Index.build(load_corpus(docs, embedder.count_tokens, tokens, overlap, extra=approved), embedder, cache=VectorCache())
+            return Index.build(load_corpus(docs, tool.count_tokens, tokens, overlap, extra=approved))
+        return Index.build(load_corpus(docs, tool.count_tokens, tokens, overlap, extra=approved), tool, cache=cache)
     from synapse.knowledge import embed   # a missing model file stops startup
     if search.needs_embedder():
         embedder = embed.BgeEmbedder(embed.model_dir())
         # a document change embeds only its own passages; the file sits beside the answer log, in the data volume
-        cache = VectorCache(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent / "passage-vectors.npz",
+        cache = VectorCache(db_path().parent / "passage-vectors.npz",
                             embed.model_id(embed.model_dir()), embedder.dim)
         rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, cache=cache)
         return rebuild(), embedder.count_tokens, rebuild, for_profile
@@ -349,7 +409,8 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
                     settings_sig = sig   # a bad file is not retried until it changes again
         return settings
     by_profile: dict[tuple, tuple[KnowledgeBackend, KnowledgeBackend]] = {}   # profile -> (the live index it was built beside, its index)
-    profile_lock = threading.Lock()
+    profile_locks: dict[tuple, threading.Lock] = {}   # one lock per profile: a slow rebuild holds up only that profile's searches
+    profile_guard = threading.Lock()
 
     def index_for(cfg: RetrievalSettings) -> KnowledgeBackend:
         """The index for an agent's chunking and embedding. The default one is the live index. Another is built on its first
@@ -357,9 +418,11 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         live = index
         if for_profile is None or cfg.index_profile == RetrievalSettings().index_profile:
             return live
-        with profile_lock:
+        with profile_guard:
             for p in by_profile.keys() - {c.index_profile for c in current_settings().values()}:
-                del by_profile[p]
+                by_profile.pop(p, None)
+            lock = profile_locks.setdefault(cfg.index_profile, threading.Lock())
+        with lock:
             if (hit := by_profile.get(cfg.index_profile)) is None or hit[0] is not live:
                 by_profile[cfg.index_profile] = hit = (live, for_profile(cfg.index_profile))
             return hit[1]
@@ -367,7 +430,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
     def cache_on(cfg: RetrievalSettings) -> bool:   # passage ids mean other text under another chunking: the cache is for the default only
         return cfg.answer_cache and cfg.index_profile == RetrievalSettings().index_profile
 
-    answer_log = answer_log or AnswerLog(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")))
+    answer_log = answer_log or AnswerLog(db_path())
     answer_log.purge()
     last_purge = time.monotonic()
     cache = AnswerCache()
@@ -408,18 +471,19 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         span.set_attribute("synapse.knowledge.passages", ",".join(ids))
 
     @app.get("/healthz")
-    def healthz():
+    async def healthz():
         return {"status": "ok", "passages": len(index)}
 
     @app.post("/search")
-    def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
-                  x_synapse_agent: str = Header("")):
+    async def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                        x_synapse_agent: str = Header("")):
         started = time.perf_counter()
         token = authorization.removeprefix("Bearer ")
         try:
             if not token or len(token) > MAX_TOKEN:
                 raise PermissionError
-            state = callstate.get_state(body.call_id, token, x_caller_sid)
+            aget = getattr(callstate, "aget_state", None)   # a slow call state pauses this request, not a pool thread
+            state = await aget(body.call_id, token, x_caller_sid) if aget else callstate.get_state(body.call_id, token, x_caller_sid)
             if state.get("state") == "ended":
                 raise PermissionError
         except PermissionError:
@@ -429,8 +493,12 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             log.warning("call_id=%s call-state check failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "callstate_unavailable", started)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
+        return await run_in_threadpool(search_with, body, state, started, x_synapse_agent)
+
+    def search_with(body: SearchBody, state: dict, started: float, x_synapse_agent: str):
         try:
-            scope = x_synapse_agent if SCOPE.fullmatch(x_synapse_agent) else SHARED   # the agent label names the scope; any other value sees shared only
+            label = state["agent"] if isinstance(state.get("agent"), str) else x_synapse_agent   # the call's own agent; the header only when call state sends none
+            scope = label if SCOPE.fullmatch(label) else SHARED   # the agent label names the scope; any other value sees shared only
             cfg = current_settings().get(scope, RetrievalSettings())
             live = index_for(cfg)
             result = live.search(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg.top_k,
@@ -465,6 +533,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         except Exception as e:
             log.warning("call_id=%s answer: call-state check failed: %s", body.call_id, type(e).__name__)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
+        body = body.model_copy(update={"created_at": datetime.now(UTC).isoformat(timespec="seconds")})   # retention and order follow this service's clock, never the worker's
         if body.trace_id is None:   # the worker sends traceparent: its trace is the record's
             ctx = trace.get_current_span(extract(request.headers)).get_span_context()
             if ctx.is_valid:
@@ -559,7 +628,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             return
         retry = False
         try:
-            with docstore._lock:
+            with docstore.lock:
                 reindex()
             log.warning("index rebuilt after an edition rollback failure")
         except Exception:

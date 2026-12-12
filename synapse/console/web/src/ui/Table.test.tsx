@@ -58,6 +58,13 @@ describe('Table', () => {
     expect(table.parentElement?.getAttribute('aria-label')).toBeNull();
   });
 
+  it('says so in a caption when the data is stale', () => {
+    const { rerender } = render(<Table label="Calls" columns={columns} rows={rows} getRowId={(row) => row.id} stale />);
+    expect(screen.getByText(/may be out of date/)).toBeTruthy();
+    rerender(<Table label="Calls" columns={columns} rows={rows} getRowId={(row) => row.id} />);
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
+  });
+
   it('keeps the given order until the user sorts, then sorts and reports aria-sort', async () => {
     render(<Sortable />);
     expect(names()).toEqual(['Beta', 'Alpha', 'Gamma']);

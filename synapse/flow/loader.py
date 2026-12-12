@@ -73,11 +73,21 @@ def _bool_or_text(loader: _StrictLoader, node: yaml.Node):
     return {"true": True, "false": False}.get(text, text)
 
 
+_PLAIN_INT = re.compile(r"[-+]?(0|[1-9][0-9]*)")
+
+
+def _int_or_text(loader: _StrictLoader, node: yaml.Node):
+    """Only plain decimal digits are an int: YAML 1.1's octal, hex, binary, `1_000` and `1:30` (sexagesimal) stay text."""
+    text = loader.construct_scalar(node)
+    return int(text) if _PLAIN_INT.fullmatch(text) else text
+
+
 def _refuse_other(loader: _StrictLoader, node: yaml.Node):
     raise _refuse("tag_refused", f"cannot build {node.tag}")
 
 
 _StrictLoader.add_constructor("tag:yaml.org,2002:bool", _bool_or_text)
+_StrictLoader.add_constructor("tag:yaml.org,2002:int", _int_or_text)
 _StrictLoader.add_constructor("tag:yaml.org,2002:timestamp", _StrictLoader.construct_yaml_str)
 _StrictLoader.add_constructor(None, _refuse_other)
 

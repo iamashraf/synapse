@@ -75,9 +75,11 @@ def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
             signal.signal(sig, lambda *_: stop.set())
     studio = build_studio(env)
     port = HttpPort(studio)
+    limits = AssistantLimits.from_env(env)
     model = build_model(env, kept=port)
-    worker = AssistantWorker(HttpQueue(studio), port, model, prompt=_prompt(), limits=AssistantLimits.from_env(env),
-                             clock=time.monotonic)
+    if hasattr(model, "timeout_s"):
+        model.timeout_s = max(1.0, limits.model_timeout_s - 1)  # ends just before the worker's own wait gives up
+    worker = AssistantWorker(HttpQueue(studio), port, model, prompt=_prompt(), limits=limits, clock=time.monotonic)
     log.info("studio-assistant: started (credential: %s)", model.credential_kind)
     n = eval_workers(env)
     log.info("studio-assistant: %d eval worker(s)", n)

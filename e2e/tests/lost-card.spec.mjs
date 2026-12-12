@@ -7,12 +7,11 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ROOT, OUT, agentText, callerLineAfter, callerText, descendants, intrude, openCall, say, saysDebitFrozen, speechBounds, state, synth, waitQuiet } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, agentSockets, audit, bankSince, callstateStarted, hasPin, intruderToken, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners, stackNetwork, unexpectedDestinations } from '../lib/stack.mjs';
-import { MASKED, boundMisses, callLimits, endUnended, fillersOverFixed, freezeTurns, freezeWindow, gapAfterLine, keypadVerify, last4Re, last4Shown, modelTrips, parseTurnMetrics, replyStats, retractsFreeze, secretHits, serviceLogs, silenceUntil, watchSockets, workerContainers } from '../lib/flow.mjs';
+import { MASKED, boundMisses, creds, callLimits, endUnended, fillersOverFixed, freezeTurns, freezeWindow, gapAfterLine, keypadVerify, last4Re, last4Shown, modelTrips, parseTurnMetrics, replyStats, retractsFreeze, secretHits, serviceLogs, silenceUntil, watchSockets, workerContainers } from '../lib/flow.mjs';
 
-// keypad values come from the call-state seed data at run time; never printed
-const seed = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8');
-const [, CUST, PIN] = seed.match(/\[\("(C\d+)", "(\d+)"\)/);
-const [, DEBIT, LAST4] = seed.match(new RegExp(`"(CARD-[^"]*)", "${CUST}", "(\\d{4})", "debit"`));
+// keypad values come from the bank seed's credentials file at run time; never printed
+const CUST = 'C1001';
+const { pin: PIN, debit: DEBIT, last4: LAST4 } = creds(CUST);
 // the fixed lines, read from the worker so the test cannot drift from it
 const lineSrc = readFileSync(`${ROOT}/synapse/workers/lines.py`, 'utf8');
 const GREETING = lineSrc.match(/^GREETING = "([^"]*)"/m)[1];

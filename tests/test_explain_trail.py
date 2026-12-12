@@ -26,7 +26,7 @@ def test_a_connector_gate_names_its_rule(tmp_path, monkeypatch):
     h = on_flow(tmp_path, monkeypatch)
     assert gate(h)["ok"] is True  # the grant also names the verified caller for a customer_data connector
     call(h)["flow"]["pos"]["step"] = "freeze_confirm"
-    assert gate(h) == {"refused": "not in step"}
+    assert gate(h) == {"refused": "not in step", "code": "tool_not_in_step"}
     allowed, refused = [r for r in h.audit() if r["action"] == "tool.connector_call"]
     assert RULE.fullmatch(allowed["rule"])
     assert "rule" not in refused  # the policy allowed it; the flow step refused it

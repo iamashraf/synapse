@@ -40,7 +40,7 @@ def watch_away(session, deps, staff=None, in_room=lambda: True) -> None:
         elif count == 1:
             session.reset_away_timer()
             session.say(lines.STILL_THERE)
-        else:
+        elif closing is None or closing.done():  # a close still running is not started twice
             closing = asyncio.create_task(_close(session, deps))  # held: the loop keeps only a weak reference
             closing.add_done_callback(task_failed("away close"))
 

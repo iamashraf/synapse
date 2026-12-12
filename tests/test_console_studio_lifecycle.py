@@ -56,6 +56,7 @@ ROUTES = [
     ("POST", f"{G}/versions/v001/retire", {"reason_code": "manual"}, "studio.promote"),
     ("POST", f"{G}/versions/v001/disable", {"reason_code": "manual"}, "studio.disable"),
     ("GET", f"{A}/blocks/agent/a_one/impact", None, "studio.read"),
+    ("POST", f"{A}/blocks/agent/a_one/impact-seen?version=v001", None, "studio.build"),
     ("GET", f"{G}/history", None, "studio.read"),
     ("GET", f"{A}/kill-switch", None, "studio.read"),
     ("PUT", f"{A}/kill-switch", {"on": True, "reason_code": "incident"}, "studio.promote"),
@@ -123,8 +124,9 @@ def err(r, status, code):
 
 def test_the_console_routes_mirror_the_studio_lifecycle_rows_one_to_one():
     console = {(m, "/internal/studio/v1" + p) for m, p, _, _ in studio_api.LIFECYCLE}
+    console.add(("GET", "/internal/studio/v1/blocks/{kind}/{name}/versions/{v}/gate/events"))  # the event feed: relayed by feed_relay, not a LIFECYCLE row
     studio = {(r.method, r.path) for r in R.ROUTES if r.handler.startswith("lc_")}
-    assert console == studio and len(ROUTES) == len(studio) == 25
+    assert console == studio and len(ROUTES) == len(studio) - 1 == 26
 
 
 def test_the_console_checks_names_and_kinds_as_the_studio_does():
@@ -418,6 +420,13 @@ def test_the_right_password_pays_for_that_one_request_once(env, alice):
     assert stamp(env) == ""
 
 
+def test_a_bad_kind_is_refused_before_the_grant_is_spent(env, alice):
+    assert stepup(env, alice, challenge(env, alice)).status_code == 200
+    assert env.send(alice, "POST", LIVE + "?kind=nope", headers=IFM).status_code == 422
+    env.send(alice, "POST", LIVE, headers=IFM)
+    assert stamp(env) != ""
+
+
 @pytest.mark.parametrize("method,path,body,headers", [
     ("POST", f"{G}/versions/v002/promote/live", None, IFM),
     ("POST", LIVE, None, {"If-Match": f'"{"0" * 64}"'}),
@@ -509,7 +518,7 @@ def real_studio(tmp_path, activeset=seeded_activeset):
     wall = lambda: datetime.fromtimestamp(clock(), timezone.utc)  # noqa: E731
     store = Store(tmp_path / "s.db", clock=wall)
     s = Studio(store, StudioAudit(Chain()), make_validators(store), activeset, clock=clock)
-    app = R.build_app(s, None, staff.GatewayStaff(), decider=R.studio_decider(Chain(), wall=wall), ports={8804: "internal"})
+    app = R.build_app(s, staff.GatewayStaff(), decider=R.studio_decider(Chain(), wall=wall), ports={8804: "internal"})
     client = httpx.AsyncClient(base_url="http://studio:8804", transport=httpx.ASGITransport(app=Peer(app)),
                                headers={"x-peer": "staff-gateway"})
     env = Env(tmp_path, client)

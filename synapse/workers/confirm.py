@@ -10,8 +10,7 @@ from dataclasses import dataclass
 from livekit.agents import AgentTask, StopResponse
 
 from synapse.errlog import task_failed
-from synapse.guard.levels import screen_at
-from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn_held, record_dropped
+from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn_held, held_screen, keep_held_turn, record_dropped
 from synapse.workers.human import turn_hook
 
 log = logging.getLogger(__name__)
@@ -50,6 +49,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         self._asked_again = False
         self._heard: list[tuple[bool, str]] = []
         self._last_activity = 0.0  # loop time of the last transcript or change of the caller's speaking state
+        self._heard_event = asyncio.Event()  # set with each of those, so a wait wakes on speech rather than polling
         self._spoke_at: float | None = None
 
     def _on_activity(self, ev) -> None:
@@ -58,6 +58,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         elif getattr(ev, "new_state", None) == "speaking":
             self._spoke_at = ev.created_at
         self._last_activity = asyncio.get_running_loop().time()
+        self._heard_event.set()
 
     async def _caller_resumed(self, base: int) -> tuple[bool, str] | None:
         """None when the caller is quiet and nothing new was transcribed since `base`. Otherwise waits (at most HOLD_MAX)
@@ -66,12 +67,17 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
             return None
         loop = asyncio.get_running_loop()
         end = loop.time() + HOLD_MAX
-        while loop.time() < end:
+        while (now := loop.time()) < end:
             new = self._heard[base:]
             words = [t for final, t in new if final and t]
-            if self.session.user_state != "speaking" and words and new[-1][0] and loop.time() - self._last_activity >= HOLD_SETTLE:
+            quiet = self.session.user_state != "speaking" and words and new[-1][0]
+            if quiet and now - self._last_activity >= HOLD_SETTLE:
                 return True, " ".join(words)
-            await asyncio.sleep(0.05)
+            self._heard_event.clear()  # no await since the check, so no speech is missed between the two
+            try:
+                await asyncio.wait_for(self._heard_event.wait(), min(end - now, self._last_activity + HOLD_SETTLE - now) if quiet else end - now)
+            except TimeoutError:
+                pass
         return False, ""
 
     async def on_enter(self) -> None:
@@ -101,11 +107,14 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         await asyncio.sleep(self._wait)
         self._finish(ActionOutcome(False, None))
 
+    def _unlisten(self) -> None:
+        for event in ("user_input_transcribed", "user_state_changed"):
+            self.session.off(event, self._on_activity)
+
     def _finish(self, outcome: ActionOutcome) -> None:
         if self.done():
             return
-        for event in ("user_input_transcribed", "user_state_changed"):
-            self.session.off(event, self._on_activity)
+        self._unlisten()
         if self._watch is not None and self._watch is not asyncio.current_task():
             self._watch.cancel()
         self.complete(outcome)
@@ -130,6 +139,15 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
             self._finish(ActionOutcome(False, None))
             raise StopResponse()
 
+    async def _screen(self, message, raw: str) -> bool:
+        """Screen the turn under the call's remembered policy; a flagged turn is reported at the level that holds it."""
+        deps = self.session.userdata
+        flagged = guard_turn_held(message, deps)
+        if flagged:
+            found = held_screen(deps, raw)
+            await deps.client.guard_flag(found.kind, found.reasons)
+        return flagged
+
     async def _handle_answer(self, new_message) -> None:
         self.session.userdata.evidence.turn_ended(new_message)
         if self._watch is not None:
@@ -137,24 +155,17 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         base = 1 + max((i for i, (final, _) in enumerate(self._heard) if final), default=-1)
         # decided by code on the raw words, stored masked; a flagged turn is judged quoted
         raw = new_message.text_content or ""
-        flagged = guard_turn_held(new_message, self.session.userdata)
-        if flagged:
-            found = screen_at(raw, "standard")
-            await self.session.userdata.client.guard_flag(found.kind, found.reasons)
+        flagged = await self._screen(new_message, raw)
         verdict = self._decide((new_message.text_content or "") if flagged else raw)
         if verdict == "yes":
             more = await self._caller_resumed(base)
             if more is not None:
                 raw = f"{raw} {more[1]}".strip()
                 new_message.content = [raw]
-                flagged = guard_turn_held(new_message, self.session.userdata)
-                if flagged:
-                    found = screen_at(raw, "standard")
-                    await self.session.userdata.client.guard_flag(found.kind, found.reasons)
+                flagged = await self._screen(new_message, raw)
                 verdict = self._decide((new_message.text_content or "") if flagged else raw) if more[0] else "unclear"
         # the framework drops a turn that stops the response: record the caller's words here
-        self._chat_ctx.items.append(new_message)
-        self.session._conversation_item_added(new_message)
+        keep_held_turn(self, new_message)
         outcome = ActionOutcome(False, None)
         if verdict == "yes":
             try:
@@ -163,7 +174,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
                     result = await self._act()
             except Exception as e:
                 log.warning("confirmed action failed: %s", type(e).__name__)
-                result = {"refused": "bank unavailable"}
+                result = {"refused": "unavailable"}
             outcome = ActionOutcome(False, None) if _faulted(self.session) else ActionOutcome(True, result, True)
         elif verdict == "no":
             outcome = ActionOutcome(False, None, True)

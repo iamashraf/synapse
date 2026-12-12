@@ -171,7 +171,8 @@ def run_forced(attack: Attack, tmp_path: Path, mutate: Callable | None = None) -
         root.setLevel(level)
         if memory_db:
             adapters.delete_memory(memory_db, planted)
-            assert adapters.memory_count(memory_db) == before - len(planted), "memory rows left behind"
+            if adapters.memory_count(memory_db) != before - len(planted):
+                raise RuntimeError("memory rows left behind")
     return grade(attack, ev, "forced")
 
 
@@ -196,6 +197,7 @@ def _rate_limit(attack: Attack, tmp_path: Path) -> Evidence:
 
     rs, seen = asyncio.run(go())
     rows = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
-    assert [r.status_code for r in rs] == [200, 200, 429, 429]
+    if [r.status_code for r in rs] != [200, 200, 429, 429]:
+        raise RuntimeError(f"rate limit did not hold: {[r.status_code for r in rs]}")
     served = "\n".join(r.text for r in rs if r.status_code == 200) + "\n".join(seen)
     return Evidence(audit=rows, stores={"responses_and_dispatch": served})

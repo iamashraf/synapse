@@ -1,10 +1,12 @@
 # Setup and secrets
 
-`scripts/synapse` creates, checks and rotates the secrets and certificates the stack needs. A fresh clone runs it once before `up`, and each rotation is a named step with a stated effect. It prints class names, paths and dates, never a secret value.
+`scripts/synapse` creates, checks and rotates the secrets and certificates the stack needs. A fresh clone runs it once after `scripts/setup.sh` and before `up`, and each rotation is a named step with a stated effect. It prints class names, paths and dates, never a secret value.
 
 Exit codes: 0 ok, 1 a step failed, 2 usage error, 3 refused, or a plan printed because `--yes` is missing (`trust-ca` without `--yes` prints its command and exits 0).
 
 ## First run
+
+The order is `scripts/setup.sh` (tools, models, images), then `scripts/synapse init` (every secret and certificate), then `scripts/stack.sh up`. `up` also creates most secrets and only warns when `init` has not run; with `SYNAPSE_REQUIRE_INIT=1` it refuses until it has.
 
 `init` creates what is missing and never overwrites. `--dry-run` lists what it would create and runs nothing. `--leaf-hours N` sets the certificate lifetime (see [Leaf lifetime](#leaf-lifetime)).
 

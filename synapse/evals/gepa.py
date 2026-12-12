@@ -159,10 +159,10 @@ class ClaudeProposer:
 
     def propose(self, parent_raw: str, failures: list[CaseScore]) -> str:
         why = "\n".join(f"- {c.case_id}: {c.reason or 'failed'}" for c in failures)
-        r = self.client.create("gepa.propose", max_tokens=PROPOSE_MAX_TOKENS, messages=[{"role": "user", "content": (
+        r = self.client.create("gepa.propose", max_tokens=PROPOSE_MAX_TOKENS, system=(
             "Improve this voice-agent prompt so the failed checks pass. Reply with the complete new file only. Keep every "
-            "line between <!-- frozen --> and <!-- /frozen --> markers, and the marker lines, exactly as they are.\n\n"
-            f"Failed checks:\n{why}\n\nPrompt file:\n{parent_raw}")}])
+            "line between <!-- frozen --> and <!-- /frozen --> markers, and the marker lines, exactly as they are."),
+            messages=[{"role": "user", "content": f"Failed checks:\n{why}\n\nPrompt file:\n{parent_raw}"}])
         if getattr(r, "stop_reason", None) == "max_tokens":
             return ""  # cut off: the optimiser counts an empty proposal as rejected
         text = "".join(b.text for b in r.content if getattr(b, "type", None) == "text")

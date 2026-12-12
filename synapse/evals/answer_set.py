@@ -16,7 +16,7 @@ import os
 import re
 import stat
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -24,8 +24,11 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 EVAL_DIR = ROOT / "knowledge" / "eval"
 DOCS = ROOT / "knowledge" / "docs"
 TUNE = EVAL_DIR / "answers_tune.jsonl"
-KINDS = ("basic", "constrained", "conflicting", "past_period", "advice", "regulated", "near_miss", "out_of_scope")
 UNANSWERABLE = {"near_miss", "out_of_scope"}
+
+
+Kind = Literal["basic", "constrained", "conflicting", "past_period", "advice", "regulated", "near_miss", "out_of_scope"]
+KINDS = get_args(Kind)
 
 
 class Question(BaseModel):
@@ -33,7 +36,7 @@ class Question(BaseModel):
 
     id: str = Field(pattern=r"^a\d{3}$")
     split: Literal["tune", "heldout"]
-    kind: Literal["basic", "constrained", "conflicting", "past_period", "advice", "regulated", "near_miss", "out_of_scope"]
+    kind: Kind
     question: str = Field(min_length=1, max_length=300)
     docs: list[str]
     must_contain: list[str]
@@ -166,22 +169,26 @@ def is_protected(file, eval_dir: Path = None, tune: Path = None, pin: Pin | None
       scripts/pin_heldout_digest.py, re-run whenever a held-out file changes (active_pin checks its size is still current). With
       an empty `pin` (no pin committed yet) this third check is inert; load_pin warns once.
     A directory entry named answers_* (not the tuning file) that cannot be stat'ed, such as a dangling link, makes the answer
-    True: the scan cannot be trusted, so it fails closed.
+    True, and so does an error while scanning the directory or reading the candidate's digest: the scan cannot be trusted, so it
+    fails closed. A candidate that cannot be stat'ed at all is not protected.
 
     Where it runs: production has only load_set's use of this, without the pin (the gate script passes heldout=True for
     `--set heldout` alone). The guard that applies it, with the pin, to every open exists only in the test harness
     (tests/conftest.py `heldout_read_guard`)."""
     eval_dir, tune = eval_dir or EVAL_DIR, tune or TUNE
     try:
-        if isinstance(file, int):
-            st, cand = os.fstat(file), file
-        elif isinstance(file, (str, bytes, os.PathLike)):
-            p = Path(os.fsdecode(file))
-            if p.name.lower().startswith("answers_") and p.name.lower() != tune.name.lower() and _same_dir(p.parent, eval_dir):
-                return True
-            st, cand = os.stat(p), p
-        else:
-            return False
+        try:
+            if isinstance(file, int):
+                st, cand = os.fstat(file), file
+            elif isinstance(file, (str, bytes, os.PathLike)):
+                p = Path(os.fsdecode(file))
+                if p.name.lower().startswith("answers_") and p.name.lower() != tune.name.lower() and _same_dir(p.parent, eval_dir):
+                    return True
+                st, cand = os.stat(p), p
+            else:
+                return False
+        except OSError:
+            return False  # no such file, a name too long or not a path at all (the test guard asks about every argument): nothing to be a copy
         with os.scandir(eval_dir) as entries:
             for e in entries:
                 if e.name.lower().startswith("answers_") and e.name.lower() != tune.name.lower():
@@ -193,7 +200,7 @@ def is_protected(file, eval_dir: Path = None, tune: Path = None, pin: Pin | None
         want = [d for size, d in (pin or {}).values() if size == st.st_size > 0]
         return bool(want and stat.S_ISREG(st.st_mode) and _sha256(cand, st.st_size) in want)
     except OSError:
-        return False
+        return True  # the scan or the digest read could not finish, so it cannot be trusted
 
 
 def _same_dir(a: Path, b: Path) -> bool:

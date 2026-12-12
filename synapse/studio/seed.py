@@ -8,7 +8,8 @@ draft only: it is created after everything else is live and never submitted; a n
 
 Usage: python -m synapse.studio.seed [--root DIR | --stdin]  (STUDIO_DB, AUDIT_DIR and AUDIT_KEY_DIR as for the studio service; STUDIO_PUBLISHED and
 STUDIO_BUNDLE_KEYS to publish the bundle). It runs the real ops in order, as a shell actor: draft, submit, gate, impact
-seen, promote to test, activate. It never writes a row itself. A definition whose active version already holds the same
+seen, promote to test, activate. The draft write and the impact-seen record go to the store directly; every other step is an
+op and writes its own audit rows. A definition whose active version already holds the same
 body is left alone, so a second run changes nothing.
 
 A running studio service is the only writer of its audit chain. Then this command only leaves a request next to STUDIO_DB:
@@ -27,7 +28,6 @@ from pydantic import ValidationError
 
 from synapse.audit.chain import AuditLocked, Chain
 from synapse.audit.keys import KeyRing
-from synapse.studio import bundle
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.common import version_sha
 from synapse.studio.blocks.sensitivity import SensitivityDef
@@ -99,6 +99,10 @@ def _stage(studio: Studio, name: str, body: dict, actor: Actor, kind: str, force
         v = last
     else:
         d = store.get_draft(kind, name)
+        if d is not None and actor.user == SEED_ACTOR.user and any(e != actor.user for e in d.editors) and not force:
+            logging.getLogger("synapse.studio").warning("seed: %s/%s skipped: its draft is being edited by %s "
+                                                        "(--force replaces it)", kind, name, ", ".join(d.editors))
+            return None
         if d is None:
             d = store.create_draft(kind, name, body, actor=actor.user, reopen=cur is not None)
         else:
@@ -389,22 +393,18 @@ def main(env=os.environ, argv=(), stdin=None) -> int:
     elif args.root:
         bodies = overlay_bodies(args.root)
     workers = int(env["SEED_WORKERS"]) if env.get("SEED_WORKERS", "").isdigit() else None  # 1: serial, for debugging
-    from synapse.studio.audit import StudioAudit
-    from synapse.studio.models import switches
-    from synapse.studio.service import _chain, make_publisher, make_validators
+    from synapse.studio.service import _chain, make_publisher, make_studio, studio_db
     from synapse.studio.store import Store
     if env.get("AUDIT_DIR") and env.get("AUDIT_KEY_DIR"):
         probe = Chain("studio", Path(env["AUDIT_DIR"]), KeyRing(Path(env["AUDIT_KEY_DIR"])))
         try:
             probe.open()
         except AuditLocked:
-            return request(Path(env.get("STUDIO_DB", "/data/studio.db")).parent, bodies=bodies, workers=workers, force=args.force)
+            return request(studio_db(env).parent, bodies=bodies, workers=workers, force=args.force)
         probe.close()
-    store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
+    store = Store(studio_db(env))
     publisher = make_publisher(store, env)
-    studio = Studio(store, StudioAudit(_chain(env)), make_validators(store),
-                    lambda: bundle.store_activeset(store), on_change=publisher.run if publisher else None,
-                    **switches(env))
+    studio = make_studio(store, _chain(env), env, publisher)
     _report(_seed_all(studio, bodies, workers=workers, force=args.force))
     return 0
 

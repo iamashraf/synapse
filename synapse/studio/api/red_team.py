@@ -1,15 +1,14 @@
 """Red team routes: test templates, the platform attacks of an agent's grants (read-only), the waiver of a judged breach, the
 live version's 'run again', and a version's results history and comparison with its parent. Handlers like lifecycle.py's."""
-import re
 
 from pydantic import Field
 
 from synapse.studio import red_team
 from synapse.studio.api.errors import ApiError
 from synapse.studio.api.lifecycle import _actor, _none, _reply, _studio, _target, _version_call, _version_or_404
+from synapse.studio.blocks.agent import TEST_ID
 from synapse.studio.blocks.common import Strict
 
-TEST_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 
 class WaiveBody(Strict):

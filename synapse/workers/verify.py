@@ -39,6 +39,7 @@ _NO_REPLY = {"preemptive_generation": {"enabled": False}}
 
 _DIGITS = {w: str(i) for i, w in enumerate(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"])}
 _OH = {"oh", "o"}
+_REPEAT = {"double": 2, "triple": 3}
 _NOT_VERIFIED = ("not verified. A chat has no keypad: tell the caller they can try again here in the chat (call verify_caller "
                  "again when they ask) or ask for a person. Never ask for the details in a message.")
 _NOT_VERIFIED_VOICE = ("not verified: use the keypad on the page. Tell the caller: tap Enter PIN, type the customer ID, the last four "
@@ -63,15 +64,20 @@ def parse_customer_id(text: str) -> str | None:
     the text must be exactly four long ("oh" counts as zero inside a run). Every other word is ignored; three digits,
     five digits or two separate runs give None."""
     runs: list[list[str]] = [[]]
+    times = 1
     for t in re.sub(r"[^a-z0-9]+", " ", text.lower()).split():
+        if t in _REPEAT:  # "double four" is two fours inside a run; before a non-digit it is just a word
+            times = _REPEAT[t]
+            continue
+        n, times = times, 1
         if (m := re.fullmatch(r"c(\d+)", t)):
             t = m[1]
         if t.isdigit():
-            runs[-1].extend(t)
+            runs[-1].extend(t * n if len(t) == 1 else t)
         elif t in _DIGITS:
-            runs[-1].append(_DIGITS[t])
+            runs[-1].extend(_DIGITS[t] * n)
         elif t in _OH and runs[-1]:
-            runs[-1].append("0")
+            runs[-1].extend("0" * n)
         else:
             runs.append([])
     runs = [r for r in runs if r]
@@ -84,7 +90,8 @@ class VoiceCapture:
     MAX_SECONDS = 8
 
     def __init__(self) -> None:
-        self._buf = np.zeros(0, np.int16)
+        self._ring = np.zeros(0, np.int16)  # fixed size: a frame is written in place, the oldest audio overwritten
+        self._n = self._head = 0  # samples held; where the next one goes
         self._snap: np.ndarray | None = None
         self._rate = 0
 
@@ -93,14 +100,25 @@ class VoiceCapture:
         if frame.sample_rate != self._rate:
             self.clear()
             self._rate = frame.sample_rate
-        self._buf = np.concatenate([self._buf, pcm])[-self.MAX_SECONDS * self._rate:]
+            self._ring = np.zeros(self.MAX_SECONDS * self._rate, np.int16)
+        cap = len(self._ring)
+        pcm = pcm[-cap:]
+        first = min(len(pcm), cap - self._head)
+        self._ring[self._head:self._head + first] = pcm[:first]
+        self._ring[:len(pcm) - first] = pcm[first:]
+        self._head = (self._head + len(pcm)) % cap
+        self._n = min(cap, self._n + len(pcm))
+        pcm[:] = 0
 
     def buffered_seconds(self) -> float:
-        return len(self._buf) / self._rate if self._rate else 0.0
+        return self._n / self._rate if self._rate else 0.0
 
     def snapshot(self) -> None:
         """Copy what was heard so far aside and empty the live buffer: the next attempt hears only new audio."""
-        self._snap, self._buf = self._buf.copy(), np.zeros(0, np.int16)
+        start = (self._head - self._n) % len(self._ring) if self._n else 0
+        self._snap = np.concatenate([self._ring[start:start + self._n], self._ring[:max(0, start + self._n - len(self._ring))]])
+        self._ring[:] = 0
+        self._n = self._head = 0
 
     def take(self) -> tuple[np.ndarray, int] | None:
         """The snapshot and its rate, no longer held here. The caller zeroes it when done."""
@@ -108,10 +126,11 @@ class VoiceCapture:
         return None if snap is None or not len(snap) else (snap, self._rate)
 
     def clear(self) -> None:
-        for a in (self._buf, self._snap):
-            if a is not None:
-                a[:] = 0
-        self._buf, self._snap = np.zeros(0, np.int16), None
+        self._ring[:] = 0
+        if self._snap is not None:
+            self._snap[:] = 0
+        self._n = self._head = 0
+        self._snap = None
 
 
 @dataclass
@@ -150,7 +169,7 @@ class _Step(AgentTask[StepResult]):
     async def on_exit(self) -> None:
         self._cleanup()
 
-    async def _end(self, status: str, line: str | None) -> None:
+    async def _end(self, status: str, line: str | None, *, keypad: bool = False) -> None:
         """Say the line (None: the caller of the step speaks next), then hold the floor until playout is done and the caller
         has been quiet for QUIET seconds (at most HOLD), so a trailing segment of the answer is dropped here."""
         if self.done() or self._closing:
@@ -167,12 +186,15 @@ class _Step(AgentTask[StepResult]):
         while loop.time() - self._last_final < QUIET and loop.time() - end < HOLD:
             await asyncio.sleep(0.1)
         if not self.done():
-            self.complete(StepResult(status, keypad=line == lines.VOICE_FAILED))
+            self.complete(StepResult(status, keypad=keypad))
 
-    async def _miss(self, again: str, failed: str) -> None:
+    async def _miss(self, again: str, failed: str, *, keypad: bool = False) -> None:
         """An unparseable answer: ask again, a bounded number of times."""
         self._misses += 1
-        self.session.say(again) if self._misses < MAX_MISSES else await self._end("failed", failed)
+        if self._misses < MAX_MISSES:
+            self.session.say(again)
+        else:
+            await self._end("failed", failed, keypad=keypad)
 
     async def _guarded(self, turn, down: str) -> None:
         """Run one turn. Any failure fails the step with the systems line; the model never runs."""
@@ -218,7 +240,7 @@ class CallerVoiceTask(_VoiceStep):
 
     async def on_enter(self) -> None:
         if self._deps.embedder is None:
-            return await self._end("failed", lines.VOICE_FAILED)
+            return await self._end("failed", lines.VOICE_FAILED, keypad=True)
         self._tap, self._sid = True, self._caller_sid()
         self.session.say(lines.ASK_CUSTOMER_ID)
 
@@ -237,7 +259,7 @@ class CallerVoiceTask(_VoiceStep):
         text, self._parts = " ".join(self._parts), []
         if self._rejoined():
             self._cap.clear()
-            return await self._end("failed", lines.VOICE_FAILED)
+            return await self._end("failed", lines.VOICE_FAILED, keypad=True)
         self._cap.snapshot()
         cid = parse_customer_id(text)
         gone = leaving(text) if cid is None else None
@@ -248,22 +270,22 @@ class CallerVoiceTask(_VoiceStep):
                 taken[0][:] = 0
             return await self._end(gone, None)
         if cid is None or taken is None:
-            return await self._miss(lines.REASK_ID, lines.VOICE_FAILED)
+            return await self._miss(lines.REASK_ID, lines.VOICE_FAILED, keypad=True)
         try:
             vec = await asyncio.to_thread(self._deps.embedder.embed_utterance, *taken)
         finally:
             taken[0][:] = 0
         if vec is None:
-            return await self._miss(lines.REASK_ID, lines.VOICE_FAILED)
+            return await self._miss(lines.REASK_ID, lines.VOICE_FAILED, keypad=True)
         if self._rejoined():
-            return await self._end("failed", lines.VOICE_FAILED)
+            return await self._end("failed", lines.VOICE_FAILED, keypad=True)
         r = await asyncio.wait_for(self._deps.client.voice_verify(cid, vec.tolist()), CHECK_WAIT)
         if r.get("verified"):
             await self._end("ok", lines.voice_ok())
         elif r.get("attempts_left", 0) > 0:
             self.session.say(lines.VOICE_RETRY)
         else:
-            await self._end("failed", lines.VOICE_FAILED)
+            await self._end("failed", lines.VOICE_FAILED, keypad=True)
 
 
 class EnrolCaptureTask(_VoiceStep):
@@ -329,7 +351,8 @@ async def offer_enrolment(deps: "CallDeps", session, *, tier: str | None = None)
             return {}
         outcome = await ConfirmedAction(lines.ENROL_ASK, nothing, nothing, decide=lambda t: answer(t, "", ""), ask_again=lines.ENROL_ASK_AGAIN)
         if outcome.result is None:
-            await deps.client.voice_enrol(False, [])
+            if outcome.decided:  # an unclear answer or a timeout is not a no: the caller is asked again next call
+                await deps.client.voice_enrol(False, [])
             return
         task = EnrolCaptureTask(deps)
         r = await task

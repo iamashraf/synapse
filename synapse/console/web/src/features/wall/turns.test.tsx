@@ -60,7 +60,7 @@ describe('turns panel', () => {
     second.unmount();
     answer({ error: { code: 'forbidden', message: 'x' } }, 403);
     renderWithProviders(<TurnsPanel callId={'c'.repeat(32)} />);
-    expect(await screen.findByText('Turn timings are visible to supervisors.')).toBeTruthy();
+    expect(await screen.findByText('Your role cannot view turn timings.')).toBeTruthy();
   });
 
   it('polls a live call every 30 s and never an ended one', async () => {

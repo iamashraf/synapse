@@ -14,9 +14,10 @@ export const wireAlerts = {
 
 const initial = (): unknown[] => [wireAlerts.longWait, wireAlerts.guardLock];
 let current: unknown[] = initial();
+let truncated = false;
 
-export function setFixtureAlerts(next: readonly unknown[]): void { current = [...next]; }
-export function resetFixtureAlerts(): void { current = initial(); fixtureControl.scenario = 'ok'; }
+export function setFixtureAlerts(next: readonly unknown[], cut = false): void { current = [...next]; truncated = cut; }
+export function resetFixtureAlerts(): void { current = initial(); truncated = false; fixtureControl.scenario = 'ok'; }
 
 const fail = (status: number, code: string, ref?: string) => new ApiError('http', `GET /api/alerts failed with ${String(status)}`, status, code, ref);
 
@@ -26,7 +27,7 @@ export async function fixtureAlertsWire(): Promise<unknown> {
   if (scenario === 'forbidden') throw fail(403, 'forbidden');
   if (scenario === 'notWired') throw fail(404, 'not_found');
   if (scenario === 'error') throw fail(500, 'internal', 'e-7f31c2');
-  return { alerts: scenario === 'empty' ? [] : current, truncated: false, server_time: new Date().toISOString() };
+  return { alerts: scenario === 'empty' ? [] : current, truncated, server_time: new Date().toISOString() };
 }
 
 export const alertsLayer = routeLayer([{ method: 'GET', path: /^\/api\/alerts$/, make: fixtureAlertsWire }]);

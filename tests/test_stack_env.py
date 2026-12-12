@@ -32,7 +32,7 @@ def run(tmp_path, volumes="", fn="ensure_env"):
     text = STACK.read_text()
     keys = "\n".join(line for line in text.splitlines() if line.startswith(("LF_KEYS=", "SECRET_FILES=")))
     body = text[text.index("make_env() {"):text.index("# Langfuse's page answers")]
-    script = f'ENV_FILE="{tmp_path}/.env"\nSECRETS_DIR="{tmp_path}/.secrets"\n{keys}\n{body}\n{fn}\n'
+    script = f'P=synapse\nENV_FILE="{tmp_path}/.env"\nSECRETS_DIR="{tmp_path}/.secrets"\n{keys}\n{body}\n{fn}\n'
     return subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env={**os.environ, "PATH": stub_podman(tmp_path, volumes)})
 
 
@@ -348,3 +348,27 @@ def test_secrets_check_reports_the_demo_peer_token_mode_and_fails_when_wide(tmp_
     r = run(tmp_path, fn=check)
     assert r.returncode == 1 and re.search(r"^demo/customer_peer_token +mode 644", r.stdout, re.M)
     assert "a" * 48 not in r.stdout + r.stderr
+
+
+def test_secrets_check_covers_the_tokens_and_audit_rings_up_makes_outside_the_secret_list(tmp_path):
+    (tmp_path / ".env").write_text("LIVEKIT_API_KEY=APIabc\n")
+    assert run(tmp_path).returncode == 0
+    check = f'ROOT="{repo_root(tmp_path)}"; secrets_check'
+    tok = tmp_path / ".secrets" / "studio" / "token"
+    ring = tmp_path / ".secrets" / "audit" / "callstate"
+    tok.parent.mkdir(mode=0o700)
+    ring.mkdir(parents=True, mode=0o700)
+    tok.write_text("t" * 48)
+    tok.chmod(0o600)
+    (ring / "k1.key").write_text("k" * 32)
+    (ring / "k1.key").chmod(0o600)
+    r = run(tmp_path, fn=check)
+    assert r.returncode == 0 and re.search(r"^\.secrets/studio/token +mode 600", r.stdout, re.M), r.stdout
+    assert re.search(r"^\.secrets/audit/callstate/k1.key +mode 600", r.stdout, re.M)
+    tok.chmod(0o644)
+    assert run(tmp_path, fn=check).returncode == 1
+    tok.chmod(0o600)
+    (ring / "k1.key").chmod(0o640)
+    r = run(tmp_path, fn=check)
+    assert r.returncode == 1 and re.search(r"^\.secrets/audit/callstate/k1.key +mode 640", r.stdout, re.M)
+    assert "t" * 48 not in r.stdout + r.stderr

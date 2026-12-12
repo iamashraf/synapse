@@ -6,7 +6,7 @@ reason again."""
 import json
 from pathlib import Path
 
-from synapse.callstate.actions import _utc_z
+from synapse.callstate.actions import utc_z
 
 # the verification checks, hand-offs, guard and worker refusals, card acts, bank reads, connector gates, studio tool calls and people's decisions; the console imports this one
 EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
@@ -87,7 +87,7 @@ def read_call_explain(path: Path, call_id: str, limit: int = 200) -> dict:
                 if row["action"] == "tool.event" and row.get("outcome") == "allowed":  # allowed is only the report: show how the run went
                     row["outcome"] = row.get("tool_outcome")
                 who = actor_of(row)  # a sign-in name, an agent id or a closed code: never a staff id or an email
-                items.append({"at": _utc_z(row.get("ts")), **{k: row[k] for k in FIELDS if row.get(k) not in (None, "", [])},
+                items.append({"at": utc_z(row.get("ts")), **{k: row[k] for k in FIELDS if row.get(k) not in (None, "", [])},
                               **({"by": who[0], "by_kind": who[1]} if who else {})})
     except FileNotFoundError:
         pass

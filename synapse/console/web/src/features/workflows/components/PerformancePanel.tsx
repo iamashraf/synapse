@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { request } from '@/api';
 import { useCan } from '@/auth';
-import { Button, Panel, Pill, SkeletonRows, Table, formatVersion, type Column } from '@/ui';
+import { Button, ErrorState, Panel, Pill, SkeletonRows, Table, formatVersion, type Column } from '@/ui';
 import { messages } from '../messages';
 import { Problem } from '../Problem';
 import { proposeEndpoint, usePerformance, type Performance } from '../queries';
@@ -23,7 +23,7 @@ function show(id: string, v: number | null): string {
 export function PerformancePanel({ name }: { readonly name: string }) {
   const q = usePerformance(name);
   let body;
-  if (q.isError) body = <p className="muted">{m.unavailable}</p>;
+  if (q.isError) body = <ErrorState title={m.unavailable} onRetry={() => { void q.refetch(); }} />;
   else if (!q.data) body = <SkeletonRows label={m.title} />;
   else if (q.data.versions.length === 0) body = <p className="muted">{m.empty(q.data.windowDays)}</p>;
   else {

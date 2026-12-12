@@ -3,6 +3,8 @@ posts a gated candidate. The request is refused for other roles and for the work
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from synapse.studio import improve as studio_agent
 from synapse.studio import seed
 from test_studio_service import NOW, Env
@@ -15,7 +17,7 @@ FINDINGS = ["Measure latency_p95 missed: 4.2 against target 3 over 3 calls.", "R
 def client(reply=None):
     seen = []
 
-    def create(purpose, *, max_tokens, messages):
+    def create(purpose, *, max_tokens, system, messages):
         seen.append(messages[0]["content"])
         text = reply if reply is not None else json.dumps({"role": "You help with lost cards.", "style": "Be brief.",
                                                            "reason": "replies ran long"})
@@ -80,3 +82,18 @@ def test_the_worker_claim_is_for_the_assistant_only(tmp_path, monkeypatch):
 def env_path(p):
     from synapse.studio.routes import BASE
     return BASE + p
+
+
+def test_a_reply_of_the_wrong_shape_is_asked_for_again_once():
+    replies = iter(["[1, 2]", json.dumps({"role": "r", "style": "s", "tool_notes": {}, "reason": "ok"})])
+    calls = []
+
+    def create(purpose, *, max_tokens, system, messages):
+        calls.append(1)
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=next(replies))])
+
+    got, reason = studio_agent.rewrite(SimpleNamespace(create=create), {"purpose": "p", "prompt": {}}, ["f"])
+    assert got == {"role": "r", "style": "s", "tool_notes": {}} and reason == "ok" and len(calls) == 2
+    replies = iter(["[1]", "{\"role\": \"x\"}"])
+    with pytest.raises(ValueError):
+        studio_agent.rewrite(SimpleNamespace(create=create), {"purpose": "p", "prompt": {}}, ["f"])

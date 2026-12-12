@@ -435,3 +435,9 @@ def test_cue_rules_are_linear_on_long_hostile_input(unit):
 
 def test_agent_wording_with_a_cue_is_masked_too_by_design():
     assert mask_display("your 4 digit PIN") == "your [number withheld] digit PIN"
+
+
+def test_quote_untrusted_labels_the_text_with_an_escaped_name():
+    from synapse.guard import quote_untrusted
+    assert quote_untrusted("x", "admin_paste", name='a"<b>.txt') == '<untrusted source="admin_paste" name="a&quot;&lt;b&gt;.txt">x</untrusted>'
+    assert quote_untrusted("x", "admin_paste") == '<untrusted source="admin_paste">x</untrusted>'

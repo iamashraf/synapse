@@ -3,7 +3,7 @@ card number has nowhere to go. scan() is a second net under the types."""
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_serializer
 
 from synapse.audit import reasons
 from synapse.audit.reasons import AuditRefused
@@ -43,12 +43,13 @@ class AuditEvent(_Frozen):
     policy: Annotated[str, StringConstraints(pattern=r"^(?:[0-9a-f]{64}|-)$")] = "-"
     ref: Annotated[str, StringConstraints(pattern=_REF)] | None = None
     sha: Hex64 | None = None
+    count: int | None = Field(None, ge=0)   # rows or facts an erasure or sweep removed; a number, so it carries no secret
 
     @model_serializer(mode="wrap")
     def _omit_unset_ref_and_sha(self, handler):
         """Left out when None, so every row written before these fields existed keeps its exact bytes and MAC."""
         d = handler(self)
-        for k in ("ref", "sha"):
+        for k in ("ref", "sha", "count"):
             if d.get(k) is None:
                 d.pop(k, None)
         return d

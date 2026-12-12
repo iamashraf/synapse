@@ -2303,7 +2303,7 @@
           },
           "note": {
             "default": "",
-            "maxLength": 1000,
+            "maxLength": 200,
             "title": "Note",
             "type": "string"
           },
@@ -3028,11 +3028,6 @@
             "title": "Name",
             "type": "string"
           },
-          "policy_text": {
-            "maxLength": 8000,
-            "title": "Policy Text",
-            "type": "string"
-          },
           "tools": {
             "default": [],
             "items": {
@@ -3045,8 +3040,7 @@
         },
         "required": [
           "kind",
-          "name",
-          "policy_text"
+          "name"
         ],
         "title": "GroundIn",
         "type": "object"
@@ -4457,6 +4451,7 @@
             "anyOf": [
               {
                 "items": {
+                  "maxLength": 40,
                   "type": "string"
                 },
                 "maxItems": 8,
@@ -5043,14 +5038,6 @@
             "type": "integer"
           },
           "role": {
-            "enum": [
-              "voice",
-              "summariser",
-              "observer",
-              "supervisor",
-              "eval.judge",
-              "builder"
-            ],
             "title": "Role",
             "type": "string"
           }
@@ -7276,7 +7263,8 @@
               "flow.graph",
               "memory.save",
               "turn.loop",
-              "turn.cost"
+              "turn.cost",
+              "other"
             ],
             "title": "Action",
             "type": "string"
@@ -8449,7 +8437,7 @@
     },
     "/api/audit": {
       "get": {
-        "description": "Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).\n`refusals` says the same for call-state's refused verification attempts: ok, off or unavailable.",
+        "description": "Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).\n`refusals` says the same for call-state's refused verification attempts: ok, off or unavailable.\n`truncated` is true when older rows exist that this page cannot show (a long file read from its tail, or the row cap).",
         "operationId": "audit_list_api_audit_get",
         "parameters": [
           {
@@ -11487,6 +11475,22 @@
         "summary": "Studio Get Blocks Agent Name Impact"
       }
     },
+    "/api/studio/blocks/agent/{name}/impact-seen": {
+      "post": {
+        "operationId": "studio_post_blocks_agent_name_impact_seen_api_studio_blocks_agent__name__impact_seen_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Agent Name Impact Seen"
+      }
+    },
     "/api/studio/blocks/agent/{name}/red-team/platform": {
       "get": {
         "operationId": "studio_get_blocks_agent_name_red_team_platform_api_studio_blocks_agent__name__red_team_platform_get",
@@ -11817,6 +11821,25 @@
         "summary": "Studio Post Blocks Kind Name Versions V Gate"
       }
     },
+    "/api/studio/blocks/{kind}/{name}/versions/{v}/gate/events": {
+      "get": {
+        "description": "gate.started, gate.progress and gate.settled for one version, each with the version id and the gate status only.\nThe screen reads the report through /gate when an event arrives.",
+        "operationId": "gate_events_api_studio_blocks__kind___name__versions__v__gate_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent events"
+          }
+        },
+        "summary": "Gate Events"
+      }
+    },
     "/api/studio/blocks/{kind}/{name}/versions/{v}/promote/canary": {
       "post": {
         "operationId": "studio_post_blocks_kind_name_versions_v_promote_canary_api_studio_blocks__kind___name__versions__v__promote_canary_post",
@@ -11948,6 +11971,46 @@
           }
         },
         "summary": "Close"
+      }
+    },
+    "/api/studio/chat/sessions/{s}/events": {
+      "get": {
+        "description": "The chat's new message ids and its state (open or ended, a turn pending). The screen reads the content through\n/messages and /proposals; resume with Last-Event-ID (or ?last_event_id=).",
+        "operationId": "events_api_studio_chat_sessions__s__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "s",
+            "required": true,
+            "schema": {
+              "title": "S",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent events"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events"
       }
     },
     "/api/studio/chat/sessions/{s}/messages": {

@@ -46,10 +46,9 @@ export const messages = {
   versions: {
     title: 'Versions',
     tableLabel: 'Versions',
-    columns: { version: 'Version', state: 'State', parent: 'Parent', created: 'Created', changed: 'Changed', tokens: 'Tokens', gate: 'Gate', actions: 'Actions' },
+    columns: { version: 'Version', state: 'State', parent: 'Parent', created: 'Created', changed: 'Changed', tokens: 'Tokens', gate: 'Gate' },
     notRecorded: 'not recorded',
     by: (who: string) => `by ${who}`,
-    select: (v: string) => `Show ${v}`,
   },
   beforeAfter: {
     title: (before: string, after: string) => `Before and after: ${before} to ${after}`,
@@ -64,7 +63,6 @@ export const messages = {
     title: (v: string) => `About ${v}`,
     lineage: 'Lineage',
     run: 'Run',
-    optimizer: 'Optimizer',
     dataset: 'Dataset',
     cost: 'Cost',
     tokens: 'Tokens',
@@ -112,7 +110,7 @@ export const messages = {
     improve: 'Improve this',
     code: 'Reason',
     note: 'Note',
-    noteCount: (used: number) => `${String(used)} of 200 characters`,
+    noteCount: (used: number, max: number) => `${String(used)} of ${String(max)} characters`,
     noteHint: 'Masked before it is stored. Do not paste caller details.',
     callId: 'Call id (optional)',
     callIdHint: '32 letters and digits, from the call page.',

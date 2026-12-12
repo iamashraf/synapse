@@ -80,6 +80,15 @@ def test_conflict_with_an_existing_superuser_name_of_another_role(tmp_path, capl
     assert "bootstrap_conflict" in caplog.text
 
 
+def test_a_failed_cleanup_after_a_refused_add_does_not_stop_the_start(tmp_path, monkeypatch, caplog):
+    from synapse.console.users import Users
+    f = bfile(tmp_path)
+    monkeypatch.setattr(Users, "add_user", lambda *a, **k: (_ for _ in ()).throw(ValueError("taken")))
+    monkeypatch.setattr(seedfile, "remove_section", lambda *a: (_ for _ in ()).throw(seedfile.SeedFileError("x")))
+    app_for(tmp_path, f)
+    assert "bootstrap_unavailable" in caplog.text
+
+
 def test_the_file_is_written_before_the_user_is_created(tmp_path, monkeypatch):
     f = bfile(tmp_path)
     order = []
@@ -300,3 +309,11 @@ def test_cli_says_so_when_only_the_outcome_row_fails(clienv, monkeypatch, capsys
     assert "the change is made but the audit row failed" in capsys.readouterr().err
     assert which == "unlock" or state() != before
     assert [(r["action"], r["outcome"]) for r in _audit_rows(clienv)] == [(f"users.{ {'add': 'create', 'reset-password': 'reset'}.get(which, which) }", "attempt")]
+
+
+def test_cli_reset_that_cannot_clear_lockouts_records_a_partial_not_a_failed_change(clienv, monkeypatch, capsys):
+    argv, _ = _cmd(clienv, monkeypatch, "reset-password")
+    monkeypatch.setattr("synapse.console.__main__.Throttle.unlock", lambda self, uid: (_ for _ in ()).throw(OSError("db")))
+    assert cli.main(argv) == 3
+    assert [(r["action"], r["outcome"], r["reason"]) for r in _audit_rows(clienv)] == [
+        ("users.reset", "attempt", "ok"), ("users.reset", "partial", "password_reset")]

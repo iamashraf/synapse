@@ -337,7 +337,7 @@ class SynapseAgent(Agent):
     slots: tuple = ()  # identifier classes this agent's tools declare under the pinned sensitivity policy (guard.slots)
     vocab = None  # that policy's word lists; None: the code default
     policy_version: str = ""
-    _pin = None  # the Pinned this agent was built from; its policy is re-read against call-state's live view each turn
+    pinned = None  # the Pinned this agent was built from; its policy is re-read against call-state's live view each turn
     _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
     GRANTED: ClassVar[tuple[str, ...]] = ()  # catalogue impl ids
@@ -661,14 +661,14 @@ class SynapseAgent(Agent):
     async def _sync_policy(self) -> None:
         """Before each guard decision: the pinned caller-data policy, as call-state says it stands now. A disable or tightening
         applies to this call at once, a loosening to new calls only, an unreadable record passes nothing (pinned.live_view)."""
-        if self._pin is None or self._pin.policy is None:
+        if self.pinned is None or self.pinned.policy is None:
             return
         try:
             live = (await asyncio.wait_for(self.session.userdata.client.get_record(), RECORD_WAIT)).get("sensitivity_live", {})
         except Exception as e:
             log.warning("call %s: could not read the live policy: %s", getattr(self.session.userdata, "call_id", "?"), type(e).__name__)
             live = None
-        self.slots, self.vocab, self.policy_version = live_view(self._pin, live)
+        self.slots, self.vocab, self.policy_version = live_view(self.pinned, live)
 
     async def _screen_turn(self, turn_ctx, new_message) -> None:
         self._claim = None

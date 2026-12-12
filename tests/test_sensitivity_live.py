@@ -124,7 +124,7 @@ def test_the_worker_applies_the_live_view_before_it_guards_a_turn():
         if isinstance(rec[0], Exception):
             raise rec[0]
         return rec[0]
-    agent = SimpleNamespace(_pin=p, slots=p.slots, vocab=p.vocab, policy_version=p.policy_version,
+    agent = SimpleNamespace(pinned=p, slots=p.slots, vocab=p.vocab, policy_version=p.policy_version,
                             session=SimpleNamespace(userdata=SimpleNamespace(client=SimpleNamespace(get_record=get_record))))
     rec = [{"sensitivity_live": live(v2(), kill=True)}]
     asyncio.run(SynapseAgent._sync_policy(agent))
@@ -138,7 +138,7 @@ def test_the_worker_applies_the_live_view_before_it_guards_a_turn():
     rec[0] = {}  # a record from a call-state that knows nothing: fail closed
     asyncio.run(SynapseAgent._sync_policy(agent))
     assert agent.slots == ()
-    agent._pin = None
+    agent.pinned = None
     n = len(reads)
     asyncio.run(SynapseAgent._sync_policy(agent))
     assert len(reads) == n  # an agent with no pinned policy asks nothing

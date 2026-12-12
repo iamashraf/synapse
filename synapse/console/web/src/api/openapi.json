@@ -11818,6 +11818,25 @@
         "summary": "Studio Post Blocks Kind Name Versions V Gate"
       }
     },
+    "/api/studio/blocks/{kind}/{name}/versions/{v}/gate/events": {
+      "get": {
+        "description": "gate.started, gate.progress and gate.settled for one version, each with the version id and the gate status only.\nThe screen reads the report through /gate when an event arrives.",
+        "operationId": "gate_events_api_studio_blocks__kind___name__versions__v__gate_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent events"
+          }
+        },
+        "summary": "Gate Events"
+      }
+    },
     "/api/studio/blocks/{kind}/{name}/versions/{v}/promote/canary": {
       "post": {
         "operationId": "studio_post_blocks_kind_name_versions_v_promote_canary_api_studio_blocks__kind___name__versions__v__promote_canary_post",
@@ -11949,6 +11968,46 @@
           }
         },
         "summary": "Close"
+      }
+    },
+    "/api/studio/chat/sessions/{s}/events": {
+      "get": {
+        "description": "The chat's new message ids and its state (open or ended, a turn pending). The screen reads the content through\n/messages and /proposals; resume with Last-Event-ID (or ?last_event_id=).",
+        "operationId": "events_api_studio_chat_sessions__s__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "s",
+            "required": true,
+            "schema": {
+              "title": "S",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent events"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events"
       }
     },
     "/api/studio/chat/sessions/{s}/messages": {

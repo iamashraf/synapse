@@ -1,5 +1,5 @@
 import type { FlowGraph, FlowNode, JsonValue } from '@/api';
-import { attachmentsOf, edgeIds, type DiffMarks } from './canvas/model';
+import { attachmentsOf, edgeIds, type DiffMarks } from './canvas';
 import { messages } from './messages';
 
 type Edge = FlowGraph['edges'][number];
@@ -17,7 +17,7 @@ export interface GraphDiff {
   readonly edgesRemoved: readonly Edge[];
 }
 
-const show = (value: JsonValue | undefined): string => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value));
+const show = (value: JsonValue | undefined): string => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value, (_k, v: unknown) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v)));
 const edgeKey = (e: Edge) => JSON.stringify([e.from, e.event, e.to, e.line ?? null]);
 
 /** What changed from `a` to `b`: steps by id, connections by from, event, to and line. Canvas positions are not compared. */

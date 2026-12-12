@@ -85,7 +85,7 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
           {mine && <Validity issues={mine} />}
           <StepMenu isStart={isStart} why={why} onStart={() => { edit?.setStart(n.id); }} onDelete={() => { select({ kind: 'node', id: n.id }); edit?.remove(); }} />
         </header>
-        {mine && mine.length > 0 && <ul className="flows-inspector-issues" aria-label={m.issues}>{mine.map((i) => <li key={i.message}>{m.issueLine(i.severity)} <UntrustedText text={issueSentence(i, graph)} /></li>)}</ul>}
+        {mine && mine.length > 0 && <ul className="flows-inspector-issues" aria-label={m.issues}>{mine.map((i, n) => <li key={`${i.code}:${String(n)}`}>{m.issueLine(i.severity)} <UntrustedText text={issueSentence(i, graph)} /></li>)}</ul>}
         <TabBar panelId={panelId} label={m.panel} value={showing} onChange={pick} options={[{ value: 'parameters', label: m.tabs.parameters }, { value: 'connections', label: m.tabs.connections }, ...(named === undefined ? [] : [{ value: 'insights' as const, label: m.tabs.insights }])]} />
         <div role="tabpanel" id={panelId} aria-labelledby={tabId(panelId, showing)}>
           {showing === 'parameters'

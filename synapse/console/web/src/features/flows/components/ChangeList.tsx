@@ -109,7 +109,7 @@ export function ChangeList({ flow, from, to, versions, onFrom, onPick, foot }: C
             {c.fields.map((f) => {
               const list = listChange(f.from, f.to);
               return (
-                <div key={f.name} className="flows-change-field">
+                <span key={f.name} className="flows-change-field">
                   <span>{fieldLabel(f.name)} <span className="mono hint" aria-hidden="true">{f.name}</span></span>
                   {list ? (
                     <span className="flows-change-chips">
@@ -127,7 +127,7 @@ export function ChangeList({ flow, from, to, versions, onFrom, onPick, foot }: C
                       {m.from} <UntrustedText text={f.from === '' ? m.empty : f.from} />, {m.to} <UntrustedText text={f.to === '' ? m.empty : f.to} />
                     </span>
                   )}
-                </div>
+                </span>
               );
             })}
           </Card>

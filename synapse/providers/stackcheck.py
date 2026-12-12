@@ -4,13 +4,12 @@ EGRESS_ALLOW or EGRESS_FORWARD."""
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import yaml
 
 from synapse.egress.proxy import Policy
-from synapse.providers.config import REPO_ROOT, ProvidersConfig
-from synapse.providers.registry import DEFAULT_HOSTS, Providers, Resolved, _is_local
+from synapse.providers.config import REPO_ROOT, ProvidersConfig, is_local_host
+from synapse.providers.registry import Providers, Resolved, _host_port
 from synapse.providers.roles import role_def
 
 COMPOSE = REPO_ROOT / "deploy" / "compose.yaml"
@@ -37,16 +36,9 @@ class EgressView:
         return self.open or (host, port) in self.connect
 
 
-def _target(r: Resolved) -> tuple[str, int, str]:
-    if r.base_url:
-        u = urlsplit(r.base_url)
-        return u.hostname, u.port or (443 if u.scheme == "https" else 80), u.scheme
-    return DEFAULT_HOSTS[r.kind], 443, "https"
-
-
 def required_egress(r: Resolved) -> EgressNeed:
-    host, port, _ = _target(r)
-    if _is_local(host):
+    host, port = _host_port(r)
+    if is_local_host(host):
         return EgressNeed(forward=f"{port}=host.containers.internal:{port}", url=f"http://egress:{port}/v1")
     return EgressNeed(allow=f"{host}:{port}")
 

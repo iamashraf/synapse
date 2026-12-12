@@ -108,8 +108,9 @@ def test_openai_compat_llm_has_base_url_timeout_and_no_with_ollama(monkeypatch):
     monkeypatch.setattr(lk_openai.LLM, "with_ollama", None, raising=False)
     make_livekit_llm("voice", registry=providers({"o": compat("http://127.0.0.1:9/v1", timeout_s=7.0, connect_timeout_s=1.5)}))
     kw = seen[0]
-    assert kw["base_url"] == "http://127.0.0.1:9/v1" and kw["model"] == "fake-model" and kw["api_key"] == "local"
-    assert kw["timeout"] == httpx2.Timeout(7.0, connect=1.5) and kw["max_retries"] == 0
+    c = kw["client"]  # the plugin takes everything else from the client
+    assert str(c.base_url) == "http://127.0.0.1:9/v1/" and kw["model"] == "fake-model" and c.api_key == "local"
+    assert c._client.timeout == httpx2.Timeout(7.0, connect=1.5) and c.max_retries == 0
     assert kw["_strict_tool_schema"] is False and kw["prompt_cache_breakpoints"] is False
 
 

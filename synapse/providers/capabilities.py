@@ -12,9 +12,6 @@ NO_FORCED_TOOL = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "c
 # Models that accept thinking={"type": "disabled"} (at effort high or below). Sonnet 5.5, Opus 5.5, Fable and Mythos
 # reject it with a 400; an unknown model is treated as rejecting it.
 THINKING_DISABLE = ("claude-haiku-5-5",)
-# temperature and top_p (the knowledge settings) go only to a model that accepts them. Claude refuses non-default values
-# from Opus 4.7 on (Haiku 5.5, Sonnet 5.5 and Opus 5.5 included), and API version 2026-10-21 on every model, so no Claude
-# entry takes them. Other kinds forward both (adapters.PASSED_THROUGH); an entry whose server refuses them declares sampling = false.
 # The models the studio assistant may run on.
 ASSISTANT_DEFAULT = "claude-haiku-5-5"  # what the assistant reports when it has no key (NoKey)
 ASSISTANT_MODELS = frozenset({"claude-sonnet-5-5", ASSISTANT_DEFAULT})
@@ -30,7 +27,7 @@ class Capabilities:
     caching: str  # ephemeral | automatic | none
     context_window: int | None
     thinking_disable: bool = False
-    sampling: bool = False
+    sampling: bool = False  # temperature and top_p go only where true: no Claude entry takes them (adapters.PASSED_THROUGH)
 
     def has(self, need: str) -> bool:
         v = getattr(self, need)

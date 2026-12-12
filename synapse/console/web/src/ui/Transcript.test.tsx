@@ -18,7 +18,8 @@ describe('Transcript: a person line', () => {
   it('is labelled with the name of who said it, else the generic label', () => {
     render(<Transcript turns={[{ at: null, who: 'person', text: 'Hi, this is Ann', person: 'ann' }, { at: null, who: 'person', text: 'still here' }]} />);
     const turns = screen.getAllByTestId(transcriptTestIds.turn);
-    expect(turns.map((t) => t.querySelector('b')?.textContent)).toEqual(['ann', 'person']);
+    expect(turns.map((t) => t.querySelector('b')?.textContent)).toEqual(['ann', 'Staff']);
+    expect(turns.every((t) => t.classList.contains('human') && !t.classList.contains('ai'))).toBe(true);
   });
 });
 

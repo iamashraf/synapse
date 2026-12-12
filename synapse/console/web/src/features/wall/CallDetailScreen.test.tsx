@@ -303,11 +303,11 @@ describe('call detail', () => {
     });
   });
 
-  it('shows a person line as "person" through UntrustedText', async () => {
+  it('shows a person line as "Staff" through UntrustedText', async () => {
     await open('d5f1');
     const turn = screen.getAllByTestId(transcriptTestIds.turn).find((t) => t.getAttribute('data-who') === 'person');
     if (!turn) throw new Error('no person turn');
-    expect(within(turn).getByText('person')).toBeTruthy();
+    expect(within(turn).getByText('Staff')).toBeTruthy();
     expect(within(turn).getByText('Sure, I will take it from here.').closest('.untrusted')).toBeTruthy();
   });
 

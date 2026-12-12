@@ -157,3 +157,10 @@ def test_the_worker_rows_dump_and_read_back_through_stdin(world, monkeypatch, ca
     assert json.loads(dumped.splitlines()[0])["action"] == "memory.save"
     monkeypatch.setattr("sys.stdin", io.StringIO(dumped))
     assert story.main([cid, "--worker-audit", "-"]) == 0
+
+
+def test_a_transcript_that_lost_its_first_lines_says_so_in_the_story_gaps():
+    lines = [{"seq": 5, "at": "2026-01-01T00:00:05Z", "who": "caller", "text": "x", "final": True}]
+    entries = story.from_transcript(lines)
+    assert any("5 earlier lines" in g for g in story.gaps(entries, "t1", stages=()))
+    assert story.gaps(story.from_transcript([{**lines[0], "seq": 0}]), "t1", stages=()) == []

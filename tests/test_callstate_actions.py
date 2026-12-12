@@ -14,7 +14,7 @@ def row(action="freeze_card", outcome="allowed", call_id="c1", ts="2026-11-22T10
 
 
 def test_actions_allowlist_and_mapping(tmp_path):
-    p = rows(tmp_path, row(), row("order_card", "refused"), row("get_balance"), row("joined"))
+    p = rows(tmp_path, row(), row("order_card", "refused"), row("handoff", "refused"), row("tool_refused", "refused"))
     assert read_actions(p, "c1")["items"] == [{"at": "2026-11-22T10:01:02Z", "action": "freeze_card", "outcome": "done"},
                                               {"at": "2026-11-22T10:01:02Z", "action": "order_card", "outcome": "refused"}]
 
@@ -64,7 +64,12 @@ def test_actions_through_create_app(tmp_path, monkeypatch):
         with (tmp_path / "audit.jsonl").open("a") as f:
             f.write(json.dumps(row(call_id=cid)) + "\n")
         r = c.get(f"/staff/calls/{cid}/actions", headers={"X-Staff-Token": STAFF})
-        assert r.status_code == 200 and r.json()["items"][0]["action"] == "freeze_card"
+        assert r.status_code == 200 and "freeze_card" in [i["action"] for i in r.json()["items"]]
         assert app.state.chain.degraded is False
     finally:
         app.state.chain.close()
+
+
+def test_actions_pass_a_runtime_tool_name_and_drop_refusals_and_unsafe_names(tmp_path):
+    p = rows(tmp_path, row("tool.write"), row("pay_invoice", "refused"), row("handoff", "refused"), row("bad name!"))
+    assert [i["action"] for i in read_actions(p, "c1")["items"]] == ["tool.write", "pay_invoice"]

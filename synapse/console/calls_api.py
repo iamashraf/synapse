@@ -27,6 +27,7 @@ from opentelemetry.propagate import extract
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from . import events, masking
+from synapse.callstate.actions import ACTION_RE as ACTION_PATTERN
 from .auth import Subject, audit_off, require, signed_in
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
@@ -151,7 +152,7 @@ class CallDetail(CallItem):
     memory: MemoryCounts | None = None  # counts of what memory gave the call (call-state's recalled_*), never content
 
 
-ACTION_RE = r"[A-Za-z][A-Za-z0-9_.:-]{0,63}"
+ACTION_RE = ACTION_PATTERN.pattern
 ActionName = safe(ACTION_RE)  # any tool or act name: runtime-built tools are not a closed list
 
 

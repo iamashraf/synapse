@@ -234,7 +234,7 @@ class DocStore:
             stale = [p for p in (self.withdrawn.glob(f"*{SIDECAR}") if self.withdrawn.is_dir() else [])
                      if not (self.withdrawn / f"{p.name.removesuffix(SIDECAR)}.md").is_file()]
             try:
-                _write_synced(tmp, text, 0o666)
+                _write_synced(tmp, text, 0o644)
                 passages.parse(tmp)
                 for p in stale:
                     p.unlink()

@@ -41,6 +41,7 @@ EXPORT_MAX_AGE = 120  # seconds
 AUDIT_DEFAULT = "/var/lib/synapse/tools-audit/tools-audit.jsonl"
 AUDIT_DIR_DEFAULT = "/var/lib/synapse/tools-audit/chain"
 # call-state's connector_call refusals by their words, for a call-state that sends no code: anything else is tool_denied
+# shortcut: serves a rolling deploy where workers run before call-state; delete it and the fallback once call-state always sends `code`
 GATE_REASONS = {"call cap reached": "tool_cap", "tier too low": "tool_tier", "tier too low: needs voice_verified": "tool_tier",
                 "tier too low: needs strong_verified": "tool_tier", "not in step": "tool_not_in_step", "no flow": "tool_no_flow",
                 "breaker open": "tool_breaker_open"}

@@ -35,7 +35,6 @@ results/review/
 .video-tmp/
 *.webm
 *.mp4
-!/demos/*.mp4
 *.mov
 *.wav
 !e2e/demo/wav/*.wav

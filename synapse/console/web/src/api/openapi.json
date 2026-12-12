@@ -11475,6 +11475,22 @@
         "summary": "Studio Get Blocks Agent Name Impact"
       }
     },
+    "/api/studio/blocks/agent/{name}/impact-seen": {
+      "post": {
+        "operationId": "studio_post_blocks_agent_name_impact_seen_api_studio_blocks_agent__name__impact_seen_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Agent Name Impact Seen"
+      }
+    },
     "/api/studio/blocks/agent/{name}/red-team/platform": {
       "get": {
         "operationId": "studio_get_blocks_agent_name_red_team_platform_api_studio_blocks_agent__name__red_team_platform_get",

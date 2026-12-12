@@ -86,3 +86,21 @@ def test_every_named_build_stage_carries_a_static_stage_label(path):
     assert named
     for name, body in named:
         assert re.search(rf"(?m)^LABEL com\.synapse\.stage={re.escape(name)}$", body), f"{path}: stage {name} has no LABEL com.synapse.stage={name}"
+
+
+SEED_NOT_IN_IMAGE = ["knowledge", "connectors.template.json", "escalation.json", "lines.json", "tools.json", "mcp-apps"]
+
+
+def test_the_image_ships_only_the_seed_data_read_at_run_time():
+    """D7: the sample corpus is outside the image (KNOWLEDGE_CORPUS_DIR, seeded by scripts/seed knowledge); the other seed files are
+    read only by the host-side seeder (synapse/seeding), never by a service."""
+    lines = (ROOT / ".containerignore").read_text().splitlines()
+    for name in SEED_NOT_IN_IMAGE + ["../slates"]:
+        rule = f"seed/sample-bank/{name}" if name != "../slates" else "seed/slates"
+        assert rule in lines and lines.index(rule) > lines.index("!seed"), rule
+    for path in (ROOT / "synapse").rglob("*.py"):
+        if "seeding" in path.parts or "web" in path.parts:
+            continue
+        text = path.read_text()
+        for name in SEED_NOT_IN_IMAGE[1:]:
+            assert f'"{name}"' not in text, f"{path} reads seed/sample-bank/{name}, which the image no longer holds"

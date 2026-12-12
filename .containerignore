@@ -8,5 +8,12 @@ synapse/console/web/dist-customer
 !deploy/providers.toml
 !prompts
 !seed
+seed/sample-bank/knowledge
+seed/sample-bank/connectors.template.json
+seed/sample-bank/escalation.json
+seed/sample-bank/lines.json
+seed/sample-bank/tools.json
+seed/sample-bank/mcp-apps
+seed/slates
 !redteam
 **/__pycache__

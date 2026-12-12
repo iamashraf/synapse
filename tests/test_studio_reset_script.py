@@ -70,10 +70,10 @@ def test_yes_base_deletes_exactly_the_list_and_orders_the_calls(tmp_path):
     assert c[:3] == [["stop", "synapse-callstate-1"], ["stop", "synapse-studio-assistant-1"], ["stop", "synapse-studio-1"]]
     assert calls(tmp_path)[3].startswith("run --rm --network none --read-only --tmpfs /tmp --user app")
     assert calls(tmp_path)[4:] == ["start synapse-studio-1 synapse-studio-assistant-1", "healthcheck run synapse-studio-1",
-                                   "exec synapse-studio-1 python -m synapse.studio.seed",
                                    "exec -i synapse-studio-1 python -m synapse.studio.seed --stdin", "start synapse-callstate-1"]
-    base = json.loads((tmp_path / "stdin.json").read_text())  # base applies seed/slates/_base only
+    base = json.loads((tmp_path / "stdin.json").read_text())  # ONE payload: the base agents and seed/slates/_base
     assert {"crm_profile", "delivery_track"} <= set(base["tool"]) and set(base["binding"]) == {"mcp_demo"}
+    assert {"front_door", "general_help", "lost_card", "products_loans", "mcp_demo_agent"} <= set(base["agent"])
     assert base["binding"]["mcp_demo"]["number"] is None and "drafts" not in base
 
 
@@ -91,8 +91,9 @@ def test_overlay_is_assembled_in_kind_order_and_callstate_starts_last(tmp_path):
         demo.rmdir()
     assert r.returncode == 0, r.stderr
     got = json.loads((tmp_path / "stdin.json").read_text())
-    assert got == {"tool": {"t1": {"y": 2}}, "agent": {"a1": {"x": 1}}, "flow": {"f1": {"z": 3}}} and list(got) == ["tool", "agent", "flow"]
-    assert calls(tmp_path)[-3:] == ["exec -i synapse-studio-1 python -m synapse.studio.seed --stdin"] * 2 + ["start synapse-callstate-1"]
+    assert got["tool"]["t1"] == {"y": 2} and got["agent"]["a1"] == {"x": 1} and got["flow"]["f1"] == {"z": 3}
+    assert {"front_door", "mcp_demo_agent"} <= set(got["agent"]) and "crm_profile" in got["tool"]  # base and _base merged in
+    assert calls(tmp_path)[-2:] == ["exec -i synapse-studio-1 python -m synapse.studio.seed --stdin", "start synapse-callstate-1"]
 
 
 def test_draft_files_go_under_drafts_and_the_dry_run_lists_base(tmp_path):
@@ -109,7 +110,8 @@ def test_draft_files_go_under_drafts_and_the_dry_run_lists_base(tmp_path):
             p.rmdir() if p.is_dir() else p.unlink()
         demo.rmdir()
     assert r.returncode == 0, r.stderr
-    assert json.loads((tmp_path / "stdin.json").read_text()) == {"agent": {"a1": {"y": 2}}, "drafts": {"agent": {"d1": {"x": 1}}}}
+    got = json.loads((tmp_path / "stdin.json").read_text())
+    assert got["agent"]["a1"] == {"y": 2} and got["drafts"] == {"agent": {"d1": {"x": 1}}}
     assert dry.returncode == 3 and "seed/slates/_base" in dry.stdout
     for text in ("replay watermark resets", "pointer_stale", "queue 'general' and presence", "set an agent Ready (heartbeat under 45 s)", "STACK_MTLS=1 STACK_MCP=1"):
         assert text in dry.stdout, text
@@ -142,3 +144,26 @@ def test_second_run_is_idempotent_and_never_destructive(tmp_path):
     code = "\n".join(l for l in SCRIPT.read_text().splitlines() if "command podman" in l)
     for bad in (" rm ", " volume", "prune", "compose", " down"):
         assert bad not in code
+
+
+def test_a_name_in_two_seed_folders_is_refused_and_nothing_is_sent(tmp_path):
+    _, _, env = setup(tmp_path)
+    demo = ROOT / "seed" / "slates" / "zz_reset_test"
+    try:
+        (demo / "agent").mkdir(parents=True)
+        (demo / "agent" / "front_door.json").write_text("{}")
+        r = run(env, "zz_reset_test", "--yes")
+    finally:
+        for p in sorted(demo.rglob("*"), reverse=True):
+            p.rmdir() if p.is_dir() else p.unlink()
+        demo.rmdir()
+    assert r.returncode != 0 and "agent/front_door is in two seed folders" in r.stderr and not (tmp_path / "stdin.json").exists()
+
+
+def test_seed_only_skips_the_wipe_and_passes_seed_workers(tmp_path):
+    data, pub, env = setup(tmp_path)
+    r = run({**env, "SEED_WORKERS": "1"}, "base", "--yes", "--seed-only")
+    assert r.returncode == 0, r.stderr
+    assert (data / "studio.db").exists() and (pub / "CURRENT").exists()  # nothing deleted
+    assert calls(tmp_path) == ["exec -i -e SEED_WORKERS=1 synapse-studio-1 python -m synapse.studio.seed --stdin", "start synapse-callstate-1"]
+    assert "--seed-only" in run(env, "base", "--seed-only").stdout

@@ -552,13 +552,15 @@ class Studio:
         return True
 
     def finish_eval(self, name: str, version: str, results: dict[str, list[bool | dict]] | None, *,
-                    reason: str | None = None, subject: Actor) -> None:
+                    reason: str | None = None, attempt: int | None = None, subject: Actor) -> None:
         """Pass only when every scenario of the candidate has EVAL_TRIALS trials and all of them passed. No results: the
         run itself broke, so the gate fails now and can be run again."""
         v, g = self._get("agent", name, version), self.store.get_gate("agent", name, version)
         if (entry := self._rerun_entry(name, version)) and entry["state"] == "running" and v.state == "active":
             return self._finish_rerun(v, g, entry, results, subject)
         if g is None or g.status != "running" or g.version_sha != v.sha256:
+            raise Refused("state")
+        if attempt is not None and self.store.gate_attempts("agent", name, version) != attempt:  # a stale worker: the gate was claimed again
             raise Refused("state")
         if results is None:
             return self._put_report("agent", name, version, "failed", {**g.report, "model_eval": "error", **({"model_eval_reason": reason[:300]} if reason else {})}, subject)

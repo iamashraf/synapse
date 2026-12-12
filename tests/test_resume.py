@@ -223,6 +223,37 @@ def test_fetch_record_does_not_retry_a_4xx():
     assert Gone.tries == 1
 
 
+def _status_error(code, detail):
+    req = httpx.Request("GET", "http://x/record")
+    return httpx.HTTPStatusError(str(code), request=req, response=httpx.Response(code, json={"detail": detail}, request=req))
+
+
+@pytest.mark.parametrize("code,detail", [(403, "caller sid required"), (409, "caller not joined")])
+def test_fetch_record_retries_the_sid_race_once(code, detail):
+    seen = []
+
+    class Racing:
+        async def get_record(self):
+            seen.append(1)
+            if len(seen) == 1:
+                raise _status_error(code, detail)
+            return RECORD
+    assert asyncio.run(fetch_record(Racing(), delay=0)) == RECORD and len(seen) == 2
+
+
+@pytest.mark.parametrize("code,detail", [(403, "caller sid required"), (409, "caller not joined")])
+def test_fetch_record_gives_up_when_the_sid_race_repeats(code, detail):
+    seen = []
+
+    class Stuck:
+        async def get_record(self):
+            seen.append(1)
+            raise _status_error(code, detail)
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(fetch_record(Stuck(), attempts=3, delay=0))
+    assert len(seen) == 2
+
+
 def test_fetch_record_returns_the_first_success():
     seen = []
 

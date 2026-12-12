@@ -223,14 +223,17 @@ def _ctx(host: Host, part: dict, doc):
 
 
 def _run(host: Host, fn):
-    """A graph run: any fault other than the database's becomes a GraphFault, which rolls the transaction back."""
+    """A graph run: any fault other than a database connection error becomes a GraphFault, which rolls the transaction back."""
     import psycopg
     from synapse.callstate import graphhost as gh
     try:
         with host.binder.deadline():
             return fn()
-    except (psycopg.Error, GraphFault):
+    except (psycopg.OperationalError, GraphFault):  # a lost or frozen connection is a 503 the next try may clear
         raise
+    except psycopg.Error as e:  # a statement error repeats on every try: a person takes the call
+        log.error("call %s: graph run database error: %s", host.call_id, type(e).__name__)
+        raise GraphFault("graph_db_error", type(e).__name__) from e
     except gh.HostRefused as e:
         raise GraphFault(e.reason, e.message) from e
     except Exception as e:

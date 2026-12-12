@@ -8,7 +8,9 @@ import sys
 import threading
 import weakref
 from pathlib import Path
+from types import SimpleNamespace
 
+import psycopg
 import pytest
 
 pytest.importorskip("langgraph")
@@ -347,3 +349,17 @@ def test_resync_onto_an_empty_thread_rebuilds_the_position():
     snap = binder.bind(graph).get_state({"configurable": {"thread_id": "c"}})
     assert snap.next == ("lost_card__wait",) and snap.values["v__tries"] == 1 and snap.values["step"] == "lost_card"
     assert gh.dispatch(graph, binder, "c", "timeout", ctx("c")).values["step"] == "bye"
+
+
+@pytest.mark.parametrize("err, passes", [(psycopg.DataError("NUL"), False), (psycopg.IntegrityError("dup"), False),
+                                         (psycopg.OperationalError("gone"), True)])
+def test_a_statement_error_in_a_graph_run_goes_to_a_person_a_connection_error_stays_a_503(err, passes):
+    import contextlib
+    from synapse.callstate import graphexec
+
+    binder = SimpleNamespace(deadline=contextlib.nullcontext)
+
+    def run():
+        raise err
+    with pytest.raises(psycopg.OperationalError if passes else graphexec.GraphFault):
+        graphexec._run(SimpleNamespace(binder=binder, call_id="c"), run)

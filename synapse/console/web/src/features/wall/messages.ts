@@ -71,7 +71,7 @@ export const messages = {
     hidden: 'Your role sees the calls but not what the watchers found.',
     times: (text: string, n: number) => `${text} × ${String(n)}`,
     mood: { now: (word: string) => `${word} now`, got: (word: string) => `Got ${word}`, calm: 'Calm', calmedDown: 'Calmed down' },
-    attention: { flag: 'Flagged, nobody has opened it.', angry: 'Angry now.', angryFor: (n: number) => `Angry for ${String(n)} lines.`, risk: 'High risk.' },
+    attention: { flag: 'Flagged, nobody has opened it.', angry: 'Angry now.', angryFor: (n: number) => `Angry for ${String(n)} lines.`, risk: 'High risk.', other: 'Needs attention.' },
     gist: {
       agent: (agent: string, chat: boolean) => `${/ agent$/i.test(agent) ? agent : `${agent} agent`} has the ${chat ? 'chat' : 'call'}.`,
       person: (chat: boolean) => `A colleague has the ${chat ? 'chat' : 'call'}.`,
@@ -157,7 +157,7 @@ export const detailMessages = {
     hidden: 'Your role sees the calls but not what the watchers found.',
     times: (text: string, n: number) => `${text} × ${String(n)}`,
     mood: { now: (word: string) => `${word} now`, got: (word: string) => `Got ${word}`, calm: 'Calm', calmedDown: 'Calmed down' },
-    attention: { flag: 'Flagged, nobody has opened it.', angry: 'Angry now.', angryFor: (n: number) => `Angry for ${String(n)} lines.`, risk: 'High risk.' },
+    attention: { flag: 'Flagged, nobody has opened it.', angry: 'Angry now.', angryFor: (n: number) => `Angry for ${String(n)} lines.`, risk: 'High risk.', other: 'Needs attention.' },
     gist: {
       agent: (agent: string, chat: boolean) => `${/ agent$/i.test(agent) ? agent : `${agent} agent`} has the ${chat ? 'chat' : 'call'}.`,
       person: (chat: boolean) => `A colleague has the ${chat ? 'chat' : 'call'}.`,

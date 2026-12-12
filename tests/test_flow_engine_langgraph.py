@@ -107,7 +107,7 @@ def test_mismatch_adopts_callstate_position_and_never_moves_it_back(clock):
         assert (e.view.step, e.view.seq) == ("lost_card", 1) and await at(e) == ("lost_card__wait",)
         assert r.entered[-1] == ("lost_card", False) and len(events_posted(c)) == 1  # nothing posted back
         await e.observed(d("freeze_confirm", seq=2, deadline_in=100.0, path=P(("freeze_confirm", "confirm_request_freeze"))))
-        assert e.holds == 1 and await at(e) == ("freeze_confirm__wait",)  # the graph goes on from the adopted step
+        assert e.total_holds == 1 and e.holds == 0 and await at(e) == ("freeze_confirm__wait",)  # the graph goes on from the adopted step
         await e.aclose()
     asyncio.run(go())
 

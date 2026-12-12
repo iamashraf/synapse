@@ -174,7 +174,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
                     result = await self._act()
             except Exception as e:
                 log.warning("confirmed action failed: %s", type(e).__name__)
-                result = {"refused": "bank unavailable"}
+                result = {"refused": "unavailable"}
             outcome = ActionOutcome(False, None) if _faulted(self.session) else ActionOutcome(True, result, True)
         elif verdict == "no":
             outcome = ActionOutcome(False, None, True)

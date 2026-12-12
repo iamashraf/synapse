@@ -40,7 +40,7 @@ HEAD_MAX = 8192
 EXPORT_MAX_AGE = 120  # seconds
 AUDIT_DEFAULT = "/var/lib/synapse/tools-audit/tools-audit.jsonl"
 AUDIT_DIR_DEFAULT = "/var/lib/synapse/tools-audit/chain"
-# call-state's connector_call refusals, matched exactly: anything else is tool_denied
+# call-state's connector_call refusals by their words, for a call-state that sends no code: anything else is tool_denied
 GATE_REASONS = {"call cap reached": "tool_cap", "tier too low": "tool_tier", "tier too low: needs voice_verified": "tool_tier",
                 "tier too low: needs strong_verified": "tool_tier", "not in step": "tool_not_in_step", "no flow": "tool_no_flow",
                 "breaker open": "tool_breaker_open"}
@@ -121,26 +121,25 @@ class ConnectorRuntime:
         the call never cancels its queued row."""
         await asyncio.shield(asyncio.get_running_loop().run_in_executor(audit_pool(), self._audit, outcome, reason, call_id, tool))
 
-    def visible(self, name: str, call_id: str) -> Connector | None:
-        """The connector behind `name` if this call may use the tool now. Any doubt (unreadable state) hides it, audited."""
+    def lookup(self, name: str, call_id: str, rows: dict | None = None) -> tuple[Connector | None, str | None]:
+        """(the connector behind `name` if this call may use the tool now, the audit reason when a doubt hid it). Writes no row:
+        the caller writes it, on the audit thread, so rows keep their order. `rows`: one read of the export, shared by a pass."""
         try:
-            row = self._read().get(name)
+            row = (rows if rows is not None else self._read()).get(name)
         except ExportError:
-            self._audit("refused", "tool_state_unreadable", call_id, name)
-            return None
+            return None, "tool_state_unreadable"
         if row is None or row[1] not in self.connectors:
-            return None
+            return None, None
         state = row[0]
         if state == "canary":
             share = max(self.canary_percent, row[2])
             in_share = int(hashlib.sha256(f"{call_id}:{name}".encode()).hexdigest(), 16) % 100 < share
             state = "active" if call_id in self.canary_calls or call_id in row[3] or in_share else state
         if state != "active":
-            return None
+            return None, None
         if publish_problems(conn := self.connectors[row[1]]):  # the owner file changed after publish: the checklist still holds
-            self._audit("refused", "tool_config_invalid", call_id, name)
-            return None
-        return conn
+            return None, "tool_config_invalid"
+        return conn, None
 
     def _read(self) -> dict[str, tuple[str, str, int, list]]:
         """name -> (state, connector, canary share, canary call ids) from the export; a missing, malformed or old file raises ExportError (fail closed)."""
@@ -154,15 +153,15 @@ class ConnectorRuntime:
             raise ExportError
         return out
 
-    def names(self) -> list[str]:
-        return [n for n, (s, *_) in self._read().items() if s in ("canary", "active")]
-
     async def call(self, name: str, call_id: str, args: dict, context: RunContext | None = None) -> str:
         """The model's text for one logical call. A tool that is unavailable says TOOL_UNAVAILABLE and stops the turn
         when it has a context (a live session); without one (a direct call) it returns that line as text."""
         t0, span = time.perf_counter(), {"synapse.tool.outcome": "error"}  # codes only: never args or result
         try:
-            if (conn := await asyncio.to_thread(self.visible, name, call_id)) is None:
+            conn, why = await asyncio.to_thread(self.lookup, name, call_id)
+            if conn is None:
+                if why:
+                    await self._audited("refused", why, call_id, name)
                 await self._audited("refused", "tool_inactive", call_id, name)
                 span.update({"synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_inactive"})
                 return "That tool is not available."
@@ -196,7 +195,8 @@ class ConnectorRuntime:
             g = await self.client.connector_call(name, conn.min_tier, req)
             asking = False
             if "refused" in g:
-                return GATE_REASONS.get(g["refused"], "tool_denied")
+                code = g.get("code")
+                return code if code in GATE_REASONS.values() else GATE_REASONS.get(g["refused"], "tool_denied")  # the words only for a call-state that sends no code yet
             granted = True
             # whose record: the verified caller call-state named in the grant, never an id the model typed
             who = g.get("customer") if conn.data_class == "personal" else None
@@ -206,8 +206,15 @@ class ConnectorRuntime:
             path = conn.path.format(**filled, **({"customer": quote(who, safe="")} if who else {}))
             return None
 
+        rejected = False
+
         async def attempt(_budget: float) -> bytes:
-            return await self._fetch(conn, path)
+            nonlocal rejected
+            try:
+                return await self._fetch(conn, path)
+            except Fatal as e:
+                rejected = e.reason == "auth"  # dead credentials fail every call: the breaker counts them, unlike a 404 or a refused egress
+                raise
 
         parse = (lambda b: shape(spec, b)) if spec.output else (lambda b: text_result(b, spec.data_class == "public"))
         out, cancelled = None, False
@@ -220,7 +227,7 @@ class ConnectorRuntime:
         finally:
             if granted or asking:
                 self._report(name, req, "cancelled" if cancelled or not granted or denied else
-                             "unavailable" if out is None or out.reason == "tool_unavailable" else "ok")
+                             "unavailable" if out is None or out.reason == "tool_unavailable" or rejected else "ok")
         await self._audited(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
         span.update({"synapse.tool.outcome": out.status, "synapse.tool.reason": out.reason, "synapse.tool.attempts": out.attempts})
         if out.status == "ok":
@@ -255,8 +262,8 @@ class ConnectorRuntime:
         t.add_done_callback(self.reports.discard)
 
     async def _fetch(self, c: Connector, path: str) -> bytes:
-        """The body of a 200. Retryable on a connect error, a dropped connection and 500/502/503/504; Fatal for any other status,
-        egress refused, a reply too large or malformed."""
+        """The body of a 200. Retryable on a connect error, a dropped connection and 500/502/503/504; Fatal for any other status
+        ("auth" for a 401 or 403), egress refused, a reply too large or malformed."""
         try:
             r, w = await asyncio.open_connection(*self.proxy)
         except OSError:
@@ -283,7 +290,7 @@ class ConnectorRuntime:
                 raise Retryable("dropped")
             if not head.startswith((b"HTTP/1.0 200", b"HTTP/1.1 200")):
                 _status(head)
-                raise Fatal("http_status")
+                raise Fatal("auth" if head[9:12] in (b"401", b"403") else "http_status")
             if len(body) > c.max_bytes:
                 raise Fatal("bad_reply")
             if (m := re.search(rb"(?im)^content-length:\s*(\d+)\s*$", head)) and len(body) < int(m.group(1)):
@@ -306,12 +313,15 @@ class ConnectorRuntime:
         out, public = [], []
         set_public_connector_tools(())  # process-wide, and a job process holds one call: the last offer made is the live one
         try:
-            names = self.names()
+            rows = self._read()
         except ExportError:
             self._audit("refused", "tool_state_unreadable", call_id, "*")
             return []
-        for n in names:
-            if (c := self.visible(n, call_id)) is None:
+        for n in [n for n, (st, *_) in rows.items() if st in ("canary", "active")]:
+            c, why = self.lookup(n, call_id, rows)
+            if why:
+                self._audit("refused", why, call_id, n)
+            if c is None:
                 continue
             try:
                 params = connector_spec(n, c).input.model_json_schema()

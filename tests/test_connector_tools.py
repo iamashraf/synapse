@@ -313,7 +313,7 @@ def test_audit_dir_is_0700_and_the_file_rotates_by_size(tmp_path):
 def test_unknown_or_empty_tier_from_the_worker_is_strong_verified(tmp_path):
     h = lost_card_harness(tmp_path, verified=False)
     for need in ("", "bogus"):
-        assert h.runner.run(h._real_client.connector_call("lookup_crm", need, "0" * 32)) == {"refused": "tier too low"}
+        assert h.runner.run(h._real_client.connector_call("lookup_crm", need, "0" * 32)) == {"refused": "tier too low", "code": "tool_tier"}
 
 
 def test_bad_connector_config_fails_closed_audited_and_does_not_raise(tmp_path, monkeypatch):  # mutant: for_call lets from_env raise
@@ -447,7 +447,8 @@ def test_gate_error_fails_closed(tmp_path, monkeypatch):  # mutant: an exception
 
 
 @pytest.mark.parametrize("status,outcome", [("200 OK", "ok"), ("503 Service Unavailable", "unavailable"),
-                                            ("500 Internal Server Error", "unavailable")])
+                                            ("500 Internal Server Error", "unavailable"), ("401 Unauthorized", "unavailable"),
+                                            ("403 Forbidden", "unavailable"), ("404 Not Found", "ok")])
 def test_a_connector_with_no_declared_result_reports_to_the_breaker(tmp_path, monkeypatch, status, outcome):  # no tool skips the breaker
     w, env = setup(tmp_path, monkeypatch, percent=100)
     move(env, "approve", "canary", "activate")
@@ -557,7 +558,7 @@ def test_calls_table_migration_survives_a_concurrent_starter(tmp_path, monkeypat
 def test_worker_supplied_need_is_ignored_the_owner_file_decides(tmp_path, monkeypatch):  # mutant: body.need trusted again
     w = active_crm(tmp_path / "a", monkeypatch)  # owner file: crm is customer_data at strong_verified
     h = lost_card_harness(tmp_path / "h", verified=False)
-    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified", "0" * 32)) == {"refused": "tier too low"}  # a lowered need does not help
+    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified", "0" * 32)) == {"refused": "tier too low", "code": "tool_tier"}  # a lowered need does not help
     w2 = active_crm(tmp_path / "b", monkeypatch, data_class="public", min_tier="unverified")  # owner file: open to anyone
     h2 = lost_card_harness(tmp_path / "h2", verified=False, flows_root=connector_flows(tmp_path / "h2"))
     assert h2.runner.run(h2._real_client.connector_call("lookup_crm", "strong_verified", "0" * 32)) == {"ok": True}  # a raised need does not hurt either
@@ -566,9 +567,9 @@ def test_worker_supplied_need_is_ignored_the_owner_file_decides(tmp_path, monkey
 def test_unknown_tool_or_unreadable_owner_file_is_strong_verified(tmp_path, monkeypatch):
     active_crm(tmp_path / "a", monkeypatch, data_class="public", min_tier="unverified")
     h = lost_card_harness(tmp_path / "h", verified=False)
-    assert h.runner.run(h._real_client.connector_call("no_such_tool", "unverified", "0" * 32)) == {"refused": "tier too low"}
+    assert h.runner.run(h._real_client.connector_call("no_such_tool", "unverified", "0" * 32)) == {"refused": "tier too low", "code": "tool_tier"}
     monkeypatch.setenv("CONSOLE_CONNECTORS_FILE", str(tmp_path / "missing.json"))
-    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified", "0" * 32)) == {"refused": "tier too low"}
+    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified", "0" * 32)) == {"refused": "tier too low", "code": "tool_tier"}
 
 # ---- tools-export-r: the worker reads a tools-only export, never the console database ----------------------------------
 def export_file(tmp_path):
@@ -668,7 +669,7 @@ def test_callstate_refuses_a_stale_export_to_the_floor_and_audits_it(tmp_path, m
     h = lost_card_harness(tmp_path / "h", verified=False, flows_root=connector_flows(tmp_path / "h"))
     assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified", "0" * 32)) == {"ok": True}  # fresh: open connector serves an unverified caller
     age_export(tmp_path / "a", 200)
-    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified", "0" * 32)) == {"refused": "tier too low"}
+    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified", "0" * 32)) == {"refused": "tier too low", "code": "tool_tier"}
     age_export(tmp_path / "a", 60)  # inside the 120 s window: still served
     assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified", "0" * 32)) == {"ok": True}
     assert any("stale" in r.getMessage() for r in caplog.records)
@@ -1119,3 +1120,13 @@ def test_the_granted_customer_is_url_quoted_into_the_path(tmp_path, monkeypatch)
             return {"ok": True, "customer": "a/b?c"}
     run(connector_tools.from_env(client=Odd()).call("lookup_crm", "c1", {}))
     assert w.hits == ["/customers/a%2Fb%3Fc"]
+
+
+def test_one_offer_reads_the_export_once_and_a_lookup_writes_no_row(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch, percent=100)
+    move(env, "approve", "canary", "activate")
+    rt = connector_tools.from_env(client=OPEN)
+    reads, orig = [], rt._read
+    monkeypatch.setattr(rt, "_read", lambda: reads.append(1) or orig())
+    assert len(rt.tools("c1")) == 1 and len(reads) == 1
+    assert rt.lookup("lookup_crm", "c1")[0] is not None and audit_rows(tmp_path) == []

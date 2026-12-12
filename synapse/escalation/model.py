@@ -12,7 +12,7 @@ Trigger = Literal["caller_request", "ai_flag", "supervisor_flag", "hop_limit", "
 # a stored row and its event may also say "transfer"; the worker's Escalate body takes Trigger, so a worker cannot send it
 RowTrigger = Literal[Trigger, "transfer"]
 Reason = Literal["asked_for_person", "complaint", "cannot_help", "hop_limit", "account_locked", "guard_flag",
-                 "supervisor", "knowledge_refused", "regulated_topic", "low_confidence", "flow", "context_limit", "context_overflow",
+                 "supervisor", "knowledge_refused", "regulated_topic", "low_confidence", "flow", "context_limit", "context_overflow", "cost_limit",
                  # the knowledge worker's regulated topics (synapse/knowledge/escalation.py REGULATED_TOPICS), sent as the reason
                  "bereavement", "fraud", "financial_difficulty", "vulnerability", "legal", "investment"]
 PresenceState = Literal["offline", "ready", "not_ready", "reserved", "on_call", "wrap_up"]

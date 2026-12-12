@@ -199,7 +199,7 @@ class Compactor:
         self._handed = True
         deps = self._session.userdata
         audit_rows(deps.call_id, agent.label, [("turn.cost", "error", "cost_limit")])
-        return await hand_to_person(deps, self._session, "cannot_help", trigger="ai_flag")
+        return await hand_to_person(deps, self._session, "cost_limit", trigger="ai_flag")
 
     async def give_up(self) -> bool:
         """A compacted request overflowed again: a person, or False (the caller hears the closing line)."""

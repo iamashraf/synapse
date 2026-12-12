@@ -85,7 +85,7 @@ def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(mon
         return agent.build_session(None, SimpleNamespace())
     s = asyncio.run(build())
     assert no_llm_prewarm, "the plugin's warm-up ran, and this fixture took it"
-    assert s.conn_options.llm_conn_options == LLM_CONN == agent.APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=5.0)
+    assert s.conn_options.llm_conn_options == LLM_CONN == agent.APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=8.0)
     assert s.llm._client.max_retries == 0
     assert s.conn_options.stt_conn_options == s.conn_options.tts_conn_options == agent.SPEECH_CONN
     assert agent.SPEECH_CONN == agent.APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=3.0)
@@ -549,7 +549,7 @@ def test_the_opener_does_not_follow_the_voice():
 def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
     from synapse.workers import fixed_audio
     assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
-    assert len(fixed_audio.sentences()) <= 139  # the warm-set bound, kept in step with test_fixed_audio
+    assert len(fixed_audio.sentences()) <= 140  # the warm-set bound, kept in step with test_fixed_audio
     for text in lines.FILLER_FIRST:
         assert not any(w in text.lower() for w in _PROMISE)
 

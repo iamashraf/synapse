@@ -189,7 +189,7 @@ class LangGraphEngine(DirectEngine):
         job.visited.clear()
         await self._resync(job)
         await self.hold("graph_mismatch")
-        if self.holds < 2 and not job.realised:  # the second hold hands the call to a person
+        if not self.handing_over and not job.realised:  # a hand-over to a person realises nothing
             await self.realiser.enter(job.view, self.session, first=job.first)
 
     async def _effect(self, step_id: str, state: dict) -> str | None:

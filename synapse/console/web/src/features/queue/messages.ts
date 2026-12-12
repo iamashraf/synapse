@@ -28,7 +28,7 @@ export const messages = {
   unstaffed: (nobody: number, outside: number) => `Today ${String(nobody)} ${nobody === 1 ? 'call' : 'calls'} found nobody signed in and ${String(outside)} came outside opening hours.`,
   emptyWaiting: 'Nobody is waiting. Callers who ask for a person appear here.',
   emptyAgents: 'No agents are signed in. Waiting callers stay with the AI until one is Ready.',
-  reasons: { asked_for_person: 'Asked for a person', fee_check: 'Needs a fee check', guard_lock: 'Held by a safety check', context_limit: 'Long call: past its context limit', context_overflow: 'Long call: the model refused its size' } as Readonly<Record<string, string>>,
+  reasons: { asked_for_person: 'Asked for a person', fee_check: 'Needs a fee check', guard_lock: 'Held by a safety check', context_limit: 'Long call: past its context limit', context_overflow: 'Long call: the model refused its size', cost_limit: 'Call reached its spend cap' } as Readonly<Record<string, string>>,
   other: 'Other',
   untrustedReason: 'Untrusted reason code: ',
   presence: { ready: 'Ready', on_call: 'On a call', wrap_up: 'Wrapping up', not_ready: 'Not ready', offline: 'Offline' },

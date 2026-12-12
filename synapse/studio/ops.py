@@ -25,7 +25,7 @@ from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.tool import impl_of, spec_of
 from synapse.studio.bundle import _MODELS
-from synapse.studio.compose import compose_studio
+from synapse.studio.compose import compose_studio, lint_countermand
 from synapse.studio.store import Draft, Gate, RevConflict, Store, StoreError, Version, _check, max_attempts
 
 Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
@@ -444,6 +444,8 @@ class Studio:
                   "version_sha": v.sha256}
         if kind == "agent" and not v.body.get("red_team"):
             report["red_team_status"] = "not_run"
+        if kind == "tool" and (warned := lint_countermand(f"{v.body.get('title', '')} {v.body.get('note', '')}")):
+            report["warnings"] = warned  # advisory: the model reads a tool's title and note as part of its prompt
         if queue and (rows := self._parent_scenarios(v)) is not None:
             queue, report = False, {**report, "model_eval": "passed", **self._compare(v, rows),
                                     **({"red_team": rt} if (rt := self._parent_red_team(v)) else {})}

@@ -75,7 +75,8 @@ def test_the_fault_line_goes_through_the_guarded_say_when_nobody_can_come(monkey
     from synapse.workers.escalation_lines import NO_COLLEAGUE
     from synapse.workers.human import end_call_no_colleague
     posted = []
-    deps = SimpleNamespace(lost_chat_line=posted.append, fault=None, engine=SimpleNamespace(), end_hint="")
+    deps = SimpleNamespace(lost_chat_line=posted.append, fault=None, engine=SimpleNamespace(), end_hint="",
+                           lines=SimpleNamespace(NO_COLLEAGUE=NO_COLLEAGUE))
     session = SimpleNamespace(current_agent=SimpleNamespace(_step=SimpleNamespace(tools=(), on={"handoff_human": "x"})),
                               say=lambda *a, **k: pytest.fail("a lost chat reads the line, the session does not say it"))
     deps.client = SimpleNamespace(get_flow=lambda: asyncio.sleep(0, {"refused": "x"}))

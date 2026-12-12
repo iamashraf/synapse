@@ -10,7 +10,7 @@ from synapse import entry_agent, tiers
 from synapse.guard.fixed_lines import CHAT_VERIFY, SPOKEN
 from synapse.guard.patterns import say_digits
 from synapse.tracing import emit_span
-from synapse.workers.escalation_lines import ESCALATION, FAULT_GAVE_UP, FAULT_HANDOFF, FAULT_NO_TEAM, FAULT_RETRY, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
+from synapse.workers.escalation_lines import ESCALATION, FAULT_GAVE_UP, NO_COLLEAGUE, FAULT_HANDOFF, FAULT_NO_TEAM, FAULT_RETRY, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
 
 GREETING = "Hello, how can I help you today?"
 HOP_LIMIT = "Sorry, I can't transfer you again on this call. What do you need?"
@@ -329,7 +329,7 @@ def fixed_lines() -> tuple[str, ...]:
             CHANGE_DONE, CHANGE_NOT_CONFIRMED, CHANGE_FAILED, CHANGE_ASK_AGAIN, CHANGE_UNKNOWN, FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, ORDER_OTHER_DROPPED, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, LOOP_STUCK, LOOP_END, RESUME_LINE, STT_DOWN_TEXT, LAPSE, TURN_LIMIT, STILL_THERE, FEEDBACK_ASK, GOODBYE,
             FILTER_APOLOGY, MODEL_FAULT, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
             VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, TOOL_UNAVAILABLE, BANK_DOWN, WAITING_NOTICE, ACK_LINE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, ANSWER_LOST, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, FAULT_NO_TEAM, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
+            ADVICE_DISCLOSURE, PARTIAL_LINE, ANSWER_LOST, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, FAULT_NO_TEAM, NO_COLLEAGUE, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
 
 
 # The written-text set for channel "chat": the same names as this module, so `deps.lines.X` gives the voice or chat wording.
@@ -347,6 +347,7 @@ CHAT.MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue th
 CHAT.FAULT_HANDOFF = "Sorry, I'm having trouble on my side, so I'm passing you to a colleague. Please keep this chat open."
 CHAT.FAULT_RETRY = "I couldn't reach a colleague yet. Please keep this chat open while I keep trying."
 CHAT.FAULT_NO_TEAM = "Sorry, I'm having trouble on my side and can't help any further right now. Please try again later."
+CHAT.NO_COLLEAGUE = "I'm sorry, I can't reach a colleague right now. Please try again later."
 CHAT.FAULT_GAVE_UP = "I'm sorry, I can't reach a colleague right now. Please try again later."
 CHAT.readback = lambda kind, last4: f"I'll freeze your {_chat_card(kind, last4)}. Shall I go ahead?"
 CHAT.frozen_line = lambda kind, last4: f"Done. Your {_chat_card(kind, last4)} is now frozen."
@@ -354,10 +355,12 @@ _CHAT_PROMPT_NOTE = ("Channel: this is a written chat, not a phone call. Reply i
                     "fillers (\"um\", \"let me see\", \"one moment\"), and do not talk about hearing or speaking. There is no keypad in this "
                      "chat: wherever your instructions mention the keypad, tell the caller to type the answer here in the chat, or to ask for a person.")
 CHAT.PROMPT_NOTE = _CHAT_PROMPT_NOTE
+CHAT.RESEND = "Sorry, I couldn't take that message. Please send it again."
 CHAT.VERIFY = SimpleNamespace(
     **CHAT_VERIFY,
     REFUSED="I couldn't confirm who you are, so I can't continue with that request.",
     DOWN="Sorry, I can't check who you are right now. Please try again in a few minutes.",
+    TIMED_OUT="That took too long, so I stopped the check. Ask me again when you are ready.",
     HELD={"id": "[customer ID withheld]", "dob": "[date of birth withheld]", "code": "[code withheld]"})
 
 

@@ -30,7 +30,7 @@ from synapse.tls.clients import openai_client
 from synapse.tracing import emit_span, make_provider
 from synapse.workers import defined_agent, fixed_audio, lines, pace
 from synapse.workers.away import watch_away
-from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, settle_expect
+from synapse.workers.base import FIRST_TOKEN_DEADLINE, HANDOFF_FIRST_TOKEN_DEADLINE, RECORD_WAIT, CallDeps, expect_input, resolve, settle_expect
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.closing import person_has_call
 from synapse.workers.chat_verify import chat_verify_gate
@@ -46,6 +46,7 @@ from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_
                                    relay_staff_media, release_faults, staff_audio_identity, start_fault_handoff)
 from synapse.workers.knowledge import KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
+from synapse.workers.mcp_tools import close_call
 from synapse.workers.providers_wiring import agent_models, check_providers, pinned_by, reachable, serve_agents
 from synapse.workers.compaction import Compactor
 from synapse.workers.handoff import RollingSummary
@@ -81,7 +82,9 @@ LINES_BUDGET = 1.0  # the transcript tail still queued when the call ends
 
 # The framework owns retries (the vendor client's are off, so they do not multiply).
 # A local model can need more: LLM_ATTEMPT_TIMEOUT (seconds), with base.FIRST_TOKEN_DEADLINE kept under it.
-LLM_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=env_setting("LLM_ATTEMPT_TIMEOUT", "5", float, 1, 60))
+LLM_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=env_setting("LLM_ATTEMPT_TIMEOUT", "8", float, 1, 60))
+if max(FIRST_TOKEN_DEADLINE, HANDOFF_FIRST_TOKEN_DEADLINE) >= LLM_CONN.timeout:  # else the attempt ends before the trouble line is due
+    raise ValueError("FIRST_TOKEN_DEADLINE and HANDOFF_FIRST_TOKEN_DEADLINE must be below LLM_ATTEMPT_TIMEOUT")
 # The SDK client does not retry, so these are the only retries.
 SPEECH_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=3.0)
 
@@ -358,6 +361,7 @@ async def entrypoint(ctx: JobContext):
             after.callback(end_agent_span)  # before the flush: on_exit may not run when the session closes
             after.callback(partial(log_usage_summary, service="agent"), evidence.ledger, call_id, None, log)
             after.push_async_callback(knowledge.aclose)
+            after.push_async_callback(close_call, call_id)
             after.push_async_callback(bounded, "answer record", ANSWER_BUDGET, flush_answer)
             after.push_async_callback(memory.aclose)
             after.push_async_callback(client.aclose)

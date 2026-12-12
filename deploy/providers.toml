@@ -14,6 +14,10 @@ model = "claude-sonnet-5-5"
 prices = "builtin"
 forced_tool_via = "auto"
 
+[speech]  # the text-to-speech model and the voices a call is given by its id (docs/model-providers.md)
+model = "kokoro"
+voices = ["af_heart", "am_liam"]
+
 [roles.observer]
 caching = "static"
 escalate = "claude-judge"  # a reply that fails validation is asked again of the stronger model; the call story shows it

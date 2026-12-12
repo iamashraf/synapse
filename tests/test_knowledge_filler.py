@@ -95,3 +95,10 @@ def test_the_turns_first_audio_is_the_answers_not_the_fillers(tmp_path):
     assert h.first_filler() in h.assistant_texts() and not [t for t, _ in taken if t in lines.FILLERS]
     (answer,) = [timed for t, timed in taken if t.startswith(SPOKEN)]
     assert answer["first_audio_s"] >= 0.3
+
+
+def test_a_prefetch_past_its_budget_says_the_fixed_down_line(tmp_path, monkeypatch):
+    monkeypatch.setattr(knowledge, "PREFETCH_BUDGET", 0.2)
+    h = kharness(tmp_path, knowledge=SlowKnowledge({Q: SWIFT}, 0.8), responses=[say(Q, ANSWER)], audio=0.2)
+    h.run(Q)
+    assert h.assistant_texts()[-1] == lines.KNOWLEDGE_DOWN and h.llm.requests == []

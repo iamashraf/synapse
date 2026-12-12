@@ -336,6 +336,15 @@ def _spend(evidence: TurnEvidence | None):
     return add
 
 
+def _detail(r: httpx.Response) -> dict:
+    """An error reply's JSON object, or {} when a proxy or gateway sent anything else: a refusal never becomes an exception."""
+    try:
+        body = r.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
 def _fence(owner):
     """A response hook: a 403 "bad token" means this worker's token was replaced, so it calls owner.on_fenced. Other 403s are left alone."""
     async def check(response: httpx.Response) -> None:
@@ -429,10 +438,10 @@ class CallStateClient:
             try:
                 return await self._call("GET", path, caller=True)
             except httpx.HTTPStatusError as e:
-                if e.response.status_code == 403 and e.response.json().get("detail") == "caller sid mismatch":
+                if e.response.status_code == 403 and _detail(e.response).get("detail") == "caller sid mismatch":
                     self._report_again()
                     return unverified
-                if not (retry and e.response.status_code == 409 and e.response.json().get("reverify")):
+                if not (retry and e.response.status_code == 409 and _detail(e.response).get("reverify")):
                     raise
 
     async def _action(self, name, *, flow=False, **body):
@@ -440,10 +449,11 @@ class CallStateClient:
             await self.refused_locked()
             return dict(CALL_LOCKED)
         r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, headers=self._sid(), **_flow_query(flow))
-        if r.status_code == 409 and r.json().get("reverify"):
+        if r.status_code == 409 and _detail(r).get("reverify"):
             return {"refused": "state is unverified"}
         if r.status_code == 403:
-            return {"refused": r.json().get("detail", "refused")}
+            body = _detail(r)
+            return {"refused": body.get("detail", "refused"), **({"code": body["code"]} if isinstance(body.get("code"), str) else {})}
         r.raise_for_status()
         return r.json()
 
@@ -492,7 +502,7 @@ class CallStateClient:
         try:  # the rule ids are a closed list, never text
             r = await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(),
                                       json={"kind": kind, **({"rules": sorted(rules)} if rules else {})})
-            ended = r.status_code == 404 or (r.status_code == 409 and r.json().get("detail") == "call ended")  # 404: evicted after the ended TTL
+            ended = r.status_code == 404 or (r.status_code == 409 and _detail(r).get("detail") == "call ended")  # 404: evicted after the ended TTL
             self.guard_unsent = not (r.status_code in (202, 204) or ended)
             if r.status_code == 204 or ended:  # 202: locked, but the escalation did not queue: a later flag retries it
                 self.flagged.add(kind)
@@ -622,10 +632,10 @@ class CallStateClient:
 
     async def _voice_call(self, method, path, **kw):  # the body holds a probe or a date: never logged
         r = await self._http.request(method, f"/calls/{self.call_id}/{path}", headers=self._sid(), **kw)
-        if r.status_code == 409 and r.json().get("reverify"):
+        if r.status_code == 409 and _detail(r).get("reverify"):
             return {"refused": "reverify"}
         if r.status_code == 403:
-            return {"refused": r.json().get("detail", "refused")}
+            return {"refused": _detail(r).get("detail", "refused")}
         r.raise_for_status()
         return r.json()
 
@@ -677,7 +687,7 @@ class CallStateClient:
         headers = {**self._sid(), **({AGENT_HEADER: as_agent} if as_agent else {})}  # per request: the shared client's agent stays as it is across the await
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to, **({"reason": reason} if reason else {})}, headers=headers)
         if r.status_code in (403, 409):
-            return {"refused": r.json().get("detail", "refused")}
+            return {"refused": _detail(r).get("detail", "refused")}
         r.raise_for_status()
         return r.json()
 
@@ -770,7 +780,7 @@ class CallStateClient:
             return await self._call(method, path, caller=True, **kw)
         except httpx.HTTPStatusError as e:
             if e.response.status_code in (403, 409):
-                return {"refused": e.response.json().get("detail", "refused"), "status": e.response.status_code}
+                return {"refused": _detail(e.response).get("detail", "refused"), "status": e.response.status_code}
             raise
 
     async def get_flow(self):
@@ -1202,7 +1212,7 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
         try:
             r = await sdk.messages.create(
                 max_tokens=max_tokens, thinking={"type": "disabled"},
-                system=f"Summarise this bank call {ask}. Facts only. {SUMMARY_WORDING}",
+                system=f"Summarise this call {ask}. Facts only. {SUMMARY_WORDING}",
                 messages=[{"role": "user", "content": quote_untrusted(transcript, "caller_speech")}])
         except Exception as e:  # the type only: an exception text can quote the caller
             span.set_status(Status(StatusCode.ERROR, type(e).__name__))

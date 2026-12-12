@@ -14,7 +14,7 @@ from synapse.livekit_grants import AGENT_PREFIX
 from synapse.tracing import emit_span
 
 from .closing import end, note_end, person_has_call
-from .escalation_lines import DEAD_ENDS, NO_COLLEAGUE, UNAVAILABLE, escalation_line
+from .escalation_lines import DEAD_ENDS, UNAVAILABLE, escalation_line
 from .waiting import MODES, set_mode
 
 log = logging.getLogger(__name__)
@@ -138,7 +138,7 @@ async def end_call_no_colleague(deps, session) -> bool:
     engine = getattr(deps, "engine", None)
     if engine is None or not human_only(session.current_agent):
         return False
-    _say(deps, session, NO_COLLEAGUE, allow_interruptions=False)
+    _say(deps, session, deps.lines.NO_COLLEAGUE, allow_interruptions=False)
     note_end(deps, "no_colleague")
     try:
         d = await deps.client.get_flow()

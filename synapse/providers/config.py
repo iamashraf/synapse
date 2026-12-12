@@ -116,6 +116,28 @@ class RoleBinding(_Strict):
     caching: bool | Literal["static", "history"] = False  # prompt caching for the LLM the role builds (factory._with_role_settings)
 
 
+class Speech(_Strict):
+    """The text-to-speech service's model name and the voices calls are spoken in (a call takes one by its id). Not an LLM
+    entry: the worker's speech cache and its synthesis requests read it (workers/fixed_audio.py). Each voice needs a recorded
+    tts_down_<voice>.wav beside workers/audio/tts_down.wav."""
+    model: str = "kokoro"
+    voices: list[str] = Field(["af_heart", "am_liam"], min_length=1, max_length=8)
+
+    @field_validator("model")
+    @classmethod
+    def _model(cls, v: str) -> str:
+        if not MODEL_ID.fullmatch(v):
+            raise ValueError("not a model id (letters, digits and . _ : / @ -, 1 to 100 characters, no leading dash)")
+        return v
+
+    @field_validator("voices")
+    @classmethod
+    def _voices(cls, v: list[str]) -> list[str]:
+        if any(not ENTRY_NAME.fullmatch(x) for x in v) or len(set(v)) != len(v):
+            raise ValueError("a voice name is letters, digits, _ and -, 1 to 40 characters, and none repeats")
+        return v
+
+
 class Policy(_Strict):
     remote_for_caller_content: Literal["allow", "forbid"] = "allow"
     profile: Literal["cloud", "local"] = "cloud"  # local: no entry may be Anthropic or leave this machine
@@ -141,6 +163,7 @@ class ProvidersConfig(_Strict):
     providers: dict[str, ProviderEntry]
     roles: dict[str, RoleBinding] = {}
     policy: Policy = Policy()
+    speech: Speech = Speech()
 
     @model_validator(mode="after")
     def _cross(self) -> "ProvidersConfig":

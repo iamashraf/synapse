@@ -119,6 +119,20 @@ def test_remove_deletes_everything_of_that_customer_only(world, chain, tmp_path)
     assert text.count('"demo.remove_customer"') == 2 and ref in text and cid not in text
 
 
+def test_remove_deletes_the_graph_engine_checkpoints_of_the_customers_calls(world, chain):  # noqa: F811
+    _, db, out = world
+    cid, other = add(db, out), add(db, out, "Hal Demo")
+    give_history(db, cid, "b" * 32)
+    give_history(db, other, "c" * 32)
+    with statedb.open_db(db) as c:  # the saver's tables key by thread_id (<call> and <call>/<hop>), not by call_id
+        for t in ("checkpoints", "checkpoint_writes", "checkpoint_blobs"):
+            c.execute(f"CREATE TABLE {t}(thread_id TEXT)")
+            c.executemany(f"INSERT INTO {t} VALUES(?)", [("b" * 32,), ("b" * 32 + "/1",), ("c" * 32,)])
+    remove(db, out, cid, chain)
+    for t in ("checkpoints", "checkpoint_writes", "checkpoint_blobs"):
+        assert rows(db, f"SELECT thread_id FROM {t}") == [("c" * 32,)], t
+
+
 def test_a_removed_id_is_not_given_out_again(world, chain):  # noqa: F811
     _, db, out = world
     first = add(db, out)

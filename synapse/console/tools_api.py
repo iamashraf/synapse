@@ -387,7 +387,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         with store.tx(db) as c:
             if c.execute("SELECT 1 FROM tools WHERE name=?", (body.name,)).fetchone():
                 raise ApiError(409, "conflict", "A tool with this name exists.")
-            c.execute("INSERT INTO tools(name,title,connector,state,created_by,created_at) VALUES(?,?,?,'draft',?,?)", (body.name, body.title, body.connector, who.user.id, clock()))
+            c.execute("INSERT INTO tools(name,title,connector,state,created_by,created_at) VALUES(?,?,?,'draft',?,?)", (body.name, body.title, body.connector, who.user.staff_id, clock()))
         publish()
         audit(ctx, who.user.staff_id, "tools.create", res, "success", "ok")
         return {"name": body.name, "state": "draft"}

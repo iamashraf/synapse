@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS sessions(
   id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, csrf TEXT NOT NULL, created_at REAL NOT NULL, last_seen REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS tools(
   name TEXT PRIMARY KEY, title TEXT NOT NULL, connector TEXT,
-  state TEXT NOT NULL CHECK(state IN ('draft','approved','canary','active')), created_by INTEGER NOT NULL, created_at REAL NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('draft','approved','canary','active')), created_by TEXT NOT NULL, created_at REAL NOT NULL,
   canary_share INTEGER NOT NULL DEFAULT 0, canary_calls TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS devices(dev_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS review_scores(
@@ -132,4 +132,7 @@ def init(data_dir: Path) -> Path:
             if not any(r[1] == col for r in c.execute(f"PRAGMA table_info({table})")):
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
         _widen_role_check(c)
+        # one-off and idempotent: an author stored as the internal user id becomes the staff id (a data column, not a signed row)
+        c.execute("UPDATE tools SET created_by=(SELECT staff_id FROM users WHERE users.id=CAST(tools.created_by AS INTEGER)) "
+                  "WHERE CAST(created_by AS TEXT) GLOB '[0-9]*' AND EXISTS(SELECT 1 FROM users WHERE users.id=CAST(tools.created_by AS INTEGER) AND staff_id IS NOT NULL)")
     return path

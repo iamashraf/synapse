@@ -211,7 +211,7 @@ def test_approve_sends_the_session_user_as_approver_and_audits(env, up):
     r = post(env.admin, "/api/documents/wire-fees/approve", APPROVE)
     assert r.status_code == 200 and r.json()["status"] == "approved"
     sent = json.loads(up.seen[-1].content)
-    assert sent == {"approved_by": "alice"}
+    assert sent == {"approved_by": env.admin.staff_id}
     assert [(x["action"], x["outcome"]) for x in rows(env)] == [("document.approve", "attempt"), ("document.approve", "success")]
     assert rows(env)[-1]["reason"] == "approved"
 
@@ -322,7 +322,7 @@ def test_withdraw_audit_rows(env, wup, caplog):
     caplog.set_level("DEBUG")
     r = post(env.admin, WD, APPROVE)
     assert r.status_code == 200 and r.json() == WITHDRAWN
-    assert wup.seen[-1].url.path == "/documents/wire-fees/withdraw" and json.loads(wup.seen[-1].content) == {"withdrawn_by": "alice"}
+    assert wup.seen[-1].url.path == "/documents/wire-fees/withdraw" and json.loads(wup.seen[-1].content) == {"withdrawn_by": env.admin.staff_id}
     rs = rows(env)
     assert [(x["action"], x["outcome"], x["reason"]) for x in rs] == [("document.withdraw", "attempt", "ok"), ("document.withdraw", "success", "withdrawn")]
     assert rs[0]["resource"] == "document:wire-fees" and rs[1]["resource"] == "document:wire-fees:" + "a" * 16

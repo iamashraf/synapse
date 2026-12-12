@@ -2,6 +2,8 @@
 import ast
 from pathlib import Path
 
+from test_console_reviews import env  # noqa: F401  (fixture)
+
 CONSOLE = Path(__file__).resolve().parents[1] / "synapse" / "console"
 
 
@@ -42,3 +44,38 @@ def test_a_row_stored_with_the_old_numeric_user_id_is_still_named_and_found_by_s
     assert rows["tool:old"]["actor"] == str(e.admin.id) and rows["tool:old"]["actor_name"] == "alice"
     assert rows["tool:new"]["actor"] == sid and rows["tool:new"]["actor_name"] == "alice"
     assert su.get(f"/api/audit?action=tools.canary_set&actor={sid}").json()["total"] == 2
+
+
+def test_a_tool_is_created_by_the_staff_id_and_an_old_user_id_author_is_migrated_once(tmp_path):
+    """tools.created_by is a plain data column: new rows hold the staff id; init converts a stored user id once, never a row twice."""
+    import sqlite3
+    from synapse.console import store
+    from console_fixtures import Env
+    from test_console_tools import CRM, ToolsConfig, load_connectors, mk
+    import json
+    f = tmp_path / "connectors.json"
+    f.write_text(json.dumps({"connectors": [CRM]}))
+    e = Env(tmp_path, tools=ToolsConfig(load_connectors(f)))
+    assert mk(e.admin).status_code == 201
+    db = e.app.state.ctx.users.path
+    q = "SELECT name, created_by, typeof(created_by) FROM tools ORDER BY name"
+    assert sqlite3.connect(db).execute(q).fetchall() == [("lookup_crm", e.admin.staff_id, "text")]
+    with sqlite3.connect(db) as c:
+        c.execute("INSERT INTO tools(name,title,connector,state,created_by,created_at) VALUES('old_one','t','crm','draft',?,0)", (e.admin.id,))
+    store.init(tmp_path / "console")
+    store.init(tmp_path / "console")
+    assert sqlite3.connect(db).execute(q).fetchall() == [("lookup_crm", e.admin.staff_id, "text"), ("old_one", e.admin.staff_id, "text")]
+
+
+def test_a_review_is_stored_by_staff_id_and_a_score_stored_with_a_name_still_reads(env):
+    import sqlite3
+    from test_console_reviews import CALL, put, scores
+    e = env
+    assert put(e.sup, body={"expected_version": 0, "scores": scores()}).status_code == 200
+    db = e.app.state.ctx.users.path
+    assert sqlite3.connect(db).execute("SELECT scored_by FROM review_scores WHERE call_id=?", (CALL,)).fetchone() == (e.sup.staff_id,)
+    assert e.sup.get(f"/api/reviews/{CALL}").json()["scored_by"] == "sam"
+    with sqlite3.connect(db) as c:   # a row written before the staff id: the name as stored
+        c.execute("UPDATE review_scores SET scored_by='olga' WHERE call_id=?", (CALL,))
+    assert e.sup.get(f"/api/reviews/{CALL}").json()["scored_by"] == "olga"
+    assert e.sup.get("/api/reviews?state=reviewed").json()["reviews"][0]["reviewed_by"] == "olga"

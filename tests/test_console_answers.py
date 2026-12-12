@@ -243,7 +243,7 @@ def test_review_forwards_the_session_reviewer_and_stripped_note(renv, wr):
     assert r.status_code == 200 and r.json() == REVIEWED
     req = wr.seen[-1]
     assert req.method == "POST" and req.url.path == f"/answers/{AID}/review"
-    assert json.loads(req.content) == {"verdict": "incorrect", "reviewer": "sam", "note": NOTE}
+    assert json.loads(req.content) == {"verdict": "incorrect", "reviewer": renv.sup.staff_id, "note": NOTE}
     assert "cookie" not in req.headers
     for secret in ("4111", "4821"):
         assert secret not in r.text

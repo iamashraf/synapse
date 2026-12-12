@@ -11,7 +11,7 @@ from livekit.agents import AgentTask, StopResponse
 from synapse.errlog import task_failed
 from synapse.guard.levels import screen_at
 from synapse.workers import lines
-from synapse.workers.common import guard_turn
+from synapse.workers.common import guard_turn_held
 from synapse.workers.waiting import is_cancel
 
 log = logging.getLogger(__name__)
@@ -63,7 +63,7 @@ class ReviewHold(AgentTask[dict]):
 
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         raw = new_message.text_content or ""
-        flagged = guard_turn(new_message, self.session.userdata.call_id)  # masks the message before it is recorded
+        flagged = guard_turn_held(new_message, self.session.userdata)  # masks the message before it is recorded
         self._chat_ctx.items.append(new_message)
         self.session._conversation_item_added(new_message)
         if getattr(self.session.userdata, "fault", None) is not None:

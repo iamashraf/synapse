@@ -36,6 +36,7 @@ from synapse.studio.blocks import flow as flow_block
 from synapse.studio.blocks.common import BlockIssue
 from synapse.studio.blocks.guardrail import GuardrailDef, validate_guardrail
 from synapse.studio.blocks.policy import PolicyDef, validate_policy_def
+from synapse.studio.blocks.sensitivity import SensitivityDef, tool_issues, validate_sensitivity
 from synapse.studio.blocks.template import TemplateDef, validate_template
 from synapse.studio.blocks.tool import ToolDef, validate_tool
 from synapse.studio.jobs import JobStore
@@ -101,8 +102,9 @@ def make_validators(store: Store) -> dict:
     return {**VALIDATORS, "flow": lambda body, active: _flow(body, active, flow_block.targets(store)), "binding": _binding(store)}
 
 
-VALIDATORS = {"tool": _validator(ToolDef, lambda td: validate_tool(td, new=True)), "guardrail": _validator(GuardrailDef, validate_guardrail),
+VALIDATORS = {"tool": _validator(ToolDef, lambda td, a: [*validate_tool(td, new=True), *tool_issues(td, a)], lambda a: a), "guardrail": _validator(GuardrailDef, validate_guardrail),
               "policy": _validator(PolicyDef, validate_policy_def),
+              "sensitivity": _validator(SensitivityDef, validate_sensitivity, lambda a: a),
               "agent": _validator(AgentDef, validate_agent, lambda a: a.directory()),
               "template": _validator(TemplateDef, validate_template, lambda a: a.to_flow_catalogue()), "flow": _flow}
 

@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from synapse import tiers
+from synapse.guard.sensitivity_baseline import SENSITIVITY_BASELINE_SHA
 from synapse.studio.activeset import ActiveSet, Locked
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.common import sha256_of
@@ -60,5 +61,10 @@ def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
                      "entry_tier": tiers.entry_tier(a.entry_tier, voiced), "action_tiers": dict(sorted(need.items())),
                      "catalogue_sha256": aset.catalogue_sha256, "floor_sha256": aset.floor_sha256,
                      "packs_sha256": aset.packs_sha256,
-                     "model_eval": "not_passed" if name in aset.unevaluated else "passed"}
+                     "model_eval": "not_passed" if name in aset.unevaluated else "passed",
+                     # the one caller-data policy, as it was when the call took the agent; the worker must hold the same baseline
+                     "sensitivity": {"version": aset.sensitivity[0].version if aset.sensitivity else "",
+                                     "sha256": aset.sensitivity[0].sha256 if aset.sensitivity else "",
+                                     "policy": aset.sensitivity[1].model_dump(mode="json") if aset.sensitivity else None,
+                                     "baseline_sha256": SENSITIVITY_BASELINE_SHA}}
     return out

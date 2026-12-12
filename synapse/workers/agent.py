@@ -34,7 +34,7 @@ from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, s
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.closing import person_has_call
 from synapse.workers.chat_verify import chat_verify_gate
-from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, audit_rows, flush_job,
+from synapse.workers.common import (CallStateClient, relabel_text, MemoryClient, TurnEvidence, adopt_call_trace, audit_rows, flush_job,
                                     channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory, turn_timings, vad_min_silence, watch_finals)
 from synapse.workers.faults import (DependencyHealth, default_probes, install_fault_handlers, load_fixed_audio,
@@ -630,6 +630,8 @@ async def entrypoint(ctx: JobContext):
                     grounding, deps.grounding = deps.grounding, None
                 if item.role == "user":
                     text = unquote(text, "caller_speech")
+                else:  # the agent's read-back of an identifier the caller passed shows the label, as the caller's own line does
+                    text = relabel_text(session.history, text)
                 who = "caller" if item.role == "user" else "agent"
                 seg = interim.take_seg() if who == "caller" else live_sink.take_seg() if live_sink is not None else None
                 partials.finish(who, seg)

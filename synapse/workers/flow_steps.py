@@ -12,7 +12,7 @@ from synapse.workers import lines, pace
 from synapse.guard.levels import screen_at
 from synapse.workers.base import SynapseAgent, resolve
 from synapse.workers.closing import end
-from synapse.workers.common import guard_turn, record_dropped
+from synapse.workers.common import guard_turn_held, record_dropped
 from synapse.workers.human import queued_now, speak_answer, start_fault_handoff
 from synapse.workers.flow_engine import PositionView
 
@@ -37,7 +37,7 @@ class Holding(Agent):
         raw = new_message.text_content or ""
         if (found := screen_at(raw, "standard")).flagged:
             await self.session.userdata.client.guard_flag(found.kind, found.reasons)
-        guard_turn(new_message, self.session.userdata.call_id)
+        guard_turn_held(new_message, self.session.userdata)
         record_dropped(self.session, new_message)
         if getattr(self.session.userdata, "fault", None) is not None:
             from synapse.workers.human import fault_turn

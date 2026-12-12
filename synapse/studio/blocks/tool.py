@@ -29,6 +29,8 @@ class Param(Strict):
     minimum: int | None = None
     maximum: int | None = None
     choices: list[Name] = Field(default=[], max_length=16)
+    # a sensitivity-policy identifier class this param takes: the caller's value reaches the model for one turn after the agent asks for it
+    sensitivity: Name | None = None
 
 
 class ResultField(Strict):
@@ -227,6 +229,9 @@ class ToolDef(Strict):
                         r.pop("route_above", None)
                 if d[k].get("capabilities") is None:  # an old body keeps its sha
                     d[k].pop("capabilities", None)
+                for p in d[k]["params"]:  # likewise a param that declares no class
+                    if p.get("sensitivity") is None:
+                        p.pop("sensitivity", None)
         if self.backend == "builtin" and not set(KINDS) & set(d):
             del d["backend"]
         return d
@@ -252,6 +257,7 @@ _MSG = {
     "http_body": "a backend needs its own body and no other; builtin takes none",
     "impl_not_name": "an http tool's impl is its own name",
     "customer_param": "the customer is filled by the server, not a parameter",
+    "sensitivity_param_invalid": "only one param, a string, can declare a sensitivity class",
     "param_invalid": "parameter repeats, has a bad pattern or range, or is an enum with no choices",
     "path_param_unknown": "path names a parameter that is not declared",
     "tier_below_data": "customer data and writes need a verified caller",
@@ -307,6 +313,9 @@ def _kind_issues(td: ToolDef, new: bool) -> list[tuple[str, str]]:
         found.append(("customer_param", f"{td.backend}.params"))
     if len(set(names)) != len(names) or any(map(_bad_param, h.params)) or (td.backend == "system" and names):
         found.append(("param_invalid", f"{td.backend}.params"))
+    declared = [p for p in h.params if p.sensitivity]
+    if len(declared) > 1 or any(p.type != "string" for p in declared):
+        found.append(("sensitivity_param_invalid", f"{td.backend}.params"))
     if td.backend == "http" and set(re.findall(r"\{([a-z_]+)\}", h.path)) - {"customer_id", *names}:
         found.append(("path_param_unknown", "http.path"))
     if td.backend == "system" and {r.name for r in h.result} - SYSTEM_RESULTS[h.op]:

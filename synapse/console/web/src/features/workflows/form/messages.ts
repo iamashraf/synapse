@@ -36,7 +36,7 @@ export const formMessages = {
   connection: {
     items: 'Key that holds the list', params: 'Inputs', 'params.name': 'Name', 'params.type': 'Type',
     'params.choices': 'Allowed values', 'params.pattern': 'Allowed pattern', 'params.max_length': 'Longest value, in characters',
-    'params.minimum': 'Smallest number', 'params.maximum': 'Largest number', result: 'Result fields', 'result.name': 'Name',
+    'params.sensitivity': 'Caller data class', 'params.minimum': 'Smallest number', 'params.maximum': 'Largest number', result: 'Result fields', 'result.name': 'Name',
     'result.type': 'Type', 'result.max_length': 'Longest value, in characters', read_back: 'Read-back to the caller',
     timeout: 'Time limit, in seconds', server: 'MCP server', tool: 'Tool on that server', 'result.data_class': 'Data class',
     'result.route_above': 'Send the call to a person above',
@@ -48,6 +48,7 @@ export const formMessages = {
     timeout: 'The call fails after this long.',
     items: 'Only when the answer holds a list: the key that holds it.',
     result: 'Only these fields reach the specialist.',
+    'params.sensitivity': 'Optional. The id of an identifier class in the caller-data policy, for an input the caller says aloud, such as an order number. The caller may say it once, and only when the agent just asked for it. The input needs a pattern and a short length that fit the class. Leave empty for anything secret.',
     'result.route_above': 'Optional, for a whole-number field. A result above this number moves the call along the flow\'s over-limit edge. The number is never stored, logged or shown.',
     'result.data_class': 'Public: safe for anyone and for the model to see. Personal: the model sees it masked (digits and names hidden), and logs and Explain withhold it. Choose one for each field.',
   } as Readonly<Record<string, string>>,

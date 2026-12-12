@@ -30,6 +30,7 @@ from synapse.audit.keys import KeyRing
 from synapse.studio import bundle
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.common import version_sha
+from synapse.studio.blocks.sensitivity import SensitivityDef
 from synapse.studio.bundle import _MODELS
 from synapse.studio.ops import Actor, Studio
 
@@ -109,6 +110,35 @@ def release(studio: Studio, name: str, body: dict, actor: Actor = SEED_ACTOR, cl
     return v.version
 
 
+def seed_sensitivity(studio: Studio, root: Path = SEED_ROOT, actor: Actor = SEED_ACTOR) -> list[str | None]:
+    """The caller-data policy versions in seed/studio/sensitivity/ released in file order (v001 the default, v002 with the
+    order number), each through the same ops. None for a body some version already holds, so a second run never goes back."""
+    files = sorted((root / "sensitivity").glob("*.json"))
+    if not files:
+        raise FileNotFoundError(f"no seed policy under {root / 'sensitivity'}")
+    store, out = studio.store, []
+    for f in files:
+        body = SensitivityDef.model_validate_json(f.read_text()).model_dump(mode="json")
+        held = store.list_versions("sensitivity", body["name"], after=None, limit=200).items
+        if any(v.sha256 == version_sha(body, v.locks) for v in held):
+            out.append(None)
+            continue
+        cur = store.active_version("sensitivity", body["name"])
+        d = store.get_draft("sensitivity", body["name"])
+        if d is None:
+            d = store.create_draft("sensitivity", body["name"], body, actor=actor.user, reopen=cur is not None)
+        else:
+            d = store.put_draft("sensitivity", body["name"], body, expected_rev=d.rev, actor=actor.user)
+        v = studio.submit("sensitivity", body["name"], expected_rev=d.rev, subject=actor)
+        if studio.run_gate("sensitivity", body["name"], v.version, subject=actor).status != "passed":
+            raise RuntimeError("seed sensitivity: the gate failed")
+        store.record_impact_seen("sensitivity", body["name"], v.version, actor.user)
+        studio.promote_test("sensitivity", body["name"], v.version, sha=v.sha256, subject=actor)
+        studio.activate("sensitivity", body["name"], v.version, sha=v.sha256, subject=actor)
+        out.append(v.version)
+    return out
+
+
 def wait_gate(studio: Studio, name: str, version: str, *, timeout_s: float = EVAL_WAIT_S, sleep=time.sleep,
               clock=time.monotonic):
     """The gate once studio-assistant has finished it. It never claims the job."""
@@ -164,6 +194,13 @@ def seed_overlay(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Acto
     return out
 
 
+def _seed_all(studio: Studio, bodies: dict | None, wait=None) -> dict[str, str | None]:
+    """The caller-data policy first (a tool or agent may name its classes), then the agents or the overlay."""
+    sens = ", ".join(v or "unchanged" for v in seed_sensitivity(studio))
+    versions = seed(studio, wait=wait) if bodies is None else seed_overlay(studio, bodies, wait=wait)
+    return {**versions, "sensitivity": sens}
+
+
 def _write(path: Path, data: dict) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data))
@@ -181,8 +218,7 @@ def serve(studio: Studio, folder: Path, stop: threading.Event, tick_s: float = 1
             rid = json.loads(text)["id"]
             try:
                 bodies = json.loads(text).get("bodies")
-                versions = seed(studio, wait=wait_gate) if bodies is None else seed_overlay(studio, bodies, wait=wait_gate)
-                out = {"id": rid, "versions": versions}
+                out = {"id": rid, "versions": _seed_all(studio, bodies, wait=wait_gate)}
             except Exception as e:  # noqa: BLE001  the command reports it
                 log.exception("seed request failed")
                 out = {"id": rid, "error": str(e)}
@@ -257,7 +293,7 @@ def main(env=os.environ, argv=(), stdin=None) -> int:
     studio = Studio(store, StudioAudit(_chain(env)), make_validators(store),
                     lambda: bundle.store_activeset(store), on_change=publisher.run if publisher else None,
                     **switches(env))
-    _report(seed(studio) if bodies is None else seed_overlay(studio, bodies))
+    _report(_seed_all(studio, bodies))
     return 0
 
 

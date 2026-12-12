@@ -30,7 +30,7 @@ MAX_MISUSE = 3
 _RULE = "P61A"
 _NAME = {"pattern": f"^{NAME.pattern}$", "max_length": 32,
          "description": "Lowercase letters and underscores only, no digits, at most 32 characters. If the admin's name does not fit, use the closest valid one and say so."}
-_BodyKind = Literal["tool", "guardrail", "policy", "template", "agent", "flow", "binding"]
+_BodyKind = Literal["tool", "guardrail", "policy", "template", "agent", "flow", "binding", "sensitivity"]
 assert _BodyKind.__args__ == KINDS
 
 

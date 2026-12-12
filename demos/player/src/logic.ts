@@ -1,37 +1,23 @@
-// Pure player logic: routes, caption and chapter lookup, keyboard mapping, stored preferences.
-import type { Chapter, Cue } from './types.ts';
+// Pure player logic: routes, keyboard mapping, stored preferences.
 
-export type Tab = 'chapters' | 'transcript' | 'guide';
-export type Route = { view: 'library' } | { view: 'demo'; slug: string; t: number | null; tab: Tab | null };
+export type Route = { view: 'library' } | { view: 'demo'; slug: string; t: number | null };
 
-/** "#/demo/<slug>?t=83&tab=guide" or anything else (the library). */
+/** The demo's id in links (#/demo/<slug>): its file name without the folder and .mp4. */
+export function slugOf(file: string): string {
+  return (file.split('/').at(-1) ?? '').replace(/\.mp4$/, '');
+}
+
+/** "#/demo/<slug>?t=83" or anything else (the library). */
 export function parseHash(hash: string): Route {
   const m = /^#\/demo\/([a-z0-9][a-z0-9-]*)(?:\?(.*))?$/.exec(hash);
   if (!m?.[1]) return { view: 'library' };
   const q = new URLSearchParams(m[2] ?? '');
   const t = Number(q.get('t'));
-  const tab = q.get('tab');
-  return { view: 'demo', slug: m[1], t: q.has('t') && Number.isFinite(t) && t >= 0 ? t : null, tab: tab === 'chapters' || tab === 'transcript' || tab === 'guide' ? tab : null };
+  return { view: 'demo', slug: m[1], t: q.has('t') && Number.isFinite(t) && t >= 0 ? t : null };
 }
 
-export function demoHash(slug: string, opts: { t?: number; tab?: Tab } = {}): string {
-  const q = new URLSearchParams();
-  if (opts.t !== undefined) q.set('t', String(Math.floor(opts.t)));
-  if (opts.tab) q.set('tab', opts.tab);
-  const s = q.toString();
-  return `#/demo/${slug}${s ? `?${s}` : ''}`;
-}
-
-/** The cue playing at time t, or null between and outside cues. */
-export function activeCue(cues: Cue[], t: number): Cue | null {
-  return cues.find((c) => t >= c.start && t < c.end) ?? null;
-}
-
-/** Index of the chapter that contains t: the last one starting at or before t, or -1. */
-export function activeChapter(chapters: Chapter[], t: number): number {
-  let i = -1;
-  chapters.forEach((c, k) => { if (c.start <= t) i = k; });
-  return i;
+export function demoHash(slug: string, opts: { t?: number } = {}): string {
+  return `#/demo/${slug}${opts.t === undefined ? '' : `?t=${String(Math.floor(opts.t))}`}`;
 }
 
 export function formatTime(s: number): string {
@@ -41,7 +27,7 @@ export function formatTime(s: number): string {
 
 export type KeyAction =
   | { kind: 'toggle' } | { kind: 'seek'; by: number } | { kind: 'volume'; by: number }
-  | { kind: 'fullscreen' } | { kind: 'captions' } | { kind: 'mute' };
+  | { kind: 'fullscreen' } | { kind: 'mute' };
 
 /** What the focused element is, for deciding which keys it keeps for itself. */
 export type Target = 'text' | 'button' | 'range' | 'select' | 'video' | 'other';
@@ -74,7 +60,6 @@ export function keyAction(e: { key: string; ctrlKey: boolean; metaKey: boolean; 
     case 'ArrowUp': return arrowsTaken ? null : { kind: 'volume', by: 0.1 };
     case 'ArrowDown': return arrowsTaken ? null : { kind: 'volume', by: -0.1 };
     case 'f': case 'F': return { kind: 'fullscreen' };
-    case 'c': case 'C': return { kind: 'captions' };
     case 'm': case 'M': return { kind: 'mute' };
     default: return null;
   }
@@ -82,8 +67,8 @@ export function keyAction(e: { key: string; ctrlKey: boolean; metaKey: boolean; 
 
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
-export interface Prefs { volume: number; muted: boolean; rate: number; captions: boolean; autoNext: boolean }
-export const DEFAULT_PREFS: Prefs = { volume: 1, muted: false, rate: 1, captions: true, autoNext: false };
+export interface Prefs { volume: number; muted: boolean; rate: number; autoNext: boolean }
+export const DEFAULT_PREFS: Prefs = { volume: 1, muted: false, rate: 1, autoNext: false };
 const KEY = 'synapse-demo-player:prefs';
 
 /** Stored preferences, checked field by field; storage may be missing or throw (private mode, file://). */
@@ -99,7 +84,6 @@ export function loadPrefs(): Prefs {
       volume: num(o['volume'], 0, 1, 1),
       muted: bool(o['muted'], false),
       rate: (SPEEDS as readonly number[]).includes(rate) ? rate : 1,
-      captions: bool(o['captions'], true),
       autoNext: bool(o['autoNext'], false),
     };
   } catch {

@@ -1,4 +1,4 @@
-// Optional publish route: a self-contained dist/ with the MP4s copied to dist/media/<slug>/.
+// Optional publish route: a self-contained dist/ with the MP4s copied to dist/media/.
 // Checks sizes and scans dist's text. Pushes nothing. Run after player:build.
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
@@ -25,18 +25,15 @@ if (import.meta.main) {
   const playerDir = resolve(import.meta.dirname, '..');
   const demosDir = resolve(playerDir, '..');
   const dist = join(playerDir, 'dist');
-  const { manifest } = buildManifest(demosDir, ffprobeDuration, 'media/');
+  const manifest = buildManifest(demosDir, ffprobeDuration, 'media/');
 
   rmSync(dist, { recursive: true, force: true });
   mkdirSync(join(dist, 'assets'), { recursive: true });
   writeFileSync(join(dist, 'index.html'), indexHtml('assets'));
   writeFileSync(join(dist, 'assets/manifest.js'), manifestScript(manifest));
   for (const f of ['app.js', 'app.css']) copyFileSync(join(playerDir, 'assets', f), join(dist, 'assets', f));
-  for (const d of manifest.demos) {
-    if (!d.video) continue;
-    mkdirSync(join(dist, 'media', d.slug), { recursive: true });
-    copyFileSync(join(demosDir, d.slug, `${d.slug}-demo.mp4`), join(dist, d.video));
-  }
+  mkdirSync(join(dist, 'media'), { recursive: true });
+  for (const d of manifest.demos) copyFileSync(join(demosDir, d.file.slice('media/'.length)), join(dist, d.file));
 
   const files = walk(dist).map((p) => ({ path: relative(playerDir, p), size: statSync(p).size }));
   const secrets = loadSecrets(repoRoots(resolve(demosDir, '..')));
@@ -44,7 +41,7 @@ if (import.meta.main) {
     .flatMap((f) => scanText(f.path, readFileSync(join(playerDir, f.path), 'utf8'), secrets));
   const problems = sizeProblems(files);
   const total = files.reduce((a, f) => a + f.size, 0);
-  console.log(`dist: ${files.length} files, ${mb(total)}, ${manifest.demos.filter((d) => d.video).length} videos copied`);
+  console.log(`dist: ${files.length} files, ${mb(total)}, ${String(manifest.demos.length)} videos copied`);
   if (findings.length > 0) console.error(`Pre-publish scan of dist failed. Matches are not printed:\n${report(findings)}`);
   if (problems.length > 0) console.error(`Size limits:\n  ${problems.join('\n  ')}`);
   if (findings.length > 0 || problems.length > 0) process.exit(1);

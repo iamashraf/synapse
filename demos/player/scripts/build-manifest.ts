@@ -1,14 +1,12 @@
-// Builds the manifest from demos/*/, runs the pre-publish scan, and writes demos/player/assets/manifest.js
-// and demos/index.html. Run: node scripts/build-manifest.ts
+// Builds the manifest from the demos/*.mp4 file names, runs the pre-publish scan, and writes demos/player/assets/manifest.js
+// and demos/index.html. It needs nothing but the videos. Run: node scripts/build-manifest.ts [demos dir]
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Demo, Manifest } from '../src/types.ts';
-import { demoSlugs, hashFiles, inputFiles } from './fingerprint.ts';
-import { areaList, captionCues, demoAreas, demoOrder, parseNarration, readmeChapters, readmeDuration, readmePromise, readmeTitle } from './manifest-lib.ts';
+import { hashFiles, inputFiles, videoFiles } from './fingerprint.ts';
+import { titleFromFile } from './manifest-lib.ts';
 import { loadSecrets, repoRoots, report, scanText, type Finding } from './publish-check.ts';
-
-const OTHER_AREA = 'Other';
 
 export function ffprobeDuration(file: string): number | null {
   try {
@@ -16,56 +14,17 @@ export function ffprobeDuration(file: string): number | null {
     const d = Number(out.trim());
     return Number.isFinite(d) && d > 0 ? Math.round(d * 10) / 10 : null;
   } catch {
-    return null; // no ffprobe, or it failed: fall back to the README
+    return null; // no ffprobe, or it failed: the demo has no duration
   }
 }
 
-export interface Source { file: string; text: string }
-
-/** `mediaPrefix` is prepended to "<slug>/<slug>-demo.mp4": '' next to demos/index.html, 'media/' in dist/. */
-export function buildManifest(demosDir: string, probe: (file: string) => number | null = ffprobeDuration, mediaPrefix = ''): { manifest: Manifest; sources: Source[] } {
-  const demoMd = readFileSync(join(demosDir, 'demo.md'), 'utf8');
-  const areaOf = demoAreas(demoMd);
-  const order = demoOrder(demoMd);
-  const sources: Source[] = [];
-  const slugs = demoSlugs(demosDir).sort((a, b) => rank(order, a) - rank(order, b) || a.localeCompare(b));
-
-  const demos: Demo[] = slugs.map((slug) => {
-    const dir = join(demosDir, slug);
-    const read = (f: string, fallback: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : fallback);
-    const readme = read('README.md', '');
-    const guide = read('GUIDE.md', '');
-    const narration = read('narration.json', '[]');
-    sources.push({ file: `demos/${slug}/README.md`, text: readme }, { file: `demos/${slug}/GUIDE.md`, text: guide }, { file: `demos/${slug}/narration.json`, text: narration });
-    const videoFile = `${slug}-demo.mp4`;
-    const hasVideo = existsSync(join(dir, videoFile));
-    const probed = hasVideo ? probe(join(dir, videoFile)) : null;
-    const fromReadme = probed === null && hasVideo ? readmeDuration(readme) : null;
-    const duration = probed ?? fromReadme;
-    const { cues, timing } = captionCues(parseNarration(narration), duration);
-    return {
-      slug,
-      title: readmeTitle(readme, slug),
-      promise: readmePromise(readme),
-      area: areaOf.get(slug) ?? OTHER_AREA,
-      duration,
-      durationSource: probed !== null ? 'ffprobe' : fromReadme !== null ? 'readme' : null,
-      video: hasVideo ? `${mediaPrefix}${slug}/${videoFile}` : null,
-      chapters: readmeChapters(readme),
-      captions: cues,
-      captionTiming: timing,
-      guide,
-    };
+/** `mediaPrefix` is prepended to "<name>.mp4": '' next to demos/index.html, 'media/' in dist/. */
+export function buildManifest(demosDir: string, probe: (file: string) => number | null = ffprobeDuration, mediaPrefix = ''): Manifest {
+  const demos: Demo[] = videoFiles(demosDir).map((name) => {
+    const duration = probe(join(demosDir, name));
+    return { file: `${mediaPrefix}${name}`, title: titleFromFile(name), ...(duration === null ? {} : { duration }) };
   });
-  const used = new Set(demos.map((d) => d.area));
-  const areas = [...areaList(demoMd), OTHER_AREA].filter((a) => used.has(a));
-  const inputs = hashFiles(resolve(demosDir, '..'), inputFiles(demosDir));
-  return { manifest: { inputs, areas, demos }, sources };
-}
-
-function rank(order: string[], slug: string): number {
-  const i = order.indexOf(slug);
-  return i < 0 ? order.length : i;
+  return { inputs: hashFiles(resolve(demosDir, '..'), inputFiles(demosDir)), demos };
 }
 
 export function manifestScript(m: Manifest): string {
@@ -85,7 +44,7 @@ export function indexHtml(assets: string): string {
 </head>
 <body>
 <div id="root"></div>
-<noscript>The demo player needs JavaScript. The videos are in each demo folder as &lt;name&gt;-demo.mp4.</noscript>
+<noscript>The demo player needs JavaScript. The videos are the .mp4 files in this folder.</noscript>
 <script src="${assets}/manifest.js"></script>
 <script src="${assets}/app.js"></script>
 </body>
@@ -93,18 +52,18 @@ export function indexHtml(assets: string): string {
 `;
 }
 
-export function scanAll(sources: Source[], generated: string, secrets: string[]): Finding[] {
-  return [...sources, { file: 'manifest.js', text: generated }].flatMap((s) => scanText(s.file, s.text, secrets));
+export function scan(generated: string, secrets: string[]): Finding[] {
+  return scanText('manifest.js', generated, secrets);
 }
 
 if (import.meta.main) {
-  // Optional argument: another demos/ folder (the commit script's tests use a temporary repo).
+  // Optional argument: another demos/ folder (tests and the smoke run use a temporary one).
   const demosDir = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, '../..');
   const playerDir = join(demosDir, 'player');
-  const { manifest, sources } = buildManifest(demosDir);
+  const manifest = buildManifest(demosDir);
   const js = manifestScript(manifest);
   const secrets = loadSecrets(repoRoots(resolve(demosDir, '..')));
-  const findings = scanAll(sources, js, secrets);
+  const findings = scan(js, secrets);
   if (findings.length > 0) {
     console.error(`Pre-publish scan failed, ${findings.length} finding(s). Matches are not printed:\n${report(findings)}`);
     process.exit(1);
@@ -112,6 +71,5 @@ if (import.meta.main) {
   mkdirSync(join(playerDir, 'assets'), { recursive: true });
   writeFileSync(join(playerDir, 'assets/manifest.js'), js);
   writeFileSync(join(demosDir, 'index.html'), indexHtml('player/assets'));
-  const withVideo = manifest.demos.filter((d) => d.video).length;
-  console.log(`demos/index.html and player/assets/manifest.js: ${manifest.demos.length} demos, ${withVideo} with video, scan clean (${String(secrets.length)} local secret values checked)`);
+  console.log(`demos/index.html and player/assets/manifest.js: ${manifest.demos.length} videos, scan clean (${String(secrets.length)} local secret values checked)`);
 }

@@ -1,18 +1,11 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { Markdown } from './Markdown.tsx';
+import { Library } from './Library.tsx';
 import { Player } from './Player.tsx';
 import type { Demo, Manifest } from './types.ts';
 
-const demo: Demo = {
-  slug: 'one', title: 'One', promise: 'It shows one thing.', area: 'A', duration: 100, durationSource: 'ffprobe',
-  video: 'one/one-demo.mp4',
-  chapters: [{ title: 'Open', start: 0 }, { title: 'The middle', start: 40 }],
-  captions: [{ id: 'a', text: 'First line.', start: 0, end: 20 }, { id: 'b', text: 'Second line.', start: 20, end: 100 }],
-  captionTiming: 'estimated', guide: '# One: by hand\n\n1. Do this.\n',
-};
-const manifest: Manifest = { inputs: '', areas: ['A'], demos: [demo, { ...demo, slug: 'two', title: 'Two', video: null, captions: [], captionTiming: 'none' }] };
+const demo: Demo = { file: 'one.mp4', title: 'One', duration: 100 };
+const manifest: Manifest = { inputs: '', demos: [demo, { file: 'two.mp4', title: 'Two' }] };
 
 let time = 0;
 let canPlay: MockInstance<HTMLMediaElement['canPlayType']>;
@@ -32,43 +25,25 @@ const video = () => { const v = document.querySelector('video'); if (!v) throw n
 const at = (t: number) => { time = t; fireEvent.timeUpdate(video()); };
 
 describe('Player', () => {
-  it('shows the caption for the current time and follows it', () => {
-    render(<Player manifest={manifest} demo={demo} startAt={null} tab={null} />);
-    at(5);
-    expect(screen.getByTestId('caption').textContent).toBe('First line.');
-    at(25);
-    expect(screen.getByTestId('caption').textContent).toBe('Second line.');
-  });
-
-  it('seeks when a chapter is clicked and marks it current', () => {
-    render(<Player manifest={manifest} demo={demo} startAt={null} tab={null} />);
-    fireEvent.click(screen.getByRole('button', { name: /The middle/ }));
-    expect(time).toBe(40);
-    expect(screen.getByRole('button', { name: /The middle/ }).getAttribute('aria-current')).toBe('true');
-  });
-
   it('starts at the deep-link time once the video has loaded', () => {
-    render(<Player manifest={manifest} demo={demo} startAt={83} tab={null} />);
+    render(<Player manifest={manifest} demo={demo} startAt={83} />);
     fireEvent.loadedMetadata(video());
     expect(time).toBe(83);
   });
 
-  it('handles the keyboard: l, j, arrows, c, m, k and Space', () => {
-    render(<Player manifest={manifest} demo={demo} startAt={null} tab={null} />);
+  it('handles the keyboard: l, j, arrows, m, k and Space', () => {
+    render(<Player manifest={manifest} demo={demo} startAt={null} />);
     at(30);
     fireEvent.keyDown(document.body, { key: 'l' });
     expect(time).toBe(40);
     fireEvent.keyDown(document.body, { key: 'j' });
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
     expect(time).toBe(25);
-    fireEvent.keyDown(document.body, { key: 'c' });
-    expect(screen.queryByTestId('caption')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Captions' }).getAttribute('aria-pressed')).toBe('false');
     fireEvent.keyDown(document.body, { key: 'm' });
     expect(video().muted).toBe(true);
     fireEvent.keyDown(document.body, { key: 'ArrowDown' });
     expect(video().volume).toBeCloseTo(0.9);
-    expect(JSON.parse(localStorage.getItem('synapse-demo-player:prefs') ?? '{}')).toMatchObject({ captions: false, volume: 0.9 });
+    expect(JSON.parse(localStorage.getItem('synapse-demo-player:prefs') ?? '{}')).toMatchObject({ volume: 0.9 });
     const paused = vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockReturnValue(true);
     fireEvent.keyDown(document.body, { key: ' ' });
     fireEvent.keyDown(document.body, { key: 'k' });
@@ -77,7 +52,7 @@ describe('Player', () => {
   });
 
   it('moves 5 s on arrows with the seek slider focused, and leaves the volume slider its own arrows', () => {
-    render(<Player manifest={manifest} demo={demo} startAt={null} tab={null} />);
+    render(<Player manifest={manifest} demo={demo} startAt={null} />);
     at(30);
     const seek = screen.getByRole('slider', { name: 'Seek' });
     seek.focus();
@@ -88,71 +63,41 @@ describe('Player', () => {
     expect(time).toBe(35);
   });
 
-  it('reaches every tab with the keyboard', async () => {
-    const user = userEvent.setup();
-    render(<Player manifest={manifest} demo={demo} startAt={null} tab={null} />);
-    const guide = screen.getByRole('tab', { name: 'Redo it yourself' });
-    expect(guide.tabIndex).toBe(0);
-    guide.focus();
-    await user.keyboard('{Enter}');
-    expect(guide.getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('heading', { name: 'One: by hand' })).toBeTruthy();
-  });
-
   it('opens the next recorded demo when this one ends, if autoplay is on', () => {
-    const next = { ...demo, slug: 'three', title: 'Three' };
-    const m: Manifest = { ...manifest, demos: [...manifest.demos, next] };
-    render(<Player manifest={m} demo={demo} startAt={null} tab={null} />);
+    render(<Player manifest={manifest} demo={demo} startAt={null} />);
     fireEvent.ended(video());
     expect(window.location.hash).toBe('');
-    fireEvent.click(screen.getByRole('checkbox', { name: /Play the next demo.*Three/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Play the next demo.*Two/ }));
     fireEvent.ended(video());
-    expect(window.location.hash).toBe('#/demo/three');
+    expect(window.location.hash).toBe('#/demo/two');
     window.location.hash = '';
   });
 
   it('leaves Space to a focused button', () => {
-    render(<Player manifest={manifest} demo={demo} startAt={null} tab={null} />);
-    const btn = screen.getByRole('button', { name: 'Captions' });
+    render(<Player manifest={manifest} demo={demo} startAt={null} />);
+    const btn = screen.getByRole('button', { name: 'Mute (m)' });
     btn.focus();
     fireEvent.keyDown(btn, { key: ' ' });
     expect(play).not.toHaveBeenCalled();
   });
 
-  it('says when a demo has no video and opens the guide', () => {
-    render(<Player manifest={manifest} demo={{ ...demo, slug: 'two', title: 'Two', video: null, captions: [], captionTiming: 'none' }} startAt={null} tab={null} />);
-    expect(screen.getByText('Not recorded yet.')).toBeTruthy();
-    expect(document.querySelector('video')).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Redo it yourself' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('heading', { name: 'One: by hand' })).toBeTruthy();
-  });
-
   it('names Opus in MP4 and the Safari caveat when the codec is unsupported', () => {
     canPlay.mockReturnValue('');
-    render(<Player manifest={manifest} demo={demo} startAt={null} tab={null} />);
+    render(<Player manifest={manifest} demo={demo} startAt={null} />);
     expect(screen.getByRole('alert').textContent).toMatch(/Opus audio in an MP4.*Safari and QuickTime/);
   });
 
   it('says the file is missing when the video fails to load', () => {
-    render(<Player manifest={manifest} demo={demo} startAt={null} tab={null} />);
+    render(<Player manifest={manifest} demo={demo} startAt={null} />);
     act(() => { fireEvent.error(video()); });
-    expect(screen.getByRole('alert').textContent).toMatch(/one\/one-demo\.mp4 is missing/);
-    expect(screen.getAllByRole('link', { name: /guide/ }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('alert').textContent).toMatch(/one\.mp4 is missing/);
   });
 });
 
-describe('Markdown', () => {
-  it('shows raw HTML as text and links only safe targets', () => {
-    const { container } = render(<Markdown source={'<img src=x onerror=alert(1)> [a](javascript:alert(1)) [b](https://example.com) [c](../other/GUIDE.md) [d](../demo.md)'} />);
-    expect(container.querySelector('img')).toBeNull();
-    expect(container.textContent).toContain('<img src=x onerror=alert(1)>');
-    const hrefs = [...container.querySelectorAll('a')].map((a) => a.getAttribute('href'));
-    expect(hrefs).toEqual(['https://example.com', '#/demo/other?tab=guide']);
-  });
-  it('renders tables, lists and code', () => {
-    const { container } = render(<Markdown source={'| A | B |\n|---|---|\n| 1 | `x` |\n\n1. one\n   more\n2. two\n\n```sh\nnpm test\n```\n'} />);
-    expect(container.querySelectorAll('td')).toHaveLength(2);
-    expect(container.querySelector('ol')?.textContent).toBe('one moretwo');
-    expect(container.querySelector('pre code')?.textContent).toBe('npm test');
+describe('Library', () => {
+  it('lists each video by its title and links it by file name', () => {
+    render(<Library manifest={manifest} />);
+    expect(screen.getByRole('link', { name: /One.*Video, 1:40/ }).getAttribute('href')).toBe('#/demo/one');
+    expect(screen.getByRole('link', { name: /Two/ }).getAttribute('href')).toBe('#/demo/two');
   });
 });

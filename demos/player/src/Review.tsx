@@ -1,14 +1,11 @@
-// Review mode: only rendered when the local review server serves the page (window.DEMO_REVIEW).
-// The committed file:// page never sets that flag, so it has no approve, commit or push controls.
+// Review mode: only rendered when the local review server (kept outside the repo) serves the page (window.DEMO_REVIEW).
+// The committed file:// page never sets that flag, so it has no approve or publish controls.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { TakeRow } from '../review/store.ts';
 import { formatTime } from './logic.ts';
-import { Markdown } from './Markdown.tsx';
 import { Player } from './Player.tsx';
-import type { Demo, Manifest } from './types.ts';
+import type { Demo, Manifest, TakeRow } from './types.ts';
 
 interface State { takes: TakeRow[]; checklist: string[] }
-type Action = 'commit' | 'push';
 
 const token = () => window.location.pathname.split('/')[1] ?? '';
 
@@ -25,13 +22,13 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return data;
 }
 
-const STATUS_LABEL = { pending: 'Pending', approved: 'Ready to commit', rejected: 'Rejected' } as const;
+const STATUS_LABEL = { pending: 'Pending', approved: 'Ready to publish', rejected: 'Rejected' } as const;
 
 export function Review({ manifest }: { manifest: Manifest | undefined }) {
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState('');
   const [sel, setSel] = useState<string>('');
-  const [dialog, setDialog] = useState<{ action: Action; plan: string; result?: string; busy: boolean } | null>(null);
+  const [dialog, setDialog] = useState<{ plan: string; result?: string; busy: boolean } | null>(null);
   const dlg = useRef<HTMLDialogElement>(null);
 
   const load = useCallback(async () => {
@@ -49,31 +46,26 @@ export function Review({ manifest }: { manifest: Manifest | undefined }) {
     if (!dialog && dlg.current?.open) dlg.current.close();
   }, [dialog]);
 
-  const publicDemo = (slug: string) => manifest?.demos.find((d) => d.slug === slug);
-
-  const openDialog = async (action: Action) => {
-    setDialog({ action, plan: 'Loading what will happen...', busy: true });
+  const openDialog = async () => {
+    setDialog({ plan: 'Loading what will happen...', busy: true });
     try {
-      const r = await post<{ code: number; output: string }>('api/plan', { action });
-      setDialog({ action, plan: r.output, busy: false });
-    } catch (e) { setDialog({ action, plan: `Could not get the plan: ${(e as Error).message}`, busy: false }); }
+      const r = await post<{ code: number; output: string }>('api/plan', {});
+      setDialog({ plan: r.output, busy: false });
+    } catch (e) { setDialog({ plan: `Could not get the plan: ${(e as Error).message}`, busy: false }); }
   };
 
   const runDialog = async () => {
     if (!dialog) return;
     setDialog({ ...dialog, busy: true });
     try {
-      const r = await post<{ code: number; output: string }>(`api/${dialog.action}`, {});
+      const r = await post<{ code: number; output: string }>('api/publish', {});
       setDialog({ ...dialog, busy: false, result: `${r.code === 0 ? 'Done.' : 'Failed.'}\n${r.output}` });
       await load();
     } catch (e) { setDialog({ ...dialog, busy: false, result: `Failed: ${(e as Error).message}` }); }
   };
 
-  const base = take ? publicDemo(take.slug) : undefined;
   const demo: Demo | null = take ? {
-    slug: take.slug, title: base?.title ?? take.slug, promise: base?.promise ?? '', area: base?.area ?? '',
-    duration: take.duration, durationSource: 'ffprobe', video: `media/${take.slug}/take-${String(take.take)}.mp4`,
-    chapters: base?.chapters ?? [], captions: take.captions, captionTiming: take.captions.length > 0 ? 'estimated' : 'none', guide: base?.guide ?? '',
+    file: `media/${take.slug}/take-${String(take.take)}.mp4`, title: take.slug, ...(take.duration === null ? {} : { duration: take.duration }),
   } : null;
   const slugs = [...new Set(takes.map((t) => t.slug))];
   const approvedCount = takes.filter((t) => t.status === 'approved').length;
@@ -83,22 +75,21 @@ export function Review({ manifest }: { manifest: Manifest | undefined }) {
       <header className="page-head review-head">
         <div>
           <h1>Review demo takes</h1>
-          <p className="lede">Approve marks a take ready to commit, on this machine only. Nothing is committed or pushed until you press Commit approved or Push and confirm.</p>
+          <p className="lede">Approve marks a take ready to publish, on this machine only. Nothing is copied into the repo until you press Publish approved and confirm. Nothing is committed or pushed.</p>
         </div>
         <div className="review-actions">
-          <button type="button" className="btn btn-primary" disabled={approvedCount === 0} onClick={() => { void openDialog('commit'); }}>Commit approved ({approvedCount})</button>
-          <button type="button" className="btn" onClick={() => { void openDialog('push'); }}>Push</button>
+          <button type="button" className="btn btn-primary" disabled={approvedCount === 0} onClick={() => { void openDialog(); }}>Publish approved ({approvedCount})</button>
         </div>
       </header>
       {error && <p className="notice" role="alert">{error}</p>}
-      {state && takes.length === 0 && <p className="notice" role="status">No staged takes. Stage one with: node demos/player/review/stage.ts &lt;slug&gt; &lt;video.mp4&gt;</p>}
+      {state && takes.length === 0 && <p className="notice" role="status">No staged takes. Stage one with the stage script in the demo sources.</p>}
 
       {take && demo && (
         <div className="review-grid">
           <nav className="queue" aria-label="Staged takes">
             {slugs.map((s) => (
               <section key={s}>
-                <h2>{publicDemo(s)?.title ?? s}</h2>
+                <h2>{s}</h2>
                 <ul>
                   {takes.filter((t) => t.slug === s).map((t) => {
                     const id = `${t.slug}/${String(t.take)}`;
@@ -121,28 +112,24 @@ export function Review({ manifest }: { manifest: Manifest | undefined }) {
             <p className="review-facts">
               {take.duration ? formatTime(take.duration) : 'length unknown'}, {(take.size / 1024 / 1024).toFixed(1)} MB, loudness {take.lufs === null ? 'not measured' : `${String(take.lufs)} LUFS`}, recorded {take.recordedAt.slice(0, 16).replace('T', ' ')}, spec {take.specCommit?.slice(0, 8) ?? 'unknown'}, sha256 {take.sha256.slice(0, 12)}
             </p>
-            <Player key={`player-${take.slug}/${String(take.take)}`} manifest={manifest ?? { inputs: '', areas: [], demos: [] }} demo={demo} startAt={null} tab="chapters" embedded />
+            <Player key={`player-${take.slug}/${String(take.take)}`} manifest={manifest ?? { inputs: '', demos: [] }} demo={demo} startAt={null} embedded />
             <Decide key={`decide-${take.slug}/${String(take.take)}`} take={take} checklist={state?.checklist ?? []} onSaved={load} />
           </section>
 
-          <aside className="review-guide" aria-label="Guide">
-            <h2>Redo it yourself</h2>
-            {demo.guide ? <Markdown source={demo.guide} /> : <p>No GUIDE.md.</p>}
-          </aside>
         </div>
       )}
 
       <dialog ref={dlg} className="dialog" aria-labelledby="dlg-title" onClose={() => { setDialog(null); }}>
         {dialog && (
           <>
-            <h2 id="dlg-title">{dialog.action === 'commit' ? 'Commit the approved takes?' : 'Push this branch to origin?'}</h2>
-            <p>{dialog.action === 'commit' ? 'These files are copied, staged and committed locally. Nothing is pushed.' : 'These commits go to origin. Other people can then see them.'}</p>
+            <h2 id="dlg-title">Publish the approved takes?</h2>
+            <p>Each take is copied into the repo's demos/ folder and staged with the rebuilt player. Nothing is committed or pushed.</p>
             <pre className="plan">{dialog.result ?? dialog.plan}</pre>
             <div className="bar">
               <button type="button" className="btn" onClick={() => { setDialog(null); }}>{dialog.result ? 'Close' : 'Cancel'}</button>
               {!dialog.result && (
                 <button type="button" className="btn btn-primary" disabled={dialog.busy} onClick={() => { void runDialog(); }}>
-                  {dialog.action === 'commit' ? 'Commit' : 'Push'}
+                  Publish
                 </button>
               )}
             </div>
@@ -165,7 +152,7 @@ function Decide({ take, checklist, onSaved }: { take: TakeRow; checklist: string
     try {
       await post(`api/${kind}`, { slug: take.slug, take: take.take, note, checklist: checks });
       await onSaved();
-      setMsg(kind === 'approve' ? `Take ${String(take.take)} is ready to commit. Nothing is committed yet.` : `Take ${String(take.take)} is rejected. Nothing tracked changed.`);
+      setMsg(kind === 'approve' ? `Take ${String(take.take)} is ready to publish. Nothing is copied yet.` : `Take ${String(take.take)} is rejected. Nothing tracked changed.`);
     } catch (e) { setMsg(`Not saved: ${(e as Error).message}`); }
   };
 

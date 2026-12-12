@@ -1,34 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { activeChapter, activeCue, DEFAULT_PREFS, demoHash, keyAction, loadPrefs, parseHash, savePrefs, type Target } from './logic.ts';
-
-const cues = [{ id: 'a', text: 'A', start: 0, end: 3 }, { id: 'b', text: 'B', start: 3, end: 7.5 }];
-
-describe('caption sync', () => {
-  it('picks the cue whose span holds the time, start inclusive and end exclusive', () => {
-    expect(activeCue(cues, 0)?.id).toBe('a');
-    expect(activeCue(cues, 2.99)?.id).toBe('a');
-    expect(activeCue(cues, 3)?.id).toBe('b');
-    expect(activeCue(cues, 7.5)).toBeNull();
-    expect(activeCue([], 1)).toBeNull();
-  });
-  it('picks the last chapter that started', () => {
-    const ch = [{ title: 'x', start: 5 }, { title: 'y', start: 60 }];
-    expect(activeChapter(ch, 1)).toBe(-1);
-    expect(activeChapter(ch, 5)).toBe(0);
-    expect(activeChapter(ch, 61)).toBe(1);
-  });
-});
+import { DEFAULT_PREFS, demoHash, keyAction, loadPrefs, parseHash, savePrefs, slugOf, type Target } from './logic.ts';
 
 describe('hash routes', () => {
-  it('reads slug, time and tab', () => {
-    expect(parseHash('#/demo/xx-template?t=83')).toEqual({ view: 'demo', slug: 'xx-template', t: 83, tab: null });
-    expect(parseHash('#/demo/x?tab=guide')).toEqual({ view: 'demo', slug: 'x', t: null, tab: 'guide' });
-    expect(parseHash('#/demo/x?t=-4&tab=evil')).toEqual({ view: 'demo', slug: 'x', t: null, tab: null });
+  it('reads slug and time', () => {
+    expect(parseHash('#/demo/build-a-tool?t=83')).toEqual({ view: 'demo', slug: 'build-a-tool', t: 83 });
+    expect(parseHash('#/demo/x?t=-4')).toEqual({ view: 'demo', slug: 'x', t: null });
     expect(parseHash('#/demo/../etc')).toEqual({ view: 'library' });
     expect(parseHash('')).toEqual({ view: 'library' });
   });
   it('round-trips', () => {
-    expect(parseHash(demoHash('a-b', { t: 12.7, tab: 'guide' }))).toEqual({ view: 'demo', slug: 'a-b', t: 12, tab: 'guide' });
+    expect(parseHash(demoHash('a-b', { t: 12.7 }))).toEqual({ view: 'demo', slug: 'a-b', t: 12 });
+  });
+  it('takes the slug from the video file name', () => {
+    expect(slugOf('media/build-a-tool.mp4')).toBe('build-a-tool');
+    expect(slugOf('build-a-tool.mp4')).toBe('build-a-tool');
   });
 });
 
@@ -44,7 +29,7 @@ describe('keyboard', () => {
     expect(k('ArrowUp')).toEqual({ kind: 'volume', by: 0.1 });
     expect(k('ArrowDown')).toEqual({ kind: 'volume', by: -0.1 });
     expect(k('f')).toEqual({ kind: 'fullscreen' });
-    expect(k('c')).toEqual({ kind: 'captions' });
+    expect(k('c')).toBeNull();
     expect(k('m')).toEqual({ kind: 'mute' });
     expect(k('x')).toBeNull();
   });
@@ -62,9 +47,9 @@ describe('keyboard', () => {
 describe('stored preferences', () => {
   afterEach(() => { localStorage.clear(); });
   it('round-trips and rejects bad values', () => {
-    savePrefs({ volume: 0.4, muted: true, rate: 1.5, captions: false, autoNext: true });
-    expect(loadPrefs()).toEqual({ volume: 0.4, muted: true, rate: 1.5, captions: false, autoNext: true });
-    localStorage.setItem('synapse-demo-player:prefs', '{"volume":7,"rate":3,"captions":"yes"}');
+    savePrefs({ volume: 0.4, muted: true, rate: 1.5, autoNext: true });
+    expect(loadPrefs()).toEqual({ volume: 0.4, muted: true, rate: 1.5, autoNext: true });
+    localStorage.setItem('synapse-demo-player:prefs', '{"volume":7,"rate":3,"autoNext":"yes"}');
     expect(loadPrefs()).toEqual(DEFAULT_PREFS);
   });
   it('works when storage throws', () => {

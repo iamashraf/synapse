@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Review } from './Review.tsx';
 
-const take = (n: number) => ({ slug: 'one', take: n, file: `take-${String(n)}.mp4`, size: 1, duration: 10, lufs: null, recordedAt: '2026-01-01T00:00:00Z', specCommit: null, sha256: 'a'.repeat(64), captions: [], status: 'pending', note: '' });
+const take = (n: number) => ({ slug: 'one', take: n, file: `take-${String(n)}.mp4`, size: 1, duration: 10, lufs: null, recordedAt: '2026-01-01T00:00:00Z', specCommit: null, sha256: 'a'.repeat(64), status: 'pending', note: '' });
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 

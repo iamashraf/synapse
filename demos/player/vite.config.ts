@@ -8,16 +8,16 @@ import { hashFiles, sourceFiles } from './scripts/fingerprint.ts';
 const demosDir = resolve(import.meta.dirname, '..');
 const repoRoot = resolve(demosDir, '..');
 
-/** Dev only: serves /<slug>/<slug>-demo.mp4 from demos/<slug>/, with Range support so seeking works. */
+/** Dev only: serves /<name>.mp4 from demos/, with Range support so seeking works. */
 function demoMedia(): Plugin {
   return {
     name: 'demo-player-media',
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const m = /^\/([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*-demo\.mp4)$/.exec((req.url ?? '').split('?')[0] ?? '');
-        if (!m?.[1] || !m[2]) { next(); return; }
-        const file = resolve(demosDir, m[1], m[2]);
+        const m = /^\/([a-z0-9][a-z0-9-]*\.mp4)$/.exec((req.url ?? '').split('?')[0] ?? '');
+        if (!m?.[1]) { next(); return; }
+        const file = resolve(demosDir, m[1]);
         let size: number;
         try { size = statSync(file).size; } catch { res.statusCode = 404; res.end(); return; }
         res.setHeader('Content-Type', 'video/mp4');
@@ -63,7 +63,7 @@ export default defineConfig(({ command }) => ({
   },
   test: {
     environment: 'jsdom',
-    include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts', 'review/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
     restoreMocks: true,
   },
 }));

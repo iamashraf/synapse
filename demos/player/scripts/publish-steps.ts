@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 const dist = resolve(import.meta.dirname, '../dist');
 console.log(`
 Build and pre-publish scan passed. dist/ is ready: ${dist}
-Nothing was pushed and no branch was made. Everything in dist/ becomes public: videos, captions, guides.
+Nothing was pushed and no branch was made. Everything in dist/ becomes public: the page and the videos.
 
 Manual steps, from the repo root (a gh-pages branch; the repo's docs/ folder is taken by its own docs):
   1. git worktree add --orphan -b gh-pages ../synapse-gh-pages

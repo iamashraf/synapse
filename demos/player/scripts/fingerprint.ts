@@ -1,15 +1,16 @@
 // Hashes of what demos/index.html is built from, so a guard can tell when the committed page is stale.
 // scripts/check_demo_assets.py computes the same two hashes in Python: keep them in step.
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-export const SKIP = new Set(['player', 'xx-template']);
+/** A demo video's file name: lowercase words joined by dashes, .mp4. */
+export const VIDEO = /^[a-z0-9][a-z0-9-]*\.mp4$/;
 
-/** Demo folders: a valid id, not skipped, with a README.md. */
-export function demoSlugs(demosDir: string): string[] {
+/** The demo videos: demos/<name>.mp4, sorted by name. Folders and other files are not demos. */
+export function videoFiles(demosDir: string): string[] {
   return readdirSync(demosDir, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && !SKIP.has(e.name) && /^[a-z0-9][a-z0-9-]*$/.test(e.name) && existsSync(join(demosDir, e.name, 'README.md')))
+    .filter((e) => e.isFile() && VIDEO.test(e.name))
     .map((e) => e.name)
     .sort();
 }
@@ -21,16 +22,9 @@ export function hashFiles(repoRoot: string, files: string[]): string {
   return h.digest('hex');
 }
 
-/** demo.md, then per demo (sorted): README.md, GUIDE.md, narration.json and the MP4, each if present. */
+/** The manifest's only inputs: the demo videos. */
 export function inputFiles(demosDir: string): string[] {
-  const out = [join(demosDir, 'demo.md')];
-  for (const s of demoSlugs(demosDir)) {
-    for (const f of ['README.md', 'GUIDE.md', 'narration.json', `${s}-demo.mp4`]) {
-      const p = join(demosDir, s, f);
-      if (existsSync(p)) out.push(p);
-    }
-  }
-  return out;
+  return videoFiles(demosDir).map((f) => join(demosDir, f));
 }
 
 /** The player's own code: src/ and scripts/ (sorted, recursive, tests left out), vite.config.ts and package-lock.json. */

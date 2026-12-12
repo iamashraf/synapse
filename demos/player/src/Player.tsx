@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Markdown } from './Markdown.tsx';
 import {
-  activeChapter, activeCue, demoHash, formatTime, keyAction, loadPrefs, savePrefs, SPEEDS, targetKind,
-  type KeyAction, type Prefs, type Tab,
+  demoHash, formatTime, keyAction, loadPrefs, savePrefs, slugOf, SPEEDS, targetKind,
+  type KeyAction, type Prefs,
 } from './logic.ts';
 import type { Demo, Manifest } from './types.ts';
 
@@ -13,7 +12,7 @@ let autoplayNext = false;
 type Problem = null | 'missing' | 'codec';
 
 /** `embedded`: inside the review page, without the page header, the next-demo link and autoplay. */
-export function Player({ manifest, demo, startAt, tab: tabFromRoute, embedded = false }: { manifest: Manifest; demo: Demo; startAt: number | null; tab: Tab | null; embedded?: boolean }) {
+export function Player({ manifest, demo, startAt, embedded = false }: { manifest: Manifest; demo: Demo; startAt: number | null; embedded?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
@@ -21,13 +20,11 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute, embedded = 
   const [duration, setDuration] = useState(demo.duration ?? 0);
   const [playing, setPlaying] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
-  const [problem, setProblem] = useState<Problem>(() => (demo.video && document.createElement('video').canPlayType(CODEC) === '' ? 'codec' : null));
-  const tabs: Tab[] = [...(demo.chapters.length > 0 ? ['chapters' as const] : []), ...(demo.captions.length > 0 ? ['transcript' as const] : []), 'guide'];
-  const [tab, setTab] = useState<Tab>(tabFromRoute && tabs.includes(tabFromRoute) ? tabFromRoute : demo.video ? (tabs[0] ?? 'guide') : 'guide');
+  const [problem, setProblem] = useState<Problem>(() => (document.createElement('video').canPlayType(CODEC) === '' ? 'codec' : null));
 
-  const recorded = manifest.demos.filter((d) => d.video);
-  const next = recorded[(recorded.findIndex((d) => d.slug === demo.slug) + 1) % Math.max(1, recorded.length)];
-  const nextDemo = next && next.slug !== demo.slug ? next : undefined;
+  const all = manifest.demos;
+  const next = all[(all.findIndex((d) => d.file === demo.file) + 1) % Math.max(1, all.length)];
+  const nextDemo = next && next.file !== demo.file ? next : undefined;
 
   const update = (p: Partial<Prefs>) => { setPrefs((old) => { const n = { ...old, ...p }; savePrefs(n); return n; }); };
 
@@ -77,13 +74,12 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute, embedded = 
       case 'seek': if (v) seekTo(v.currentTime + a.by); break;
       case 'volume': setPrefs((old) => { const n = { ...old, muted: false, volume: Math.round(Math.min(1, Math.max(0, old.volume + a.by)) * 10) / 10 }; savePrefs(n); return n; }); break;
       case 'fullscreen': toggleFullscreen(); break;
-      case 'captions': setPrefs((old) => { const n = { ...old, captions: !old.captions }; savePrefs(n); return n; }); break;
       case 'mute': setPrefs((old) => { const n = { ...old, muted: !old.muted }; savePrefs(n); return n; }); break;
     }
   }, [seekTo, toggle, toggleFullscreen]);
 
   useEffect(() => {
-    if (!demo.video || problem) return;
+    if (problem) return;
     const on = (e: KeyboardEvent) => {
       const a = keyAction(e, targetKind(e.target));
       if (!a) return;
@@ -92,7 +88,7 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute, embedded = 
     };
     document.addEventListener('keydown', on);
     return () => { document.removeEventListener('keydown', on); };
-  }, [act, demo.video, problem]);
+  }, [act, problem]);
 
   const onLoaded = () => {
     const v = video.current;
@@ -104,48 +100,38 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute, embedded = 
 
   const onEnded = () => {
     setPlaying(false);
-    if (!embedded && prefs.autoNext && nextDemo) { autoplayNext = true; window.location.hash = demoHash(nextDemo.slug); }
+    if (!embedded && prefs.autoNext && nextDemo) { autoplayNext = true; window.location.hash = demoHash(slugOf(nextDemo.file)); }
   };
-
-  const cue = activeCue(demo.captions, time);
-  const chapterIdx = activeChapter(demo.chapters, time);
-  const guideHref = demoHash(demo.slug, { tab: 'guide' });
 
   const Wrap = embedded ? 'div' : 'main';
   return (
     <Wrap className={embedded ? 'player-embedded' : 'page player-page'}>
       {!embedded && (
         <>
-          <nav className="crumbs" aria-label="Breadcrumb"><a href="#/">All demos</a><span aria-hidden="true"> / </span><span>{demo.area}</span></nav>
+          <nav className="crumbs" aria-label="Breadcrumb"><a href="#/">All demos</a></nav>
           <header className="page-head">
             <h1>{demo.title}</h1>
-            <p className="lede">{demo.promise}</p>
           </header>
         </>
       )}
 
-      {!demo.video && (
-        <div className="notice" role="status">
-          <strong>Not recorded yet.</strong> This demo has no video in this copy of the repo. <a href={guideHref} onClick={() => { setTab('guide'); }}>Redo it yourself with the guide</a>.
+      {problem === 'codec' && (
+        <div className="notice" role="alert">
+          <strong>This browser cannot play the video.</strong> It is H.264 video with Opus audio in an MP4 file. Safari and QuickTime may not play Opus in MP4: try Chrome, Firefox or Edge, or open the file in VLC ({demo.file}).
         </div>
       )}
-      {demo.video && problem === 'codec' && (
+      {problem === 'missing' && (
         <div className="notice" role="alert">
-          <strong>This browser cannot play the video.</strong> It is H.264 video with Opus audio in an MP4 file. Safari and QuickTime may not play Opus in MP4: try Chrome, Firefox or Edge, or open the file in VLC ({demo.video}). <a href={guideHref} onClick={() => { setTab('guide'); }}>Read the guide instead</a>.
-        </div>
-      )}
-      {demo.video && problem === 'missing' && (
-        <div className="notice" role="alert">
-          <strong>The video did not load.</strong> The file {demo.video} is missing or unreadable in this copy of the repo. <a href={guideHref} onClick={() => { setTab('guide'); }}>Redo it yourself with the guide</a>.
+          <strong>The video did not load.</strong> The file {demo.file} is missing or unreadable in this copy of the repo.
         </div>
       )}
 
-      {demo.video && problem !== 'codec' && (
+      {problem !== 'codec' && (
         <section className="player" aria-label="Video player">
           <div ref={stage} className={`stage${fullscreen ? ' is-fullscreen' : ''}`}>
             <video
               ref={video}
-              src={demo.video}
+              src={demo.file}
               controls
               playsInline
               preload="metadata"
@@ -158,21 +144,15 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute, embedded = 
               onEnded={onEnded}
               onError={() => { setProblem('missing'); }}
             />
-            {prefs.captions && <p className="caption" data-testid="caption">{cue?.text ?? ''}</p>}
           </div>
 
           <div className="controls" role="group" aria-label="Player controls">
             <div className="seek">
               <input
                 type="range" aria-label="Seek" min={0} max={duration || 0} step={0.1} value={Math.min(time, duration || 0)}
-                aria-valuetext={`${formatTime(time)} of ${formatTime(duration)}${chapterIdx >= 0 ? `, ${demo.chapters[chapterIdx]?.title ?? ''}` : ''}`}
+                aria-valuetext={`${formatTime(time)} of ${formatTime(duration)}`}
                 onChange={(e) => { seekTo(Number(e.currentTarget.value)); }}
               />
-              <div className="ticks" aria-hidden="true">
-                {duration > 0 && demo.chapters.filter((c) => c.start > 0).map((c) => (
-                  <span key={c.start} className="tick" style={{ left: `${String((c.start / duration) * 100)}%` }} title={c.title} />
-                ))}
-              </div>
             </div>
             <div className="bar">
               <button type="button" className="btn btn-primary" onClick={toggle} aria-label={playing ? 'Pause (k)' : 'Play (k)'}>
@@ -192,9 +172,6 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute, embedded = 
                   {SPEEDS.map((s) => <option key={s} value={s}>{s}x</option>)}
                 </select>
               </label>
-              <button type="button" className="btn" onClick={() => { update({ captions: !prefs.captions }); }} aria-pressed={prefs.captions}>
-                <IconCaptions /><span className="btn-text">Captions</span>
-              </button>
               <button type="button" className="btn" onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit full screen (f)' : 'Full screen (f)'}>
                 <IconFullscreen />
               </button>
@@ -206,54 +183,13 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute, embedded = 
                   <span>Play the next demo when this one ends{nextDemo ? `: ${nextDemo.title}` : ''}</span>
                 </label>
               )}
-              <span className="keys">Keys: Space or k play, j and l 10 s, arrows 5 s and volume, f full screen, c captions, m mute</span>
+              <span className="keys">Keys: Space or k play, j and l 10 s, arrows 5 s and volume, f full screen, m mute</span>
             </div>
-            {demo.captionTiming === 'estimated' && prefs.captions && (
-              <p className="hint">Caption times are estimated from the length of each line, so a caption can lead or trail the voice by a few seconds. The burned-in captions in the video are exact.</p>
-            )}
           </div>
         </section>
       )}
 
-      <section className="tabs-wrap">
-        <div role="tablist" aria-label="About this demo" className="tabs">
-          {tabs.map((t) => (
-            <button key={t} type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={tab === t}
-              className="tab" onClick={() => { setTab(t); }}>
-              {t === 'chapters' ? 'Chapters' : t === 'transcript' ? 'Transcript' : 'Redo it yourself'}
-            </button>
-          ))}
-        </div>
-        <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="panel" tabIndex={0}>
-          {tab === 'chapters' && <p className="chapters-hint">One video. Pick a section to jump to that point in it.</p>}
-          {tab === 'chapters' && (
-            <ol className="chapters">
-              {demo.chapters.map((c, i) => (
-                <li key={c.start}>
-                  <button type="button" className={`row${i === chapterIdx ? ' is-current' : ''}`} aria-current={i === chapterIdx ? 'true' : undefined}
-                    disabled={!demo.video || problem !== null} onClick={() => { seekTo(c.start); }}>
-                    <span className="row-time">{formatTime(c.start)}</span><span>{c.title}</span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-          {tab === 'transcript' && (
-            <ol className="chapters">
-              {demo.captions.map((c) => (
-                <li key={c.id}>
-                  <button type="button" className={`row${cue?.id === c.id ? ' is-current' : ''}`} disabled={problem !== null} onClick={() => { seekTo(c.start); }}>
-                    <span className="row-time">{formatTime(c.start)}</span><span>{c.text}</span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-          {tab === 'guide' && (demo.guide ? <Markdown source={demo.guide} /> : <p>This demo has no GUIDE.md.</p>)}
-        </div>
-      </section>
-
-      {nextDemo && !embedded && <p className="next"><a href={demoHash(nextDemo.slug)}>Next demo: {nextDemo.title}</a></p>}
+      {nextDemo && !embedded && <p className="next"><a href={demoHash(slugOf(nextDemo.file))}>Next demo: {nextDemo.title}</a></p>}
     </Wrap>
   );
 }
@@ -263,5 +199,4 @@ const IconPlay = () => <svg {...svg}><path d="M4 2.5v11l9-5.5z" /></svg>;
 const IconPause = () => <svg {...svg}><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" /></svg>;
 const IconVolume = () => <svg {...svg}><path d="M2 6h3l4-3.5v11L5 10H2zM11 5.2a4 4 0 0 1 0 5.6l-.8-.8a2.9 2.9 0 0 0 0-4z" /></svg>;
 const IconMuted = () => <svg {...svg}><path d="M2 6h3l4-3.5v11L5 10H2zM10.5 5.5l1 -1 1.5 1.5 1.5-1.5 1 1L14 7l1.5 1.5-1 1L13 8l-1.5 1.5-1-1L12 7z" /></svg>;
-const IconCaptions = () => <svg {...svg}><path d="M1.5 3h13v10h-13zM3 4.5v7h10v-7zM4 7h3v1H5v1h2v1H4zM9 7h3v1h-2v1h2v1H9z" /></svg>;
 const IconFullscreen = () => <svg {...svg}><path d="M2 2h4v1.5H3.5V6H2zM10 2h4v4h-1.5V3.5H10zM2 10h1.5v2.5H6V14H2zM12.5 10H14v4h-4v-1.5h2.5z" /></svg>;

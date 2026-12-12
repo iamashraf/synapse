@@ -15,6 +15,7 @@ from synapse.providers.roles import role_def
 COMPOSE = REPO_ROOT / "deploy" / "compose.yaml"
 TOML_TARGET = "/app/deploy/providers.toml"
 RESULTS_TARGET = "/app/results/providers"
+LEDGER_SERVICES = ("agent", "observer", "studio-assistant")  # the services that call paid models: they share the usage ledger volume
 MODEL_SERVICES = ("agent", "observer", "studio")  # the compose services that call models and so read the config and the probe records
 
 
@@ -82,6 +83,42 @@ def _covers(target: str, path: str) -> bool:
     return path == target or path.startswith(target.rstrip("/") + "/")
 
 
+def _env(service: dict) -> dict:
+    env = service.get("environment") or {}
+    return dict(e.partition("=")[::2] for e in env) if isinstance(env, list) else {k: str(v) for k, v in env.items()}
+
+
+def _ledger_volume(service: dict, db: str) -> str | None:
+    """The named volume mounted at the folder holding USAGE_DB, or None (a bind mount or nothing is not it)."""
+    for v in service.get("volumes", []):
+        src, _, rest = (v.partition(":") if isinstance(v, str) else (str(v.get("source", "")), ":", str(v.get("target", ""))))
+        if "/" not in src and not src.startswith((".", "$")) and src and db.startswith(rest.partition(":")[0].rstrip("/") + "/"):
+            return src
+    return None
+
+
+def ledger_status(compose: Path = COMPOSE) -> tuple[list[str], str]:
+    """(problems, one line to show): every service that calls paid models sets USAGE_DB on the same named volume. A bind
+    mount is a problem: its file locks are unreliable on the VM."""
+    services, out, seen = _compose(compose), [], {}
+    for name in LEDGER_SERVICES:
+        if name not in services:
+            continue
+        db = _env(services[name]).get("USAGE_DB")
+        vol = _ledger_volume(services[name], db) if db else None
+        if not db:
+            out.append(f"service {name} has no USAGE_DB: its model spend is not recorded and its budgets cannot be checked")
+        elif vol is None:
+            out.append(f"service {name}: USAGE_DB {db} is not on a named volume")
+        else:
+            seen[name] = (vol, db)
+    if len(set(seen.values())) > 1:
+        out.append("services do not share one usage ledger volume and path: " + ", ".join(f"{n} {v}:{d}" for n, (v, d) in seen.items()))
+    mode = {n: _env(services[n]).get("SPEND_ENFORCE", "unset") for n in LEDGER_SERVICES if n in services}
+    where = ", ".join(sorted({f"volume {v} file {d}" for v, d in seen.values()})) or "none"
+    return out, f"usage ledger: {where}; SPEND_ENFORCE " + ", ".join(f"{n}={m}" for n, m in mode.items())
+
+
 def _chain(p: Providers, role: str) -> list[Resolved]:
     r = p.resolve(role)
     return [r, *(p.resolve(role, entry=fb) for fb in r.fallback)]
@@ -127,4 +164,6 @@ def check_stack(cfg: ProvidersConfig, compose: Path, roles: Iterable[str]) -> li
                     out.append(f"service {name} mounts {label} but not read-only")
             elif target in ms:
                 out.append(f"service {name} mounts {label}; only {' and '.join(MODEL_SERVICES)} may")
+    if cfg.budgets:  # a budget is only as good as the ledger it is charged in
+        out += ledger_status(compose)[0]
     return out

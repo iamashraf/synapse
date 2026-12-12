@@ -10,6 +10,7 @@ from second_agent import second_agent  # noqa: F401
 from synapse.providers.__main__ import main
 from synapse.providers.config import ProvidersConfig, load_config
 from synapse.providers.registry import Providers
+from synapse.providers.config import Budget
 from synapse.providers.stackcheck import EgressNeed, EgressView, check_stack, load_egress_view, required_egress
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -201,3 +202,32 @@ def test_studio_without_the_model_config_mount_is_a_problem(tmp_path):
     c = compose_dict()
     c["services"]["studio"]["volumes"] = [v for v in c["services"]["studio"]["volumes"] if TOML not in v]
     assert any("studio" in m and "providers.toml" in m for m in problems(c, tmp_path=tmp_path))
+
+
+def budget_cfg():
+    c = cfg()
+    return c.model_copy(update={"budgets": {"dev": Budget(cap_usd=1)}})
+
+
+def test_a_budget_needs_every_paid_service_on_one_named_ledger_volume(tmp_path):
+    c = compose_dict()
+    for name in ("agent", "observer", "studio-assistant"):
+        c["services"][name]["environment"].pop("USAGE_DB")
+    assert any("no USAGE_DB" in m for m in check_stack(budget_cfg(), write(tmp_path, c), ["voice"]))
+    for name in ("agent", "observer", "studio-assistant"):
+        c["services"][name]["environment"]["USAGE_DB"] = "/var/lib/usage/usage.db"
+    assert not [m for m in check_stack(budget_cfg(), write(tmp_path, c), ["voice"]) if "USAGE_DB" in m or "ledger" in m]
+    c["services"]["observer"]["volumes"] = [v for v in c["services"]["observer"]["volumes"] if not v.startswith("usage:")] + ["/host/usage:/var/lib/usage"]
+    assert any("not on a named volume" in m for m in check_stack(budget_cfg(), write(tmp_path, c), ["voice"]))
+    c["services"]["observer"]["volumes"][-1] = "other:/var/lib/usage"
+    assert any("do not share" in m for m in check_stack(budget_cfg(), write(tmp_path, c), ["voice"]))
+
+
+def test_the_real_compose_shows_its_ledger_volume_and_enforce_mode(capsys):
+    from synapse.providers.stackcheck import ledger_status
+    problems_, line = ledger_status()
+    assert problems_ == []
+    assert line == ("usage ledger: volume usage file /var/lib/usage/usage.db; SPEND_ENFORCE "
+                    "agent=${SPEND_ENFORCE:-shadow}, observer=${SPEND_ENFORCE:-shadow}, studio-assistant=${SPEND_ENFORCE:-shadow}")
+    assert main(["check", "--stack"]) == 0
+    assert "usage ledger: volume usage" in capsys.readouterr().out

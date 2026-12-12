@@ -840,7 +840,7 @@ reset() {
 # Volumes are removed by explicit name only (compose project "synapse"), never by pattern or label. The Langfuse
 # instance is shared with other tenants, so its five volumes are not in SYNAPSE_VOLUMES.
 # tests/test_stack_script.py keeps both lists equal to the volumes in deploy/compose*.yaml.
-SYNAPSE_VOLUMES="fixed_audio observer-state callstate_state knowledge-data callstate-audit studio-data studio-audit studio-published console_data tools-export tools-audit customer_data usage_summary retrieval_cfg callstate_pg_data"
+SYNAPSE_VOLUMES="fixed_audio usage callstate_state knowledge-data callstate-audit studio-data studio-audit studio-published console_data tools-export tools-audit customer_data usage_summary retrieval_cfg callstate_pg_data"
 LANGFUSE_VOLUMES="langfuse_postgres_data langfuse_clickhouse_data langfuse_clickhouse_logs langfuse_minio_data langfuse_redis_data"
 remove_volumes() {
   for v in "$@"; do

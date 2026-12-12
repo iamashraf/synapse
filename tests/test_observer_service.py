@@ -280,8 +280,8 @@ def test_the_observer_starts_with_the_stack_and_keeps_its_spend_on_a_volume():
     svc = yaml.safe_load(open("deploy/compose.yaml"))["services"]["observer"]
     assert "profiles" not in svc
     env = svc["environment"]
-    assert env["OBSERVER_SPEND_FILE"].startswith("/var/lib/observer/") and env["OBSERVER_INTERVENTIONS"].endswith(":-}")  # empty by default: score only
-    assert any(v.startswith("observer-state:/var/lib/observer") for v in svc["volumes"])
+    assert env["USAGE_DB"].startswith("/var/lib/usage/") and env["OBSERVER_INTERVENTIONS"].endswith(":-}")  # empty by default: score only
+    assert any(v.startswith("usage:/var/lib/usage") for v in svc["volumes"])
 
 
 TRACE = "c" * 32

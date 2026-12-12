@@ -507,3 +507,9 @@ def test_build_session_passes_the_stt_server_name(with_client_dir, monkeypatch):
         return agent.build_session(None, None)
     asyncio.run(build())
     assert ("https://model-relay:8711/v1", {"server_name": "egress"}) in seen
+
+
+def test_the_grace_outlasts_the_longest_client_request():
+    from synapse.console.transcribe_api import CONNECT, DEADLINE
+    from synapse.tls.client import GRACE_SECONDS
+    assert GRACE_SECONDS >= 3 * DEADLINE + CONNECT  # a request is bounded per phase (connect, write, read), not in total

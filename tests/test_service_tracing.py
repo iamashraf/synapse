@@ -566,3 +566,11 @@ def test_a_5xx_or_an_exception_marks_the_span_error_with_no_text(mem, path, stor
     provider.force_flush()
     (s,) = spans(exp)
     assert s.status.status_code == (StatusCode.UNSET if path == "ok" else StatusCode.ERROR) and not s.status.description
+
+
+def test_the_scratch_provider_records_whatever_sampler_the_environment_sets(monkeypatch):
+    from opentelemetry.sdk.trace import TracerProvider
+    monkeypatch.setenv("OTEL_TRACES_SAMPLER", "always_off")
+    mw = _TraceRequests(lambda *a: None, "callstate", TracerProvider())
+    with mw.scratch.start_as_current_span("x") as span:
+        assert span.is_recording()

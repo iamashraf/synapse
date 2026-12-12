@@ -841,3 +841,8 @@ def test_base_memory_holds_measured_peaks():
     # measured peaks: knowledge index build ~545 MB, agent job past 1g (cgroup OOM)
     for name, floor in {"knowledge": "1g", "agent": "2g", }.items():
         assert _bytes(svc(name)["mem_limit"]) >= _bytes(floor), name
+
+
+def test_langfuse_redis_has_a_maxmemory_below_its_cgroup_limit():
+    cmd = " ".join(svc("langfuse-redis")["command"])
+    assert "--maxmemory 144mb" in cmd and svc("langfuse-redis")["mem_limit"] == "192m"

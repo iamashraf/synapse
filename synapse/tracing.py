@@ -570,7 +570,7 @@ class _TraceRequests:
     def __init__(self, app, service: str, provider: TracerProvider,
                  stored_trace: Callable[[str], tuple[str, str] | None] | None = None):
         self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
-        self.scratch = TracerProvider().get_tracer("synapse.scratch")
+        self.scratch = TracerProvider(sampler=ALWAYS_ON, shutdown_on_exit=False).get_tracer("synapse.scratch")
         self.stored_trace = stored_trace
 
     def _parent(self, path: str, method: str) -> otel_context.Context:

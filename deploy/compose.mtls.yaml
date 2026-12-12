@@ -294,7 +294,7 @@ services:
   langfuse-redis:
     # mutual TLS only: the plain port is off, every client presents a certificate from the local CA. The password as in the base file:
     # a config file on /tmp, never an argument.
-    command: ["sh", "-c", "umask 077 && p=\"$$(cat /run/secrets/langfuse_redis_auth)\" && [ -n \"$$p\" ] && printf 'requirepass %s\\n' \"$$p\" > /tmp/redis.conf && exec redis-server /tmp/redis.conf --maxmemory-policy noeviction --port 0 --tls-port 6379 --tls-cert-file /run/synapse/tls/server/tls.crt --tls-key-file /run/synapse/tls/server/tls.key --tls-ca-cert-file /run/synapse/tls/server/ca.crt --tls-auth-clients yes"]
+    command: ["sh", "-c", "umask 077 && p=\"$$(cat /run/secrets/langfuse_redis_auth)\" && [ -n \"$$p\" ] && printf 'requirepass %s\\n' \"$$p\" > /tmp/redis.conf && exec redis-server /tmp/redis.conf --maxmemory 144mb --maxmemory-policy noeviction --port 0 --tls-port 6379 --tls-cert-file /run/synapse/tls/server/tls.crt --tls-key-file /run/synapse/tls/server/tls.key --tls-ca-cert-file /run/synapse/tls/server/ca.crt --tls-auth-clients yes"]
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-redis-server:/run/synapse/tls/server:ro
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-redis-client:/run/synapse/tls/client:ro

@@ -52,7 +52,14 @@ def _write_file(path, text: str) -> None:
     with os.fdopen(fd, "w") as f:
         os.fchmod(f.fileno(), 0o600)  # the umask can only tighten the create mode; this makes it exact before any byte is written
         f.write(text)
+        f.flush()
+        os.fsync(f.fileno())  # .env holds data-tied values: a power cut after the rename must not leave it empty
     os.replace(tmp, path)
+    dfd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
 
 
 def _set_env_line(path, key: str, value: str) -> None:
@@ -72,6 +79,8 @@ def _sh(ctx: Ctx, *argv: str, pki: bool = False, step: str = "", leaf_hours: int
     env = pki_env(ctx.paths, leaf_hours) if pki else dict(os.environ)
     try:
         return ctx.run(list(argv), env=env)
+    except subprocess.TimeoutExpired:
+        return RunResult(1, f"{step or argv[-1]} timed out")
     except OSError as e:
         return RunResult(1, f"{step or argv[-1]} could not run: {e.strerror or type(e).__name__}")
 

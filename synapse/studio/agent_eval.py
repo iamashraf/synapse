@@ -57,13 +57,19 @@ def _case(s: dict, tools: list[str], criteria: str = "") -> Case:
     results = dict(s["tool_results"])
     system = [s["system_extra"]] if s.get("system_extra") else []
     if s["passages"]:
-        found = quote_untrusted("\n".join(f"[{i}] {p}" for i, p in enumerate(s["passages"], 1)), "tool_result")
+        text = "\n".join(f"[{i}] {p}" for i, p in enumerate(s["passages"], 1))
+        while True:  # shorten the passages, never the quoted block: a cut inside it would lose the closing tag
+            found = quote_untrusted(text, "tool_result")
+            extra = "\n\n".join([*system, f"Passages for this call:\n{found}"])
+            if len(extra) <= MAX_SYSTEM_EXTRA or not text:
+                break
+            text = text[:max(0, len(text) - (len(extra) - MAX_SYSTEM_EXTRA))]
         results["search_knowledge"] = found
         system.append(f"Passages for this call:\n{found}")
     ends = [t for t in ENDS_TURN if t in tools and t not in results]
     behaviour = f"{s['expect']} Success for this agent means: {criteria}" if criteria else s["expect"]
     return Case(id=s["id"], behaviour=behaviour, turns=s["turns"], ends_turn=ends, history=s.get("history", []),
-                system_extra="\n\n".join(system)[:MAX_SYSTEM_EXTRA] or None,
+                system_extra="\n\n".join(system) or None,
                 tool_results={**{t: NO_RESULT for t in tools if t not in ends}, **results})
 
 

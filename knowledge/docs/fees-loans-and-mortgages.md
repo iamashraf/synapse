@@ -12,7 +12,7 @@ This table lists the charges for Synapse Personal Loans and Fixed Rate Mortgages
 
 | Charge | Amount |
 |---|---|
-| Arrangement fee | None |
+| Arrangement fee | No fee |
 | Early repayment, more than 12 months of the term left | Up to 58 days' interest on the amount repaid |
 | Early repayment, 12 months or less of the term left | Up to 28 days' interest on the amount repaid |
 | Missed monthly repayment | £12 |
@@ -26,7 +26,7 @@ If a repayment is missed, we try to collect it again 5 working days later. The m
 | Charge | Amount |
 |---|---|
 | Product fee on standard products | £999, paid upfront or added to the loan |
-| Product fee on no-fee products | None |
+| Product fee on no-fee products | No fee |
 | Basic valuation | Free |
 | Sending the money to your solicitor | Free |
 

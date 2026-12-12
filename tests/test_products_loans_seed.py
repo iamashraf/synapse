@@ -14,5 +14,5 @@ def test_the_seed_is_the_only_definition_and_its_tags_are_the_knowledge_tags():
 
 def test_the_seed_holds_every_eval_item_with_its_passages():
     items = seeded.activeset().agents["products_loans"][1].scenarios
-    assert len(items) == 8 and len({s.id for s in items}) == 8
+    assert len(items) == 9 and len({s.id for s in items}) == 9
     assert items[3].passages == ["[1] Personal loans > Fees: The arrangement fee for a personal loan is £99."]

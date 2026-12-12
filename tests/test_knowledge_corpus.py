@@ -134,3 +134,9 @@ def test_overdraft_example_matches_the_rate():
                        (r"([\d.]+)% EAR variable", r"\| Everyday Current Account \| £(\d+) \|", r"£500 used for 30 days .* about £([\d.]+)"))
     daily = (1 + ear / 100) ** (1 / 365) - 1
     assert round((500 - free) * daily * 30, 2) == cost
+
+
+def test_no_table_cell_says_a_bare_none():
+    # the model quotes a cell word for word, so "None" reaches the caller as "the fee is None"
+    bare = [f"{d.name}: {line}" for d in document_paths(DOCS) for line in text(d).split("\n") if re.search(r"\|\s*None\s*(\||$)", line)]
+    assert bare == []

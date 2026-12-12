@@ -13,9 +13,9 @@ This edition applied from 1 January 2025 to 31 December 2025. It has been replac
 
 | Charge | Everyday debit card | Premier debit card |
 |---|---|---|
-| Non-sterling transaction fee on purchases | 2.99% of the amount | None |
-| Cash withdrawal abroad, per withdrawal | £2 | None |
-| Cash withdrawal abroad, foreign currency conversion | 2.99% of the amount | None |
+| Non-sterling transaction fee on purchases | 2.99% of the amount | No fee |
+| Cash withdrawal abroad, per withdrawal | £2 | No fee |
+| Cash withdrawal abroad, foreign currency conversion | 2.99% of the amount | No fee |
 
 The non-sterling transaction fee applied to any card payment in a currency other than sterling. Cash machine operators abroad could add their own charge.
 

@@ -166,9 +166,9 @@ def rebind(flow: str, from_version: str, to_version: str, *, actor: str, channel
         ep.lines[k].version = to_version
 
     def audit() -> None:
-        for k in moved:
-            store.append_audit(root, now=now, actor=actor, channel=channel, action="rebind", flow=flow,
-                               version=to_version, sha256=sha, reason=f"{k}: {from_version} to {to_version}: {reason}")
+        store.append_audit_rows(root, [{"action": "rebind", "flow": flow, "version": to_version, "sha256": sha,
+                                        "reason": f"{k}: {from_version} to {to_version}: {reason}"} for k in moved],
+                                now=now, actor=actor, channel=channel)
 
     _write(ep, root, audit)
     return moved

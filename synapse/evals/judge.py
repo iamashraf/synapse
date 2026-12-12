@@ -36,8 +36,8 @@ class JudgeError(Exception):
 
 def ask_judge(client: ClaudeClient, case_id: str, tool_name: str, model: type[BaseModel], prompt: str) -> BaseModel:
     """No tool call, several, or input that fails the schema is a JudgeError. ClaudeUnavailable propagates."""
-    r = client.create(case_id, max_tokens=JUDGE_MAX_TOKENS,
-                      tools=[{"name": tool_name, "description": "Record your answer.",
+    r = client.create(case_id, judge=True, max_tokens=JUDGE_MAX_TOKENS,
+                      tools=[{"name": tool_name, "description": "Record your answer. reason: at most 500 characters; at most 20 claims.",
                               "input_schema": model.model_json_schema()}],
                       tool_choice={"type": "tool", "name": tool_name},
                       messages=[{"role": "user", "content": prompt}])

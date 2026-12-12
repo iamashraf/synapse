@@ -163,10 +163,10 @@ def open_escalation(ev: Trigger, ctx: StepCtx) -> Move:
     if not ctx.signed_in and ctx.open_now and ctx.hold_s > 0:
         return Move("queued", (Say("holding"), SetMode("waiting"),
                                Deadline("max_wait", ctx.now + min(ctx.hold_s, ctx.snap.max_wait_s))), "R22")
+    if not ctx.open_now:  # closed is the truer reason than nobody-signed-in
+        return Move("unstaffed", (Say("outside_hours"), SetMode("active")), "R2")
     if not ctx.signed_in:
         return Move("unstaffed", (Say("nobody"), SetMode("active")), "R1")
-    if not ctx.open_now:
-        return Move("unstaffed", (Say("outside_hours"), SetMode("active")), "R2")
     return Move("queued", (Say("queued"), SetMode("waiting"), Deadline("max_wait", ctx.now + ctx.snap.max_wait_s)), "R3")
 
 

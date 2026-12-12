@@ -23,7 +23,7 @@ from synapse.versioned import write_atomic as _write_atomic
 MAX_RAW_BYTES = 32_768
 # what the registry keeps of a gate report; replies stay in the run report under results/
 GATE_FIELDS = ("agent", "candidate", "parent", "frozen_intact", "checks", "tokens_ok", "held_out", "red_team",
-               "decision", "reasons", "candidate_sha256", "parent_sha256", "system_sha256", "frozen_change", "model", "parent_checks")
+               "held_out_source", "red_team_source", "decision", "reasons", "candidate_sha256", "parent_sha256", "system_sha256", "frozen_change", "model", "parent_checks")
 FIRST_VERSION_TOKEN_LIMIT = 1500  # a new agent's v001 has no parent to compare with, so its prompt has this ceiling
 TOKEN_LIMIT_RATIO = 1.10  # a candidate's prompt may be at most 10% more tokens than its parent's
 
@@ -423,7 +423,7 @@ def record_lineage(agent: str, version: str, *, optimizer: str, optimizer_versio
     return Change(agent, version, v.state, v.state, (root / "registry.json",), f"prompts: {agent} {version} lineage recorded")
 
 
-MODEL_GATE_FIELDS = ("decision", "checks", "held_out", "red_team", "system_sha256", "candidate_sha256", "entry", "at",
+MODEL_GATE_FIELDS = ("decision", "checks", "held_out", "red_team", "held_out_source", "red_team_source", "system_sha256", "candidate_sha256", "entry", "at",
                      "token_count", "token_method", "token_input_sha256", "token_limit", "reasons")
 
 

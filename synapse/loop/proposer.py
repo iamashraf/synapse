@@ -93,7 +93,8 @@ class GepaProposer:
         seed_size, ids = _size(seed_raw), {s.id for s in tune}
         scored: dict[str, dict[str, float]] = {}
 
-        def one(raw: str, s: Scenario) -> tuple[float, ScenarioResult | None]:
+        def one(raw: str, s: Scenario) -> tuple[float | None, ScenarioResult | None]:
+            """(None, result) when the scenario could not be graded: no score, so it is neither a pass nor a fail."""
             try:
                 intact = frozen_intact(raw, seed_raw)
             except ValueError:
@@ -103,7 +104,7 @@ class GepaProposer:
             r = evaluate(raw, s)
             if r.score is not None:
                 scored.setdefault(raw, {})[s.id] = r.score
-            return (r.score or 0.0), r
+            return r.score, r
 
         class Adapter:
             propose_new_texts = None
@@ -111,7 +112,9 @@ class GepaProposer:
             def evaluate(self, batch, candidate, capture_traces=False):
                 raw = candidate["prompt"]
                 pairs = [(s, *one(raw, s)) for s in batch]
-                adj = [adjusted_score(sc, _size(raw), seed_size) for _, sc, _ in pairs]
+                graded = [sc for _, sc, _ in pairs if sc is not None]
+                fill = sum(graded) / len(graded) if graded else 0.0  # gepa wants a number per scenario; an ungraded one takes the batch mean so it neither rewards nor punishes
+                adj = [adjusted_score(fill if sc is None else sc, _size(raw), seed_size) for _, sc, _ in pairs]
                 return EvaluationBatch(outputs=[r.transcript if r else [] for _, _, r in pairs], scores=adj,
                                        trajectories=pairs if capture_traces else None)
 

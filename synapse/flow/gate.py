@@ -16,6 +16,11 @@ GRAPH_ENGINE_OFF = ("this flow uses typed state, set, when or a call step. Only 
                     "off: FLOW_EXEC is not set to graph")
 
 
+def graph_engine_off_text() -> str:
+    """The refusal sentence with the FLOW_EXEC value this process saw, so a host-shell publish shows its own mismatch."""
+    return f"{GRAPH_ENGINE_OFF} (seen: {os.environ.get('FLOW_EXEC') or 'unset'})"
+
+
 def graph_engine_on() -> bool:
     return os.environ.get("FLOW_EXEC") == "graph"
 
@@ -51,7 +56,7 @@ def check_runnable(doc, cat: Catalogue, root: Path) -> list[Issue]:
     """`check` plus the engine switch: what a version needs to be made active, at publish and at rollback."""
     issues = check(doc, cat, flows=store.active_docs(root))
     if graph_only(doc) and not graph_engine_on():  # the machine and the worker mirror cannot run set, when or call
-        issues.append(Issue("graph_engine_off", None, GRAPH_ENGINE_OFF))
+        issues.append(Issue("graph_engine_off", None, graph_engine_off_text()))
     return issues
 
 
@@ -61,6 +66,8 @@ def run(flow: str, version: str, cat: Catalogue, *, root: Path = store.FLOWS_ROO
     doc = store.read(flow, version, root)
     issues = check_runnable(doc, cat, root)
     agents = sorted({s.agent for s in doc.steps.values() if isinstance(s, AgentStep)} & cat.agents)
+    if any(i.code != "graph_engine_off" for i in issues):  # the walk repeats structure faults and means nothing for an unsound graph
+        return GateResult(False, issues, agents, simulate.WalkResult(0, 0, []))
     walk = simulate.walk(doc, cat)
     issues.extend(walk.issues)
     if walk.edges_covered != walk.edges:

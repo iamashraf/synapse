@@ -53,6 +53,15 @@ def test_walk_flags_state_changing_action_entered_without_confirm():
     assert codes == ["action_entered_unconfirmed"]
 
 
+def test_walk_flags_a_confirm_yes_that_enters_a_different_action():
+    def f(d):
+        steps(d)["act"] = {"type": "action", "action": "freeze_card", "timeout_s": 10,
+                           "on": {"ok": "lost_card", "refused": "lost_card", "error": "lost_card"}}
+        steps(d)["freeze_confirm"]["action"] = "report_lost"
+        steps(d)["freeze_confirm"]["on"]["yes"] = "act"
+    assert "action_entered_unconfirmed" in [i.code for i in walk(mutate(f), DEFAULT).issues]
+
+
 def test_walk_accepts_state_changing_action_after_confirm_yes():
     def f(d):
         steps(d)["act"] = {"type": "action", "action": "freeze_card", "timeout_s": 10,

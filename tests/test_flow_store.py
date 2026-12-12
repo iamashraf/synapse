@@ -89,6 +89,34 @@ def test_publish_moves_states(rp):
     assert registry(root)["v002"]["gate"]["agents"] == ["front_door", "lost_card"]
 
 
+def test_publish_gate_runs_outside_the_lock_and_once(rp, monkeypatch):
+    from synapse.flow import gate
+    root, prompts = rp
+    add(root, prompts)
+    real, seen = gate.run, []
+    monkeypatch.setattr(gate, "run", lambda *a, **k: (seen.append(str(root) in lock._held.__dict__.get("roots", {})),
+                                                      real(*a, **k))[1])
+    publish(root, prompts, "v001")
+    assert seen == [False]
+
+
+def test_publish_runs_the_gate_again_under_the_lock_when_the_registry_moved(rp, monkeypatch):
+    from synapse.flow import gate
+    root, prompts = rp
+    add(root, prompts)
+    real, calls = gate.run, []
+
+    def run(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:  # another writer touched the registry while the first gate ran
+            (root / "registry.json").write_bytes((root / "registry.json").read_bytes() + b"\n")
+        return real(*a, **k)
+
+    monkeypatch.setattr(gate, "run", run)
+    publish(root, prompts, "v001")
+    assert len(calls) == 2 and states(root) == {"v001": "active"}
+
+
 def test_publish_needs_gate_ok(rp):
     root, prompts = rp
     add(root, prompts)

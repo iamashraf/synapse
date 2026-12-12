@@ -113,6 +113,7 @@ def test_missing_or_bad_user_header_is_refused(w):
 
 def test_presence_move_validated_and_heartbeat(w):
     w.ready()
+    err(w.c.put("/staff/presence", json={"state": "ready", "skills": ["cards", "no_such_skill"]}, headers=w.h()), 400, "bad_request")
     err(w.c.put("/staff/presence", json={"state": "on_call"}, headers=w.h()), 422, "move_not_allowed")
     err(w.c.put("/staff/presence", json={"state": "not_ready"}, headers=w.h()), 422, "move_not_allowed")
     assert w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h()).status_code == 200
@@ -1115,10 +1116,10 @@ def test_transfer_targets_are_not_staffed_by_someone_who_cannot_take_an_offer(w,
 
 def test_transfer_targets_are_staffed_per_queue_by_its_skills(w):
     eid, eng = _transferable(w)
-    _spec_queue(eng, skills=("fraud",))
+    _spec_queue(eng, skills=("lending",))
     assert _targets(w, eid).json()["queues"] == [{"qid": "spec", "name": "Specialists", "open": True, "staffed": False}]
     err(_transfer(w, eid), 409, "target_unavailable")
-    eng.set_presence("bob", "ready", skills=["fraud"])
+    eng.set_presence("bob", "ready", skills=["lending"])
     assert _targets(w, eid).json()["queues"] == [{"qid": "spec", "name": "Specialists", "open": True, "staffed": True}]
     assert _transfer(w, eid).status_code == 200
 

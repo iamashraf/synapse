@@ -46,6 +46,7 @@ def _routes(doc: FlowDoc) -> dict[str, list[tuple[str, str]]]:
 
 def walk(doc: FlowDoc, cat: Catalogue) -> WalkResult:
     changing = frozenset(a for t in cat.tools if t.state_changing for a in t.call_actions)
+    granted = {t.name: t.call_actions for t in cat.tools}
     witnesses = _routes(doc) if doc.start in doc.steps else {}
     issues: list[Issue] = []
     checked_steps: set[str] = set()
@@ -68,7 +69,9 @@ def walk(doc: FlowDoc, cat: Catalogue) -> WalkResult:
                     dest = doc.steps[pos.step]
                     if (src_id, ev, to) not in checked_edges:
                         checked_edges.add((src_id, ev, to))
-                        confirmed = doc.steps[src_id].type == "confirm" and ev == "yes"
+                        src = doc.steps[src_id]  # the confirm covers only the tool it names, not any action it leads to
+                        confirmed = (src.type == "confirm" and ev == "yes" and isinstance(dest, ActionStep)
+                                     and dest.action in granted.get(src.action, frozenset()))
                         if isinstance(dest, ActionStep) and dest.action in changing and not confirmed:
                             issues.append(Issue("action_entered_unconfirmed", pos.step,
                                                 f"{dest.action} changes state and is entered from {src_id} on {ev}"))

@@ -111,17 +111,29 @@ class ListenerGate:
 
 
 class DecisionGuard:
-    """A 2xx or 3xx answer that no policy decision allowed becomes a 500."""
+    """A 2xx or 3xx answer that no policy decision allowed becomes a 500. A websocket has no such answer to check, so one is
+    served only on a static route, which the guard decides itself; any other websocket is refused."""
 
     def __init__(self, app, starlette_app, routes: Mapping[str, RouteSpec], decider: "Decider"):
         self.app, self.starlette_app, self.routes, self.decider = app, starlette_app, routes, decider
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
+        if scope["type"] not in ("http", "websocket"):
             return await self.app(scope, receive, send)
         state = scope.setdefault("state", {})
         key = state["route_key"] if "route_key" in state else route_key(self.starlette_app, scope)
         spec = self.routes.get(key or "")
+        if scope["type"] == "websocket":
+            if spec is None or not spec.static:
+                return await _refuse(scope, receive, send, 403, "forbidden")
+            state["action"], state["route_listeners"] = spec.action, spec.listeners
+            try:
+                decision = await anyio.to_thread.run_sync(self.decider.decide_static, scope, spec.action)
+            except HTTPException as e:
+                return await _refuse(scope, receive, send, e.status_code, e.detail)
+            if not decision.allow:
+                return await _refuse(scope, receive, send, 403, "forbidden")
+            return await self.app(scope, receive, send)
         state["decided"] = False
         peer = state.get("peer")
         relayed = peer == "mcp" and spec is not None and spec.action.startswith("bank.")  # a bank action the MCP server relays

@@ -47,9 +47,9 @@ def test_R2_trigger_outside_hours_is_unstaffed_with_the_outside_hours_line():
     assert mv.effects == (m.Say("outside_hours"), m.SetMode("active"))
 
 
-def test_R1_comes_before_R2_when_both_apply():
+def test_R2_comes_before_R1_when_both_apply():
     mv = do(None, TRIG, signed_in=False, open_now=False)
-    assert mv.row == "R1" and m.Say("nobody") in mv.effects
+    assert mv.row == "R2" and m.Say("outside_hours") in mv.effects
 
 
 def test_R22_trigger_with_nobody_signed_in_and_a_hold_window_queues_with_the_holding_line_until_the_window():
@@ -60,7 +60,7 @@ def test_R22_trigger_with_nobody_signed_in_and_a_hold_window_queues_with_the_hol
 
 
 def test_R22_never_holds_outside_hours_and_no_window_keeps_R1():
-    assert do(None, TRIG, signed_in=False, open_now=False, hold_s=75).row == "R1"
+    assert do(None, TRIG, signed_in=False, open_now=False, hold_s=75).row == "R2"
     assert do(None, TRIG, signed_in=False, hold_s=0).row == "R1"
 
 

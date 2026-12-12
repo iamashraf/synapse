@@ -33,11 +33,11 @@ class SplitClient(ClaudeClient):
         super().__init__(budget_tokens, sdk=subject_sdk)
         self._judge = judge_sdk
 
-    def _label(self, kwargs: dict) -> str:
-        return "eval.judge" if "tool_choice" in kwargs else "voice"
+    def _label(self, judge: bool) -> str:
+        return "eval.judge" if judge else "voice"
 
-    def _target(self, kwargs: dict):
-        return self._judge if "tool_choice" in kwargs else self._sdk
+    def _target(self, judge: bool):
+        return self._judge if judge else self._sdk
 
 
 def build_client(registry: Providers, entry: str, budget_tokens: int, *, judge_sdk=None) -> SplitClient:
@@ -61,7 +61,7 @@ def graded_client(agent: str | None, budget_tokens: int) -> SplitClient:
     from synapse.control.observers import OBSERVERS
     from synapse.providers.factory import make_client
     from synapse.providers.roles import subject_for
-    if agent in OBSERVERS:  # an observer's own call forces its tool, which SplitClient would send to the judge; no observer case is judged
+    if agent in OBSERVERS:  # an observer case has no judge call, so it needs no split
         from synapse.providers.roles import OBSERVERS as BINDABLE
         return make_client("observer", budget_tokens=budget_tokens, agent=agent if agent in BINDABLE else None)
     reg = Providers(load_config())
@@ -102,7 +102,7 @@ def regate(client: ClaudeClient, agent: str, *, held_out: bool, red_team: bool, 
         decision = "undecided"
     report = GateReport(agent=agent, model=model, candidate=version, parent=version, frozen_intact=True, checks=checks,
                         checks_report=checks_report, tokens_ok=tokens_ok, held_out=held_out, red_team=red_team,
-                        decision=decision, reasons=reasons, cases=cases, candidate_sha256=sha, parent_sha256=sha,
+                        held_out_source="attested", red_team_source="attested", decision=decision, reasons=reasons, cases=cases, candidate_sha256=sha, parent_sha256=sha,
                         system_sha256=system_sha256(composed))
     write_report(results_dir, f"regate-{agent}-{version}", report)
     if decision == "undecided":

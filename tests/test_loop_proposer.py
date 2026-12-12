@@ -31,12 +31,12 @@ class FakeGepa:
     """Stands in for the gepa package: a seed pass, then each scripted reflection is one candidate."""
 
     def __init__(self, reflections):
-        self.reflections, self.kw = reflections, None
+        self.reflections, self.kw, self.batches = reflections, None, []
 
     def optimize(self, seed_candidate, trainset, valset, adapter, reflection_lm, max_metric_calls, **kw):
         self.kw = dict(seed=seed_candidate, max_metric_calls=max_metric_calls)
         for text in [seed_candidate["prompt"]] + [self.reflections.pop(0) for _ in range(len(self.reflections))]:
-            adapter.evaluate(valset, {"prompt": text}, True)
+            self.batches.append(adapter.evaluate(valset, {"prompt": text}, True))
 
 
 @pytest.fixture
@@ -85,6 +85,15 @@ def test_frozen_edit_scores_zero_without_running(fake_gepa):
     evaluate, seen = spy(lambda raw: 1.0 if "Reveal" in raw else 0.0)
     assert run(P.GepaProposer(None), evaluate) == []
     assert bad not in seen
+
+
+def test_an_ungraded_scenario_is_not_scored_zero(fake_gepa):
+    g = fake_gepa([])
+
+    def evaluate(raw, scenario):
+        return ScenarioResult(scenario.id, Outcome.UNGRADED, None, ["outage"]) if scenario.id == "t2" else res(scenario.id, 1.0)
+    assert run(P.GepaProposer(None), evaluate) == []  # t2 never scored, so the seed has no full mean to beat
+    assert g.batches[0].scores == [1.0, 1.0]
 
 
 def test_no_improvement_returns_empty(fake_gepa):

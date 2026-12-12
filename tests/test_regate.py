@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from fake_claude import FakeSDK, tool_reply
+from fake_claude import FakeSDK, text_reply, tool_reply
 from fake_openai_server import FakeOpenAI, NoUsage, Text
 from registry_fixture import build_fixture_registry
 from session_harness import openai_providers
@@ -144,6 +144,14 @@ def test_the_judge_calls_go_to_the_judge_and_the_subject_calls_to_the_subject(re
     with FakeOpenAI(script(reg)) as srv:
         run(setup(srv, reg, tmp_path), reg, tmp_path, judge)
     assert all("tool_choice" in c for c in judge.calls) and judge.calls
+
+
+def test_split_client_routes_on_the_judge_flag_not_on_tool_choice():
+    subject, judge = FakeSDK([text_reply("a", 1, 1)]), FakeSDK([text_reply("b", 1, 1)])
+    c = rg.SplitClient(10_000, subject, judge)
+    c.create("x", max_tokens=5, messages=[], tool_choice={"type": "tool", "name": "t"})  # a forced tool that is not the judge's
+    c.create("x", judge=True, max_tokens=5, messages=[])
+    assert (len(subject.calls), len(judge.calls)) == (1, 1)
 
 
 @pytest.mark.parametrize("argv", [[], ["lost_card"], ["lost_card", "--provider", "x"],

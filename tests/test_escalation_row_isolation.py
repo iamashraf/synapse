@@ -62,6 +62,31 @@ def test_the_ticker_runs_the_service_alerts_without_anyone_watching():
     assert seen
 
 
+def test_the_ticker_prunes_old_directive_rows_after_the_retention():
+    import time
+    from synapse.callstate.staff_escalation import DIRECTIVE_ROW_DAYS, start_ticker
+
+    class Eng:
+        clock = staticmethod(lambda: 1_000_000_000.0)
+        cutoffs = []
+
+        def tick(self):
+            return []
+
+        def purge_text(self, cutoff):
+            return 0
+
+        def purge_directive_rows(self, cutoff):
+            self.cutoffs.append(cutoff)
+            return 0
+
+    eng = Eng()
+    stop = start_ticker(eng, 0.01)
+    time.sleep(0.2)
+    stop()
+    assert eng.cutoffs and eng.cutoffs[0] == 1_000_000_000.0 - DIRECTIVE_ROW_DAYS * 86400
+
+
 def test_the_tracker_logs_each_raise_and_clear(caplog):
     from synapse.callstate.service_alerts import Tracker
     t = Tracker(clear_s=10)

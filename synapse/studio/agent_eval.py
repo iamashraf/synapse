@@ -244,7 +244,7 @@ def work_once(studio, clients=_clients) -> bool:
             report = {"status": "done", "results": results}
     except Exception as e:  # noqa: BLE001 - whatever broke, the gate must not sit `running` until its lease lapses
         log.warning("agent eval %s failed: %s", job["name"], type(e).__name__)  # the class only, never request data
-        report = {"status": "failed"}
+        report = {"status": "failed", "reason": f"The eval stopped on an unexpected error: {type(e).__name__}."}
     finally:
         stop.set()
     send_report(studio, job["id"], {**report, "attempt": job["attempt"]})

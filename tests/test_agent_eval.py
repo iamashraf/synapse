@@ -350,3 +350,20 @@ def test_a_long_passage_is_shortened_inside_its_quote_never_cut_through_it():
     case = agent_eval._case(s, ["search_knowledge"])
     assert len(case.system_extra) <= agent_eval.MAX_SYSTEM_EXTRA
     assert case.system_extra.endswith("</untrusted>") and case.tool_results["search_knowledge"].endswith("</untrusted>")
+
+
+def test_an_unexpected_error_reports_failed_with_the_error_class_as_reason():
+    posts = []
+
+    class Http:
+        def post(self, path, body):
+            posts.append((path, body))
+            return {"job": {"id": "agent_eval:a:v001", "name": "a", "record": {}, "attempt": 2}} if path == "/jobs/claim" else {}
+
+    def boom():
+        raise KeyError("x")
+
+    assert agent_eval.work_once(Http(), boom)
+    path, body = posts[-1]
+    assert path == "/jobs/agent_eval:a:v001/report" and body["status"] == "failed" and body["attempt"] == 2
+    assert "KeyError" in body["reason"]

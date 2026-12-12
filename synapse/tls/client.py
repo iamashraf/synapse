@@ -10,9 +10,11 @@ from pathlib import Path
 import httpx
 
 from synapse.tls.asgi import reload_interval
+from synapse.serving import CLIENT_KEEPALIVE_S
 from synapse.tls.files import TlsFolder, client_context
 
 log = logging.getLogger("synapse.tls")
+_LIMITS = httpx.Limits(keepalive_expiry=CLIENT_KEEPALIVE_S)  # the other limits stay httpx defaults
 GRACE_SECONDS = 60.0  # every request has a timeout of 10 s or less, so a replaced transport has drained by then
 
 
@@ -66,7 +68,7 @@ class RotatingTransport(httpx.BaseTransport):
 
     @staticmethod
     def _make(ctx: ssl.SSLContext) -> httpx.BaseTransport:
-        return httpx.HTTPTransport(verify=ctx)
+        return httpx.HTTPTransport(verify=ctx, limits=_LIMITS)
 
     def _current(self) -> httpx.BaseTransport:
         ctx = self._tls.context()
@@ -95,7 +97,7 @@ class AsyncRotatingTransport(httpx.AsyncBaseTransport):
 
     @staticmethod
     def _make(ctx: ssl.SSLContext) -> httpx.AsyncBaseTransport:
-        return httpx.AsyncHTTPTransport(verify=ctx)
+        return httpx.AsyncHTTPTransport(verify=ctx, limits=_LIMITS)
 
     def _current(self) -> httpx.AsyncBaseTransport:
         ctx = self._tls.context()

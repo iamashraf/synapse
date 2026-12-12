@@ -6,6 +6,7 @@ from pathlib import Path
 import httpx
 
 from synapse.pki.spec import AGENT_IDENTITIES
+from synapse.serving import CLIENT_KEEPALIVE_S
 from synapse.tls.client import AsyncRotatingTransport, ClientTls, RotatingTransport
 from synapse.tls.switch import require_tls
 
@@ -52,7 +53,7 @@ def openai_client(url: str, agent: str | None = None):
     import httpx2
     import openai
     tls = agent_tls(agent) if agent and identities_on() else ClientTls.from_env()
-    return openai.AsyncClient(base_url=url, api_key="local", http_client=httpx2.AsyncClient(verify=tls.context(), timeout=10.0))
+    return openai.AsyncClient(base_url=url, api_key="local", http_client=httpx2.AsyncClient(verify=tls.context(), timeout=10.0, limits=httpx2.Limits(keepalive_expiry=CLIENT_KEEPALIVE_S)))
 
 
 # Per-agent client identities. SYNAPSE_AGENT_IDENTITIES=off (default): every worker call presents TLS_CLIENT_DIR's `agent`

@@ -105,3 +105,56 @@ def test_inline_bodies_in_a_request_are_released_by_the_service(tmp_path, studio
     assert "tool/ov_profile: v001" in out and "binding/ov_line: v001" in out and "ov_agent: v001" in out
     assert studio.store.active_version("flow", "ov_flow") is not None  # not the SEED_ROOT agents
     assert studio.store.active_version("agent", "lost_card") is None
+
+
+def draft_body() -> dict:
+    return {**agent_body(), "name": "ov_draft", "scenarios": []}
+
+
+def test_a_draft_only_object_is_created_after_the_releases_and_never_submitted(studio):
+    b = {**bodies(), "drafts": {"agent": {"ov_draft": draft_body()}}}
+    out = run(studio, b)
+    assert out["ov_draft"] == "draft"
+    d = studio.store.get_draft("agent", "ov_draft")
+    assert d is not None
+    assert studio.store.latest_version("agent", "ov_draft") is None
+    assert [ref for a, ref in audited(studio) if a == "studio.activate"][-1].startswith("binding:")
+
+
+def test_a_draft_is_left_alone_when_the_name_has_a_draft_or_a_version(studio):
+    b = {"drafts": {"agent": {"ov_draft": draft_body()}}}
+    run(studio, b)
+    rev = studio.store.get_draft("agent", "ov_draft").rev
+    assert run(studio, b) == {"ov_draft": None} and studio.store.get_draft("agent", "ov_draft").rev == rev
+    run(studio, {"guardrail": {"ov_guard": GUARD}, "tool": {"ov_profile": TOOL}, "agent": {"ov_agent": agent_body()}})
+    assert run(studio, {"drafts": {"agent": {"ov_agent": agent_body()}}}) == {"ov_agent": None}  # a released name
+
+
+def test_the_folder_reads_draft_files_and_the_shipped_draft_parses(tmp_path):
+    (tmp_path / "agent").mkdir()
+    (tmp_path / "agent" / "ov_draft.draft.json").write_text(json.dumps(draft_body()))
+    got = seed.overlay_bodies(tmp_path)
+    assert list(got) == ["drafts"] and set(got["drafts"]["agent"]) == {"ov_draft"}
+    root = seed.SEED_ROOT.parent / "slates"
+    shipped = seed.overlay_bodies(root / "release-gates-and-audit")
+    assert shipped["drafts"]["agent"]["rates_helper"]["scenarios"] == [] and set(shipped["tool"]) == {"exchange_rate_lookup"}
+    assert "agent" not in shipped
+    base = seed.overlay_bodies(root / "_base")
+    assert set(base) == {"tool", "agent", "flow", "binding"} and len(base["tool"]) == 6
+    assert base["binding"]["mcp_demo"]["number"] is None
+
+
+def test_drafts_in_a_stdin_payload_reach_the_service(tmp_path, studio):
+    env = env_for(tmp_path)
+    raw = {"drafts": {"agent": {"ov_draft": draft_body()}}}
+    import io
+    held = FileChain("studio", tmp_path / "audit", KeyRing(tmp_path / "keys"))
+    held.open()
+    stop = threading.Event()
+    threading.Thread(target=seed.serve, args=(studio, tmp_path, stop, 0.05), daemon=True).start()
+    try:
+        assert seed.main(env, ["--stdin"], io.StringIO(json.dumps(raw))) == 0
+    finally:
+        stop.set()
+        held.close()
+    assert studio.store.get_draft("agent", "ov_draft") is not None and studio.store.latest_version("agent", "ov_draft") is None

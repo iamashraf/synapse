@@ -70,8 +70,11 @@ def test_yes_base_deletes_exactly_the_list_and_orders_the_calls(tmp_path):
     assert c[:3] == [["stop", "synapse-callstate-1"], ["stop", "synapse-studio-assistant-1"], ["stop", "synapse-studio-1"]]
     assert calls(tmp_path)[3].startswith("run --rm --network none --read-only --tmpfs /tmp --user app")
     assert calls(tmp_path)[4:] == ["start synapse-studio-1 synapse-studio-assistant-1", "healthcheck run synapse-studio-1",
-                                   "exec synapse-studio-1 python -m synapse.studio.seed", "start synapse-callstate-1"]
-    assert not (tmp_path / "stdin.json").exists()  # base skips the overlay
+                                   "exec synapse-studio-1 python -m synapse.studio.seed",
+                                   "exec -i synapse-studio-1 python -m synapse.studio.seed --stdin", "start synapse-callstate-1"]
+    base = json.loads((tmp_path / "stdin.json").read_text())  # base applies seed/slates/_base only
+    assert {"crm_profile", "delivery_track"} <= set(base["tool"]) and set(base["binding"]) == {"mcp_demo"}
+    assert base["binding"]["mcp_demo"]["number"] is None and "drafts" not in base
 
 
 def test_overlay_is_assembled_in_kind_order_and_callstate_starts_last(tmp_path):
@@ -89,7 +92,25 @@ def test_overlay_is_assembled_in_kind_order_and_callstate_starts_last(tmp_path):
     assert r.returncode == 0, r.stderr
     got = json.loads((tmp_path / "stdin.json").read_text())
     assert got == {"tool": {"t1": {"y": 2}}, "agent": {"a1": {"x": 1}}, "flow": {"f1": {"z": 3}}} and list(got) == ["tool", "agent", "flow"]
-    assert calls(tmp_path)[-2:] == ["exec -i synapse-studio-1 python -m synapse.studio.seed --stdin", "start synapse-callstate-1"]
+    assert calls(tmp_path)[-3:] == ["exec -i synapse-studio-1 python -m synapse.studio.seed --stdin"] * 2 + ["start synapse-callstate-1"]
+
+
+def test_draft_files_go_under_drafts_and_the_dry_run_lists_base(tmp_path):
+    _, _, env = setup(tmp_path)
+    demo = ROOT / "seed" / "slates" / "zz_reset_test"
+    try:
+        (demo / "agent").mkdir(parents=True)
+        (demo / "agent" / "d1.draft.json").write_text(json.dumps({"x": 1}))
+        (demo / "agent" / "a1.json").write_text(json.dumps({"y": 2}))
+        r = run(env, "zz_reset_test", "--yes")
+        dry = run(env, "zz_reset_test")
+    finally:
+        for p in sorted(demo.rglob("*"), reverse=True):
+            p.rmdir() if p.is_dir() else p.unlink()
+        demo.rmdir()
+    assert r.returncode == 0, r.stderr
+    assert json.loads((tmp_path / "stdin.json").read_text()) == {"agent": {"a1": {"y": 2}}, "drafts": {"agent": {"d1": {"x": 1}}}}
+    assert dry.returncode == 3 and "seed/slates/_base" in dry.stdout
 
 
 def test_unexpected_entry_in_data_is_refused_and_nothing_deleted(tmp_path):

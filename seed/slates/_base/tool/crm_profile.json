@@ -1,0 +1,34 @@
+{
+  "backend": "http",
+  "config": {
+    "max_calls": 3,
+    "min_tier": "voice_verified",
+    "tags": [],
+    "voice_table": false
+  },
+  "http": {
+    "app": "crm",
+    "items": null,
+    "method": "GET",
+    "params": [],
+    "path": "/customers/{customer_id}/profile",
+    "read_back": "",
+    "result": [
+      {
+        "max_length": 100,
+        "name": "name",
+        "type": "string"
+      },
+      {
+        "max_length": 100,
+        "name": "segment",
+        "type": "string"
+      }
+    ],
+    "timeout": 2.0
+  },
+  "impl": "crm_profile",
+  "name": "crm_profile",
+  "note": "",
+  "title": "Customer profile"
+}

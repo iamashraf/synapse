@@ -370,7 +370,7 @@ class CallStateClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
         self.call_id = call_id
-        self.on_fenced: Callable[[], None] | None = None
+        self.on_fenced: Callable[[str], None] | None = None
         self.caller_sid: str | None = None  # the caller's current participant sid; sent on worker requests
         self.guard_unsent = False  # a flagged turn whose report to call-state failed
         self.locked = False  # a caller turn was flagged on this call
@@ -425,13 +425,15 @@ class CallStateClient:
 
     async def _read(self, path, unverified):
         """A read with a sid call-state does not hold is refused: to this worker the caller is unverified."""
-        try:
-            return await self._call("GET", path, caller=True)
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 403 and e.response.json().get("detail") == "caller sid mismatch":
-                self._report_again()
-                return unverified
-            raise
+        for retry in (True, False):  # a 409 reverify is read once more, after the report of the new sid it asks for
+            try:
+                return await self._call("GET", path, caller=True)
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code == 403 and e.response.json().get("detail") == "caller sid mismatch":
+                    self._report_again()
+                    return unverified
+                if not (retry and e.response.status_code == 409 and e.response.json().get("reverify")):
+                    raise
 
     async def _action(self, name, *, flow=False, **body):
         if self.guard_unsent and not await self.guard_flag():
@@ -523,12 +525,7 @@ class CallStateClient:
             log.warning("call_id=%s event=connector_result_failed error=%s", self.call_id, type(e).__name__)
 
     async def get_state(self):
-        try:
-            return await self._read("state", {"state": "unverified"})
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code != 409 or not e.response.json().get("reverify"):
-                raise
-            return await self._read("state", {"state": "unverified"})
+        return await self._read("state", {"state": "unverified"})
 
     async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None, seg=None, truncated=False,
                          cue=False, person=None) -> int | None:  # its seq on 204, else None; never raises
@@ -676,8 +673,9 @@ class CallStateClient:
             return
         r.raise_for_status()
 
-    async def request_handoff(self, to, reason=None):  # a refusal comes back as {"refused": reason}; `reason` a closed route code
-        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to, **({"reason": reason} if reason else {})}, headers=self._sid())
+    async def request_handoff(self, to, reason=None, *, as_agent=None):  # a refusal comes back as {"refused": reason}; `reason` a closed route code
+        headers = {**self._sid(), **({AGENT_HEADER: as_agent} if as_agent else {})}  # per request: the shared client's agent stays as it is across the await
+        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to, **({"reason": reason} if reason else {})}, headers=headers)
         if r.status_code in (403, 409):
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
@@ -693,12 +691,7 @@ class CallStateClient:
             self._line_seq = 0
 
     async def get_record(self):
-        try:
-            return await self._read("record", {"tier": "unverified"})
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code != 409 or not e.response.json().get("reverify"):
-                raise
-            return await self._read("record", {"tier": "unverified"})
+        return await self._read("record", {"tier": "unverified"})
 
     async def save_recall(self, items: list[str]):
         r = await self._http.put(f"/calls/{self.call_id}/recall", json={"items": items[:12]}, headers=self._sid())
@@ -806,7 +799,7 @@ class MemoryClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None, caller_sid: Callable[[], str | None] = lambda: None):
         self.call_id = call_id
-        self.on_fenced: Callable[[], None] | None = None
+        self.on_fenced: Callable[[str], None] | None = None
         self._sid = caller_sid  # reads the call-state client's current sid on each request
         self._evidence = evidence
         base_url = base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801")
@@ -1147,10 +1140,10 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
     resumed call said before the line dropped, put before this session's own lines."""
     if getattr(getattr(session, "userdata", None), "forgotten", False):
         return
-    lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
-    if not lines:
+    spoken = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
+    if not spoken:
         return
-    transcript = mask_display("\n".join([prefix, *lines] if prefix else lines), vocab=call_vocab(getattr(session, "userdata", None)))
+    transcript = mask_display("\n".join([prefix, *spoken] if prefix else spoken), vocab=call_vocab(getattr(session, "userdata", None)))
     try:
         await memory.save("transcript", transcript)
     except Exception as e:
@@ -1224,14 +1217,6 @@ def safe_tool_result(text: str, source: str = "tool_result") -> str:
     return quote_untrusted(text, source)
 
 
-def parse_metadata(ctx):
-    try:
-        meta = json.loads(ctx.job.metadata)
-        return meta["call_id"], meta["worker_token"]
-    except (ValueError, KeyError, TypeError) as e:
-        raise ValueError("job metadata must be JSON with call_id and worker_token") from e
-
-
 @dataclass(frozen=True)
 class JobMeta:
     call_id: str
@@ -1260,7 +1245,7 @@ def parse_traceparent(ctx) -> str | None:
         tp = json.loads(ctx.job.metadata).get("traceparent")
     except (ValueError, TypeError, AttributeError):
         return None
-  
+
     return tp[:-2] + "01" if isinstance(tp, str) and _TRACEPARENT.fullmatch(tp) else None
 
 
@@ -1294,7 +1279,7 @@ def job_call(ctx) -> tuple[str, str] | None:
     if ctx is None:
         return None
     try:
-        return parse_metadata(ctx)[0], ctx.proc.userdata.get("synapse_agent", ctx.job.agent_name)
+        return parse_job_meta(ctx).call_id, ctx.proc.userdata.get("synapse_agent", ctx.job.agent_name)
     except ValueError:
         return None
 
@@ -1540,8 +1525,8 @@ async def load_recall(memory: "MemoryClient", callstate: "CallStateClient", q: s
     """Once, when the caller reaches the recall tier: memory's pack into the call record. Never raises."""
     try:
         async with asyncio.timeout(RECALL_WAIT):
-            if lines := recall_lines(await memory.recall_pack(q)):
-                await callstate.save_recall(lines)
+            if recalled := recall_lines(await memory.recall_pack(q)):
+                await callstate.save_recall(recalled)
                 return True
     except Exception as e:
         log.warning("recall not loaded for call %s: %s", memory.call_id, type(e).__name__)

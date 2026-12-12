@@ -204,10 +204,10 @@ class Harness:
             self.gate, self.waiting = asyncio.Event(), asyncio.Event()
             plain = real.request_handoff
 
-            async def gated(to, reason=None):
+            async def gated(to, reason=None, **kw):
                 self.waiting.set()
                 await self.gate.wait()
-                return await plain(to, reason)
+                return await plain(to, reason, **kw)
             real.request_handoff = gated
         if self.engine_on:
             import os

@@ -60,6 +60,7 @@ class DirectEngine:
         self._halted = False  # stopped by halt(): the one stop resume() undoes
         self._idle = 0
         self._reports: set[asyncio.Task] = set()
+        self._entered: set[Callable] = set()  # entered_after listeners still waiting for their line
 
     def agent_state(self, ev) -> None:
         """The session's `agent_state_changed`: a reply that starts speaking is outstanding until its item is reported."""
@@ -284,9 +285,11 @@ class DirectEngine:
             cut = bool(getattr(i, "interrupted", False)) and bool(i.text_content) and text.startswith(i.text_content)
             if i.type == "message" and i.role == "assistant" and (i.text_content == text or cut):
                 session.off("conversation_item_added", item)
+                self._entered.discard(item)
                 if not i.interrupted:
                     self.realiser.spawn(self.realiser.entered(step))
         session.on("conversation_item_added", item)
+        self._entered.add(item)
         return lambda: self.realiser.spawn(self.realiser.line_started(step))
 
     async def agent_entered(self, agent) -> None:
@@ -414,9 +417,13 @@ class DirectEngine:
     async def aclose(self) -> None:
         self._stopped, self._halted = True, False
         self._cancel_timer()
-        for t in (self._worker, *self.realiser.background, *self._reports):
-            if t is not None:
-                t.cancel()
+        for item in self._entered:
+            self.session.off("conversation_item_added", item)
+        self._entered.clear()
+        tasks = [t for t in (self._worker, *self.realiser.background, *self._reports) if t is not None and t is not asyncio.current_task()]
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)  # the cancels have landed before the caller goes on
 
     def _trace(self, how: str, event: str, view: PositionView | None = None) -> None:
         v = view or self.view

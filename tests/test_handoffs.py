@@ -422,8 +422,8 @@ def lapse_pending(h, times):
     """Make the pending handoff lapse (call-state's HANDOFF_TIMEOUT) right after the first `times` requests."""
     plain, left = h.deps.client.request_handoff, [times]
 
-    async def lapsing(to, reason=None):
-        r = await plain(to, reason)
+    async def lapsing(to, reason=None, **kw):
+        r = await plain(to, reason, **kw)
         if left[0] > 0:
             left[0] -= 1
             h.app.state.calls[h.call_id]["pending_handoff"] = None
@@ -736,9 +736,9 @@ def logged_calls(h, fail_record_after=None):
             raise RuntimeError("record down")
         return await plain_get()
 
-    async def request_handoff(to, reason=None):
+    async def request_handoff(to, reason=None, **kw):
         log.append(("request_handoff", time.monotonic()))
-        return await plain_request(to, reason)
+        return await plain_request(to, reason, **kw)
     h.deps.client.get_record, h.deps.client.request_handoff = get_record, request_handoff
     return log
 

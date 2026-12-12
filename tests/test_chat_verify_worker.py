@@ -394,3 +394,14 @@ async def test_a_misheard_answer_counts_like_a_typo(r, caplog):
     for _ in range(3):
         await r.speak("see you later")
     assert r.posts.count(("agent", V.ID_RETRY)) == 2 and await r.task == NOT_VERIFIED
+
+
+def test_a_clip_longer_than_the_cap_is_unheard_and_never_decoded():
+    import asyncio
+    import base64
+
+    from synapse.workers.chat_verify import CLIP_RATE, MAX_CLIP_S, ChatVerifyGate
+    stt = FakeSTT("one two three")
+    gate = ChatVerifyGate(None, lambda *_: True, stt)
+    assert asyncio.run(gate._hear(base64.b64encode(bytes(CLIP_RATE * 2 * (MAX_CLIP_S + 1))).decode())) == "" and stt.frames == []
+    assert asyncio.run(gate._hear(base64.b64encode(bytes(CLIP_RATE * 2)).decode())) == "one two three"

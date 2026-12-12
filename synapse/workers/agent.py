@@ -162,6 +162,9 @@ def switch_to_voice(session, deps: CallDeps, raw) -> None:
     gate, deps.chat_gate = deps.chat_gate, None
     if gate is not None:
         gate.stop()
+    agent = getattr(session, "current_agent", None)  # the written-chat note leaves its prompt at the next turn's rebuild
+    if (base := getattr(agent, "_base_instructions", None)) is not None:
+        agent._base_instructions = base.replace("\n\n" + lines.CHAT.PROMPT_NOTE, "")
     session.input.set_audio_enabled(True)
     session.output.set_audio_enabled(True)
 
@@ -267,9 +270,9 @@ def fixed_frames(voice: str = fixed_audio.VOICE["voice"]):
 
 PROCESS_INIT_TIMEOUT = env_setting("WORKER_INIT_TIMEOUT", "120", float, 10, 600)  # seconds a job process may take to start
 
-server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(os.environ.get("WORKER_PORT", "8821")),
+server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=env_setting("WORKER_PORT", "8821", int, 1, 65535),
                      num_idle_processes=1, initialize_process_timeout=PROCESS_INIT_TIMEOUT, setup_fnc=prewarm, load_threshold=0.7, load_fnc=dependency_health.load,
-                     drain_timeout=int(os.environ.get("DRAIN_TIMEOUT", "3600")))
+                     drain_timeout=env_setting("DRAIN_TIMEOUT", "3600", int, 1))
 
 
 @server.rtc_session(agent_name="agent")
@@ -584,12 +587,18 @@ async def entrypoint(ctx: JobContext):
     watch_finals(session, client, background)
     session.on("user_input_transcribed", interim.heard)
     speaking_now: dict[str, bool] = {}
+    speaking_last: dict[str, asyncio.Task] = {}  # one report at a time per speaker, in the order the states came
+
+    async def report_speaking(who: str, on: bool, after: asyncio.Task | None) -> None:
+        if after is not None:
+            await asyncio.wait([after])
+        await client.speaking(who, on)
 
     def speaking(who: str, on: bool) -> None:
         if speaking_now.get(who, False) == on:
             return
         speaking_now[who] = on
-        t = asyncio.create_task(client.speaking(who, on))
+        t = speaking_last[who] = asyncio.create_task(report_speaking(who, on, speaking_last.get(who)))
         background.add(t)
         t.add_done_callback(background.discard)
     session.on("user_state_changed", lambda ev: speaking("caller", ev.new_state == "speaking"))

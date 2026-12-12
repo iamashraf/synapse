@@ -168,7 +168,7 @@ services:
       retries: 5
       start_period: 10s
   # Local mock connector for the demo tools path (no internet): demo-crm answers fixed JSON on GET; egress is the real proxy,
-  # allowed to reach exactly demo-crm:8080. The owner copies deploy/demo-connectors.json to results/stack/connectors/connectors.json.
+  # allowed to reach exactly demo-crm:8080. The owner copies seed/sample-bank/connectors.template.json to results/stack/connectors/connectors.json.
   # The module is mounted, so the app image needs no rebuild. Neither service publishes a host port.
   demo-crm:
     restart: unless-stopped

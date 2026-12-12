@@ -58,7 +58,7 @@ def test_a_write_connector_stops_start_up(tmp_path, decl):
 
 def test_demo_connectors_pass():
     from pathlib import Path
-    conns = load_connectors(Path(__file__).parent.parent / "deploy" / "demo-connectors.json")
+    conns = load_connectors(Path(__file__).parent.parent / "seed" / "sample-bank" / "connectors.template.json")
     assert {k: publish_problems(c) for k, c in conns.items()} == {k: [] for k in conns}
 
 

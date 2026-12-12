@@ -98,6 +98,23 @@ def test_garbage_from_call_state_is_unavailable_not_a_500(tmp_path):
     assert e.sup.get(URL).json()["evidence"]["calls"] == "unavailable"
 
 
+def test_one_malformed_call_row_is_dropped_not_a_500(env):
+    bad = {"call_id": B, "agent": "lost_card", "turns": "x"}  # no day: used to raise KeyError in the report
+    worse = {**call(C, gaps=[1.0]), "turns": [{"seq": 0, "at": "t", "first_audio_s": "slow"}]}
+    env.cs.health = {"items": [call(A, gaps=[2.0]), bad, worse]}
+    r = env.sup.get(URL)
+    assert r.status_code == 200 and [row["calls"] for row in r.json()["rows"]] == [1]
+
+
 def test_only_cost_readers_see_it(env):
     assert env.sup.get(URL).status_code == 200
     assert env.agent.get(URL).status_code == 403 and env.admin.get(URL).status_code == 403
+
+
+def test_performance_read_drops_a_malformed_call_row(env):
+    import asyncio
+    from synapse.console.performance import Reader
+    good = {**call(A), "agents": [{"agent": "lost_card", "version": "v001"}]}
+    env.cs.health = {"items": [good, {"call_id": B, "agents": [{"version": "v1"}]}, {**good, "call_id": C, "agents": [1]}, {**good, "call_id": "d" * 32, "day": None}]}
+    got = asyncio.run(Reader(CallsConfig(client=env.cs), ToolsConfig(audit_files=(env.audit_file,)), env.audit_file.parent / "x.db").calls_for("lost_card"))
+    assert [c["call_id"] for c in got] == [A]

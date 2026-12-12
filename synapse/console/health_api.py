@@ -105,6 +105,15 @@ def _cost_by_call() -> tuple[dict[str, float | None], str]:
     return out, "ok"
 
 
+def well_formed(c: object) -> bool:
+    """A health-feed call that carries the fields the reports read; one odd row is dropped, never a 500 for the fleet."""
+    return (isinstance(c, dict) and isinstance(c.get("call_id"), str) and CALL_ID.fullmatch(c["call_id"]) is not None
+            and isinstance(c.get("day"), str) and {"agent", "version", "refused", "guard_flags", "handoffs"} <= c.keys()
+            and isinstance(c.get("turns"), list)
+            and all(isinstance(t, dict) and {"seq", "at"} <= t.keys() and (t.get("first_audio_s") is None or isinstance(t["first_audio_s"], (int, float)))
+                    for t in c["turns"]))
+
+
 def build_report(items: list[dict], costs: dict[str, float | None], deadlines: set[str] | None, days: int, evidence: Evidence) -> dict:
     first = (datetime.now(timezone.utc) - timedelta(days=days - 1)).date().isoformat()
     buckets: dict[tuple, list[dict]] = defaultdict(list)
@@ -143,7 +152,7 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
                 got = (await asyncio.wait_for(calls.client.health_calls(), CALLS_TIMEOUT))["items"]
                 if not isinstance(got, list):
                     raise TypeError("items")
-                items, calls_state = [c for c in got if isinstance(c, dict) and CALL_ID.fullmatch(str(c.get("call_id")))], "ok"
+                items, calls_state = [c for c in got if well_formed(c)], "ok"
             except (CallStateDown, TimeoutError, TypeError, KeyError) as e:
                 calls_state = "unavailable"
                 log.warning(json.dumps({"event": "health_calls_unavailable", "error_type": type(e).__name__}))

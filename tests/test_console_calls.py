@@ -163,6 +163,15 @@ def test_garbage_from_call_state_is_a_503_not_a_500(tmp_path):
     assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down"
 
 
+def test_one_unreadable_row_is_dropped_and_the_wall_still_loads(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    env.cs.start(CALL2)
+    env.cs.calls[CALL]["id"] = "not-hex"
+    r = env.sup.get("/api/calls?state=all")
+    assert r.status_code == 200 and [i["id"] for i in r.json()["items"]] == [CALL2]
+
+
 def test_without_a_call_state_the_routes_answer_503_not_configured(tmp_path):
     env = Env(tmp_path)
     for url in ("/api/calls", f"/api/calls/{CALL}"):

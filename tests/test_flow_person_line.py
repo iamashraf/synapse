@@ -143,7 +143,7 @@ def test_flag_off_request_human_says_a_person_is_unavailable_and_offers_to_conti
     with pytest.raises(StopResponse):
         asyncio.run(make_request_human_tool()(ctx, reason="asked_for_person"))
     assert said == [UNAVAILABLE]
-    assert "keep helping" in said[0] and not any(c.isdigit() for c in said[0])
+    assert "can't put you through" in said[0] and said[0].endswith("What do you need?") and not any(c.isdigit() for c in said[0])
 
 
 # ---- A3: a chat call reaches the desk with its chat history ----

@@ -130,7 +130,9 @@ def build_router() -> APIRouter:
     def cost(days: int = Query(7, ge=1, le=90), who: Subject = Depends(require("cost.read"))):
         since = datetime.now(timezone.utc) - timedelta(days=days)
         rows = [(k[1], {**v, "call": k[0]}) for k, v in _read().items() if v["at"] >= since]
-        day = lambda x: x[1]["at"].date().isoformat()  # noqa: E731
+
+        def day(x):
+            return x[1]["at"].date().isoformat()
         return {**_report(rows), "by_day": [{"day": d, **_report([x for x in rows if day(x) == d])} for d in sorted({day(x) for x in rows})]}
 
     return r

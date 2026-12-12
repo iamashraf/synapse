@@ -40,7 +40,7 @@ from .masking import KeptMasked, Masked, PublicValue, safe
 from .store import tx
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("synapse.console")
 
 Action = Literal[EXPLAIN_ACTIONS]
 LenientSha = safe(r"[0-9a-f]{64}", lenient=True)
@@ -64,6 +64,8 @@ def worker_actor(action: str, res) -> dict:
     if isinstance(res, str) and res.startswith("tool:"):
         return {"by": "tool_config" if res == "tool:*" else res[5:], "by_kind": "code"}
     return {"by": "call_memory", "by_kind": "code"} if action == "memory.save" else {}
+
+
 ENGINES = {"engine_direct": "direct", "engine_langgraph": "langgraph"}
 
 

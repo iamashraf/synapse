@@ -141,7 +141,11 @@ class EventHub:
             ev = Event(self.next_id, kind, data)
             self.next_id += 1
             loop = self.loop
-            deliver = lambda: [s.put(ev.id, ev.kind, ev.data) for s in list(self.subs) if s.call_id == data.get("id")]  # noqa: E731
+
+            def deliver():
+                for s in list(self.subs):
+                    if s.call_id == data.get("id"):
+                        s.put(ev.id, ev.kind, ev.data)
             if loop is not None and loop.is_running():
                 loop.call_soon_threadsafe(deliver)
             else:
@@ -176,7 +180,8 @@ class EventHub:
         return sub, replay, reset
 
     def unsubscribe(self, sub: Subscriber) -> None:
-        self.subs.discard(sub)
+        with self.lock:
+            self.subs.discard(sub)
 
     def acquire(self, sid) -> None:
         """A slot of the session's pool: /api/events keys by sid, a live view by ("live", sid), each with its own limits."""

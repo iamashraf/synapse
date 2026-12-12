@@ -115,6 +115,16 @@ class ItemList(BaseModel):
 masking.check_models([ItemList, Detail, Uploaded])
 
 
+def upstream_503(resp, can_roll_back: bool, rolled_back_failed: tuple[str, str]) -> ApiError:
+    """The 503 for a documents service that failed the change: the "needs attention" answer when its body says the rollback failed."""
+    try:
+        rollback_failed = can_roll_back and resp.json() == {"detail": "rollback failed"}
+    except ValueError:
+        rollback_failed = False
+    log.warning(json.dumps({"event": "documents_upstream_failed", "status": 503, "rollback_failed": rollback_failed}))
+    return ApiError(503, *(rolled_back_failed if rollback_failed else DOWN))
+
+
 def fail_reason(e: ApiError) -> str:
     return {"outcome_unknown": "outcome unknown", ROLLBACK_FAILED[0]: "rollback failed"}.get(e.code, "write failed")
 
@@ -211,6 +221,8 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         if not limiter.allow(who.sid):
             await audit_off(ctx, who.user.id, "document.approve", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
+        if old is not None:
+            withdraws.allow(who.sid)  # taken in the same step as the full() check: no await between, or two requests both pass it
 
         async def result(outcome: str, reason: str, sha: str = "") -> None:
             await audit_off(ctx, who.user.id, "document.approve", f"{res}:{sha}" if sha else res, outcome, "approved" if outcome == "success" else reason)
@@ -219,18 +231,12 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
 
         await audit_off(ctx, who.user.id, "document.approve", res, "attempt", "ok")
         if old is not None:
-            withdraws.allow(who.sid)
             await audit_off(ctx, who.user.id, "document.withdraw", old_res, "attempt", "ok")
         try:
             resp = await call(request, "POST", f"/documents/{doc_id}/approve", ok=(200, 404, 422, 503),
                               json={"approved_by": approver_name(who.user)} | ({"supersedes": old} if old else {}))
             if resp.status_code == 503:
-                try:
-                    rollback_failed = old is not None and resp.json() == {"detail": "rollback failed"}
-                except ValueError:
-                    rollback_failed = False
-                log.warning(json.dumps({"event": "documents_upstream_failed", "status": 503, "rollback_failed": rollback_failed}))
-                raise ApiError(503, *(EDITION_ROLLBACK_FAILED if rollback_failed else DOWN))
+                raise upstream_503(resp, old is not None, EDITION_ROLLBACK_FAILED)
             if resp.status_code == 200:
                 out = done(Detail, resp)
                 if out["id"] != doc_id or out["status"] != "approved":
@@ -263,12 +269,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         try:
             resp = await call(request, "POST", f"/documents/{doc_id}/withdraw", ok=(200, 404, 422, 503), json={"withdrawn_by": approver_name(who.user)})
             if resp.status_code == 503:
-                try:
-                    rollback_failed = resp.json() == {"detail": "rollback failed"}
-                except ValueError:
-                    rollback_failed = False
-                log.warning(json.dumps({"event": "documents_upstream_failed", "status": 503, "rollback_failed": rollback_failed}))
-                raise ApiError(503, *(ROLLBACK_FAILED if rollback_failed else DOWN))
+                raise upstream_503(resp, True, ROLLBACK_FAILED)
             if resp.status_code == 200:
                 out = done(Detail, resp)
                 if out["id"] != doc_id or out["status"] != "withdrawn":

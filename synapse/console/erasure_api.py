@@ -98,7 +98,7 @@ def build_router(calls) -> APIRouter:
         try:
             with _trace(request):
                 return Summary.model_validate({k: v for k, v in (await client.voice_summary()).items() if k in Summary.model_fields})
-        except (CallStateDown, ValidationError) as e:
+        except (CallStateDown, ValidationError, AttributeError) as e:  # AttributeError: an answer that is not a dict
             raise unavailable(e) from None
 
     return r

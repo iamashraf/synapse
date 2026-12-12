@@ -91,7 +91,8 @@ def test_add_events_validates_rows(tmp_path):
     assert s.last_seq() == 0  # the good row before a bad one did not land
 
 
-def test_cap_keeps_the_newest_20000(tmp_path):
+def test_cap_keeps_the_newest_20000(tmp_path, monkeypatch):
+    monkeypatch.setattr(store_mod, "TRIM_EVERY", 1)  # trim on every write: the cap is exact
     s = Store(str(tmp_path / "s.db"))
     s.add_events([ev(i) for i in range(20005)])
     assert s.last_seq() == 20005

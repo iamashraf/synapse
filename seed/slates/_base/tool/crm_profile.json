@@ -15,11 +15,13 @@
     "read_back": "",
     "result": [
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "name",
         "type": "string"
       },
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "segment",
         "type": "string"

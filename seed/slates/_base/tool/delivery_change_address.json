@@ -25,6 +25,7 @@
     "read_back": "I'll send the card to {address}. Shall I go ahead?",
     "result": [
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "address",
         "type": "string"

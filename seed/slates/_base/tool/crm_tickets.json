@@ -15,16 +15,19 @@
     "read_back": "",
     "result": [
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "id",
         "type": "integer"
       },
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "topic",
         "type": "string"
       },
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "status",
         "type": "string"

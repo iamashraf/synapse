@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
-import { fixtureChatStatus, resetAssistantFixture, setFixtureAssistantMode } from '@/api/fixtures/assistant';
+import { fixtureChatStatus, resetAssistantFixture, setFixtureAcceptFails, setFixtureAssistantMode } from '@/api/fixtures/assistant';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
@@ -99,6 +99,15 @@ describe('builder chat', () => {
     await say('freeze first');
     const card = await screen.findByRole('article');
     expect(within(card).getByRole('link', { name: 'Open in workspace' }).getAttribute('href')).toBe('/builder/flows/card-lost');
+  });
+
+  it('says an expired proposal expired and to ask again', async () => {
+    await open();
+    await say('freeze first');
+    const card = await screen.findByRole('article');
+    setFixtureAcceptFails(card.getAttribute('aria-labelledby')?.replace('-h', '') ?? '', 410);
+    await userEvent.click(within(card).getByRole('button', { name: 'Save as draft' }));
+    expect(await screen.findByText('This proposal expired. Ask the assistant again.')).toBeTruthy();
   });
 
   it('blocks Accept with no change picked', async () => {

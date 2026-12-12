@@ -102,7 +102,7 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false, 
   const fail = (error: unknown) => {
     if (isDown(error)) { onDown(error); return; }
     const status = isApiError(error) ? error.status : undefined;
-    const text = status === 412 ? m.stale : status === 409 ? m.conflict : status === 400 ? m.invalidSave : m.acceptFailed;
+    const text = status === 412 ? m.stale : status === 410 ? m.expired : status === 409 ? m.conflict : status === 400 ? m.invalidSave : m.acceptFailed;
     setFailure({ text, ref: isApiError(error) ? error.ref : undefined });
   };
   const toggle = (id: string) => { setPicked((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; }); };

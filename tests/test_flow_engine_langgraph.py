@@ -583,14 +583,17 @@ def graph_trail(monkeypatch, tmp_path):
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
     from synapse.tracing import MaskingExporter
+    from synapse.workers.connector_tools import audit_pool
     mem, provider = InMemorySpanExporter(), TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(mem)))
     monkeypatch.setattr(flow_direct, "tracer", provider.get_tracer("test"))
     monkeypatch.setenv("TOOLS_AUDIT_JSONL", "1")
     monkeypatch.setenv("TOOLS_AUDIT_FILE", str(tmp_path / "a.jsonl"))
     spans = lambda: [s.attributes for s in mem.get_finished_spans() if s.name == "flow.graph"]  # noqa: E731
-    rows = lambda: [(r["action"], r["reason"]) for r in map(json.loads, (tmp_path / "a.jsonl").read_text().splitlines())] \
-        if (tmp_path / "a.jsonl").exists() else []  # noqa: E731
+    def rows():
+        audit_pool().submit(lambda: None).result()  # the rows are written on the audit thread, in order: wait for the queue
+        f = tmp_path / "a.jsonl"
+        return [(r["action"], r["reason"]) for r in map(json.loads, f.read_text().splitlines())] if f.exists() else []
     return spans, rows
 
 

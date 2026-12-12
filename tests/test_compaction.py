@@ -293,6 +293,7 @@ def test_a_context_still_too_big_after_a_compaction_goes_to_a_person_once_and_co
     assert [s.text for s in h.says] == said and UNAVAILABLE not in said
 
 
+@pytest.mark.load_sensitive  # the compactor reads the call record from call-state against the 1.5 s RECORD_WAIT deadline
 def test_a_request_refused_for_its_size_is_compacted_and_answered_once(tmp_path, monkeypatch):
     h = long_call(tmp_path, monkeypatch, turns=6)
     h.compactor.budget = 10_000  # no compaction in the background: only the overflow path

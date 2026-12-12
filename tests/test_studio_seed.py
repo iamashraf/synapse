@@ -79,3 +79,14 @@ def test_force_replaces_an_active_version_someone_else_released(studio):
     _console_release(studio)
     assert seed.seed(studio, force=True)["lost_card"] == "v003"
     assert studio.store.active_version("agent", "lost_card").created_by == "seed"
+
+
+def test_a_rerun_leaves_a_draft_someone_else_is_editing_and_force_replaces_it(studio):
+    seed.seed(studio)
+    body = {**seed.seed_bodies()["lost_card"], "purpose": "alice is mid-edit"}
+    old = studio.store.get_draft("agent", "lost_card")
+    d = studio.store.put_draft("agent", "lost_card", body, expected_rev=old.rev, actor="alice")
+    changed = {**seed.seed_bodies()["lost_card"], "purpose": "the seed file moved on"}
+    assert seed.release(studio, "lost_card", changed) is None
+    assert studio.store.get_draft("agent", "lost_card").rev == d.rev and studio.store.get_draft("agent", "lost_card").body == body
+    assert seed.release(studio, "lost_card", changed, force=True) == "v002"

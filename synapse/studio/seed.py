@@ -8,7 +8,8 @@ draft only: it is created after everything else is live and never submitted; a n
 
 Usage: python -m synapse.studio.seed [--root DIR | --stdin]  (STUDIO_DB, AUDIT_DIR and AUDIT_KEY_DIR as for the studio service; STUDIO_PUBLISHED and
 STUDIO_BUNDLE_KEYS to publish the bundle). It runs the real ops in order, as a shell actor: draft, submit, gate, impact
-seen, promote to test, activate. It never writes a row itself. A definition whose active version already holds the same
+seen, promote to test, activate. The draft write and the impact-seen record go to the store directly; every other step is an
+op and writes its own audit rows. A definition whose active version already holds the same
 body is left alone, so a second run changes nothing.
 
 A running studio service is the only writer of its audit chain. Then this command only leaves a request next to STUDIO_DB:
@@ -98,6 +99,10 @@ def _stage(studio: Studio, name: str, body: dict, actor: Actor, kind: str, force
         v = last
     else:
         d = store.get_draft(kind, name)
+        if d is not None and actor.user == SEED_ACTOR.user and any(e != actor.user for e in d.editors) and not force:
+            logging.getLogger("synapse.studio").warning("seed: %s/%s skipped: its draft is being edited by %s "
+                                                        "(--force replaces it)", kind, name, ", ".join(d.editors))
+            return None
         if d is None:
             d = store.create_draft(kind, name, body, actor=actor.user, reopen=cur is not None)
         else:

@@ -76,7 +76,7 @@ def test_the_routes_are_for_the_worker_only_and_the_loop_posts_through_them(tmp_
         assert env.machine("POST", path + "/base", peer=peer).status_code in (401, 403)
     seen = []
 
-    def create(purpose, *, max_tokens, messages):
+    def create(purpose, *, max_tokens, system, messages):
         seen.append(messages[0]["content"])
         text = json.dumps({"role": "You help with lost cards.", "style": "Be brief.", "reason": "replies ran long"})
         return SimpleNamespace(content=[SimpleNamespace(type="text", text=f"```json\n{text}\n```")])

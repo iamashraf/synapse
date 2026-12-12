@@ -36,7 +36,6 @@ INSTRUCTIONS = (
 def build_messages(transcript: str, facts: list[dict]) -> list[dict]:
     current = "\n".join(f"{f['id']}: {mask_display(f['text'])}" for f in facts) or "none"
     return [{"role": "user", "content": "\n".join([
-        INSTRUCTIONS,
         "Current facts:", quote_untrusted(current, "memory"),
         "Transcript:", quote_untrusted(mask_display(transcript), "caller_speech")])}]
 
@@ -91,7 +90,7 @@ def registry_model(max_tokens: int = 600):
     sdk = make_sdk(ROLE)
 
     def call(messages):
-        r = sdk.messages.create(max_tokens=max_tokens, thinking={"type": "disabled"}, messages=messages)
+        r = sdk.messages.create(max_tokens=max_tokens, system=INSTRUCTIONS, thinking={"type": "disabled"}, messages=messages)
         return next((b.text for b in r.content if b.type == "text"), "")
     return call
 

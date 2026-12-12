@@ -127,10 +127,19 @@ const explainRows = object({
 const DROPPABLE: readonly (readonly [string, Parser<unknown>])[] = [
   ['turns', turn], ['observers', observerSummary], ['gaps', gap], ['graph', graphNode], ['reviews', staffReview], ['signals', signal], ['interventions', intervention],
 ];
+/** Rows dropped inside the turns that were kept: steps, decisions, worker rows and observer results. */
+const nestedDropped = (turns: unknown): number => {
+  if (!Array.isArray(turns)) return 0;
+  return (turns as unknown[]).reduce<number>((n, raw) => {
+    try { turn(raw, '$'); } catch { return n; } // a dropped turn is already counted
+    const t = raw as Record<string, unknown>;
+    return n + droppedOf(step)(t['steps']) + droppedOf(decision)(t['decisions']) + droppedOf(workerEvent)(t['worker']) + droppedOf(observed)(t['observed']);
+  }, 0);
+};
 const callExplain: Parser<ReturnType<typeof explainRows> & { readonly dropped: number }> = (value, path) => {
   const rows = explainRows(value, path);
   const source = value as Record<string, unknown>;
-  return { ...rows, dropped: DROPPABLE.reduce((n, [key, item]) => n + droppedOf(item)(source[key]), 0) };
+  return { ...rows, dropped: DROPPABLE.reduce((n, [key, item]) => n + droppedOf(item)(source[key]), nestedDropped(source['turns'])) };
 };
 export type CallExplain = ReturnType<typeof callExplain>;
 export type ExplainTurn = CallExplain['turns'][number];

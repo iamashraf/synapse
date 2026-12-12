@@ -1,5 +1,5 @@
 import { parseFlowGraph } from './schemas';
-import { arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, rowsOf, str, type Parser } from './validate';
+import { arrayOf, bool, droppedOf, field, jsonValue, literal, nullable, num, object, optional, rowsOf, str, type Parser } from './validate';
 
 export const parseChatSession = object({ id: str, status: str, turns: num, tokens: num });
 
@@ -32,20 +32,17 @@ export const parseBlocks = object({
 
 export const parseSubmitResult = object({ kind: str, name: str, version: str, state: str });
 
-export const parseChatMessages = object({
-  items: rowsOf(
-    object({
-      id: num,
-      role: literal('admin', 'assistant', 'tool'),
-      text: str,
-      attachments: optional(arrayOf(str)),
-      code: optional(nullable(str)),
-      ok: optional(bool),
-      value: optional(num),
-    }),
-  ),
-  next: nullable(num),
+const chatMessage = object({
+  id: num,
+  role: literal('admin', 'assistant', 'tool'),
+  text: str,
+  attachments: optional(arrayOf(str)),
+  code: optional(nullable(str)),
+  ok: optional(bool),
+  value: optional(num),
 });
+
+export const parseChatMessages = object({ items: rowsOf(chatMessage), dropped: field('items', droppedOf(chatMessage)), next: nullable(num) });
 
 const keyPath: Parser<string> = (value, path = '$') => arrayOf(str)(value, path).join('.');
 
@@ -73,6 +70,6 @@ export const parseProposal = object({
   issues: arrayOf(object({ code: str, path: str, message: str })),
 });
 
-export const parseProposals = object({ items: rowsOf(parseProposal) });
+export const parseProposals = object({ items: rowsOf(parseProposal), dropped: field('items', droppedOf(parseProposal)) });
 
 export const parseAcceptResult = object({ kind: str, name: str, rev: num });

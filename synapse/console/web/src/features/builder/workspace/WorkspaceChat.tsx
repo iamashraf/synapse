@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { endpoints, isApiError, request, type Proposal } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
-import { Banner, Button, EmptyState, ForbiddenNotice, Icon } from '@/ui';
+import { Banner, Button, DroppedNote, EmptyState, ForbiddenNotice, Icon } from '@/ui';
 import { ChatPanel, jobOf } from '../components/ChatPanel';
 import { ProposalCard } from '../components/ProposalCard';
 import { messages as chat } from '../messages';
@@ -97,6 +97,7 @@ function Chat({ sid, name, dirty, onVoice, onPending, onDown, escapeScope }: Pro
         {saveFailed !== null && <Banner tone="warning" title={saveFailed} />}
         {held.map((name) => <Banner key={name} tone="warning" title={chat.voice.held(name)} />)}
         {proposals.isError && !isDown(proposals.error) && <Banner tone="warning" title={chat.proposalsFailed} />}
+        <DroppedNote count={proposals.data?.dropped} />
         {dirty && pending.length > 0 && <p className="sm builder-ws-reason"><Icon name="lock" /> {m.dirtyReason}</p>}
         {pending.map((p) => <ProposalCard key={p.id} plain sid={sid} proposal={p} onDown={down} {...(dirty ? { blockedReason: m.dirtyReason } : {})} />)}
         {saved.length > 0 && (

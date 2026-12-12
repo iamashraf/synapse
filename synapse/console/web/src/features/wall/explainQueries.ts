@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiQuery, arrayOf, bool, field, literal, literalOr, nullable, num, object, optional, recordOf, rowsOf, str, type Endpoint } from '@/api';
+import { apiQuery, arrayOf, bool, droppedOf, field, literal, literalOr, nullable, num, object, optional, recordOf, rowsOf, str, type Endpoint, type Parser } from '@/api';
 import { turnTiming } from './turnsQueries';
 
 const decision = object({
@@ -107,7 +107,7 @@ const signal = object({
 /** What call-state actually applied to the call. */
 const intervention = object({ kind: literal('coach', 'flag', 'lock'), code: nullable(str), source: str, turn: nullable(num), at: nullable(str) });
 const roleCost = object({ role: str, costUsd: field('cost_usd', nullable(num)), priced: bool });
-const callExplain = object({
+const explainRows = object({
   callId: field('call_id', str),
   turns: rowsOf(turn),
   decisions: literalOr('unknown', 'ok', 'truncated', 'unavailable'),
@@ -123,6 +123,15 @@ const callExplain = object({
   interventions: optional(rowsOf(intervention)),
   cost: nullable(object({ roles: arrayOf(roleCost), totalUsd: field('total_usd', nullable(num)), unpriced: bool })),
 });
+/** Rows the page could not read, across every list of the story: counted so a hidden turn, lock or review is never silent. */
+const DROPPABLE: readonly (readonly [string, Parser<unknown>])[] = [
+  ['turns', turn], ['observers', observerSummary], ['gaps', gap], ['graph', graphNode], ['reviews', staffReview], ['signals', signal], ['interventions', intervention],
+];
+const callExplain: Parser<ReturnType<typeof explainRows> & { readonly dropped: number }> = (value, path) => {
+  const rows = explainRows(value, path);
+  const source = value as Record<string, unknown>;
+  return { ...rows, dropped: DROPPABLE.reduce((n, [key, item]) => n + droppedOf(item)(source[key]), 0) };
+};
 export type CallExplain = ReturnType<typeof callExplain>;
 export type ExplainTurn = CallExplain['turns'][number];
 export type Decision = ExplainTurn['decisions'][number];

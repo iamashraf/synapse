@@ -21,14 +21,17 @@ describe('one odd value or row never blanks a page', () => {
   it('builder chat and proposals drop only the bad row', () => {
     const msg = { id: 1, role: 'admin', text: 'hi' };
     expect(parseChatMessages({ items: [msg, { ...msg, id: 2, role: 'robot' }, { ...msg, id: 3 }], next: null }).items.map((m) => m.id)).toEqual([1, 3]);
+    expect(parseChatMessages({ items: [msg, { ...msg, id: 2, role: 'robot' }], next: null }).dropped).toBe(1);
     const proposal = { id: 'p', kind: 'flow', name: 'f', base_rev: null, diff: { changes: [] }, risk: 'low', risk_raising: false, status: 'staged', issues: [] };
     expect(parseProposals({ items: [proposal, { ...proposal, id: 'q', status: 'weird' }] }).items.map((p) => p.id)).toEqual(['p']);
+    expect(parseProposals({ items: [proposal, { ...proposal, id: 'q', status: 'weird' }] }).dropped).toBe(1);
   });
 
   it('the call story keeps its turns when one turn is malformed', () => {
     const base = { call_id: 'c', turns: [{ seq: 'bad' }, { seq: 1, at: null, prompt: null, steps: [], decisions: [{ action: 5 }], worker: [], grounding: null, timing: null }], decisions: 'ok', worker: 'ok', memory: null, cost: null };
     const out = callExplainEndpoint.parse(base);
     expect(out.turns).toHaveLength(1);
+    expect(out.dropped).toBe(1); // counted, so the page can say a turn could not be shown
     expect(out.turns[0]?.decisions).toHaveLength(0);
   });
 });

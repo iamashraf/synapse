@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject, type SubmitEvent } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { isApiError, type ChatMessages } from '@/api';
-import { Banner, Button, EmptyState, ErrorState, Field, Panel, Pill, SkeletonRows, UntrustedText } from '@/ui';
+import { Banner, Button, DroppedNote, EmptyState, ErrorState, Field, Panel, Pill, SkeletonRows, UntrustedText } from '@/ui';
 import { messages as m } from '../messages';
 import '../builder.css';
 import { isDown, useSend } from '../queries';
@@ -116,6 +116,7 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
       ) : (
         <SkeletonRows label={m.loadingThread} />
       )}
+      {thread.data !== undefined && <DroppedNote count={thread.data.dropped} />}
       {thread.data !== undefined && <Job items={thread.data.items} />}
       {children}
       <form onSubmit={submit} className="builder-composer">

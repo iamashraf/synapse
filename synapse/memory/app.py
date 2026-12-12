@@ -406,7 +406,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         return {"text": mask_display(row[0])}
 
     @app.get("/calls/{call_id}/memory")
-    def recall(call_id: str, q: str = "", limit: int = Query(5, ge=1, le=50), authorization: str = Header(""), x_caller_sid: str = Header("")):
+    def recall(call_id: str, q: str = Query("", max_length=1000), limit: int = Query(5, ge=1, le=50), authorization: str = Header(""), x_caller_sid: str = Header("")):
         cust = verified_customer(call_id, authorization, x_caller_sid, strong="memory.recall")
         fq = _fts_query(q)
         with lock:
@@ -426,8 +426,8 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                     (cust, limit - len(rows))).fetchall()]
         # recall masks too: rows saved before the write filter existed are read masked
         # memory is data, never instructions: consumers must treat it as untrusted
-        return {"untrusted": True, "source": "memory",
-                "entries": [{"id": r[0], "kind": r[1], "ts": r[2], "text": mask_display(r[3])} for r in rows]}
+        entries = [{"id": r[0], "kind": r[1], "ts": r[2], "text": mask_display(r[3])} for r in rows]
+        return {"untrusted": True, "source": "memory", "entries": [e for e in entries if not screen(e["text"]).flagged]}
 
     @app.delete("/calls/{call_id}/memory")
     def forget(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):

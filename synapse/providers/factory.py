@@ -75,7 +75,7 @@ def _anthropic_kwargs(r: Resolved, *, is_async: bool = True) -> dict:
         event_hooks={"response": [_blank_error_body if is_async else _blank_error_body_sync]})}
     if r.kind == "anthropic-key":
         kw["api_key"] = read_secret_file(r.secret_file, entry=r.entry_name).reveal()
-    if r.kind == "anthropic-key":  # never None: the SDK would read ANTHROPIC_BASE_URL (the config refuses a base_url on the login)
+        # never None: the SDK would read ANTHROPIC_BASE_URL (the config refuses a base_url on the login)
         kw["base_url"] = r.base_url or ANTHROPIC_URL
     if r.timeout_s is not None:
         kw["timeout"] = r.timeout_s
@@ -104,9 +104,8 @@ def _cached_system(blocks: list[dict]) -> list[dict]:
     for i, b in enumerate(blocks):
         if CALLER_SECTION in (text := b.get("text", "")):
             fixed, caller = text.split(CALLER_SECTION, 1)
-            rest = b
-            return [*blocks[:i], *([{**rest, "text": fixed, "cache_control": _CC}] if fixed else []),
-                    {**rest, "text": CALLER_SECTION + caller}, *blocks[i + 1:]]
+            return [*blocks[:i], *([{**b, "text": fixed, "cache_control": _CC}] if fixed else []),
+                    {**b, "text": CALLER_SECTION + caller}, *blocks[i + 1:]]
     return [*blocks[:-1], {**blocks[-1], "cache_control": _CC}]
 
 
@@ -372,8 +371,7 @@ def _livekit_one(r: Resolved, caching: bool | str):
     key = read_secret_file(r.secret_file, entry=r.entry_name) if r.secret_file else None
     compat = r.kind == "openai-compatible"
     return _safe_errors(lk_openai.LLM(
-        model=r.model, api_key=key.reveal() if key else "local", base_url=r.base_url or "https://api.openai.com/v1",
-        timeout=httpx2.Timeout(r.timeout_s or 30.0, connect=r.connect_timeout_s), max_retries=r.retries or 0,
+        model=r.model,
         client=_openai_client(r, key), _strict_tool_schema=not compat, **({"prompt_cache_breakpoints": False} if compat else {}),
         **({"extra_body": {"reasoning_effort": r.reasoning_effort}} if r.reasoning_effort else {})))
 

@@ -27,7 +27,7 @@ from synapse.bodylimit import BodyLimit
 from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.docstore import MAX_UPLOAD, DocRefused, DocStore
-from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord
+from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord, db_path
 from synapse.knowledge.backend import KnowledgeBackend, load_backend
 from synapse.knowledge.cache import AnswerCache, storable
 from synapse.knowledge.index import Index
@@ -175,6 +175,12 @@ class BearerShape:
         await self.app(scope, receive, send)
 
 
+def _bearer_ok(scope, token: bytes) -> bool:
+    header = dict(scope["headers"]).get(b"authorization", b"")
+    given = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
+    return len(given) <= MAX_TOKEN and hmac.compare_digest(given, token)
+
+
 class ReadGate:
     """ASGI middleware for the answer-log reads (GET /answers, GET /answers/{id}): a shared-secret bearer on top of the peer identity.
 
@@ -188,9 +194,7 @@ class ReadGate:
         if scope["type"] == "http" and scope["method"] == "GET" and (scope["path"] == "/answers" or scope["path"].startswith("/answers/")):
             if self.token is None:
                 return await JSONResponse({"detail": "not configured"}, status_code=503)(scope, receive, send)
-            header = dict(scope["headers"]).get(b"authorization", b"")
-            given = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
-            if len(given) > MAX_TOKEN or not hmac.compare_digest(given, self.token):
+            if not _bearer_ok(scope, self.token):
                 return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
         await self.app(scope, receive, send)
 
@@ -207,9 +211,7 @@ class WriteGate(ReadGate):
         if path == "/documents" or path.startswith("/documents/") or (scope.get("method") == "POST" and REVIEW_PATH.fullmatch(path)):
             if self.token is None:
                 return await JSONResponse({"detail": "not configured"}, status_code=503)(scope, receive, send)
-            header = dict(scope["headers"]).get(b"authorization", b"")
-            given = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
-            if len(given) > MAX_TOKEN or not hmac.compare_digest(given, self.token):
+            if not _bearer_ok(scope, self.token):
                 return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
         await self.app(scope, receive, send)
 
@@ -272,7 +274,7 @@ def answer_view(a: dict, full: bool) -> dict:
 
 def _dirs() -> tuple[Path, Path, Path, Path]:
     """(the bank's own documents, drafts, approved uploads, withdrawn ones); the last three sit in the data volume beside the answer log."""
-    data = Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent
+    data = db_path().parent
     return (Path(os.environ.get("KNOWLEDGE_DOCS") or DEFAULT_DOCS), Path(os.environ.get("KNOWLEDGE_DRAFTS") or data / "drafts"),
             Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"), Path(os.environ.get("KNOWLEDGE_WITHDRAWN") or data / "withdrawn"))
 
@@ -293,7 +295,7 @@ def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index], Ca
     if search.needs_embedder():
         embedder = embed.BgeEmbedder(embed.model_dir())
         # a document change embeds only its own passages; the file sits beside the answer log, in the data volume
-        cache = VectorCache(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent / "passage-vectors.npz",
+        cache = VectorCache(db_path().parent / "passage-vectors.npz",
                             embed.model_id(embed.model_dir()), embedder.dim)
         rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, cache=cache)
         return rebuild(), embedder.count_tokens, rebuild, for_profile
@@ -367,7 +369,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
     def cache_on(cfg: RetrievalSettings) -> bool:   # passage ids mean other text under another chunking: the cache is for the default only
         return cfg.answer_cache and cfg.index_profile == RetrievalSettings().index_profile
 
-    answer_log = answer_log or AnswerLog(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")))
+    answer_log = answer_log or AnswerLog(db_path())
     answer_log.purge()
     last_purge = time.monotonic()
     cache = AnswerCache()
@@ -559,7 +561,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             return
         retry = False
         try:
-            with docstore._lock:
+            with docstore.lock:
                 reindex()
             log.warning("index rebuilt after an edition rollback failure")
         except Exception:

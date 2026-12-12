@@ -13,7 +13,7 @@ KEYS = {"audience", "superseded_by", "approved_by", "effective_date", "tags", "s
 DOMAIN_TAGS = frozenset({"fees", "cards", "accounts", "lending", "mortgages", "savings", "payments", "international", "service", "offers"})
 SHARED = "shared"   # a document with no scope line is visible to every scope
 SCOPE = re.compile(r"[a-z][a-z0-9_]{0,39}")   # an agent label
-_APPROVER = re.compile(r"[a-z][a-z0-9_.-]{1,40}")
+APPROVER = re.compile(r"[a-z][a-z0-9_.-]{1,40}")
 _HEADING = re.compile(r"(#{1,6})\s+(.*\S)\s*$")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _LIST_NUMBER = re.compile(r"\d+[.)]")
@@ -42,7 +42,7 @@ class _Unit:
     table: int = -1
 
 
-def _parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[str]]]]:
+def parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[str]]]]:
     """Front matter, title and (heading path, body lines) per section."""
     lines = path.read_text(encoding="utf-8").split("\n")
     if lines[0].strip() != "---" or "---" not in [line.strip() for line in lines[1:]]:
@@ -56,8 +56,8 @@ def _parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[
         meta[key.strip()] = value.strip()
     if meta.get("audience") not in AUDIENCES:
         raise ValueError(f"{path.name}: audience must be one of {sorted(AUDIENCES)}")
-    if not _APPROVER.fullmatch(meta.get("approved_by", "")):   # an unapproved document must not reach the index
-        raise ValueError(f"{path.name}: approved_by is required and must match {_APPROVER.pattern}")
+    if not APPROVER.fullmatch(meta.get("approved_by", "")):   # an unapproved document must not reach the index
+        raise ValueError(f"{path.name}: approved_by is required and must match {APPROVER.pattern}")
     try:
         date.fromisoformat(meta.get("effective_date", ""))
     except ValueError:
@@ -92,7 +92,7 @@ def _parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[
     return meta, title, sections
 
 
-def _units(lines: list[str], count_tokens: Callable[[str], int], max_tokens: int) -> list[_Unit]:
+def split_units(lines: list[str], count_tokens: Callable[[str], int], max_tokens: int) -> list[_Unit]:
     units: list[_Unit] = []
     tables = 0
     stripped = [line.strip() for line in lines]
@@ -132,7 +132,7 @@ def _split_long(sentence: str, count_tokens: Callable[[str], int], max_tokens: i
     return [*pieces, " ".join(words)]
 
 
-def _render(units: list[_Unit], picked: list[int]) -> str:
+def render_units(units: list[_Unit], picked: list[int]) -> str:
     """Join the picked units; a passage holding table rows repeats that table's header."""
     out: list[str] = []
     have = {units[j].table for j in picked if units[j].kind == "thead"}
@@ -152,21 +152,21 @@ def _chunk(units: list[_Unit], count_tokens: Callable[[str], int], max_tokens: i
     i = 0
     while i < len(units):
         candidate = [*current, i]
-        if any(units[j].kind != "thead" for j in current) and count_tokens(_render(units, candidate)) > max_tokens:
+        if any(units[j].kind != "thead" for j in current) and count_tokens(render_units(units, candidate)) > max_tokens:
             if units[current[-1]].kind == "thead" and units[i].kind == "row":   # the header goes with its first row
                 current.pop()
-            chunks.append(_render(units, current))
+            chunks.append(render_units(units, current))
             tail: list[int] = []
             for j in reversed(current):   # trailing sentences or rows, up to `overlap` tokens
-                if units[j].kind == "thead" or count_tokens(_render(units, [j, *tail])) > overlap:
+                if units[j].kind == "thead" or count_tokens(render_units(units, [j, *tail])) > overlap:
                     break
                 tail.insert(0, j)
-            current = tail if count_tokens(_render(units, [*tail, i])) <= max_tokens else []
+            current = tail if count_tokens(render_units(units, [*tail, i])) <= max_tokens else []
             continue
         current = candidate
         i += 1
     if any(units[j].kind != "thead" for j in current):
-        chunks.append(_render(units, current))
+        chunks.append(render_units(units, current))
     return chunks
 
 
@@ -186,7 +186,7 @@ def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int 
     paths = [*document_paths(root), *(document_paths(extra) if extra and Path(extra).is_dir() else [])]
     if len({p.stem for p in paths}) != len(paths):
         raise ValueError("the same document name is in two folders")
-    parsed = {path: _parse(path) for path in paths}
+    parsed = {path: parse(path) for path in paths}
     if not parsed:   # a missing or empty folder must stop startup, not serve an empty index
         raise ValueError(f"no documents in {root}")
     doc_ids = {path.stem for path in parsed}
@@ -202,7 +202,7 @@ def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int 
         ordinal = 0
         for heading_path, lines in sections:
             # overlap never crosses a section, because each section is chunked on its own
-            for text in _chunk(_units(lines, count_tokens, max_tokens), count_tokens, max_tokens, overlap):
+            for text in _chunk(split_units(lines, count_tokens, max_tokens), count_tokens, max_tokens, overlap):
                 passages.append(Passage(f"{path.stem}#{ordinal}", path.stem, title, " > ".join(heading_path), meta["audience"], text,
                                         meta.get("superseded_by"), meta["effective_date"], meta["approved_by"],
                                         tuple(meta.get("tags", "").replace(",", " ").split()), meta.get("scope", SHARED)))

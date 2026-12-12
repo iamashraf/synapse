@@ -13,11 +13,15 @@ from synapse.tls.asgi import serve as serve_tls
 log = logging.getLogger("synapse.memory")
 
 
+def _address(env=os.environ) -> tuple[str, int]:
+    return env.get("MEMORY_HOST", "127.0.0.1"), int(env.get("MEMORY_PORT", "8801"))
+
+
 def build_listeners(env=os.environ) -> list[Listener]:
     """One mTLS listener; empty while the stack is still plain http. Memory calls call-state, so it also needs TLS_CLIENT_DIR."""
     if (folder := switch.server_folder(env, calls_services=True)) is None:
         return []
-    return [Listener("memory", env.get("MEMORY_HOST", "127.0.0.1"), int(env.get("MEMORY_PORT", "8801")), folder, True)]
+    return [Listener("memory", *_address(env), folder, True)]
 
 
 SWEEP_EVERY = 24 * 3600
@@ -41,7 +45,7 @@ def main() -> None:
         serve_tls(app, listeners, policies.MEMORY)
     else:
         # loopback by default; a container sets MEMORY_HOST, publish it on 127.0.0.1 only
-        serve(app, host=os.environ.get("MEMORY_HOST", "127.0.0.1"), port=int(os.environ.get("MEMORY_PORT", "8801")))
+        serve(app, *_address())
 
 
 if __name__ == "__main__":

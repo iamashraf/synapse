@@ -173,6 +173,7 @@ class Telemetry:
         self.logger_provider = LoggerProvider(resource=resource, shutdown_on_exit=False)
         self.logger_provider.add_log_record_processor(MaskLogs())  # first: the batch processor sees the masked record
         self.logger_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
+        self.handler = self.log_handler()  # setup() attaches it to the root logger, bridge_logger() to others
 
     def log_handler(self) -> logging.Handler:
         h = _TemplateHandler(level=logging.INFO, logger_provider=self.logger_provider)
@@ -232,7 +233,6 @@ def setup(service: str, env=os.environ, *, global_meter: bool = False) -> Teleme
                       OTLPLogExporter(endpoint=f"{endpoint}/v1/logs", timeout=5, **tls))
         if global_meter:
             metrics.set_meter_provider(t.meter_provider)
-        t.handler = t.log_handler()
         logging.getLogger().addHandler(t.handler)
         _patch_httpx()
         _current = t

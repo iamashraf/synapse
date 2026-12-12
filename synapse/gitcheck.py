@@ -11,7 +11,7 @@ def tracked(file: Path) -> bool:
         return False
 
     def git(*args):
-        return subprocess.run(["git", *args], cwd=file.parent, capture_output=True, text=True)
+        return subprocess.run(["git", *args], cwd=file.parent, capture_output=True, text=True, timeout=30)  # a hang raises TimeoutExpired: fail closed
     r = git("ls-files", "--error-unmatch", "--", file.name)
     if r.returncode == 0:
         return True

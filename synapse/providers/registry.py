@@ -238,8 +238,6 @@ class Providers:
             return f"{who} is not an Anthropic entry, so the role's thinking and effort settings cannot apply"
         if r.thinking == "disabled" and not caps.thinking_disable:
             return f"{who} does not accept thinking = \"disabled\", which the role sets"
-        if r.thinking == "disabled" and r.effort not in (None, "low", "medium", "high"):
-            return f"{who}: thinking = \"disabled\" is accepted only at effort high or below"
         if r.caching and caps.caching != "ephemeral":
             return f"{who} does not support caching = true, which the role sets"
         return None

@@ -15,7 +15,6 @@ import time
 from pathlib import Path
 
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
-_HEADER = re.compile(r"\[([^\]\n]*)\]\n?")
 
 
 class SeedFileError(Exception):
@@ -36,7 +35,7 @@ def _check_fd(fd: int) -> None:
         raise _Replaced
     if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o600:
         raise SeedFileError("the seed file must be a regular file you own with mode 0600")
-    if st.st_nlink > 1:  # 0 is a file a writer just replaced: _open sees the inode differ and starts over
+    if st.st_nlink > 1:
         raise SeedFileError("the seed file must not be hard-linked")
 
 
@@ -257,7 +256,7 @@ def read_section(path: Path, name: str) -> list[tuple[str, ...]]:
 
 
 def forget(path: Path) -> str:
-    """Overwrite with zero bytes, truncate, then unlink. Returns "removed", "truncated" (a bind mount cannot be
+    """Best effort, not a secure erase (a journal, snapshot or SSD may keep old blocks): overwrite with zero bytes, truncate, then unlink. Returns "removed", "truncated" (a bind mount cannot be
     unlinked) or "absent". Never anything from the file."""
     try:
         os.lstat(path)

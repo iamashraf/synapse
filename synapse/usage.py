@@ -2,7 +2,6 @@
 import fcntl
 import json
 import logging
-import math
 import os
 from collections import Counter
 from dataclasses import dataclass, field
@@ -12,6 +11,7 @@ from typing import Any
 from livekit.agents.metrics import LLMMetrics
 
 from synapse import otel
+from synapse.envcfg import env_setting
 from synapse.evals.client import MODEL
 
 
@@ -46,18 +46,7 @@ def price_of(model: str) -> ModelPrice:
 
 # The budget bounds ONE process's ledger (the agent worker, or the control service), not a whole call: the services
 # each log their own summary, so a call's total is the sum of its usage_summary lines by call_id.
-def _budget() -> float:
-    raw = os.environ.get("CALL_COST_BUDGET_USD", "0.05")
-    try:
-        v = float(raw)
-    except ValueError:
-        raise ValueError(f"CALL_COST_BUDGET_USD must be a positive number, got {raw!r}") from None
-    if not (math.isfinite(v) and v > 0):
-        raise ValueError(f"CALL_COST_BUDGET_USD must be a positive number, got {raw!r}")
-    return v
-
-
-CALL_COST_BUDGET_USD: float = _budget()
+CALL_COST_BUDGET_USD: float = env_setting("CALL_COST_BUDGET_USD", "0.05", float, 0)
 
 
 @dataclass

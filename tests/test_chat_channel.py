@@ -514,8 +514,10 @@ def test_reader_waits_for_its_own_item_not_any_caller_item(monkeypatch):
     async def ack_chat(eid):
         src.acks.append(eid)
     src.ack_chat = ack_chat
-    r = ChatReader(src, Sess(), lambda w, t: True, item_wait=0.05)
+    posted = []
+    r = ChatReader(src, Sess(), lambda w, t: posted.append((w, t)) or True, item_wait=0.05)
     asyncio.run(r.handle({"id": 1, "text": "TYPED"}))
+    assert ("agent", lines.CHAT.RESEND) in posted  # only the dropped path says it: taking the SPOKEN item as its own would not
     assert r.cursor == 1 and src.acks == [1]  # workers-1:L3: the turn was not recorded, so it is dropped after one try, not held
 
 

@@ -10,7 +10,7 @@ import pytest
 from fake_claude import FakeSDK, text_reply
 
 from synapse.control import observers as obs
-from synapse.control.observers import mask_display
+from synapse.guard import mask_display
 from synapse.evals.cases import load_cases
 from synapse.evals.client import ClaudeClient
 from synapse.evals.harness import run_case

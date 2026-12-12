@@ -36,6 +36,8 @@ def make(node, items=(), max_errors=3, staff_answer=False):
         return node()
     agent._sampled_node = sampled
     agent._turn_wall = lambda *a: SynapseAgent._turn_wall(agent, *a)
+    agent._slow_line = lambda d: SynapseAgent._slow_line(agent, d)
+    agent._fault_line = lambda d: SynapseAgent._fault_line(agent, d)
     ctx = SimpleNamespace(items=list(items), get_by_id=lambda _i: None)
     return agent, deps, session, ctx, asked
 

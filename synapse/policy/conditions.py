@@ -88,7 +88,8 @@ def handoff_ok(s: Subject, r: Resource, ctx: Context) -> str | None:
 def joined_ok(s: Subject, r: Resource, ctx: Context) -> str | None:
     agent = r.attrs["agent"]
     # an unknown name is never echoed into a reason; none can be pending, so it is always refused
-    return calls.joined_refusal(_legacy_call(_call(ctx)), agent if agent in _view(_call(ctx)).names() else "unknown")
+    c = _call(ctx)
+    return calls.joined_refusal(_legacy_call(c), agent if agent in _view(c).names() else "unknown")
 
 
 @condition("action_allowed")
@@ -124,14 +125,6 @@ def grants_forget(s: Subject, r: Resource, ctx: Context) -> str | None:
 
 DISPUTE = {"request_dispute", "confirm_dispute", "open_dispute"}  # name a transaction ("txn-N"), never a card
 CARDLESS = {"list_cards", "get_balance", "list_transactions"} | DISPUTE
-
-
-OFF: set[str] = set()  # registry actions refused for every caller until they have a confirmation of their own
-
-
-@condition("action_available")
-def action_available(s: Subject, r: Resource, ctx: Context) -> str | None:
-    return "not available" if r.attrs["name"] in OFF else None
 
 
 @condition("card_known")

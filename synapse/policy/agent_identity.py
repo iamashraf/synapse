@@ -8,7 +8,7 @@ missing claim is refused too. The audit names the server-held agent, never the c
 What a worker request may claim, by action (anything from another peer is left to the route table):
 - call.joined: the INCOMING agent (body.agent).
 - bank.* relayed by the MCP server (peer `mcp`, catalogue.RELAYED) is checked as if the worker had sent it.
-- call.handoff, bank.*, tool.connector_call, tool.connector_result: the ACTIVE agent only (a handoff is asked for by the outgoing one).
+- call.handoff, bank.*, tool.connector_call, tool.connector_result, tool.write, tool.confirm: the ACTIVE agent only (a handoff is asked for by the outgoing one).
 - every other worker route (state, flow, transcript, verification, end, ...): the active agent, or the agent a handoff
   is pending for (its on_enter retargets the clients before it sends `joined`, and the session's own posts follow).
 - PRE_SESSION routes also take front_door: a resumed or re-dispatched worker builds its clients as front_door and

@@ -62,7 +62,7 @@ RULES: tuple[Rule, ...] = (
     Rule("P5c", F({"call.caller_joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_open")),
     Rule("P6", F(BANK - CONFIRMS - RUNS), listeners=INTERNAL, identities=BANK_IDS, audiences=CAP,
-         conditions=P6_CONDITIONS + ("action_available",)),
+         conditions=P6_CONDITIONS),
     Rule("P7", F(BANK & CONFIRMS), listeners=INTERNAL, identities=BANK_IDS, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
     Rule("P7a", F(BANK & RUNS), listeners=INTERNAL, identities=BANK_IDS, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
     Rule("P8", F({"memory.save"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
@@ -147,6 +147,7 @@ ACTIONS: dict[str, ActionSpec] = {
     for a in sorted({a for r in RULES for a in r.actions})
 }
 check_rules(RULES, ACTIONS)
+assert _SAVES <= set(ACTIONS), "_SAVES names an action no rule has"
 
 
 @lru_cache(maxsize=1)

@@ -61,7 +61,7 @@ def _guardrail_loosened(p: dict, b: dict) -> bool:
     return not (isinstance(old, int) and isinstance(new, int)) or new > old
 
 
-def _sensitivity_loosened(p: dict, b: dict) -> bool:
+def sensitivity_loosened(p: dict, b: dict) -> bool:
     """A loosening lets more through: fewer cue or id words, more date-context words (a year after them reads as a date), a
     longer minimum withheld run (min_digits) or a shorter window, a class added or widened (more labels, a wider shape, a new prefix)."""
     if any(not _set(p.get(f)) <= _set(b.get(f)) for f in ("cues", "card_cues", "id_words")) or not _set(b.get("date_context")) <= _set(p.get("date_context")):
@@ -124,7 +124,7 @@ def risk_of(kind: str, parent: dict | None, body: dict, *, op: str = "activate")
     elif kind == "flow":
         changed = any(parent.get(f) != body.get(f) for f in ("steps", "start", "locks"))
     elif kind == "sensitivity":
-        changed = _sensitivity_loosened(parent, body)
+        changed = sensitivity_loosened(parent, body)
     else:
         return "R0"  # template (stores nothing a call runs) and binding with a non-bind op
     return risk_of_change(f"{kind}.edit") if changed else "R0"

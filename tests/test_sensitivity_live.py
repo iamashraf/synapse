@@ -164,3 +164,27 @@ def test_the_kill_switch_read_from_a_real_kill_record_reaches_a_live_call(tmp_pa
         assert pinned.live_view(pin(), out)[0] == ()
     finally:
         w.env.store.close()
+
+
+def test_a_checked_tightening_is_not_validated_again_next_turn(monkeypatch):
+    p = pin()
+    tight = copy.deepcopy(v2())
+    tight["cues"].append("order passcode")
+    view, calls = live(tight), []
+    real = pinned.validate_sensitivity
+    monkeypatch.setattr(pinned, "validate_sensitivity", lambda d: calls.append(1) or real(d))
+    first = pinned.live_view(p, view)
+    assert pinned.live_view(p, view) == first and len(calls) == 1
+
+
+def test_a_record_that_is_not_a_dict_is_refused_and_its_title_dropped(monkeypatch):
+    monkeypatch.setattr(pinned, "_built", {})
+    monkeypatch.setattr(pinned, "_titles", {"a_b": "Old title"})
+    pinned.register({"a_b": "garbage"})
+    assert pinned.known("a_b") is False and pinned.team_titles() == {}
+    try:
+        pinned.lookup("a_b")
+    except pinned.Refused as e:
+        assert e.code == "body_invalid"
+    else:
+        raise AssertionError("a refused agent must raise")

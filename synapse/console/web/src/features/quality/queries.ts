@@ -71,7 +71,8 @@ const fetchReview = (cid: string, signal?: AbortSignal) =>
   request(reviewEndpoint, { params: { cid }, ...(signal ? { signal } : {}) });
 
 export function useReview(cid: string) {
-  return useQuery({ queryKey: reviewKey(cid), queryFn: ({ signal }) => fetchReview(cid, signal) });
+  // every read writes an audit row (reviews.read): a window focus must not read again
+  return useQuery({ queryKey: reviewKey(cid), queryFn: ({ signal }) => fetchReview(cid, signal), refetchOnWindowFocus: false });
 }
 
 /** Confirmed, not optimistic: nothing changes on screen until the server answers. */

@@ -31,16 +31,18 @@ class CallMemory(BaseModel):
     @field_validator("facts")
     @classmethod
     def _facts(cls, v: dict[str, str]) -> dict[str, str]:
-        if len(v) > MAX_ITEMS or any(len(k) > MAX_KEY or len(x) > MAX_VALUE for k, x in v.items()):
-            raise ValueError("too many facts or a fact too long")
-        return v
+        cut = {k[:MAX_KEY]: x[:MAX_VALUE] for k, x in v.items()}
+        return dict(list(cut.items())[-MAX_ITEMS:])
 
     @field_validator("done", "pending")
     @classmethod
     def _items(cls, v: list[str]) -> list[str]:
-        if any(len(x) > MAX_VALUE for x in v):
-            raise ValueError("entry too long")
-        return v[-MAX_ITEMS:]
+        return [x[:MAX_VALUE] for x in v][-MAX_ITEMS:]
+
+    @field_validator("recall")
+    @classmethod
+    def _recall(cls, v: list[str]) -> list[str]:
+        return [x[:RECALL_ITEM_MAX] for x in v]
 
     def set_fact(self, key: str, value: str) -> None:
         self.facts.pop(key[:MAX_KEY], None)

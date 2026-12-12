@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { apiQuery, mcpServers, request, saveDraft, studioForm, type Body, type McpServer } from '@/api';
 import { useGuard } from '@/auth';
@@ -43,6 +43,7 @@ function Loaded({ detail, onDirty }: Props) {
     queryFn: ({ signal }) => (draft === null
       ? request(studioEndpoints.versionBody, { params: { kind, name, v: latest ?? '' }, signal })
       : request(studioEndpoints.draftBody, { params: { kind, name }, signal })),
+    placeholderData: keepPreviousData, // a save moves the rev: the editor stays mounted instead of dropping to a skeleton and losing what was typed since
   });
   const failed = spec.isError || source.isError;
   if (failed || !spec.data || !source.data) {
@@ -52,39 +53,40 @@ function Loaded({ detail, onDirty }: Props) {
       </Panel>
     );
   }
-  return <Editor detail={detail} spec={spec.data as FormSpec} body={source.data.body} rev={draft?.rev ?? null} masked={source.data.masked === true} onDirty={onDirty} />;
+  return <Editor detail={detail} spec={spec.data as FormSpec} body={source.data.body} rev={draft?.rev ?? null} masked={source.data.masked === true} settled={!source.isPlaceholderData} onDirty={onDirty} />;
 }
 
-function Editor({ detail, spec, body, rev, masked, onDirty }: Props & {
-  readonly spec: FormSpec; readonly body: Body; readonly rev: number | null; readonly masked: boolean;
+function Editor({ detail, spec, body, rev, masked, settled, onDirty }: Props & {
+  readonly spec: FormSpec; readonly body: Body; readonly rev: number | null; readonly masked: boolean; readonly settled: boolean;
 }) {
   const { kind, name } = detail;
   const guard = useGuard();
   const refresh = useRefresh();
   const { push } = useToast();
   const [state, setState] = useState(() => ({ rev, base: body, value: body }));
-  const dirty = JSON.stringify(state.value) !== JSON.stringify(state.base);
-  const moved = state.rev !== rev;
-  const load = () => { setState({ rev, base: body, value: body }); };
-  if (moved && !dirty) load();
-  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
-  useLeaveWarning(dirty ? m.leave : null);
   const save = useMutation({
-    mutationFn: () => guard(() => request(saveDraft, {
-      params: { kind, name }, body: { body: prune(state.value) },
+    mutationFn: (sent: Body) => guard(() => request(saveDraft, {
+      params: { kind, name }, body: { body: prune(sent) },
       headers: state.rev === null ? { 'If-None-Match': '*' } : ifMatch(state.rev),
     })),
-    onSuccess: async (saved) => {
-      setState((s) => ({ rev: saved.rev, base: s.value, value: s.value }));
+    onSuccess: async (saved, sent) => {
+      // what was typed after Save was pressed stays an unsaved change
+      setState((s) => ({ rev: saved.rev, base: sent, value: s.value }));
       await refresh();
       push({ tone: 'success', title: m.saved, body: m.savedBody });
     },
   });
+  const dirty = JSON.stringify(state.value) !== JSON.stringify(state.base);
+  const moved = state.rev !== rev && !save.isPending; // while a save refreshes, the new rev is ahead of the prop
+  const load = () => { setState({ rev, base: body, value: body }); };
+  if (moved && !dirty && settled) load();
+  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  useLeaveWarning(dirty ? m.leave : null);
   return (
     <Panel title={m.title}>
-      <form className="wf-card" aria-label={m.title} noValidate onSubmit={(e) => { e.preventDefault(); if (dirty || state.rev === null) save.mutate(); }}>
+      <form className="wf-card" aria-label={m.title} noValidate onSubmit={(e) => { e.preventDefault(); if (dirty || state.rev === null) save.mutate(state.value); }}>
         {masked && <Banner tone="warning" title={m.masked}>{m.maskedBody}</Banner>}
-        {moved && dirty && <Banner tone="warning" title={m.moved}><Button onClick={load}>{m.loadLatest}</Button></Banner>}
+        {moved && dirty && settled && <Banner tone="warning" title={m.moved}><Button onClick={load}>{m.loadLatest}</Button></Banner>}
         <fieldset className="wf-plain" disabled={masked}>
           <SchemaForm spec={spec} value={state.value} issues={dirty ? [] : detail.draft?.lastValidation?.issues ?? []}
             onChange={(value) => { setState((s) => ({ ...s, value })); }} />

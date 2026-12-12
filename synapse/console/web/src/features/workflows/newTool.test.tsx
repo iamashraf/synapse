@@ -16,6 +16,32 @@ beforeEach(() => {
 
 const puts = () => fixtureControl.calls.filter((c) => c.method === 'PUT' && c.url.endsWith('/draft'));
 
+describe('a save in flight', () => {
+  it('keeps what is typed after Save was pressed as an unsaved change and keeps the form mounted', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    setTransport(async (r) => {
+      if (r.method === 'PUT' && r.url.endsWith('/draft') && fixtureControl.calls.some((c) => c.method === 'PUT')) await held;
+      return (await workflowsLayer(r)) ?? fixtureTransport(r);
+    });
+    const user = userEvent.setup();
+    renderApp('/workflows');
+    await user.click(await screen.findByRole('button', { name: 'New studio object' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Tool' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New tool' }));
+    await user.type(dialog.getByLabelText('Id'), 'slow_one');
+    await user.click(dialog.getByRole('button', { name: 'Create draft' }));
+    const title = await screen.findByLabelText('Title');
+    await user.type(title, 'A');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await user.type(title, 'B');
+    release();
+    await screen.findByText('Draft saved.');
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('AB');
+    expect(screen.getByText('Unsaved changes.')).toBeTruthy();
+  }, 30000);
+});
+
 describe('a new tool', () => {
   it('shows only the chosen kind, with its own impl, and saves only that section', async () => {
     const user = userEvent.setup();

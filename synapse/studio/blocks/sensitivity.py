@@ -74,6 +74,7 @@ _MSG = {
     "examples_failed": "an example does not pass or mask as stated",
     "literal_invalid": "a phrase is lowercase letters, digits, spaces, hyphens and apostrophes, up to 40 characters",
     "cue_removed": "a cue or id word of the active policy (or the default) is removed: that lets numbers through that were withheld",
+    "date_context_added": "a date-context word is added to the active policy (or the default): a year after a month would stay readable",
     "label_too_generic": "a label of one generic word (number, id, ref, code) would open the class for any ask",
     "pass_without_detector": "a class the model sees needs a shape and a label that name it",
     "param_names_secret": "a param named like a secret cannot declare an identifier class",
@@ -192,6 +193,7 @@ def validate_sensitivity(s: SensitivityDef, active=None) -> list[BlockIssue]:
             found.append(("duplicate_entry", f))
     base = active.sensitivity[1].model_dump(mode="json") if active is not None and active.sensitivity else default_policy()
     found += [("cue_removed", f"{f}[{w}]"[:60]) for f in ("cues", "card_cues", "id_words") for w in sorted(set(base[f]) - set(getattr(s, f)))]
+    found += [("date_context_added", f"date_context[{w}]"[:60]) for w in sorted(set(s.date_context) - set(base["date_context"]))]
     if len({c.id for c in s.classes}) != len(s.classes):
         found.append(("duplicate_entry", "classes"))
     previous = {c.id: c for c in active.sensitivity[1].classes} if active is not None and active.sensitivity else {}

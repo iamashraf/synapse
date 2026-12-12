@@ -205,3 +205,13 @@ def test_lowering_min_digits_is_a_tightening_and_raising_it_a_loosening(monkeypa
     assert not loosened({**v1(), "min_digits": 4}, {**v1(), "min_digits": 3})  # shorter runs are withheld: more is hidden
     assert loosened({**v1(), "min_digits": 3}, {**v1(), "min_digits": 4})
     assert not loosened({**v1(), "min_digits": 3}, {**v1(), "min_digits": 3})
+
+
+def test_adding_a_date_context_word_is_refused_and_removing_one_is_not():
+    body = copy.deepcopy(v1())
+    body["date_context"].append("around")  # a year after it would read as a date: loosens
+    assert "date_context_added" in issues(body, Active(v1()))
+    assert "date_context_added" in issues(body)  # no active policy: compared with the code default
+    body = copy.deepcopy(v1())
+    body["date_context"].remove("since")
+    assert "date_context_added" not in issues(body, Active(v1()))

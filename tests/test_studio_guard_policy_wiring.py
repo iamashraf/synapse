@@ -34,6 +34,8 @@ def wired(tmp_path, monkeypatch, pol, guard=GUARDRAIL):
     monkeypatch.setenv("CALL_ALLOW_TEST_LINES", "1")
     w = AgentWired(tmp_path)
     w.live("guardrail", "g_cards", guard)
+    for f in pol["scope"]["flows"]:  # the gate refuses a scope naming a flow that is not live
+        w.live_flow(name=f)
     w.live("policy", "p_cards", pol)
     w.env.s.activeset = lambda: bundle.store_activeset(w.env.store)  # so the agent validates against them
     w.live("agent", AGENT, body(name=AGENT, guardrail="g_cards", policies=["p_cards"], knowledge_tags=[], routing=None))

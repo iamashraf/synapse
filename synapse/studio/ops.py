@@ -477,8 +477,11 @@ class Studio:
                   "version_sha": v.sha256}
         if kind == "agent" and not v.body.get("red_team"):
             report["red_team_status"] = "not_run"
-        if kind == "tool" and (warned := lint_countermand(f"{v.body.get('title', '')} {v.body.get('note', '')}")):
-            report["warnings"] = warned  # advisory: the model reads a tool's title and note as part of its prompt
+        p = v.body.get("prompt") or {}
+        seen = {"tool": [v.body.get("title"), v.body.get("note")],
+                "agent": [p.get("role"), p.get("style"), *(p.get("tool_notes") or {}).values()]}.get(kind, [])
+        if warned := lint_countermand(" ".join(t for t in seen if isinstance(t, str))):
+            report["warnings"] = warned  # advisory: the model reads these as part of its prompt
         if queue and (rows := self._parent_scenarios(v)) is not None:
             queue, report = False, {**report, "model_eval": "passed", **self._compare(v, rows), **self._parent_red_team(v)}
         self._put_report(kind, name, version, "queued" if queue else "passed" if passed else "failed", report, subject)

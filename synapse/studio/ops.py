@@ -13,6 +13,7 @@ from synapse.audit.row import SubjectRef
 from synapse.callstate.studiopin import PinError, pin_one
 from synapse.flow import simulate
 from synapse.flow.loader import FlowFormatError, load_text
+from synapse.flow.store import CallTargetDamaged, active_docs
 from synapse.tiers import TIERS
 from synapse.guard import mask_display
 from synapse.studio import lifecycle
@@ -252,6 +253,15 @@ class Studio:
             raise Refused("gate_stale")
         return g
 
+    def _scope_flows_known(self, body: dict) -> bool:
+        """Every flow id in the policy's scope is an active studio flow or an active flows/ registry flow."""
+        scope = body.get("scope") if isinstance(body, dict) else None
+        ids = scope.get("flows") if isinstance(scope, dict) else None
+        try:
+            return all(self.store.active_version("flow", f) or active_docs()(f) for f in ids or [])
+        except (CallTargetDamaged, TypeError):
+            return False
+
     def _is_rollback(self, v: Version) -> bool:
         """Made by a rollback, with exactly the body of a version that was live and then replaced (not retired or killed)."""
         t = next((t for t in self.store.transitions(v.kind, v.name) if t.version == v.version and t.op == "rollback"), None)
@@ -422,6 +432,8 @@ class Studio:
                 found.append(("red_team_present", bool(v.body.get("red_team")) or not _high_stakes(v.body, a)))
             if v.body.get("red_team") and self.models_differ is not None:
                 found.append(("judge_differs", self.models_differ()))
+        if kind == "policy":  # a typo'd flow id would leave the policy applying to nothing, silently
+            found.append(("scope_flows_known", self._scope_flows_known(v.body)))
         found.append(("locks", _passes(lambda: self._locks_current(v))))
         if kind in _SLOT:
             found.append(("supersede", _passes(lambda: self._supersede_check(v, subject.user, dry=True))))

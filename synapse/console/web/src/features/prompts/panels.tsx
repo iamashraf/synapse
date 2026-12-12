@@ -72,7 +72,7 @@ export function BeforeAfterPanel({ version: v }: { readonly version: Version }) 
   );
 }
 
-export function ModelChips({ models }: { readonly models: readonly string[] }) {
+function ModelChips({ models }: { readonly models: readonly string[] }) {
   const a = messages.about;
   return (
     <span className="prompts-chips">

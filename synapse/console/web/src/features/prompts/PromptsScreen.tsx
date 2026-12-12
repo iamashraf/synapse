@@ -6,7 +6,7 @@ import { useAgents, type AgentRow } from './queries';
 import './prompts.css';
 
 const m = messages.list;
-export const agentPath = (agent: string) => href('/prompts/:agent', { agent });
+const agentPath = (agent: string) => href('/prompts/:agent', { agent });
 
 /** Every prompt agent in the registry: what the registry holds, what calls run, and what waits for a person. */
 export default function PromptsScreen() {

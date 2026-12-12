@@ -53,7 +53,7 @@ export type WaitingCaller = QueueOverview['waiting'][number];
 export type QueueAgent = QueueOverview['agents'][number];
 export type AbandonedCall = NonNullable<QueueOverview['abandoned']>[number];
 
-export const queueOverviewEndpoint: Endpoint<'/api/queue/overview', never, QueueOverview> = {
+const queueOverviewEndpoint: Endpoint<'/api/queue/overview', never, QueueOverview> = {
   key: 'queueOverview',
   method: 'GET',
   path: '/api/queue/overview',

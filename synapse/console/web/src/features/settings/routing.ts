@@ -10,7 +10,7 @@ const mode: Parser<RoutingMode> = (value, path = '$') => {
 const parseRouting = object({ mode, version: num, changed_by: nullable(str), changed_at: nullable(num) });
 
 /** What GET and PUT return: the mode, the version to send back, and who changed it last and when (epoch seconds; null until the first change). */
-export interface RoutingState {
+interface RoutingState {
   readonly mode: RoutingMode;
   readonly version: number;
   readonly changed_by: string | null;

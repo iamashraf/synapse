@@ -11,8 +11,8 @@ const audit = object({
   chain: literal('ok', 'off', 'broken', 'unreadable'),
 });
 export type OverviewAudit = ReturnType<typeof audit>;
-export const COST_DAYS = 7;
-export const AUDIT_ROWS = 5;
+const COST_DAYS = 7;
+const AUDIT_ROWS = 5;
 
 const healthEndpoint: Endpoint<'/api/health', never, ReturnType<typeof health>> = { key: 'overviewHealth', method: 'GET', path: '/api/health', parse: health };
 const costEndpoint: Endpoint<'/api/cost', never, ReturnType<typeof cost>> = { key: 'overviewCost', method: 'GET', path: '/api/cost', parse: cost, search: `days=${String(COST_DAYS)}` };

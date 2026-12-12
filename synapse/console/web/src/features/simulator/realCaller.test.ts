@@ -306,6 +306,23 @@ describe('real caller: voice', () => {
     expect(requests.some((r) => r.url.endsWith('/end'))).toBe(false);
   });
 
+  it('a switch cancelled while the room joins leaves the room and does not turn voice on', async () => {
+    const log: string[] = [];
+    let done: (h: { setMuted: () => Promise<void>; leave: () => Promise<void> }) => void = () => undefined;
+    const joinRoom = () => new Promise<{ setMuted: () => Promise<void>; leave: () => Promise<void> }>((r) => { done = r; });
+    const { t } = withRoom(joinRoom as unknown as JoinRoom, (u) => (u === '/api/sim/calls' ? json({ call_id: 'c1', keypad_token: 'tok' }) : u.endsWith('/voice-leg') ? json(leg) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'main', 'c');
+    const ctl = new AbortController();
+    const p = t.switchToCall(ctl.signal);
+    await vi.waitFor(() => { expect(typeof done).toBe('function'); });
+    await new Promise((r) => setTimeout(r, 0));
+    ctl.abort();
+    done({ setMuted: () => Promise.resolve(), leave: () => { log.push('leave'); return Promise.resolve(); } });
+    await expect(p).rejects.toBeInstanceOf(TransportError);
+    expect(log).toEqual(['leave']);
+    await expect(t.mute(true)).rejects.toBeInstanceOf(TransportError);
+  });
+
   it('mute with no voice room fails', async () => {
     await expect(withRoom(() => Promise.reject(new Error('x'))).t.mute(true)).rejects.toBeInstanceOf(TransportError);
   });

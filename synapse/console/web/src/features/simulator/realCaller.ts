@@ -157,14 +157,15 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   }
 
   /** Joins the voice room. The microphone prompt shows here; a refusal is the `mic` failure. */
-  const enter = async (url: unknown, jwt: unknown) => {
+  const enter = async (url: unknown, jwt: unknown, signal?: AbortSignal) => {
     if (typeof url !== 'string' || typeof jwt !== 'string') throw new TransportError('service', callId);
     try {
       room = await joinRoom(url, jwt, () => { finish('lost'); });
     } catch (error) {
       throw new TransportError(error instanceof MicDeniedError ? 'mic' : 'service', callId);
     }
-    if (isClosed()) leaveRoom();
+    if (isClosed() || signal?.aborted) leaveRoom();
+    if (signal?.aborted) throw new TransportError('service', callId);
     voice = true;
   };
 
@@ -193,12 +194,12 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       const res = await call(callerEndpoints.send(callId), { text }).catch(() => { throw new TransportError('service'); });
       if (!res.ok) throw await refusal(res);
     },
-    async switchToCall() {
+    async switchToCall(signal) {
       if (!callId) throw new TransportError('session');
       const res = await call(callerEndpoints.voiceLeg(callId)).catch(() => { throw new TransportError('service'); });
       if (!res.ok) throw await refusal(res);
       const leg = (await res.json().catch(() => ({}))) as { token?: unknown; livekit?: { ws_url?: unknown } | null };
-      await enter(leg.livekit?.ws_url, leg.token);
+      await enter(leg.livekit?.ws_url, leg.token, signal);
     },
     async identity() {
       // Only the last 4: the customer id stays inside this file.

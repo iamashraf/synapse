@@ -54,7 +54,8 @@ export interface CallerTransport {
   callers(): Promise<readonly string[]>;
   create(channel: Channel, line: string, customer: string): Promise<{ readonly ref: string }>;
   send(text: string): Promise<void>;
-  switchToCall(): Promise<void>;
+  /** `signal` aborts a switch the caller backed out of: a room joined after that is left, so the mic is not left on. */
+  switchToCall(signal?: AbortSignal): Promise<void>;
   /** The PIN and last 4 go here and nowhere else: never as a chat message. */
   verify(input: VerifyInput): Promise<{ readonly ok: boolean; /** Chat step 1 worked: ask for the code. */ readonly codeSent?: true; /** The caller's ids could not be found, so nothing was sent. */ readonly unavailable?: true }>;
   /** The chosen customer's card last 4 for the "Pretend to be" card; undefined when the demo cannot say. Never the customer id. */

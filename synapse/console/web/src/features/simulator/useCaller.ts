@@ -157,12 +157,16 @@ export function useCaller() {
     void transmit(id, text);
   }, [thread, transmit]);
 
+  const switching = useRef<AbortController | null>(null);
+
   const switchToCall = useCallback(async () => {
     const id = ++run.current;
+    switching.current?.abort();
+    const ctl = (switching.current = new AbortController());
     setSwitchError(false);
     go('switching');
     try {
-      await transport.current?.switchToCall();
+      await transport.current?.switchToCall(ctl.signal);
       if (id !== run.current) return;
       append({ from: 'system', icon: 'phone', text: messages.call.switchedLine, at: Date.now() });
       startedAt.current = Date.now();
@@ -176,7 +180,7 @@ export function useCaller() {
     }
   }, [append, go]);
 
-  const stay = useCallback(() => { run.current += 1; go('live'); }, [go]);
+  const stay = useCallback(() => { run.current += 1; switching.current?.abort(); go('live'); }, [go]);
 
   const setMute = useCallback(async (on: boolean) => {
     const t = transport.current;

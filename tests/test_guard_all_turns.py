@@ -181,6 +181,9 @@ def test_a_typed_chat_secret_row_is_screened():
             def kind_of(ev):
                 return "dob"
 
+            async def flag(self, kind, reasons):
+                return await rec.guard_flag(kind, reasons)
+
             async def take(self, ev):
                 taken.append(ev["id"])
         r = ChatReader(SimpleNamespace(), SimpleNamespace(), lambda w, t: True, gate=Gate())

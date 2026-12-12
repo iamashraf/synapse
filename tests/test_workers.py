@@ -11,7 +11,7 @@ from session_harness import fake_job_ctx, lost_card_harness, run_entry, run_shut
 
 from synapse.callstate.app import create_app
 from synapse.workers import agent, lines
-from synapse.workers.common import (WITHHELD, CallStateClient, format_memory, guard_turn, parse_metadata,
+from synapse.workers.common import (WITHHELD, CallStateClient, format_memory, guard_turn, parse_job_meta,
                                     report_caller_joined, safe_tool_result)
 from seed_agents import FrontDoor
 from session_harness import LostCard
@@ -95,12 +95,13 @@ def tool_names(agent):
     return {t.id for t in agent.tools}
 
 
-def test_parse_metadata():
+def test_parse_job_meta():
     ctx = SimpleNamespace(job=SimpleNamespace(metadata=json.dumps({"call_id": "c", "worker_token": "t"})))
-    assert parse_metadata(ctx) == ("c", "t")
+    meta = parse_job_meta(ctx)
+    assert (meta.call_id, meta.worker_token) == ("c", "t")
     for bad in ["", "{}", "not json"]:
         with pytest.raises(ValueError):
-            parse_metadata(SimpleNamespace(job=SimpleNamespace(metadata=bad)))
+            parse_job_meta(SimpleNamespace(job=SimpleNamespace(metadata=bad)))
 
 
 def test_guard_turn_quotes_flagged_speech_only():

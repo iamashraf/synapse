@@ -9,6 +9,12 @@ class McpError(Exception):
     pass
 
 
+def structured(res) -> dict:
+    if res.isError or not isinstance(res.structuredContent, dict):
+        raise McpError("no structured answer")
+    return res.structuredContent
+
+
 async def call_tool(url: str, tool: str, arguments: dict, http: httpx.AsyncClient, timeout: float = 8.0) -> dict:
     from mcp import ClientSession, types
     from mcp.client.streamable_http import streamable_http_client
@@ -18,9 +24,7 @@ async def call_tool(url: str, tool: str, arguments: dict, http: httpx.AsyncClien
         # the request itself: ClientSession.call_tool would also fetch tools/list to check an output schema, and tools come from the pin
         res = await s.send_request(types.ClientRequest(types.CallToolRequest(
             params=types.CallToolRequestParams(name=tool, arguments=arguments))), types.CallToolResult)
-    if res.isError or not isinstance(res.structuredContent, dict):
-        raise McpError("no structured answer")
-    return res.structuredContent
+    return structured(res)
 
 
 async def list_tools(url: str, http: httpx.AsyncClient, timeout: float = 3.0) -> list[dict]:

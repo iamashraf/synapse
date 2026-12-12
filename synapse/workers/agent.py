@@ -46,6 +46,7 @@ from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_
                                    relay_staff_media, release_faults, staff_audio_identity, start_fault_handoff)
 from synapse.workers.knowledge import KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
+from synapse.workers.mcp_tools import close_call
 from synapse.workers.providers_wiring import agent_models, check_providers, pinned_by, reachable, serve_agents
 from synapse.workers.compaction import Compactor
 from synapse.workers.handoff import RollingSummary
@@ -360,6 +361,7 @@ async def entrypoint(ctx: JobContext):
             after.callback(end_agent_span)  # before the flush: on_exit may not run when the session closes
             after.callback(partial(log_usage_summary, service="agent"), evidence.ledger, call_id, None, log)
             after.push_async_callback(knowledge.aclose)
+            after.push_async_callback(close_call, call_id)
             after.push_async_callback(bounded, "answer record", ANSWER_BUDGET, flush_answer)
             after.push_async_callback(memory.aclose)
             after.push_async_callback(client.aclose)

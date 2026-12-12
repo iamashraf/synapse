@@ -64,9 +64,10 @@ def test_a_non_str_text_content_does_not_raise_or_drop_the_line(monkeypatch):
 
 
 def test_confirm_passes_the_call_id_to_guard_turn(monkeypatch):
-    from synapse.workers import confirm
+    from synapse.workers import common, confirm
     seen = []
-    monkeypatch.setattr(confirm, "guard_turn", lambda m, call_id=None: seen.append(call_id) or False)
+    # confirm screens through guard_turn_held, which reads call_id off userdata and calls common.guard_turn
+    monkeypatch.setattr(common, "guard_turn", lambda m, call_id=None, *a, **kw: seen.append(call_id) or False)
     task = confirm.ConfirmedAction.__new__(confirm.ConfirmedAction)
     sess = SimpleNamespace(userdata=SimpleNamespace(call_id="c9", evidence=SimpleNamespace(turn_ended=lambda _message: None)))
     monkeypatch.setattr(type(task), "session", property(lambda self: sess), raising=False)
@@ -85,7 +86,7 @@ def test_chat_inbound_passes_the_call_id_to_mask_display(monkeypatch):
 
     from synapse.workers import chat_inbound
     seen = []
-    monkeypatch.setattr(chat_inbound, "mask_display", lambda t, call_id=None: seen.append(call_id) or t)
+    monkeypatch.setattr(chat_inbound, "mask_display", lambda t, call_id=None, **kw: seen.append(call_id) or t)
     sess = SimpleNamespace(userdata=SimpleNamespace(call_id="c9"), on=lambda *a: None, off=lambda *a: None)
     r = chat_inbound.ChatReader(SimpleNamespace(typed_ids=set()), sess, lambda w, t: True)
     try:

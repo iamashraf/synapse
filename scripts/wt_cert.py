@@ -44,10 +44,14 @@ def expiry(d: Path) -> datetime | None:
 
 
 def ensure(d: Path, now: datetime, renew: bool = False) -> str:
-    """The pinned hash of <d>/tls.crt, issuing a new pair first when it is missing, unreadable or (renew only) due."""
+    """The pinned hash of <d>/tls.crt, issuing a new pair first when the pair is unusable (missing or unreadable file, a key that
+    does not match the certificate, an expired certificate) or, with renew, due."""
     try:
         cert = x509.load_pem_x509_certificate((d / "tls.crt").read_bytes())
-        due = renew and cert.not_valid_after_utc - now < RENEW_BEFORE
+        key = serialization.load_pem_private_key((d / "tls.key").read_bytes(), None)
+        pub = serialization.PublicFormat.SubjectPublicKeyInfo
+        due = (cert.not_valid_after_utc <= now or (renew and cert.not_valid_after_utc - now < RENEW_BEFORE)
+               or key.public_key().public_bytes(serialization.Encoding.DER, pub) != cert.public_key().public_bytes(serialization.Encoding.DER, pub))
     except (OSError, ValueError):
         due = True
     if due:

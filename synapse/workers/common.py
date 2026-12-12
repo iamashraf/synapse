@@ -1035,6 +1035,17 @@ def scrub_ctx(chat_ctx, answered_only: bool = True):
     return out
 
 
+def without_slot_extra(chat_ctx):
+    """A copy whose items carry no slot_* extra (the raw value and its view stay on the stored turn only): what a model request,
+    another agent's context and a trace export may hold. The same object when nothing carries one."""
+    if not any(k.startswith("slot_") for i in chat_ctx.items if i.type == "message" for k in i.extra):
+        return chat_ctx
+    out = chat_ctx.copy()
+    out.items[:] = [i.model_copy(update={"extra": {k: v for k, v in i.extra.items() if not k.startswith("slot_")}})
+                    if i.type == "message" and any(k.startswith("slot_") for k in i.extra) else i for i in out.items]
+    return out
+
+
 def slot_request_ctx(chat_ctx, classes):
     """The context the model is sent. The newest caller turn carries its slot view (the identifier the agent asked for) in place
     of the label while the agent has not replied to it, and only for an agent that declares the class (`classes`). Everything
@@ -1048,11 +1059,15 @@ def slot_request_ctx(chat_ctx, classes):
             and _slot_turn_open(items, turns[-1]):
         out = out.copy() if out is chat_ctx else out
         out.items[turns[-1]] = items[turns[-1]].model_copy(update={"content": [view]})
-    return out
+    return without_slot_extra(out)
 
 
 def relabel_calls(chat_ctx) -> None:
-    """The stored context, in place: everything said after an answered turn holds the label, as the caller's own turn does."""
+    """The stored context, in place: everything said after an answered turn holds the label, as the caller's own turn does.
+    An answered turn also drops its raw view; the value stays only so later text can be relabelled."""
+    for n, m in enumerate(getattr(chat_ctx, "items", ())):
+        if m.type == "message" and m.role == "user" and "slot_view" in m.extra and not _slot_turn_open(chat_ctx.items, n):
+            del m.extra["slot_view"]
     for k, upd in (_relabelled(chat_ctx.items) if hasattr(chat_ctx, "items") else {}).items():  # a stand-in history has no items
         for field, v in upd.items():
             setattr(chat_ctx.items[k], field, v)

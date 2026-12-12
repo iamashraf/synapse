@@ -99,14 +99,14 @@ def test_the_stored_context_is_relabelled_once_the_turn_is_answered():
 
 def test_the_value_goes_only_to_an_agent_that_declares_the_class():
     m, ctx, _ = turn("ORD-4821")
-    assert slot_request_ctx(ctx, {"case_ref"}) is ctx
-    assert slot_request_ctx(ctx, set()) is ctx
+    assert texts(slot_request_ctx(ctx, {"case_ref"})) == texts(ctx)
+    assert texts(slot_request_ctx(ctx, set())) == texts(ctx)
 
 
 def test_the_swap_ends_when_the_agent_has_replied():
     m, ctx, _ = turn("ORD-4821")
     ctx.add_message(role="assistant", content="Thanks, one moment.")
-    assert slot_request_ctx(ctx, OWN) is ctx
+    assert texts(slot_request_ctx(ctx, OWN)) == texts(ctx)
 
 
 def test_a_message_with_no_view_is_untouched():
@@ -291,3 +291,50 @@ def test_once_a_policy_is_killed_the_next_request_and_the_stored_copies_hold_no_
     relabel_calls(SimpleNamespace())  # a history without items is left alone
     relabel_calls(ctx)
     assert "4821" not in said(ctx)
+
+
+SHORT = Slot("short_ref", ("table number",), "TBL-", (3, 3), "tables_lookup", "table_ref")
+NOREC = {"tier": "unverified", "active": "x", "summary": "", "facts": {}, "done": [], "pending": []}
+
+
+def short_turn():
+    m = user("TBL-731")
+    ctx = llm.ChatContext()
+    ctx.add_message(role="assistant", content="What is your table number?")
+    ctx.items.append(m)
+    guard_turn(m, "c1", slots=(SHORT,), agent_line="What is your table number?", policy_version="v002")
+    return m, ctx
+
+
+def test_a_handoff_copy_carries_no_slot_extra_and_the_receiver_never_gets_the_value():
+    from synapse.workers.handoff import handoff_context
+    m, ctx = short_turn()
+    assert m.extra.get("slot_view")
+    out = handoff_context(scrub_ctx(ctx, False), NOREC, "reason", "other")
+    assert not [k for i in out.items for k in i.extra if k.startswith("slot_")]
+    assert "731" not in said(slot_request_ctx(out, {"short_ref"}))
+
+
+def test_the_request_context_carries_no_slot_extra():
+    m, ctx = short_turn()
+    sent = slot_request_ctx(ctx, {"short_ref"})
+    assert "731" in said(sent)  # the turn that needs it
+    assert not [k for i in sent.items for k in i.extra if k.startswith("slot_")]
+    assert m.extra["slot_value"]  # the stored turn is untouched
+
+
+def test_a_consumed_turn_drops_its_raw_view():
+    m, ctx = short_turn()
+    ctx.add_message(role="assistant", content="Found it.")
+    relabel_calls(ctx)
+    assert "slot_view" not in m.extra and "731" not in repr(m.extra.get("slot_masked"))
+
+
+def test_the_trace_history_export_drops_the_slot_extras():
+    import json
+    from synapse.tracing import _without_results
+    m, ctx = short_turn()
+    dump = json.dumps(ctx.to_dict())
+    assert "731" in dump
+    out = _without_results({"lk.pii.chat_ctx": dump})["lk.pii.chat_ctx"]
+    assert "731" not in out and "slot_" not in out

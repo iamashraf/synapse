@@ -273,6 +273,30 @@ def _history_without_results(text: str) -> str:
     return json.dumps(doc)
 
 
+def _drop_slot_extra(node) -> None:
+    """In place: the guard's slot_* extras (the raw identifier a turn passed) leave no history export, whatever its length."""
+    if isinstance(node, dict):
+        if isinstance(extra := node.get("extra"), dict):
+            for k in [k for k in extra if k.startswith("slot_")]:
+                del extra[k]
+        for v in node.values():
+            _drop_slot_extra(v)
+    elif isinstance(node, list):
+        for v in node:
+            _drop_slot_extra(v)
+
+
+def _history_without_slot_extra(text: str) -> str:
+    if "slot_" not in text:
+        return text
+    try:
+        doc = json.loads(text)
+        _drop_slot_extra(doc)
+        return json.dumps(doc)
+    except ValueError:  # not JSON: the masker reads it as text
+        return text
+
+
 def _without_results(attrs: Mapping | None) -> Mapping | None:
     if not attrs:
         return attrs
@@ -281,7 +305,9 @@ def _without_results(attrs: Mapping | None) -> Mapping | None:
         name = out.get("lk.function_tool.name") or out.get("gen_ai.tool.name")
         out |= {k: _result_shown(name, out[k]) for k in TOOL_RESULT_KEYS if k in out}
     for k in _HISTORY_KEYS:
-        if isinstance(v := out.get(k), str) and any(t in v for t in _RESULT_PARTS):
+        if isinstance(v := out.get(k), str):
+            out[k] = v = _history_without_slot_extra(v)
+        if isinstance(v, str) and any(t in v for t in _RESULT_PARTS):
             out[k] = _history_without_results(v)
     return out
 _ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})|\\([nrt/\"\\])")

@@ -14,7 +14,7 @@ from synapse.entry_agent import FRONT_DOOR
 from synapse.callmemory import SUMMARY_MAX
 from synapse.guard import mask_display
 from synapse.workers import lines
-from synapse.workers.common import safe_tool_result, scrub_ctx, summarise
+from synapse.workers.common import safe_tool_result, scrub_ctx, summarise, without_slot_extra
 
 HANDOFF_TURNS = 6  # spoken messages carried across
 SUMMARY_ASK = "in at most 150 words: what the caller needed, every fact they gave or were told, and what was done or is still open"
@@ -68,7 +68,7 @@ def handoff_context(history: llm.ChatContext, record: dict, reason: str, dst: st
     spoken = [i for i in ctx.items if i.type == "message" and i.role in ("user", "assistant")][-turns:]
     spoken = [i.model_copy(update={"content": [f"[{who[i.id]} team] {i.text_content}"]})
               if dst and i.role == "assistant" and who.get(i.id) not in (None, dst) and i.text_content else i for i in spoken]
-    out = llm.ChatContext(spoken)
+    out = without_slot_extra(llm.ChatContext(spoken))  # the receiver never asked for the raw value
     out.items.append(handoff_note(record, reason, notes))
     return out
 

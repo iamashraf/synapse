@@ -22,6 +22,8 @@ export interface Finding {
   readonly watcher: Watcher;
   readonly line: number;
   readonly value: string;
+  /** The raw code behind `value`, which is a translated label. */
+  readonly code: string;
   readonly raised: boolean;
   /** false: the watcher did not run on this line, so it is not counted. */
   readonly ran: boolean;
@@ -95,7 +97,7 @@ function findingOf(watcher: Watcher, last: Signal, history: readonly Signal[], t
   const checked = last.value !== 'unverifiable';
   const tools = watcher === 'quality' ? (turn?.quality?.tools ?? []) : [];
   return {
-    watcher, line, value: word(last.value), raised: tone !== null, ran: last.value !== 'error', known: checked, tone, reason: last.reason,
+    watcher, line, value: word(last.value), code: last.value, raised: tone !== null, ran: last.value !== 'error', known: checked, tone, reason: last.reason,
     rows: [
       [m.evidence.watcher, m.watcherAgents[watcher]],
       [m.evidence.judged, watcher === 'quality' ? m.evidence.agentLine(line) : m.evidence.callerLine(line)],
@@ -115,7 +117,7 @@ function observedFinding(turn: ExplainTurn, watcher: Watcher, line: number, stat
   const value = quality !== null ? (m.values['quality']?.[quality.value] ?? quality.value) : ran ? m.checked : m.notChecked;
   const tone = quality?.value === 'weak' ? 'warning' : null;
   return {
-    watcher, line, value, raised: tone !== null, ran, known: quality !== null && quality.value !== 'unverifiable', tone,
+    watcher, line, value, code: quality?.value ?? status, raised: tone !== null, ran, known: quality !== null && quality.value !== 'unverifiable', tone,
     reason: quality?.reason ?? (ran ? m.notRecorded : (explainMessages.observers.statuses[status] ?? plain(status))),
     rows: [
       [m.evidence.watcher, m.watcherAgents[watcher]],
@@ -278,9 +280,9 @@ export function buildStory(detail: CallDetail, explain: CallExplain, liveTurns?:
     const heard = [...(turn.heard ?? []), ...(turn.people ?? []).map((p) => p.seq)];
     if (!ended && s === rest) heard.push(...unanswered);
     const handoff = [...turn.decisions, ...s.decisions].find((d) => d.action === 'handoff' && d.outcome === 'allowed');
-    const mood = [...findings].reverse().find((f) => f.watcher === 'sentiment' && f.history.length > 0 && f.ran)?.value.toLowerCase() ?? null;
+    const mood = [...findings].reverse().find((f) => f.watcher === 'sentiment' && f.history.length > 0 && f.ran)?.code.toLowerCase() ?? null;
     const moodReason = [...findings].reverse().find((f) => f.watcher === 'sentiment')?.reason ?? '';
-    const risk = findings.find((f) => f.watcher === 'guard' && (f.value === m.values['guard']?.['medium'] || f.value === m.values['guard']?.['high']));
+    const risk = findings.find((f) => f.watcher === 'guard' && (f.code === 'medium' || f.code === 'high'));
     const tools = unique([...turn.worker.flatMap((w) => (w.tool === null ? [] : [w.tool])), ...(turn.timing?.tools ?? []).map((r) => r.name)])
       .filter((name) => name !== 'transfer').map((name) => plain(name).toLowerCase());
     const docs = unique((turn.grounding?.sources ?? []).map((x) => x.document));

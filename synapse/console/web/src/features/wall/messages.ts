@@ -83,7 +83,6 @@ export const messages = {
 
 /** Every string the call detail shows. Call data (ids, lines, steps, transcript) goes through UntrustedText. */
 export const detailMessages = {
-  title: 'Call detail',
   back: 'Wall',
   loading: 'Loading call',
   live: 'Live',
@@ -108,7 +107,6 @@ export const detailMessages = {
   traceId: 'trace id',
   traceRef: 'trace ref',
   noTrace: 'No trace yet',
-  verified: 'Verified',
   notVerified: 'Not verified',
   noAgent: 'No agent on this step',
   unknownTier: 'Unknown',
@@ -131,40 +129,6 @@ export const detailMessages = {
   down: { title: 'This call cannot be loaded right now.', body: 'The call service is not answering. Calls in progress are not affected. Try again in a moment.' },
   notConfigured: { title: 'Call records are not available', body: 'The console cannot reach call records: the stack is not configured. Check the staff token.' },
   forbidden: 'Your role cannot view the live wall.',
-  overview: {
-    intro: 'Every recent call, live and ended. Pick a call to read its story.',
-    totals: 'Calls in numbers',
-    total: { live: 'live now', attention: 'need attention', handovers: 'handovers', coach: 'coach notes', score: (n: number) => `average score, ${String(n)} reviewed ${n === 1 ? 'call' : 'calls'}`, noScore: 'average score, no reviews yet' },
-    showLabel: 'Show',
-    lineLabel: 'Line',
-    states: { all: 'All', attention: 'Needs attention', live: 'Live', ended: 'Ended' },
-    allLines: 'All',
-    shown: (n: number, total: number) => `${String(n)} of ${String(total)} calls`,
-    groups: { attention: 'Needs attention', attentionLabel: 'Calls that need attention', fine: 'Going fine', fineLabel: 'Calls going fine', order: 'live first, then newest' },
-    head: { call: ['Call', 'What it is about'], agents: ['Agents', 'Who spoke, in order'], mood: ['Caller mood', 'Start to latest'], watchers: ['Watchers noticed', 'Only what they raised'], did: ['System did', 'Because of that'], score: ['Score', 'Reviewer agent'] },
-    live: 'Live',
-    ended: 'Ended',
-    person: 'Passed to a person',
-    colleague: 'Colleague',
-    allFine: 'All checks fine',
-    nothingNeeded: 'Nothing needed',
-    noMood: 'Not judged yet',
-    afterCall: 'After the call',
-    noScore: 'No score',
-    outOf: '/ 5',
-    lowScore: 'Low score',
-    noAgents: 'No agent yet',
-    hidden: 'Your role sees the calls but not what the watchers found.',
-    times: (text: string, n: number) => `${text} × ${String(n)}`,
-    mood: { now: (word: string) => `${word} now`, got: (word: string) => `Got ${word}`, calm: 'Calm', calmedDown: 'Calmed down' },
-    attention: { flag: 'Flagged, nobody has opened it.', angry: 'Angry now.', angryFor: (n: number) => `Angry for ${String(n)} lines.`, risk: 'High risk.', other: 'Needs attention.' },
-    gist: {
-      agent: (agent: string, chat: boolean) => `${/ agent$/i.test(agent) ? agent : `${agent} agent`} has the ${chat ? 'chat' : 'call'}.`,
-      person: (chat: boolean) => `A colleague has the ${chat ? 'chat' : 'call'}.`,
-      nobody: (chat: boolean) => `The ${chat ? 'chat' : 'call'} is starting.`,
-    },
-    empty: { title: 'No calls match', body: 'Change a filter to see more.' },
-  },
 } as const;
 
 // call-state's store.END_REASONS: who ended the call, and why

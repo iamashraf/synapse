@@ -4,13 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError } from '@/api';
 import { agentLabel, Banner, Button, DroppedNote, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
 import { explainMessages as m } from './explainMessages';
+import { plain } from './words';
 import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type GraphNode, type Observed, type ObserverSummary, type PostCallReview, type StaffReview, type WorkerEvent } from './explainQueries';
 
-/** snake_case and kebab-case codes from the server, in plain words: lost_card is "Lost card". */
-const plain = (code: string): string => {
-  const text = code.replace(/[_-]/g, ' ').trim();
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
 const usd = (v: number) => `$${v.toFixed(v < 0.01 && v > 0 ? 5 : 4)}`;
 const secs = (values: readonly number[]) => values.map((s) => s.toFixed(2)).join(' + ');
 const when = (t: ExplainTurn) => (t.at === null ? m.unknownTime : formatClock(t.at));

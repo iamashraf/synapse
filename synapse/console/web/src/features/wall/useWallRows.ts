@@ -19,12 +19,15 @@ export function useWallRows(items: readonly CallSummary[] | undefined, isScrolle
   const pending = useRef<CallSummary[]>([]);
   const lastAnnounced = useRef(Number.NEGATIVE_INFINITY);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const fades = useRef(new Set<ReturnType<typeof setTimeout>>());
 
   const markFresh = useCallback((ids: readonly string[]) => {
     setFresh((current) => new Set([...current, ...ids]));
-    setTimeout(() => {
+    const fade = setTimeout(() => {
+      fades.current.delete(fade);
       setFresh((current) => new Set([...current].filter((id) => !ids.includes(id))));
     }, FADE_MS);
+    fades.current.add(fade);
   }, []);
 
   const flush = useCallback(() => {
@@ -54,12 +57,20 @@ export function useWallRows(items: readonly CallSummary[] | undefined, isScrolle
     timer.current ??= setTimeout(flush, Math.max(0, lastAnnounced.current + ANNOUNCE_GAP_MS - Date.now()));
   }, [items, isScrolled, markFresh, flush]);
 
-  useEffect(
-    () => () => {
+  // A held call the list no longer has (aged out, deleted) must not keep the "N new" chip up.
+  useEffect(() => {
+    if (!items) return;
+    const ids = new Set(items.map((call) => call.id));
+    setHeld((current) => ([...current].every((id) => ids.has(id)) ? current : new Set([...current].filter((id) => ids.has(id)))));
+  }, [items]);
+
+  useEffect(() => {
+    const pendingFades = fades.current;
+    return () => {
       clearTimeout(timer.current);
-    },
-    [],
-  );
+      pendingFades.forEach(clearTimeout);
+    };
+  }, []);
 
   const release = useCallback(() => {
     markFresh([...held]);

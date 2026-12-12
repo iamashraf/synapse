@@ -29,7 +29,7 @@ export const explainMessages = {
   label: 'Turns to explain',
   loading: 'Loading what the AI did',
   empty: 'No AI replies on this call yet',
-  forbidden: 'Explanations are visible to supervisors.',
+  forbidden: 'Your role cannot view explanations.',
   errorTitle: 'Explanations are not available',
   errorBody: 'What the AI did could not be read. The call itself is not affected.',
   footer: 'Joined from call-state records, the agent worker\'s timings and audit trail, and the cost ledger. The words in the call story come from the masked transcript.',

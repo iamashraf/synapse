@@ -6,6 +6,7 @@ export { Banner } from './Banner';
 export { Button } from './Button';
 export { ConfirmDialog } from './ConfirmDialog';
 export { cx } from './cx';
+export { useMediaQuery } from './useMediaQuery';
 export { Dialog, DialogBody, DialogFooter } from './Dialog';
 export { DroppedNote } from './DroppedNote';
 export { ExternalLink } from './ExternalLink';

@@ -1,5 +1,5 @@
-import { agentLabel } from '@/ui';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { agentLabel, useMediaQuery } from '@/ui';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { isApiError, type CallDetail } from '@/api';
 import { isCallLiveStale, useCallLive, useLiveState } from '@/live';
 import {
@@ -64,17 +64,7 @@ interface CallDetailScreenProps {
 
 /** Below this width the three panels share one tab strip. */
 const narrowQuery = '(max-width: 68.75rem)';
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(narrowQuery).matches);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const list = window.matchMedia(narrowQuery);
-    const on = () => { setNarrow(list.matches); };
-    list.addEventListener('change', on);
-    return () => { list.removeEventListener('change', on); };
-  }, []);
-  return narrow;
-}
+const useNarrow = () => useMediaQuery(narrowQuery);
 
 /** Only a web link is ever rendered as a link. */
 const isWebUrl = (url: string | null | undefined): url is string => url != null && /^https?:\/\//.test(url);

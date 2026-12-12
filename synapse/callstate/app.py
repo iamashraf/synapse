@@ -1961,9 +1961,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return Depends(gate)
     def _ended_ttl() -> float:
         try:
-            return env_setting("CALLER_ENDED_TOKEN_SECONDS", CALLER_ENDED_TOKEN_SECONDS_DEFAULT, float, 0)  # not "inf", not negative
+            ttl = float(os.environ.get("CALLER_ENDED_TOKEN_SECONDS", CALLER_ENDED_TOKEN_SECONDS_DEFAULT))
+            if math.isfinite(ttl) and ttl >= 0:  # 0 closes the token when the call ends; not "inf", not negative
+                return ttl
         except ValueError:
-            return float(CALLER_ENDED_TOKEN_SECONDS_DEFAULT)
+            pass
+        return float(CALLER_ENDED_TOKEN_SECONDS_DEFAULT)
 
     def caller_gate(action):
         """A dependency: the call's browser caller (keypad token) is decided for `action` on the call's facts. An ended call

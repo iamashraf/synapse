@@ -1,5 +1,5 @@
 {
- "note": "Offline grounding cases. Passages are copied from knowledge/docs. Not a question set: see synapse/evals/grounding.py.",
+ "note": "Offline grounding cases. Passages are copied from seed/sample-bank/knowledge/docs. Not a question set: see synapse/evals/grounding.py.",
  "cases": [
   {
    "id": "g01",

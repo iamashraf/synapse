@@ -74,7 +74,7 @@ def test_grounding_maps_source_to_uncited():
 def test_no_new_refusals_over_the_authored_answers_and_real_corpus():
     """Zero false positives: every grounded authored reply and every sentence of every real passage (cited to itself) passes."""
     bad = [c["id"] for c in load_cases() if c["expect"] == "grounded" and grade_case(c, c["reply"]).status != "grounded"]
-    passages = load_corpus(Path("knowledge/docs"), lambda t: len(t.split()))
+    passages = load_corpus(Path("seed/sample-bank/knowledge/docs"), lambda t: len(t.split()))
     for p in passages:
         d = {"n": 1, "document": p.document, "passage_id": p.passage_id, "heading_path": p.heading_path, "text": p.text}
         for s in re.split(r"(?<=[.!?])\s+", p.text):

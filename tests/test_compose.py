@@ -444,7 +444,7 @@ def test_knowledge_write_token_is_its_own_secret_in_knowledge_and_console_only()
     assert env("knowledge")["KNOWLEDGE_WRITE_TOKEN_FILE"] == env("console")["CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE"] == "/run/secrets/knowledge_write_token"
     top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]
     assert top["knowledge_write_token"] == {"file": "../.secrets/knowledge/write_token"} != top["knowledge_read_token"]
-    assert services()["knowledge"]["volumes"].count("../knowledge/docs:/app/knowledge/docs:ro") == 1
+    assert services()["knowledge"]["volumes"].count("${KNOWLEDGE_CORPUS_DIR:-../results/stack/knowledge/docs}:/app/knowledge/docs:ro") == 1
 
 
 def test_gateway_token_secret_is_the_git_ignored_secrets_file():

@@ -20,7 +20,7 @@ def test_the_case_set_has_twelve_grounded_and_fourteen_other_cases_with_every_fi
 
 def test_passages_are_copied_from_the_approved_corpus():
     from pathlib import Path
-    corpus = {p.passage_id: p for p in load_corpus(Path("knowledge/docs"), lambda t: len(t.split()))}
+    corpus = {p.passage_id: p for p in load_corpus(Path("seed/sample-bank/knowledge/docs"), lambda t: len(t.split()))}
     for c in CASES:
         for p in c["passages"]:
             if p["passage_id"] in corpus:

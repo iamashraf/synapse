@@ -19,9 +19,9 @@ def stub(d, name, body):
 
 def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exit=0, cp_fail=False, cp_nofile=False, no_response=False, chmod_fail=False, no_roster=False, demo_seed="1", seed_err="", counts='{"customers":2,"cards":3}'):
     root = tmp_path / "root"
-    (root / "knowledge" / "docs").mkdir(parents=True)
-    (root / "knowledge" / "docs" / "a.md").write_text("x")
-    (root / "knowledge" / "docs" / "b.md").write_text("y")
+    (root / "results" / "stack" / "knowledge" / "docs").mkdir(parents=True)
+    (root / "results" / "stack" / "knowledge" / "docs" / "a.md").write_text("x")
+    (root / "results" / "stack" / "knowledge" / "docs" / "b.md").write_text("y")
     if model:
         (root / "models" / "bge-small-en-v1.5").mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(root)], check=True)
@@ -45,7 +45,7 @@ case "$1" in
 esac""")
     if chmod_fail:
         stub(b, "chmod", 'case "$1" in 600) exit 1;; esac; exec /bin/chmod "$@"')
-    (root / "results" / "stack").mkdir(parents=True)
+    (root / "results" / "stack").mkdir(parents=True, exist_ok=True)
     (root / "results" / "stack" / "staff_token").write_text("STAFFTOKEN-" + "x" * 40 + "\n")
     return root, f"{b}:{os.environ['PATH']}"
 

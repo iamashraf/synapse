@@ -579,11 +579,18 @@ check_console_cookies() {
   grep -q '^ *CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"' "$ROOT/deploy/compose.yaml" || { echo "deploy/compose.yaml: the console service must set CONSOLE_INSECURE_LOOPBACK_COOKIES to \"1\"; refusing to start" >&2; exit 1; }
 }
 
+# The knowledge corpus is a mounted folder, never in the image; an empty one stops the knowledge service (scripts/seed knowledge fills it).
+corpus_dir() { printf '%s' "${KNOWLEDGE_CORPUS_DIR:-$OUT/knowledge/docs}"; }
+corpus_check() {
+  ls "$(corpus_dir)"/*.md >/dev/null 2>&1 || { echo "no knowledge documents in $(corpus_dir); run first: scripts/seed knowledge" >&2; exit 1; }
+}
+
 up() {
   [ "${STACK_OTEL:-0}" = 1 ] && otel_gate  # first: refuse before Whisper, the VM or any secret is touched
   demo_banner
   [ "${STACK_DEMO:-0}" = 1 ] && mkdir -p "$OUT/connectors"  # the bind-mount source must exist; the owner's file inside it may not
   check_console_cookies
+  corpus_check
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   tts_mlx_manifest_gate
   tts_mlx_spacy_gate
@@ -922,8 +929,8 @@ seed() {
   set -- $(printf '%s\n' "$out" | sed -n 's/.*"customers": *\([0-9][0-9]*\).*"cards": *\([0-9][0-9]*\).*/\1 \2/p')
   [ "${1:-0}" -gt 0 ] && [ "${2:-0}" -gt 0 ] || { echo "seed FAILED: bank empty"; exit 1; }
   echo "bank: already present $1 customers, $2 cards"
-  docs="$(ls "$ROOT"/knowledge/docs/*.md 2>/dev/null | wc -l | tr -d ' ')"
-  [ "$docs" -gt 0 ] || { echo "seed FAILED: no knowledge docs"; exit 1; }
+  docs="$(ls "${KNOWLEDGE_CORPUS_DIR:-$OUT/knowledge/docs}"/*.md 2>/dev/null | wc -l | tr -d ' ')"
+  [ "$docs" -gt 0 ] || { echo "seed FAILED: no knowledge docs (run first: scripts/seed knowledge)"; exit 1; }
   [ -d "$ROOT/models/bge-small-en-v1.5" ] || { echo "seed FAILED: knowledge model missing, run scripts/fetch_models.py"; exit 1; }
   echo "knowledge: already present $docs"
   p="$(command podman exec "$P-knowledge-1" python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())" 2>/dev/null | sed -n 's/.*"passages": *\([0-9][0-9]*\).*/\1/p')"

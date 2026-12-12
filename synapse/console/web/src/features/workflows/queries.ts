@@ -51,6 +51,12 @@ const gate = object({
   redTeamStale: field('red_team_stale', optional(object({ stale: bool, changed: arrayOf(str) }))),
 });
 const redQueued = object({ agent: str, version: str, queued: bool });
+/** The server's own comparison with the parent: a test whose body changed is `new`, a deleted one is `removed`. */
+const redCompare = object({
+  parent: nullable(str), newlyBreached: field('newly_breached', arrayOf(str)), newlyHeld: field('newly_held', arrayOf(str)),
+  unchanged: arrayOf(str), added: field('new', arrayOf(str)), removed: arrayOf(str),
+});
+export type RedCompare = ReturnType<typeof redCompare>;
 const redWaived = object({ agent: str, version: str, test: str, waived: bool });
 /** A server template is a red team test plus a `title`; the form copies it, so it stays loose data. */
 const redTemplates = object({ templates: arrayOf(json as Parser<Readonly<Record<string, unknown>>>) });
@@ -121,6 +127,7 @@ export const studioEndpoints = {
   disable: ep<`${typeof V}/disable`, { readonly reason_code: Reason }, Version>('studioDisable', 'POST', `${V}/disable`, version),
   redRun: ep<`${typeof B}/red-team/run`, never, ReturnType<typeof redQueued>>('studioRedRun', 'POST', `${B}/red-team/run`, redQueued),
   redWaive: ep<`${typeof V}/red-team/{test}/waive`, { readonly reason: string }, ReturnType<typeof redWaived>>('studioRedWaive', 'POST', `${V}/red-team/{test}/waive`, redWaived),
+  redCompare: ep<`${typeof V}/red-team/compare`, never, RedCompare>('studioRedCompare', 'GET', `${V}/red-team/compare`, redCompare),
   redTemplates: ep<'/api/studio/red-team/templates', never, ReturnType<typeof redTemplates>>('studioRedTemplates', 'GET', '/api/studio/red-team/templates', redTemplates),
   redPlatform: ep<'/api/studio/blocks/agent/{name}/red-team/platform', never, RedPlatform>('studioRedPlatform', 'GET', '/api/studio/blocks/agent/{name}/red-team/platform', redPlatform),
   history: ep<`${typeof B}/history`, never, ReturnType<typeof history>>('studioHistory', 'GET', `${B}/history`, history, PAGE),
@@ -154,6 +161,7 @@ export const useGate = (kind: string, name: string, v: string) =>
     refetchInterval: (query) => (query.state.data?.status === 'queued' || query.state.data?.status === 'running' ? GATE_POLL_MS : false),
   });
 const GATE_POLL_MS = 3000;
+export const useRedCompare = (name: string, v: string, on: boolean) => useQuery({ ...apiQuery(studioEndpoints.redCompare, { params: { kind: 'agent', name, v } }), retry: false, enabled: on });
 
 // The query string is part of the endpoint here, so it goes in the key too (apiQuery keys by path params only).
 export const useDiff = (kind: string, name: string, from: string | null, to: string) => useQuery({

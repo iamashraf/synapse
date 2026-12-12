@@ -11,7 +11,8 @@ from typing import Protocol
 
 from livekit.agents import StopResponse, llm
 from synapse.guard import mask_display, screen
-from synapse.workers.common import call_vocab
+from synapse.workers import lines
+from synapse.workers.common import audit_rows, call_vocab
 
 log = logging.getLogger("synapse.workers.chat")
 WAIT = 25  # long-poll seconds; the client's timeout must be above it
@@ -76,12 +77,12 @@ class ChatReader:
         self._source.typed_ids.add(msg.id)
         self._source.origin = "chat"
         recorded = asyncio.Event()
+        lost = False
 
         def on_item(e):
             if e.item.type == "message" and e.item.id == msg.id:
                 recorded.set()
         sess.on("conversation_item_added", on_item)
-        lost = False
         try:
             stopped = False
             try:  # outside the claim: a confirmation reads user_state, which a claim pins to "speaking"
@@ -97,14 +98,20 @@ class ChatReader:
                 await asyncio.wait_for(recorded.wait(), STOPPED_WAIT if stopped else self._item_wait)
             except TimeoutError:
                 if not stopped:
-                    log.warning("chat inbound %s: turn not recorded; cursor held", eid)
                     lost = True
-                    return
-                self._post("caller", msg.text_content or "")
+                else:
+                    self._post("caller", msg.text_content or "")
+        except Exception as e:
+            log.warning("chat inbound %s failed: %s", eid, type(e).__name__)
+            lost = True
         finally:
             if not lost:
                 self._source.typed_ids.discard(msg.id)
             sess.off("conversation_item_added", on_item)
+        if lost:  # one try only: a held cursor re-polled the same row every second and lost it silently at the next message
+            log.warning("chat inbound %s: turn not recorded; dropped", eid)
+            audit_rows(sess.userdata.call_id, "", [("chat.inbound", "dropped", "turn_not_recorded")])
+            self._post("agent", lines.CHAT.RESEND)
         await self._advance(eid)
 
     async def _advance(self, eid: int) -> None:

@@ -62,7 +62,8 @@ class ChatVerifyGate:
                     except TimeoutError:
                         await self._verified_elsewhere()
         except TimeoutError:
-            pass
+            if not self.stopped:
+                self._post("agent", V.TIMED_OUT)
         except Exception as e:
             log.warning("chat verify could not start: %s", type(e).__name__)
         finally:

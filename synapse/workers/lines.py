@@ -354,10 +354,12 @@ _CHAT_PROMPT_NOTE = ("Channel: this is a written chat, not a phone call. Reply i
                     "fillers (\"um\", \"let me see\", \"one moment\"), and do not talk about hearing or speaking. There is no keypad in this "
                      "chat: wherever your instructions mention the keypad, tell the caller to type the answer here in the chat, or to ask for a person.")
 CHAT.PROMPT_NOTE = _CHAT_PROMPT_NOTE
+CHAT.RESEND = "Sorry, I couldn't take that message. Please send it again."
 CHAT.VERIFY = SimpleNamespace(
     **CHAT_VERIFY,
     REFUSED="I couldn't confirm who you are, so I can't continue with that request.",
     DOWN="Sorry, I can't check who you are right now. Please try again in a few minutes.",
+    TIMED_OUT="That took too long, so I stopped the check. Ask me again when you are ready.",
     HELD={"id": "[customer ID withheld]", "dob": "[date of birth withheld]", "code": "[code withheld]"})
 
 

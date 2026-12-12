@@ -183,6 +183,7 @@ async def test_the_code_step_alone_never_verifies_and_the_gate_times_out(r, capl
     await r.asked(V.ASK_CODE)
     assert await r.task == NOT_VERIFIED and r.tier() == "unverified"
     assert "chat_expect" not in r.app.state.calls[r.cid]
+    assert ("agent", V.TIMED_OUT) in r.posts
 
 
 @rig_test

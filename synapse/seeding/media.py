@@ -35,7 +35,7 @@ def wavs_apply(ctx: Ctx, item: Item) -> None:
 
 
 def _paths(ctx: Ctx) -> tuple[Path, Path]:
-    base = Path(ctx.env.get("SECRETS_DIR") or ctx.root / ".secrets" / "demo")
+    base = Path(ctx.env.get("DEMO_VOICE_DIR") or ctx.root / ".secrets" / "demo")
     return base / "voiceprint" / "voiceprints.sealed", base / "voiceprint-key" / "key"
 
 

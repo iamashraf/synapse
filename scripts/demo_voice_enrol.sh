@@ -10,12 +10,12 @@
 # replace: as reenrol, but replaces C2001's template even when one is there (the demo caller's voice changed). Other entries are kept.
 # check: scores C2001 with id.wav (must match) and a stranger's id.wav (VOICE=am_adam, must not), plain and after an Opus round trip,
 #   reading the store exactly as call-state does (read-only mounts, VoicePrints.load). Prints pass/fail and margins, never a key or vector.
-# Usage: scripts/demo_voice_enrol.sh enrol WAV_DIR | reenrol WAV_DIR | replace WAV_DIR | check WAV_DIR STRANGER_WAV_DIR     env: APP_IMAGE, SECRETS_DIR, ENROL_CUSTOMER (default C2001)
+# Usage: scripts/demo_voice_enrol.sh enrol WAV_DIR | reenrol WAV_DIR | replace WAV_DIR | check WAV_DIR STRANGER_WAV_DIR     env: APP_IMAGE, DEMO_VOICE_DIR (or SECRETS_DIR), ENROL_CUSTOMER (default C2001)
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMG="${APP_IMAGE:-localhost/synapse-app:latest}"
-VP="${SECRETS_DIR:-$ROOT/.secrets/demo}/voiceprint"
-KD="${SECRETS_DIR:-$ROOT/.secrets/demo}/voiceprint-key"
+VP="${DEMO_VOICE_DIR:-${SECRETS_DIR:-$ROOT/.secrets/demo}}/voiceprint"
+KD="${DEMO_VOICE_DIR:-${SECRETS_DIR:-$ROOT/.secrets/demo}}/voiceprint-key"
 MODEL="$ROOT/models/wespeaker-resnet34-lm.onnx"
 CID="${ENROL_CUSTOMER:-C2001}"  # C2001 is Ana Demo, the j2 persona; scripts/seed voice names its own caller. One customer per run
 MODE="${1:-}"; WAV="${2:?usage: $0 enrol WAV_DIR | reenrol WAV_DIR | check WAV_DIR STRANGER_WAV_DIR}"

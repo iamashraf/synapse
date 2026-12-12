@@ -32,7 +32,7 @@ def test_a_failed_script_is_exit_1_and_prints_only_its_code(seed, tmp_path, monk
 
 def test_voice_follows_the_state_of_the_sealed_store(seed, tmp_path, monkeypatch):
     secrets_dir = tmp_path / "sec"
-    seed.env.update(SECRETS_DIR=str(secrets_dir), SEED_WAV_DIR=str(tmp_path / "w"))
+    seed.env.update(DEMO_VOICE_DIR=str(secrets_dir), SEED_WAV_DIR=str(tmp_path / "w"))
     (tmp_path / "w").mkdir()
     for c in media.CLIPS:
         (tmp_path / "w" / c).write_bytes(b"w")

@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below.
 PINNED = {
-    "deploy/compose.yaml": "81725274a92a735721810b8772843ca043c96313a7a88eae8dea1255ffb56505",
+    "deploy/compose.yaml": "1f64c0200fe3c41f7ef2e20b4f6ea496b6fd75a15efb0476ea4838d8cd28cd42",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 

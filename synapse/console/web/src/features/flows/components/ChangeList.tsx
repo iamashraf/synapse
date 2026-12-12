@@ -48,6 +48,7 @@ function counts(d: GraphDiff): string {
     d.edgesRemoved.length > 0 && c.edgesRemoved(d.edgesRemoved.length),
     d.start !== null && c.start,
     d.description && c.description,
+    d.state && c.state,
   ].filter((part): part is string => part !== false).join(', ');
 }
 
@@ -100,6 +101,7 @@ export function ChangeList({ flow, from, to, versions, onFrom, onPick, foot }: C
         <span className="hint">{counts(d)}. {m.hint}</span>
         {d.start !== null && <Card tag="changed" title={m.start(d.start.from, d.start.to)} onPick={() => { onPick(d.start?.to ?? ''); }} />}
         {d.description && <Card tag="changed" title={m.descriptionTitle}><span>{m.description}</span></Card>}
+        {d.state && <Card tag="changed" title={m.stateTitle}><span>{m.stateChanged}</span></Card>}
         {d.added.map((n) => step(n, 'added'))}
         {d.removed.map((n) => step(n, 'removed'))}
         {d.changed.map((c) => (

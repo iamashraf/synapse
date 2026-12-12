@@ -39,6 +39,7 @@ _NO_REPLY = {"preemptive_generation": {"enabled": False}}
 
 _DIGITS = {w: str(i) for i, w in enumerate(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"])}
 _OH = {"oh", "o"}
+_REPEAT = {"double": 2, "triple": 3}
 _NOT_VERIFIED = ("not verified. A chat has no keypad: tell the caller they can try again here in the chat (call verify_caller "
                  "again when they ask) or ask for a person. Never ask for the details in a message.")
 _NOT_VERIFIED_VOICE = ("not verified: use the keypad on the page. Tell the caller: tap Enter PIN, type the customer ID, the last four "
@@ -63,15 +64,20 @@ def parse_customer_id(text: str) -> str | None:
     the text must be exactly four long ("oh" counts as zero inside a run). Every other word is ignored; three digits,
     five digits or two separate runs give None."""
     runs: list[list[str]] = [[]]
+    times = 1
     for t in re.sub(r"[^a-z0-9]+", " ", text.lower()).split():
+        if t in _REPEAT:  # "double four" is two fours inside a run; before a non-digit it is just a word
+            times = _REPEAT[t]
+            continue
+        n, times = times, 1
         if (m := re.fullmatch(r"c(\d+)", t)):
             t = m[1]
         if t.isdigit():
-            runs[-1].extend(t)
+            runs[-1].extend(t * n if len(t) == 1 else t)
         elif t in _DIGITS:
-            runs[-1].append(_DIGITS[t])
+            runs[-1].extend(_DIGITS[t] * n)
         elif t in _OH and runs[-1]:
-            runs[-1].append("0")
+            runs[-1].extend("0" * n)
         else:
             runs.append([])
     runs = [r for r in runs if r]
@@ -345,7 +351,8 @@ async def offer_enrolment(deps: "CallDeps", session, *, tier: str | None = None)
             return {}
         outcome = await ConfirmedAction(lines.ENROL_ASK, nothing, nothing, decide=lambda t: answer(t, "", ""), ask_again=lines.ENROL_ASK_AGAIN)
         if outcome.result is None:
-            await deps.client.voice_enrol(False, [])
+            if outcome.decided:  # an unclear answer or a timeout is not a no: the caller is asked again next call
+                await deps.client.voice_enrol(False, [])
             return
         task = EnrolCaptureTask(deps)
         r = await task

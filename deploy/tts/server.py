@@ -104,12 +104,15 @@ def encode(samples: np.ndarray, rate: int, fmt: str) -> tuple[bytes, str]:
 
 
 class Handler(BaseHTTPRequestHandler):
-    timeout = 30  # socket timeout: drops stalled clients
+    protocol_version = "HTTP/1.1"  # keep-alive: one TLS handshake per turn, not per sentence; every reply has a Content-Length or is chunked
+    timeout = 125  # socket timeout: drops stalled clients, and idle kept connections after the clients' 120 s (SERVER_KEEPALIVE_S)
 
     def _send(self, status: int, body: bytes, ctype: str = "application/json") -> None:
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
 
@@ -141,6 +144,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self._refuse_unless_allowed("POST", self.path.split("?", 1)[0]):
             return
+        self.close_connection = True  # until the body is read: a refusal below leaves it on the wire
         if self.path != "/v1/audio/speech":
             return self._error(404, "not found")
         if "Transfer-Encoding" in self.headers:
@@ -150,10 +154,11 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._error(411, "content-length required")
         if not 0 <= length <= MAX_BODY:
-            self.close_connection = True  # the oversize body is never read
             return self._error(413, "body too large")
+        body = self.rfile.read(length)
+        self.close_connection = False  # fully read: the connection can serve the next sentence
         try:
-            text, voice, fmt, speed = parse_request(self.rfile.read(length), kokoro.get_voices() if kokoro else ())
+            text, voice, fmt, speed = parse_request(body, kokoro.get_voices() if kokoro else ())
         except ValueError:
             return self._error(400, "invalid request")
         if kokoro is None:
@@ -178,8 +183,7 @@ class Handler(BaseHTTPRequestHandler):
         sent = False
 
         def start() -> None:
-            self.protocol_version = "HTTP/1.1"  # chunked framing needs it; the connection closes after
-            self.send_response(200)
+            self.send_response(200)  # the connection closes after (close_connection below)
             self.send_header("Content-Type", "audio/pcm")
             self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()

@@ -4,6 +4,7 @@ import ssl
 from pathlib import Path
 
 
+from synapse.serving import CLIENT_KEEPALIVE_S
 from synapse.tls.client import AsyncRotatingTransport, ClientTls, RotatingTransport
 from synapse.tls.switch import require_tls
 
@@ -54,6 +55,6 @@ def openai_client(url: str, server_name: str | None = None):
     async def sni(request) -> None:  # httpcore checks the certificate against sni_hostname when it is set
         request.extensions["sni_hostname"] = server_name
     return openai.AsyncClient(base_url=url, api_key="local", max_retries=0,
-                              http_client=httpx2.AsyncClient(verify=ClientTls.from_env().context(), timeout=10.0,
+                              http_client=httpx2.AsyncClient(verify=ClientTls.from_env().context(), timeout=10.0, limits=httpx2.Limits(keepalive_expiry=CLIENT_KEEPALIVE_S),
                                                              event_hooks={"request": [sni]} if server_name else None))
 

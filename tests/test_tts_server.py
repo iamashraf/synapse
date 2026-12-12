@@ -408,3 +408,40 @@ def test_every_copy_source_in_the_tts_dockerfile_is_allowed_by_its_containerigno
     copies = [l.split()[1:-1] for l in (root / "deploy/tts/Dockerfile").read_text().splitlines() if l.startswith("COPY ") and "--from=" not in l]
     missing = [s for c in copies for s in c if s not in allowed]
     assert copies and not missing, f"not in deploy/tts/Dockerfile.containerignore, so the build cannot see them: {missing}"
+
+
+# HTTP/1.1 keep-alive: one connection carries every sentence of a turn
+
+def _plain_conn(tts):
+    import http.client
+    ctx = raw_ctx(tts.live, "agent-client")
+    ctx.check_hostname = False  # the certificate names "tts"; the test dials loopback
+    return http.client.HTTPSConnection("127.0.0.1", tts.port, context=ctx, timeout=10)
+
+
+def test_tts_serves_two_requests_on_one_connection(tts):
+    conn = _plain_conn(tts)
+    try:
+        for _ in range(2):
+            conn.request("POST", "/v1/audio/speech", body=SPEECH)
+            r = conn.getresponse()
+            assert r.status == 200 and r.read()[:4] == b"RIFF"
+            assert conn.sock is not None  # http.client drops the socket when the server said it will close
+        assert tts.stub.created == 2
+    finally:
+        conn.close()
+
+
+def test_tts_closes_after_a_refusal_that_left_the_body_unread(tts):
+    conn = _plain_conn(tts)
+    try:
+        conn.request("POST", "/v1/audio/speech", headers={"Content-Length": "abc"})
+        r = conn.getresponse()
+        assert r.status == 411 and r.getheader("Connection") == "close"
+    finally:
+        conn.close()
+
+
+def test_tts_keeps_idle_connections_longer_than_the_clients_do(tts):
+    from synapse.serving import CLIENT_KEEPALIVE_S
+    assert server.Handler.timeout > CLIENT_KEEPALIVE_S

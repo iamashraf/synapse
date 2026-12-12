@@ -136,9 +136,34 @@ def test_an_incorrect_review_of_a_hit_record_evicts_the_cached_answer(env):
 
 def test_only_a_near_identical_question_hits():
     cache, e = AnswerCache(), FakeEmbedder()
-    cache.put(("k",), e.embed([Q])[0], "Five pounds.", ["x#1"], "a1")
-    assert cache.get(("k",), e.embed([Q])[0], 0.95)
-    assert cache.get(("k",), e.embed(["when is the branch open on sunday"])[0], 0.95) is None
+    cache.put(("k",), e.embed([Q])[0], "Five pounds.", ["x#1"], "a1", Q)
+    assert cache.get(("k",), e.embed([Q])[0], 0.95, Q)
+    other = "when is the branch open on sunday"
+    assert cache.get(("k",), e.embed([other])[0], 0.95, other) is None
+
+
+@pytest.mark.parametrize("stored, asked", [
+    ("what is the fee for a lost card", "what is the fee for a lost card not a stolen one"),   # a negation the vectors barely move on
+    ("can i add a second account holder", "can i not add a second account holder"),
+    ("how long is the overdraft review notice", "how long is the overdraft review notice in 30 days"),
+    ("what does the overdraft cost per year", "what does the overdraft cost per two years"),
+    ("what does the card cost in London", "what does the card cost"),
+])
+def test_a_lexical_difference_the_vectors_miss_is_a_miss(stored, asked):
+    cache, v = AnswerCache(), FakeEmbedder().embed([Q])[0]   # one vector for both: similarity is 1, only the guard can refuse
+    cache.put(("k",), v, "Five pounds.", ["x#1"], "a1", stored)
+    assert cache.get(("k",), v, 0.95, stored)
+    assert cache.get(("k",), v, 0.95, asked) is None
+
+
+def test_a_cached_answer_expires_after_its_ttl():
+    now, cache, v = [0.0], None, FakeEmbedder().embed([Q])[0]
+    cache = AnswerCache(ttl_s=60, clock=lambda: now[0])
+    cache.put(("k",), v, "Five pounds.", ["x#1"], "a1", Q)
+    now[0] = 59
+    assert cache.get(("k",), v, 0.95, Q)
+    now[0] = 61
+    assert cache.get(("k",), v, 0.95, Q) is None and not cache._rows
 
 
 def test_agent_settings_pick_method_gate_and_cache(env):

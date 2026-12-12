@@ -1,5 +1,5 @@
 /** The call as a story: gist and counts, a step blueprint, the picked step, and the evidence behind one line of it. */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { CallDetail } from '@/api';
 import { Banner, Button, Dialog, DroppedNote, DialogBody, DialogFooter, Icon, Pill, SkeletonRows, StatTile, UntrustedText, cx, formatClock, timeMs, toneClass } from '@/ui';
@@ -88,7 +88,7 @@ function Blueprint({ story, chat, selected, follow, onPick }: { readonly story: 
               <div className="story-mood" style={at(i, 3)}>
                 {step.mood !== null && (
                   <span className={cx('story-dot', toneClass(step.mood === 'calm' ? 'verified' : step.mood === 'frustrated' ? 'warning' : 'danger'))} style={{ top: `${String(MOOD_Y[step.mood] ?? 50)}%` }}>
-                    {step.mood.charAt(0).toUpperCase() + step.mood.slice(1)}
+                    {m.values['sentiment']?.[step.mood] ?? step.mood}
                   </span>
                 )}
               </div>
@@ -173,7 +173,7 @@ function StepColumns({ step, onOpen }: { readonly step: Step; readonly onOpen: (
         {findings.map((f) => {
           const title = m.watchers[f.watcher];
           return (
-            <Item key={`${f.watcher}-${String(f.line)}`} icon={f.watcher === 'guard' ? 'shield-check' : f.watcher === 'sentiment' ? 'activity' : 'eye'} title={title} tone={f.tone} text={f.raised || !f.ran || f.value === m.values['quality']?.['unverifiable'] ? f.reason : ''} pill={f.value} quiet={!f.raised}
+            <Item key={`${f.watcher}-${String(f.line)}`} icon={f.watcher === 'guard' ? 'shield-check' : f.watcher === 'sentiment' ? 'activity' : 'eye'} title={title} tone={f.tone} text={f.raised || !f.ran || f.code === 'unverifiable' ? f.reason : ''} pill={f.value} quiet={!f.raised}
               onOpen={() => { onOpen({ title: `${title}: ${f.value}`, quote: f.reason, rows: f.rows, history: f.history }); }} />
           );
         })}
@@ -196,10 +196,12 @@ export function CallStory({ call, turns }: { readonly call: CallDetail; readonly
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
-  if (!query.data) {
+  const data = query.data;
+  const story = useMemo(() => (data ? buildStory(call, data, turns) : null), [call, data, turns]);
+
+  if (!data || !story) {
     return query.isError ? <p className="sm muted">{m.unavailable}</p> : <SkeletonRows label={m.loading} />;
   }
-  const story = buildStory(call, query.data, turns);
   const index = Math.max(0, picked === null ? story.steps.length - 1 : story.steps.findIndex((s) => s.key === picked));
   const step = story.steps[index];
   if (step === undefined) return <p className="sm muted">{m.empty}</p>;
@@ -216,7 +218,7 @@ export function CallStory({ call, turns }: { readonly call: CallDetail; readonly
   return (
     <div className="story" data-testid={wallTestIds.story}>
       {query.isError && <Banner tone="warning" title={m.stale} />}
-      <DroppedNote count={query.data.dropped} />
+      <DroppedNote count={data.dropped} />
       <Gist story={story} onPick={pick} />
       <Blueprint story={story} chat={call.channel === 'chat'} selected={step.key} follow={picked === null} onPick={pick} />
       <section className="panel story-detail" ref={section}>

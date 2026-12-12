@@ -37,11 +37,19 @@ function refreshFromDetail(queryClient: QueryClient, id: string, endedAt?: strin
     .catch(() => undefined); // the cached values stay; the next reset rereads
 }
 
-/** Per client: SSE ids already applied, the turn objects a live event put in the cache (the rest came from a fetch), and per call the cut seqs whose line has not arrived yet (capped). */
 const MAX_PENDING_CUTS = 50;
-const transcriptState = new WeakMap<QueryClient, { seenIds: Set<string>; liveTurns: WeakSet<object>; pendingCuts: Map<string, number[]> }>();
+const MAX_SEEN_IDS = 5000;
+/** True when the id was already applied; remembers it, forgetting the oldest past the cap. */
+function seenBefore(seenIds: Set<string>, id: string): boolean {
+  if (seenIds.has(id)) return true;
+  seenIds.add(id);
+  if (seenIds.size > MAX_SEEN_IDS) for (const oldest of seenIds) { seenIds.delete(oldest); break; }
+  return false;
+}
+/** Per client: SSE ids already applied, the turn objects a live event put in the cache (the rest came from a fetch), and per call the cuts (speaker and seq) whose line has not arrived yet (capped). */
+const transcriptState = new WeakMap<QueryClient, { seenIds: Set<string>; liveTurns: WeakSet<object>; pendingCuts: Map<string, string[]> }>();
 function stateOf(queryClient: QueryClient) {
-  const state = transcriptState.get(queryClient) ?? { seenIds: new Set<string>(), liveTurns: new WeakSet<object>(), pendingCuts: new Map<string, number[]>() };
+  const state = transcriptState.get(queryClient) ?? { seenIds: new Set<string>(), liveTurns: new WeakSet<object>(), pendingCuts: new Map<string, string[]>() };
   transcriptState.set(queryClient, state);
   return state;
 }
@@ -78,8 +86,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       const { seenIds, liveTurns, pendingCuts } = stateOf(queryClient);
       const { eventId } = event;
       if (eventId !== undefined) {
-        if (seenIds.has(eventId)) return;
-        seenIds.add(eventId);
+        if (seenBefore(seenIds, eventId)) return;
       }
       updateCall(queryClient, event.id, undefined, (detail) => {
         const { seq, final, channel } = event;
@@ -90,10 +97,11 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
         const known = detail.transcript.find((t) => same(t) && (eventId === undefined || !liveTurns.has(t)) && (t.seq === undefined || seq === undefined || t.seq === seq));
         // An interim line (final === false) neither takes nor consumes a pending cut: the cut belongs to the final line.
         const waiting = pendingCuts.get(event.id) ?? [];
-        const pendingCut = seq !== undefined && final !== false && waiting.includes(seq);
+        const cutKey = seq === undefined ? undefined : `${String(event.who)}:${String(seq)}`;
+        const pendingCut = cutKey !== undefined && final !== false && waiting.includes(cutKey);
         const cut = pendingCut || (event.truncated === true && final !== false); // a new line carries its own cut
         if (pendingCut) {
-          const rest = waiting.filter((n) => n !== seq);
+          const rest = waiting.filter((n) => n !== cutKey);
           if (rest.length > 0) pendingCuts.set(event.id, rest);
           else pendingCuts.delete(event.id);
         }
@@ -116,18 +124,18 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
     case 'call.transcript_cut': {
       const { seenIds, liveTurns, pendingCuts } = stateOf(queryClient);
       if (event.eventId !== undefined) {
-        if (seenIds.has(event.eventId)) return;
-        seenIds.add(event.eventId);
+        if (seenBefore(seenIds, event.eventId)) return;
       }
       updateCall(queryClient, event.id, undefined, (detail) => {
         // Interim and final lines can share a seq: the cut marks the last final one, never an interim.
-        const lines = detail.transcript.filter((t) => t.seq === event.seq && t.final !== false);
+        const lines = detail.transcript.filter((t) => t.seq === event.seq && t.who === event.who && t.final !== false);
         const line = lines.findLast((t) => t.final === true) ?? lines.at(-1);
         const index = line === undefined ? -1 : detail.transcript.indexOf(line);
         if (line === undefined) {
-          // The cut came before its line: remember the seq (bounded) and mark the line when it arrives.
+          // The cut came before its line: remember the speaker and seq (bounded) and mark the line when it arrives.
           const waiting = pendingCuts.get(event.id) ?? [];
-          if (!waiting.includes(event.seq)) pendingCuts.set(event.id, [...waiting, event.seq].slice(-MAX_PENDING_CUTS));
+          const key = `${event.who}:${String(event.seq)}`;
+          if (!waiting.includes(key)) pendingCuts.set(event.id, [...waiting, key].slice(-MAX_PENDING_CUTS));
           return detail;
         }
         if (line.truncated === true) return detail;

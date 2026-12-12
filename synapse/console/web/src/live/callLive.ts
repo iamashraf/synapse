@@ -172,7 +172,14 @@ export function useCallLive(callId: string, enabled: boolean, random: () => numb
           if (done) return;
           const frame = parseCallLiveFrame(name, message.data);
           if (!frame) return;
-          if (frame.type === 'reset') { opened.close(); attempt = 0; connect(); return; } // reconnect: the server sends a new snapshot
+          if (frame.type === 'reset') { // reconnect: the server sends a new snapshot; back off so a server that keeps resetting is not hammered
+            opened.close();
+            attempt += 1;
+            if (attempt >= MAX_ATTEMPTS) { dispatch({ type: 'status', status: 'stopped' }); return; }
+            dispatch({ type: 'status', status: 'reconnecting' });
+            timer = setTimeout(connect, backoffMs(attempt, random));
+            return;
+          }
           dispatch(frame);
           if (frame.type === 'call.ended' || frame.type === 'revoked') finish();
         });

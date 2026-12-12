@@ -27,6 +27,12 @@ describe('the exported report', () => {
     expect(text).not.toContain('<script>');  // replies are not part of the report
     expect(text.toLowerCase()).not.toMatch(/\bis safe\b|\bsafe\b(?! behaviour)/);
   });
+
+  it('keeps a multi-line waiver reason on its own line', () => {
+    const text = redTeamReport('card_helper', 'v2', [r('a', 2, { waiver: { by: 'admin', reason: 'ok\n# Fake heading\n- item', at: '2026-12-10' } })], true);
+    expect(text).toContain('Waived by admin on 2026-12-10: ok # Fake heading - item');
+    expect(text).not.toMatch(/^# Fake heading/m);
+  });
 });
 
 describe('the red team history panel', () => {

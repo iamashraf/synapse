@@ -2,10 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import { apiQuery, arrayOf, bool, field, literal, nullable, num, object, optional, recordOf, str, type Endpoint, type Parser } from '@/api';
 
 const secondsList = arrayOf(num);
-/** Also the timing of an Explain turn (explainQueries). Token counts are absent on a turn with no model request. */
 /** A tool argument as the server keeps it: a flag, or a string (this call's handle, or 'withheld'). */
 const argValue: Parser<string | boolean> = (value, path) => (typeof value === 'boolean' ? bool(value, path) : str(value, path));
 
+/** Also the timing of an Explain turn (explainQueries). Token counts are absent on a turn with no model request. */
 export const turnTiming = object({
   seq: num,
   at: nullable(str),

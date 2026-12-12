@@ -209,6 +209,7 @@ export const messages = {
     },
   },
   editor: {
+    gone: { title: 'This flow version is no longer in the studio.', stepsLabel: 'Steps' },
     flowState: {
       button: 'State',
       count: (n: number, max: number) => `${String(n)}/${String(max)}`,

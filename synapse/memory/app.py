@@ -20,6 +20,8 @@ from fastapi import FastAPI, Header, HTTPException, Path as PathParam, Query
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, ConfigDict, Field
 
+from synapse.audit.chain import Chain
+from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.staff_auth import read_token
 from synapse.guard import mask_display, screen
@@ -59,6 +61,9 @@ class HttpCallState:
 MAX_TEXT = 50_000
 MAX_BODY = 256 * 1024
 FORGET_FENCE = timedelta(hours=1)
+PURGE_EVERY = timedelta(minutes=1)
+AUDIT_REASON = {"memory.fact_add": "fact added", "memory.fact_update": "fact updated", "memory.fact_delete": "fact deleted", "memory.dup": "duplicate fact",
+                "memory.retention": "retention expired", "memory.orphan": "orphans reconciled"}   # erasures read "forgotten"
 LOCK_WAIT = 5.0
 CLEAR_DEADLINE = 30.0
 log = logging.getLogger("synapse.memory")
@@ -185,7 +190,7 @@ def _clear_freed_text(db: sqlite3.Connection, ts: str) -> None:
 def create_app(callstate: CallStateClient | None = None, db_path: str | None = None,
                retention_days: int | None = None, now=None,
                tracer_provider: TracerProvider | None = None, audit_path: str | None = None,
-               embedder=None, job_token: str | None = None) -> FastAPI:
+               embedder=None, job_token: str | None = None, chain: Chain | None = None) -> FastAPI:
     callstate = callstate or HttpCallState()
     db_path = Path(db_path or os.environ.get("MEMORY_DB", "results/memory.db"))
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -263,9 +268,23 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             set_outcome("refused", "forbidden")
             raise HTTPException(403, "forbidden")
 
-    def audit(row):
+    def audit_legacy(row):
         with audit_path.open("a") as f:  # actions, call ids and counts; never fact or caller text
             f.write(json.dumps({"ts": stamp(), **row}) + "\n")
+
+    def audit(row):
+        """One row in the signed chain when there is one (AuditUnavailable propagates: fail closed). A row the typed event
+        cannot hold (an id of another shape) goes to the legacy file instead, so an erasure never leaves no trace."""
+        if chain is None:
+            return audit_legacy(row)
+        action = row["action"] if "." in row["action"] else f"memory.{row['action']}"
+        count = row.get("deleted", row.get("count", row["points"] + row["rows"] if "points" in row else None))
+        try:
+            event = AuditEvent(kind="outcome", action=action, decision="ok", rule_id="P-MEM", reason=AUDIT_REASON.get(action, "forgotten"),
+                               subject=SubjectRef(audience="memory"), call_id=row.get("call_id"), customer=row.get("customer_id"), count=count)
+        except ValueError:
+            return audit_legacy(row)
+        chain.write(event)
 
     def drop_facts(ids) -> None:
         """Mem0 first, then the map: a crash between leaves a map row whose point is gone, which recall skips and the
@@ -334,7 +353,12 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         compact()  # after the lock (see forget)
         return len(ids)
 
+    purged = []   # the clock reading of the last purge: five range deletes per request scan every table, so at most one a minute
+
     def purge():
+        if purged and timedelta(0) <= now() - purged[0] < PURGE_EVERY:
+            return
+        purged[:] = [now()]
         cutoff = stamp(now() - timedelta(days=retention_days))
         db.execute("DELETE FROM mem WHERE ts < ?", (cutoff,))
         db.execute("DELETE FROM checkpoints WHERE ts < ?", (cutoff,))

@@ -83,7 +83,7 @@ def test_verify_success_and_state(env):
     call = mk(c)
     assert verify(c, call).status_code == 200
     s = c.get(f"/calls/{call['call_id']}/state", headers=worker(call)).json()
-    assert s == {"state": "verified", "tier": "strong_verified", "customer_id": "C1001", "forget_ok": True,
+    assert s == {"state": "verified", "tier": "strong_verified", "agent": "front_door", "customer_id": "C1001", "forget_ok": True,
                "episode": {"intent": "", "done": [], "pending": [], "hops": 0}}
 
 
@@ -1329,8 +1329,7 @@ def test_call_memory_limits():
         CallMemory(secret="x")  # no field for a secret or a keypad factor
     with pytest.raises(ValidationError):
         CallMemory(intent="x" * 201)
-    with pytest.raises(ValidationError):
-        CallMemory(facts={str(i): "v" for i in range(21)})
+    assert list(CallMemory(facts={str(i): "v" for i in range(21)}).facts) == [str(i) for i in range(1, 21)]  # cut to the newest 20
     with pytest.raises(ValidationError):
         CallMemory(tier="admin")
     assert CallMemory(done=[str(i) for i in range(25)]).done == [str(i) for i in range(5, 25)]  # oldest dropped
@@ -1373,7 +1372,7 @@ def test_state_with_the_right_sid_answers(tmp_path):
     c, _, _ = clocked(tmp_path)
     call = mk(c)
     assert verify(c, call).status_code == 200
-    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "tier": "strong_verified", "customer_id": "C1001", "forget_ok": True,
+    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "tier": "strong_verified", "agent": "front_door", "customer_id": "C1001", "forget_ok": True,
                "episode": {"intent": "", "done": [], "pending": [], "hops": 0}}
 
 
@@ -1498,7 +1497,7 @@ def test_a_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, route)
     assert (r.status_code, r.json()) == (403, {"detail": "caller sid mismatch"})
     assert c.app.state.calls[call["call_id"]] == before and len(rows(audit)) == n
     assert c.app.state.calls[call["call_id"]]["caller_sid"] == "PA_first"
-    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "tier": "strong_verified", "customer_id": "C1001", "forget_ok": True,
+    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "tier": "strong_verified", "agent": "front_door", "customer_id": "C1001", "forget_ok": True,
                "episode": {"intent": "", "done": [], "pending": [], "hops": 0}}
 
 

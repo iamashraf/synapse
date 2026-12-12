@@ -151,6 +151,20 @@ def test_upload_forwards_and_audits_hash_not_text(env, up):
     assert rs[1]["resource"] == "document:wire-fees:" + "b" * 16 and "Wire fees" not in json.dumps(rs) and BODY["content_b64"] not in json.dumps(rs)
 
 
+def test_upload_whose_success_row_fails_removes_the_draft(env, up, monkeypatch):
+    from synapse.console import documents_api
+    real = documents_api.audit_off
+
+    async def audit_off(ctx, user, action, res, outcome, *a):
+        if outcome == "success":
+            raise OSError("disk full")
+        await real(ctx, user, action, res, outcome, *a)
+
+    monkeypatch.setattr(documents_api, "audit_off", audit_off)
+    assert post(env.admin).status_code == 500
+    assert [(r.method, r.url.path) for r in up.seen] == [("POST", "/documents"), ("DELETE", "/documents/wire-fees")]
+
+
 @pytest.mark.parametrize("bad", [{**BODY, "filename": n} for n in ("../x.md", "a/b.md", "Wire.md", "x.exe", "x\x00.md", "a" * 70 + ".md", "x.md ")]
                          + [{**BODY, "audience": "all"}, {**BODY, "extra": 1}, {**BODY, "content_b64": ""}, {"filename": "a.md"}])
 def test_upload_validation_is_422_before_upstream(env, up, bad):

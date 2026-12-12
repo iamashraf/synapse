@@ -62,7 +62,7 @@ def test_the_callers_objects_are_never_changed():
     assert kw == before
 
 
-@pytest.mark.parametrize("caching", [True, "static"])
+@pytest.mark.parametrize("caching", ["static"])
 def test_static_caching_still_marks_no_message(caching):
     out = sent(caching, messages=[{"role": "assistant", "content": [{"type": "text", "text": "a"}]}, {"role": "user", "content": "b"}])
     assert "cache_control" not in json.dumps(out["messages"])
@@ -70,7 +70,7 @@ def test_static_caching_still_marks_no_message(caching):
 
 @pytest.mark.parametrize("caps", [{"caching": "none"}, {"caching": "automatic"}])
 def test_no_mark_for_an_entry_that_is_not_ephemeral(caps):
-    r = _resolved(False, caps)
+    r = _resolved("static", caps)
     out = []
     client = _with_role_settings(SimpleNamespace(messages=SimpleNamespace(create=lambda **k: out.append(k))), r, "history")
     client.messages.create(messages=[{"role": "assistant", "content": "a"}, {"role": "user", "content": "b"}])
@@ -129,3 +129,21 @@ def test_a_coach_note_for_one_request_and_a_stubbed_search_result_keep_the_prefi
             stubbed.items[i] = item.model_copy(update={"output": "(earlier search, not shown)"})
     tool_round = next(r for r in reqs if r.items[-1].type == "function_call_output")
     _prefix_holds(anthropic(tool_round), anthropic(stubbed))
+
+
+def test_the_old_boolean_caching_is_refused():
+    from pydantic import ValidationError
+    from synapse.providers.config import RoleBinding
+    for old in (True, False):
+        with pytest.raises(ValidationError):
+            RoleBinding(caching=old)
+
+
+@pytest.mark.parametrize("caching,caps,shown", [("static", {}, "caching static"), ("history", {}, "caching history"),
+                                                ("history", {"caching": "none"}, "caching none"), ("static", {"caching": "automatic"}, "caching none")])
+def test_status_shows_the_caching_that_takes_effect(caching, caps, shown):
+    cfg = {"default": "c", "providers": {"c": {"kind": "openai-compatible", "model": "m", "base_url": "http://127.0.0.1:9/v1",
+                                                "capabilities": {"streaming": True, "tools": True, "forced_tool": True, "usage": "exact", "caching": "ephemeral", **caps}}},
+           "roles": {"voice": {"caching": caching}}}
+    row = next(r for r in Providers(ProvidersConfig.model_validate(cfg), env={}).public_status() if r["role"] == "voice")
+    assert shown in row["settings"]

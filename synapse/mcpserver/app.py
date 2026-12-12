@@ -90,9 +90,19 @@ def done(spec: OpSpec, data) -> dict:
     return {"ok": True, "result": result, **({"_over": True} if over else {})}
 
 
+_ALLOWED = frozenset({sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE,
+                      sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE, sqlite3.SQLITE_TRANSACTION})  # the last: the driver's own BEGIN and COMMIT
+
+
+def _authorize(action, arg1, arg2, schema, source) -> int:
+    """The owner's statement may read and change rows of the main schema, nothing else: no ATTACH, PRAGMA, VACUUM INTO, DDL."""
+    return sqlite3.SQLITE_OK if action in _ALLOWED and schema in (None, "main", "temp") else sqlite3.SQLITE_DENY
+
+
 def run_sql(path: str, spec: SqlSpec, args: dict, customer: str | None, write: bool) -> list[dict]:
     """The owner's one statement, values bound by name. A read opens the file read-only, so it can change nothing."""
     db = sqlite3.connect(f"file:{path}?mode={'rw' if write else 'ro'}", uri=True, timeout=spec.timeout)
+    db.set_authorizer(_authorize)
     try:
         cur = db.execute(spec.query, {**args, **({"customer_id": customer} if spec.own else {})})
         cols = [c[0] for c in cur.description or ()]

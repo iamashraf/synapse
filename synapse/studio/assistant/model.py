@@ -76,19 +76,21 @@ class NoKey:
 def _sdk(path: str):
     from synapse.providers import factory
     from synapse.providers.config import load_config
-    from synapse.providers.registry import Providers
+    from synapse.providers.registry import Providers, RoleUnavailable
     reg = Providers(load_config())
     r = replace(reg.resolve("builder", None), kind="anthropic-key", secret_file=path, entry_name="studio-assistant", base_url=None)
     reg.require_clean_anthropic_env(r)
     if r.model not in ASSISTANT_MODELS:
         raise ValueError("model not allowed")
-    return factory._build(r, is_async=False)
+    if problem := reg.resolved_problem("builder", r):
+        raise RoleUnavailable("builder", [problem])
+    return factory.build_for(reg, r)
 
 
 def _sdk_login(_path=None):
     from synapse.providers import factory
     from synapse.providers.config import load_config
-    from synapse.providers.registry import LOGIN_ENV, Providers
+    from synapse.providers.registry import LOGIN_ENV, Providers, RoleUnavailable
     if any(v in os.environ for v in LOGIN_ENV):
         raise ValueError("a key variable is set beside the login")
     reg = Providers(load_config())
@@ -96,7 +98,9 @@ def _sdk_login(_path=None):
     reg.require_clean_anthropic_env(r)
     if r.model not in ASSISTANT_MODELS:
         raise ValueError("model not allowed")
-    return factory._build(r, is_async=False)
+    if problem := reg.resolved_problem("builder", r):
+        raise RoleUnavailable("builder", [problem])
+    return factory.build_for(reg, r)
 
 
 def _claude_sdk(env, make):

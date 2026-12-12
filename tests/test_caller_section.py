@@ -55,7 +55,7 @@ def test_no_caller_field_is_rendered_before_the_marker_in_any_agent(tmp_path, cl
     assert [b["text"] for b in cached] == [fixed]
 
 
-@pytest.mark.parametrize("mode", [True, "static"])
+@pytest.mark.parametrize("mode", ["static"])
 @pytest.mark.parametrize("cls", agent_classes(), ids=lambda c: c.label)
 def test_what_reaches_the_api_marks_only_the_fixed_prefix_and_the_last_tool(tmp_path, cls, mode):
     h = harness(tmp_path, start=cls, active=cls.label, verified=True, responses=[say("hello", "Hi.")])

@@ -461,6 +461,8 @@ AUDIT_KEYS="${AUDIT_KEYS:-$ROOT/.secrets/audit/callstate}"
 ensure_audit_key() {
   "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$AUDIT_KEYS" --if-absent >/dev/null \
     || { echo "could not create the audit key (AUDIT_KEY_DIR source folder)" >&2; exit 1; }
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$ROOT/.secrets/audit/memory" --if-absent >/dev/null \
+    || { echo "could not create the memory audit key" >&2; exit 1; }
 }
 
 # down, reset and logs only read or tear down, but compose still needs every ${VAR:?} to parse. On a .env from before

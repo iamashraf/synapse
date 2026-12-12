@@ -211,6 +211,13 @@ def _build(r: Resolved, *, is_async: bool) -> BoundSDK:
     return BoundSDK((AsyncOpenAICompatSDK if is_async else OpenAICompatSDK)(r, key, http_client=http), r)
 
 
+def build_for(reg: Providers, r: Resolved, *, is_async: bool = False) -> BoundSDK:
+    """A client for a Resolved a caller built itself (the studio assistant swaps in its own key): the same Anthropic
+    base-url and local-profile refusals as every other client."""
+    reg.require_clean_anthropic_env(r)
+    return _build(r, is_async=is_async)
+
+
 def _registry(registry: Providers | None) -> Providers:
     return registry or Providers(load_config())
 

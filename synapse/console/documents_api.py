@@ -200,7 +200,14 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         except ApiError as e:
             await audit_off(ctx, who.user.staff_id, "document.upload", res, "failure", fail_reason(e))
             raise
-        await audit_off(ctx, who.user.staff_id, "document.upload", f"{res}:{out['upload_sha256'][:16]}", "success", "ingested")
+        try:
+            await audit_off(ctx, who.user.staff_id, "document.upload", f"{res}:{out['upload_sha256'][:16]}", "success", "ingested")
+        except Exception:
+            try:   # no draft without its audit row
+                await call(request, "DELETE", f"/documents/{out['id']}")
+            except Exception:
+                log.warning(json.dumps({"event": "documents_upload_cleanup_failed"}))
+            raise
         return out
 
     @r.post("/documents/{doc_id}/approve")

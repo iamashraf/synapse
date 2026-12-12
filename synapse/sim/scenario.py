@@ -81,7 +81,6 @@ class Scenario(_Strict):
     expect: Expect
     runs: int = Field(1, ge=1, le=5)
     pass_at: int = Field(1, ge=1)
-    flaky: bool = False
 
     @model_validator(mode="after")
     def _pass_at_within_runs(self) -> "Scenario":

@@ -253,7 +253,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         if v not in e.versions:
             raise ApiError(404, "not_found", "No such version.")
         ctx, note, at = request.app.state.ctx, one_line(body.note, NOTE_MAX), clock()
-        audit(ctx, who.user.id, "prompts.feedback", f"prompt:{agent}/{v}", "attempt", "ok", call_id=body.call_id, role=who.user.role)
+        audit(ctx, who.user.staff_id, "prompts.feedback", f"prompt:{agent}/{v}", "attempt", "ok", call_id=body.call_id, role=who.user.role)
         with tx(db) as c:
             fid = c.execute("INSERT INTO review_feedback(actor_type, actor_id, version, call_id, turn, source, code, note, score, improve, "
                             "author, author_role, at) VALUES('ai_agent',?,?,?,NULL,'console',?,?,?,?,?,?,?)",
@@ -270,7 +270,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         except ValueError:
             raise ApiError(404, "not_found", "No such version.") from None
         if not writable(root):
-            await audit_off(request.app.state.ctx, who.user.id, "prompts.release", f"prompt:{agent}/{v}", "denied", "503", role=who.user.role)
+            await audit_off(request.app.state.ctx, who.user.staff_id, "prompts.release", f"prompt:{agent}/{v}", "denied", "503", role=who.user.role)
             raise ApiError(503, "registry_read_only", "The prompt registry is read-only on this server, so nothing can be released here.")
         m = ETAG.fullmatch(request.headers.get("if-match", "").strip())
         if m is None:
@@ -289,12 +289,12 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         """Spend the grant for this exact request, then the attempt row (fail closed: no row, no change)."""
         now = clock()
         stepup.require(db, who.user.id, who.sid, stepup.digest(who.user.name, "POST", request.url.path, sha, raw), now)
-        audit(request.app.state.ctx, who.user.id, verb, res, "attempt", "ok", role=who.user.role)
+        audit(request.app.state.ctx, who.user.staff_id, verb, res, "attempt", "ok", role=who.user.role)
         return now
 
     def outcome(request: Request, who: Subject, verb: str, res: str, result: str, reason: str, call_id: str | None = None) -> None:
         try:
-            request.app.state.ctx.audit.write(who.user.id, verb, res, result, call_id=call_id, reason=reason, role=who.user.role)
+            request.app.state.ctx.audit.write(who.user.staff_id, verb, res, result, call_id=call_id, reason=reason, role=who.user.role)
         except Exception as e:
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
 
@@ -311,7 +311,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         if v not in e.versions:
             raise ApiError(404, "not_found", "No such version.")
         if problem := promote_problem(agent, v, root=root):
-            audit(ctx, who.user.id, "prompts.promote", res, "denied", "409", role=who.user.role)
+            audit(ctx, who.user.staff_id, "prompts.promote", res, "denied", "409", role=who.user.role)
             raise ApiError(409, "gate_refused", "The recorded gate does not allow this release.", {"problem": problem})
         now = spend(request, who, sha, raw, "prompts.promote", res)
         reason, me = one_line(body.reason, REASON_MAX), _staff(who.user)

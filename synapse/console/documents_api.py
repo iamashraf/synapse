@@ -183,24 +183,24 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
     async def upload(body: UploadIn, request: Request, who: Subject = Depends(require("document.approve"))):
         ctx, res = request.app.state.ctx, f"document:{body.filename.rsplit('.', 1)[0]}"
         if not limiter.allow(who.sid):
-            await audit_off(ctx, who.user.id, "document.upload", res, "denied", "rate_limit")
+            await audit_off(ctx, who.user.staff_id, "document.upload", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
-        await audit_off(ctx, who.user.id, "document.upload", res, "attempt", "ok")
+        await audit_off(ctx, who.user.staff_id, "document.upload", res, "attempt", "ok")
         try:
             resp = await call(request, "POST", "/documents", json=body.model_dump(exclude_defaults=True))
         except ApiError as e:
-            await audit_off(ctx, who.user.id, "document.upload", res, "failure", fail_reason(e))
+            await audit_off(ctx, who.user.staff_id, "document.upload", res, "failure", fail_reason(e))
             raise
         if resp.status_code != 200:
             err, reason = refusal(resp)
-            await audit_off(ctx, who.user.id, "document.upload", res, "failure", reason)
+            await audit_off(ctx, who.user.staff_id, "document.upload", res, "failure", reason)
             raise err
         try:
             out = done(Uploaded, resp)
         except ApiError as e:
-            await audit_off(ctx, who.user.id, "document.upload", res, "failure", fail_reason(e))
+            await audit_off(ctx, who.user.staff_id, "document.upload", res, "failure", fail_reason(e))
             raise
-        await audit_off(ctx, who.user.id, "document.upload", f"{res}:{out['upload_sha256'][:16]}", "success", "ingested")
+        await audit_off(ctx, who.user.staff_id, "document.upload", f"{res}:{out['upload_sha256'][:16]}", "success", "ingested")
         return out
 
     @r.post("/documents/{doc_id}/approve")
@@ -213,25 +213,25 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             raise ApiError(422, "invalid_request", "A document cannot replace itself.")
         ctx, res, old_res = request.app.state.ctx, f"document:{doc_id}", f"document:{old}"
         if old is not None and not authorize(who.user, "document.withdraw", {"owner_id": who.user.id}).allowed:
-            await audit_off(ctx, who.user.id, "document.withdraw", old_res, "denied", "denied")
+            await audit_off(ctx, who.user.staff_id, "document.withdraw", old_res, "denied", "denied")
             raise ApiError(403, "forbidden", "You are not allowed to do this.")
         if old is not None and withdraws.full(who.sid):
-            await audit_off(ctx, who.user.id, "document.withdraw", old_res, "denied", "rate_limit")
+            await audit_off(ctx, who.user.staff_id, "document.withdraw", old_res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many withdrawals. Try again in a minute.", headers={"Retry-After": "60"})
         if not limiter.allow(who.sid):
-            await audit_off(ctx, who.user.id, "document.approve", res, "denied", "rate_limit")
+            await audit_off(ctx, who.user.staff_id, "document.approve", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
         if old is not None:
             withdraws.allow(who.sid)  # taken in the same step as the full() check: no await between, or two requests both pass it
 
         async def result(outcome: str, reason: str, sha: str = "") -> None:
-            await audit_off(ctx, who.user.id, "document.approve", f"{res}:{sha}" if sha else res, outcome, "approved" if outcome == "success" else reason)
+            await audit_off(ctx, who.user.staff_id, "document.approve", f"{res}:{sha}" if sha else res, outcome, "approved" if outcome == "success" else reason)
             if old is not None:
-                await audit_off(ctx, who.user.id, "document.withdraw", old_res, outcome, "superseded" if outcome == "success" else reason)
+                await audit_off(ctx, who.user.staff_id, "document.withdraw", old_res, outcome, "superseded" if outcome == "success" else reason)
 
-        await audit_off(ctx, who.user.id, "document.approve", res, "attempt", "ok")
+        await audit_off(ctx, who.user.staff_id, "document.approve", res, "attempt", "ok")
         if old is not None:
-            await audit_off(ctx, who.user.id, "document.withdraw", old_res, "attempt", "ok")
+            await audit_off(ctx, who.user.staff_id, "document.withdraw", old_res, "attempt", "ok")
         try:
             resp = await call(request, "POST", f"/documents/{doc_id}/approve", ok=(200, 404, 422, 503),
                               json={"approved_by": approver_name(who.user)} | ({"supersedes": old} if old else {}))
@@ -259,13 +259,13 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             raise ApiError(422, "not_confirmed", "Type the document name to confirm.")
         ctx, res = request.app.state.ctx, f"document:{doc_id}"
         if withdraws.full(who.sid):
-            await audit_off(ctx, who.user.id, "document.withdraw", res, "denied", "rate_limit")
+            await audit_off(ctx, who.user.staff_id, "document.withdraw", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many withdrawals. Try again in a minute.", headers={"Retry-After": "60"})
         if not limiter.allow(who.sid):
-            await audit_off(ctx, who.user.id, "document.withdraw", res, "denied", "rate_limit")
+            await audit_off(ctx, who.user.staff_id, "document.withdraw", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
         withdraws.allow(who.sid)
-        await audit_off(ctx, who.user.id, "document.withdraw", res, "attempt", "ok")
+        await audit_off(ctx, who.user.staff_id, "document.withdraw", res, "attempt", "ok")
         try:
             resp = await call(request, "POST", f"/documents/{doc_id}/withdraw", ok=(200, 404, 422, 503), json={"withdrawn_by": approver_name(who.user)})
             if resp.status_code == 503:
@@ -276,13 +276,13 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
                     log.warning(json.dumps({"event": "documents_upstream_failed", "error_type": "shape"}))
                     raise ApiError(503, "outcome_unknown", UNKNOWN)
         except ApiError as e:
-            await audit_off(ctx, who.user.id, "document.withdraw", res, "failure", fail_reason(e))
+            await audit_off(ctx, who.user.staff_id, "document.withdraw", res, "failure", fail_reason(e))
             raise
         if resp.status_code != 200:
             err, reason = refusal(resp)
-            await audit_off(ctx, who.user.id, "document.withdraw", res, "failure", reason)
+            await audit_off(ctx, who.user.staff_id, "document.withdraw", res, "failure", reason)
             raise err
-        await audit_off(ctx, who.user.id, "document.withdraw", f"{res}:{out['sha256'][:16]}", "success", "withdrawn")
+        await audit_off(ctx, who.user.staff_id, "document.withdraw", f"{res}:{out['sha256'][:16]}", "success", "withdrawn")
         return out
 
     @r.delete("/documents/{doc_id}")
@@ -290,26 +290,26 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         check_id(doc_id)
         ctx, res = request.app.state.ctx, f"document:{doc_id}"
         if not limiter.allow(who.sid):
-            await audit_off(ctx, who.user.id, "document.reject", res, "denied", "rate_limit")
+            await audit_off(ctx, who.user.staff_id, "document.reject", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
-        await audit_off(ctx, who.user.id, "document.reject", res, "attempt", "ok")
+        await audit_off(ctx, who.user.staff_id, "document.reject", res, "attempt", "ok")
         try:
             resp = await call(request, "DELETE", f"/documents/{doc_id}")
         except ApiError as e:
-            await audit_off(ctx, who.user.id, "document.reject", res, "failure", fail_reason(e))
+            await audit_off(ctx, who.user.staff_id, "document.reject", res, "failure", fail_reason(e))
             raise
         if resp.status_code != 200:
             err, reason = refusal(resp)
-            await audit_off(ctx, who.user.id, "document.reject", res, "failure", reason)
+            await audit_off(ctx, who.user.staff_id, "document.reject", res, "failure", reason)
             raise err
         try:
             confirmed = resp.json() == {"rejected": True}
         except ValueError:
             confirmed = False
         if not confirmed:
-            await audit_off(ctx, who.user.id, "document.reject", res, "failure", "outcome unknown")
+            await audit_off(ctx, who.user.staff_id, "document.reject", res, "failure", "outcome unknown")
             raise ApiError(503, "outcome_unknown", UNKNOWN)
-        await audit_off(ctx, who.user.id, "document.reject", res, "success", "rejected")
+        await audit_off(ctx, who.user.staff_id, "document.reject", res, "success", "rejected")
         return {"rejected": True}
 
     return r

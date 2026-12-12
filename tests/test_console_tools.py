@@ -125,7 +125,7 @@ def test_ui_contract_canary_body_and_audit_fields(tmp_path):
     assert r.status_code == 200 and r.json() == {"share": 25, "calls": ["c-10", "c-9"]}
     assert e.admin.get("/api/tools/lookup_crm/canary").json() == r.json()
     items = e.admin.get("/api/tools/lookup_crm/audit").json()["items"]
-    assert any(i["action"] == "tools.canary_set" and isinstance(i["actor"], int) and i["reason"] == "ok" and i["ts"].endswith("Z") for i in items)
+    assert any(i["action"] == "tools.canary_set" and i["actor"] == e.app.state.ctx.users.get_any(e.admin.id).staff_id and i["reason"] == "ok" and i["ts"].endswith("Z") for i in items)
     assert all(set(i) == {"ts", "actor", "action", "outcome", "reason", "call_id"} for i in items)
 
 

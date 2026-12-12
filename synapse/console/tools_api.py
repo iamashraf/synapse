@@ -290,7 +290,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         problems = ["connector: a tool is published only on a registered connector"] if connector not in cfg.connectors \
             else publish_problems(cfg.connectors[connector])
         if problems:
-            audit(ctx, who.user.id, action, res, "refused", "tool_config_invalid")
+            audit(ctx, who.user.staff_id, action, res, "refused", "tool_config_invalid")
             raise ApiError(422, "tool_checklist_failed", "This tool does not meet the tool checklist yet.", {"problems": problems})
 
     def tool_row(c, name):
@@ -318,7 +318,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
 
     @r.post("/connectors")
     def add_connector(body: ConnectorIn, request: Request, who: Subject = Depends(require("tools.draft"))):
-        audit(request.app.state.ctx, who.user.id, "connectors.add", f"connector:{body.id}", "refused", "egress_refused")
+        audit(request.app.state.ctx, who.user.staff_id, "connectors.add", f"connector:{body.id}", "refused", "egress_refused")
         raise ApiError(403, "egress_owner_only", "Connectors are registered by the owner from the shell, not in the console.")
 
     @r.get("/tools", response_model=ToolList)
@@ -342,17 +342,17 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         if not NAME_ID.fullmatch(body.name) or "_" not in body.name or body.name in RESERVED or catalogue.get(body.name):
             raise ApiError(422, "invalid_name", "Use a new name of lower-case words joined by underscores (like branch_hours), at most 32 characters.")
         if body.connector is not None and body.connector not in cfg.connectors:
-            audit(ctx, who.user.id, "tools.create", res, "refused", "egress_refused")
+            audit(ctx, who.user.staff_id, "tools.create", res, "refused", "egress_refused")
             raise ApiError(403, "connector_not_registered", "Only connectors the owner registered can be attached.")
         if body.connector is not None:  # a draft may wait for its connector; approve and later steps need one
             checklist(ctx, who, "tools.create", res, body.connector)
-        audit(ctx, who.user.id, "tools.create", res, "attempt", "ok")
+        audit(ctx, who.user.staff_id, "tools.create", res, "attempt", "ok")
         with store.tx(db) as c:
             if c.execute("SELECT 1 FROM tools WHERE name=?", (body.name,)).fetchone():
                 raise ApiError(409, "conflict", "A tool with this name exists.")
             c.execute("INSERT INTO tools(name,title,connector,state,created_by,created_at) VALUES(?,?,?,'draft',?,?)", (body.name, body.title, body.connector, who.user.id, clock()))
         publish()
-        audit(ctx, who.user.id, "tools.create", res, "success", "ok")
+        audit(ctx, who.user.staff_id, "tools.create", res, "success", "ok")
         return {"name": body.name, "state": "draft"}
 
     def step(verb: str):
@@ -361,18 +361,18 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         @r.post(f"/tools/{{name}}/{verb}")
         def move(name: str, request: Request, who: Subject = Depends(require("tools.transition"))):
             ctx, res, action = request.app.state.ctx, f"tool:{name}", f"tools.{verb}"
-            audit(ctx, who.user.id, action, res, "attempt", "ok")
+            audit(ctx, who.user.staff_id, action, res, "attempt", "ok")
             with store.tx(db) as c:
                 row = tool_row(c, name) if NAME.fullmatch(name) else None
                 state = row and row[3]
                 if state is None or ORDER.index(state) + 1 != ORDER.index(to):
-                    audit(ctx, who.user.id, action, res, "refused", "transition_refused")
+                    audit(ctx, who.user.staff_id, action, res, "refused", "transition_refused")
                     raise ApiError(409, "illegal_transition", f"A {state} tool cannot move to {to}.") if state else \
                         ApiError(404, "not_found", "Nothing was found here.")
                 checklist(ctx, who, action, res, row[2])
                 c.execute("UPDATE tools SET state=? WHERE name=? AND state=?", (to, name, state))
             publish()
-            audit(ctx, who.user.id, action, res, "success", "ok")
+            audit(ctx, who.user.staff_id, action, res, "success", "ok")
             return {"name": name, "state": to}
         return move
 
@@ -390,12 +390,12 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
     @r.put("/tools/{name}/canary")
     def set_canary(name: str, body: CanaryIn, request: Request, who: Subject = Depends(require("tools.transition"))):
         ctx, res = request.app.state.ctx, f"tool:{name}"
-        audit(ctx, who.user.id, "tools.canary_set", res, "attempt", "ok")
+        audit(ctx, who.user.staff_id, "tools.canary_set", res, "attempt", "ok")
         with store.tx(db) as c:
             tool_row(c, name)
             c.execute("UPDATE tools SET canary_share=?, canary_calls=? WHERE name=?", (body.share, json.dumps(body.calls), name))
         publish()
-        audit(ctx, who.user.id, "tools.canary_set", res, "success", "ok")
+        audit(ctx, who.user.staff_id, "tools.canary_set", res, "success", "ok")
         return {"share": body.share, "calls": body.calls}
 
     @r.get("/tools/{name}/audit")
@@ -429,7 +429,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
             hit = [n for n, conn in proposed.items() if (n if m[1] == "tool" else conn) == m[2]]
             reasons += [{"code": f"denied_{m[1]}", "subject": n, "line": mask_display(line.strip())} for n in hit]
         ok = not reasons
-        audit(request.app.state.ctx, who.user.id, "tools.ground_check", f"{body.kind}:{body.name}", "success",
+        audit(request.app.state.ctx, who.user.staff_id, "tools.ground_check", f"{body.kind}:{body.name}", "success",
               "ground_pass" if ok else "ground_fail")
         return {"ok": ok, "reasons": reasons}
 

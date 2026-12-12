@@ -156,3 +156,30 @@ def test_each_round_rewrites_the_best_pool_member_not_the_worst(reg):
 
     run(reg, W(), rounds=2)
     assert seen[0] == parent and seen[1] != parent
+
+
+def test_cut_off_or_empty_proposal_is_rejected_and_a_fence_is_stripped():
+    import types
+
+    def reply(text, stop):
+        return types.SimpleNamespace(stop_reason=stop, content=[types.SimpleNamespace(type="text", text=text)])
+    client = types.SimpleNamespace(create=lambda *a, **k: replies.pop(0))
+    replies = [reply("# prompt\ncut off", "max_tokens"), reply("```markdown\n# prompt\nbody\n```", "end_turn")]
+    p = gepa.ClaudeProposer(client)
+    assert p.propose("x", []) == "" and p.propose("x", []) == "# prompt\nbody\n"
+
+
+def test_empty_proposal_counts_as_rejected(reg):
+    w = World(proposals=["", "  \n"])
+    res = run(reg, w, rounds=2)
+    assert res.rejected == 2 and res.change is None
+
+
+def test_budget_exceeded_in_the_proposer_stops_with_the_pool(reg):
+    from synapse.evals.client import BudgetExceeded
+
+    class W(World):
+        def propose(self, parent_raw, failures):
+            raise BudgetExceeded("tokens")
+    res = run(reg, W())
+    assert res.stopped == "budget" and res.change is None

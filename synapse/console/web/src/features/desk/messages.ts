@@ -30,6 +30,8 @@ export const messages = {
   },
   restore: {
     loading: 'Checking for a call you have open',
+    failed: 'Your status and any open call could not be checked.',
+    failedBody: 'You may still have a call open. Try again before you set your status.',
     otherCall: { title: 'You have a different call open.', body: 'The call in the address is not yours, so your open call is shown.' },
   },
   alert: { title: 'Call offered', notification: 'A call is waiting', sound: 'Sound', soundOff: 'Sound is off, click to enable' },

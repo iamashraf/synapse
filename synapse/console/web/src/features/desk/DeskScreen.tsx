@@ -150,6 +150,8 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   let body;
   if (restore.isPending) {
     body = <SkeletonRows label={m.restore.loading} rows={2} />;
+  } else if (restore.isError) {
+    body = <ErrorState title={m.restore.failed} onRetry={() => { void restore.refetch(); }} reference={isApiError(restore.error) ? restore.error.ref : undefined}>{m.restore.failedBody}</ErrorState>;
   } else if (taken && wrapping) {
     body = <WrapUp {...(movedTo ? { transferred: { name: movedTo.name ?? m.wrapup.otherQueue } } : {})} onBack={() => { setWrapping(false); }} onSaved={(state) => { setPending(() => []); setTaken(undefined); setWrapping(false); setMovedTo(undefined); setPresence(presenceOf(state)); }} />;
   } else if (taken) {
@@ -196,11 +198,11 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
           {alertState.blocked && <Button size="sm" onClick={alertState.enable}>{m.alert.soundOff}</Button>}
           <label className="sm"><input type="checkbox" checked={sound} onChange={(e) => { setSound(e.target.checked); }} /> {m.alert.sound}</label>
           {presence === 'not_ready' && awayWhy && <span className="sm muted" data-testid={deskTestIds.awayReason}>{m.presence.awayFor(m.presence.reasons[awayWhy])}</span>}
-          <PresenceToggle value={presence} onChange={(next) => {
+          {!restore.isError && <PresenceToggle value={presence} onChange={(next) => {
             if (next === presence || setStatus.isPending) return;
             if (next === 'ready') askForAttention();
             if (next === 'not_ready') setPickingAway(true); else setStatus.mutate(next);
-          }} />
+          }} />}
         </div>
       }>
         {m.subtitle}

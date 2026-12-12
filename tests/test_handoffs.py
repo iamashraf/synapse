@@ -480,6 +480,22 @@ def test_a_join_refused_twice_on_the_way_back_stays_with_the_specialist(tmp_path
     assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
 
 
+def test_a_rejoin_whose_previous_agent_can_no_longer_load_goes_to_a_person(tmp_path, monkeypatch):
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
+    lapse_pending(h, 2)
+
+    from synapse.workers import base
+    real = base.resolve
+
+    def gone(label):  # only the way back fails; the specialist loaded fine
+        if label == "front_door":
+            raise KeyError(label)
+        return real(label)
+    monkeypatch.setattr(base, "resolve", gone)
+    h.run("x")
+    assert h.deps.fault is not None and h.assistant_texts()[-1] != GREETING  # a fault line, not dead air
+
+
 def test_a_join_committed_in_call_state_whose_answer_was_lost_counts_as_joined(tmp_path):
     h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
     real, left = h.deps.client.mark_joined, [1]

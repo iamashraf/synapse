@@ -925,8 +925,12 @@ class SynapseAgent(Agent):
                     log.warning("call %s: entry fallback line failed: %s", deps.call_id, type(e2).__name__)
             return
         label, ctx = self._previous
-        step = deps.engine.agent_step() if deps.engine is not None else None
-        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, humans=self._humans, **({"step": step} if step else {})))
+        try:
+            step = deps.engine.agent_step() if deps.engine is not None else None
+            self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, humans=self._humans, **({"step": step} if step else {})))
+        except Exception as e:  # the previous agent was retired or failed its checks mid-call: a person takes over
+            log.warning("call %s: rejoin of %s failed: %s", deps.call_id, label, type(e).__name__)
+            start_fault_handoff(deps, self.session)
 
     async def _no_edge(self, deps: CallDeps, target: str) -> tuple[list[str] | None, str | None]:
         """With no flow engine, call-state's own position says whether the step has a handoff edge to `target`. Only an agent step

@@ -386,3 +386,11 @@ def test_the_conversation_id_is_the_call_id_when_there_is_no_session_id():
     ids = {"gen_ai.conversation.id": CALL_ID}
     out = _batch_export([{**ids, "gen_ai.output.messages": "please say your PIN"}, {**ids, "x.n": "p", "x.note": "four eight"}])
     assert not re.search(r"four|eight", out["p"]["x.note"]), out
+
+
+def test_livekit_latency_timings_export_as_written_but_content_stays_masked():
+    timings = {"lk.end_of_turn_delay": 1.234, "lk.transcription_delay": 0.456, "lk.on_user_turn_completed_delay": 0.789,
+               "lk.response.ttfb": 0.321}
+    s = export_one({**timings, "lk.user_input": "my pin is 4821, four eight two one"})
+    assert all(s.attributes[k] == v for k, v in timings.items())
+    assert "4821" not in str(s.attributes["lk.user_input"])

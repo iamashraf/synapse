@@ -120,6 +120,7 @@ PLAIN_KEYS = frozenset({
     "lk.provider_request_ids", "lk.transcript_confidence", "lk.cloud_agent_id", "lk.deployment_id", "lk.dispatch_id",
     "lk.function_tool.id", "lk.function_tool.name", "lk.input.base_span_id", "lk.keyterms.count",
     "lk.pre_connect_audio.duration", "lk.room.remote_participant_count",
+    "lk.end_of_turn_delay", "lk.transcription_delay", "lk.on_user_turn_completed_delay", "lk.response.ttfb",
     "synapse.outcome", "synapse.refusal_reason", "synapse.llm_fallback", "synapse.knowledge.gate_score",
     "synapse.knowledge.tag", "synapse.knowledge.passages", "synapse.knowledge.call_id", "synapse.knowledge.agent",
     "synapse.flow", "synapse.flow.step", "synapse.flow.event", "synapse.flow.via"})
@@ -509,15 +510,16 @@ def use_moments(provider: TracerProvider | None) -> None:
     _moments = provider.get_tracer("synapse.moments") if provider else None
 
 
-def emit_span(name: str, attrs: Mapping, call_id: str = "") -> None:
-    """A short span for one demo moment. Only SPAN_KEYS pass; a string is an id or code (a reason must be a registered audit
+def emit_span(name: str, attrs: Mapping, call_id: str = "", start: float | None = None, end: float | None = None) -> None:
+    """A short span for one demo moment (start and end, epoch seconds, make it cover a stretch that is already over). Only SPAN_KEYS pass; a string is an id or code (a reason must be a registered audit
     reason), never free text. Never raises: tracing must not fail the call."""
     try:
         safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and _span_value_ok(k, v)}
         if call_id:
             safe |= {k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY}
-        with (_moments or trace.get_tracer("synapse.moments")).start_as_current_span(name, attributes=safe):
-            pass
+        span = (_moments or trace.get_tracer("synapse.moments")).start_span(
+            name, attributes=safe, start_time=None if start is None else int(start * 1e9))
+        span.end(None if end is None else int(end * 1e9))
     except Exception as e:
         warn_limited("trace moment span", e)
 

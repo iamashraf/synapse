@@ -108,6 +108,25 @@ def test_the_end_of_the_call_clears_the_ask(monkeypatch):
     assert [a for a in attrs if "synapse.expect" in a] == [{"synapse.expect": "pin"}, {"synapse.expect": ""}]
 
 
+def test_the_handoff_span_runs_from_the_handoff_to_the_new_agents_first_speech(monkeypatch):
+    load_agent("lost_card")
+    ctx, _attrs, _box = _job(monkeypatch)
+    emitted = []
+    monkeypatch.setattr(agent, "emit_span", lambda name, attrs, call_id="", **kw: emitted.append((name, attrs, kw)))
+
+    async def go():
+        await agent.entrypoint(ctx)
+        fire = ctx.session.handlers["conversation_item_added"]
+        fire(SimpleNamespace(item=SimpleNamespace(type="agent_handoff", new_agent_id="lost_card", old_agent_id="front_door", created_at=100.0)))
+        assert emitted == []  # nothing yet: the new agent has not spoken
+        fire(SimpleNamespace(item=SimpleNamespace(id="i", type="message", role="assistant", text_content="Hi.", metrics={}, created_at=107.0)))
+        fire(SimpleNamespace(item=SimpleNamespace(id="j", type="message", role="assistant", text_content="Again.", metrics={}, created_at=108.0)))
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert [(n, a, k) for n, a, k in emitted if n == "handoff"] == [
+        ("handoff", {"synapse.handoff.from": "front_door", "synapse.handoff.to": "lost_card"}, {"start": 100.0, "end": 107.0})]
+
+
 def test_the_ask_is_cleared_when_call_state_holds_the_tier_after_a_keypad_send():
     d, sent = deps_with(["unverified"])
     asyncio.run(run_verification(d, "strong"))

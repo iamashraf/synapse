@@ -12,11 +12,15 @@ from synapse.tls.asgi import serve as serve_tls
 from synapse.tls.clients import async_transport
 
 
+def _port(env) -> int:
+    return int(env.get("MCP_PORT", "8822"))
+
+
 def build_listeners(env=os.environ) -> list[Listener]:
     """One mTLS listener; empty while the stack is still plain http. The server calls call-state, so it needs TLS_CLIENT_DIR too."""
     if (folder := switch.server_folder(env, calls_services=True)) is None:
         return []
-    return [Listener("mcp", env.get("MCP_HOST", "127.0.0.1"), int(env.get("MCP_PORT", "8822")), folder, True)]
+    return [Listener("mcp", env.get("MCP_HOST", "127.0.0.1"), _port(env), folder, True)]
 
 
 def build_app(env=os.environ):
@@ -32,7 +36,12 @@ def build_app(env=os.environ):
 def sources(env=os.environ) -> tuple[dict[str, str], dict[str, str]]:
     """What sql and third-party mcp tools may name; unset, those tools fail. MCP_UPSTREAMS: "name=https://host/mcp/,..."."""
     dbs = {k: v for k in ("crm", "delivery") if (v := env.get(f"MCP_SQL_{k.upper()}"))}
-    upstreams = dict(x.strip().split("=", 1) for x in env.get("MCP_UPSTREAMS", "").split(",") if "=" in x)
+    upstreams = {}
+    for x in filter(None, (x.strip() for x in env.get("MCP_UPSTREAMS", "").split(","))):
+        name, _, url = x.partition("=")
+        if not (name.strip() and url.strip()):
+            raise ValueError(f"MCP_UPSTREAMS entry {x!r} is not name=url")
+        upstreams[name.strip()] = url.strip()
     return dbs, upstreams
 
 
@@ -44,7 +53,7 @@ def main() -> None:
     if listeners:
         serve_tls(app, listeners, policies.MCP)
     else:
-        serve(app, host=os.environ.get("MCP_HOST", "127.0.0.1"), port=int(os.environ.get("MCP_PORT", "8822")))
+        serve(app, host=os.environ.get("MCP_HOST", "127.0.0.1"), port=_port(os.environ))
 
 
 if __name__ == "__main__":

@@ -27,6 +27,8 @@ from synapse.studio.catalogue import RELAYED
 
 log = logging.getLogger(__name__)
 CALL_HEADER = "x-synapse-call"
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # keeps newline and tab
+RETRY_DELAY_S = 0.2
 CALL_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 TOOL = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 ITEMS_MAX = 10
@@ -68,7 +70,7 @@ def shape(spec: OpSpec, data) -> dict:
         for f in spec.result:
             v = d.get(f.name)
             if f.type == "string" and isinstance(v, str):
-                out[f.name] = v[:f.max_length]
+                out[f.name] = _CONTROL.sub("", v)[:f.max_length]
             elif (f.type == "integer" and type(v) is int) or (f.type == "boolean" and isinstance(v, bool)):
                 out[f.name] = v
         return out
@@ -177,7 +179,11 @@ class Runner:
         except httpx.HTTPError:
             return {"ok": False, "outcome": "unavailable"}
         if r.status_code == 403:
-            return {"ok": False, "outcome": "refused", "reason": str(r.json().get("detail", ""))[:64]}
+            try:
+                reason = str(r.json().get("detail", ""))[:64]
+            except ValueError:  # a gateway's HTML 403 is still a refusal
+                reason = ""
+            return {"ok": False, "outcome": "refused", "reason": reason}
         if r.status_code != 200:
             return {"ok": False, "outcome": "unavailable"}
         grant = r.json()
@@ -200,6 +206,8 @@ class Runner:
         rest = {k: v for k, v in args.items() if k not in in_path}  # a write's body, a read's query
         for attempt in range(1 if write else 2):  # a read retries once; a write never does
             last = attempt == (0 if write else 1)
+            if attempt:
+                await asyncio.sleep(RETRY_DELAY_S)
             try:
                 resp = await self.app_http.request(spec.method, url, json=rest if write else None,
                                                    params=None if write else rest, timeout=spec.timeout)

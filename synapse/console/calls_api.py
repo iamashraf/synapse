@@ -626,7 +626,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 row = await client.get_call(call_id)
             if row is None:
                 raise ApiError(404, "not_found", "Nothing was found here.")
-            owner_id = who.user.id if row.get("owner") == who.user.name else None
+            owner_id = who.user.id if row.get("owner") == who.user.staff_id else None
             if not authorize(who.user, "calls.read", {"owner_id": owner_id}).allowed:
                 raise ApiError(404, "not_found", "Nothing was found here.")  # not yours, or no owner: same answer as no such call
             out = CallDetail.model_validate({**row, "can": _can(who.user), "trace_ref": None,
@@ -661,7 +661,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
     def may_follow(user, row: dict) -> bool:
         """Deny by default: a supervisor follows any call; an agent only one offered to them or held by them now."""
         return authorize(user, "calls.watch").allowed or (authorize(user, "calls.read", {"owner_id": user.id}).allowed
-                                                            and user.name in (row.get("live_readers") or []))
+                                                            and user.staff_id in (row.get("live_readers") or []))
 
     async def fetch(request: Request, who: Subject, call_id: str) -> dict | None:
         try:

@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from synapse.guard import mask_display
+from synapse.ids import STAFF_ID
 
 from . import masking, store
 from .auth import Subject, audit_off, require
@@ -162,7 +163,8 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
                                           context={"call_id": cid}).model_dump()
             d["ended_at"] = _stamp_ok(row.get("ended_at")) or d["step_entered_at"] or d["started_at"]
             h = row.get("handled_by")
-            d["handled"] = who.user.name in h if isinstance(h, list) else None
+            # refuse on a match: a list holding anything but staff ids is a form this check cannot compare, so it is unknown (fails closed)
+            d["handled"] = who.user.staff_id in h if isinstance(h, list) and all(isinstance(x, str) and STAFF_ID.fullmatch(x) for x in h) else None
             return d
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
             log.warning(json.dumps({"event": "reviews_upstream_failed", "call_id": cid, "error_type": type(e).__name__}))

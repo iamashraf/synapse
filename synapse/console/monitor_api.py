@@ -18,7 +18,6 @@ from .callstate_client import CallStateDown
 from .masking import Masked, check_models, safe
 from .target_alerts import TargetAlerts
 from .worker_alerts import WorkerAlerts
-from .users import fold
 
 log = logging.getLogger("synapse.console")
 ACTION = "calls.watch"
@@ -142,8 +141,8 @@ def scoped(ctx, me, members: list[dict]) -> list[dict]:
     mine = ctx.users.team_of(me.id)
     if mine is None:
         return []
-    ours = {fold(u.name) for u, _st, _at in ctx.users.all() if u.role == "agent" and ctx.users.team_of(u.id) == mine}
-    return [m for m in members if fold(str(m.get("id", ""))) in ours]
+    ours = {u.staff_id for u, _st, _at in ctx.users.all() if u.role == "agent" and ctx.users.team_of(u.id) == mine}
+    return [m for m in members if m.get("id") in ours]
 
 
 def build_router(calls: CallsConfig, targets: TargetAlerts | None = None, worker: WorkerAlerts | None = None) -> APIRouter:

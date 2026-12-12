@@ -14,6 +14,7 @@ from typing import Annotated, Any
 from pydantic import AfterValidator, BaseModel, BeforeValidator
 
 from synapse.guard import PUBLIC_VALUE, mask_display, mask_keeping
+from synapse.ids import STAFF_ID
 
 log = logging.getLogger("synapse.console")
 
@@ -45,7 +46,7 @@ def mask_value(v: Any, key: str | None = None) -> Any:
     if key in FORMATS:
         return _checked(key, v)
     if isinstance(v, str):
-        return mask_text(v)
+        return v if STAFF_ID.fullmatch(v) else mask_text(v)  # a staff id is a key, not a number: the masker would eat its digits
     if isinstance(v, dict):
         return {k: mask_value(x, k) for k, x in v.items()}
     if isinstance(v, list):

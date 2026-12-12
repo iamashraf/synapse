@@ -5,7 +5,7 @@ from console_fixtures import CALL, CARD, PW, calls_env
 from synapse.console import events
 
 H = "0123456789abcdef0123456789abcdef"
-MEMBER = {"id": "ann", "name": "Ann", "presence": "on_call", "since": "2026-11-14T09:25:48Z", "call_id": CALL}
+MEMBER = {"id": "agent-0001", "name": "Ann", "presence": "on_call", "since": "2026-11-14T09:25:48Z", "call_id": CALL}
 WAIT = {"id": H, "call_id": CALL, "caller_label": "Call ref ABCD", "reason": "asked_for_person", "queue_name": "General",
         "offered_to": None, "since": "2026-11-14T09:12:04Z"}
 ALERT = {"id": H, "kind": "long_wait", "call_id": CALL, "caller_label": "Call ref ABCD", "line": "Cards line",
@@ -33,7 +33,7 @@ def test_team_presence_lists_only_the_supervisors_team_and_both_metric_windows_a
     assert env.sup.get("/api/team/presence").json()["members"] == []
     env.app.state.ctx.users.assign_team(next(x.id for x, _s, _a in env.app.state.ctx.users.all() if x.name == "sam"), 1)
     r = env.sup.get("/api/team/presence").json()
-    assert [m["id"] for m in r["members"]] == ["ann"] and r["queues"] == [QUEUE]
+    assert [m["id"] for m in r["members"]] == ["agent-0001"] and r["queues"] == [QUEUE]
     assert r["metrics"] == {"hour": None, "today": None} and r["server_time"] == "2026-11-14T09:30:00Z"
 
 
@@ -86,15 +86,15 @@ def seed(env):
 def test_presence_and_queue_events_are_relayed_as_the_spa_names_them(tmp_path):
     env = env_with(tmp_path)
     seed(env)
-    for kind, data in (("presence", {"user": "ann", "state": "ready", "reason": None, "team": None}),
-                       ("presence", {"user": "ann", "state": "reserved", "reason": None, "team": None}),
-                       ("presence", {"user": "ann", "state": "wrap_up", "reason": None, "team": None}),
+    for kind, data in (("presence", {"user": "agent-0001", "state": "ready", "reason": None, "team": None}),
+                       ("presence", {"user": "agent-0001", "state": "reserved", "reason": None, "team": None}),
+                       ("presence", {"user": "agent-0001", "state": "wrap_up", "reason": None, "team": None}),
                        ("queue", {"qid": "general", "queued": 3, "oldest_wait_s": 12.0})):
         env.cs.seq += 1
         env.cs.events_log.append({"seq": env.cs.seq, "kind": kind, "id": "-", "trace_id": None, "at": "2026-11-14T09:30:00Z", "data": data})
     hub_poll(env)
     got = [(e.kind, e.data) for e in env.app.state.hub.ring if e.kind in ("presence", "queue.counts")]
-    assert got == [("presence", {"userId": "ann", "presence": "ready"}), ("presence", {"userId": "ann", "presence": "on_call"}),
+    assert got == [("presence", {"userId": "agent-0001", "presence": "ready"}), ("presence", {"userId": "agent-0001", "presence": "on_call"}),
                    ("queue.counts", {"queue": "general", "waiting": 3})]
 
 
@@ -163,3 +163,8 @@ def test_a_queue_alert_names_its_queue_and_a_limit_alert_its_count(tmp_path):
     env = env_with(tmp_path, alerts=[out, lim])
     got = env.sup.get("/api/alerts").json()["alerts"]
     assert got == [out, lim] and "queue" not in env_with(tmp_path / "b", alerts=[ALERT]).sup.get("/api/alerts").json()["alerts"][0]
+
+
+def test_a_member_in_the_name_form_never_reaches_a_supervisor_it_fails_closed(tmp_path):
+    env = env_with(tmp_path, members=[{**MEMBER, "id": "ann"}, {**MEMBER, "id": "AGENT-0001"}], queues=[QUEUE])
+    assert env.sup.get("/api/team/presence").json()["members"] == []

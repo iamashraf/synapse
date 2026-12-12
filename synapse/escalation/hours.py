@@ -39,7 +39,8 @@ def parse_hours(obj) -> Hours:
                 raise ValueError(f"{day}: a window is [start, end]")
             a, b = _minutes(span[0]), _minutes(span[1])
             if a >= b:
-                raise ValueError(f"{day}: start must be before end")
+                raise ValueError(f"{day}: start must be before end; a window cannot cross midnight, so split a night shift "
+                                 "into two windows (until 23:59, then from 00:00 the next day)")
             parsed.append((a, b))
         parsed.sort()
         if any(n[0] < p[1] for p, n in zip(parsed, parsed[1:])):

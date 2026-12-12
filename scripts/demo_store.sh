@@ -4,6 +4,7 @@
 # the shell's value, else the persisted one (.env, as stack.sh reads it)
 STORE="${STORE_BACKEND:-$(sed -n 's/^STORE_BACKEND=//p' "$ROOT/.env" 2>/dev/null | head -1 | tr -d "\"'")}"
 STORE="${STORE:-sqlite}"
+P="${COMPOSE_PROJECT:-synapse}"  # the compose project: container and volume names derive from it
 case "$STORE" in sqlite | postgres) ;; *) echo "STORE_BACKEND must be sqlite or postgres" >&2; exit 2 ;; esac
 PGPW="${CALLSTATE_PG_PASSWORD_SRC:-$ROOT/.secrets/callstate/pg_password}"
 PGTLS="${SYNAPSE_PKI_DIR:-$ROOT/.pki}/live/callstate-client"
@@ -15,15 +16,15 @@ store_check() {
   # call-state's own setting says which store it reads (also while stopped): its Postgres can be up while it is still on SQLite.
   # Only with no call-state container does the Postgres container decide.
   running=sqlite
-  if env="$(command podman inspect synapse-callstate-1 --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null)"; then
+  if env="$(command podman inspect "$P-callstate-1" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null)"; then
     if printf '%s\n' "$env" | grep -qx 'STORE_BACKEND=postgres'; then running=postgres; fi
-  elif printf '%s\n' "$1" | grep -qx 'synapse-callstate-postgres-1'; then running=postgres
+  elif printf '%s\n' "$1" | grep -qx "$P-callstate-postgres-1"; then running=postgres
   fi
-  [ "$STORE" != postgres ] || printf '%s\n' "$1" | grep -qx 'synapse-callstate-postgres-1' \
-    || { echo "synapse-callstate-postgres-1 is not running, so nothing was changed" >&2; exit 1; }
+  [ "$STORE" != postgres ] || printf '%s\n' "$1" | grep -qx "$P-callstate-postgres-1" \
+    || { echo "$P-callstate-postgres-1 is not running, so nothing was changed" >&2; exit 1; }
   [ "$running" = "$STORE" ] || { echo "the running stack's store is $running but this shell has STORE_BACKEND=$STORE, so nothing was changed" >&2; exit 1; }
   [ "$STORE" = postgres ] || return 0
-  if [ "${STACK_MTLS:-0}" = 1 ] || printf '%s\n' "$1" | grep -qx 'synapse-langfuse-tls-1'; then PGMTLS=1; fi
+  if [ "${STACK_MTLS:-0}" = 1 ] || printf '%s\n' "$1" | grep -qx "$P-langfuse-tls-1"; then PGMTLS=1; fi
   [ -f "$PGPW" ] || { echo "no Postgres password file at $PGPW (CALLSTATE_PG_PASSWORD_SRC), so nothing was changed" >&2; exit 1; }
   [ "$PGMTLS" = 0 ] || [ -d "$PGTLS" ] || { echo "no client certificate folder $PGTLS (SYNAPSE_PKI_DIR), so nothing was changed" >&2; exit 1; }
 }

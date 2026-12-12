@@ -178,5 +178,5 @@ def test_flows_lock_file_is_created_mode_600_by_up_and_git_ignored(tmp_path):
 
 def test_first_admin_line_is_a_command_that_works_from_the_repo_root():
     line = next(l for l in STACK.read_text().splitlines() if "First admin:" in l)
-    assert "podman exec -it synapse-console-1 python -m synapse.console users add NAME --role admin" in line
+    assert "podman exec -it $P-console-1 python -m synapse.console users add NAME --role admin" in line
     assert "podman compose" not in line

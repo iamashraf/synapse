@@ -1,6 +1,6 @@
 """python -m synapse.console seed [--rotate] [--forget] [--out ROSTER]: the demo roster of console users.
 
-Passwords and invite codes are random and go ONLY into the mode-0600 roster file (default secrets/demo-roster.md, written
+Passwords and invite codes are random and go ONLY into the mode-0600 roster file (default .secrets/demo/demo-roster.md, written
 through synapse.seedfile). The roster is written FIRST, holding only the secrets already in effect; it gets each new
 secret only once that account's change is made, so a failed run leaves it true. Output is the roster
 path, counts, user names and staff ids: never a password, an invite code, part of one or a hash. Refuses outside the
@@ -19,7 +19,7 @@ from .store import init
 from .users import Users, generate_password, new_invite_code
 
 log = logging.getLogger("synapse.console")
-ROSTER_DEFAULT = "secrets/demo-roster.md"
+ROSTER_DEFAULT = ".secrets/demo/demo-roster.md"
 CREDENTIALS_NOTE = "The callers' credentials are in results/stack/seed-credentials.txt (a separate file, never merged with this one)."
 HEADER = "| name | roles | staff_id | team | password | invite code |"
 ACTIVE = ([(f"demo-admin-{i}", ("admin",)) for i in (1, 2)] + [(f"demo-sup-{i}", ("supervisor",)) for i in (1, 2, 3)]
@@ -138,7 +138,7 @@ def run(out: Path | str | None, *, reset: bool, forget: bool, data_dir: Path) ->
 def _seed(roster: Path, default: bool, rotate: bool, users: Users, audit) -> int:
     if default:
         try:
-            roster.parent.mkdir(mode=0o700, exist_ok=True)
+            roster.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         except OSError as e:
             raise seedfile.SeedFileError(f"cannot create {roster.parent} ({type(e).__name__}); pass --out PATH to a writable file") from None
     old = _parse(seedfile.read_text(roster)) if roster.exists() else None

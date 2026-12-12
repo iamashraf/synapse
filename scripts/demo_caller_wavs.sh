@@ -17,7 +17,7 @@ set -eu
 OUT="${1:?usage: $0 OUT_DIR}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 CALLERS="${DEMO_CALLERS:-$REPO/.secrets/demo/seed-callers.env}"; PERSONA="${DEMO_PERSONA:-Ana Demo}"
-PKI="${PKI_DIR:-}"; URL="${TTS_URL:-$([ -n "$PKI" ] && echo https || echo http)://tts:8712/v1}"; NET="${TTS_NET:-synapse_offline}"; IMAGE="${APP_IMAGE:-localhost/synapse-app:latest}"; VOICE="${VOICE:-am_echo}"
+PKI="${PKI_DIR:-}"; URL="${TTS_URL:-$([ -n "$PKI" ] && echo https || echo http)://tts:8712/v1}"; NET="${TTS_NET:-${COMPOSE_PROJECT:-synapse}_offline}"; IMAGE="${APP_IMAGE:-localhost/synapse-app:latest}"; VOICE="${VOICE:-am_echo}"
 [ -r "$CALLERS" ] || { echo "no callers file at $CALLERS (set DEMO_CALLERS)" >&2; exit 1; }
 SET="${DEMO_SET:-lost-card}"
 case "$SET" in upset|turns|goodbye|branch-hours|voice-request) NEEDID=;; *) NEEDID=1;; esac

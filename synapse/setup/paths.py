@@ -26,7 +26,7 @@ class Paths:
             pki_dir=Path(env.get("SYNAPSE_PKI_DIR") or root / ".pki"),
             secrets_dir=root / ".secrets",
             out_dir=out,
-            roster=root / "secrets/demo-roster.md",
+            roster=root / ".secrets/demo/demo-roster.md",
             ant_dir=Path(env.get("SYNAPSE_ANT_DIR") or Path.home() / ".config/anthropic"),
             watcher_pidfile=out / "pki-watch.pid",
         )

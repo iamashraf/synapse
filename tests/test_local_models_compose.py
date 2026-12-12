@@ -59,7 +59,7 @@ def test_the_relay_forwards_only_ollama_chat_and_models_and_whisper():
     assert p.http_forwards == {11434: ("host.containers.internal", 11434)}
     assert p.routes == {("POST", "/v1/chat/completions"), ("GET", "/v1/models")}
     assert not any(path.startswith("/api/") for _, path in p.routes)
-    assert p.forwards == {8711: ("host.containers.internal", 8711)}
+    assert p.forwards == {8711: ("host.containers.internal", 8711)}  # Whisper only: the MLX speech port is forwarded by compose.tts-mlx-relay.yaml, under STACK_TTS_MLX=1
     for k in ("read_only", "cap_drop", "security_opt"):
         assert k in r
 

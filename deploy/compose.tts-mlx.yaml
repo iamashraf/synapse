@@ -1,0 +1,12 @@
+# Speech from a host-native mlx_audio process (Kokoro-82M on Metal, port 8713) instead of the `tts` container (Kokoro-ONNX on 2 CPUs).
+# scripts/stack.sh layers this file last, and only when STACK_TTS_MLX=1 (default off). It exports TTS_MLX_URL: plain http to the host,
+# https with STACK_MTLS=1 (synapse.tls.serve_tts), or model-relay with SYNAPSE_MODEL_PROFILE=local. The `tts` container keeps running,
+# so unsetting the flag and recreating the agent is the whole rollback. base compose.yaml is unchanged.
+services:
+  agent:
+    environment:
+      TTS_URL: ${TTS_MLX_URL:?scripts/stack.sh sets TTS_MLX_URL; run it with STACK_TTS_MLX=1}
+      TTS_SERVER_NAME: ${TTS_MLX_SERVER_NAME:-}  # `egress` behind model-relay under mTLS (the relay's name is not on the certificate), else empty
+      TTS_MODEL: mlx-community/Kokoro-82M-bf16  # the repo id mlx_audio.server loads; the ONNX service answers to `kokoro`
+      TTS_MODEL_REV: "2"  # the fixed-line cache is per revision (1 is the ONNX audio): MLX audio never mixes with it, and a rollback finds revision 1 intact
+      TTS_HEALTH_PATH: /v1/models  # mlx_audio.server has no /healthz

@@ -96,8 +96,8 @@ def from_events(rows) -> list[dict]:
 def from_transcript(lines: list[dict]) -> list[dict]:
     """One entry per final line: who, channel and, on an answer, the turn's model, tokens, tool runs and memory reads."""
     out = []
-    if lines and (first := lines[0].get("seq")):  # the store keeps only the newest MAX_LINES: say so, a story must not start mid-call unmarked
-        out.append(_entry(lines[0].get("at"), "turn", "lines.cut", detail=f"{first} earlier lines are no longer stored"))
+    if lines and (cut := lines[0].get("cut")):  # the store keeps only the newest MAX_LINES (add_line counts the trimmed ones): say so, a story must not start mid-call unmarked
+        out.append(_entry(lines[0].get("at"), "turn", "lines.cut", detail=f"{cut} earlier lines are no longer stored"))
     for l in lines or []:
         if l.get("final", True) is False:
             continue

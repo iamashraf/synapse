@@ -50,7 +50,10 @@ def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets:
     if truncated:
         line["truncated"] = True
     lines.append(line)
-    del lines[:-MAX_LINES]
+    if (dropped := len(lines) - MAX_LINES) > 0:  # the first stored line carries how many were trimmed before it: a seq gap alone also comes from a failed post
+        cut = lines[0].get("cut", 0) + dropped
+        del lines[:dropped]
+        lines[0]["cut"] = cut
     return line
 
 

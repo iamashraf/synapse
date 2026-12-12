@@ -160,13 +160,13 @@ def test_an_active_policy_reaches_the_active_set_and_a_bad_one_is_left_out(tmp_p
 
     store = Store(tmp_path / "s.db")
     none = store_activeset(store)
-    v = store.add_version("sensitivity", "sensitivity", v2(), parent=None, locks=None, compiled_sha256=None, actor="alice")
+    v = store.add_version("sensitivity", "sensitivity", v2(), parent=None, locks=None, compiled_sha256=None, actor="adm-0101")
     store.set_state("sensitivity", "sensitivity", v.version, "active", None)
     a = store_activeset(store)
     assert a.sensitivity and a.sensitivity[0].sha256 == sha256_of(a.sensitivity[1])  # the worker re-derives it from the pinned body
     assert a.sensitivity and a.sensitivity[1].classes[0].id == "order_ref" and a.sha256 != none.sha256 and none.sensitivity is None
     bad = {**v2(), "classes": [{**ORDER, "labels": ["card number"]}]}  # a version the gate would refuse: the reader drops it
-    w = store.add_version("sensitivity", "sensitivity", bad, parent=v.version, locks=None, compiled_sha256=None, actor="alice")
+    w = store.add_version("sensitivity", "sensitivity", bad, parent=v.version, locks=None, compiled_sha256=None, actor="adm-0101")
     store.set_state("sensitivity", "sensitivity", v.version, "retired", None)
     store.set_state("sensitivity", "sensitivity", w.version, "active", None)
     assert store_activeset(store).sensitivity is None

@@ -12,7 +12,7 @@ CODES = {"data_class_required", "public_field_not_allowed"}
 
 
 def test_the_seed_tools_are_found():
-    assert len(SEEDS) >= 18
+    assert len(SEEDS) >= 6
 
 
 @pytest.mark.parametrize("path", SEEDS, ids=lambda p: "/".join(p.parts[-4:]))

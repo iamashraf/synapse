@@ -30,6 +30,7 @@ class Peak(InMemoryCallLimiter):
 
 
 @pytest.mark.slow
+@pytest.mark.load_sensitive  # 200 calls must finish inside a 60 s wall-clock wait
 def test_200_parallel_calls_hold_the_cap_and_lose_no_audit_row(tmp_path):
     audit = tmp_path / "audit.jsonl"
     limiter = Peak(100000, 60.0, CAP, 1800.0, 100, CALLS, 600.0)

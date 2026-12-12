@@ -218,9 +218,9 @@ def test_a_bad_state_filter_is_422(env):
 
 
 def test_a_supervisor_who_handled_the_call_cannot_score_it_and_sees_why(env):
-    env.cs.calls[CALL]["handled_by"] = ["bob", "sam"]
+    env.cs.calls[CALL]["handled_by"] = ["agent-0002", env.sup.staff_id]
     r = env.sup.get(f"/api/reviews/{CALL}")
-    assert "handled_by" not in r.text and '"sam"' not in r.text
+    assert "handled_by" not in r.text and f'"{env.sup.staff_id}"' not in r.text
     d = r.json()
     assert (d["can_score"], d["can_score_reason"]) == (False, "own_call")
     r = put(env.sup)
@@ -232,8 +232,14 @@ def test_a_supervisor_who_handled_the_call_cannot_score_it_and_sees_why(env):
 
 
 def test_someone_who_did_not_handle_it_scores_as_before(env):
-    env.cs.calls[CALL]["handled_by"] = ["bob"]
+    env.cs.calls[CALL]["handled_by"] = ["agent-0002"]
     assert put(env.sup).status_code == 200
+
+
+def test_a_handler_list_in_the_name_form_never_marks_the_scorer_as_a_handler_it_fails_closed(env):
+    env.cs.calls[CALL]["handled_by"] = ["sam", "SAM", env.sup.staff_id.upper()]
+    r = put(env.sup)
+    assert (r.status_code, r.json()["error"]["code"]) == (503, "dependency_down")  # never a silent pass
 
 
 @pytest.mark.parametrize("bad", [None, "sam", {"sam": 1}, 3])

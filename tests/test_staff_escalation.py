@@ -36,6 +36,9 @@ class Dispatcher:
         return sorted(self.rooms.get(room, set()))
 
 
+DISPLAY = {"agent-0001": "Ann", "agent-0002": "Bob", "sup-0001": "Sue"}  # the desk shows a name the person chose, never the staff id
+
+
 class World:
     def __init__(self, tmp_path, monkeypatch, humans=True, **app_kw):
         f = tmp_path / "staff"
@@ -51,14 +54,14 @@ class World:
         self.app = create_app(dispatcher=self.lk, audit_path=str(self.audit_path), **app_kw)
         self.c = TestClient(self.app, base_url=ORIGIN, headers={"Origin": ORIGIN})
 
-    def h(self, user="ann", token=STAFF):
-        return {"X-Staff-Token": token, "X-Staff-User": user}
+    def h(self, user="agent-0001", token=STAFF):
+        return {"X-Staff-Token": token, "X-Staff-Id": user}
 
-    def ready(self, user="ann"):
-        r = self.c.put("/staff/presence", json={"state": "ready", "display_name": user.title()}, headers=self.h(user))
+    def ready(self, user="agent-0001"):
+        r = self.c.put("/staff/presence", json={"state": "ready", "display_name": DISPLAY.get(user, user)}, headers=self.h(user))
         assert r.status_code == 200, r.text
 
-    def offer(self, user="ann", call=CALL):
+    def offer(self, user="agent-0001", call=CALL):
         self.ready(user)
         eng = self.app.state.escalation
         eng.trigger(call, "front_door", "caller_request", "asked_for_person",
@@ -80,7 +83,7 @@ def test_a_keypad_escalation_shows_its_class_to_staff_in_the_offer(w, klass, lab
     w.ready()
     w.app.state.escalation.trigger(CALL, "front_door", "account_locked", "account_locked", attachment={"keypad_misses": klass})
     w.app.state.escalation.tick()
-    o = w.c.get("/staff/escalations/offers", headers=w.h("ann")).json()["offers"][0]
+    o = w.c.get("/staff/escalations/offers", headers=w.h("agent-0001")).json()["offers"][0]
     assert o["verification"] == "Keypad misses: " + label
     assert "C1001" not in json.dumps(o)
 
@@ -102,13 +105,13 @@ def test_off_unless_the_flag_is_set(tmp_path, monkeypatch):
                                          ("POST", "/staff/leaving"), ("GET", "/staff/escalations/x/transfer_targets"),
                                          ("POST", "/staff/escalations/x/transfer")])
 def test_wrong_or_missing_staff_token_is_403(w, method, path):
-    for headers in ({}, {"X-Staff-Token": "wrong" * 8, "X-Staff-User": "ann"}):
+    for headers in ({}, {"X-Staff-Token": "wrong" * 8, "X-Staff-Id": "agent-0001"}):
         assert w.c.request(method, path, json={}, headers=headers).status_code == 403
 
 
 def test_missing_or_bad_user_header_is_refused(w):
     err(w.c.post("/staff/heartbeat", headers={"X-Staff-Token": STAFF}), 400, "bad_request")
-    err(w.c.post("/staff/heartbeat", headers={"X-Staff-Token": STAFF, "X-Staff-User": "caller-x"}), 400, "bad_request")
+    err(w.c.post("/staff/heartbeat", headers={"X-Staff-Token": STAFF, "X-Staff-Id": "caller-x"}), 400, "bad_request")
 
 
 def test_presence_move_validated_and_heartbeat(w):
@@ -131,7 +134,7 @@ def test_heartbeat_returns_state_and_reason(w):
 
 
 def test_heartbeat_without_presence_is_null(w):
-    assert w.c.post("/staff/heartbeat", headers=w.h("nobody")).json() == {"ok": True, "presence": None, "reason": None}
+    assert w.c.post("/staff/heartbeat", headers=w.h("agent-0098")).json() == {"ok": True, "presence": None, "reason": None}
 
 
 PAGE, PAGE2 = "a" * 32, "b" * 32
@@ -146,9 +149,9 @@ def test_leaving_sends_the_offer_back_and_the_closing_page_beat_does_not_count(w
     assert w.c.post("/staff/heartbeat", json={"page": PAGE}, headers=w.h()).json()["presence"] == "ready"
     w.t += HEARTBEAT_TTL - 2  # the closing page's beat did not count: the heartbeat ttl runs from before it
     eng.tick()
-    p = eng.store.presence("ann")
+    p = eng.store.presence("agent-0001")
     assert (p.state, p.reason) == ("not_ready", "connection_lost")
-    assert w.c.post("/staff/leaving", headers=w.h("nobody")).json() == {"ok": True}  # no body, no presence row
+    assert w.c.post("/staff/leaving", headers=w.h("agent-0098")).json() == {"ok": True}  # no body, no presence row
 
 
 def test_a_beat_from_the_reloaded_page_keeps_the_agent_ready(w):
@@ -158,7 +161,7 @@ def test_a_beat_from_the_reloaded_page_keeps_the_agent_ready(w):
     w.c.post("/staff/heartbeat", json={"page": PAGE2}, headers=w.h())
     w.t += 18
     w.app.state.escalation.tick()
-    assert w.app.state.escalation.store.presence("ann").state == "ready"
+    assert w.app.state.escalation.store.presence("agent-0001").state == "ready"
 
 
 @pytest.mark.parametrize("path", ["/staff/leaving", "/staff/heartbeat"])
@@ -170,26 +173,26 @@ def test_a_bad_page_id_is_refused(w, path, body):
 
 def test_ann_leaving_leaves_bobs_chat_and_carols_offer_alone(w):
     eng = w.app.state.escalation
-    w.ready("bob")
+    w.ready("agent-0002")
     eng.trigger(CALL, "front_door", "caller_request", "asked_for_person", kind="chat")
     eng.tick()
     chat = eng.store.open_escalation_of(CALL).eid
-    eng.accept("bob", chat)
+    eng.accept("agent-0002", chat)
     eng.track_seen(CALL)
-    offer = w.offer("carol", "d" * 32)
-    w.ready("ann")
-    assert w.c.post("/staff/leaving", json={"page": PAGE}, headers=w.h("ann")).status_code == 200
+    offer = w.offer("agent-0007", "d" * 32)
+    w.ready("agent-0001")
+    assert w.c.post("/staff/leaving", json={"page": PAGE}, headers=w.h("agent-0001")).status_code == 200
     assert (eng.store.get(chat).state, eng.store.get(chat).media_lost_since) == ("live", None)
-    assert (eng.store.get(offer).state, eng.store.get(offer).offered_to) == ("offered", "carol")
+    assert (eng.store.get(offer).state, eng.store.get(offer).offered_to) == ("offered", "agent-0007")
 
 
 def test_offers_list_is_for_that_agent_and_summary_is_masked(w):
-    eid = w.offer("ann")
-    w.ready("bob")
-    mine = w.c.get("/staff/escalations/offers", headers=w.h("ann")).json()["offers"]
+    eid = w.offer("agent-0001")
+    w.ready("agent-0002")
+    mine = w.c.get("/staff/escalations/offers", headers=w.h("agent-0001")).json()["offers"]
     assert [o["eid"] for o in mine] == [eid]
     assert "4111" not in json.dumps(mine) and mine[0]["call_id"] == CALL
-    assert w.c.get("/staff/escalations/offers", headers=w.h("bob")).json()["offers"] == []
+    assert w.c.get("/staff/escalations/offers", headers=w.h("agent-0002")).json()["offers"] == []
 
 
 def test_accept_returns_a_60s_agent_token_for_the_call_room(w):
@@ -199,7 +202,7 @@ def test_accept_returns_a_60s_agent_token_for_the_call_room(w):
     body = r.json()
     assert body["state"] == "connecting" and body["room"] == f"call-{CALL}"
     claims = api.TokenVerifier("test-key", "t" * 32).verify(body["token"])
-    assert claims.identity == "agent-human-ann" and claims.video.room == f"call-{CALL}"
+    assert claims.identity == "agent-human-agent-0001" and claims.video.room == f"call-{CALL}"
     import jwt
     d = jwt.decode(body["token"], options={"verify_signature": False})
     assert d["exp"] - d["nbf"] <= 60
@@ -212,21 +215,21 @@ def test_voice_accept_names_the_livekit_server_from_the_environment(w, monkeypat
 
 
 def test_accept_by_another_agent_is_refused(w):
-    eid = w.offer("ann")
-    w.ready("bob")
-    err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("bob")), 403, "not_offered_to_you")
+    eid = w.offer("agent-0001")
+    w.ready("agent-0002")
+    err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("agent-0002")), 403, "not_offered_to_you")
 
 
 def test_two_agents_accept_at_once_exactly_one_wins(w):
-    eid = w.offer("ann")
+    eid = w.offer("agent-0001")
     codes = []
     go = threading.Barrier(2)
 
     def acc(user):
         go.wait()
         codes.append(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h(user)).status_code)
-    w.ready("bob")
-    ts = [threading.Thread(target=acc, args=(u,)) for u in ("ann", "bob")]
+    w.ready("agent-0002")
+    ts = [threading.Thread(target=acc, args=(u,)) for u in ("agent-0001", "agent-0002")]
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert sorted(codes)[0] == 200 and 200 not in sorted(codes)[1:]
@@ -291,14 +294,14 @@ def test_wrapup_stores_disposition_and_agent_returns_to_ready(w):
     r = w.c.post("/staff/wrapup", json={"disposition": "callback_needed"}, headers=w.h())
     assert r.status_code == 200, r.text
     assert eng.store.get(eid).outcome == "callback_needed"
-    assert eng.store.presence("ann").state == "ready"
+    assert eng.store.presence("agent-0001").state == "ready"
 
 
 def test_disposition_outside_the_enum_is_refused(w):
     _, eng = _live_and_back(w)
     eng.hand_back(CALL)
     err(w.c.post("/staff/wrapup", json={"disposition": "banana"}, headers=w.h()), 422, "invalid_disposition")
-    assert eng.store.presence("ann").state == "wrap_up"
+    assert eng.store.presence("agent-0001").state == "wrap_up"
     assert DISPOSITIONS == ("resolved", "callback_needed", "transferred", "no_answer")
 
 
@@ -306,7 +309,7 @@ def test_transferred_on_a_call_that_was_not_transferred_is_422(w):
     eid, eng = _live_and_back(w)
     eng.hand_back(CALL)
     err(w.c.post("/staff/wrapup", json={"disposition": "transferred"}, headers=w.h()), 422, "invalid_disposition")
-    assert eng.store.presence("ann").state == "wrap_up" and eng.store.get(eid).outcome == "handed_back"
+    assert eng.store.presence("agent-0001").state == "wrap_up" and eng.store.get(eid).outcome == "handed_back"
 
 
 def test_the_receiving_person_sees_the_same_context_after_a_transfer(w):
@@ -315,12 +318,12 @@ def test_the_receiving_person_sees_the_same_context_after_a_transfer(w):
     with eng.store.tx():
         eng.store.put_queues([*eng.store.queues(), Queue("spec", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)],
                              eng.store.queue_map())
-    w.ready("bob")
+    w.ready("agent-0002")
     w.app.state.escalation.tick()
     before = {k: v for k, v in eng.store.get(eid).attachment.items()}
-    new = eng.transfer("ann", eid, "spec").eid
+    new = eng.transfer("agent-0001", eid, "spec").eid
     eng.tick()
-    r = w.c.get("/staff/escalations/offers", headers=w.h("bob"))
+    r = w.c.get("/staff/escalations/offers", headers=w.h("agent-0002"))
     assert r.status_code == 200, r.text
     (o,) = r.json()["offers"]
     assert (o["eid"], o["trigger"], o["kind"]) == (new, "transfer", eng.store.get(eid).kind)
@@ -347,7 +350,7 @@ def test_a_wrapup_saved_after_the_wrap_up_ran_out_is_kept_and_answers_the_real_p
     r = w.c.post("/staff/wrapup", json={"disposition": "callback_needed"}, headers=w.h())
     assert r.status_code == 200, r.text
     assert r.json() == {"state": "not_ready", "disposition": "callback_needed"}
-    assert eng.store.get(eid).outcome == "callback_needed" and eng.store.presence("ann").state == "not_ready"
+    assert eng.store.get(eid).outcome == "callback_needed" and eng.store.presence("agent-0001").state == "not_ready"
     err(w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()), 409, "not_in_wrap_up")  # once
 
 
@@ -378,7 +381,7 @@ def test_hand_back_leaves_the_call_open_with_the_ai_and_the_person_in_wrap_up(w,
     e = eng.store.get(eid)
     assert (e.state, e.outcome, eng.mode(cid)) == ("returned", "handed_back", "active")  # the AI has the call again
     assert w.app.state.ctx.fresh(cid)["state"] != "ended"  # handed back, not hung up
-    assert eng.store.presence("ann").state == "wrap_up"
+    assert eng.store.presence("agent-0001").state == "wrap_up"
 
 
 def test_wrapup_when_not_wrapping_up_is_409(w):
@@ -471,7 +474,7 @@ def test_app_starts_the_ticker_at_startup_and_stops_it_at_shutdown(w):
 
 
 def test_the_console_identity_route_that_forced_live_is_gone(w):
-    r = w.c.post("/staff/escalations/media", json={"call_id": CALL, "identity": "agent-human-ann", "event": "track_published"},
+    r = w.c.post("/staff/escalations/media", json={"call_id": CALL, "identity": "agent-human-agent-0001", "event": "track_published"},
                  headers={"X-Staff-Token": STAFF})
     assert r.status_code in (404, 405)
 
@@ -493,7 +496,7 @@ def test_ending_a_live_escalated_call_puts_the_agent_in_wrap_up(w):
     assert eng.store.get(eid).state == "live"
     r = w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
     assert r.status_code == 200, r.text
-    assert eng.store.presence("ann").state == "wrap_up"
+    assert eng.store.presence("agent-0001").state == "wrap_up"
     assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
 
 
@@ -510,7 +513,7 @@ def test_closing_a_call_with_a_queued_escalation_closes_it(w):
     assert eng.store.get(eid).state == "closed"
 
 
-def _say(w, eid, text, user="ann"):
+def _say(w, eid, text, user="agent-0001"):
     return w.c.post(f"/staff/escalations/{eid}/say", json={"text": text}, headers=w.h(user))
 
 
@@ -539,8 +542,8 @@ def test_owner_say_in_connecting_and_live_reaches_the_worker_poll_masked(w, live
 def test_say_by_a_non_owner_or_unknown_escalation_is_409(w):
     eid = w.offer()
     w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
-    w.ready("bob")
-    err(_say(w, eid, "hi", "bob"), 409, "conflict")
+    w.ready("agent-0002")
+    err(_say(w, eid, "hi", "agent-0002"), 409, "conflict")
     err(_say(w, "nope", "hi"), 409, "conflict")
 
 
@@ -569,10 +572,10 @@ def test_say_text_must_be_1_to_1000_chars_and_nothing_else(w):
     assert _say(w, eid, "x" * 1000).status_code == 200
     r = w.c.post(f"/staff/escalations/{eid}/say", json={"text": "hi", "extra": 1}, headers=w.h())
     assert r.status_code == 422
-    assert w.c.post(f"/staff/escalations/{eid}/say", json={"text": "hi"}, headers={"X-Staff-User": "ann"}).status_code == 403
+    assert w.c.post(f"/staff/escalations/{eid}/say", json={"text": "hi"}, headers={"X-Staff-Id": "agent-0001"}).status_code == 403
 
 
-def _hand_back(w, eid, user="ann"):
+def _hand_back(w, eid, user="agent-0001"):
     return w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h(user))
 
 
@@ -583,7 +586,7 @@ def test_owner_hand_back_returns_the_call_and_moves_the_agent_to_wrap_up(w):
     eng.track_seen(CALL)
     r = _hand_back(w, eid)
     assert r.status_code == 200 and r.json() == {"eid": eid, "state": "returned"}
-    assert eng.store.presence("ann").state == "wrap_up" and eng.mode(CALL) == "active"
+    assert eng.store.presence("agent-0001").state == "wrap_up" and eng.mode(CALL) == "active"
     assert {"escalation handed back"} <= {x["reason"] for x in w.rows() if x.get("resource") == f"esc:{eid}"}
     assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
     err(_hand_back(w, eid), 409, "conflict")  # already returned
@@ -594,20 +597,20 @@ def test_hand_back_by_a_non_owner_unknown_or_not_live_is_409(w):
     err(_hand_back(w, eid), 409, "conflict")  # offered, not yet owned
     w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
     eng = w.app.state.escalation
-    w.ready("bob")
-    err(_hand_back(w, eid, "bob"), 409, "conflict")
+    w.ready("agent-0002")
+    err(_hand_back(w, eid, "agent-0002"), 409, "conflict")
     err(_hand_back(w, "nope"), 409, "conflict")
     assert eng.store.get(eid).state == "connecting"
     err(_hand_back(w, eid), 409, "conflict")  # connecting: no person is live yet
     eng.track_seen(CALL)
-    err(_hand_back(w, eid, "bob"), 409, "conflict")
+    err(_hand_back(w, eid, "agent-0002"), 409, "conflict")
     assert eng.store.get(eid).state == "live"
 
 
 def test_hand_back_needs_the_staff_token_and_a_user(w):
     eid = w.offer()
     w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
-    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers={"X-Staff-User": "ann"}).status_code == 403
+    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers={"X-Staff-Id": "agent-0001"}).status_code == 403
     assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h(token="wrong" * 8)).status_code == 403
     assert w.app.state.escalation.store.get(eid).state == "connecting"
 
@@ -996,12 +999,12 @@ def test_a_person_turn_of_an_author_who_no_longer_owns_the_row_is_refused(w):
     eng = w.app.state.escalation
     eng.track_seen(cid)
     assert _say(w, eid, "ann typed this").status_code == 200
-    w.ready("sue")
-    eng.take_over(cid, "sue")  # the same row, a new owner
+    w.ready("sup-0001")
+    eng.take_over(cid, "sup-0001")  # the same row, a new owner
     assert eng.directive_json(cid, 2)[0]["display_name"] == "Ann"  # the author's name, never the new owner's
     assert _run(client.person_line(3, "ann typed this")) is True
     _stale_refused(w, cid)
-    assert _say(w, eid, "sue typed this", user="sue").status_code == 200
+    assert _say(w, eid, "sue typed this", user="sup-0001").status_code == 200
     assert eng.directive_json(cid, 3)[-1]["display_name"] == "Sue"
     assert _run(client.person_line(4, "sue typed this")) is True
     assert [m["text"] for m in _lines(w, call)] == ["sue typed this"]
@@ -1068,15 +1071,15 @@ def _transferable(w):
     """ann live on CALL in `general`, bob ready, the `spec` queue exists."""
     eid, eng = _live_and_back(w)
     _spec_queue(eng)
-    w.ready("bob")
+    w.ready("agent-0002")
     return eid, eng
 
 
-def _targets(w, eid, user="ann"):
+def _targets(w, eid, user="agent-0001"):
     return w.c.get(f"/staff/escalations/{eid}/transfer_targets", headers=w.h(user))
 
 
-def _transfer(w, eid, qid="spec", user="ann", **kw):
+def _transfer(w, eid, qid="spec", user="agent-0001", **kw):
     return w.c.post(f"/staff/escalations/{eid}/transfer", json={"qid": qid, **kw}, headers=w.h(user))
 
 
@@ -1099,7 +1102,7 @@ def test_transfer_targets_list_the_other_queues_by_name_for_the_owner(w):
 
 def test_transfer_targets_staffed_uses_the_reachable_rule(w):
     eid, eng = _transferable(w)
-    assert w.c.post("/staff/leaving", json={"page": PAGE}, headers=w.h("bob")).status_code == 200  # bob's page closed
+    assert w.c.post("/staff/leaving", json={"page": PAGE}, headers=w.h("agent-0002")).status_code == 200  # bob's page closed
     assert _targets(w, eid).json()["queues"] == [{"qid": "spec", "name": "Specialists", "open": True, "staffed": False}]
     err(_transfer(w, eid), 409, "target_unavailable")  # the same rule refuses the transfer (the engine's other_left case)
 
@@ -1109,7 +1112,7 @@ def test_transfer_targets_are_not_staffed_by_someone_who_cannot_take_an_offer(w,
     eid, eng = _transferable(w)
     import dataclasses
     with eng.store.tx():  # bob is signed in and his page is open, but he is not ready
-        eng.store.put_presence(dataclasses.replace(eng.store.presence("bob"), state=state, reason="break" if state == "not_ready" else None))
+        eng.store.put_presence(dataclasses.replace(eng.store.presence("agent-0002"), state=state, reason="break" if state == "not_ready" else None))
     assert _targets(w, eid).json()["queues"] == [{"qid": "spec", "name": "Specialists", "open": True, "staffed": False}]
     err(_transfer(w, eid), 409, "target_unavailable")
 
@@ -1119,19 +1122,19 @@ def test_transfer_targets_are_staffed_per_queue_by_its_skills(w):
     _spec_queue(eng, skills=("lending",))
     assert _targets(w, eid).json()["queues"] == [{"qid": "spec", "name": "Specialists", "open": True, "staffed": False}]
     err(_transfer(w, eid), 409, "target_unavailable")
-    eng.set_presence("bob", "ready", skills=["lending"])
+    eng.set_presence("agent-0002", "ready", skills=["lending"])
     assert _targets(w, eid).json()["queues"] == [{"qid": "spec", "name": "Specialists", "open": True, "staffed": True}]
     assert _transfer(w, eid).status_code == 200
 
 
 def test_transfer_targets_refuse_a_non_owner_an_unknown_eid_and_a_call_not_live(w):
     eid, eng = _transferable(w)
-    for r in (_targets(w, eid, "bob"), _targets(w, "f" * 12), _targets(w, "nope")):
+    for r in (_targets(w, eid, "agent-0002"), _targets(w, "f" * 12), _targets(w, "nope")):
         err(r, 409, "conflict")
         assert "Specialists" not in r.text
     eng.hand_back(CALL)
     err(_targets(w, eid), 409, "conflict")
-    err(w.c.get(f"/staff/escalations/{eid}/transfer_targets", headers={"X-Staff-Token": STAFF, "X-Staff-User": "caller-x"}), 400, "bad_request")
+    err(w.c.get(f"/staff/escalations/{eid}/transfer_targets", headers={"X-Staff-Token": STAFF, "X-Staff-Id": "caller-x"}), 400, "bad_request")
 
 
 def test_owner_transfer_moves_the_call_and_answers_the_new_row(w):
@@ -1141,7 +1144,7 @@ def test_owner_transfer_moves_the_call_and_answers_the_new_row(w):
     new = eng.store.open_escalation_of(CALL)
     assert r.json() == {"eid": new.eid, "state": "queued", "qid": "spec", "name": "Specialists"}
     old = eng.store.get(eid)
-    assert (old.state, old.outcome) == ("closed", "transferred") and eng.store.presence("ann").state == "wrap_up"
+    assert (old.state, old.outcome) == ("closed", "transferred") and eng.store.presence("agent-0001").state == "wrap_up"
     assert "escalation transferred" in {x["reason"] for x in w.rows() if x.get("resource") == f"esc:{eid}"}
 
 
@@ -1171,14 +1174,14 @@ def _end_new_row(w, eng, how):
     w.t += 5
     if how == "accept_end":
         eng.tick()
-        assert w.c.post(f"/staff/escalations/{new.eid}/accept", headers=w.h("bob")).status_code == 200
+        assert w.c.post(f"/staff/escalations/{new.eid}/accept", headers=w.h("agent-0002")).status_code == 200
         eng.track_seen(CALL)
         w.t += 5
-        assert w.c.post(f"/staff/escalations/{new.eid}/hand_back", headers=w.h("bob")).status_code == 200
+        assert w.c.post(f"/staff/escalations/{new.eid}/hand_back", headers=w.h("agent-0002")).status_code == 200
     elif how == "customer_end":
         eng.call_ended(CALL)
     else:
-        assert w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h("bob")).status_code == 200
+        assert w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h("agent-0002")).status_code == 200
         w.t += 181  # the target queue's max wait
         eng.tick()
     assert eng.store.get(new.eid).state not in ("queued", "offered", "connecting", "live")
@@ -1200,7 +1203,7 @@ def test_a_retry_after_the_new_row_ended_answers_transferred_and_writes_only_its
 
 
 @pytest.mark.parametrize("how", ["accept_end", "customer_end", "expiry"])
-@pytest.mark.parametrize("user,qid", [("bob", "spec"), ("ann", "general")])
+@pytest.mark.parametrize("user,qid", [("agent-0002", "spec"), ("agent-0001", "general")])
 def test_after_the_new_row_ended_another_agent_or_queue_is_still_a_conflict(w, how, user, qid):
     eid, eng = _transferable(w)
     assert _transfer(w, eid).status_code == 200
@@ -1213,7 +1216,7 @@ def test_after_the_new_row_ended_another_agent_or_queue_is_still_a_conflict(w, h
 def test_another_agent_replaying_a_finished_transfer_gets_the_same_409_as_no_row(w):
     eid, eng = _transferable(w)
     assert _transfer(w, eid).status_code == 200
-    a, b = _transfer(w, eid, user="bob"), _transfer(w, "f" * 12, user="bob")
+    a, b = _transfer(w, eid, user="agent-0002"), _transfer(w, "f" * 12, user="agent-0002")
     err(a, 409, "conflict")
     err(b, 409, "conflict")
     assert {k: v for k, v in a.json()["error"].items() if k != "ref"} == {k: v for k, v in b.json()["error"].items() if k != "ref"}
@@ -1229,9 +1232,9 @@ def test_another_agent_replaying_a_finished_transfer_gets_the_same_409_as_no_row
     ("limit", 409, "transfer_limit", "This call cannot be transferred again.")])
 def test_a_refused_transfer_has_fixed_text_and_changes_nothing(w, monkeypatch, case, status, code, text):
     eid, eng = _transferable(w)
-    user, qid = "ann", "spec"
+    user, qid = "agent-0001", "spec"
     if case == "not_owner":
-        user = "bob"
+        user = "agent-0002"
     elif case == "unknown_eid":
         eid = "f" * 12
     elif case == "unknown_queue":
@@ -1241,7 +1244,7 @@ def test_a_refused_transfer_has_fixed_text_and_changes_nothing(w, monkeypatch, c
     elif case == "closed_queue":
         _spec_queue(eng, hours={"mon": [["09:00", "09:01"]]})  # 2033-05-18 is a Wednesday
     elif case == "nobody_else":
-        assert w.c.put("/staff/presence", json={"state": "offline"}, headers=w.h("bob")).status_code == 200
+        assert w.c.put("/staff/presence", json={"state": "offline"}, headers=w.h("agent-0002")).status_code == 200
     elif case == "limit":
         monkeypatch.setattr(eng.store, "transfers_of", lambda call_id: 3)
     before = _esc_dump(eng)
@@ -1264,7 +1267,7 @@ def test_a_bad_queue_id_is_400_before_any_lookup(w, monkeypatch, body):
 
 def test_a_transfer_body_with_an_extra_field_is_refused(w):
     eid, eng = _transferable(w)
-    assert _transfer(w, eid, user_name="bob").status_code == 422
+    assert _transfer(w, eid, user_name="agent-0002").status_code == 422
     assert eng.store.get(eid).state == "live"
 
 
@@ -1279,7 +1282,7 @@ def test_transfers_are_rate_limited_per_user(w, monkeypatch):
     assert codes[:10] == ["bad_target"] * 10 and codes[10] == "transfer_rate_limited"
     r = _transfer(w, eid)
     assert r.status_code == 429 and r.json()["error"]["message"] == "Too many transfer requests. Try again in a minute."
-    assert _transfer(w, eid, user="bob").json()["error"]["code"] == "bad_target"  # per user
+    assert _transfer(w, eid, user="agent-0002").json()["error"]["code"] == "bad_target"  # per user
 
 
 def test_wrapup_after_a_transfer_must_say_transferred(w):
@@ -1294,7 +1297,7 @@ def test_the_offer_after_a_transfer_names_the_queue_it_came_from(w):
     eid, eng = _transferable(w)
     assert _transfer(w, eid).status_code == 200
     eng.tick()
-    (o,) = w.c.get("/staff/escalations/offers", headers=w.h("bob")).json()["offers"]
+    (o,) = w.c.get("/staff/escalations/offers", headers=w.h("agent-0002")).json()["offers"]
     assert o["transferred_from"] == "General" and o["trigger"] == "transfer"
     assert "transfer_of" not in json.dumps(o) and eid not in json.dumps(o)
 
@@ -1311,7 +1314,7 @@ def test_the_transfer_link_never_reaches_the_caller_or_the_worker(w):
     if eng.store.get(eid).state != "live":  # the helper raises the escalation as voice: live once the track is seen
         eng.track_seen(cid)
     _spec_queue(eng)
-    w.ready("bob")
+    w.ready("agent-0002")
     assert _transfer(w, eid).status_code == 200
     eng.tick()
     assert (eng.store.open_escalation_of(cid).attachment or {}).get("transfer_of") == eid  # the link is there, staff side
@@ -1372,16 +1375,16 @@ def test_the_transfer_routes_are_wired_to_P4D_and_the_console_identity_only(w):
 
 def test_every_staff_row_reaches_explain_with_the_session_person(w):
     from synapse.callstate.explain import read_call_explain
-    eid = w.offer("ann")
-    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("ann"))
+    eid = w.offer("agent-0001")
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("agent-0001"))
     eng = w.app.state.escalation
     eng.track_seen(CALL)
-    w.c.post(f"/staff/escalations/{eid}/hand_back", headers={**w.h("ann"), "X-Staff-Id": "ann-id"})
-    eid2 = w.offer("bob")
-    w.c.post(f"/staff/escalations/{eid2}/decline", headers={**w.h("bob"), "X-Staff-Id": "ignored", "Content-Type": "application/json"}, json={"by": "mallory"})
+    w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h("agent-0001"))
+    eid2 = w.offer("agent-0002")
+    w.c.post(f"/staff/escalations/{eid2}/decline", headers={**w.h("agent-0002"), "Content-Type": "application/json"}, json={"by": "agent-0099"})
     items = read_call_explain(w.audit_path, CALL)["items"]
     assert [(i["action"], i["by"]) for i in items if i["action"].startswith("staff.")] == [
-        ("staff.escalation_accept", "ann"), ("staff.escalation_hand_back", "ann"), ("staff.escalation_decline", "bob")]
+        ("staff.escalation_accept", "agent-0001"), ("staff.escalation_hand_back", "agent-0001"), ("staff.escalation_decline", "agent-0002")]
 
 
 def test_a_persons_spoken_line_is_stored_masked_and_named_by_who_holds_the_call(w):
@@ -1390,7 +1393,7 @@ def test_a_persons_spoken_line_is_stored_masked_and_named_by_who_holds_the_call(
     wh = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
     assert w.c.post(f"/calls/{cid}/caller_joined", json={"sid": SID}, headers=wh).status_code == 200
     wh["X-Caller-Sid"] = SID
-    line = {"who": "person", "text": "your card ending 4821 is safe", "seq": 0, "channel": "voice", "person": "ann"}
+    line = {"who": "person", "text": "your card ending 4821 is safe", "seq": 0, "channel": "voice", "person": "agent-0001"}
     r = w.c.post(f"/calls/{cid}/transcript", json=line, headers=wh)
     assert (r.status_code, r.json()["detail"]) == (409, "no person has the call")
     w.ready()
@@ -1403,9 +1406,9 @@ def test_a_persons_spoken_line_is_stored_masked_and_named_by_who_holds_the_call(
     r = w.c.post(f"/calls/{cid}/transcript", json=line, headers=wh)
     assert r.status_code == 204, r.text
     stored = w.app.state.calls[cid]["transcript"][-1]
-    assert stored["who"] == "person" and stored["by"] == {"person": "ann"} and "4821" not in stored["text"]
+    assert stored["who"] == "person" and stored["by"] == {"person": "agent-0001"} and "4821" not in stored["text"]
     shown = w.c.get(f"/staff/calls/{cid}", headers=w.h()).json()["transcript"][-1]
-    assert shown["who"] == "person" and shown["person"] == "ann" and "4821" not in shown["text"]
+    assert shown["who"] == "person" and shown["person"] == "agent-0001" and "4821" not in shown["text"]
 
 
 def test_a_late_spoken_line_keeps_the_name_of_the_person_who_said_it(w):
@@ -1421,13 +1424,13 @@ def test_a_late_spoken_line_keeps_the_name_of_the_person_who_said_it(w):
     eid = eng.store.open_escalation_of(cid).eid
     w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
     eng.track_seen(cid)
-    w.ready("sue")
-    eng.take_over(cid, "sue")  # ann held it first, sue holds it now
+    w.ready("sup-0001")
+    eng.take_over(cid, "sup-0001")  # ann held it first, sue holds it now
     def say(seq, user):
         return w.c.post(f"/calls/{cid}/transcript", json={"who": "person", "text": "hello", "seq": seq, "channel": "voice", "person": user}, headers=wh)
-    assert say(0, "ann").status_code == 204  # ann's late line
-    assert say(1, "sue").status_code == 204  # the holder
+    assert say(0, "agent-0001").status_code == 204  # ann's late line
+    assert say(1, "sup-0001").status_code == 204  # the holder
     r = say(2, "eve")  # never held it
     assert (r.status_code, r.json()["detail"]) == (409, "that person never held this call")
     assert w.c.post(f"/calls/{cid}/transcript", json={"who": "person", "text": "x", "seq": 3, "channel": "voice"}, headers=wh).status_code == 422
-    assert [l["by"] for l in w.app.state.calls[cid]["transcript"] if l["who"] == "person"] == [{"person": "ann"}, {"person": "sue"}]
+    assert [l["by"] for l in w.app.state.calls[cid]["transcript"] if l["who"] == "person"] == [{"person": "agent-0001"}, {"person": "sup-0001"}]

@@ -16,9 +16,9 @@ from .auth import Subject, require
 from .calls_api import CallsConfig, Id, Stamp, _cause, _down, _trace
 from .callstate_client import CallStateDown
 from .masking import Masked, check_models, safe
+from .names import visible
 from .target_alerts import TargetAlerts
 from .worker_alerts import WorkerAlerts
-from .users import fold
 
 log = logging.getLogger("synapse.console")
 ACTION = "calls.watch"
@@ -136,14 +136,16 @@ check_models(MODELS)
 
 
 def scoped(ctx, me, members: list[dict]) -> list[dict]:
-    """A supervisor sees the agents of their own team (none without a team) unless they also hold admin or superuser."""
-    if not authz.team_scoped(me.all_roles):
-        return members
-    mine = ctx.users.team_of(me.id)
-    if mine is None:
-        return []
-    ours = {fold(u.name) for u, _st, _at in ctx.users.all() if u.role == "agent" and ctx.users.team_of(u.id) == mine}
-    return [m for m in members if fold(str(m.get("id", ""))) in ours]
+    """A supervisor sees the agents of their own team (none without a team) unless they also hold admin or superuser.
+    Each member is named as the viewer may see them (names.visible), else by the staff id."""
+    if authz.team_scoped(me.all_roles):
+        mine = ctx.users.team_of(me.id)
+        if mine is None:
+            return []
+        ours = {u.staff_id for u, _st, _at in ctx.users.all() if u.role == "agent" and ctx.users.team_of(u.id) == mine}
+        members = [m for m in members if m.get("id") in ours]
+    names = visible(ctx, me, [m.get("id") for m in members])
+    return [{**m, "name": names.get(m.get("id"), m.get("id"))} for m in members]
 
 
 def build_router(calls: CallsConfig, targets: TargetAlerts | None = None, worker: WorkerAlerts | None = None) -> APIRouter:

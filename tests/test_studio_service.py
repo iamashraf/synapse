@@ -28,7 +28,7 @@ from test_studio_api_foundation import Chain, Peer
 
 BASE = R.BASE
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC).timestamp()
-ALICE = f"alice;admin;{NOW}"
+ALICE = f"adm-0101;admin;{NOW}"
 HAIKU = "claude-haiku-5-5"
 GUARDRAIL = {"name": "strict_bank", "title": "Strict bank", "screen": "strict", "verdict_gate": "all_actions",
              "extra_masks": ["email"], "blocked_topics": ["investment_advice"], "refusal": "out_of_scope_cards",
@@ -56,7 +56,7 @@ class Env:
         self.db = tmp_path / "s.db"
         self.chain = Chain()
         self.app = service.build_service({"STUDIO_DB": str(self.db)}, chain=self.chain, staff=staff.TestStaff(),
-                                         roles={"alice": "admin"}.get, port=80)
+                                         roles={"adm-0101": "admin"}.get, port=80)
         self.http = TestClient(Peer(self.app), raise_server_exceptions=False)
         worker_http = TestClient(Peer(self.app), headers={"x-peer": "studio-assistant"}, raise_server_exceptions=False)
         self.studio = Studio(worker_http)
@@ -160,7 +160,7 @@ def _bearer(t):
     return {"Authorization": f"Bearer {t}"}
 
 
-STAFF = {"x-synapse-staff": "alice;admin;"}
+STAFF = {"x-synapse-staff": "adm-0101;admin;"}
 
 
 def test_gateway_token_reaches_a_staff_route_as_staff_gateway(tmp_path, tokens):
@@ -294,7 +294,7 @@ def test_a_lapsed_claim_is_claimed_again_once_the_lease_has_run_out(tmp_path):
     t = [datetime(2026, 11, 13, tzinfo=UTC)]
     chain, store = Chain(), Store(tmp_path / "s.db", clock=lambda: t[0])
     from synapse.studio.assistant.store import AssistantStore
-    s = AssistantStore(store, clock=lambda: t[0]).create_session("alice", "admin")
+    s = AssistantStore(store, clock=lambda: t[0]).create_session("adm-0101", "admin")
     q = jobs.JobStore(store, chain, clock=lambda: t[0])
     q.enqueue(s.id, 1)
     j = q.claim(jobs.KIND, identity="studio-assistant")
@@ -572,7 +572,7 @@ def test_a_report_from_a_lapsed_attempt_is_refused(tmp_path):
     t = [datetime(2026, 11, 13, tzinfo=UTC)]
     chain, store = Chain(), Store(tmp_path / "s.db", clock=lambda: t[0])
     from synapse.studio.assistant.store import AssistantStore
-    s = AssistantStore(store, clock=lambda: t[0]).create_session("alice", "admin")
+    s = AssistantStore(store, clock=lambda: t[0]).create_session("adm-0101", "admin")
     q = jobs.JobStore(store, chain, clock=lambda: t[0])
     q.enqueue(s.id, 1)
     old = q.claim(jobs.KIND, identity="studio-assistant")

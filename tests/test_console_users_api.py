@@ -473,3 +473,9 @@ def test_activation_is_limited_per_name_not_per_source(w):
     assert codes == [401] * 31  # 31 different names from one address: no shared bucket
     assert len(set(keys)) == 31 and all(k.startswith("act:") and "testclient" not in k and "127.0.0.1" not in k for k in keys)
     assert act(anon, name="GHOST0 ", code="x").status_code == 401 and keys[-1] == keys[0]  # folded: case and spaces do not make a new bucket
+
+
+@pytest.mark.parametrize("name", ["adm-0002", "agent-00031", "seed", "improvement-loop", "studio-assistant"])
+def test_a_staff_id_shaped_or_service_actor_name_is_invalid(w, name):
+    r = w.post("admin", "/api/users", {"name": name, "role": "supervisor"})
+    assert r.status_code == 400 and err(r) == "invalid_name"

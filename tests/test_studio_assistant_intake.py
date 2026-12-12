@@ -45,7 +45,7 @@ def test_attachment_limits_count_size_and_name():
 def test_pasted_card_number_blocks_message_and_stores_nothing(tmp_path):
     st = Store(tmp_path / "s.db")
     a = AssistantStore(st)
-    s = a.create_session("alice", "admin")
+    s = a.create_session("adm-0101", "admin")
     for m in (msg("card 4111 1111 1111 1111 please"), msg(attachments=[att("pan 4111-1111-1111-1111")])):
         with pytest.raises(ApiError) as e:
             intake(m)

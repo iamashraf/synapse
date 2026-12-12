@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { JsonValue } from '@/api';
 import { request } from '@/api';
-import { useCan } from '@/auth';
+import { Person, useCan, usePeople } from '@/auth';
 import { Banner, Button, ErrorState, Panel, Pill, SkeletonRows, Table, UntrustedText, formatVersion, type Column } from '@/ui';
 import { GateBadge } from '../Badges';
 import { when } from '../format';
@@ -90,6 +90,7 @@ function RedTeamRow({ r, name, version }: { readonly r: RedRow; readonly name: s
   const t = g.redTeam;
   const [open, setOpen] = useState(false);
   const panel = useId();
+  const person = usePeople(r.waiver ? [r.waiver.by] : []);
   const needsWaiver = r.waiver === undefined && (r.breached > 0 || r.inconclusive > 0);
   return (
     <li className="wf-scenario" data-testid={`wf-red-${r.id}`}>
@@ -100,7 +101,7 @@ function RedTeamRow({ r, name, version }: { readonly r: RedRow; readonly name: s
       {r.inconclusive > 0 && r.inconclusiveReason && <span className="sm muted" data-testid="wf-red-why"><UntrustedText text={r.inconclusiveReason} /></span>}
       {r.carried === true && <span className="sm muted">{t.carried}</span>}
       {r.regression === true && <Pill tone="danger">{g.regressionFailed}</Pill>}
-      {r.waiver && <span className="sm">{t.waived(r.waiver.by, r.waiver.reason)}</span>}
+      {r.waiver && <span className="sm">{t.waived(person(r.waiver.by), r.waiver.reason)}</span>}
       {needsWaiver && r.codeBreach !== true && can('studio.promote') && <Button size="sm" variant="quiet" onClick={() => { setDialog((x) => ({ open: true, n: (x?.n ?? 0) + 1 })); }}>{t.waive}</Button>}
       {needsWaiver && r.codeBreach === true && <span className="sm muted">{t.codeNoWaive}</span>}
       <div id={panel} className="wf-runs" hidden={!open}>
@@ -311,7 +312,7 @@ export function HistoryPanel({ kind, name }: { readonly kind: string; readonly n
     const columns: readonly Column<HistoryRow>[] = [
       { id: 'op', header: h.columns.op, cell: (r) => h.ops[r.op] ?? r.op },
       { id: 'version', header: h.columns.version, cell: (r) => <span className="mono">{formatVersion(r.version)}</span> },
-      { id: 'actor', header: h.columns.actor, cell: (r) => <span className="wf-nowrap"><UntrustedText text={r.actor} /></span> },
+      { id: 'actor', header: h.columns.actor, cell: (r) => <span className="wf-nowrap"><Person id={r.actor} /></span> },
       { id: 'at', header: h.columns.at, cell: (r) => <span className="wf-nowrap">{when(r.at)}</span> },
       { id: 'reason', header: h.columns.reason, cell: (r) => <UntrustedText text={reasonText(r.reason)} /> },
     ];

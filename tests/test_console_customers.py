@@ -31,10 +31,10 @@ class Fake(FakeCallState):
             return self.answer
         return {**self.locks.get(customer_id, {"pin_locked": False, "dob_locked": False}), "customer_id": customer_id}
 
-    async def unlock(self, customer_id, kind, user=None):
+    async def unlock(self, customer_id, kind, staff_id=None):
         self._go(("unlock", kind))
         self.unlocks.append((customer_id, kind))
-        self.users = [*getattr(self, "users", []), user]
+        self.users = [*getattr(self, "users", []), staff_id]
         if self.raise_ is not None:
             raise self.raise_
         if self.answer is not None:
@@ -347,11 +347,11 @@ def test_the_console_names_its_supervisor_to_call_state(tmp_path):
     seen = []
 
     def handler(req):
-        seen.append(req.headers.get("X-Staff-User"))
+        seen.append(req.headers.get("X-Staff-Id"))
         return httpx.Response(200, json={"unlocked": True})
     e = real(tmp_path, handler)
     assert unlock(e.sup).status_code == 200
-    assert seen == ["sam"]
+    assert seen == ["sup-0001"]
 
 
 def test_a_supervisor_who_handled_the_customers_call_is_refused_with_a_fixed_line(tmp_path):

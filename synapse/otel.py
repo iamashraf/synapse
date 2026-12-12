@@ -367,7 +367,7 @@ def _patch_httpx() -> None:
 
 def genai(model: str, input_tokens: int, output_tokens: int, seconds: float | None = None) -> None:
     """gen_ai.client.token.usage and gen_ai.client.operation.duration for one model call: model, counts and time only.
-    The voice path's calls are livekit's own (the same metric names); this covers the SDK calls (UsageLedger.record_sdk)."""
+    The voice path's calls are livekit's own (the same metric names); this covers the SDK calls (the Meter in BoundSDK.create)."""
     if (t := _current) is None:
         return
     try:

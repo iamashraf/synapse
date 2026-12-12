@@ -97,7 +97,7 @@ def view(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
 
 
 def person_of(line: dict) -> dict:
-    """{"person": sign-in name} for a person line call-state named (transcript route), else {}. For staff only."""
+    """{"person": staff id} for a person line call-state named (transcript route), else {}. For staff only."""
     name = (line.get("by") or {}).get("person") if line.get("who") == "person" else None
     return {"person": name} if name else {}
 

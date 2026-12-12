@@ -22,7 +22,7 @@
       }
     ],
     "history_dropped": 0,
-    "identity": "agent-human-ann",
+    "identity": "agent-human-agent-0001",
     "kind": "chat",
     "room": "call-cccccccccccccccccccccccccccccccc",
     "state": "live",
@@ -60,7 +60,7 @@
         }
       ],
       "history_dropped": 0,
-      "identity": "agent-human-ann",
+      "identity": "agent-human-agent-0001",
       "kind": "chat",
       "room": "call-cccccccccccccccccccccccccccccccc",
       "state": "live",
@@ -101,7 +101,7 @@
       }
     ],
     "history_dropped": 0,
-    "identity": "agent-human-sue",
+    "identity": "agent-human-sup-0001",
     "kind": "chat",
     "room": "call-cccccccccccccccccccccccccccccccc",
     "state": "live",

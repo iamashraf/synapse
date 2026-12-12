@@ -130,15 +130,12 @@ def test_a_draft_is_left_alone_when_the_name_has_a_draft_or_a_version(studio):
     assert run(studio, {"drafts": {"agent": {"ov_agent": agent_body()}}}) == {"ov_agent": None}  # a released name
 
 
-def test_the_folder_reads_draft_files_and_the_shipped_draft_parses(tmp_path):
+def test_the_folder_reads_draft_files_and_the_base_set_parses(tmp_path):
     (tmp_path / "agent").mkdir()
     (tmp_path / "agent" / "ov_draft.draft.json").write_text(json.dumps(draft_body()))
     got = seed.overlay_bodies(tmp_path)
     assert list(got) == ["drafts"] and set(got["drafts"]["agent"]) == {"ov_draft"}
     root = seed.SEED_ROOT.parent / "slates"
-    shipped = seed.overlay_bodies(root / "release-gates-and-audit")
-    assert shipped["drafts"]["agent"]["rates_helper"]["scenarios"] == [] and set(shipped["tool"]) == {"exchange_rate_lookup"}
-    assert "agent" not in shipped
     base = seed.overlay_bodies(root / "_base")
     assert set(base) == {"tool", "agent", "flow", "binding"} and len(base["tool"]) == 6
     assert base["binding"]["mcp_demo"]["number"] is None

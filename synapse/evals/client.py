@@ -1,5 +1,4 @@
 """Sync Claude client for evals: the worker's model, a timeout, the SDK's bounded retry, a token budget per run."""
-import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -99,10 +98,8 @@ class ClaudeClient:
         """`judge` marks the judge's forced-tool call, which a split client sends to the judge's SDK."""
         self.reserve(kwargs["max_tokens"])
         target = self._target(judge)
-        started = time.perf_counter()
         r = self._call(target.messages.create, **{**kwargs, "model": self.model})
-        self.ledger.record_sdk(self._label(judge), r.usage, getattr(getattr(target, "resolved", None), "model", self.model),
-                               time.perf_counter() - started)
+        self.ledger.record_sdk(self._label(judge), r.usage, getattr(getattr(target, "resolved", None), "model", self.model))
         self.record(case_id, r.usage.input_tokens, r.usage.output_tokens,
                     getattr(r.usage, "cache_read_input_tokens", 0) or 0,
                     getattr(r.usage, "cache_creation_input_tokens", 0) or 0)

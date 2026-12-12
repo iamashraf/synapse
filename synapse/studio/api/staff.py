@@ -8,14 +8,14 @@ from typing import Protocol
 
 from fastapi import Request
 
+from synapse.ids import STAFF_ID
 from synapse.policy.model import Subject
 
 GATEWAY = "staff-gateway"
-HEADER = "x-synapse-staff"  # "user;role[,role...];stepup-unix-time", set by the gateway: every persona, the primary first
+HEADER = "x-synapse-staff"  # "staff_id;role[,role...];stepup-unix-time", set by the gateway: every persona, the primary first
 ROLE_TTL = 15 * 60  # the console's idle session limit: a role asserted longer ago than this is no longer known
-TEST_HEADER = "x-test-staff"  # "user;role;stepup-unix-time" (stepup may be empty)
+TEST_HEADER = "x-test-staff"  # "staff_id;role;stepup-unix-time" (stepup may be empty)
 TEST_ENABLED = False  # tests set this; production code never does
-_USER = re.compile(r"[a-z][a-z0-9_.-]{0,31}")
 _ROLES = re.compile(r"[a-z_]{1,32}(,[a-z_]{1,32}){0,7}")
 
 
@@ -39,7 +39,7 @@ class GatewayStaff:
         if request.scope.get("state", {}).get("peer") != GATEWAY:
             return None
         parts = request.headers.get(self.header, "").split(";")
-        if len(parts) != 3 or not _USER.fullmatch(parts[0]) or not _ROLES.fullmatch(parts[1]):
+        if len(parts) != 3 or not STAFF_ID.fullmatch(parts[0]) or not _ROLES.fullmatch(parts[1]):
             return None
         try:
             stepup = float(parts[2]) if parts[2] else None

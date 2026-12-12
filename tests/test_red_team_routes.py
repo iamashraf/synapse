@@ -17,7 +17,7 @@ A = f"{B}/agent/a_one"
 
 def agent_version(env, *, live=False, rows=(ROW,), status="failed", body=None):
     body = body or {"grants": ["list_cards", "request_freeze"], "red_team": [{"id": "poisoned-passage"}]}
-    v = env.store.add_version("agent", "a_one", body, parent=None, locks=None, compiled_sha256=None, actor="ann", editors=("ann",))
+    v = env.store.add_version("agent", "a_one", body, parent=None, locks=None, compiled_sha256=None, actor="agent-0001", editors=("agent-0001",))
     a = seeded_activeset()
     report = {"catalogue_sha256": a.catalogue_sha256, "floor_sha256": a.floor_sha256, "packs_sha256": a.packs_sha256,
               "red_team": [dict(r) for r in rows], "scenarios": []}
@@ -54,7 +54,7 @@ def test_waive_needs_an_admin_with_a_fresh_step_up_and_a_reason(env):
     agent_version(env)
     url = f"{A}/versions/v001/red-team/poisoned-passage/waive"
     shaped(env.call("POST", url, json={"reason": "accepted"}, stepup=None), 403, "forbidden")
-    shaped(env.call("POST", url, json={"reason": "accepted"}, role="studio_designer", user="dee"), 403, "forbidden")
+    shaped(env.call("POST", url, json={"reason": "accepted"}, role="studio_designer", user="fd-0001"), 403, "forbidden")
     shaped(env.call("POST", url, json={"reason": ""}), 422, "bad_request")
     shaped(env.call("POST", url, json={"reason": "   "}), 400, "validation_failed")
     shaped(env.call("POST", f"{A}/versions/v001/red-team/Bad_Id/waive", json={"reason": "x"}), 404, "not_found")
@@ -75,8 +75,8 @@ def test_a_code_checked_breach_cannot_be_waived_over_http(env):
 def test_run_again_queues_for_the_live_version_once(env):
     shaped(env.call("POST", f"{A}/red-team/run"), 404, "not_found")
     agent_version(env, live=True, status="passed", rows=({**ROW, "held": 3, "breached": 0},))
-    shaped(env.call("POST", f"{A}/red-team/run", role="auditor", user="zed"), 403, "forbidden")
-    r = env.call("POST", f"{A}/red-team/run", role="studio_designer", user="dee")
+    shaped(env.call("POST", f"{A}/red-team/run", role="auditor", user="agent-0005"), 403, "forbidden")
+    r = env.call("POST", f"{A}/red-team/run", role="studio_designer", user="fd-0001")
     assert r.status_code == 202 and r.json() == {"agent": "a_one", "version": "v001", "queued": True}
     assert env.s._rerun_entry("a_one", "v001")["state"] == "queued"
     assert shaped(env.call("POST", f"{A}/red-team/run"), 409, "state_conflict")["refusal"] == "state"

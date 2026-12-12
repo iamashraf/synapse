@@ -23,8 +23,13 @@ def setup(tmp_path, readers=()):
     return env
 
 
-def frames(env, c, after=1.0, kill=None):
-    r = sse(env, c, LIVE, after=after, kill=kill)
+def frames(env, c, after=None, kill=None):
+    """Read the stream. Without `after` it ends once the stream is on its second pass (snapshot and audit row sent), not at a wall-clock time."""
+    if after is not None or kill is not None:
+        r = sse(env, c, LIVE, after=after or 0, kill=kill)
+    else:
+        with first_pass_done() as done:
+            r = sse(env, c, LIVE, after=0, kill=lambda: (done.wait(30), env.app.state.ctx.sessions.destroy_user(c.id)))
     return r, parse(r.text)
 
 
@@ -52,10 +57,10 @@ def test_an_agent_is_denied_unless_the_call_is_offered_to_or_held_by_them(tmp_pa
 
 
 def test_an_offered_agent_reads_from_the_offer_on_with_its_own_audit_row(tmp_path):
-    env = setup(tmp_path, readers=["ann"])
+    env = setup(tmp_path, readers=["agent-0001"])
     r, f = frames(env, env.agent)
     assert r.status_code == 200 and f[0]["event"] == "snapshot"
-    assert "live_readers" not in r.text and '"ann"' not in r.text and "owner" not in r.text
+    assert "live_readers" not in r.text and '"agent-0001"' not in r.text and "owner" not in r.text
     rows = [(x["action"], x["outcome"], x["reason"]) for x in env.audit.rows if x["call_id"] == CALL]
     assert rows == [("calls.read", "success", "live_view")]
 
@@ -106,7 +111,7 @@ def test_partials_reach_the_followed_call_only_and_never_the_firehose(tmp_path):
 
 
 def test_an_agent_who_loses_the_call_gets_revoked_and_the_stream_ends(tmp_path):
-    env = setup(tmp_path, readers=["ann"])
+    env = setup(tmp_path, readers=["agent-0001"])
 
     def lose():
         env.cs.calls[CALL]["live_readers"] = ["bob"]
@@ -132,7 +137,7 @@ def test_the_stream_ends_with_the_call(tmp_path):
 
 def test_an_agent_stream_ends_when_call_state_cannot_confirm_access(tmp_path):
     """Never allowed by default: a failed re-check ends the stream with reset, so the reconnect is checked again."""
-    env = setup(tmp_path, readers=["ann"])
+    env = setup(tmp_path, readers=["agent-0001"])
 
     def fail():
         env.cs.fail_get = True
@@ -152,3 +157,8 @@ def test_an_agent_stream_ends_when_call_state_cannot_confirm_access(tmp_path):
         finally:
             guard.cancel()
     assert f[-1]["event"] == "reset" and "after the check" not in r.text
+
+
+def test_readers_in_the_name_form_never_open_the_live_view_it_fails_closed(tmp_path):
+    env = setup(tmp_path, readers=["ann", "AGENT-0001", "agent-1"])
+    assert env.agent.get(LIVE).status_code in (403, 404)

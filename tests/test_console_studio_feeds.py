@@ -71,7 +71,7 @@ def test_the_feed_is_relayed_whole_with_the_stream_headers_and_one_audit_row(env
     assert r.headers["cache-control"] == "no-store" and r.headers["x-accel-buffering"] == "no"
     assert r.content == b"".join(FRAMES)
     (req,) = env.studio.seen
-    assert req.url.path == up and req.headers["x-synapse-staff"].startswith("alice;admin;")
+    assert req.url.path == up and req.headers["x-synapse-staff"].startswith("adm-0001;admin;")
     assert "cookie" not in req.headers and "x-csrf-token" not in req.headers
     assert [r["outcome"] for r in rows(env, verb)] == ["attempt"]  # one row per open, none per event
     assert studio_api.FEEDS.total == 0 and env.studio.bodies[0].closed

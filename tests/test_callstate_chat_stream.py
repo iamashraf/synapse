@@ -66,7 +66,7 @@ async def next_frame(gen, timeout=5):
 
 def test_replay_all_roles_ts_and_close_after_ended_state(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
-    w.ready("ann")
+    w.ready("agent-0001")
     app = w.app
     call = new_call(app)
     say(app, call, 1, "caller", "hello")
@@ -75,7 +75,7 @@ def test_replay_all_roles_ts_and_close_after_ended_state(tmp_path, monkeypatch):
     eng.trigger(call["call_id"], "front_door", "caller_request", "asked_for_person", kind="chat")
     eng.tick()
     assert w.c.post(f"/staff/escalations/{eng.store.open_escalation_of(call['call_id']).eid}/accept", headers=w.h()).status_code == 200
-    say(app, call, 3, "person", "a human here", person="ann")  # a person line needs a person who holds the call
+    say(app, call, 3, "person", "a human here", person="agent-0001")  # a person line needs a person who holds the call
     end(app, call)
     r = stream(app, call)
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
@@ -307,7 +307,7 @@ def _chat_escalation(w):
 def test_a_real_escalation_streams_queued_then_person_joined_then_person_left(tmp_path, monkeypatch):
     monkeypatch.setattr(chat_routes, "POLL_S", 0.01)
     w = World(tmp_path, monkeypatch)
-    w.ready("ann")
+    w.ready("agent-0001")
     cid, eng = _chat_escalation(w)
     seen = []
 
@@ -328,12 +328,12 @@ def test_a_real_escalation_streams_queued_then_person_joined_then_person_left(tm
         assert (await state())["state"] == "ended"
 
     run(body())
-    assert not any(n in d for d in seen for n in ('"ann"', '"Ann"'))  # neither the user id nor the display name
+    assert not any(n in d for d in seen for n in ('"agent-0001"', '"Ann"'))  # neither the user id nor the display name
 
 
 def test_a_queue_that_times_out_without_a_person_goes_back_to_ai_not_person_left(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
-    w.ready("ann")
+    w.ready("agent-0001")
     w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h())  # signed in, so the call queues; never offered
     cid, eng = _chat_escalation(w)
     assert eng.person_state(cid) == "queued"
@@ -345,7 +345,7 @@ def test_a_queue_that_times_out_without_a_person_goes_back_to_ai_not_person_left
 def test_a_transfer_shows_queued_again_and_an_unknown_call_has_no_person_state(tmp_path, monkeypatch):
     from synapse.escalation.model import Queue
     w = World(tmp_path, monkeypatch)
-    w.ready("ann")
+    w.ready("agent-0001")
     cid, eng = _chat_escalation(w)
     eng.tick()
     eid = eng.store.open_escalation_of(cid).eid
@@ -354,9 +354,9 @@ def test_a_transfer_shows_queued_again_and_an_unknown_call_has_no_person_state(t
     with eng.store.tx():
         eng.store.put_queues([*eng.store.queues(), Queue("spec", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)],
                              eng.store.queue_map())
-    w.ready("bob")
+    w.ready("agent-0002")
     w.t += 1
-    eng.transfer("ann", eid, "spec")
+    eng.transfer("agent-0001", eid, "spec")
     assert eng.person_state(cid) == "queued"
     assert eng.person_state("f" * 32) is None
 

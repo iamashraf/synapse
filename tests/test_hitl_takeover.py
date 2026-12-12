@@ -18,20 +18,20 @@ def cs(tmp_path, monkeypatch):
     return make(tmp_path, monkeypatch, rules=None)
 
 
-def con(app, user="sue", role="supervisor"):
+def con(app, user="sup-0001", role="supervisor"):
     c = peer_client(app, "console")
-    c.headers.update({**H, "X-Staff-User": user, "X-Staff-Role": role, "X-Staff-Id": f"id-{user}"})
+    c.headers.update({**H, "X-Staff-Id": user, "X-Staff-Role": role})
     return c
 
 
-def take(app, cid, user="sue", role="supervisor"):
+def take(app, cid, user="sup-0001", role="supervisor"):
     return con(app, user, role).post(f"/staff/calls/{cid}/take_over", json={"display_name": user.title(), "team": "Cards"})
 
 
 SUMMARY = {"disposition": "resolved", "done": ["card_freeze"], "todo": ["card_replacement"], "mood": "upset", "identity_checked": True}
 
 
-def hand_back(app, eid, user="sue", body=SUMMARY):
+def hand_back(app, eid, user="sup-0001", body=SUMMARY):
     return con(app, user).post(f"/staff/escalations/{eid}/hand_back", json=body)
 
 
@@ -41,10 +41,10 @@ def rows(tmp_path):
 
 
 def test_the_machine_has_one_row_for_a_take_over_with_no_person():
-    m = machine.step(None, machine.TakeOver("sue"), None, machine.StepCtx(0.0, True, True, None))
+    m = machine.step(None, machine.TakeOver("sup-0001"), None, machine.StepCtx(0.0, True, True, None))
     assert (m.new_state, m.row) == ("live", "R21")
-    assert machine.Say("taken_over") in m.effects and machine.SetOwner("sue") in m.effects
-    assert machine.step("returned", machine.TakeOver("sue"), None, machine.StepCtx(0.0, True, True, None)) == machine.Refusal("no_row")
+    assert machine.Say("taken_over") in m.effects and machine.SetOwner("sup-0001") in m.effects
+    assert machine.step("returned", machine.TakeOver("sup-0001"), None, machine.StepCtx(0.0, True, True, None)) == machine.Refusal("no_row")
 
 
 def test_a_supervisor_takes_an_ai_only_call_and_the_assistant_stops_acting(cs):
@@ -56,10 +56,10 @@ def test_a_supervisor_takes_an_ai_only_call_and_the_assistant_stops_acting(cs):
     r = take(app, cid)
     assert r.status_code == 200, r.text
     b = r.json()
-    assert (b["state"], b["kind"], b["identity"]) == ("live", "voice", "agent-human-sue") and b["token"]
+    assert (b["state"], b["kind"], b["identity"]) == ("live", "voice", "agent-human-sup-0001") and b["token"]
     eng = app.state.escalation
     e = eng.store.open_escalation_of(cid)
-    assert (e.owner, e.state, e.trigger, eng.mode(cid)) == ("sue", "live", "supervisor_flag", "passive")
+    assert (e.owner, e.state, e.trigger, eng.mode(cid)) == ("sup-0001", "live", "supervisor_flag", "passive")
     assert "taken_over" in [d["key"] for d in eng.directive_json(cid, 0)]  # the caller hears the fixed handover line
     live = app.state.calls[cid]
     assert live["pending"] is None and step(app, call) == "replace"  # the read-back is over; a yes now runs nothing
@@ -76,18 +76,18 @@ def test_two_supervisors_at_once_the_first_wins_for_the_lease(cs):
     app, c = cs
     call = at_replace(app, c)
     cid = call["call_id"]
-    assert take(app, cid, "sue").status_code == 200
+    assert take(app, cid, "sup-0001").status_code == 200
     eng = app.state.escalation
     eng.media_ok(cid)  # sue joined the room
-    r = take(app, cid, "tom")
+    r = take(app, cid, "agent-0003")
     assert (r.status_code, r.json()["error"]["code"]) == (409, "take_over_claimed")
-    assert eng.store.open_escalation_of(cid).owner == "sue"
-    assert eng.store.presence("tom").state not in ("on_call",) if eng.store.presence("tom") else True  # nothing of tom's stays
+    assert eng.store.open_escalation_of(cid).owner == "sup-0001"
+    assert eng.store.presence("agent-0003").state not in ("on_call",) if eng.store.presence("agent-0003") else True  # nothing of tom's stays
     # after the lease a deliberate second take-over (R14) is the existing supervisor move
     with app.state.store.tx():  # a test write: inside a transaction, as on Postgres every write must be
         app.state.store.conn.execute("UPDATE hitl_reviews SET lease_until = 0 WHERE kind='takeover'")
-    assert take(app, cid, "tom").status_code == 200
-    assert eng.store.open_escalation_of(cid).owner == "tom"
+    assert take(app, cid, "agent-0003").status_code == 200
+    assert eng.store.open_escalation_of(cid).owner == "agent-0003"
     assert [r["state"] for r in [dict(zip(("state", "claimed_by"), x)) for x in app.state.store.conn.execute(
         "SELECT state, claimed_by FROM hitl_reviews WHERE kind='takeover'")]] == ["claimed"]
 
@@ -132,7 +132,7 @@ def test_only_the_owner_hands_back(cs):
     app, c = cs
     call = at_replace(app, c)
     eid = take(app, call["call_id"]).json()["eid"]
-    r = hand_back(app, eid, user="tom")
+    r = hand_back(app, eid, user="agent-0003")
     assert (r.status_code, r.json()["error"]["code"]) == (409, "conflict")
     assert app.state.escalation.store.get(eid).state == "live"
 
@@ -172,7 +172,7 @@ def test_a_take_over_supersedes_an_open_review(tmp_path, monkeypatch):
     rid = act(c, call, "request_order_card").json()["review"]["id"]
     assert take(app, call["call_id"]).status_code == 200
     assert review(c, call, rid)["state"] == "superseded"
-    assert con(app, "ann", "agent").get("/staff/approvals").json()["approvals"] == []
+    assert con(app, "agent-0001", "agent").get("/staff/approvals").json()["approvals"] == []
 
 
 def test_the_takeover_row_is_never_an_approval_anyone_can_decide(cs):
@@ -180,7 +180,7 @@ def test_the_takeover_row_is_never_an_approval_anyone_can_decide(cs):
     call = at_replace(app, c)
     take(app, call["call_id"])
     (rid, version), = app.state.store.conn.execute("SELECT id, version FROM hitl_reviews WHERE kind='takeover'")
-    ann = con(app, "ann", "agent")
+    ann = con(app, "agent-0001", "agent")
     assert ann.get("/staff/approvals").json()["approvals"] == []
     assert ann.post(f"/staff/approvals/{rid}/claim", json={"version": version}).status_code == 403
 
@@ -224,14 +224,14 @@ def test_the_taker_is_a_handler_of_the_call_for_separation_of_duties(cs):
     app, c = cs
     call = at_replace(app, c)
     take(app, call["call_id"])
-    assert app.state.escalation.store.handlers_of(call["call_id"]) == ["sue"]
+    assert app.state.escalation.store.handlers_of(call["call_id"]) == ["sup-0001"]
 
 
 def test_a_claim_whose_taker_lost_the_call_does_not_block_the_next_supervisor(cs):
     app, c = cs
     call = at_replace(app, c)
     cid = call["call_id"]
-    take(app, cid, "sue")
+    take(app, cid, "sup-0001")
     eng = app.state.escalation
     clock = eng.clock
     eng.clock = lambda: clock() + 21  # sue never joined: R13 hands the call back, with no call-state mutate yet
@@ -239,5 +239,5 @@ def test_a_claim_whose_taker_lost_the_call_does_not_block_the_next_supervisor(cs
         eng.tick()
     finally:
         eng.clock = clock
-    assert take(app, cid, "tom").status_code == 200  # inside sue's lease, but sue no longer holds the call
-    assert eng.store.open_escalation_of(cid).owner == "tom"
+    assert take(app, cid, "agent-0003").status_code == 200  # inside sue's lease, but sue no longer holds the call
+    assert eng.store.open_escalation_of(cid).owner == "agent-0003"

@@ -56,9 +56,9 @@ def act(c, call, name, card="card-1"):
     return c.post(f"/calls/{call['call_id']}/action/{name}", json={"card": card}, headers=w(call))
 
 
-def staff(app, user="ann", role="agent"):
+def staff(app, user="agent-0001", role="agent"):
     con = peer_client(app, "console")
-    con.headers.update({**H, "X-Staff-User": user, "X-Staff-Role": role})
+    con.headers.update({**H, "X-Staff-Id": user, "X-Staff-Role": role})
     return con
 
 
@@ -135,7 +135,7 @@ def test_the_yes_and_the_run_wait_for_an_approval_then_run_once(tmp_path, monkey
     assert a["card"] == {"card": "card-1", "kind": a["card"]["kind"], "status": "active"} and "last4" not in json.dumps(a)
     assert a["payload"] == {"card": "card-1", "kind": a["card"]["kind"]}  # the exact request the run uses; never the last 4
     a = claimed(app, con, rid)
-    assert a["claimed_by"] == "ann" and a["state"] == "claimed"
+    assert a["claimed_by"] == "agent-0001" and a["state"] == "claimed"
     assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "approve", "version": a["version"]}).json()["state"] == "approved"
     got = review(c, call, rid)
     assert got["state"] == "approved" and got["card"] == "card-1"
@@ -148,7 +148,7 @@ def test_the_yes_and_the_run_wait_for_an_approval_then_run_once(tmp_path, monkey
 def test_two_claims_at_once_one_wins(tmp_path, monkeypatch):
     app, c = make(tmp_path, monkeypatch)
     _, rid = requested(app, c)
-    ann, bob = staff(app, "ann"), staff(app, "bob", "supervisor")
+    ann, bob = staff(app, "agent-0001"), staff(app, "agent-0002", "supervisor")
     [a] = listed(ann)
     assert ann.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]}).status_code == 200
     r = bob.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]})
@@ -161,7 +161,7 @@ def test_two_claims_at_once_one_wins(tmp_path, monkeypatch):
 def test_a_lapsed_lease_lets_another_person_claim_and_the_first_cannot_decide(tmp_path, monkeypatch):
     app, c = make(tmp_path, monkeypatch)
     _, rid = requested(app, c)
-    ann, bob = staff(app, "ann"), staff(app, "bob")
+    ann, bob = staff(app, "agent-0001"), staff(app, "agent-0002")
     a = claimed(app, ann, rid)
     with app.state.store.tx():  # a test write: inside a transaction, as on Postgres every write must be
         app.state.store.conn.execute("UPDATE hitl_reviews SET lease_until = 0")
@@ -263,19 +263,19 @@ def test_a_role_outside_the_approvers_cannot_see_or_claim(tmp_path, monkeypatch)
     rules = {**RULES, "rules": [{"tool": "order_replacement_card", "approvers": ["supervisor"]}]}
     app, c = make(tmp_path, monkeypatch, rules)
     _, rid = requested(app, c)
-    agent = staff(app, "ann", "agent")
+    agent = staff(app, "agent-0001", "agent")
     assert listed(agent) == []
     assert agent.post(f"/staff/approvals/{rid}/claim", json={"version": 1}).status_code == 403
-    assert len(listed(staff(app, "sue", "supervisor"))) == 1
+    assert len(listed(staff(app, "sup-0001", "supervisor"))) == 1
 
 
 def test_staff_routes_need_the_token_the_console_and_a_known_role(tmp_path, monkeypatch):
     app, c = make(tmp_path, monkeypatch)
     con = peer_client(app, "console")
-    assert con.get("/staff/approvals", headers={"X-Staff-User": "ann", "X-Staff-Role": "agent"}).status_code == 403
-    assert con.get("/staff/approvals", headers={**H, "X-Staff-User": "ann", "X-Staff-Role": "admin"}).status_code == 403
+    assert con.get("/staff/approvals", headers={"X-Staff-Id": "agent-0001", "X-Staff-Role": "agent"}).status_code == 403
+    assert con.get("/staff/approvals", headers={**H, "X-Staff-Id": "agent-0001", "X-Staff-Role": "admin"}).status_code == 403
     for peer in ("agent", "observer", "browser", None):
-        assert peer_client(app, peer).get("/staff/approvals", headers={**H, "X-Staff-User": "ann", "X-Staff-Role": "agent"}).status_code == 403
+        assert peer_client(app, peer).get("/staff/approvals", headers={**H, "X-Staff-Id": "agent-0001", "X-Staff-Role": "agent"}).status_code == 403
 
 
 def test_the_review_and_its_approval_survive_a_restart_and_the_yes_is_asked_again(tmp_path, monkeypatch):
@@ -295,10 +295,10 @@ def test_a_person_vouched_with_both_roles_sees_a_review_either_names(tmp_path, m
     rules = {**RULES, "rules": [{"tool": "order_replacement_card", "approvers": ["agent"]}]}
     app, c = make(tmp_path, monkeypatch, rules)
     _, rid = requested(app, c)
-    both = staff(app, "sue", "agent,supervisor")
+    both = staff(app, "sup-0001", "agent,supervisor")
     assert len(listed(both)) == 1
     assert both.post(f"/staff/approvals/{rid}/claim", json={"version": 1}).status_code == 200
-    assert listed(staff(app, "sam", "supervisor")) == []
+    assert listed(staff(app, "sup-0002", "supervisor")) == []
     assert staff(app, "x", "agent,admin").get("/staff/approvals").status_code == 403  # an unknown part fails the whole header
 
 

@@ -37,7 +37,7 @@ class Env:
         self.keys = KeyRing(self.kdir)
 
     def put(self, kind, name, body, *, locks=None, state="active"):
-        v = self.store.add_version(kind, name, body, parent=None, locks=locks, compiled_sha256=None, actor="alice")
+        v = self.store.add_version(kind, name, body, parent=None, locks=locks, compiled_sha256=None, actor="adm-0101")
         return self.store.set_state(kind, name, v.version, state, None) if state != "candidate" else v
 
     def bump(self):
@@ -216,7 +216,7 @@ def test_kill_switch_and_disabled_in_manifest(env):
 
 
 def test_bundle_never_contains_drafts_or_candidates(env):
-    env.store.create_draft("policy", "p_draft", dump(policy()), actor="alice")
+    env.store.create_draft("policy", "p_draft", dump(policy()), actor="adm-0101")
     env.put("policy", "p_cand", dump(policy()), state="candidate")
     env.put("policy", "p_old", dump(policy()), state="retired")
     env.bump()

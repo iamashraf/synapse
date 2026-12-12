@@ -24,9 +24,9 @@ def mode(w):
 def test_default_is_zero_and_save_then_read(w):
     assert w.c.get(PATH, headers=w.h()).json() == {"mode": 0, "version": 0, "changed_by": None, "changed_at": None}
     assert mode(w) is None
-    saved = w.c.put(PATH, json={"mode": 2, "version": 0}, headers=w.h("sam")).json()
+    saved = w.c.put(PATH, json={"mode": 2, "version": 0}, headers=w.h("sup-0002")).json()
     ts = w.app.state.escalation.store.changes()[-1][0]
-    assert saved == {"mode": 2, "version": 1, "changed_by": "sam", "changed_at": ts}
+    assert saved == {"mode": 2, "version": 1, "changed_by": "sup-0002", "changed_at": ts}
     assert w.c.get(PATH, headers=w.h()).json() == saved and mode(w) == 2
 
 
@@ -45,48 +45,48 @@ def test_wrong_fields_are_refused(w, body):
 
 
 def test_token_and_caller_identities_are_refused(w):
-    assert w.c.put(PATH, json={"mode": 1, "version": 0}, headers={"X-Staff-User": "ann"}).status_code == 403
+    assert w.c.put(PATH, json={"mode": 1, "version": 0}, headers={"X-Staff-Id": "agent-0001"}).status_code == 403
     assert w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("caller-x1")).status_code == 400
     assert w.c.get(PATH, headers=w.h("caller-x1")).status_code == 400
     assert mode(w) is None
 
 
 def test_a_change_is_audited_with_the_actor_old_and_new(w):
-    w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("sam"))
-    w.c.put(PATH, json={"mode": 2, "version": 1}, headers=w.h("sam"))
+    w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("sup-0002"))
+    w.c.put(PATH, json={"mode": 2, "version": 1}, headers=w.h("sup-0002"))
     rows = [r for r in w.rows() if r["action"] == "staff.routing_mode_set"]
     assert [(r["outcome"], r["reason"]) for r in rows] == [("ok", "routing mode changed")] * 2
     ch = w.app.state.escalation.store.changes()
-    assert [(a, f, o, n) for _, a, f, o, n, _r in ch] == [("sam", "routing_mode", 0, 1), ("sam", "routing_mode", 1, 2)]
+    assert [(a, f, o, n) for _, a, f, o, n, _r in ch] == [("sup-0002", "routing_mode", 0, 1), ("sup-0002", "routing_mode", 1, 2)]
 
 
 def test_a_refused_change_is_audited_as_refused(w):
-    w.c.put(PATH, json={"mode": 7, "version": 0}, headers=w.h("sam"))
+    w.c.put(PATH, json={"mode": 7, "version": 0}, headers=w.h("sup-0002"))
     assert [r["outcome"] for r in w.rows() if r["action"] == "staff.routing_mode_set"] == ["refused"]
     assert w.app.state.escalation.store.changes() == []
 
 
 def test_a_stale_put_is_409_and_changes_nothing(w):
-    w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("sam"))
-    r = w.c.put(PATH, json={"mode": 2, "version": 0}, headers=w.h("ann2"))
+    w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("sup-0002"))
+    r = w.c.put(PATH, json={"mode": 2, "version": 0}, headers=w.h("agent-0008"))
     assert r.status_code == 409 and mode(w) == 1
-    assert [(a, n) for _, a, _f, _o, n, _r in w.app.state.escalation.store.changes()] == [("sam", 1)]
-    assert w.c.get(PATH, headers=w.h()).json()["changed_by"] == "sam"
+    assert [(a, n) for _, a, _f, _o, n, _r in w.app.state.escalation.store.changes()] == [("sup-0002", 1)]
+    assert w.c.get(PATH, headers=w.h()).json()["changed_by"] == "sup-0002"
     assert w.c.put(PATH, json={"mode": 2, "version": 5}, headers=w.h()).status_code == 409
 
 
 def test_a_stale_put_is_audited_as_refused(w):
-    w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("sam"))
-    w.c.put(PATH, json={"mode": 2, "version": 0}, headers=w.h("sam"))
+    w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("sup-0002"))
+    w.c.put(PATH, json={"mode": 2, "version": 0}, headers=w.h("sup-0002"))
     assert [r["outcome"] for r in w.rows() if r["action"] == "staff.routing_mode_set"] == ["ok", "refused"]
 
 
 def test_the_actor_is_the_session_never_the_body(w):
-    r = w.c.put(PATH, json={"mode": 1, "version": 0, "changed_by": "eve"}, headers=w.h("sam"))
+    r = w.c.put(PATH, json={"mode": 1, "version": 0, "changed_by": "eve"}, headers=w.h("sup-0002"))
     assert r.status_code == 422 and w.c.get(PATH, headers=w.h()).json()["changed_by"] is None
-    assert w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("sam")).json()["changed_by"] == "sam"
-    assert w.c.put(PATH, json={"mode": 1, "version": 1}, headers=w.h("zed")).json()["changed_by"] == "sam"
-    assert w.c.put(PATH, json={"mode": 2, "version": 1}, headers=w.h("zed")).json()["changed_by"] == "zed"
+    assert w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("sup-0002")).json()["changed_by"] == "sup-0002"
+    assert w.c.put(PATH, json={"mode": 1, "version": 1}, headers=w.h("agent-0005")).json()["changed_by"] == "sup-0002"
+    assert w.c.put(PATH, json={"mode": 2, "version": 1}, headers=w.h("agent-0005")).json()["changed_by"] == "agent-0005"
 
 
 
@@ -95,7 +95,7 @@ class Up:
         self.seen = []
 
     def handler(self, req: httpx.Request) -> httpx.Response:
-        self.seen.append((req.method, req.url.path, req.headers["x-staff-user"], req.content))
+        self.seen.append((req.method, req.url.path, req.headers["x-staff-id"], req.content))
         if req.content and json.loads(req.content)["version"] == 9:
             return httpx.Response(409, json={"error": {"code": "conflict", "message": "The request conflicts with the current state."}})
         return httpx.Response(200, json={"mode": json.loads(req.content)["mode"] if req.content else 0})
@@ -118,7 +118,7 @@ def test_admin_and_supervisor_read_and_save(con, who):
     c = getattr(con.env, who)
     assert c.get("/api/routing/mode").json() == {"mode": 0}
     assert put(c, 1).json() == {"mode": 1}
-    assert con.seen[-1][:2] == ("PUT", PATH) and con.seen[-1][2] in ("alice", "sam")
+    assert con.seen[-1][:2] == ("PUT", PATH) and con.seen[-1][2] in ("adm-0001", "sup-0001")
 
 
 def test_an_agent_is_refused_and_call_state_is_never_asked(con):

@@ -5,6 +5,7 @@ import json
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from fake_io import FakeAudioOutput
 from livekit import rtc
 
@@ -142,6 +143,7 @@ def _frames(seconds, rate=24000, tick=0.05):
             for _ in range(int(seconds / tick))]
 
 
+@pytest.mark.load_sensitive  # real 1.0 s and 0.3 s sleeps around the barge-in decide what was played
 def test_a_barge_in_shows_only_what_was_played():
     """With the SDK's real TranscriptSynchronizer: the caller cuts in a third of the way through. Every partial the
     sink saw, as it would be sent (masked, its unfinished last word held), is a prefix of what was played; the unplayed

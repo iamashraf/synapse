@@ -27,7 +27,7 @@ from .sessions import Sessions
 from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
-from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, erasure_api, health_api, monitor_api, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
+from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, erasure_api, health_api, monitor_api, names, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
 from . import performance
 from .errors import ApiError
 from .target_alerts import TargetAlerts
@@ -224,6 +224,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(build_router())
         app.include_router(users_api.build_router())
         app.include_router(users_api.build_teams_router())
+        app.include_router(names.build_router())
         bootstrap.run(app.state.ctx)
         calls = calls or CallsConfig(client=None)
         hub = app.state.hub = make_hub(calls)

@@ -37,6 +37,7 @@ from .calls_api import CallsConfig, Id, MemoryCounts, Name, PathItem, Source, St
 from .cost_api import CostReport
 from .errors import ApiError
 from .masking import KeptMasked, Masked, PublicValue, safe
+from .names import visible
 from .store import tx
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
 
@@ -95,7 +96,7 @@ class Decision(BaseModel):
     tier: Name = None
     route_reason: Name = None  # the edge a hand-off took
     admitted_by: Name = None
-    by: Name = None  # who acted: a sign-in name, an agent id (its version is `version`), a rule id or a closed code, derived from the audit row (callstate/explain.py)
+    by: Name = None  # who acted: a staff id, an agent id (its version is `version`), a rule id or a closed code, derived from the audit row (callstate/explain.py)
     by_kind: ByKind | None = None
     queue: Name = None  # the queue an escalation raise put the call in
     turn: int | None = None  # the transcript line a coach or intervention row was on
@@ -207,7 +208,7 @@ class QualityCheck(BaseModel):
 
 class PersonLine(BaseModel):
     seq: int
-    by: Name = None  # the sign-in name call-state stamped on the line
+    by: Name = None  # the staff id call-state stamped on the line
     by_kind: Literal["person"] = "person"
 
 
@@ -243,7 +244,7 @@ Value = bool | int | Name
 
 class GraphDecider(BaseModel):
     kind: Literal["staff", "clock", "caller", "escalation", "call-state", "assistant"]
-    who: Name = None  # a staff sign-in name, only when a person decided
+    who: Name = None  # a staff id, only when a person decided
 
 
 class GraphPrompt(BaseModel):
@@ -531,6 +532,17 @@ def _decision(row: dict, grants: dict) -> dict:
     return {**row, "agent": agent, "version": row.get("prompt_version"), "sha256": row.get("prompt_sha256"), **found}
 
 
+def name_people(ctx, viewer, out: dict) -> dict:
+    """The staff ids call-state stamped (a person's line, a graph decision's decider) as the names this viewer may see."""
+    turns, graph = out.get("turns") or [], out.get("graph") or []
+    ids = [p.get("by") for t in turns for p in t.get("people") or []] + [(g.get("by") or {}).get("who") for g in graph if isinstance(g, dict)]
+    names = visible(ctx, viewer, ids)
+    nm = lambda v: names.get(v, v)  # noqa: E731
+    return {**out, "turns": [{**t, "people": [{**p, "by": nm(p.get("by"))} for p in t.get("people") or []]} for t in turns],
+            "graph": None if out.get("graph") is None else [
+                {**g, "by": {**g["by"], "who": nm(g["by"].get("who"))}} if isinstance(g, dict) and isinstance(g.get("by"), dict) else g for g in graph]}
+
+
 def assemble(call_id: str, src: dict) -> dict:
     """The drawer's answer from {"call": call detail, "decisions": decision rows or None, "worker": worker_rows(),
     "cost": cost report or None}."""
@@ -632,6 +644,7 @@ def build_router(calls: CallsConfig, watcher: Watcher, tools: ToolsConfig = Tool
         outcomes and faults, grounding, timings, and the flow engine that ran the call."""
         await watcher.trail_read(request, who, call_id)
         prompts = authorize(who.user, "prompts.read").allowed
-        return await watcher.read(call_id, request, who, lambda cid: fetch(cid, prompts), assemble)
+        out = await watcher.read(call_id, request, who, lambda cid: fetch(cid, prompts), assemble)
+        return await asyncio.to_thread(name_people, request.app.state.ctx, who.user, out)
 
     return r

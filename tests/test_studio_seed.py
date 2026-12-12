@@ -62,7 +62,7 @@ def _console_release(studio):
     from synapse.studio.ops import Actor
     body = dict(seed.seed_bodies()["lost_card"])
     body["purpose"] = "changed in the console"
-    admin = Actor("alice", "owner", "shell", None)
+    admin = Actor("adm-0101", "owner", "shell", None)
     return seed.release(studio, "lost_card", body, actor=admin), body
 
 
@@ -71,7 +71,7 @@ def test_a_rerun_leaves_an_active_version_someone_else_released(studio):
     live, body = _console_release(studio)
     assert live == "v002"
     assert seed.seed(studio)["lost_card"] is None
-    assert studio.store.active_version("agent", "lost_card").created_by == "alice"
+    assert studio.store.active_version("agent", "lost_card").created_by == "adm-0101"
 
 
 def test_force_replaces_an_active_version_someone_else_released(studio):
@@ -85,7 +85,7 @@ def test_a_rerun_leaves_a_draft_someone_else_is_editing_and_force_replaces_it(st
     seed.seed(studio)
     body = {**seed.seed_bodies()["lost_card"], "purpose": "alice is mid-edit"}
     old = studio.store.get_draft("agent", "lost_card")
-    d = studio.store.put_draft("agent", "lost_card", body, expected_rev=old.rev, actor="alice")
+    d = studio.store.put_draft("agent", "lost_card", body, expected_rev=old.rev, actor="adm-0101")
     changed = {**seed.seed_bodies()["lost_card"], "purpose": "the seed file moved on"}
     assert seed.release(studio, "lost_card", changed) is None
     assert studio.store.get_draft("agent", "lost_card").rev == d.rev and studio.store.get_draft("agent", "lost_card").body == body

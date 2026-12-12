@@ -20,7 +20,7 @@ def row(action="otp_verify", outcome="refused", reason="code wrong", call_id="c1
 
 
 def test_closed_fields_only(tmp_path):
-    p = rows(tmp_path, row(card_id="CARD-1", staff_id="s1", staff_name="ann", size=12, **PIN),
+    p = rows(tmp_path, row(card_id="CARD-1", staff_id="s1", staff_name="agent-0001", size=12, **PIN),
              row("guard_flag", "allowed", "guard lock engaged", rules=["prompt_injection"], policy_sha256="c" * 64))
     items = read_call_explain(p, "c1")["items"]
     assert items == [
@@ -29,7 +29,7 @@ def test_closed_fields_only(tmp_path):
          "by": "identity_check", "by_kind": "code"},
         {"at": "2026-12-01T10:00:05Z", "action": "guard_flag", "outcome": "allowed", "reason": "guard lock engaged",
          "rules": ["prompt_injection"], "policy_sha256": "c" * 64, "by": "message_guard", "by_kind": "rule"}]
-    assert "C0001" not in json.dumps(items) and "CARD-1" not in json.dumps(items) and "ann" not in json.dumps(items)
+    assert "C0001" not in json.dumps(items) and "CARD-1" not in json.dumps(items) and "agent-0001" not in json.dumps(items)
 
 
 def test_only_this_call_and_only_decisions(tmp_path):
@@ -103,22 +103,22 @@ def test_an_escalation_raise_row_names_its_queue(tmp_path):
     assert read_call_explain(p, "c1")["items"][0]["queue"] == "general"
 
 
-def test_a_staff_row_names_the_person_by_sign_in_name_only(tmp_path):
-    staff = dict(staff_id="stf-0001", staff_user="demo-agent-1", staff_role="agent", staff_email="d@x.test")
+def test_a_staff_row_names_the_person_by_staff_id_only(tmp_path):
+    staff = dict(staff_id="agent-0001", staff_role="agent", staff_email="d@x.test")
     p = rows(tmp_path, *[row(a, "ok", "x", **staff) for a in ("staff.escalation_accept", "staff.escalation_decline", "staff.escalation_hand_back",
                                                               "staff.escalation_end_call")],
              row("escalation.raise", "ok", "escalation queued", **staff), row("otp_verify", "ok", **staff))
     items = read_call_explain(p, "c1")["items"]
-    assert [(i.get("by"), i.get("by_kind")) for i in items] == [("demo-agent-1", "person")] * 4 + [(None, None), ("identity_check", "code")]  # a raise names no agent here
+    assert [(i.get("by"), i.get("by_kind")) for i in items] == [("agent-0001", "person")] * 4 + [(None, None), ("identity_check", "code")]  # a raise names no agent here
     out = json.dumps(items)
-    assert "stf-0001" not in out and "d@x.test" not in out
+    assert "d@x.test" not in out
 
 
 ACTORS = [  # (row, expected by, expected by_kind): every actor kind, derived from the row alone
-    (row("take_over", "allowed", "x", staff_user="sam"), "sam", "person"),
-    (row("review_decide", "allowed", "x", actor="sam"), "sam", "person"),
-    (row("staff.call_end", "ok", "staff ended call", staff_user="sue"), "sue", "person"),  # a supervisor ended a stuck call
-    (row("field_fix", "allowed", "x", staff_user="sam", actor="staff:stf-1"), "sam", "person"),
+    (row("take_over", "allowed", "x", staff_id="sup-0002"), "sup-0002", "person"),
+    (row("review_decide", "allowed", "x", actor="sup-0002"), "sup-0002", "person"),
+    (row("staff.call_end", "ok", "staff ended call", staff_id="sup-0001"), "sup-0001", "person"),  # a supervisor ended a stuck call
+    (row("field_fix", "allowed", "x", staff_id="sup-0002", actor="staff:stf-1"), "sup-0002", "person"),
     (row("freeze_card", "allowed", "x", **PIN), "lost_card", "agent"),
     (row("tool.event", "allowed", "t", tool_outcome="ok", **PIN), "lost_card", "agent"),
     (row("coach", "allowed", "x", actor="observer"), "observer", "agent"),
@@ -157,7 +157,7 @@ def test_every_explain_action_and_worker_row_names_an_actor():
              "escalation.raise": {"reason": "escalation queued", "trigger": "hop_limit"}, "reply_guard": {"reason": "pii_leak"},
              "tool_refused": {"reason": "call locked"}, "coach": {"actor": "coach_1"}, "intervention": {"actor": "obs_1"}}
     for a in EXPLAIN_ACTIONS:
-        row = {**base, "action": a, "staff_user": "ann", "acting_agent": "lost_card", **extra.get(a, {})}
+        row = {**base, "action": a, "staff_id": "agent-0001", "acting_agent": "lost_card", **extra.get(a, {})}
         assert actor_of(row) is not None, a
         if a in ("tool.event", "tool.check", "tool.write", "escalation.raise"):  # no acting agent: the MCP relay and the route write none
             assert actor_of({**row, "acting_agent": None}) is not None, a

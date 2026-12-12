@@ -15,7 +15,7 @@ from .auth import Subject, _ctx, audit, require
 from .errors import ApiError
 from .masking import check_models, safe
 from .seed import posture
-from .users import ROLES, LastSuperuser, User
+from .users import ROLES, LastSuperuser, User, reserved_name
 
 NAME = re.compile(r"[a-z0-9._-]{3,32}")
 Role = Literal["superuser", "admin", "flow_designer", "supervisor", "agent"]
@@ -178,7 +178,7 @@ def build_router() -> APIRouter:
             raise _denied(ctx, who, "user")
         if authz.team_scoped(who.user.all_roles) and ctx.users.team_of(who.user.id) is None:
             raise ApiError(409, "no_team", "You are not in a team yet, so you cannot add an agent.")
-        if not NAME.fullmatch(body.name):
+        if not NAME.fullmatch(body.name) or reserved_name(body.name):
             raise ApiError(400, "invalid_name", "Use 3 to 32 characters: a-z, 0-9, dot, dash, underscore.")
         if ctx.users.find(body.name) is not None:
             raise ApiError(409, "name_taken", "That name is taken.")

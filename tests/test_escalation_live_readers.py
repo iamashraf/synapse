@@ -18,22 +18,22 @@ def store(tmp_path, *rows):
 
 @pytest.mark.parametrize("state,offered,owner,readers", [
     ("queued", None, None, []),
-    ("offered", "ann", None, ["ann"]),
+    ("offered", "agent-0001", None, ["agent-0001"]),
     ("offered", None, None, []),
-    ("connecting", None, "ann", ["ann"]),
-    ("live", None, "ann", ["ann"]),
-    ("live", "bob", "ann", ["ann"]),
-    ("returned", None, "ann", []),
-    ("closed", None, "ann", []),
-    ("unstaffed", "ann", None, []),
+    ("connecting", None, "agent-0001", ["agent-0001"]),
+    ("live", None, "agent-0001", ["agent-0001"]),
+    ("live", "agent-0002", "agent-0001", ["agent-0001"]),
+    ("returned", None, "agent-0001", []),
+    ("closed", None, "agent-0001", []),
+    ("unstaffed", "agent-0001", None, []),
 ])
 def test_one_row(tmp_path, state, offered, owner, readers):
     assert store(tmp_path, ("e1", state, offered, owner)).live_readers_of("c1") == readers
 
 
 def test_a_re_offer_to_another_agent_drops_the_first(tmp_path):
-    s = store(tmp_path, ("e1", "returned", None, "ann"), ("e2", "offered", "bob", None))
-    assert s.live_readers_of("c1") == ["bob"] and s.live_readers_of("c2") == []
+    s = store(tmp_path, ("e1", "returned", None, "agent-0001"), ("e2", "offered", "agent-0002", None))
+    assert s.live_readers_of("c1") == ["agent-0002"] and s.live_readers_of("c2") == []
 
 
 def test_the_staff_detail_carries_it_for_the_console_only(tmp_path, monkeypatch):
@@ -48,10 +48,10 @@ def test_through_the_engine_offer_accept_hand_back_and_decline(tmp_path, monkeyp
     w = World(tmp_path, monkeypatch)
     readers = lambda: w.app.state.escalation.store.live_readers_of(CALL)  # noqa: E731
     eid = w.offer()
-    assert readers() == ["ann"]
+    assert readers() == ["agent-0001"]
     w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
     w.app.state.escalation.track_seen(CALL)
-    assert readers() == ["ann"]
+    assert readers() == ["agent-0001"]
     assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h()).status_code == 200
     assert readers() == []
 

@@ -10,7 +10,7 @@ import signal
 
 from opentelemetry import trace
 
-from synapse import otel
+from synapse import otel, usage
 from synapse.control.client import CallStateControl
 from synapse.control.engine import Engine, env_number
 from synapse.control.observers import observer_prompts
@@ -75,6 +75,7 @@ def build_model(role: str, agent: str | None, prompts: dict, spend: DaySpend, re
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    usage.declare_process(usage.ExecMode.LIVE, "control")
     otel.setup("observer")
     try:
         provider = make_provider("observer")

@@ -22,11 +22,11 @@ def worker(w, cid):
     return {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
 
 
-def post(w, cid, headers, identity="agent-human-ann", event="track_published"):
+def post(w, cid, headers, identity="agent-human-agent-0001", event="track_published"):
     return w.c.post(f"/calls/{cid}/escalation/media", json={"identity": identity, "event": event}, headers=headers)
 
 
-def connecting(w, user="ann"):
+def connecting(w, user="agent-0001"):
     cid = w.c.post("/calls").json()["call_id"]
     w.ready(user)
     eng = w.app.state.escalation
@@ -55,7 +55,7 @@ def test_repeat_does_not_add_directives(w):
     assert len(w.app.state.escalation.directives(cid, 0)) == n
 
 
-@pytest.mark.parametrize("identity", ["ann", "agent-human-bob", "caller-" + CALL, "someone", "agent-human-", "agent-human-ann\n"])
+@pytest.mark.parametrize("identity", ["agent-0001", "agent-human-agent-0002", "caller-" + CALL, "someone", "agent-human-", "agent-human-agent-0001\n"])
 def test_non_staff_identity_cannot_trigger(w, identity):
     cid, eid = connecting(w)
     assert post(w, cid, worker(w, cid), identity=identity).status_code in (400, 409, 422)
@@ -91,7 +91,7 @@ def test_caller_keypad_token_is_refused(w):
 def test_participant_left_starts_media_loss_only_for_the_owner(w):
     cid, eid = connecting(w)
     post(w, cid, worker(w, cid))
-    assert post(w, cid, worker(w, cid), identity="agent-human-bob", event="participant_left").status_code == 409
+    assert post(w, cid, worker(w, cid), identity="agent-human-agent-0002", event="participant_left").status_code == 409
     assert post(w, cid, worker(w, cid), event="participant_left").status_code == 200
     assert w.app.state.escalation.store.get(eid).media_lost_since is not None
 
@@ -114,9 +114,9 @@ A, V = rtc.TrackKind.KIND_AUDIO, rtc.TrackKind.KIND_VIDEO
 
 
 def test_only_a_staff_identity_with_an_audio_track_counts():
-    assert staff_audio_identity(part("agent-human-ann", A)) == "agent-human-ann"
-    assert staff_audio_identity(part("agent-human-ann", V)) is None
-    assert staff_audio_identity(part("agent-human-ann")) is None
+    assert staff_audio_identity(part("agent-human-agent-0001", A)) == "agent-human-agent-0001"
+    assert staff_audio_identity(part("agent-human-agent-0001", V)) is None
+    assert staff_audio_identity(part("agent-human-agent-0001")) is None
     assert staff_audio_identity(part("caller-" + CALL, A)) is None
     assert staff_audio_identity(part("agent-ai", A)) is None
 
@@ -133,10 +133,10 @@ class Client:
 
 def test_relay_posts_once_per_event_and_retries_a_failure():
     c = Client(fail=1)
-    asyncio.run(relay_staff_media(c, "agent-human-ann", "track_published", pause=0))
-    assert c.sent == [("agent-human-ann", "track_published")] * 2
+    asyncio.run(relay_staff_media(c, "agent-human-agent-0001", "track_published", pause=0))
+    assert c.sent == [("agent-human-agent-0001", "track_published")] * 2
     c = Client()
-    asyncio.run(relay_staff_media(c, "agent-human-ann", "track_published", pause=0))
+    asyncio.run(relay_staff_media(c, "agent-human-agent-0001", "track_published", pause=0))
     assert len(c.sent) == 1
 
 
@@ -165,8 +165,8 @@ def test_the_owner_leaving_after_the_escalation_closed_is_a_quiet_no_op(w, end):
     leave was refused (409) and wrote an error row on every normal hand-back and end. Someone else's leave is still refused."""
     cid, eid = connecting(w)
     post(w, cid, worker(w, cid))
-    assert w.c.post(f"/staff/escalations/{eid}/{end}", headers=w.h("ann")).status_code == 200
-    assert post(w, cid, worker(w, cid), identity="agent-human-bob", event="participant_left").status_code == 409
+    assert w.c.post(f"/staff/escalations/{eid}/{end}", headers=w.h("agent-0001")).status_code == 200
+    assert post(w, cid, worker(w, cid), identity="agent-human-agent-0002", event="participant_left").status_code == 409
     r = post(w, cid, worker(w, cid), event="participant_left")
     assert r.status_code == 200 and r.json() == {"state": None}
     assert [x["reason"] for x in w.rows() if x["action"] == "escalation.media"][-1] == "ok"

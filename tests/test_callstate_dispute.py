@@ -169,7 +169,7 @@ def test_a_review_rule_holds_the_yes_and_the_run_until_a_person_approves(app_c):
     rid = r.json()["review"]["id"]
     assert refused(act(c, call, "confirm_dispute"), "review pending")
     con = peer_client(app, "console")
-    con.headers.update({**H, "X-Staff-User": "ann", "X-Staff-Role": "agent"})
+    con.headers.update({**H, "X-Staff-Id": "agent-0001", "X-Staff-Role": "agent"})
     [a] = con.get("/staff/approvals").json()["approvals"]
     assert a["tool"] == "open_dispute" and a["card"] is None and a["options"] == []
     assert a["payload"] == {"txn": "txn-2", "amount": t["amount"], "description": t["description"], "posted": t["posted"]}
@@ -227,7 +227,7 @@ def reviewed(app, c):
     listed(app, c, call)
     rid = act(c, call, "request_dispute", reason="not mine at all").json()["review"]["id"]
     con = peer_client(app, "console")
-    con.headers.update({**H, "X-Staff-User": "ann", "X-Staff-Role": "agent"})
+    con.headers.update({**H, "X-Staff-Id": "agent-0001", "X-Staff-Role": "agent"})
     [a] = con.get("/staff/approvals").json()["approvals"]
     a = con.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]}).json()
     assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "approve", "version": a["version"]}).json()["state"] == "approved"
@@ -280,7 +280,7 @@ def test_on_the_graph_engine_a_dispute_waits_for_a_person_who_approves_with_a_no
     rid = act(c, call, "request_dispute", reason="not mine").json()["review"]["id"]
     assert refused(act(c, call, "confirm_dispute"), "review pending")
     con = peer_client(app, "console")
-    con.headers.update({**H, "X-Staff-User": "ann", "X-Staff-Role": "agent"})
+    con.headers.update({**H, "X-Staff-Id": "agent-0001", "X-Staff-Role": "agent"})
     [a] = con.get("/staff/approvals").json()["approvals"]
     assert a["payload"]["reason"] == "not mine"  # the caller's words the run stores, masked, are part of what is approved
     a = con.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]}).json()

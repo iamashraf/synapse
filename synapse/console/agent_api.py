@@ -1,6 +1,6 @@
 """The agent desk: /api/agent/* proxies call-state's /staff escalation routes for the signed-in agent.
 
-The staff token proves the gateway; X-Staff-User is the session's user name, never anything the browser sent.
+The staff token proves the gateway; X-Staff-Id is the session user's staff id, never anything the browser sent.
 Presence, accept, decline, say, end (hand back), end call, restore (mine), leaving, wrap-up and transfer are audited (an attempt row before call-state is asked, so an audit outage
 blocks the change, then the outcome). Accept's LiveKit token goes to the caller untouched and is never logged.
 """
@@ -221,7 +221,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
         if client is None:
             raise await asyncio.to_thread(_down, request, who, call_id, "missing", audited or action)
         try:
-            out = await client.desk(method, path, who.user.name, body, who.user.role if role is None else role, who.user.staff_id)
+            out = await client.desk(method, path, who.user.staff_id, body, who.user.role if role is None else role)
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))
             if audited:
@@ -271,7 +271,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
 
     @r.get("/escalations/mine")
     async def mine(request: Request, who: Subject = Depends(require(ACTION))):
-        # the session user's own open escalation (call-state keys it on X-Staff-User), with a fresh LiveKit token: audited, never logged
+        # the session user's own open escalation (call-state keys it on X-Staff-Id), with a fresh LiveKit token: audited, never logged
         out = await proxy(request, who, "GET", "/staff/escalations/mine", audited="agent.restore")
         return {**out, "open": desk_history(out["open"])} if isinstance(out, dict) and isinstance(out.get("open"), dict) else out
 
@@ -322,7 +322,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
             raise ApiError(429, "transfer_rate_limited", "Too many transfers. Try again in a minute.", headers={"Retry-After": "60"})
         await audit_off(ctx, who.user.staff_id, TRANSFER, res, "attempt", "ok", role=who.user.role)
         try:
-            raw = await client.desk("POST", f"/staff/escalations/{eid}/transfer", who.user.name, body.model_dump(), who.user.role, who.user.staff_id)
+            raw = await client.desk("POST", f"/staff/escalations/{eid}/transfer", who.user.staff_id, body.model_dump(), who.user.role)
             out = TransferOut.model_validate(raw)
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))
@@ -363,7 +363,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
         if not CALL_ID.fullmatch(call_id):
             raise ApiError(409, "take_over_refused", "This call cannot be taken over.")
         team = request.app.state.ctx.users.team_of(who.user.id)
-        body = {"display_name": who.user.name[:64], "team": team[1][:32] if team else None}
+        body = {"team": team[1][:32] if team else None}
         return desk_history(await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/take_over", body, "calls.take_over", supervisor(who), call_id=call_of(call_id)))
 
     @mon.post("/api/calls/{call_id}/end", response_model=Ended)
@@ -387,7 +387,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
 
     @r.get("/calls", response_model=HandledPage)
     async def my_calls(request: Request, offset: int = Query(0, ge=0, le=10_000), who: Subject = Depends(require(ACTION))):
-        """My calls: the session user's own handled calls, newest first. call-state keys them on the vouched user name only;
+        """My calls: the session user's own handled calls, newest first. call-state keys them on the vouched staff id only;
         nothing the browser sends names a person. The first view in a console session writes one audit row."""
         ctx, action = request.app.state.ctx, "agent.calls_read"
         if not calls_reads.allow(who.sid):

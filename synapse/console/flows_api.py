@@ -24,7 +24,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import anyio
 
-from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
 from synapse.flow import gate
 from synapse.flow.gate import graph_engine_off_text
@@ -41,7 +40,7 @@ from .auth import Subject, audit, require
 from .authz import authorize
 from .callstate_client import NotConfigured
 from .errors import ApiError
-from .users_api import sees
+from .names import visible
 
 log = logging.getLogger("synapse.console")
 CHANNEL = "console"
@@ -377,24 +376,16 @@ def _actor(who: Subject) -> str:
     return who.user.staff_id
 
 
-_CONSOLE_ACTOR = re.compile(r"u([0-9]{1,12})")   # a trail row stored before the staff id: appended rows are never rewritten
-_STAFF_ACTOR = re.compile(r"[a-z]+-[0-9]{4,}")
-_ID_LIKE = re.compile(r"u?[0-9]+|[a-z]+-[0-9]+")
-
-
 def _namer(request: Request, who: Subject) -> Callable[[str | None, str | None], str | None]:
-    """Shows a console actor (channel console: a staff id, or `u<id>` on rows stored before that) as that staff user's name
-    when the viewer may see that user (users_api.sees), else the actor as stored."""
+    """Shows a console actor (channel console: a staff id) as that staff user's name when the viewer may see that user
+    (names.visible), else the actor as stored."""
     ctx, seen = request.app.state.ctx, {}
 
     def name(actor: str | None, channel: str | None) -> str | None:
-        m = _CONSOLE_ACTOR.fullmatch(actor or "") if channel == CHANNEL else None
-        if m is None and not (channel == CHANNEL and _STAFF_ACTOR.fullmatch(actor or "")):
+        if channel != CHANNEL or actor is None:
             return actor
         if actor not in seen:
-            u = ctx.users.get_any(int(m[1])) if m else ctx.users.get_staff(actor)
-            shown = u and sees(ctx, who.user, u)
-            seen[actor] = (f"{mask_display(u.name)} ({actor})" if _ID_LIKE.fullmatch(u.name) else mask_display(u.name)) if shown else actor
+            seen[actor] = visible(ctx, who.user, [actor]).get(actor, actor)
         return seen[actor]
     return name
 

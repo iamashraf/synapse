@@ -155,8 +155,8 @@ def test_good_key_file_passes(tmp_path):
 
 def test_forbid_remote_stops_every_caller_content_role_on_a_remote_entry():
     p = providers(policy={"remote_for_caller_content": "forbid"})
-    report = p.startup_check(["voice", "summariser", "compactor", "observer", "supervisor", "eval.judge", "builder"])
-    assert set(report.failed()) == {"voice", "summariser", "compactor", "observer", "supervisor"}
+    report = p.startup_check(["voice", "summariser", "memory.extract", "observer", "supervisor", "eval.judge", "builder"])
+    assert set(report.failed()) == {"voice", "summariser", "memory.extract", "observer", "supervisor"}
     assert report.ok("eval.judge") and report.ok("builder")
 
 
@@ -217,11 +217,11 @@ def test_resolve_order_agent_then_voice_then_default():
 
 def test_resolve_numbers_role_over_entry_over_role_default():
     p = providers({"e": {**compat(), "timeout_s": 9.0, "retries": 3}},
-                  roles={"summariser": {"provider": "e", "timeout_s": 1.5}, "compactor": {"provider": "e"}})
-    s, c, d = p.resolve("summariser"), p.resolve("compactor"), p.resolve("voice")
+                  roles={"summariser": {"provider": "e", "timeout_s": 1.5}, "memory.extract": {"provider": "e"}})
+    s, c, d = p.resolve("summariser"), p.resolve("memory.extract"), p.resolve("voice")
     assert (s.timeout_s, s.retries) == (1.5, 3) and (c.timeout_s, c.retries) == (9.0, 3)
     assert (d.timeout_s, d.retries) == (None, None)
-    assert (p.resolve("summariser", entry="claude").timeout_s, p.resolve("compactor", entry="claude").timeout_s) == (1.5, 6.0)
+    assert (p.resolve("summariser", entry="claude").timeout_s, p.resolve("memory.extract", entry="claude").timeout_s) == (1.5, 20.0)
 
 
 def test_default_config_resolves_to_todays_numbers():

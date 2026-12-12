@@ -4,6 +4,8 @@ from datetime import timedelta
 
 from livekit import api
 
+from synapse.ids import STAFF_ID
+
 CALLER_PREFIX = "caller-"
 MONITOR_PREFIX = "monitor-"
 AGENT_PREFIX = "agent-human-"
@@ -12,8 +14,8 @@ MAX_TTL = 60
 _ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 
-def staff_user(identity: str) -> str:
-    """The staff user behind an agent-human-<user> identity."""
+def staff_id_of(identity: str) -> str:
+    """The staff id behind an agent-human-<staff_id> identity."""
     return identity.removeprefix(AGENT_PREFIX)
 
 
@@ -31,8 +33,8 @@ def _check_call(call_id):
 
 
 def _check_staff(staff_id):
-    # a staff name must never be able to spell a caller identity
-    if _check_id(staff_id, "staff_id").startswith(CALLER_PREFIX):
+    # the identity is visible to the caller in the room: only the staff id may be in it, never a login name
+    if not isinstance(staff_id, str) or not STAFF_ID.fullmatch(staff_id):
         raise ValueError("bad staff_id")
     return staff_id
 

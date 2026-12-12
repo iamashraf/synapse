@@ -15,11 +15,11 @@ WALL = datetime(2026, 11, 13, 12, 0, tzinfo=timezone.utc)
 T = WALL.timestamp()
 CTX = Context(now=1.0, wall=WALL)
 ROLES = ("admin", "studio_designer", "supervisor", "auditor", "operator", "engineer", "knowledge_reviewer", "agent")
-GOOD = dict(created_by="dee", origin="admin", risk="R0", author="dee", pool=frozenset({"dee", "ann", "bob"}), mode="auto",
-            kind="block", impact_seen=True, reason_code="manual", session_user="dee")
+GOOD = dict(created_by="adm-0108", origin="admin", risk="R0", author="adm-0108", pool=frozenset({"adm-0108", "adm-0102", "adm-0103"}), mode="auto",
+            kind="block", impact_seen=True, reason_code="manual", session_user="adm-0108")
 
 
-def staff(role, user="dee", stepup=T - 10):
+def staff(role, user="adm-0108", stepup=T - 10):
     return Subject("staff-gateway", "internal", role=role, user=user, stepup_at=stepup)
 
 
@@ -46,7 +46,7 @@ CELLS = [(a, r) for a in YES for r in ROLES]
 
 @pytest.mark.parametrize("action,role", CELLS, ids=[f"{a}-{r}" for a, r in CELLS])
 def test_permission_cell(action, role):
-    d = decide(staff(role, "ann" if action in ("studio.approve", "studio.reject") else "dee"), action)
+    d = decide(staff(role, "adm-0102" if action in ("studio.approve", "studio.reject") else "adm-0108"), action)
     assert d.allow == (role in YES[action]), d
     if not d.allow:
         assert d.rule_id == "P29" and d.reason == "role not allowed" if action != "studio.gate_report" \
@@ -66,7 +66,7 @@ def test_designer_live_changes_need_a_fresh_step_up():
 
 def test_a_stacked_subject_is_judged_on_every_role_it_holds():
     both = Subject("staff-gateway", "internal", role="studio_designer", roles=frozenset({"studio_designer", "supervisor"}),
-                   user="dee", stepup_at=T - 10)
+                   user="adm-0108", stepup_at=T - 10)
     assert decide(both, "studio.draft").allow and decide(both, "studio.disable").allow
     assert not decide(both, "studio.kill_switch").allow and not decide(both, "studio.retire").allow
 
@@ -90,7 +90,7 @@ def test_runner_identity_only_gate_report():
 
 
 def test_assistant_identity_not_on_any_staff_action_except_its_own():
-    assert {a for a in pr.STUDIO_ACTIONS if machine("studio-assistant", a, user="dee").allow} == {"studio.read", "studio.assistant_use", "studio.job_work"}
+    assert {a for a in pr.STUDIO_ACTIONS if machine("studio-assistant", a, user="adm-0108").allow} == {"studio.read", "studio.assistant_use", "studio.job_work"}
 
 
 def test_owner_cli_has_no_studio_action_there_is_no_shell_co_sign():
@@ -107,13 +107,13 @@ def test_watcher_can_only_turn_the_kill_switch_on():
 @pytest.mark.parametrize("action", ["studio.approve", "studio.activate", "studio.retire", "studio.disable",
                                     "studio.kill_switch", "studio.rollback"])
 def test_step_up_old_denies_each_step_up_action(action):
-    assert decide(staff("admin", "ann", T - 301), action).reason == "step-up required"
-    assert decide(staff("admin", "ann", T - 300), action).allow
+    assert decide(staff("admin", "adm-0102", T - 301), action).reason == "step-up required"
+    assert decide(staff("admin", "adm-0102", T - 300), action).allow
 
 
 @pytest.mark.parametrize("stepup", [None, T + 60])
 def test_step_up_missing_or_future_denies(stepup):
-    assert decide(staff("admin", "ann", stepup), "studio.activate").reason == "step-up required"
+    assert decide(staff("admin", "adm-0102", stepup), "studio.activate").reason == "step-up required"
 
 
 def test_builtin_agent_edit_denied():
@@ -122,21 +122,21 @@ def test_builtin_agent_edit_denied():
 
 
 def test_designer_cannot_edit_other_designers_draft_admin_can():
-    assert decide(staff("studio_designer", "dee"), "studio.draft").allow
-    assert decide(staff("studio_designer", "eve"), "studio.draft").reason == "not your draft"
-    assert decide(staff("admin", "eve"), "studio.draft").allow
-    assert decide(staff("studio_designer", "eve"), "studio.bind").reason == "not your draft"
+    assert decide(staff("studio_designer", "adm-0108"), "studio.draft").allow
+    assert decide(staff("studio_designer", "adm-0105"), "studio.draft").reason == "not your draft"
+    assert decide(staff("admin", "adm-0105"), "studio.draft").allow
+    assert decide(staff("studio_designer", "adm-0105"), "studio.bind").reason == "not your draft"
 
 
 def test_author_may_approve_an_approval_is_an_optional_record():
-    d = decide(staff("admin", "dee"), "studio.approve", risk="R1")
+    d = decide(staff("admin", "adm-0108"), "studio.approve", risk="R1")
     assert (d.allow, d.rule_id) == (True, "P54")
-    assert decide(staff("admin", "dee"), "studio.approve", risk="R1", mode="two_person", pool=frozenset({"dee"})).allow
-    assert decide(staff("admin", "dee"), "studio.approve", kind="agent", impact_seen=False).allow
+    assert decide(staff("admin", "adm-0108"), "studio.approve", risk="R1", mode="two_person", pool=frozenset({"adm-0108"})).allow
+    assert decide(staff("admin", "adm-0108"), "studio.approve", kind="agent", impact_seen=False).allow
 
 
 def test_approve_still_needs_a_fresh_step_up():
-    assert decide(staff("admin", "dee", None), "studio.approve").reason == "step-up required"
+    assert decide(staff("admin", "adm-0108", None), "studio.approve").reason == "step-up required"
 
 
 def test_rollback_is_admin_with_step_up_and_changes_state():
@@ -152,7 +152,7 @@ def test_reason_code_free_text_denied():
 
 def test_session_owner():
     assert decide(staff("studio_designer"), "studio.assistant_use").allow
-    assert decide(staff("studio_designer", "eve"), "studio.assistant_use").reason == "not your session"
+    assert decide(staff("studio_designer", "adm-0105"), "studio.assistant_use").reason == "not your session"
 
 
 def test_every_condition_reason_is_registered():
@@ -181,4 +181,4 @@ def test_existing_golden_table_rows_unchanged():
 
 
 def test_an_editor_may_approve_too():
-    assert decide(staff("admin", "ann"), "studio.approve", risk="R1", editors=("ann",)).allow
+    assert decide(staff("admin", "adm-0102"), "studio.approve", risk="R1", editors=("adm-0102",)).allow

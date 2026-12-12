@@ -23,7 +23,7 @@ from test_studio_api_foundation import Chain, Peer
 WALL = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
 NOW = WALL.timestamp()
 BASE = R.BASE + "/assistant"
-ALICE, BOB = f"alice;admin;{NOW}", f"bob;admin;{NOW}"
+ALICE, BOB = f"adm-0101;admin;{NOW}", f"adm-0103;admin;{NOW}"
 
 
 class Turns:
@@ -50,7 +50,7 @@ class Env:
     def __init__(self, tmp_path, monkeypatch):
         monkeypatch.setattr(staff, "TEST_ENABLED", True)
         self.clock, self.chain, self.turns = Clock(), Chain(), Turns()
-        self.assistant_roles = {"alice": "admin", "bob": "admin"}
+        self.assistant_roles = {"adm-0101": "admin", "adm-0103": "admin"}
         self.store = Store(tmp_path / "s.db", clock=self.clock)
         self.assistant = AssistantStore(self.store, clock=self.clock)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS},
@@ -189,19 +189,19 @@ def test_accept_route_applies_selected_changes(env):
 
 
 def test_confirm_gate_request_only_by_admin_identity(env):
-    env.store.create_draft("agent", "a", {"title": "x"}, actor="alice")
+    env.store.create_draft("agent", "a", {"title": "x"}, actor="adm-0101")
     sid = env.session()
     s = env.assistant.session(sid)
     from synapse.policy.model import Subject
     from synapse.studio.assistant.tools import ToolContext
-    req = env.staging.stage_gate_request(ToolContext(s, Subject("staff-gateway", user="alice", role="admin"), env.studio,
+    req = env.staging.stage_gate_request(ToolContext(s, Subject("staff-gateway", user="adm-0101", role="admin"), env.studio,
                                                      env.assistant, env.chain), "agent", "a")
     url = f"/sessions/{sid}/gate-requests/{req['id']}/confirm"
     assert env.call("POST", url, None, peer="studio-assistant").status_code in (401, 403)
     assert env.store.list_versions("agent", "a", after=None, limit=5).items == ()
     assert env.call("POST", url, BOB).status_code == 404
     r = env.call("POST", url)
-    assert r.status_code == 200 and env.store.get_version("agent", "a", r.json()["version"]).created_by == "alice"
+    assert r.status_code == 200 and env.store.get_version("agent", "a", r.json()["version"]).created_by == "adm-0101"
 
 
 def test_tool_route_only_for_studio_assistant_identity(env):
@@ -231,9 +231,9 @@ def test_assistant_identity_cannot_do_staff_actions():
     """Sweep of the policy rows: studio-assistant is denied draft, submit, approve, activate and bind,
     and every other action except read and assistant_use. Rights beyond the rows come from the session's admin."""
     from synapse.policy.model import Context, Resource, Subject
-    s = Subject("studio-assistant", "internal", user="alice", role="admin")
+    s = Subject("studio-assistant", "internal", user="adm-0101", role="admin")
     ctx = Context(now=NOW, wall=WALL)
-    res = Resource("studio", attrs={"session_user": "alice", "created_by": "alice", "reason_code": "manual", "on": True})
+    res = Resource("studio", attrs={"session_user": "adm-0101", "created_by": "adm-0101", "reason_code": "manual", "on": True})
     for a in ("studio.draft", "studio.submit", "studio.approve", "studio.activate", "studio.bind"):
         assert not policy_rows.decide(s, a, res, ctx).allow, a
     allowed = {a for a in policy_rows.ACTIONS if policy_rows.decide(s, a, res, ctx).allow}
@@ -264,7 +264,7 @@ def test_studio_without_assistant(env):
     assert r.status_code == 503 and r.json()["error"]["code"] == "assistant_unavailable"
     assert env.assistant.messages(sid).items == () and env.turns.jobs == []
     assert env.http.get("/healthz", headers={"x-peer": "staff-gateway"}).status_code == 200
-    env.store.create_draft("template", "t_one", {"title": "x"}, actor="alice")
+    env.store.create_draft("template", "t_one", {"title": "x"}, actor="adm-0101")
     out = subprocess.run([sys.executable, "-c", "import sys, synapse.studio.routes as r; "
                           "sys.exit(any(m in sys.modules for m in ('anthropic', 'synapse.studio.assistant.worker')))"],
                          capture_output=True, cwd=str(__import__("pathlib").Path(__file__).parents[1]))
@@ -286,11 +286,11 @@ test_pasted_secret_blocks_message_and_stores_nothing = test_message_blocked_by_s
 def test_tool_route_uses_the_admins_current_role(env):
     sid = env.session()
     env.turns.live.add(sid)
-    env.assistant_roles["alice"] = "auditor"
+    env.assistant_roles["adm-0101"] = "auditor"
     body = {"session": sid, "args": {"kind": "agent", "name": "a", "body": {"title": "x"}}}
     r = env.call("POST", "/tools/draft.propose", None, peer="studio-assistant", json=body)
     assert r.status_code == 200 and r.json()["code"] == "forbidden"
-    env.assistant_roles["alice"] = None
+    env.assistant_roles["adm-0101"] = None
     assert env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json={"session": sid, "args": {}}).status_code == 403
 
 
@@ -357,7 +357,7 @@ def test_tool_route_denies_when_the_role_lookup_fails(env):
         r = env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json={"session": sid, "args": {}})
         assert r.status_code == 403
         rows = [e for e in env.chain.rows if e.action == "studio.assistant_tool"]
-        assert len(rows) == before + 1 and (rows[-1].decision, rows[-1].reason, rows[-1].subject.user) == ("deny", "refused", "alice")
+        assert len(rows) == before + 1 and (rows[-1].decision, rows[-1].reason, rows[-1].subject.user) == ("deny", "refused", "adm-0101")
 
 
 def test_end_closes_only_an_open_session_is_idempotent_and_audited(env):

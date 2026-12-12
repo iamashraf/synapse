@@ -18,7 +18,7 @@ from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, CloseR
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse.errlog import task_failed
-from synapse import otel
+from synapse import otel, usage
 from synapse.entry_agent import FRONT_DOOR
 from synapse.guard import cue_state, names_cue, unquote
 from synapse.envcfg import env_setting
@@ -41,7 +41,7 @@ from synapse.workers.faults import (DependencyHealth, default_probes, install_fa
                                     tts_down_wav)
 from synapse.workers.flow_engine import engine_name, make_engine
 from synapse.workers.flow_steps import Holding, StepRealiser
-from synapse.livekit_grants import AGENT_PREFIX, staff_user
+from synapse.livekit_grants import AGENT_PREFIX, staff_id_of
 from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_without_session, fault_again, hear_person, person_may_come,
                                    relay_staff_media, release_faults, staff_audio_identity, start_fault_handoff)
 from synapse.workers.knowledge import KnowledgeClient
@@ -283,6 +283,7 @@ async def entrypoint(ctx: JobContext):
     refuse_dev_mode(sys.argv, os.environ)
     meta = parse_job_meta(ctx)
     call_id, token = meta.call_id, meta.worker_token
+    usage.bind_scope(call_id=call_id)  # every model request of this job carries the call id
     channel = parse_channel(ctx)
     adopt_call_trace(ctx)
     evidence = TurnEvidence()
@@ -769,7 +770,7 @@ async def entrypoint(ctx: JobContext):
         def hear(track, _pub, p) -> None:
             if p.identity.startswith(AGENT_PREFIX) and track.kind == rtc.TrackKind.KIND_AUDIO and p.identity not in hearing:
                 task = hearing[p.identity] = asyncio.create_task(hear_person(track, speech_to_text(), ctx.proc.userdata["vad"],
-                                                                   lambda text, user=staff_user(p.identity): person_said(user, text)))
+                                                                   lambda text, user=staff_id_of(p.identity): person_said(user, text)))
                 background.add(task)
                 task.add_done_callback(background.discard)
                 task.add_done_callback(lambda _t, who=p.identity: hearing.pop(who, None))
@@ -877,6 +878,7 @@ def use_livekit_credentials(env=os.environ) -> None:
 
 def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
+    usage.declare_process(usage.ExecMode.LIVE, "agent")
     otel.setup("agent", global_meter=True)
     use_livekit_credentials()
     engine_name()

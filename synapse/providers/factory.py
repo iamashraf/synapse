@@ -1,7 +1,11 @@
 """The one place a provider SDK object is built. SDKs are looked up as anthropic.X and openai.X at call time, so tests
 can monkeypatch them."""
+import hashlib
+import inspect
 import json
+import logging
 import re
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -18,6 +22,8 @@ from synapse.providers.secrets import read_secret_file
 from synapse.serving import CLIENT_KEEPALIVE_S
 from synapse.tls.files import public_context
 
+log = logging.getLogger("synapse.providers")
+
 
 class BoundSDK:
     """An SDK bound to one entry. The model id comes from the entry, never from the caller. Sync or async follows the
@@ -30,7 +36,44 @@ class BoundSDK:
         self.count_method = "api" if resolved.kind.startswith("anthropic") else "probe"
 
     def create(self, **kw):
-        return self._inner.messages.create(**{**_one_tool_auto(kw, self.resolved), "model": self.resolved.model})
+        """The Meter: every request through an SDK emits one UsageEvent, whatever the caller does with the reply."""
+        kw = {**_one_tool_auto(kw, self.resolved), "model": self.resolved.model}
+        started = time.perf_counter()
+        try:
+            reply = self._inner.messages.create(**kw)
+        except Exception:
+            self._meter(kw, None, started, "error")
+            raise
+        return self._metered(reply, kw, started) if inspect.isawaitable(reply) else self._meter(kw, reply, started)
+
+    async def _metered(self, pending, kw: dict, started: float):
+        try:
+            reply = await pending
+        except BaseException:  # a timeout's cancel counts too: the request was sent
+            self._meter(kw, None, started, "error")
+            raise
+        return self._meter(kw, reply, started)
+
+    def _meter(self, kw: dict, reply: Any, started: float, outcome: str = "ok"):
+        """Emit the event and give the reply back. Never raises: a metering fault must not fail the request."""
+        from synapse import otel, usage  # lazy: usage imports the eval client, which imports this module
+        try:
+            r, seconds = self.resolved, time.perf_counter() - started
+            u = getattr(reply, "usage", None)
+            if outcome == "ok" and (u is None or getattr(u, "estimated", False)):
+                outcome = "estimated"
+            g = lambda k: (getattr(u, k, 0) or 0) if outcome != "error" else 0  # noqa: E731
+            fresh, cr, cw, out = g("input_tokens"), g("cache_read_input_tokens"), g("cache_creation_input_tokens"), g("output_tokens")
+            usage.emit(usage.event_of(
+                role=r.role, entry=r.entry_name, model=r.model, kind=r.kind, input=fresh, cache_read=cr, cache_write=cw,
+                output=out, seconds=seconds, outcome=outcome,
+                tool_use=any(getattr(b, "type", None) == "tool_use" for b in getattr(reply, "content", None) or ()),
+                prefix_sha=_prefix_sha(kw) if r.capabilities.caching == "ephemeral" else None))
+            if outcome == "ok":
+                otel.genai(r.model, fresh + cr + cw, out, seconds)
+        except Exception as e:  # the type only
+            log.warning("usage not metered: %s", type(e).__name__)
+        return reply
 
     def count_tokens(self, **kw):
         return self._inner.messages.count_tokens(**{**kw, "model": self.resolved.model})
@@ -43,6 +86,20 @@ class BoundSDK:
         if self.resolved.kind.startswith("anthropic"):
             return await self._inner.models.list(limit=1)
         return await self._inner.list_models()
+
+
+def _prefix_sha(kw: dict) -> str | None:
+    """A short hash of what the provider caches: the system up to CALLER_SECTION, and the tools. Equal hashes are the same
+    cached prefix, so a per-prefix hit rate can be read without storing the text."""
+    system, tools = kw.get("system"), kw.get("tools")
+    if not system and not tools:
+        return None
+    fixed = []
+    for text in ([system] if isinstance(system, str) else [b.get("text", "") for b in system or ()]):
+        fixed.append(text.split(CALLER_SECTION, 1)[0])
+        if CALLER_SECTION in text:
+            break
+    return hashlib.sha256(json.dumps([fixed, tools], sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def _one_tool_auto(kw: dict, r: Resolved) -> dict:

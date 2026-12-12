@@ -16,7 +16,7 @@ class Handled:
         self.seen, self.body, self.status = [], body, status
 
     def handler(self, req: httpx.Request) -> httpx.Response:
-        self.seen.append((req.method, req.url.path, req.url.query.decode(), req.headers.get("x-staff-user")))
+        self.seen.append((req.method, req.url.path, req.url.query.decode(), req.headers.get("x-staff-id")))
         return httpx.Response(self.status, json=self.body)
 
 
@@ -36,8 +36,8 @@ def rows(env):
 
 
 def test_an_agent_and_a_supervisor_read_their_own_page_by_session_name_never_a_browser_one(env, cs):
-    for c, name in ((env.agent, "ann"), (env.sup, "sam")):
-        r = c.get("/api/agent/calls?offset=20&user=mallory", headers={"X-Staff-User": "mallory"})
+    for c, name in ((env.agent, "agent-0001"), (env.sup, "sup-0001")):
+        r = c.get("/api/agent/calls?offset=20&user=mallory", headers={"X-Staff-Id": "agent-0099"})
         assert r.status_code == 200 and r.json() == PAGE
         assert cs.seen[-1] == ("GET", "/staff/escalations/handled", "offset=20", name)
 

@@ -168,7 +168,7 @@ def test_a_worker_gate_route_fenced_by_a_redispatch_while_it_waits_changes_nothi
 
 ESCALATION_ROUTES = [("escalate", {"trigger": "caller_request", "reason": "asked_for_person"}, "trigger"),
                      ("escalation/cancel", None, "cancel"),
-                     ("escalation/media", {"identity": "agent-human-ann", "event": "track_published"}, "track_seen")]
+                     ("escalation/media", {"identity": "agent-human-agent-0001", "event": "track_published"}, "track_seen")]
 
 
 @pytest.mark.parametrize("path,body,step", ESCALATION_ROUTES, ids=[p for p, _, _ in ESCALATION_ROUTES])
@@ -219,7 +219,7 @@ def test_the_old_owners_media_event_never_clears_a_take_over_owners_lost_media(t
     cid, eid = connecting(w)
     eng = w.app.state.escalation
     assert post(w, cid, worker(w, cid)).json() == {"state": "live"}
-    w.ready("sue")
+    w.ready("sup-0001")
     park, real, n = Park(), eng.store.open_escalation_of, [0]
 
     def open_of(call_id):  # the route reads the row once, then relay reads it for its owner check
@@ -235,7 +235,7 @@ def test_the_old_owners_media_event_never_clears_a_take_over_owners_lost_media(t
     assert park.parked.wait(T)
 
     def take():
-        eng.take_over(cid, "sue")
+        eng.take_over(cid, "sup-0001")
         eng.media_lost(cid, w.t)  # sue's media drops
     tc = threading.Thread(target=take, daemon=True)
     tc.start()
@@ -243,7 +243,7 @@ def test_the_old_owners_media_event_never_clears_a_take_over_owners_lost_media(t
     park.go.set()
     th.join(T)
     e = eng.store.get(eid)
-    assert e.owner == "sue" and e.media_lost_since is not None
+    assert e.owner == "sup-0001" and e.media_lost_since is not None
     assert out["r"].status_code == 409  # the engine checked the owner again in its own transaction
 
 

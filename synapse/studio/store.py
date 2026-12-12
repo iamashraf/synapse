@@ -465,6 +465,35 @@ class Store:
             r = self._db.execute("SELECT attempts FROM gates WHERE kind=? AND name=? AND version=?", (kind, name, version)).fetchone()
         return r[0] if r else 0
 
+    @property
+    def clock(self) -> Callable[[], datetime]:
+        return self._clock
+
+    def job_get(self, jid: str) -> tuple | None:
+        """(id, session, message_id, status, attempts) of a studio_jobs row."""
+        with self._lock:
+            return self._db.execute("SELECT id, session, message_id, status, attempts FROM studio_jobs WHERE id=?",
+                                    (jid,)).fetchone()
+
+    def job_of_message(self, session: str, message_id: int) -> str | None:
+        with self._lock:
+            r = self._db.execute("SELECT id FROM studio_jobs WHERE session=? AND message_id=?", (session, message_id)).fetchone()
+        return r[0] if r else None
+
+    def job_insert(self, jid: str, session: str, message_id: int, kind: str, now: str) -> None:
+        with self._lock:
+            self._db.execute("INSERT INTO studio_jobs (id, session, message_id, kind, status, created_at, updated_at) "
+                             "VALUES (?,?,?,?,'queued',?,?)", (jid, session, message_id, kind, now, now))
+
+    def job_running(self, session: str) -> bool:
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM studio_jobs WHERE session=? AND status='running'",
+                                    (session,)).fetchone() is not None
+
+    def job_set_status(self, jid: str, status: str, now: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE studio_jobs SET status=?, updated_at=? WHERE id=?", (status, now, jid))
+
     def claim(self, table: str, where: str, args: tuple, now: str, lapsed: str, *, cols: str = "rowid",
               stamp: str = "at", failed: str = "failed") -> tuple[list[tuple], tuple | None]:
         """Claim the oldest waiting row of `table` that `where` keeps: queued, or running with `stamp` older than `lapsed`.

@@ -12,8 +12,8 @@ from test_callstate_staff_wiring import H
 from test_hitl_observer_stays import staff_env  # noqa: F401 (fixture)
 
 
-def desk(user="ann", role="agent"):
-    return {**H, "X-Staff-User": user, "X-Staff-Role": role}
+def desk(user="agent-0001", role="agent"):
+    return {**H, "X-Staff-Id": user, "X-Staff-Role": role}
 
 
 def no_holds(h):
@@ -56,7 +56,7 @@ def test_a_take_over_stops_the_assistant_and_the_hand_back_lets_it_act_again(tmp
         call("freeze my debit card", "request_freeze", card="card-1")])
     h.run("freeze my debit card")
     assert lines.readback("debit", "1111") in [s.text for s in h.says]
-    sup = desk("sue", "supervisor")
+    sup = desk("sup-0001", "supervisor")
 
     async def take():
         r = await h.http.post(f"/staff/calls/{h.call_id}/take_over", json={"display_name": "Sue"}, headers=sup)

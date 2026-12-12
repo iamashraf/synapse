@@ -48,13 +48,13 @@ def cs(tmp_path, monkeypatch):
                            audit=tmp_path / "audit.jsonl")
 
 
-def con(app, user="ann", role="agent"):
+def con(app, user="agent-0001", role="agent"):
     c = peer_client(app, "console")
-    c.headers.update({**H, "X-Staff-User": user, "X-Staff-Role": role, "X-Staff-Id": f"id-{user}"})
+    c.headers.update({**H, "X-Staff-Id": user, "X-Staff-Role": role})
     return c
 
 
-def accepted(cs, user="ann", live=True):
+def accepted(cs, user="agent-0001", live=True):
     """A caller on the line and `user` holding the call from the desk (accepted; live once the room saw their audio)."""
     call = at_replace(cs.app, cs.c)
     cid = call["call_id"]
@@ -69,7 +69,7 @@ def accepted(cs, user="ann", live=True):
     return call, eid
 
 
-def end_call(cs, eid, user="ann", role="agent"):
+def end_call(cs, eid, user="agent-0001", role="agent"):
     return con(cs.app, user, role).post(f"/staff/escalations/{eid}/end_call")
 
 
@@ -101,7 +101,7 @@ def test_the_person_holding_the_call_ends_it(cs):
     assert (got["state"], got["ended_reason"]) == ("ended", "staff_end")
     assert wait_deleted(cs.rooms) == [got["room"]]  # the caller's page sees the end and its rating form
     eng = cs.app.state.escalation
-    assert eng.store.get(eid).state == "closed" and eng.store.presence("ann").state == "wrap_up"  # the desk goes to wrap-up
+    assert eng.store.get(eid).state == "closed" and eng.store.presence("agent-0001").state == "wrap_up"  # the desk goes to wrap-up
     assert [r["reason"] for r in chain_ends(cs.chain)] == ["staff_end"]  # one signed row for the end
     rows = [json.loads(x) for x in cs.audit.read_text().splitlines()]
     row = [x for x in rows if x.get("action") == "staff.escalation_end_call"][-1]
@@ -119,10 +119,10 @@ def test_nothing_pending_runs_after_the_staff_end(cs):
 
 def test_a_supervisor_who_took_the_call_over_can_end_it(cs):
     call = at_replace(cs.app, cs.c)
-    sue = con(cs.app, "sue", "supervisor")
+    sue = con(cs.app, "sup-0001", "supervisor")
     eid = sue.post(f"/staff/calls/{call['call_id']}/take_over", json={"display_name": "Sue", "team": "Cards"}).json()["eid"]
     cs.app.state.escalation.media_ok(call["call_id"])
-    assert end_call(cs, eid, "sue", "supervisor").status_code == 200
+    assert end_call(cs, eid, "sup-0001", "supervisor").status_code == 200
     assert cs.app.state.calls[call["call_id"]]["ended_reason"] == "staff_end"
 
 
@@ -133,7 +133,7 @@ def _refused(cs, r, eid, cid):
     assert chain_ends(cs.chain) == []
 
 
-@pytest.mark.parametrize("who, role", [("bob", "agent"), ("sue", "supervisor")])  # another agent; a supervisor who only watches
+@pytest.mark.parametrize("who, role", [("agent-0002", "agent"), ("sup-0001", "supervisor")])  # another agent; a supervisor who only watches
 def test_only_the_person_holding_the_call_can_end_it(cs, who, role):
     call, eid = accepted(cs)
     _refused(cs, end_call(cs, eid, who, role), eid, call["call_id"])
@@ -168,7 +168,7 @@ def test_a_call_the_caller_already_ended_keeps_its_reason(cs):
     assert r.status_code == 409 and cs.app.state.calls[cid]["ended_reason"] == "hangup"
 
 
-@pytest.mark.parametrize("headers", [{}, {"X-Staff-Token": "wrong" * 8, "X-Staff-User": "ann"}])
+@pytest.mark.parametrize("headers", [{}, {"X-Staff-Token": "wrong" * 8, "X-Staff-Id": "agent-0001"}])
 def test_without_the_staff_token_nothing_ends(cs, headers):
     call, eid = accepted(cs)
     c = peer_client(cs.app, "console")
@@ -179,7 +179,7 @@ def test_without_the_staff_token_nothing_ends(cs, headers):
 def test_only_the_console_identity_reaches_the_route(cs):
     call, eid = accepted(cs)
     c = peer_client(cs.app, "agent")
-    c.headers.update({**H, "X-Staff-User": "ann"})
+    c.headers.update({**H, "X-Staff-Id": "agent-0001"})
     assert c.post(f"/staff/escalations/{eid}/end_call").status_code == 403
     assert cs.app.state.calls[call["call_id"]]["state"] != "ended"
 
@@ -386,11 +386,11 @@ def test_the_end_row_reaches_explain_naming_the_person(cs):
     call, eid = accepted(cs)
     assert end_call(cs, eid).status_code == 200
     items = read_call_explain(cs.audit, call["call_id"])["items"]
-    assert [i["by"] for i in items if i["action"] == "staff.escalation_end_call"] == ["ann"]
+    assert [i["by"] for i in items if i["action"] == "staff.escalation_end_call"] == ["agent-0001"]
 
 
 # ---- a supervisor ends a stale or stuck call (staff_end) -------------------------------------------------
-def sup_end(cs, cid, user="sue", role="supervisor"):
+def sup_end(cs, cid, user="sup-0001", role="supervisor"):
     return con(cs.app, user, role).post(f"/staff/calls/{cid}/end")
 
 
@@ -413,24 +413,24 @@ def test_a_supervisor_ends_a_call_nobody_holds_one_chain_row_names_them(cs):
     row = [x for x in rows if x.get("action") == "staff.call_end"][-1]  # the row Explain reads: a person, named by the vouched staff id
     assert (row["outcome"], row["reason"], row["call_id"]) == ("ok", "staff ended call", cid)
     from synapse.callstate.explain import actor_of
-    assert actor_of({**row, "staff_user": "sue"}) == ("sue", "person")
+    assert actor_of({**row, "staff_id": "sup-0001"}) == ("sup-0001", "person")
     crows = [json.loads(x) for f in sorted(cs.chain.log_dir.glob("audit-*.jsonl")) for x in f.read_text().splitlines()]
     named = [x for x in crows if x["action"] == "staff.call_end" and x["kind"] == "outcome"]
-    assert [(x["reason"], x["subject"]["user"], x["subject"]["role"]) for x in named] == [("staff ended call", "sue", "supervisor")]  # the chain names them
+    assert [(x["reason"], x["subject"]["user"], x["subject"]["role"]) for x in named] == [("staff ended call", "sup-0001", "supervisor")]  # the chain names them
 
 
 def test_a_supervisor_ends_a_call_held_by_a_person_and_the_desk_goes_to_wrap_up(cs):
     call, eid = accepted(cs)
     assert sup_end(cs, call["call_id"]).status_code == 200
     eng = cs.app.state.escalation
-    assert eng.store.get(eid).state == "closed" and eng.store.presence("ann").state == "wrap_up"
+    assert eng.store.get(eid).state == "closed" and eng.store.presence("agent-0001").state == "wrap_up"
     assert cs.app.state.calls[call["call_id"]]["ended_reason"] == "staff_end"
 
 
 @pytest.mark.parametrize("role", ["agent", "", "admin"])
 def test_only_a_supervisor_role_may_end_a_call_this_way(cs, role):
     call = at_replace(cs.app, cs.c)
-    r = sup_end(cs, call["call_id"], "bob", role)
+    r = sup_end(cs, call["call_id"], "agent-0002", role)
     assert (r.status_code, r.json()["error"]["code"]) == (403, "end_forbidden")
     assert cs.app.state.calls[call["call_id"]]["state"] != "ended" and chain_ends(cs.chain) == []
 

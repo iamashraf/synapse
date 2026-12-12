@@ -3,7 +3,7 @@ decision. call-state holds the record (hitl_reviews) and the gate (run_action); 
 
   GET  /calls/{id}/review?id=          the call's worker: the state of its review (hold polls this)
   POST /calls/{id}/review/cancel       the call's worker: the caller said the cancel phrase
-  GET  /staff/approvals                console identity, X-Staff-User and X-Staff-Role: open reviews this role may decide
+  GET  /staff/approvals                console identity, X-Staff-Id and X-Staff-Role: open reviews this role may decide
   POST /staff/approvals/{id}/claim     the same: first claim wins (compare-and-set), a 30 s lease
   POST /staff/approvals/{id}/decide    the same: approve, reject or edit (a closed card choice), by the claimant, on its version
   GET  /staff/calls/{id}/correction    the same: what a person may correct on the call now (the pending card, the other eligible cards)
@@ -18,17 +18,15 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from synapse.ids import HEX32 as CALL_ID
+from synapse.ids import HEX32 as CALL_ID, STAFF_ID
 from synapse.callstate import graphexec, hitl
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.review_rules import ROLES
 from synapse.callstate.staff_auth import staff_auth
-from synapse.callstate.staff_escalation import USER
 from synapse.guard import mask_display
 from synapse.interventions import NOTE_MAX, REJECT_REASONS
 
 RID = re.compile(r"[0-9a-f]{16}")
-STAFF_ID = re.compile(r"[a-z0-9._-]{1,64}")  # the audit row's Name shape, as staff_escalation keeps it
 _TAG = str.maketrans("0123456789", "GHJKLMNPQR")  # as the wall: no digit run leaves in a label
 
 
@@ -85,11 +83,11 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
     auth = staff_auth(ctx)
     bank = ctx.store.conn
 
-    def who(x_staff_user: str, x_staff_role: str) -> tuple[str, set[str]]:
+    def who(x_staff_id: str, x_staff_role: str) -> tuple[str, set[str]]:
         roles = set(x_staff_role.split(","))  # the console sends every approver role the person holds
-        if not USER.fullmatch(x_staff_user) or x_staff_user.startswith("caller-") or not roles <= set(ROLES):
+        if not STAFF_ID.fullmatch(x_staff_id) or not roles <= set(ROLES):
             raise HTTPException(403, "forbidden")  # the console vouches for both; anything else fails closed
-        return x_staff_user.lower(), roles
+        return x_staff_id, roles
 
     def view(call, rev, now) -> dict:
         own = cards(call, rev["tool"])
@@ -146,8 +144,8 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
 
     @r.get("/staff/approvals", dependencies=[Depends(auth)])
     @staff_errors
-    def approvals(x_staff_user: str = Header(""), x_staff_role: str = Header("")):
-        user, role = who(x_staff_user, x_staff_role)
+    def approvals(x_staff_id: str = Header(""), x_staff_role: str = Header("")):
+        user, role = who(x_staff_id, x_staff_role)
         for rev in hitl.all_open(bank):  # a lapsed deadline closes here too, so the desk never shows a dead review
             if ctx.wall() >= rev["deadline"]:
                 with ctx.mutate(rev["call_id"]):
@@ -160,8 +158,8 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
 
     @r.post("/staff/approvals/{rid}/claim", dependencies=[Depends(auth)])
     @staff_errors
-    def claim(rid: str, body: ClaimBody, x_staff_user: str = Header(""), x_staff_role: str = Header("")):
-        user, role = who(x_staff_user, x_staff_role)
+    def claim(rid: str, body: ClaimBody, x_staff_id: str = Header(""), x_staff_role: str = Header("")):
+        user, role = who(x_staff_id, x_staff_role)
         rev = open_one(rid)
         with ctx.mutate(rev["call_id"]) as call:
             rev, now = hitl.get(bank, rid), ctx.wall()  # read again under the call's lock
@@ -177,8 +175,8 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
 
     @r.post("/staff/approvals/{rid}/decide", dependencies=[Depends(auth)])
     @staff_errors
-    def decide(rid: str, body: DecideBody, x_staff_user: str = Header(""), x_staff_role: str = Header("")):
-        user, role = who(x_staff_user, x_staff_role)
+    def decide(rid: str, body: DecideBody, x_staff_id: str = Header(""), x_staff_role: str = Header("")):
+        user, role = who(x_staff_id, x_staff_role)
         rev = open_one(rid)
         outcome = OUTCOME[body.outcome]
         with ctx.mutate(rev["call_id"]) as call:
@@ -211,8 +209,8 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
 
     # --- a person corrects a captured field of the pending action (phase 4): kind field_fix
 
-    def staff_of(x_staff_id: str, user: str, role: str) -> dict:
-        return {"staff_user": user, "staff_role": role if isinstance(role, str) else ",".join(sorted(role)), **({"staff_id": x_staff_id} if STAFF_ID.fullmatch(x_staff_id) else {})}
+    def staff_of(user: str, role: str) -> dict:
+        return {"staff_id": user, "staff_role": role if isinstance(role, str) else ",".join(sorted(role))}
 
     def live_call(call_id: str) -> dict:
         try:
@@ -225,18 +223,18 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
 
     @r.get("/staff/calls/{call_id}/correction", dependencies=[Depends(auth)])
     @staff_errors
-    def correction(call_id: str, x_staff_user: str = Header(""), x_staff_role: str = Header("")):
-        who(x_staff_user, x_staff_role)
+    def correction(call_id: str, x_staff_id: str = Header(""), x_staff_role: str = Header("")):
+        who(x_staff_id, x_staff_role)
         call = live_call(call_id)
         return {"call_id": call_id, "caller_label": _label(call_id), "correction": fix_view(call)}
 
     @r.post("/staff/calls/{call_id}/correct", dependencies=[Depends(auth)])
     @staff_errors
-    def correct(call_id: str, body: FixBody, x_staff_user: str = Header(""), x_staff_role: str = Header(""), x_staff_id: str = Header("")):
-        user, role = who(x_staff_user, x_staff_role)
+    def correct(call_id: str, body: FixBody, x_staff_id: str = Header(""), x_staff_role: str = Header("")):
+        user, role = who(x_staff_id, x_staff_role)
         live_call(call_id)
         with ctx.mutate(call_id) as call:
-            out = fix_field(call, body.field, body.value, body.current, user, staff_of(x_staff_id, user, role))
+            out = fix_field(call, body.field, body.value, body.current, user, staff_of(user, role))
         return {"call_id": call_id, **out}
 
     return r

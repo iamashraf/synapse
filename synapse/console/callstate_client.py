@@ -17,7 +17,7 @@ from synapse.tracing import inject_headers
 log = logging.getLogger("synapse.console")
 TIMEOUT = httpx.Timeout(5.0, connect=2.0)
 STAFF_SECRET_HEADER = "X-Staff-Token"  # the one place the header name lives
-STAFF_USER_HEADER = "X-Staff-User"
+STAFF_ID_HEADER = "X-Staff-Id"  # the one key of a person at call-state: the staff id, never the login name
 MIN_SECRET = 32
 UNLOCK_PATHS = {"pin": "pin_unlock", "dob": "dob_unlock"}  # a closed map: no other kind reaches a URL
 # call-state's escalation refusal codes (synapse/callstate/staff_escalation.py ERRORS): only these pass through
@@ -86,13 +86,13 @@ class CallState(Protocol):
     async def events(self, after: int | None = None, limit: int = 200, wait: float = 0.0) -> dict: ...
     async def reload_flows(self) -> dict: ...
     async def adopted(self) -> dict: ...
-    async def desk(self, method: str, path: str, user: str, body: dict | None = None, role: str | None = None, staff_id: str | None = None) -> dict: ...
+    async def desk(self, method: str, path: str, staff_id: str, body: dict | None = None, role: str | None = None) -> dict: ...
     async def simulator(self) -> dict: ...
     async def monitor(self) -> dict: ...
     async def forget_customer(self, customer_id: str) -> dict: ...
     async def voice_summary(self) -> dict: ...
     async def customer_locks(self, customer_id: str) -> dict: ...
-    async def unlock(self, customer_id: str, kind: str, user: str | None = None) -> dict: ...
+    async def unlock(self, customer_id: str, kind: str, staff_id: str | None = None) -> dict: ...
     async def customer_ref(self, body: dict) -> dict | None: ...
     async def aclose(self) -> None: ...
 
@@ -123,15 +123,13 @@ class HttpCallState:
         self._token = value if len(value) >= MIN_SECRET else None
 
     async def _call(self, method: str, path: str, params: dict | None = None, ok_404: bool = False,
-                    user: str | None = None, body: dict | None = None, role: str | None = None,
-                    staff_id: str | None = None, timeout: httpx.Timeout | None = None) -> dict | None:
+                    staff_id: str | None = None, body: dict | None = None, role: str | None = None,
+                    timeout: httpx.Timeout | None = None) -> dict | None:
         for attempt in (0, 1):
             token = self._token
             if token is None:
                 raise NotConfigured("missing")
-            extra = {STAFF_USER_HEADER: user} if user is not None else {}
-            if staff_id is not None:
-                extra["X-Staff-Id"] = staff_id  # the stable id, for call-state's audit rows; the user name above stays the key
+            extra = {STAFF_ID_HEADER: staff_id} if staff_id is not None else {}
             if role is not None:
                 extra["X-Staff-Role"] = role  # the console vouches for the role it just authorised, like the user
             try:
@@ -140,7 +138,7 @@ class HttpCallState:
                                               **({"timeout": timeout} if timeout is not None else {}))
             except httpx.HTTPError as e:
                 raise CallStateDown(type(e).__name__) from None
-            if user is not None and r.status_code != 200 and (refusal := _refusal(r)):
+            if staff_id is not None and r.status_code != 200 and (refusal := _refusal(r)):
                 raise Refused(*refusal)
             if r.status_code in (401, 403):
                 if attempt == 0 and self._file:
@@ -207,10 +205,9 @@ class HttpCallState:
     async def adopted(self) -> dict:
         return await self._call("GET", "/staff/flows/adopted")
 
-    async def desk(self, method: str, path: str, user: str, body: dict | None = None, role: str | None = None,
-                   staff_id: str | None = None) -> dict:
-        """An agent-desk /staff route on behalf of `user` (the signed-in console user, which only the gateway vouches for)."""
-        return await self._call(method, path, user=user, body=body, role=role, staff_id=staff_id)
+    async def desk(self, method: str, path: str, staff_id: str, body: dict | None = None, role: str | None = None) -> dict:
+        """An agent-desk /staff route on behalf of `staff_id` (the signed-in console user, which only the gateway vouches for)."""
+        return await self._call(method, path, staff_id=staff_id, body=body, role=role)
 
     async def simulator(self) -> dict:
         """The demo callers (ids only matter downstream); call-state serves this only in its own demo posture."""
@@ -232,10 +229,10 @@ class HttpCallState:
         """Two booleans for an id staff typed; an unknown id reads as not locked."""
         return await self._call("GET", f"/staff/customers/{customer_id}/locks")
 
-    async def unlock(self, customer_id: str, kind: str, user: str | None = None) -> dict:
-        """Lift a PIN or date-of-birth lock: call-state's admin routes, `{"unlocked": bool}`. `user` names the supervisor, so
+    async def unlock(self, customer_id: str, kind: str, staff_id: str | None = None) -> dict:
+        """Lift a PIN or date-of-birth lock: call-state's admin routes, `{"unlocked": bool}`. `staff_id` names the supervisor, so
         call-state can refuse one who handled this customer's call (Refused separation_of_duties)."""
-        return await self._call("POST", f"/admin/customers/{customer_id}/{UNLOCK_PATHS[kind]}", user=user)
+        return await self._call("POST", f"/admin/customers/{customer_id}/{UNLOCK_PATHS[kind]}", staff_id=staff_id)
 
     async def customer_ref(self, body: dict) -> dict | None:
         """The ref store: {"customer_id": id} answers {"ref": ref or None}; {"ref": ref} answers who it is, None when unknown."""

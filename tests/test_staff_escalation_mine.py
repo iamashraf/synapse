@@ -16,11 +16,11 @@ def w(tmp_path, monkeypatch):
     return World(tmp_path, monkeypatch)
 
 
-def get(w, user="ann", **kw):
+def get(w, user="agent-0001", **kw):
     return w.c.get(MINE, headers=w.h(user, **kw))
 
 
-def accept(w, user="ann"):
+def accept(w, user="agent-0001"):
     eid = w.offer(user)
     assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h(user)).status_code == 200
     return eid
@@ -29,7 +29,7 @@ def accept(w, user="ann"):
 def test_none_open_is_200_open_null_with_the_presence(w):
     w.ready()
     assert get(w).json() == {"open": None, "presence": "ready", "reason": None}
-    assert get(w, "nobody").json() == {"open": None, "presence": None, "reason": None}
+    assert get(w, "agent-0098").json() == {"open": None, "presence": None, "reason": None}
 
 
 def test_the_away_reason_comes_back_with_the_presence(w):
@@ -50,9 +50,9 @@ def test_connecting_voice_returns_a_fresh_token_and_ws_url(w, monkeypatch):
     o = b["open"]
     assert set(o) >= {"eid", "call_id", "state", "kind", "room", "identity", "token", "ws_url", "history", "history_dropped"}
     assert (o["eid"], o["call_id"], o["state"], o["kind"]) == (eid, CALL, "connecting", "voice")
-    assert o["room"] == f"call-{CALL}" and o["identity"] == "agent-human-ann" and o["ws_url"] == "ws://call.example.test:9980"
+    assert o["room"] == f"call-{CALL}" and o["identity"] == "agent-human-agent-0001" and o["ws_url"] == "ws://call.example.test:9980"
     d = jwt.decode(o["token"], options={"verify_signature": False})
-    assert d["sub"] == "agent-human-ann" and d["video"]["room"] == f"call-{CALL}" and d["exp"] - d["nbf"] <= 60
+    assert d["sub"] == "agent-human-agent-0001" and d["video"]["room"] == f"call-{CALL}" and d["exp"] - d["nbf"] <= 60
     assert b["presence"] == "reserved"
     assert get(w).json()["open"]["token"] != "" and w.app.state.escalation.store.get(eid).state == "connecting"
 
@@ -61,7 +61,7 @@ def test_reconnect_mints_no_second_owner(w):
     eid = accept(w)
     get(w), get(w)
     e = w.app.state.escalation.store.get(eid)
-    assert e.owner == "ann" and w.app.state.escalation.store.open_escalation_of(CALL).eid == eid
+    assert e.owner == "agent-0001" and w.app.state.escalation.store.open_escalation_of(CALL).eid == eid
     assert w.app.state.escalation.hooks.tokens == {}
 
 
@@ -104,7 +104,7 @@ def test_wrap_up_after_a_transfer_says_transferred_and_names_the_queue(w):
     o = get(w).json()["open"]
     assert (o["transferred"], o["transferred_to"]) == (False, None)
     _spec_queue(eng)
-    w.ready("bob")
+    w.ready("agent-0002")
     assert w.c.post(f"/staff/escalations/{eid}/transfer", json={"qid": "spec"}, headers=w.h()).status_code == 200
     o = get(w).json()["open"]
     assert (o["eid"], o["state"], o["transferred"], o["transferred_to"]) == (eid, "wrap_up", True, "Specialists")
@@ -117,11 +117,11 @@ def _ann_transfers_bob_lives(w):
     eng = w.app.state.escalation
     eng.track_seen(CALL)
     _spec_queue(eng)
-    w.ready("bob")
+    w.ready("agent-0002")
     assert w.c.post(f"/staff/escalations/{eid}/transfer", json={"qid": "spec"}, headers=w.h()).status_code == 200
     eng.tick()
     new = eng.store.open_escalation_of(CALL).eid
-    assert w.c.post(f"/staff/escalations/{new}/accept", headers=w.h("bob")).status_code == 200
+    assert w.c.post(f"/staff/escalations/{new}/accept", headers=w.h("agent-0002")).status_code == 200
     eng.track_seen(CALL)
     assert get(w).json()["open"]["transferred_to"] == "Specialists"
     return eng, new
@@ -131,15 +131,15 @@ def test_each_wrap_up_names_only_its_own_hop_along_a_chain(w):
     from tests.test_staff_escalation import _spec_queue
     eng, new = _ann_transfers_bob_lives(w)
     _spec_queue(eng, qid="third", name="Third")
-    w.ready("carol")
-    assert w.c.post(f"/staff/escalations/{new}/transfer", json={"qid": "third"}, headers=w.h("bob")).status_code == 200
+    w.ready("agent-0007")
+    assert w.c.post(f"/staff/escalations/{new}/transfer", json={"qid": "third"}, headers=w.h("agent-0002")).status_code == 200
     assert get(w).json()["open"]["transferred_to"] is None
-    assert (get(w, "bob").json()["open"]["transferred"], get(w, "bob").json()["open"]["transferred_to"]) == (True, "Third")
+    assert (get(w, "agent-0002").json()["open"]["transferred"], get(w, "agent-0002").json()["open"]["transferred_to"]) == (True, "Third")
 
 
 def test_a_fresh_escalation_after_the_receiver_hands_back_is_not_the_first_persons_hop(w):
     eng, new = _ann_transfers_bob_lives(w)
-    assert w.c.post(f"/staff/escalations/{new}/hand_back", headers=w.h("bob")).status_code == 200
+    assert w.c.post(f"/staff/escalations/{new}/hand_back", headers=w.h("agent-0002")).status_code == 200
     eng.trigger(CALL, "front_door", "caller_request", "asked_for_person")
     assert eng.store.open_escalation_of(CALL) is not None
     assert get(w).json()["open"]["transferred_to"] is None
@@ -165,22 +165,22 @@ def test_ended_escalation_returns_no_token(w):
 
 
 def test_another_agent_never_sees_it(w):
-    eid = accept(w, "ann")
-    w.ready("bob")
-    t = get(w, "bob").text
-    assert get(w, "bob").json()["open"] is None
+    eid = accept(w, "agent-0001")
+    w.ready("agent-0002")
+    t = get(w, "agent-0002").text
+    assert get(w, "agent-0002").json()["open"] is None
     assert eid not in t and CALL not in t and "token" not in t.replace('"open"', "")
-    assert get(w, "ann").json()["open"]["eid"] == eid
+    assert get(w, "agent-0001").json()["open"]["eid"] == eid
 
 
 def test_other_agent_accepting_leaves_each_with_their_own(w):
-    a = accept(w, "ann")
-    w.ready("bob")
+    a = accept(w, "agent-0001")
+    w.ready("agent-0002")
     w.app.state.escalation.trigger("d" * 32, "front_door", "caller_request", "asked_for_person")
     w.app.state.escalation.tick()
-    offers = w.c.get("/staff/escalations/offers", headers=w.h("bob")).json()["offers"]
-    assert offers and w.c.post(f"/staff/escalations/{offers[0]['eid']}/accept", headers=w.h("bob")).status_code == 200
-    assert get(w, "ann").json()["open"]["eid"] == a and get(w, "bob").json()["open"]["call_id"] == "d" * 32
+    offers = w.c.get("/staff/escalations/offers", headers=w.h("agent-0002")).json()["offers"]
+    assert offers and w.c.post(f"/staff/escalations/{offers[0]['eid']}/accept", headers=w.h("agent-0002")).status_code == 200
+    assert get(w, "agent-0001").json()["open"]["eid"] == a and get(w, "agent-0002").json()["open"]["call_id"] == "d" * 32
 
 
 def test_staff_token_and_user_required(w):
@@ -188,7 +188,7 @@ def test_staff_token_and_user_required(w):
     assert get(w, token="wrong" * 8).status_code == 403
     assert w.c.get(MINE, headers={}).status_code == 403
     err(w.c.get(MINE, headers={"X-Staff-Token": STAFF}), 400, "bad_request")
-    err(w.c.get(MINE, headers={"X-Staff-Token": STAFF, "X-Staff-User": "caller-x"}), 400, "bad_request")
+    err(w.c.get(MINE, headers={"X-Staff-Token": STAFF, "X-Staff-Id": "caller-x"}), 400, "bad_request")
 
 
 def test_the_token_is_not_logged_and_the_rows_carry_no_text(w):
@@ -201,14 +201,14 @@ def test_the_token_is_not_logged_and_the_rows_carry_no_text(w):
 
 
 def test_a_wrap_up_agent_never_gets_another_agents_returned_escalation(w):
-    eid = accept(w, "ann")
+    eid = accept(w, "agent-0001")
     w.app.state.escalation.track_seen(CALL)
-    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h("ann")).status_code == 200
-    w.ready("bob")
+    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h("agent-0001")).status_code == 200
+    w.ready("agent-0002")
     store = w.app.state.escalation.store
     with w.app.state.lock, w.app.state.escalation.store.tx():
-        store.put_presence(replace(store.presence("bob"), state="wrap_up"))
-    b = get(w, "bob")
+        store.put_presence(replace(store.presence("agent-0002"), state="wrap_up"))
+    b = get(w, "agent-0002")
     assert b.json() == {"open": None, "presence": "wrap_up", "reason": None} and eid not in b.text and CALL not in b.text
 
 

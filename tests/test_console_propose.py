@@ -70,7 +70,7 @@ def test_findings_come_from_the_live_versions_misses_and_weak_reviews_and_reach_
     assert findings[0].startswith("Measure latency_p95 missed") and "4.2" in findings[0] and "25 calls" in findings[0]
     assert "never confirmed the block" in findings[1] and "Why no read-back?" in findings[1]
     assert not any("loop_rate" in f for f in findings)  # missed only on the old version
-    assert who.startswith("alice;")
+    assert who.startswith("adm-0001;")
 
 
 def test_nothing_to_improve_is_refused_and_nothing_is_queued(tmp_path, monkeypatch):

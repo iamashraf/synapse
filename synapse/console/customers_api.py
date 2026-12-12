@@ -131,7 +131,7 @@ def build_router(calls) -> APIRouter:
         await audit_off(ctx, who.user.staff_id, "customer.unlock", res, "attempt", "ok")
         try:
             with _trace(request):
-                raw = await client.unlock(body.customer_id, body.kind, who.user.name)
+                raw = await client.unlock(body.customer_id, body.kind, who.user.staff_id)
             out = UnlockOut.model_validate({"customer": tail, "kind": body.kind, "unlocked": raw["unlocked"]})
         except Refused as e:
             if e.code == "separation_of_duties":

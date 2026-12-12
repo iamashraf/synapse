@@ -99,7 +99,7 @@ def held_harness(tmp_path, mem, monkeypatch):
     monkeypatch.setenv("REVIEW_RULES_FILE", str(tmp_path / "rules.json"))
     h = verify_harness(tmp_path, embedder=FakeEmbedder(unit(0)), enrolled={"C1001": unit(0)}, tier="strong_verified", memory_delete=mem)
     desk = peer_client(h.app, "console")
-    desk.headers.update({**H, "X-Staff-User": "sam", "X-Staff-Role": "supervisor"})
+    desk.headers.update({**H, "X-Staff-Id": "sup-0002", "X-Staff-Role": "supervisor"})
     return h, desk
 
 

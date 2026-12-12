@@ -18,8 +18,8 @@ def w(tmp_path, monkeypatch):
     return World(tmp_path, monkeypatch)
 
 
-def staff_h(w, user="ann", ident="stf-0001", role="agent"):
-    return {**w.h(user), "X-Staff-Id": ident, "X-Staff-Role": role}
+def staff_h(w, user="agent-0001", role="agent"):
+    return {**w.h(user), "X-Staff-Role": role}
 
 
 def test_staff_rows_carry_staff_id_role_and_the_call(w):
@@ -30,18 +30,21 @@ def test_staff_rows_carry_staff_id_role_and_the_call(w):
     eid = eng.store.open_escalation_of(CALL).eid
     assert w.c.post(f"/staff/escalations/{eid}/accept", headers=staff_h(w)).status_code == 200
     row = [r for r in w.rows() if r.get("action") == "staff.escalation_accept"][-1]
-    assert (row["staff_id"], row["staff_role"], row["staff_user"], row["call_id"]) == ("stf-0001", "agent", "ann", CALL)
+    assert (row["staff_id"], row["staff_role"], row["call_id"]) == ("agent-0001", "agent", CALL)
+    assert "staff_user" not in row  # a login name is never recorded
     assert row["resource"] == f"esc:{eid}"
 
 
-def test_staff_row_without_headers_keeps_the_old_shape_and_a_forged_shape_is_dropped(w):
+def test_a_forged_role_is_dropped_and_a_forged_staff_id_is_refused(w):
     w.ready()
-    rows = [r for r in w.rows() if r.get("action") == "staff.presence_set"]
-    assert rows and "staff_id" not in rows[-1] and "staff_role" not in rows[-1]
-    bad = {**w.h(), "X-Staff-Id": "Bad Id;{}", "X-Staff-Role": "ROLE!"}
+    bad = {**w.h(), "X-Staff-Role": "ROLE!"}
     assert w.c.put("/staff/presence", json={"state": "ready"}, headers=bad).status_code == 200
     last = [r for r in w.rows() if r.get("action") == "staff.presence_set"][-1]
-    assert "staff_id" not in last and "staff_role" not in last
+    assert last["staff_id"] == "agent-0001" and "staff_role" not in last
+    forged = {**w.h(), "X-Staff-Id": "Bad Id;{}"}
+    assert w.c.put("/staff/presence", json={"state": "ready"}, headers=forged).status_code == 400
+    last = [r for r in w.rows() if r.get("action") == "staff.presence_set"][-1]
+    assert last["reason"] != "presence set" and "staff_id" not in last  # a refused id names nobody
 
 
 # ---- call-state's own rows: acting agent, prompt pin, guard rule ----

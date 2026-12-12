@@ -35,7 +35,7 @@ REFUSED_BY = {"call locked": ("call_lock", "code"), "tool_not_in_step": ("step_t
 
 def actor_of(row: dict) -> tuple[str, str] | None:
     """(who, kind) for a decision row, or None when the row holds nothing to name it by: never a guess."""
-    action, name = row["action"], row.get("staff_user") or row.get("actor")
+    action, name = row["action"], row.get("staff_id") or row.get("actor")
     if action.startswith("staff.") or action in PERSON:
         return (name, "person") if name else None
     if action == "reply_guard":

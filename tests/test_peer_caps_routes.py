@@ -199,9 +199,9 @@ def test_a_transfer_is_not_counted(w):
     with eng.store.tx():
         eng.store.put_queues([*eng.store.queues(), Queue("spec", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)],
                              eng.store.queue_map())
-    w.ready("bob")
+    w.ready("agent-0002")
     w.t += 1
-    eng.transfer("ann", eid, "spec")
+    eng.transfer("agent-0001", eid, "spec")
     assert eng.store.open_escalation_of(a).trigger == "transfer"
     assert [len(v) for v in w.app.state.limiter._escalations.values()] == [1]
 

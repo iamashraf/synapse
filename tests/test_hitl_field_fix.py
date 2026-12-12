@@ -13,9 +13,9 @@ def cs(tmp_path, monkeypatch):
     return make(tmp_path, monkeypatch, rules=None)
 
 
-def desk(app, user="ann", role="agent"):
+def desk(app, user="agent-0001", role="agent"):
     c = peer_client(app, "console")
-    c.headers.update({**H, "X-Staff-User": user, "X-Staff-Role": role, "X-Staff-Id": f"id-{user}"})
+    c.headers.update({**H, "X-Staff-Id": user, "X-Staff-Role": role})
     return c
 
 
@@ -65,8 +65,8 @@ def test_a_correction_needs_a_fresh_yes_for_the_new_card_before_anything_runs(cs
     real = app.state.calls[cid]["handles"]["card-2"]
     assert app.state.bank.execute("SELECT card_id FROM card_orders").fetchall() == [(real,)]
     row = [x for x in rows(tmp_path) if x.get("action") == "field_fix"][-1]
-    assert (row["outcome"], row["reason"], row["staff_user"], row["staff_role"], row["staff_id"]) == \
-        ("allowed", "field corrected", "ann", "agent", "id-ann")
+    assert (row["outcome"], row["reason"], row["staff_role"], row["staff_id"]) == ("allowed", "field corrected", "agent", "agent-0001")
+    assert "staff_user" not in row
     assert "1111" not in json.dumps(row) and "2222" not in json.dumps(row)
 
 
@@ -89,7 +89,7 @@ def test_two_people_correct_at_once_the_second_is_stale(cs):
     app, c = cs
     call = at_confirm(app, c)
     assert fix(app, call["call_id"]).status_code == 200
-    r = fix(app, call["call_id"], user="bob")
+    r = fix(app, call["call_id"], user="agent-0002")
     assert (r.status_code, r.json()["error"]["code"]) == (409, "conflict")
 
 

@@ -46,7 +46,7 @@ def test_a_supervisor_takes_over_with_the_vouched_role_name_and_team(s):
     assert r.status_code == 200 and r.json() == OK
     (m, p, h, body), = s.seen
     assert (m, p, json.loads(body)) == ("POST", f"/staff/calls/{CID}/take_over", {"display_name": "sam", "team": "Cards"})
-    assert h["x-staff-role"] == "supervisor" and h["x-staff-user"] == "sam" and h["x-staff-token"] == SECRET
+    assert h["x-staff-role"] == "supervisor" and h["x-staff-id"] == "sup-0001" and h["x-staff-token"] == SECRET
     assert rows(s.env) == [("calls.take_over", "attempt", CID), ("calls.take_over", "success", CID)]
 
 

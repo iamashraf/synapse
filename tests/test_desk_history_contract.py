@@ -24,7 +24,7 @@ def call_state_bodies(tmp_path, monkeypatch):
     w, cid, offers = chat_to_accept(tmp_path, monkeypatch, "chat")
     eid = offers[0]["eid"]
     accept = w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
-    line = {"who": "person", "text": "Hi, I can help", "seq": 3, "person": "ann"}  # a spoken person line names its speaker
+    line = {"who": "person", "text": "Hi, I can help", "seq": 3, "person": "agent-0001"}  # a spoken person line names its speaker
     assert w.c.post(f"/calls/{cid}/transcript", json=line, headers={"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}).status_code == 204
     mine = w.c.get("/staff/escalations/mine", headers=w.h())
     taken = take(w, cid)
@@ -64,7 +64,7 @@ def test_the_desk_chat_bodies_answer_as_the_committed_capture(tmp_path, monkeypa
                                       ({"seq": 1, "role": "caller", "text": "x", "ts": None}, "ts")])
 def test_an_unreadable_line_is_dropped_and_counted_never_a_failed_accept(tmp_path, line, why):
     good = {"seq": 0, "role": "assistant", "text": "Hello", "ts": "2026-11-28T10:00:00Z"}
-    body = {"eid": EID, "state": "live", "token": None, "room": f"call-{CID}", "identity": "agent-human-ann", "kind": "chat",
+    body = {"eid": EID, "state": "live", "token": None, "room": f"call-{CID}", "identity": "agent-human-agent-0001", "kind": "chat",
             "history": [good, line], "history_dropped": 3}
     http = httpx.AsyncClient(base_url=URL, transport=httpx.MockTransport(lambda req: httpx.Response(200, json=body)))
     env = Env(tmp_path, calls=CallsConfig(client=HttpCallState(URL, http, staff_token=SECRET)))

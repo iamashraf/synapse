@@ -12,8 +12,13 @@ def run(**env):
 
 
 def test_defaults_are_unchanged():
-    assert run() == ["5.0", "4.5", "6.0"]
+    assert run() == ["8.0", "4.5", "6.0"]
 
 
 def test_env_raises_the_timeout_and_deadlines():
     assert run(LLM_ATTEMPT_TIMEOUT="20", FIRST_TOKEN_DEADLINE="18", HANDOFF_FIRST_TOKEN_DEADLINE="19") == ["20.0", "18.0", "19.0"]
+
+
+def test_a_deadline_at_or_above_the_attempt_timeout_stops_startup():
+    assert "must be below LLM_ATTEMPT_TIMEOUT" in run(LLM_ATTEMPT_TIMEOUT="6")
+    assert "must be below LLM_ATTEMPT_TIMEOUT" in run(FIRST_TOKEN_DEADLINE="9")

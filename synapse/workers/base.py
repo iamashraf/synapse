@@ -61,7 +61,7 @@ def no_such_agent(targets) -> str:
 STEP_REFUSED = "That is not available at this step. Nothing was done. Do not tell the caller it was done."
 STEP_REFUSED_TOOL = "step_refused"
 WAY_OUT = ("request_human", "end_call")  # the tools a locked or capped call keeps: the way to a person and the way out
-# Seconds before the caller hears the fixed trouble line; under agent.LLM_CONN's 5 s attempt timeout.
+# Seconds before the caller hears the fixed trouble line; under agent.LLM_CONN's attempt timeout (agent.py refuses a start where it is not).
 FIRST_TOKEN_DEADLINE = env_setting("FIRST_TOKEN_DEADLINE", "4.5", float, 0.5, 60)  # raise with LLM_ATTEMPT_TIMEOUT for a slow local model
 # An agent's first model call has no cached prompt: it gets this longer deadline.
 HANDOFF_FIRST_TOKEN_DEADLINE = env_setting("HANDOFF_FIRST_TOKEN_DEADLINE", "6.0", float, 0.5, 60)

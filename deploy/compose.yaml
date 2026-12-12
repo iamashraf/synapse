@@ -3,7 +3,7 @@
 # The Langfuse services (trace store and viewer) adapt the official docker-compose.yml of github.com/langfuse/langfuse at tag v4.79.0
 # (MIT licence outside its ee/ folders), read 2026-11-13. Removed: the AI gateway, every published port but the web page's (loopback),
 # the default credentials, the browser media-upload endpoint. Added: hardening, health checks, the offline and lfdata networks.
-name: synapse
+name: ${COMPOSE_PROJECT:-synapse}  # scripts/stack.sh exports it; the scripts derive container and volume names from it
 
 x-hardened: &hardened
   restart: unless-stopped
@@ -215,7 +215,7 @@ services:
       - studio-published:/published:ro  # the studio is the only writer
       - ../.secrets/studio/bundle-keys:/run/studio-bundle-keys:ro  # the bundle MAC ring, not an audit key (stack.sh ensure_studio_secrets)
       - ../flows:/flows:ro
-      - ${SDK_DIST:-${G}/client-sdk-js/dist}:/sdk:ro
+      - ${SDK_DIST:-../vendor/client-sdk-js/dist}:/sdk:ro
       - ../flows:/app/flows:ro  # the console is the only writer
     ports:
       - "127.0.0.1:8800:8800/tcp"
@@ -285,7 +285,7 @@ services:
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
       CONSOLE_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8900 (ports above)
-      # the studio hop is plain http inside the compose network, a recorded demo exception (docs/tutorial/09-security-and-tracing.md); the bearer is the staff-gateway identity
+      # the studio hop is plain http inside the compose network, a recorded demo exception (docs/tutorial/07-security-and-tracing.md); the bearer is the staff-gateway identity
       CONSOLE_STUDIO_URL: http://studio:8804
       CONSOLE_STUDIO_TOKEN_FILE: /run/secrets/studio_gateway_token
       # the answers page reads knowledge's answer log: plain http inside the compose network (https under the mtls overlay), with its own bearer
@@ -465,6 +465,9 @@ services:
       - ../.secrets/audit/studio:/run/audit-keys:ro
       - ../.secrets/studio/bundle-keys:/run/studio-bundle-keys:ro
       - ../.secrets/studio/token:/run/studio/token:ro
+      # the same model config and probe records the agent reads, so its gates (judge_differs, red-team rerun) judge the models calls run on
+      - ./providers.toml:/app/deploy/providers.toml:ro
+      - ../results/providers:/app/results/providers:ro
       - ../flows:/app/flows:ro  # call targets: a studio flow's call step may name a flows/ flow (flow.store.call_targets)
     healthcheck:  # health needs the token too
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8804/healthz', headers={'Authorization': 'Bearer ' + open('/run/studio/token').read().strip()}), timeout=3)"]

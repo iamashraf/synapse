@@ -115,11 +115,11 @@ def mounts(service: dict) -> list[str]:
     return [v for v in service.get("volumes", []) if isinstance(v, str)]
 
 
-def test_providers_toml_mounted_read_only_into_agent_and_control_only():
+def test_providers_toml_mounted_read_only_into_the_model_services_only():
     s = compose_dict()["services"]
     for name, d in s.items():
         has = [m for m in mounts(d) if m.split(":")[1:2] == [TOML] or m.split(":")[1:2] == [RESULTS]]
-        if name in ("agent", "observer"):
+        if name in ("agent", "observer", "studio"):
             assert sorted(m.split(":")[1] for m in has) == sorted([RESULTS, TOML]), name
             assert all(m.endswith(":ro") for m in has), name
         else:
@@ -195,3 +195,9 @@ def test_stack_sh_runs_the_check_before_starting_containers():
     check = text.index("-m synapse.providers check --stack")
     assert check < text.index("compose up -d $up_flags --wait")
     assert "EGRESS_ALLOW=" not in text
+
+
+def test_studio_without_the_model_config_mount_is_a_problem(tmp_path):
+    c = compose_dict()
+    c["services"]["studio"]["volumes"] = [v for v in c["services"]["studio"]["volumes"] if TOML not in v]
+    assert any("studio" in m and "providers.toml" in m for m in problems(c, tmp_path=tmp_path))

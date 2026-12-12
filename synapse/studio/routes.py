@@ -16,6 +16,7 @@ from synapse.audit.chain import AuditUnavailable
 from synapse.policy.model import Decision, Resource, Subject
 from synapse.policy.routes import RouteSpec
 from synapse.policy.service import Decider, DecisionGuard, ListenerGate, check_routes, event_from_decision, route_key
+from synapse.providers.config import config_sha
 from synapse.studio import policy_rows
 from synapse.studio.api import jobs as jobs_api
 from synapse.studio.api import lifecycle as lifecycle_api
@@ -144,7 +145,7 @@ class Reply:
 @handler("health")
 def _health(call: "Call") -> Reply:
     call.authorize()
-    return Reply({"status": "ok"})
+    return Reply({"status": "ok", "config_sha": config_sha()})  # the model config it reads: compare with the agent's
 
 
 class Call:

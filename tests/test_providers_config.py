@@ -142,3 +142,13 @@ def test_subject_for_follows_voice_role(tmp_path):
     cfg2 = load_config(write(tmp_path, f'default="a"\n[providers.a]\n{COMPAT}[providers.b]\n{COMPAT}'
                                        '[roles.voice]\nprovider="b"\n'))
     assert subject_for("lost_card", cfg2) == "b"
+
+
+def test_config_sha_is_the_files_digest_and_none_when_unreadable(tmp_path):
+    import hashlib
+
+    from synapse.providers.config import config_sha
+    f = tmp_path / "p.toml"
+    f.write_bytes(b"x = 1\n")
+    assert config_sha({"SYNAPSE_PROVIDERS_FILE": str(f)}) == hashlib.sha256(b"x = 1\n").hexdigest()
+    assert config_sha({"SYNAPSE_PROVIDERS_FILE": str(tmp_path / "none.toml")}) is None

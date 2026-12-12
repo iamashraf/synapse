@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 from synapse.audit import reasons
 from synapse.audit.chain import AuditUnavailable
 from synapse.policy.service import check_routes
+from synapse.providers.config import config_sha
 from synapse.studio import routes as R
 from synapse.studio.api import errors, page, staff
 from synapse.studio.api.errors import ApiError
@@ -317,7 +318,7 @@ def test_test_staff_refuses_unless_enabled(monkeypatch):
 
 def test_machine_route_without_peer_identity_is_401(env):
     shaped(env.get("/healthz", headers={"x-peer": ""}), 401)
-    assert env.get("/healthz", headers={"x-peer": "studio-runner"}).json() == {"status": "ok"}
+    assert env.get("/healthz", headers={"x-peer": "studio-runner"}).json() == {"status": "ok", "config_sha": config_sha()}
 
 
 def test_no_2xx_without_a_decision_row(env):

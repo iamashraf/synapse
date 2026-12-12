@@ -13,6 +13,7 @@ const columns: Column<RefusalItem>[] = [
 export function CallRefusalsPanel({ callId, live = false }: { readonly callId: string; readonly live?: boolean }) {
   const q = useCallRefusals(callId, live);
   const e = q.error;
+  const rowIndex = new Map(q.data?.items.map((a, i) => [a, i]));
   return (
     <Panel title={m.title} footer={<span className="xs muted">{m.footer}</span>}>
       <div data-testid="call-refusals">
@@ -24,7 +25,7 @@ export function CallRefusalsPanel({ callId, live = false }: { readonly callId: s
               label={m.title}
               columns={columns}
               rows={q.data.items}
-              getRowId={(a) => String(q.data.items.indexOf(a))}
+              getRowId={(a) => String(rowIndex.get(a))}
               rowAttrs={(a) => ({ 'data-testid': 'call-refusals-row', 'data-action': a.action })}
             />
           )

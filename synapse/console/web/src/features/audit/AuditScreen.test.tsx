@@ -39,7 +39,7 @@ describe('audit page', () => {
     open();
     const table = await screen.findByRole('table', { name: 'Audit log' });
     const actors = within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1]?.textContent);
-    expect(actors.sort()).toEqual(['worker', 'worker 19']);
+    expect(actors.sort()).toEqual(['Untrusted text: worker 19', 'worker']);
   });
 
   it('shows Unknown for a refusal row whose time was unreadable and still lists the other rows', async () => {

@@ -250,6 +250,15 @@ describe('builder chat', () => {
     expect(String((writeText.mock.calls as unknown as string[][])[0]?.[0])).toContain('steps.greet.prompt');
   });
 
+  it('says so when the draft cannot be copied', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('denied')) }, configurable: true });
+    await open();
+    await say('freeze first');
+    const card = await screen.findByRole('article');
+    await userEvent.click(within(card).getByRole('button', { name: 'Copy draft' }));
+    expect(await screen.findByText('The draft could not be copied. Select it and copy by hand.')).toBeTruthy();
+  });
+
   it('says the assistant is not running, with a retry, when it is down', async () => {
     setFixtureAssistantMode('down');
     await open2();

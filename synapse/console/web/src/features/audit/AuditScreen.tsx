@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { isApiError, request } from '@/api';
 import { rolesFor, roleName, useMe } from '@/auth';
 import { isLiveStale, useLiveState } from '@/live';
-import { Banner, Button, EmptyState, ErrorState, Field, ForbiddenNotice, formatDateTime, Input, PageHeader, Panel, Select, SkeletonRows, Table, timeMs, type Column } from '@/ui';
+import { Banner, Button, EmptyState, ErrorState, Field, ForbiddenNotice, formatDateTime, Input, PageHeader, Panel, Select, SkeletonRows, Table, timeMs, UntrustedText, type Column } from '@/ui';
 import { NO_FILTER, OUTCOMES, PAGE, useAudit, verifyEndpoint, type AuditFilter, type AuditRow } from './queries';
 import { auditMessages as m } from './messages';
 import './AuditScreen.css';
@@ -11,11 +11,11 @@ import './AuditScreen.css';
 const dash = (v: string | null) => (v === null || v === '' ? '-' : v);
 const columns: readonly Column<AuditRow>[] = [
   { id: 'ts', header: m.columns.ts, nowrap: true, cell: (r) => <span className="mono" title={r.ts ?? undefined}>{r.ts !== null && timeMs(r.ts) !== null ? formatDateTime(r.ts) : r.ts ?? m.unknownTime}</span> },
-  { id: 'actor', header: m.columns.actor, nowrap: true, cell: (r) => (r.actorName ? <span>{r.actorName} <span className="mono hint">{dash(r.actor)}</span></span> : <span className="mono">{dash(r.actor)}</span>) }, // the id stays visible: a user may be named like a system actor
+  { id: 'actor', header: m.columns.actor, nowrap: true, cell: (r) => (r.actorName ? <span><UntrustedText text={r.actorName} /> <span className="mono hint">{dash(r.actor)}</span></span> : <span className="mono">{dash(r.actor)}</span>) }, // the id stays visible: a user may be named like a system actor
   { id: 'action', header: m.columns.action, nowrap: true, cell: (r) => <span className="mono">{dash(r.action)}</span> },
   { id: 'resource', header: m.columns.resource, nowrap: true, cell: (r) => <span className="mono">{dash(r.resource)}</span> },
   { id: 'outcome', header: m.columns.outcome, nowrap: true, cell: (r) => dash(r.outcome) },
-  { id: 'reason', header: m.columns.reason, nowrap: true, cell: (r) => <span className="mono">{dash(r.reason)}</span> },
+  { id: 'reason', header: m.columns.reason, nowrap: true, cell: (r) => <span className="mono">{r.reason === null || r.reason === '' ? '-' : <UntrustedText text={r.reason} />}</span> },
 ];
 
 /** Admin and superuser: the console's audit rows and the tool-call chain, read only, newest first. */
@@ -32,6 +32,7 @@ export default function AuditScreen() {
   const e = q.error;
   const v = verify.data;
   const total = q.data?.total ?? 0;
+  const rowIndex = new Map(q.data?.items.map((r, i) => [r, i]));
 
   let body;
   if (q.isError) {
@@ -39,11 +40,11 @@ export default function AuditScreen() {
       ? <ForbiddenNotice what={m.forbiddenWhat} needed={rolesFor('audit.read')} yours={roleName(me.roles)} />
       : <ErrorState title={m.errorTitle} onRetry={() => { void q.refetch(); }} reference={isApiError(e) ? e.ref : undefined}>{m.errorBody}</ErrorState>;
   } else if (!q.data) body = <SkeletonRows label={m.loading} />;
-  else if (q.data.items.length === 0) body = <EmptyState title={m.emptyTitle}>{filter === NO_FILTER ? m.emptyNone : m.emptyFiltered}</EmptyState>;
+  else if (q.data.items.length === 0) body = <EmptyState title={m.emptyTitle}>{Object.values(filter).every((v) => v === '') ? m.emptyNone : m.emptyFiltered}</EmptyState>;
   else {
     body = (
       <>
-        <Table label={m.title} columns={columns} rows={q.data.items} getRowId={(r) => `${r.ts}-${dash(r.action)}-${dash(r.resource)}-${dash(r.actor)}-${String(q.data.items.indexOf(r))}`} stale={stale} />
+        <Table label={m.title} columns={columns} rows={q.data.items} getRowId={(r) => `${r.ts}-${dash(r.action)}-${dash(r.resource)}-${dash(r.actor)}-${String(rowIndex.get(r))}`} stale={stale} />
         {(total > PAGE || offset > 0) && <div className="audit-pager">
           <Button size="sm" {...(offset === 0 ? { disabledReason: m.firstPage } : {})} onClick={() => { setOffset(Math.max(0, offset - PAGE)); }}>{m.previous}</Button>
           <span aria-live="polite">{m.range(offset + 1, offset + q.data.items.length, total)}</span>

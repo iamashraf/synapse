@@ -77,6 +77,7 @@ export const messages = {
   issuesTitle: 'Why this is not valid',
   copy: 'Copy draft',
   copied: 'Draft copied.',
+  copyFailed: 'The draft could not be copied. Select it and copy by hand.',
   reasons: {
     no_validator: 'No checker exists for this kind of draft yet, so it cannot be saved.',
   } as Readonly<Record<string, string>>,

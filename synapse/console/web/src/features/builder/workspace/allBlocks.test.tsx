@@ -19,3 +19,14 @@ it('keeps the every-page list and the one-page "all" list in separate cache entr
   expect(Array.isArray(result.current.every.data)).toBe(true);
   expect(result.current.page.data?.items).toHaveLength(1);
 });
+
+it('stops when the server repeats a cursor instead of paging forever', async () => {
+  let calls = 0;
+  setTransport(() => { calls += 1; return Promise.resolve(new Response(JSON.stringify({ items: [row], next: 'same' }), { status: 200, headers: { 'Content-Type': 'application/json' } })); });
+  const client = testQueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const { result } = renderHook(() => useQuery(allBlocksQuery), { wrapper });
+  await waitFor(() => { expect(result.current.isSuccess).toBe(true); });
+  expect(calls).toBe(2);
+  expect(result.current.data).toHaveLength(2);
+});

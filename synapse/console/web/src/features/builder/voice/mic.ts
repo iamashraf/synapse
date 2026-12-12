@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- ScriptProcessorNode, see the shortcut note in openMic */
+/* eslint-disable @typescript-eslint/no-deprecated -- ScriptProcessorNode, see the shortcut note where the node is created in openMic */
 import { Segmenter, downsample, encodeWav } from './audio';
 
 /** Browser glue for builder voice input. jsdom has none of these APIs, so tests mock this module. */
@@ -22,18 +22,19 @@ export async function openMic(events: MicEvents): Promise<Mic> {
   } catch (e) {
     throw new MicError(e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'denied' : 'error');
   }
-  let ctx: AudioContext, source: MediaStreamAudioSourceNode;
+  let ctx: AudioContext, source: MediaStreamAudioSourceNode, node: ScriptProcessorNode, mute: GainNode;
   try {
     ctx = new AudioContext();
     source = ctx.createMediaStreamSource(stream);
     if (ctx.state === 'suspended') await ctx.resume();
     if (ctx.state !== 'running') throw new Error('audio context not running');
+    // shortcut: ScriptProcessorNode is deprecated but works everywhere; move to an AudioWorklet when a browser drops it.
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    mute = ctx.createGain();
   } catch {
     for (const t of stream.getTracks()) t.stop(); // never leave the mic on when the graph fails
     throw new MicError('error');
   }
-  const node = ctx.createScriptProcessor(4096, 1, 1);
-  const mute = ctx.createGain();
   mute.gain.value = 0;
   const seg = new Segmenter();
   let speaking = false;

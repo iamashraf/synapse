@@ -537,9 +537,8 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
     def _stepup(ctx, who: Subject, body: StepUpBody, device: str):
         u = who.user
         dev = ctx.throttle.device_bucket(u.id, device)
-        busy = _guarded(ctx, u.id, str(u.id), dev)
+        busy = _guarded(ctx, str(u.id), dev, u.id, "studio.stepup", "stepup")
         if busy is not None:
-            audit(ctx, u.id, "studio.stepup", "stepup", "denied", "locked")
             return busy
         try:
             ok = ctx.users.verify(u.name, body.password) is not None

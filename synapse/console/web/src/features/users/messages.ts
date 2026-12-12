@@ -27,7 +27,6 @@ export const messages = {
   error: { title: 'Could not load users.', body: 'The console API did not answer. Nothing was changed.' },
   rateLimited: { title: 'Could not load users.', body: 'Too many attempts. Wait a minute, then try again.' },
   forbiddenWhat: 'the users page',
-  footer: (role: string) => (role === 'admin' ? 'You manage supervisors and agents. Rows without buttons are people you do not manage.' : role === 'supervisor' ? 'You see and manage the agents of your team.' : 'You manage admins. Admins manage everyone below them.'),
   status: { active: 'Active', invited: 'Invited', expired: 'Invite expired', disabled: 'Disabled' },
   expiresIn: (words: string) => `expires in ${words}`,
   add: (roles: readonly string[]) => (roles.length === 1 ? `Add ${lower(roles[0] ?? 'agent')}` : 'Add user'),

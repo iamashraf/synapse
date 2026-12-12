@@ -627,3 +627,19 @@ def test_the_case_record_and_the_run_question_go_through_mask_display():
     r = answer_question(fake_client([text_reply("A SWIFT payment costs £15 [1].")]), q, SEARCH, TODAY)
     blob = json.dumps(answers.case_record(r, "r" * 32)) + r.question
     assert "four eight two one" not in blob and "48213" not in blob and "9f8e7d6c5b4a3210" not in blob
+
+
+def test_cache_mode_calls_no_model_and_reports_the_counts(env, monkeypatch, capsys):
+    from knowledge_fakes import FakeEmbedder
+    monkeypatch.setattr(eval_gate, "_embedder", FakeEmbedder)
+    monkeypatch.setattr(eval_gate, "_build", lambda: pytest.fail("the cache mode needs no index"))
+    monkeypatch.setattr(eval_gate, "CACHE_WRONG_HIT_MAX", 1.0)
+    code, sdk = run(env, "--cache")
+    assert code == 0 and not sdk.calls and "cache gate at 0.95" in capsys.readouterr().out
+    assert json.loads(env.json.read_text())["cache"]["by_similarity"]["0.95"]["wrong_hits"] == {"neighbour": 0, "mutation": 0}   # the guard refuses every mutation
+
+
+def test_cache_mode_fails_when_the_sample_is_too_small_to_show_one_percent(env, monkeypatch):
+    from knowledge_fakes import FakeEmbedder
+    monkeypatch.setattr(eval_gate, "_embedder", FakeEmbedder)
+    assert run(env, "--cache")[0] == 1   # 4 hard negatives with 0 wrong hits still have a Wilson upper bound near 0.49

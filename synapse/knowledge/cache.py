@@ -38,14 +38,14 @@ def storable(question: str, spoken: str, passages: Sequence) -> bool:
     return figures_supported(spoken, texts) and all(w.lower() in known for w in re.findall(r"\b[A-Z][A-Za-z]*", spoken))
 
 
-def lexical_signature(question: str) -> tuple[frozenset, frozenset, frozenset]:
+def lexical_signature(question: str) -> tuple[frozenset, tuple, frozenset]:
     """What a small embedder scores as near-identical but a caller hears as another question: figures, negations, names.
 
     A name is a capitalised word that does not open the sentence ("I" excepted); speech to text often drops case, so this is a floor."""
     low = question.lower().replace("\u2019", "'")
     words = _WORD.findall(low)
     figures = frozenset(w for w in words if w[0].isdigit() or w in _NUMBER_WORDS)
-    negations = frozenset(w.replace("'", "") for w in words if w.replace("'", "") in _NEGATION or w.endswith("n't"))
+    negations = tuple(sorted(w.replace("'", "") for w in words if w.replace("'", "") in _NEGATION or w.endswith("n't")))   # counted: a second "not" flips it back
     names = frozenset(w.lower() for w in re.findall(r"(?<=[a-z,] )[A-Z][A-Za-z]+", question) if w != "I")
     return figures, negations, names
 

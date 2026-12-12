@@ -145,6 +145,7 @@ def test_only_a_near_identical_question_hits():
 @pytest.mark.parametrize("stored, asked", [
     ("what is the fee for a lost card", "what is the fee for a lost card not a stolen one"),   # a negation the vectors barely move on
     ("can i add a second account holder", "can i not add a second account holder"),
+    ("what is the limit, not the basic one", "what is not the limit, not the basic one"),
     ("how long is the overdraft review notice", "how long is the overdraft review notice in 30 days"),
     ("what does the overdraft cost per year", "what does the overdraft cost per two years"),
     ("what does the card cost in London", "what does the card cost"),

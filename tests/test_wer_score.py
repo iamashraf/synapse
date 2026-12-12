@@ -160,3 +160,9 @@ def test_report_prints_strict_columns_per_kind_and_flip_ids(capsys):
     out = capsys.readouterr().out
     assert "crit_strict" in out and "flips whisper:" in out and "flips parakeet:" in out
     assert out.count("kind") >= 2
+
+
+def test_amounts_of_a_thousand_or_more_do_not_raise():
+    assert ws.normalise("£1,500") == "one thousand five hundred".split()
+    assert ws.normalise("£1500.00")[:3] == "one thousand five".split()
+    assert ws.normalise("£2005") == "two thousand and five".split()

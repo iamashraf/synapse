@@ -105,7 +105,7 @@ def test_a_failure_kind_the_grade_does_not_know_is_an_error_not_a_refusal(monkey
     import synapse.evals.answers as answers
     outcome = types.SimpleNamespace(status="replaced", failures=["new_kind"], cited=[], spoken="x")
     monkeypatch.setattr(grounding, "KnowledgeCheck", lambda *a, **kw: types.SimpleNamespace(outcome=outcome))
-    monkeypatch.setattr(answers, "_run_check", lambda *a, **kw: None)
+    monkeypatch.setattr(answers, "run_check", lambda *a, **kw: None)
     for ok in (True, False):
         g = grade_reply("A thing [1].", BY_ID["g01"]["passages"], refusal_ok=ok)
         assert g.status == "error" and g.failures == ["new_kind"]

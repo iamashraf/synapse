@@ -69,9 +69,8 @@ def _quote(item: dict) -> str:
 
 def run_checks(transcript: list[dict], *, ended_reason: str | None = None, fixed_lines=None) -> list[CheckResult]:
     fixed_norm = {_norm(t) for t in (lines.fixed_lines() if fixed_lines is None else fixed_lines)}
-    transfer_norm = {_norm(lines.MENU_TRANSFER)}
     back_norm = {_norm(lines.MENU_TRANSFER), _norm(lines.BACK_AT_MENU)}
-    transfer_norm |= {_norm(lines.BACK_AT_MENU)}
+    transfer_norm = back_norm  # both lines end a turn the same way
     agents = [(i, t) for i, t in enumerate(transcript) if t["who"] == "agent"]
     bad: dict[int, list[int]] = {k: [] for k in NAMES}
 

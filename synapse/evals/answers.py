@@ -94,8 +94,8 @@ def in_process_search(index, count_tokens: Callable[[str], int], cap: int) -> Ca
     return lambda query, tags=(): response_body(search.search(index, query, "verified", tuple(tags) or None), query, count_tokens, cap)
 
 
-def _run_check(check: KnowledgeCheck, text: str, tool: str | None) -> str:
-    """One model reply's text through the worker's output check, as the session would: text, then a tool call chunk."""
+def run_check(check: KnowledgeCheck, text: str, tool: str | None) -> str:
+    """One model reply's text through the worker's output check, as the session would: text, then a tool call chunk. Sync only: it starts its own event loop."""
     async def upstream():
         if text:
             yield text
@@ -183,7 +183,7 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
         after_reply = r.below_floor and not sources.reply
         check = KnowledgeCheck(sources.reply, refusal="" if after_reply else refusal, partial=lines.PARTIAL_LINE,
                                disclosure=lines.ADVICE_DISCLOSURE, after_answer=after)
-        spoken.append(_run_check(check, text, uses[0]["name"] if uses else None))
+        spoken.append(run_check(check, text, uses[0]["name"] if uses else None))
         raws.append(text)
         released += check.released
         if blocks:

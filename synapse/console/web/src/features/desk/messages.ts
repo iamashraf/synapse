@@ -105,6 +105,7 @@ export const messages = {
     joinNeeds: 'Your browser will ask for the microphone.',
     joinDenied: { title: 'The microphone was blocked.', body: 'Allow the microphone for this site, or plug one in, then join again.' },
     whispering: 'A supervisor is whispering to you. The caller cannot hear it.',
+    whisperLost: { title: 'You cannot hear the supervisor.', body: 'The whisper audio did not connect or dropped. Rejoin to hear it.', rejoin: 'Rejoin' },
     joinLost: { title: 'The audio connection was lost.', body: 'Join again.' },
     mute: 'Mute microphone',
     muteFailed: { title: 'The microphone did not change.', body: 'Try again.' },

@@ -90,15 +90,23 @@ function Voice({ handoff, joinVoice, onJoined }: { readonly handoff: Extract<Acc
 function Aside({ join }: { readonly join: JoinAside }) {
   const token = useAside(true).data?.aside ?? null;
   const key = token === null ? null : `${token.wsUrl}\n${token.token}`;
+  // The banner follows the audio, not the token: a failed or dropped join says so and offers a rejoin.
+  const [attempt, setAttempt] = useState(0);
+  const [lost, setLost] = useState<string | null>(null);
+  const tryKey = `${key ?? ''}#${String(attempt)}`;
+  const heard = lost !== tryKey;
   useEffect(() => {
     if (token === null) return;
     let session: { leave: () => Promise<void> } | undefined;
     let stale = false;
-    join(token.wsUrl, token.token, () => { session = undefined; }).then((s) => { if (stale) void s.leave(); else session = s; }, () => undefined);
+    join(token.wsUrl, token.token, () => { session = undefined; if (!stale) setLost(tryKey); }).then((s) => { if (stale) void s.leave(); else session = s; }, () => { if (!stale) setLost(tryKey); });
     return () => { stale = true; void session?.leave(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the join belongs to the token, not to its object identity
-  }, [key, join]);
-  return token === null ? null : <Banner tone="ai" role="status" title={m.call.whispering} />;
+  }, [key, join, attempt, tryKey]);
+  if (token === null) return null;
+  return heard
+    ? <Banner tone="ai" role="status" title={m.call.whispering} />
+    : <Banner tone="warning" role="alert" title={m.call.whisperLost.title} action={<Button size="sm" onClick={() => { setAttempt((n) => n + 1); }}>{m.call.whisperLost.rejoin}</Button>}>{m.call.whisperLost.body}</Banner>;
 }
 
 /** `persons`: how many person lines the polled transcript holds (undefined until it is read). A reply is Sent only once it shows there:

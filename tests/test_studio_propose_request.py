@@ -88,7 +88,7 @@ def test_a_reply_of_the_wrong_shape_is_asked_for_again_once():
     replies = iter(["[1, 2]", json.dumps({"role": "r", "style": "s", "tool_notes": {}, "reason": "ok"})])
     calls = []
 
-    def create(purpose, *, max_tokens, messages):
+    def create(purpose, *, max_tokens, system, messages):
         calls.append(1)
         return SimpleNamespace(content=[SimpleNamespace(type="text", text=next(replies))])
 

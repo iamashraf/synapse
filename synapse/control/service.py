@@ -73,6 +73,7 @@ class Coverage:
             for i in range(0, len(items), 32):
                 if not await self.cs.post_coverage(cid, items[i:i + 32]):
                     self.lost += len(items[i:i + 32])
+                    log.warning("coverage not posted: lost_total=%d", self.lost)
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():

@@ -6,6 +6,7 @@ call's Explain shows it as not running. It never crash-loops: a setup it cannot 
 import asyncio
 import logging
 import os
+import signal
 
 from opentelemetry import trace
 
@@ -97,16 +98,26 @@ async def main() -> None:
         log.error("observer %s has no active prompt (%s): it reports no_prompt per line. docs/observer-prompts.md", name, why)
     local = os.environ.get("SYNAPSE_MODEL_PROFILE") == "local"
     spend = DaySpend(os.environ.get("OBSERVER_SPEND_FILE"), CAP_USD, applies=not local)
-    models = {n: build_model("observer", p, prompts, spend) for n, p in MODELS.items()}
-    models["supervisor"] = build_model("supervisor", None, prompts, spend)
+    try:  # one config read for every role; if it fails, each build_model retries and logs its own no_model
+        from synapse.providers.config import load_config
+        from synapse.providers.registry import Providers
+        reg = Providers(load_config())
+    except Exception:
+        reg = None
+    models = {n: build_model("observer", p, prompts, spend, reg) for n, p in MODELS.items()}
+    models["supervisor"] = build_model("supervisor", None, prompts, spend, reg)
     cs = CallStateControl(url, "", async_transport(url))
     tracer = provider.get_tracer("synapse.observer") if provider else trace.get_tracer("synapse.observer")
     engine = Engine(None, cs, DropSink(), tracer, prompts, guard=True, models=models, kinds=kinds)
     log.info("observer up: profile=%s cap=%s interventions=%s", "local" if local else "cloud",
              "off (local)" if local else f"{CAP_USD} USD/day", ",".join(sorted(kinds)) or "none (score-only)")
     svc, stop = ObserverService(engine, coverage=Coverage(cs)), asyncio.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        asyncio.get_running_loop().add_signal_handler(sig, stop.set)  # the loops finish their queue, then return
     async with feed_client(url, staff) as http:
         await asyncio.gather(poll(svc, http, stop), svc.run(stop), *([warm(models)] if local else []))
+    await svc.coverage.flush()
+    await cs.aclose()
 
 
 if __name__ == "__main__":

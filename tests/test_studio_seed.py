@@ -55,3 +55,27 @@ def test_a_second_run_changes_nothing(studio):
 def test_a_missing_seed_folder_is_an_error(tmp_path, studio):
     with pytest.raises(FileNotFoundError):
         seed.seed(studio, root=tmp_path)
+
+
+def _console_release(studio):
+    """An admin releases a changed lost_card through the same ops; returns the live version."""
+    from synapse.studio.ops import Actor
+    body = dict(seed.seed_bodies()["lost_card"])
+    body["purpose"] = "changed in the console"
+    admin = Actor("alice", "owner", "shell", None)
+    return seed.release(studio, "lost_card", body, actor=admin), body
+
+
+def test_a_rerun_leaves_an_active_version_someone_else_released(studio):
+    seed.seed(studio)
+    live, body = _console_release(studio)
+    assert live == "v002"
+    assert seed.seed(studio)["lost_card"] is None
+    assert studio.store.active_version("agent", "lost_card").created_by == "alice"
+
+
+def test_force_replaces_an_active_version_someone_else_released(studio):
+    seed.seed(studio)
+    _console_release(studio)
+    assert seed.seed(studio, force=True)["lost_card"] == "v003"
+    assert studio.store.active_version("agent", "lost_card").created_by == "seed"

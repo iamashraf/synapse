@@ -973,13 +973,18 @@ class SynapseAgent(Agent):
             self._claim = None
             route("refused", "route_verify_first")
             return self._verify_hint(target)
+        # the record first: a handoff it cannot carry is refused before call-state counts a hop or holds a pending handoff.
+        # A read only, so it runs while the speech plays; its fields are always present in call-state's record (CallMemory)
+        record = asyncio.create_task(client.get_record())
         try:  # the target joins only after this speech has played: call-state's join window starts at the request, so ask after it
             await asyncio.wait_for(context.wait_for_playout(), PLAYOUT_WAIT)
+        except asyncio.CancelledError:
+            record.cancel()
+            raise
         except Exception as e:  # a failed or late wait never drops the transfer
             log.warning("call %s: wait for speech before handoff to %s: %s", context.userdata.call_id, target, type(e).__name__)
         try:
-            # the record first: a handoff it cannot carry is refused before call-state counts a hop or holds a pending handoff
-            gaps = handoff_gaps(await client.get_record())
+            gaps = handoff_gaps(await record)
             r = {} if gaps else await client.request_handoff(target, why if why != "none" else None)
             if not gaps and "refused" not in r:  # read again after the allow: the tier as call-state holds it now
                 gaps = handoff_gaps(raw := await client.get_record())

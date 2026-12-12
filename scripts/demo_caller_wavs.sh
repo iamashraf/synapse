@@ -10,17 +10,18 @@
 # DEMO_SET=voice-request makes request.wav, the spoken Builder chat request of build-by-voice, from the env DEMO_SAY (letters only in the flow name); it needs no persona.
 # DEMO_SET=branch-hours makes the one line of build-an-agent-and-explain-its-call (airport); it needs no persona.
 # DEMO_SET=the-call makes the three lines of the-call (rate, hours, person); it needs no persona.
+# DEMO_SET=generic makes only enrol-1..3 for scripts/demo_voice_enrol.sh (three plain lines, no persona and no callers file); scripts/seed wavs uses it.
 # DEMO_SET=orders makes the four lines of the order-refund call (two order numbers, refund, yes); default voice am_echo, it needs no persona.
 # The lost-card set also writes enrol-1..3.wav for scripts/demo_voice_enrol.sh (synthetic voice only). Run it again with VOICE=am_adam into another OUT_DIR for a stranger to reject.
 # Usage: scripts/demo_caller_wavs.sh OUT_DIR     env: PKI_DIR, DEMO_CALLERS (seed file), DEMO_PERSONA (default Ana Demo), TTS_URL, TTS_NET, APP_IMAGE, VOICE
 set -eu
 OUT="${1:?usage: $0 OUT_DIR}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+SET="${DEMO_SET:-lost-card}"
 CALLERS="${DEMO_CALLERS:-$REPO/.secrets/demo/seed-callers.env}"; PERSONA="${DEMO_PERSONA:-Ana Demo}"
 PKI="${PKI_DIR:-}"; URL="${TTS_URL:-$([ -n "$PKI" ] && echo https || echo http)://tts:8712/v1}"; NET="${TTS_NET:-${COMPOSE_PROJECT:-synapse}_offline}"; IMAGE="${APP_IMAGE:-localhost/synapse-app:latest}"; VOICE="${VOICE:-am_echo}"
-[ -r "$CALLERS" ] || { echo "no callers file at $CALLERS (set DEMO_CALLERS)" >&2; exit 1; }
-SET="${DEMO_SET:-lost-card}"
-case "$SET" in upset|turns|goodbye|branch-hours|voice-request) NEEDID=;; *) NEEDID=1;; esac
+[ "$SET" = generic ] || [ -r "$CALLERS" ] || { echo "no callers file at $CALLERS (set DEMO_CALLERS)" >&2; exit 1; }
+case "$SET" in upset|turns|goodbye|branch-hours|voice-request|generic) NEEDID=;; *) NEEDID=1;; esac
 [ -z "$NEEDID" ] || ID="$(awk -F'\t' -v p="$PERSONA" '$1=="customer-id" && $2==p {print $3; exit}' "$CALLERS")"
 [ -z "$NEEDID" ] || [ -n "$ID" ] || { echo "persona \"$PERSONA\" has no customer-id in the callers file" >&2; exit 1; }
 mkdir -p "$OUT"
@@ -35,6 +36,12 @@ speak() { # name, text on stdin
   ffmpeg -y -loglevel error -i "$OUT/$1.raw" -ar 16000 -ac 1 "$OUT/$1.wav" && rm "$OUT/$1.raw"
   echo "wrote $1.wav"
 }
+if [ "$SET" = generic ]; then # three distinct lines, each over 3 s of speech after trim (verify.py ENROL_MIN_SECONDS)
+  printf '%s' "I have banked here for many years, mostly with my debit card and my savings account." | speak enrol-1
+  printf '%s' "This morning I went to the market and I think I left my wallet at the bakery counter." | speak enrol-2
+  printf '%s' "I would like to keep my account safe, so please help me sort this out today." | speak enrol-3
+  exit 0
+fi
 if [ "$SET" = voice-request ]; then # the request of build-by-voice.spec.mjs
   printf '%s' "${DEMO_SAY:?set DEMO_SAY}" | speak request
   exit 0

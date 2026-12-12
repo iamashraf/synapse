@@ -46,7 +46,7 @@ describe('overview gates each card by permission', () => {
     const seen = asRole(['cost.read', 'reviews.read', 'tools.read']);
     renderApp('/overview');
     await screen.findByRole('table', { name: 'Recent audit rows' });
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Flows', 'Phone numbers', 'Specialist agents', 'Needs attention', 'Recent audit']);
+    expect(within(screen.getByRole('main')).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Flows', 'Phone numbers', 'Specialist agents', 'Needs attention', 'Recent audit']);
     expect(seen.filter((p) => p === '/api/cost' || p === '/api/reviews')).toEqual([]);
   });
 });

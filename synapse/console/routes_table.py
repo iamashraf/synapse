@@ -150,6 +150,7 @@ ROUTES = (
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/retire", "studio.promote"),
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/disable", "studio.disable"),
     ("GET", "/api/studio/blocks/agent/{name}/impact", "studio.read"),
+    ("POST", "/api/studio/blocks/agent/{name}/impact-seen", "studio.build"),
     ("GET", "/api/studio/blocks/{kind}/{name}/history", "studio.read"),
     ("GET", "/api/studio/red-team/templates", "studio.read"),
     ("GET", "/api/studio/blocks/agent/{name}/red-team/platform", "studio.read"),

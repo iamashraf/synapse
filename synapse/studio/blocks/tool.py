@@ -32,6 +32,7 @@ class Param(Strict):
     choices: list[Name] = Field(default=[], max_length=16)
     # a sensitivity-policy identifier class this param takes: the caller's value reaches the model for one turn after the agent asks for it
     sensitivity: Name | None = None
+    description: Text(120) = ""  # what the model is told about this value; empty is left out so an older body keeps its sha
 
 
 class ResultField(Strict):
@@ -224,6 +225,8 @@ def args_schema(spec: OpSpec) -> dict:
             props[p.name] = {"type": "string", "enum": list(p.choices)}
         else:
             props[p.name] = {"type": "string", "maxLength": p.max_length, **({"pattern": f"^(?:{p.pattern})$"} if p.pattern else {})}
+        if p.description:
+            props[p.name]["description"] = p.description
     return {"type": "object", "properties": props, "required": [p.name for p in spec.params], "additionalProperties": False}
 
 
@@ -261,6 +264,8 @@ class ToolDef(Strict):
                 for p in d[k]["params"]:  # likewise a param that declares no class
                     if p.get("sensitivity") is None:
                         p.pop("sensitivity", None)
+                    if not p.get("description"):
+                        p.pop("description", None)
         if self.backend == "builtin" and not set(KINDS) & set(d):
             del d["backend"]
         return d

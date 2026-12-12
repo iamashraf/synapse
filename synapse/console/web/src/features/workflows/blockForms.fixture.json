@@ -253,6 +253,12 @@
        ],
        "default": null,
        "title": "Sensitivity"
+      },
+      "description": {
+       "default": "",
+       "maxLength": 120,
+       "title": "Description",
+       "type": "string"
       }
      },
      "required": [
@@ -902,6 +908,18 @@
        ],
        "default": null,
        "title": "End"
+      },
+      "zone": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Zone"
       }
      },
      "required": [

@@ -48,6 +48,15 @@ def price_of(model: str) -> ModelPrice:
     return _CONFIGURED[model] if model in _CONFIGURED else PRICES[model]
 
 
+def sdk_cost_usd(usage: Any, model: str = MODEL) -> float:
+    """The cost of one SDK reply's usage alone, so a caller that shares a ledger with other threads reads its own spend.
+    Raises KeyError for an unpriced model."""
+    g = lambda k: getattr(usage, k, 0) or 0  # noqa: E731
+    p = price_of(model)
+    return (g("input_tokens") * p.input + g("cache_read_input_tokens") * p.cache_read
+            + g("cache_creation_input_tokens") * p.cache_write + g("output_tokens") * p.output) / 1_000_000
+
+
 # The budget bounds ONE process's ledger (the agent worker, or the control service), not a whole call: the services
 # each log their own summary, so a call's total is the sum of its usage_summary lines by call_id.
 CALL_COST_BUDGET_USD: float = env_setting("CALL_COST_BUDGET_USD", "0.05", float, 0)

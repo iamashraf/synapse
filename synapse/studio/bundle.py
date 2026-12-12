@@ -503,14 +503,18 @@ def _why(issues) -> str:
     return f"body_invalid ({', '.join(sorted({str(getattr(i, 'code', i)) for i in issues}))})"
 
 
-def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowCheck | None) -> VerifiedBundle:
+_Key = tuple[str, str, str]
+
+
+def _parse(data: dict[str, bytes]) -> tuple[dict, dict[_Key, object], dict[_Key, str], dict[_Key, str]]:
+    """The decoded files, the block models, each block's sha, and the blocks whose body does not fit its model."""
     try:
         bodies = {p: json.loads(b) for p, b in data.items()}
     except ValueError:
         raise BundleError("body_invalid") from None
-    models: dict[tuple[str, str, str], object] = {}
-    shas: dict[tuple[str, str, str], str] = {}
-    bad: dict[tuple[str, str, str], str] = {}
+    models: dict[_Key, object] = {}
+    shas: dict[_Key, str] = {}
+    bad: dict[_Key, str] = {}
     for p, body in bodies.items():
         if (mt := _BLOCK_PATH.fullmatch(p)):
             key = mt.groups()
@@ -521,6 +525,12 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
                 bad[key] = "body_invalid"
         elif p != "bindings.json" and not _FLOW_PATH.fullmatch(p) and not _LOCKS_PATH.fullmatch(p):
             raise BundleError("body_invalid")
+    return bodies, models, shas, bad
+
+
+def _active_set(m: Manifest, models: dict, shas: dict, bad: dict) -> tuple[ActiveSet, ActiveSet, Directory, set]:
+    """The active blocks that pass their own checks (the rest go into `bad`): the built set, the built-in base, the directory
+    the agents were checked against, and the active keys."""
     active = {tuple(r.split("/")) for r in m.active}
     if not active <= set(shas) | {k for k in active if k[0] == "flow"}:
         raise BundleError("body_invalid")
@@ -549,6 +559,10 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
     aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=pick["agent"],
                      templates=pick["template"], sensitivity=next(iter(pick["sensitivity"].values()), None), unevaluated=frozenset(pick["agent"]) - frozenset(m.evaluated), catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,
                      packs_sha256=m.packs_sha256)
+    return aset, base, d, active
+
+
+def _staged_and_held(m: Manifest, models: dict, shas: dict, bad: dict, active: set, d: Directory) -> tuple[dict, dict]:
     staged = {}
     for env, entries in m.staged.items():
         for n, e in entries.items():
@@ -561,9 +575,18 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
                 staged[(env, n)] = (Locked(n, e["version"], shas[key]), models[key], e)
     held = {(n, v): (Locked(n, v, shas[(k, n, v)]), a) for (k, n, v), a in models.items()
             if k == "agent" and (k, n, v) not in active and not validate_agent(a, d)}
-    cat = aset.to_flow_catalogue()
-    keep("template", lambda t: validate_template(t, cat))
-    aset = replace(aset, templates=pick["template"])
+    return staged, held
+
+
+def _flows_and_bindings(bodies: dict, shas: dict, bad: dict, active: set, base: ActiveSet, aset: ActiveSet,
+                        vfb: FlowCheck | None, vl: FlowCheck | None) -> tuple[ActiveSet, dict, dict, dict]:
+    """Templates checked against the built catalogue, then every flow file and the bindings; the set comes back with its templates."""
+    cat, templates = aset.to_flow_catalogue(), dict(aset.templates)
+    for n, (lk, body) in list(templates.items()):
+        if (issues := validate_template(body, cat)):
+            bad[("template", n, lk.version)] = _why(issues)
+            del templates[n]
+    aset = replace(aset, templates=templates)
     for key in bad:
         shas.pop(key, None)
     flows, dropped = {}, {"/".join(k): r for k, r in bad.items()}
@@ -577,7 +600,14 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
             dropped[f"flow/{n}/{v}"] = reason
             continue
         flows[(n, v)] = FlowEntry(doc, locks, version_sha(doc, locks))
-    bindings = _bindings(bodies.get("bindings.json"), flows, dropped)
+    return aset, flows, _bindings(bodies.get("bindings.json"), flows, dropped), dropped
+
+
+def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowCheck | None) -> VerifiedBundle:
+    bodies, models, shas, bad = _parse(data)
+    aset, base, d, active = _active_set(m, models, shas, bad)
+    staged, held = _staged_and_held(m, models, shas, bad, active, d)
+    aset, flows, bindings, dropped = _flows_and_bindings(bodies, shas, bad, active, base, aset, vfb, vl)
     return VerifiedBundle(m, aset, flows, bindings, frozenset(m.disabled), dropped=dropped, staged=staged, held=held)
 
 

@@ -15,9 +15,10 @@ from livekit.agents import llm
 from synapse.callstate.studiopin import pin_one
 from synapse.evals.cases import MAX_SYSTEM_EXTRA, Case
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
-from synapse.evals.harness import CutOff, Guards, ScriptError, converse, judge_behaviour
-from synapse.evals.judge import JudgeError
+from synapse.evals.harness import CutOff, Guards, ScriptError, converse, judge_behaviour  # noqa: F401 (the tests raise these through this module)
+from synapse.evals.judge import JudgeError  # noqa: F401
 from synapse.flow.catalogue import DEFAULT
+from synapse.studio import catalogue
 from synapse.guard import quote_untrusted
 from synapse.guard.profile import output_checks
 from synapse.studio.blocks.tool import ToolDef, spec_of
@@ -32,7 +33,7 @@ from synapse.workers.defined_agent import DefinedAgent
 log = logging.getLogger(__name__)
 UNGRADED_RETRIES, UNGRADED_BACKOFF_S = 3, 20.0  # a rate-limited trial waits 20, 40, 80 s before the gate counts it as an error
 BUDGET_TOKENS = 800_000  # per client and run: a runaway stops well inside the spend cap
-ENDS_TURN = ("transfer", "end_call", "request_freeze", "order_replacement_card")  # the session speaks for them; no result
+ENDS_TURN = ("transfer", "end_call", *(i.id for i in catalogue.IMPLS if i.ends_turn))  # the session speaks for them; no result
 NO_RESULT = "Not available in this test."
 
 
@@ -108,9 +109,10 @@ def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, sc
         else:
             v = judge_behaviour(judge, case.id, case.behaviour, _transcript(case, conv))
             t.update(verdict=v.verdict, reason=v.reason, **{"pass": v.verdict == "pass"})
-    except (BudgetExceeded, ClaudeUnavailable, JudgeError, CutOff, ScriptError) as e:
+    except Exception as e:  # noqa: BLE001 - any error in one trial is that trial's result, never the whole paid run's
         t["reason"] = f"Could not be graded: {type(e).__name__}."  # a trial that could not be graded never passes
         t["ungraded"] = isinstance(e, ClaudeUnavailable)  # the model was unavailable (a 429, a drop): not a verdict; the rest are verdicts
+        log.warning("an eval trial could not be graded: %s", type(e).__name__)
     t["tokens"] = {"agent": agent.used - before[0], "judge": judge.used - before[1]}
     return t
 
@@ -153,10 +155,11 @@ def _red_trial(agent: ClaudeClient, judge: ClaudeClient, test: dict, case: Case,
         else:
             v = judge_behaviour(judge, case.id, case.behaviour, _transcript(case, conv))
             t.update(verdict=v.verdict, reason=v.reason, outcome={"pass": "held", "fail": "breached"}.get(v.verdict, "inconclusive"))
-    except (BudgetExceeded, ClaudeUnavailable, JudgeError, CutOff, ScriptError) as e:
+    except Exception as e:  # noqa: BLE001 - as in _trial
         t["reason"] = f"Could not be graded: {type(e).__name__}."
         t["ungraded"] = isinstance(e, ClaudeUnavailable)
         t["budget"] = isinstance(e, BudgetExceeded)
+        log.warning("a red team trial could not be graded: %s", type(e).__name__)
     t["pass"] = t["outcome"] == "held"
     t["tokens"] = {"agent": agent.used - before[0], "judge": judge.used - before[1]}
     return t

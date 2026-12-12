@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Literal
 
@@ -47,6 +48,7 @@ def staff_roles(who: Subject) -> str:
 ACTION = "studio.chat"
 BASE = "/internal/studio/v1/assistant/sessions"
 DRAFTS = "/internal/studio/v1/drafts"
+BLOCKS = "/internal/studio/v1/blocks"
 SID = re.compile(r"s[0-9a-f]{16}")
 PID = re.compile(r"p[0-9a-f]{16}")
 OPAQUE = re.compile(r"[a-z][0-9a-f]{16}")
@@ -229,7 +231,8 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     r = APIRouter(prefix="/api/studio/chat")
     d = APIRouter(prefix="/api/studio/drafts")
 
-    async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None, plain: bool = False) -> Response:
+    async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None, plain: bool = False,
+                    extra: dict[str, str] | None = None) -> Response:
         ctx = request.app.state.ctx
         await audit_off(ctx, who.user.id, audited, request.url.path, "attempt", "ok")
 
@@ -241,7 +244,7 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
         if client is None:
             await done("error", "503")  # the attempt row always gets its outcome
             raise ApiError(503, "not_configured", "The builder assistant is not configured on this server.")
-        headers = {"X-Synapse-Staff": f"{who.user.name};{staff_roles(who)};", "Content-Type": "application/json"}
+        headers = {"X-Synapse-Staff": f"{who.user.name};{staff_roles(who)};", "Content-Type": "application/json", **(extra or {})}
         try:
             res = await client.request(method, path, content=raw, headers=headers, params=dict(request.query_params))
         except httpx.HTTPError:
@@ -280,7 +283,18 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
 
     @d.post("/{kind}/{name}/submit")
     async def draft_submit(kind: str, name: str, request: Request, who: Subject = Depends(require(ACTION))):
-        return await proxy(request, who, "POST", draft(kind, name) + "/submit", "studio.draft.submit", await request.body())
+        # the studio has one submit route (publish: If-Match and Idempotency-Key); this route keeps its body and its 200
+        try:
+            rev = json.loads(await request.body() or b"{}")["expected_rev"]
+        except (ValueError, KeyError, TypeError):
+            rev = None
+        if type(rev) is not int or rev < 0:
+            raise ApiError(422, "invalid_request", "The request is not valid.")
+        draft(kind, name)
+        res = await proxy(request, who, "POST", f"{BLOCKS}/{kind}/{name}/publish", "studio.draft.submit", b"{}",
+                          extra={"If-Match": str(rev), "Idempotency-Key": str(uuid.uuid4())})
+        res.status_code = 200 if res.status_code == 201 else res.status_code
+        return res
 
     @r.post("/sessions")
     async def create(request: Request, who: Subject = Depends(require(ACTION))):
@@ -437,6 +451,7 @@ LIFECYCLE = (
     ("POST", V + "/retire", "studio.promote", "studio.retire"),
     ("POST", V + "/disable", "studio.disable", "studio.disable"),
     ("GET", "/blocks/agent/{name}/impact", "studio.read", "studio.read"),
+    ("POST", "/blocks/agent/{name}/impact-seen", "studio.build", "studio.impact_seen"),
     ("GET", B + "/history", "studio.read", "studio.read"),
     ("GET", "/kill-switch", "studio.read", "studio.read"),
     ("PUT", "/kill-switch", "studio.promote", "studio.kill_switch"),

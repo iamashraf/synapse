@@ -456,6 +456,29 @@ def test_spend_is_kept_across_a_restart_and_the_cap_holds():
     assert len(sdk.calls) == 1
 
 
+def test_a_reply_is_kept_at_its_own_cost_even_when_another_reply_lands_in_the_shared_ledger():
+    kept = Spend()
+    sdk = FakeSDK([tool_reply("say", {"text": "x"}, 0, 2000)])
+    sdk.resolved = SimpleNamespace(model=HAIKU)
+    led = UsageLedger()
+    inner = sdk.create
+
+    def create(**kw):
+        r = inner(**kw)
+        led.record_sdk("assistant", tool_reply("say", {"text": "y"}, 0, 2000).usage, model=HAIKU)  # a second thread's reply, same ledger
+        return r
+    sdk.create = create
+    call(M.ClaudeForced(M.SpendCapped(sdk, led, 1.0, kept)))
+    assert kept.micro == 1000
+
+
+def test_the_model_call_carries_the_sdk_timeout():
+    sdk = FakeSDK([tool_reply("say", {"text": "x"})])
+    sdk.resolved = SimpleNamespace(model=HAIKU)
+    M.ClaudeForced(sdk, timeout_s=7.5).call("s", [{"role": "user", "content": "hi"}], [], budget_tokens=1_000_000)
+    assert sdk.calls[0]["timeout"] == 7.5
+
+
 def test_a_spend_store_that_is_down_refuses_the_call():
     class Down:
         def spend(self):

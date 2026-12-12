@@ -67,10 +67,13 @@ class AssistantStore:
         return self._s._write(go)
 
     def _get(self, sid: str) -> Session | None:
-        self._expire_idle()
+        """A read writes nothing: an open session idle past the limit is shown as expired (create and close write it)."""
         with self._s._lock:
             r = self._s._db.execute(f"SELECT {_COLS} FROM assistant_sessions WHERE id=?", (sid,)).fetchone()
-        return Session(*r) if r else None
+        if r is None:
+            return None
+        s = Session(*r)
+        return replace(s, status="expired") if s.status == "open" and s.last_at < (self._clock() - self._idle).isoformat() else s
 
     def peek(self, sid: str) -> Session | None:
         """Read only, for an event feed that asks every second: an idle session reads as expired, and nothing is written."""
@@ -182,6 +185,7 @@ class AssistantStore:
         return self._get(sid)
 
     def set_status(self, sid: str, status: str) -> Session:
+        self._expire_idle()
         with self._s._lock:
             self._s._db.execute("UPDATE assistant_sessions SET status=? WHERE id=? AND status='open'", (status, sid))
         return self._get(sid)
@@ -202,6 +206,7 @@ class AssistantStore:
             db.execute(f"DELETE FROM assistant_messages WHERE session IN {old}", (cut,))
             db.execute(f"DELETE FROM assistant_proposals WHERE session IN {old}", (cut,))
             db.execute(f"DELETE FROM assistant_gate_requests WHERE session IN {old}", (cut,))
+            db.execute("DELETE FROM meta WHERE key LIKE 'assistant_day:%' AND substr(key, -10) < ?", (cut[:10],))  # one key a day per admin
             return db.execute("DELETE FROM assistant_sessions WHERE last_at < ?", (cut,)).rowcount
 
         return self._s._write(go)

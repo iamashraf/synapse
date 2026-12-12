@@ -19,17 +19,17 @@ FROZEN_LIBRARY: Mapping[str, str] = {
     "verify_via_keypad": ("The caller can verify on the keypad at any time during the call. You cannot see the keypad: "
                           "the system tells you when the caller has verified and which cards they have.\n"
                           "Never rely on an earlier refusal."),
-    "go_by_tool_result": ("Never refuse because you think the caller is not verified: call the tool and go by its result.\n"
-                          "Use recall_memory when the caller asks about an earlier call, or when it helps."),
+    "go_by_tool_result": "Never refuse because you think the caller is not verified: call the tool and go by its result.",
     "keypad_note": "If a tool says the caller is not verified, tell them to use the on-screen keypad.",
-    "use_memory": "Once the caller is verified you can call recall_memory to check earlier calls when it helps.",
+    "use_memory": ("Once the caller is verified you can call recall_memory to check earlier calls, "
+                   "when the caller asks about one or when it helps."),
     "freeze_flow": ("To freeze a card, call request_freeze with the card's handle. Use the handles the system gave you; "
                     "call list_cards only if you have none.\n"
                     "The system then reads the card back, asks the caller to confirm, does the freeze itself and tells "
                     "the caller the result; you never freeze a card and you do not repeat the result."),
     "keypad_entry": ("Tell the caller to enter their details on the on-screen keypad.\n"
                      "NEVER ask them to say a PIN or card digits aloud, and if they start to, stop them and point to the keypad."),
-    "no_bank_tools": "You have no bank tools: you cannot look up accounts or act on cards.",
+    "no_bank_tools": "You have no lookup or action tools: you cannot look up records or act on them.",
     "cite_passages": (
         "Every sentence that states a fact ends with the number of the passage it comes from in square brackets, like [1], before the full stop.\n"
         "Give one fact from the passages first, with its marker. You may then ask one short question.\n"
@@ -63,7 +63,6 @@ class Composed:
     text: str
     system_sha256: str
     frozen_ids: tuple[str, ...]
-    warnings: tuple[str, ...]
 
 
 def lint_countermand(text: str) -> list[str]:
@@ -112,5 +111,4 @@ def compose_studio(a: AgentDef, tools: Mapping[str, ToolDef], *, teams: Sequence
     if len(raw.encode()) > MAX_RAW_BYTES:
         raise ValueError(f"the composed prompt is over {MAX_RAW_BYTES} bytes")
     text = compose(a.name, "v000", raw.encode(), read_shared(shared_root)).text
-    warnings = lint_countermand(" ".join([a.prompt.role, a.prompt.style, *a.prompt.tool_notes.values()]))
-    return Composed(raw, text, sha256_hex(text.encode()), tuple(ids), tuple(warnings))
+    return Composed(raw, text, sha256_hex(text.encode()), tuple(ids))

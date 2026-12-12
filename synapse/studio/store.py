@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Generic, TypeVar
 
@@ -465,6 +465,39 @@ class Store:
             r = self._db.execute("SELECT attempts FROM gates WHERE kind=? AND name=? AND version=?", (kind, name, version)).fetchone()
         return r[0] if r else 0
 
+    @property
+    def clock(self) -> Callable[[], datetime]:
+        return self._clock
+
+    def lapsed(self, lease: timedelta) -> str:
+        """The stamp before which a running row's lease has lapsed: the one cut-off every queue's claim uses."""
+        return (self._clock() - lease).isoformat()
+
+    def job_get(self, jid: str) -> tuple | None:
+        """(id, session, message_id, status, attempts) of a studio_jobs row."""
+        with self._lock:
+            return self._db.execute("SELECT id, session, message_id, status, attempts FROM studio_jobs WHERE id=?",
+                                    (jid,)).fetchone()
+
+    def job_of_message(self, session: str, message_id: int) -> str | None:
+        with self._lock:
+            r = self._db.execute("SELECT id FROM studio_jobs WHERE session=? AND message_id=?", (session, message_id)).fetchone()
+        return r[0] if r else None
+
+    def job_insert(self, jid: str, session: str, message_id: int, kind: str, now: str) -> None:
+        with self._lock:
+            self._db.execute("INSERT INTO studio_jobs (id, session, message_id, kind, status, created_at, updated_at) "
+                             "VALUES (?,?,?,?,'queued',?,?)", (jid, session, message_id, kind, now, now))
+
+    def job_running(self, session: str) -> bool:
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM studio_jobs WHERE session=? AND status='running'",
+                                    (session,)).fetchone() is not None
+
+    def job_set_status(self, jid: str, status: str, now: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE studio_jobs SET status=?, updated_at=? WHERE id=?", (status, now, jid))
+
     def claim(self, table: str, where: str, args: tuple, now: str, lapsed: str, *, cols: str = "rowid",
               stamp: str = "at", failed: str = "failed") -> tuple[list[tuple], tuple | None]:
         """Claim the oldest waiting row of `table` that `where` keeps: queued, or running with `stamp` older than `lapsed`.
@@ -503,6 +536,13 @@ class Store:
             self._db.execute("INSERT OR REPLACE INTO proposal_requests (name, findings, requested_by, status, at) VALUES (?,?,?,'queued',?)",
                              (name, json.dumps(findings), requested_by, self._now()))
             return True
+
+    def waiting_proposal_request(self, lapsed: str) -> str | None:
+        """The agent of the oldest request `claim_proposal_request` would claim, or None."""
+        with self._lock:
+            r = self._db.execute("SELECT name FROM proposal_requests WHERE status='queued' OR (status='running' AND at < ?) "
+                                 "ORDER BY at, rowid LIMIT 1", (lapsed,)).fetchone()
+        return r[0] if r else None
 
     def claim_proposal_request(self, lapsed: str) -> tuple[str, list[str]] | None:
         """The oldest queued request (or a running one older than `lapsed`), marked running; see `claim`."""

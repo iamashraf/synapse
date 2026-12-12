@@ -237,3 +237,15 @@ def test_a_stale_rerun_worker_is_refused(studio):
     assert studio._rerun_queue()[0]["state"] == "running"
     studio.finish_eval("lost_card", v.version, run(attack(), record=job["record"]), attempt=job["attempt"], subject=WORKER)
     assert studio._rerun_queue() == []
+
+
+def test_a_performance_only_version_carries_the_run_record_so_a_model_change_marks_it_stale(studio):
+    live = go_live(studio, attack())
+    body = {**live.body, "performance": {"criteria": "The card is blocked."}}
+    d = studio.store.get_draft("agent", "lost_card")
+    d = studio.store.put_draft("agent", "lost_card", body, expected_rev=d.rev, actor="alice")
+    v = studio.submit("agent", "lost_card", expected_rev=d.rev, subject=ALICE)
+    g = studio.run_gate("agent", "lost_card", v.version, subject=ALICE)
+    assert g.report["red_team"][0]["carried"] and g.report["red_team_run"]["judge_model"] == "judge-m"
+    studio.models = lambda n: {**NOW_MODELS, "judge_model": "judge-2"}
+    assert studio.red_team_stale("lost_card", v.version)["changed"] == ["judge_model"]

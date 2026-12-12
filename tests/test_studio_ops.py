@@ -583,6 +583,8 @@ def test_run_gate_supersede_dry_run_fails_in_use_and_flags_nothing(env):
     g = gate_run(env, env.candidate("tool", "t_one", {**TOOL, "title": "two"}))
     assert g.status == "failed" and checks(g)["supersede"] is False
     env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]
+    d = env.store.get_draft("tool", "t_one")
+    env.store.put_draft("tool", "t_one", {**TOOL, "title": "three"}, expected_rev=d.rev, actor="alice")
     g = gate_run(env, env.candidate("tool", "t_one", {**TOOL, "title": "three"}))
     assert g.status == "passed" and checks(g)["supersede"] is True
     assert env.store.active_version("agent", "a_one").regate is False
@@ -646,6 +648,15 @@ def test_retire_and_disable_check_the_sha(env, op):
     refused("hash", lambda: getattr(env.s, op)(v.kind, v.name, v.version, sha="0" * 64, reason_code="x", subject=ALICE))
     after = env.store.get_version(v.kind, v.name, v.version)
     assert (after.state, after.disabled) == ("active", False)
+
+
+def test_rollback_refuses_while_the_draft_holds_edits_no_version_has(env):
+    _two_versions(env)
+    d = env.store.get_draft("template", "t_one")
+    mine = {**BODY, "title": "half written"}
+    env.store.put_draft("template", "t_one", mine, expected_rev=d.rev, actor="alice")
+    refused("draft_unsaved", lambda: env.s.rollback_candidate("template", "t_one", "v001", subject=ALICE))
+    assert env.store.get_draft("template", "t_one").body == mine and env.store.latest_version("template", "t_one").version == "v002"
 
 
 def test_rollback_without_a_draft_creates_it_and_records_where_it_came_from(env):

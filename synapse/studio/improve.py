@@ -14,6 +14,7 @@ KIND = "agent_proposal"  # the studio's queue of console requests (proposal_requ
 MAX_TOKENS = 3000
 BUDGET_TOKENS = 20_000  # one rewrite is one call: about 2k in and MAX_TOKENS out
 MAX_FINDINGS_CHARS = 6000
+_FIELDS = {"role": str, "style": str, "tool_notes": dict}
 ASK = """You improve the prompt of one phone agent of Synapse, using what reviewers found on its calls.
 Change only what the findings call for. Keep the three fields: "role" (at most 800 characters), "style" (at most 600),
 "tool_notes" (the same tool names as keys, each at most 300). Do not add rules about safety, verification or secrets:
@@ -32,9 +33,17 @@ def rewrite(client, definition: dict, findings: list[str]) -> tuple[dict, str]:
     """(new prompt fields, reason). Raises ValueError when the reply is not that object; the studio checks the content."""
     text = ASK.format(purpose=definition["purpose"], prompt=json.dumps(definition["prompt"], indent=1),
                       findings=quote_untrusted("\n".join(findings)[:MAX_FINDINGS_CHARS], "tool_result"))
-    r = client.create("reflection", max_tokens=MAX_TOKENS, messages=[{"role": "user", "content": text}])
-    out = next((b.text for b in r.content if b.type == "text"), "")
-    got = json.loads(out[out.find("{"):out.rfind("}") + 1])
+    for attempt in (1, 2):  # one retry: a model reply of the wrong shape is a bad draw, not a failure of the request
+        r = client.create("reflection", max_tokens=MAX_TOKENS, messages=[{"role": "user", "content": text}])
+        out = next((b.text for b in r.content if b.type == "text"), "")
+        try:
+            got = json.loads(out[out.find("{"):out.rfind("}") + 1])
+        except ValueError:
+            got = None
+        if isinstance(got, dict) and any(k in got for k in _FIELDS) and all(isinstance(got[k], t) for k, t in _FIELDS.items() if k in got):
+            break
+        if attempt == 2:
+            raise ValueError("the reply is not the prompt fields")
     reason = got.pop("reason", None)
     if not isinstance(reason, str) or not reason.strip():
         raise ValueError("the proposal gives no reason")

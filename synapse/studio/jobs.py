@@ -27,7 +27,7 @@ class JobRow:
 
 class JobStore:
     def __init__(self, store: Store, chain, *, clock: Callable[[], datetime] | None = None):
-        self._s, self._chain, self._clock = store, chain, clock or store._clock
+        self._s, self._chain, self._clock = store, chain, clock or store.clock
 
     def _row(self, r) -> JobRow | None:
         return JobRow(*r) if r else None
@@ -37,37 +37,30 @@ class JobStore:
                                      subject=SubjectRef(identity=identity, listener="internal")))
 
     def _get(self, jid: str) -> JobRow | None:
-        return self._row(self._s._db.execute(
-            "SELECT id, session, message_id, status, attempts FROM studio_jobs WHERE id=?", (jid,)).fetchone())
+        return self._row(self._s.job_get(jid))
 
     def get(self, jid: str) -> JobRow | None:
-        with self._s._lock:
-            return self._get(jid)
+        return self._get(jid)
 
     def enqueue(self, session: str, message_id: int, *, identity: str = "studio") -> str:
         """The job of this admin message; a second call for the same message returns the first job."""
         def go() -> str:
-            old = self._s._db.execute("SELECT id FROM studio_jobs WHERE session=? AND message_id=?",
-                                      (session, message_id)).fetchone()
-            if old:
-                return old[0]
+            if old := self._s.job_of_message(session, message_id):
+                return old
             jid, now = "j" + secrets.token_hex(8), self._clock().isoformat()
             self._audit("job queued", identity)
-            self._s._db.execute("INSERT INTO studio_jobs (id, session, message_id, kind, status, created_at, updated_at) "
-                                "VALUES (?,?,?,?,'queued',?,?)", (jid, session, message_id, KIND, now, now))
+            self._s.job_insert(jid, session, message_id, KIND, now)
             return jid
 
-        return self._s._write(go)
+        return self._s.transaction(go)
 
     def running(self, session: str) -> bool:
-        with self._s._lock:
-            return self._s._db.execute("SELECT 1 FROM studio_jobs WHERE session=? AND status='running'",
-                                       (session,)).fetchone() is not None
+        return self._s.job_running(session)
 
     def claim(self, kind: str, *, identity: str) -> JobRow | None:
         def go() -> JobRow | None:
             now = self._clock()
-            dead, got = self._s.claim("studio_jobs", "kind=?", (kind,), now.isoformat(), (now - LEASE).isoformat(),
+            dead, got = self._s.claim("studio_jobs", "kind=?", (kind,), now.isoformat(), self._s.lapsed(LEASE),
                                       cols="id", stamp="updated_at", failed="abandoned")  # a dead one: its worker died on it each time
             for _ in dead:
                 self._audit(FINAL["abandoned"], identity)
@@ -76,7 +69,7 @@ class JobStore:
             self._audit("job reclaimed" if got[0] > 1 else "job claimed", identity)  # a failed audit rolls the claim back with it
             return self._get(got[1])
 
-        return self._s._write(go)
+        return self._s.transaction(go)
 
     def report(self, jid: str, status: str, *, identity: str, attempt: int | None = None) -> JobRow:
         if status not in FINAL:
@@ -91,8 +84,7 @@ class JobStore:
             if attempt is not None and attempt != j.attempt:
                 raise StoreError("state", "job was claimed again")
             self._audit(FINAL[status], identity)
-            self._s._db.execute("UPDATE studio_jobs SET status=?, updated_at=? WHERE id=?",
-                                (status, self._clock().isoformat(), jid))
+            self._s.job_set_status(jid, status, self._clock().isoformat())
             return self._get(jid)
 
-        return self._s._write(go)
+        return self._s.transaction(go)

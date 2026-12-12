@@ -56,6 +56,7 @@ ROUTES = [
     ("POST", f"{G}/versions/v001/retire", {"reason_code": "manual"}, "studio.promote"),
     ("POST", f"{G}/versions/v001/disable", {"reason_code": "manual"}, "studio.disable"),
     ("GET", f"{A}/blocks/agent/a_one/impact", None, "studio.read"),
+    ("POST", f"{A}/blocks/agent/a_one/impact-seen?version=v001", None, "studio.build"),
     ("GET", f"{G}/history", None, "studio.read"),
     ("GET", f"{A}/kill-switch", None, "studio.read"),
     ("PUT", f"{A}/kill-switch", {"on": True, "reason_code": "incident"}, "studio.promote"),
@@ -125,7 +126,7 @@ def test_the_console_routes_mirror_the_studio_lifecycle_rows_one_to_one():
     console = {(m, "/internal/studio/v1" + p) for m, p, _, _ in studio_api.LIFECYCLE}
     console.add(("GET", "/internal/studio/v1/blocks/{kind}/{name}/versions/{v}/gate/events"))  # the event feed: relayed by feed_relay, not a LIFECYCLE row
     studio = {(r.method, r.path) for r in R.ROUTES if r.handler.startswith("lc_")}
-    assert console == studio and len(ROUTES) == len(studio) - 1 == 25
+    assert console == studio and len(ROUTES) == len(studio) - 1 == 26
 
 
 def test_the_console_checks_names_and_kinds_as_the_studio_does():

@@ -93,3 +93,10 @@ def test_min_tier_comes_from_the_one_table():
         if key in tiers.MIN_TIER and i.id != "request_freeze":
             assert i.min_tier == tiers.MIN_TIER[key][0], i.id
     assert cat.get("recall_memory").min_tier == "strong_verified"
+
+
+def test_the_turn_ending_tools_come_from_the_catalogue_and_do_not_move_its_sha():
+    from dataclasses import replace
+    from synapse.studio import agent_eval
+    assert agent_eval.ENDS_TURN == ("transfer", "end_call", "request_freeze", "order_replacement_card")
+    assert cat.catalogue_sha(replace(i, ends_turn=not i.ends_turn) for i in cat.IMPLS) == cat.CATALOGUE_SHA

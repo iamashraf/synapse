@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any
 
-from synapse.guard import PREAMBLE, mask_display, quote_untrusted, screen
+from synapse.guard import PREAMBLE, quote_untrusted, screen
 from synapse.studio.assistant.intake import IntakeResult, UserMessage
 
 MAX_RESULT_BYTES = 12 * 1024
@@ -55,14 +55,7 @@ def render_user_turn(msg: UserMessage | None, flags: IntakeResult) -> list[dict]
 def render_tool_result(tool: str, data: Any) -> str:
     """The string the model reads back for a tool call: free text quoted, flagged paths listed, bounded."""
     flagged: list[str] = []
-    if tool == "tags.read" and isinstance(data, dict):
-        data = dict(data)
-        excerpts = data.pop("excerpts", [])
-        out = _walk(data, "", False, flagged)
-        # excerpts are read-only, so masking is safe; definition bodies are not masked (draft.propose writes them back)
-        out["excerpts"] = [quote_untrusted(mask_display(str(e)[:300]), "document_excerpt") for e in list(excerpts)[:3]]
-    else:
-        out = _walk(data, "", False, flagged)
+    out = _walk(data, "", False, flagged)
     if flagged:
         out = {"result": out, "flagged_paths": flagged}
     text = json.dumps(out, separators=(",", ":"))

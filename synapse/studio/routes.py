@@ -61,9 +61,8 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/assistant/tools/{tool}", "studio.assistant_use", "assistant_tool", principal="machine",
           body_cap=BODY_CAPS["document"]),
     Route("GET", BASE + "/assistant/status", "studio.read", "assistant_status"),
-    # staff review of a draft: read it whole, submit it as a candidate. Handlers live in synapse/studio/api/drafts.py
+    # staff review of a draft: read it whole (submit is lc_publish). Handlers live in synapse/studio/api/drafts.py
     Route("GET", BASE + "/drafts/{kind}/{name}", "studio.read", "draft_get"),
-    Route("POST", BASE + "/drafts/{kind}/{name}/submit", "studio.submit", "draft_submit"),
     # the job queue, and the worker's port over HTTP. Handlers live in synapse/studio/api/jobs.py
     Route("POST", BASE + "/jobs", "studio.job_work", "job_submit", request=jobs_api.SubmitBody, principal="machine"),
     Route("GET", BASE + "/jobs/{jid}", "studio.job_work", "job_status", principal="machine"),
@@ -111,6 +110,7 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/disable", "studio.disable", "lc_disable",
           request=lifecycle_api.ReasonBody),
     Route("GET", BASE + "/blocks/agent/{name}/impact", "studio.read", "lc_impact"),
+    Route("POST", BASE + "/blocks/agent/{name}/impact-seen", "studio.impact_seen", "lc_impact_seen"),
     Route("GET", BASE + "/blocks/{kind}/{name}/history", "studio.read", "lc_history"),
     Route("GET", BASE + "/flow-catalogue", "studio.read", "flow_catalogue"),
     Route("GET", BASE + "/kill-switch", "studio.read", "lc_kill_get"),

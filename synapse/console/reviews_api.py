@@ -190,7 +190,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         if not CALL_ID.fullmatch(cid):
             raise ApiError(404, "not_found", "Nothing was found here.")
         d = await ended_call(request, who, cid, "reviews.read")
-        await audit_off(request.app.state.ctx, who.user.id, "reviews.read", f"review:{cid}", "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
+        await audit_off(request.app.state.ctx, who.user.staff_id, "reviews.read", f"review:{cid}", "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
         role = authorize(who.user, "reviews.score").allowed
         can = role and d["handled"] is False  # separation of duties: someone else scores a call you handled
         acts = []
@@ -219,10 +219,10 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         if handled is None:  # call-state did not say who handled it (an older one): fail closed as a down, not as a refusal
             raise await asyncio.to_thread(_down, request, who, cid, "down", "reviews.score")
         if handled:
-            await audit_off(ctx, who.user.id, "reviews.score", res, "refused", "own_call_score", call_id=cid, role=",".join(who.user.all_roles))
+            await audit_off(ctx, who.user.staff_id, "reviews.score", res, "refused", "own_call_score", call_id=cid, role=",".join(who.user.all_roles))
             raise ApiError(403, "own_call", "You handled this call, so someone else must score it.")
         card = [{"item": s.item, "score": s.score, "comment": mask_capped(s.comment.strip())} for s in sorted(body.scores, key=lambda s: ITEMS.index(s.item))]
-        await audit_off(ctx, who.user.id, "reviews.score", res, "attempt", "ok", call_id=cid, role=",".join(who.user.all_roles))
+        await audit_off(ctx, who.user.staff_id, "reviews.score", res, "attempt", "ok", call_id=cid, role=",".join(who.user.all_roles))
         now = clock()
         with store.tx(db) as c:
             row = c.execute("SELECT version FROM review_scores WHERE call_id=?", (cid,)).fetchone()
@@ -235,9 +235,9 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
                           "scored_at=excluded.scored_at, version=excluded.version",
                           (cid, json.dumps(card), who.user.name, now, body.expected_version + 1))
         if stale:
-            await audit_off(ctx, who.user.id, "reviews.score", res, "refused", "stale_base", call_id=cid, role=",".join(who.user.all_roles))
+            await audit_off(ctx, who.user.staff_id, "reviews.score", res, "refused", "stale_base", call_id=cid, role=",".join(who.user.all_roles))
             raise ApiError(409, "conflict", "Someone else scored this call first. Reload it.")
-        await audit_off(ctx, who.user.id, "reviews.score", res, "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
+        await audit_off(ctx, who.user.staff_id, "reviews.score", res, "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
         return Saved.model_validate(saved_of(cid)).model_dump()
 
     return r

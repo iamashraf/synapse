@@ -87,7 +87,7 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
 
     async def limited(request: Request, who: Subject, limiter: RateLimit, action: str) -> None:
         if not limiter.allow(who.sid):
-            await audit_off(request.app.state.ctx, who.user.id, action, request.url.path, "denied", "rate_limit")
+            await audit_off(request.app.state.ctx, who.user.staff_id, action, request.url.path, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
 
     def local_rows(calls: bool, call_id: str | None = None) -> tuple[list[dict], str]:

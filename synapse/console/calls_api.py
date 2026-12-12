@@ -405,7 +405,7 @@ MESSAGES = {"missing": "Live calls are not configured on this server.",
 def _down(request: Request, who: Subject, call_id: str | None, cause: str = "down", action: str = "calls.read",
           resource: str | None = None) -> ApiError:
     try:
-        request.app.state.ctx.audit.write(who.user.id, action, resource or request.url.path, "failure", call_id=call_id,
+        request.app.state.ctx.audit.write(who.user.staff_id, action, resource or request.url.path, "failure", call_id=call_id,
                                           reason="upstream_down")
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
@@ -505,7 +505,7 @@ class Watcher:
         """The reads that verify the worker's whole audit chain (turns, explain): 20 a minute per session and call, so reopening a panel
         in a loop cannot load the console without bound; a second call's panel has its own count. The chain is still verified on every read that is allowed."""
         if not self.trail_reads.allow(f"{who.sid}:{call_id}"):
-            await audit_off(request.app.state.ctx, who.user.id, "calls.watch", request.url.path, "denied", "rate_limit", call_id=call_id)
+            await audit_off(request.app.state.ctx, who.user.staff_id, "calls.watch", request.url.path, "denied", "rate_limit", call_id=call_id)
             raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
 
     async def read(self, call_id: str, request: Request, who: Subject, fetch, shape: Callable[[str, dict], dict]) -> dict:
@@ -570,7 +570,7 @@ class Watcher:
 
     async def _first(self, request, who, call_id, action, reason, key) -> None:
         try:
-            await audit_off(request.app.state.ctx, who.user.id, action, request.url.path, "success", reason, call_id=call_id)
+            await audit_off(request.app.state.ctx, who.user.staff_id, action, request.url.path, "success", reason, call_id=call_id)
             self.seen[key] = None  # only after the write: a failed write leaves the next view to be audited
             if len(self.seen) > SEEN_MAX:
                 self.seen.popitem(last=False)

@@ -431,7 +431,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         with store.tx(db) as c:
             row = tool_row(c, name)
             if row[3] not in ("approved", "canary"):
-                audit(ctx, who.user.id, "tools.canary_set", res, "refused", "transition_refused")
+                audit(ctx, who.user.staff_id, "tools.canary_set", res, "refused", "transition_refused")
                 raise ApiError(409, "illegal_transition", f"A {row[3]} tool takes no canary share.")
             c.execute("UPDATE tools SET canary_share=?, canary_calls=? WHERE name=?", (body.share, json.dumps(body.calls), name))
         publish()

@@ -66,15 +66,15 @@ def build_router(calls) -> APIRouter:
         if client is None:
             raise unavailable(NotConfigured("missing"))
         if not limiter.allow(who.sid):
-            await audit_off(ctx, who.user.id, "erasure.run", res, "denied", "rate_limit")
+            await audit_off(ctx, who.user.staff_id, "erasure.run", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many erasures. Try again in a minute.", headers={"Retry-After": "60"})
         try:
             with _trace(request):
                 res = await customer_resource(client, body.customer_id)  # the ref before the erase: the rows name what was erased
         except CallStateDown as e:
-            await audit_off(ctx, who.user.id, "erasure.run", res, "failure", "call_state_unavailable")
+            await audit_off(ctx, who.user.staff_id, "erasure.run", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
-        await audit_off(ctx, who.user.id, "erasure.run", res, "attempt", "ok")
+        await audit_off(ctx, who.user.staff_id, "erasure.run", res, "attempt", "ok")
         try:
             with _trace(request):
                 raw = await client.forget_customer(body.customer_id)
@@ -83,11 +83,11 @@ def build_router(calls) -> APIRouter:
             # the request went out: call-state erases before it answers, so a 5xx, a timeout or a bad answer may follow an erase that happened
             if not isinstance(e, Refused) and (not isinstance(e, CallStateDown) or (e.status or 0) >= 500 or str(e) in SENT_UNLOCK):
                 log.warning(json.dumps({"event": "erasure_outcome_unknown", "error_type": type(e).__name__}))
-                await audit_off(ctx, who.user.id, "erasure.run", res, "failure", "outcome unknown")
+                await audit_off(ctx, who.user.staff_id, "erasure.run", res, "failure", "outcome unknown")
                 raise ApiError(503, "outcome_unknown", "The erasure result is not known. Check the summary before trying again.") from None
-            await audit_off(ctx, who.user.id, "erasure.run", res, "failure", "call_state_unavailable")
+            await audit_off(ctx, who.user.staff_id, "erasure.run", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
-        await audit_off(ctx, who.user.id, "erasure.run", res, "success" if out.done else "failure",
+        await audit_off(ctx, who.user.staff_id, "erasure.run", res, "success" if out.done else "failure",
               "forgotten" if out.done else f"partial_{out.remaining[0]}" if out.remaining else "refused")
         return out
 

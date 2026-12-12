@@ -80,7 +80,10 @@ class DaySpend:
                 return
             tmp = self.path.with_suffix(".tmp")
             try:
-                tmp.write_text(json.dumps({"day": self.day, "usd": round(min(self.usd, 1e9), 6)}))
+                with open(tmp, "w") as f:
+                    f.write(json.dumps({"day": self.day, "usd": round(min(self.usd, 1e9), 6)}))
+                    f.flush()
+                    os.fsync(f.fileno())  # a crash after the rename must not leave an empty file: that reads as cap_unreadable
                 os.replace(tmp, self.path)
             except OSError as e:
                 self._break(type(e).__name__)

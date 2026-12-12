@@ -52,3 +52,35 @@ def test_p1_p2_unavailable_is_503_dependency_down_never_ok(tmp_path):
     env.cs.down = True
     r = bind(env.admin)
     assert r.status_code == 503 and code(r) == "dependency_down" and pins(env) == {"main": (NAME, "v001")}
+
+
+def test_a_wait_that_times_out_cancels_the_reload(monkeypatch):
+    import asyncio
+    import concurrent.futures
+    import threading
+    from types import SimpleNamespace
+    from synapse.console import adopt
+    monkeypatch.setattr(adopt, "ADOPT_WAIT", 0.05)
+    loop = asyncio.new_event_loop()
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+    state = {}
+
+    class Client:
+        async def reload_flows(self):
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                state["cancelled"] = True
+                raise
+
+    entry = SimpleNamespace(versions={"v1": SimpleNamespace(sha256="x")})
+    monkeypatch.setattr(adopt, "_registry", lambda cfg: SimpleNamespace(flows={"f": entry}))
+    run = adopt.make_adopter(Client(), SimpleNamespace(loop=loop), None)
+    with pytest.raises(concurrent.futures.TimeoutError):
+        run("f", "v1")
+    for _ in range(100):
+        if state:
+            break
+        threading.Event().wait(0.02)
+    loop.call_soon_threadsafe(loop.stop)
+    assert state == {"cancelled": True}

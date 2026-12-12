@@ -30,7 +30,8 @@ MAX_ROWS = 20000
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
 ACTOR = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 FIELDS = ("ts", "actor", "action", "resource", "outcome", "reason", "call_id")
-assert set(TRAIL_FIELDS) < set(FIELDS)
+if not set(TRAIL_FIELDS) < set(FIELDS):
+    raise RuntimeError("TRAIL_FIELDS must be a proper subset of FIELDS")
 HEX6 = re.compile(r"[0-9a-f]{6}")
 REFUSALS_LIMIT, REFUSALS_TIMEOUT = 500, 3.0
 log = logging.getLogger("synapse.console")
@@ -49,7 +50,7 @@ def _clean(row: dict, calls: bool = False) -> dict:
         elif k == "call_id" and calls and isinstance(v, str) and CALL_ID.fullmatch(v):
             out[k] = v
         elif k == "actor":
-            out[k] = str(v) if isinstance(v, int) and not isinstance(v, bool) or isinstance(v, str) and ACTOR.fullmatch(v) else mask_display(str(v))
+            out[k] = str(v) if (isinstance(v, int) and not isinstance(v, bool)) or (isinstance(v, str) and ACTOR.fullmatch(v)) else mask_display(str(v))
         else:
             out[k] = mask_display(str(v))
     return out
@@ -116,7 +117,7 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
         want = {"action": action, "outcome": outcome, "resource": resource}
         rows = [x for x in rows if all(v is None or x[k] == v for k, v in want.items())
                 and (actor is None or actor in (x["actor"], x["actor_name"]))]
-        rows.sort(key=lambda x: str(x["ts"]), reverse=True)
+        rows.sort(key=lambda x: x["ts"] or "", reverse=True)
         rows = rows[:MAX_ROWS]
         return {"items": rows[offset:offset + limit], "total": len(rows), "limit": limit, "offset": offset, "chain": chain,
                 "refusals": refusals}

@@ -207,7 +207,7 @@ def test_cli_reset_password_unlock_failure_is_audited_and_says_the_password_was_
     assert cli.main(["users", "reset-password", "bob", "--out", str(tmp_path / "reset.md")]) == 3
     err = capsys.readouterr().err
     assert "RuntimeError" in err and "WAS changed" in err and "secret detail" not in err and "Traceback" not in err
-    assert [(r["outcome"], r["reason"]) for r in _rows(clienv) if r["action"] == "users.reset"] == [("attempt", "ok"), ("failure", "change_failed")]
+    assert [(r["outcome"], r["reason"]) for r in _rows(clienv) if r["action"] == "users.reset"] == [("attempt", "ok"), ("partial", "password_reset")]
     assert not Users(init(clienv)).verify("bob", PW)
 
 

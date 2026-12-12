@@ -14,14 +14,14 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 
-from synapse.control.engine import Engine, TurnJob
+from synapse.control.engine import Engine, TurnJob, env_number
 from synapse.control.observers import MAX_TOKENS, Observation, ObserverModel, Usage
 from synapse.control.spend import SPEND_CAP, DaySpend
 from synapse.tls.clients import async_transport
 
 log = logging.getLogger("synapse.control.service")
 _TRACE_ID = re.compile(r"[0-9a-f]{32}")
-QUEUE_MAX = int(os.environ.get("OBSERVER_QUEUE_MAX", "100"))
+QUEUE_MAX = env_number("OBSERVER_QUEUE_MAX", 100, int)
 LINE_OBSERVERS = ("guard", "sentiment", "quality")
 DRAIN_WAIT_S = 30.0
 HEARD_MAX = 4096
@@ -73,6 +73,7 @@ class Coverage:
             for i in range(0, len(items), 32):
                 if not await self.cs.post_coverage(cid, items[i:i + 32]):
                     self.lost += len(items[i:i + 32])
+                    log.warning("coverage not posted: lost_total=%d", self.lost)
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
@@ -220,10 +221,13 @@ async def poll(svc: ObserverService, http: httpx.AsyncClient, stop: asyncio.Even
                 log.warning("feed gap: lines were trimmed before the observers read them gaps_total=%d", gaps)
             after = body["next"]
             for e in body["items"]:
-                for j in jobs_from_events([e]):
-                    svc.submit(j)
-                if e.get("kind") == "call.ended":
-                    svc.submit_end(e["id"], carrier_of(e))
+                try:  # `after` has moved on: one bad event must not drop the ones behind it
+                    for j in jobs_from_events([e]):
+                        svc.submit(j)
+                    if e.get("kind") == "call.ended":
+                        svc.submit_end(e["id"], carrier_of(e))
+                except Exception as err:
+                    log.warning("feed event skipped: %s", type(err).__name__)
         except Exception as e:
             log.warning("feed poll failed: %s", type(e).__name__)
         await asyncio.sleep(every)

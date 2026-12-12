@@ -354,6 +354,6 @@ def test_a_denied_end_call_names_who_tried_to_a_viewer_who_may_see_them(tmp_path
     assert e.admin.post("/api/calls/" + "c" * 32 + "/end", headers=e.admin.h).status_code == 403
     for viewer in (client(e, "superuser"), e.admin):  # a superuser sees all; the admin sees themself
         (row,) = viewer.get("/api/audit?action=calls.end&outcome=denied").json()["items"]
-        assert row["actor"] == str(e.admin.id) and row["actor_name"] == "alice"
+        assert row["actor"] == e.app.state.ctx.users.get_any(e.admin.id).staff_id and row["actor_name"] == "alice"
     (row,) = e.sup.get("/api/audit?action=calls.end&outcome=denied").json()["items"]  # by design: a supervisor may not read an admin's name
-    assert row["actor"] == str(e.admin.id) and row["actor_name"] is None
+    assert row["actor"] == e.app.state.ctx.users.get_any(e.admin.id).staff_id and row["actor_name"] is None

@@ -130,7 +130,7 @@ ROUTES = (
     ("GET", "/api/studio/blocks/{kind}/{name}/draft", "studio.read"),
     ("PUT", "/api/studio/blocks/{kind}/{name}/draft", "studio.build"),
     ("DELETE", "/api/studio/blocks/{kind}/{name}/draft", "studio.build"),
-("POST", "/api/studio/blocks/{kind}/{name}/draft/test", "studio.build"),
+    ("POST", "/api/studio/blocks/{kind}/{name}/draft/test", "studio.build"),
     ("POST", "/api/studio/blocks/{kind}/{name}/publish", "studio.build"),
     ("GET", "/api/studio/blocks/{kind}/{name}/versions", "studio.read"),
     ("GET", "/api/studio/blocks/{kind}/{name}/versions/{v}", "studio.read"),

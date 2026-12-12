@@ -14,14 +14,6 @@ RETRY_AFTER_S = 0.3
 FORBIDDEN_COOLDOWN_S = 60.0
 
 
-class CallStateRefused(Exception):
-    """call-state refused the observer read (403 sid missing or bad, 409 not joined or reverify). Status and short detail only."""
-
-    def __init__(self, status: int, detail: str):
-        super().__init__(f"call-state refused the state read: {status} {detail}")
-        self.status, self.detail = status, detail
-
-
 class CallStateControl:
     def __init__(self, base_url: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
         self._http = httpx.AsyncClient(base_url=base_url, timeout=TIMEOUT_S, transport=transport)
@@ -36,16 +28,17 @@ class CallStateControl:
         return self._forbidden_at is not None and time.monotonic() - self._forbidden_at < FORBIDDEN_COOLDOWN_S
 
     async def _send(self, method: str, path: str, **kw) -> httpx.Response:
-        """One retry after 0.3 s on a connection error or a 5xx; the second failure raises or returns the 5xx."""
+        """One retry after 0.3 s on a connection error or a 5xx; the second failure raises or returns the 5xx.
+        A POST is retried only when it never connected: a 5xx or a lost reply may have stored the row, and a retry would store it twice."""
         kw["headers"] = inject_headers({**kw.get("headers", {}), AGENT_HEADER: "control"})
         for attempt in (0, 1):
             try:
                 r = await self._http.request(method, path, **kw)
-            except httpx.TransportError:
-                if attempt:
+            except httpx.TransportError as e:
+                if attempt or method == "POST" and not isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
                     raise
             else:
-                if r.status_code < 500 or attempt:
+                if r.status_code < 500 or attempt or method == "POST":
                     return r
             await asyncio.sleep(RETRY_AFTER_S)
         raise AssertionError
@@ -104,22 +97,6 @@ class CallStateControl:
 
     async def post_review(self, call_id: str, body: dict) -> bool:
         return await self._post(call_id, "post-call-review", body)
-
-    async def get_state(self, call_id: str, worker_token: str, caller_sid: str) -> str | None:
-        """The call's state; None when the call is unknown. A 403 or 409 raises CallStateRefused; anything else raises."""
-        r = await self._send("GET", f"/calls/{call_id}/state",
-                             headers={"Authorization": f"Bearer {worker_token}", "X-Caller-Sid": caller_sid})
-        if r.status_code in (403, 409):
-            try:
-                detail = str(r.json().get("detail", ""))[:40]
-            except ValueError:
-                detail = ""
-            log.warning("state read refused: status=%s call=%s", r.status_code, call_id)
-            raise CallStateRefused(r.status_code, detail)
-        if r.status_code == 404:
-            return None
-        r.raise_for_status()
-        return r.json()["state"]
 
     async def aclose(self) -> None:
         await self._http.aclose()

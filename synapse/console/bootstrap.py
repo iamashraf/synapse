@@ -48,7 +48,10 @@ def _run(ctx) -> None:
     try:
         u = users.add_user("superuser", pw, "superuser", must_change=True)
     except ValueError:
-        seedfile.remove_section(ctx.bootstrap_file, SECTION)
+        try:
+            seedfile.remove_section(ctx.bootstrap_file, SECTION)
+        except (seedfile.SeedFileError, OSError):
+            return _log("bootstrap_unavailable")  # the password in the file is not in effect, and it stays there
         return _log("bootstrap_conflict")
     try:
         ctx.audit.write("system", "bootstrap", f"user:{u.staff_id}", "success", reason="bootstrap_created")

@@ -201,6 +201,14 @@ def test_timeouts_and_no_call_state(desk, tmp_path):
     assert r.status_code == 503 and r.json()["error"]["code"] == "not_configured"
 
 
+def test_a_write_lost_after_it_was_sent_is_outcome_unknown_not_down(desk):
+    def slow(req):
+        raise httpx.ReadTimeout("slow")
+    desk.answer = slow
+    r = send(desk.env.agent, "PUT", "/api/agent/presence", {"state": "available"})
+    assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown"
+
+
 SAY = f"/api/agent/escalations/{EID}/say"
 
 

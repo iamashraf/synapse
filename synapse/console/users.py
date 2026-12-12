@@ -284,10 +284,11 @@ class Users:
         rows = self.raw(f"SELECT {self.COLS} FROM users WHERE id=?", (uid,))
         return self._user(rows[0]) if rows else None
 
-    def all(self) -> list[tuple[User, str, float]]:
-        """Every user with status and creation time, oldest first."""
+    def all(self, only: int | None = None) -> list[tuple[User, str, float]]:
+        """Every user with status and creation time, oldest first; `only`: just that id."""
+        where, args = ("WHERE id=? ", (only,)) if only is not None else ("", ())
         return [(self._user(r), "disabled" if r[6] else "active" if r[7] else "invited", r[8])
-                for r in self.raw(f"SELECT {self.COLS}, disabled, pwhash, created_at FROM users ORDER BY id")]
+                for r in self.raw(f"SELECT {self.COLS}, disabled, pwhash, created_at FROM users {where}ORDER BY id", args)]
 
     def list(self) -> list[tuple[str, str, bool]]:
         return [(n, r, bool(d)) for n, r, d in self.raw("SELECT name, role, disabled FROM users ORDER BY id")]

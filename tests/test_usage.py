@@ -286,3 +286,15 @@ def test_over_budget_only_on_a_priced_cost_past_the_budget(monkeypatch):
     assert u.over_budget(0.01) and not u.over_budget(1000.0)
     u.record("voice", input=10, model="no-such-model")
     assert u.summary(0.01)["exceeded"] and not u.over_budget(0.01)  # unpriced: the summary flags it, enforcement does not
+
+
+def test_a_providers_file_price_wins_over_the_built_in_table(monkeypatch, caplog):
+    from synapse import usage
+    monkeypatch.setattr(usage, "_CONFIGURED", {})
+    new = usage.ModelPrice(input=9.0, cache_read=0.9, cache_write=11.0, output=40.0)
+    caplog.set_level("WARNING", "synapse.usage")
+    usage.register_price("claude-haiku-5-5", new)
+    usage.register_price("claude-haiku-5-5", new)
+    assert usage.price_of("claude-haiku-5-5") == new
+    assert [r.getMessage().count("differs") for r in caplog.records] == [1]
+    assert usage.price_of("claude-sonnet-5-5") == usage.PRICES["claude-sonnet-5-5"]

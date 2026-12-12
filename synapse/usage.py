@@ -14,6 +14,8 @@ from synapse import otel
 from synapse.envcfg import env_setting
 from synapse.evals.client import MODEL
 
+log = logging.getLogger("synapse.usage")
+
 
 @dataclass(frozen=True)
 class ModelPrice:
@@ -34,14 +36,16 @@ _CONFIGURED: dict[str, ModelPrice] = {}
 
 
 def register_price(model: str, price) -> None:
-    """A providers-file price for a model the PRICES table does not list. The table wins; the first registration wins."""
-    if model not in PRICES:
-        _CONFIGURED.setdefault(model, ModelPrice(price.input, price.cache_read, price.cache_write, price.output))
+    """A providers-file price. It wins over PRICES, which stays the fallback for an entry that says "builtin". The first
+    registration wins; one log line when it differs from the table."""
+    new = ModelPrice(price.input, price.cache_read, price.cache_write, price.output)
+    if _CONFIGURED.setdefault(model, new) is new and model in PRICES and PRICES[model] != new:
+        log.warning("price for %s in the providers file differs from the built-in table: the file is used", model)
 
 
 def price_of(model: str) -> ModelPrice:
     """Raises KeyError for a model with no row and no configured price: unpriced is not free."""
-    return PRICES[model] if model in PRICES else _CONFIGURED[model]
+    return _CONFIGURED[model] if model in _CONFIGURED else PRICES[model]
 
 
 # The budget bounds ONE process's ledger (the agent worker, or the control service), not a whole call: the services

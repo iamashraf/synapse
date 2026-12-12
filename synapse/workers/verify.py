@@ -84,7 +84,8 @@ class VoiceCapture:
     MAX_SECONDS = 8
 
     def __init__(self) -> None:
-        self._buf = np.zeros(0, np.int16)
+        self._ring = np.zeros(0, np.int16)  # fixed size: a frame is written in place, the oldest audio overwritten
+        self._n = self._head = 0  # samples held; where the next one goes
         self._snap: np.ndarray | None = None
         self._rate = 0
 
@@ -93,14 +94,25 @@ class VoiceCapture:
         if frame.sample_rate != self._rate:
             self.clear()
             self._rate = frame.sample_rate
-        self._buf = np.concatenate([self._buf, pcm])[-self.MAX_SECONDS * self._rate:]
+            self._ring = np.zeros(self.MAX_SECONDS * self._rate, np.int16)
+        cap = len(self._ring)
+        pcm = pcm[-cap:]
+        first = min(len(pcm), cap - self._head)
+        self._ring[self._head:self._head + first] = pcm[:first]
+        self._ring[:len(pcm) - first] = pcm[first:]
+        self._head = (self._head + len(pcm)) % cap
+        self._n = min(cap, self._n + len(pcm))
+        pcm[:] = 0
 
     def buffered_seconds(self) -> float:
-        return len(self._buf) / self._rate if self._rate else 0.0
+        return self._n / self._rate if self._rate else 0.0
 
     def snapshot(self) -> None:
         """Copy what was heard so far aside and empty the live buffer: the next attempt hears only new audio."""
-        self._snap, self._buf = self._buf.copy(), np.zeros(0, np.int16)
+        start = (self._head - self._n) % len(self._ring) if self._n else 0
+        self._snap = np.concatenate([self._ring[start:start + self._n], self._ring[:max(0, start + self._n - len(self._ring))]])
+        self._ring[:] = 0
+        self._n = self._head = 0
 
     def take(self) -> tuple[np.ndarray, int] | None:
         """The snapshot and its rate, no longer held here. The caller zeroes it when done."""
@@ -108,10 +120,11 @@ class VoiceCapture:
         return None if snap is None or not len(snap) else (snap, self._rate)
 
     def clear(self) -> None:
-        for a in (self._buf, self._snap):
-            if a is not None:
-                a[:] = 0
-        self._buf, self._snap = np.zeros(0, np.int16), None
+        self._ring[:] = 0
+        if self._snap is not None:
+            self._snap[:] = 0
+        self._n = self._head = 0
+        self._snap = None
 
 
 @dataclass

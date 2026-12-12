@@ -321,6 +321,8 @@ services:
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       CALLSTATE_URL: http://callstate:8800
       MEMORY_DB: /data/memory.db
+      AUDIT_DIR: /data/audit  # the hash-chained audit log beside memory.db, so a backup of /data holds the erasure rows
+      AUDIT_KEY_DIR: /run/audit-keys  # its own MAC key folder, read-only; made by scripts/stack.sh ensure_audit_key
       ORT_DISABLE_TELEMETRY: "1"
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # DELETE /customers/{id}/memory needs it as X-Staff-Token (call-state sends it)
       MEMORY_JOB_TOKEN_FILE: /run/secrets/memory_job_token  # the agent's extractor uses it on /jobs
@@ -332,6 +334,7 @@ services:
     secrets: [staff_token, langfuse_secret_key, memory_job_token]
     volumes:
       - ../results/stack/memory:/data
+      - ../.secrets/audit/memory:/run/audit-keys:ro
       - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro  # as knowledge has it; never fetched at run time
     depends_on:
       callstate: {condition: service_healthy}

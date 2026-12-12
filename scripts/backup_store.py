@@ -126,7 +126,7 @@ MEMORY_DB = "memory.db"
 
 
 def read_ledger(path: Path) -> tuple[list[str], dict[str, datetime], dict[str, datetime]]:
-    """Erasures from one source: the memory service's audit.jsonl (a forget line per erasure) or a memory.db (its `erased`
+    """Erasures from one source: the memory service's signed audit folder, its older audit.jsonl (a forget line per erasure) or a memory.db (its `erased`
     tombstone table). A line it cannot read refuses the restore: the skipped line could be the erasure that matters.
     Returns the lines, every memory erasure, and the `forget_customer` ones (the route call-state's full forget uses)."""
     lines, forgets, staff = [], {}, {}
@@ -134,6 +134,22 @@ def read_ledger(path: Path) -> tuple[list[str], dict[str, datetime], dict[str, d
     def add(cid, ts, into=forgets):
         t = utc(ts)
         into[str(cid)] = max(t, into.get(str(cid), t))
+    if path.is_dir():   # the signed chain (memory/audit): its erasure rows, read without checking the MAC (the legacy file never had one)
+        for seg in sorted(path.glob("audit-*.jsonl")):
+            for i, line in enumerate(seg.read_text().splitlines(), 1):
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                    action = row["action"].removeprefix("memory.")
+                    if action in FORGETS:
+                        add(row["customer"], row["ts"])
+                        if action == "forget_customer":
+                            add(row["customer"], row["ts"], staff)
+                        lines.append(json.dumps({"ts": row["ts"], "action": action, "customer_id": row["customer"]}))   # the legacy shape: the restored ledger stays readable
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    raise SystemExit(f"refused: {seg}:{i} is not a readable ledger line; fix or remove it, then restore again") from None
+        return lines, forgets, staff
     if is_sqlite(path):
         c = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
         try:
@@ -309,11 +325,11 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
         refuse(f"{backup} is not a finished backup (no manifest.json)")
     ledgers = [Path(f) for f in ledgers]
     for f in ledgers:
-        if not f.is_file():
+        if not (f.is_file() or f.is_dir()):
             refuse(f"--ledger {f} does not exist")
     # a newer backup counts only for what it holds: a failed run with a manifest alone proves nothing
     newer = sorted(p for p in backup.parent.iterdir() if p.is_dir() and BACKUP_NAME.fullmatch(p.name) and p.name > backup.name and (p / "manifest.json").is_file()
-                   and any((p / "memory" / name).is_file() for name in ("audit.jsonl", MEMORY_DB)))
+                   and any((p / "memory" / name).exists() for name in ("audit.jsonl", "audit", MEMORY_DB)))
     if not newer and not ledgers and not no_newer_source:
         refuse("no erasure source newer than this backup (a newer backup or --ledger with the live memory audit.jsonl). "
                "A forget made since the backup would come back; --no-newer-source accepts that")
@@ -326,8 +342,8 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
     if dumped and not (backup / PG_VOICE).is_file():
         refuse(f"{backup} has a Postgres dump but no {PG_VOICE}: later voice erasures could not be re-applied to it")
     lines, forgets, staff = [], {}, {}
-    for f in [*(d / "memory" / name for d in (backup, *newer) for name in ("audit.jsonl", MEMORY_DB)), *ledgers]:
-        if f.is_file():
+    for f in [*(d / "memory" / name for d in (backup, *newer) for name in ("audit.jsonl", "audit", MEMORY_DB)), *ledgers]:
+        if f.is_file() or f.is_dir():
             got, fg, sf = read_ledger(f)
             lines += got
             for into, part in ((forgets, fg), (staff, sf)):

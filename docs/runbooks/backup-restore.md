@@ -47,7 +47,7 @@ The restore script writes a staging folder only. Steps 3 to 5 change the live st
 
    ```sh
    .venv/bin/python scripts/backup_store.py restore results/backups/<stamp> /tmp/synapse-restore \
-     --ledger results/stack/memory/audit.jsonl --ledger results/stack/memory/memory.db
+     --ledger results/stack/memory/audit --ledger results/stack/memory/audit.jsonl --ledger results/stack/memory/memory.db
    ```
 
    It builds `<staging>.partial` and renames it when every step passed; a `.partial` left behind is a failed restore, delete it. It prints counts: `erasures`, `memory_rows_removed`, `facts_removed`, `consent_rows_removed`. Pass each live ledger that still opens. It refuses with no erasure source newer than the backup. `--no-newer-source` accepts that a forget made since may come back.

@@ -168,6 +168,16 @@ def test_valid_switch_sets_voice_lines_and_chat_plus_voice_never_downgrades():
     assert d.channel == "chat+voice" and len(calls) == 2
 
 
+def test_the_switch_drops_the_written_chat_note_from_the_agent_prompt():
+    from types import SimpleNamespace
+
+    from synapse.workers import lines
+    fn, s, d, _ = _deps("chat")
+    s.current_agent = SimpleNamespace(_base_instructions="You are an agent.\n\n" + lines.CHAT.PROMPT_NOTE)
+    fn(s, d, '{"channel":"chat+voice"}')
+    assert s.current_agent._base_instructions == "You are an agent."
+
+
 def test_voice_call_ignores_the_switch():
     fn, s, d, calls = _deps("voice")
     fn(s, d, '{"channel":"chat+voice"}')

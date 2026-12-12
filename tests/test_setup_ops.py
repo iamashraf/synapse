@@ -59,15 +59,11 @@ def test_status_without_pki_dir_skips_pki_and_without_tools_reports(tmp_path):
     assert "Traceback" not in ctx2.err.getvalue() and ctx2.err.getvalue()
 
 
-def test_seed_demo_sets_stack_demo_and_passes_rotate(tmp_path):
-    ctx, _, r = world(tmp_path, {"sh": RunResult(0, "seeded alice\n")})
+def test_seed_demo_runs_the_staff_seed(tmp_path):
+    ctx, _, r = world(tmp_path, {str(tmp_path): RunResult(0, "seeded alice\n")})
     assert go(ctx, "seed", "demo") == 0
-    assert joined(r)[0].endswith("scripts/stack.sh seed")
-    assert r.kw[0]["env"]["STACK_DEMO"] == "1"
+    assert joined(r)[0].endswith("scripts/seed staff")
     assert "seeded alice" in ctx.out.getvalue()
-    ctx, _, r = world(tmp_path)
-    assert go(ctx, "seed", "demo", "--rotate") == 0
-    assert joined(r)[0].endswith("scripts/stack.sh seed --rotate")
 
 
 def test_seed_callers_is_not_a_command(tmp_path):
@@ -76,7 +72,7 @@ def test_seed_callers_is_not_a_command(tmp_path):
 
 
 def test_seed_demo_failure_and_missing_tool_are_rc1(tmp_path):
-    ctx, _, _ = world(tmp_path, {"sh": RunResult(7, "bad")})
+    ctx, _, _ = world(tmp_path, {str(tmp_path): RunResult(7, "bad")})
     assert go(ctx, "seed", "demo") == 7
 
     def boom(argv):

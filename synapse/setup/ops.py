@@ -10,11 +10,9 @@ CONSOLE = "synapse-console-1"
 
 def add_parser(sub) -> None:
     sub.add_parser("status", help="stack and certificate status").set_defaults(run=run_status)
-    p = sub.add_parser("seed", help="seed demo data")
+    p = sub.add_parser("seed", help="seed sample data")
     s = p.add_subparsers(dest="what", metavar="WHAT", required=True)
-    d = s.add_parser("demo", help="seed the demo accounts (STACK_DEMO=1 scripts/stack.sh seed)")
-    d.add_argument("--rotate", action="store_true", help="rotate the demo passwords")
-    d.set_defaults(run=run_seed)
+    s.add_parser("demo", help="seed the seed operator and the sample staff (scripts/seed staff)").set_defaults(run=run_seed)
     u = sub.add_parser("user", help="manage console users").add_subparsers(dest="what", metavar="ACTION", required=True)
     a = u.add_parser("add", help="add a console user; the console prompts for the password")
     a.add_argument("name")
@@ -51,7 +49,7 @@ def run_status(args, ctx: Ctx) -> int:
 
 
 def run_seed(args, ctx: Ctx) -> int:
-    r = _run(ctx, stack_argv(ctx.paths, "seed", *(["--rotate"] if args.rotate else [])), "stack.sh seed", env={**os.environ, "STACK_DEMO": "1"})
+    r = _run(ctx, [str(ctx.paths.root / "scripts/seed"), "staff"], "scripts/seed staff", env=dict(os.environ))
     _show(ctx, r)
     return r.rc
 

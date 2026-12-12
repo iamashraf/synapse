@@ -886,87 +886,6 @@ logs() {
   esac
 }
 
-# seed: verify the bank and knowledge data, load the demo roster. Never resets or downloads; the script writes no database itself.
-# 60s (SEED_WAIT_SECS) in total for the services to answer; exit 2 on not-ready, 1 on a failure, 0 when all is loaded or present.
-# STACK_CONSOLE_TLS=1: the host's own request through console-tls (a published port can be dead while the container is healthy)
-console_tls_ok() {
-  [ "${STACK_CONSOLE_TLS:-0}" != 1 ] || curl -sf -o /dev/null -m 2 --cacert "$live_pki/ops-client/ca.crt" \
-    --resolve console.localhost:8943:127.0.0.1 https://console.localhost:8943/api/health
-}
-# STACK_MTLS=1 makes 8800 the https browser listener, no client certificate (compose.mtls.yaml); the CA check as for console-tls
-callstate_curl() {  # callstate_curl PATH curl-args...
-  p="$1"; shift
-  if [ "${STACK_MTLS:-0}" = 1 ]; then curl --cacert "$live_pki/ops-client/ca.crt" "$@" "https://127.0.0.1:8800$p"
-  else curl "$@" "http://127.0.0.1:8800$p"; fi
-}
-seed_ready() {
-  case "$1" in
-    callstate) callstate_curl / -sf -o /dev/null -m 2 ;;
-    console) curl -sf -o /dev/null -m 2 http://127.0.0.1:8900/api/health && console_tls_ok ;;
-    *) case "$(service_line "$1-1")" in "running healthy "*) return 0 ;; *) return 1 ;; esac ;;  # memory, knowledge, tts publish no host port
-  esac
-}
-
-seed() {
-  rotate="${1:-}"  # "" or --rotate (the dispatcher checks); read first, the body reuses the positional parameters
-  # the same switch that makes `up` layer compose.demo.yaml; checked first, before any podman call
-  [ "${STACK_DEMO:-}" = 1 ] || { echo "seed FAILED: STACK_DEMO=1 is not set (the demo stack is started with STACK_DEMO=1)"; exit 1; }
-  end=$(( $(date +%s) + ${SEED_WAIT_SECS:-60} ))
-  for s in callstate console memory knowledge tts; do
-    until seed_ready "$s"; do
-      [ "$(date +%s)" -lt "$end" ] || { echo "seed FAILED: $s not ready"; exit 2; }
-      sleep 1
-    done
-  done
-  # the token reaches curl on stdin only (header name, then the file), never as an argument, so `sh -x` cannot show it
-  out="$({ printf 'X-Staff-Token: '; cat "$OUT/staff_token" 2>/dev/null; } | callstate_curl /staff/bank/counts -s -m 5 -w '\n%{http_code}' -H @- 2>/dev/null)" || out=""
-  code="$(printf '%s\n' "$out" | tail -n 1)"
-  case "$code" in
-    200) ;;
-    403 | 503) echo "seed FAILED: bank auth (HTTP $code)"; exit 1 ;;
-    "" | 000) echo "seed FAILED: bank check failed (no response)"; exit 1 ;;
-    *) echo "seed FAILED: bank check failed (HTTP $code)"; exit 1 ;;
-  esac
-  set -- $(printf '%s\n' "$out" | sed -n 's/.*"customers": *\([0-9][0-9]*\).*"cards": *\([0-9][0-9]*\).*/\1 \2/p')
-  [ "${1:-0}" -gt 0 ] && [ "${2:-0}" -gt 0 ] || { echo "seed FAILED: bank empty"; exit 1; }
-  echo "bank: already present $1 customers, $2 cards"
-  docs="$(ls "${KNOWLEDGE_CORPUS_DIR:-$OUT/knowledge/docs}"/*.md 2>/dev/null | wc -l | tr -d ' ')"
-  [ "$docs" -gt 0 ] || { echo "seed FAILED: no knowledge docs (run first: scripts/seed knowledge)"; exit 1; }
-  [ -d "$ROOT/models/bge-small-en-v1.5" ] || { echo "seed FAILED: knowledge model missing, run scripts/fetch_models.py"; exit 1; }
-  echo "knowledge: already present $docs"
-  p="$(command podman exec "$P-knowledge-1" python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())" 2>/dev/null | sed -n 's/.*"passages": *\([0-9][0-9]*\).*/\1/p')"
-  [ -z "$p" ] || echo "knowledge: passages $p"
-  mkdir -m 700 -p "$ROOT/.secrets/demo" && chmod 700 "$ROOT/.secrets" "$ROOT/.secrets/demo"  # mkdir -m leaves an existing directory as it was
-  git -C "$ROOT" check-ignore -q .secrets/demo/demo-roster.md || { echo "seed FAILED: .secrets/ not gitignored"; exit 1; }
-  # The roster command runs in the console container (it writes the console user DB and audit file through its own path; this
-  # script writes no database). Its output is discarded: the roster holds credentials. The container copy goes on every exit.
-  c="$P-console-1" rf=/tmp/demo-roster.md host="$ROOT/.secrets/demo/demo-roster.md"
-  # the console must have the demo flag (compose.demo.yaml); only the exact value 1 passes and no other value is printed
-  [ "$(command podman exec "$c" printenv SYNAPSE_DEMO_SEED 2>/dev/null)" = 1 ] || { echo "seed FAILED: console lacks SYNAPSE_DEMO_SEED=1 (start the stack with deploy/compose.demo.yaml)"; exit 1; }
-  trap 'command podman exec "$c" rm -f "$rf" >/dev/null 2>&1' EXIT
-  # stdout is discarded; stderr (refusals and hints such as "run seed --rotate": no secrets, only messages and exception type names) is shown on a failure
-  rc=0
-  if [ -n "$rotate" ]; then
-    err="$(command podman exec "$c" sh -c 'umask 077; exec python -m synapse.console seed --rotate --out "$0"' "$rf" 2>&1 >/dev/null)" || rc=$?
-  else
-    err="$(command podman exec "$c" sh -c 'umask 077; exec python -m synapse.console seed --out "$0"' "$rf" 2>&1 >/dev/null)" || rc=$?
-  fi
-  [ "$rc" -eq 0 ] || { [ -z "$err" ] || printf '%s\n' "$err" >&2; echo "seed FAILED: roster seed exited $rc"; exit 1; }
-  # a rerun: the users exist, seed wrote no roster. Keep the host roster as it is; with none there, only --rotate can make one.
-  if ! command podman exec "$c" test -f "$rf" >/dev/null 2>&1; then
-    [ -f "$host" ] || { echo "seed FAILED: users exist but no roster file: run seed --rotate"; exit 1; }
-    echo "roster: unchanged (users exist, credentials not rewritten)"; echo "seed ok"; return 0
-  fi
-  # cp makes the file with the container's mode: copy under umask 077 into the 0700 directory, then fix and check the mode
-  (umask 077; command podman cp "$c:$rf" "$host" >/dev/null 2>&1) || { rm -f "$host"; echo "seed FAILED: roster copy failed"; exit 1; }
-  [ -f "$host" ] || { echo "seed FAILED: roster file not created"; exit 1; }
-  chmod 600 "$host" || { rm -f "$host"; echo "seed FAILED: roster file chmod failed"; exit 1; }
-  mode="$(stat -c %a "$host" 2>/dev/null || stat -f %Lp "$host")"
-  [ "$mode" = 600 ] || { rm -f "$host"; echo "seed FAILED: roster file mode is $mode, not 600"; exit 1; }
-  echo "roster: ok (counts are not reported: the command's output is discarded)"
-  echo "seed ok"
-}
-
 # The studio profile (compose profile studio-assistant): its bearer token and audit key are made once, owner-only, git-ignored
 # (.secrets/), mounted read-only. An existing token is kept, never rotated, never printed.
 ensure_studio_secrets() {
@@ -1183,7 +1102,7 @@ recreate_up() {  # $prof is set by recreate
 }
 
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | callstate-pg | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE... | rotate-bundle-key" >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | studio | callstate-pg | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE... | rotate-bundle-key" >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   echo "note: STACK_QUIC=1 (the default with mTLS on; STACK_QUIC=0 falls back to WebRTC; strict 0/1, remembered in results/stack/choice.STACK_QUIC) joins calls over QUIC: docs/quic.md." >&2
   echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
@@ -1215,7 +1134,6 @@ case "$cmd" in
   down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; down "$@" ;;
   reset) confirm_destroy reset; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; reset "$@" ;;
   status) status ;;
-  seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;
   callstate-pg) callstate_pg ;;
   otel) otel "$@" ;;

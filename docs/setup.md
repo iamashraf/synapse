@@ -108,13 +108,13 @@ Right after the switch, recreate the agent (and `customer` under demo plus mTLS)
 ## Seed and users
 
 ```sh
-scripts/synapse seed demo [--rotate]
+scripts/synapse seed demo
 scripts/synapse user add NAME --role ROLE
 scripts/synapse user add NAME --roles admin,supervisor
 scripts/synapse status
 ```
 
-`seed demo` seeds the demo accounts. The stack must be up: `stack.sh seed` waits up to 60 s and exits 2 if a service is not ready. `--rotate` rotates the demo passwords. `user add` makes the console prompt for the password.
+`seed demo` runs `scripts/seed staff`: the seed operator and one sample user per lower role. The stack must be up; it exits 2 if the console is not ready. `user add` makes the console prompt for the password.
 
 ## Interactive prompt
 

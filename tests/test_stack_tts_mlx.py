@@ -20,7 +20,7 @@ def compose_call(tmp_path, env):
     b = tmp_path / "bin"
     b.mkdir(exist_ok=True)
     log = tmp_path / "podman.log"
-    (b / "podman").write_text(f'#!/bin/sh\necho "url=[${{TTS_MLX_URL-UNSET}}] $*" >> "{log}"\n')
+    (b / "podman").write_text(f'#!/bin/sh\necho "url=[${{TTS_MLX_URL-UNSET}}] $*" >> "{log}"\necho "${{TTS_MLX_SERVER_NAME-UNSET}}" > "{tmp_path}/name"\n')
     (b / "podman").chmod(0o755)
     e = {k: v for k, v in os.environ.items() if not k.startswith(("STACK_", "SYNAPSE_", "TTS_"))}
     e |= {"PATH": f"{b}:{os.environ['PATH']}", **env}
@@ -44,12 +44,22 @@ def test_off_by_default_no_overlay_and_no_url(tmp_path):
     ({}, "http://host.containers.internal:8713/v1"),
     ({"STACK_MTLS": "1"}, "https://host.containers.internal:8713/v1"),
     ({"SYNAPSE_MODEL_PROFILE": "local"}, "http://model-relay:8713/v1"),
-], ids=["plain", "mtls", "local-models"])
+    ({"SYNAPSE_MODEL_PROFILE": "local", "STACK_MTLS": "1"}, "https://model-relay:8713/v1"),  # serve_tts is TLS: the relay is plain TCP, TLS runs through it
+], ids=["plain", "mtls", "local-models", "local-models-mtls"])
 def test_the_flag_layers_the_overlay_last_and_points_the_agent_at_the_host(tmp_path, env, want):
     url, args = compose_call(tmp_path, {"STACK_TTS_MLX": "1", **env})
     fs = files(args)
     assert fs[0] == "/r/deploy/compose.yaml" and fs[-1] == "/r/deploy/compose.tts-mlx.yaml", fs  # the last file wins: it overrides the mtls TTS_URL
     assert url == f"url=[{want}]"
+
+
+@pytest.mark.parametrize("env,want", [
+    ({}, "UNSET"), ({"STACK_MTLS": "1"}, "UNSET"), ({"SYNAPSE_MODEL_PROFILE": "local"}, "UNSET"),
+    ({"SYNAPSE_MODEL_PROFILE": "local", "STACK_MTLS": "1"}, "egress"),  # the relay's name is not on the stt-server certificate; `egress` is
+], ids=["plain", "mtls", "local-models", "local-models-mtls"])
+def test_only_the_relayed_tls_hop_checks_the_certificate_for_egress(tmp_path, env, want):
+    compose_call(tmp_path, {"STACK_TTS_MLX": "1", **env})
+    assert (tmp_path / "name").read_text().strip() == want
 
 
 def test_the_flag_is_strict(tmp_path):
@@ -82,7 +92,7 @@ def test_the_overlay_sets_only_the_agents_speech_settings():
     d = yaml.safe_load(OVERLAY.read_text())
     assert list(d["services"]) == ["agent"]
     e = d["services"]["agent"]["environment"]
-    assert set(e) == {"TTS_URL", "TTS_MODEL", "TTS_MODEL_REV", "TTS_HEALTH_PATH"}
+    assert set(e) == {"TTS_URL", "TTS_SERVER_NAME", "TTS_MODEL", "TTS_MODEL_REV", "TTS_HEALTH_PATH"}
     assert e["TTS_MODEL"] == MODEL and e["TTS_HEALTH_PATH"] == "/v1/models" and "TTS_MLX_URL" in e["TTS_URL"]
     assert e["TTS_MODEL_REV"] != "1"  # the cache of ONNX audio is never mixed with MLX audio
 
@@ -132,4 +142,4 @@ def test_the_overlay_wins_over_the_mtls_file_and_changes_only_the_agents_speech_
     assert out["agent"]["environment"]["TTS_URL"].startswith("${TTS_MLX_URL")
     assert {n for n in out if out[n] != mtls[n]} == {"agent"}
     before, after = mtls["agent"]["environment"], out["agent"]["environment"]
-    assert {k for k in after if after[k] != before.get(k)} == {"TTS_URL", "TTS_MODEL", "TTS_MODEL_REV", "TTS_HEALTH_PATH"}
+    assert {k for k in after if after[k] != before.get(k)} == {"TTS_URL", "TTS_SERVER_NAME", "TTS_MODEL", "TTS_MODEL_REV", "TTS_HEALTH_PATH"}

@@ -94,7 +94,7 @@ def _get(var: str, path: Callable[[str], str], name_var: str | None = None) -> C
 
 def default_probes() -> dict[str, Callable[[], None]]:
     return {"stt": _get("STT_URL", lambda b: f"{b}/models", "STT_SERVER_NAME"),
-            "tts": _get("TTS_URL", lambda b: b.removesuffix("/v1") + os.environ.get("TTS_HEALTH_PATH", "/healthz"))}  # mlx_audio.server has no /healthz
+            "tts": _get("TTS_URL", lambda b: b.removesuffix("/v1") + os.environ.get("TTS_HEALTH_PATH", "/healthz"), "TTS_SERVER_NAME")}  # mlx_audio.server has no /healthz
 
 
 def memory_load(cgroup: Path | None) -> float:

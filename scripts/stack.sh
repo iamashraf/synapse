@@ -76,9 +76,13 @@ compose() {
   # caller's nor an .env line's profile list can start the held otel services past the gate; profiles are chosen here
   export COMPOSE_PROFILES=
   # STACK_TTS_MLX=1: the overlay sets the agent's TTS_URL, model and health path; first here, so it is the very last file and beats compose.mtls.yaml's TTS_URL
-  unset TTS_MLX_URL
+  unset TTS_MLX_URL TTS_MLX_SERVER_NAME
   if [ "${STACK_TTS_MLX:-0}" = 1 ]; then
-    if [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ]; then TTS_MLX_URL=http://model-relay:8713/v1  # the offline agent reaches the host only through the relay
+    if [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ]; then
+      # the offline agent reaches the host only through the relay, plain TCP: under mTLS TLS runs through it to serve_tts, and the
+      # relay's name is not on the stt-server certificate, so the client checks it for `egress` (as STT_SERVER_NAME in compose.local-models-mtls.yaml)
+      if [ "${STACK_MTLS:-0}" = 1 ]; then TTS_MLX_URL=https://model-relay:8713/v1 TTS_MLX_SERVER_NAME=egress; else TTS_MLX_URL=http://model-relay:8713/v1; fi
+      export TTS_MLX_SERVER_NAME
     elif [ "${STACK_MTLS:-0}" = 1 ]; then TTS_MLX_URL=https://host.containers.internal:8713/v1
     else TTS_MLX_URL=http://host.containers.internal:8713/v1; fi
     export TTS_MLX_URL

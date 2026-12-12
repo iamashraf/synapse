@@ -272,6 +272,7 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
         return 0
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     written = 0
+    sni = os.environ.get("TTS_SERVER_NAME")  # the certificate's name when the URL names a relay, as the live client (cached_tts)
     secure = _check(base_url)  # outside the try: a refused hop must stop startup, not be logged and skipped
     try:
         if transport is None and secure:
@@ -291,7 +292,8 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
                                 del todo[k]
                                 progressed = True
                                 continue
-                            r = http.post("/audio/speech", json={"input": text, "speed": SPEED, **VOICE, "model": model(), "voice": voice})
+                            r = http.post("/audio/speech", json={"input": text, "speed": SPEED, **VOICE, "model": model(), "voice": voice},
+                                          extensions={"sni_hostname": sni} if sni else None)
                             r.raise_for_status()
                             if not r.content.startswith(b"RIFF"):
                                 raise ValueError("the service did not answer with a WAV")

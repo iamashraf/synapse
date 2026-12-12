@@ -87,3 +87,26 @@ def test_the_tts_health_probe_path_follows_tts_health_path(monkeypatch):
     monkeypatch.setenv("TTS_HEALTH_PATH", "/v1/models")  # mlx_audio.server has no /healthz
     faults.default_probes()["tts"]()
     assert seen == ["http://host.containers.internal:8713/healthz", "http://host.containers.internal:8713/v1/models"]
+
+
+def test_the_tts_health_probe_checks_the_certificate_for_tts_server_name(monkeypatch):
+    seen = []
+    real = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(lambda r: seen.append(r.extensions.get("sni_hostname")) or httpx.Response(200)), timeout=kw["timeout"]))
+    monkeypatch.setenv("TTS_URL", "http://model-relay:8713/v1")
+    monkeypatch.delenv("TTS_SERVER_NAME", raising=False)
+    faults.default_probes()["tts"]()
+    monkeypatch.setenv("TTS_SERVER_NAME", "egress")
+    faults.default_probes()["tts"]()
+    assert seen == [None, "egress"]
+
+
+def test_warm_up_checks_the_certificate_for_tts_server_name(monkeypatch):
+    seen = set()
+
+    def handler(request):
+        seen.add(request.extensions.get("sni_hostname"))
+        return httpx.Response(200, content=wav())
+    monkeypatch.setenv("TTS_SERVER_NAME", "egress")
+    assert fixed_audio.warm("http://tts/v1", transport=httpx.MockTransport(handler)) > 0
+    assert seen == {"egress"}

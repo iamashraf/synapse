@@ -169,7 +169,7 @@ def is_protected(file, eval_dir: Path = None, tune: Path = None, pin: Pin | None
       scripts/pin_heldout_digest.py, re-run whenever a held-out file changes (active_pin checks its size is still current). With
       an empty `pin` (no pin committed yet) this third check is inert; load_pin warns once.
     A directory entry named answers_* (not the tuning file) that cannot be stat'ed, such as a dangling link, makes the answer
-    True: the scan cannot be trusted, so it fails closed.
+    True, and so does any other OSError except a missing candidate: the scan cannot be trusted, so it fails closed.
 
     Where it runs: production has only load_set's use of this, without the pin (the gate script passes heldout=True for
     `--set heldout` alone). The guard that applies it, with the pin, to every open exists only in the test harness
@@ -195,8 +195,10 @@ def is_protected(file, eval_dir: Path = None, tune: Path = None, pin: Pin | None
                         return True
         want = [d for size, d in (pin or {}).values() if size == st.st_size > 0]
         return bool(want and stat.S_ISREG(st.st_mode) and _sha256(cand, st.st_size) in want)
+    except FileNotFoundError:
+        return False  # nothing there to be a copy of a held-out file
     except OSError:
-        return False
+        return True  # the scan could not finish, so it cannot be trusted
 
 
 def _same_dir(a: Path, b: Path) -> bool:

@@ -489,6 +489,8 @@ def test_gate_report_carries_the_model_and_gate_fields_include_it(reg):
     report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert report.model == "claude-haiku-5-5" and "model" in GATE_FIELDS
+    assert (report.held_out_source, report.red_team_source) == ("attested", "attested")
+    assert {"held_out_source", "red_team_source"} <= set(GATE_FIELDS)
     change_state("lost_card", "v002", "active", "gate promote", gate=report.model_dump(), root=reg)
     assert load_registry(reg).agents["lost_card"].versions["v002"].gate["model"] == "claude-haiku-5-5"
 

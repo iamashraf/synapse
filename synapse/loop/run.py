@@ -206,7 +206,8 @@ def _run(client, agent, proposer, root, run_id, active, commit, audit_dir, rebas
         ho, rt = sets["held_out"], sets["red_team"]
         held_out = None if _failed(ho) else held_out_ok(base["held_out"], ho.score) and no_regression(base, ho)
         red_team = None if _failed(rt) else all(x.outcome == Outcome.PASS for x in rt.results)
-        report = gate_fn(client, agent, cand, held_out=held_out, red_team=red_team, root=root)
+        report = gate_fn(client, agent, cand, held_out=held_out, red_team=red_team, root=root,
+                         held_out_source="measured", red_team_source="measured")
     except (BudgetExceeded, LoopTimeout):
         # stopped before the gate: the candidate is rejected with the reason, not left looking like a gate-pass candidate
         rep.decision, rep.reasons = "reject", ["not gated: the run stopped on budget or time"]

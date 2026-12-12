@@ -96,6 +96,12 @@ def test_judge_forces_its_tool():
     assert sdk.calls[0]["tools"][0]["input_schema"] == Verdict.model_json_schema()
 
 
+def test_judge_tool_states_its_length_caps_and_the_judge_flag_never_reaches_the_sdk():
+    sdk = FakeSDK([tool_reply("record_verdict", {"verdict": "pass", "reason": "ok"})])
+    ask_judge(ClaudeClient(10_000, sdk=sdk), "x", "record_verdict", Verdict, "p")
+    assert "at most 500 characters" in sdk.calls[0]["tools"][0]["description"] and "judge" not in sdk.calls[0]
+
+
 def test_judge_outage_propagates():
     with pytest.raises(ClaudeUnavailable):
         ask_judge(ClaudeClient(10_000, sdk=FakeSDK([api_error()])), "x", "record_verdict", Verdict, "p")

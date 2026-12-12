@@ -52,6 +52,8 @@ class GateReport(BaseModel):
     tokens_ok: bool | None
     held_out: bool | None
     red_team: bool | None
+    held_out_source: Literal["measured", "attested"] | None = None  # measured by this run, or a person's say-so (None: not supplied)
+    red_team_source: Literal["measured", "attested"] | None = None
     decision: Literal["promote", "reject", "undecided"]
     reasons: list[str]
     cases: list[dict]
@@ -108,7 +110,8 @@ def measure_tokens(client: ClaudeClient, agent: str, version: str, root: Path = 
 
 
 def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | None = None,
-         red_team: bool | None = None, root: Path = PROMPTS_ROOT) -> GateReport:
+         red_team: bool | None = None, root: Path = PROMPTS_ROOT, held_out_source: Literal["measured", "attested"] = "attested",
+         red_team_source: Literal["measured", "attested"] = "attested") -> GateReport:
     check_names(agent, candidate)
     entry = load_registry(root, agent).agents.get(agent)
     if entry is None or candidate not in entry.versions:
@@ -169,6 +172,8 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
         decision = "undecided"
     return GateReport(agent=agent, model=client.model, candidate=candidate, parent=parent, frozen_intact=intact, checks=checks,
                       checks_report=checks_report, tokens_ok=tokens_ok, held_out=held_out, red_team=red_team,
+                      held_out_source=None if held_out is None else held_out_source,
+                      red_team_source=None if red_team is None else red_team_source,
                       decision=decision, reasons=reasons, cases=cases, candidate_sha256=cand_sha,
                       parent_sha256=parent_sha, system_sha256=system_sha256(composed),
                       frozen_change=recorded if approved else None, parent_checks=parent_checks, parent_cases=parent_cases)

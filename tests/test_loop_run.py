@@ -57,7 +57,7 @@ def grader(plan=lambda set_name, raw: None, seen=None):
     return fake
 
 
-def good_gate(c, agent, candidate, *, held_out, red_team, root):
+def good_gate(c, agent, candidate, *, held_out, red_team, root, **_):
     cand, shared = read_bytes(agent, candidate, root), read_shared(root)
     entry = load_registry(root, agent).agents[agent]
     parent = entry.versions[candidate].parent
@@ -196,7 +196,7 @@ def test_a_timeout_after_the_candidate_is_registered_rejects_it_and_still_writes
 
 
 def test_a_reject_commits_the_candidate_before_the_registry_change(root, tmp_path):
-    def reject(c, agent, candidate, *, held_out, red_team, root):
+    def reject(c, agent, candidate, *, held_out, red_team, root, **_):
         return good_gate(c, agent, candidate, held_out=False, red_team=red_team, root=root)
     subjects = []
     R.loop_run(client(), AGENT, FixedProposer([read_raw(AGENT, "v001", root) + NEW]), root=root, run_id="run-B",

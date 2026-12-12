@@ -285,7 +285,7 @@ services:
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
       CONSOLE_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8900 (ports above)
-      # the studio hop is plain http inside the compose network, a recorded demo exception (docs/tutorial/07-security-and-tracing.md); the bearer is the staff-gateway identity
+      # the studio hop is plain http inside the compose network, a recorded demo exception; the bearer is the staff-gateway identity
       CONSOLE_STUDIO_URL: http://studio:8804
       CONSOLE_STUDIO_TOKEN_FILE: /run/secrets/studio_gateway_token
       # the answers page reads knowledge's answer log: plain http inside the compose network (https under the mtls overlay), with its own bearer

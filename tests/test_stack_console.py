@@ -92,7 +92,7 @@ def test_staff_token_is_mounted_read_only_in_both_and_never_in_compose_text():
         assert "staff_token" in d["secrets"], s
     src = doc["secrets"]["staff_token"]["file"]
     assert src == "../results/stack/staff_token"
-    assert "results/" in (ROOT / ".gitignore").read_text().splitlines()
+    assert "/results/" in (ROOT / ".gitignore").read_text().splitlines()
     assert not re.search(r"staff_token\s*[:=]\s*[0-9a-f]{16,}", COMPOSE.read_text())
 
 

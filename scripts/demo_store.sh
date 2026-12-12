@@ -1,4 +1,4 @@
-# Sourced by demo_reseed.sh, demo_wipe.sh, demo_customer.sh and remask_pg.sh (ROOT set): which store call-state uses, and how a throwaway container reaches it.
+# Sourced by demo_reseed.sh, demo_wipe.sh and demo_customer.sh (ROOT set): which store call-state uses, and how a throwaway container reaches it.
 # STORE_BACKEND=postgres: the container joins callstate-postgres's network with call-state's own connection keys. The password
 # file is mounted, never read here. [CALLSTATE_PG_PASSWORD_SRC=...] [SYNAPSE_PKI_DIR=...]
 # the shell's value, else the persisted one (.env, as stack.sh reads it)

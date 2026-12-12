@@ -14,7 +14,7 @@ def keychain_trusted(ctx: Ctx) -> bool | None:
 
 
 def trust_command(paths: Paths) -> list[str]:
-    """The login-keychain command the tutorial documents: never sudo, never the system keychain."""
+    """The login-keychain command: never sudo, never the system keychain."""
     keychain = os.path.expanduser("~/Library/Keychains/login.keychain-db")
     return ["security", "add-trusted-cert", "-p", "ssl", "-r", "trustRoot", "-k", keychain, str(paths.pki_dir / "ca/ca.crt")]
 

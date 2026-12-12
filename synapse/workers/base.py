@@ -423,7 +423,9 @@ class SynapseAgent(Agent):
         if may == ():
             return
         from synapse.workers import connector_tools
-        now = [t for t in connector_tools.offered(self._connectors, call_id) if may is None or t.id in may]
+        # the export read and a stale-export audit row (fsync) run on the audit thread, never the event loop; rows keep their order
+        offered = await asyncio.get_running_loop().run_in_executor(connector_tools.audit_pool(), connector_tools.offered, self._connectors, call_id)
+        now = [t for t in offered if may is None or t.id in may]
         if [t.id for t in now] == [t.id for t in self._connector_tools]:
             return
         self._connector_tools = now

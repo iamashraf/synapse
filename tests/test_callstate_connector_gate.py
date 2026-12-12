@@ -135,6 +135,25 @@ def test_a_studio_agent_gets_no_connector_tool_even_on_a_step_that_lists_it(tmp_
     assert TOOL not in {t.id for t in agent.tools}
 
 
+def test_the_offer_reads_the_export_off_the_event_loop(monkeypatch):
+    from test_connector_tools import _lost_step
+    from synapse.workers import defined_agent as da
+    seen = []
+
+    def spy(rt, call_id):  # the export read and a stale-export audit fsync happen in here
+        try:
+            asyncio.get_running_loop()
+            seen.append("loop")
+        except RuntimeError:
+            seen.append("thread")
+        return []
+    monkeypatch.setattr(connector_tools, "offered", spy)
+    agent = da.DefinedAgent(da.Pinned("studio_x", "x", ("list_cards",), (), "x", "strong_verified"), step=_lost_step(TOOL))
+    agent.connector_grants = lambda: None
+    asyncio.run(agent._offer_connector_tools("c1"))
+    assert seen == ["thread"]
+
+
 def test_a_gate_whose_change_does_not_commit_frees_its_grant_and_probe_slot(tmp_path, monkeypatch):
     """review-merged item 4: the breaker's grant (and a half-open probe slot) is taken inside mutate; a commit that fails
     answers 503, the worker never reports, so the slot must be freed at once, not after open_for."""

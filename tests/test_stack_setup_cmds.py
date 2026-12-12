@@ -61,7 +61,7 @@ def test_ensure_secrets_creates_everything_once_mode_600(tmp_path):
     assert r.stdout.strip().endswith("ensure-secrets ok")
     fs = secret_files(root)
     keys = {p.relative_to(root).as_posix() for p in fs if p.name == "k0001.key"}
-    assert keys == {f".secrets/audit/{d}/k0001.key" for d in ("callstate", "studio", "tools")}
+    assert keys == {f".secrets/audit/{d}/k0001.key" for d in ("callstate", "memory", "studio", "tools")}
     assert {p.name for p in fs} >= {".env", "staff_token", "dob_pepper", ".lock", "token", "gateway_token", "read_token", "write_token"}
     for p in fs:
         assert stat.S_IMODE(p.stat().st_mode) == 0o600, p

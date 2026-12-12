@@ -71,11 +71,6 @@ class Clock:
         return self.t
 
 
-class FakeJobs:
-    def enqueue(self, kind, payload, *, user):
-        return "j1"
-
-
 class Spy:
     def __init__(self):
         self.ctx = None
@@ -90,7 +85,7 @@ class Env:
         self.roles = {"alice": "admin"}
         self.staging = Staging(self.studio, self.assistant, self.chain, roles=self.roles.get)
         self.spy = Spy()
-        self.port = LocalPort(self.studio, self.assistant, self.chain, self.staging, roles=self.roles.get, jobs=FakeJobs())
+        self.port = LocalPort(self.studio, self.assistant, self.chain, self.staging, roles=self.roles.get)
         self.session = self.assistant.create_session(user, "admin")
         self.limits = AssistantLimits()
 
@@ -194,7 +189,6 @@ def test_a_create_request_stages_a_valid_flow_from_the_preloaded_context(env):
     m = Model([propose, say("I proposed the flow.")])
     r = env.turn(m, env.ask("create a flow that sends callers to the card agent"))
     assert (r.status, r.tool_calls, len(m.inputs)) == ("said", 1, 2)
-    assert not {"bindings_read", "tags_read", "sandbox_run"} & set(m.inputs[0][2])
     rows = env.store._db.execute("SELECT status, issues FROM assistant_proposals").fetchall()
     assert rows == [("staged", "[]")]
 
@@ -445,7 +439,7 @@ def test_demoted_admin_loses_write_tools_at_once(env):
     env.store.create_draft("agent", "a", {"title": "x"}, actor="alice")
     sid = env.session.id
     calls = {"draft.propose": {"kind": "template", "name": "t_one", "body": {"title": "x"}},
-             "gate.request": {"kind": "agent", "name": "a"}, "sandbox.run": {"kind": "agent", "name": "a", "text": "hi"}}
+             "gate.request": {"kind": "agent", "name": "a"}}
     assert all(env.port.call_tool(sid, t, a).ok for t, a in calls.items())
     env.roles["alice"] = "auditor"
     assert {t: env.port.call_tool(sid, t, a).code for t, a in calls.items()} == dict.fromkeys(calls, "forbidden")

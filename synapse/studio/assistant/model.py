@@ -14,7 +14,7 @@ from synapse.evals.client import MODEL, BudgetExceeded
 from synapse.providers.capabilities import ASSISTANT_DEFAULT, ASSISTANT_MODELS
 from synapse.providers.errors import ModelRejected
 from synapse.studio.assistant.worker import ClaudeForced, ModelReply, NoKeyError
-from synapse.usage import UsageLedger
+from synapse.usage import UsageLedger, sdk_cost_usd
 
 log = logging.getLogger("synapse.studio.assistant")
 KEY_ENV, CAP_ENV, DEFAULT_CAP_USD = "STUDIO_ANTHROPIC_KEY_FILE", "STUDIO_SPEND_CAP_USD", 20.0
@@ -49,16 +49,16 @@ class SpendCapped:
             spent = self.ledger.cost_usd()
         except KeyError:
             raise ModelRejected("unpriced model") from None  # a model with no price row is not free
-        before = spent
         if self._kept is not None:
             spent = max(spent, self._kept.spend() / 1e6)
         if spent >= self.cap_usd:
             raise BudgetExceeded("spend cap reached")
         r = self._inner.create(**kw)
-        self.ledger.record_sdk("assistant", r.usage, model=kw.get("model") or MODEL)
+        model = kw.get("model") or MODEL
+        self.ledger.record_sdk("assistant", r.usage, model=model)
         if self._kept is not None:
-            try:
-                self._kept.add_spend(round((self.ledger.cost_usd() - before) * 1e6))
+            try:  # this reply's own cost: the ledger is shared, so its delta can hold another thread's reply
+                self._kept.add_spend(round(sdk_cost_usd(r.usage, model) * 1e6))
             except Exception as e:  # noqa: BLE001  the reply is paid for; the next call's read fails closed if the store is down
                 log.warning("spend not kept: %s", type(e).__name__)
         return r

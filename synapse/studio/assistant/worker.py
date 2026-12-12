@@ -305,9 +305,10 @@ class AssistantWorker:
 class ClaudeForced:
     """The forced-tool call over ClaudeClient (the role `builder`, any provider kind). Tool names go out with `_` for `.`."""
 
-    def __init__(self, sdk: Any = None):
+    def __init__(self, sdk: Any = None, *, timeout_s: float | None = None):
         from synapse.providers.factory import make_sdk  # lazy: building the SDK reads the provider config
         self._sdk = sdk if sdk is not None else make_sdk("builder")
+        self.timeout_s = timeout_s  # the SDK's own limit, so a hung call ends and no abandoned thread keeps paying
 
     @property
     def model(self) -> str | None:
@@ -323,7 +324,7 @@ class ClaudeForced:
             raise ValueError("model not allowed")
         client = ClaudeClient(budget_tokens, self._sdk, role="builder")
         r = client.create("assistant", max_tokens=MAX_TOKENS, system=system, tools=tools_, tool_choice={"type": "any"},
-                          messages=messages)
+                          messages=messages, **({"timeout": self.timeout_s} if self.timeout_s else {}))
         block = next((b for b in r.content if b.type == "tool_use"), None)
         if block is None or not isinstance(block.input, dict):  # an emulated forced reply that was not valid JSON has input None
             raise ModelRejected("no tool call")

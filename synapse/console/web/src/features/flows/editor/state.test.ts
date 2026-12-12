@@ -186,6 +186,20 @@ describe('editor state', () => {
     expect(run(edge, { type: 'duplicateSelection' })).toBe(edge);
   });
 
+  it('a duplicate carries no set or when, which name events of edges it does not have', () => {
+    const graph = { ...lostCardV5, nodes: lostCardV5.nodes.map((n) => (n.id === 'lost_card' ? { ...n, set: { done: { flag: true } }, when: { next: [{ key: 'flag', to: 'bye' }] } } : n)) } as typeof lostCardV5;
+    const copy = run(initEditor(graph, null, 'k'), sel('node', 'lost_card'), { type: 'duplicateSelection' }).graph.nodes.at(-1);
+    expect(copy).not.toHaveProperty('set');
+    expect(copy).not.toHaveProperty('when');
+  });
+
+  it('keeps a duplicate id within the 24 characters the server takes', () => {
+    const long = 'a'.repeat(23);
+    const graph = { ...lostCardV5, nodes: [...lostCardV5.nodes, { id: 'x', type: long }] } as typeof lostCardV5;
+    const copy = run(initEditor(graph, null, 'k'), sel('node', 'x'), { type: 'duplicateSelection' }).graph.nodes.at(-1);
+    expect(copy?.id).toMatch(/^[a-z][a-z0-9_]{0,23}$/);
+  });
+
   it('on a layout that misses steps, adds and duplicates beside what the canvas shows, not on top of it', () => {
     const v5 = initEditor(lostCardV5, null, 'k');
     const shown = layoutFlow(lostCardV5).positions;

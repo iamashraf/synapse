@@ -43,7 +43,7 @@ export function StateValue({ v, value, label, disabled = false, describedBy, inv
   const commit = () => {
     if (draft === null) return;
     const next = v.type === 'int' ? Number(draft) : draft.trim();
-    const ok = (v.type === 'int' ? draft.trim() !== '' : true) && fits(v, next);
+    const ok = (v.type === 'int' ? /^-?\d+$/.test(draft.trim()) : true) && fits(v, next);
     setError(ok ? undefined : v.type === 'int' ? m.value.int : m.value.str);
     if (!ok) return;
     setDraft(null);

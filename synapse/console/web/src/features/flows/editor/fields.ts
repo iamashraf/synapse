@@ -74,7 +74,7 @@ export function check(field: StepField, raw: string): string | null {
   if (raw.trim() === '') return field.required ? m.required : null;
   if (control === 'number') {
     const n = Number(raw);
-    if (!Number.isInteger(n)) return m.number;
+    if (!/^-?\d+$/.test(raw.trim())) return m.number;
     if (field.min !== undefined && n < field.min) return m.min(field.min);
     return field.max !== undefined && n > field.max ? m.max(field.max) : null;
   }

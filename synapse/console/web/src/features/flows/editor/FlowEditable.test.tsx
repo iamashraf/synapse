@@ -434,6 +434,16 @@ describe('flow editing', () => {
     expect(flyout()).toBeTruthy();
   });
 
+  it('does not open the flyout with N behind an open dialog', async () => {
+    await open();
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    document.body.append(dialog);
+    fireEvent.keyDown(window, { key: 'n' });
+    expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
+    dialog.remove();
+  });
+
   it('closes the dock when the flyout opens on a narrow window', async () => {
     await open();
     fireEvent.click(nodes()[0] ?? document.body);

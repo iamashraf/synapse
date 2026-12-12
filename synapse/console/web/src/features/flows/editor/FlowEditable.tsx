@@ -15,7 +15,7 @@ import { EditorBar, type EditorView } from './EditorBar';
 import { Inspector, type InspectorTab } from './Inspector';
 import { blockingCount, placeIssues } from './issues';
 import { loadLayout, saveLayout } from './layoutStore';
-import { discardUnsavedOptions, hasUnsavedOptions } from './OptionsField';
+import { clearOptionDrafts, discardUnsavedOptions, hasUnsavedOptions } from './OptionsField';
 import { Palette } from './Palette';
 import { graphOnly, MAX_STATE_KEYS, stateOf } from './flowState';
 import { locate } from './issueText';
@@ -106,6 +106,7 @@ export function FlowEditable({ flow, version, barStart, barEnd, versions, panel,
 }
 
 function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSaved, onCompareNewest, readOnlyReason, view, changes, slot, shell }: Pick<Parameters<typeof useFlowEditor>[0], 'graph' | 'layout'> & Omit<Props, 'version' | 'barStart' | 'barEnd' | 'versions' | 'source'> & { readonly version: string; readonly sha: string; readonly source: EditorSource; readonly slot: HTMLElement | null }) {
+  useState(clearOptionDrafts);
   const catalogueQuery = source.useCatalogue();
   const catalogue = catalogueQuery.data;
   const userId = useMe().id;
@@ -293,6 +294,8 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
     if (locked) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || isTextEntry(event.target)) return;
+      // Not on top of Publish, Reject or the leave confirm.
+      if (document.querySelector('dialog[open]') !== null) return;
       event.preventDefault();
       if (narrow()) { setDismissed(selection); setProblemsOpen(false); }
       setFlyout(true);

@@ -25,6 +25,32 @@ curl -b jar -H "Origin: $C" -H "X-CSRF-Token: $CSRF" ...
 
 Scripts that call the console sign in as the seed operator. Its password is in `.secrets/seed/console.env`, section `[operator]`, and the staff seed (7.1) writes it. The script talks only to a console on loopback. It never prints a password.
 
+### 7.1 Staff, roles and teams
+
+Staff are the people who sign in to the console. A role decides what each person may do: an admin makes supervisors and flow designers, a supervisor makes agents. The sample bank here is the example data for the platform; nothing else in this part names it.
+
+Needs: the stack up with `STACK_DEMO=1`.
+
+By hand:
+
+1. The console makes `superuser` on its first start and writes a one-time password to `.secrets/seed/console-bootstrap/bootstrap.env`, section `[bootstrap]`. Sign in as `superuser` with it and change the password. The console then removes the file.
+2. Make an admin: Users page, add a user with the role `admin`, copy the invite code. The same with the API (every call after sign-in sends `Origin` and the `X-CSRF-Token` from `GET /api/me`):
+
+```sh
+curl ... -d '{"name":"op-1","roles":["admin"]}' $C/api/users
+curl ... -d '{"username":"op-1","invite_code":"CODE","new_password":"..."}' $C/api/activate
+curl ... -d '{"name":"Sample team"}' $C/api/teams
+curl ... -d '{"team_id":"ID"}' $C/api/users/ID/team
+```
+
+3. The invite code is shown once. The new person opens `/activate` or calls `/api/activate` to set a password.
+
+Script: `scripts/seed staff`. On the first run it signs in as `superuser` with the bootstrap password, changes it to a random one and drops it from memory (it stays a person's account), makes `seed-operator` (roles admin, supervisor, flow_designer) and writes its password to `.secrets/seed/console.env`, section `[operator]`. It then makes one sample supervisor, flow designer and agent and a team, and writes their passwords to `[staff]` in the same file. Later runs sign in as the operator and change nothing.
+
+If a run stops after the superuser password changed, reset it: `python -m synapse.console users reset-password superuser --out FILE`.
+
+Check: `scripts/seed staff --check` exits 0. The Users page lists the operator and the three sample users.
+
 ### 7.2 Connectors
 
 A connector is an outside system a tool may call: a host, a port and a path. Only the owner registers one, by editing a file. The console has no page for it on purpose.
@@ -84,6 +110,25 @@ By hand, an upload: on the Documents page (`/knowledge/documents`) upload a file
 Script: `scripts/seed knowledge`. `KNOWLEDGE_CORPUS_SOURCE` names another source folder. The script copies by sha256, leaves extra files alone, and removes them only with `--force`. It prints the restart command when it changed something.
 
 Check: `scripts/seed knowledge --check` exits 0. After `up`, `scripts/stack.sh status` shows knowledge healthy.
+
+### 7.13 Lines
+
+A line is a phone number or a name bound to one published flow version. A call that arrives on the line runs that flow.
+
+Needs: 7.1, and the flow versions published first with `python -m synapse.flow publish <flow> <version> --reason TEXT`.
+
+By hand: create a line with `POST /api/lines` and move it to another version with `POST /api/lines/{id}/bind`. The Phone numbers page rebinds a line.
+
+```sh
+curl ... -d '{"id":"help_line","label":"Help","number":"+44 20 7946 0000","flow":"general_help","version":"v001"}' $C/api/lines
+curl ... -d '{"flow":"general_help","version":"v002"}' $C/api/lines/help_line/bind
+```
+
+A second create with the same flow and version changes nothing. A different binding for an existing line is refused and names the bind route.
+
+Script: `scripts/seed lines`. The key is the line, the flow and the version, so a second run changes nothing. A line on another version is rebound. A line whose version is not published is reported `invalid` and never created.
+
+Check: `scripts/seed lines --check` exits 3 on drift.
 
 ### 7.16 Observers
 

@@ -116,7 +116,7 @@ function Item({ icon, title, tone, text, pill, quiet, onOpen }: {
       <Icon name={icon} size="sm" />
       <b>{title}</b>
       {pill === undefined ? <Icon name="chevron-right" size="sm" /> : <span className="story-value">{pill}</span>}
-      {text !== '' && <span className="story-text">{text}</span>}
+      {text !== '' && <span className="story-text"><UntrustedText text={text} /></span>}
     </button>
   );
 }
@@ -127,7 +127,7 @@ function Column({ title, children }: { readonly title: string; readonly children
 
 function ReviewColumns({ review, onOpen }: { readonly review: PostCallReview; readonly onOpen: (e: Evidence) => void }) {
   const r = m.review;
-  const list = (all: readonly string[]) => { const items = all.filter((t) => t.replace(/[\s"'“”‘’]/g, '') !== ''); return (items.length === 0 ? <p className="muted">{r.nothing}</p> : <ul>{items.map((t, i) => <li key={i}>{t}</li>)}</ul>); };
+  const list = (all: readonly string[]) => { const items = all.filter((t) => t.replace(/[\s"'“”‘’]/g, '') !== ''); return (items.length === 0 ? <p className="muted">{r.nothing}</p> : <ul>{items.map((t, i) => <li key={i}><UntrustedText text={t} /></li>)}</ul>); };
   const e = m.evidence;
   return (
     <>
@@ -142,7 +142,7 @@ function ReviewColumns({ review, onOpen }: { readonly review: PostCallReview; re
           ] });
         }} />
       </Column>
-      <Column title={r.summary}>{review.summary === undefined || review.summary === '' ? <p className="muted">{r.nothing}</p> : <p>{review.summary}</p>}</Column>
+      <Column title={r.summary}>{review.summary === undefined || review.summary === '' ? <p className="muted">{r.nothing}</p> : <p><UntrustedText text={review.summary} /></p>}</Column>
       <Column title={r.wentWell}>
         {list(review.wentWell ?? [])}
         <h3>{r.wentBadly}</h3>
@@ -237,7 +237,7 @@ export function CallStory({ call, turns }: { readonly call: CallDetail; readonly
         {evidence !== null && (
           <>
             <DialogBody>
-              {evidence.quote !== '' && <blockquote className="story-quote">{evidence.quote}</blockquote>}
+              {evidence.quote !== '' && <blockquote className="story-quote"><UntrustedText text={evidence.quote} /></blockquote>}
               <dl className="story-rows">
                 {evidence.rows.map(([term, value], i) => <div key={i}><dt>{term}</dt><dd>{value}</dd></div>)}
               </dl>
@@ -245,7 +245,7 @@ export function CallStory({ call, turns }: { readonly call: CallDetail; readonly
                 <>
                   <h4 className="sm">{m.evidence.history}</h4>
                   <ol className="story-history">
-                    {evidence.history.map((h, i) => <li key={i}><b>{h.value}</b>{time(h.at) !== null && <span className="xs muted"> {time(h.at)}</span>}<p className="sm">{h.reason}</p></li>)}
+                    {evidence.history.map((h, i) => <li key={i}><b>{h.value}</b>{time(h.at) !== null && <span className="xs muted"> {time(h.at)}</span>}<p className="sm"><UntrustedText text={h.reason} /></p></li>)}
                   </ol>
                 </>
               )}

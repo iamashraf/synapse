@@ -19,19 +19,20 @@ describe('the Floor', () => {
     expect(kpis.at(1)?.textContent).toContain('General · target 00:30 · over target');
   });
 
-  it('merges alerts and a queue over target in one list, the guard lock first after the service, each with one next action', async () => {
+  it('merges alerts and a queue over target in one list, the locked caller first, then the service alert, each with one next action', async () => {
     await openFloor('supervisor');
     const list = await screen.findByRole('list', { name: 'Service alerts, approvals and queues' });
     const rows = within(list).getAllByTestId('floor-attention-row');
-    expect(rows[1]?.textContent).toContain('Locked by the guard');
+    expect(rows[0]?.textContent).toContain('Locked by the guard');
+    expect(rows[1]?.textContent).toContain('Agents not answering');
     expect(rows.map((r) => r.textContent).join('|')).toContain('General queue over target');
     for (const row of rows) expect(within(row).getAllByRole('button')).toHaveLength(1);
   });
 
-  it('puts a service alert first, with the alerts page as its next action', async () => {
+  it('puts a service alert right after the locked caller, with the alerts page as its next action', async () => {
     await openFloor('supervisor');
     const list = await screen.findByRole('list', { name: 'Service alerts, approvals and queues' });
-    const first = within(list).getAllByTestId('floor-attention-row')[0];
+    const first = within(list).getAllByTestId('floor-attention-row')[1];
     expect(first?.textContent).toContain('Agents not answering');
     if (!first) throw new Error('no row');
     await userEvent.click(within(first).getByRole('button', { name: 'Open alerts' }));

@@ -157,11 +157,11 @@ async def feed_relay(request: Request, who: Subject, client: httpx.AsyncClient |
 
     async def outcome(result: str, code: str) -> None:
         try:
-            await asyncio.to_thread(ctx.audit.write, who.user.id, verb, request.url.path, result, reason=code, role=",".join(who.user.all_roles))
+            await asyncio.to_thread(ctx.audit.write, who.user.staff_id, verb, request.url.path, result, reason=code, role=",".join(who.user.all_roles))
         except Exception as e:
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
     try:
-        await audit_off(ctx, who.user.id, verb, request.url.path, "attempt", "ok")
+        await audit_off(ctx, who.user.staff_id, verb, request.url.path, "attempt", "ok")
         if client is None:
             await outcome("error", "503")
             raise ApiError(503, "not_configured", "The studio is not configured on this server.")
@@ -234,11 +234,11 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None, plain: bool = False,
                     extra: dict[str, str] | None = None) -> Response:
         ctx = request.app.state.ctx
-        await audit_off(ctx, who.user.id, audited, request.url.path, "attempt", "ok")
+        await audit_off(ctx, who.user.staff_id, audited, request.url.path, "attempt", "ok")
 
         async def done(result: str, reason: str) -> None:
             try:
-                await asyncio.to_thread(ctx.audit.write, who.user.id, audited, request.url.path, result, reason=reason, role=",".join(who.user.all_roles))
+                await asyncio.to_thread(ctx.audit.write, who.user.staff_id, audited, request.url.path, result, reason=reason, role=",".join(who.user.all_roles))
             except Exception as e:
                 log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if client is None:
@@ -506,7 +506,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         the browser's own method, path, If-Match and body as digested above (the body is `raw`, as forwarded)."""
         ctx = request.app.state.ctx
         if not quiet:
-            await audit_off(ctx, who.user.id, verb, request.url.path, "attempt", "ok")
+            await audit_off(ctx, who.user.staff_id, verb, request.url.path, "attempt", "ok")
         if client is None:
             raise ApiError(503, "not_configured", "The studio is not configured on this server.")
         headers = {}
@@ -530,7 +530,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
         try:
             if not quiet:
-                await asyncio.to_thread(ctx.audit.write, who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
+                await asyncio.to_thread(ctx.audit.write, who.user.staff_id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
         except Exception as e:
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if res.status_code >= 400:
@@ -736,10 +736,10 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
             ctx.slots.release()
         if not ok:
             ctx.throttle.fail(str(u.id), dev)
-            audit(ctx, u.id, "studio.stepup", "stepup", "failure", "sign_in_failed")
+            audit(ctx, u.staff_id, "studio.stepup", "stepup", "failure", "sign_in_failed")
             raise ApiError(401, "invalid_credentials", BAD_LOGIN)
         ctx.throttle.clear(str(u.id), dev)
-        audit(ctx, u.id, "studio.stepup", "stepup", "success", "ok")  # fail closed: no row, no grant
+        audit(ctx, u.staff_id, "studio.stepup", "stepup", "success", "ok")  # fail closed: no row, no grant
         grants.mint(ctx.sessions.path, u.id, who.sid, body.challenge, clock())
         return {"expires_in_seconds": int(grants.TTL)}
 

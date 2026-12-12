@@ -264,7 +264,7 @@ def test_publish_gates_activates_audits_and_emits(tmp_path):
     assert env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["state"] == "active"
     assert env.events == [("flow.published", {"flow": NAME, "version": "v001", "sha256": sha})]
     assert [(x["action"], x["outcome"], x["reason"], x["resource"], x["actor"]) for x in env.audit.rows if x["action"] == "flows.publish"] == [
-        ("flows.publish", "attempt", "ok", f"{NAME}@v001", env.admin.id), ("flows.publish", "success", "ok", f"{NAME}@v001", env.admin.id)]
+        ("flows.publish", "attempt", "ok", f"{NAME}@v001", env.admin.staff_id), ("flows.publish", "success", "ok", f"{NAME}@v001", env.admin.staff_id)]
     last = json.loads(store._audit_lines(env.root)[-1])
     assert (last["action"], last["actor"], last["channel"]) == ("publish", f"u{env.admin.id}", "console")
     assert env.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "alice"
@@ -387,9 +387,9 @@ def test_audit_rows_for_draft_denied_and_refused_hold_no_graph_content(tmp_path)
     draft(env.admin, {**g, "start": "nowhere"}, base_of(env))
     rows = env.audit.rows
     flows = [(r["actor"], r["action"], r["outcome"], r["reason"]) for r in rows if r["action"] == "flows.draft"]
-    assert (env.admin.id, "flows.draft", "success", "ok") in flows
-    assert (env.admin.id, "flows.draft", "refused", "stale_base") in flows
-    assert (env.admin.id, "flows.draft", "refused", "invalid_flow") in flows
+    assert (env.admin.staff_id, "flows.draft", "success", "ok") in flows
+    assert (env.admin.staff_id, "flows.draft", "refused", "stale_base") in flows
+    assert (env.admin.staff_id, "flows.draft", "refused", "invalid_flow") in flows
     assert (env.app.state.ctx.users.get_any(env.sup.id).staff_id, "flows.draft", "denied", "denied") in flows
     blob = json.dumps(rows)
     assert "DISTINCTIVE" not in blob and "front_door" not in blob and "lost_card_line@v001" in blob

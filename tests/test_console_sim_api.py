@@ -208,7 +208,7 @@ class _Long(httpx.AsyncByteStream):
 def test_a_sim_create_writes_an_audit_row_and_voice_leg_too(sim):
     create(sim.admin2)
     row = sim.audit.rows[-1]
-    assert (row["action"], row["outcome"], row["call_id"], row["actor"]) == ("sim.create", "allowed", CID, sim.admin2.id)
+    assert (row["action"], row["outcome"], row["call_id"], row["actor"]) == ("sim.create", "allowed", CID, sim.admin2.staff_id)
     assert KEYPAD not in json.dumps(sim.audit.rows)
     post(sim.admin2, f"/api/sim/calls/{CID}/voice-leg")
     assert sim.audit.rows[-1]["action"] == "sim.create" and sim.audit.rows[-1]["resource"] == "voice-leg"

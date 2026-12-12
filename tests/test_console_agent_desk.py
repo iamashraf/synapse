@@ -100,7 +100,7 @@ def test_audit_rows_only_for_the_state_changes(desk, m, p, body, um, up):
     rows = desk_rows(desk.env)
     want = AUDITED.get(up)
     assert [x["action"] for x in rows] == ([want, want] if want else [])
-    assert all(x["actor"] == desk.env.agent.id and x["resource"] == p for x in rows)
+    assert all(x["actor"] == desk.env.agent.staff_id and x["resource"] == p for x in rows)
 
 
 def test_heartbeat_forwards_the_state_and_reason_and_nothing_else(desk):
@@ -353,7 +353,7 @@ def test_transfer_moves_the_call_audited_by_escalation(desk, caplog):
     assert (m, p, h["x-staff-user"], json.loads(content)) == ("POST", f"/staff/escalations/{EID}/transfer", "ann", {"qid": "specialists"})
     rows = xfer_rows(desk.env)
     assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("success", "transferred")]
-    assert all(x["resource"] == f"esc:{EID}" and x["actor"] == desk.env.agent.id for x in rows)
+    assert all(x["resource"] == f"esc:{EID}" and x["actor"] == desk.env.agent.staff_id for x in rows)
     assert "Specialists" not in json.dumps(rows) and "specialists" not in json.dumps(rows)
 
 

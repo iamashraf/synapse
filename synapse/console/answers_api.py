@@ -167,7 +167,7 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
         out = parse(Detail, resp)
         if out["answer_id"] != answer_id:   # the service answered for another record: never show it
             raise ApiError(503, *DOWN)
-        await audit_off(request.app.state.ctx, who.user.id, "answer.read", f"answer:{answer_id}", "success", "ok")
+        await audit_off(request.app.state.ctx, who.user.staff_id, "answer.read", f"answer:{answer_id}", "success", "ok")
         return out
 
     async def write(request: Request, path: str, body: dict) -> httpx.Response:
@@ -204,20 +204,20 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
             raise ApiError(503, "not_configured", "Reviews are not configured on this server.")
         ctx, res = request.app.state.ctx, f"answer:{answer_id}"
         if not limiter.allow(who.sid):
-            await audit_off(ctx, who.user.id, "answer.review", res, "denied", "rate_limit")
+            await audit_off(ctx, who.user.staff_id, "answer.review", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many reviews. Try again in a minute.", headers={"Retry-After": "60"})
-        await audit_off(ctx, who.user.id, "answer.review", res, "attempt", "ok")
+        await audit_off(ctx, who.user.staff_id, "answer.review", res, "attempt", "ok")
         try:
             resp = await write(request, f"/answers/{answer_id}/review",
                                {"verdict": body.verdict, "reviewer": approver_name(who.user), "note": body.note})
             out = saved(resp, answer_id) if resp.status_code == 200 else None
         except ApiError as e:
-            await audit_off(ctx, who.user.id, "answer.review", res, "failure", "outcome unknown" if e.code == "outcome_unknown" else "write failed")
+            await audit_off(ctx, who.user.staff_id, "answer.review", res, "failure", "outcome unknown" if e.code == "outcome_unknown" else "write failed")
             raise
         if out is None:
-            await audit_off(ctx, who.user.id, "answer.review", res, "failure", "not found")
+            await audit_off(ctx, who.user.staff_id, "answer.review", res, "failure", "not found")
             raise ApiError(404, "not_found", "Nothing was found here.")
-        await audit_off(ctx, who.user.id, "answer.review", res, "success", "reviewed")
+        await audit_off(ctx, who.user.staff_id, "answer.review", res, "success", "reviewed")
         return out
 
     return r

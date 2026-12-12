@@ -136,7 +136,7 @@ def test_bind_moves_the_line_audits_and_emits(tmp_path):
     assert d["by"] == "alice" and pins(env) == {"main": (NAME, "v002")}
     assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
     assert [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "lines.bind"] == [("attempt", "ok"), ("success", "ok")]
-    assert all(x["resource"] == f"{NAME}@v002" and x["actor"] == env.admin.id for x in env.audit.rows if x["action"] == "lines.bind")
+    assert all(x["resource"] == f"{NAME}@v002" and x["actor"] == env.admin.staff_id for x in env.audit.rows if x["action"] == "lines.bind")
     store.verify_audit(env.root)
     assert json.loads(store._audit_lines(env.root)[-1])["channel"] == "console"
 

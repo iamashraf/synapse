@@ -150,7 +150,7 @@ def test_outage_is_503_audited_and_never_cached_or_allowed(tmp_path):
         r = env.sup.get(url)
         assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down" and "1234" not in r.text
     row = env.audit.rows[-1]
-    assert (row["action"], row["reason"], row["call_id"], row["actor"]) == ("calls.read", "upstream_down", CALL, env.sup.id)
+    assert (row["action"], row["reason"], row["call_id"], row["actor"]) == ("calls.read", "upstream_down", CALL, env.sup.staff_id)
     env.cs.down = False
     assert env.sup.get(f"/api/calls/{CALL}").status_code == 200
 

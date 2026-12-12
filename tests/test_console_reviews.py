@@ -179,12 +179,12 @@ def test_score_is_audited_attempt_then_success_and_stale_refused(env):
     put(env.sup)
     put(env.sup)
     rows = [(r["actor"], r["outcome"], r["reason"]) for r in env.audit.rows if r["action"] == "reviews.score"]
-    assert rows == [(env.sup.id, "attempt", "ok"), (env.sup.id, "success", "ok"), (env.sup.id, "attempt", "ok"), (env.sup.id, "refused", "stale_base")]
+    assert rows == [(env.sup.staff_id, "attempt", "ok"), (env.sup.staff_id, "success", "ok"), (env.sup.staff_id, "attempt", "ok"), (env.sup.staff_id, "refused", "stale_base")]
 
 
 def test_opening_a_review_is_audited(env):
     env.sup.get(f"/api/reviews/{CALL}")
-    assert [(r["actor"], r["outcome"]) for r in env.audit.rows if r["action"] == "reviews.read"] == [(env.sup.id, "success")]
+    assert [(r["actor"], r["outcome"]) for r in env.audit.rows if r["action"] == "reviews.read"] == [(env.sup.staff_id, "success")]
 
 
 def test_audit_failure_fails_closed_and_stores_nothing(env):

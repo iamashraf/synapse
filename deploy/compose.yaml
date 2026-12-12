@@ -203,7 +203,7 @@ services:
       STATE_DB: /state/state.db  # the durable call state: the one writable place besides /data and /tmp
       FLOWS_ROOT: /flows  # the declared call flows, read once and checked; call-state is the only service that sees them
       # the studio's signed bundle: read-only here, verified with its own key ring before any use; empty or bad = flows/ only
-      STUDIO_PUBLISHED: /published
+      STUDIO_PUBLISHED: ${STUDIO_PUBLISHED_PATH:-/published}  # a clean slate is a folder in the same volume (scripts/studio_slate.sh); recreate call-state on every switch
       STUDIO_BUNDLE_KEY_DIR: /run/studio-bundle-keys
       ORT_DISABLE_TELEMETRY: "1"
       SDK_DIST: /sdk
@@ -448,7 +448,7 @@ services:
       STUDIO_HOST: 0.0.0.0
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       STUDIO_PORT: "8804"
-      STUDIO_DB: /data/studio.db
+      STUDIO_DB: ${STUDIO_DB_PATH:-/data/studio.db}  # a clean slate is a folder in the same volume (scripts/studio_slate.sh)
       STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
       STUDIO_GATEWAY_TOKEN_FILE: /run/secrets/studio_gateway_token  # the console's bearer (staff-gateway); mounted here and in console only
       AUDIT_DIR: /audit
@@ -457,7 +457,7 @@ services:
       STUDIO_RED_TEAM_REQUIRED: ${STUDIO_RED_TEAM_REQUIRED:-0}  # 1: gate check red_team_present, an agent that writes or holds personal data needs red team tests
       STUDIO_JUDGE_DIFFERS: ${STUDIO_JUDGE_DIFFERS:-0}  # 1: gate check judge_differs, the voice and eval.judge roles must resolve to different models
       STUDIO_RED_TEAM_RERUN: ${STUDIO_RED_TEAM_RERUN:-0}  # 1: a changed agent or judge model queues a rerun of a live agent's red team (paid)
-      STUDIO_PUBLISHED: /published  # the signed bundle call-state reads: written after every change and every 5 s
+      STUDIO_PUBLISHED: ${STUDIO_PUBLISHED_PATH:-/published}  # the signed bundle call-state reads: written after every change and every 5 s
       STUDIO_BUNDLE_KEY_DIR: /run/studio-bundle-keys  # its own MAC ring, never the audit key: the reader holds this one
       ASSISTANT_DAILY_TOKENS_PER_ADMIN: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN:-200000}  # the caps the route shows; studio-assistant enforces them
       ASSISTANT_SESSION_TOKENS: ${ASSISTANT_SESSION_TOKENS:-60000}

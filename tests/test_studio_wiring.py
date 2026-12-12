@@ -376,7 +376,7 @@ def test_compose_mounts_the_bundle_read_only_in_callstate_with_its_own_ring():
     assert "studio-published:/published:ro" in cs["volumes"] and "studio-published:/published" in st["volumes"]
     for svc in (cs, st):
         env = svc["environment"]
-        assert env["STUDIO_PUBLISHED"] == "/published" and env["STUDIO_BUNDLE_KEY_DIR"] == "/run/studio-bundle-keys"
+        assert env["STUDIO_PUBLISHED"] == "${STUDIO_PUBLISHED_PATH:-/published}" and env["STUDIO_BUNDLE_KEY_DIR"] == "/run/studio-bundle-keys"
         assert env["STUDIO_BUNDLE_KEY_DIR"] != env["AUDIT_KEY_DIR"]
         assert "../.secrets/studio/bundle-keys:/run/studio-bundle-keys:ro" in svc["volumes"]
     # no other service sees the bundle or its key ring

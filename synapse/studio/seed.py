@@ -1,12 +1,18 @@
 """Release the seed agent definitions (seed/studio/agent/*.json at the repo root) through the studio's own lifecycle.
 
-Usage: python -m synapse.studio.seed  (STUDIO_DB, AUDIT_DIR and AUDIT_KEY_DIR as for the studio service; STUDIO_PUBLISHED and
+An overlay is a folder <root>/<kind>/<name>.json of any kind (tool, guardrail, policy, template, agent, flow, binding),
+released in that order with the same sequence; a body is the draft body as the studio parses it. A binding body may omit
+"version": it then names the active version of its flow. `--root DIR` releases such a folder, `--stdin` reads
+{"<kind>": {"<name>": body}} instead. A non-agent kind needs no approval: step-up is a route rule, not an op rule.
+
+Usage: python -m synapse.studio.seed [--root DIR | --stdin]  (STUDIO_DB, AUDIT_DIR and AUDIT_KEY_DIR as for the studio service; STUDIO_PUBLISHED and
 STUDIO_BUNDLE_KEYS to publish the bundle). It runs the real ops in order, as a shell actor: draft, submit, gate, impact
 seen, promote to test, activate. It never writes a row itself. A definition whose active version already holds the same
 body is left alone, so a second run changes nothing.
 
 A running studio service is the only writer of its audit chain. Then this command only leaves a request next to STUDIO_DB:
 the service releases the seed, studio-assistant runs each model eval, and the command waits for the result."""
+import argparse
 import json
 import logging
 import os
@@ -16,15 +22,19 @@ import time
 import uuid
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from synapse.audit.chain import AuditLocked, Chain
 from synapse.audit.keys import KeyRing
 from synapse.studio import bundle
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.common import version_sha
+from synapse.studio.bundle import _MODELS
 from synapse.studio.ops import Actor, Studio
 
 SEED_ROOT = Path(__file__).resolve().parents[2] / "seed" / "studio"
 SEED_ACTOR = Actor("seed", "owner", "shell", None)
+KIND_ORDER = ("tool", "guardrail", "policy", "template", "agent", "flow", "binding")
 EVAL_WAIT_S = 900.0  # per agent; a run is minutes
 PICKUP_S = 30.0
 REQUEST, RESULT = "seed.request", "seed.result"  # in STUDIO_DB's folder
@@ -38,32 +48,59 @@ def seed_bodies(root: Path = SEED_ROOT) -> dict[str, dict]:
     return {p.stem: AgentDef.model_validate_json(p.read_text()).model_dump(mode="json") for p in files}
 
 
+def parse_body(kind: str, name: str, raw: dict) -> dict:
+    """A body as the studio parses a draft of this kind. A flow and a binding are plain data: the validator at submit checks them."""
+    if kind not in KIND_ORDER:
+        raise ValueError(f"{kind}/{name}: unknown kind")
+    if kind not in _MODELS:
+        if not isinstance(raw, dict):
+            raise ValueError(f"{kind}/{name}: the body must be an object")
+        return raw
+    try:
+        return _MODELS[kind].model_validate(raw).model_dump(mode="json")
+    except ValidationError as e:
+        err = e.errors()[0]
+        raise ValueError(f"{kind}/{name}: {'.'.join(str(p) for p in err['loc'])}: {err['msg']}") from None
+
+
+def overlay_bodies(root: Path) -> dict[str, dict[str, dict]]:
+    """<root>/<kind>/<name>.json for every kind, each parsed. No definition at all is an error."""
+    out: dict[str, dict[str, dict]] = {}
+    for kind in KIND_ORDER:
+        for p in sorted((root / kind).glob("*.json")):
+            out.setdefault(kind, {})[p.stem] = parse_body(kind, p.stem, json.loads(p.read_text()))
+    if not out:
+        raise FileNotFoundError(f"no definitions under {root}")
+    return out
+
+
 def release(studio: Studio, name: str, body: dict, actor: Actor = SEED_ACTOR, clients=None,
-            wait=None) -> str | None:
+            wait=None, kind: str = "agent") -> str | None:
     """The version this run made live; None when the active version already holds this body."""
     store = studio.store
-    cur = store.active_version("agent", name)
+    cur = store.active_version(kind, name)
     if cur is not None and cur.sha256 == version_sha(body, cur.locks):
-        g = store.get_gate("agent", name, cur.version)
-        if not studio.agent_eval or not body.get("scenarios") or (g and g.report.get("model_eval") == "passed"):
+        g = store.get_gate(kind, name, cur.version)
+        if kind != "agent" or not studio.agent_eval or not body.get("scenarios") or (g and g.report.get("model_eval") == "passed"):
             return None
-    d = store.get_draft("agent", name)
+    d = store.get_draft(kind, name)
     if d is None:
-        d = store.create_draft("agent", name, body, actor=actor.user, reopen=cur is not None)
+        d = store.create_draft(kind, name, body, actor=actor.user, reopen=cur is not None)
     else:
-        d = store.put_draft("agent", name, body, expected_rev=d.rev, actor=actor.user)
-    v = studio.submit("agent", name, expected_rev=d.rev, subject=actor)
-    gate = studio.run_gate("agent", name, v.version, subject=actor)
+        d = store.put_draft(kind, name, body, expected_rev=d.rev, actor=actor.user)
+    v = studio.submit(kind, name, expected_rev=d.rev, subject=actor)
+    gate = studio.run_gate(kind, name, v.version, subject=actor)
     if gate.status == "queued" and wait:
         gate = wait(studio, name, v.version)
     elif gate.status == "queued":  # no service runs, so no worker polls: the eval runs here
         _evaluate(studio, actor, clients)
-        gate = store.get_gate("agent", name, v.version)
+        gate = store.get_gate(kind, name, v.version)
     if gate.status != "passed":
         raise RuntimeError(f"seed {name}: the gate failed")
-    store.record_impact_seen("agent", name, v.version, actor.user)
-    studio.promote_test("agent", name, v.version, sha=v.sha256, subject=actor)
-    studio.activate("agent", name, v.version, sha=v.sha256, subject=actor)
+    if kind == "agent":  # only an agent's activation asks for the impact to be seen
+        store.record_impact_seen(kind, name, v.version, actor.user)
+    studio.promote_test(kind, name, v.version, sha=v.sha256, subject=actor)
+    studio.activate(kind, name, v.version, sha=v.sha256, subject=actor)
     return v.version
 
 
@@ -95,6 +132,24 @@ def seed(studio: Studio, root: Path = SEED_ROOT, actor: Actor = SEED_ACTOR, clie
     return {name: release(studio, name, body, actor, clients, wait) for name, body in seed_bodies(root).items()}
 
 
+def seed_overlay(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Actor = SEED_ACTOR, clients=None,
+                 wait=None) -> dict[str, str | None]:
+    """Release every body in kind order. Keys: the name for an agent, kind/name for the rest. A failure names the object."""
+    out: dict[str, str | None] = {}
+    for kind in KIND_ORDER:
+        for name, raw in bodies.get(kind, {}).items():
+            body = parse_body(kind, name, raw)
+            if kind == "binding" and "version" not in body:  # the flow released just before
+                live = studio.store.active_version("flow", body.get("flow", ""))
+                body = {**body, **({"version": live.version} if live else {})}
+            try:
+                v = release(studio, name, body, actor, clients, wait, kind)
+            except Exception as e:  # noqa: BLE001
+                raise RuntimeError(f"{kind}/{name}: {getattr(e, 'issues', None) or e}") from e
+            out[name if kind == "agent" else f"{kind}/{name}"] = v
+    return out
+
+
 def _write(path: Path, data: dict) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data))
@@ -111,7 +166,9 @@ def serve(studio: Studio, folder: Path, stop: threading.Event, tick_s: float = 1
             (folder / REQUEST).unlink()
             rid = json.loads(text)["id"]
             try:
-                out = {"id": rid, "versions": seed(studio, wait=wait_gate)}
+                bodies = json.loads(text).get("bodies")
+                versions = seed(studio, wait=wait_gate) if bodies is None else seed_overlay(studio, bodies, wait=wait_gate)
+                out = {"id": rid, "versions": versions}
             except Exception as e:  # noqa: BLE001  the command reports it
                 log.exception("seed request failed")
                 out = {"id": rid, "error": str(e)}
@@ -122,12 +179,15 @@ def serve(studio: Studio, folder: Path, stop: threading.Event, tick_s: float = 1
             log.exception("seed request unreadable or result not written")
 
 
-def request(folder: Path, *, pickup_s: float = PICKUP_S, poll_s: float = 0.2) -> int:
-    """The command's side: leave a request for the running service and wait for its result."""
+def request(folder: Path, *, pickup_s: float = PICKUP_S, poll_s: float = 0.2, bodies: dict | None = None) -> int:
+    """The command's side: leave a request for the running service and wait for its result. `bodies` ride in the request;
+    without them the service releases its own SEED_ROOT agents."""
     rid = uuid.uuid4().hex
-    _write(folder / REQUEST, {"id": rid})
+    _write(folder / REQUEST, {"id": rid} if bodies is None else {"id": rid, "bodies": bodies})
     start = time.monotonic()
-    total = EVAL_WAIT_S * len(seed_bodies()) + 60
+    agents = len(seed_bodies()) if bodies is None else len(bodies.get("agent", {}))
+    others = 0 if bodies is None else sum(len(v) for k, v in bodies.items() if k != "agent")
+    total = EVAL_WAIT_S * agents + 10 * others + 60
     while time.monotonic() - start < total:
         try:
             got = json.loads((folder / RESULT).read_text())
@@ -153,7 +213,18 @@ def _report(versions: dict[str, str | None]) -> None:
         print(f"{name}: {v or 'unchanged'}")
 
 
-def main(env=os.environ) -> int:
+def main(env=os.environ, argv=(), stdin=None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m synapse.studio.seed")
+    src = ap.add_mutually_exclusive_group()
+    src.add_argument("--root", type=Path, help="release an overlay folder <kind>/<name>.json instead of SEED_ROOT")
+    src.add_argument("--stdin", action="store_true", help='read {"<kind>": {"<name>": body}} from stdin')
+    args = ap.parse_args(argv)
+    bodies = None
+    if args.stdin:
+        raw = json.load(stdin or sys.stdin)
+        bodies = {k: {n: parse_body(k, n, b) for n, b in v.items()} for k, v in raw.items()}
+    elif args.root:
+        bodies = overlay_bodies(args.root)
     from synapse.studio.audit import StudioAudit
     from synapse.studio.models import switches
     from synapse.studio.service import _chain, make_publisher, make_validators
@@ -163,16 +234,16 @@ def main(env=os.environ) -> int:
         try:
             probe.open()
         except AuditLocked:
-            return request(Path(env.get("STUDIO_DB", "/data/studio.db")).parent)
+            return request(Path(env.get("STUDIO_DB", "/data/studio.db")).parent, bodies=bodies)
         probe.close()
     store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
     publisher = make_publisher(store, env)
     studio = Studio(store, StudioAudit(_chain(env)), make_validators(store),
                     lambda: bundle.store_activeset(store), on_change=publisher.run if publisher else None,
                     **switches(env))
-    _report(seed(studio))
+    _report(seed(studio) if bodies is None else seed_overlay(studio, bodies))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(argv=sys.argv[1:]))

@@ -40,7 +40,7 @@ def studio_flow():
 
 class AgentWired(Wired):
     def live(self, kind, name, body):
-        if kind == "agent":  # promote to live needs the promoter to have read the agent's impact list
+        if kind == "agent":  # go live needs the promoter to have read the agent's impact list
             orig = self.env.promote
 
             def promote(v, env, kind="guardrail", name="g_one", **kw):

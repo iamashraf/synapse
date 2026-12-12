@@ -28,7 +28,7 @@ export class StepUpCancelled extends Error {
   }
 }
 
-/** `what` names the step in the password dialog's title: "promote v2 to live". */
+/** `what` names the step in the password dialog's title: "go live with v2". */
 type Guard = <T>(action: () => Promise<T>, what?: string) => Promise<T>;
 const GuardContext = createContext<Guard | null>(null);
 

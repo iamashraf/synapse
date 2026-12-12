@@ -38,7 +38,7 @@ A schema-2 flow document adds a typed `state` block, `set` and `when` on steps, 
 
 ## Studio versions reach callers
 
-After you promote a version to live, the studio publishes it within 5 seconds. Call-state loads it on the next call. Only live versions reach callers. The `test` environment never does.
+After a version goes live, the studio publishes it within 5 seconds. Call-state loads it on the next call. Only live versions reach callers. The `test` environment never does.
 
 A running call keeps the version it started with. A later promotion changes only new calls. A binding pins a flow version, so a new flow version alone does not move a line. Promote a new binding version to move it.
 
@@ -51,8 +51,8 @@ Not verified on a live stack.
 1. Rebuild the app image. Then recreate studio and call-state (you do this, nothing runs it for you). `scripts/stack.sh up` makes the bundle key. Then run `STACK_DEMO=1 scripts/stack.sh studio` (or `recreate studio callstate`).
 2. Run `scripts/stack.sh secrets-check`. It lists `studio/bundle-keys/k0001.key` with mode 600.
 3. In Workflows, open the builder chat. Ask for a flow named `demo_line_flow`. The front door opens with the fixed line `BACK_AT_MENU` instead of `GREETING`, so the caller can tell it from the main line. It hands to the lost-card team (built-in agents), or to an active studio agent you name. Accept the draft.
-4. Open the flow `demo_line_flow`. Run Test, Publish, Run gate, Promote to test, then Promote to live (step-up password).
-5. In the builder chat ask for a binding (kind `binding`) named `demo_line`. Give it: line `demo_line`, label "Studio demo", flow `demo_line_flow`, version `v001`, exposure `public`. Leave the number out: the chat refuses any message with 8 or more digits in a row as a possible secret (`synapse/studio/assistant/intake.py`). Accept it. Then add number `+15550100777` to the draft with `PUT /api/studio/blocks/binding/demo_line/draft` and the draft's revision in `If-Match`. The console has no field for it. Then run Test, Publish, Run gate, Promote to test and Promote to live.
+4. Open the flow `demo_line_flow`. Run Test, Publish, Run gate, Promote to test, then Go live (step-up password).
+5. In the builder chat ask for a binding (kind `binding`) named `demo_line`. Give it: line `demo_line`, label "Studio demo", flow `demo_line_flow`, version `v001`, exposure `public`. Leave the number out: the chat refuses any message with 8 or more digits in a row as a possible secret (`synapse/studio/assistant/intake.py`). Accept it. Then add number `+15550100777` to the draft with `PUT /api/studio/blocks/binding/demo_line/draft` and the draft's revision in `If-Match`. The console has no field for it. Then run Test, Publish, Run gate, Promote to test and Go live.
 6. Wait 5 seconds. In the customer simulator (`STACK_DEMO=1`) dial `+15550100777`. The caller hears the `BACK_AT_MENU` opening of the new flow. The call's `call.started` event names line `demo_line` and flow `demo_line_flow`.
 7. Turn the kill switch on in Workflows (give a reason code). Dial `+15550100777` again. The line is refused as unavailable. The main line still works.
 

@@ -5,7 +5,7 @@ const n = (count: number, one: string, many: string) => `${String(count)} ${coun
 
 export const messages = {
   title: 'Workflows',
-  intro: 'Every studio object, from draft to live. Test a draft, publish a version, run the gate, then promote it to test and to live. Each step is recorded.',
+  intro: 'Every studio object, from draft to live. Test a draft, publish a version, run the gate, then promote it to test and go live. Each step is recorded.',
   liveNote: 'Live versions reach new calls within seconds. A call in progress keeps the version it started with.',
   loading: 'Loading workflows',
   forbiddenWhat: 'the workflows page',
@@ -75,7 +75,7 @@ export const messages = {
     titleOn: 'Turn the kill switch on',
     titleOff: 'Turn the kill switch off',
     consequenceOn: 'Every studio object is switched off at once, in the test and live environments. This is recorded with your reason.',
-    consequenceOff: 'Studio objects go back to what is promoted in test and live. This is recorded with your reason.',
+    consequenceOff: 'Studio objects go back to what is in test and live. This is recorded with your reason.',
     loadFailed: 'Could not read the kill switch.',
   },
   share: { label: 'Share of new calls (%)', hint: '1 to 100.' },
@@ -105,7 +105,7 @@ export const messages = {
   definition: {
     title: 'Definition',
     edit: 'Edit definition',
-    closed: 'Editing saves a draft. Nothing changes for callers until a version is promoted to live.',
+    closed: 'Editing saves a draft. Nothing changes for callers until a version goes live.',
     loading: 'Loading the definition',
     loadFailed: 'Could not read the definition.',
     save: 'Save draft',
@@ -157,7 +157,7 @@ export const messages = {
   actions: {
     gate: 'Run gate',
     promoteTest: 'Promote to test',
-    promoteLive: 'Promote to live',
+    promoteLive: 'Go live',
     split: 'Split traffic',
     stopSplit: 'Stop split',
     reject: 'Reject',
@@ -180,7 +180,7 @@ export const messages = {
       : 'The checks run in code against the current studio set. Model evals are not run. The result is recorded.'),
     promoteTest: (o: string) => `Promote ${o} to test`,
     promoteTestBody: (v: string, current: string | null) => `${v} becomes the test version${current === null ? '' : `, in place of ${current}`}. Live does not change.`,
-    promoteLive: (o: string) => `Promote ${o} to live`,
+    promoteLive: (o: string) => `Go live with ${o}`,
     promoteLiveBody: (v: string, current: string | null) => `${v} becomes the live version${current === null ? '' : `. ${current} is retired`}. New calls use it.`,
     split: (o: string) => `Send a share of calls to ${o}`,
     splitBody: (v: string, current: string | null) => `That share of new calls uses ${v}. The rest use ${current ?? 'the live version'}. A call keeps its version until it ends.`,
@@ -348,18 +348,18 @@ export const messages = {
   },
   impact: {
     title: 'Specialist impact',
-    intro: (v: string) => `See which live flows use this specialist before you promote ${v} to live. Opening it is recorded.`,
+    intro: (v: string) => `See which live flows use this specialist before ${v} goes live. Opening it is recorded.`,
     open: 'Show the flows that use this specialist',
     loading: 'Loading the flows',
     none: 'No live flow locks this specialist.',
     flows: (count: number) => `${n(count, 'live flow locks', 'live flows lock')} this specialist:`,
     loadFailed: 'Could not load the specialist impact.',
-    seen: 'Seen. You can promote this version to live.',
+    seen: 'Seen. You can take this version live.',
   },
   proposal: {
     title: (v: string) => `Why ${v} was proposed`,
     noReason: 'No reason was given.',
-    decide: 'Compare the changes and the gate result below. To approve, promote it to test and then to live. To refuse it, choose Reject. It never releases itself.',
+    decide: 'Compare the changes and the gate result below. To approve, promote it to test and then go live. To refuse it, choose Reject. It never releases itself.',
   },
   history: {
     title: 'History',
@@ -369,7 +369,7 @@ export const messages = {
     loadFailed: 'Could not load the history.',
     more: 'Showing the first 100 steps.',
     ops: {
-      submit: 'Published', gate: 'Gate run', promote_test: 'Promoted to test', promote_canary: 'Trial started', activate: 'Promoted to live', supersede: 'Replaced',
+      submit: 'Published', gate: 'Gate run', promote_test: 'Promoted to test', promote_canary: 'Trial started', activate: 'Went live', supersede: 'Replaced',
       rollback: 'Rolled back', retire: 'Retired', disable: 'Disabled', regate: 'Needs a new gate', reject: 'Rejected', approve: 'Approved', propose: 'Proposed by the improvement loop',
     } as Readonly<Record<string, string>>,
   },

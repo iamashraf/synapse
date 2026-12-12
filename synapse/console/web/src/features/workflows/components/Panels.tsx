@@ -253,7 +253,7 @@ export function ChangesPanel({ kind, name, live, to, hasDraft }: {
   );
 }
 
-/** Which live flows lock this specialist. Opening it is a recorded read: promoting the version to live needs it. */
+/** Which live flows lock this specialist. Opening it is a recorded read: going live with the version needs it. */
 export function ImpactPanel({ name, version, opened, onOpen }: { readonly name: string; readonly version: string; readonly opened: boolean; readonly onOpen: () => void }) {
   const i = messages.impact;
   const impact = useImpact(name, version, opened);

@@ -74,7 +74,7 @@ export const messages = {
         `${update ? 'This updates the draft of' : 'This saves a draft of'} studio line ${line}, running ${flow} ${version}. Nothing changes for callers until it passes the studio gate. Workflows opens next.`,
       confirm: 'Save as a draft',
       noFlows: 'No studio flow is live yet. Release one through the studio gate first.',
-      done: (line: string) => ({ title: `Draft saved for ${line}.`, body: 'Publish it, run the gate, test it and promote it live in Workflows.' }),
+      done: (line: string) => ({ title: `Draft saved for ${line}.`, body: 'Publish it, run the gate, test it and go live in Workflows.' }),
       problem: {
         title: 'Not saved.',
         stale: 'Someone changed this studio line first. Close this and try again.',

@@ -1197,6 +1197,13 @@ def test_accepted_offer_with_an_unknown_answer_does_not_claim_noted(tmp_path):
     assert h.assistant_texts()[-1] == UNAVAILABLE
 
 
+def test_accepted_offer_queued_without_a_known_directive_still_says_queued_not_unavailable(tmp_path):
+    answer = {"eid": "f" * 32, "state": "queued", "mode": "waiting", "directives": []}
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, escalate=FakeEscalate(None, answer)); h.run(U); h.run("yes")
+    assert h.assistant_texts()[-1] == ESCALATION["queued"] and UNAVAILABLE not in h.assistant_texts()
+    assert h.deps.mode == "waiting"
+
+
 def test_declined_offer_is_logged_declined_and_unclear_as_lapsed(tmp_path):
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}); h.run(U); h.run("no thanks")
     assert h.escalations() == [] and "declined" in [r.get("escalation") for r in escalation_logs()]

@@ -34,7 +34,7 @@ from synapse.knowledge.quote import Formatted
 from synapse.tls.clients import async_transport
 from synapse.tracing import AGENT_HEADER
 from synapse.workers import lines, pace
-from synapse.workers.escalation_lines import escalation_line
+from synapse.workers.escalation_lines import ESCALATION, escalation_line
 from synapse.workers.human import speak_answer
 from synapse.workers.base import INSTRUCTIONS_ID, CallDeps, timed_tool
 from synapse.workers.closing import can_close, close, say_goodbye
@@ -404,7 +404,7 @@ class Grounding:
             log.warning("call %s: escalation failed: %s", deps.call_id, type(e).__name__)
             status, line = "failed", lines.ESCALATION_FAILED
         else:
-            if state != "unstaffed":
+            if state != "unstaffed" and reply.get("mode") != "waiting":
                 log.warning("call %s: escalation answered with state %s", deps.call_id, state)
             else:
                 deps.unstaffed = True
@@ -413,6 +413,9 @@ class Grounding:
             status, line = "noted", None
             if any(escalation_line(d.get("key", "")) for d in reply.get("directives") or []):
                 speak_answer(deps, self.session, reply)
+            elif reply.get("mode") == "waiting":  # queued for a person, whatever the directives say: never "nobody is available"
+                speak_answer(deps, self.session, reply)
+                line = ESCALATION["queued"]
             else:
                 status, line = ("noted", lines.ESCALATION_NOTED) if state == "unstaffed" else ("unclear", lines.UNAVAILABLE)
         log.info(json.dumps({"event": "knowledge_escalation", "call_id": deps.call_id, "agent": self.label, "escalation": status}))

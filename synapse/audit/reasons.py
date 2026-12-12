@@ -51,7 +51,7 @@ _TEMPLATES = [
     "route skill match", "route skill fallback", "route no skill needed", "route no agent",
     "route scored skill match", "route scored skill fallback", "route scored no skill needed",
     "route history short skill match", "route history short skill fallback", "route history short no skill needed",
-    "created", "updated", "submitted", "validation failed", "gate passed", "gate failed", "red team waived", "red team waiver expired", "red team rerun queued", "red team rerun done", "approved", "rejected",
+    "created", "updated", "submitted", "validation failed", "gate passed", "gate failed", "red team waived", "red team waiver expired", "red team rerun queued", "red team rerun claimed", "red team rerun lease exhausted", "red team rerun failed", "red team rerun done", "approved", "rejected",
     "activated", "superseded", "rolled back", "retired", "discarded", "disabled", "kill switch on", "kill switch off", "published",
     "publish failed", "bound", "rebound", "unbound", "self approval refused", "second approver required",
     "cosign required", "stale hash", "stale revision", "step-up required", "not permitted", "promoted to test", "not in test", "not in this step",

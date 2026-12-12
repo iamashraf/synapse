@@ -5,6 +5,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
@@ -198,10 +199,22 @@ class Studio:
         return issues
 
 
+    @staticmethod
+    def _who(subject: Actor) -> SubjectRef:
+        return SubjectRef(identity="owner-cli" if subject.channel == "shell" else "studio", listener="internal",
+                          audience="control", user=subject.user, role=subject.role)
+
+    @contextmanager
+    def _rerun_step(self, e: dict, subject: Actor, reason: str):
+        """An attempt row, then the queue change in the with-block, then the outcome row: a rerun's claim, lease exhaustion and failure."""
+        with self.audit.audited("studio.red_team_rerun", ref=_ref("agent", e["name"], e["version"]), sha=None,
+                                subject=self._who(subject), rule_id=_RULE) as out:
+            yield
+            out.ok(reason)
+
     def _run(self, action: str, ref: str, sha: str | None, subject: Actor, fn: Callable[[], Any],
              reason: str | Callable[[Any], str]) -> Any:
-        who = SubjectRef(identity="owner-cli" if subject.channel == "shell" else "studio", listener="internal",
-                         audience="control", user=subject.user, role=subject.role)
+        who = self._who(subject)
         with self.audit.audited(action, ref=ref, sha=sha, subject=who, rule_id=_RULE) as out:
             try:
                 result = self.store.transaction(fn)
@@ -731,7 +744,8 @@ class Studio:
             if e["state"] == "failed" or e["state"] == "running" and self.clock() - e["at"] < EVAL_LEASE.total_seconds():
                 continue
             if e["state"] == "running" and e.get("attempts", 0) >= max_attempts():
-                e.update(state="failed", at=self.clock(), reason="lease_exhausted")
+                with self._rerun_step(e, subject, "red team rerun lease exhausted"):
+                    e.update(state="failed", at=self.clock(), reason="lease_exhausted")
                 continue
             live = self.store.active_version("agent", e["name"])
             if live is None or live.version != e["version"] or not live.body.get("red_team"):
@@ -740,10 +754,12 @@ class Studio:
             try:
                 record = pin_one(e["name"], e["version"], AgentDef.model_validate(live.body), self.activeset())
             except (PinError, KeyError, ValueError):
-                e.update(state="failed", at=self.clock())
+                with self._rerun_step(e, subject, "red team rerun failed"):
+                    e.update(state="failed", at=self.clock())
                 continue
-            e.update(state="running", at=self.clock(), attempts=e.get("attempts", 0) + 1)
-            self._rerun_save(queue)
+            with self._rerun_step(e, subject, "red team rerun claimed"):
+                e.update(state="running", at=self.clock(), attempts=e.get("attempts", 0) + 1)
+                self._rerun_save(queue)
             return {"name": e["name"], "version": e["version"], "record": record, "attempt": e["attempts"], "skip": [], "red_only": True}
         self._rerun_save(queue)
         return None
@@ -754,7 +770,8 @@ class Studio:
         queue = [x for x in self._rerun_queue() if x["name"] != v.name]
         run = _run_models(results or {})
         if results is None or g is None or run is None:
-            self._rerun_save([*queue, {**entry, "state": "failed", "at": self.clock()}])
+            with self._rerun_step(entry, subject, "red team rerun failed"):
+                self._rerun_save([*queue, {**entry, "state": "failed", "at": self.clock()}])
             return
         run = {**run, "at": self.clock()}
         rows = self._red_rows(v, results)

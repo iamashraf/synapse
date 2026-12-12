@@ -191,8 +191,3 @@ def connector_tier(s: Subject, r: Resource, ctx: Context) -> str | None:
     """The owner's tier for the connector; an unknown or missing one is the table's (strong_verified): fail closed."""
     need = r.attrs.get("need")
     return None if tier_ok(_call(ctx).record.tier, "tool.connector_call", need if need in TIERS else None) else "tier too low"
-
-
-@condition("call_not_ended")
-def call_not_ended(s: Subject, r: Resource, ctx: Context) -> str | None:
-    return "forbidden" if _call(ctx).state == "ended" else None

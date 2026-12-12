@@ -409,10 +409,10 @@ class EscalationStore:
         return max(0, (r or 0) - 1)
 
     @_guard
-    def purge_directives(self, older_than: float) -> None:
+    def purge_directives(self, older_than: float) -> int:
         # the newest row of each call stays: add_directive numbers from it, and a seq must never be reused
-        self.conn.execute("DELETE FROM directives WHERE ts < ? AND seq < (SELECT MAX(d.seq) FROM directives d WHERE d.call_id = directives.call_id)",
-                          (older_than,))
+        return self.conn.execute("DELETE FROM directives WHERE ts < ? AND seq < (SELECT MAX(d.seq) FROM directives d WHERE d.call_id = directives.call_id)",
+                                 (older_than,)).rowcount
 
     @_guard
     def purge_directive_text(self, older_than: float) -> int:

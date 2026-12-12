@@ -750,6 +750,10 @@ class EscalationEngine:
         with self.lock, self.store.tx():
             return self.store.purge_directive_text(older_than)
 
+    def purge_directive_rows(self, older_than) -> int:
+        with self.lock, self.store.tx():
+            return self.store.purge_directives(older_than)
+
     def facts(self, call_id) -> Facts:
         with self.lock:
             e = self.store.open_escalation_of(call_id)

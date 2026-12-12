@@ -166,6 +166,8 @@ def start_ticker(eng: EscalationEngine, interval: float = 1.0, alerts: Callable[
                 if time.monotonic() - last_purge[0] >= PURGE_EVERY_S:
                     last_purge[0] = time.monotonic()
                     log.info("chat text purge blanked %d directives", eng.purge_text(eng.clock() - CHAT_TEXT_DAYS * 86400))
+                    if (rows := getattr(eng, "purge_directive_rows", None)) is not None:
+                        log.info("directive purge deleted %d rows", rows(eng.clock() - DIRECTIVE_ROW_DAYS * 86400))
             except Exception as exc:  # the class only: a message could carry a row
                 log.error("escalation tick failed: %s", type(exc).__name__)
 
@@ -225,6 +227,7 @@ class Say(BaseModel):
 
 
 CHAT_TEXT_DAYS = 30  # chat-channel spec: chat text is kept 30 days
+DIRECTIVE_ROW_DAYS = 90  # the rows hold no text after 30 days; they go after 90, each call's newest staying
 PURGE_EVERY_S = 86400
 
 

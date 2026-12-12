@@ -293,3 +293,27 @@ def test_refs_lists_compose_digest_pins_but_not_an_unapproved_held_image(tmp_pat
     m.write_text(held.format(a="true"))  # approved: pulled and required like any other
     r = subprocess.run([sys.executable, str(SCRIPT), "refs", str(compose)], env={"MANIFEST": str(m)}, capture_output=True, text=True)
     assert r.stdout.split() == ["r/a@sha256:aa", "r/c@sha256:cc"]
+
+
+def test_placeholders_flags_zero_hashes_and_unknown_revisions_even_when_optional(tmp_path):
+    """`files --strict` skips an optional entry that is not on disk, so it passes on an unfilled MLX entry; `placeholders` does not."""
+    m = tmp_path / "m.toml"
+    good = '[[file]]\nname="ok"\npath="f"\nsha256="%s"\noptional=true\napproved=true\n' % ("ab" * 32)
+    m.write_text(good)
+    assert run(m, "placeholders").returncode == 0 and run(m, "placeholders").stdout == ""
+    for bad in ('[[file]]\nname="zero"\npath="f"\nsha256="%s"\noptional=true\napproved=true\n' % ("0" * 64),
+                '[[file]]\nname="rev"\npath="snapshots/REVISION_PLACEHOLDER/w.safetensors"\nsha256="%s"\noptional=true\napproved=true\n' % ("ab" * 32),
+                '[[file]]\nname="empty"\npath="f"\nsha256=""\noptional=true\napproved=true\n'):
+        m.write_text(good + bad)
+        assert run(m, "files", "--strict").returncode == 0  # the gap this closes
+        r = run(m, "placeholders")
+        assert r.returncode == 1 and r.stdout.split() == ["placeholder:", bad.split('name="')[1].split('"')[0]], bad
+
+
+def test_the_repo_manifest_names_the_mlx_entries_that_are_still_placeholders():
+    r = subprocess.run([sys.executable, str(SCRIPT), "placeholders"], capture_output=True, text=True)
+    names = {line.split(": ", 1)[1] for line in r.stdout.splitlines()}
+    if r.returncode == 0:  # filled in by the owner (docs: mlx-tts-runbook step 0)
+        return
+    assert names <= {"kokoro-82m-bf16-weights", "kokoro-82m-bf16-config", "kokoro-82m-bf16-voice-af_heart",
+                     "kokoro-82m-bf16-voice-am_liam", "en_core_web_sm-3.8.0-wheel"}, names

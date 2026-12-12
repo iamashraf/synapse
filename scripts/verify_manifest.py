@@ -46,8 +46,8 @@ def load() -> dict:
 
 
 def main(argv: list[str]) -> int:
-    if not argv or argv[0] not in {"files", "approved", "refs"}:
-        print("usage: verify_manifest.py files [--strict] | approved [--all] | refs COMPOSE_FILE")
+    if not argv or argv[0] not in {"files", "approved", "refs", "placeholders"}:
+        print("usage: verify_manifest.py files [--strict] | approved [--all] | refs COMPOSE_FILE | placeholders")
         return 2
     manifest = load()
     if argv[0] == "refs":
@@ -63,6 +63,13 @@ def main(argv: list[str]) -> int:
     if unknown := [k for k in manifest if k not in KINDS]:
         print("\n".join(f"unknown table: {k}" for k in unknown))
         return 1
+    if argv[0] == "placeholders":
+        # `files --strict` skips an optional entry that is not on disk, so an unfilled MLX entry (zero hash, or a snapshot folder not yet
+        # known) passes it. stack.sh refuses STACK_TTS_MLX=1 while any entry is still unfilled.
+        bad = [e["name"] for e in manifest.get("file", [])
+               if set(e.get("sha256", "")) <= {"0"} or "REVISION_PLACEHOLDER" in f"{e.get('path', '')}{e.get('url', '')}"]
+        bad and print("\n".join(f"placeholder: {n}" for n in bad))
+        return 1 if bad else 0
     if argv[0] == "approved":
         held = frozenset() if "--all" in argv[1:] else HELD
         bad = [f"not approved: {e['name']}" for kind in KINDS for e in manifest.get(kind, [])

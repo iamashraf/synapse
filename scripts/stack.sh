@@ -223,6 +223,15 @@ tts_mlx_pid() {
   ps -p "$pid" -o command= 2>/dev/null | grep -Eq 'mlx_audio[.]server|synapse[.]tls[.]serve_tts' || return 1
   echo "$pid"
 }
+# STACK_TTS_MLX=1 refuses to start (up, recreate) while any manifest [[file]] still has a zero hash or REVISION_PLACEHOLDER: those MLX entries are
+# optional, so `files --strict` skips them when absent. Nothing is started or changed.
+tts_mlx_manifest_gate() {
+  [ "${STACK_TTS_MLX:-0}" = 1 ] || return 0
+  bad="$("$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" placeholders)" || {
+    echo "$bad" >&2
+    echo "STACK_TTS_MLX=1: the manifest entries above are unfilled placeholders (zero hash or REVISION_PLACEHOLDER); fill them as in the MLX speech runbook (step 0); nothing started" >&2
+    exit 1; }
+}
 tts_mlx_healthy() { stt_curl ops -s -o /dev/null -m 2 --fail "$(stt_scheme)://127.0.0.1:8713/v1/models"; }
 warm_tts_mlx() {
   for voice in af_heart am_liam; do
@@ -535,6 +544,7 @@ up() {
   [ "${STACK_DEMO:-0}" = 1 ] && mkdir -p "$OUT/connectors"  # the bind-mount source must exist; the owner's file inside it may not
   check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
+  tts_mlx_manifest_gate
   [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
   init_check
   if ! command podman info >/dev/null 2>&1; then
@@ -1018,6 +1028,7 @@ netns_sharers() {
 recreate() {
   [ $# -gt 0 ] || usage
   [ "${STACK_OTEL:-0}" = 1 ] && otel_gate  # first, as in up
+  tts_mlx_manifest_gate
   case " $* " in *" otel-collector "* | *" jaeger "*) otel_gate ;; esac
   # the base file plus the overlays the caller's env layers (the same conditions as compose); livekit-tls and langfuse-tls are always named
   # because rotate's fallback line lists livekit-tls without an overlay

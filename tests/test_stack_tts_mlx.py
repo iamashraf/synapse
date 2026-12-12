@@ -143,3 +143,36 @@ def test_the_overlay_wins_over_the_mtls_file_and_changes_only_the_agents_speech_
     assert {n for n in out if out[n] != mtls[n]} == {"agent"}
     before, after = mtls["agent"]["environment"], out["agent"]["environment"]
     assert {k for k in after if after[k] != before.get(k)} == {"TTS_URL", "TTS_SERVER_NAME", "TTS_MODEL", "TTS_MODEL_REV", "TTS_HEALTH_PATH"}
+
+
+def gate_run(tmp_path, fn, env, manifest=None):
+    """Runs one of stack.sh's gate functions with ROOT pointing at a scratch tree whose scripts/verify_manifest.py is the real one."""
+    root = tmp_path / "root"
+    (root / "scripts").mkdir(parents=True, exist_ok=True)
+    (root / ".venv" / "bin").mkdir(parents=True, exist_ok=True)
+    (root / ".venv" / "bin" / "python").unlink(missing_ok=True)
+    (root / ".venv" / "bin" / "python").symlink_to(__import__("sys").executable)
+    (root / "scripts" / "verify_manifest.py").write_text((REPO / "scripts" / "verify_manifest.py").read_text())
+    start = TEXT.index(f"{fn}() {{")
+    body = TEXT[start:TEXT.index("\n}\n", start) + 3]
+    e = {k: v for k, v in os.environ.items() if not k.startswith(("STACK_", "MANIFEST"))} | env
+    if manifest:
+        e["MANIFEST"] = str(manifest)
+    return subprocess.run(["sh", "-c", f'ROOT="{root}"\n{body}\n{fn}\necho passed'], capture_output=True, text=True, timeout=30, env=e)
+
+
+def test_the_flag_is_refused_while_the_manifest_has_placeholders(tmp_path):
+    m = tmp_path / "m.toml"
+    m.write_text('[[file]]\nname="kokoro-x"\npath="snapshots/REVISION_PLACEHOLDER/w"\nsha256="%s"\noptional=true\napproved=true\n' % ("0" * 64))
+    r = gate_run(tmp_path, "tts_mlx_manifest_gate", {"STACK_TTS_MLX": "1"}, m)
+    assert r.returncode == 1 and "placeholder: kokoro-x" in r.stderr and "nothing started" in r.stderr and "passed" not in r.stdout
+    assert gate_run(tmp_path, "tts_mlx_manifest_gate", {}, m).stdout.strip() == "passed"  # flag off: the placeholders do not matter
+    m.write_text('[[file]]\nname="kokoro-x"\npath="w"\nsha256="%s"\noptional=true\napproved=true\n' % ("ab" * 32))
+    assert gate_run(tmp_path, "tts_mlx_manifest_gate", {"STACK_TTS_MLX": "1"}, m).stdout.strip() == "passed"
+
+
+def test_up_and_recreate_run_the_manifest_gate_before_anything_starts():
+    up = TEXT[TEXT.index("\nup() {"):]
+    assert up.index("tts_mlx_manifest_gate") < up.index("init_check") < up.index("podman machine start")
+    rec = TEXT[TEXT.index("\nrecreate() {"):]
+    assert rec.index("tts_mlx_manifest_gate") < rec.index("layered=")

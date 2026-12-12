@@ -11,7 +11,7 @@ import pytest
 from console_fixtures import SECRET, URL, Env
 from synapse.console.calls_api import CallsConfig
 from synapse.console.callstate_client import HttpCallState
-from tests.test_flow_person_line import chat_to_accept, post_line
+from tests.test_flow_person_line import chat_to_accept
 from tests.test_staff_take_over import take
 
 CAPTURE = Path(__file__).parents[1] / "synapse/console/web/src/api/gatewayShapes/desk-chat.json"
@@ -24,7 +24,8 @@ def call_state_bodies(tmp_path, monkeypatch):
     w, cid, offers = chat_to_accept(tmp_path, monkeypatch, "chat")
     eid = offers[0]["eid"]
     accept = w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
-    post_line(w, cid, {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}, 3, "person", "Hi, I can help")
+    line = {"who": "person", "text": "Hi, I can help", "seq": 3, "person": "ann"}  # a spoken person line names its speaker
+    assert w.c.post(f"/calls/{cid}/transcript", json=line, headers={"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}).status_code == 204
     mine = w.c.get("/staff/escalations/mine", headers=w.h())
     taken = take(w, cid)
     assert [r.status_code for r in (accept, mine, taken)] == [200, 200, 200], [accept.text, mine.text, taken.text]

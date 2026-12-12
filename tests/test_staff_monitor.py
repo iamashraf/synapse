@@ -225,7 +225,10 @@ def test_a_call_a_person_answered_is_not_abandoned(w):
 
 def test_unstaffed_calls_are_counted_today_by_why(w):
     eng = w.app.state.escalation
-    eng.trigger(CALL, "front_door", "caller_request", "asked_for_person")  # nobody signed in at all
+    eng.trigger(CALL, "front_door", "caller_request", "asked_for_person")  # nobody signed in at all: held first (R22)
+    assert eng.store.open_escalation_of(CALL).state == "queued"
+    w.t += eng.hold_s
+    eng.tick()
     assert eng.store.open_escalation_of(CALL) is None
     assert mon(w)["unstaffed"] == {"nobody_signed_in": 1, "outside_hours": 0}
     base = [e for e in eng.store.queued_since(0) if e.state == "unstaffed"][0]

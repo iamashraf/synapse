@@ -25,6 +25,7 @@ from synapse.callstate.transcript import mask
 from synapse.callstate.transcript_routes import Window
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
+from synapse.envcfg import env_setting
 from synapse.escalation import presence as pres
 from synapse.escalation.engine import EscalationEngine, EscalationRefused
 from synapse.escalation.model import DISPOSITIONS, OPEN_STATES, MediaUnavailable, Reason, Trigger
@@ -276,8 +277,12 @@ _KEYPAD_NOTE = {"id not verified": "Keypad misses: ID not verified", "account lo
 def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str, dispatcher=None,
            taken=None, end_call=None, fence=None, queue_of=lambda call_id, agent: None) -> tuple[APIRouter, EscalationEngine]:
     media = _Media(lk_key, lk_secret)
+    # Hold window with nobody signed in. 75 s: past one heartbeat TTL (45 s, a desk that dropped beats back in), past the skill
+    # fallback (60 s), leaves a full ring (20 s) of the default queue's 180 s max wait; the machine caps it at the queue's own max wait.
+    hold_s = env_setting("ESCALATION_HOLD_S", "75", int, 1, 900)
     eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
-                           lock=lock, fence=fence, queue_of=queue_of)
+                           lock=lock, fence=fence, queue_of=queue_of, hold_s=hold_s,
+                           any_queue=os.environ.get("ESCALATION_ANY_QUEUE") == "1")
     auth = staff_auth(ctx)
     def revoke(room, identity):
         dispatcher.remove_participant(room, identity)  # start refuses when there is none, so this is always there

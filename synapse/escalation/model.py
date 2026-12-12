@@ -18,12 +18,12 @@ Reason = Literal["asked_for_person", "complaint", "cannot_help", "hop_limit", "a
 PresenceState = Literal["offline", "ready", "not_ready", "reserved", "on_call", "wrap_up"]
 NotReady = Literal["break", "meal", "training", "meeting", "missed_offer", "connection_lost"]
 Mode = Literal["active", "waiting", "passive"]
-LineKey = Literal["queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit", "taken_over"]
+LineKey = Literal["queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit", "taken_over", "holding"]
 
 # The wrap-up disposition: the one closed list, stored in the escalation outcome.
 DISPOSITIONS = ("resolved", "callback_needed", "transferred", "no_answer")
 SKILLS = ("cards", "accounts", "disputes", "lending", "knowledge")
-LINE_KEYS = ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit", "taken_over")
+LINE_KEYS = ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit", "taken_over", "holding")
 OPEN_STATES = frozenset({"queued", "offered", "connecting", "live"})
 FINAL_STATES = frozenset({"unstaffed", "returned", "closed"})
 
@@ -48,6 +48,7 @@ class Snapshot:
     skills: tuple[str, ...]
     skill_fallback_s: int
     hours_open: bool
+    hold: bool = False  # opened by R22 (nobody signed in): the window's end says "nobody" and is unstaffed (R23)
 
 
 @dataclass(frozen=True)

@@ -59,8 +59,9 @@ class Hooks:
 
 
 class Env:
-    def __init__(self, path, hooks=None, sink=None):
+    def __init__(self, path, hooks=None, sink=None, hold_s=0.0, any_queue=False):
         self.t = T0
+        self.hold_s, self.any_queue = hold_s, any_queue
         self.path = path
         self.sink = sink or Sink()
         self.audit = []
@@ -71,7 +72,7 @@ class Env:
         self.conn = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
         self.store = EscalationStore(self.conn)
         self.eng = EscalationEngine(self.store, events=self.sink, hooks=self.hooks, audit=self.audit.append,
-                                    clock=lambda: self.t)
+                                    clock=lambda: self.t, hold_s=self.hold_s, any_queue=self.any_queue)
 
     def sign_in(self, user, state="ready", reason=None, skills=()):
         self.eng.set_presence(user, state, reason, skills=skills, team="t1", display_name=user)
@@ -89,6 +90,83 @@ class Env:
 @pytest.fixture
 def env(tmp_path):
     return Env(tmp_path / "e.db", hooks=Hooks())
+
+
+@pytest.fixture
+def held(tmp_path):
+    return Env(tmp_path / "h.db", hooks=Hooks(), hold_s=75)
+
+
+def needs_cards(env):
+    q = env.store.queues()[0]
+    env.store.put_queues([dataclasses.replace(q, skills=("cards",))], env.store.queue_map())
+
+
+def test_nobody_signed_in_holds_the_caller_and_an_agent_ready_within_the_window_gets_the_offer(held):
+    r = held.trigger()
+    assert (r.state, r.mode, r.directives, r.row) == ("queued", "waiting", ("holding",), "R22")
+    held.t += 30
+    held.eng.tick()
+    assert held.row().offered_to is None
+    held.sign_in("u1")
+    held.eng.tick()  # the 1 s ticker: the next pass after the agent goes ready
+    assert (held.row().state, held.row().offered_to) == ("offered", "u1")
+
+
+def test_nobody_ever_ready_says_the_nobody_line_only_when_the_window_ends(held):
+    held.trigger()
+    held.t += 74.9
+    held.eng.tick()
+    assert held.row().state == "queued" and "nobody" not in held.keys()
+    held.t += 0.1
+    held.eng.tick()
+    assert held.row() is None and held.eng.mode(CALL) == "active"
+    assert held.keys()[0] == "holding" and held.keys()[-1] == "nobody"
+    assert [e.state for e in held.store.queued_since(0)] == ["unstaffed"]
+
+
+def test_the_hold_is_off_by_default_so_the_engine_alone_keeps_R1(env):
+    assert env.trigger().row == "R1"
+
+
+@pytest.mark.parametrize("mode", [0, 1])
+def test_any_queue_offers_a_wrong_queue_ready_agent_at_once(tmp_path, mode):
+    env = Env(tmp_path / "a.db", hooks=Hooks(), any_queue=True)
+    env.store.set_setting("routing_mode", mode)
+    needs_cards(env)
+    env.sign_in("u1")
+    env.trigger()
+    env.eng.tick()
+    assert (env.row().state, env.row().offered_to) == ("offered", "u1")
+
+
+@pytest.mark.parametrize("mode", [0, 1])
+def test_without_any_queue_a_wrong_queue_agent_waits_for_the_skill_fallback_as_before(env, mode):
+    env.store.set_setting("routing_mode", mode)
+    needs_cards(env)
+    env.sign_in("u1")
+    env.trigger()
+    env.eng.tick()
+    assert env.row().offered_to is None
+    env.t += 30
+    env.eng.heartbeat("u1")  # the desk beats, or the agent drops out of offers at the heartbeat TTL
+    env.t += 30
+    env.eng.heartbeat("u1")
+    env.eng.tick()
+    assert env.row().offered_to == "u1"
+
+
+@pytest.mark.parametrize("mode", [0, 1])
+def test_any_queue_still_prefers_the_right_queue_agent(tmp_path, mode):
+    env = Env(tmp_path / "a.db", hooks=Hooks(), any_queue=True)
+    env.store.set_setting("routing_mode", mode)
+    needs_cards(env)
+    env.sign_in("idle_longer")  # idle longest: mode 0 would pick it first on idle order alone
+    env.t += 1
+    env.sign_in("skilled", skills=("cards",))
+    env.trigger()
+    env.eng.tick()
+    assert env.row().offered_to == "skilled"
 
 
 def to_live(env, user="u1", call=CALL):

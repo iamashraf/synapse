@@ -68,6 +68,8 @@ services:
       SYNAPSE_VOICE_AS_STRONG: "1"  # a voice match counts as strong_verified where the tier table allows it (demo only); the recorded tier stays voice_verified
       SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists only with this
       ESCALATION_HUMANS: "1"  # the escalation routes (a caller can reach a person); off in the default stack
+      ESCALATION_ANY_QUEUE: "1"  # a queue with no Ready skilled agent offers the call to any Ready agent at once (off by default)
+      ESCALATION_HOLD_S: "75"  # nobody signed in: hold the caller this long for a person before the "nobody" line (code default 75)
       CALL_ALLOWED_ORIGINS: "http://127.0.0.1:8800,http://localhost:8800,http://help.localhost:8901"  # the caller page's origin may create calls
       SYNAPSE_CHAT_VERIFY: "1"  # chat verification (B1): the caller page's /caller/chat/verify routes; demo layer only, the base stack leaves it off
       OBSERVER_INTERVENTIONS: ${OBSERVER_INTERVENTIONS:-coach,flag}  # the observer proposals call-state applies (base default: score-only)

@@ -283,8 +283,21 @@ def test_non_finite_gate_scores_on_the_wire_are_422_and_nothing_is_stored(tmp_pa
     assert chain_rows(chain, action="escalation.raise", call_id=cid, kind="outcome")[0]["reason"] == "invalid request"
 
 
+def test_guard_flag_injection_with_nobody_staffed_holds_the_caller_then_hands_back_unstaffed(w):
+    cid, h = call_of(w, ready=False)  # nobody signed in: the engine holds the caller for the window (R22), mode waiting
+    assert w.c.post(f"/calls/{cid}/guard_flag", headers=h, json={"kind": "injection"}).status_code == 204
+    reasons = {x["reason"] for x in w.rows() if x.get("call_id") == cid}
+    eng = w.app.state.escalation
+    assert "guard escalation requested" in reasons and "guard escalation not queued" not in reasons and eng.mode(cid) == "waiting"
+    w.t += eng.hold_s
+    eng.tick()
+    e = eng.store.conn.execute("SELECT state FROM escalations WHERE call_id=?", (cid,)).fetchall()
+    assert [r[0] for r in e] == ["unstaffed"] and eng.mode(cid) == "active"  # R23: told "nobody", back with the agent
+
+
 def test_guard_flag_injection_with_nobody_staffed_leaves_a_not_queued_row_and_a_log_line(w, caplog):
-    cid, h = call_of(w, ready=False)  # nobody signed in: the engine answers unstaffed (R1), mode active
+    w.app.state.escalation.hold_s = 0  # no hold window: the engine answers unstaffed (R1), mode active
+    cid, h = call_of(w, ready=False)
     with caplog.at_level("INFO", logger="synapse.callstate"):
         assert w.c.post(f"/calls/{cid}/guard_flag", headers=h, json={"kind": "injection"}).status_code == 204
     assert "guard escalation not queued" in {x["reason"] for x in w.rows() if x.get("call_id") == cid}

@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from synapse import otel
 from synapse.interventions import COACH_NOTES
 from synapse.versioned import iso_z
 
@@ -60,6 +61,8 @@ def router(ctx: Ctx) -> APIRouter:
         # the Langfuse score targets call-state's own record of the call, never an id the observer sends
         if body.name != "supervisor":  # not a reading of the line: no score (its proposal is scored by the observer)
             ctx.scores.put(Score(call_id, body.turn, body.name, body.value, call.get("trace_id"), reason))
+            agent = call["record"].active
+            otel.observer_reading(body.name, body.value, agent, (((call.get("flow") or {}).get("studio") or {}).get("agents") or {}).get(agent, {}).get("version"))
         if ctx.on_signal:
             ctx.on_signal(call_id, body.name, body.value)
         return {"seq": seq}

@@ -133,3 +133,23 @@ def test_the_observer_feed_client_header_is_accepted_by_the_real_feed(tmp_path, 
     good = dict(feed_client("http://callstate:8800", H["X-Staff-Token"]).headers)
     assert pc.get("/staff/events?after=0", headers=good).status_code == 200
     assert pc.get("/staff/events?after=0", headers={"Authorization": f"Bearer {H['X-Staff-Token']}"}).status_code == 403
+
+
+def test_a_reading_counts_once_by_observer_value_agent_and_version_never_by_call(world, monkeypatch):
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+    from synapse import otel
+    reader = InMemoryMetricReader()
+    monkeypatch.setattr(otel, "_current", otel.Telemetry(Resource.create({"service.name": "callstate"}), InMemorySpanExporter(), reader,
+                                                          InMemoryLogRecordExporter()))
+    _, cid, obs, _ = world
+    sig(obs, cid, "sentiment", "angry", turn=1)
+    sig(obs, cid, "sentiment", "angry", turn=2)
+    sig(obs, cid, "supervisor", "none", turn=2)  # a decision, not a reading
+    pts = [p for rm in reader.get_metrics_data().resource_metrics for sm in rm.scope_metrics for m in sm.metrics
+           if m.name == "synapse.observer.readings" for p in m.data.data_points]
+    [(p,)] = [(p,) for p in pts]
+    assert p.value == 2 and dict(p.attributes) == {"synapse.observer": "sentiment", "synapse.observer.value": "angry",
+                                                   "gen_ai.agent.name": "front_door", "synapse.prompt.version": ""}

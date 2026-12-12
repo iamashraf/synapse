@@ -43,3 +43,16 @@ def test_an_earlier_row_altered_after_the_cache_is_reported(world):
     with pytest.raises(ApiError) as e:
         _chain_rows(root, keys, RES)
     assert (e.value.status, e.value.code) == (503, "audit_chain_broken")
+
+
+def test_a_replaced_old_key_after_the_cache_is_reported(world):
+    root, keys, chain, sink, walked = world
+    keygen(keys)
+    chain.rotate_key()
+    for i in range(30):  # the open segment now uses k0002, so only the closed segments depend on k0001
+        sink.write("worker", "tools.call", RES, "success", call_id="%032x" % (100 + i), reason="tool_ok")
+    assert len(_chain_rows(root, keys, RES)) == 60  # verified under key A, cached
+    (keys / "k0001.key").write_bytes(b"\x01" * 32)  # key B for the same kid
+    with pytest.raises(ApiError) as e:
+        _chain_rows(root, keys, RES)
+    assert (e.value.status, e.value.code) == (503, "audit_chain_broken")

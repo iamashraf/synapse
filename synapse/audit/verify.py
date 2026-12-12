@@ -145,16 +145,17 @@ def head_error(log_dir: Path, last: Last | None, h=...) -> str | None:
 
 
 def verify_dir(log_dir: Path, keys: KeyRing, tolerate_tail: bool = False, _again: bool = False, memo: dict | None = None) -> VerifyReport:
-    """`memo`: a reader that polls passes one dict; a closed segment that verified is then walked once per (sha256 of its bytes,
+    """`memo`: a reader that polls passes one dict; a closed segment that verified is then walked once per (the key ring, sha256 of its bytes,
     the row it must link to). The bytes are hashed on every read, so an altered segment misses the memo and is walked and reported."""
     log_dir = Path(log_dir)
     rep = VerifyReport(ok=True, broken_files=sorted(p.name for p in log_dir.glob("audit-*.jsonl.broken")))
     last = None
     head = read_head(log_dir) if tolerate_tail else ...  # a live reader reads the head first: the log is then never behind it
     segs = segments(log_dir)
+    ring_id = hashlib.sha256(b"".join(k.encode() + keys.key(k) for k in keys.kids())).hexdigest()  # a rotated or replaced key misses the memo
     for seg in segs:
         raw = seg.read_bytes() if memo is not None and seg != segs[-1] else None
-        key = (hashlib.sha256(raw).hexdigest(), last) if raw is not None else None
+        key = (ring_id, hashlib.sha256(raw).hexdigest(), last) if raw is not None else None
         if key and key in memo:
             last, n, error = memo[key]
         else:

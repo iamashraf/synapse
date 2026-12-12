@@ -34,7 +34,7 @@ from .callstate_client import CallStateDown
 from .calls_api import CALL_ID, CallsConfig
 from .errors import ApiError
 from .masking import mask_capped
-from .store import tx
+from .store import read, tx
 from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
@@ -137,14 +137,14 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         return {"agents": out, "evidence": status, "writable": writable(root)}
 
     def feedback_rows(agent: str) -> list[dict]:
-        with tx(db) as c:
+        with read(db) as c:
             rows = c.execute("SELECT id, version, call_id, code, note, score, improve, author, author_role, at FROM review_feedback "
                              "WHERE actor_type='ai_agent' AND actor_id=? ORDER BY at DESC, id DESC LIMIT 200", (agent,)).fetchall()
         return [{"id": i, "version": v, "call_id": cid, "code": code, "note": note, "score": s, "improve": bool(imp),
                  "author": a, "author_role": ar, "at": at} for i, v, cid, code, note, s, imp, a, ar, at in rows]
 
     def releases(agent: str) -> list[dict]:
-        with tx(db) as c:
+        with read(db) as c:
             rows = c.execute("SELECT id, action, from_version, to_version, actor, role, reason, gate_sha, approvals, at FROM prompt_releases "
                              "WHERE agent=? ORDER BY id DESC LIMIT 100", (agent,)).fetchall()
         return [{"id": i, "action": a, "from_version": f, "to_version": t, "actor": who, "role": role, "reason": why,
@@ -154,7 +154,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         tally, scored = {"yes": 0, "partly": 0, "no": 0}, 0
         ids = [c for c in call_ids if isinstance(c, str) and CALL_ID.fullmatch(c)][:200]
         if ids:
-            with tx(db) as c:
+            with read(db) as c:
                 rows = c.execute(f"SELECT scorecard FROM review_scores WHERE call_id IN ({','.join('?' * len(ids))})", ids).fetchall()
             for (card,) in rows:
                 scored += 1

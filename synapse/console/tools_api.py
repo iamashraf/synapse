@@ -323,8 +323,8 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
 
     @r.get("/tools", response_model=ToolList)
     async def list_tools(who: Subject = Depends(require("tools.read"))):
-        def read():  # in a thread: BEGIN IMMEDIATE may wait 5 s for the write lock
-            with store.tx(db) as c:
+        def read():  # in a thread: the file read may wait
+            with store.read(db) as c:
                 return [_row(x) for x in c.execute("SELECT name,title,connector,state,created_by FROM tools ORDER BY name")]
         rows = await asyncio.to_thread(read)
         states = await breaker_states(callstate) if rows else None
@@ -381,7 +381,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
 
     @r.get("/tools/{name}/canary")
     def get_canary(name: str, _: Subject = Depends(require("tools.read"))):
-        with store.tx(db) as c:
+        with store.read(db) as c:
             row = c.execute("SELECT canary_share,canary_calls FROM tools WHERE name=?", (name,)).fetchone()
         if row is None:
             raise ApiError(404, "not_found", "Nothing was found here.")

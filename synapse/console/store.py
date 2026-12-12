@@ -66,6 +66,13 @@ def tx(path: Path):
             raise
 
 
+@contextmanager
+def read(path: Path):
+    """A short-lived connection for selects: no BEGIN IMMEDIATE, so a read never queues behind the one write lock."""
+    with closing(connect(path)) as c:
+        yield c
+
+
 PREFIX = {"superuser": "su", "admin": "adm", "flow_designer": "fd", "supervisor": "sup", "agent": "agent"}
 
 

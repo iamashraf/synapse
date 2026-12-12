@@ -134,7 +134,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
     client = calls.client
 
     def saved_of(cid: str) -> dict:
-        with store.tx(db) as c:
+        with store.read(db) as c:
             row = c.execute("SELECT scorecard, scored_by, scored_at, version FROM review_scores WHERE call_id=?", (cid,)).fetchone()
         if row is None:
             return {"scorecard": _empty(), "scored_by": None, "scored_at": None, "version": 0}
@@ -167,7 +167,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         try:
             with _trace(request):
                 found = await client.list_calls("ended", 50)
-            with store.tx(db) as c:
+            with store.read(db) as c:
                 by = dict(c.execute("SELECT call_id, scored_by FROM review_scores").fetchall())
             rows = []
             for x in found:

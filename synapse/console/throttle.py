@@ -11,7 +11,7 @@ import threading
 from collections import deque
 from pathlib import Path
 
-from .store import tx
+from .store import read, tx
 
 LIMIT = 5
 WINDOW = 900
@@ -30,7 +30,7 @@ class Throttle:
 
     def retry_after(self, user: str, dev: str) -> int:
         """Seconds until this bucket allows a try (0 if it does now)."""
-        with tx(self.path) as c:
+        with read(self.path) as c:
             row = c.execute("SELECT until FROM lockout WHERE user=? AND dev=?", (user, dev)).fetchone()
         return max(math.ceil(row[0] - self.clock()), 0) if row else 0
 
@@ -73,7 +73,7 @@ class Throttle:
         """The bucket name for this device: its hash if the cookie is a live one earned by this user, else anon."""
         if not token:
             return ANON
-        with tx(self.path) as c:
+        with read(self.path) as c:
             row = c.execute("SELECT 1 FROM devices WHERE dev_hash=? AND user_id=? AND created_at >= ?",
                             (_h(token), user_id, self.clock() - DEVICE_TTL)).fetchone()
         return _h(token) if row else ANON

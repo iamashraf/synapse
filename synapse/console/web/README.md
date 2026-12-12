@@ -87,13 +87,6 @@ Layers are checked by `src/architecture.test.ts`:
 
 Step positions are kept in this browser, per user, flow and version, under `synapse.flow-layout.v1:<user>:<flow>@<version>`. They hold step ids and coordinates only. The server writes a layout only with a new version, so this is the stand-in until it can store one on its own (owner decision 2026-11-23).
 
-Screenshots against the fixtures, with layout checks and the mockup frame beside each:
-
-```
-VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174
-BASE=http://127.0.0.1:5174 node pw/flow-editor-shots.mjs editor readonly conflict
-```
-
 ## Tests that need git
 
 `src/api/fixtures/allRealFlows.test.ts` asks `git ls-files flows` which flow versions are tracked, and fails when `allRealFlows.ts` was not regenerated (`.venv/bin/python synapse/console/web/scripts/gen_real_flows.py` from the repo root). CI must run from a git checkout, not an export: without `.git` this test fails on purpose and is never skipped.

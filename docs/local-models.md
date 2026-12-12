@@ -117,17 +117,3 @@ Known gaps:
 3. `command podman inspect synapse-agent-1 --format '{{json .NetworkSettings.Networks}}'` lists `offline` only.
 4. In Langfuse, the call's generations name only `qwen3:*`, `llama3.1:*` or `gpt-oss:*`, with `synapse.provider = ollama-*` and cost 0.
 5. `command podman logs synapse-model-relay-1` shows `egress` lines with target `host.containers.internal:11434` or `:8711` only, and their byte counts.
-
-## STT benchmark
-
-The word-error harness compares a candidate speech model with Whisper on the bank phrases in `scripts/wer_refs.json`. The pass bar: zero flips (yes, no or cancel reversed) that Whisper gets right, no more critical errors or valid swaps than Whisper, overall WER at most 2 points worse, and a median decode time at most half of Whisper's. Whisper stays the default. Parakeet is opt-in with `STT_MODEL`.
-
-```sh
-.venv/bin/python scripts/wer_set.py                          # synthetic clips into results/wer/
-.venv/bin/python scripts/wer_set.py --clips DIR              # or your own: DIR/<item id>.wav, 16 kHz mono
-.venv-stt/bin/python scripts/wer_run.py whisper              # one run per model: parakeet | whisper | small
-.venv-stt/bin/python scripts/wer_run.py parakeet
-.venv/bin/python scripts/wer_report.py parakeet              # table and PASS or FAIL per condition
-```
-
-Two more checks, run by hand and not part of the suite: `.venv-stt/bin/python scripts/bench_stt_realtime.py CLIP.wav` (do the streaming partials arrive early) and `.venv/bin/python scripts/bench_tts_stream.py` (Kokoro time to first audio).

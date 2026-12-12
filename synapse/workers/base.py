@@ -561,7 +561,7 @@ class SynapseAgent(Agent):
                 return
         failures: LlmFailures = deps.failures
         system = chat_ctx.get_by_id(INSTRUCTIONS_ID)
-        log.debug("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
+        log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
                  system is not None and "Call system update" in (system.text_content or ""))  # a boolean, never text
         # the model's text goes through the output check; the fixed lines yielded below do not
         node = self._sampled_node(chat_ctx, tools, model_settings, sampling) if sampling else Agent.default.llm_node(self, chat_ctx, tools, model_settings)

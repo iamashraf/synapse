@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 from pathlib import Path
 from datetime import UTC, datetime
 
@@ -206,9 +207,9 @@ def test_failed_version_write_leaves_no_partial_file(reg, monkeypatch):
 
 def test_version_file_is_fsynced_before_the_registry(reg, monkeypatch):
     synced, real = [], os.fsync
-    monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd) or real(fd))
+    monkeypatch.setattr(os, "fsync", lambda fd: synced.append("dir" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file") or real(fd))
     add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", None, root=reg)
-    assert len(synced) == 2
+    assert synced == ["file", "file", "dir"]  # the version file, then the registry file, then the directory that holds the rename
 
 
 def test_existing_version_file_is_never_overwritten_or_removed(reg):

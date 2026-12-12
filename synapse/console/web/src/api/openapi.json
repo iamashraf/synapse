@@ -2303,7 +2303,7 @@
           },
           "note": {
             "default": "",
-            "maxLength": 1000,
+            "maxLength": 200,
             "title": "Note",
             "type": "string"
           },
@@ -4457,6 +4457,7 @@
             "anyOf": [
               {
                 "items": {
+                  "maxLength": 40,
                   "type": "string"
                 },
                 "maxItems": 8,

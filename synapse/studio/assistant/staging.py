@@ -120,6 +120,8 @@ class Staging:
             if d.rev != base_rev:
                 raise ApiError(412, "stale_revision", current_rev=d.rev)
             return d.body, version_sha(d.body)
+        if self.store.get_draft(kind, name) is not None:  # accept would create a draft that exists: a proposal that can never be saved
+            raise StoreError("exists", "draft: pass its draft_rev as base_rev")
         v = self.store.active_version(kind, name)
         return (v.body, v.sha256) if v else ({}, "none")
 

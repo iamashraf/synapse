@@ -101,6 +101,21 @@ def test_report_verdict_and_run_importable_without_model():
     assert not bad[0][1]
 
 
+def test_report_verdict_takes_any_candidate_name():
+    import wer_report as wr
+    refs = {"y": item("yes_no", "yes")}
+    refs["y"]["id"] = "y"
+    mk = lambda m, text, ms: wr.score_all(m, refs, [{"item": "y", "tier": "t", "text": text, "ms": ms}])  # noqa: E731
+    assert all(ok for _, ok in wr.verdict(mk("small", "yes", 10) + mk("whisper", "yes", 30), "small"))
+    assert not wr.verdict(mk("small", "no", 10) + mk("whisper", "yes", 30), "small")[0][1]
+
+
+def test_run_has_small_model():
+    import re
+    src = (Path(__file__).resolve().parent.parent / "scripts" / "wer_run.py").read_text()
+    assert re.search(r'"small":\s*"mlx-community/whisper-small-mlx"', src)
+
+
 def test_digit_string_with_leading_zero_is_oh_or_zero_digits():
     ref = item("card_last4", "zero nine seven one")
     assert not ws.score_item(ref, "Oh 971")["critical_error"]

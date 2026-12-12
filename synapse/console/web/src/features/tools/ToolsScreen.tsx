@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiQuery, isApiError, request, studioBlocks, type Scenario } from '@/api';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { isApiError, request, useBlocks, type Scenario } from '@/api';
 import { Can, roleName, rolesFor, useMe } from '@/auth';
 import { isLiveStale, useLiveState } from '@/live';
 import { Banner, Button, ConfirmDialog, DroppedNote, EmptyState, ErrorState, Field, ForbiddenNotice, IdText, Input, Link, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, href, useToast, type Column } from '@/ui';
@@ -109,7 +109,7 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
 
 /** Http, sql, system and MCP tools built in the studio. They move through Workflows, so each row links there. */
 function StudioToolsPanel() {
-  const query = useQuery(apiQuery(studioBlocks));
+  const query = useBlocks('tool');
   const m = messages.studio;
   if (query.isError) return <ErrorState title={m.error} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{messages.error.body}</ErrorState>;
   if (!query.data) return <SkeletonRows label={m.loading} />;

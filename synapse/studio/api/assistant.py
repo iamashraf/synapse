@@ -128,7 +128,8 @@ def messages(call):
     s = _mine(call, call.path["sid"])
     q = call.request.query_params
     try:
-        page = _svc(call).store.messages(s.id, after=int(q.get("after", 0)), limit=int(q.get("limit", 25)))
+        # no `after`: the newest page, so a chat past one page still shows its latest reply
+        page = _svc(call).store.messages(s.id, after=int(q.get("after", 0)), limit=int(q.get("limit", 25)), newest="after" not in q)
     except ValueError:
         raise ApiError(422, "bad_request") from None
     items = []
@@ -138,7 +139,8 @@ def messages(call):
             items.append({"id": m["id"], "role": "admin", "text": p.get("text", ""),
                           "attachments": [a["name"] for a in p.get("attachments", [])]})
         elif m["role"] == "assistant":
-            items.append({"id": m["id"], "role": "assistant", "text": p.get("say", ""), "code": p.get("code")})
+            items.append({"id": m["id"], "role": "assistant", "text": p.get("say", ""), "code": p.get("code"),
+                          **({"value": p["value"]} if "value" in p else {})})
         elif m["role"] == "tool":
             items.append({"id": m["id"], "role": "tool", "text": p.get("tool", ""), "code": p.get("code"), "ok": p.get("ok", True)})
     return Reply({"items": items, "next": page.next})

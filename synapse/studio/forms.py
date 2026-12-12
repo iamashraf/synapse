@@ -9,12 +9,14 @@ from synapse.providers.roles import agent_model_roles
 from synapse.studio import catalogue
 from synapse.studio.activeset import ActiveSet
 from synapse.studio.blocks import policy
+from synapse.guard.vocab import default_policy
+from synapse.studio.blocks.sensitivity import SensitivityDef
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.guardrail import GuardrailDef
 from synapse.studio.blocks.template import TemplateDef
 from synapse.studio.blocks.tool import ToolDef, impl_of, spec_of
 
-MODELS = {"tool": ToolDef, "guardrail": GuardrailDef, "policy": policy.PolicyDef, "template": TemplateDef, "agent": AgentDef}
+MODELS = {"tool": ToolDef, "guardrail": GuardrailDef, "policy": policy.PolicyDef, "template": TemplateDef, "agent": AgentDef, "sensitivity": SensitivityDef}
 
 
 def _plain(values) -> list[dict]:
@@ -61,4 +63,6 @@ def form(kind: str, name: str, active: ActiveSet) -> dict | None:
         choices = {"constraints.action": _plain(x for x in policy.ACTIONS if x.startswith(policy._NARROWABLE)),
                    "scope.agents": _plain(active.agents)}
         template = {"scope": {"agents": [], "flows": []}, "constraints": []}
+    elif kind == "sensitivity":
+        template = default_policy()
     return {"schema": model.model_json_schema(), "choices": choices, "template": {"name": name, **template}}

@@ -5,6 +5,7 @@ import logging
 import os
 import sys
 import threading
+import time
 from collections.abc import Mapping
 from contextlib import AsyncExitStack, suppress
 from functools import partial
@@ -33,7 +34,7 @@ from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, s
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.closing import person_has_call
 from synapse.workers.chat_verify import chat_verify_gate
-from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, audit_rows, flush_job,
+from synapse.workers.common import (CallStateClient, relabel_text, MemoryClient, TurnEvidence, adopt_call_trace, audit_rows, flush_job,
                                     channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory, turn_timings, vad_min_silence, watch_finals)
 from synapse.workers.faults import (DependencyHealth, default_probes, install_fault_handlers, load_fixed_audio,
@@ -536,6 +537,10 @@ async def entrypoint(ctx: JobContext):
 
     @session.on("close")
     def _(ev):
+        nonlocal handoff
+        if handoff:  # a call that ends before the new agent speaks still keeps its handoff span
+            emit_span("handoff", handoff[0], call_id, start=handoff[1], end=time.time())
+            handoff = None
         deps.digit_pace.release()
         save()
         why = getattr(ev, "reason", None)
@@ -588,11 +593,15 @@ async def entrypoint(ctx: JobContext):
     session.on("agent_state_changed", lambda ev: speaking("agent", ev.new_state == "speaking"))
 
     heard = False
+    handoff = None  # (span attrs, start) of a handoff the new agent has not yet spoken after
 
     @session.on("conversation_item_added")
     def _(ev):
-        nonlocal heard
+        nonlocal heard, handoff
         item = ev.item
+        if handoff and item.type == "message" and item.role == "assistant":  # the handoff ends when the new agent first speaks (created_at = speech start)
+            emit_span("handoff", handoff[0], call_id, start=handoff[1], end=getattr(item, "created_at", None) or time.time())
+            handoff = None
         # the cue, the digit pace and the filler check read what was generated, so a reply cut off before its "say your PIN" still opens the window
         replies = live_sink.take_generated() if live_sink is not None and item.type == "message" and item.role == "assistant" else []
         generated = " ".join(replies) or getattr(item, "text_content", None)
@@ -621,6 +630,8 @@ async def entrypoint(ctx: JobContext):
                     grounding, deps.grounding = deps.grounding, None
                 if item.role == "user":
                     text = unquote(text, "caller_speech")
+                else:  # the agent's read-back of an identifier the caller passed shows the label, as the caller's own line does
+                    text = relabel_text(session.history, text)
                 who = "caller" if item.role == "user" else "agent"
                 seg = interim.take_seg() if who == "caller" else live_sink.take_seg() if live_sink is not None else None
                 partials.finish(who, seg)
@@ -649,7 +660,8 @@ async def entrypoint(ctx: JobContext):
             background.add(s)
             s.add_done_callback(background.discard)
         if item.type == "agent_handoff" and defined_agent.known(item.new_agent_id):
-            emit_span("handoff", {"synapse.handoff.from": getattr(item, "old_agent_id", None) or "none", "synapse.handoff.to": item.new_agent_id}, call_id)
+            handoff = ({"synapse.handoff.from": getattr(item, "old_agent_id", None) or "none", "synapse.handoff.to": item.new_agent_id},
+                       getattr(item, "created_at", None) or time.time())
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
             e = asyncio.create_task(expect_input(deps, ""))
             background.add(e)

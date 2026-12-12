@@ -35,10 +35,11 @@ from synapse.tracing import emit_span
 from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, end as end_assistant, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
-from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, audit_rows, guard_turn,
-                                    load_recall, recall_query, record_dropped)
+from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, agent_line_before, audit_rows, guard_turn,
+                                    load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
+from synapse.workers.pinned import live_view
 from synapse.workers.output import MaskCheck, SentenceCheck, TeamNames, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
@@ -82,6 +83,7 @@ class CallDeps:
     evidence: TurnEvidence = field(default_factory=TurnEvidence)
     mode: str = "active"  # call-state's escalation mode for this call: active, waiting or passive
     waiting_told: bool = False
+    screen_policy: tuple | None = None  # (level, slots, vocab, version) the owning agent last screened under (common.remember_policy)
     pump: object | None = None
     knowledge: "KnowledgeClient | None" = None  # None: a knowledge agent refuses
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call
@@ -333,6 +335,10 @@ class SynapseAgent(Agent):
     label: ClassVar[str] = ""
     screen_level: ClassVar[str] = "standard"  # the caller-turn screen; a studio guardrail may raise it to strict
     verdict_gate: ClassVar[str] = "state_changing"
+    slots: tuple = ()  # identifier classes this agent's tools declare under the pinned sensitivity policy (guard.slots)
+    vocab = None  # that policy's word lists; None: the code default
+    policy_version: str = ""
+    _pin = None  # the Pinned this agent was built from; its policy is re-read against call-state's live view each turn
     _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
     GRANTED: ClassVar[tuple[str, ...]] = ()  # catalogue impl ids
@@ -460,6 +466,8 @@ class SynapseAgent(Agent):
         return [t for t in tools if getattr(t, "id", None) in WAY_OUT]
 
     async def llm_node(self, chat_ctx, tools, model_settings):
+        # an identifier the agent just asked for reaches the model this turn only; a value passed earlier never does, slots or not
+        chat_ctx = slot_request_ctx(chat_ctx, {s.cls for s in self.slots})
         tools = self._cap_tools(chat_ctx, tools)
         if self.verdict_gate != "state_changing":
             tools = gated_tools(tools, self.verdict_gate, getattr(self.session.userdata.client, "locked", False))
@@ -622,6 +630,18 @@ class SynapseAgent(Agent):
         for hook in self._hooks.get("before_turn", ()):
             await hook(turn_ctx, new_message)
 
+    async def _sync_policy(self) -> None:
+        """Before each guard decision: the pinned caller-data policy, as call-state says it stands now. A disable or tightening
+        applies to this call at once, a loosening to new calls only, an unreadable record passes nothing (pinned.live_view)."""
+        if self._pin is None or self._pin.policy is None:
+            return
+        try:
+            live = (await asyncio.wait_for(self.session.userdata.client.get_record(), RECORD_WAIT)).get("sensitivity_live", {})
+        except Exception as e:
+            log.warning("call %s: could not read the live policy: %s", getattr(self.session.userdata, "call_id", "?"), type(e).__name__)
+            live = None
+        self.slots, self.vocab, self.policy_version = live_view(self._pin, live)
+
     async def _screen_turn(self, turn_ctx, new_message) -> None:
         self._claim = None
         taken = answering = False
@@ -646,7 +666,19 @@ class SynapseAgent(Agent):
             call_id = getattr(self.session.userdata, "call_id", None)
         except RuntimeError:
             call_id = None
-        flagged = guard_turn(new_message, call_id, self.screen_level)
+        await self._sync_policy()
+        try:
+            remember_policy(self.session.userdata, self.screen_level, self.slots, self.vocab, self.policy_version)
+        except RuntimeError:  # not running
+            pass
+        try:
+            history = getattr(self.session, "history", None)
+        except RuntimeError:  # not running: no session history
+            history = None
+        relabel_calls(history)  # the last turn's tool calls and read-back no longer carry its identifier, whatever the slots
+        relabel_calls(self._chat_ctx)
+        flagged = guard_turn(new_message, call_id, self.screen_level, slots=self.slots, vocab=self.vocab,
+                             agent_line=agent_line_before(turn_ctx.items, new_message) if self.slots else "", policy_version=self.policy_version)
         try:
             deps = self.session.userdata
         except RuntimeError:
@@ -677,7 +709,7 @@ class SynapseAgent(Agent):
             deps = self.session.userdata
         except RuntimeError:
             return
-        new_message.content = [mask_display(new_message.text_content or "", deps.call_id)]
+        new_message.content = [mask_display(new_message.text_content or "", deps.call_id, vocab=call_vocab(deps))]
         if deps.mode in ("waiting", "passive"):
             self._chat_ctx.items.append(new_message)
             self.session._conversation_item_added(new_message)
@@ -973,13 +1005,18 @@ class SynapseAgent(Agent):
             self._claim = None
             route("refused", "route_verify_first")
             return self._verify_hint(target)
+        # the record first: a handoff it cannot carry is refused before call-state counts a hop or holds a pending handoff.
+        # A read only, so it runs while the speech plays; its fields are always present in call-state's record (CallMemory)
+        record = asyncio.create_task(client.get_record())
         try:  # the target joins only after this speech has played: call-state's join window starts at the request, so ask after it
             await asyncio.wait_for(context.wait_for_playout(), PLAYOUT_WAIT)
+        except asyncio.CancelledError:
+            record.cancel()
+            raise
         except Exception as e:  # a failed or late wait never drops the transfer
             log.warning("call %s: wait for speech before handoff to %s: %s", context.userdata.call_id, target, type(e).__name__)
         try:
-            # the record first: a handoff it cannot carry is refused before call-state counts a hop or holds a pending handoff
-            gaps = handoff_gaps(await client.get_record())
+            gaps = handoff_gaps(await record)
             r = {} if gaps else await client.request_handoff(target, why if why != "none" else None)
             if not gaps and "refused" not in r:  # read again after the allow: the tier as call-state holds it now
                 gaps = handoff_gaps(raw := await client.get_record())
@@ -1004,7 +1041,7 @@ class SynapseAgent(Agent):
             else:
                 record = {**CallMemory().model_dump(), **raw}  # only the optional fields (summary, recall) take defaults
                 if not context.speech_handle.interrupted:
-                    ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target, notes=context.userdata.lines)
+                    ctx = handoff_context(scrub_ctx(context.session.history, False), record, handoff_reason(self.label, target), target, notes=context.userdata.lines)
                     engine = getattr(context.userdata, "engine", None)
                     step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
                     route("success", "route_handed")

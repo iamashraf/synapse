@@ -120,6 +120,7 @@ PLAIN_KEYS = frozenset({
     "lk.provider_request_ids", "lk.transcript_confidence", "lk.cloud_agent_id", "lk.deployment_id", "lk.dispatch_id",
     "lk.function_tool.id", "lk.function_tool.name", "lk.input.base_span_id", "lk.keyterms.count",
     "lk.pre_connect_audio.duration", "lk.room.remote_participant_count",
+    "lk.end_of_turn_delay", "lk.transcription_delay", "lk.on_user_turn_completed_delay", "lk.response.ttfb",
     "synapse.outcome", "synapse.refusal_reason", "synapse.llm_fallback", "synapse.knowledge.gate_score",
     "synapse.knowledge.tag", "synapse.knowledge.passages", "synapse.knowledge.call_id", "synapse.knowledge.agent",
     "synapse.flow", "synapse.flow.step", "synapse.flow.event", "synapse.flow.via"})
@@ -137,7 +138,8 @@ SPAN_KEYS = frozenset({
     "synapse.tool.kind", "synapse.tool.reason", "synapse.tool.attempts", "synapse.prompt.id", "synapse.prompt.version", "synapse.prompt.sha", "synapse.flow",
     "synapse.flow.engine", "synapse.flow.graph", "synapse.flow.node", "synapse.flow.node_status", "synapse.flow.node_ms",
     "synapse.flow.lg_step", "synapse.flow.agent", "synapse.flow.model", "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason",
-    "synapse.guard.verdict", "synapse.guard.check"})
+    "synapse.guard.verdict", "synapse.guard.check", "synapse.guard.slot.class", "synapse.guard.slot.tool", "synapse.guard.slot.param",
+    "synapse.guard.slot.decision", "synapse.guard.slot.digits", "synapse.guard.slot.policy_version"})
 STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.", "synapse.prompt.", "synapse.context.",
                    "synapse.guard.")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
@@ -156,11 +158,15 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           "synapse.flow.node_status": re.compile(r"done|waiting|failed"), "synapse.flow.agent": re.compile(r"[a-z][a-z_]{0,31}"),
           "synapse.flow.model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}"),  # the model id the worker ran the step on
           "synapse.guard.verdict": re.compile(r"allow|lock|escalate"),
-          "synapse.guard.check": re.compile("|".join(sorted({"screen", "injection", "other", *RULE_IDS})))}
+          "synapse.guard.check": re.compile("|".join(sorted({"screen", "injection", "other", *RULE_IDS}))),
+          # one slot decision (guard.slots): ids and a closed decision, a count of digits, never the value
+          "synapse.guard.slot.class": re.compile(r"[a-z][a-z0-9_]{0,39}"), "synapse.guard.slot.tool": re.compile(r"[a-z][a-z0-9_]{0,39}"),
+          "synapse.guard.slot.param": re.compile(r"[a-z][a-z0-9_]{0,39}"),
+          "synapse.guard.slot.decision": re.compile(r"pass|blocked:[a-z_]{1,32}"), "synapse.guard.slot.policy_version": re.compile(r"v[0-9]{3}")}
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
                       "synapse.cost.call_usd", "synapse.tool.latency_s", "synapse.tool.attempts",
                       "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.flow.node_ms",
-                      "synapse.flow.lg_step"})
+                      "synapse.flow.lg_step", "synapse.guard.slot.digits"})
 _DIGITS = re.compile(r"(?=(?:\D*\d){4})[\d\W_]+")
 
 
@@ -268,6 +274,30 @@ def _history_without_results(text: str) -> str:
     return json.dumps(doc)
 
 
+def _drop_slot_extra(node) -> None:
+    """In place: the guard's slot_* extras (the raw identifier a turn passed) leave no history export, whatever its length."""
+    if isinstance(node, dict):
+        if isinstance(extra := node.get("extra"), dict):
+            for k in [k for k in extra if k.startswith("slot_")]:
+                del extra[k]
+        for v in node.values():
+            _drop_slot_extra(v)
+    elif isinstance(node, list):
+        for v in node:
+            _drop_slot_extra(v)
+
+
+def _history_without_slot_extra(text: str) -> str:
+    if "slot_" not in text:
+        return text
+    try:
+        doc = json.loads(text)
+        _drop_slot_extra(doc)
+        return json.dumps(doc)
+    except ValueError:  # not JSON: the masker reads it as text
+        return text
+
+
 def _without_results(attrs: Mapping | None) -> Mapping | None:
     if not attrs:
         return attrs
@@ -276,7 +306,9 @@ def _without_results(attrs: Mapping | None) -> Mapping | None:
         name = out.get("lk.function_tool.name") or out.get("gen_ai.tool.name")
         out |= {k: _result_shown(name, out[k]) for k in TOOL_RESULT_KEYS if k in out}
     for k in _HISTORY_KEYS:
-        if isinstance(v := out.get(k), str) and any(t in v for t in _RESULT_PARTS):
+        if isinstance(v := out.get(k), str):
+            out[k] = v = _history_without_slot_extra(v)
+        if isinstance(v, str) and any(t in v for t in _RESULT_PARTS):
             out[k] = _history_without_results(v)
     return out
 _ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})|\\([nrt/\"\\])")
@@ -509,15 +541,16 @@ def use_moments(provider: TracerProvider | None) -> None:
     _moments = provider.get_tracer("synapse.moments") if provider else None
 
 
-def emit_span(name: str, attrs: Mapping, call_id: str = "") -> None:
-    """A short span for one demo moment. Only SPAN_KEYS pass; a string is an id or code (a reason must be a registered audit
+def emit_span(name: str, attrs: Mapping, call_id: str = "", start: float | None = None, end: float | None = None) -> None:
+    """A short span for one demo moment (start and end, epoch seconds, make it cover a stretch that is already over). Only SPAN_KEYS pass; a string is an id or code (a reason must be a registered audit
     reason), never free text. Never raises: tracing must not fail the call."""
     try:
         safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and _span_value_ok(k, v)}
         if call_id:
             safe |= {k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY}
-        with (_moments or trace.get_tracer("synapse.moments")).start_as_current_span(name, attributes=safe):
-            pass
+        span = (_moments or trace.get_tracer("synapse.moments")).start_span(
+            name, attributes=safe, start_time=None if start is None else int(start * 1e9))
+        span.end(None if end is None else int(end * 1e9))
     except Exception as e:
         warn_limited("trace moment span", e)
 

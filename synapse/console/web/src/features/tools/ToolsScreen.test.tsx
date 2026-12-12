@@ -1,11 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setTransport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
+import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
 import { pickOption } from '@/test/pick';
 import openapi from '@/api/openapi.json';
-import { fixtureControl, resetToolsFixture } from './fixtureApi';
+import { fixtureControl, resetToolsFixture, toolsLayer } from './fixtureApi';
 
 const open = async () => {
   renderApp('/tools');
@@ -392,5 +394,17 @@ describe('tools page: audit view (real GET /api/tools/{name}/audit)', () => {
     fixtureControl.auditStatus = 403;
     await open();
     expect(await within(await detailsOf('Loyalty points')).findByText(/audit trail needs a flow designer or an administrator/)).toBeTruthy();
+  });
+});
+
+describe('tools page: studio tools request', () => {
+  it('asks the studio for the tool kind only, so tools past the first 100 objects are reachable', async () => {
+    const urls: string[] = [];
+    setTransport(async (r) => { urls.push(r.url); return (await toolsLayer(r)) ?? fixtureTransport(r); });
+    await open();
+    await screen.findByRole('table', { name: 'Studio tools list' });
+    const lists = urls.filter((u) => u.includes('/api/studio/blocks?'));
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.every((u) => u.includes('kind=tool'))).toBe(true);
   });
 });

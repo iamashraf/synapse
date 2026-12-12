@@ -8,6 +8,61 @@ source = "huggingface.co/mlx-community/whisper-large-v3-turbo-asr-fp16"
 licence = "unverified (believed MIT; confirm from the model card)"
 approved = true
 
+# STACK_TTS_MLX=1 (host-native Kokoro on Metal, runbook mlx-tts-runbook). Hashes are sha256 of the files in the Hugging Face cache snapshot
+# a71e4d38b236d968966a2002c4c895dbd12b1c3c of mlx-community/Kokoro-82M-bf16 (the repo mlx_audio.server loads). The entries are optional,
+# so a machine without the files fails nothing; a file that is present must match.
+[[file]]
+name = "kokoro-82m-bf16-weights"
+optional = true
+path = "~/.cache/huggingface/hub/models--mlx-community--Kokoro-82M-bf16/snapshots/a71e4d38b236d968966a2002c4c895dbd12b1c3c/kokoro-v1_0.safetensors"
+sha256 = "4e9ecdf03b8b6cf906070390237feda473dc13327cb8d56a43deaa374c02acd8"
+source = "huggingface.co/mlx-community/Kokoro-82M-bf16"
+licence = "unverified (believed Apache-2.0, as hexgrad/Kokoro-82M; confirm from the model card)"
+approved = true
+
+[[file]]
+name = "kokoro-82m-bf16-config"
+optional = true
+path = "~/.cache/huggingface/hub/models--mlx-community--Kokoro-82M-bf16/snapshots/a71e4d38b236d968966a2002c4c895dbd12b1c3c/config.json"
+sha256 = "5abb01e2403b072bf03d04fde160443e209d7a0dad49a423be15196b9b43c17f"
+source = "huggingface.co/mlx-community/Kokoro-82M-bf16"
+licence = "unverified (believed Apache-2.0, as hexgrad/Kokoro-82M; confirm from the model card)"
+format_checked = "plain JSON model configuration, parsed with json.loads only; never executed"
+approved = true
+
+[[file]]
+name = "kokoro-82m-bf16-voice-af_heart"
+optional = true
+path = "~/.cache/huggingface/hub/models--mlx-community--Kokoro-82M-bf16/snapshots/a71e4d38b236d968966a2002c4c895dbd12b1c3c/voices/af_heart.safetensors"
+sha256 = "2c1c733b0e6576c810e268d3e440c21dea4e0f0131a3ba4cfc98d7fe6136d094"
+source = "huggingface.co/mlx-community/Kokoro-82M-bf16"
+licence = "unverified (believed Apache-2.0, as hexgrad/Kokoro-82M; confirm from the model card)"
+approved = true
+
+[[file]]
+name = "kokoro-82m-bf16-voice-am_liam"
+optional = true
+path = "~/.cache/huggingface/hub/models--mlx-community--Kokoro-82M-bf16/snapshots/a71e4d38b236d968966a2002c4c895dbd12b1c3c/voices/am_liam.safetensors"
+sha256 = "66b65a96e16c3d91035a6e9019d9986ed524d27ce35b487270cdf61c99e3ebad"
+source = "huggingface.co/mlx-community/Kokoro-82M-bf16"
+licence = "unverified (believed Apache-2.0, as hexgrad/Kokoro-82M; confirm from the model card)"
+approved = true
+
+# misaki (Kokoro's text front end, pinned in deploy/stt) calls spacy.cli.download("en_core_web_sm") on first use, which fails offline.
+# scripts/setup.sh installs this wheel into .venv-stt (no dependencies, no network) once the file is present and its hash verified.
+# 3.8.0 is the release built for spacy 3.8.x (deploy/stt pins spacy 3.8.18). The URL is the project's release asset; the hash is the owner's to record.
+[[file]]
+name = "en_core_web_sm-3.8.0-wheel"
+optional = true
+max_bytes = 30000000
+path = "models/en_core_web_sm-3.8.0-py3-none-any.whl"
+sha256 = "1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85"
+url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
+source = "github.com/explosion/spacy-models, release en_core_web_sm-3.8.0"
+licence = "MIT (spaCy models README; confirm from the release)"
+format_checked = "zip wheel holding the spaCy pipeline's data files and a small Python package; installed with uv pip --no-deps and never run before the hash is verified"
+approved = true
+
 [[file]]
 name = "parakeet-tdt-0.6b-v3-weights"
 optional = true

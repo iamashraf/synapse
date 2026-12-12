@@ -137,7 +137,7 @@ def test_tool_results_are_rendered_never_raw(env, monkeypatch):
     assert seen == ["catalogue.read", "catalogue.read"]
 
 
-@pytest.mark.parametrize("cap", ["tool_calls", "turns", "session_tokens", "mid_turn_tokens", "daily", "wall"])
+@pytest.mark.parametrize("cap", ["turns", "session_tokens", "mid_turn_tokens", "daily"])
 def test_loop_stops_at_each_cap(env, cap):
     other = env.assistant.create_session("alice", "admin")
     if cap == "turns":
@@ -146,14 +146,35 @@ def test_loop_stops_at_each_cap(env, cap):
         env.assistant.add_usage(env.session.id, 60_000, turns=0)
     elif cap == "daily":
         env.assistant.add_usage(other.id, 200_000, turns=0)
-    model = {"tool_calls": lambda n: read(), "mid_turn_tokens": lambda n: read(61_000),
-             "wall": lambda n: (setattr(env.clock, "t", env.clock.t + 121) or read())}.get(cap, lambda n: read())
-    m = Model([model])
+    m = Model([lambda n: read(61_000) if cap == "mid_turn_tokens" else read()])
     r = env.turn(m)
     assert r.status == "limit" and env.says()[-1] == {"say": CAP_MESSAGE, "code": "limit"} and env.status() == "limit"
-    if cap == "wall":
+    assert len(m.inputs) == {"mid_turn_tokens": 1}.get(cap, 0)
+
+
+@pytest.mark.parametrize("cap", ["turn_tool_calls", "wall_s"])
+def test_a_turn_cap_names_the_limit_and_its_value_and_leaves_the_chat_open(env, cap):
+    """A per-turn cap ends only the turn: the admin is told which limit stopped it and can ask again, smaller."""
+    wall = lambda n: setattr(env.clock, "t", env.clock.t + 121) or read()
+    m = Model([wall if cap == "wall_s" else (lambda n: read())])
+    r = env.turn(m)
+    value = {"turn_tool_calls": 8, "wall_s": 120}[cap]
+    last = env.says()[-1]
+    assert r.status == "limit" and (last["code"], last["value"]) == (cap, value) and str(value) in last["say"]
+    assert env.status() == "open"
+    assert len(m.inputs) == {"turn_tool_calls": 8, "wall_s": 1}[cap]
+    if cap == "wall_s":
         assert [m for m in env.assistant.messages(env.session.id).items if m["role"] == "tool"] == []
-    assert len(m.inputs) == {"tool_calls": 8, "mid_turn_tokens": 1, "wall": 1}.get(cap, 0)
+    assert env.turn(Model([say("smaller step done")])).status == "said"
+
+
+def test_history_is_the_newest_messages_once_a_chat_passes_a_page(env):
+    """Past 100 rows the model must still see the admin's latest message, not the chat's first page."""
+    for i in range(110):
+        env.assistant.add_message(env.session.id, "admin", {"text": f"old {i}", "attachments": []})
+        env.assistant.add_message(env.session.id, "assistant", {"say": "ok"})
+    env.assistant.add_message(env.session.id, "admin", {"text": "the newest ask", "attachments": []})
+    assert "the newest ask" in json.dumps(env.port.history(env.session.id)[-1])
 
 
 def test_a_create_request_stages_a_valid_flow_from_the_preloaded_context(env):
@@ -269,7 +290,7 @@ def test_a_staged_proposal_closes_the_question_and_plain_messages_are_never_refu
 
 def test_cap_message_is_code_owned(env):
     env.turn(Model([lambda n: read()]))
-    assert env.says()[-1]["say"] == "I have reached my limit for this chat. You can keep editing by hand."
+    assert env.says()[-1]["say"] == "I stopped this turn at its limit of 8 tool calls. Ask for a smaller step, or split the request."
 
 
 def test_model_outage_ends_turn_with_code_message_and_stages_nothing(env):

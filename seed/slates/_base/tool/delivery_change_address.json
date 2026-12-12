@@ -1,0 +1,39 @@
+{
+  "backend": "http",
+  "config": {
+    "max_calls": 2,
+    "min_tier": "strong_verified",
+    "tags": [],
+    "voice_table": false
+  },
+  "http": {
+    "app": "delivery",
+    "items": null,
+    "method": "PUT",
+    "params": [
+      {
+        "choices": [],
+        "max_length": 100,
+        "maximum": null,
+        "minimum": null,
+        "name": "address",
+        "pattern": "",
+        "type": "string"
+      }
+    ],
+    "path": "/customers/{customer_id}/delivery/address",
+    "read_back": "I'll send the card to {address}. Shall I go ahead?",
+    "result": [
+      {
+        "max_length": 100,
+        "name": "address",
+        "type": "string"
+      }
+    ],
+    "timeout": 2.0
+  },
+  "impl": "delivery_change_address",
+  "name": "delivery_change_address",
+  "note": "",
+  "title": "Change the delivery address"
+}

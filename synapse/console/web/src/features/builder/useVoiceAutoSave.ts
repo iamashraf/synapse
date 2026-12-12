@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Proposal } from '@/api';
+import { isApiError, type Proposal } from '@/api';
+import { messages as m } from './messages';
 import { isDown, isUnconfigured, useAutoSave, type useMessages, type useProposals } from './queries';
 
 const typedStep = (before: unknown): boolean =>
@@ -13,6 +14,12 @@ export const typedChanges = (p: Proposal): string[] => p.kind !== 'flow' ? [] : 
   return top === 'schema' || top === 'state' || (top === 'steps' && (field === 'set' || field === 'when' || (field === undefined && typedStep(c.before)))) ? [c.path] : [];
 });
 export const dropsTyped = (p: Proposal): boolean => typedChanges(p).length > 0;
+
+/** The next step for a failed save, by the accept route's status (the card maps the same statuses). */
+const saveWhy = (e: unknown): string => {
+  const status = isApiError(e) ? e.status : undefined;
+  return status === 412 ? m.voice.saveStale : status === 409 ? m.voice.saveConflict : status === 400 ? m.voice.saveInvalid : m.voice.saveRetry;
+};
 
 /**
  * Voice mode: a valid proposal that shows up while voice is on is saved into the draft, one at a time, through the same accept
@@ -55,7 +62,7 @@ export function useVoiceAutoSave(
     tried.current.add(p.id);
     autoSave.mutateAsync({ id: p.id, changeIds: p.diff.changes.map((c) => c.id), baseRev: p.baseRev }).catch((e: unknown) => {
       setSkip((now) => new Set([...now, p.id]));
-      if (isDown(e)) down(e); else setSaveFailed(p.name);
+      if (isDown(e)) down(e); else setSaveFailed(m.voice.saveFailed(p.name, saveWhy(e)));
     });
   });
 

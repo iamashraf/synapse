@@ -1,0 +1,7 @@
+# model-relay's forward to the MLX speech server (host 8713). scripts/stack.sh layers this file only with STACK_TTS_MLX=1 and
+# SYNAPSE_MODEL_PROFILE=local, after compose.local-models.yaml, so the local profile alone opens no path to that port. It repeats the
+# Whisper forward because compose replaces an environment value, it does not merge it. Plain TCP: under STACK_MTLS=1 TLS runs through it.
+services:
+  model-relay:
+    environment:
+      EGRESS_FORWARD: 8711=host.containers.internal:8711,8713=host.containers.internal:8713

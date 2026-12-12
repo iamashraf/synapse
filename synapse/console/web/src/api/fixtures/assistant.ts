@@ -1,7 +1,7 @@
 import type { FlowGraph } from '../types';
 
 /** Fake builder assistant, in wire shape (snake_case). In memory: reloading the page or calling resetAssistantFixture starts clean. */
-interface Message { readonly id: number; readonly role: 'admin' | 'assistant' | 'tool'; readonly text: string; readonly attachments?: readonly string[]; readonly code?: string | null; readonly ok?: boolean }
+interface Message { readonly id: number; readonly role: 'admin' | 'assistant' | 'tool'; readonly text: string; readonly attachments?: readonly string[]; readonly code?: string | null; readonly ok?: boolean; readonly value?: number }
 interface Proposal {
   readonly id: string; readonly kind: string; readonly name: string; readonly base_rev: number | null;
   readonly diff: Record<string, unknown>; readonly risk: string; readonly risk_raising: boolean;
@@ -141,6 +141,7 @@ export const assistantFixture = {
     const refused = /over the cap/i.test(text) ? say('The spend cap for the assistant is reached. Nothing was changed.', 'limit')
       : /go down/i.test(text) ? say('The assistant is unavailable right now. Nothing was changed.', 'unavailable')
       : /no key/i.test(text) ? say('The assistant is not set up: ask an admin to configure the assistant key. Nothing was changed.', 'no_key')
+      : /too many steps/i.test(text) ? [{ id: id + 1, role: 'assistant' as const, text: 'I stopped this turn at its limit of 8 tool calls. Ask for a smaller step, or split the request.', code: 'turn_tool_calls', value: 8 }]
       : /hold the answer/i.test(text) ? [] : null;
     const noChange = /change nothing/i.test(text);
     messages = [...messages, { id, role: 'admin', text },

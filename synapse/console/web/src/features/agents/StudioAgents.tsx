@@ -1,6 +1,6 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { apiQuery, request, saveDraft, studioBlocks, studioForm, type StudioSummary } from '@/api';
+import { request, saveDraft, studioForm, useBlocks, type StudioSummary } from '@/api';
 import { Can, StepUpProvider, useCan, useGuard } from '@/auth';
 import { Button, Dialog, DialogBody, DialogFooter, EmptyState, ErrorState, Field, Input, Link, Panel, Pill, SkeletonRows, Table, formatVersion, href, useRouter, type Column } from '@/ui';
 import { messages } from './messages';
@@ -24,7 +24,7 @@ function Stage({ o }: { readonly o: StudioSummary }) {
 /** The specialists built in the studio. Their create, test, publish and promote steps are the Workflows screens. */
 export function StudioAgents() {
   const can = useCan();
-  const query = useQuery({ ...apiQuery(studioBlocks), enabled: can('studio.read') });
+  const query = useBlocks('agent', can('studio.read'));
   const [creating, setCreating] = useState(false);
   if (!can('studio.read')) return null;
   const rows = query.data?.items.filter((o) => o.kind === 'agent') ?? [];

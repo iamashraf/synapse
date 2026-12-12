@@ -72,6 +72,7 @@ function DecisionItem({ d }: { readonly d: Decision }) {
       {b !== null && <Pill tone={b.warn ? 'warning' : 'verified'}>{b.text}</Pill>}
       {d.step !== null && <span className="sm muted">{m.moved(plain(d.step), null)}</span>}
       {toolOf(d) !== null ? <span className="sm mono">{m.tool(toolOf(d) ?? '')}</span> : d.reason !== null && d.action !== 'reply_guard' && <span className="sm">{m.reason}: {plain(d.reason)}</span>}
+      {d.admittedBy === 'voice_only' && <span className="sm">{m.admittedByVoice}</span>}
       {d.queue != null && <span className="sm">{`${m.queue}: ${plain(d.queue)}`}</span>}
       {d.rules.length > 0 && <span className="sm">{m.rules}: {d.rules.map(plain).join(', ')}</span>}
       {d.rule != null && <span className="xs muted">{m.rule} <span className="mono">{d.rule}</span></span>}
@@ -407,7 +408,7 @@ function StorySection({ call, callId }: { readonly call: CallExplain; readonly c
               {(t.heard ?? []).map((seq) => <span key={seq} className="sm">{st.heard}: {text(seq)}</span>)}
               {t.grounding !== null && <span className="sm muted">{t.grounding.sources.length > 0 ? st.retrieved(t.grounding.sources.map((s) => s.document).join(', ')) : st.nothingFound}</span>}
               {runs.length > 0 && <span className="sm muted">{st.did(runs.map((r) => (overlaps(r, runs) ? `${r.name} (${st.parallel})` : r.name)).join(', '))}</span>}
-              {t.decisions.filter((d) => d.grant != null || d.rule != null || d.outcome === 'refused').map((d, i) => (
+              {t.decisions.filter((d) => d.grant != null || d.rule != null || d.outcome === 'refused' || d.action === 'voice_verify').map((d, i) => (
                 <span key={i} className="sm muted">{st.grant(actionName(d), d.outcome ?? '-', d.grant ?? null, d.tier ?? null, d.rule ?? null, d.routeReason ?? null)}</span>
               ))}
               {was !== null && now !== null && was !== now && <Pill tone="warning">{st.switched(was, now)}</Pill>}

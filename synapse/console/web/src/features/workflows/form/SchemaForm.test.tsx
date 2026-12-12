@@ -172,6 +172,14 @@ describe('the schema form on the real agent schema', () => {
       expect(screen.queryByText(/hidden from the model/)).toBeNull();
     });
 
+    it('lets each input name the caller-data class it carries, with a hint that explains what that does', async () => {
+      const user = userEvent.setup();
+      render(<Harness form={mcpForm({ server: 's', tool: 't', capabilities: ['read'], params: [{ name: 'order_ref', type: 'string', max_length: 8 }], result: [] })} />);
+      await user.type(screen.getByRole('textbox', { name: 'Caller data class' }), 'order_ref');
+      expect(((latest['mcp'] as { params: { sensitivity: string }[] }).params[0] as { sensitivity: string }).sensitivity).toBe('order_ref');
+      expect(screen.getByText(/The caller may say it once, and only when the agent just asked for it/)).toBeTruthy();
+    });
+
     it('offers each result field an optional limit that sends the call to a person', async () => {
       const user = userEvent.setup();
       render(<Harness form={mcpForm({ server: 's', tool: 't', capabilities: ['read'], params: [], result: [{ name: 'amount', type: 'integer', max_length: 100, data_class: 'personal' }] })} />);

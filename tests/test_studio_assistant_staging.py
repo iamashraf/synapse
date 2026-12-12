@@ -155,6 +155,20 @@ def test_proposal_body_is_a_full_body_not_a_patch(env):
     assert not bad.ok
 
 
+def test_propose_without_base_rev_while_a_draft_exists_is_refused(env):
+    # voice auto-save: turn 1 creates the draft; a later proposal with no base_rev diffs the active version and could never be accepted
+    ctx = env.ctx()
+    first = env.staging.propose(ctx, "template", "t_new", None, {"title": "t"})
+    env.staging.accept(ALICE, first.id, ["c0"], if_match_rev=0)
+    with pytest.raises(StoreError) as e:
+        env.staging.propose(ctx, "template", "t_new", None, {"title": "t2"})
+    assert e.value.code == "exists"
+    assert env.rows("assistant_proposals", "status='staged'") == 0
+    out = call_tool(ctx, "draft.propose", {"kind": "template", "name": "t_new", "body": {"title": "t2"}})
+    assert (out.ok, out.code) == (False, "exists")
+    assert env.staging.propose(ctx, "template", "t_new", 1, {"title": "t2"}).status == "staged"
+
+
 def test_accept_subset_applies_only_those_changes(env):
     p = new(env)
     ids = {c["path"][0]: c["id"] for c in p.diff["changes"]}

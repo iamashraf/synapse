@@ -135,15 +135,16 @@ KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /answers": C, "GET /ans
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
 STT = {"POST /v1/audio/transcriptions": {"agent", "console"}, "GET /v1/models": {"agent", "ops"}}
 MCP = {"MOUNT /mcp": A, "GET /servers": C, "GET /healthz": W}
+TTS_HOST = {"POST /v1/audio/speech": A, "GET /v1/models": {"agent", "ops"}}
 
 
-WIDENED = ("CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "MCP")
+WIDENED = ("CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "MCP", "TTS_HOST")
 
 
 def test_every_policy_table_is_pinned_whole():
     tables = {k for k, v in vars(policies).items() if k.isupper() and isinstance(v, dict)}
-    assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT", "MCP"}
-    for name, pinned in (("CALLSTATE", CALLSTATE), ("MEMORY", MEMORY), ("KNOWLEDGE", KNOWLEDGE), ("TTS", TTS), ("STT", STT), ("MCP", MCP)):
+    assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT", "MCP", "TTS_HOST"}
+    for name, pinned in (("CALLSTATE", CALLSTATE), ("MEMORY", MEMORY), ("KNOWLEDGE", KNOWLEDGE), ("TTS", TTS), ("STT", STT), ("MCP", MCP), ("TTS_HOST", TTS_HOST)):
         want = {k: frozenset(v) for k, v in pinned.items()}
         if name in WIDENED:
             want = {k: frozenset(v - {"agent"} | AGENTS) if "agent" in v else v for k, v in want.items()}

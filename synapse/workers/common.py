@@ -19,6 +19,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, quote_untrusted, screen
 from synapse.guard.levels import screen_at
+from synapse.guard.slots import decide
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
@@ -944,20 +945,149 @@ async def retry_first_report(client, on_fail, pause: float = 2.0, tries: int = 3
     on_fail()
 
 
-def guard_turn(message, call_id: str | None = None, level: str = "standard") -> bool:
+def guard_turn(message, call_id: str | None = None, level: str = "standard", *, slots=(), vocab=None, agent_line: str = "",
+               policy_version: str = "") -> bool:
     """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display), and as quoted
     data when the screen flags them. The screen reads the raw text; only masked text is stored. Code that needs the digits
-    reads them before this runs. Returns whether the screen flagged the turn."""
+    reads them before this runs. Returns whether the screen flagged the turn.
+
+    slots: the identifier classes this agent's tools declare (guard.slots). A value that passes is stored as its label
+    ("[order ref]"); the same text with the value goes in message.extra["slot_view"] and only the model request swaps it in
+    (slot_request_ctx). vocab: the pinned policy's word lists; None is the code default."""
     text = message.text_content or ""
-    masked = mask_display(text, call_id)
     flagged = screen_at(text, level).flagged  # a studio guardrail may ask for the strict level; standard is the floor
+    d = decide(text, tuple(slots), agent_line, call_id, vocab, blocked="flagged" if flagged else None, policy_version=policy_version)
+    masked = d.masked
+    for e in d.events:  # ids and a closed decision, never the value
+        emit_span("guard.slot", {f"synapse.guard.slot.{k}": v for k, v in e.items() if v != ""}, call_id or "")
     if flagged:
         message.content = [quote_untrusted(masked, "caller_speech")]
     else:
         emit_span("guard.verdict", {"synapse.guard.verdict": "allow", "synapse.guard.check": "screen"}, call_id or "")
         if masked != text:
             message.content = [masked]
+        if d.view is not None:
+            message.extra |= {"slot_view": d.view, "slot_masked": masked, "slot_class": d.slot.cls, "slot_value": d.value,
+                              "slot_label": d.slot.label}
     return flagged
+
+
+def remember_policy(deps, level: str, slots, vocab, version: str) -> None:
+    """The screen the owning agent applied to its latest turn (its pinned policy, as synced), kept on the call's deps for the
+    tasks and holding agents that take turns without a policy of their own."""
+    deps.screen_policy = (level, tuple(slots), vocab, version)
+
+
+def call_vocab(deps):
+    """The pinned policy's word lists for this call as last remembered; None is the code default."""
+    return (getattr(deps, "screen_policy", None) or (None, None, None, None))[2]
+
+
+def guard_turn_held(message, deps) -> bool:
+    """guard_turn for a turn no policy-owning agent screens (a read-back, a review hold, a holding agent): the remembered policy."""
+    level, slots, vocab, version = getattr(deps, "screen_policy", None) or ("standard", (), None, "")
+    return guard_turn(message, deps.call_id, level, slots=slots, vocab=vocab, policy_version=version)
+
+
+def agent_line_before(items, message) -> str:
+    """What the agent said in the message just before this caller turn; "" when the line before it is anyone else's. An ask
+    that another turn has come between is not an ask."""
+    prior = [i for i in items if i.type == "message" and i is not message]
+    return (prior[-1].text_content or "") if prior and prior[-1].role == "assistant" else ""
+
+
+def _slot_turn_open(items, n: int) -> bool:
+    """The caller turn at n is the newest and the agent has not replied to it: the value it passed may still go to the model."""
+    return not any(i.type == "message" and (i.role == "user" or i.role == "assistant") for i in items[n + 1:])
+
+
+def _relabelled(items, answered_only: bool = True) -> dict[int, dict]:
+    """index -> the fields to replace, for every item after a caller turn that passed a slot value: a tool call's arguments, a
+    tool's output and any other message's text, with the value (and its digits alone) replaced by the label. The model's own
+    call and reply keep the value while that turn is open, unless answered_only is False (a copy for another agent)."""
+    out: dict[int, dict] = {}
+    for n, m in enumerate(items):
+        if not (m.type == "message" and m.role == "user" and (value := m.extra.get("slot_value"))):
+            continue
+        if answered_only and _slot_turn_open(items, n):
+            continue
+        olds = sorted({value, re.sub(r"^[^0-9]*", "", value)} - {""}, key=len, reverse=True)
+
+        def swap(text):
+            for v in olds:
+                text = text.replace(v, m.extra["slot_label"])
+            return text
+        for k in range(n + 1, len(items)):
+            i = items[k]
+            field = {"function_call": "arguments", "function_call_output": "output"}.get(i.type)
+            if i.type == "message" and i.role != "user":
+                field = "content"
+            if field is None:
+                continue
+            now = out.get(k, {}).get(field, [i.text_content] if field == "content" else getattr(i, field))
+            text = now[0] if field == "content" else now
+            if text and (new := swap(text)) != text:
+                out.setdefault(k, {})[field] = [new] if field == "content" else new
+    return out
+
+
+def relabel_text(chat_ctx, text: str) -> str:
+    """A line for display (the transcript): every value a caller passed in this context replaced by its label."""
+    for m in getattr(chat_ctx, "items", ()):
+        if m.type == "message" and m.role == "user" and (value := m.extra.get("slot_value")):
+            for v in sorted({value, re.sub(r"^[^0-9]*", "", value)} - {""}, key=len, reverse=True):
+                text = text.replace(v, m.extra["slot_label"])
+    return text
+
+
+def scrub_ctx(chat_ctx, answered_only: bool = True):
+    """The context with the slot values replaced by their label everywhere after the turn that passed them: a copy, or the same
+    object when there is nothing to replace. answered_only=False is for a copy that goes to another agent."""
+    changes = _relabelled(chat_ctx.items, answered_only) if hasattr(chat_ctx, "items") else None  # a stand-in history has no items
+    if not changes:
+        return chat_ctx
+    out = chat_ctx.copy()
+    for k, upd in changes.items():
+        out.items[k] = chat_ctx.items[k].model_copy(update=upd)
+    return out
+
+
+def without_slot_extra(chat_ctx):
+    """A copy whose items carry no slot_* extra (the raw value and its view stay on the stored turn only): what a model request,
+    another agent's context and a trace export may hold. The same object when nothing carries one."""
+    if not any(k.startswith("slot_") for i in chat_ctx.items if i.type == "message" for k in i.extra):
+        return chat_ctx
+    out = chat_ctx.copy()
+    out.items[:] = [i.model_copy(update={"extra": {k: v for k, v in i.extra.items() if not k.startswith("slot_")}})
+                    if i.type == "message" and any(k.startswith("slot_") for k in i.extra) else i for i in out.items]
+    return out
+
+
+def slot_request_ctx(chat_ctx, classes):
+    """The context the model is sent. The newest caller turn carries its slot view (the identifier the agent asked for) in place
+    of the label while the agent has not replied to it, and only for an agent that declares the class (`classes`). Everything
+    said after an answered turn holds the label. The stored context is never changed here. The same object when nothing changes."""
+    if not hasattr(chat_ctx, "items"):  # a stand-in context
+        return chat_ctx
+    items = chat_ctx.items
+    turns = [n for n, i in enumerate(items) if i.type == "message" and i.role == "user"]
+    out = scrub_ctx(chat_ctx)
+    if turns and (view := items[turns[-1]].extra.get("slot_view")) and items[turns[-1]].extra.get("slot_class") in classes \
+            and _slot_turn_open(items, turns[-1]):
+        out = out.copy() if out is chat_ctx else out
+        out.items[turns[-1]] = items[turns[-1]].model_copy(update={"content": [view]})
+    return without_slot_extra(out)
+
+
+def relabel_calls(chat_ctx) -> None:
+    """The stored context, in place: everything said after an answered turn holds the label, as the caller's own turn does.
+    An answered turn also drops its raw view; the value stays only so later text can be relabelled."""
+    for n, m in enumerate(getattr(chat_ctx, "items", ())):
+        if m.type == "message" and m.role == "user" and "slot_view" in m.extra and not _slot_turn_open(chat_ctx.items, n):
+            del m.extra["slot_view"]
+    for k, upd in (_relabelled(chat_ctx.items) if hasattr(chat_ctx, "items") else {}).items():  # a stand-in history has no items
+        for field, v in upd.items():
+            setattr(chat_ctx.items[k], field, v)
 
 
 def record_dropped(session, message) -> None:
@@ -1002,6 +1132,16 @@ def format_memory(entries) -> str:
     return "\n".join([head] + [_spoken_date(e["ts"]) + safe_tool_result(f"{e['kind']}: {e['text']}", "memory") for e in entries])
 
 
+def _unverified(e: Exception) -> bool:
+    """The memory service's 403 "caller not verified" (synapse/memory/app.py verified_customer)."""
+    if not isinstance(e, httpx.HTTPStatusError) or e.response.status_code != 403:
+        return False
+    try:
+        return e.response.json().get("detail") == "caller not verified"
+    except (ValueError, AttributeError):
+        return False
+
+
 async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedger | None = None):
     """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown. prefix: what a
     resumed call said before the line dropped, put before this session's own lines."""
@@ -1010,10 +1150,13 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
     lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
     if not lines:
         return
-    transcript = mask_display("\n".join([prefix, *lines] if prefix else lines))
+    transcript = mask_display("\n".join([prefix, *lines] if prefix else lines), vocab=call_vocab(getattr(session, "userdata", None)))
     try:
         await memory.save("transcript", transcript)
     except Exception as e:
+        if _unverified(e):  # memory keeps verified callers' calls only: nothing to keep is no failure
+            log.info("transcript not kept for call %s: caller not verified", memory.call_id)
+            return
         log.warning("transcript not saved for call %s: %s", memory.call_id, type(e).__name__)
         audit_rows(memory.call_id, "", [("memory.save", "error", "memory_transcript")])
         return

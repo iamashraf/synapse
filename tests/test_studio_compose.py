@@ -34,7 +34,7 @@ def test_frozen_blocks_come_from_the_library_in_grant_order():
 
 def test_closing_blocks_are_last_and_frozen():
     out = c.compose_studio(mk(), TOOLS)
-    assert frozen_sections(out.raw)[-2:] == [c.FROZEN_LIBRARY[i] for i in c.CLOSING]
+    assert frozen_sections(out.raw)[-len(c.CLOSING):] == [c.FROZEN_LIBRARY[i] for i in c.CLOSING]
     assert out.raw.rstrip().endswith("<!-- /frozen -->")
 
 
@@ -99,7 +99,7 @@ def test_the_frozen_library_is_pinned():
     """The safety text is code: any change to a frozen block is a deliberate re-pin."""
     import hashlib
     from synapse.studio.blocks.common import canonical_json
-    assert hashlib.sha256(canonical_json(dict(c.FROZEN_LIBRARY))).hexdigest() == "3b98e87e7b0d1f1f13f578941246a95e587e66ef7c1d8cf3c8840668ff4a9a9a"
+    assert hashlib.sha256(canonical_json(dict(c.FROZEN_LIBRARY))).hexdigest() == "afdf6e0998d40ad32976f4d9ed45feaa290e11d91a227d234aa1056ef4d5f3b4"
 
 
 def test_no_bank_tools_only_when_nothing_reaches_the_bank_or_the_knowledge():

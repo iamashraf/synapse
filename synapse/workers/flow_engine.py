@@ -175,6 +175,10 @@ class StepGuardLLM(llm.LLM):
     def _admit(self, view: PositionView | None) -> None:
         """A hook for a subclass: raise to refuse a request before any token. The guard itself refuses nothing."""
 
+    def prewarm(self, *, loop=None) -> None:
+        # LLM.prewarm is a no-op unless _prewarm_impl is overridden (llm/llm.py:181); forward as FallbackAdapter does (fallback_adapter.py:151-162)
+        self._inner.prewarm(loop=loop)
+
     async def aclose(self) -> None:
         await super().aclose()
         await self._inner.aclose()

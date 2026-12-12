@@ -558,3 +558,19 @@ def test_a_step_refusal_report_never_holds_the_turn():
         await c.aclose()
     asyncio.run(go())
     assert sent == [{"refused": "step_refused", "turn": 1}]
+
+
+def test_the_step_guard_forwards_prewarm_to_the_inner_model():
+    # livekit's LLM.prewarm is a no-op unless the class overrides _prewarm_impl; FallbackAdapter forwards the same way
+    class Inner(llm.LLM):
+        calls: list = []
+
+        def prewarm(self, *, loop=None):
+            self.calls.append(loop)
+
+        def chat(self, **kw):
+            raise NotImplementedError
+
+    inner = Inner()
+    StepGuardLLM(inner, lambda: None).prewarm()
+    assert inner.calls == [None]

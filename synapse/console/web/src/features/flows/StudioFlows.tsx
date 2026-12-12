@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { apiQuery, isApiError, studioBlocks, type StudioSummary } from '@/api';
+import { isApiError, useBlocks, type StudioSummary } from '@/api';
 import { useCan } from '@/auth';
 import { DroppedNote, EmptyState, ErrorState, Link, Panel, Pill, SkeletonRows, Table, formatVersion, href, type Column } from '@/ui';
 import { messages } from './messages';
@@ -13,7 +12,7 @@ export function StudioFlows() {
 }
 
 function Section() {
-  const query = useQuery(apiQuery(studioBlocks));
+  const query = useBlocks('flow');
   const columns: readonly Column<StudioSummary>[] = [
     { id: 'name', header: m.columns.name, sortValue: (o) => o.name, cell: (o) => <Link to={href('/workflows/:kind/:name', { kind: o.kind, name: o.name })} className="mono" aria-label={m.open(o.name)}>{o.name}</Link> },
     { id: 'test', header: m.columns.test, cell: (o) => (o.test === null ? <span className="muted">{m.noTest}</span> : <Pill tone="unverified" icon="flow">{m.envTest(formatVersion(o.test.version))}</Pill>) },

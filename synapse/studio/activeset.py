@@ -11,6 +11,7 @@ from synapse.studio.blocks.agent import AgentDef, Directory
 from synapse.studio.blocks.common import canonical_json, sha256_of
 from synapse.studio.blocks.guardrail import GuardrailDef
 from synapse.studio.blocks.policy import PolicyDef
+from synapse.studio.blocks.sensitivity import SensitivityDef
 from synapse.studio.blocks.template import TemplateDef
 from synapse.studio.blocks.tool import ToolDef, builtin_tooldefs, impl_of, spec_of
 from synapse.studio.packs import PACKS_SHA256
@@ -36,6 +37,7 @@ class ActiveSet:
     # Knowledge tags are not blocks: the closed set in code validates an agent's references.
     tags: frozenset[str] = field(default=DOMAIN_TAGS)
     unevaluated: frozenset[str] = frozenset()  # agents live without a passed model eval
+    sensitivity: tuple[Locked, SensitivityDef] | None = None  # the one active caller-data policy; None: the code default
 
     @property
     def sha256(self) -> str:
@@ -43,6 +45,9 @@ class ActiveSet:
         body = {k: {n: [lk.name, lk.version, lk.sha256] for n, (lk, _) in sorted(getattr(self, k).items())} for k in kinds}
         body |= {"catalogue": self.catalogue_sha256, "floor": self.floor_sha256, "packs": self.packs_sha256,
                  "tags": sorted(self.tags)}
+        if self.sensitivity is not None:  # absent when none is active, so a set without one keeps its sha
+            lk = self.sensitivity[0]
+            body["sensitivity"] = [lk.version, lk.sha256]
         return hashlib.sha256(canonical_json(body)).hexdigest()
 
     def directory(self) -> Directory:

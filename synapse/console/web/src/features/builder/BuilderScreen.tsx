@@ -67,7 +67,7 @@ function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (
       </div>
       <Panel title={m.proposalsTitle}>
         {voice && <Banner tone="ai" title={m.voice.on} />}
-        {saveFailed !== null && <Banner tone="warning" title={m.voice.saveFailed(saveFailed)} />}
+        {saveFailed !== null && <Banner tone="warning" title={saveFailed} />}
         {held.map((name) => <Banner key={name} tone="warning" title={m.voice.held(name)} />)}
         {proposals.data ? (
           proposals.data.items.length === 0 ? (

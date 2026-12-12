@@ -1,4 +1,4 @@
-"""Prints the Parakeet vs Whisper pass-bar table from results/wer/hyp-*.json. Pure host python, no model."""
+"""Prints the candidate (argv[1], default parakeet) vs Whisper pass-bar table from results/wer/hyp-*.json. Pure host python, no model."""
 import json
 import statistics
 import sys
@@ -15,10 +15,10 @@ def score_all(model: str, refs: dict, hyps: list) -> list:
                  ms=h["ms"]) for h in hyps]
 
 
-def verdict(rows: list) -> list:
+def verdict(rows: list, cand: str = "parakeet") -> list:
     """Pass-bar conditions as (name, ok) pairs. rows carry model/tier/flags from score_all."""
     by = lambda m: [r for r in rows if r["model"] == m]  # noqa: E731
-    p, w = by("parakeet"), by("whisper")
+    p, w = by(cand), by("whisper")
     wf = {(r["tier"], r["id"]) for r in w if not r["flip"]}
     conds = [("zero flips Whisper gets right", not any(r["flip"] and (r["tier"], r["id"]) in wf for r in p))]
     for t in sorted({r["tier"] for r in rows}):
@@ -35,13 +35,13 @@ def verdict(rows: list) -> list:
     return conds
 
 
-def main() -> None:
+def main(cand: str = "parakeet") -> None:
     refs = {i["id"]: i for i in json.loads((ROOT / "scripts" / "wer_refs.json").read_text())}
-    rows = [r for m in ("parakeet", "whisper") for r in score_all(m, refs, json.loads((OUT / f"hyp-{m}.json").read_text()))]
+    rows = [r for m in (cand, "whisper") for r in score_all(m, refs, json.loads((OUT / f"hyp-{m}.json").read_text()))]
     tiers = sorted({r["tier"] for r in rows})
     print(f"{'tier':14}{'model':9}{'n':>5}{'crit':>6}{'crit_strict':>12}{'swap':>6}{'flip':>6}{'trap':>6}{'WER':>8}{'med ms':>8}")
     for t in tiers + ["ALL"]:
-        for m in ("parakeet", "whisper"):
+        for m in (cand, "whisper"):
             rs = [r for r in rows if r["model"] == m and (t == "ALL" or r["tier"] == t)]
             s = ws.summarise([dict(r, k=1) for r in rs], ("k",))[(1,)]
             print(f"{t:14}{m:9}{s['n']:>5}{s['critical_errors']:>6}{s['crit_strict']:>12}{s['valid_swaps']:>6}{s['flips']:>6}"
@@ -50,17 +50,17 @@ def main() -> None:
     for t in ("say-clean", "ALL"):
         print(f"\nper kind [{t}]\n{'kind':12}{'model':9}{'n':>5}{'crit':>6}{'crit_strict':>12}{'flip':>6}")
         for k in kinds:
-            for m in ("parakeet", "whisper"):
+            for m in (cand, "whisper"):
                 rs = [r for r in rows if r["model"] == m and r["kind"] == k and (t == "ALL" or r["tier"] == t)]
                 print(f"{k:12}{m:9}{len(rs):>5}{sum(r['critical_error'] for r in rs):>6}"
                       f"{sum(r['crit_strict'] for r in rs):>12}{sum(r['flip'] for r in rs):>6}")
     print()
-    for name, ok in verdict(rows):
+    for name, ok in verdict(rows, cand):
         print(("PASS  " if ok else "FAIL  ") + name)
-    for m in ("parakeet", "whisper"):
+    for m in (cand, "whisper"):
         print(f"flips {m}: " + ", ".join(f"{r['tier']}/{r['id']}" for r in rows if r["model"] == m and r["flip"]))
 
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    main()
+    main(*sys.argv[1:2])

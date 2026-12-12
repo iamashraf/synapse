@@ -26,3 +26,22 @@ describe('studio flows on the call flows page', () => {
     expect(within(await screen.findByRole('table', { name: messages.tableLabel })).queryByText('dispute_desk')).toBeNull();
   });
 });
+
+describe('studio flows request', () => {
+  it('asks the studio for the flow kind only, so flows past the first 100 objects are reachable', async () => {
+    const urls: string[] = [];
+    const items = [{ kind: 'flow', name: 'dispute_desk', draft_rev: 1, latest: null, test: null, live: null, gate: null }];
+    setTransport((r) => {
+      urls.push(r.url);
+      return r.url.split('?')[0]?.endsWith('/api/studio/blocks')
+        ? Promise.resolve(new Response(JSON.stringify({ items, next: null }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        : fixtureTransport(r);
+    });
+    setFixtureUser('admin');
+    renderApp('/flows');
+    await screen.findByRole('table', { name: messages.studio.title });
+    const lists = urls.filter((u) => u.includes('/api/studio/blocks?'));
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.every((u) => u.includes('kind=flow'))).toBe(true);
+  });
+});

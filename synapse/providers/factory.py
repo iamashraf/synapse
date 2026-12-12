@@ -15,6 +15,7 @@ from synapse.providers.adapters import AsyncOpenAICompatSDK, OpenAICompatSDK
 from synapse.providers.config import load_config
 from synapse.providers.registry import ANTHROPIC_URL, Providers, Resolved, price_for
 from synapse.providers.secrets import read_secret_file
+from synapse.serving import CLIENT_KEEPALIVE_S
 from synapse.tls.files import public_context
 
 
@@ -69,6 +70,7 @@ def _anthropic_kwargs(r: Resolved, *, is_async: bool = True) -> dict:
     # the one added argument: a client whose error bodies are blanked where they arrive (_blank_error_body)
     kw: dict[str, Any] = {"http_client": (anthropic.DefaultAsyncHttpxClient if is_async else anthropic.DefaultHttpxClient)(
         verify=public_context(),  # public CAs only (the security carrier's rule)
+        limits=httpx2.Limits(max_connections=1000, max_keepalive_connections=100, keepalive_expiry=CLIENT_KEEPALIVE_S),  # SDK defaults plus the expiry
         follow_redirects=False,  # a gateway's 307 would re-send the key and the speech to another origin
         event_hooks={"response": [_blank_error_body if is_async else _blank_error_body_sync]})}
     if r.kind == "anthropic-key":
@@ -191,6 +193,10 @@ def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
     if d or static:
         # messages is a cached_property: an instance value wins
         client.messages = _RequestDefaults(client.messages, d, static, static and caching == "history")
+        # livekit-plugins-anthropic sends through client.beta.messages when a tool sets a beta flag (llm.py:289-290);
+        # the beta create/stream/count_tokens/parse take the same thinking, output_config and cache_control
+        if beta := getattr(client, "beta", None):
+            beta.messages = _RequestDefaults(beta.messages, d, static, static and caching == "history")
     return client
 
 
@@ -346,7 +352,7 @@ def _openai_client(r: Resolved, key) -> "openai.AsyncClient":
         http_client=httpx2.AsyncClient(
             timeout=httpx2.Timeout(r.timeout_s or 30.0, connect=r.connect_timeout_s), follow_redirects=False,
             **({"verify": public_context()} if r.data_leaves_machine else {}),  # a remote model: public CAs only
-            limits=httpx2.Limits(max_connections=50, max_keepalive_connections=50, keepalive_expiry=120),
+            limits=httpx2.Limits(max_connections=50, max_keepalive_connections=50, keepalive_expiry=CLIENT_KEEPALIVE_S),
             event_hooks={"response": [_blank_error_body]}))
 
 

@@ -5,7 +5,12 @@ import re
 import uvicorn
 
 
-_CUSTOMER = re.compile(r"(?<=/customers/)(?=[^/]*\d)[^/]+")
+# Idle seconds a pooled client connection is kept. A turn gap exceeds httpx's 5 s default, which redid TLS every turn.
+# The server closes later than the client, else the client would reuse a connection the server just dropped.
+CLIENT_KEEPALIVE_S = 120.0
+SERVER_KEEPALIVE_S = 125
+
+_CUSTOMER = re.compile(r"(?<=/customers/)(?=[^/]*\d)[^/]+")  # any segment with a digit: a typed id, a malformed one too
 
 
 class _NoQuery(logging.Filter):
@@ -25,8 +30,9 @@ def server_config(app, host: str, port: int, **options) -> uvicorn.Config:
         from synapse import otel
         otel.setup(os.environ.get("OTEL_SERVICE_NAME", ""))
         app = otel.instrument(app)
-    config = uvicorn.Config(app, host=host, port=port, proxy_headers=False, **options)
-    logging.getLogger("uvicorn.access").addFilter(_NoQuery())
+    config = uvicorn.Config(app, host=host, port=port, proxy_headers=False,
+                           **{"timeout_keep_alive": SERVER_KEEPALIVE_S, **options})
+    logging.getLogger("uvicorn.access").addFilter(_NoQuery())  # after Config, which sets the loggers up
     if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
         otel.bridge_logger("uvicorn.error")
     return config

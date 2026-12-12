@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { request } from './client';
+import { request, sendRequest } from './client';
 import { assistantRoutes, endpoints } from './endpoints';
 import { resetAssistantFixture, seedFixtureFlowLive } from './fixtures/assistant';
 import { setFixtureUser } from './fixtures/control';
+import { studioBlocks } from './studio';
 import { lostCardV4 } from './fixtures/lostCardLine';
 
 const label = (route: { method: string; path: string }) => `${route.method} ${route.path}`;
@@ -18,7 +19,7 @@ const calls: readonly (readonly [string, () => Promise<unknown>])[] = [
   ['assistantDraft', () => request(endpoints.assistantDraft, { params: { kind: 'flow', name: 'card-lost' } })],
   ['assistantDraftSubmit', () => request(endpoints.assistantDraftSubmit, { params: { kind: 'flow', name: 'card-lost' }, body: { expected_rev: 4 } })],
   ['studioFlowCatalogue', () => request(endpoints.studioFlowCatalogue)],
-  ['studioBlocks', () => request(endpoints.studioBlocks)],
+  ['studioBlocks', () => sendRequest(studioBlocks)],
   ['studioFlowVersion', () => { seedFixtureFlowLive('card-lost', 'v001', lostCardV4); return request(endpoints.studioFlowVersion, { params: { name: 'card-lost', version: 'v001' } }); }],
   ['studioDraftSave', () => request(endpoints.studioDraftSave, { params: { name: 'card-lost' }, body: { graph: lostCardV4 }, headers: { 'If-Match': '"4"' } })],
   ['studioFlowCheck', () => request(endpoints.studioFlowCheck, { body: { graph: lostCardV4 } })],
@@ -33,7 +34,7 @@ describe('assistant contract coverage', () => {
 
   it('gives every assistant route an endpoint and a call', () => {
     for (const route of assistantRoutes) {
-      const found = Object.entries(endpoints).find(([, endpoint]) => label(endpoint) === label(route));
+      const found = Object.entries({ ...endpoints, studioBlocks }).find(([, endpoint]) => label(endpoint) === label(route));
       expect(found, `${label(route)} has no endpoint`).toBeDefined();
       expect(calls.map(([key]) => key), `${label(route)} has no call`).toContain(found?.[0]);
     }

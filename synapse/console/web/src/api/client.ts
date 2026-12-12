@@ -141,7 +141,13 @@ export async function sendRequest<Res>(
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   const describe = `${endpoint.method} ${endpoint.path}`;
 
+  const fail = (cause: unknown): never => {
+    if (options.signal?.aborted) throw new ApiError('aborted', `${describe} was cancelled`);
+    if (timeout.aborted) throw new ApiError('timeout', `${describe} timed out`);
+    throw new ApiError('network', `${describe} could not reach the server: ${String(cause)}`);
+  };
   let response: Awaited<ReturnType<Transport>>;
+  let text: string;
   try {
     const transmit = await activeTransport();
     signal.throwIfAborted();
@@ -155,13 +161,13 @@ export async function sendRequest<Res>(
       scenario: options.scenario,
       keepalive: options.keepalive,
     });
+    // The signal still governs the body stream: a timeout or abort here must map to ApiError too.
+    text = await response.text();
   } catch (cause) {
-    if (options.signal?.aborted) throw new ApiError('aborted', `${describe} was cancelled`);
-    if (timeout.aborted) throw new ApiError('timeout', `${describe} timed out`);
-    throw new ApiError('network', `${describe} could not reach the server: ${String(cause)}`);
+    return fail(cause);
   }
 
-  const payload = parseJson(await response.text());
+  const payload = parseJson(text);
   if (!response.ok) {
     const failure = httpError(describe, response.status, payload);
     // Sign-in answers 401 for a wrong password, and the session read already shows the sign-in form.

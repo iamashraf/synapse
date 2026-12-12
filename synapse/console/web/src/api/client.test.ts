@@ -33,6 +33,11 @@ async function failure(promise: Promise<unknown>): Promise<ApiError> {
 }
 
 describe('request', () => {
+  it('maps a body read that is cut off after the headers to an ApiError', async () => {
+    setTransport(() => Promise.resolve({ ok: true, status: 200, text: () => Promise.reject(new DOMException('cut', 'TimeoutError')) } as unknown as Response));
+    expect((await failure(request(endpoints.me, { timeoutMs: 1 }))).kind).toBe('network');
+  });
+
   it('asks for JSON, returns the parsed and checked body, and sends no CSRF header on GET', async () => {
     setCsrfToken('secret');
     const calls = fake(() => json(200, me));

@@ -4,7 +4,7 @@ import {
   parseLoginResult, parseMe, parsePresenceAck, parsePublishResult, parseValidation,
 } from './schemas';
 import {
-  parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript, parseDraft, parseDraftSaved, parseBlocks, parseSubmitResult, parseFlowVersionGraph,
+  parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript, parseDraft, parseDraftSaved, parseSubmitResult, parseFlowVersionGraph,
 } from './assistantSchemas';
 import type { AcceptBody, AgentPresenceAck, CoachCode, CorrectBody, DecideBody, HandBackBody, PageBody, SayBody, TransferBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
 import { nothing, type Parser } from './validate';
@@ -79,7 +79,6 @@ export const endpoints = {
     'studioFlowCheck', 'POST', '/api/studio/flow-check', parseValidation,
   ),
   studioFlowVersion: endpoint('studioFlowVersion', 'GET', '/api/studio/blocks/flow/{name}/versions/{version}', parseFlowVersionGraph),
-  studioBlocks: endpoint('studioBlocks', 'GET', '/api/studio/blocks', parseBlocks, 'limit=100'),
   assistantSessionCreate: endpoint('assistantSessionCreate', 'POST', '/api/studio/chat/sessions', parseChatSession),
   assistantSessionEnd: endpoint('assistantSessionEnd', 'DELETE', '/api/studio/chat/sessions/{s}', parseChatSession),
   assistantMessagePost: endpoint<'/api/studio/chat/sessions/{s}/messages', ReturnType<typeof parseMessageAck>, ChatMessageBody>(

@@ -214,9 +214,9 @@ export const assistantFixture = {
   blocks(after: string | null, limit: number): Outcome {
     const no = blocked();
     if (no !== null) return no;
-    const flows = [...drafts.values()].filter((d) => d.kind === 'flow').map((d) => ({ kind: 'flow', name: d.name, draft_rev: d.rev, latest: null, live: null }));
-    const live = [...lives].filter(([n]) => !drafts.has(`flow/${n}`)).map(([n, l]) => ({ kind: 'flow', name: n, draft_rev: null, latest: null, live: { version: l.version } }));
-    const all = [{ kind: 'agent', name: 'triage', draft_rev: null, latest: null, live: null }, ...flows, ...live].sort((a, b) => a.name.localeCompare(b.name));
+    const flows = [...drafts.values()].filter((d) => d.kind === 'flow').map((d) => ({ kind: 'flow', name: d.name, draft_rev: d.rev, latest: null, test: null, live: null, gate: null }));
+    const live = [...lives].filter(([n]) => !drafts.has(`flow/${n}`)).map(([n, l]) => ({ kind: 'flow', name: n, draft_rev: null, latest: null, test: null, live: { version: l.version, sha256: 'f'.repeat(64), disabled: false, regate: false }, gate: null }));
+    const all = [{ kind: 'agent', name: 'triage', draft_rev: null, latest: null, test: null, live: null, gate: null }, ...flows, ...live].sort((a, b) => a.name.localeCompare(b.name));
     const rest = all.filter((b) => after === null || b.name > after);
     const items = rest.slice(0, Math.min(limit, 100));
     return ok({ items, next: rest.length > items.length ? items[items.length - 1]?.name ?? null : null });

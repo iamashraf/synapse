@@ -20,7 +20,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PY_ROOTS = ("synapse", "scripts", "deploy")
-WEB_ROOTS = ("synapse/console/web/src", "synapse/console/web/customer/src", "demos/player/src")
+WEB_ROOTS = ("synapse/console/web/src", "synapse/console/web/customer/src")
 BASELINE = Path(__file__).with_name("security_baseline.txt")
 
 SQL_CALLS = {"execute", "executemany", "executescript"}

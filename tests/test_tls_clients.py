@@ -154,7 +154,7 @@ def test_knowledge_callstate_transport_follows_the_url(with_client_dir, monkeypa
 
 # hop 9: LiveKit dispatch, verify only
 
-def test_livekit_dispatch_passes_a_closed_verify_only_session_for_https(with_client_dir, monkeypatch):
+def test_livekit_dispatch_passes_a_verify_only_session_for_https_closed_with_the_dispatcher(with_client_dir, monkeypatch):
     from synapse.callstate import app as callstate
     made = []
 
@@ -170,11 +170,16 @@ def test_livekit_dispatch_passes_a_closed_verify_only_session_for_https(with_cli
             pass
     monkeypatch.setattr(callstate.api, "LiveKitAPI", FakeAPI)
     monkeypatch.setenv("LIVEKIT_URL", "https://livekit:9980")
-    callstate.LiveKitDispatcher("k", "s").dispatch("agent", "room", "{}")
+    d = callstate.LiveKitDispatcher("k", "s")
+    d.dispatch("agent", "room", "{}")
     (_, kw), = made
-    assert kw["session"].closed and kw["session"].timeout.total == 10
+    assert not kw["session"].closed and kw["session"].timeout.total == 10  # one shared client: it stays open between actions
+    d.close()
+    assert kw["session"].closed
     monkeypatch.setenv("LIVEKIT_URL", "http://livekit:7880")
-    callstate.LiveKitDispatcher("k", "s").dispatch("agent", "room", "{}")
+    d = callstate.LiveKitDispatcher("k", "s")
+    d.dispatch("agent", "room", "{}")
+    d.close()
     assert made[1] == ("http://livekit:7880", {})
 
 

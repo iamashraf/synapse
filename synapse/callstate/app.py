@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import binascii
+import concurrent.futures
 import contextvars
 import copy
 import hashlib
@@ -195,27 +196,78 @@ class Dispatcher(Protocol):
 
 
 LIVEKIT_DEFAULT = "http://127.0.0.1:7880"
+DELETE_AT_ONCE = 8  # room deletes in flight on the LiveKit loop; the rest wait their turn
 
 
 class LiveKitDispatcher:
     def __init__(self, key: str, secret: str):
         _check(os.environ.get("LIVEKIT_URL", LIVEKIT_DEFAULT))
         self.key, self.secret = key, secret
+        self._guard, self._thread, self._loop, self._sem, self._lk, self._session = threading.Lock(), None, None, None, None, None
+
+    def _loop_up(self) -> asyncio.AbstractEventLoop:
+        """The one loop thread that owns the one LiveKitAPI, started on first use."""
+        with self._guard:
+            if self._thread is None:
+                self._loop = asyncio.new_event_loop()
+                self._thread = threading.Thread(target=self._loop.run_forever, name="livekit-loop", daemon=True)
+                self._thread.start()
+            return self._loop
+
+    def healthy(self) -> bool:
+        """False once the loop thread has died: nothing could reach LiveKit, and /healthz says so."""
+        return self._thread is None or self._thread.is_alive()
+
+    async def _client(self):
+        if self._lk is None:
+            url = os.environ.get("LIVEKIT_URL", LIVEKIT_DEFAULT)
+            self._session = livekit_session(url)  # verify-only: LiveKit's proxy listener is shared with browsers, so no client certificate
+            self._lk = api.LiveKitAPI(url, self.key, self.secret, **({"session": self._session} if self._session else {}))
+        return self._lk
 
     def _run(self, use):
-        """Open a LiveKit client, `await use(lk)` it, close it. Called from a threadpool worker, so no running loop here."""
+        """`await use(lk)` on the loop thread's shared client, 3 s at most. Called from a threadpool worker, so no running loop here."""
         async def go():
-            url = os.environ.get("LIVEKIT_URL", LIVEKIT_DEFAULT)
-            session = livekit_session(url)  # verify-only: LiveKit's proxy listener is shared with browsers, so no client certificate
-            lk = api.LiveKitAPI(url, self.key, self.secret, **({"session": session} if session else {}))
-            try:
-                await use(lk)
-            finally:
-                await lk.aclose()
-                if session:  # livekit's aclose leaves a session it was given
-                    await session.close()
+            await asyncio.wait_for(use(await self._client()), 3.0)
 
-        asyncio.run(asyncio.wait_for(go(), 3.0))
+        fut = asyncio.run_coroutine_threadsafe(go(), self._loop_up())
+        try:
+            fut.result(timeout=4.0)
+        except concurrent.futures.TimeoutError:
+            fut.cancel()
+            raise
+
+    def close(self) -> None:
+        async def shut():
+            if self._lk is not None:
+                await self._lk.aclose()
+                self._lk = None
+            if self._session is not None:  # livekit's aclose leaves a session it was given
+                await self._session.close()
+                self._session = None
+        if self._thread is not None:
+            asyncio.run_coroutine_threadsafe(shut(), self._loop).result(timeout=4.0)
+            self._loop.call_soon_threadsafe(self._loop.stop)
+            self._thread.join(timeout=4.0)
+            self._thread = None
+
+    def delete_room_later(self, room, call_id, *, attempts=3, sleeps=(0.5, 1.5)) -> None:
+        """Delete a room on the loop and return at once: at most DELETE_AT_ONCE run together, each retried like _best_effort."""
+        async def go():
+            if self._sem is None:
+                self._sem = asyncio.Semaphore(DELETE_AT_ONCE)
+            for i in range(attempts):
+                try:
+                    async with self._sem:
+                        await asyncio.wait_for(self._delete(await self._client(), room), 3.0)
+                    return
+                except Exception as e:  # the type only
+                    if i == attempts - 1:
+                        log.warning("call %s: room not deleted after %d tries: %s", call_id, attempts, type(e).__name__)
+                    else:
+                        await asyncio.sleep(sleeps[min(i, len(sleeps) - 1)])
+
+        asyncio.run_coroutine_threadsafe(go(), self._loop_up())
 
     def dispatch(self, agent_name, room, metadata):
         async def cleanup(lk):  # a timed-out attempt may still have created its dispatch: remove it before the next attempt
@@ -254,15 +306,17 @@ class LiveKitDispatcher:
         gone, and the worker closes a voice-only call on the caller's disconnect, so the long departure is only a backstop."""
         self._run(lambda lk: lk.room.create_room(api.CreateRoomRequest(name=room, empty_timeout=empty_timeout, departure_timeout=CHAT_ROOM_TIMEOUT_S if empty_timeout else VOICE_DEPARTURE_S)))
 
+    @staticmethod
+    async def _delete(lk, room):
+        try:
+            await lk.room.delete_room(api.DeleteRoomRequest(room=room))
+        except api.TwirpError as e:
+            if e.code != "not_found":
+                raise
+
     def delete_room(self, room):
         """Delete a room, disconnecting everyone in it. A room that is already gone is success; any other error raises."""
-        async def use(lk):
-            try:
-                await lk.room.delete_room(api.DeleteRoomRequest(room=room))
-            except api.TwirpError as e:
-                if e.code != "not_found":
-                    raise
-        self._run(use)
+        self._run(lambda lk: self._delete(lk, room))
 
     def list_participants(self, room):
         """Identities in a room, hidden ones included. A room that does not exist is empty; any other error raises."""
@@ -1139,6 +1193,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 task.cancel()
             if hasattr(lister, "aclose"):
                 await lister.aclose()
+            if hasattr(dispatcher, "close"):
+                await asyncio.to_thread(dispatcher.close)
 
     key_dir, audit_dir = os.environ.get("AUDIT_KEY_DIR"), os.environ.get("AUDIT_DIR")
     if audit_chain is None and (key_dir or audit_dir):
@@ -2151,6 +2207,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             log.critical("another call-state process holds the database: stopping")
             os.kill(os.getpid(), signal.SIGTERM)
             raise HTTPException(503, "state unavailable") from None
+        if not getattr(dispatcher, "healthy", lambda: True)():
+            raise HTTPException(503, "livekit loop stopped")
         return {"status": "ok"}
 
     @app.post("/calls")
@@ -3795,10 +3853,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             except ValueError as e:  # a row its own checks refuse (an id outside the bank's form) never keeps a call open
                 log.error("call %s: end row refused: %s", call["id"], type(e).__name__)
         store.wake_inbound(call["id"])  # the worker's parked chat poll answers 409 now: its job ends with the call
-        if delete := getattr(dispatcher, "delete_room", None):
-            # every channel: a chat room has no end of its own, and a voice caller whose agent is gone hears silence
-            # until they hang up. The delete ends the page's call (its one rejoin is refused, the call being ended). Off the
-            # request (some callers hold the lock), never failing the end
+        # every channel: a chat room has no end of its own, and a voice caller whose agent is gone hears silence
+        # until they hang up. The delete ends the page's call (its one rejoin is refused, the call being ended). Off the
+        # request (some callers hold the lock), never failing the end
+        if later := getattr(dispatcher, "delete_room_later", None):  # on the dispatcher's loop: no thread per end
+            later(call["room"], call["id"])
+        elif delete := getattr(dispatcher, "delete_room", None):
             threading.Thread(target=_best_effort, args=(delete, call["room"], call["id"]), daemon=True).start()
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}

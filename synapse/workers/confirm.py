@@ -10,8 +10,7 @@ from dataclasses import dataclass
 from livekit.agents import AgentTask, StopResponse
 
 from synapse.errlog import task_failed
-from synapse.guard.levels import screen_at
-from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn_held, record_dropped
+from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn_held, held_screen, record_dropped
 from synapse.workers.human import turn_hook
 
 log = logging.getLogger(__name__)
@@ -139,7 +138,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         raw = new_message.text_content or ""
         flagged = guard_turn_held(new_message, self.session.userdata)
         if flagged:
-            found = screen_at(raw, "standard")
+            found = held_screen(self.session.userdata, raw)
             await self.session.userdata.client.guard_flag(found.kind, found.reasons)
         verdict = self._decide((new_message.text_content or "") if flagged else raw)
         if verdict == "yes":
@@ -149,7 +148,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
                 new_message.content = [raw]
                 flagged = guard_turn_held(new_message, self.session.userdata)
                 if flagged:
-                    found = screen_at(raw, "standard")
+                    found = held_screen(self.session.userdata, raw)
                     await self.session.userdata.client.guard_flag(found.kind, found.reasons)
                 verdict = self._decide((new_message.text_content or "") if flagged else raw) if more[0] else "unclear"
         # the framework drops a turn that stops the response: record the caller's words here

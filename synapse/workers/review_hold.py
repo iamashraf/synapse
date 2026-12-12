@@ -9,9 +9,8 @@ import logging
 from livekit.agents import AgentTask, StopResponse
 
 from synapse.errlog import task_failed
-from synapse.guard.levels import screen_at
 from synapse.workers import lines
-from synapse.workers.common import guard_turn_held
+from synapse.workers.common import guard_turn_held, held_screen
 from synapse.workers.human import turn_hook
 from synapse.workers.waiting import is_cancel
 
@@ -71,7 +70,7 @@ class ReviewHold(AgentTask[dict]):
         if getattr(self.session.userdata, "fault", None) is not None:
             pass
         elif flagged:
-            found = screen_at(raw, "standard")
+            found = held_screen(self.session.userdata, raw)
             await self.session.userdata.client.guard_flag(found.kind, found.reasons)
         elif is_cancel(raw) and not self.done():
             try:

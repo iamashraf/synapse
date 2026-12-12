@@ -28,7 +28,7 @@ _STATE = TypeAdapter(FlowState)  # LangGraph does not check its state: call-stat
 
 class GraphLLM(StepGuardLLM):
     """The LangGraph engine's model path: the step guard (the step's tools, a tool outside them refused, every chunk
-    forwarded, label and model from the inner model), and only an agent, action or confirm step gets a model (the last two with no tools: a caller who talks while call-state runs the action is answered). Any other step raises before
+    forwarded, label and model from the inner model), and only an agent, action, confirm or review step gets a model (the last three with no tools: a caller who talks while call-state runs the action is answered). Any other step raises before
     a token, so SynapseAgent.llm_node speaks MODEL_TROUBLE. It reads the engine's cached position, never the graph."""
 
     def _admit(self, view: PositionView | None) -> None:
@@ -63,7 +63,7 @@ class LangGraphEngine(DirectEngine):
     async def _first(self, view: PositionView) -> None:
         if view.exec == "graph":  # call-state runs this call's graph: follow its position, never replay a second graph
             log.info("call %s: call-state runs the graph; the worker follows its position", self.client.call_id)
-            return await DirectEngine._first(self, view)
+            return await super()._first(view)
         try:
             self._doc = from_graph_view(self._graph)
         except FlowFormatError:
@@ -78,7 +78,7 @@ class LangGraphEngine(DirectEngine):
     async def _enter(self, view: PositionView, first: bool = False) -> None:
         """Hand the position to the driver and wait for it. A caller cancelled meanwhile leaves the run going."""
         if self._jobs is None:  # no worker graph: call-state hosts it (see _first)
-            return await DirectEngine._enter(self, view)
+            return await super()._enter(view)
         done = asyncio.get_running_loop().create_future()
         self._jobs.put_nowait((view, first, done))
         await done
@@ -230,7 +230,9 @@ class LangGraphEngine(DirectEngine):
         elif step == self._doc.start:
             values, as_node = {"step": step, "event": None, "seq": seq}, START
         else:
-            prev, event = self._before(step)
+            if (before := self._before(step)) is None:  # no edge leads here: the pinned doc cannot reach this step
+                raise FlowRefused("bad_state")
+            prev, event = before
             values, as_node = {"step": prev, "event": event, "seq": seq - 1}, f"{prev}__{'wait' if is_waiting(self._doc.steps[prev]) else 'enter'}"
         await self._lg.aupdate_state(self._cfg, values, as_node=as_node)
         self._graph_span("resync", step)
@@ -245,6 +247,7 @@ class LangGraphEngine(DirectEngine):
     async def aclose(self) -> None:
         if self._driver is not None:
             self._driver.cancel()
+            await asyncio.gather(self._driver, return_exceptions=True)  # the run stops before the engine closes
             while not self._jobs.empty():  # no waiter stays parked on a run that will never happen
                 if not (fut := self._jobs.get_nowait()[2]).done():
                     fut.set_result(None)

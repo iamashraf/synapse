@@ -27,12 +27,10 @@ from synapse.callstate.refusals import GUARD_LOCK
 from synapse.callstate.transcript import mask
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.sim import runner as sim_runner
-from synapse.sim.scenario import Expect, Keypad, Say, Scenario
+from synapse.sim.scenario import MAX_STEPS, MAX_TURN_CHARS, Expect, Keypad, Say, Scenario
 from synapse.usage import UsageLedger
 
 RESULTS = Path(__file__).resolve().parents[2] / "results" / "replay"
-MAX_STEPS = Scenario.model_fields["steps"].metadata[-1].max_length
-MAX_TURN_CHARS = Say.model_fields["text"].metadata[-1].max_length
 _LEDGER_LABEL = "replay"
 
 

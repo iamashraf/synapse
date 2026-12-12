@@ -22,7 +22,7 @@ from pydantic import ValidationError
 
 from synapse.providers.config import ConfigError, load_config
 from synapse.providers.registry import Providers
-from synapse.sim.llm import BudgetedLLM
+from synapse.sim.llm import budgeted_llm
 from synapse.sim.scenario import Keypad
 
 DEFAULT_BUDGET = 10_000
@@ -66,8 +66,8 @@ def main(argv: list[str] | None = None) -> int:
             Providers(load_config()).resolve("voice", entry=a.candidate_entry)  # an unknown entry: refused before any run
         # the budget holders; every caller turn is scripted, so they send nothing themselves
         clients = {n: ClaudeClient(a.budget, role="voice") for n in ("active", "candidate")}
-        active = Variant("active", None, lambda: BudgetedLLM(clients["active"], "replay"), clients["active"])
-        candidate = Variant("candidate", raw, lambda: BudgetedLLM(clients["candidate"], "replay", entry=a.candidate_entry),
+        active = Variant("active", None, lambda: budgeted_llm(clients["active"], "replay"), clients["active"])
+        candidate = Variant("candidate", raw, lambda: budgeted_llm(clients["candidate"], "replay", entry=a.candidate_entry),
                             clients["candidate"], entry=a.candidate_entry)
         report = replay(src, active, candidate, verify=verify)  # composes the candidate prompt before any run
     except (OSError, ValueError, ConfigError) as e:  # JSONDecodeError and ValidationError are ValueErrors

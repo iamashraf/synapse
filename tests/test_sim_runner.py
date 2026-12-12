@@ -15,7 +15,7 @@ from synapse.prompts.render import render
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.prompts import system_prompt
 from synapse.sim import runner
-from synapse.sim.llm import BudgetedLLM
+from synapse.sim.llm import budgeted_llm
 from synapse.sim.scenario import Scenario
 from synapse.workers import lines
 from synapse.workers.lines import GREETING, readback
@@ -151,9 +151,9 @@ def test_budgeted_llm_reserves_and_records(monkeypatch):
     monkeypatch.setattr(lk_anthropic.LLM, "chat", lambda self, *, chat_ctx, **kw: StubStream(
         self, chat_ctx=chat_ctx, tools=[], conn_options=DEFAULT_API_CONNECT_OPTIONS))
     client = ClaudeClient(100_000, sdk=FakeSDK([]))
-    chat_once(BudgetedLLM(client, "case-9"))
+    chat_once(budgeted_llm(client, "case-9"))
     assert (client.usage["case-9"].input_tokens, client.usage["case-9"].output_tokens) == (120, 30)
-    tiny = BudgetedLLM(ClaudeClient(100, sdk=FakeSDK([])), "case-9")
+    tiny = budgeted_llm(ClaudeClient(100, sdk=FakeSDK([])), "case-9")
     with pytest.raises(BudgetExceeded):
         tiny.chat(chat_ctx=lk_llm.ChatContext.empty())
     assert isinstance(tiny.stopped, BudgetExceeded)
@@ -163,7 +163,7 @@ def test_the_agent_models_tokens_reach_the_ledger_so_cost_counts_them(monkeypatc
     monkeypatch.setattr(lk_anthropic.LLM, "chat", lambda self, *, chat_ctx, **kw: StubStream(
         self, chat_ctx=chat_ctx, tools=[], conn_options=DEFAULT_API_CONNECT_OPTIONS))
     client = ClaudeClient(100_000, sdk=FakeSDK([]))
-    chat_once(BudgetedLLM(client, "case-9"))
+    chat_once(budgeted_llm(client, "case-9"))
     t = client.ledger.total()
     assert (t.input, t.output) == (120, 30)
 
@@ -221,7 +221,7 @@ def test_a_wrong_sid_in_the_runner_path_is_refused(tmp_path, monkeypatch):
 
     monkeypatch.setattr(runner.CallStateClient, "caller_joined", joined_then_drift)
     monkeypatch.setattr(runner.CallStateClient, "request_handoff", spy)
-    with pytest.raises(AssertionError):
+    with pytest.raises(RuntimeError, match="handoff to .* refused"):
         run(tmp_path, scenario(FREEZE), freezer())
     assert answers == [{"refused": "reverify"}]
     audit = "".join(f.read_text() for f in tmp_path.rglob("*.jsonl"))

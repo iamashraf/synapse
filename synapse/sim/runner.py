@@ -1,6 +1,6 @@
 """Run one scripted call in text mode: the real agent class and a fresh real call-state app in one process.
 
-Every model call goes through the run's ClaudeClient (BudgetedLLM for the agent, SimCaller for the caller). The caller's
+Every model call goes through the run's ClaudeClient (budgeted_llm for the agent, SimCaller for the caller). The caller's
 words go into the agent as text turns, the keypad is the service's own HTTP route, and the result is read back from the
 service's state, the bank table and the audit file."""
 import asyncio
@@ -19,7 +19,7 @@ from synapse.errlog import warn_limited
 from synapse.evals.client import ClaudeClient, ClaudeUnavailable, Usage
 from synapse.prompts.registry import PROMPTS_ROOT, compose, read_shared
 from synapse.sim.caller import SimCaller
-from synapse.sim.llm import BudgetedLLM
+from synapse.sim.llm import budgeted_llm
 from synapse.sim.scenario import Hangup, Keypad, Scenario
 from synapse.sim.seed import credentials
 from synapse.studio.load_agent import seed_snapshot
@@ -62,7 +62,7 @@ def _cards(app) -> dict[str, str]:
     return dict(app.state.bank.execute("SELECT card_id, status FROM cards ORDER BY card_id").fetchall())
 
 
-def _spent(client: ClaudeClient, case_id: str) -> Usage:
+def spent(client: ClaudeClient, case_id: str) -> Usage:
     u = client.usage.get(case_id, Usage())
     return Usage(**{f.name: getattr(u, f.name) for f in fields(Usage)})
 
@@ -83,6 +83,7 @@ async def _settle(session) -> None:
         quiet = 0 if busy else quiet + 1
         if quiet >= QUIET_POLLS:
             return
+    raise TimeoutError("the turn never settled")
 
 
 async def _turn(session, text: str) -> None:
@@ -121,8 +122,8 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
     transport = httpx.ASGITransport(app=app)
     http = httpx.AsyncClient(transport=transport, base_url=BASE, headers={"Origin": BASE})
     csc = session = None
-    model = (llm_factory or (lambda: BudgetedLLM(client, scenario.id)))()
-    spent_before = _spent(client, scenario.id)
+    model = (llm_factory or (lambda: budgeted_llm(client, scenario.id)))()
+    spent_before = spent(client, scenario.id)
     try:
         async with asyncio.timeout(CALL_TIMEOUT_S):
             call = (await http.post("/calls")).json()
@@ -141,7 +142,8 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
             if rec.tier != "strong_verified":
                 rec.tier = "strong_verified"
             try:
-                assert await csc.request_handoff(scenario.agent) == {"allowed": True}
+                if await csc.request_handoff(scenario.agent) != {"allowed": True}:
+                    raise RuntimeError(f"handoff to {scenario.agent} refused")
                 await csc.mark_joined(scenario.agent)
             finally:
                 rec.tier = entry_tier
@@ -178,7 +180,7 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
                         "active": rec.get("active"), "hops": rec.get("hops")}
             return CallRecord(call_id, transcript, replies, snapshot, cards_before, _cards(app),
                               [json.loads(line) for line in audit_path.read_text().splitlines()],
-                              _delta(spent_before, _spent(client, scenario.id)),
+                              delta(spent_before, spent(client, scenario.id)),
                               tool_calls)
     finally:
         for what, c in (("session", session), ("call-state client", csc), ("http client", http)):
@@ -189,5 +191,5 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
                     warn_limited(f"sim {what} close", e)
 
 
-def _delta(before: Usage, after: Usage) -> Usage:
+def delta(before: Usage, after: Usage) -> Usage:
     return Usage(**{f.name: getattr(after, f.name) - getattr(before, f.name) for f in fields(Usage)})

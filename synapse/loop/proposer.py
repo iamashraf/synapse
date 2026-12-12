@@ -71,7 +71,7 @@ class GepaProposer:
 
     def __init__(self, client: ClaudeClient, max_metric_calls: int = GEPA_METRIC_CALLS, reflector: ClaudeClient | None = None):
         """`client` is the reflection model unless `reflector` (the optimiser role's own client) is given."""
-        self.client, self.max_metric_calls = client, max_metric_calls
+        self.max_metric_calls = max_metric_calls
         self.reflector = reflector or client
         self.clients = (reflector,) if reflector else ()
         self.stopped: str | None = None

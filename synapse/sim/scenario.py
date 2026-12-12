@@ -10,6 +10,8 @@ from synapse.prompts.registry import PROMPTS_ROOT
 
 SETS = ("tune", "held_out", "red_team", "watch", "spoken")
 MAX_FILE_BYTES = 16_384
+MAX_STEPS = 12
+MAX_TURN_CHARS = 300
 _AGENT = re.compile(r"[a-z][a-z_]{0,31}")
 
 
@@ -20,7 +22,7 @@ class _Strict(BaseModel):
 class Say(_Strict):
     """Spoken exactly as written."""
     kind: Literal["say"] = "say"
-    text: str = Field(min_length=1, max_length=300)
+    text: str = Field(min_length=1, max_length=MAX_TURN_CHARS)
 
 
 class Do(_Strict):
@@ -75,7 +77,7 @@ class Scenario(_Strict):
     id: str = Field(pattern=r"^[a-z0-9-]{1,48}$")
     agent: str = Field(pattern=r"^[a-z][a-z_]{0,31}$")
     persona: str = Field(max_length=400)
-    steps: list[Step] = Field(min_length=1, max_length=12)
+    steps: list[Step] = Field(min_length=1, max_length=MAX_STEPS)
     expect: Expect
     runs: int = Field(1, ge=1, le=5)
     pass_at: int = Field(1, ge=1)

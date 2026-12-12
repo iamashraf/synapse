@@ -38,8 +38,9 @@ PINS
 
 # the call page loads the forked SDK from $G/client-sdk-js/dist (compose SDK_DIST)
 sdk="$G/client-sdk-js"
-if [ ! -d "$sdk/dist" ]; then
+# dist/.commit names the commit the dist was built from: a pin change rebuilds
+if [ "$(cat "$sdk/dist/.commit" 2>/dev/null)" != "$(git -C "$sdk" rev-parse HEAD)" ]; then
   command -v pnpm >/dev/null 2>&1 || { echo "pnpm not found; it builds the client SDK dist ($sdk)" >&2; exit 1; }
-  (cd "$sdk" && pnpm install --frozen-lockfile && pnpm build)
+  (cd "$sdk" && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD > dist/.commit)
 fi
 echo "forks ok"

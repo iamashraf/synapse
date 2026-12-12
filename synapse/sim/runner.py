@@ -21,7 +21,7 @@ from synapse.prompts.registry import PROMPTS_ROOT, compose, read_shared
 from synapse.sim.caller import SimCaller
 from synapse.sim.llm import budgeted_llm
 from synapse.sim.scenario import Hangup, Keypad, Scenario
-from synapse.sim.seed import credentials
+from synapse.sim.seed import FIXTURE, credentials
 from synapse.studio.load_agent import seed_snapshot
 from synapse.workers.agent import LLM_CONN
 from synapse.workers import defined_agent
@@ -118,7 +118,7 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
     os.close(os.open(audit_path, os.O_CREAT | os.O_WRONLY, 0o600))
     app = create_app(dispatcher=NoDispatch(), audit_path=str(audit_path),
                      state_db=str(audit_path.with_suffix(".db")), studio_snapshot=seed_snapshot(),
-                     store_backend="sqlite")  # a throwaway bank per call, never the service's Postgres
+                     store_backend="sqlite", seed_creds=FIXTURE)  # a throwaway bank per call, never the service's Postgres
     transport = httpx.ASGITransport(app=app)
     http = httpx.AsyncClient(transport=transport, base_url=BASE, headers={"Origin": BASE})
     csc = session = None

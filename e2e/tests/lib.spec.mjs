@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { LINE_LAG_MS, agentText, callerText, joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav, watchLines, withLines } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
@@ -147,13 +148,15 @@ test('hasPin finds the PIN alone or next to letters, but not inside longer numbe
     expect(hasPin(no, '9876'), no).toBe(false);
 });
 
-test('creds reads the seed data', () => {
-  expect(creds('C1001').debit).toBe('CARD-1001-A');
-  expect(creds('C1002').debit).toBe('CARD-1002-A');
-  const [a, b] = [creds('C1001'), creds('C1002')];
-  for (const c of [a, b]) { expect(c.pin).toMatch(/^\d{4}$/); expect(c.last4).toMatch(/^\d{4}$/); }
-  expect(a.pin).not.toBe(b.pin);
-  expect(() => creds('C9999')).toThrow();
+test('creds reads the card id from the seed plan and the PIN and card ending from the credentials file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'creds-')), file = join(dir, 'bank.env');
+  writeFileSync(file, '[bank]\ncustomer-id\tC1001\tC1001\npin\tC1001\t0417\ndebit-last4\tC1001\t9023\npin\tC1002\t5530\ndebit-last4\tC1002\t7712\n');
+  try {
+    expect(creds('C1001', file)).toEqual({ id: 'C1001', pin: '0417', last4: '9023', debit: 'CARD-1001-A' });
+    expect(creds('C1002', file).debit).toBe('CARD-1002-A');
+    expect(() => creds('C9999', file)).toThrow();
+    expect(() => creds('C1001', join(dir, 'missing.env'))).toThrow(/credentials file/);
+  } finally { rmSync(dir, { recursive: true }); }
 });
 
 test('memoryAccess keeps this call\'s recall statuses only', () => {

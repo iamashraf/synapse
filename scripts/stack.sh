@@ -529,6 +529,7 @@ ensure_demo_pepper() {
   fi
   chmod 600 "$f"
   d="$ROOT/.secrets/demo"
+  mkdir -p -m 700 "$d/bank-seed"  # call-state writes the seeded bank's random credentials here (bank.env, mode 600)
   mkdir -p -m 700 "$d/voiceprint" "$d/voiceprint-key"  # compose.demo.yaml mounts both folders; empty means nobody enrolled (scripts/demo_voice_enrol.sh)
   if [ -f "$d/voiceprint/key" ]; then  # one-time move: the key used to sit next to the store it seals
     if [ ! -e "$d/voiceprint-key/key" ]; then
@@ -722,7 +723,7 @@ ready() {
   echo "Console: http://127.0.0.1:8900 (open this exact address)"
   [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && echo "Console (HTTPS): https://console.localhost:8943 (trust the local CA: scripts/synapse trust-ca)"
   echo "First admin: podman exec -it synapse-console-1 python -m synapse.console users add NAME --role admin (needs a terminal)"
-  echo "Test customer: C1001, PIN 4821, card ending 1111"
+  if [ "${STACK_DEMO:-0}" = 1 ]; then echo "Test customers C1001, C1002: PIN and card endings in $ROOT/.secrets/demo/bank-seed/bank.env (random per bank, mode 600; never printed)"; fi
 }
 
 down() {

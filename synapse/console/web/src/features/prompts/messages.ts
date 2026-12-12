@@ -131,8 +131,8 @@ export const messages = {
   } satisfies Readonly<Record<Code, string>> as Readonly<Record<string, string>>,
   promote: {
     label: (v: string) => `Promote ${v} to registry active`,
-    noGateHint: 'A person records the gate first:',
-    noGateCommand: (agent: string, v: string) => `python -m synapse.evals.promote ${agent} ${v} --held-out pass --red-team pass --record-only`,
+    noGateHint: 'Run the held-out and red team evals first, then a person records what they showed (pass or fail, never a guess):',
+    noGateCommand: (agent: string, v: string) => `python -m synapse.evals.promote ${agent} ${v} --held-out <pass|fail> --red-team <pass|fail> --record-only`,
     title: (v: string) => `Promote ${v}?`,
     body: (v: string, active: string | null) => `${v} becomes the registry's active version${active === null ? '' : `, replacing ${active}`}. Calls keep the running version until the image is rebuilt.`,
     released: (v: string) => `${v} is the registry's active version. It reaches calls after the next rollout.`,

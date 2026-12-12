@@ -31,7 +31,6 @@
 .flows-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; }
 .flows-chip { display: inline-flex; align-items: center; gap: var(--s-1); padding-left: var(--s-2); border: var(--bw) solid var(--line-strong); border-radius: var(--r-pill); font-size: var(--fs-xs); }
 .flows-chips .in { flex: 1; min-width: calc(var(--s-7) * 2); }
-/* Step actions menu */
 /* Connections tab: one compact row per outgoing edge */
 .flows-connections { display: flex; flex-direction: column; gap: var(--s-2); }
 .flows-connections h5 { margin: 0 0 var(--s-1); }
@@ -39,7 +38,7 @@
 .flows-conn:focus { outline: none; }
 .flows-conn:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .flows-conn.is-error { border-color: var(--danger); border-width: calc(var(--bw) * 2); }
-/* The event select gets the whole first line; the raw key and Delete share the second. So a label like "Confirm: Request freeze" is not cut in a 320 px dock. */
+/* The event select gets the whole first line; the raw key and Delete share the second. So a long event label is not cut in a 320 px dock. */
 .flows-conn-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); }
 .flows-conn-top .in { flex: 1 1 100%; min-width: 0; font-weight: var(--fw-semibold); }
 .flows-conn-top .flows-key { margin-left: 0; order: 1; flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }

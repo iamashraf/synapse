@@ -142,7 +142,7 @@ export interface Walk {
 /**
  * The same graph with its edges in one fixed order (source step in step order, then target step id, descending), so the layout and the lines
  * do not depend on the order edges were added in. Events of one connection keep the order they were given in (the chip text reads them so).
- * Any fixed order would do; this one keeps lost_card_line v4 and v5 at the 95 percent fit.
+ * Any fixed order would do; this one keeps the sample flows in the layout sweep at the 95 percent fit.
  */
 export function canonical(graph: FlowGraph): FlowGraph {
   const at = new Map(graph.nodes.map((n, i) => [n.id, i]));
@@ -293,8 +293,8 @@ export function summaryOf(node: FlowNode, catalogue: Catalogue | undefined): str
 const namesOf = (node: FlowNode | undefined): string[] => (node ? [node.id, ...['agent', 'action', 'tool', 'queue'].flatMap((k) => textValue(node[k]) ?? [])] : []);
 
 /**
- * The chip's text, or '' when every event only repeats where the line goes (handoff_lost_card into lost_card, confirm_request_freeze
- * into the step that confirms request_freeze): the chip is then an icon and the names are its tooltip.
+ * The chip's text, or '' when every event only repeats where the line goes (an event named handoff_billing into the step billing, or
+ * confirm_refund into the step that confirms refund): the chip is then an icon and the names are its tooltip.
  */
 export function chipLabel(bundle: Bundle, graph: FlowGraph): string {
   const names = namesOf(graph.nodes.find((n) => n.id === bundle.to));

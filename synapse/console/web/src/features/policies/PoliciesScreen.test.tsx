@@ -1,7 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { focusManager } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import { setFixtureUser } from '@/api/fixtures/control';
+import { fixtureSaveRetrieval } from '@/api/fixtures/data';
+import { setTransport } from '@/api';
+import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
 import { toBody } from './problem';
 import { pickOption } from '@/test/pick';
@@ -102,5 +106,27 @@ describe('policies page', () => {
     setFixtureUser('supervisor');
     renderApp('/policies');
     await waitFor(() => { expect(screen.queryByRole('region', { name: 'General help' })).toBeNull(); });
+  });
+
+  it('follows a copy another admin saved while the form is clean, and keeps an edited form', async () => {
+    setFixtureUser('admin');
+    renderApp('/policies');
+    const topK = async (name: string) => (await panel(name)).getByRole<HTMLInputElement>('textbox', { name: /Passages per answer/ });
+    expect((await topK('General help')).value).toBe('3');
+    await userEvent.clear(await topK('Products loans'));
+    await userEvent.type(await topK('Products loans'), '2');
+    const same = { temperature: null, top_p: null, method: 'fused' as const, min_score: null, chunk_tokens: 320, chunk_overlap: 60, embedding: 'bge-small-en-v1.5', answer_cache: true, cache_similarity: 0.95 };
+    fixtureSaveRetrieval('general_help', { ...same, top_k: 5 });
+    fixtureSaveRetrieval('products_loans', { ...same, top_k: 6 });
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true); });
+    await waitFor(async () => { expect((await topK('General help')).value).toBe('5'); });
+    expect((await topK('Products loans')).value).toBe('2');
+  });
+
+  it('says a role without access cannot read the settings, instead of "could not load"', async () => {
+    setFixtureUser('admin');
+    setTransport((r) => (r.url.startsWith('/api/retrieval/settings') ? Promise.resolve(new Response('{}', { status: 403 })) : fixtureTransport(r)));
+    renderApp('/policies');
+    expect(await screen.findByText(/cannot read the answer search settings/)).toBeTruthy();
   });
 });

@@ -1,8 +1,8 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiQuery, request, type RetrievalBody } from '@/api';
+import { apiQuery, isApiError, request, type RetrievalBody } from '@/api';
 import { retrieval, saveRetrieval, type RetrievalItem } from '@/api/retrieval';
-import { Banner, Button, ErrorState, Field, Input, PageHeader, Panel, PanelErrorBoundary, Select, SkeletonRows, useToast } from '@/ui';
+import { Banner, Button, ErrorState, Field, ForbiddenState, Input, PageHeader, Panel, PanelErrorBoundary, Select, SkeletonRows, useToast } from '@/ui';
 import { messages } from './messages';
 import { saveProblem, toBody, type Draft } from './problem';
 
@@ -31,18 +31,27 @@ function Scopes() {
       </>
     );
   }
+  if (query.isError && isApiError(query.error) && query.error.forbidden) return <ForbiddenState>{m.forbidden}</ForbiddenState>;
   if (query.isError) return <ErrorState title={m.error.title} onRetry={() => { void query.refetch(); }}>{m.error.body}</ErrorState>;
   return <SkeletonRows label={m.loading} />;
 }
+
+const seed = (s: RetrievalItem['settings']): Draft => ({
+  topK: String(s.topK), temperature: asText(s.temperature), topP: asText(s.topP),
+  method: s.method, minScore: asText(s.minScore), chunkTokens: String(s.chunkTokens), chunkOverlap: String(s.chunkOverlap), embedding: s.embedding, answerCache: s.answerCache, cacheSimilarity: String(s.cacheSimilarity),
+});
 
 function ScopePanel({ item, sampling, embeddings }: { readonly item: RetrievalItem; readonly sampling: boolean; readonly embeddings: readonly string[] }) {
   const client = useQueryClient();
   const { push } = useToast();
   const s = item.settings;
-  const [draft, setDraft] = useState<Draft>({
-    topK: String(s.topK), temperature: asText(s.temperature), topP: asText(s.topP),
-    method: s.method, minScore: asText(s.minScore), chunkTokens: String(s.chunkTokens), chunkOverlap: String(s.chunkOverlap), embedding: s.embedding, answerCache: s.answerCache, cacheSimilarity: String(s.cacheSimilarity),
-  });
+  const [draft, setDraft] = useState<Draft>(() => seed(s));
+  // The server copy changed (another admin saved): a clean form follows it, an edited one stays, so a Save never silently reverts what was not edited here.
+  const [base, setBase] = useState(JSON.stringify(seed(s)));
+  if (JSON.stringify(seed(s)) !== base) {
+    if (JSON.stringify(draft) === base) setDraft(seed(s));
+    setBase(JSON.stringify(seed(s)));
+  }
   const [problem, setProblem] = useState<string | null>(null);
   const cacheHint = useId();
   const name = m.scopeLabel(item.scope);

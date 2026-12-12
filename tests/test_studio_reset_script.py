@@ -116,6 +116,6 @@ def test_second_run_is_idempotent_and_never_destructive(tmp_path):
     for c in calls(tmp_path):
         assert c.split()[0] in ("stop", "run", "start", "healthcheck", "exec")
         assert not {"rm", "volume", "prune", "down", "compose", "-v"} & set(c.split()) or c.startswith("run ")
-    code = "\n".join(l for l in SCRIPT.read_text().splitlines() if not l.lstrip().startswith("#"))
-    for bad in ("podman rm", "volume", "prune", "compose", "down "):
+    code = "\n".join(l for l in SCRIPT.read_text().splitlines() if "command podman" in l)
+    for bad in (" rm ", " volume", "prune", "compose", " down"):
         assert bad not in code

@@ -105,6 +105,17 @@ def test_export_skips_heldout_overlap(tmp_path):
                                 "answer_id": "b" * 32, "cited_docs": ["Fees"]}]
 
 
+def test_export_is_not_crowded_out_by_unreviewed_rows(tmp_path):
+    log = AnswerLog(tmp_path / "a.db")
+    old = datetime.now(UTC) - timedelta(days=2)
+    for i in range(1000):
+        log.add(rec(f"{i:032x}", question=f"unreviewed question number {i} about fees", created_at=(old + timedelta(seconds=i)).isoformat()))
+    log.add(rec("f" * 32, question="how long does a cheque take to clear"))
+    log.review("f" * 32, "correct", "reviewer.one")
+    out = tmp_path / "out.jsonl"
+    assert log.export_reviewed(out, []) == 1
+
+
 @pytest.mark.parametrize("bad", [dict(extra=1), dict(spoken="x" * 2001), dict(question="x" * 301), dict(answer_id="Z" * 32),
                                  dict(checks={"citation": "maybe", "figures": "pass", "advice": "pass", "currency": "pass"}),
                                  dict(trace_id="not-a-trace"), dict(gate_score=1.5), dict(gate_score=-0.1), dict(tags=["bogus"])])

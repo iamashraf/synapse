@@ -203,6 +203,7 @@ WITHHELD = "[content withheld]"
 TOOL_RESULT_KEYS = ("lk.pii.function_tool.output", "gen_ai.tool.call.result")
 _HISTORY_KEYS = ("gen_ai.input.messages", "lk.pii.chat_ctx")
 _RESULT_PARTS = {"tool_call_response": "response", "function_call_output": "output"}
+log = logging.getLogger(__name__)
 _public: frozenset[str] | None = None
 # the connector tools this process last offered whose owner-declared data_class is public (workers.connector_tools sets it
 # at each offer); a tool never offered here is unknown, so withheld
@@ -235,9 +236,9 @@ def _public_tools() -> frozenset[str]:
         try:
             from synapse.tools.spec import builtin_specs
             _public = frozenset(n for n, s in builtin_specs().items() if s.data_class == "public")
-        except Exception as e:  # the specs cannot be read: every result is withheld
+        except Exception as e:  # the specs cannot be read: every result is withheld, and the next call tries again
             log.error("tool specs unavailable for trace export: %s", type(e).__name__)
-            _public = frozenset()
+            return frozenset()
     return _public | _public_connectors | frozenset(n for n, s in _studio.items() if s.public)
 
 
@@ -414,14 +415,15 @@ def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
     for k, v in (attrs or {}).items():
         if k in SPAN_KEYS:
             out[k] = v if _span_value_ok(k, v) else WITHHELD
-        elif _is_content(k) or (k.startswith("synapse.") and isinstance(v, str) and _DIGITS.fullmatch(v)):
-            out[k] = _mask_value(v, call_id) if _is_content(k) else WITHHELD
+        elif _is_content(k):
+            out[k] = _mask_value(v, call_id)
+        elif k.startswith("synapse.") and isinstance(v, str) and _DIGITS.fullmatch(v):
+            out[k] = WITHHELD
         else:
             out[k] = v
     return out
 
 
-log = logging.getLogger(__name__)
 # livekit opens three spans per model request; Langfuse prices any span with a model, so only `llm_request` keeps the
 # model and the usage (llm_node and the retry attempt are plain spans), or each request is counted twice. A model that
 # wraps another (the step guard, livekit's fallback adapter) opens its own span: it names itself with a name from here, so

@@ -9,9 +9,9 @@ import { messages as m } from './messages';
 import { approvalsTestIds } from './testIds';
 import './approvals.css';
 
-export const APPROVALS_POLL_MS = 2000;
+const APPROVALS_POLL_MS = 2000;
 /** The server's lease is 30 s; the claim is renewed once less than this is left. */
-export const RENEW_BELOW_S = 10;
+const RENEW_BELOW_S = 10;
 const URGENT_BELOW_S = 15;
 /** synapse/interventions.py NOTE_MAX: the server refuses a longer note. */
 const NOTE_MAX = 200;

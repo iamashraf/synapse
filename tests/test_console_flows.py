@@ -390,7 +390,7 @@ def test_audit_rows_for_draft_denied_and_refused_hold_no_graph_content(tmp_path)
     assert (env.admin.id, "flows.draft", "success", "ok") in flows
     assert (env.admin.id, "flows.draft", "refused", "stale_base") in flows
     assert (env.admin.id, "flows.draft", "refused", "invalid_flow") in flows
-    assert (env.sup.id, "flows.draft", "denied", "denied") in flows
+    assert (env.app.state.ctx.users.get_any(env.sup.id).staff_id, "flows.draft", "denied", "denied") in flows
     blob = json.dumps(rows)
     assert "DISTINCTIVE" not in blob and "front_door" not in blob and "lost_card_line@v001" in blob
 
@@ -468,7 +468,7 @@ def test_writes_are_limited_to_30_a_minute_per_session(tmp_path):
     r = env.admin.post("/api/flows/validate", json={"graph": {}}, headers=env.admin.h)
     assert codes(r) == "rate_limited" and r.headers["retry-after"] == "60"
     assert env.admin.get("/api/flows").status_code == 200
-    assert env.audit.rows[-1]["reason"] == "rate_limit" and env.audit.rows[-1]["actor"] == env.admin.id
+    assert env.audit.rows[-1]["reason"] == "rate_limit" and env.audit.rows[-1]["actor"] == env.app.state.ctx.users.get_any(env.admin.id).staff_id
     other = env.session("alice")
     assert other.post("/api/flows/validate", json={"graph": {}}, headers=other.h).status_code == 200
 

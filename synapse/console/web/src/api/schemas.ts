@@ -345,8 +345,9 @@ export const parseDeclineAck = object({ eid: str, state: str });
 /** Hand-back's answer. With a summary the disposition is saved at once: `presence` is where the person goes (no wrap-up form). */
 export const parseEndAck = object({ eid: str, state: str, presence: optional(str), disposition: optional(str) });
 /** call-state's answer to a supervisor ending a call. */
-export const parseEndCallAck = object({ call_id: str, state: str });
-export const parseWrapupAck = object({ state: str, disposition: literal('resolved', 'callback_needed', 'transferred', 'no_answer') });
+export const parseEndCallAck = object({ callId: field('call_id', str), state: str });
+export const DISPOSITIONS = ['resolved', 'callback_needed', 'transferred', 'no_answer'] as const;
+export const parseWrapupAck = object({ state: str, disposition: literal(...DISPOSITIONS) });
 
 // Staff review of a pending action (gateway agent_api.py, call-state review_routes.py). Closed codes and card handles only.
 const parseApprovalCard = object({ card: str, kind: literal('debit', 'credit'), status: literal('active', 'frozen') });

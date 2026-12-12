@@ -21,7 +21,8 @@ VOICES = ["Samantha", "Daniel", "Karen", "Moira", "Rishi", "Tessa"]
 
 def read_wav(path) -> np.ndarray:
     with wave.open(str(path)) as w:
-        assert w.getframerate() == SR and w.getnchannels() == 1
+        if w.getframerate() != SR or w.getnchannels() != 1:
+            raise ValueError(f"{path}: need mono {SR} Hz")
         return np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
 
 

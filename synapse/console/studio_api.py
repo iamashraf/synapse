@@ -337,6 +337,8 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         for k, rx in FORWARD.items():
             if (x := request.headers.get(k)) is not None and rx.fullmatch(x.strip()):
                 headers[k] = x.strip()
+        if (kd := request.query_params.get("kind")) is not None and not QUERY["kind"].fullmatch(kd):
+            raise ApiError(422, "invalid_request", "That kind is not one the studio has.")
         challenge = None if method == "GET" else grants.digest(who.user.name, method, request.url.path,
                                                                headers.get("if-match", ""), raw or b"")
         paid = challenge is not None and await run_in_threadpool(
@@ -344,8 +346,6 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         headers["X-Synapse-Staff"] = f"{who.user.name};{staff_roles(who)};{repr(clock()) if paid else ''}"
         if raw:
             headers["Content-Type"] = "application/json"
-        if (kd := request.query_params.get("kind")) is not None and not QUERY["kind"].fullmatch(kd):
-            raise ApiError(422, "invalid_request", "That kind is not one the studio has.")
         params = {k: x for k, x in request.query_params.items() if k in QUERY and QUERY[k].fullmatch(x)}
         try:
             res = await client.request(method, LC_BASE + tail, content=raw, headers=headers, params=params)
@@ -503,19 +503,22 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         status, data, etag = await forward(request, who, "PUT", f"/blocks/flow/{name}/draft", "studio.draft_save", raw)
         return Response(json.dumps(data), status, media_type="application/json", headers={"ETag": etag} if etag else None)
 
-    cached: list = [0.0, None]
+    cached: dict[int, tuple[float, tuple]] = {}  # per staff member: the studio decides who may read the catalogue
 
     async def studio_catalogue(request: Request, who: Subject, quiet: bool = False) -> tuple[Catalogue, dict]:
         """The studio's catalogue, and its active flows' bodies by name (call targets; a flow body holds no caller data)."""
-        if quiet and cached[1] is not None and clock() < cached[0]:
-            return cached[1]
+        if quiet and (hit := cached.get(who.user.id)) and clock() < hit[0]:
+            return hit[1]
         _, c, _ = await forward(request, who, "GET", "/flow-catalogue", "studio.read", None, plain=True, quiet=quiet)
         cat = Catalogue(tools=tuple(Tool(t["name"], frozenset(t["agents"]), frozenset(t["call_actions"]), t.get("searches", False), t.get("writes", False)) for t in c["tools"]),
                         line_ids=frozenset(c["line_ids"]), runnable_actions=frozenset(c["runnable_actions"]),
                         built=DEFAULT.built, agents=frozenset(c["agents"]))  # built lines are code, not studio data
         out = (cat, c.get("flows") or {})
         if quiet:
-            cached[:] = [clock() + CHECK_CATALOGUE_TTL, out]
+            now = clock()
+            for k in [k for k, v in cached.items() if v[0] <= now]:
+                del cached[k]
+            cached[who.user.id] = (now + CHECK_CATALOGUE_TTL, out)
         return out
 
     @r.get("/flow-catalogue")
@@ -537,9 +540,8 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
     def _stepup(ctx, who: Subject, body: StepUpBody, device: str):
         u = who.user
         dev = ctx.throttle.device_bucket(u.id, device)
-        busy = _guarded(ctx, u.id, str(u.id), dev)
+        busy = _guarded(ctx, str(u.id), dev, u.id, "studio.stepup", "stepup")
         if busy is not None:
-            audit(ctx, u.id, "studio.stepup", "stepup", "denied", "locked")
             return busy
         try:
             ok = ctx.users.verify(u.name, body.password) is not None

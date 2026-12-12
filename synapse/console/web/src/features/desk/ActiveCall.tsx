@@ -43,10 +43,11 @@ function Voice({ handoff, joinVoice, onJoined }: { readonly handoff: Extract<Acc
   }, []);
   useEffect(() => { onJoined(state === 'joined'); }, [state, onJoined]);
   const join = () => {
+    if (handoff.wsUrl === undefined) { setProblem(m.call.voiceNotConfigured); return; }
     setState('joining');
     setProblem(undefined);
     // The LiveKit address comes from the server's accept answer, never from this page.
-    joinVoice(handoff.wsUrl ?? '', handoff.token, () => { session.current = undefined; setState('idle'); setProblem(m.call.joinLost); }).then(
+    joinVoice(handoff.wsUrl, handoff.token, () => { session.current = undefined; setState('idle'); setProblem(m.call.joinLost); }).then(
       (joined) => {
         if (!mounted.current) { void joined.leave(); return; }
         session.current = joined; setMuted(false); setState('joined');
@@ -125,9 +126,10 @@ function ReplyBox({ eid, callId, persons }: { readonly eid: string; readonly cal
     event.preventDefault();
     if (text.trim() === '' || say.isPending) return;
     setSentNote(false);
+    const at = persons;
     say.mutate(text, { onSuccess: () => {
       // an unread transcript gives no count: the reply then stays pending, so a wrap-up warns rather than a false Sent
-      setPending((all) => [...all, { text, after: (persons ?? Number.MAX_SAFE_INTEGER) + all.length }]);
+      setPending((all) => [...all, { text, after: (at ?? Number.MAX_SAFE_INTEGER) + all.length }]);
       setText('');
       setSentNote(true);
       void client.invalidateQueries({ queryKey: apiQuery(endpoints.call, { params: { id: callId } }).queryKey });

@@ -648,3 +648,17 @@ async def test_a_date_check_that_never_answers_fails_closed(tmp_path):
     r = await asyncio.wait_for(h.run(DateOfBirthTask(h.deps), dob_turns(DOB1)), 60)
     assert heard(r) == heard_of(lines.ASK_DOB, lines.SYSTEMS_DOWN) and h.result.status == "failed"
     assert h.record()["tier"] == "voice_verified"
+
+
+def test_the_ring_keeps_the_newest_audio_in_order_and_empties_on_snapshot():
+    c = VoiceCapture()
+    rate = 1000
+    for k in range(10):  # 10 s of a rising ramp, one second a frame: the oldest two seconds are overwritten
+        ramp = (np.arange(rate, dtype=np.int16) + k * rate).astype(np.int16)
+        c.feed(rtc.AudioFrame(data=ramp.tobytes(), sample_rate=rate, num_channels=1, samples_per_channel=rate))
+    assert c.buffered_seconds() == 8
+    c.snapshot()
+    pcm, _ = c.take()
+    assert list(pcm) == list(range(2000, 10000)) and c.buffered_seconds() == 0
+    c.snapshot()
+    assert c.take() is None

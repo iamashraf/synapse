@@ -31,15 +31,16 @@ export default function SimulatorScreen() {
     if (heading) { heading.tabIndex = -1; heading.focus(); }
   }, [stateKey]);
 
+  const { phase, channel, muted, setMute } = raw;
   // Alt+M mutes during a call. `code`, not `key`: Option+M types a different character on a Mac.
   useEffect(() => {
-    if (raw.phase !== 'live' || raw.channel !== 'call') return;
+    if (phase !== 'live' || channel !== 'call') return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.altKey && event.code === 'KeyM') { event.preventDefault(); void raw.setMute(!raw.muted); }
+      if (event.altKey && event.code === 'KeyM') { event.preventDefault(); void setMute(!muted); }
     };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); };
-  }, [raw]);
+  }, [phase, channel, muted, setMute]);
 
   const lines = query.data?.items;
   return (

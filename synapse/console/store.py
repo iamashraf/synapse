@@ -1,4 +1,4 @@
-"""One SQLite file for users, sessions and login throttling: mode 0600 in a 0700 directory."""
+"""One SQLite file for the console's state (users, sessions, login throttling, tools, reviews, feedback, call opens and more): mode 0600 in a 0700 directory."""
 import os
 import sqlite3
 from contextlib import closing, contextmanager

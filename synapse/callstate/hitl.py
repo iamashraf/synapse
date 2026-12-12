@@ -1,4 +1,4 @@
-"""Human-in-the-loop tables in call-state's SQLite file: observer and staff interventions, and staff reviews of a pending action.
+"""Human-in-the-loop tables in call-state's database: observer and staff interventions, and staff reviews of a pending action.
 
 Every function takes the store's connection and runs inside the caller's transaction (call-state's `mutate`), so a row and
 the call change it belongs to commit together. Ids, codes and wall-clock seconds only: no caller or model text.

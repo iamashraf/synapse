@@ -443,3 +443,26 @@ def test_warm_calls_each_observer_entry_once_and_never_raises(caplog):
     asyncio.run(warm(models))
     assert [c["max_tokens"] for c in t2.calls] == [1] and len(t3.calls) == 1
     assert "not warmed: entry=ollama-t3 ConnectionError" in caplog.text
+
+
+def test_one_bad_feed_event_does_not_drop_the_events_behind_it():
+    import asyncio
+    import httpx
+    from synapse.control import service as svc_mod
+    good = {"id": "c1", "kind": "call.transcript", "data": {"who": "caller", "text": "hello", "seq": 1}}
+    body = {"next": 2, "items": [{"id": "c0", "kind": "call.transcript", "data": "not a dict"}, good]}
+    got, stop = [], asyncio.Event()
+
+    class Svc:
+        def submit(self, job):
+            got.append(job.call_id)
+            stop.set()
+
+        def submit_end(self, *a):
+            pass
+
+    async def go():
+        http = httpx.AsyncClient(base_url="http://cs", transport=httpx.MockTransport(lambda r: httpx.Response(200, json=body)))
+        await svc_mod.poll(Svc(), http, stop, every=0.01)
+    asyncio.run(go())
+    assert got == ["c1"]

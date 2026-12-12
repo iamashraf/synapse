@@ -1,10 +1,10 @@
-export { request, addFixtureLayer, setCsrfToken, setTransport, setUnauthenticatedHandler, buildUrl, type FixtureLayer, type RequestOptions } from './client';
+export { request, addFixtureLayer, setCsrfToken, setTransport, setUnauthenticatedHandler, type FixtureLayer, type RequestOptions } from './client';
 export { apiQuery, createQueryClient, useBlocks } from './query';
-export { assistantRoutes, endpoints, foundationRoutes, hitlRoutes, monitorRoutes, retrievalRoutes, routeCatalogue, type Endpoint, type Method, type PathParams } from './endpoints';
+export { endpoints, type Endpoint, type Method, type PathParams } from './endpoints';
 export { ApiError, isApiError, type ApiErrorKind } from './errors';
 export { issuesOf, reasonsOf, staleBase, staleBinding } from './flowErrors';
 export { fixtureMode } from './mode';
-export { citedSources, lenientSeq, parseCall, parseCallDetail, seqNum, speaker } from './schemas';
+export { citedSources, DISPOSITIONS, lenientSeq, parseCall, seqNum, speaker } from './schemas';
 export { arrayOf, bool, droppedOf, field, literal, literalOr, nullable, num, object, optional, recordOf, rowsOf, str, ShapeError, type JsonValue, type Parser } from './validate';
 export type { Scenario, Transport, TransportRequest } from './transport';
 export { saveBindingDraft, saveDraft, studioBlocks, studioLines, studioForm, studioSummaryFields, mcpServers, type McpServer, type BindingBody, type Body, type StudioSummary } from './studio';

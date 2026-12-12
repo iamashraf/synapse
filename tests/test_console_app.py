@@ -269,6 +269,24 @@ def test_dev_banner_is_true_only_in_the_plain_http_posture(web):
     assert client(web).get("/api/health").json() == {"ok": True, "dev_banner": False}
 
 
+def test_an_http_exception_keeps_its_headers():
+    from starlette.exceptions import HTTPException
+    r = APIRouter()
+
+    @r.get("/api/t/auth")
+    def auth():
+        raise HTTPException(401, headers={"WWW-Authenticate": "Bearer"})
+    c = TestClient(create_app(routers=[r]), base_url=BASE, raise_server_exceptions=False)
+    got = c.get("/api/t/auth")
+    assert got.status_code == 401 and got.headers["www-authenticate"] == "Bearer"
+
+
+def test_hsts_only_when_the_cookie_is_secure(web):
+    dev = TestClient(create_app(web_dir=web, insecure_loopback_cookies=True), base_url="http://localhost:8900")
+    assert "strict-transport-security" not in dev.get("/api/health").headers
+    assert client(web).get("/api/nope").headers["strict-transport-security"].startswith("max-age=")
+
+
 def test_hosts_follow_the_listen_port(web):
     for port, other in ((8900, 8912), (8912, 8900)):
         for dev, names in ((False, ("console.localhost",)), (True, ("console.localhost", "127.0.0.1", "localhost"))):

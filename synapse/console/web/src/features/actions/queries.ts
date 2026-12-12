@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiQuery, arrayOf, bool, literal, nullable, object, str, type Endpoint } from '@/api';
-import { field } from '@/api/validate';
+import { apiQuery, arrayOf, bool, field, literal, nullable, object, str, type Endpoint } from '@/api';
 import { ACTIONS, REFUSAL_ACTIONS } from './messages';
 
 const item = object({ at: nullable(str), action: literal(...ACTIONS), outcome: literal('done', 'refused') });

@@ -483,7 +483,7 @@ export const fixtureFlowList: FlowList = listOf(fixtureFlowNames);
 export const currentFlowList = (): FlowList => listOf([...fixtureFlowNames, ...Object.keys(savedDrafts).filter((n) => !(n in fixtureFlows))]);
 
 export function fixtureGraph(name: string, version?: string): FlowGraph {
-  const versions = fixtureFlows[name]?.versions ?? [];
+  const versions = versionsOf(name);
   const found = (version === undefined ? versions[versions.length - 1] : versions.find((v) => v.version === version));
   if (!found) throw new Error(`no fixture flow ${name}`);
   return found.graph;

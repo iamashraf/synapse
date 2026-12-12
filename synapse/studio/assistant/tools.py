@@ -244,7 +244,7 @@ def _catalogue(ctx: ToolContext, a: _Empty) -> dict:
                       "max_reply_sentences": floor.FLOOR_MAX_SENTENCES, "mask_library": sorted(floor.MASK_LIBRARY),
                       "always_on_masks": sorted(floor.FLOOR_MASKS), "topics": sorted(floor.TOPICS),
                       "refusals": sorted(floor.REFUSALS), "escalations": sorted(OFFERED_ESCALATIONS)},
-            "flow": _flow_context(ctx), "blocks": _index(ctx), "guardrail_example": GUARDRAIL_EXAMPLE}
+            "flow": _flow_context(ctx), "guardrail_example": GUARDRAIL_EXAMPLE, "blocks": _index(ctx)}
 
 
 # A guardrail body the model can copy: its fields are not the floor's keys above (extra_masks, not mask_library), and every list takes ids from them.
@@ -438,7 +438,7 @@ def _call(ctx: ToolContext, name: str, args: Mapping) -> ToolResult:
     live = ctx.assistant.get_session(ctx.session.id, user=ctx.session.user)
     if live is None or live.status != "open" or ctx.subject.user != live.user:
         return ToolResult(False, code="session_ended")
-    ctx = ToolContext(**{**ctx.__dict__, "session": live})
+    ctx = replace(ctx, session=live)
     if name not in _MODELS:
         return _misuse(ctx, {"tool": "?"})  # the unknown name is never written
     try:

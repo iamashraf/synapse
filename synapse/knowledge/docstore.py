@@ -88,7 +88,7 @@ def _preview(body: str) -> str:
 
 
 def _meta(path: Path) -> dict:
-    meta, title, sections = passages._parse(path)
+    meta, title, sections = passages.parse(path)
     body = path.read_text(encoding="utf-8").split("---\n", 2)[2]
     return {"id": path.stem, "title": mask_display(title, years=True), "audience": meta["audience"], "effective_date": meta["effective_date"], "tags": _tags(meta),
             "approved_by": meta["approved_by"], "chars": len(body), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -98,12 +98,12 @@ def _meta(path: Path) -> dict:
 class DocStore:
     def __init__(self, bank: Path, drafts: Path, approved: Path, withdrawn: Path):
         self.bank, self.drafts, self.approved, self.withdrawn = Path(bank), Path(drafts), Path(approved), Path(withdrawn)
-        self._lock = threading.Lock()
+        self.lock = threading.Lock()
 
     def recover(self) -> None:
         """At startup, before the index is built: a sidecar without its moved file is a withdraw that never reached the move
         (or was rolled back); drop it. If it names an edition that is already approved, the edition's commit happened: finish the move."""
-        with self._lock:
+        with self.lock:
             for p in self.withdrawn.glob(f"*{SIDECAR}") if self.withdrawn.is_dir() else []:
                 doc_id = p.name.removesuffix(SIDECAR)
                 new = self._withdrawal(doc_id)["superseded_by"]
@@ -129,7 +129,7 @@ class DocStore:
         except (OSError, ValueError):
             raw = {}
         by, at, new = (raw.get("withdrawn_by"), raw.get("withdrawn_at"), raw.get("superseded_by")) if isinstance(raw, dict) else (None, None, None)
-        return {"withdrawn_by": by if isinstance(by, str) and passages._APPROVER.fullmatch(by) else None,
+        return {"withdrawn_by": by if isinstance(by, str) and passages.APPROVER.fullmatch(by) else None,
                 "withdrawn_at": at if isinstance(at, str) and STAMP.fullmatch(at) else None,
                 "superseded_by": new if isinstance(new, str) and re.fullmatch(STEM, new) else None}
 
@@ -179,7 +179,7 @@ class DocStore:
         if len(data) > MAX_UPLOAD:
             raise DocRefused("too large")
         stem, ext = m.groups()
-        with self._lock:
+        with self.lock:
             if any((r / f"{stem}.md").exists() for r in (self.bank, self.approved, self.drafts, self.withdrawn)):   # a withdrawn name is never reused
                 raise DocRefused("already exists")
             if sum(len(list(r.glob("*.md"))) for r in (self.drafts, self.approved, self.withdrawn)) >= MAX_DOCS:
@@ -209,11 +209,11 @@ class DocStore:
         edition) is written, then the edition is approved (the commit point), then the old file moves to withdrawn/, then one rebuild.
         A crash between the last two is finished by recover(). If the rebuild fails, both moves are undone. If the old file cannot move
         back, the edition stays complete on disk and the answer is `rollback failed`: the caller must drop the old document from its live index."""
-        if not re.fullmatch(passages._APPROVER, approver) or approver == PENDING:
+        if not re.fullmatch(passages.APPROVER, approver) or approver == PENDING:
             raise DocRefused("invalid document")
         if supersedes is not None and not (isinstance(supersedes, str) and re.fullmatch(STEM, supersedes)):
             raise DocRefused("not found")
-        with self._lock:
+        with self.lock:
             found = self._find(doc_id)
             if found is None or found[0] != "draft":
                 raise DocRefused("not found")
@@ -234,8 +234,8 @@ class DocStore:
             stale = [p for p in (self.withdrawn.glob(f"*{SIDECAR}") if self.withdrawn.is_dir() else [])
                      if not (self.withdrawn / f"{p.name.removesuffix(SIDECAR)}.md").is_file()]
             try:
-                _write_synced(tmp, text, 0o666)
-                passages._parse(tmp)
+                _write_synced(tmp, text, 0o644)
+                passages.parse(tmp)
                 for p in stale:
                     p.unlink()
                 if stale:
@@ -282,7 +282,7 @@ class DocStore:
     def _check_unused(self, doc_id: str) -> None:
         for p in [*passages.document_paths(self.bank), *passages.document_paths(self.approved), *passages.document_paths(self.drafts)]:
             try:
-                meta = passages._parse(p)[0]
+                meta = passages.parse(p)[0]
             except (ValueError, OSError, UnicodeDecodeError):
                 continue   # an unreadable file is not a reference; the rebuild still refuses it
             if p.stem != doc_id and meta.get("superseded_by") == doc_id:
@@ -295,9 +295,9 @@ class DocStore:
         leaves a sidecar that recover() drops; a crash after it leaves a withdrawn document the startup index never loads.
         If the rebuild fails and the move back fails too, the file stays withdrawn and the answer is `rollback failed`: the caller
         must then drop the document from its live index."""
-        if not isinstance(by, str) or not passages._APPROVER.fullmatch(by):
+        if not isinstance(by, str) or not passages.APPROVER.fullmatch(by):
             raise DocRefused("invalid document")
-        with self._lock:
+        with self.lock:
             if not re.fullmatch(STEM, doc_id) or not (self.approved / f"{doc_id}.md").is_file():   # a draft, a bank document and a missing one look the same
                 raise DocRefused("not found")   # checked directly, not by _find: a leftover draft of a live document must not hide it
             self._check_unused(doc_id)
@@ -338,7 +338,7 @@ class DocStore:
             return {**m, "status": "withdrawn", "builtin": False, "withdrawn_by": by, "withdrawn_at": at, "superseded_by": None}
 
     def reject(self, doc_id: str) -> None:
-        with self._lock:
+        with self.lock:
             found = self._find(doc_id)
             if found is None or found[0] != "draft":
                 raise DocRefused("not found")

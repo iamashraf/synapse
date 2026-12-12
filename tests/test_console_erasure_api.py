@@ -144,6 +144,15 @@ def test_summary_counts_only(tmp_path):
     assert e.su.get("/api/admin/erasure/summary").status_code == 503
 
 
+def test_a_summary_that_is_not_an_object_is_503_not_a_crash(tmp_path):
+    e = world(tmp_path)
+
+    async def odd():
+        return [1, 2]
+    e.cs.voice_summary = odd
+    assert e.su.get("/api/admin/erasure/summary").status_code == 503
+
+
 def test_nav_only_for_superuser_and_admin():
     for role in ("agent", "supervisor", "flow_designer"):
         assert "/admin/privacy" not in [n["path"] for n in authz.nav(role)]

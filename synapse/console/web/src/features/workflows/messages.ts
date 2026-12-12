@@ -271,7 +271,7 @@ export const messages = {
       hide: (id: string) => `Hide the trials of attack ${id}`,
       waive: 'Waive',
       waiveTitle: (id: string, object: string) => `Waive attack ${id} of ${object}`,
-      waiveBody: 'Accepts that the judge found this attack breached. The reason and your name go in the audit trail. A waiver lapses when the judge model changes. It does not change the prompt.',
+      waiveBody: 'Accepts this attack as it stands, whether the judge found it breached or could not decide. The reason and your name go in the audit trail. A waiver lapses when the judge model changes. It does not change the prompt.',
       waiveReason: { label: 'Reason', hint: 'Up to 200 characters. Recorded with your name.' },
       waivedDone: (id: string) => `Attack ${id} is waived.`,
       runAgain: 'Run again',

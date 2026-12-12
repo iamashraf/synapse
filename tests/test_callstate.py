@@ -1267,9 +1267,9 @@ def test_record_needs_worker_token(env):
 
 
 def test_record_route_is_listed_as_internal(env):
-    from synapse.callstate.app import INTERNAL_ROUTES
+    from synapse.tls.policies import CALLSTATE
     c, _, _ = env
-    assert INTERNAL_ROUTES == ("/calls/{call_id}/record",) and INTERNAL_ROUTES[0] in {r.path for r in c.app.routes}
+    assert "GET /calls/{call_id}/record" in CALLSTATE and "/calls/{call_id}/record" in {r.path for r in c.app.routes}
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "x", "nan", ""])

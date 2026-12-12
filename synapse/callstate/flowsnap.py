@@ -85,7 +85,11 @@ class Flows:
         self.root, self._audit = root, audit
         self._mutex = threading.Lock()  # in-process: stamp, read, verify and adopt are one step, so an older set cannot overwrite a newer
         self._stamp = _stamp(root)
-        self.snapshot, self._sha = self._attempt()
+        try:
+            self.snapshot, self._sha = self._attempt()
+        except LockTimeout:  # a publish holds the lock at start: no verified flow yet, and the next check retries
+            self.snapshot, self._sha, self._stamp = None, "", None
+            audit("flow_store", "refused", "lock busy")
         self._verified = self.snapshot is not None
         if self.snapshot:
             audit("flow_store", "loaded", self.snapshot.head)

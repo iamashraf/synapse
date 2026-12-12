@@ -1,6 +1,6 @@
 """Does the installed mlx_audio realtime STT route give early partials with the approved Whisper?
 
-Starts mlx_audio.server on an ephemeral 127.0.0.1 port (offline, 180 s hard limit), times the batch route on one clip, then streams
+Starts mlx_audio.server on an ephemeral 127.0.0.1 port (offline), times the batch route on one clip, then streams
 the clip at real-time pace to /v1/audio/transcriptions/realtime. Run with the STT venv's python, passing this file as a path:
   <repo>/.venv-stt/bin/python scripts/bench_stt_realtime.py CLIP.wav
 Downloads nothing (HF_HUB_OFFLINE=1). The server's VAD needs >= 30 ms per websocket message, so frames default to 30 ms."""

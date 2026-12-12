@@ -167,8 +167,9 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         try:
             with _trace(request):
                 found = await client.list_calls("ended", 50)
+            ids = [x["id"] for x in found if isinstance(x.get("id"), str) and CALL_ID.fullmatch(x["id"])]  # at most 50: well under SQLite's variable cap
             with store.read(db) as c:
-                by = dict(c.execute("SELECT call_id, scored_by FROM review_scores").fetchall())
+                by = dict(c.execute(f"SELECT call_id, scored_by FROM review_scores WHERE call_id IN ({','.join('?' * len(ids))})", ids).fetchall())
             rows = []
             for x in found:
                 cid = x.get("id")

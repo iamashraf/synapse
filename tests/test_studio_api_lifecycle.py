@@ -35,7 +35,7 @@ class Env:
         self.s = Studio(self.store, StudioAudit(self.chain), make_validators(self.store),
                         seeded_activeset, clock=lambda: NOW)
         decider = R.studio_decider(self.decisions, wall=lambda: datetime.fromtimestamp(NOW, timezone.utc))
-        app = R.build_app(self.s, None, staff_ctx or staff.TestStaff(), decider=decider, ports={80: "internal"})
+        app = R.build_app(self.s, staff_ctx or staff.TestStaff(), decider=decider, ports={80: "internal"})
         self.http = TestClient(Peer(app), raise_server_exceptions=False)
 
     def call(self, method, path, *, user="ann", role="admin", stepup=NOW - 10, peer="staff-gateway", headers=None, **kw):

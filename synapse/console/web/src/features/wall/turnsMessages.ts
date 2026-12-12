@@ -5,7 +5,7 @@ export const turnsMessages = {
   label: 'Turn timings',
   loading: 'Loading turn timings',
   empty: 'No timed turns on this call yet',
-  forbidden: 'Turn timings are visible to supervisors.',
+  forbidden: 'Your role cannot view turn timings.',
   errorTitle: 'Turn timings are not available',
   errorBody: 'The timings could not be read. The call itself is not affected.',
   footer: 'Seconds and tokens, measured by the agent worker for each reply. A reply with tool calls makes more than one model request; its model input adds them up, with the share read from the prompt cache. End-of-turn wait: from the caller going quiet to the agent deciding the turn is over; first audio is timed from that decision.',

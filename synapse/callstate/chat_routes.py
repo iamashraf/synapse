@@ -131,7 +131,7 @@ def router(ctx: Ctx) -> APIRouter:
         # a worker claiming another agent than the active one (resume, swap window) gets the placeholder text, never the secret
         plain = request.scope.get("state", {}).get("redact_secrets")
         def locked():  # not between a secret row's insert and its raw slot (the message route holds the lock for both)
-            with ctx.store._tx, ctx.raw_lock or contextlib.nullcontext():  # store lock first: the message route takes it (mutate) before raw_lock
+            with ctx.store.lock, ctx.raw_lock or contextlib.nullcontext():  # store lock first: the message route takes it (mutate) before raw_lock
                 return ctx.store.inbound_after(call_id, after) if plain else with_raw(call_id, ctx.store.inbound_after(call_id, after))
         read = lambda: asyncio.to_thread(locked)
         if rows := await read():  # rows first: a message stored before the end still reaches the worker

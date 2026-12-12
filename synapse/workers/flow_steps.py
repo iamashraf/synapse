@@ -2,6 +2,7 @@
 call ends."""
 import asyncio
 import logging
+from dataclasses import dataclass
 
 from livekit.agents import Agent, AgentTask, StopResponse
 
@@ -9,10 +10,9 @@ from synapse.errlog import task_failed
 from synapse.flow import classifier
 from synapse.flow.catalogue import DEFAULT as CATALOGUE
 from synapse.workers import lines, pace
-from synapse.guard.levels import screen_at
 from synapse.workers.base import SynapseAgent, resolve
 from synapse.workers.closing import end
-from synapse.workers.common import guard_turn_held, record_dropped
+from synapse.workers.common import guard_turn_held, held_screen, record_dropped
 from synapse.workers.human import queued_now, speak_answer, start_fault_handoff, turn_hook
 from synapse.workers.flow_engine import PositionView
 
@@ -36,7 +36,7 @@ class Holding(Agent):
         if (engine := getattr(self.session.userdata, "engine", None)) is not None:
             engine.turn_completed(new_message.text_content)
         raw = new_message.text_content or ""
-        if (found := screen_at(raw, "standard")).flagged:
+        if (found := held_screen(self.session.userdata, raw)).flagged:
             await self.session.userdata.client.guard_flag(found.kind, found.reasons)
         guard_turn_held(new_message, self.session.userdata)
         record_dropped(self.session, new_message)
@@ -49,6 +49,17 @@ class Holding(Agent):
 TASK_POLL = 0.1  # seconds between looks at whether a task (a read-back, a review hold) still has the session
 
 
+@dataclass
+class _Ask:
+    """An open collect: its step, the session, and how many asks were made."""
+    view: PositionView
+    session: object
+    asks: int = 1
+    busy: bool = False
+    failed: bool = False
+    ended: bool = False
+
+
 class StepRealiser:
     def __init__(self, client, humans: bool = False):
         """humans: the request_human tool on every agent this builds (ESCALATION_HUMANS), whatever the step's edges."""
@@ -58,7 +69,7 @@ class StepRealiser:
         self.engine = None  # set by the engine
         self.first_agent: SynapseAgent | None = None
         self.background: set[asyncio.Task] = set()
-        self._ask: dict | None = None  # the open collect: view, asks so far
+        self._ask: _Ask | None = None  # the open collect
         self._first: PositionView | None = None  # a first step that is not an agent, held until the session starts
 
     def spawn(self, coro) -> None:
@@ -112,7 +123,7 @@ class StepRealiser:
     async def _agent(self, view: PositionView, session, first: bool, *, post: bool = True) -> None:
         from synapse.workers.defined_agent import Refused
         try:
-            resolve(view.agent)
+            agent = resolve(view.agent)
         except (Refused, KeyError):
             if first:
                 self.first_agent = Holding()
@@ -120,7 +131,7 @@ class StepRealiser:
             return
         step = self.engine.agent_step(view.step)
         if first:
-            self.first_agent = resolve(view.agent)(step=step, humans=self.humans)
+            self.first_agent = agent(step=step, humans=self.humans)
             return
         cur = session.current_agent
         if isinstance(cur, AgentTask):
@@ -133,7 +144,7 @@ class StepRealiser:
             await self.engine.hold("agent_mismatch")
             return
         else:
-            session.update_agent(resolve(view.agent)(step=step, chat_ctx=cur.chat_ctx.copy(), humans=self.humans))
+            session.update_agent(agent(step=step, chat_ctx=cur.chat_ctx.copy(), humans=self.humans))
             return
         if post and not view.effects_done:
             self.spawn(self.entered(view.step))
@@ -148,7 +159,7 @@ class StepRealiser:
 
     async def _realign(self, session) -> None:
         try:
-            while isinstance(session.current_agent, AgentTask):
+            while isinstance(session.current_agent, AgentTask) and not getattr(self.engine, "_stopped", False):
                 await asyncio.sleep(TASK_POLL)
         finally:
             self._task_wait = False
@@ -162,6 +173,9 @@ class StepRealiser:
         if view.effects_done:
             return
         text = LINES.get(view.entry_line or "GREETING") if view.seq == 0 else None
+        if view.seq == 0 and text is None:  # an entry_line that is no fixed line: the greeting, never silence
+            log.warning("call %s: unknown entry line for step %s", self.client.call_id, view.step)
+            text = LINES["GREETING"]
         self.spawn(self.entered(view.step, session.say(text) if text else None))
 
     async def _end(self, view: PositionView, session) -> None:
@@ -211,7 +225,7 @@ class StepRealiser:
                 return
             await self.entered(view.step)
         if not self._left(view):
-            self._ask = {"view": view, "session": session, "asks": 1}
+            self._ask = _Ask(view, session)
 
     @property
     def listening(self) -> bool:
@@ -223,29 +237,29 @@ class StepRealiser:
         ask = self._ask
         if ask is None:
             return False
-        if ask.get("ended") or ask.get("busy"):
+        if ask.ended or ask.busy:
             return True
-        view = ask["view"]
+        view = ask.view
         label = classifier.classify(text, dict(view.options))
-        if label == "unclear" and ask["asks"] < view.tries:
-            ask["asks"] += 1
-            await self._speak(ask["session"], view.prompt_line)
+        if label == "unclear" and ask.asks < view.tries:
+            ask.asks += 1
+            await self._speak(ask.session, view.prompt_line)
             return True
-        ask["busy"] = True  # a turn meanwhile is the step's, never the model's
+        ask.busy = True  # a turn meanwhile is the step's, never the model's
         try:
             ok = await self._deliver(label if label == "unclear" else f"choice_{label}", view)
         finally:
-            ask["busy"] = False
+            ask.busy = False
         if ok or self._left(view):
             if self._ask is ask:
                 self._ask = None
             return True
-        if ask.get("failed"):
-            ask["ended"] = True
-            start_fault_handoff(ask["session"].userdata, ask["session"])
+        if ask.failed:
+            ask.ended = True
+            start_fault_handoff(ask.session.userdata, ask.session)
             return True
-        ask["failed"] = True
-        await ask["session"].say(lines.MODEL_TROUBLE)
+        ask.failed = True
+        await ask.session.say(lines.MODEL_TROUBLE)
         return True
 
     async def _deliver(self, event: str, view: PositionView) -> bool:

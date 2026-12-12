@@ -108,3 +108,17 @@ def test_a_missing_prompt_lands_in_missing_and_the_rest_load(tmp_path):
     found, missing = observer_prompts(_root(tmp_path, ("sentiment", "quality", "supervisor", "reviewer")))
     assert set(found) == {"sentiment", "quality", "supervisor", "reviewer"}
     assert set(missing) == {"guardrail"} and all(missing.values()) and "guardrail" not in missing["guardrail"]
+
+
+def test_a_key_error_in_the_reply_is_not_reported_as_no_tool_call():
+    import asyncio
+    from synapse.control.observers import GuardOut, ObserverModel
+
+    class Boom:
+        class messages:
+            @staticmethod
+            async def create(**kw):
+                raise KeyError("x")
+    m = ObserverModel(sdk=Boom(), prompts={})
+    obs = asyncio.run(m._attempt(Boom(), "m", "guardrail", "s", "u", GuardOut, 1.0))
+    assert obs.error == "KeyError"

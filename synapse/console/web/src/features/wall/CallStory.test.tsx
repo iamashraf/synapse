@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseCallDetail, setTransport, type TransportRequest } from '@/api';
+import { setTransport, type TransportRequest } from '@/api';
+import { parseCallDetail } from '@/api/schemas';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { angryDetail, angryExplain } from '@/api/fixtures/story';
 import { fixtureTransport } from '@/api/fixtures/transport';

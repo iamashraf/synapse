@@ -32,14 +32,26 @@ async def owns_call(client) -> bool:
     return True
 
 
+def _sid_race(e: Exception) -> bool:
+    """The record read beat the caller's sid report: call-state's 403 "caller sid required" or 409 "caller not joined"."""
+    r = getattr(e, "response", None)
+    try:
+        return r is not None and (r.status_code, r.json().get("detail")) in {(403, "caller sid required"), (409, "caller not joined")}
+    except (ValueError, AttributeError):
+        return False
+
+
 async def fetch_record(client, attempts: int = 3, delay: float = 1.0) -> dict:
-    """The call record, retried; raises the last error."""
+    """The call record, retried; raises the last error. A 4xx is an answer, except the sid race, which gets one retry."""
+    raced = False
     for i in range(attempts):
         try:
             return await client.get_record()
         except Exception as e:
-            if i == attempts - 1:
+            race = _sid_race(e)
+            if i == attempts - 1 or (isinstance(e, httpx.HTTPStatusError) and 400 <= e.response.status_code < 500 and (not race or raced)):  # a 4xx is an answer
                 raise
+            raced = raced or race
             log.warning("call %s: record read try %d failed: %s", getattr(client, "call_id", "?"), i + 1, type(e).__name__)
             await asyncio.sleep(delay)
 

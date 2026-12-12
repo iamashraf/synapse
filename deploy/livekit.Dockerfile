@@ -53,10 +53,8 @@ FROM alpine:3.24.3@sha256:c6b073f8e9e58d881f6ffba6ebf3b9ebd60b9e7d6e8337018c0e68
 # Pull the latest security patches for base packages within the pinned Alpine
 # release. The digest above is only refreshed by a Renovate PR, so without this
 # an image can ship base-package CVEs that Alpine has already fixed.
-# NOTE: this relies on the build starting with a cold layer cache, which is true
-# today because the release workflow configures no buildx cache. If cache-from/
-# cache-to is ever added, this layer needs a cache-busting ARG (as ../cloud does
-# with SECURITY_REFRESH) or it will be served stale.
+# SECURITY_REFRESH (scripts/build_images.sh passes today's date) keys the layer, so a cached build still re-runs the upgrade daily.
+ARG SECURITY_REFRESH=unset
 RUN apk upgrade --no-cache && adduser -D -H -u 65532 -s /sbin/nologin app
 
 COPY --from=builder /workspace/livekit-server /livekit-server

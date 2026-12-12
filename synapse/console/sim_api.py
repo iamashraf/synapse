@@ -34,6 +34,8 @@ MAPPED = {400: (400, "bad_request", "The request is not valid."), 401: (410, "ex
           413: (413, "body_too_large", "The request body is too large."), 422: (422, "invalid_request", "The call service refused this."),
           429: (429, "rate_limited", "Too many requests. Try again in a minute.")}
 
+RECHECK_S = 1.0  # how often a stream asks again whether the staff session still holds (two SQLite reads)
+
 
 @dataclass
 class SimConfig:
@@ -258,10 +260,13 @@ def build_router(sim: SimConfig) -> APIRouter:
             raise _refused(up)
 
         async def gen():
+            checked = time.monotonic()  # the session was valid when the stream opened
             try:
                 async for chunk in up.aiter_raw():
-                    if not await asyncio.to_thread(signed_in, ctx, who):
-                        break
+                    if time.monotonic() - checked >= RECHECK_S:
+                        if not await asyncio.to_thread(signed_in, ctx, who):
+                            break
+                        checked = time.monotonic()
                     yield chunk
             finally:
                 await release()

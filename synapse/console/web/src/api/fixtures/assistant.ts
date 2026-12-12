@@ -55,7 +55,7 @@ export const fixtureStepsProposal: Proposal = {
   } }] },
 };
 
-export type AssistantMode = 'ok' | 'down' | 'unconfigured' | 'forbidden';
+type AssistantMode = 'ok' | 'down' | 'unconfigured' | 'forbidden';
 let mode: AssistantMode = 'ok';
 let session: { id: string; status: string; turns: number; tokens: number } | null = null;
 let messages: Message[] = [];
@@ -180,11 +180,11 @@ export const assistantFixture = {
     if (found.id === failAccept) return failStatus === 410 ? fail(410, 'proposal_expired', 'This proposal expired.') : fail(412, 'stale_revision', 'The draft changed.');
     found.status = 'accepted';
     const saved = (found.base_rev ?? 0) + 1;
-    const changes = (found.diff as { changes?: { path?: string; after?: unknown; removed?: boolean }[] }).changes ?? [];
+    const changes = (found.diff as { changes?: { path?: string[]; after?: unknown; removed?: boolean }[] }).changes ?? [];
     const before = drafts.get(`${found.kind}/${found.name}`)?.graph;
     drafts.set(`${found.kind}/${found.name}`, {
       kind: found.kind, name: found.name, rev: saved, ...stamp, ...(before === undefined ? {} : { graph: withStep(before) }),
-      body: Object.fromEntries(changes.filter((c) => c.removed !== true).map((c) => [c.path ?? '?', c.after ?? null])),
+      body: Object.fromEntries(changes.filter((c) => c.removed !== true).map((c) => [c.path?.join('.') ?? '?', c.after ?? null])),
     });
     return ok({ kind: found.kind, name: found.name, rev: saved });
   },

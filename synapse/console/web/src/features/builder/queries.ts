@@ -7,8 +7,6 @@ const POLL_MS = 3000;
 export const isDown = (error: unknown): boolean => isApiError(error) && error.status === 503;
 export const isUnconfigured = (error: unknown): boolean => isApiError(error) && error.code === 'not_configured';
 
-export const retryUnlessClient = (count: number, error: unknown) => count < 2 && !(isApiError(error) && (error.status ?? 0) < 500);
-
 export const useStartChat = () => useMutation({ mutationFn: () => request(endpoints.assistantSessionCreate) });
 
 /** Best effort: a failed end still leaves, as the studio expires an idle chat after 8 hours. */
@@ -16,10 +14,10 @@ export const endChatQuietly = (id: string, keepalive = false) => { void request(
 export const useEndChat = (sid: string) => useMutation({ mutationFn: () => request(endpoints.assistantSessionEnd, { params: { s: sid } }) });
 
 export const useMessages = (sid: string) =>
-  useQuery({ ...apiQuery(endpoints.assistantMessages, { params: { s: sid } }), refetchInterval: POLL_MS, retry: retryUnlessClient });
+  useQuery({ ...apiQuery(endpoints.assistantMessages, { params: { s: sid } }), refetchInterval: POLL_MS });
 
 export const useProposals = (sid: string) =>
-  useQuery({ ...apiQuery(endpoints.assistantProposals, { params: { s: sid } }), refetchInterval: POLL_MS, retry: retryUnlessClient });
+  useQuery({ ...apiQuery(endpoints.assistantProposals, { params: { s: sid } }), refetchInterval: POLL_MS });
 
 export function useSend(sid: string) {
   const client = useQueryClient();
@@ -40,7 +38,7 @@ export function useAutoSave(sid: string) {
 }
 
 export const useDraft = (kind: string, name: string) =>
-  useQuery({ ...apiQuery(endpoints.assistantDraft, { params: { kind, name } }), retry: retryUnlessClient });
+  useQuery({ ...apiQuery(endpoints.assistantDraft, { params: { kind, name } }) });
 
 /** Submit makes a candidate version only: the gate, test and going live stay with the person who publishes it. */
 export function useSubmitDraft(kind: string, name: string) {

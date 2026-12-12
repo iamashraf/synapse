@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { isApiError } from '@/api';
 import {
-  Banner, Button, ConfirmDialog, EmptyState, ExternalLink, formatClock, formatDateTime, formatDuration, formatDurationWords, Icon, PageHeader, Panel, Pill,
+  Banner, Button, ConfirmDialog, EmptyState, ErrorState, ExternalLink, formatClock, formatDateTime, formatDuration, formatDurationWords, Icon, PageHeader, Panel, Pill,
   RadioGroup, SkeletonRows, Transcript, UntrustedText, useParams, useRouter, useToast, type Tone,
 } from '@/ui';
 import { itemKeys, messages as m, type ItemKey } from './messages';
@@ -107,10 +107,15 @@ function Detail({ review, onDirty }: { readonly review: Review; readonly onDirty
   const reason = refused ?? (review.can_score ? null : (review.can_score_reason ?? 'role'));
   // An agent's view has no verdict at all; a missing verdict for anyone else means the agent did not run.
   const showVerdict = review.quality_verdict !== null || review.can_score_reason !== 'role';
+  const last = useRef<Draft | null>(null);
   const save = (draft: Draft) => {
+    // Save is enabled only when all five are scored; a missing score sends nothing rather than a made-up one.
+    const scores = itemKeys.flatMap((k) => { const s = draft[k].score; return s === null ? [] : [{ item: k, score: s, comment: draft[k].comment }]; });
+    if (scores.length !== itemKeys.length) return;
+    last.current = draft;
     setConflict(null);
     score.mutate(
-      { expectedVersion: review.version, scores: itemKeys.map((k) => ({ item: k, score: draft[k].score ?? 'yes', comment: draft[k].comment })) },
+      { expectedVersion: review.version, scores },
       {
         onSuccess: () => { onDirty(false); toast.push({ tone: 'success', title: m.review.saved }); },
         onError: (error) => {
@@ -151,7 +156,7 @@ function Detail({ review, onDirty }: { readonly review: Review; readonly onDirty
             </details>
           }>{m.review.conflict.body}</Banner>
         )}
-        {failed && <Problem error={failed} onRetry={() => { score.reset(); }} />}
+        {failed && <ErrorState title={m.review.saveError.title} reference={failed.ref} onRetry={() => { if (last.current !== null) save(last.current); }}>{m.review.saveError.body}</ErrorState>}
         <Scorecard key={review.version} review={review} saving={score.isPending} readOnlyReason={reason} onSave={save} onDirty={onDirty} />
         <Panel title={m.review.signals}>
           <div className="row q-pills">

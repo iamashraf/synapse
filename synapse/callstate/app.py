@@ -19,10 +19,11 @@ from contextlib import asynccontextmanager, contextmanager, nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Callable, Literal, Protocol
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Path as PathParam, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Path as PathParam, Query, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -38,7 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from synapse.versioned import iso_z
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.sqlsafe import ident
-from synapse.providers.secrets import secret_from_env
+from synapse.providers.secrets import read_secret_file, secret_from_env
 from synapse.audit.keys import KeyRing
 from synapse.audit.row import AuditEvent, RegisteredRef, SubjectRef
 from synapse.bodylimit import BodyLimit
@@ -53,7 +54,6 @@ from synapse.callstate.prompt_usage import read_prompt_usage
 from synapse.callstate.staff_auth import read_token
 from synapse.callstate.service_alerts import ServiceAlerts, Settings as AlertSettings, tools_export_age
 from synapse.providers.config import ConfigError
-from synapse.providers.secrets import read_secret_file
 from synapse.callmemory import CallMemory
 from synapse.guard import RULE_IDS as GUARD_RULE_IDS, cue_state
 from synapse.policy.rules import policy_sha256
@@ -85,11 +85,9 @@ from .scores import ScoreSink, score_sink as langfuse_score_sink
 from .store import DB_ERRORS, END_REASONS, WORKER_END_REASONS, StaleCall, Store
 from synapse.escalation.store import default_queue
 
-CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
 from .transcript import add_line, mask, person_of, sources as transcript_sources, tool_results
 from .transcript_routes import Window
 from . import chat_routes, feed, flow_admin, hitl, intervention_routes, observer_routes, review_routes, review_rules, signals, staff, staff_escalation, staff_state, transcript_routes
-from .staff_auth import staff_auth
 from .ctx import Ctx
 from .staff_auth import staff_auth
 from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
@@ -149,6 +147,7 @@ CHAT_VOICE_MAX_BODY = CHAT_VOICE_MAX * 4 // 3 + 64  # base64 of the longest clip
 TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 bytes each in UTF-8, plus the JSON around it
 FORGET_TOOL = "forget_me"  # the catalogue tool the forget routes run (studio.catalogue IMPLS); rules may hold it
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
+CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
 BUILTIN_SPECS = builtin_specs()
 # the call-state action a model's built-in tool call starts with (its only action, or its request_ one), from the catalogue,
 # for the tool's per-call cap: the yes and the run that follow it are not counted again
@@ -157,12 +156,6 @@ TOOL_OF_REQUEST = {a: t.name for t in FLOW_CATALOGUE.tools if t.name in BUILTIN_
 HOLDABLE = review_rules.reviewable(FLOW_CATALOGUE)  # every tool a rule may hold: catalogue metadata, never a list here
 REVIEWABLE = {t: acts for t, acts in HOLDABLE.items() if acts}  # tool -> (request, confirm, run): held through run_action
 REVIEW_TOOL = {a: t for t, acts in REVIEWABLE.items() for a in acts}  # action -> its tool
-INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # internal: synapse/tls/policies.py names who may call them
-# the flow routes are internal in the same way
-FLOW_ROUTES = ("/calls/{call_id}/flow", "/calls/{call_id}/flow/graph", "/calls/{call_id}/flow/turn",
-               "/calls/{call_id}/flow/event", "/calls/{call_id}/flow/entered", "/calls/{call_id}/flow/spoken", "/calls/{call_id}/flow/hold")
-
-
 REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "peer_cap": "too many live calls", "concurrent_cap": "all lines are busy"}
 # a denied decision's reason -> today's status and detail; any other reason answers 403 with the reason itself
 HTTP = {"origin": (403, "forbidden"), **{k: (429, v) for k, v in REFUSED.items()}, "bad token": (403, "bad token"),
@@ -196,6 +189,9 @@ CHAT_AUDITED, CHAT_FOLD = 5, 100
 
 class Dispatcher(Protocol):
     def dispatch(self, agent_name: str, room: str, metadata: str) -> None: ...
+    def create_room(self, room: str, empty_timeout: int) -> None: ...
+    def delete_room(self, room: str) -> None: ...
+    def set_room_metadata(self, room: str, metadata: str) -> None: ...
 
 
 LIVEKIT_DEFAULT = "http://127.0.0.1:7880"
@@ -256,7 +252,7 @@ class LiveKitDispatcher:
         creation; 20 s after the last caller leaves, as on Continue in chat) would close a live chat. LiveKit applies the
         timeouts only when it creates the room, so this must come before the dispatch. call-state ends a call whose caller has
         gone, and the worker closes a voice-only call on the caller's disconnect, so the long departure is only a backstop."""
-        self._run(lambda lk: lk.room.create_room(api.CreateRoomRequest(name=room, empty_timeout=empty_timeout, departure_timeout=int(CHAT_ROOM_TIMEOUT_S) if empty_timeout else VOICE_DEPARTURE_S)))
+        self._run(lambda lk: lk.room.create_room(api.CreateRoomRequest(name=room, empty_timeout=empty_timeout, departure_timeout=CHAT_ROOM_TIMEOUT_S if empty_timeout else VOICE_DEPARTURE_S)))
 
     def delete_room(self, room):
         """Delete a room, disconnecting everyone in it. A room that is already gone is success; any other error raises."""
@@ -309,7 +305,7 @@ def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, s
             if i == attempts - 1:
                 raise
             log.warning("%s: dispatch try %d failed: %s", room, i + 1, type(e).__name__)
-            sleep(sleeps[i])
+            sleep(sleeps[min(i, len(sleeps) - 1)])
 
 
 def _scrypt(pin: str, salt: bytes) -> bytes:
@@ -1029,7 +1025,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if dob_pepper is not None and len(dob_pepper) < 32:
         raise ValueError("DOB_PEPPER must be at least 32 characters")  # the value is never echoed
     if voice_threshold is None:
-        voice_threshold = float(os.environ.get("VOICEPRINT_THRESHOLD", DEFAULT_THRESHOLD))
+        voice_threshold = env_setting("VOICEPRINT_THRESHOLD", str(DEFAULT_THRESHOLD), float, 0, 1)
     if not 0 < voice_threshold < 1:
         raise ValueError("the voiceprint threshold must be between 0 and 1")
     lock_window = env_setting("VOICE_LOCK_WINDOW", "900", float, 0)  # seconds until a failure count lapses
@@ -1233,7 +1229,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                            "store's own transaction, and SQLite has no saver that can join it")
     # the graph engine: one compiled graph per (flow, sha256), shared by every call; None while FLOW_EXEC is not graph
     graphs = app.state.graphs = graphhost.GraphCache(hosted=True) if flow_exec == "graph" else None
-    lock = store._tx  # one RLock for the one shared connection: writes that take only store.tx() (signals, interventions) serialise with the routes too
+    lock = store.lock  # one RLock for the one shared connection: writes that take only store.tx() (signals, interventions) serialise with the routes too
     bank = store.conn
     with store.migrating():  # Postgres: one startup at a time across processes (K_MIGRATE); each step is its own K_WRITE transaction
         hitl.init(bank)
@@ -1348,7 +1344,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 try:
                     audit_chain.write(r)
                 except Exception as e:
-                    decider._degrade(e)
+                    decider.degrade(e)
 
     def outbox_of(rows):
         """A change's audit rows as outbox entries: a JSONL row as it is, a chain row as its event with the customer's ref, never
@@ -1375,7 +1371,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         try:
                             audit_chain.write(AuditEvent.model_validate_json(r))
                         except Exception as e:
-                            decider._degrade(e)
+                            decider.degrade(e)
                             if isinstance(e, AuditUnavailable):  # the chain is down now; a row it refuses would be refused forever
                                 raise
                     done = i
@@ -1882,7 +1878,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def subject_of(request, audience, call_id=None):
         # audience: "caller" when the keypad token matched, "capability" when the worker token matched, None otherwise.
-        # Task E swaps in per-audience credentials; until then these two checks are the authentication.
+        # these two checks are the authentication.
         s = decider.subject(request, audience=audience, bound_call=call_id if audience else None)
         if audience and call_id:
             request.scope[CALL_AUTHED] = call_id  # the tracing middleware joins the call's trace for a request that got this far
@@ -1914,7 +1910,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def worker_subject(request, call_id, authorization, action):
         """The worker's subject; a request with no valid worker token is decided (and audited) here, outside any lock."""
         call = get_call(call_id)
-        # audience: "capability" when the worker token matched, None otherwise (Task E swaps in per-audience credentials)
+        # audience: "capability" when the worker token matched, None otherwise
         subject = subject_of(request, "capability" if worker_token_ok(call, authorization) else None, call_id)
         if subject.audience is not None:
             passed_as_worker(call_id, authorization)
@@ -1927,7 +1923,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def recorded(request, subject, action, call_id, customer, resource_ref=None):
         """The outcome row for an allowed state-changing decision: ok when the act returns, error when it raises.
         The act sets `armed.on` once its decision allowed; a refusal before that writes no outcome."""
-        armed = type("Armed", (), {"on": False})()
+        armed = SimpleNamespace(on=False)
         try:
             yield armed
         except Exception as e:
@@ -1965,9 +1961,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return Depends(gate)
     def _ended_ttl() -> float:
         try:
-            return float(os.environ.get("CALLER_ENDED_TOKEN_SECONDS", CALLER_ENDED_TOKEN_SECONDS_DEFAULT))
+            ttl = float(os.environ.get("CALLER_ENDED_TOKEN_SECONDS", CALLER_ENDED_TOKEN_SECONDS_DEFAULT))
+            if math.isfinite(ttl) and ttl >= 0:  # 0 closes the token when the call ends; not "inf", not negative
+                return ttl
         except ValueError:
-            return float(CALLER_ENDED_TOKEN_SECONDS_DEFAULT)
+            pass
+        return float(CALLER_ENDED_TOKEN_SECONDS_DEFAULT)
 
     def caller_gate(action):
         """A dependency: the call's browser caller (keypad token) is decided for `action` on the call's facts. An ended call
@@ -2211,7 +2210,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
         if create := getattr(dispatcher, "create_room", None):
             try:  # before the dispatch, whose implicit room would get LiveKit's default timeouts; best effort: without it the call still runs
-                create(f"call-{cid}", int(CHAT_ROOM_TIMEOUT_S) if calls[cid].get("channel", "voice") != "voice" else 0)
+                create(f"call-{cid}", CHAT_ROOM_TIMEOUT_S if calls[cid].get("channel", "voice") != "voice" else 0)
             except Exception as e:
                 log.warning("call %s: chat room not created: %s", cid, type(e).__name__)
         dispatch_with_retry(dispatcher, "agent", f"call-{cid}", meta, sleep=dispatch_sleep)
@@ -2298,7 +2297,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
         def save():
             nonlocal host
-            with lock, store.tx(), hosting(cid) as host:
+            with bounded(), store.tx(), hosting(cid) as host:
                 if engine == "graph":  # the call's first thread runs to the start step's wait, in this same transaction
                     graphexec.start(call["flow"], clock(), time.time(), lambda outcome, reason: None)  # the trace and the delta rows say it
                 f = call["flow"] or {}
@@ -2530,7 +2529,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if dob_locked(cid) or dob_count("call_id", call_id) >= MAX_DOB_FAILURES:
                 audit(call, "dob_verify", "refused", REASON_DOB_LOCKED)
                 raise HTTPException(403, REASON_DOB_LOCKED)
-            salt, stored = bank.execute("SELECT dob_salt,dob_hash FROM customers WHERE id=?", (cid,)).fetchone()
+            salt, stored = bank.execute("SELECT dob_salt,dob_hash FROM customers WHERE id=?", (cid,)).fetchone() or (None, None)  # a customer erased mid-call has no row
             if dob_pepper is None or stored is None:  # no hash can exist: refuse closed in the wrong-date shape, count nothing
                 audit(call, "dob_verify", "refused", REASON_DOB_UNAVAILABLE)
                 return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
@@ -2607,7 +2606,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             bank.execute("UPDATE otp SET used=1 WHERE call_id=?", (call_id,))  # one live code per call
             kill_code(call_id)  # the old code is gone even if the insert below fails
             bank.execute("INSERT INTO otp(call_id,customer_id,code_hash,expires_at) VALUES(?,?,?,?)",
-                         (call_id, cid, otp_hash(call_id, cid, code), clock() + OTP_TTL))
+                         (call_id, cid, otp_hash(call_id, cid, code), wall_clock() + OTP_TTL))  # wall clock: the row outlives a restart
             audit(call, "chat_verify_start", "allowed")
             failed = None
             try:
@@ -2641,7 +2640,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "otp_verify", "refused", REASON_OTP_DEAD)
                 return dead
             rid, cid, stored, expires, attempts = row
-            if clock() >= expires or dob_locked(cid):
+            if wall_clock() >= expires or dob_locked(cid):
                 bank.execute("UPDATE otp SET used=1 WHERE rowid=?", (rid,))
                 kill_code(call_id)
                 audit(call, "otp_verify", "refused", REASON_OTP_EXPIRED)
@@ -2905,7 +2904,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise staff_escalation.Refused("separation_of_duties")
 
     @app.post("/admin/customers/{customer_id}/dob_unlock")
-    def admin_dob_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header(""),
+    def admin_dob_unlock(request: Request, customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header(""),
                          x_staff_user: str = Header("")):
         # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
         with recorded(request, subject_of(request, None), "staff.dob_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
@@ -2925,7 +2924,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"unlocked": was}
 
     @app.post("/admin/customers/{customer_id}/pin_unlock")
-    def admin_pin_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header(""),
+    def admin_pin_unlock(request: Request, customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header(""),
                          x_staff_user: str = Header("")):
         # as dob_unlock: the mTLS route policy names the identities (retention, console); this handler checks the credential
         with recorded(request, subject_of(request, None), "staff.pin_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
@@ -2944,7 +2943,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"unlocked": was}
 
     @app.post("/admin/customers/{customer_id}/forget")
-    def admin_forget(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
+    def admin_forget(request: Request, customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header("")):
         # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
         with recorded(request, subject_of(request, None), "staff.customer_forget", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
@@ -3648,32 +3647,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "tool.breaker", "changed", "breaker closed")
         return {"ok": True}
 
-    @app.post("/calls/{call_id}/action/list_cards")
-    def list_cards(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
-                   flow: bool = False):
-        return run_action(call_id, "list_cards", body, authorization, request, x_caller_sid, flow)
-
-    for _name in ("get_balance", "list_transactions", "request_dispute", "confirm_dispute", "open_dispute", "request_order_card", "confirm_order_card", "order_card"):
+    # confirm_freeze: worker code calls it after matching the caller's spoken yes; the model has no tool for it
+    for _name in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions", "request_dispute", "confirm_dispute", "open_dispute", "request_order_card", "confirm_order_card", "order_card"):
         def _route(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
                    flow: bool = False, _name=_name):
             return run_action(call_id, _name, body, authorization, request, x_caller_sid, flow)
         app.post(f"/calls/{{call_id}}/action/{_name}", name=_name)(_route)
-
-    @app.post("/calls/{call_id}/action/request_freeze")
-    def request_freeze(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
-                       flow: bool = False):
-        return run_action(call_id, "request_freeze", body, authorization, request, x_caller_sid, flow)
-
-    # worker code calls this after matching the caller's spoken yes; the model has no tool for it
-    @app.post("/calls/{call_id}/action/confirm_freeze")
-    def confirm_freeze(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
-                       flow: bool = False):
-        return run_action(call_id, "confirm_freeze", body, authorization, request, x_caller_sid, flow)
-
-    @app.post("/calls/{call_id}/action/freeze_card")
-    def freeze_card(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
-                       flow: bool = False):
-        return run_action(call_id, "freeze_card", body, authorization, request, x_caller_sid, flow)
 
     def flow_read(call_id, authorization, sid, read):
         """The call as the flow routes read it: the participant check (as /record and /handoff do), expired first, then no
@@ -4211,7 +4190,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             # a live row only: unused, unexpired, on a call that has not ended. Anything else is "nothing sent" (404), never a 500
             row = bank.execute("SELECT c.contact, o.expires_at FROM otp o JOIN customers c ON c.id=o.customer_id WHERE o.call_id=? AND o.used=0",
                                (call_id,)).fetchone()
-            if code is None or call is None or call["state"] == "ended" or row is None or row[0] is None or clock() >= row[1]:
+            if code is None or call is None or call["state"] == "ended" or row is None or row[0] is None or wall_clock() >= row[1]:
                 kill_code(call_id)
                 raise HTTPException(404, "nothing sent")
             audit(call, "simulator_phone", "allowed", "pending code read")
@@ -4251,7 +4230,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with lock:
                 try:
                     with store.tx():
-                        for table in ("customers", "cards", "calls", "call_tries", "accounts", "transactions", "disputes", "card_orders"):
+                        for table in ("customers", "cards", "calls", "call_tries", "accounts", "transactions", "disputes", "card_orders", "otp", "dob_failure_log"):
                             bank.execute(f"DELETE FROM {table}")
                         _insert_seed(bank)
                 except DB_ERRORS:

@@ -32,6 +32,7 @@ export interface BindingBody {
 export const studioBlocks: Endpoint<'/api/studio/blocks', never, ReturnType<typeof listOf>> =
   { key: 'studioBlocks', method: 'GET', path: '/api/studio/blocks', parse: listOf, search: 'limit=100' };
 /** Create (If-None-Match: *) or update (If-Match: "rev") a binding draft. A draft changes nothing live: only the studio gate releases it. */
+// saveBindingDraft and saveDraft share the key studioSaveDraft: the key only labels the endpoint, and no code reads it for these two.
 export const saveBindingDraft: Endpoint<'/api/studio/blocks/binding/{name}/draft', { readonly body: BindingBody }, ReturnType<typeof saved>> =
   { key: 'studioSaveDraft', method: 'PUT', path: '/api/studio/blocks/binding/{name}/draft', parse: saved };
 

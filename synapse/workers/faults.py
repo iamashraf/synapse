@@ -81,14 +81,19 @@ def install_fault_handlers(session, frames: list[rtc.AudioFrame], *, clock=time.
 
 
 def _get(var: str, path: Callable[[str], str], name_var: str | None = None) -> Callable[[], None]:
+    kept: dict = {}  # the client of the URL last probed: one connection pool, not a new client every few seconds
+
     def probe() -> None:
         base = os.environ.get(var, "")
         if not base:
             raise RuntimeError(f"{var} is not set")
         url = path(base.rstrip("/"))
         name = os.environ.get(name_var) if name_var else None  # the certificate's name when the URL names a relay
-        with httpx.Client(transport=sync_transport(url), timeout=PROBE_TIMEOUT) as c:
-            c.get(url, extensions={"sni_hostname": name} if name else None).raise_for_status()
+        if kept.get("url") != url:
+            if "client" in kept:
+                kept["client"].close()
+            kept.update(url=url, client=httpx.Client(transport=sync_transport(url), timeout=PROBE_TIMEOUT))
+        kept["client"].get(url, extensions={"sni_hostname": name} if name else None).raise_for_status()
     return probe
 
 
@@ -108,7 +113,7 @@ def memory_load(cgroup: Path | None) -> float:
             return 0.0
         stat = dict(line.split() for line in (cgroup / "memory.stat").read_text().splitlines() if line.count(" ") == 1)
         return max(0, int((cgroup / "memory.current").read_text()) - int(stat.get("inactive_file", 0))) / int(limit)
-    except (OSError, ValueError):
+    except (OSError, ValueError, ZeroDivisionError):  # memory.max "0" is no limit worth dividing by
         return 0.0
 
 

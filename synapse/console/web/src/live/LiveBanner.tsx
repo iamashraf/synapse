@@ -8,7 +8,7 @@ export function LiveBanner() {
   const { status, attempt, lastFreshAt, reason } = useLiveState();
   const retry = useLiveRetry();
   if (status !== 'reconnecting' && status !== 'stopped') return null;
-  const since = lastFreshAt !== undefined && <> Showing data from {localClock(lastFreshAt)}.</>;
+  const since = lastFreshAt !== undefined && liveMessages.showingFrom(localClock(lastFreshAt));
   if (status === 'stopped') {
     const busy = reason === 'too_many_tabs';
     return (
@@ -24,7 +24,7 @@ export function LiveBanner() {
   }
   return (
     <Banner tone="warning" title={liveMessages.pausedTitle}>
-      Reconnecting (attempt {Math.max(attempt, 1)}).
+      {liveMessages.reconnecting(Math.max(attempt, 1))}
       {since}
     </Banner>
   );

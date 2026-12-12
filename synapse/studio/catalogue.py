@@ -134,5 +134,6 @@ def catalogue_sha(impls: Iterable[Impl]) -> str:
 
 
 CATALOGUE_SHA = catalogue_sha(IMPLS)
-assert not check_complete(IMPLS), check_complete(IMPLS)
+if missing := check_complete(IMPLS):
+    raise RuntimeError(f"catalogue incomplete: {missing}")
 register_tool_names(ALL_TOOL_NAMES)

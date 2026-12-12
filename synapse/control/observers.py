@@ -113,6 +113,10 @@ def _forced(tool: str) -> dict:
     return {"type": "tool", "name": tool}
 
 
+class NoToolCall(Exception):
+    """The reply held no single call of the forced tool. Not LookupError: a KeyError or IndexError from a bug would read as this."""
+
+
 class ObserverModel:
     def __init__(self, sdk: Any = None, prompts: dict[str, str] | None = None, escalate_sdk: Any = None):
         from synapse.providers.factory import make_async_sdk
@@ -158,10 +162,10 @@ class ObserverModel:
                           getattr(u, "cache_creation_input_tokens", 0) or 0)
             calls = [b for b in r.content if getattr(b, "type", None) == "tool_use" and getattr(b, "name", None) == tool]
             if len(calls) != 1:
-                raise LookupError
+                raise NoToolCall
             return Observation(observer, schema.model_validate(calls[0].input), usage, None, time.monotonic() - t0)
         except Exception as e:
-            return Observation(observer, None, usage, "NoToolCall" if isinstance(e, LookupError) else type(e).__name__,
+            return Observation(observer, None, usage, "NoToolCall" if isinstance(e, NoToolCall) else type(e).__name__,
                                time.monotonic() - t0)
 
 

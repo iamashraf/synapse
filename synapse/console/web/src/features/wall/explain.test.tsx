@@ -438,7 +438,7 @@ describe('explain panel', () => {
     second.unmount();
     answer({ error: { code: 'forbidden', message: 'x' } }, 403);
     renderWithProviders(<ExplainPanel callId={'c'.repeat(32)} />);
-    expect(await screen.findByText('Explanations are visible to supervisors.')).toBeTruthy();
+    expect(await screen.findByText('Your role cannot view explanations.')).toBeTruthy();
   });
 
   describe('observers and the post-call review', () => {

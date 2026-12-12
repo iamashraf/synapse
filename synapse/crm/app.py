@@ -69,6 +69,8 @@ def create_app(db_path) -> FastAPI:
 
     @app.get("/healthz")
     def healthz():
+        with connect() as db:
+            db.execute("SELECT 1 FROM customers LIMIT 1")  # a DB that cannot answer is not healthy: the error is a 500
         return {"ok": True}
 
     @app.get("/customers/{customer_id}/profile")
@@ -98,7 +100,7 @@ def create_app(db_path) -> FastAPI:
         with connect() as db, db:
             customer(db, customer_id)
             cur = db.execute("INSERT INTO tickets(customer_id,topic,status,note,opened) VALUES(?,?,'open',?,?)",
-                             (customer_id, body.topic, body.note, datetime.date.today().isoformat()))
+                             (customer_id, body.topic, body.note, datetime.datetime.now(datetime.timezone.utc).date().isoformat()))
             return {"id": cur.lastrowid, "topic": body.topic, "status": "open"}
 
     return app

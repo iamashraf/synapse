@@ -28,6 +28,7 @@ from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from . import events, masking
 from synapse.callstate.actions import ACT_NAMES, ACTION_RE as ACTION_PATTERN
+from synapse.callstate.refusals import REFUSAL_ACTIONS
 from .auth import Subject, audit_off, require, signed_in
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
@@ -172,8 +173,7 @@ class CallActions(BaseModel):
     truncated: bool
 
 
-REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock")
-RefusalName = Literal["chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock"]
+RefusalName = Literal[*REFUSAL_ACTIONS]
 
 
 class RefusalItem(BaseModel):
@@ -578,7 +578,8 @@ class Watcher:
             self.writing.pop(key, None)
 
 
-def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, tools: ToolsConfig = ToolsConfig()) -> APIRouter:
+def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, tools: ToolsConfig | None = None) -> APIRouter:
+    tools = tools or ToolsConfig()
     r = APIRouter(prefix="/api")
     client = calls.client
     _watched = watcher.read
@@ -596,8 +597,11 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 rows = await client.list_calls(state, 50, overview=watch)
             opened = await asyncio.to_thread(watcher.opens, [r["id"] for r in rows if isinstance(r.get("id"), str)]) if watch else {}
             can = _can(who.user)
-            wall = lambda row: {**ov, "attention": attention(ov, row.get("state") == "live", opened.get(row.get("id")))} \
-                if watch and isinstance(ov := row.get("overview"), dict) else None  # noqa: E731
+
+            def wall(row):
+                ov = row.get("overview")
+                return {**ov, "attention": attention(ov, row.get("state") == "live", opened.get(row.get("id")))} if watch and isinstance(ov, dict) else None
+
             items = []
             for row in rows:  # one row the wall cannot read is dropped, never the whole wall
                 try:

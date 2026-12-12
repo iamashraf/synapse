@@ -27,6 +27,7 @@ MAX_INBOUND = 500  # chat_inbound rows per call
 DB_ERRORS = (sqlite3.Error, psycopg.Error)  # what a route maps to 503 "state unavailable", on either backend
 BACKENDS = ("sqlite", "postgres")
 
+# calls.guard_locked: 0 open, 1 locked, 2 locked and escalated (save adds the two flags, load reads them back)
 CALLS = """CREATE TABLE IF NOT EXISTS calls(
     id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
     record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL, caller_sid TEXT,
@@ -280,6 +281,11 @@ class Store:
         """Readiness: on Postgres the singleton connection is up and still holds K_SINGLETON (it reconnects and re-takes it)."""
         return self._singleton.alive() if self._singleton is not None else True
 
+    @property
+    def lock(self):
+        """The one lock over the one connection (create_app uses it as the app's lock)."""
+        return self._tx
+
     @contextmanager
     def tx(self):
         """BEGIN IMMEDIATE ... COMMIT, or ROLLBACK on any exception (which then propagates)."""
@@ -413,7 +419,7 @@ class Store:
             "ORDER BY seq DESC) AS n FROM call_events WHERE kind='call.signal') WHERE n=1").fetchall()
 
     def latest_interventions(self) -> list[tuple[str, str, str, str]]:
-        """(call_id, name, value, at) of the newest intervention event per call and name (coach, flag)."""
+        """(call_id, name, value, at) of every intervention event (coach, flag), oldest first: the reader keeps the last per call and name."""
         return self.conn.execute("SELECT call_id, json_extract(data, '$.name'), json_extract(data, '$.value'), at FROM call_events "
                                  "WHERE kind='call.intervention' ORDER BY seq").fetchall()
 

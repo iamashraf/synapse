@@ -18,5 +18,5 @@
 .builder-voice-status[data-speaking] { color: var(--human); }
 .builder-voice-hint { flex-basis: 100%; margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
 .builder-voice-notice { color: var(--warning); }
-.builder-draft { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2) 0 0; border-top: 1px solid var(--line); }
+.builder-draft { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2) 0 0; border-top: var(--bw) solid var(--line); }
 .builder-draft-body { max-height: 20rem; overflow: auto; margin: 0; padding: var(--s-2); background: var(--unverified-bg); white-space: pre-wrap; overflow-wrap: anywhere; }

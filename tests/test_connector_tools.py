@@ -40,19 +40,22 @@ class World:
     def __init__(self, allow=True):
         self.hits, self.loop, self.ready = [], asyncio.new_event_loop(), threading.Event()
         self.allow, self.status, self.delay, self.flood, self.sent = allow, "200 OK", 0, False, 0
+        self.hosts, self.claim = [], None  # the Host header of each request; a Content-Length to claim, longer than the body sent
         threading.Thread(target=self.loop.run_until_complete, args=(self.main(),), daemon=True).start()
         self.ready.wait(5)
 
     async def main(self):
         async def crm(r, w):
             line = (await r.readline()).decode()
-            while (await r.readline()) not in (b"\r\n", b""):
-                pass
+            while (head := await r.readline()) not in (b"\r\n", b""):
+                if head.lower().startswith(b"host:"):
+                    self.hosts.append(head.split(b":", 1)[1].strip().decode())
             self.hits.append(line.split()[1])
             body = ("x" * 5000 if "C9999" in line else BODY).encode()
             await asyncio.sleep(self.delay)
             try:
-                w.write(f"HTTP/1.0 {self.status}\r\nContent-Type: text/plain\r\n\r\n".encode() + body)
+                length = f"Content-Length: {self.claim}\r\n" if self.claim else ""
+                w.write(f"HTTP/1.0 {self.status}\r\nContent-Type: text/plain\r\n{length}\r\n".encode() + body)
                 for _ in range(500 if self.flood else 0):  # a reply that never ends, as far as the reader is concerned
                     w.write(b"y" * 4096)
                     await w.drain()
@@ -474,6 +477,15 @@ def test_a_proxy_closing_mid_handshake_or_an_oversized_head_is_audited_not_raise
     monkeypatch.setenv("TOOLS_EGRESS_PROXY", f"127.0.0.1:{srv.sockets[0].getsockname()[1]}")
     assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {})) == lines.TOOL_UNAVAILABLE
     assert [(r["outcome"], r["reason"]) for r in audit_rows(tmp_path)] == [("error", reason)]
+
+
+def test_a_reply_shorter_than_its_content_length_is_an_outage_and_the_host_header_names_the_port(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch, percent=100)
+    move(env, "approve", "canary", "activate")
+    w.claim = 1000
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {})) == lines.TOOL_UNAVAILABLE
+    assert [(r["outcome"], r["reason"]) for r in audit_rows(tmp_path)][-1] == ("error", "tool_unavailable")
+    assert set(w.hosts) == {f"{HOST}:{w.port}"}
 
 
 def test_audit_write_failure_never_returns_the_reply(tmp_path, monkeypatch):  # mutant: _audit swallows the error

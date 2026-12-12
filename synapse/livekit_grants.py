@@ -8,19 +8,26 @@ CALLER_PREFIX = "caller-"
 MONITOR_PREFIX = "monitor-"
 AGENT_PREFIX = "agent-human-"
 
+MAX_TTL = 60
+_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
 
 def staff_user(identity: str) -> str:
     """The staff user behind an agent-human-<user> identity."""
     return identity.removeprefix(AGENT_PREFIX)
-
-MAX_TTL = 60
-_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 
 def _check_id(value, what):
     if not isinstance(value, str) or not _ID.fullmatch(value):
         raise ValueError(f"bad {what}")
     return value
+
+
+def _check_call(call_id):
+    # "call-<id>-aside" is the whisper room: an id ending in -aside would name another call's aside room
+    if _check_id(call_id, "call_id").endswith("-aside"):
+        raise ValueError("bad call_id")
+    return call_id
 
 
 def _check_staff(staff_id):
@@ -37,9 +44,7 @@ def _ttl(ttl):
 
 
 def agent_grant(room):
-    return api.VideoGrants(room_join=True, room=room, can_subscribe=True, can_publish=True,
-                           can_publish_sources=["microphone"], can_publish_data=False, hidden=False,
-                           can_update_own_metadata=False)
+    return _monitor(room, False, True)
 
 
 def _monitor(room, hidden, publish):
@@ -66,7 +71,7 @@ def _jwt(key, secret, identity, grant, ttl):
 
 def monitor_tokens(api_key, api_secret, call_id, staff_id, n, mode, ttl=MAX_TTL):
     """room name -> JWT, identity monitor-<staff_id>-<n>."""
-    _check_id(call_id, "call_id")
+    _check_call(call_id)
     _check_staff(staff_id)
     if not isinstance(n, int) or isinstance(n, bool) or n < 0:
         raise ValueError("bad n")
@@ -77,15 +82,13 @@ def monitor_tokens(api_key, api_secret, call_id, staff_id, n, mode, ttl=MAX_TTL)
 
 
 def agent_token(api_key, api_secret, call_id, staff_id, ttl=MAX_TTL):
-    _check_id(call_id, "call_id")
+    _check_call(call_id)
     _check_staff(staff_id)
     return _jwt(api_key, api_secret, f"{AGENT_PREFIX}{staff_id}", agent_grant(f"call-{call_id}"), ttl)
 
 
 def agent_aside_token(api_key, api_secret, call_id, staff_id, ttl=MAX_TTL):
     """The human agent's ears for a whisper: subscribe-only in the aside room, so the agent can never publish into it."""
-    _check_id(call_id, "call_id")
+    _check_call(call_id)
     _check_staff(staff_id)
-    g = api.VideoGrants(room_join=True, room=f"call-{call_id}-aside", can_subscribe=True, can_publish=False,
-                        can_publish_sources=[], can_publish_data=False, hidden=False, can_update_own_metadata=False)
-    return _jwt(api_key, api_secret, f"{AGENT_PREFIX}{staff_id}", g, ttl)
+    return _jwt(api_key, api_secret, f"{AGENT_PREFIX}{staff_id}", _monitor(f"call-{call_id}-aside", False, False), ttl)

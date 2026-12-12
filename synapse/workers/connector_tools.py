@@ -270,13 +270,15 @@ class ConnectorRuntime:
             if c.scheme == "https":
                 from synapse.tls.files import public_context
                 await w.start_tls(public_context(), server_hostname=c.host)
-            w.write(f"GET {path} HTTP/1.0\r\nHost: {c.host}\r\nAccept: text/plain, application/json\r\nConnection: close\r\n\r\n".encode())
-            data = b""
+            default = 443 if c.scheme == "https" else 80
+            host = c.host if c.port == default else f"{c.host}:{c.port}"
+            w.write(f"GET {path} HTTP/1.0\r\nHost: {host}\r\nAccept: text/plain, application/json\r\nConnection: close\r\n\r\n".encode())
+            data = bytearray()
             while chunk := await r.read(4096):
                 data += chunk
                 if len(data) > HEAD_MAX + c.max_bytes:
                     raise Fatal("too_large")
-            head, sep, body = data.partition(b"\r\n\r\n")
+            head, sep, body = bytes(data).partition(b"\r\n\r\n")
             if not sep:
                 raise Retryable("dropped")
             if not head.startswith((b"HTTP/1.0 200", b"HTTP/1.1 200")):
@@ -284,11 +286,15 @@ class ConnectorRuntime:
                 raise Fatal("http_status")
             if len(body) > c.max_bytes:
                 raise Fatal("bad_reply")
+            if (m := re.search(rb"(?im)^content-length:\s*(\d+)\s*$", head)) and len(body) < int(m.group(1)):
+                raise Retryable("dropped")  # the connection closed before the whole body came
             return body
         except (ConnectionError, asyncio.IncompleteReadError):
             raise Retryable("dropped") from None
         finally:
             w.close()
+            with contextlib.suppress(OSError):
+                await w.wait_closed()
 
     def _runner(self, name: str, call_id: str):
         async def run(raw_arguments: dict, context: RunContext) -> str:
@@ -298,7 +304,7 @@ class ConnectorRuntime:
     def tools(self, call_id: str) -> list:
         """The offer; it also tells the trace exporter which offered tools are public, so only their results leave."""
         out, public = [], []
-        set_public_connector_tools(())
+        set_public_connector_tools(())  # process-wide, and a job process holds one call: the last offer made is the live one
         try:
             names = self.names()
         except ExportError:

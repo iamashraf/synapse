@@ -7,6 +7,7 @@ Any failure to ask is an exception, so the route answers 503: never an allow.
 Also GET /api/lines/shadowed: the studio lines call-state says flows/ takes the callers of. Not knowing is a 503, never an empty list.
 """
 import asyncio
+import concurrent.futures
 import json
 import logging
 import re
@@ -22,6 +23,7 @@ from .flows_api import AdoptResult, FlowsConfig, _registry
 from .masking import check_models, safe
 
 log = logging.getLogger("synapse.console")
+ADOPT_WAIT = 10  # seconds the bind waits for call-state to re-read flows/
 LineId = safe(r"[A-Za-z0-9_-]{1,64}")
 
 
@@ -69,7 +71,12 @@ def make_adopter(client: CallState, hub, cfg: FlowsConfig):
     def run(coro):
         loop = hub.loop
         if loop is not None and loop.is_running():  # the client belongs to the server's loop
-            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=10)
+            fut = asyncio.run_coroutine_threadsafe(coro, loop)
+            try:
+                return fut.result(timeout=ADOPT_WAIT)
+            except concurrent.futures.TimeoutError:
+                fut.cancel()  # a late reload must not keep running on the server's loop
+                raise
         return asyncio.run(coro)
 
     def adopt(flow: str, version: str) -> AdoptResult:

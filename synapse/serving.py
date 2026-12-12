@@ -26,14 +26,17 @@ class _NoQuery(logging.Filter):
 def server_config(app, host: str, port: int, **options) -> uvicorn.Config:
     # proxy_headers=False: nothing trusted sits in front of these services, and uvicorn would otherwise rewrite the
     # client address from X-Forwarded-For whenever the TCP peer is loopback, which a caller can use to dodge per-client limits
-    if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
+    otel_on = bool(os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"))
+    if otel_on:
         from synapse import otel
         otel.setup(os.environ.get("OTEL_SERVICE_NAME", ""))
         app = otel.instrument(app)
     config = uvicorn.Config(app, host=host, port=port, proxy_headers=False,
                            **{"timeout_keep_alive": SERVER_KEEPALIVE_S, **options})
-    logging.getLogger("uvicorn.access").addFilter(_NoQuery())  # after Config, which sets the loggers up
-    if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
+    access = logging.getLogger("uvicorn.access")  # after Config, which sets the loggers up
+    if not any(isinstance(f, _NoQuery) for f in access.filters):
+        access.addFilter(_NoQuery())
+    if otel_on:
         otel.bridge_logger("uvicorn.error")
     return config
 

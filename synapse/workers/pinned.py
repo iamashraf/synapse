@@ -23,7 +23,7 @@ from synapse.studio.blocks.sensitivity import SensitivityDef, compile_vocab, slo
 from synapse.studio.blocks.tool import ToolDef, validate_tool
 from synapse.studio.catalogue import CATALOGUE_SHA
 from synapse.studio.compose import compose_studio
-from synapse.studio.lifecycle import _sensitivity_loosened as sensitivity_loosened
+from synapse.studio.lifecycle import sensitivity_loosened
 from synapse.studio.packs import PACKS_SHA256
 
 log = logging.getLogger(__name__)
@@ -65,6 +65,9 @@ class Pinned:
     tools: dict = field(default_factory=dict)
 
 
+_live: dict = {}  # (pinned, active sha, version) -> the checked tightening, so it is not validated again every turn
+
+
 def live_view(p: Pinned, live: dict | None) -> tuple[tuple[Slot, ...], Vocab | None, str]:
     """(slots, vocab, policy version) for this turn. `live` is call-state's view of the active policy (the record's
     `sensitivity_live`). An empty or failed view, the kill switch,
@@ -78,6 +81,9 @@ def live_view(p: Pinned, live: dict | None) -> tuple[tuple[Slot, ...], Vocab | N
     act = live["active"]
     if act.get("sha256") == p.policy_sha:
         return p.slots, p.vocab, p.policy_version
+    key = (id(p), str(act.get("sha256")), str(act.get("version")))
+    if (hit := _live.get(key)) is not None and hit[0] is p:  # p is held in the entry: its id cannot be reused
+        return hit[1]
     try:
         new = SensitivityDef.model_validate(act["policy"])
     except (KeyError, TypeError, ValueError):
@@ -86,7 +92,11 @@ def live_view(p: Pinned, live: dict | None) -> tuple[tuple[Slot, ...], Vocab | N
         return p.slots, p.vocab, p.policy_version
     if validate_sensitivity(new) or sha256_of(new) != act.get("sha256"):
         return off
-    return slots_for(new, p.tools), compile_vocab(new), str(act.get("version") or "")
+    out = slots_for(new, p.tools), compile_vocab(new), str(act.get("version") or "")
+    if len(_live) >= 16:
+        _live.clear()
+    _live[key] = (p, out)
+    return out
 
 
 def max_passages(guard: GuardrailDef | None) -> int | None:
@@ -152,11 +162,14 @@ def register(pinned: dict) -> None:
         if name in _built and _built[name][0] == sha:
             continue
         try:
+            if not isinstance(rec, dict):
+                raise Refused("body_invalid")
             _built[name] = (sha, build(name, rec))
             _titles[name] = rec["definition"]["title"]
         except Refused as e:
             log.warning("agent %s refused: %s", name, e.code)
             _built[name] = (sha, e)
+            _titles.pop(name, None)
 
 
 def lookup(name: str) -> Pinned | None:

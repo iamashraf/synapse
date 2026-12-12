@@ -97,7 +97,7 @@ def test_login_me_logout_cycle(env):
     assert c.post("/api/logout").status_code == 403
     assert c.post("/api/logout", headers={"X-CSRF-Token": me["csrf"]}).status_code == 204
     assert c.get("/api/me").status_code == 401
-    uid = int(me["user"]["id"])
+    uid = me["user"]["staff_id"]
     assert [(r["actor"], r["action"], r["outcome"], r["reason"]) for r in audit.rows] == [
         (uid, "login", "success", "ok"), (uid, "csrf", "denied", "csrf_invalid"), (uid, "logout", "success", "ok")]
 
@@ -159,7 +159,7 @@ def test_denials_are_audited_with_a_closed_reason(env):
     csrf = c.get("/api/me").json()["csrf"]
     c.post("/api/t/publish", headers={"X-CSRF-Token": csrf})
     c.post("/api/t/publish")
-    sam = users.verify("sam", PW).id
+    sam = users.verify("sam", PW).staff_id
     assert [(r["actor"], r["action"], r["outcome"], r["reason"]) for r in audit.rows[1:]] == [
         (sam, "flows.publish", "denied", "denied"), (sam, "csrf", "denied", "csrf_invalid")]
 
@@ -444,7 +444,7 @@ def test_failure_rows_carry_the_user_id_or_null_never_the_name_or_address(tmp_pa
     blob = json.dumps(audit.rows) + caplog.text + r1.text + r2.text
     assert bad not in blob and PW not in blob and "mallory" not in blob.lower() and "testclient" not in blob
     unknown, known = audit.rows[0], audit.rows[1]
-    assert unknown["actor"] is None and known["actor"] == users.find("alice")
+    assert unknown["actor"] is None and known["actor"] == users.get_any(users.find("alice")).staff_id
     for row in (unknown, known):
         assert (row["action"], row["outcome"], row["reason"]) == ("login", "failure", "sign_in_failed")
         assert set(row) == {"actor", "action", "resource", "outcome", "call_id", "reason"}

@@ -31,6 +31,7 @@ export const messages = {
     change: (label: string, from: string, to: string) => `${label} will run ${to} instead of ${from}.`,
     rollback: 'This goes back to an earlier version of the same flow.',
     other: 'This switches it to a different flow.',
+    noVersion: 'This flow has no version to run.',
     sameChoice: 'Choose a different version to change it.',
     confirmChange: (to: string) => `Switch to ${to}`,
     confirmRollback: (to: string) => `Roll back to ${to}`,

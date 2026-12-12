@@ -102,6 +102,12 @@ describe('route guard follows the nav', () => {
     expect(await screen.findByText("This page is not part of your role's views.")).toBeTruthy();
   });
 
+  it('does not tell a signed-in user that /activate is outside their role', async () => {
+    await openAs('agent', '/activate');
+    await screen.findByRole('main');
+    expect(screen.queryByText("This page is not part of your role's views.")).toBeNull();
+  });
+
   it('opens a typed URL that is inside the nav, and the /lines alias', async () => {
     await openAs('supervisor', '/queue');
     expect(await screen.findByRole('heading', { level: 1, name: 'Queue and agents' })).toBeTruthy();

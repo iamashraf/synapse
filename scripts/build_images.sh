@@ -11,7 +11,7 @@ G="${G:-$HOME/github_space}"
 src="${LIVEKIT_SRC:-}"
 [ -n "$src" ] || src="$G/livekit-quic"
 # org.opencontainers.image.revision/source labels, set with --label (a build-arg value does not key buildah's cached LABEL layer, so it went stale): the checkout's HEAD and origin URL (unknown when it has no origin)
-meta() { printf -- '--label org.opencontainers.image.revision=%s --label org.opencontainers.image.source=%s' "$(git -C "$1" rev-parse HEAD 2>/dev/null || echo unknown)" "$(git -C "$1" remote get-url origin 2>/dev/null || echo unknown)"; }
+meta() { printf -- '--label org.opencontainers.image.revision=%s --label org.opencontainers.image.source=%s' "$(git -C "$1" rev-parse HEAD 2>/dev/null || echo unknown)" "$(git -C "$1" remote get-url origin 2>/dev/null | sed 's|//[^/@]*@|//|' | grep . || echo unknown)"; }
 # the app build uses the context's .containerignore (no models/); tts and livekit pass their own allowlists with --ignorefile (this podman ignores a
 # per-Containerfile name such as deploy/livekit.Dockerfile.containerignore)
 # shellcheck disable=SC2046
@@ -57,5 +57,5 @@ if ! git -C "$src" apply --check -R "$ROOT/deploy/livekit-quic.patch" 2>/dev/nul
   git -C "$build_src" apply "$ROOT/deploy/livekit-quic.patch"
 fi
 # shellcheck disable=SC2046
-command podman build $(meta "$src") --ignorefile "$ROOT/deploy/livekit.Dockerfile.containerignore" -t synapse-livekit -f "$ROOT/deploy/livekit.Dockerfile" \
-  --build-context moqtransport="$G/moqtransport-quic" "$build_src"
+command podman build $(meta "$src") --ignorefile "$ROOT/deploy/livekit.Dockerfile.containerignore" --build-arg "SECURITY_REFRESH=$(date +%Y%m%d)" -t synapse-livekit -f "$ROOT/deploy/livekit.Dockerfile" \
+  --build-context moqtransport="${MOQ_SRC:-$G/moqtransport-quic}" "$build_src"

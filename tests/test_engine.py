@@ -276,44 +276,9 @@ def test_a_ledger_evicted_before_the_call_ends_logs_one_line_without_text(mem, c
     assert "c0" not in eng._ledgers
 
 
-def _state_client(status, body, seen=None):
-    def handler(request):
-        if seen is not None:
-            seen.append(request)
-        return httpx.Response(status, json=body)
-    return CallStateControl("http://callstate.test", TOKEN, transport=httpx.MockTransport(handler))
-
-
-SID = "sim-participant-deadbeef"
-
-
-def test_get_state_sends_the_sid_and_returns_the_state():
-    seen = []
-    cs = _state_client(200, {"state": "verified"}, seen)
-    assert asyncio.run(cs.get_state("c1", "wtok", SID)) == "verified"
-    assert seen[0].headers["x-caller-sid"] == SID and seen[0].headers["authorization"] == "Bearer wtok"
-
-
-@pytest.mark.parametrize("status,detail", [(403, "caller sid required"), (409, "caller not joined"), (409, "reverify")])
-def test_get_state_refusal_is_explicit_and_leaks_nothing(status, detail, caplog):
-    from synapse.control.client import CallStateRefused
-    body = {"detail": detail} if detail != "reverify" else {"detail": "reverify", "reverify": True}
-    cs = _state_client(status, body)
-    with caplog.at_level(logging.DEBUG), pytest.raises(CallStateRefused) as e:
-        asyncio.run(cs.get_state("c1", "wtok", SID))
-    assert (e.value.status, e.value.detail) == (status, detail)
-    for secret in ("wtok", SID, TOKEN):
-        assert secret not in str(e.value) and secret not in caplog.text
-
-
-def test_get_state_404_is_none():
-    assert asyncio.run(_state_client(404, {"detail": "unknown call"}).get_state("c1", "wtok", SID)) is None
-
-
 def test_a_state_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, monkeypatch):
     # through the real call-state app: an observer's read must never de-verify the live caller or rebind the sid
     from synapse.callstate.app import create_app
-    from synapse.control.client import CallStateRefused
     from synapse.sim.runner import BASE, NoDispatch
     from synapse.sim.seed import credentials
     monkeypatch.setenv("LIVEKIT_API_KEY", "k")
@@ -333,9 +298,8 @@ def test_a_state_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, 
         assert r.status_code == 200
         live = app.state.calls[cid]
         before = (live["state"], live["caller_sid"], live["customer_id"])
-        with pytest.raises(CallStateRefused) as e:
-            await CallStateControl(BASE, "ctl", transport=transport).get_state(cid, wt, "PA_stale")
-        assert e.value.status == 403
+        r = await h.get(f"/calls/{cid}/state", headers={**auth, "X-Caller-Sid": "PA_stale"})
+        assert r.status_code == 403
         live = app.state.calls[cid]  # re-read: the check is on what the service holds after the refused read
         assert (live["state"], live["caller_sid"], live["customer_id"]) == before == ("verified", "PA_real", "C1001")
         r = await h.get(f"/calls/{cid}/state", headers={**auth, "X-Caller-Sid": "PA_real"})
@@ -417,3 +381,24 @@ def test_the_reviewer_span_joins_the_calls_trace(mem):
     assert asyncio.run(eng.review("c1", {"traceparent": f"00-{'a' * 32}-{'b' * 16}-01"})) == "ok"
     [s] = spans(exporter, "observer.reviewer")
     assert f"{s.context.trace_id:032x}" == "a" * 32 and s.attributes["langfuse.session.id"] == "c1"
+
+
+def test_a_post_that_got_a_5xx_is_not_sent_twice():
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        return httpx.Response(500)
+    cs = CallStateControl("http://callstate.test", TOKEN, transport=httpx.MockTransport(handler))
+    assert asyncio.run(cs.post_signal("c1", 1, "guard", "none", "")) is None
+    assert seen == ["/calls/c1/signals"]
+
+
+def test_a_watch_in_use_outlives_older_idle_ones(mem):
+    eng, _, _, _ = build(mem, RoutedSDK(GuardOut=guard("none"), SentimentOut=sentiment("calm")))
+    keep = eng._watch("keep")
+    for i in range(engine_mod.MAX_WATCHES - 1):
+        eng._watch(f"c{i}")
+    assert eng._watch("keep") is keep
+    eng._watch("new")
+    assert "keep" in eng._watches and "c0" not in eng._watches

@@ -119,12 +119,20 @@ def test_a_wrong_date_records_a_known_id_on_the_call_only(tmp_path):
 
 def test_otp_expires(tmp_path):
     clk = Clock()
-    e = make_env(tmp_path, clock=clk)
+    e = make_env(tmp_path, clock=clk, wall_clock=clk)
     start(e)
     c = sent(e)
     clk.t += 301
     assert code(e, c).json() == {"verified": False, "attempts_left": 0}
     assert record(e)["tier"] == "unverified"
+
+
+def test_otp_expiry_is_stored_on_the_wall_clock(tmp_path):
+    mono, wall = Clock(), Clock()
+    wall.t = 1.7e9  # the monotonic clock restarts near 0 with the process; the stored expiry must not
+    e = make_env(tmp_path, clock=mono, wall_clock=wall)
+    start(e)
+    assert e.app.state.bank.execute("SELECT expires_at FROM otp").fetchone()[0] == wall.t + appmod.OTP_TTL
 
 
 def test_otp_dies_after_three_wrong(env):
@@ -193,7 +201,7 @@ def phone_env(tmp_path, monkeypatch):
     monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
     monkeypatch.setenv("SYNAPSE_SIMULATOR", "1")
     clock = Clock()
-    e = make_env(tmp_path, clock=clock, name="sim")
+    e = make_env(tmp_path, clock=clock, wall_clock=clock, name="sim")
     e.clock = clock
     return e
 

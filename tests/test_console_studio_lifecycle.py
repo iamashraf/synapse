@@ -418,6 +418,13 @@ def test_the_right_password_pays_for_that_one_request_once(env, alice):
     assert stamp(env) == ""
 
 
+def test_a_bad_kind_is_refused_before_the_grant_is_spent(env, alice):
+    assert stepup(env, alice, challenge(env, alice)).status_code == 200
+    assert env.send(alice, "POST", LIVE + "?kind=nope", headers=IFM).status_code == 422
+    env.send(alice, "POST", LIVE, headers=IFM)
+    assert stamp(env) != ""
+
+
 @pytest.mark.parametrize("method,path,body,headers", [
     ("POST", f"{G}/versions/v002/promote/live", None, IFM),
     ("POST", LIVE, None, {"If-Match": f'"{"0" * 64}"'}),
@@ -509,7 +516,7 @@ def real_studio(tmp_path, activeset=seeded_activeset):
     wall = lambda: datetime.fromtimestamp(clock(), timezone.utc)  # noqa: E731
     store = Store(tmp_path / "s.db", clock=wall)
     s = Studio(store, StudioAudit(Chain()), make_validators(store), activeset, clock=clock)
-    app = R.build_app(s, None, staff.GatewayStaff(), decider=R.studio_decider(Chain(), wall=wall), ports={8804: "internal"})
+    app = R.build_app(s, staff.GatewayStaff(), decider=R.studio_decider(Chain(), wall=wall), ports={8804: "internal"})
     client = httpx.AsyncClient(base_url="http://studio:8804", transport=httpx.ASGITransport(app=Peer(app)),
                                headers={"x-peer": "staff-gateway"})
     env = Env(tmp_path, client)

@@ -24,7 +24,7 @@ function problemOf(error: unknown): Problem {
   // A request that may have reached the server (no answer, or one that cannot be read) has an unknown result: a retry is safe.
   if (code === 'outcome_unknown' || (isApiError(error) && (error.kind === 'network' || error.kind === 'timeout' || error.kind === 'shape'))) return { kind: 'unknown', body: m.transfer.unknown.body };
   if (isApiError(error) && error.status === 429) return { kind: 'limited', body: m.transfer.limited.body };
-  return { kind: 'failed', body: (code === undefined ? undefined : m.transfer.failed.bodies[code]) ?? m.transfer.failed.fallback };
+  return { kind: 'failed', body: (code !== undefined && Object.hasOwn(m.transfer.failed.bodies, code) ? m.transfer.failed.bodies[code] : undefined) ?? m.transfer.failed.fallback };
 }
 
 /**

@@ -3,7 +3,7 @@ import type { NavEntry } from '@/api';
 import { useCan, useMe } from '@/auth';
 import { useHeartbeat, useLeaving, useServerPresence } from '@/features/desk/queries';
 import { LiveBanner } from '@/live';
-import { Icon, IconButton, Link, Segmented, Tooltip, cx, navIcon, useRouter, type IconName } from '@/ui';
+import { Icon, IconButton, Link, Segmented, Tooltip, cx, navIcon, useMediaQuery, useRouter, type IconName } from '@/ui';
 import { messages } from './messages';
 import { ProfileMenu } from './ProfileMenu';
 import { useTheme } from './theme';
@@ -20,17 +20,7 @@ interface ShellSlots {
 
 /** Under 768 px the density and theme controls move from the top bar into the profile menu, so the bar keeps one row. */
 const phoneQuery = '(max-width: 47.99rem)';
-function usePhone(): boolean {
-  const [phone, setPhone] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(phoneQuery).matches);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const list = window.matchMedia(phoneQuery);
-    const on = () => { setPhone(list.matches); };
-    list.addEventListener('change', on);
-    return () => { list.removeEventListener('change', on); };
-  }, []);
-  return phone;
-}
+const usePhone = () => useMediaQuery(phoneQuery);
 
 function iconFor(name: string): IconName {
   return navIcon(name) ?? 'layers';
@@ -162,7 +152,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
         <nav aria-label="Main">
           {groupNav(me.nav).map(({ group, items }) => (
             <div key={group} className="nav-group">
-              <h4>{group}</h4>
+              <h2>{group}</h2>
               {items.map((entry) => {
                 const link = (
                   <Link to={entry.path} className="nav" onClick={closeNav} current={entry === current}>

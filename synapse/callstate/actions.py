@@ -11,7 +11,7 @@ TOOL_ACTS = ("tool.write", "tool.confirm")
 OUTCOMES = {"allowed": "done", "refused": "refused"}
 
 
-def _utc_z(ts) -> str | None:
+def utc_z(ts) -> str | None:
     try:
         t = datetime.fromisoformat(ts)
     except (TypeError, ValueError):
@@ -36,7 +36,7 @@ def read_actions(path: Path, call_id: str, limit: int = 100) -> dict:
                     truncated = True
                     break
                 tool = row.get("reason") if row["action"] in TOOL_ACTS and row["outcome"] == "allowed" else None  # an allowed row's reason is the tool name
-                items.append({"at": _utc_z(row.get("ts")), "action": row["action"], "outcome": OUTCOMES[row["outcome"]],
+                items.append({"at": utc_z(row.get("ts")), "action": row["action"], "outcome": OUTCOMES[row["outcome"]],
                               **({"tool": tool} if isinstance(tool, str) and ACTION_RE.fullmatch(tool) else {})})
     except FileNotFoundError:
         pass

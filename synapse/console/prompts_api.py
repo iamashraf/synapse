@@ -50,7 +50,7 @@ ETAG = re.compile(r'"?([0-9a-f]{64})"?')
 class FeedbackBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     code: Literal[CODES]  # type: ignore[valid-type]
-    note: str = Field("", max_length=1000)
+    note: str = Field("", max_length=NOTE_MAX)
     improve: bool = False
     call_id: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
     score: int | None = Field(None, ge=1, le=5)
@@ -67,8 +67,6 @@ class RollbackBody(PromoteBody):
 
 def one_line(text: str, cap: int) -> str:
     return mask_capped(" ".join(text.split()))[:cap]
-
-
 
 
 def gate_sha(gate: dict | None) -> str | None:
@@ -126,7 +124,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
     @r.get("/prompts")
     async def agents(_: Subject = Depends(require("prompts.read"))):
         """Every registry agent: the registry's active version, the version the running image serves, and what is waiting."""
-        reg, (u, status) = await asyncio.to_thread(registry), await usage()
+        reg, (u, evidence) = await asyncio.to_thread(registry), await usage()
         out = []
         for agent, e in sorted(reg.agents.items()):
             active = next((k for k, v in e.versions.items() if v.state == "active"), None)
@@ -134,7 +132,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
             out.append({"agent": agent, "active": active, "running": run,
                         "pending_rollout": None if run is None or active is None else run != active,
                         "candidates": sum(v.state == "candidate" for v in e.versions.values())})
-        return {"agents": out, "evidence": status, "writable": writable(root)}
+        return {"agents": out, "evidence": evidence, "writable": writable(root)}
 
     def feedback_rows(agent: str) -> list[dict]:
         with read(db) as c:
@@ -163,7 +161,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
                         tally[item["score"]] += 1
         return {"scored_calls": scored, "items": tally}
 
-    def detail_sync(agent: str, u: dict, who: Subject) -> dict:
+    def detail_sync(agent: str, u: dict) -> dict:
         reg = registry(agent)
         e = reg.agents[agent]
         active = next((k for k, v in e.versions.items() if v.state == "active"), None)
@@ -204,9 +202,9 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
     async def detail(agent: str, who: Subject = Depends(require("prompts.read"))):
         """Versions newest first with state, lineage, gate, models passed and evidence; feedback; release history.
         `evidence` says where the call counts came from: ok, off (no call-state) or unavailable."""
-        u, status = await usage()
-        out = await asyncio.to_thread(detail_sync, agent, u, who)
-        return {**out, "evidence": status}
+        u, evidence = await usage()
+        out = await asyncio.to_thread(detail_sync, agent, u)
+        return {**out, "evidence": evidence}
 
     def insights_sync(u: dict) -> list[dict]:
         """Per agent: the running version's counts and what is waiting. Numbers and closed codes only, no text and no call ids."""
@@ -231,8 +229,8 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
     async def insights_agents(_: Subject = Depends(require("insights.read"))):
         """Read only, for Home: one call-state usage read, then each agent's counts for the version the image runs. The counts come
         from call-state's newest audit tail (per call, not a date range), so `window` says "recent"."""
-        u, status = await usage()
-        return {"agents": await asyncio.to_thread(insights_sync, u), "evidence": status, "window": "recent"}
+        u, evidence = await usage()
+        return {"agents": await asyncio.to_thread(insights_sync, u), "evidence": evidence, "window": "recent"}
 
     @r.get("/prompts/{agent}/diff")
     def diff(agent: str, frm: str = Query(alias="from", pattern=r"^v[0-9]{3}$"), to: str = Query(pattern=r"^v[0-9]{3}$"),
@@ -241,7 +239,10 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         e = registry(agent).agents[agent]
         if frm not in e.versions or to not in e.versions:
             raise ApiError(404, "not_found", "No such version.")
-        a, b = read_raw(agent, frm, root).splitlines(), read_raw(agent, to, root).splitlines()
+        try:
+            a, b = read_raw(agent, frm, root).splitlines(), read_raw(agent, to, root).splitlines()
+        except (OSError, ValueError):  # a listed version whose file is gone or unreadable
+            raise ApiError(404, "not_found", "No such version.") from None
         lines = [{"op": {" ": "same", "+": "add", "-": "del"}[d[0]], "text": d[2:]} for d in difflib.ndiff(a, b) if d[0] != "?"]
         return {"from": frm, "to": to, "lines": lines[:DIFF_MAX], "truncated": len(lines) > DIFF_MAX}
 
@@ -252,11 +253,11 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         if v not in e.versions:
             raise ApiError(404, "not_found", "No such version.")
         ctx, note, at = request.app.state.ctx, one_line(body.note, NOTE_MAX), clock()
-        audit(ctx, who.user.id, "prompts.feedback", f"prompt:{agent}/{v}", "attempt", "ok", call_id=body.call_id, role=who.user.role)
+        audit(ctx, who.user.staff_id, "prompts.feedback", f"prompt:{agent}/{v}", "attempt", "ok", call_id=body.call_id, role=who.user.role)
         with tx(db) as c:
             fid = c.execute("INSERT INTO review_feedback(actor_type, actor_id, version, call_id, turn, source, code, note, score, improve, "
-                            "author, author_role, at) VALUES('ai_agent',?,?,?,NULL,?,?,?,?,?,?,?,?)",
-                            (agent, v, body.call_id, who.user.role, body.code, note, body.score, int(body.improve),
+                            "author, author_role, at) VALUES('ai_agent',?,?,?,NULL,'console',?,?,?,?,?,?,?)",
+                            (agent, v, body.call_id, body.code, note, body.score, int(body.improve),
                              _staff(who.user), who.user.role, at)).lastrowid
         outcome(request, who, "prompts.feedback", f"prompt:{agent}/{v}", "success", "201", call_id=body.call_id)
         return {"id": fid, "version": v, "call_id": body.call_id, "code": body.code, "note": note, "score": body.score,
@@ -269,7 +270,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         except ValueError:
             raise ApiError(404, "not_found", "No such version.") from None
         if not writable(root):
-            await audit_off(request.app.state.ctx, who.user.id, "prompts.release", f"prompt:{agent}/{v}", "denied", "503", role=who.user.role)
+            await audit_off(request.app.state.ctx, who.user.staff_id, "prompts.release", f"prompt:{agent}/{v}", "denied", "503", role=who.user.role)
             raise ApiError(503, "registry_read_only", "The prompt registry is read-only on this server, so nothing can be released here.")
         m = ETAG.fullmatch(request.headers.get("if-match", "").strip())
         if m is None:
@@ -288,12 +289,12 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         """Spend the grant for this exact request, then the attempt row (fail closed: no row, no change)."""
         now = clock()
         stepup.require(db, who.user.id, who.sid, stepup.digest(who.user.name, "POST", request.url.path, sha, raw), now)
-        audit(request.app.state.ctx, who.user.id, verb, res, "attempt", "ok", role=who.user.role)
+        audit(request.app.state.ctx, who.user.staff_id, verb, res, "attempt", "ok", role=who.user.role)
         return now
 
     def outcome(request: Request, who: Subject, verb: str, res: str, result: str, reason: str, call_id: str | None = None) -> None:
         try:
-            request.app.state.ctx.audit.write(who.user.id, verb, res, result, call_id=call_id, reason=reason, role=who.user.role)
+            request.app.state.ctx.audit.write(who.user.staff_id, verb, res, result, call_id=call_id, reason=reason, role=who.user.role)
         except Exception as e:
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
 
@@ -310,7 +311,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         if v not in e.versions:
             raise ApiError(404, "not_found", "No such version.")
         if problem := promote_problem(agent, v, root=root):
-            audit(ctx, who.user.id, "prompts.promote", res, "denied", "409", role=who.user.role)
+            audit(ctx, who.user.staff_id, "prompts.promote", res, "denied", "409", role=who.user.role)
             raise ApiError(409, "gate_refused", "The recorded gate does not allow this release.", {"problem": problem})
         now = spend(request, who, sha, raw, "prompts.promote", res)
         reason, me = one_line(body.reason, REASON_MAX), _staff(who.user)
@@ -385,11 +386,11 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         """The prompt versions the call's audit rows name ('Prompts used'); `status` as on /api/prompts."""
         if not CALL_ID.fullmatch(call_id):
             raise ApiError(404, "not_found", "Nothing was found here.")
-        u, status = await usage(call_id)
+        u, evidence = await usage(call_id)
         return {"items": [{"agent": i["agent"], "version": i["version"]} for i in u["items"] if isinstance(i, dict)
                           and isinstance(i.get("agent"), str) and isinstance(i.get("version"), str)
                           and re.fullmatch(r"[a-z][a-z_]{0,31}", i["agent"]) and re.fullmatch(r"v[0-9]{3}", i["version"])],
-                "status": status}
+                "status": evidence}
 
     return r
 

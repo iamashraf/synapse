@@ -32,6 +32,7 @@ EID = re.compile(r"[0-9a-f]{12}")
 ACTION = "desk.handle"
 QID = r"^[a-z0-9_-]{1,32}$"
 TRANSFER = "agent.transfer"
+WRITE_UNKNOWN = "The result is not known. Check the desk before trying again."
 UNKNOWN = "The transfer result is not known. Trying again is safe: it never moves the call twice."
 SENT = {"ReadTimeout", "ReadError", "RemoteProtocolError", "json", "shape"}
 NOT_NOW = "This call cannot be transferred right now."
@@ -210,6 +211,9 @@ def build_router(calls: CallsConfig) -> APIRouter:
             raise ApiError(e.status, e.code, e.message) from None
         except CallStateDown as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
+            if audited and method != "GET" and str(e) in SENT:  # the write may have landed: not "down"
+                await asyncio.to_thread(_outcome, request, who, audited, "failure", "outcome unknown", call_id)
+                raise ApiError(503, "outcome_unknown", WRITE_UNKNOWN) from None
             raise await asyncio.to_thread(_down, request, who, call_id, _cause(e), audited or action) from None
         if audited:
             await asyncio.to_thread(_outcome, request, who, audited, "success", "ok", call_id)

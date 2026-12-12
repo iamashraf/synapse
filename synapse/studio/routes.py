@@ -38,7 +38,6 @@ class Route:
     handler: str
     request: type[BaseModel] | None = None
     response: type[BaseModel] | None = None
-    risk: str | None = None
     principal: Literal["staff", "machine"] = "staff"  # machine: the peer identity is the subject (runner, assistant, owner-cli)
     body_cap: int = BODY_CAPS["small"]
     idempotent: bool = False
@@ -72,7 +71,7 @@ ROUTES: tuple[Route, ...] = (
           body_cap=BODY_CAPS["report"]),
     Route("POST", BASE + "/assistant/port/{op}", "studio.job_work", "port_call", request=jobs_api.PortBody, principal="machine",
           body_cap=BODY_CAPS["document"]),
-    # the improvement loop (synapse/loop/studio_agent.py): read a live agent, propose new prompt fields as a candidate
+    # the improvement loop (synapse/studio/improve.py): read a live agent, propose new prompt fields as a candidate
     Route("POST", BASE + "/agents/{name}/proposal/base", "studio.job_work", "proposal_base", principal="machine"),
     Route("POST", BASE + "/agents/{name}/proposal", "studio.job_work", "proposal", request=jobs_api.ProposalBody,
           principal="machine", body_cap=BODY_CAPS["small"]),
@@ -161,10 +160,6 @@ class Call:
     def studio(self):
         return self.s.studio
 
-    @property
-    def bindings(self):
-        return self.s.bindings
-
     def authorize(self, attrs: Mapping[str, Any] | None = None) -> Decision:
         d = self.s.decider.decide(self.request, self.subject, self.route.action, Resource("studio", attrs=dict(attrs or {})),
                                   self.s.decider.ctx())
@@ -201,7 +196,6 @@ class Call:
 @dataclass(frozen=True)
 class Services:
     studio: Any
-    bindings: Any
     staff: StaffContext
     decider: Decider
     idem: Idempotency
@@ -238,7 +232,7 @@ def _deny_no_staff(s: Services, request: Request, route: Route) -> None:
         if s.decider.chain is not None:
             s.decider.chain.write(event_from_decision(d, Subject(identity=peer, listener="internal"), kind="decision"))
     except AuditUnavailable as e:
-        s.decider._degrade(e)
+        s.decider.degrade(e)
     raise ApiError(401, "no_staff")
 
 
@@ -312,13 +306,13 @@ class _RequestId:
         await self.app(scope, receive, with_id)
 
 
-def build_app(studio, bindings, staff: StaffContext, *, decider: Decider, routes: tuple[Route, ...] = ROUTES,
+def build_app(studio, staff: StaffContext, *, decider: Decider, routes: tuple[Route, ...] = ROUTES,
               handlers: Mapping[str, Callable[[Call], Any]] | None = None, ports: Mapping[int, str] | None = None,
               assistant: Any = None) -> FastAPI:
     """Docs off; strict identity; every route decided and audited; check_routes refuses a route with no spec."""
     handlers = HANDLERS if handlers is None else handlers
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    s = Services(studio, bindings, staff, decider, Idempotency(studio.store, studio.clock), assistant)
+    s = Services(studio, staff, decider, Idempotency(studio.store, studio.clock), assistant)
     for r in routes:
         if r.action not in decider.actions or r.handler not in handlers:
             raise ValueError(f"route {r.method} {r.path} has no policy action or handler")
@@ -352,8 +346,6 @@ from synapse.studio.api import assistant as _assistant  # noqa: E402  (registers
 
 from synapse.studio.api import drafts as _drafts  # noqa: E402
 
-HANDLERS.update(_assistant.HANDLERS)
-HANDLERS.update(jobs_api.HANDLERS)
-HANDLERS.update(lifecycle_api.HANDLERS)
-HANDLERS.update(red_team_api.HANDLERS)
-HANDLERS.update(_drafts.HANDLERS)
+for _part in (_assistant, jobs_api, lifecycle_api, red_team_api, _drafts):
+    for _name, _fn in _part.HANDLERS.items():
+        handler(_name)(_fn)  # a name two modules both define is refused

@@ -12,6 +12,7 @@ those names, key files, the staff token and symlinks are skipped.
 import argparse
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -46,6 +47,9 @@ def _vacuum(c: sqlite3.Connection, dst: Path) -> None:
         c.execute("VACUUM INTO ?", (str(dst),))
     finally:
         c.close()
+
+
+BACKUP_NAME = re.compile(r"\d{8}-\d{6}")  # backup.sh's folder name; anything else beside it is not a backup
 
 
 def vacuum_into(src: Path, dst: Path) -> None:
@@ -308,7 +312,7 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
         if not f.is_file():
             refuse(f"--ledger {f} does not exist")
     # a newer backup counts only for what it holds: a failed run with a manifest alone proves nothing
-    newer = sorted(p for p in backup.parent.iterdir() if p.is_dir() and p.name > backup.name and (p / "manifest.json").is_file()
+    newer = sorted(p for p in backup.parent.iterdir() if p.is_dir() and BACKUP_NAME.fullmatch(p.name) and p.name > backup.name and (p / "manifest.json").is_file()
                    and any((p / "memory" / name).is_file() for name in ("audit.jsonl", MEMORY_DB)))
     if not newer and not ledgers and not no_newer_source:
         refuse("no erasure source newer than this backup (a newer backup or --ledger with the live memory audit.jsonl). "
@@ -329,7 +333,7 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
             for into, part in ((forgets, fg), (staff, sf)):
                 for cid, t in part.items():
                     into[cid] = max(t, into.get(cid, t))
-    newer_state = sorted(p for p in backup.parent.iterdir() if p.is_dir() and p.name > backup.name and (p / "manifest.json").is_file()
+    newer_state = sorted(p for p in backup.parent.iterdir() if p.is_dir() and BACKUP_NAME.fullmatch(p.name) and p.name > backup.name and (p / "manifest.json").is_file()
                          and ((p / "callstate-state" / "state.db").is_file() or (p / PG_VOICE).is_file()))
 
     shutil.copytree(backup, staging, dirs_exist_ok=True)

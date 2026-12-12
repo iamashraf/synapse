@@ -10,6 +10,7 @@ from collections.abc import Callable
 
 from livekit import rtc
 
+from synapse import tiers
 from synapse.workers import lines
 from synapse.workers.secret import parse_spoken_dob
 from synapse.workers.verify import parse_customer_id
@@ -22,6 +23,7 @@ MISSES = 3
 ASK = {"id": V.ASK_ID, "dob": V.ASK_DOB, "code": V.ASK_CODE}
 RETRY = {"id": V.ID_RETRY, "dob": V.DOB_RETRY, "code": V.CODE_RETRY}
 CLIP_RATE = 16000
+MAX_CLIP_S = 60  # a spoken answer is seconds long; a longer clip is unheard rather than decoded
 _DIGIT_WORDS = {w: str(i) for i, w in enumerate(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"])} | {"oh": "0", "o": "0"}
 
 
@@ -77,8 +79,12 @@ class ChatVerifyGate:
         except Exception as e:
             log.warning("chat verify could not read the call record: %s", type(e).__name__)
             return
-        if tier == "strong_verified":
+        if tier and tiers.tier_ok(tier, "verify"):
             self._end()
+
+    async def flag(self, kind: str, reasons) -> bool:
+        """Tell call-state a typed secret was flagged (the class only, never the text)."""
+        return await self._client.guard_flag(kind, reasons)
 
     @staticmethod
     def kind_of(ev: dict) -> str | None:
@@ -104,7 +110,7 @@ class ChatVerifyGate:
 
     async def _hear(self, audio: str) -> str:
         """The spoken answer as text, for the parsers only (never posted, logged or given to the model). Unheard: "", a miss."""
-        if self.stt is None:
+        if self.stt is None or len(audio) > MAX_CLIP_S * CLIP_RATE * 2 * 4 // 3 + 4:  # base64 of 16-bit mono
             return ""
         try:
             pcm = base64.b64decode(audio)

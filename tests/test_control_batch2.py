@@ -46,3 +46,14 @@ def test_supervisor_books_the_model_that_answered():
     sdk = AsyncFakeSDK([tool_reply("SupervisorOut", {"action": "none", "reason": "ok"})])
     asyncio.run(ask_supervisor(M(sdk), Conflict(signals=("a",)), "p", 7.0, Led()))
     assert Led.got == ["claude-haiku-4-5"]
+
+
+def test_the_spend_file_is_synced_before_the_rename(tmp_path, monkeypatch):
+    import os
+    calls = []
+    real = os.fsync
+    monkeypatch.setattr("synapse.control.spend.os.fsync", lambda fd: (calls.append(fd), real(fd))[1])
+    spend = DaySpend(str(tmp_path / "s.json"), 100.0)
+    from synapse.control.observers import Usage
+    asyncio.run(spend.book("claude-haiku-4-5", Usage(100, 10)))
+    assert len(calls) == 1 and (tmp_path / "s.json").read_text().startswith("{")

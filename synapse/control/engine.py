@@ -132,7 +132,7 @@ class Engine:
         try:
             obs = await coro
             u = obs.usage
-            self._ledger(job_call).record_counts("reviewer" if name == "reviewer" else "observer", u, obs.model or model.model)
+            self._ledger(job_call).record_counts(name if name in ("reviewer", "supervisor") else "observer", u, obs.model or model.model)
             span.set_attributes({"gen_ai.usage.input_tokens": u.input_tokens, "gen_ai.usage.output_tokens": u.output_tokens,
                                  "gen_ai.usage.cache_read_input_tokens": u.cache_read_tokens,
                                  "gen_ai.usage.cache_creation_input_tokens": u.cache_creation_tokens})
@@ -142,6 +142,9 @@ class Engine:
             return obs, f"{ctx.trace_id:032x}", f"{ctx.span_id:016x}"
         finally:
             span.end()
+
+    async def _traced(self, job: TurnJob, name: str, model: ObserverModel, coro) -> Observation:
+        return (await self._observe(job.call_id, job.carrier, name, model, coro))[0]
 
     async def _run(self, job: TurnJob, name: str, prompt: str, call) -> tuple[Observation, str | None, str | None]:
         """No prompt or no model: the status says so and no model is called."""
@@ -198,7 +201,8 @@ class Engine:
         if isinstance(decision, Conflict):
             sup, said = self._m("supervisor"), None
             if "supervisor" in self.prompts and sup is not None:
-                decision, said = await ask_supervisor(sup, decision, self.prompts["supervisor"], self._timeout("supervisor", OBSERVER_TIMEOUT_S), self._ledger(job.call_id))
+                decision, said = await ask_supervisor(sup, decision, self.prompts["supervisor"], self._timeout("supervisor", OBSERVER_TIMEOUT_S),
+                                                      observe=lambda call: self._traced(job, "supervisor", sup, call))
             else:
                 decision = [Intervention("flag", reason="supervisor unavailable", signals=decision.signals)]
             if said is not None:

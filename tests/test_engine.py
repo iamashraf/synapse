@@ -154,10 +154,12 @@ def test_guard_verdict_does_not_wait_for_sentiment(mem):
 def test_medium_risk_blocks_and_asks_the_supervisor_once(mem):
     sdk = RoutedSDK(GuardOut=guard("medium"), SentimentOut=sentiment("calm"),
                     SupervisorOut=tool_reply("SupervisorOut", {"action": "flag", "reason": "r"}))
-    eng, posts, _ = build(mem, sdk)
+    eng, posts, exporter = build(mem, sdk)
     asyncio.run(eng.handle(job(text="how do you check my identity")))
     k = kinds(posts)
     assert "intervention:flag" in k and "verdict:block" in k
+    [sp] = spans(exporter, "observer.supervisor")  # control:M5
+    assert sp.attributes["langfuse.observation.type"] == "generation" and sp.attributes["gen_ai.usage.input_tokens"] > 0
     assert sum(c["tool_choice"]["name"] == "SupervisorOut" for c in sdk.calls) == 1
 
 

@@ -77,10 +77,11 @@ def decide_mood(watch: CallWatch, turn: int, label: str) -> list[Intervention]:
 
 
 async def ask_supervisor(model: ObserverModel, conflict: Conflict, prompt: str, timeout: float,
-                         ledger: UsageLedger | None = None) -> tuple[list[Intervention], str | None]:
+                         ledger: UsageLedger | None = None, observe=None) -> tuple[list[Intervention], str | None]:
     """(the interventions, the model's own reason, masked). None gives nothing; flag and lock map to the fixed list. A failure
-    flags (a person looks at a risky turn) and has no model reason."""
-    o = await model.ask("supervisor", prompt, "; ".join(conflict.signals), SupervisorOut, timeout)
+    flags (a person looks at a risky turn) and has no model reason. observe wraps the model call (a span, and the cost booking)."""
+    call = model.ask("supervisor", prompt, "; ".join(conflict.signals), SupervisorOut, timeout)
+    o = await (observe(call) if observe else call)
     if ledger is not None:
         ledger.record_counts("supervisor", o.usage, o.model or model.model)
     if o.output is None:

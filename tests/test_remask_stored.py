@@ -4,6 +4,7 @@ import os
 import socket
 import sqlite3
 import stat
+import subprocess
 import threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -19,6 +20,7 @@ pytestmark = pytest.mark.usefixtures("operator_shell")  # an operator script, ru
 spec = importlib.util.spec_from_file_location("remask_stored", Path(__file__).resolve().parent.parent / "scripts" / "remask_stored.py")
 remask = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(remask)
+REAL_RUNNING_CONTAINERS = remask.running_containers  # the autouse fixture below stubs the module attribute
 
 CLEAR = "my pin is 482"  # a short PIN the older masker let through
 ID = "a" * 32  # a call id: a 32-hex run that mask_display would rewrite if it were ever passed through it
@@ -35,6 +37,7 @@ def no_dotenv(monkeypatch, tmp_path):
 def no_live_services(monkeypatch):
     # the dev machine may really run call-state on 8800; tests that need a live service pass service_urls
     monkeypatch.setattr(remask, "service_urls_default", lambda: [])
+    monkeypatch.setattr(remask, "running_containers", lambda: [])
 
 
 def memory_json(**kw):
@@ -463,3 +466,22 @@ def test_a_real_postgres_store_is_masked_in_place(tmp_path, monkeypatch):
     finally:
         store.close()
     assert "482" not in text and "thanks" in text
+
+
+def test_apply_refuses_when_a_service_container_runs_and_writes_nothing(dbs, tmp_path, monkeypatch):
+    """The services publish no host port, so the probe on 8800/8801 sees nothing: the container names must refuse."""
+    monkeypatch.setattr(remask, "running_containers", lambda: ["synapse-postgres-1", "synapse-memory-1"])
+    before = read(dbs[0], "SELECT * FROM calls")
+    bak = tmp_path / "bak"
+    bak.mkdir(mode=0o700)
+    with pytest.raises(SystemExit) as e:
+        remask.run(str(dbs[0]), str(dbs[1]), apply=True, backup_dir=str(bak), service_urls=[])
+    assert e.value.code not in (0, None) and "synapse-memory-1" in str(e.value)
+    assert read(dbs[0], "SELECT * FROM calls") == before and list(bak.iterdir()) == []
+
+
+def test_a_failing_podman_ps_refuses(monkeypatch):
+    monkeypatch.setattr(remask.shutil, "which", lambda n: "/x/podman")
+    monkeypatch.setattr(remask.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "boom"))
+    with pytest.raises(SystemExit):
+        REAL_RUNNING_CONTAINERS()

@@ -25,7 +25,10 @@ each value is cut to the writer's limit after masking (a count of cut values is 
 import argparse
 import json
 import os
+import re
+import shutil
 import sqlite3
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -210,6 +213,24 @@ def refuse_if_live(urls):
         raise SystemExit(f"REFUSED: a service answers at {url}. Stop call-state and memory first; nothing was written.")
 
 
+def running_containers():
+    """Names of running podman containers; [] where podman is absent (a throwaway container, a host without it).
+    A failing `podman ps` refuses: a service we cannot see may be live."""
+    if not shutil.which("podman"):
+        return []
+    r = subprocess.run(["podman", "ps", "--format", "{{.Names}}"], capture_output=True, text=True, timeout=30)
+    if r.returncode:
+        raise SystemExit("REFUSED: podman ps failed, so a running call-state or memory cannot be ruled out; nothing was written.")
+    return r.stdout.split()
+
+
+def refuse_if_containers():
+    """The services publish no port to the host, so the HTTP probe cannot see them; their container names (as scripts/remask_pg.sh) do."""
+    for name in running_containers():
+        if re.fullmatch(r"synapse-(callstate|memory)-[0-9]+", name):
+            raise SystemExit(f"REFUSED: container {name} is running. Stop call-state and memory first; nothing was written.")
+
+
 def check_exists(*paths):
     for p in paths:
         if p and not Path(p).is_file():
@@ -229,6 +250,7 @@ def run(state_db, memory_db, apply=False, backup_dir=None, service_urls=None):
             raise SystemExit("--apply needs --backup-dir")
         check_exists(None if pg else state_db, memory_db)
         refuse_if_live(service_urls_default() if service_urls is None else service_urls)
+        refuse_if_containers()
     for path, name, jobs in stores:
         if not path:
             continue

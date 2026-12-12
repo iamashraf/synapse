@@ -27,7 +27,7 @@ from opentelemetry.propagate import extract
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from . import events, masking
-from synapse.callstate.actions import ACTION_RE as ACTION_PATTERN
+from synapse.callstate.actions import ACT_NAMES, ACTION_RE as ACTION_PATTERN
 from .auth import Subject, audit_off, require, signed_in
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
@@ -156,13 +156,7 @@ ACTION_RE = ACTION_PATTERN.pattern
 ActionName = safe(ACTION_RE)  # any tool or act name: runtime-built tools are not a closed list
 
 
-class _Acts:
-    """`in` test for a call's acts: any safe name that is not a refusal."""
-    def __contains__(self, name) -> bool:
-        return isinstance(name, str) and re.fullmatch(ACTION_RE, name) is not None and name not in REFUSAL_ACTIONS
-
-
-ACTIONS = _Acts()
+ACTIONS = ACT_NAMES  # the call-actions view shows real acts only; tool names elsewhere (ActionName) stay open
 ActionOutcome = Literal["done", "refused"]
 
 

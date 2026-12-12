@@ -70,6 +70,7 @@ def test_actions_through_create_app(tmp_path, monkeypatch):
         app.state.chain.close()
 
 
-def test_actions_pass_a_runtime_tool_name_and_drop_refusals_and_unsafe_names(tmp_path):
-    p = rows(tmp_path, row("tool.write"), row("pay_invoice", "refused"), row("handoff", "refused"), row("bad name!"))
-    assert [i["action"] for i in read_actions(p, "c1")["items"]] == ["tool.write", "pay_invoice"]
+def test_actions_show_real_acts_only(tmp_path):
+    p = rows(tmp_path, row("tool.write"), row("tool.confirm"), row("get_balance"), row("joined"), row("list_cards"), row("tool.check"),
+             row("tool.event"), row("handoff", "refused"), row("pay_invoice", "refused"), row("bad name!"))
+    assert [i["action"] for i in read_actions(p, "c1")["items"]] == ["tool.write", "tool.confirm"]

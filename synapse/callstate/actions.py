@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ACTION_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}")  # any tool or act name: runtime-built tools are not a closed list
+# real acts only: the six bank acts and the runtime tools' write/confirm rows (the tool is named in the row's reason). Reads and system rows stay out.
+ACT_NAMES = frozenset({"request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card", "tool.write", "tool.confirm"})
 OUTCOMES = {"allowed": "done", "refused": "refused"}
 
 
@@ -17,7 +19,6 @@ def _utc_z(ts) -> str | None:
 
 
 def read_actions(path: Path, call_id: str, limit: int = 100) -> dict:
-    from synapse.callstate.refusals import REFUSAL_ACTIONS  # lazy: refusals imports this module
     items, truncated = [], False
     try:
         # shortcut: scans the whole AUDIT_LOG per read (about 336 KB live), upgrade to a per-call index past a few MB
@@ -27,8 +28,8 @@ def read_actions(path: Path, call_id: str, limit: int = 100) -> dict:
                     row = json.loads(line)
                 except ValueError:
                     continue  # a write in flight
-                if not isinstance(row, dict) or row.get("call_id") != call_id or not ACTION_RE.fullmatch(str(row.get("action"))) \
-                        or row["action"] in REFUSAL_ACTIONS or row.get("outcome") not in OUTCOMES:
+                if not isinstance(row, dict) or row.get("call_id") != call_id or row.get("action") not in ACT_NAMES \
+                        or row.get("outcome") not in OUTCOMES:
                     continue
                 if len(items) == limit:
                     truncated = True

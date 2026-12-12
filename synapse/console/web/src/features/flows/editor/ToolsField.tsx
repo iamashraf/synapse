@@ -29,7 +29,7 @@ export function ToolsField({ value, agentKnown, agentTools, tools, max, disabled
   const describedBy = [`${id}-count`, full !== null ? `${id}-error` : undefined, disabled ? reasonId : undefined].filter(Boolean).join(' ');
   const known = new Map(tools.map((t) => [t.name, t]));
   const mine = agentTools;
-  const byKind = TOOL_KINDS.map((kind) => ({ kind, names: tools.filter((t) => t.kind === kind && !agentTools.includes(t.name)).map((t) => t.name) }));
+  const byKind = [...TOOL_KINDS, 'unknown' as const].map((kind) => ({ kind, names: tools.filter((t) => t.kind === kind && !agentTools.includes(t.name)).map((t) => t.name) }));
   const missing = value.filter((n) => !known.has(n) && !agentTools.includes(n));
   const toggle = (name: string, on: boolean) => {
     if (disabled) return;

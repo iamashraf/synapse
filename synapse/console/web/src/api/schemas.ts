@@ -1,5 +1,5 @@
 import {
-  arrayOf, bool, droppedOf, field, jsonValue, literal, nullable, num, object, optional, recordOf, rowsOf, ShapeError, str,
+  arrayOf, bool, droppedOf, field, jsonValue, literal, literalOr, nullable, num, object, optional, recordOf, rowsOf, ShapeError, str,
   type Infer, type JsonValue, type Parser,
 } from './validate';
 
@@ -116,10 +116,10 @@ export const parseCall = object(callFields);
 const parseCallListWire = object({ items: arrayOf((value) => value), next: nullable(str) });
 export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: string | null; dropped: number }> = (value, path = '$') => {
   const { items, next } = parseCallListWire(value, path);
-  // A row whose id the gateway nulled is dropped; any other bad row still fails the list.
-  const good = items.flatMap((entry, index) =>
-    typeof entry === 'object' && entry !== null && (entry as { id?: unknown }).id === null ? [] : [parseCall(entry, `${path}.items[${String(index)}]`)],
-  );
+  // A bad row (a nulled id, an unknown shape) is dropped and counted; it never blanks the wall.
+  const good = items.flatMap((entry, index) => {
+    try { return [parseCall(entry, `${path}.items[${String(index)}]`)]; } catch { return []; }
+  });
   return { items: good, next, dropped: items.length - good.length };
 };
 
@@ -175,7 +175,7 @@ export const parseCatalogue = object({
       name: str,
       label: str,
       stateChanging: field('state_changing', bool),
-      kind: literal(...TOOL_KINDS),
+      kind: literalOr('unknown', ...TOOL_KINDS),
       sideEffect: field('side_effect', literal('read', 'write')),
       /** Built-ins are active; a connector tool carries its console state. */
       state: str,

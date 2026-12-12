@@ -1,5 +1,5 @@
 import { parseFlowGraph } from './schemas';
-import { arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, str, type Parser } from './validate';
+import { arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, rowsOf, str, type Parser } from './validate';
 
 export const parseChatSession = object({ id: str, status: str, turns: num, tokens: num });
 
@@ -33,7 +33,7 @@ export const parseBlocks = object({
 export const parseSubmitResult = object({ kind: str, name: str, version: str, state: str });
 
 export const parseChatMessages = object({
-  items: arrayOf(
+  items: rowsOf(
     object({
       id: num,
       role: literal('admin', 'assistant', 'tool'),
@@ -73,6 +73,6 @@ export const parseProposal = object({
   issues: arrayOf(object({ code: str, path: str, message: str })),
 });
 
-export const parseProposals = object({ items: arrayOf(parseProposal) });
+export const parseProposals = object({ items: rowsOf(parseProposal) });
 
 export const parseAcceptResult = object({ kind: str, name: str, rev: num });

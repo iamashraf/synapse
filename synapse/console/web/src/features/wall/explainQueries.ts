@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiQuery, arrayOf, bool, field, literal, nullable, num, object, optional, recordOf, str, type Endpoint } from '@/api';
+import { apiQuery, arrayOf, bool, field, literal, nullable, num, object, optional, recordOf, rowsOf, str, type Endpoint } from '@/api';
 import { turnTiming } from './turnsQueries';
 
 const decision = object({
@@ -76,14 +76,14 @@ const turn = object({
   seq: nullable(num),
   at: nullable(str),
   prompt: nullable(prompt),
-  steps: arrayOf(step),
+  steps: rowsOf(step),
   step: optional(nullable(str)), // the step the reply was written in; null when the path no longer reaches back to it
-  decisions: arrayOf(decision),
-  worker: arrayOf(workerEvent),
+  decisions: rowsOf(decision),
+  worker: rowsOf(workerEvent),
   line: optional(str), // the fixed line code said as this reply, by name; absent: the model's own words
   grounding: nullable(grounding),
   timing: nullable(turnTiming),
-  observed: optional(arrayOf(observed)),
+  observed: optional(rowsOf(observed)),
   heard: optional(arrayOf(num)), // the caller lines this reply answered, by seq
   people: optional(arrayOf(object({ seq: num }))), // what a person said before this reply, by seq; the transcript has the words and the name
   cut: optional(bool),
@@ -109,18 +109,18 @@ const intervention = object({ kind: literal('coach', 'flag', 'lock'), code: null
 const roleCost = object({ role: str, costUsd: field('cost_usd', nullable(num)), priced: bool });
 const callExplain = object({
   callId: field('call_id', str),
-  turns: arrayOf(turn),
+  turns: rowsOf(turn),
   decisions: literal('ok', 'truncated', 'unavailable'),
   worker: literal('ok', 'truncated', 'unavailable', 'off'),
   engine: optional(literal('direct', 'langgraph')),
   memory: nullable(object({ facts: num, openItems: field('open_items', num) })),
-  observers: optional(arrayOf(observerSummary)), // absent: call-state too old to say, so nothing is shown
+  observers: optional(rowsOf(observerSummary)), // absent: call-state too old to say, so nothing is shown
   review: optional(review),
-  gaps: optional(arrayOf(gap)),
-  graph: optional(nullable(arrayOf(graphNode))), // absent or null: the call did not run on the graph engine
-  reviews: optional(arrayOf(staffReview)), // absent: call-state too old to say
-  signals: optional(arrayOf(signal)), // absent: an older backend
-  interventions: optional(arrayOf(intervention)),
+  gaps: optional(rowsOf(gap)),
+  graph: optional(nullable(rowsOf(graphNode))), // absent or null: the call did not run on the graph engine
+  reviews: optional(rowsOf(staffReview)), // absent: call-state too old to say
+  signals: optional(rowsOf(signal)), // absent: an older backend
+  interventions: optional(rowsOf(intervention)),
   cost: nullable(object({ roles: arrayOf(roleCost), totalUsd: field('total_usd', nullable(num)), unpriced: bool })),
 });
 export type CallExplain = ReturnType<typeof callExplain>;

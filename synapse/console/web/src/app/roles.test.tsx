@@ -263,7 +263,7 @@ describe('sign-in and sign-out', () => {
     expect(signedOut).toBe(true);
     expect(screen.queryByText(/session ended/i)).toBeNull();
     expect(document.activeElement).toBe(screen.getByLabelText('Username'));
-    expect((screen.getByLabelText('Username') as HTMLInputElement).value).toBe(fixtureUsers.supervisor.name);
+    expect(screen.getByLabelText<HTMLInputElement>('Username').value).toBe(fixtureUsers.supervisor.name);
     const keys = client.getQueryCache().getAll().map((query) => JSON.stringify(query.queryKey));
     expect(keys.filter((key) => !/^\["(me|health)"/.test(key))).toEqual([]);
   });

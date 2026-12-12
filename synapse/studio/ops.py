@@ -493,7 +493,7 @@ class Studio:
         if not before:
             return {"scenarios": rows}
         then = {s["id"]: s for s in pv.body.get("scenarios", [])}
-        now = {s["id"]: s for s in v.body["scenarios"]}
+        now = {s["id"]: s for s in v.body.get("scenarios", [])}
         out = []
         for r in rows:
             old = before.get(r["id"])
@@ -574,7 +574,7 @@ class Studio:
         if results is None:
             return self._put_report("agent", name, version, "failed", {**g.report, "model_eval": "error", **({"model_eval_reason": reason[:300]} if reason else {})}, subject)
         rows = []
-        for s in v.body["scenarios"]:
+        for s in v.body.get("scenarios", []):
             ts = [t if isinstance(t, dict) else {"pass": t} for t in results.get(s["id"], [])]
             got = [bool(t.get("pass")) for t in ts]
             row = {"id": s["id"], "trials": len(got), "passes": sum(got), "pass3": len(got) == EVAL_TRIALS and all(got)}

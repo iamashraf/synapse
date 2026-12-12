@@ -127,6 +127,8 @@ def report(call):
             if call.body.results is not None or call.body.attempt is None or not _studio(lambda: call.studio.heartbeat_eval(name, version, call.body.attempt)):
                 raise ApiError(409, "state_conflict")
             return Reply({"id": call.path["jid"], "state": "running"})
+        if call.body.status not in ("done", "failed") or call.body.attempt is None:  # the final report is bound to the claim it finishes
+            raise ApiError(422, "bad_request")
         _studio(lambda: call.studio.finish_eval(name, version, None if call.body.status == "failed" else call.body.results or {}, reason=call.body.reason, attempt=call.body.attempt, subject=_actor(call)))
         return Reply({"id": call.path["jid"], "state": "done"})
     if kind == PROPOSAL_KIND:

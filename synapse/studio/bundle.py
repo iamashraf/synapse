@@ -393,7 +393,8 @@ def store_activeset(store: Store) -> ActiveSet:
                  tuple(sorted(n for k, n, _ in names if k == "agent")))  # the studio's own view pins nothing for a call
     try:
         return _build(m, data, None, None).activeset
-    except BundleError:
+    except BundleError as e:
+        log.warning("studio activeset: built-ins only after a bundle fault (%s); drafts are checked against them", e.code)
         return builtin_activeset()
 
 

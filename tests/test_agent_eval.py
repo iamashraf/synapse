@@ -367,3 +367,13 @@ def test_an_unexpected_error_reports_failed_with_the_error_class_as_reason():
     path, body = posts[-1]
     assert path == "/jobs/agent_eval:a:v001/report" and body["status"] == "failed" and body["attempt"] == 2
     assert "KeyError" in body["reason"]
+
+
+def test_a_bundle_wide_fault_in_the_studio_activeset_is_logged_not_silent(studio, monkeypatch, caplog):
+    def boom(*a, **k):
+        raise bundle.BundleError("body_invalid")
+
+    monkeypatch.setattr(bundle, "_build", boom)
+    with caplog.at_level("WARNING", logger=bundle.log.name):
+        bundle.store_activeset(studio.store)
+    assert "body_invalid" in caplog.text

@@ -426,3 +426,59 @@ def test_two_spellings_of_one_number_cannot_sit_on_two_lines(tmp_path):
     with pytest.raises(ValueError):
         lines.bind("third", NAME, "v001", number="+15550100002", label="T", exposure="public", actor=ACTOR,
                    channel=CHANNEL, approval=None, now=clock, root=env.root)
+
+
+def create(c, line="cards", flow=NAME, version="v001", **extra):
+    return c.post("/api/lines", headers=c.h, json={"id": line, "label": "Cards", "flow": flow, "version": version, **extra})
+
+
+def test_create_makes_a_line_audits_and_emits(tmp_path):
+    env = Env(tmp_path, "two")
+    r = create(env.admin, number="+442071234567")
+    assert r.status_code == 201
+    d = r.json()
+    assert (d["id"], d["flow"], d["version"], d["number"], d["label"], d["test_only"], d["by"]) == (
+        "cards", NAME, "v001", "+442071234567", "Cards", False, "alice")
+    assert pins(env) == {"cards": (NAME, "v001")}
+    assert env.events == [("line.bound", {"line": "cards", "flow": NAME, "version": "v001"})]
+    assert [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "lines.bind"] == [("attempt", "ok"), ("success", "ok")]
+    store.verify_audit(env.root)
+
+
+def test_create_twice_is_unchanged_and_a_different_binding_names_the_rebind_route(tmp_path):
+    env = Env(tmp_path, "two")
+    assert create(env.admin).status_code == 201
+    audit_len, events = len(env.audit.rows), list(env.events)
+    again = create(env.admin)
+    assert again.status_code == 200 and again.json()["id"] == "cards" and env.audit.rows[audit_len:] == [] and env.events == events
+    r = create(env.admin, version="v002")
+    assert r.status_code == 409 and code(r) == "line_exists" and "/api/lines/cards/bind" in r.json()["error"]["message"]
+    assert pins(env) == {"cards": (NAME, "v001")} and env.audit.rows[-1]["reason"] == "bind_refused"
+
+
+def test_create_refusals_leave_nothing_behind(tmp_path):
+    env = env_with_line(tmp_path)
+    r = create(env.admin, number="+442071234567")
+    assert r.status_code == 409 and code(r) == "number_taken"
+    r = create(env.admin, version="v009")
+    assert r.status_code == 409 and r.json()["error"]["details"] == {"reasons": ["unknown_version"]}
+    assert code(create(env.admin, line="Bad Id")) in ("invalid_request", "invalid_body") and pins(env) == {"main": (NAME, "v001")}
+
+
+def test_create_needs_lines_bind_and_a_csrf_token(tmp_path):
+    env = Env(tmp_path, "two")
+    anon = env.session("alice")
+    anon.cookies.clear()
+    assert anon.post("/api/lines", json={}).status_code == 401
+    for c in (env.sup, env.agent):
+        r = create(c)
+        assert r.status_code == 403 and code(r) == "forbidden"
+    r = env.admin.post("/api/lines", json={"id": "cards", "label": "Cards", "flow": NAME, "version": "v001"})
+    assert r.status_code == 403 and code(r) == "csrf_invalid" and not (env.root / "entrypoints.json").exists()
+
+
+def test_create_is_put_back_when_call_state_refuses(tmp_path):
+    env = Env(tmp_path, "two", adopt=lambda flow, version: AdoptResult(False, "not_adopted"))
+    r = create(env.admin)
+    assert r.status_code == 409 and code(r) == "bind_refused" and r.json()["error"]["details"] == {"reasons": ["not_adopted"]}
+    assert pins(env) == {} and env.audit.rows[-1]["reason"] == "bind_refused"

@@ -24,7 +24,7 @@ class AgentView:
         return frozenset(self.studio[agent]["definition"].get("connectors", ())) if agent in self.names() else frozenset()
 
     def entry_tier(self, agent: str) -> str:
-        return self.studio[agent]["entry_tier"]
+        return self.studio.get(agent, {}).get("entry_tier", "strong_verified")
 
     def action_tier(self, agent: str, action: str) -> str:
         return self.studio.get(agent, {}).get("action_tiers", {}).get(action, "strong_verified")

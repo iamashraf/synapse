@@ -10,11 +10,11 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from synapse.flow import lines, simulate, store
+from synapse.flow import gate, lines, simulate, store
 from synapse.flow.catalogue import Catalogue
 from synapse.flow.connectors import ConnectorExportError, publish_catalogue
 from synapse.flow.loader import FlowFormatError, load_file
-from synapse.flow.validate import validate
+from synapse.flow.lock import LockTimeout
 
 CHANNEL = "shell"
 
@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None, *, root: Path = store.FLOWS_ROOT, cat: C
     who = {"actor": getpass.getuser(), "channel": CHANNEL}
     try:
         return _run(args, who, root, (lambda: cat) if cat is not None else studio_catalogue)
-    except (ValueError, OSError, FlowFormatError, ConnectorExportError) as e:  # PublishRefused, FlowRegistryError, AuditChainError, bad names
+    except (ValueError, OSError, KeyError, RuntimeError, LockTimeout, FlowFormatError, ConnectorExportError) as e:  # PublishRefused, FlowRegistryError, AuditChainError, bad names
         print(f"refused: {e}", file=sys.stderr)
         return 1
 
@@ -97,7 +97,7 @@ def _run(args: argparse.Namespace, who: dict, root: Path, studio: Callable[[], C
     if cmd == "validate":
         doc, _ = load_file(args.file)
         cat = publish_catalogue(studio(), required=False)  # publish mode when TOOLS_EXPORT is set, else load mode with a warning
-        issues = [*validate(doc, cat).issues, *simulate.walk(doc, cat).issues]
+        issues = [*gate.check(doc, cat, flows=store.active_docs(root)), *simulate.walk(doc, cat).issues]
         for i in issues:
             print(f"{i.code}\t{i.step or '-'}\t{i.message}")
         return 1 if issues else 0

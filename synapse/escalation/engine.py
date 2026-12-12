@@ -631,7 +631,7 @@ class EscalationEngine:
 
     def _tick(self, op) -> list[Moved]:
         now, out = self.clock(), []
-        def silent():
+        def silent():  # runs first so a lapsed seat is never offered, and again last for seats that lapsed during the passes
             for p in self.store.all_presence():
                 n = pres.expire_heartbeat(p, now)
                 if n:

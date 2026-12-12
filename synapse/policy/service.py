@@ -5,6 +5,7 @@ the guard are pure ASGI classes (no BaseHTTPMiddleware, which buffers bodies). N
 or a token: log lines carry a rule id, a route key, a listener name or an error class.
 """
 import logging
+import threading
 import time
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -101,7 +102,9 @@ class ListenerGate:
         if listener != listener_of_peer(scope.get("state", {}).get("peer")):
             log.warning("listener mismatch on %s", listener)  # two independent signals disagree
             return await _refuse(scope, receive, send, 403, "forbidden")
-        spec = self.routes.get(route_key(self.starlette_app, scope) or "")
+        key = route_key(self.starlette_app, scope)
+        spec = self.routes.get(key or "")
+        scope.setdefault("state", {})["route_key"] = key  # the guard behind this gate reads it
         if spec is None or listener not in spec.listeners:
             return await _refuse(scope, receive, send, 404, "not found")
         await self.app(scope, receive, send)
@@ -117,7 +120,7 @@ class DecisionGuard:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         state = scope.setdefault("state", {})
-        key = route_key(self.starlette_app, scope)
+        key = state["route_key"] if "route_key" in state else route_key(self.starlette_app, scope)
         spec = self.routes.get(key or "")
         state["decided"] = False
         peer = state.get("peer")
@@ -178,13 +181,11 @@ class Decider:
         self.sha = sha or policy_sha256(rules, actions, code_bytes())
         self.narrow = narrow  # policy blocks after the library: may turn an allow into a deny, never the reverse
         self._id_seen: dict[tuple, int] = {}
+        self._id_lock = threading.Lock()  # handlers run on worker threads
 
     def degrade(self, err: Exception) -> None:
         log.error("audit write failed: %s", type(err).__name__)
-        try:
-            self.chain.degraded = True
-        except AttributeError:  # the chain marks itself and offers no setter
-            pass
+        self.chain.degraded = True
 
     def subject(self, request: Request, *, audience: str | None, bound_call: str | None) -> Subject:
         state = request.scope.get("state", {})
@@ -211,9 +212,10 @@ class Decider:
         when it only would be (log mode). The row names the certificate's identity and the agent expected; never the claim."""
         reason = f"identity_mismatch: expected agent {expected}" if expected else "identity_mismatch"
         key = (subject.identity, action, call_id)  # repeats fold: the first row, then one per 50 with the count it stands for
-        n = self._id_seen[key] = self._id_seen.get(key, 0) + 1
-        if len(self._id_seen) > 4096:
-            self._id_seen.clear()
+        with self._id_lock:
+            n = self._id_seen[key] = self._id_seen.get(key, 0) + 1
+            if len(self._id_seen) > 4096:
+                self._id_seen.clear()
         if n > 1 and n % 50:
             return
         try:

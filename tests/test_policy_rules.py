@@ -117,3 +117,8 @@ def test_state_changing_and_audit_flags():
     assert ACTIONS["staff.escalation_transfer"].state_changing and ACTIONS["staff.escalation_transfer"].audit_allow
     assert not ACTIONS["staff.transfer_targets"].state_changing
     assert ACTIONS["call.verify"].audit_allow
+
+
+def test_entry_tier_of_an_unknown_agent_fails_closed():
+    from synapse.policy.agent_view import NO_AGENTS
+    assert NO_AGENTS.entry_tier("nobody") == "strong_verified"

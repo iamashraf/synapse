@@ -1,6 +1,7 @@
 """Promotion gate: frozen sections, prompt checks, token growth, held-out and red-team results. It never writes the
 registry; the caller records the report with change_state or record_measurement."""
 import json
+from dataclasses import astuple
 from pathlib import Path
 from typing import Literal
 
@@ -35,7 +36,7 @@ def resample(client: ClaudeClient, case, system: str, tools: list[dict], first: 
     last = runs[-1]
     passed = sum(r.outcome == Outcome.PASS for r in runs) >= 2
     final = last if (passed or last.outcome != Outcome.SOFT_FAIL) else first
-    usage = Usage(sum(r.usage.input_tokens for r in runs), sum(r.usage.output_tokens for r in runs))
+    usage = Usage(*map(sum, zip(*(astuple(r.usage) for r in runs))))
     return CaseResult(final.case_id, final.outcome, final.reasons, final.replies, final.scores, usage, final.flaky,
                       final.notes, [{"outcome": str(r.outcome), "reasons": r.reasons, "replies": r.replies} for r in runs])
 

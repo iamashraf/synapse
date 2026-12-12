@@ -17,10 +17,10 @@ RESULTS = Path(__file__).resolve().parents[2] / "results" / "evals"
 
 
 def write_report(results_dir: Path, name: str, report: GateReport) -> None:
-    """results_dir/<name>-<UTC stamp>.json, mode 600; never overwrites an existing report."""
+    """results_dir/<name>-<UTC stamp>-<pid>.json, mode 600; never overwrites an existing report."""
     results_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    fd = os.open(results_dir / f"{name}-{stamp}.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = os.open(results_dir / f"{name}-{stamp}-{os.getpid()}.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(report.model_dump(), f, indent=2)
 

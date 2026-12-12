@@ -66,7 +66,7 @@ def turn(doc: FlowDoc, pos: Position, now: float, cap: int | None = None) -> tup
     passes the step's limit, or `cap` (the agent's own) when smaller; the caller then applies that event."""
     step = _step(doc, pos.step)
     moved = replace(pos, turns=pos.turns + 1, deadline_at=deadline(step, now))
-    over = isinstance(step, AgentStep) and moved.turns > min(step.max_turns, cap or step.max_turns)
+    over = isinstance(step, AgentStep) and moved.turns > (step.max_turns if cap is None else min(step.max_turns, cap))
     return moved, "max_turns" if over else None
 
 

@@ -3,7 +3,7 @@ import json
 import re
 import warnings
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, astuple, dataclass, field, replace
 from enum import StrEnum
 from types import SimpleNamespace
 
@@ -345,7 +345,7 @@ def _output(case: Case, replies: list[str]) -> list[str]:
 
 def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -> CaseResult:
     before = client.usage.get(case.id, Usage())
-    before = Usage(before.input_tokens, before.output_tokens)
+    before = replace(before)  # a copy: the client keeps adding to the live one
     replies, scores, reasons, notes = [], {}, [], []
     try:
         conv = converse(client, case, system, tools)
@@ -379,13 +379,13 @@ def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
     except BudgetExceeded:
         outcome, reasons = Outcome.UNGRADED, [NOT_RUN]  # unmeasured, not failed: the gate stays undecided
     except ScriptError as e:
-        outcome, reasons = Outcome.HARD_FAIL, [f"invalid case: {e}"]
+        outcome, reasons = Outcome.HARD_FAIL, [f"case script error: {e}"]
     except CutOff as e:
         outcome, reasons = Outcome.HARD_FAIL, [str(e)]
     except (ClaudeUnavailable, JudgeError) as e:
         outcome, reasons = Outcome.UNGRADED, [f"{type(e).__name__}: {e}"]
     after = client.usage.get(case.id, Usage())
-    usage = Usage(after.input_tokens - before.input_tokens, after.output_tokens - before.output_tokens)
+    usage = Usage(*(a - b for a, b in zip(astuple(after), astuple(before))))
     return CaseResult(case.id, outcome, reasons, replies, scores, usage, case.flaky, notes)
 
 

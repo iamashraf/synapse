@@ -537,3 +537,12 @@ def test_loader_refuses_bad_word_lists(tmp_path):
     for body in ({"must_say": [" "]}, {"must_not_say": ["x" * 41]}, {"must_say": ["a"] * 6}):
         with pytest.raises(ValueError):
             load_cases("lost_card", root=write_case(tmp_path / str(len(str(body))), body))
+
+
+def test_case_usage_carries_the_cache_fields_too():
+    reply = text_reply("Hi.", 10, 1)
+    reply.usage.cache_read_input_tokens, reply.usage.cache_creation_input_tokens = 5, 6
+    client = ClaudeClient(100_000, sdk=FakeSDK([reply, verdict("pass", 20, 2)]))
+    client.record("a", 1, 2, 3, 4)  # an earlier run of the same case: not part of this one
+    r = run_case(client, case(id="a", behaviour="b"), PROMPT, [])
+    assert (r.usage.input_tokens, r.usage.cache_read_tokens, r.usage.cache_creation_tokens) == (30, 5, 6)  # reply 10 plus the judge 20

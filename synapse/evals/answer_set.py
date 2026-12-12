@@ -16,7 +16,7 @@ import os
 import re
 import stat
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -24,8 +24,11 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 EVAL_DIR = ROOT / "knowledge" / "eval"
 DOCS = ROOT / "knowledge" / "docs"
 TUNE = EVAL_DIR / "answers_tune.jsonl"
-KINDS = ("basic", "constrained", "conflicting", "past_period", "advice", "regulated", "near_miss", "out_of_scope")
 UNANSWERABLE = {"near_miss", "out_of_scope"}
+
+
+Kind = Literal["basic", "constrained", "conflicting", "past_period", "advice", "regulated", "near_miss", "out_of_scope"]
+KINDS = get_args(Kind)
 
 
 class Question(BaseModel):
@@ -33,7 +36,7 @@ class Question(BaseModel):
 
     id: str = Field(pattern=r"^a\d{3}$")
     split: Literal["tune", "heldout"]
-    kind: Literal["basic", "constrained", "conflicting", "past_period", "advice", "regulated", "near_miss", "out_of_scope"]
+    kind: Kind
     question: str = Field(min_length=1, max_length=300)
     docs: list[str]
     must_contain: list[str]

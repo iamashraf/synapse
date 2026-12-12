@@ -36,6 +36,9 @@ export default function MyCallsScreen() {
   const [offset, setOffset] = useState(0);
   const q = useMyCalls(offset);
   const total = q.data?.total ?? 0;
+  // The list shrank under the reader (calls aged out): step back to the last page that exists.
+  const lastOffset = Math.max(0, Math.ceil(total / PAGE) - 1) * PAGE;
+  if (q.data && offset > lastOffset) setOffset(lastOffset);
   let body;
   if (q.isError) {
     const e = q.error;

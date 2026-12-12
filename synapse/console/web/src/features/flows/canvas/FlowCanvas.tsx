@@ -377,7 +377,9 @@ const edgeTypes = { route: RouteEdge, return: ReturnEdge };
 
 const arrows: Readonly<Record<string, Direction>> = { ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down' };
 
-/** The overview map's size and its gap to the canvas edge, in px. */
+/** The overview map's size and its gap to the canvas edge, in px at the default text size: each is times the reader's text scale. */
+const NO_ISSUES: Readonly<Record<string, readonly CanvasIssue[]>> = {};
+const NO_PATH: readonly PathStep[] = [];
 const MINIMAP = { w: 132, h: 64, margin: 12 } as const;
 
 
@@ -420,7 +422,7 @@ function View({ bounds, start, selected, fits, fitted, zoomSlot, floor, scale, c
     const { x, y, zoom: z } = flow.getViewport();
     const pad = FIT.padding;
     // The overview map sits bottom right: keep the step above it.
-    const below = over ? MINIMAP.h + 2 * MINIMAP.margin : pad;
+    const below = over ? (MINIMAP.h + 2 * MINIMAP.margin) * scale : pad;
     const shift = (lo: number, hi: number, size: number, end: number) => (lo < pad ? pad - lo : hi > size - end ? Math.max(size - end - hi, pad - lo) : 0);
     const dx = shift(selected.x * z + x, (selected.x + NODE_W) * z + x, width, pad);
     const dy = shift(selected.y * z + y, (selected.y + cardH) * z + y, height, below);
@@ -457,13 +459,13 @@ function View({ bounds, start, selected, fits, fitted, zoomSlot, floor, scale, c
   return (
     <>
       {zoomSlot ? createPortal(<div className="flows-canvas-zoomgroup" role="group" aria-label={t.zoom}>{controls}</div>, zoomSlot) : <div className="flows-canvas-float is-zoom" role="toolbar" aria-label={t.zoom}>{controls}</div>}
-      {over && <MiniMap className="flows-canvas-minimap" style={{ width: MINIMAP.w, height: MINIMAP.h, margin: MINIMAP.margin }} ariaLabel={t.overview} pannable nodeClassName="flows-canvas-minimap-node" nodeBorderRadius={2} />}
+      {over && <MiniMap className="flows-canvas-minimap" style={{ width: MINIMAP.w * scale, height: MINIMAP.h * scale, margin: MINIMAP.margin * scale }} ariaLabel={t.overview} pannable nodeClassName="flows-canvas-minimap-node" nodeBorderRadius={2} />}
     </>
   );
 }
 
 /** The only component that talks to xyflow. Zoom and fit never animate, so reduced motion is honoured by default. */
-export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = {}, current, path = [], onMoveNode, onMoveEnd, onConnect, onDelete, showReturns = false, onToggleReturns, onTidy, onDuplicate, onMakeStart, onAddFirst, tools, toolsEnd, fitFloor, diff }: FlowCanvasProps) {
+export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = NO_ISSUES, current, path = NO_PATH, onMoveNode, onMoveEnd, onConnect, onDelete, showReturns = false, onToggleReturns, onTidy, onDuplicate, onMakeStart, onAddFirst, tools, toolsEnd, fitFloor, diff }: FlowCanvasProps) {
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<string | null>(null);

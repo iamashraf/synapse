@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { addFixtureLayer, apiQuery, bool, DISPOSITIONS, droppedOf, field, literal, nullable, num, object, rowsOf, str, type Endpoint } from '@/api';
 
 export const PAGE = 20; // the server's page size; it caps it too
@@ -15,4 +15,4 @@ const list = (offset: number): Endpoint<'/api/agent/calls', never, ReturnType<ty
 
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./myCallsFixture')).myCallsLayer(r));
 
-export const useMyCalls = (offset: number) => useQuery(apiQuery(list(offset)));
+export const useMyCalls = (offset: number) => useQuery({ ...apiQuery(list(offset)), placeholderData: keepPreviousData });

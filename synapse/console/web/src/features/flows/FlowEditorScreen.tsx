@@ -30,7 +30,7 @@ export type { EditorView };
 /** The active version, else the newest. */
 const defaultVersion = (versions: readonly FlowVersionInfo[], active: string | null) => active ?? newestFirst(versions)[0]?.version ?? null;
 
-/** /flows/:name. Read only for now; the name stays so the draft editor can take it over. */
+/** /flows/:name: one flow's versions, the changes between them, and the editor. */
 export default function FlowEditorScreen() {
   const { name } = useParams('/flows/:name');
   const { navigate, path } = useRouter();

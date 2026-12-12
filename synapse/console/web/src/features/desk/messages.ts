@@ -83,7 +83,6 @@ export const messages = {
     chat: 'Chat',
     ended: 'Ended',
     live: 'Live',
-    connectedFor: 'Connected for',
     transcriptTitle: 'Transcript',
     transcriptCaption: 'What was said. Sensitive values are hidden.',
     historyDropped: (n: number) => `${String(n)} earlier ${n === 1 ? 'line is' : 'lines are'} not shown.`,
@@ -111,6 +110,7 @@ export const messages = {
     muteFailed: { title: 'The microphone did not change.', body: 'Try again.' },
     muted: 'Your microphone is muted.',
     joinFailed: { title: 'Audio did not connect.', body: 'Try again.' },
+    voiceNotConfigured: { title: 'Voice is not configured.', body: 'The server did not send a voice address. Ask an administrator.' },
   },
   endCall: {
     title: 'End this call',
@@ -146,7 +146,6 @@ export const messages = {
     notYet: { title: 'The call has not ended yet.', body: 'Save once the caller hangs up or you hand the call back to the AI.' },
     failed: { title: 'The wrap-up was not saved.', body: 'Try again.' },
     back: 'Back to the call',
-    saved: 'Wrap-up saved.',
   },
   handBack: {
     title: 'Hand back with summary',
@@ -219,5 +218,4 @@ export const messages = {
     limited: { title: 'Too many transfers.', body: 'You still have the customer. Wait a minute, then try again.' },
     limitedReason: 'Wait a minute, then try again.',
   },
-  notes: 'Notes and the queue count are not on the desk yet.',
 } as const;

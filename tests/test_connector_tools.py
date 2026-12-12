@@ -447,7 +447,8 @@ def test_gate_error_fails_closed(tmp_path, monkeypatch):  # mutant: an exception
 
 
 @pytest.mark.parametrize("status,outcome", [("200 OK", "ok"), ("503 Service Unavailable", "unavailable"),
-                                            ("500 Internal Server Error", "unavailable")])
+                                            ("500 Internal Server Error", "unavailable"), ("401 Unauthorized", "unavailable"),
+                                            ("403 Forbidden", "unavailable"), ("404 Not Found", "ok")])
 def test_a_connector_with_no_declared_result_reports_to_the_breaker(tmp_path, monkeypatch, status, outcome):  # no tool skips the breaker
     w, env = setup(tmp_path, monkeypatch, percent=100)
     move(env, "approve", "canary", "activate")

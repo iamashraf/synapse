@@ -206,8 +206,15 @@ class ConnectorRuntime:
             path = conn.path.format(**filled, **({"customer": quote(who, safe="")} if who else {}))
             return None
 
+        rejected = False
+
         async def attempt(_budget: float) -> bytes:
-            return await self._fetch(conn, path)
+            nonlocal rejected
+            try:
+                return await self._fetch(conn, path)
+            except Fatal as e:
+                rejected = e.reason == "auth"  # dead credentials fail every call: the breaker counts them, unlike a 404 or a refused egress
+                raise
 
         parse = (lambda b: shape(spec, b)) if spec.output else (lambda b: text_result(b, spec.data_class == "public"))
         out, cancelled = None, False
@@ -220,7 +227,7 @@ class ConnectorRuntime:
         finally:
             if granted or asking:
                 self._report(name, req, "cancelled" if cancelled or not granted or denied else
-                             "unavailable" if out is None or out.reason == "tool_unavailable" else "ok")
+                             "unavailable" if out is None or out.reason == "tool_unavailable" or rejected else "ok")
         await self._audited(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
         span.update({"synapse.tool.outcome": out.status, "synapse.tool.reason": out.reason, "synapse.tool.attempts": out.attempts})
         if out.status == "ok":
@@ -255,8 +262,8 @@ class ConnectorRuntime:
         t.add_done_callback(self.reports.discard)
 
     async def _fetch(self, c: Connector, path: str) -> bytes:
-        """The body of a 200. Retryable on a connect error, a dropped connection and 500/502/503/504; Fatal for any other status,
-        egress refused, a reply too large or malformed."""
+        """The body of a 200. Retryable on a connect error, a dropped connection and 500/502/503/504; Fatal for any other status
+        ("auth" for a 401 or 403), egress refused, a reply too large or malformed."""
         try:
             r, w = await asyncio.open_connection(*self.proxy)
         except OSError:
@@ -283,7 +290,7 @@ class ConnectorRuntime:
                 raise Retryable("dropped")
             if not head.startswith((b"HTTP/1.0 200", b"HTTP/1.1 200")):
                 _status(head)
-                raise Fatal("http_status")
+                raise Fatal("auth" if head[9:12] in (b"401", b"403") else "http_status")
             if len(body) > c.max_bytes:
                 raise Fatal("bad_reply")
             if (m := re.search(rb"(?im)^content-length:\s*(\d+)\s*$", head)) and len(body) < int(m.group(1)):

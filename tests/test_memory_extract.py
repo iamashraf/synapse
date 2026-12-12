@@ -77,6 +77,26 @@ def test_garbage_or_failing_model_leaves_the_job_for_a_retry(env):  # noqa: F811
     assert claim(c).json() == {}
 
 
+def test_one_bad_or_surplus_op_never_loses_the_rest():
+    adds = [{"op": "add", "text": f"fact {i}"} for i in range(25)]
+    assert [o["text"] for o in extract.parse_ops(json.dumps({"ops": adds}))] == [f"fact {i}" for i in range(20)]
+    mixed = [{"op": "add", "text": "x" * 1001}, {"op": "drop_table"}, {"op": "add", "text": "kept"}]
+    assert [o["text"] for o in extract.parse_ops(json.dumps({"ops": mixed}))] == ["kept"]
+
+
+def test_a_409_on_the_result_is_a_finished_job_not_a_failure(env):  # noqa: F811
+    import httpx
+    c, *_ = env
+    save(c, "e", "caller: hi")
+
+    class Gone(Http):
+        def post(self, path, payload=None):
+            if path.endswith("/result"):
+                raise httpx.HTTPStatusError("gone", request=httpx.Request("POST", "http://m"), response=httpx.Response(409))
+            return super().post(path, payload)
+    assert extract.run_once(Gone(c), model_says(json.dumps({"ops": []}))) is True
+
+
 def test_a_poison_job_is_dropped_after_three_tries(env):  # noqa: F811
     c, clock, *_ = env
     from datetime import timedelta

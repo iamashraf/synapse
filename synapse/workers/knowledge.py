@@ -106,7 +106,7 @@ class KnowledgeClient:
 
     async def search(self, query: str, tag: str | None = None, tags: tuple[str, ...] = (), cache_key: str | None = None) -> dict:
         """The service's answer, checked. The tier asked for is always verified: the service lowers it to the caller's
-        real tier from call state. One retry on a transport error only."""
+        real tier from call state. One retry on a connect error only: a timeout is not retried, it only delays the fixed line."""
         body = {"call_id": self.call_id, "query": query, "tier": "verified"}
         if tag:
             body["tag"] = tag
@@ -118,8 +118,8 @@ class KnowledgeClient:
             try:
                 r = await self._http.post("/search", json=body, headers={"X-Caller-Sid": sid} if (sid := self._sid()) else None)
                 break
-            except httpx.TransportError:
-                if attempt:
+            except httpx.TransportError as e:
+                if attempt or not isinstance(e, httpx.ConnectError):
                     raise KnowledgeUnavailable("transport error") from None
                 await asyncio.sleep(RETRY_AFTER)
         if r.status_code == 422:

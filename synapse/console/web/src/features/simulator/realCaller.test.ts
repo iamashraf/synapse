@@ -54,7 +54,8 @@ describe('real caller: chat', () => {
       return t.send('x').then(() => undefined, (e: unknown) => e as TransportError);
     };
     expect((await fail(404))?.kind).toBe('session');
-    expect(await fail(409, JSON.stringify({ error: { code: 'conflict', message: 'This chat has ended.', ref: 'e-9' } }))).toMatchObject({ kind: 'service', ref: 'e-9', line: 'This chat has ended.' });
+    expect(await fail(409, JSON.stringify({ error: { code: 'conflict', message: 'This chat has ended.', ref: 'e-9' } }))).toMatchObject({ kind: 'session', ref: 'e-9', line: 'This chat has ended.' });
+    expect(await fail(409, JSON.stringify({ error: { code: 'conflict', message: 'A person has the call.', ref: 'e-8' } }))).toMatchObject({ kind: 'service', ref: 'e-8', line: 'A person has the call.' });
     expect(await fail(422, JSON.stringify({ error: { message: 'Use the secure field.' } }))).toMatchObject({ kind: 'service', line: 'Use the secure field.' });
     expect(await fail(409, 'not json')).toMatchObject({ kind: 'service', line: undefined });
     expect(await fail(429, JSON.stringify({ error: { code: 'rate_limited', message: 'slow down' } }))).toMatchObject({ kind: 'service', line: undefined, limit: 'rate' });

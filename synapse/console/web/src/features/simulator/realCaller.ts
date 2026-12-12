@@ -23,8 +23,8 @@ async function refusal(res: Response): Promise<TransportError> {
   const ref = typeof error?.ref === 'string' ? error.ref.slice(0, 64) : undefined;
   if (res.status === 401 || res.status === 403) return new TransportError('signedout', ref);
   if (res.status === 404 || res.status === 410) return new TransportError('session', ref); // 410: the call expired
-  // 409: this message was refused (for example during a hand-off), not the call closed; a closed call ends through the stream
-  if (res.status === 409) return new TransportError('service', ref, line);
+  // 409: usually this message was refused (for example during a hand-off). call-state also answers a send to an ended chat with 409 "This chat has ended.": that is the end of the session
+  if (res.status === 409) return line && /\bended\b/i.test(line) ? new TransportError('session', ref, line) : new TransportError('service', ref, line);
   if (res.status === 422) return new TransportError('service', ref, line);
   if (res.status === 429) return new TransportError('service', ref, undefined, 'rate');
   if (res.status === 413) return new TransportError('service', ref, undefined, 'size');

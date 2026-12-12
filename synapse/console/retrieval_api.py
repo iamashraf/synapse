@@ -8,6 +8,7 @@ A saved change is picked up by the knowledge service on its next request, with n
 import json
 import os
 import tempfile
+import threading
 from dataclasses import dataclass
 from collections.abc import Callable
 from pathlib import Path
@@ -39,6 +40,7 @@ class SettingsIn(RetrievalSettings):
 
 def build_router(cfg: RetrievalConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
+    write = threading.Lock()  # two admins saving two scopes must not read the same file and lose one
 
     def current() -> dict[str, RetrievalSettings]:
         if cfg.path is None:
@@ -72,14 +74,21 @@ def build_router(cfg: RetrievalConfig) -> APIRouter:
         if body.embedding not in cfg.embeddings():
             audit(ctx, who.user.id, "retrieval.update", res, "refused", "embedding_unknown")
             raise ApiError(422, "embedding_unknown", "That embedding model is not installed.")
-        have = current()
-        reindex = body.index_profile != have.get(scope, RetrievalSettings()).index_profile
-        audit(ctx, who.user.id, "retrieval.update", res, "attempt", "ok")
-        raw = {k: v.model_dump(mode="json") for k, v in have.items()} | {scope: body.model_dump(mode="json")}
-        fd, tmp = tempfile.mkstemp(dir=cfg.path.parent, prefix=".ks-")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(raw, f)
-        os.replace(tmp, cfg.path)   # atomic: the service never reads half a file
+        with write:
+            have = current()
+            reindex = body.index_profile != have.get(scope, RetrievalSettings()).index_profile
+            audit(ctx, who.user.id, "retrieval.update", res, "attempt", "ok")
+            raw = {k: v.model_dump(mode="json") for k, v in have.items()} | {scope: body.model_dump(mode="json")}
+            fd, tmp = tempfile.mkstemp(dir=cfg.path.parent, prefix=".ks-")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(raw, f)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, cfg.path)   # atomic: the service never reads half a file
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)   # a failed write leaves no .ks-* file behind
         audit(ctx, who.user.id, "retrieval.update", res, "success", "ok")
         return {"scope": scope, "settings": body.model_dump(), "reindex": reindex}   # the service re-indexes on this agent's next search
 

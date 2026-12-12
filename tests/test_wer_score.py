@@ -94,7 +94,7 @@ def test_report_verdict_and_run_importable_without_model():
     import wer_report as wr
     refs = {"y": item("yes_no", "yes")}
     refs["y"]["id"] = "y"
-    mk = lambda m, text, ms: wr.score_all(m, refs, [{"item": "y", "tier": "t", "text": text, "ms": ms}])  # noqa: E731
+    mk = lambda m, text, ms: wr.score_all(m, refs, [{"item": "y", "clip": "y.wav", "tier": "t", "text": text, "ms": ms}])  # noqa: E731
     ok = dict(wr.verdict(mk("parakeet", "yes", 10) + mk("whisper", "yes", 30)))
     assert all(ok.values())
     bad = wr.verdict(mk("parakeet", "no", 10) + mk("whisper", "yes", 30))
@@ -105,7 +105,7 @@ def test_report_verdict_takes_any_candidate_name():
     import wer_report as wr
     refs = {"y": item("yes_no", "yes")}
     refs["y"]["id"] = "y"
-    mk = lambda m, text, ms: wr.score_all(m, refs, [{"item": "y", "tier": "t", "text": text, "ms": ms}])  # noqa: E731
+    mk = lambda m, text, ms: wr.score_all(m, refs, [{"item": "y", "clip": "y.wav", "tier": "t", "text": text, "ms": ms}])  # noqa: E731
     assert all(ok for _, ok in wr.verdict(mk("small", "yes", 10) + mk("whisper", "yes", 30), "small"))
     assert not wr.verdict(mk("small", "no", 10) + mk("whisper", "yes", 30), "small")[0][1]
 
@@ -160,3 +160,9 @@ def test_report_prints_strict_columns_per_kind_and_flip_ids(capsys):
     out = capsys.readouterr().out
     assert "crit_strict" in out and "flips whisper:" in out and "flips parakeet:" in out
     assert out.count("kind") >= 2
+
+
+def test_amounts_of_a_thousand_or_more_do_not_raise():
+    assert ws.normalise("£1,500") == "one thousand five hundred".split()
+    assert ws.normalise("£1500.00")[:3] == "one thousand five".split()
+    assert ws.normalise("£2005") == "two thousand and five".split()

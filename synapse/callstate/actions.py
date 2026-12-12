@@ -1,4 +1,4 @@
-"""A call's card acts from call-state's own audit file, cut down to time, act and outcome. No ids, reasons or agents leave."""
+"""A call's card acts from call-state's own audit file, cut down to time, act and outcome (and the tool of a runtime tool write). No ids, reasons or agents leave."""
 import json
 import re
 from datetime import datetime, timezone
@@ -7,6 +7,7 @@ from pathlib import Path
 ACTION_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}")  # any tool or act name: runtime-built tools are not a closed list
 # real acts only: the six bank acts and the runtime tools' write/confirm rows (the tool is named in the row's reason). Reads and system rows stay out.
 ACT_NAMES = frozenset({"request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card", "tool.write", "tool.confirm"})
+TOOL_ACTS = ("tool.write", "tool.confirm")
 OUTCOMES = {"allowed": "done", "refused": "refused"}
 
 
@@ -34,7 +35,9 @@ def read_actions(path: Path, call_id: str, limit: int = 100) -> dict:
                 if len(items) == limit:
                     truncated = True
                     break
-                items.append({"at": _utc_z(row.get("ts")), "action": row["action"], "outcome": OUTCOMES[row["outcome"]]})
+                tool = row.get("reason") if row["action"] in TOOL_ACTS and row["outcome"] == "allowed" else None  # an allowed row's reason is the tool name
+                items.append({"at": _utc_z(row.get("ts")), "action": row["action"], "outcome": OUTCOMES[row["outcome"]],
+                              **({"tool": tool} if isinstance(tool, str) and ACTION_RE.fullmatch(tool) else {})})
     except FileNotFoundError:
         pass
     return {"items": items, "truncated": truncated}

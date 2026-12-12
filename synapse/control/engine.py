@@ -191,7 +191,7 @@ class Engine:
         if isinstance(decision, Conflict):
             sup, said = self._m("supervisor"), None
             if "supervisor" in self.prompts and sup is not None:
-                decision, said = await ask_supervisor(sup, decision, self.prompts["supervisor"], OBSERVER_TIMEOUT_S, self._ledger(job.call_id))
+                decision, said = await ask_supervisor(sup, decision, self.prompts["supervisor"], self._timeout("supervisor", OBSERVER_TIMEOUT_S), self._ledger(job.call_id))
             else:
                 decision = [Intervention("flag", reason="supervisor unavailable", signals=decision.signals)]
             if said is not None:

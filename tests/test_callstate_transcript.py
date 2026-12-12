@@ -45,6 +45,9 @@ def test_ring_keeps_newest_200():
     for i in range(MAX_LINES + 5):
         add_line(lines, "caller", f"line {i}", i, "t")
     assert len(lines) == MAX_LINES and lines[0]["seq"] == 5 and lines[-1]["seq"] == MAX_LINES + 4
+    assert lines[0]["cut"] == 5
+    add_line(lines, "caller", "more", MAX_LINES + 5, "t")
+    assert lines[0]["cut"] == 6 and not any("cut" in l for l in lines[1:])
 
 
 def test_cut_happens_after_masking():

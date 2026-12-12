@@ -30,6 +30,8 @@ export const messages = {
   },
   restore: {
     loading: 'Checking for a call you have open',
+    failed: 'Your status and any open call could not be checked.',
+    failedBody: 'You may still have a call open. Try again before you set your status.',
     otherCall: { title: 'You have a different call open.', body: 'The call in the address is not yours, so your open call is shown.' },
   },
   alert: { title: 'Call offered', notification: 'A call is waiting', sound: 'Sound', soundOff: 'Sound is off, click to enable' },
@@ -103,6 +105,7 @@ export const messages = {
     joinNeeds: 'Your browser will ask for the microphone.',
     joinDenied: { title: 'The microphone was blocked.', body: 'Allow the microphone for this site, or plug one in, then join again.' },
     whispering: 'A supervisor is whispering to you. The caller cannot hear it.',
+    whisperLost: { title: 'You cannot hear the supervisor.', body: 'The whisper audio did not connect or dropped. Rejoin to hear it.', rejoin: 'Rejoin' },
     joinLost: { title: 'The audio connection was lost.', body: 'Join again.' },
     mute: 'Mute microphone',
     muteFailed: { title: 'The microphone did not change.', body: 'Try again.' },

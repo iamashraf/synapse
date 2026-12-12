@@ -1,5 +1,6 @@
 """Create what is missing, never overwrite. Prints class names and paths; never a value."""
 import re
+import subprocess
 
 from scripts.pki import folders
 from synapse.pki.leafhours import validate_hours, write_leaf_hours
@@ -81,8 +82,8 @@ def run(args, ctx: Ctx) -> int:
         step = " ".join(argv[-2:])
         try:
             r = ctx.run(argv, env=e) if e else ctx.run(argv)
-        except OSError as ex:
-            print(f"init stopped at {step}: {ex.strerror or type(ex).__name__}", file=ctx.err)
+        except (OSError, subprocess.SubprocessError) as ex:
+            print(f"init stopped at {step}: {'timed out' if isinstance(ex, subprocess.TimeoutExpired) else getattr(ex, 'strerror', None) or type(ex).__name__}", file=ctx.err)
             _report(ctx, before)
             return 1
         if r.rc != 0:

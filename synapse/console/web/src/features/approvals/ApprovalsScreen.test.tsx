@@ -164,6 +164,18 @@ describe('approvals screen', () => {
     await waitFor(() => { expect(posts('/decide')).toEqual([{ outcome: 'approve', version: 4 }]); });
   });
 
+  it('waits for a renewal in flight before it decides, so the decision carries the claimed version', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((done) => { release = done; });
+    spy.mockImplementation((r) => (r.method === 'POST' && r.url.endsWith('/claim') ? gate.then(() => fixtureTransport(r)) : fixtureTransport(r)));
+    await open([{ ...replacement, claimed_by: 'ava agent', lease_in: 5, version: 3 }]);
+    await waitFor(() => { expect(posts('/claim')).toHaveLength(1); });
+    await user().click(within(card(/Order a replacement/)).getByRole('button', { name: m.approve }));
+    expect(posts('/decide')).toEqual([]);
+    release();
+    await waitFor(() => { expect(posts('/decide')).toEqual([{ outcome: 'approve', version: 4 }]); });
+  });
+
   it('tries a renewal once per fetched list, so a list that stops loading cannot loop claims', async () => {
     await open([{ ...replacement, claimed_by: 'ava agent', lease_in: 5, version: 3 }]);
     await waitFor(() => { expect(posts('/claim')).toHaveLength(1); });

@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable
 import httpx
 
 from synapse.control.engine import Engine, TurnJob
-from synapse.control.observers import Observation, ObserverModel
+from synapse.control.observers import MAX_TOKENS, Observation, ObserverModel, Usage
 from synapse.control.spend import SPEND_CAP, DaySpend
 from synapse.tls.clients import async_transport
 
@@ -40,7 +40,13 @@ class CappedModel(ObserverModel):
         if why := self.spend.refusal():
             return Observation(observer, error="SpendCap" if why == SPEND_CAP else "CapUnreadable")
         obs = await super()._attempt(sdk, model, observer, *a, **kw)
-        await self.spend.book(model, obs.usage)
+        u = obs.usage
+        if obs.error == "TimeoutError" and not (u.input_tokens or u.output_tokens):
+            # the provider bills a call it was still running: book an estimate (chars/4 in, max_tokens out) so the cap holds
+            system, user, _schema, _timeout, *rest = a
+            u = Usage((len(system) + len(user)) // 4 + 1, rest[0] if rest else MAX_TOKENS)
+            log.warning("observer call timed out: booked an estimate observer=%s", observer)
+        await self.spend.book(model, u)
         return obs
 
 

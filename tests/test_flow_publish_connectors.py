@@ -5,7 +5,7 @@ import pytest
 
 from console_fixtures import Env, example_graph
 from flow_fixtures import EXAMPLE
-from flow_registry_fixtures import add, publish, roots
+from flow_registry_fixtures import ACTOR, CHANNEL, add, clock, publish, roots
 from synapse.flow import store
 from synapse.flow.store import PublishRefused
 from seeded import CATALOGUE
@@ -55,8 +55,9 @@ def test_publish_without_an_export_registers_nothing(tmp_path, monkeypatch):
 def test_load_registry_accepts_unregistered_name(tmp_path, monkeypatch):
     monkeypatch.delenv("TOOLS_EXPORT", raising=False)
     root, prompts = roots(tmp_path)
-    add(root, prompts, listing("ghost_tool"), cat=replace(CATALOGUE, connectors=frozenset({"ghost_tool"})))
-    publish(root, prompts, "v001")
+    cat = replace(CATALOGUE, connectors=frozenset({"ghost_tool"}))
+    add(root, prompts, listing("ghost_tool"), cat=cat)
+    store.publish("lost_card_line", "v001", actor=ACTOR, channel=CHANNEL, approval=None, reason="ready", now=clock, root=root, cat=cat)
     assert store.load_registry(root).flows["lost_card_line"].versions["v001"].state == "active"
 
 
@@ -72,3 +73,12 @@ def test_console_check_uses_publish_mode(tmp_path, exported, monkeypatch):
     assert [i["code"] for i in check(env, "ghost_tool")["issues"]] == ["unknown_tool"]
     monkeypatch.setenv("TOOLS_EXPORT", str(tmp_path / "missing.json"))
     assert [i["code"] for i in check(env, "weather_now")["issues"]] == ["tools_export_unreadable"]
+
+
+def test_publish_refuses_a_connector_removed_since_add(tmp_path, monkeypatch):
+    """add_candidate saw the tool registered; the export lost it before publish: the gate runs in publish mode too."""
+    root, prompts = roots(tmp_path)
+    monkeypatch.delenv("TOOLS_EXPORT", raising=False)
+    add(root, prompts, listing("weather_now"), cat=replace(CATALOGUE, connectors=frozenset({"weather_now"})))
+    with pytest.raises(PublishRefused):
+        publish(root, prompts, "v001")

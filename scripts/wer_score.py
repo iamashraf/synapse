@@ -33,6 +33,8 @@ def n2w(n: int) -> str:
         return TEENS[n - 10]
     if n < 100:
         return TENS[n // 10] + (" " + ONES[n % 10] if n % 10 else "")
+    if n >= 1000:
+        return n2w(n // 1000) + " thousand" + (" and " + n2w(n % 1000) if n % 1000 and n % 1000 < 100 else " " + n2w(n % 1000) if n % 1000 else "")
     return ONES[n // 100] + " hundred" + (" and " + n2w(n % 100) if n % 100 else "")
 
 

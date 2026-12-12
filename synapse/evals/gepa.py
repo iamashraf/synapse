@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from synapse.evals.cases import load_cases
-from synapse.evals.client import ClaudeClient
+from synapse.evals.client import BudgetExceeded, ClaudeClient
 from synapse.evals.harness import Outcome, run_cases
 from synapse.prompts.registry import PROMPTS_ROOT, Prompt, active_version, check_names, load_registry, read_raw, read_shared
 from synapse.prompts.render import frozen_intact, render
@@ -99,20 +99,28 @@ def optimise(agent: str, proposer: Proposer, scorer: Scorer, spent_usd: Callable
         if not room():
             stopped = "budget"
             break
-        src_raw, src_scores = max(pool, key=lambda p: -_mean(p[1]))
+        src_raw, src_scores = max(pool, key=lambda p: _mean(p[1]))  # the best member: a rewrite of the worst is paid for and then thrown away
         failures = [c for c in src_scores if c.score < 1.0]
         if not failures:
             stopped = "no failures"
             break
-        cand = run(proposer.propose, src_raw, failures)
-        if (cand in seen or len(cand.encode()) > MAX_RAW_BYTES or not _frozen_ok(cand, parent_raw)):
+        try:
+            cand = run(proposer.propose, src_raw, failures)
+        except BudgetExceeded:  # the token budget ran out mid-proposal: keep the pool and what it cost
+            stopped = "budget"
+            break
+        if (not cand.strip() or cand in seen or len(cand.encode()) > MAX_RAW_BYTES or not _frozen_ok(cand, parent_raw)):
             rejected += 1
             continue
         seen.add(cand)
         if not room():
             stopped = "budget"
             break
-        scores = run(scorer, cand)
+        try:
+            scores = run(scorer, cand)
+        except BudgetExceeded:
+            stopped = "budget"
+            break
         if len(scores) != len(base):
             rejected += 1
             continue
@@ -155,7 +163,12 @@ class ClaudeProposer:
             "Improve this voice-agent prompt so the failed checks pass. Reply with the complete new file only. Keep every "
             "line between <!-- frozen --> and <!-- /frozen --> markers, and the marker lines, exactly as they are.\n\n"
             f"Failed checks:\n{why}\n\nPrompt file:\n{parent_raw}")}])
-        return "".join(b.text for b in r.content if getattr(b, "type", None) == "text")
+        if getattr(r, "stop_reason", None) == "max_tokens":
+            return ""  # cut off: the optimiser counts an empty proposal as rejected
+        text = "".join(b.text for b in r.content if getattr(b, "type", None) == "text")
+        if m := re.fullmatch(r"\s*```[\w-]*\n(.*?)\n```\s*", text, re.S):  # one surrounding code fence
+            return m.group(1) + "\n"
+        return text
 
 
 def main(argv: list[str]) -> int:

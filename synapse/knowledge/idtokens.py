@@ -21,6 +21,11 @@ def canon(token: str) -> str:
     return re.sub(r"[\W_]+", "-", normal(token).casefold()).strip("-")
 
 
+def within(token: str, entry: str) -> bool:
+    """A canon token inside a canon entry on whole '-' parts: 'src-552' is not inside 'fake-src-5520'."""
+    return f"-{token}-" in f"-{entry}-"
+
+
 def id_tokens(text: str) -> list[str]:
     t = normal(text)
     has_digit = lambda s: any(c.isdigit() for c in s)

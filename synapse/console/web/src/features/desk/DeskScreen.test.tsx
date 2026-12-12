@@ -209,6 +209,17 @@ describe('desk follows the server presence', () => {
     await screen.findByText('You are offline');
   });
 
+  it('shows an error with a retry when the restore fails, and applies the server state after it', async () => {
+    let fail = true;
+    serve((path) => (path === MINE ? (fail ? refuse(503, 'dependency_down') : json(200, { open: null, presence: 'not_ready', reason: 'training' })) : undefined));
+    renderApp('/desk');
+    await screen.findByText('Your status and any open call could not be checked.');
+    expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
+    await waitFor(() => { expect(screen.getByTestId(deskTestIds.awayReason).textContent).toBe('Away: Training'); });
+  });
+
   it('restores the away reason from the server', async () => {
     serve((path) => (path === MINE ? json(200, { open: null, presence: 'not_ready', reason: 'training' }) : undefined));
     renderApp('/desk');

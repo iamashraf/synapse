@@ -3,7 +3,7 @@ import type { FlowGraph } from '@/api';
 import { fixtureFlowVersion } from '@/api/fixtures/data';
 import { parseFlowGraph } from '@/api/schemas';
 import {
-  MAX_STATE_KEYS, SYSTEM_KEYS, dropKey, fits, graphOnly, keyUses, moveEvent, nameProblem, putKey, retype, routesPatch, setPatch, stateOf, withSchema,
+  MAX_STATE_KEYS, SYSTEM_KEYS, dropKey, fits, graphOnly, keyUses, moveEvent, nameProblem, putKey, retype, routesOf, routesPatch, setPatch, setsOf, stateOf, withSchema,
 } from './flowState';
 import { initEditor, isDirty, reduce, type EditorState } from './state';
 
@@ -161,5 +161,14 @@ describe('editor reducer with flow state', () => {
   it('a document with state survives a parse and serialise round trip unchanged', () => {
     const wire = JSON.parse(JSON.stringify(v2)) as unknown;
     expect(JSON.stringify(parseFlowGraph(wire))).toBe(JSON.stringify(v2));
+  });
+});
+
+describe('a malformed draft still reads', () => {
+  const node = { id: 's', type: 'say', set: { ok: 'x', bad: { k: 1 } }, when: { ok: { key: 'x' }, bad: [{ key: 'k', to: 'end' }, 5], good: [{ key: 'k', eq: true, to: 'end' }] } };
+  it('keeps only the well-formed events, so the editor opens and the server issue can be fixed', () => {
+    expect(setsOf(node)).toEqual({ bad: { k: 1 } });
+    expect(Object.keys(routesOf(node))).toEqual(['good']);
+    expect(keyUses({ nodes: [node], edges: [] } as unknown as FlowGraph, 'k')).toHaveLength(2);
   });
 });

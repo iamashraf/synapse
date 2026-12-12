@@ -21,15 +21,6 @@ export const parseDraftSaved = object({ rev: num });
 /** A flow version: only its canvas graph is read (null when the stored body does not load). */
 export const parseFlowVersionGraph = object({ graph: nullable(parseFlowGraph) });
 
-export const parseBlocks = object({
-  items: arrayOf(object({
-    kind: str, name: str, draftRev: field('draft_rev', nullable(num)),
-    latest: nullable(object({ version: str, state: str })),
-    live: nullable(object({ version: str })),
-  })),
-  next: nullable(str),
-});
-
 export const parseSubmitResult = object({ kind: str, name: str, version: str, state: str });
 
 const chatMessage = object({

@@ -23,7 +23,8 @@ async function refusal(res: Response): Promise<TransportError> {
   const ref = typeof error?.ref === 'string' ? error.ref.slice(0, 64) : undefined;
   if (res.status === 401 || res.status === 403) return new TransportError('signedout', ref);
   if (res.status === 404 || res.status === 410) return new TransportError('session', ref); // 410: the call expired
-  if (res.status === 409) return new TransportError('session', ref, line);
+  // 409: usually this message was refused (for example during a hand-off). call-state also answers a send to an ended chat with 409 "This chat has ended.": that is the end of the session
+  if (res.status === 409) return line && /\bended\b/i.test(line) ? new TransportError('session', ref, line) : new TransportError('service', ref, line);
   if (res.status === 422) return new TransportError('service', ref, line);
   if (res.status === 429) return new TransportError('service', ref, undefined, 'rate');
   if (res.status === 413) return new TransportError('service', ref, undefined, 'size');
@@ -79,12 +80,12 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   const abort = new AbortController();
 
   const isClosed = () => closed; // a function, so TypeScript does not narrow `closed` across awaits
-  const call = (path: string, body?: unknown) => {
+  const call = (path: string, body?: unknown, stay?: AbortSignal) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers[KEYPAD_HEADER] = token;
     const csrf = getCsrfToken();
     if (csrf !== undefined) headers['X-CSRF-Token'] = csrf;
-    return doFetch(path, { method: 'POST', signal: abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return doFetch(path, { method: 'POST', signal: stay ? AbortSignal.any([abort.signal, stay]) : abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   };
   /** The demo route's callers by name. Invalid entries are dropped; a repeated name (valid or not) fails the whole response (empty). An empty result (any failure, wrong shape) is not cached: the next call retries. A non-empty one is cached for the page. */
   const loadIdentities = () => {
@@ -197,7 +198,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     },
     async switchToCall(signal) {
       if (!callId) throw new TransportError('session');
-      const res = await call(callerEndpoints.voiceLeg(callId)).catch(() => { throw new TransportError('service'); });
+      const res = await call(callerEndpoints.voiceLeg(callId), undefined, signal).catch(() => { throw new TransportError('service'); });
       if (!res.ok) throw await refusal(res);
       const leg = (await res.json().catch(() => ({}))) as { token?: unknown; livekit?: { ws_url?: unknown } | null };
       await enter(leg.livekit?.ws_url, leg.token, signal);

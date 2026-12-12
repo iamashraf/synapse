@@ -281,3 +281,13 @@ def test_the_guardrail_example_the_catalogue_offers_is_a_valid_guardrail():
     from synapse.studio.assistant.tools import GUARDRAIL_EXAMPLE
     from synapse.studio.blocks.guardrail import GuardrailDef, validate_guardrail
     assert validate_guardrail(GuardrailDef.model_validate(GUARDRAIL_EXAMPLE)) == []
+
+
+def test_blocks_read_never_hands_back_a_cut_body(env):
+    big = {"purpose": "p", "title": "t", "x": "y" * 13_000}
+    env.store.create_draft("agent", "big", big, actor="alice")
+    env.store.create_draft("agent", "small", {"purpose": "p", "title": "t"}, actor="alice")
+    one = call_tool(env.ctx(), "blocks.read", {"kind": "agent", "name": "big"})
+    assert not one.ok and one.code == "limit"  # as flows.read: a cut body proposed back would drop keys
+    many = call_tool(env.ctx(), "blocks.read", {"kind": "agent"})
+    assert many.ok and all("body" not in b for b in many.data["blocks"]) and len(many.data["blocks"]) == 2

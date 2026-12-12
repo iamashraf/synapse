@@ -16,7 +16,7 @@ from synapse.tls.files import TlsFolder, client_context
 
 log = logging.getLogger("synapse.tls")
 _LIMITS = httpx.Limits(keepalive_expiry=CLIENT_KEEPALIVE_S)  # the other limits stay httpx defaults
-GRACE_SECONDS = 60.0  # every request has a timeout of 10 s or less, so a replaced transport has drained by then
+GRACE_SECONDS = 180.0  # httpx timeouts apply per phase: the longest request (a transcribe, 45 s per phase) can run past 60 s
 
 
 class ClientTls:

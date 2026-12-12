@@ -138,7 +138,7 @@ export function useCaller() {
       if (error instanceof TransportError && error.line) append({ from: 'system', icon: 'lock', name: error.line, text: '', at: Date.now() });
       const limit = limitOf(error);
       if (limit) append({ from: 'system', icon: 'alert', text: messages.chat.limit[limit], at: Date.now() });
-      if (kindOf(error) === 'session') { setProblem({ kind: 'session', ref: refOf(error) }); go('problem'); return; }
+      if (kindOf(error) === 'session') { unsubscribe.current(); void transport.current?.hangup().catch(() => undefined); setProblem({ kind: 'session', ref: refOf(error) }); go('problem'); return; }
       setThread((t) => t.map((m) => (m.id === id ? { ...m, failed: true } : m)));
     }
   }, [append, go]);

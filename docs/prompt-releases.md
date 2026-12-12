@@ -53,6 +53,8 @@ Run from the repo root on a clean commit. Each step calls the model on the `clau
 4. Commit `prompts/registry.json` with the printed subject. Do not edit it by hand: `promote` re-checks every claim from disk.
 5. Rebuild the app image, since it carries `prompts/`. Recreate the agents or the observer.
 
+The registry lock (`prompts/.registry.lock`, flock) is per kernel: run the registry-writing CLIs (`promote`, `regate`, `loop`) inside the VM like the console, or never while a console release is running.
+
 A first version has no parent. The gate then checks the required frozen blocks and a token limit instead (`_check_first_promote` in `synapse/prompts/states.py`).
 
 ### When regate is needed

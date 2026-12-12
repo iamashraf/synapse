@@ -43,6 +43,7 @@ MAX_BODY = 4096
 MAX_ANSWER_BODY = 32768
 MAX_REVIEW_BODY = 8192   # a 500-character note sent JSON-escaped is up to 12 bytes a character
 MAX_DOC_BODY = MAX_UPLOAD * 4 // 3 + 4096   # a base64 upload and its JSON frame
+RETRY_AFTER_S = 5.0   # the rebuild retry after an edition's double fault runs on its own this long after, not only on a console read
 PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older than 90 days
 MAX_TOKEN = 256
 MIN_READ_TOKEN = 32
@@ -601,6 +602,9 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
                 with index_lock:
                     index = index.without(body.supersedes)
                 retry = True
+                timer = threading.Timer(RETRY_AFTER_S, retry_rebuild)   # callers get "not in context" until the new edition is indexed
+                timer.daemon = True
+                timer.start()
                 log.error("document edition rollback failed id=%s supersedes=%s", doc_id, body.supersedes)   # both matched to file names by the store
             else:
                 log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text

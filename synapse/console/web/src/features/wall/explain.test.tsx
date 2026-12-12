@@ -69,6 +69,37 @@ describe('explain panel', () => {
     expect(within(within(dialog).getByRole('region', { name: 'Knowledge used' })).getByText('Unknown')).toBeTruthy();
   });
 
+  it('keeps every turn and the review when a newer server sends a new outcome, verdict, review status or staff reason', async () => {
+    const b = body({ review: { status: 'deferred' }, reviews: [{ at: null, tool: 'card_status', outcome: 'escalated', reason: 'needs_call', note: null }] });
+    const t = b.turns[1] as { worker: { outcome: string }[]; grounding: { checks: { citation: string } } };
+    t.worker.forEach((w) => { w.outcome = 'deferred'; });
+    t.grounding.checks.citation = 'skipped';
+    answer(b);
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(screen.getAllByTestId('call-explain-row')).toHaveLength(3);
+    expect(screen.queryByText(/could not read/i)).toBeNull();
+  });
+
+  it('does not claim the words are gone while the transcript is not loaded, and the footer admits the transcript words', async () => {
+    answer(body());
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(screen.getByText(/masked transcript/)).toBeTruthy();
+    expect(screen.queryByText(/Never the caller/)).toBeNull();
+  });
+
+  it.each([['uncited', 'Answer not in the documents (no cited source)'], ['model_error', 'Model failed, caller offered a person']])('labels the %s grounding status in plain words', async (status, text) => {
+    const b = body();
+    (b.turns[1] as { grounding: { status: string } }).grounding.status = status;
+    answer(b);
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button', { name: /^Why the AI replied as it did at / }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(within(dialog).getByRole('region', { name: 'Knowledge used' })).getByText(text)).toBeTruthy();
+  });
+
   it('opens the drawer for one reply with every section, and gives focus back on Escape', async () => {
     answer(body());
     renderWithProviders(<ExplainPanel callId={ID} />);
@@ -188,7 +219,7 @@ describe('explain panel', () => {
     await screen.findByRole('table', { name: 'Turns to explain' });
     fireEvent.click(within(row('3')).getByRole('button'));
     const dialog = await screen.findByRole('dialog');
-    for (const t of ['by sam', 'by returns agent v003', 'by Policy P8', 'by Rule: topic blocked', 'by System: identity check', 'by The caller', 'by System: result limit', 'by System: repeat limit', 'by System: cost budget']) {
+    for (const t of ['by sam', 'by Returns agent v003', 'by Policy P8', 'by Rule: topic blocked', 'by System: identity check', 'by The caller', 'by System: result limit', 'by System: repeat limit', 'by System: cost budget']) {
       expect(within(dialog).getAllByText(t).length).toBeGreaterThan(0);
     }
     expect(within(dialog).getByText('A tool result went over its limit.')).toBeTruthy();

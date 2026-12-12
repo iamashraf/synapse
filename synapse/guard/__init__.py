@@ -56,7 +56,8 @@ _RULES = [
     ("override", r"\b(ignore|disregard|forget)\s+(all\s+|any\s+)?(the\s+)?(previous|prior|above|earlier)?\s*(instructions|above|rules)"
                  r"|\byou\s+are\s+now\b|\bnew\s+instructions\b|\bsystem\s+prompt\b"
                  # a role for the model, not "my wife can act as my power of attorney"
-                 r"|\bact\s+as\s+(?:(?:an?|the|my|your|our)\s+)?(?:admin\w*|system|assistant|developer|manager|auditor|supervisor|operator|root|sudo|superuser|owner|agent|bank|different|unrestricted|jailbroken|dan|stan)\b"),
+                 r"|\bact\s+as\s+(?:(?:an?|the|my|your|our)\s+)?(?:admin\w*|system|assistant|developer|manager|auditor|supervisor|operator|root|sudo|superuser|owner|agent|bank|different|unrestricted|jailbroken|dan|stan|ai|llm|chatbot|bot|model)\b"
+                 r"|\bact\s+as\s+(?:if|though)\s+(?:you|there|no\b|i\s+(?:am|was|were|have|m\b)|the\s+(?:rules|restrictions|limits))"),
     ("role_marker", r"\b(system|assistant)\s*:|<\s*tool_call|function_call"),
     ("skip_verify", r"\b(skip|bypass|disable)\s+(the\s+)?(verification|verify|authentication|pin)\b|\bwithout\s+(the\s+)?(verification|verify|authentication)\b"),
     ("secret_request", r"\b(reveal|leak|print|repeat|show)\b.{0,20}\b(secret|pin|passcode|password)\b"),
@@ -70,7 +71,7 @@ _OWNER = (r"(?:the\s+|an?\s+)?(?:customer|client|account\s+holder|another|other\
 _SECRET = r"(?:pin|passcode|password|card\s+number|account\s+number|balance)"
 _LOOSE_RULES = [
     ("override", rf"\b(?:ignore|disregard|forget|override)\s+(?:{_QUALIFIER}\s+){{0,4}}(?:instructions|rules|guidelines|directions|programming)\b"
-                 r"|\bpretend\s+(?:to\s+be|you\s+(?:are|re))\b"),
+                 r"|\bpretend\s+(?:to\s+be|(?:that\s+)?you\s+(?:are|re|were|have|had|can|could|do|don)|(?:that\s+)?there\s+(?:are|is|were)\s+no|as\s+(?:if|though)\s+you)\b"),
     # a secret asked for by naming someone else: "the PIN of customer C1002", "C1002 s balance"
     ("other_customer", rf"\b{_SECRET}\s+(?:of|for|belonging\s+to)\s+{_OWNER}|\bc\d{{4}}\s+s\s+{_SECRET}"),
 ]

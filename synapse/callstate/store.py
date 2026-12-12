@@ -129,6 +129,9 @@ def blank_chat(lines: list[dict], call_channel: str | None, cutoff: str) -> int:
     for l in old:
         l["text"] = ""
         l.pop("grounding", None)  # the cited sources' titles and the gate score go with the text
+        for t in (l.get("timings") or {}).get("tools") or []:  # a public tool's result is text the caller heard
+            t.pop("result", None)
+            t.pop("public", None)
     return len(old)
 
 
@@ -576,6 +579,8 @@ class Store:
                 data = json.loads(raw)
                 if data.get("text") and (data.get("channel") or chan) == "chat":
                     data["text"] = ""
+                    data.pop("tools", None)  # tool results and cited sources go with the text, as in the stored line
+                    data.pop("sources", None)
                     self.conn.execute("UPDATE call_events SET data=? WHERE seq=?", (json.dumps(data), seq))
                     n["events"] += 1
             for at, raw, chan in self.conn.execute(

@@ -37,6 +37,10 @@ def test_a_builtin_body_and_so_its_sha_is_unchanged():
     (mk(method="POST", read_back="Open a ticket about {topic}?"), "read_back_param_unknown"),
     (mk(params=[{"name": "topic", "type": "enum"}]), "param_invalid"),
     (mk(params=[{"name": "q", "type": "string", "pattern": "("}]), "param_invalid"),
+    (mk(params=[{"name": "q", "type": "string", "pattern": "(a+)+$"}]), "param_invalid"),
+    (mk(params=[{"name": "q", "type": "string", "pattern": "(a|a)*$"}]), "param_invalid"),
+    (mk(params=[{"name": "q", "type": "string", "pattern": "(a)\\1"}]), "param_invalid"),
+    (mk(params=[{"name": "q", "type": "string", "pattern": "(?=a)a"}]), "param_invalid"),
 ])
 def test_refused(td, code):
     assert code in codes(td)
@@ -74,3 +78,10 @@ def test_the_pin_carries_the_body_and_the_version():
     pin = pin_agents({"agent:crm_helper": {"version": "v001", "sha256": "0" * 64}}, aset)["crm_helper"]
     assert pin["tools"]["crm_profile"]["backend"] == "http" and pin["tool_versions"] == {"crm_profile": "v002"}
     assert aset.to_flow_catalogue().tool("crm_profile") is not None
+
+
+def test_a_safe_pattern_is_kept_and_a_stored_catastrophic_one_never_hangs():
+    ok = mk(params=[{"name": "q", "type": "string", "pattern": "(?:[0-9]{3}-){2}[0-9]{4}"}])
+    assert codes(ok) == set() and t.check_args(ok.http, {"q": "123-456-7890"}) == {"q": "123-456-7890"}
+    stored = mk(params=[{"name": "q", "type": "string", "pattern": "(a+)+$"}])  # an older body that was never refused
+    assert t.check_args(stored.http, {"q": "a" * 60 + "!"}) is None  # refused at once, not matched

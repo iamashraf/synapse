@@ -15,9 +15,15 @@ def git(*args: str) -> subprocess.CompletedProcess:
 
 
 def absent(branch: str, ours: str = "HEAD^1", head: str = "HEAD") -> dict[str, list[str]]:
-    base = git("merge-base", ours, branch).stdout.strip()
+    mb = git("merge-base", ours, branch)
+    if mb.returncode:
+        raise SystemExit(f"merge_audit: git merge-base {ours} {branch} failed: {mb.stderr.strip()}")  # never a clean pass
+    base = mb.stdout.strip()
+    names = git("diff", "--name-only", base, branch)
+    if names.returncode:
+        raise SystemExit(f"merge_audit: git diff failed: {names.stderr.strip()}")
     out: dict[str, list[str]] = {}
-    for path in git("diff", "--name-only", base, branch).stdout.split():
+    for path in names.stdout.splitlines():
         added = [ln[1:].strip() for ln in git("diff", "-U0", base, branch, "--", path).stdout.splitlines()
                  if ln.startswith("+") and not ln.startswith("+++")]
         shown = git("show", f"{head}:{path}")

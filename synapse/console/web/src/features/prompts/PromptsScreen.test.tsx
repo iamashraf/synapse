@@ -139,7 +139,7 @@ describe('release', () => {
     const button = within(await about('v8')).getByRole('button', { name: /Promote/ });
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(screen.getAllByText(/no recorded gate report/).length).toBeGreaterThan(0);
-    expect(screen.getByText('python -m synapse.evals.promote lost_card v008 --held-out pass --red-team pass --record-only')).toBeTruthy();
+    expect(screen.getByText('python -m synapse.evals.promote lost_card v008 --held-out <pass|fail> --red-team <pass|fail> --record-only')).toBeTruthy();
   });
 
   it('promotes after a password check: 403 step_up_required, then the same request once more', async () => {
@@ -234,7 +234,7 @@ describe('the call page', () => {
 
   it('shows "Prompts used" to a supervisor', async () => {
     await open(`/wall/${id}`, 'supervisor');
-    expect((await screen.findByTestId('call-prompts')).textContent).toBe('Welcome v6, lost_card v7');
+    expect((await screen.findByTestId('call-prompts')).textContent).toBe('Welcome v6, Lost card v7');
     expect(screen.getByText('Prompts used')).toBeTruthy();
   });
 

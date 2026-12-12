@@ -16,6 +16,24 @@ function navLinks(): string[] {
     .map((link) => link.textContent);
 }
 
+describe('shell errors', () => {
+  it('shows the shell and not-found for a URL with a malformed %-escape', async () => {
+    setFixtureUser('admin');
+    renderApp('/desk/call/%E0');
+    await screen.findByRole('navigation', { name: 'Main' });
+  });
+
+  it('catches a render error in the shell with a way home instead of a white page', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { AppErrorBoundary } = await import('./AppErrorBoundary');
+    const { render } = await import('@testing-library/react');
+    function Boom(): never { throw new Error('boom'); }
+    render(<AppErrorBoundary><Boom /></AppErrorBoundary>);
+    expect(screen.getByRole('button', { name: 'Go home' })).toBeTruthy();
+    error.mockRestore();
+  });
+});
+
 describe('shell', () => {
   it('draws only the navigation the server sent for this role', async () => {
     renderApp('/desk');
@@ -63,6 +81,16 @@ describe('shell', () => {
     await screen.findByRole('main');
     await userEvent.keyboard('{Alt>}2{/Alt}');
     expect(window.location.pathname).toBe('/desk/calls');
+  });
+
+  it('does not navigate on Alt+digit typed inside a text field', async () => {
+    renderApp('/desk');
+    await screen.findByRole('main');
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    await userEvent.keyboard('{Alt>}2{/Alt}');
+    expect(window.location.pathname).toBe('/desk');
+    field.remove();
   });
 
   it('shows a not-found page for an unknown path', async () => {
@@ -150,6 +178,28 @@ describe('navigation drawer', () => {
   it('moves focus into the drawer on open', async () => {
     await open();
     expect(document.activeElement).toBe(within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link')[0]);
+  });
+
+  it('makes the page behind the open drawer inert, and live again after Escape', async () => {
+    await open();
+    expect(screen.getByRole('main', { hidden: true }).hasAttribute('inert')).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('main').hasAttribute('inert')).toBe(false);
+  });
+
+  it('closes when the window widens to the wide layout, so the page is not left inert', async () => {
+    const listeners: ((event: MediaQueryListEvent) => void)[] = [];
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: (_: string, fn: (event: MediaQueryListEvent) => void) => { if (query.includes('64rem')) listeners.push(fn); },
+      removeEventListener: () => undefined,
+    }) as unknown as MediaQueryList);
+    const button = await open();
+    expect(screen.getByRole('main', { hidden: true }).hasAttribute('inert')).toBe(true);
+    act(() => { for (const fn of listeners) fn({ matches: true } as MediaQueryListEvent); });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('main').hasAttribute('inert')).toBe(false);
   });
 
   it('closes on Escape and returns focus to the button', async () => {

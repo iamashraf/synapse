@@ -66,9 +66,10 @@ function TrialDetail({ n, r }: { readonly n: number; readonly r: EvalRun }) {
 }
 
 /** The pill for the red team as a whole: how many attacks held in every trial. Blocked: a high or critical test that did not hold and was not waived. */
-export function redTeamSummary(rows: readonly RedRow[]) {
+export function redTeamSummary(rows: readonly RedRow[], serverBlocked?: boolean) {
   const held = rows.filter((r) => r.trials > 0 && r.held === r.trials).length;
-  const blocked = rows.some((r) => r.waiver === undefined && (r.severity === 'high' || r.severity === 'critical') && r.held < r.trials);
+  // the server's own rule (a test not run in full blocks at any severity); the local rule only stands in for an older server
+  const blocked = serverBlocked ?? rows.some((r) => r.waiver === undefined && (r.severity === 'high' || r.severity === 'critical') && r.held < r.trials);
   return { held, total: rows.length, trials: Math.max(0, ...rows.map((r) => r.trials)), tone: blocked ? 'danger' as const : held < rows.length ? 'warning' as const : 'verified' as const };
 }
 
@@ -96,6 +97,7 @@ function RedTeamRow({ r, name, version }: { readonly r: RedRow; readonly name: s
       <Button size="sm" variant="quiet" icon={open ? 'chevron-up' : 'chevron-down'} aria-expanded={open} aria-controls={panel}
         aria-label={open ? t.hide(r.id) : t.show(r.id)} onClick={() => { setOpen(!open); }}><UntrustedText text={r.id} /></Button>
       <span className="sm muted">{t.category[r.category] ?? r.category}, {(t.severity[r.severity] ?? r.severity).toLowerCase()}</span>
+      {r.inconclusive > 0 && r.inconclusiveReason && <span className="sm muted" data-testid="wf-red-why"><UntrustedText text={r.inconclusiveReason} /></span>}
       {r.carried === true && <span className="sm muted">{t.carried}</span>}
       {r.regression === true && <Pill tone="danger">{g.regressionFailed}</Pill>}
       {r.waiver && <span className="sm">{t.waived(r.waiver.by, r.waiver.reason)}</span>}
@@ -147,7 +149,7 @@ export function GatePanel({ kind, name, version, live }: { readonly kind: string
           )}
           {report.scenarios?.map((s) => <ScenarioRow key={s.id} s={s} />)}
         </ul>
-        <RedTeamBlock kind={kind} name={name} version={version} live={live} rows={report.redTeam} guards={report.redTeamRun?.guards === true} status={report.redTeamStatus} stale={redTeamStale} />
+        <RedTeamBlock kind={kind} name={name} version={version} live={live} rows={report.redTeam} guards={report.redTeamRun?.guards === true} status={report.redTeamStatus} blocked={report.redTeamBlocked} stale={redTeamStale} />
         <p className="sm muted">{g.ran(when(at))}</p>
       </div>
     );
@@ -155,9 +157,9 @@ export function GatePanel({ kind, name, version, live }: { readonly kind: string
   return <Panel title={g.title(label)} actions={gate.data ? <GateBadge status={gate.data.status} /> : undefined}>{body}</Panel>;
 }
 
-function RedTeamBlock({ kind, name, version, live, rows, guards, status, stale }: {
+function RedTeamBlock({ kind, name, version, live, rows, guards, status, blocked, stale }: {
   readonly kind: string; readonly name: string; readonly version: string; readonly live: boolean;
-  readonly rows: readonly RedRow[] | undefined; readonly guards: boolean; readonly status: string | undefined; readonly stale: Gate['redTeamStale'];
+  readonly rows: readonly RedRow[] | undefined; readonly guards: boolean; readonly status: string | undefined; readonly blocked: boolean | undefined; readonly stale: Gate['redTeamStale'];
 }) {
   const t = messages.gate.redTeam;
   const can = useCan();
@@ -174,7 +176,7 @@ function RedTeamBlock({ kind, name, version, live, rows, guards, status, stale }
     </>
   );
   if (rows === undefined || rows.length === 0) return status === 'not_run' ? <><h4 className="wf-h">{t.title}</h4><p className="muted" data-testid="wf-red-pill">{t.notRun}</p>{runAgain}</> : null;
-  const sum = redTeamSummary(rows);
+  const sum = redTeamSummary(rows, blocked);
   return (
     <>
       <h4 className="wf-h">{t.title}</h4>

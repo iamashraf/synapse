@@ -102,6 +102,14 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); };
   }, [navOpen]);
+  // The page behind the drawer is inert while it is open; widening to 1024 px hides the drawer, so close it then.
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const list = window.matchMedia('(min-width: 64rem)');
+    const on = (event: MediaQueryListEvent) => { if (event.matches) setNavOpen(false); };
+    list.addEventListener('change', on);
+    return () => { list.removeEventListener('change', on); };
+  }, []);
   const rail = findRoute(path)?.route.shell === 'rail';
   const crumb = current && path !== current.path ? findRoute(path)?.route.title ?? current.label : current?.label;
 
@@ -169,9 +177,9 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
         </nav>
       </aside>
 
-      {callBar !== undefined && <div className="callbar">{callBar}</div>}
+      {callBar !== undefined && <div className="callbar" inert={navOpen}>{callBar}</div>}
 
-      <main className="main" id="main" tabIndex={-1}>
+      <main className="main" id="main" tabIndex={-1} inert={navOpen}>
         <div className="col g4">
           <LiveBanner />
           {children}

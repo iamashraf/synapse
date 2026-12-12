@@ -55,8 +55,9 @@ describe('real caller: chat', () => {
     };
     expect((await fail(404))?.kind).toBe('session');
     expect(await fail(409, JSON.stringify({ error: { code: 'conflict', message: 'This chat has ended.', ref: 'e-9' } }))).toMatchObject({ kind: 'session', ref: 'e-9', line: 'This chat has ended.' });
+    expect(await fail(409, JSON.stringify({ error: { code: 'conflict', message: 'A person has the call.', ref: 'e-8' } }))).toMatchObject({ kind: 'service', ref: 'e-8', line: 'A person has the call.' });
     expect(await fail(422, JSON.stringify({ error: { message: 'Use the secure field.' } }))).toMatchObject({ kind: 'service', line: 'Use the secure field.' });
-    expect(await fail(409, 'not json')).toMatchObject({ kind: 'session', line: undefined });
+    expect(await fail(409, 'not json')).toMatchObject({ kind: 'service', line: undefined });
     expect(await fail(429, JSON.stringify({ error: { code: 'rate_limited', message: 'slow down' } }))).toMatchObject({ kind: 'service', line: undefined, limit: 'rate' });
     expect(await fail(413)).toMatchObject({ kind: 'service', limit: 'size' });
     expect((await fail(500))?.limit).toBeUndefined();
@@ -336,6 +337,16 @@ describe('real caller: voice', () => {
     answer(json(leg));
     await expect(p).rejects.toBeInstanceOf(TransportError);
     expect(joinRoom).not.toHaveBeenCalled();
+  });
+
+  it('a switch cancelled while the voice-leg request is open aborts that request', async () => {
+    const { t, requests } = withRoom(() => Promise.reject(new Error('must not join')), (u) => (u === '/api/sim/calls' ? json({ call_id: 'c1', keypad_token: 'tok' }) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'main', 'c');
+    const ctl = new AbortController();
+    void t.switchToCall(ctl.signal).catch(() => undefined);
+    await vi.waitFor(() => { expect(requests.some((r) => r.url.endsWith('/voice-leg'))).toBe(true); });
+    ctl.abort();
+    expect(requests.find((r) => r.url.endsWith('/voice-leg'))?.init.signal?.aborted).toBe(true);
   });
 
   it('mute with no voice room fails', async () => {

@@ -156,6 +156,8 @@ export default function ApprovalsScreen() {
   const versions = useRef(new Map<string, number>());
   /** id -> the list fetch a renewal was tried for: one try per fetch, so a list that stops refreshing cannot loop claims. */
   const renewed = useRef(new Map<string, number>());
+  /** id -> the renewal in flight: a decision waits for it, so it carries the version the claim answered with. */
+  const renewing = useRef(new Map<string, Promise<void>>());
 
   const data = query.data;
   const elapsed = Math.max(0, (now - query.dataUpdatedAt) / 1000);
@@ -180,6 +182,7 @@ export default function ApprovalsScreen() {
 
   const onDecide = (a: Approval, outcome: Outcome, detail: Detail = {}) => {
     run(a, async () => {
+      await renewing.current.get(a.id);
       const version = versionOf(a);
       const { card = '', reason, note } = detail;
       const body: DecideBody = outcome === 'edit' ? { outcome, version, card }
@@ -198,7 +201,8 @@ export default function ApprovalsScreen() {
       if (!mine || decided.has(a.id) || renewed.current.get(a.id) === query.dataUpdatedAt) continue;
       if ((a.leaseIn ?? 0) - elapsed >= RENEW_BELOW_S) continue;
       renewed.current.set(a.id, query.dataUpdatedAt);
-      claim(a).catch(failed).finally(() => { void refresh(); });
+      const renewal = claim(a).catch(failed).finally(() => { renewing.current.delete(a.id); void refresh(); });
+      renewing.current.set(a.id, renewal);
     }
   });
 

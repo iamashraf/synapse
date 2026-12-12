@@ -80,8 +80,9 @@ def overlay_bodies(root: Path) -> dict[str, dict[str, dict]]:
     return out
 
 
-def _stage(studio: Studio, name: str, body: dict, actor: Actor, kind: str):
+def _stage(studio: Studio, name: str, body: dict, actor: Actor, kind: str, force: bool = False):
     """Draft, submit and run the deterministic gate: (version, gate), or None when the active version already holds this body.
+    An active version that someone else made (a console release) is left alone, with a warning, unless `force`.
     A latest candidate with this body (its gate failed or lapsed on an earlier run) is gated again, not drafted twice."""
     store = studio.store
     cur = store.active_version(kind, name)
@@ -89,6 +90,10 @@ def _stage(studio: Studio, name: str, body: dict, actor: Actor, kind: str):
         g = store.get_gate(kind, name, cur.version)
         if kind != "agent" or not studio.agent_eval or not body.get("scenarios") or (g and g.report.get("model_eval") == "passed"):
             return None
+    if cur is not None and actor.user == SEED_ACTOR.user and cur.created_by != actor.user and not force:
+        logging.getLogger("synapse.studio").warning("seed: %s/%s skipped: its active version %s was made by %s, not by the seed "
+                                                    "(--force replaces it)", kind, name, cur.version, cur.created_by)
+        return None
     last = store.latest_version(kind, name)
     if last is not None and last.state == "candidate" and last.sha256 == version_sha(body, last.locks):
         v = last
@@ -114,9 +119,9 @@ def _go_live(studio: Studio, name: str, v, actor: Actor, kind: str) -> str:
 
 
 def release(studio: Studio, name: str, body: dict, actor: Actor = SEED_ACTOR, clients=None,
-            wait=None, kind: str = "agent") -> str | None:
+            wait=None, kind: str = "agent", force: bool = False) -> str | None:
     """The version this run made live; None when the active version already holds this body."""
-    staged = _stage(studio, name, body, actor, kind)
+    staged = _stage(studio, name, body, actor, kind, force)
     if staged is None:
         return None
     v, gate = staged
@@ -187,8 +192,8 @@ def _evaluate(studio: Studio, actor: Actor, clients) -> None:
 
 
 def seed(studio: Studio, root: Path = SEED_ROOT, actor: Actor = SEED_ACTOR, clients=None,
-         wait=None) -> dict[str, str | None]:
-    return {name: release(studio, name, body, actor, clients, wait) for name, body in seed_bodies(root).items()}
+         wait=None, force: bool = False) -> dict[str, str | None]:
+    return {name: release(studio, name, body, actor, clients, wait, force=force) for name, body in seed_bodies(root).items()}
 
 
 def _drafts(studio: Studio, bodies: dict, actor: Actor, out: dict) -> None:
@@ -204,7 +209,7 @@ def _drafts(studio: Studio, bodies: dict, actor: Actor, out: dict) -> None:
 
 
 def seed_overlay(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Actor = SEED_ACTOR, clients=None,
-                 wait=None) -> dict[str, str | None]:
+                 wait=None, force: bool = False) -> dict[str, str | None]:
     """Release every body in kind order. Keys: the name for an agent, kind/name for the rest. A failure names the object."""
     out: dict[str, str | None] = {}
     for kind in KIND_ORDER:
@@ -214,7 +219,7 @@ def seed_overlay(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Acto
                 live = studio.store.active_version("flow", body.get("flow", ""))
                 body = {**body, **({"version": live.version} if live else {})}
             try:
-                v = release(studio, name, body, actor, clients, wait, kind)
+                v = release(studio, name, body, actor, clients, wait, kind, force)
             except Exception as e:  # noqa: BLE001
                 raise RuntimeError(f"{kind}/{name}: {getattr(e, 'issues', None) or e}") from e
             out[name if kind == "agent" else f"{kind}/{name}"] = v
@@ -230,14 +235,14 @@ def _flow_agents(body: dict) -> set[str]:
 
 
 def seed_batch(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Actor = SEED_ACTOR, clients=None, wait=None,
-               workers: int | None = None) -> dict[str, str | None]:
+               workers: int | None = None, force: bool = False) -> dict[str, str | None]:
     """The objects of seed_overlay in phases, so the model evals overlap: (a) tools, guardrails, policies and templates live;
     (b) every agent's gate queued without waiting; (c) all gates waited on together, an errored eval queued once more;
     (d) the agents that passed live, then flows, bindings and drafts. A failure is collected and never stops the rest: a flow
     or binding that needs a failed object is skipped. It raises at the end listing each failure. A rerun resumes: what is live
     or passed is skipped, a failed candidate is gated again. `workers == 1` keeps the serial order of seed_overlay."""
     if workers == 1:
-        return seed_overlay(studio, bodies, actor, clients, wait)
+        return seed_overlay(studio, bodies, actor, clients, wait, force)
     parsed = {k: {n: parse_body(k, n, b) for n, b in bodies.get(k, {}).items()} for k in KIND_ORDER}
     out: dict[str, str | None] = {}
     failed: dict[str, str] = {}
@@ -251,11 +256,11 @@ def seed_batch(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Actor 
 
     for kind in ("tool", "guardrail", "policy", "template"):
         for name, body in parsed[kind].items():
-            attempt(kind, name, lambda: release(studio, name, body, actor, clients, wait, kind))
+            attempt(kind, name, lambda: release(studio, name, body, actor, clients, wait, kind, force))
     queued: dict[str, tuple] = {}
     for name, body in parsed["agent"].items():
         def stage() -> str | None:
-            if (staged := _stage(studio, name, body, actor, "agent")) is None:
+            if (staged := _stage(studio, name, body, actor, "agent", force)) is None:
                 return None
             queued[name] = staged
             return "queued"
@@ -289,17 +294,18 @@ def seed_batch(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Actor 
                     continue
                 if "version" not in body and (live := studio.store.active_version("flow", body.get("flow", ""))):
                     body = {**body, "version": live.version}
-            attempt(kind, name, lambda: release(studio, name, body, actor, clients, wait, kind))
+            attempt(kind, name, lambda: release(studio, name, body, actor, clients, wait, kind, force))
     _drafts(studio, bodies, actor, out)
     if failed:
         raise RuntimeError(f"seed: {len(failed)} not live, {len(out)} done: " + "; ".join(f"{k}: {v}" for k, v in failed.items()))
     return out
 
 
-def _seed_all(studio: Studio, bodies: dict | None, wait=None, workers: int | None = None) -> dict[str, str | None]:
+def _seed_all(studio: Studio, bodies: dict | None, wait=None, workers: int | None = None,
+              force: bool = False) -> dict[str, str | None]:
     """The caller-data policy first (a tool or agent may name its classes), then the agents or the overlay."""
     sens = ", ".join(v or "unchanged" for v in seed_sensitivity(studio))
-    versions = seed(studio, wait=wait) if bodies is None else seed_batch(studio, bodies, wait=wait, workers=workers)
+    versions = seed(studio, wait=wait, force=force) if bodies is None else seed_batch(studio, bodies, wait=wait, workers=workers, force=force)
     return {**versions, "sensitivity": sens}
 
 
@@ -320,7 +326,7 @@ def serve(studio: Studio, folder: Path, stop: threading.Event, tick_s: float = 1
             rid = json.loads(text)["id"]
             try:
                 bodies, workers = json.loads(text).get("bodies"), json.loads(text).get("workers")
-                out = {"id": rid, "versions": _seed_all(studio, bodies, wait=wait_gate, workers=workers)}
+                out = {"id": rid, "versions": _seed_all(studio, bodies, wait=wait_gate, workers=workers, force=bool(json.loads(text).get("force")))}
             except Exception as e:  # noqa: BLE001  the command reports it
                 log.exception("seed request failed")
                 out = {"id": rid, "error": str(e)}
@@ -332,11 +338,12 @@ def serve(studio: Studio, folder: Path, stop: threading.Event, tick_s: float = 1
 
 
 def request(folder: Path, *, pickup_s: float = PICKUP_S, poll_s: float = 0.2, bodies: dict | None = None,
-            workers: int | None = None) -> int:
+            workers: int | None = None, force: bool = False) -> int:
     """The command's side: leave a request for the running service and wait for its result. `bodies` ride in the request;
     without them the service releases its own SEED_ROOT agents."""
     rid = uuid.uuid4().hex
-    _write(folder / REQUEST, {"id": rid, **({} if bodies is None else {"bodies": bodies}), **({} if workers is None else {"workers": workers})})
+    _write(folder / REQUEST, {"id": rid, **({} if bodies is None else {"bodies": bodies}), **({} if workers is None else {"workers": workers}),
+                          **({"force": True} if force else {})})
     start = time.monotonic()
     agents = len(seed_bodies()) if bodies is None else len(bodies.get("agent", {}))
     others = 0 if bodies is None else sum(len(v) for k, v in bodies.items() if k != "agent")  # "drafts" counts its kinds: cheap
@@ -371,6 +378,7 @@ def main(env=os.environ, argv=(), stdin=None) -> int:
     src = ap.add_mutually_exclusive_group()
     src.add_argument("--root", type=Path, help="release an overlay folder <kind>/<name>.json instead of SEED_ROOT")
     src.add_argument("--stdin", action="store_true", help='read {"<kind>": {"<name>": body}} from stdin')
+    ap.add_argument("--force", action="store_true", help="also replace an active version someone else released")
     args = ap.parse_args(argv)
     bodies = None
     if args.stdin:
@@ -390,14 +398,14 @@ def main(env=os.environ, argv=(), stdin=None) -> int:
         try:
             probe.open()
         except AuditLocked:
-            return request(Path(env.get("STUDIO_DB", "/data/studio.db")).parent, bodies=bodies, workers=workers)
+            return request(Path(env.get("STUDIO_DB", "/data/studio.db")).parent, bodies=bodies, workers=workers, force=args.force)
         probe.close()
     store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
     publisher = make_publisher(store, env)
     studio = Studio(store, StudioAudit(_chain(env)), make_validators(store),
                     lambda: bundle.store_activeset(store), on_change=publisher.run if publisher else None,
                     **switches(env))
-    _report(_seed_all(studio, bodies, workers=workers))
+    _report(_seed_all(studio, bodies, workers=workers, force=args.force))
     return 0
 
 

@@ -252,12 +252,13 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         if v not in e.versions:
             raise ApiError(404, "not_found", "No such version.")
         ctx, note, at = request.app.state.ctx, one_line(body.note, NOTE_MAX), clock()
-        audit(ctx, who.user.id, "prompts.feedback", f"prompt:{agent}/{v}", "success", "201", call_id=body.call_id, role=who.user.role)
+        audit(ctx, who.user.id, "prompts.feedback", f"prompt:{agent}/{v}", "attempt", "ok", call_id=body.call_id, role=who.user.role)
         with tx(db) as c:
             fid = c.execute("INSERT INTO review_feedback(actor_type, actor_id, version, call_id, turn, source, code, note, score, improve, "
                             "author, author_role, at) VALUES('ai_agent',?,?,?,NULL,?,?,?,?,?,?,?,?)",
                             (agent, v, body.call_id, who.user.role, body.code, note, body.score, int(body.improve),
                              _staff(who.user), who.user.role, at)).lastrowid
+        outcome(request, who, "prompts.feedback", f"prompt:{agent}/{v}", "success", "201", call_id=body.call_id)
         return {"id": fid, "version": v, "call_id": body.call_id, "code": body.code, "note": note, "score": body.score,
                 "improve": body.improve, "author": _staff(who.user), "author_role": who.user.role, "at": at}
 
@@ -290,9 +291,9 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         audit(request.app.state.ctx, who.user.id, verb, res, "attempt", "ok", role=who.user.role)
         return now
 
-    def outcome(request: Request, who: Subject, verb: str, res: str, result: str, reason: str) -> None:
+    def outcome(request: Request, who: Subject, verb: str, res: str, result: str, reason: str, call_id: str | None = None) -> None:
         try:
-            request.app.state.ctx.audit.write(who.user.id, verb, res, result, reason=reason, role=who.user.role)
+            request.app.state.ctx.audit.write(who.user.id, verb, res, result, call_id=call_id, reason=reason, role=who.user.role)
         except Exception as e:
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
 
@@ -315,6 +316,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         reason, me = one_line(body.reason, REASON_MAX), _staff(who.user)
         with _WRITE:
             if problem := promote_problem(agent, v, root=root):  # again under the lock: another release may have moved the active
+                outcome(request, who, "prompts.promote", res, "denied", "409")
                 raise ApiError(409, "gate_refused", "The recorded gate does not allow this release.", {"problem": problem})
             entry = registry(agent).agents[agent]
             ver, prev = entry.versions[v], next((k for k, x in entry.versions.items() if x.state == "active"), None)
@@ -322,10 +324,16 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
             try:
                 change_state(agent, v, "active", f"console release by {me} ({who.user.role}): {reason}", gate=ver.gate, root=root)
             except ValueError as err:
+                outcome(request, who, "prompts.promote", res, "denied", "409")
                 raise ApiError(409, "gate_refused", "The registry refused the release.", {"problem": str(err)}) from None
             except OSError:
+                outcome(request, who, "prompts.promote", res, "failure", "503")
                 raise ApiError(503, "registry_read_only", "The prompt registry could not be written.") from None
-            rid = record(agent, "promote", prev, v, who, reason, gsha, [], now)
+            try:
+                rid = record(agent, "promote", prev, v, who, reason, gsha, [], now)
+            except Exception:  # the registry already moved: say so in the trail, then fail loud
+                outcome(request, who, "prompts.promote", res, "failure", "500")
+                raise
         outcome(request, who, "prompts.promote", res, "success", "ok")
         return {"status": "released", "release_id": rid, "from_version": prev, "to_version": v, "pending_rollout": True}
 
@@ -355,8 +363,13 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
                 outcome(request, who, "prompts.rollback", res, "denied", "409")
                 raise ApiError(409, "rollback_refused", "The registry refused the rollback.", {"problem": str(err)}) from None
             except OSError:
+                outcome(request, who, "prompts.rollback", res, "failure", "503")
                 raise ApiError(503, "registry_read_only", "The prompt registry could not be written.") from None
-            rid = record(agent, "rollback", v, prev, who, reason, None, [], now)
+            try:
+                rid = record(agent, "rollback", v, prev, who, reason, None, [], now)
+            except Exception:  # the registry already moved: say so in the trail, then fail loud
+                outcome(request, who, "prompts.rollback", res, "failure", "500")
+                raise
         outcome(request, who, "prompts.rollback", res, "success", "ok")
         return {"status": "rolled_back", "release_id": rid, "from_version": v, "to_version": prev, "outcome": body.outcome,
                 "pending_rollout": True}

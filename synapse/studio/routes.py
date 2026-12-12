@@ -211,7 +211,7 @@ class Services:
 def studio_decider(chain, *, strict_identity: bool = True, **kw) -> Decider:
     """The decider for this service: the production rules plus the studio rows."""
     return Decider("studio", chain=chain, strict_identity=strict_identity, rules=policy_rows.RULES,
-                   actions=policy_rows.ACTIONS, **kw)
+                   actions=policy_rows.ACTIONS, sha=policy_rows.policy_sha256(), **kw)
 
 
 def _specs(routes: tuple[Route, ...]) -> dict[str, RouteSpec]:

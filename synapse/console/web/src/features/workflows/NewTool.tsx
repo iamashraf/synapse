@@ -4,6 +4,7 @@ import { request, saveDraft, studioForm } from '@/api';
 import { useGuard } from '@/auth';
 import { Button, Dialog, DialogBody, DialogFooter, Field, Input, href, useRouter } from '@/ui';
 import { messages } from './messages';
+import { Problem } from './Problem';
 
 const m = messages.newTool;
 const NAME = /^[a-z][a-z_]{0,31}$/;
@@ -27,7 +28,7 @@ function Body({ taken, onCancel }: { readonly taken: readonly string[]; readonly
       const params = { kind: 'tool', name };
       const { template } = await request(studioForm, { params });
       // a built-in's id gets no http template
-      if (template['backend'] !== 'http') { setProblem(m.nameTaken); return; }
+      if (template['backend'] !== 'http') { setProblem(m.builtIn); return; }
       await request(saveDraft, { params, body: { body: template }, headers: { 'If-None-Match': '*' } });
       navigate(href('/workflows/:kind/:name', params));
     }),
@@ -45,7 +46,7 @@ function Body({ taken, onCancel }: { readonly taken: readonly string[]; readonly
             {(c) => <Input {...c} value={name} maxLength={32} autoComplete="off" autoFocus onChange={(e) => { setName(e.target.value); setProblem(undefined); }} />}
           </Field>
         </form>
-        {create.isError && <p className="err" role="alert">{m.failed}</p>}
+        <Problem error={create.error} />
       </DialogBody>
       <DialogFooter>
         <Button onClick={onCancel}>{m.cancel}</Button>

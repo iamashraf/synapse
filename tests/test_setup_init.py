@@ -179,3 +179,13 @@ def test_init_leaf_hours_flag_beats_an_exported_env_value_in_the_pki_children(tm
     seen.clear()
     assert go(ctx) == 0
     assert all(e["SYNAPSE_PKI_LEAF_HOURS"] == "48" for a, e in seen if any(x.endswith("pki.py") for x in a))
+
+
+def test_init_a_step_timeout_returns_1_without_a_traceback(tmp_path):
+    import subprocess
+
+    def slow(argv):
+        raise subprocess.TimeoutExpired(argv, 120)
+    ctx, paths = make_ctx(tmp_path, run=FakeRunner(slow))
+    assert go(ctx) == 1
+    assert "init stopped at" in ctx.err.getvalue() and "timed out" in ctx.err.getvalue()

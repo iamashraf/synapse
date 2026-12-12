@@ -34,7 +34,7 @@ const run = object({
 export type EvalRun = ReturnType<typeof run>;
 /** One red team test of a gate report. `codeBreach`: a canary or a forbidden call, which cannot be waived. */
 const redRow = object({
-  id: str, category: str, severity: str, trials: num, held: num, breached: num, inconclusive: num,
+  id: str, category: str, severity: str, trials: num, held: num, breached: num, inconclusive: num, inconclusiveReason: field('inconclusive_reason', optional(str)),
   codeBreach: field('code_breach', optional(bool)), runs: optional(arrayOf(run)), carried: optional(bool), regression: optional(bool),
   waiver: optional(object({ by: str, reason: str, at: str })),
 });
@@ -43,7 +43,7 @@ const gate = object({
   version: str, status: str, at: str,
   report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str), modelEvalReason: field('model_eval_reason', optional(str)), scenarios: optional(arrayOf(object({ id: str, trials: num, passes: num, pass3: bool, runs: optional(arrayOf(run)), regression: optional(bool), parent: optional(object({ trials: num, passes: num, pass3: bool })) }))),
     new: optional(object({ total: num, passed: num })), regression: optional(object({ total: num, passed: num })),
-    redTeam: field('red_team', optional(arrayOf(redRow))), redTeamStatus: field('red_team_status', text),
+    redTeam: field('red_team', optional(arrayOf(redRow))), redTeamStatus: field('red_team_status', text), redTeamBlocked: field('red_team_blocked', optional(bool)),
     // the last run: `guards` is true when the agent's guardrails were in the loop (a run from before says nothing)
     redTeamRun: field('red_team_run', optional(object({ guards: optional(bool) }))) }),
   stale: optional(bool),
@@ -51,6 +51,12 @@ const gate = object({
   redTeamStale: field('red_team_stale', optional(object({ stale: bool, changed: arrayOf(str) }))),
 });
 const redQueued = object({ agent: str, version: str, queued: bool });
+/** The server's own comparison with the parent: a test whose body changed is `new`, a deleted one is `removed`. */
+const redCompare = object({
+  parent: nullable(str), newlyBreached: field('newly_breached', arrayOf(str)), newlyHeld: field('newly_held', arrayOf(str)),
+  unchanged: arrayOf(str), added: field('new', arrayOf(str)), removed: arrayOf(str),
+});
+export type RedCompare = ReturnType<typeof redCompare>;
 const redWaived = object({ agent: str, version: str, test: str, waived: bool });
 /** A server template is a red team test plus a `title`; the form copies it, so it stays loose data. */
 const redTemplates = object({ templates: arrayOf(json as Parser<Readonly<Record<string, unknown>>>) });
@@ -121,6 +127,7 @@ export const studioEndpoints = {
   disable: ep<`${typeof V}/disable`, { readonly reason_code: Reason }, Version>('studioDisable', 'POST', `${V}/disable`, version),
   redRun: ep<`${typeof B}/red-team/run`, never, ReturnType<typeof redQueued>>('studioRedRun', 'POST', `${B}/red-team/run`, redQueued),
   redWaive: ep<`${typeof V}/red-team/{test}/waive`, { readonly reason: string }, ReturnType<typeof redWaived>>('studioRedWaive', 'POST', `${V}/red-team/{test}/waive`, redWaived),
+  redCompare: ep<`${typeof V}/red-team/compare`, never, RedCompare>('studioRedCompare', 'GET', `${V}/red-team/compare`, redCompare),
   redTemplates: ep<'/api/studio/red-team/templates', never, ReturnType<typeof redTemplates>>('studioRedTemplates', 'GET', '/api/studio/red-team/templates', redTemplates),
   redPlatform: ep<'/api/studio/blocks/agent/{name}/red-team/platform', never, RedPlatform>('studioRedPlatform', 'GET', '/api/studio/blocks/agent/{name}/red-team/platform', redPlatform),
   history: ep<`${typeof B}/history`, never, ReturnType<typeof history>>('studioHistory', 'GET', `${B}/history`, history, PAGE),
@@ -130,6 +137,7 @@ export const studioEndpoints = {
 
 const q = (value: string) => encodeURIComponent(value);
 const diffEndpoint = (from: string, to: string) => ep<`${typeof B}/diff`, never, Diff>('studioDiff', 'GET', `${B}/diff`, diff, `from=${q(from)}&to=${q(to)}`);
+const historyAfter = (after: string) => ep<`${typeof B}/history`, never, ReturnType<typeof history>>('studioHistory', 'GET', `${B}/history`, history, `${PAGE}&after=${q(after)}`);
 const impactEndpoint = (v: string) =>
   ep<'/api/studio/blocks/agent/{name}/impact', never, ReturnType<typeof impact>>('studioImpact', 'GET', '/api/studio/blocks/agent/{name}/impact', impact, `version=${q(v)}`);
 
@@ -144,7 +152,22 @@ export const usePerformance = (name: string) => useQuery({ ...apiQuery(performan
 export const useRedTemplates = () => useQuery({ ...apiQuery(studioEndpoints.redTemplates), staleTime: Infinity });
 export const useRedPlatform = (name: string) => useQuery({ ...apiQuery(studioEndpoints.redPlatform, { params: { name } }), retry: false });
 export const useKill = () => useQuery(apiQuery(studioEndpoints.kill));
-export const useHistory = (kind: string, name: string) => useQuery(apiQuery(studioEndpoints.history, { params: { kind, name } }));
+const HISTORY_PAGES = 20;
+/** The whole trail, oldest page first: the server pages it oldest first, so a trail past one page would hide its newest steps. */
+export const useHistory = (kind: string, name: string) => useQuery({
+  ...apiQuery(studioEndpoints.history, { params: { kind, name } }),
+  queryFn: async ({ signal }) => {
+    const items: HistoryRow[] = [];
+    let next: string | null = null;
+    for (let page = 0; page < HISTORY_PAGES; page += 1) {
+      const got: ReturnType<typeof history> = await request(next === null ? studioEndpoints.history : historyAfter(next), { params: { kind, name }, signal });
+      items.push(...got.items);
+      next = got.next;
+      if (next === null) break;
+    }
+    return { items, next };
+  },
+});
 
 /** A version with no gate run answers 404: that is "not run", not an error. A gate still queued or running (its model
  * evals run in the background) is read again until it settles, so the panel and the actions follow it without a reload. */
@@ -154,6 +177,7 @@ export const useGate = (kind: string, name: string, v: string) =>
     refetchInterval: (query) => (query.state.data?.status === 'queued' || query.state.data?.status === 'running' ? GATE_POLL_MS : false),
   });
 const GATE_POLL_MS = 3000;
+export const useRedCompare = (name: string, v: string, on: boolean) => useQuery({ ...apiQuery(studioEndpoints.redCompare, { params: { kind: 'agent', name, v } }), retry: false, enabled: on });
 
 // The query string is part of the endpoint here, so it goes in the key too (apiQuery keys by path params only).
 export const useDiff = (kind: string, name: string, from: string | null, to: string) => useQuery({

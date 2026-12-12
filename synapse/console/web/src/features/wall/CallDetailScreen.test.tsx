@@ -56,7 +56,7 @@ describe('call detail', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getAllByText('Use these to find this call in the trace viewer.')).toHaveLength(1);
     expect(screen.getByText('card-lost@v2')).toBeTruthy();
-    expect(screen.getAllByText('lost-card-agent').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Lost card agent').length).toBeGreaterThan(0);
     expect(screen.getByText('Verified')).toBeTruthy();
     expect(screen.getAllByText('trace-ref-fixture-a210').length).toBeGreaterThan(0); // the shown value and its tooltip text
     expect(screen.getAllByRole('button', { name: /^Copy/ }).length).toBeGreaterThanOrEqual(3);
@@ -303,11 +303,11 @@ describe('call detail', () => {
     });
   });
 
-  it('shows a person line as "person" through UntrustedText', async () => {
+  it('shows a person line as "Staff" through UntrustedText', async () => {
     await open('d5f1');
     const turn = screen.getAllByTestId(transcriptTestIds.turn).find((t) => t.getAttribute('data-who') === 'person');
     if (!turn) throw new Error('no person turn');
-    expect(within(turn).getByText('person')).toBeTruthy();
+    expect(within(turn).getByText('Staff')).toBeTruthy();
     expect(within(turn).getByText('Sure, I will take it from here.').closest('.untrusted')).toBeTruthy();
   });
 

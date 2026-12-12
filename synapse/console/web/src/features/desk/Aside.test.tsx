@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setTransport, type AcceptHandoff, type Transport } from '@/api';
 import { fixtureTransport } from '@/api/fixtures/transport';
@@ -30,5 +30,17 @@ describe('desk whisper', () => {
     answer = { aside: null };
     await waitFor(() => { expect(leave).toHaveBeenCalled(); }, { timeout: ASIDE_POLL_MS + 3000 });
     expect(screen.queryByText(messages.call.whispering)).toBeNull();
+  }, 20000);
+
+  it('says so, with a rejoin, when the whisper audio cannot be joined, instead of claiming a supervisor is whispering', async () => {
+    setTransport((request) => (new URL(request.url, 'http://x.invalid').pathname === '/api/agent/aside' ? Promise.resolve(json({ aside: { token: 'aside-tok', ws_url: 'ws://lk' } })) : fixtureTransport(request)));
+    const leave = vi.fn(() => Promise.resolve());
+    const join = vi.fn<JoinAside>().mockRejectedValueOnce(new Error('no')).mockResolvedValue({ leave });
+    renderWithProviders(<ActiveCall callId="a210" handoff={voice} joinVoice={() => Promise.reject(new Error('x'))} joinAside={join} onWrapUp={() => undefined} onHandedBack={() => undefined} />);
+    await screen.findByText(messages.call.whisperLost.title, undefined, { timeout: ASIDE_POLL_MS + 3000 });
+    expect(screen.queryByText(messages.call.whispering)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: messages.call.whisperLost.rejoin }));
+    await screen.findByText(messages.call.whispering);
+    expect(join).toHaveBeenCalledTimes(2);
   }, 20000);
 });

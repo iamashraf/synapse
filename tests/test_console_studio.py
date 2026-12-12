@@ -136,13 +136,23 @@ def test_gateway_audit_outage_blocks_the_call(stack):
     assert stack.seen == []
 
 
+def test_an_unreachable_studio_still_gets_an_outcome_row(tmp_path):
+    async def down(scope, receive, send):
+        raise httpx.ConnectError("studio down")
+    s = Stack(tmp_path, wrap=lambda a: down)
+    assert s.alice.post(f"{API}/sessions", headers=s.alice.h).json()["error"]["code"] == "dependency_down"
+    assert [(x["action"], x["outcome"]) for x in s.audit.rows if x["action"] == "studio.chat.open"] == [("studio.chat.open", "attempt"), ("studio.chat.open", "error")]
+
+
 def test_unconfigured_studio_is_503(tmp_path):
-    app = create_app(data_dir=tmp_path / "c", clock=Clock(), audit=Rows())
+    rows = Rows()
+    app = create_app(data_dir=tmp_path / "c", clock=Clock(), audit=rows)
     app.state.ctx.users.add_user("alice", PW, "admin")
     c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
     c.post("/api/login", json={"username": "alice", "password": PW})
     h = {"X-CSRF-Token": c.get("/api/me").json()["csrf"]}
     assert c.post(f"{API}/sessions", headers=h).json()["error"]["code"] == "not_configured"
+    assert [(x["action"], x["outcome"]) for x in rows.rows if x["action"] == "studio.chat.open"] == [("studio.chat.open", "attempt"), ("studio.chat.open", "error")]
 
 
 CAPTURE = Path(__file__).parents[1] / "synapse/console/web/src/api/gatewayShapes/assistant-chat.json"

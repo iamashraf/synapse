@@ -81,11 +81,12 @@ export const parseWallRow = object({
   person: bool,
   mood: arrayOf(str),
   worst: recordOf(finding),
-  note: nullable(object({ watcher: literal('guard', 'sentiment', 'quality'), value: str, reason: str })),
+  note: nullable(object({ watcher: literalOr('other', 'guard', 'sentiment', 'quality'), value: str, reason: str })),
   interventions: recordOf(num),
   score: nullable(num),
   summary: nullable(str),
-  attention: arrayOf(literal('flag', 'angry', 'risk')),
+  // A reason a newer server adds is worded as plain "needs attention"; the call never drops off the wall.
+  attention: arrayOf(literalOr('other', 'flag', 'angry', 'risk')),
 });
 
 const callFields = {

@@ -18,7 +18,7 @@ from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.sqlsafe import ident, marks
 
 from . import customer_refs as refs
-from . import pgconn
+from . import graphexec, pgconn
 from .app import http_memory_delete
 from .demo_seed import _REFUSE_FLAG, _REFUSE_TLS, IDS, REMOVED_DDL, _old_entries
 from .otp_sender import DEMO_CONTACTS
@@ -57,6 +57,8 @@ def _delete_rows(db: sqlite3.Connection, cid: str) -> None:
         if call_ids and "call_id" in columns:
             unowned = " AND customer_id IS NULL" if "customer_id" in columns else ""
             db.execute(f"DELETE FROM {ident(table, tables)} WHERE call_id IN ({marks(len(call_ids))})" + unowned, call_ids)
+    for call_id in call_ids:  # the graph engine's checkpoints key by thread_id, which no column scan above sees
+        graphexec.delete_threads(db, call_id)
     db.execute("DELETE FROM customers WHERE id=?", (cid,))
 
 

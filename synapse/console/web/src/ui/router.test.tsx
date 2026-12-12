@@ -9,6 +9,10 @@ describe('matchPath', () => {
     expect(matchPath('/knowledge/answers/:aid', '/knowledge/answers/a%2Fb')).toEqual({ aid: 'a/b' });
   });
 
+  it('treats a malformed %-escape as no match instead of throwing', () => {
+    expect(matchPath('/desk/call/:cid', '/desk/call/%E0')).toBeNull();
+  });
+
   it('does not match a different length or literal', () => {
     expect(matchPath('/desk', '/desk/call/1')).toBeNull();
     expect(matchPath('/desk/call/:cid', '/desk/wrapup/1')).toBeNull();

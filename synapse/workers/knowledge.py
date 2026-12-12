@@ -106,7 +106,7 @@ class KnowledgeClient:
 
     async def search(self, query: str, tag: str | None = None, tags: tuple[str, ...] = (), cache_key: str | None = None) -> dict:
         """The service's answer, checked. The tier asked for is always verified: the service lowers it to the caller's
-        real tier from call state. One retry on a transport error only."""
+        real tier from call state. One retry on a connect error only: a timeout is not retried, it only delays the fixed line."""
         body = {"call_id": self.call_id, "query": query, "tier": "verified"}
         if tag:
             body["tag"] = tag
@@ -118,8 +118,8 @@ class KnowledgeClient:
             try:
                 r = await self._http.post("/search", json=body, headers={"X-Caller-Sid": sid} if (sid := self._sid()) else None)
                 break
-            except httpx.TransportError:
-                if attempt:
+            except httpx.TransportError as e:
+                if attempt or not isinstance(e, httpx.ConnectError):
                     raise KnowledgeUnavailable("transport error") from None
                 await asyncio.sleep(RETRY_AFTER)
         if r.status_code == 422:
@@ -148,10 +148,13 @@ def currency_check(shown, past: bool) -> str:
 
 
 def checks_for(status: str, failures, shown, past: bool) -> dict[str, str]:
-    if status in ("refused_in_code", "ack", UNAVAILABLE):
+    if status in ("refused_in_code", "model_error", "ack", UNAVAILABLE):
         return dict(NO_CHECK)
     return {"citation": "fail" if "uncited" in failures or "source" in failures else "pass", "figures": "fail" if "figures" in failures else "pass",
             "advice": "fail" if "advice" in failures else "pass", "currency": currency_check(shown, past)}
+
+
+LABEL = {"refused_in_code": "refused_below_floor", "replaced": "uncited", "model_error": "model_error"}  # the caller page's name for a reply with no source
 
 
 def _no_tokens() -> dict[str, int]:
@@ -246,6 +249,7 @@ class Grounding:
         self._refusal = lines.knowledge_refusal()
         self._searches = self._model_calls = 0
         self._fillers = 0
+        self._faulted, self._fault_said = False, ""  # this reply hit a model fault, and the line it was told
         self._cfg = RetrievalSettings()
         self._asked = ""  # the caller's words for the reply being answered, before any quoting
         self._began: float | None = None
@@ -338,7 +342,7 @@ class Grounding:
         """The agent version as the answer cache sees it: everything of the agent's that shapes an answer."""
         a = self.agent
         parts = (a._base_instructions, self.label, getattr(a.model(), "model", ""), getattr(a._step, "goal", ""),
-                 repr(getattr(getattr(a, "pinned", None), "guard", None)))
+                 repr(getattr(getattr(a, "pinned", None), "guard", None)), getattr(getattr(a, "pinned", None), "max_passages", None))
         return hashlib.sha256("\0".join(map(str, parts)).encode()).hexdigest()[:32]
 
     def _can_escalate(self) -> bool:
@@ -357,6 +361,17 @@ class Grounding:
     def _refusal_line(self) -> str:
         """The refusal with the human offer after it; the service-down line, or a call that cannot escalate, gets no offer."""
         return self._refusal if self._refusal == lines.KNOWLEDGE_DOWN or not self._can_escalate() else self._refusal + " " + lines.HUMAN_OFFER
+
+    def model_fault(self) -> str:
+        """The line for a model fault on a knowledge turn, with the person offer when one can be made. Never the documents line:
+        the documents may hold the answer."""
+        self._faulted = True
+        self._fault_said = lines.MODEL_FAULT + (" " + lines.HUMAN_OFFER if self._can_escalate() else "")
+        return self._fault_said
+
+    def waiting_line(self) -> str | None:
+        """A filler for a first token that is late, said inside the reply; none on a chat."""
+        return None if self.session.userdata.lines is lines.CHAT else self._filler()
 
     def _arm_offer(self, aid: str, status: str, passages, shown, spoken: str) -> str | None:
         """Keep the offer for the caller's next turn when this reply spoke one; it counts only if its line was in what was
@@ -466,7 +481,9 @@ class Grounding:
         self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
             return NOT_IN_CONTEXT
-        formatted = self.sources.number(select_current(body["passages"], asks_about_past(self._asked or text, date.today())))
+        current = select_current(body["passages"], asks_about_past(self._asked or text, date.today()))
+        cap = getattr(getattr(self.agent, "pinned", None), "max_passages", None)  # the guardrail's cap, over the service's top_k
+        formatted = self.sources.number(current[:cap] if cap else current)
         return formatted if formatted.text else NOT_IN_CONTEXT
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:
@@ -561,6 +578,7 @@ class Grounding:
             self._flush_soon()
             self._begin()
             self._searches = self._model_calls = 0
+            self._faulted, self._fault_said = False, ""
             self._refusal, self._question = lines.knowledge_refusal(), (question.text_content or "") if question else ""
             stored = self._stored(question)
             if stored is None:
@@ -633,6 +651,9 @@ class Grounding:
         finally:
             await stream.aclose()
         o = check.outcome
+        if self._faulted or self.session.userdata.fault is not None:
+            self._record("model_error", spoken=self._fault_said)
+            return
         if after_reply and (check.tool_called or self.session.userdata.end_reason):
             return
         if goodbye:
@@ -733,8 +754,8 @@ class Grounding:
     def _grounding(self, status: str, cited, shown, checks: dict[str, str]) -> dict | None:
         """What the caller's page shows under the reply: the cited sources, or that the bank's documents had no answer. None for
         a reply with no retrieval. The strings are corpus text; call-state masks them."""
-        if status in ("refused_in_code", "replaced"):
-            return {"status": "refused_below_floor", "gate_score": self._gate, "sources": [], "checks": checks}
+        if status in LABEL:
+            return {"status": LABEL[status], "gate_score": self._gate, "sources": [], "checks": checks}
         if status in ("cited", "partial") and (src := [p for p in shown if p["passage_id"] in cited]):
             return {"status": "answered", "gate_score": self._gate,
                     "sources": [{k: p[k] for k in ("passage_id", "document", "heading_path", "effective_date")} for p in src[:6]],

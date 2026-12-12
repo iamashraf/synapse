@@ -38,7 +38,7 @@ def forks(tmp_path):
         pins[n] = commit(d, "one")
     bin_ = tmp_path / "bin"
     bin_.mkdir()
-    (bin_ / "pnpm").write_text(f'#!/bin/sh\necho "$PWD $*" >> "{tmp_path}/pnpm.log"\n[ "$1" = build ] && mkdir dist\nexit 0\n')
+    (bin_ / "pnpm").write_text(f'#!/bin/sh\necho "$PWD $*" >> "{tmp_path}/pnpm.log"\n[ "$1" = build ] && mkdir -p dist\nexit 0\n')
     (bin_ / "pnpm").chmod(0o755)
     (tmp_path / "G").mkdir()
     env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "G": str(tmp_path / "G"), "PYTHON": sys.executable, "MANIFEST": str(tmp_path / "manifest.toml")}
@@ -100,3 +100,14 @@ def test_the_manifest_pins_the_three_forks_the_stack_builds_from():
     for e in builds.values():
         assert re.fullmatch(r"[0-9a-f]{40}", e["commit"]) and e["remote"].startswith("https://github.com/iamashraf/") and e["context"].startswith("~/github_space/")
     assert {e["context"].rsplit("/", 1)[-1] for e in builds.values()} == set(FORKS)
+
+
+def test_a_new_sdk_pin_rebuilds_the_stale_dist(forks):
+    tmp, env, pins, write_manifest = forks
+    assert fetch(env).returncode == 0
+    pins["client-sdk-js"] = commit(tmp / "remotes" / "client-sdk-js", "two")
+    write_manifest()
+    assert fetch(env).returncode == 0
+    log = (tmp / "pnpm.log").read_text().splitlines()
+    assert [ln.split(" ", 1)[1] for ln in log] == ["install --frozen-lockfile", "build"] * 2
+    assert (tmp / "G" / "client-sdk-js" / "dist" / ".commit").read_text().strip() == pins["client-sdk-js"]

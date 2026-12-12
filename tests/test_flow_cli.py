@@ -120,3 +120,21 @@ def test_rollback_through_cli_rebinds(env):
     assert run(env, "rollback", "lost_card_line", "--reason", "regression") == 0
     assert entry_points(env)["main"]["version"] == "v001"
     assert run(env, "rollback", "lost_card_line", "--reason", "again") == 1
+
+
+def test_the_shell_never_migrates_the_live_studio_database(tmp_path):
+    """A checkout newer than the running studio must not upgrade the studio's schema by validating a flow."""
+    import sqlite3
+
+    from synapse.flow.__main__ import studio_catalogue
+    from synapse.studio.store import MIGRATIONS, Store
+    db = tmp_path / "studio.db"
+    Store(db).close()
+    con = sqlite3.connect(db)
+    con.execute("UPDATE meta SET value=? WHERE key='schema_version'", (str(len(MIGRATIONS) - 1),))
+    con.commit()
+    con.close()
+    with pytest.raises(ValueError, match="schema"):
+        studio_catalogue({"STUDIO_DB": str(db)})
+    con = sqlite3.connect(db)
+    assert con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == str(len(MIGRATIONS) - 1)

@@ -113,3 +113,20 @@ def test_the_sample_upstream_is_least_privilege():
     assert s["read_only"] and s["cap_drop"] == ["ALL"] and s["security_opt"] == ["no-new-privileges"]
     assert "ports" not in s and "volumes" not in s and "secrets" not in s
     assert set(s["environment"]) == {"MCP_SAMPLE_HOST", "MCP_SAMPLE_PORT"}
+
+
+def test_a_restart_applies_seed_edits_and_new_seed_rows_to_an_existing_volume(tmp_path):
+    import sqlite3
+    crm_db, dl_db = tmp_path / "crm.db", tmp_path / "delivery.db"
+    crm_app(crm_db), delivery_app(dl_db)
+    with sqlite3.connect(crm_db) as c:
+        c.execute("UPDATE customers SET name='Old Label' WHERE id='C2002'")
+        c.execute("DELETE FROM customers WHERE id='C2006'")
+    with sqlite3.connect(dl_db) as c:
+        c.execute("UPDATE orders SET address='Changed Road, Leeds' WHERE customer_id='C1001'")
+        c.execute("DELETE FROM orders WHERE customer_id='C2003'")
+    crm, dl = TestClient(crm_app(crm_db)), TestClient(delivery_app(dl_db))
+    assert crm.get("/customers/C2002/profile").json()["name"] == "Bo Demo"
+    assert crm.get("/customers/C2006/profile").status_code == 200
+    assert dl.get("/customers/C2003/delivery").status_code == 200
+    assert sqlite3.connect(dl_db).execute("SELECT address FROM orders WHERE customer_id='C1001'").fetchone()[0] == "Changed Road, Leeds"

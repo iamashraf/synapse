@@ -373,9 +373,12 @@ function ListNode({ ctx, node: schema, path, value, onChange }: NodeProps) {
 function JsonNode({ ctx, path, value, onChange }: NodeProps) {
   const [text, setText] = useState(() => JSON.stringify(value ?? {}, null, 2));
   const [bad, setBad] = useState(false);
+  // text that parses to something other than the value is stale: the value changed from outside (a list entry removed, the latest loaded)
+  const stale = (() => { try { return JSON.stringify(JSON.parse(text)) !== JSON.stringify(value ?? {}); } catch { return false; } })();
+  const shown = stale ? JSON.stringify(value ?? {}, null, 2) : text;
   return (
     <Field label={labelOf(path)} {...problemProp(bad ? m.badJson : serverProblem(ctx, path, true))}>
-      {(c) => <textarea {...c} className="in wf-area mono" rows={6} value={text} onChange={(e) => {
+      {(c) => <textarea {...c} className="in wf-area mono" rows={6} value={shown} onChange={(e) => {
         setText(e.target.value);
         try { onChange(JSON.parse(e.target.value) as unknown); setBad(false); } catch { setBad(true); }
       }} />}

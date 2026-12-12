@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { field, isApiError, num, object, request, type Endpoint } from '@/api';
 import { Button, Dialog, DialogBody, DialogFooter, Field, Input } from '@/ui';
@@ -52,13 +52,17 @@ const challengeOf = (error: unknown) => {
 
 export function StepUpProvider({ children }: { readonly children: ReactNode }) {
   const [pending, setPending] = useState<Pending | null>(null);
+  // One dialog at a time: a second challenge waits for the first answer, so no waiter is left unsettled.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const guard = useCallback<Guard>(async (action, what) => {
     try {
       return await action();
     } catch (error) {
       const challenge = challengeOf(error);
       if (challenge === undefined) throw error;
-      await new Promise<void>((resolve, reject) => { setPending({ challenge, what, resolve, reject }); });
+      const turn = queue.current.then(() => new Promise<void>((resolve, reject) => { setPending({ challenge, what, resolve, reject }); }));
+      queue.current = turn.catch(() => undefined);
+      await turn;
       return action();
     }
   }, []);
@@ -81,7 +85,7 @@ function StepUpDialog({ open, challenge, what, onDone, onCancel }: {
 }) {
   return (
     <Dialog open={open} onClose={onCancel} title={what === undefined ? m.title : m.titleFor(what)}>
-      <StepUpForm challenge={challenge} onDone={onDone} onCancel={onCancel} />
+      <StepUpForm key={challenge} challenge={challenge} onDone={onDone} onCancel={onCancel} />
     </Dialog>
   );
 }

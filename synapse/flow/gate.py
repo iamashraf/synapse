@@ -47,13 +47,19 @@ def check(doc, cat: Catalogue, *, flows=None) -> list[Issue]:
     return issues
 
 
+def check_runnable(doc, cat: Catalogue, root: Path) -> list[Issue]:
+    """`check` plus the engine switch: what a version needs to be made active, at publish and at rollback."""
+    issues = check(doc, cat, flows=store.active_docs(root))
+    if graph_only(doc) and not graph_engine_on():  # the machine and the worker mirror cannot run set, when or call
+        issues.append(Issue("graph_engine_off", None, GRAPH_ENGINE_OFF))
+    return issues
+
+
 def run(flow: str, version: str, cat: Catalogue, *, root: Path = store.FLOWS_ROOT) -> GateResult:
     """`cat` is the studio's flow catalogue: every agent the flow names must be active there. Raises FlowRegistryError when
     the version file is not what the registry recorded."""
     doc = store.read(flow, version, root)
-    issues = check(doc, cat, flows=store.active_docs(root))
-    if graph_only(doc) and not graph_engine_on():  # the machine and the worker mirror cannot run set, when or call
-        issues.append(Issue("graph_engine_off", None, GRAPH_ENGINE_OFF))
+    issues = check_runnable(doc, cat, root)
     agents = sorted({s.agent for s in doc.steps.values() if isinstance(s, AgentStep)} & cat.agents)
     walk = simulate.walk(doc, cat)
     issues.extend(walk.issues)

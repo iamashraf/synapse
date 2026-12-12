@@ -159,6 +159,7 @@ class AssistantStore:
     def beat(self) -> None:
         """The worker's heartbeat; the studio service reads its age."""
         self._s.meta_set("assistant_heartbeat", self._now())
+        self.purge_if_due(now=self._clock())  # a service that runs for months still keeps the 30 day limit
 
     def heartbeat_age(self, now: datetime) -> float | None:
         last = self._s.meta_get("assistant_heartbeat")

@@ -152,7 +152,8 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       return;
     case 'reset':
       stateOf(queryClient).pendingCuts.clear();
-      void queryClient.invalidateQueries();
+      // studio reads are not live data, and the impact read writes an audit row: a reset reads neither again
+      void queryClient.invalidateQueries({ predicate: (query) => !String(query.queryKey[0]).startsWith('studio') });
       return;
     case 'offer':
     case 'banner':

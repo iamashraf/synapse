@@ -21,16 +21,12 @@ from synapse.evals.regate import Refused, build_client
 from synapse.studio import improve as studio_agent
 from synapse.loop.gitops import commit_change
 from synapse.loop.proposer import GepaProposer
-from synapse.loop.run import LOOP_BUDGET_TOKENS, LOOP_TIMEOUT_S, RESULTS, loop_run, new_run_id, watch
+from synapse.loop.run import LOOP_BUDGET_TOKENS, LOOP_TIMEOUT_S, RESULTS, LoopTimeout, loop_run, new_run_id, watch
 from synapse.prompts.registry import PROMPTS_ROOT, load_registry
 from synapse.providers.config import ConfigError, load_config
 from synapse.providers.registry import Providers
 from synapse.providers.roles import subject_for
 from synapse.studio.assistant.__main__ import build_studio
-
-
-class LoopTimeout(Exception):
-    pass
 
 
 def _on_alarm(signum, frame):
@@ -79,15 +75,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         signal.alarm(LOOP_TIMEOUT_S)
         budget = getattr(a, "budget", LOOP_BUDGET_TOKENS)
+        reflect = budget // 3 if a.cmd == "run" else 0  # one --budget for the run: the reflector's share comes out of it
         try:
-            client = _client(a.agent, budget)
+            client = _client(a.agent, budget - reflect)
         except (Refused, ConfigError) as e:
             print(f"refused: {e}", file=sys.stderr)
             return 2
         commit = commit_change if getattr(a, "commit", False) else (lambda c: None)
         if a.cmd == "run":
             run_id = new_run_id()
-            rep = loop_run(client, a.agent, GepaProposer(client, reflector=ClaudeClient(budget, role="optimiser")), root=a.root, run_id=run_id, commit=commit,
+            rep = loop_run(client, a.agent, GepaProposer(client, reflector=ClaudeClient(reflect, role="optimiser")), root=a.root, run_id=run_id, commit=commit,
                            audit_dir=RESULTS / run_id / "audit", rebaseline=a.rebaseline)
             print(RESULTS / rep.run_id / "report.json")
             print(rep.decision)

@@ -12,9 +12,9 @@ export const callActionsEndpoint: Endpoint<'/api/calls/{id}/actions', never, Cal
   key: 'callActions', method: 'GET', path: '/api/calls/{id}/actions', parse: callActions,
 };
 
-/** A live call refetches every 30 s (each load writes one audit row); an ended call is read once. */
+/** A live call refetches every 30 s (each load writes one audit row); an ended call is read once. A window focus never refetches: it would write a row nobody chose. */
 export const useCallActions = (id: string, live: boolean) =>
-  useQuery({ ...apiQuery(callActionsEndpoint, { params: { id } }), refetchInterval: live ? 30000 : false });
+  useQuery({ ...apiQuery(callActionsEndpoint, { params: { id } }), refetchInterval: live ? 30000 : false, refetchOnWindowFocus: false });
 
 const refusal = object({ at: nullable(str), action: literal(...REFUSAL_ACTIONS), outcome: literal('refused') });
 const callRefusals = object({ callId: field('call_id', str), items: arrayOf(refusal) });
@@ -26,4 +26,4 @@ export const callRefusalsEndpoint: Endpoint<'/api/calls/{id}/refusals', never, C
 };
 
 export const useCallRefusals = (id: string, live: boolean) =>
-  useQuery({ ...apiQuery(callRefusalsEndpoint, { params: { id } }), refetchInterval: live ? 30000 : false });
+  useQuery({ ...apiQuery(callRefusalsEndpoint, { params: { id } }), refetchInterval: live ? 30000 : false, refetchOnWindowFocus: false });

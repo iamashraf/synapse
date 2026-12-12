@@ -166,3 +166,11 @@ def test_idle_and_pending_limits_are_settings(tmp_path):
     clock.t += timedelta(minutes=5)
     assert a.get_session(sid, user="alice").status == "expired"
     st.close()
+
+
+def test_beat_runs_the_retention_purge_in_a_long_running_service(env):
+    a, st, clock = env
+    s = a.create_session("alice", "admin")
+    clock.t += timedelta(days=31)
+    a.beat()
+    assert a.get_session(s.id, user="alice") is None

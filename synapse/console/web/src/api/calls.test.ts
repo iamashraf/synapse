@@ -86,6 +86,13 @@ describe('call parsers: nulls from the gateway', () => {
     expect(() => parseCallDetail({ ...detail, id: null })).toThrow(ShapeError);
   });
 
+  it('keeps a call whose wall row carries an attention reason or watcher this console does not know', () => {
+    const overview = { agents: [], person: false, mood: [], worst: {}, note: { watcher: 'newwatcher', value: 'x', reason: 'r' }, interventions: {}, score: null, summary: null, attention: ['newreason'] };
+    const list = parseCallList({ items: [{ ...item, overview }], next: null });
+    expect(list.dropped).toBe(0);
+    expect(list.items[0]?.overview?.attention).toEqual(['other']);
+  });
+
   it('accepts nulls in the detail path and transcript', () => {
     const parsed = parseCallDetail({
       ...detail,

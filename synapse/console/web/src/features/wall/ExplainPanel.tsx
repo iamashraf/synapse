@@ -86,7 +86,7 @@ function WorkerItem({ w }: { readonly w: WorkerEvent }) {
     <li data-testid="explain-worker" data-action={w.action}>
       <span className="mono xs muted">{w.at === null ? m.unknownTime : formatClock(w.at)}</span>
       <span>{m.workerActions[w.action] ?? plain(w.action)}</span>
-      <Pill tone={w.outcome === 'success' ? 'verified' : 'warning'}>{m.workerOutcomes[w.outcome]}</Pill>
+      <Pill tone={w.outcome === 'success' ? 'verified' : 'warning'}>{(m.workerOutcomes as Readonly<Record<string, string>>)[w.outcome] ?? plain(w.outcome)}</Pill>
       {w.tool !== null && <span className="sm mono">{m.tool(w.tool)}</span>}
       {(m.stops[w.reason ?? ''] ?? null) !== null && w.by != null ? <span className="sm">{m.stops[w.reason ?? '']}</span>
         : w.reason !== null && <span className="sm">{m.reason}: {plain(w.reason)}</span>}
@@ -120,7 +120,7 @@ function ObserversSection({ observers }: { readonly observers: readonly Observer
       <ul className="detail-list" data-testid="explain-observers">
         {observers.map((s) => (
           <li key={s.observer} data-testid="explain-observer" data-observer={s.observer} data-state={s.state}>
-            <span>{o.names[s.observer]}</span>
+            <span>{(o.names as Readonly<Record<string, string>>)[s.observer] ?? plain(s.observer)}</span>
             {s.state === 'ok' || s.state === 'idle' ? <span className="sm muted">{observerText(s)}</span> : <Pill tone="warning">{observerText(s)}</Pill>}
           </li>
         ))}
@@ -178,8 +178,8 @@ function StaffReviewsSection({ reviews }: { readonly reviews: readonly StaffRevi
       <ul className="detail-list" data-testid="explain-staff-reviews">
         {reviews.map((v, i) => (
           <li key={i} data-outcome={v.outcome}>
-            <span className="sm">{m.staffReviews.line(v.tool === null ? m.staffReviews.unknownTool : plain(v.tool), m.staffReviews.outcomes[v.outcome])}</span>
-            {v.reason !== null && <span className="sm">{m.reason}: {m.staffReviews.reasons[v.reason]}</span>}
+            <span className="sm">{m.staffReviews.line(v.tool === null ? m.staffReviews.unknownTool : plain(v.tool), (m.staffReviews.outcomes as Readonly<Record<string, string>>)[v.outcome] ?? plain(v.outcome))}</span>
+            {v.reason !== null && <span className="sm">{m.reason}: {(m.staffReviews.reasons as Readonly<Record<string, string>>)[v.reason] ?? plain(v.reason)}</span>}
             {v.note !== null && v.note !== '' && <span className="sm">{m.staffReviews.note}: {v.note}</span>}
             {v.at !== null && <span className="xs muted">{formatClock(v.at)}</span>}
           </li>
@@ -265,7 +265,7 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
               <ul className="detail-list" aria-label={m.checksLabel}>
                 {CHECKS.map((k) => {
                   const v = grounding.checks?.[k] ?? 'not_run';
-                  return <li key={k}><span>{m.check(m.checks[k], m.verdicts[v])}</span></li>;
+                  return <li key={k}><span>{m.check(m.checks[k], (m.verdicts as Readonly<Record<string, string>>)[v] ?? plain(v))}</span></li>;
                 })}
               </ul>
             )}
@@ -380,7 +380,7 @@ function wrongs(call: CallExplain): string[] {
       ...t.decisions.filter((d) => d.action === 'tool.event' && d.outcome !== 'ok' && d.outcome !== 'refused' && d.outcome !== 'over_limit').map((d) => st.failed(actionName(d))),
       ...t.worker.filter((w) => w.outcome !== 'success').map((w) => (w.outcome === 'refused' ? st.refused : st.failed)(w.tool ?? m.workerActions[w.action] ?? plain(w.action))),
     ]),
-    ...(call.gaps ?? []).map((g) => st.gaps[g.code](plain(g.what))),
+    ...(call.gaps ?? []).map((g) => ((st.gaps as Readonly<Record<string, ((what: string) => string) | undefined>>)[g.code]?.(plain(g.what)) ?? plain(g.what))),
   ];
 }
 
@@ -388,7 +388,7 @@ function wrongs(call: CallExplain): string[] {
 function StorySection({ call, callId }: { readonly call: CallExplain; readonly callId: string }) {
   const detail = useQuery(apiQuery(endpoints.call, { params: { id: callId } }));
   const words = new Map((detail.data?.transcript ?? []).map((l) => [l.seq, l.text]));
-  const text = (seq: number) => words.get(seq) ?? st.noText;
+  const text = (seq: number) => words.get(seq) ?? (detail.data === undefined ? st.textPending : st.noText);
   const wrong = wrongs(call);
   return (
     <section className="col" data-testid="call-story">

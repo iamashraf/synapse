@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from synapse.knowledge.idtokens import canon, id_tokens
+from synapse.knowledge.idtokens import canon, id_tokens, within
 
 AUDIENCES = {"public", "verified"}
 KEYS = {"audience", "superseded_by", "approved_by", "effective_date", "tags", "scope"}
@@ -87,7 +87,7 @@ def _parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[
     stem = canon(path.stem)   # an ingest temp file is named ".<stem>.ingest"
     for heads, _ in sections:
         for h in heads[-1:]:
-            if bad := [t for t in id_tokens(h) if canon(t) not in stem]:
+            if bad := [t for t in id_tokens(h) if not within(canon(t), stem)]:
                 raise ValueError(f"{path.name}: heading {h!r} holds an identifier {bad[0]!r} that is not in the file name")
     return meta, title, sections
 

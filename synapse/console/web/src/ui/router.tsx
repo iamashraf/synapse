@@ -34,7 +34,9 @@ export function matchPath(pattern: string, path: string): Record<string, string>
   for (const [index, part] of want.entries()) {
     const actual = have[index];
     if (actual === undefined) return null;
-    if (part.startsWith(':')) params[part.slice(1)] = decodeURIComponent(actual);
+    if (part.startsWith(':')) {
+      try { params[part.slice(1)] = decodeURIComponent(actual); } catch { return null; } // a truncated %-escape in the URL is no route, not a crash
+    }
     else if (part !== actual) return null;
   }
   return params;

@@ -23,6 +23,7 @@ log = logging.getLogger("synapse.customer")
 COOKIE, COOKIE_LOOPBACK = "__Host-syn_cust", "syn_cust"
 CSRF_HEADER = "x-synapse-customer"
 MAX_BODY = 4096
+REQUEST_TIMEOUT = 10.0  # the upstream client has read=None for the SSE stream: every plain request names its own
 VOICE_PATH, MAX_VOICE_BODY = "/customer/chat/voice", 350_000
 _TRUSTED_TYPES = "; require-trusted-types-for 'script'; trusted-types 'none'"
 _DEFAULT_WS = "ws://call.localhost:9980"
@@ -149,7 +150,8 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
 
     async def up(method: str, path: str, s: Session, body: dict | None = None, token: str | None = None) -> httpx.Response:
         try:
-            return await upstream.request(method, path, json=body, headers={"X-Keypad-Token": s.keypad if token is None else token})
+            return await upstream.request(method, path, json=body, headers={"X-Keypad-Token": s.keypad if token is None else token},
+                                          timeout=REQUEST_TIMEOUT)
         except httpx.HTTPError:
             raise Fail(503, "unavailable") from None
 
@@ -185,7 +187,8 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
             await up("POST", f"/calls/{old.call_id}/end", old)
         try:
             r = await upstream.post("/calls", json={("to_number" if number else "line"): number or line, "channel": "voice" if channel == "call" else "chat"},
-                                    headers={"Origin": origin, **({"X-Synapse-Peer": peer, "X-Synapse-Peer-Token": peer_token} if peer_token else {})})
+                                    headers={"Origin": origin, **({"X-Synapse-Peer": peer, "X-Synapse-Peer-Token": peer_token} if peer_token else {})},
+                                    timeout=REQUEST_TIMEOUT)
             data = r.json() if r.status_code == 200 else None
         except (httpx.HTTPError, ValueError):
             raise Fail(503, "unavailable") from None
@@ -275,7 +278,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         s.fed = True
         try:
             await upstream.post(f"/calls/{s.call_id}/feedback", json={"rating": rating, "comment": comment},
-                                headers={"X-Keypad-Token": s.fb_keypad})
+                                headers={"X-Keypad-Token": s.fb_keypad}, timeout=REQUEST_TIMEOUT)
         except httpx.HTTPError:
             pass
         row = {"at": int(clock()), "line": s.line, "rating": rating, "comment": mask_display(comment)}

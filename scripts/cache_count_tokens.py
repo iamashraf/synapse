@@ -30,7 +30,7 @@ def sites() -> list[tuple[str, str, str, list[dict], str]]:
     for a in sorted(seed_bodies()):
         out.append((f"voice/{a}", "voice", load_agent(a)().instructions, tool_schemas(a), "full tool set; a step sends a subset"))
     for o in sorted(OBSERVERS):
-        out.append((f"observer/{o}", "observer", system_prompt(o, "v001").text, tool_schemas(o), "v001"))
+        out.append((f"observer/{o}", "observer", system_prompt(o).text, tool_schemas(o), "active version"))
     sa = system_preamble(studio_prompt())
     out.append(("builder/studio_assistant", "builder", sa, tool_schemas("studio_assistant"), "haiku default"))
     out.append(("builder/studio_assistant@sonnet", "builder:sonnet", sa, tool_schemas("studio_assistant"), "ALLOWED_MODELS also has sonnet-5-5"))

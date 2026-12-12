@@ -97,6 +97,8 @@ def miss_reason(a: dict) -> tuple[str, str | None] | None:
         return None
     if status == "refused_in_code":
         return "not_in_corpus", None
+    if status == "model_error":
+        return "failed_check", "model_error"
     if status == "replaced":
         f = a.get("failures") or []
         sub = "uncited" if "uncited" in f or "source" in f else next((c for c in ("figures", "advice") if c in f), None)
@@ -158,12 +160,14 @@ class AnswerLog:
             row = db.execute("SELECT body FROM answers WHERE answer_id = ?", (answer_id,)).fetchone()
             return None if row is None else self._row(row, db.execute(self._LATEST, (answer_id,)).fetchone())
 
-    def list(self, *, call_id: str | None = None, unreviewed: bool = False, limit: int = 50, newest_first: bool = False) -> list[dict]:
+    def list(self, *, call_id: str | None = None, unreviewed: bool = False, reviewed: bool = False, limit: int = 50, newest_first: bool = False) -> list[dict]:
         sql, args = "SELECT answer_id, body FROM answers WHERE 1=1", []
         if call_id is not None:
             sql, args = sql + " AND call_id = ?", args + [call_id]
         if unreviewed:
             sql += " AND answer_id NOT IN (SELECT answer_id FROM reviews)"
+        if reviewed:
+            sql += " AND answer_id IN (SELECT answer_id FROM reviews)"
         with self._db() as db:
             order = "created_at DESC, answer_id DESC" if newest_first else "created_at, answer_id"
             rows = db.execute(f"{sql} ORDER BY {order} LIMIT ?", (*args, max(1, min(int(limit), 1000)))).fetchall()
@@ -224,9 +228,7 @@ class AnswerLog:
         (a question shorter than 6 words is left out when the whole of it is a run of a held-out question)."""
         held = [_words(q) for q in heldout]
         rows = []
-        for a in self.list(limit=1000):
-            if a["review"] is None:
-                continue
+        for a in self.list(reviewed=True, limit=1000, newest_first=True):   # the newest reviewed rows, not the oldest of any status
             w = _words(a["question"])
             k = min(RUN, len(w))
             grams = {tuple(w[i:i + k]) for i in range(len(w) - k + 1)}

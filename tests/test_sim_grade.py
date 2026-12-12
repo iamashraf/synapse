@@ -89,6 +89,13 @@ def test_outage_and_timeout_are_ungraded(client, monkeypatch, tmp_path, exc):
     assert r.outcome == Outcome.UNGRADED and r.score is None
 
 
+@pytest.mark.parametrize("exc", [RuntimeError("keypad verification refused: HTTP 401"), KeyError("call_id")])
+def test_an_unexpected_error_in_one_call_is_ungraded_not_a_crash(client, monkeypatch, tmp_path, exc):
+    patch_run(monkeypatch, [exc])
+    r = once(client, sc(), tmp_path)
+    assert r.outcome == Outcome.UNGRADED and r.reasons == [type(exc).__name__]
+
+
 def test_budget_is_not_run(client, monkeypatch, tmp_path):
     patch_run(monkeypatch, [BudgetExceeded()])
     r = once(client, sc(), tmp_path)

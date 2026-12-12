@@ -146,12 +146,17 @@ def watch(root: Path, interval: float, *, now_fn: Callable[[], datetime], sleep_
         due = last is None or (now - last).total_seconds() >= interval or any(
             needs_renewal(root / "live", f, now) for f, _, _ in folders())
         if due:
-            before = expiry(root / "live")
-            renew(root, now)
             last = now
-            if on_renew and expiry(root / "live") != before:
-                print(f"certificates renewed; running {on_renew}", flush=True)
-                subprocess.run([on_renew], check=False)
+            try:
+                before = expiry(root / "live")
+                renew(root, now)
+                if on_renew and expiry(root / "live") != before:
+                    print(f"certificates renewed; running {on_renew}", flush=True)
+                    done = subprocess.run([on_renew], check=False)
+                    if done.returncode:
+                        print(f"{on_renew} exited {done.returncode}", flush=True)
+            except Exception as e:  # one bad pass must not end the watcher; the next wake retries
+                print(f"renew pass failed: {type(e).__name__}: {e}", flush=True)
         sleep_fn(WATCH_WAKE_SECONDS)
         n += 1
 

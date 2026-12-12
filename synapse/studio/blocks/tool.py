@@ -1,6 +1,7 @@
 """Tool definitions: an admin picks an impl from the closed catalogue and may only tighten its tier and cap."""
 import math
 import re
+from re import _parser as _sre  # the parse tree: no new dependency, no second regex engine
 from typing import Annotated, Literal, Mapping, Sequence
 
 from pydantic import Field, StringConstraints, model_serializer, model_validator
@@ -168,6 +169,34 @@ class McpSpec(OpSpec):
 KINDS = ("http", "sql", "system", "mcp")
 
 
+def unsafe_pattern(pattern: str) -> bool:
+    """A pattern outside the safe subset: a backreference, a lookaround, a variable repeat inside a variable repeat, or an
+    alternation inside one (each can make re.fullmatch take exponential time). Fixed counts like {3} are fine."""
+    def walk(sub, looping: bool) -> bool:
+        for op, av in sub:
+            name = str(op)
+            if name.startswith(("GROUPREF", "ASSERT")):
+                return True
+            if name.endswith("REPEAT"):
+                lo, hi, inner = av
+                var = hi > 1 and lo != hi
+                if (var and looping) or walk(inner, looping or var):
+                    return True
+            elif name == "BRANCH":
+                if looping or any(walk(b, looping) for b in av[1]):
+                    return True
+            elif name == "SUBPATTERN":
+                if walk(av[3], looping):
+                    return True
+            elif name == "ATOMIC_GROUP" and walk(av, looping):
+                return True
+        return False
+    try:
+        return walk(_sre.parse(pattern), False)
+    except re.error:
+        return True
+
+
 def check_args(spec: OpSpec, args) -> dict | None:
     """The arguments if they are exactly the declared params, each within its type and bounds; None otherwise. The worker,
     call-state and the MCP server all run this one check."""
@@ -179,7 +208,7 @@ def check_args(spec: OpSpec, args) -> dict | None:
             if type(v) is not int or (p.minimum is not None and v < p.minimum) or (p.maximum is not None and v > p.maximum):
                 return None
         elif (not isinstance(v, str) or not v.strip() or len(v) > p.max_length or (p.type == "enum" and v not in p.choices)
-              or (p.pattern and not re.fullmatch(p.pattern, v))):
+              or (p.pattern and (unsafe_pattern(p.pattern) or not re.fullmatch(p.pattern, v)))):  # an older stored body is refused, never matched
             return None
     return dict(args)
 
@@ -288,6 +317,8 @@ def _bad_param(p: Param) -> bool:
     try:
         re.compile(p.pattern)
     except re.error:
+        return True
+    if unsafe_pattern(p.pattern):
         return True
     return (p.type == "enum") != bool(p.choices) or None not in (p.minimum, p.maximum) and p.minimum > p.maximum
 

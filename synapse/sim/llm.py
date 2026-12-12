@@ -15,7 +15,9 @@ def BudgetedLLM(client: ClaudeClient, case_id: str, entry: str | None = None):
 
     def record(m) -> None:
         if m.type == "llm_metrics":
-            client.record(case_id, m.prompt_tokens, m.completion_tokens)
+            cached, created = m.prompt_cached_tokens or 0, m.cache_creation_tokens or 0
+            client.record(case_id, max(0, m.prompt_tokens - cached - created), m.completion_tokens, cached, created)
+            client.ledger.record_llm_metrics(case_id, m, model.model)  # the run's cost counts the agent model, cache split kept
 
     model.on("metrics_collected", record)
     chat = model.chat

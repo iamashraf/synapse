@@ -1,6 +1,7 @@
 """The replay harness: a recorded call's masked caller turns, re-run in the in-process sandbox for the active and a
 candidate version, then diffed. Fakes only: no model, no credit."""
 import json
+import re
 import stat
 
 import pytest
@@ -109,7 +110,8 @@ def test_the_report_file_is_private_and_masked(tmp_path, monkeypatch):
     path = tmp_path / "r-test" / "report.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     text = path.read_text()
-    assert "4111" not in text and "1111 1111" not in text and "C1001" not in text
+    # the report holds timing floats: a bare "4111" substring turns up in one by chance (0.15408406034111977)
+    assert not re.search(r"(?<![\d.])4111(?!\d)", text) and "1111 1111" not in text and "C1001" not in text
     assert report["active"]["replies"] and report["source"]["call_id_tail"] == "abc123"
 
 

@@ -137,3 +137,10 @@ def test_overview_splits_by_day_and_reports_cache_hit_rate(env):
     assert by_role(today)["voice"]["hit_rate"] == 0.6 and by_role(earlier)["voice"]["hit_rate"] == 0.0
     assert by_role(d)["voice"]["hit_rate"] == 0.3
     assert "by_day" not in env.sup.get(f"/api/calls/{CALL}/cost").json()
+
+
+def test_cost_reads_the_rotated_usage_file_too(env):
+    env.file.with_name(env.file.name + ".1").write_text(row(voice=0.01) + "\n")
+    put(env, row(call=OTHER, voice=0.02))
+    assert env.sup.get(f"/api/calls/{CALL}/cost").json()["total_usd"] == pytest.approx(0.01)
+    assert env.sup.get("/api/cost?days=7").json()["total_usd"] == pytest.approx(0.03)

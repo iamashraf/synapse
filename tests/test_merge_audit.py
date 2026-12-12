@@ -36,3 +36,14 @@ def test_a_binary_file_in_the_diff_does_not_crash(tmp_path, monkeypatch):
     run(tmp_path, "merge", "-q", "--no-ff", "-m", "merge", "feat")
     monkeypatch.chdir(tmp_path)
     assert absent("feat") == {}
+
+
+def test_an_unknown_branch_fails_instead_of_a_clean_pass(tmp_path, monkeypatch):
+    import pytest
+    run(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / "a.py").write_text("x = 1\n")
+    run(tmp_path, "add", "-A"), run(tmp_path, "commit", "-qm", "base")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        absent("no-such-branch", ours="HEAD")
+    assert "merge-base" in str(e.value)

@@ -172,3 +172,15 @@ def test_model_profile_is_remembered_like_the_overlays(tmp_path):
     assert profile("up", SYNAPSE_MODEL_PROFILE="local") == "local\n"
     assert profile("recreate agent") == "local\n"  # a recreate from a bare shell keeps the local profile
     assert profile("up", SYNAPSE_MODEL_PROFILE="cloud") == "cloud\n" and profile("recreate agent") == "cloud\n"  # switching back is explicit
+
+
+def test_wt_cert_replaces_a_pair_livekit_could_not_serve(tmp_path):
+    h = wt_cert.ensure(tmp_path, NOW)
+    assert wt_cert.ensure(tmp_path, NOW + timedelta(days=14)) != h  # expired: replaced without --renew
+    h = wt_cert.ensure(tmp_path, NOW)
+    (tmp_path / "tls.key").unlink()
+    assert wt_cert.ensure(tmp_path, NOW) != h  # key missing
+    h = wt_cert.ensure(tmp_path, NOW)
+    other = ec.generate_private_key(ec.SECP256R1())  # a crash between the two writes: new key, old cert
+    (tmp_path / "tls.key").write_bytes(other.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    assert wt_cert.ensure(tmp_path, NOW) != h

@@ -43,7 +43,7 @@ def unquote_definition(value: Any) -> Any:
     return value
 
 
-def render_user_turn(msg: UserMessage, flags: IntakeResult) -> list[dict]:
+def render_user_turn(msg: UserMessage | None, flags: IntakeResult) -> list[dict]:
     blocks = [{"type": "text", "text": flags.text}]  # the masked text, never msg.text
     for part in flags.attachments:
         quoted = quote_untrusted(part.text, "admin_paste")

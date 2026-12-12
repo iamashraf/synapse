@@ -720,7 +720,7 @@ services:
     user: "999:1000"
     secrets: [langfuse_redis_auth]
     # the password goes into a config file on the /tmp tmpfs (never an argument), then redis-server replaces the shell (PID 1, clean SIGTERM)
-    command: ["sh", "-c", "umask 077 && p=\"$$(cat /run/secrets/langfuse_redis_auth)\" && [ -n \"$$p\" ] && printf 'requirepass %s\\n' \"$$p\" > /tmp/redis.conf && exec redis-server /tmp/redis.conf --maxmemory-policy noeviction"]
+    command: ["sh", "-c", "umask 077 && p=\"$$(cat /run/secrets/langfuse_redis_auth)\" && [ -n \"$$p\" ] && printf 'requirepass %s\\n' \"$$p\" > /tmp/redis.conf && exec redis-server /tmp/redis.conf --maxmemory 144mb --maxmemory-policy noeviction"]
     volumes:
       - langfuse_redis_data:/data
     healthcheck:

@@ -240,3 +240,25 @@ def test_a_tool_is_read_only_only_if_every_action_it_runs_is():
     tool = lambda *acts: Tool("t", frozenset({"lost_card"}), frozenset(acts))  # noqa: E731
     assert tool("list_cards", "move_money").state_changing and tool("move_money").state_changing
     assert not tool("list_cards").state_changing and not tool().state_changing
+
+
+def _routed(d, step, event, to):
+    """A schema-2 `when` route for an event, taken before the plain edge."""
+    d["schema"] = 2
+    d["state"] = {"vip": {"type": "bool", "default": False}}
+    steps(d)[step]["when"] = {event: [{"key": "vip", "to": to}]}
+
+
+def test_when_route_cannot_skip_the_confirm_step():
+    got = issues(mutate(lambda d: _routed(d, "lost_card", "confirm_request_freeze", "bye")))
+    assert ("confirm_target_wrong", "lost_card") in got
+
+
+def test_when_route_cannot_hand_off_to_the_wrong_agent():
+    got = issues(mutate(lambda d: _routed(d, "front", "handoff_lost_card", "front")))
+    assert ("handoff_target_wrong_agent", "front") in got
+
+
+def test_when_route_of_a_confirm_yes_must_return_to_the_agent():
+    got = issues(mutate(lambda d: _routed(d, "freeze_confirm", "yes", "bye")))
+    assert ("confirm_not_returning", "freeze_confirm") in got

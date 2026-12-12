@@ -306,7 +306,10 @@ class Staging:
         if status != "staged":
             raise ApiError(409, "state_conflict")
         with self.store._lock:
-            self.store._db.execute("UPDATE assistant_proposals SET status='rejected' WHERE id=?", (proposal_id,))
+            n = self.store._db.execute("UPDATE assistant_proposals SET status='rejected' WHERE id=? AND status='staged'",
+                                       (proposal_id,)).rowcount
+        if n == 0:  # an accept committed since the read: its status stands
+            raise ApiError(409, "state_conflict")
 
     def confirm_gate_request(self, subject: Subject, request_id: str) -> dict:
         """The admin's confirm click: submits the staged draft through ops.submit as the admin (never the assistant).

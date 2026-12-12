@@ -8,7 +8,7 @@ synapse/studio/store.py :: sql :: f'{sql}{cond} ORDER BY {key_col} LIMIT ?' :: _
 synapse/callstate/app.py :: sql :: 'SELECT salt,pin_hash,failures,pin_failure_at FROM customers WHERE id=?' + for_update :: for_update is the literal " FOR UPDATE" or "" by store backend; the id is bound
 synapse/callstate/app.py :: sql :: f'SELECT {k}_failures,{k}_failure_at FROM customers WHERE id=?' + for_update :: k is sqlsafe.ident(kind, FAILURE_KINDS) and for_update a backend literal; the id is bound
 synapse/callstate/hitl.py :: sql :: f"SELECT id, args FROM hitl_reviews WHERE kind='action' AND {where}" :: drop_payloads gets where as a literal from both callers (store.py retention, app.py forget); values are bound
-synapse/callstate/pg_copy.py :: sql :: f'SELECT {order} FROM {table} ORDER BY {order}' :: table is from the TABLES constant; columns are the source's own names, refused unless each is a column of the target schema
+synapse/callstate/pg_copy.py :: sql :: f"SELECT {', '.join(cols)} FROM {table}" :: table is from the TABLES constant; columns are the source's own names, refused unless each is a column of the target schema
 synapse/callstate/pg_copy.py :: sql :: f'SELECT 1 FROM {t} LIMIT 1' :: t is from the TABLES constant
 synapse/callstate/pg_copy.py :: sql :: f"INSERT INTO {t}({', '.join(cols)}) VALUES({','.join('?' * len(cols))})" :: t is from TABLES; cols passed the check that each is a column of the target schema; values are bound
 synapse/callstate/pg_copy.py :: sql :: f"SELECT setval(pg_get_serial_sequence('{t}', '{col}'), (SELECT MAX({col}) FROM {t}))" :: t and col come from the TABLES and IDENTITY constants

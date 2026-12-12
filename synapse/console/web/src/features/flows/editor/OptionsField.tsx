@@ -27,6 +27,12 @@ const live = new Set<string>();
 const dropped = new Set<string>();
 const ownedBy = (key: string, step: string) => key.startsWith(`${step}:`);
 
+/** A new flow editor starts with no drafts: they belong to the editor that made them, and a step id repeats across flows. */
+export function clearOptionDrafts(): void {
+  kept.clear();
+  dropped.clear();
+}
+
 /** Does this step have an options draft that is not saved? Asked before another step is selected. */
 export const hasUnsavedOptions = (step: string): boolean => [...kept.keys(), ...live].some((key) => ownedBy(key, step));
 

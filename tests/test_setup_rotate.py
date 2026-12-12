@@ -502,3 +502,26 @@ def test_rotate_refuses_from_a_cloud_shell_when_the_running_stack_is_local(tmp_p
     assert go(ctx, "livekit", "--yes") == 3
     assert "SYNAPSE_MODEL_PROFILE=local scripts/synapse rotate livekit --yes" in text(ctx)
     assert tree(tmp_path) == before and runner.calls == [["podman", "ps", "--format", "{{.Names}}"]]
+
+
+def test_a_recreate_timeout_is_rc1_with_the_recovery_line_not_a_traceback(tmp_path):
+    import subprocess
+
+    def slow(a):
+        if "recreate" in " ".join(a):
+            raise subprocess.TimeoutExpired(a, 120)
+        return RunResult(0, "")
+
+    ctx, _, runner, _ = world(tmp_path, slow)
+    assert go(ctx, "staff-token", "--yes") != 0
+    assert "timed out" in text(ctx) and "Traceback" not in text(ctx)
+
+
+def test_the_env_rewrite_is_synced_to_disk_before_and_after_the_rename(tmp_path, monkeypatch):
+    import os
+    from synapse.setup.rotate import _write_file
+
+    synced = []
+    monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd))
+    _write_file(tmp_path / ".env", "A=1\n")
+    assert len(synced) == 2 and (tmp_path / ".env").read_text() == "A=1\n"

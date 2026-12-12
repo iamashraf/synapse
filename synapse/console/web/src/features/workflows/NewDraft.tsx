@@ -4,9 +4,10 @@ import { request, saveDraft, studioForm } from '@/api';
 import { useGuard } from '@/auth';
 import { Button, Dialog, DialogBody, DialogFooter, Field, Input, href, useRouter } from '@/ui';
 import { messages } from './messages';
+import { Problem } from './Problem';
 
 const m = messages.newDraft;
-const NAME = /^[a-z][a-z0-9_]{0,31}$/;
+const NAME = /^[a-z][a-z_]{0,31}$/;
 export const DRAFT_KINDS = ['guardrail', 'policy', 'template'] as const;
 export type DraftKind = (typeof DRAFT_KINDS)[number] | 'flow';
 
@@ -52,7 +53,7 @@ function Body({ kind, taken, onCancel }: { readonly kind: DraftKind; readonly ta
             {(c) => <Input {...c} value={name} maxLength={32} autoComplete="off" autoFocus onChange={(e) => { setName(e.target.value); setProblem(undefined); }} />}
           </Field>
         </form>
-        {create.isError && <p className="err" role="alert">{m.failed}</p>}
+        <Problem error={create.error} />
       </DialogBody>
       <DialogFooter>
         <Button onClick={onCancel}>{m.cancel}</Button>

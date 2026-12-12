@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { endpoints, isApiError, request, type Proposal } from '@/api';
+import { isApiError, type Proposal } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
 import { Banner, Button, DroppedNote, EmptyState, ForbiddenNotice, Icon } from '@/ui';
 import { ChatPanel, jobOf } from '../components/ChatPanel';
 import { ProposalCard } from '../components/ProposalCard';
 import { messages as chat } from '../messages';
-import { isDown, isUnconfigured, useMessages, useProposals, useSend, useStartChat } from '../queries';
+import { endChatQuietly as end, isDown, isUnconfigured, useMessages, useProposals, useSend, useStartChat } from '../queries';
 import { useVoiceAutoSave } from '../useVoiceAutoSave';
 import { messages as m } from './messages';
 
@@ -17,9 +17,6 @@ interface Props {
   readonly onPending: (n: number) => void;
   readonly escapeScope: RefObject<HTMLElement | null>;
 }
-
-/** Best effort: a failed end still leaves, as the studio expires an idle chat after 8 hours. */
-const end = (id: string, keepalive = false) => { void request(endpoints.assistantSessionEnd, { params: { s: id }, keepalive }).catch(() => undefined); };
 
 /** The chat of one flow: it starts on a click, and ends when the screen closes or the page is hidden (a reload included). A killed tab leaves it to the studio's 8 hour expiry. */
 export function WorkspaceChat(props: Props) {

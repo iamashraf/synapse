@@ -58,8 +58,22 @@ def studio_catalogue(env=os.environ) -> Catalogue:
     path = env.get("STUDIO_DB")
     if not path or not Path(path).is_file():
         raise ValueError("STUDIO_DB must name the studio store: a flow is checked against the studio's active agents")
+    import sqlite3
+
     from synapse.studio import bundle
-    from synapse.studio.store import Store
+    from synapse.studio.store import MIGRATIONS, Store
+    # Store() applies pending migrations: read the version first, so a checkout newer than the running studio never upgrades its database
+    ro = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        row = ro.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    except sqlite3.OperationalError:
+        row = None
+    finally:
+        ro.close()
+    have = int(row[0]) if row else 0
+    if have != len(MIGRATIONS):
+        raise ValueError(f"the studio database is at schema {have}, this code expects {len(MIGRATIONS)}: "
+                         "run the studio on this version first (the shell never migrates it)")
     s = Store(Path(path))
     try:
         return bundle.store_activeset(s).to_flow_catalogue()

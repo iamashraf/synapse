@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below.
 PINNED = {
-    "deploy/compose.yaml": "ac02172995b30418de831354d8c78eaf051d20e683f17dbe0a00a18683b07094",
+    "deploy/compose.yaml": "a9e7bfd01f31ad06f8eac54d70058986e12ef49fcae989919e1c895ee75ef9e3",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -367,3 +367,10 @@ def test_demo_mtls_overlay_is_minimal():
     assert set(s["console"]) == {"environment"} and set(s["console"]["environment"]) == {"CONSOLE_SIM_URL", "CONSOLE_SIM_ORIGIN", "CONSOLE_SIM_CUSTOMERS"}
     assert set(s["callstate"]) == {"environment"} and set(s["callstate"]["environment"]) == {"CALL_ALLOWED_ORIGINS", "CALL_ALLOWED_HOSTS"}
     assert set(s["customer"]) == {"environment", "volumes"} and set(s["customer"]["environment"]) == {"CUSTOMER_CALLSTATE_URL", "SSL_CERT_FILE", "LIVEKIT_WS_URL"}
+
+
+def test_mtls_langfuse_redis_keeps_the_maxmemory():
+    import yaml
+    from pathlib import Path
+    doc = yaml.safe_load((Path(__file__).resolve().parents[1] / "deploy" / "compose.mtls.yaml").read_text())
+    assert "--maxmemory 144mb" in " ".join(doc["services"]["langfuse-redis"]["command"])

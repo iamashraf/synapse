@@ -350,3 +350,39 @@ def test_a_long_passage_is_shortened_inside_its_quote_never_cut_through_it():
     case = agent_eval._case(s, ["search_knowledge"])
     assert len(case.system_extra) <= agent_eval.MAX_SYSTEM_EXTRA
     assert case.system_extra.endswith("</untrusted>") and case.tool_results["search_knowledge"].endswith("</untrusted>")
+
+
+def test_an_unexpected_error_reports_failed_with_the_error_class_as_reason():
+    posts = []
+
+    class Http:
+        def post(self, path, body):
+            posts.append((path, body))
+            return {"job": {"id": "agent_eval:a:v001", "name": "a", "record": {}, "attempt": 2}} if path == "/jobs/claim" else {}
+
+    def boom():
+        raise KeyError("x")
+
+    assert agent_eval.work_once(Http(), boom)
+    path, body = posts[-1]
+    assert path == "/jobs/agent_eval:a:v001/report" and body["status"] == "failed" and body["attempt"] == 2
+    assert "KeyError" in body["reason"]
+
+
+def test_a_bundle_wide_fault_in_the_studio_activeset_is_logged_not_silent(studio, monkeypatch, caplog):
+    def boom(*a, **k):
+        raise bundle.BundleError("body_invalid")
+
+    monkeypatch.setattr(bundle, "_build", boom)
+    with caplog.at_level("WARNING", logger=bundle.log.name):
+        bundle.store_activeset(studio.store)
+    assert "body_invalid" in caplog.text
+
+
+def test_a_guardrail_max_passages_caps_the_passages_a_scenario_gives_the_agent():
+    s = {"id": "x", "expect": "e", "turns": ["hi"], "tool_results": {}, "passages": ["p1", "p2", "p3", "p4"]}
+    assert "[4] p4" in agent_eval._case(s, ["search_knowledge"]).system_extra  # no guardrail: unchanged
+    case = agent_eval._case(s, ["search_knowledge"], max_passages=2)
+    assert "[2] p2" in case.system_extra and "p3" not in case.system_extra and "p3" not in case.tool_results["search_knowledge"]
+    assert agent_eval.passage_cap({"guardrail": {"knowledge": {"max_passages": 2}}}) == 2
+    assert agent_eval.passage_cap({"guardrail": None}) == 6

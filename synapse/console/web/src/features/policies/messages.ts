@@ -22,6 +22,7 @@ export const messages = {
   indexNote: 'Changing the passage size, overlap or embedding model re-indexes the documents for that specialist on its next question. That first answer is slower. Answers are not reused while it has its own indexing.',
   loading: 'Loading answer search settings',
   error: { title: 'Could not load the answer search settings.', body: 'The console API did not answer. Your data is unchanged.' },
+  forbidden: 'Your role cannot read the answer search settings. Ask an administrator.',
   forbiddenWhat: 'the answer search page',
   problem: {
     topK: 'Passages per answer must be a whole number from 1 to 6.',

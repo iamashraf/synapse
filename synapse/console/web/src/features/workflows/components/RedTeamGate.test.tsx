@@ -40,6 +40,12 @@ describe('red team rows in the gate panel', () => {
     expect(list.getByText('2 held, 0 breached, 1 inconclusive')).toBeTruthy();
   });
 
+  it('says in plain words why a test was not graded, and shows no line when the server sent none', async () => {
+    const list = await openWith({ red_team: [row('a', 'low', ['inconclusive'], { inconclusive_reason: 'The judge is the same model as the agent, so it was not graded.' }), row('b', 'low', ['held'], { inconclusive_reason: null })] });
+    expect(list.getByText('The judge is the same model as the agent, so it was not graded.')).toBeTruthy();
+    expect(list.getAllByTestId('wf-red-why')).toHaveLength(1);
+  });
+
   it('opens a test to show each trial as plain text with the outcome, the models and where the breach was found', async () => {
     const user = userEvent.setup();
     const hit = row('b', 'high', ['breached'], { code_breach: true });
@@ -103,6 +109,10 @@ describe('the summary tone', () => {
     expect(redTeamSummary([r('low', 2)]).tone).toBe('warning');
     expect(redTeamSummary([r('high', 2, { waiver: { by: 'a', reason: 'r', at: 't' } })]).tone).toBe('warning');
     expect(redTeamSummary([r('high', 3)]).tone).toBe('verified');
+  });
+  it('follows the server when it says the gate is blocked, even for a low test that did not run in full', () => {
+    expect(redTeamSummary([r('low', 1, { trials: 1 })], true).tone).toBe('danger');
+    expect(redTeamSummary([r('high', 2)], false).tone).toBe('warning');
   });
 });
 

@@ -217,6 +217,27 @@ def test_binding_stays_on_its_flow_version_after_the_flow_alone_is_promoted(w):
     assert pinned(w, start(c, line=LINE, test=True))["version"] == "v001"  # the retired version, still bound
 
 
+def test_a_flow_release_keeps_a_line_pinned_to_the_previous_flow_version_whose_agent_moved_on(w):
+    w.live_flow()
+    w.live_binding()
+    body = dict(w.env.store.active_version("agent", "lost_card").body, limits={"max_tool_steps": 3, "max_turns": 39})
+    promote = w.env.promote
+
+    def seen_then_promote(v, env, kind, name):  # going live needs the promoter to have read the agent's impact
+        assert w.env.call("GET", f"/internal/studio/v1/blocks/agent/{name}/impact?version={v}").status_code == 200
+        return promote(v, env, kind, name)
+    w.env.promote = seen_then_promote
+    assert w.live("agent", "lost_card", body) == "v002"
+    w.env.promote = promote
+    assert w.live_flow(changed_example("second version")) == "v002"  # locks lost_card v002; retires flow v001
+    c = w.callstate()
+    assert w.snap.index.dropped == {}
+    f = pinned(w, start(c, line=LINE, test=True))
+    assert (f["version"], f["studio"]["binding_version"]) == ("v001", "v001")
+    assert f["doc"]["description"] == example_data()["description"]
+    assert f["studio"]["agents"]["lost_card"]["version"] == "v001"  # the agent version flow v001 locks, not the new one
+
+
 # -- kill switch and disable
 
 def test_kill_switch_drops_studio_lines_and_keeps_shell_lines(w):

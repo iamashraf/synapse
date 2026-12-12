@@ -455,3 +455,18 @@ def test_the_daily_sweep_drops_call_tries_past_the_retention_window(tmp_path, mo
     run_once(s, {}, rows)
     assert s.conn.execute("SELECT call_id FROM call_tries").fetchall() == [("young",)]
     assert rows == []  # nothing chat-side changed: the audit row is unchanged in shape (counts of chat text only)
+
+
+def test_purge_also_drops_tool_results_and_cited_sources_with_the_text(tmp_path):
+    s = Store(str(tmp_path / "s.db"))
+    line = {"seq": 0, "at": OLD, "who": "agent", "text": "your balance is low", "final": True, "grounding": {"sources": [{"document": "DOC-TITLE"}]},
+            "timings": {"stt_s": 1.0, "tools": [{"name": "balance", "result": "BAL-PHRASE", "public": ["BAL-PHRASE"], "latency_s": 0.1}]}}
+    ev = {"who": "agent", "text": "your balance is low", "seq": 0, "final": True, "tools": [{"name": "balance", "result": "BAL-PHRASE"}],
+          "sources": [{"document": "DOC-TITLE"}]}
+    with s.tx():
+        s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)", (json.dumps([line]),))
+        s.conn.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('c1', ?, 'call.transcript', ?)", (OLD, json.dumps(ev)))
+    s.purge_chat_text(NOW)
+    stored = s.conn.execute("SELECT transcript FROM calls WHERE id='c1'").fetchone()[0] + s.conn.execute("SELECT data FROM call_events").fetchone()[0]
+    assert "BAL-PHRASE" not in stored and "DOC-TITLE" not in stored
+    assert json.loads(s.conn.execute("SELECT transcript FROM calls").fetchone()[0])[0]["timings"]["tools"][0]["name"] == "balance"  # the shape stays

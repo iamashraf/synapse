@@ -211,17 +211,6 @@ def _snapshot(store: Store):
         seq = int(store.meta_get("desired_seq") or 0)
         active = [v for v in store.all_active() if not v.regate]  # a flagged item is inactive until a new version of it is activated
         blocks = {(v.kind, v.name, v.version): v for v in active if v.kind != "binding"}
-        for v in active:
-            if v.kind == "flow":
-                for key, lock in (v.locks or {}).items():
-                    kind, _, name = key.partition(":")
-                    ver = lock.get("version") if isinstance(lock, dict) else None
-                    if kind == "tool" and ver == "v000":
-                        continue
-                    locked = store.get_version(kind, name, ver) if ver and kind in _MODELS else None
-                    if locked is None or locked.sha256 != lock.get("sha256"):
-                        continue  # a row from before the check: the reader drops that flow (lock_unresolved)
-                    blocks[(kind, name, ver)] = locked
         bindings = {}
         for v in active:
             if v.kind == "binding" and isinstance(v.body, dict):
@@ -232,6 +221,18 @@ def _snapshot(store: Store):
                     bound = None
                 if bound is not None and bound.state in ("active", "retired"):  # a line may stay on a retired version
                     blocks.setdefault(("flow", bound.name, bound.version), bound)
+        # what every bundled flow locks, a retired one a line still names too: releasing a new flow version that
+        # supersedes a block the old one locks must not take that line down
+        for v in [x for x in blocks.values() if x.kind == "flow"]:
+            for key, lock in (v.locks or {}).items():
+                kind, _, name = key.partition(":")
+                ver = lock.get("version") if isinstance(lock, dict) else None
+                if kind == "tool" and ver == "v000":
+                    continue
+                locked = store.get_version(kind, name, ver) if ver and kind in _MODELS else None
+                if locked is None or locked.sha256 != lock.get("sha256"):
+                    continue  # a row from before the check: the reader drops that flow (lock_unresolved)
+                blocks[(kind, name, ver)] = locked
         disabled = tuple(f"{k}/{n}/{v}" for k, n, v in store.disabled_versions())
         staged: dict[str, dict] = {}
         for env, kind, name, ver, share, calls in store.staged():
@@ -392,7 +393,8 @@ def store_activeset(store: Store) -> ActiveSet:
                  tuple(sorted(n for k, n, _ in names if k == "agent")))  # the studio's own view pins nothing for a call
     try:
         return _build(m, data, None, None).activeset
-    except BundleError:
+    except BundleError as e:
+        log.warning("studio activeset: built-ins only after a bundle fault (%s); drafts are checked against them", e.code)
         return builtin_activeset()
 
 

@@ -10,6 +10,8 @@ describe('rolesFor', () => {
     expect(rolesFor('answer.review')).toBe('a supervisor');
     expect(rolesFor('audit.read')).toBe('a supervisor, an administrator or a superuser');
     expect(rolesFor('tools.read')).toBe('a flow designer or an administrator');
+    expect(rolesFor('teams.assign')).toBe('a supervisor or an administrator');
+    expect(rolesFor('retrieval.read')).toBe('a flow designer or an administrator');
     expect(rolesFor('users.manage')).toBe('an administrator or a superuser');
   });
   it('names a role', () => {

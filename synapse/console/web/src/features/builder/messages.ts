@@ -88,6 +88,7 @@ export const messages = {
   acceptedBody: 'The draft stays in this builder. It is not a flow yet.',
   stale: 'The draft changed after this was proposed. Ask the assistant to propose it again.',
   conflict: 'This proposal is no longer open.',
+  expired: 'This proposal expired. Ask the assistant again.',
   invalidSave: 'The changes you picked do not make a valid flow. Pick more, or ask the assistant to fix it.',
   acceptFailed: 'Could not save the draft. Try again.',
   openInWorkflows: 'Open in Workflows',

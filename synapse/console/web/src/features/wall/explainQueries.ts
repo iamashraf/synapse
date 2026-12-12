@@ -23,35 +23,35 @@ const prompt = object({
   // who released this version from the console and who approved a two-person release; absent for viewers without prompts.read
   releasedBy: field('released_by', optional(nullable(str))), releasedAt: field('released_at', optional(nullable(str))),
   approvedBy: field('approved_by', optional(nullable(str))),
-  releasedHow: field('released_how', optional(nullable(literal('console', 'gate', 'seed')))),
+  releasedHow: field('released_how', optional(nullable(str))),
 });
 const source = object({ document: str, headingPath: field('heading_path', str), effectiveDate: field('effective_date', nullable(str)) });
-const verdict = literal('pass', 'fail', 'not_run');
+const verdict = str;
 const checks = object({ citation: verdict, figures: verdict, advice: verdict, currency: verdict });
-const grounding = object({ status: literalOr('unknown', 'answered', 'refused_below_floor'), gateScore: field('gate_score', nullable(num)), sources: arrayOf(source), checks: nullable(checks) });
+const grounding = object({ status: literalOr('unknown', 'answered', 'refused_below_floor', 'uncited', 'model_error'), gateScore: field('gate_score', nullable(num)), sources: arrayOf(source), checks: nullable(checks) });
 const step = object({ step: nullable(str), event: nullable(str), at: nullable(str) });
 /** A row of the agent worker's audit trail: a tool outcome, a turn fault, a context compaction or a LangGraph fault. */
 const workerEvent = object({
   at: nullable(str),
   action: str,
-  outcome: literal('success', 'refused', 'error'),
+  outcome: str,
   reason: nullable(str),
   tool: nullable(str),
   by: optional(nullable(str)), byKind: field('by_kind', optional(nullable(str))),
 });
-const observedStatus = literal('ok', 'error', 'timeout', 'dropped', 'spend_cap', 'cap_unreadable', 'no_prompt', 'no_model', 'off', 'not_reported', 'ok_stronger');
+const observedStatus = str;
 /** What one observer did with one line of the turn. */
 const observed = object({ observer: literal('guard', 'sentiment', 'quality'), seq: num, status: observedStatus });
 /** One observer over the whole call: counts of how each line it was due to judge (expected) went. */
 const observerSummary = object({
-  observer: literal('guard', 'sentiment', 'quality', 'reviewer'),
-  state: literal('ok', 'partial', 'not_running', 'off', 'no_prompt', 'no_model', 'spend_cap', 'cap_unreadable', 'failing', 'idle'),
+  observer: str,
+  state: str,
   expected: num,
   counts: recordOf(num),
 });
 /** Only status is required on the wire; the rest have server defaults. */
 const review = object({
-  status: literal('ok', 'error', 'timeout', 'spend_cap', 'cap_unreadable', 'no_prompt', 'no_model', 'off', 'empty'),
+  status: str,
   summary: optional(str),
   quality: optional(num),
   qualityBy: field('quality_by', optional(str)),
@@ -68,8 +68,8 @@ const review = object({
 const staffReview = object({
   at: nullable(str),
   tool: nullable(str),
-  outcome: literal('approved', 'edited', 'rejected'),
-  reason: nullable(literal('checks_needed', 'not_eligible', 'team_will_call')),
+  outcome: str,
+  reason: nullable(str),
   note: nullable(str),
 });
 const turn = object({
@@ -88,9 +88,9 @@ const turn = object({
   people: optional(arrayOf(object({ seq: num }))), // what a person said before this reply, by seq; the transcript has the words and the name
   cut: optional(bool),
   // the quality observer's newest verdict, its reason and the tool results it judged against (a non-public one reads "withheld")
-  quality: optional(nullable(object({ value: literal('ok', 'weak', 'unverifiable'), reason: str, tools: arrayOf(object({ name: str, result: str })) }))),
+  quality: optional(nullable(object({ value: str, reason: str, tools: arrayOf(object({ name: str, result: str })) }))),
 });
-const gap = object({ code: literal('open_pair', 'missing', 'unversioned'), what: str, seq: optional(nullable(num)) });
+const gap = object({ code: str, what: str, seq: optional(nullable(num)) });
 /** One node run of the call's flow graph (graph engine only): who decided the move, the prompt version and model it ran on. */
 const graphNode = object({
   at: nullable(str), node: str, step: optional(nullable(str)), event: optional(nullable(str)), status: optional(literal('done', 'waiting', 'failed')),
@@ -127,10 +127,19 @@ const explainRows = object({
 const DROPPABLE: readonly (readonly [string, Parser<unknown>])[] = [
   ['turns', turn], ['observers', observerSummary], ['gaps', gap], ['graph', graphNode], ['reviews', staffReview], ['signals', signal], ['interventions', intervention],
 ];
+/** Rows dropped inside the turns that were kept: steps, decisions, worker rows and observer results. */
+const nestedDropped = (turns: unknown): number => {
+  if (!Array.isArray(turns)) return 0;
+  return (turns as unknown[]).reduce<number>((n, raw) => {
+    try { turn(raw, '$'); } catch { return n; } // a dropped turn is already counted
+    const t = raw as Record<string, unknown>;
+    return n + droppedOf(step)(t['steps']) + droppedOf(decision)(t['decisions']) + droppedOf(workerEvent)(t['worker']) + droppedOf(observed)(t['observed']);
+  }, 0);
+};
 const callExplain: Parser<ReturnType<typeof explainRows> & { readonly dropped: number }> = (value, path) => {
   const rows = explainRows(value, path);
   const source = value as Record<string, unknown>;
-  return { ...rows, dropped: DROPPABLE.reduce((n, [key, item]) => n + droppedOf(item)(source[key]), 0) };
+  return { ...rows, dropped: DROPPABLE.reduce((n, [key, item]) => n + droppedOf(item)(source[key]), nestedDropped(source['turns'])) };
 };
 export type CallExplain = ReturnType<typeof callExplain>;
 export type ExplainTurn = CallExplain['turns'][number];

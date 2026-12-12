@@ -49,7 +49,7 @@ SID = re.compile(r"s[0-9a-f]{16}")
 PID = re.compile(r"p[0-9a-f]{16}")
 OPAQUE = re.compile(r"[a-z][0-9a-f]{16}")
 TIMEOUT = httpx.Timeout(10.0, connect=2.0)
-PASS = {400: "bad_request", 403: "forbidden", 404: "not_found", 409: "conflict", 412: "conflict", 422: "invalid_request", 429: "rate_limited"}
+PASS = {400: "bad_request", 403: "forbidden", 404: "not_found", 409: "conflict", 412: "conflict", 410: "proposal_expired", 413: "body_too_large", 422: "invalid_request", 429: "rate_limited"}
 
 
 def mask(v: Any) -> Any:
@@ -78,18 +78,22 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None, plain: bool = False) -> Response:
         ctx = request.app.state.ctx
         await audit_off(ctx, who.user.id, audited, request.url.path, "attempt", "ok")
+
+        async def done(result: str, reason: str) -> None:
+            try:
+                await asyncio.to_thread(ctx.audit.write, who.user.id, audited, request.url.path, result, reason=reason, role=",".join(who.user.all_roles))
+            except Exception as e:
+                log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if client is None:
+            await done("error", "503")  # the attempt row always gets its outcome
             raise ApiError(503, "not_configured", "The builder assistant is not configured on this server.")
         headers = {"X-Synapse-Staff": f"{who.user.name};{staff_roles(who)};", "Content-Type": "application/json"}
         try:
             res = await client.request(method, path, content=raw, headers=headers, params=dict(request.query_params))
         except httpx.HTTPError:
+            await done("error", "503")  # the attempt row always gets its outcome
             raise ApiError(503, "dependency_down", "The builder assistant is not available right now.") from None
-        outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
-        try:
-            await asyncio.to_thread(ctx.audit.write, who.user.id, audited, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
-        except Exception as e:
-            log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
+        await done("ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error", str(res.status_code))
         if res.status_code >= 400:
             code = PASS.get(res.status_code)
             if code is None:

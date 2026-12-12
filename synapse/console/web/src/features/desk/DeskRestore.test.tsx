@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setTransport } from '@/api';
@@ -111,10 +111,11 @@ describe('desk restore after a reload', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('falls back to the plain desk when the restore call fails', async () => {
+  it('says so, with a retry, when the restore call fails, instead of showing a plain offline desk', async () => {
     serve((path) => (path === MINE ? json(500, { error: { code: 'internal', message: 'x', ref: 'e-1' } }) : undefined));
     renderApp('/desk');
-    await waitFor(() => { expect(screen.getByText('You are offline')).toBeTruthy(); });
+    expect(await screen.findByText('Your status and any open call could not be checked.')).toBeTruthy();
+    expect(screen.queryByText('You are offline')).toBeNull();
   });
 
   it('restores Away from the server', async () => {

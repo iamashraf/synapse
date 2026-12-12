@@ -160,6 +160,20 @@ def test_the_rebuild_is_retried_once_on_the_next_documents_request(env, monkeypa
     assert not cited(env, NEW_Q, "wire-fees-v2")
 
 
+def test_the_rebuild_retries_on_its_own_without_a_console_read(env, monkeypatch):
+    import time
+
+    from synapse.knowledge import app as kapp
+    monkeypatch.setattr(kapp, "RETRY_AFTER_S", 0.3)
+    _double_fault(env, monkeypatch)
+    env.broken.clear()
+    assert not cited(env, NEW_Q, "wire-fees-v2")
+    deadline = time.time() + 5
+    while time.time() < deadline and not cited(env, NEW_Q, "wire-fees-v2"):
+        time.sleep(0.1)
+    assert cited(env, NEW_Q, "wire-fees-v2")
+
+
 def test_a_plain_document_request_never_rebuilds(env, monkeypatch):
     calls = []
     env.broken.append(lambda: calls.append(1))

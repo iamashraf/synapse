@@ -321,3 +321,9 @@ def test_a_red_team_only_body_finishes_its_eval(studio):
     job = studio.claim_eval(subject=WORKER)
     studio.finish_eval("lost_card", v.version, run(attack(), record=job["record"]), attempt=job["attempt"], subject=WORKER)
     assert studio.store.get_gate("agent", "lost_card", v.version).status in ("passed", "failed")
+
+
+def test_a_row_says_why_its_trials_were_not_graded(studio):
+    _, g = gate_after(studio, attack(), agent=Scripted("same"), judge=Scripted("same"))
+    row = g.report["red_team"][0]
+    assert row["inconclusive"] == 3 and "same model" in row["inconclusive_reason"]

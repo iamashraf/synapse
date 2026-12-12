@@ -41,7 +41,7 @@ interface TranscriptProps {
 }
 
 type Who = NonNullable<Turn['who']> | 'unknown';
-const turnIcon: Readonly<Record<Who, IconName>> = { caller: 'user', agent: 'bot', person: 'user', other: 'info', system: 'info', unknown: 'info' };
+const turnIcon: Readonly<Record<Who, IconName>> = { caller: 'user', agent: 'bot', person: 'headset', other: 'info', system: 'info', unknown: 'info' };
 const turnSource: Readonly<Record<Who, string>> = { caller: m.callerSaid, agent: m.agentWrote, person: m.personSaid, other: m.systemSaid, system: m.systemSaid, unknown: m.systemSaid };
 
 export function Transcript({ turns, partials = [], callerSpeaking = false, stale = false }: TranscriptProps) {
@@ -109,7 +109,7 @@ export function Transcript({ turns, partials = [], callerSpeaking = false, stale
             {turns.map((turn, index) => {
               const who: Who = turn.who ?? 'unknown';
               return (
-                <li key={`${turn.at ?? ''}-${String(index)}`} data-testid={transcriptTestIds.turn} data-who={who} className={cx('transcript-turn', who === 'agent' || who === 'person' ? 'ai' : who !== 'caller' && 'system')}>
+                <li key={`${turn.at ?? ''}-${String(index)}`} data-testid={transcriptTestIds.turn} data-who={who} className={cx('transcript-turn', who === 'agent' ? 'ai' : who === 'person' ? 'human' : who !== 'caller' && 'system')}>
                   <header>
                     <Icon name={turnIcon[who]} size="sm" />
                     <b>{who === 'person' && turn.person ? turn.person : m.who[who]}</b>

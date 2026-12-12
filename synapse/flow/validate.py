@@ -73,6 +73,15 @@ def _successors(doc: FlowDoc, step_id: str) -> set[str]:
     return {t for t in [*step.on.values(), *(r.to for rs in step.when.values() for r in rs)] if t in doc.steps}
 
 
+def _exits(step, event: str) -> list[str]:
+    """Every target an event can take: the plain edge and each `when` route (the graph engine tries routes first)."""
+    return [*([step.on[event]] if event in step.on else []), *(r.to for r in step.when.get(event, ()))]
+
+
+def _events(step) -> list[str]:
+    return [*step.on, *(e for e in step.when if e not in step.on)]
+
+
 def _reach(roots: set[str], edges: dict[str, set[str]]) -> set[str]:
     seen, queue = set(roots), deque(roots)
     while queue:
@@ -108,7 +117,7 @@ def validate_structure(doc: FlowDoc) -> list[Issue]:
         if isinstance(step, CollectStep):
             for label in sorted(step.options.keys() & RESERVED_LABELS):
                 add("option_label_reserved", sid, f"option label {label} is a fixed event name")
-        targets = set(step.on.values())
+        targets = {t for e in _events(step) for t in _exits(step, e)}
         if targets == {sid}:
             add("self_loop", sid, "every exit returns to this step")
 
@@ -270,9 +279,10 @@ def validate_policy(doc: FlowDoc, cat: Catalogue) -> list[Issue]:
 
     incoming: dict[str, list[tuple[str, str]]] = {sid: [] for sid in doc.steps}
     for sid, step in doc.steps.items():
-        for event, target in step.on.items():
-            if target in incoming:
-                incoming[target].append((sid, event))
+        for event in _events(step):
+            for target in _exits(step, event):
+                if target in incoming:
+                    incoming[target].append((sid, event))
 
     for sid, step in doc.steps.items():
         for line in (getattr(step, "line", None), getattr(step, "entry_line", None), getattr(step, "prompt_line", None)):
@@ -326,24 +336,29 @@ def _agent_policy(doc, cat, sid, step, add) -> None:
             add("tool_not_in_policy", sid, f"policy does not allow {step.agent} to run {name}")
         if tool.state_changing and f"confirm_{name}" not in step.on:
             add("confirm_missing", sid, f"tool {name} changes state and needs a confirm_{name} event")
-    for event, target in step.on.items():
-        if event.startswith("confirm_"):
-            tool_name = event.removeprefix("confirm_")
-            dest = doc.steps.get(target)
-            if tool_name not in step.tools or not isinstance(dest, ConfirmStep | ReviewStep) or dest.action != tool_name:
-                add("confirm_target_wrong", sid, f"{event} must lead to a confirm or review step for {tool_name}, and the step must grant it")
-        elif event.startswith("handoff_"):
-            to = event.removeprefix("handoff_")
-            dest = doc.steps.get(target)
-            if to == "human":  # not an agent: the edge is the person_line trigger and leads to an escalate step
-                if dest is None or dest.type != "escalate":
-                    add("handoff_human_target_wrong", sid, f"{event} must lead to an escalate step")
-            elif to not in cat.agents:
-                add("handoff_target_unknown", sid, f"{event}: {to} is not an active agent")
-            elif to == step.agent:
-                add("handoff_to_self", sid, f"{event} hands off to the same agent")
-            elif not isinstance(dest, AgentStep) or dest.agent != to:
-                add("handoff_target_wrong_agent", sid, f"{event} must lead to an agent step for {to}")
+    for event in _events(step):
+        for target in _exits(step, event):
+            _agent_edge(doc, cat, sid, step, event, target, add)
+
+
+def _agent_edge(doc, cat, sid, step, event, target, add) -> None:
+    if event.startswith("confirm_"):
+        tool_name = event.removeprefix("confirm_")
+        dest = doc.steps.get(target)
+        if tool_name not in step.tools or not isinstance(dest, ConfirmStep | ReviewStep) or dest.action != tool_name:
+            add("confirm_target_wrong", sid, f"{event} must lead to a confirm or review step for {tool_name}, and the step must grant it")
+    elif event.startswith("handoff_"):
+        to = event.removeprefix("handoff_")
+        dest = doc.steps.get(target)
+        if to == "human":  # not an agent: the edge is the person_line trigger and leads to an escalate step
+            if dest is None or dest.type != "escalate":
+                add("handoff_human_target_wrong", sid, f"{event} must lead to an escalate step")
+        elif to not in cat.agents:
+            add("handoff_target_unknown", sid, f"{event}: {to} is not an active agent")
+        elif to == step.agent:
+            add("handoff_to_self", sid, f"{event} hands off to the same agent")
+        elif not isinstance(dest, AgentStep) or dest.agent != to:
+            add("handoff_target_wrong_agent", sid, f"{event} must lead to an agent step for {to}")
 
 
 def _goal_policy(cat, sid, step, add) -> None:
@@ -371,15 +386,16 @@ def _confirm_policy(doc, cat, sid, step, add) -> None:
     if not tool.state_changing:
         add("confirm_target_wrong", sid, f"{step.action} does not change state, so it has nothing to confirm")
     for event in ("yes", "no", "unclear", "failed", "timeout"):
-        dest = doc.steps.get(step.on.get(event, ""))
-        back = isinstance(dest, AgentStep) and step.action in dest.tools
-        if event == "timeout" and isinstance(dest, EndStep):
-            continue  # a lapsed confirmation may end the call; it may never run the action
-        # a yes may also run the confirmed action itself, in an action step for one of the tool's actions
-        runs = event == "yes" and isinstance(dest, ActionStep) and dest.action in tool.call_actions
-        if dest is not None and not (back or runs):
-            add("confirm_not_returning", sid, f"{event} must lead to an agent step that grants {step.action}"
-                + (" or an end step" if event == "timeout" else ""))
+        for target in _exits(step, event):
+            dest = doc.steps.get(target)
+            back = isinstance(dest, AgentStep) and step.action in dest.tools
+            if event == "timeout" and isinstance(dest, EndStep):
+                continue  # a lapsed confirmation may end the call; it may never run the action
+            # a yes may also run the confirmed action itself, in an action step for one of the tool's actions
+            runs = event == "yes" and isinstance(dest, ActionStep) and dest.action in tool.call_actions
+            if dest is not None and not (back or runs):
+                add("confirm_not_returning", sid, f"{event} must lead to an agent step that grants {step.action}"
+                    + (" or an end step" if event == "timeout" else ""))
 
 
 def _review_policy(doc, cat, sid, step, add, incoming) -> None:
@@ -392,13 +408,13 @@ def _review_policy(doc, cat, sid, step, add, incoming) -> None:
     if any(ev != f"confirm_{step.action}" or not isinstance(doc.steps[src], AgentStep) for src, ev in incoming) or doc.start == sid:
         add("review_entered_wrong", sid, f"a review step is entered only on an agent step's confirm_{step.action} edge")
     for event in ("approved", "edited"):
-        dest = doc.steps.get(step.on.get(event, ""))
-        if dest is not None and not (isinstance(dest, ConfirmStep) and dest.action == step.action):
-            add("review_skips_readback", sid, f"{event} must lead to a confirm step for {step.action}")
+        for dest in (doc.steps.get(t) for t in _exits(step, event)):
+            if dest is not None and not (isinstance(dest, ConfirmStep) and dest.action == step.action):
+                add("review_skips_readback", sid, f"{event} must lead to a confirm step for {step.action}")
     for event in ("rejected", "timeout"):
-        dest = doc.steps.get(step.on.get(event, ""))
-        if dest is not None and not ((isinstance(dest, AgentStep) and step.action in dest.tools) or isinstance(dest, EndStep)):
-            add("review_not_returning", sid, f"{event} must lead to an agent step that grants {step.action} or an end step")
+        for dest in (doc.steps.get(t) for t in _exits(step, event)):
+            if dest is not None and not ((isinstance(dest, AgentStep) and step.action in dest.tools) or isinstance(dest, EndStep)):
+                add("review_not_returning", sid, f"{event} must lead to an agent step that grants {step.action} or an end step")
 
 
 def validate(doc: FlowDoc, cat: Catalogue, *, flows: Callable[[str], FlowDoc | None] | None = None) -> Report:

@@ -64,10 +64,11 @@ def _defaults(rules, actions):
 
 
 def authorize(subject: Subject, action: str, resource: Resource, ctx: Context, *,
-              rules: Sequence[Rule] | None = None, actions: Mapping[str, ActionSpec] | None = None) -> Decision:
-    sha = "-"
+              rules: Sequence[Rule] | None = None, actions: Mapping[str, ActionSpec] | None = None,
+              sha: str = "-") -> Decision:
+    """`sha`: the audit hash of the table that decides, computed once by the caller; "-" computes it here."""
     try:
-        if rules is None and actions is None:
+        if sha == "-" and rules is None and actions is None:
             from . import rules as production
             sha = production.policy_sha256()
         rules, actions = _defaults(rules, actions)

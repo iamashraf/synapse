@@ -82,7 +82,7 @@ async def ask_supervisor(model: ObserverModel, conflict: Conflict, prompt: str, 
     flags (a person looks at a risky turn) and has no model reason."""
     o = await model.ask("supervisor", prompt, "; ".join(conflict.signals), SupervisorOut, timeout)
     if ledger is not None:
-        ledger.record_counts("supervisor", o.usage, model.model)
+        ledger.record_counts("supervisor", o.usage, o.model or model.model)
     if o.output is None:
         return [Intervention("flag", reason="supervisor unavailable", signals=conflict.signals)], None
     out: SupervisorOut = o.output

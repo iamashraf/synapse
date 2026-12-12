@@ -24,12 +24,14 @@ export function MonitorPanel({ callId, ended, joins = defaultJoins }: { readonly
   const [note, setNote] = useState('');
   const rooms = useRef<{ listen?: ListenRoom; talk?: TalkRoom; active: boolean }>({ active: false });
 
+  const gen = useRef(0); // bumped by every stop: a join that started before it is stale
   const stop = (why = '') => {
     const r = rooms.current;
     const had = r.active;
     void r.listen?.leave();
     void r.talk?.leave();
     rooms.current = { active: false };
+    gen.current++;
     setMode(undefined); setTalking(false); setBusy(false);
     if (why) setNote(why);
     if (had) request(endpoints.monitorStop, { params: { id: callId } }).catch(() => { setNote(m.stopFailed); });
@@ -40,7 +42,6 @@ export function MonitorPanel({ callId, ended, joins = defaultJoins }: { readonly
   useEffect(() => () => { dead.current = true; if (rooms.current.active) stopRef.current(); }, []);
   useEffect(() => { if (ended && rooms.current.active) stopRef.current(m.endedStatus); }, [ended]);
 
-  const gone = () => dead.current; // a function, so each check after an await is read afresh
   // Runs only after unmount, so there is no panel to show a failure on; the lease ends the monitor.
   const abandon = () => { request(endpoints.monitorStop, { params: { id: callId } }).catch(() => undefined); };
   // The lease: the server ends a monitor that is not renewed, so a closed tab or a removed role cannot keep listening.
@@ -51,6 +52,8 @@ export function MonitorPanel({ callId, ended, joins = defaultJoins }: { readonly
   }, [mode, callId]);
 
   const start = async (wanted: Mode) => {
+    const mine = gen.current;
+    const gone = () => dead.current || gen.current !== mine; // read afresh after each await
     setBusy(true); setProblem(undefined); setNote('');
     rooms.current.active = true; // from here a failure must tell the server too
     try {

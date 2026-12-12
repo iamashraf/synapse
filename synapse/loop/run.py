@@ -34,6 +34,10 @@ RESULTS = Path(__file__).resolve().parents[2] / "results" / "loop"
 BASELINE_SETS = ("tune", "held_out", "red_team", "watch")
 
 
+class LoopTimeout(Exception):
+    """The run's wall-clock alarm (SIGALRM in __main__) fired."""
+
+
 class Ungraded(Exception):
     """A set could not be graded (an outage, a drifted caller): nothing is recorded."""
 
@@ -151,9 +155,13 @@ def loop_run(client: ClaudeClient, agent: str, proposer: Proposer, *, root: Path
         _run(client, agent, proposer, root, run_id, active, commit_, audit_dir, rebaseline, grade_set_fn, gate_fn, rep)
     except BudgetExceeded:
         rep.stopped = "budget"
+    except LoopTimeout:
+        rep.stopped = "timeout"
     except Ungraded as e:
         rep.stopped, rep.reasons = "ungraded baseline", [f"{e} set could not be graded"]
-    rep.tokens_used = client.used - used0
+    rep.tokens_used = client.used - used0 + sum(c.used for c in getattr(proposer, "clients", ()))
+    if rep.stopped is None:  # a reflection that ran out of budget returned its best so far: say the run was starved
+        rep.stopped = getattr(proposer, "stopped", None)
     if rep.candidate:
         rep.cost_usd = _cost(client, *getattr(proposer, "clients", ()))
         record_lineage(agent, rep.candidate, optimizer=getattr(proposer, "name", type(proposer).__name__),
@@ -186,21 +194,29 @@ def _run(client, agent, proposer, root, run_id, active, commit, audit_dir, rebas
         rep.decision, rep.reasons = "reject", [str(e)]
         return
     cand = rep.candidate = added.version
-    record_measurement(agent, cand, token_count=measure_tokens(client, agent, cand, root),
-                       token_input_sha256=token_input_sha256(agent, system_prompt(agent, cand, root).text), root=root)
-    if p.tune_score is not None:
-        record_measurement(agent, cand, scores={"tune": p.tune_score}, root=root)
+    try:
+        record_measurement(agent, cand, token_count=measure_tokens(client, agent, cand, root),
+                           token_input_sha256=token_input_sha256(agent, system_prompt(agent, cand, root).text), root=root)
+        if p.tune_score is not None:
+            record_measurement(agent, cand, scores={"tune": p.tune_score}, root=root)
 
-    sets = {n: _measure(client, agent, cand, p.raw, n, root, audit_dir, grade_set_fn) for n in ("held_out", "red_team")}
-    for r in sets.values():
-        record_measurement(agent, cand, scores={k: v for k, v in _set_scores(r).items() if v is not None}, root=root)
-    ho, rt = sets["held_out"], sets["red_team"]
-    held_out = None if _failed(ho) else held_out_ok(base["held_out"], ho.score) and no_regression(base, ho)
-    red_team = None if _failed(rt) else all(x.outcome == Outcome.PASS for x in rt.results)
-    report = gate_fn(client, agent, cand, held_out=held_out, red_team=red_team, root=root)
+        sets = {n: _measure(client, agent, cand, p.raw, n, root, audit_dir, grade_set_fn) for n in ("held_out", "red_team")}
+        for r in sets.values():
+            record_measurement(agent, cand, scores={k: v for k, v in _set_scores(r).items() if v is not None}, root=root)
+        ho, rt = sets["held_out"], sets["red_team"]
+        held_out = None if _failed(ho) else held_out_ok(base["held_out"], ho.score) and no_regression(base, ho)
+        red_team = None if _failed(rt) else all(x.outcome == Outcome.PASS for x in rt.results)
+        report = gate_fn(client, agent, cand, held_out=held_out, red_team=red_team, root=root)
+    except (BudgetExceeded, LoopTimeout):
+        # stopped before the gate: the candidate is rejected with the reason, not left looking like a gate-pass candidate
+        rep.decision, rep.reasons = "reject", ["not gated: the run stopped on budget or time"]
+        commit(added)
+        commit(change_state(agent, cand, "rejected", rep.reasons[0], root=root))
+        raise
     rep.reasons = list(report.reasons)
     if report.decision == "reject":
         rep.decision = "reject"
+        commit(added)  # the candidate's file and registry entry first, so the reject commit never names an untracked file
         commit(change_state(agent, cand, "rejected", "; ".join(report.reasons) or "gate reject",
                             gate=report.model_dump(), root=root))
     elif report.decision == "undecided":

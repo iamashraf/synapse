@@ -35,8 +35,8 @@ def create_app(db_path) -> FastAPI:
     with connect() as db, db:
         db.execute("BEGIN IMMEDIATE")  # two starts at once seed once
         db.execute(SCHEMA)
-        if not db.execute("SELECT 1 FROM orders").fetchone():
-            db.executemany("INSERT INTO orders VALUES(?,?,?,?,?,?)", ORDERS)
+        # a seed order added later reaches an existing volume; an existing order keeps its runtime address and status
+        db.executemany("INSERT OR IGNORE INTO orders VALUES(?,?,?,?,?,?)", ORDERS)
 
     def order(db, cid):
         row = db.execute("SELECT status, carrier_step, expected_date FROM orders WHERE customer_id=?", (cid,)).fetchone()

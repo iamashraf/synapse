@@ -12,9 +12,9 @@ These charges apply from 1 January 2026 to Synapse debit cards and credit cards.
 
 | Charge | Everyday debit card | Premier debit card |
 |---|---|---|
-| Non-sterling transaction fee on purchases | 2.75% of the amount | None |
-| Cash withdrawal abroad, per withdrawal | £1.50 | None |
-| Cash withdrawal abroad, foreign currency conversion | 2.75% of the amount | None |
+| Non-sterling transaction fee on purchases | 2.75% of the amount | No fee |
+| Cash withdrawal abroad, per withdrawal | £1.50 | No fee |
+| Cash withdrawal abroad, foreign currency conversion | 2.75% of the amount | No fee |
 
 The non-sterling transaction fee applies to any card payment in a currency other than sterling, including online purchases from shops based abroad. Cash machine operators abroad may add their own charge, which is shown on the machine's screen.
 

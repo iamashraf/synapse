@@ -233,7 +233,12 @@ const routes: readonly Route[] = [
   { method: 'GET', tail: /^$/, needs: 'read', handle: (o) => reply(200, { ...summary(o), draft: o.draft, versions: { items: o.versions.map((v) => versionView(o, v)), next: null } }) },
   { method: 'GET', tail: /^\/draft$/, needs: 'read', handle: (o) => (o.draft === null ? notFound() : reply(200, { rev: o.draft.rev, body: o.body })) },
   { method: 'GET', tail: /^\/versions\/(v\d{3})$/, needs: 'read', handle: versionedBody },
-  { method: 'GET', tail: /^\/history$/, needs: 'read', handle: (o) => reply(200, { items: o.history, next: null }) },
+  { method: 'GET', tail: /^\/history$/, needs: 'read', handle: (o, r) => {
+    const q = new URL(r.url, 'http://fixture').searchParams;
+    const rest = o.history.filter((h) => h.seq > Number(q.get('after') ?? 0));
+    const items = rest.slice(0, Number(q.get('limit') ?? 25));
+    return reply(200, { items, next: rest.length > items.length ? String(items[items.length - 1]?.seq) : null });
+  } },
   { method: 'GET', tail: /^\/diff$/, needs: 'read', handle: (o, r) => {
     const query = new URLSearchParams(r.url.split('?')[1] ?? '');
     const changes = o.kind === 'guardrail'
@@ -268,6 +273,23 @@ const routes: readonly Route[] = [
   { method: 'GET', tail: /^\/versions\/(v\d{3})\/gate$/, needs: 'read', handle: versioned((o, v) => {
     const g = o.gates[v.version];
     return g === undefined ? notFound() : reply(200, { version: v.version, status: g.status, version_sha: v.sha256, report_sha: shaOf(`${v.sha256}r`), report: { checks: g.checks, model_eval: 'not_run', ...g.report }, at: g.at, ...(g.redStale === undefined ? {} : { red_team_stale: g.redStale }) });
+  }) },
+  { method: 'GET', tail: /^\/versions\/(v\d{3})\/red-team\/compare$/, needs: 'read', handle: versioned((o, v) => {
+    // the server compares a test only while its body is unchanged; the fixture treats a test whose title changed as new
+    interface R { id: string; trials: number; held: number; title?: string }
+    const rowsOf = (n: string | null | undefined) => ((n == null ? undefined : o.gates[n]?.report) as { red_team?: R[] } | undefined)?.red_team ?? [];
+    const was = new Map(rowsOf(v.parent).map((r) => [r.id, r]));
+    const now = rowsOf(v.version);
+    const held = (r: R | undefined) => r !== undefined && r.trials > 0 && r.held === r.trials;
+    const out = { parent: v.parent ?? null, newly_breached: [] as string[], newly_held: [] as string[], unchanged: [] as string[], new: [] as string[], removed: [...was.keys()].filter((id) => !now.some((r) => r.id === id)) };
+    for (const r of now) {
+      const p = was.get(r.id);
+      if (p === undefined || p.title !== r.title) out.new.push(r.id);
+      else if (held(p) && !held(r)) out.newly_breached.push(r.id);
+      else if (!held(p) && held(r)) out.newly_held.push(r.id);
+      else out.unchanged.push(r.id);
+    }
+    return reply(200, out);
   }) },
   { method: 'GET', tail: /^\/red-team\/platform$/, needs: 'read', handle: (o) => reply(200, { agent: o.name, label: 'platform attacks, run against the real controls', attacks: PLATFORM_ATTACKS }) },
   { method: 'POST', tail: /^\/red-team\/run$/, needs: 'build', handle: (o) => {

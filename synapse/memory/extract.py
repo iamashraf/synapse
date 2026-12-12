@@ -21,7 +21,8 @@ log = logging.getLogger(__name__)
 ROLE = "memory.extract"
 IDLE = 30.0
 BACKOFF_MAX = 300.0
-_OPS = TypeAdapter(list[FactOp])
+_OP = TypeAdapter(FactOp)
+MAX_OPS = 20  # the service's cap on one result (ResultBody.ops)
 
 INSTRUCTIONS = (
     "You maintain short facts about one bank customer that will help on their next call: preferences, needs, open issues. "
@@ -41,12 +42,20 @@ def build_messages(transcript: str, facts: list[dict]) -> list[dict]:
 
 
 def parse_ops(text: str) -> list[dict]:
-    """The model's reply as validated ops; anything malformed is no ops at all (the job then closes with nothing)."""
+    """The model's reply as validated ops: a bad op is dropped on its own and at most MAX_OPS are kept, so one slip
+    never loses the rest. A reply that is not JSON with an ops list is no ops at all (the job then closes with nothing)."""
     body = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
     try:
-        return [o.model_dump() for o in _OPS.validate_python(json.loads(body)["ops"])]
-    except (ValueError, KeyError, TypeError, ValidationError):
+        raw = json.loads(body)["ops"]
+    except (ValueError, KeyError, TypeError):
         return []
+    ops = []
+    for o in raw if isinstance(raw, list) else []:
+        try:
+            ops.append(_OP.validate_python(o).model_dump())
+        except ValidationError:
+            continue
+    return ops[:MAX_OPS]
 
 
 def run_once(http, model, tracer=None) -> bool:
@@ -68,7 +77,11 @@ def run_once(http, model, tracer=None) -> bool:
             return True
         ops = parse_ops(reply)
         span.set_attributes({"synapse.ops": len(ops), "synapse.ms": int((time.monotonic() - t) * 1000)})
-    http.post(f"/jobs/{job['call_id']}/result", {"lease": job["lease"], "ops": ops})
+    try:
+        http.post(f"/jobs/{job['call_id']}/result", {"lease": job["lease"], "ops": ops})
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code != 409:  # 409: the job is gone (an erasure took it), which is done, not a service fault
+            raise
     return True
 
 

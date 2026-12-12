@@ -141,7 +141,7 @@ class Checks(BaseModel):
 
 
 class Grounding(BaseModel):
-    status: Literal["answered", "refused_below_floor"]
+    status: Literal["answered", "refused_below_floor", "uncited", "model_error"]
     gate_score: float | None = Field(None, ge=0, le=1)
     sources: list[Source] = Field(max_length=6)
     checks: Checks | None = None

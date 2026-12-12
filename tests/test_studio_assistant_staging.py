@@ -613,3 +613,13 @@ def test_a_failing_role_lookup_denies_accept_and_confirm(env):
             call()
         assert e.value.status == 403
     assert env.store.get_draft("template", "t_one") is None
+
+
+def test_reject_never_overwrites_an_accept_that_committed_first(env, monkeypatch):
+    p = env.staging.propose(env.ctx(), "template", "t_new", None, {"title": "t"})
+    env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0)
+    real = env.staging._row
+    monkeypatch.setattr(env.staging, "_row", lambda *a, **k: ("staged",) if a[0] == "assistant_proposals" else real(*a, **k))
+    with pytest.raises(ApiError) as e:
+        env.staging.reject(ALICE, p.id)
+    assert e.value.status == 409 and env.rows("assistant_proposals", "status='accepted'") == 1

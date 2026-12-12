@@ -32,10 +32,17 @@ function checkError(status, data) {
   }
 }
 
+/** The parser drops a bad row and counts it. A row with a null id is the gateway's known malformed row; any other dropped row is shape drift, so it fails. */
+function checkCallList(data) {
+  const { dropped } = parseCallList(data);
+  const nulled = data.items.filter((row) => row !== null && typeof row === 'object' && row.id === null).length;
+  if (dropped > nulled) throw new Error(`${String(dropped - nulled)} call row(s) the parser dropped as a bad shape`);
+}
+
 function checkerFor(name) {
   if (name === 'me.json') return (data) => parseMe(data);
   if (name === 'health.json') return (data) => parseHealth(data);
-  if (name === 'calls.json') return (data) => parseCallList(data);
+  if (name === 'calls.json') return checkCallList;
   if (/^call-[0-9a-f]{32}\.json$/.test(name)) return (data) => parseCallDetail(data);
   if (/^sse-.+\.json$/.test(name)) return checkSse;
   const error = /^error-(\d{3})-.+\.json$/.exec(name);

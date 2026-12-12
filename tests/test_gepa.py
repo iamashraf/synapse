@@ -136,3 +136,50 @@ def test_cli_builds_its_clients_on_declared_roles(monkeypatch, capsys):
     monkeypatch.setattr(gepa, "optimise", lambda *a, **k: gepa.Result("lost_card", "v001", 0.0, 0.0, "no failures", 0.0, 0, None))
     assert gepa.main(["lost_card", "--budget-usd", "1", "--run-id", "x", "--live"]) == 0
     assert set(built) == {"eval.judge", "optimiser"} and set(built) <= set(ROLES) and "no proposal" in capsys.readouterr().out
+
+
+def test_each_round_rewrites_the_best_pool_member_not_the_worst(reg):
+    """A candidate that beats the parent without dominating it leaves both in the pool; the next rewrite starts from the better."""
+    parent = read_raw("lost_card", "v001", reg)
+    seen = []
+
+    class W(World):
+        def propose(self, parent_raw, failures):
+            seen.append(parent_raw)
+            return super().propose(parent_raw, failures)
+
+        def score(self, raw):
+            self.spent += self.cost
+            if raw == parent:
+                return [CaseScore("a", 1.0), CaseScore("b", 0.0), CaseScore("c", 0.0)]
+            return [CaseScore(c, 1.0 if f"FIX-{c}" in raw or c in "bc" else 0.0) for c in "abc"]  # a candidate trades a for b and c
+
+    run(reg, W(), rounds=2)
+    assert seen[0] == parent and seen[1] != parent
+
+
+def test_cut_off_or_empty_proposal_is_rejected_and_a_fence_is_stripped():
+    import types
+
+    def reply(text, stop):
+        return types.SimpleNamespace(stop_reason=stop, content=[types.SimpleNamespace(type="text", text=text)])
+    client = types.SimpleNamespace(create=lambda *a, **k: replies.pop(0))
+    replies = [reply("# prompt\ncut off", "max_tokens"), reply("```markdown\n# prompt\nbody\n```", "end_turn")]
+    p = gepa.ClaudeProposer(client)
+    assert p.propose("x", []) == "" and p.propose("x", []) == "# prompt\nbody\n"
+
+
+def test_empty_proposal_counts_as_rejected(reg):
+    w = World(proposals=["", "  \n"])
+    res = run(reg, w, rounds=2)
+    assert res.rejected == 2 and res.change is None
+
+
+def test_budget_exceeded_in_the_proposer_stops_with_the_pool(reg):
+    from synapse.evals.client import BudgetExceeded
+
+    class W(World):
+        def propose(self, parent_raw, failures):
+            raise BudgetExceeded("tokens")
+    res = run(reg, W())
+    assert res.stopped == "budget" and res.change is None

@@ -76,6 +76,7 @@ CLOSED_BUDGET = 2.0
 DELETE_BUDGET = 1.0
 SAVE_BUDGET = 5.0
 ANSWER_BUDGET = 5.0  # the last answer record: two tries of 2 s
+LINES_BUDGET = 1.0  # the transcript tail still queued when the call ends
 
 
 # The framework owns retries (the vendor client's are off, so they do not multiply).
@@ -347,6 +348,7 @@ async def entrypoint(ctx: JobContext):
         deps.ended.set()
         adopt_call_trace(ctx)
         await expect_input(deps, "")
+        await bounded("last lines", LINES_BUDGET, transcript.join)  # before the poster is cancelled below
         async with AsyncExitStack() as after:  # runs last-pushed first
             after.push_async_callback(close_live)  # runs last: never ahead of the closed report
             after.push_async_callback(flush_job, ctx)

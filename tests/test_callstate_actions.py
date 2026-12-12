@@ -74,3 +74,9 @@ def test_actions_show_real_acts_only(tmp_path):
     p = rows(tmp_path, row("tool.write"), row("tool.confirm"), row("get_balance"), row("joined"), row("list_cards"), row("tool.check"),
              row("tool.event"), row("handoff", "refused"), row("pay_invoice", "refused"), row("bad name!"))
     assert [i["action"] for i in read_actions(p, "c1")["items"]] == ["tool.write", "tool.confirm"]
+
+
+def test_a_runtime_tool_write_names_its_tool_only_when_the_row_carries_it(tmp_path):
+    p = rows(tmp_path, row("tool.write", reason="crm_profile"), row("tool.confirm", reason="crm_profile"),
+             row("tool.write", "refused", reason="not confirmed"), row("freeze_card", reason="C0001 secret"))
+    assert [i.get("tool") for i in read_actions(p, "c1")["items"]] == ["crm_profile", "crm_profile", None, None]

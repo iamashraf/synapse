@@ -185,6 +185,48 @@ def test_budget_stop_leaves_a_valid_registry(root, tmp_path):
     assert [v for v in entry.versions.values() if v.state == "active"].__len__() == 1
 
 
+def test_a_timeout_after_the_candidate_is_registered_rejects_it_and_still_writes_the_report(root, tmp_path):
+    def plan(s, raw):
+        if s == "held_out" and NEW in raw:
+            raise R.LoopTimeout
+    report, subjects = go(root, tmp_path, grade_set_fn=grader(plan))
+    assert report.stopped == "timeout" and (tmp_path / "results" / "run-A" / "report.json").exists()
+    assert state(root, "v002").state == "rejected" and "not gated" in report.reasons[0]
+    assert len(subjects) == 2
+
+
+def test_a_reject_commits_the_candidate_before_the_registry_change(root, tmp_path):
+    def reject(c, agent, candidate, *, held_out, red_team, root):
+        return good_gate(c, agent, candidate, held_out=False, red_team=red_team, root=root)
+    subjects = []
+    R.loop_run(client(), AGENT, FixedProposer([read_raw(AGENT, "v001", root) + NEW]), root=root, run_id="run-B",
+               commit=lambda ch: subjects.append((ch.message, [f.name for f in ch.files])), audit_dir=tmp_path / "audit",
+               results_dir=tmp_path / "results", grade_set_fn=grader(), gate_fn=reject)
+    assert len(subjects) == 2 and "v002.md" in subjects[0][1] and "rejected" in subjects[1][0]
+
+
+class Starved(FixedProposer):
+    stopped = "budget"
+    clients = (ClaudeClient(1000, sdk=FakeSDK([])),)
+
+
+def test_a_starved_reflection_is_reported_and_its_tokens_counted(root, tmp_path):
+    p = Starved([read_raw(AGENT, "v001", root) + NEW])
+    p.clients[0].record("r", 400, 100)
+    report, _ = go(root, tmp_path, proposer=p)
+    assert report.stopped == "budget" and report.tokens_used >= 500
+
+
+def test_the_reflector_and_the_subject_share_one_budget(root, tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(cli, "_client", lambda agent, budget: seen.setdefault("subject", budget) and client())
+    monkeypatch.setattr(cli, "ClaudeClient", lambda budget, **kw: seen.setdefault("reflector", budget) and client())
+    monkeypatch.setattr(cli, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(cli, "loop_run", lambda *a, **k: R.LoopReport("run-X", AGENT, "v001", None, "no_candidate", {}, 0, None, [], []))
+    assert cli.main(["run", "--agent", AGENT, "--root", str(root), "--budget", "9000"]) == 0
+    assert seen["subject"] + seen["reflector"] == 9000
+
+
 def test_a_graded_set_cut_short_by_the_budget_is_a_budget_stop(root, tmp_path):
     def fake(c, agent, set_name, raw=None, root=None, audit_dir=None):
         r = setres(set_name, {i: 1.0 for i in IDS[set_name]})

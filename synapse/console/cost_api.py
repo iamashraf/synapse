@@ -66,18 +66,18 @@ def _read() -> dict[tuple[str, str, str], dict]:
     path = os.environ.get("USAGE_SUMMARY_FILE")
     if not path:
         raise ApiError(503, "not_configured", "Cost data is not configured on this server.")
-    try:
-        with open(path, "rb") as f:
-            size = f.seek(0, os.SEEK_END)
-            f.seek(max(0, size - MAX_BYTES))
-            raw = f.read(MAX_BYTES)
-        lines = raw.decode("utf-8", "replace").splitlines()
-        if size > MAX_BYTES:
-            lines = lines[1:]
-    except FileNotFoundError:
-        return {}
-    except OSError:
-        raise ApiError(503, "dependency_down", "Cost data is not available right now.") from None
+    lines: list[str] = []
+    for p in (path + ".1", path):  # the writer rotates to .1 past its size cap: older lines first, so the latest row wins
+        try:
+            with open(p, "rb") as f:
+                size = f.seek(0, os.SEEK_END)
+                f.seek(max(0, size - MAX_BYTES))
+                raw = f.read(MAX_BYTES).decode("utf-8", "replace").splitlines()
+            lines += raw[1:] if size > MAX_BYTES else raw
+        except FileNotFoundError:
+            continue
+        except OSError:
+            raise ApiError(503, "dependency_down", "Cost data is not available right now.") from None
     out: dict[tuple[str, str, str], dict] = {}
     for line in lines:
         try:

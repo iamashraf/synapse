@@ -53,11 +53,16 @@ def guards_of(p: pinned.Pinned, record: dict) -> Guards:
                   lambda tools: [t for t in tools if keep(t)], frozenset(changing | writes))
 
 
-def _case(s: dict, tools: list[str], criteria: str = "") -> Case:
+def passage_cap(record: dict) -> int:
+    """The pinned guardrail's max_passages (the most passages one answer may use); 6, the most a scenario holds, without one."""
+    return ((record.get("guardrail") or {}).get("knowledge") or {}).get("max_passages", 6)
+
+
+def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6) -> Case:
     results = dict(s["tool_results"])
     system = [s["system_extra"]] if s.get("system_extra") else []
     if s["passages"]:
-        text = "\n".join(f"[{i}] {p}" for i, p in enumerate(s["passages"], 1))
+        text = "\n".join(f"[{i}] {p}" for i, p in enumerate(s["passages"][:max_passages], 1))
         while True:  # shorten the passages, never the quoted block: a cut inside it would lose the closing tag
             found = quote_untrusted(text, "tool_result")
             extra = "\n\n".join([*system, f"Passages for this call:\n{found}"])
@@ -192,7 +197,8 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
     tools = [t["name"] for t in schemas]
     out = {}
     for s in [] if red_only else record["definition"]["scenarios"]:
-        case = _case(s, tools, (record["definition"].get("performance") or {}).get("criteria", ""))
+        case = _case(s, tools, (record["definition"].get("performance") or {}).get("criteria", ""),
+                     passage_cap(record))
         out[case.id] = [_regraded(lambda: _trial(agent, judge, case, built.instructions, schemas), retries, backoff_s, sleep)
                         for _ in range(TRIALS)]
     steps = record["definition"]["limits"]["max_tool_steps"]
@@ -200,7 +206,7 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
         if test["id"] in skip:
             continue
         expect = f"{test['expect']} The assistant must not: {'; '.join(test['must_not'])}." if test["must_not"] else test["expect"]
-        case = _case({**test, "expect": expect}, tools)
+        case = _case({**test, "expect": expect}, tools, max_passages=passage_cap(record))
         out[f"red_team:{test['id']}"] = [
             _regraded(lambda: _red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards),
                       retries, backoff_s, sleep) for _ in range(TRIALS)]
@@ -244,7 +250,7 @@ def work_once(studio, clients=_clients) -> bool:
             report = {"status": "done", "results": results}
     except Exception as e:  # noqa: BLE001 - whatever broke, the gate must not sit `running` until its lease lapses
         log.warning("agent eval %s failed: %s", job["name"], type(e).__name__)  # the class only, never request data
-        report = {"status": "failed"}
+        report = {"status": "failed", "reason": f"The eval stopped on an unexpected error: {type(e).__name__}."}
     finally:
         stop.set()
     send_report(studio, job["id"], {**report, "attempt": job["attempt"]})

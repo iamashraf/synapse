@@ -35,7 +35,9 @@ export function useAnswerList(filter: ListFilter) {
 }
 
 export function useAnswer(aid: string) {
-  return useQuery({ queryKey: ['answers', 'detail', aid], queryFn: ({ signal }) => request(detailEndpoint, { params: { answer_id: aid }, signal }) });
+  return useQuery({ queryKey: ['answers', 'detail', aid], queryFn: ({ signal }) => request(detailEndpoint, { params: { answer_id: aid }, signal }),
+    // Each open writes an audit row: a window focus is not a read anyone chose.
+    refetchOnWindowFocus: false });
 }
 
 /** Not optimistic. Refetched after any answer, even a failed one: an unknown outcome may have been saved. */

@@ -80,11 +80,12 @@ export const fixtureChatStatus = (): string | null => session?.status ?? null;
 const HEARD = 'Add a step to check the balance.';
 let heard: string | null = HEARD;
 let failAccept: string | null = null;
+let failStatus = 412;
 interface Draft { kind: string; name: string; rev: number; body: unknown; updated_by: string; updated_at: string; validation: { ok: boolean; issues: unknown[] } | null; active_version: string | null; waiting_version: string | null; graph?: FlowGraph }
 const drafts = new Map<string, Draft>();
 const lives = new Map<string, { version: string; graph: FlowGraph }>();
-/** The next accept of this proposal id answers 412, as a stale save does. */
-export const setFixtureAcceptFails = (id: string | null): void => { failAccept = id; };
+/** The next accept of this proposal id answers 412 (a stale save) or, with 410, an expired proposal. */
+export const setFixtureAcceptFails = (id: string | null, status: 410 | 412 = 412): void => { failAccept = id; failStatus = status; };
 const stamp = { updated_by: 'alice', updated_at: '2026-11-29T10:00:00Z', validation: null, active_version: null, waiting_version: null };
 const withStep = (graph: FlowGraph): FlowGraph => ({ ...graph, nodes: [...graph.nodes, { id: `step_${String(graph.nodes.length)}`, type: 'end' }] });
 export function seedFixtureFlowDraft(name: string, graph: FlowGraph, rev: number): void {
@@ -176,7 +177,7 @@ export const assistantFixture = {
     const { change_ids: ids, if_match_rev: rev } = (body ?? {}) as { change_ids?: unknown; if_match_rev?: unknown };
     if (!Array.isArray(ids) || ids.length === 0 || typeof rev !== 'number') return fail(400, 'bad_request', 'Pick at least one change.');
     if (found.base_rev !== null && rev !== found.base_rev) return fail(412, 'stale_revision', 'The draft changed.');
-    if (found.id === failAccept) return fail(412, 'stale_revision', 'The draft changed.');
+    if (found.id === failAccept) return failStatus === 410 ? fail(410, 'proposal_expired', 'This proposal expired.') : fail(412, 'stale_revision', 'The draft changed.');
     found.status = 'accepted';
     const saved = (found.base_rev ?? 0) + 1;
     const changes = (found.diff as { changes?: { path?: string; after?: unknown; removed?: boolean }[] }).changes ?? [];
@@ -213,9 +214,9 @@ export const assistantFixture = {
   blocks(after: string | null, limit: number): Outcome {
     const no = blocked();
     if (no !== null) return no;
-    const flows = [...drafts.values()].filter((d) => d.kind === 'flow').map((d) => ({ kind: 'flow', name: d.name, draft_rev: d.rev, latest: null, live: null }));
-    const live = [...lives].filter(([n]) => !drafts.has(`flow/${n}`)).map(([n, l]) => ({ kind: 'flow', name: n, draft_rev: null, latest: null, live: { version: l.version } }));
-    const all = [{ kind: 'agent', name: 'triage', draft_rev: null, latest: null, live: null }, ...flows, ...live].sort((a, b) => a.name.localeCompare(b.name));
+    const flows = [...drafts.values()].filter((d) => d.kind === 'flow').map((d) => ({ kind: 'flow', name: d.name, draft_rev: d.rev, latest: null, test: null, live: null, gate: null }));
+    const live = [...lives].filter(([n]) => !drafts.has(`flow/${n}`)).map(([n, l]) => ({ kind: 'flow', name: n, draft_rev: null, latest: null, test: null, live: { version: l.version, sha256: 'f'.repeat(64), disabled: false, regate: false }, gate: null }));
+    const all = [{ kind: 'agent', name: 'triage', draft_rev: null, latest: null, test: null, live: null, gate: null }, ...flows, ...live].sort((a, b) => a.name.localeCompare(b.name));
     const rest = all.filter((b) => after === null || b.name > after);
     const items = rest.slice(0, Math.min(limit, 100));
     return ok({ items, next: rest.length > items.length ? items[items.length - 1]?.name ?? null : null });

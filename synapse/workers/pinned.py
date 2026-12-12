@@ -61,6 +61,7 @@ class Pinned:
     policy_version: str = ""
     policy: SensitivityDef | None = None  # kept so a live tightening can be applied to the call in progress (live_view)
     policy_sha: str = ""
+    max_passages: int | None = None  # the pinned guardrail's cap on passages handed to the model; None: the agent's top_k alone
     tools: dict = field(default_factory=dict)
 
 
@@ -86,6 +87,10 @@ def live_view(p: Pinned, live: dict | None) -> tuple[tuple[Slot, ...], Vocab | N
     if validate_sensitivity(new) or sha256_of(new) != act.get("sha256"):
         return off
     return slots_for(new, p.tools), compile_vocab(new), str(act.get("version") or "")
+
+
+def max_passages(guard: GuardrailDef | None) -> int | None:
+    return guard.knowledge.max_passages if guard else None
 
 
 def build(name: str, rec: dict) -> Pinned:
@@ -130,7 +135,7 @@ def build(name: str, rec: dict) -> Pinned:
                   interruptions=a.turn.interruptions, max_tool_steps=a.limits.max_tool_steps, http=http,
                   version=str(rec.get("version") or ""), slots=slots_for(policy, tools),
                   vocab=compile_vocab(policy) if policy else None, policy_version=str(sens.get("version") or ""),
-                  policy=policy, policy_sha=str(sens.get("sha256") or ""), tools=tools)
+                  policy=policy, policy_sha=str(sens.get("sha256") or ""), max_passages=max_passages(guard), tools=tools)
 
 
 # One job per process: the registry holds only this call's pinned agents.

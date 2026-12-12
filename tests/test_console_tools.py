@@ -64,7 +64,7 @@ def test_roles_only_admin(env):
     for c in (env.sup, env.agent):
         assert mk(c).status_code == 403
         assert c.get("/api/tools").status_code == 403
-        assert c.post("/api/ground-check", json={"kind": "tool", "name": "a", "policy_text": ""}, headers=c.h).status_code == 403
+        assert c.post("/api/ground-check", json={"kind": "tool", "name": "a"}, headers=c.h).status_code == 403
     assert mk(env.admin).status_code == 201
     for c in (env.sup, env.agent):
         assert c.post("/api/tools/lookup_crm/approve", headers=c.h).status_code == 403
@@ -91,15 +91,14 @@ def test_ground_check_reasons_and_never_activates(env):
     mk(env.admin)
     a = env.admin
     g = lambda **k: a.post("/api/ground-check", json={"kind": "tool", "name": "lookup_crm", **k}, headers=a.h).json()
-    assert g(policy_text="deny connector crm") == {"ok": False, "reasons": [
-        {"code": "denied_connector", "subject": "lookup_crm", "line": "deny connector crm"}]}
-    assert g(policy_text="deny tool other\nsomething else")["ok"] is True
-    ag = a.post("/api/ground-check", json={"kind": "agent", "name": "ag", "tools": ["lookup_crm"], "policy_text": "deny tool lookup_crm"}, headers=a.h).json()
-    assert ag["ok"] is False
-    unknown = a.post("/api/ground-check", json={"kind": "tool", "name": "x", "connector": "evil", "policy_text": ""}, headers=a.h).json()
+    assert g() == {"ok": True, "reasons": []}
+    assert a.post("/api/ground-check", json={"kind": "tool", "name": "lookup_crm", "policy_text": "deny connector crm"}, headers=a.h).status_code == 422
+    ag = a.post("/api/ground-check", json={"kind": "agent", "name": "ag", "tools": ["lookup_crm"]}, headers=a.h).json()
+    assert ag["ok"] is True
+    unknown = a.post("/api/ground-check", json={"kind": "tool", "name": "x", "connector": "evil"}, headers=a.h).json()
     assert unknown["reasons"][0]["code"] == "connector_unregistered"
     assert next(t for t in a.get("/api/tools").json()["items"] if t["name"] == "lookup_crm")["state"] == "draft"
-    assert [x["reason"] for x in rows(env, "tools.ground")][:2] == ["ground_fail", "ground_pass"]
+    assert [x["reason"] for x in rows(env, "tools.ground")][:3] == ["ground_pass", "ground_pass", "ground_fail"]
 
 
 def test_builtin_tools_unchanged_and_listed_active(env):
@@ -120,6 +119,7 @@ def test_ui_contract_canary_body_and_audit_fields(tmp_path):
     f.write_text(json.dumps({"connectors": [CRM]}))
     e = Env(tmp_path, tools=ToolsConfig(load_connectors(f), audit_files=(tmp_path / "audit.jsonl",)), audit=JsonlAudit(tmp_path / "audit.jsonl", time.time))
     mk(seat(e)) 
+    e.admin.post("/api/tools/lookup_crm/approve", headers=e.admin.h)
     body = {"share": 25, "calls": ["c-9", "c-10"]}
     r = e.admin.put("/api/tools/lookup_crm/canary", json=body, headers=e.admin.h)
     assert r.status_code == 200 and r.json() == {"share": 25, "calls": ["c-10", "c-9"]}
@@ -164,6 +164,10 @@ def test_the_author_may_set_the_canary_share_and_list_of_their_own_tool(env):
     author = env.admin
     mk(author)
     body = {"share": 100, "calls": ["c-1"]}
+    draft = author.put("/api/tools/lookup_crm/canary", json=body, headers=author.h)
+    assert draft.status_code == 409 and draft.json()["error"]["code"] == "illegal_transition"  # console-3 L13: a draft takes no canary share
+    assert author.get("/api/tools/lookup_crm/canary").json() == {"share": 0, "calls": []}
+    author.post("/api/tools/lookup_crm/approve", headers=author.h)
     assert author.put("/api/tools/lookup_crm/canary", json=body, headers=author.h).status_code == 200
     assert author.get("/api/tools/lookup_crm/canary").json() == {"share": 100, "calls": ["c-1"]}
     assert [(x["outcome"], x["reason"]) for x in rows(env, "tools.canary_set")][-2:] == [("attempt", "ok"), ("success", "ok")]

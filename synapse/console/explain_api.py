@@ -71,7 +71,7 @@ ENGINES = {"engine_direct": "direct", "engine_langgraph": "langgraph"}
 
 class WorkerEvent(BaseModel):
     at: Stamp = None
-    action: Literal[WORKER_ACTIONS]
+    action: Literal[(*WORKER_ACTIONS, "other")]  # "other": an action this console does not name yet, shown rather than dropped
     outcome: Literal["success", "refused", "error"]
     reason: Masked | None = None
     tool: Name = None
@@ -470,8 +470,10 @@ def worker_rows(tools: ToolsConfig, call_id: str) -> dict:
     engine = next((ENGINES[r["reason"]] for _, r in reversed(mine) if r.get("action") == "flow.engine" and r.get("reason") in ENGINES), None)
     items = [{"at": r.get("ts"), "action": r["action"], "outcome": r.get("outcome"), "reason": r.get("reason"),
               "tool": res[5:] if isinstance(res, str) and res.startswith("tool:") and res != "tool:*" else None,
-              **worker_actor(r["action"], res)}
-             for res, r in mine if r.get("action") in WORKER_ACTIONS]
+              **worker_actor(r["action"], res)} if r["action"] in WORKER_ACTIONS else
+             {"at": r.get("ts"), "action": "other", "outcome": r.get("outcome")}  # a name this console does not know: when and how it ended, nothing else
+             for res, r in mine if isinstance(r.get("action"), str) and r["action"] != "flow.engine"  # the engine shows as `engine`
+             and not r["action"].startswith("console.")]  # the console's own rows are not the worker's
     if len(items) > WORKER_MAX and state == "ok":
         state = "truncated"
     return {"state": state, "items": items[:WORKER_MAX], "engine": engine}

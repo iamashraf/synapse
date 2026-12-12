@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -18,12 +19,13 @@ from synapse.audit.keys import KeyRing
 from synapse.audit.verify import chain_dirs, verify_dir
 from synapse.guard import mask_display
 
-from .auth import Subject, require
+from .auth import Subject, audit_off, require
 from .authz import permissions
 from .callstate_client import CallStateDown
 from .calls_api import REFUSAL_ACTIONS, CallsConfig
 from .errors import ApiError
-from .tools_api import TRAIL_FIELDS, ToolsConfig, _chain_iter, tail_rows
+from .throttle import RateLimit
+from .tools_api import TRAIL_FIELDS, ToolsConfig, _chain_iter, tail_cut, tail_rows
 from .users_api import sees
 
 MAX_ROWS = 20000
@@ -81,6 +83,12 @@ async def _refusals(calls: CallsConfig) -> tuple[list[dict], str]:
 
 def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
+    list_reads, verify_reads = RateLimit(time.time, limit=30), RateLimit(time.time, limit=10)  # per session: each read walks the trail files
+
+    async def limited(request: Request, who: Subject, limiter: RateLimit, action: str) -> None:
+        if not limiter.allow(who.sid):
+            await audit_off(request.app.state.ctx, who.user.id, action, request.url.path, "denied", "rate_limit")
+            raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
 
     def local_rows(calls: bool, call_id: str | None = None) -> tuple[list[dict], str]:
         """The file tail and the chain verify: blocking reads, run off the event loop. `call_id` keeps one call's rows, matched
@@ -103,7 +111,9 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
                    call_id: str | None = Query(None, pattern=r"^[0-9a-f]{32}$"),
                    who: Subject = Depends(require("audit.read"))):
         """Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).
-        `refusals` says the same for call-state's refused verification attempts: ok, off or unavailable."""
+        `refusals` says the same for call-state's refused verification attempts: ok, off or unavailable.
+        `truncated` is true when older rows exist that this page cannot show (a long file read from its tail, or the row cap)."""
+        await limited(request, who, list_reads, "audit.read")
         (rows, chain), (more, refusals) = await asyncio.gather(asyncio.to_thread(local_rows, "calls.watch" in permissions(who.user.all_roles), call_id),
                                                                _refusals(calls))
         rows += [] if call_id else more  # a refusal row names its call by a short hash only: it never matches a call id
@@ -118,13 +128,18 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
         rows = [x for x in rows if all(v is None or x[k] == v for k, v in want.items())
                 and (actor is None or actor in (x["actor"], x["actor_name"]))]
         rows.sort(key=lambda x: x["ts"] or "", reverse=True)
+        truncated = len(rows) > MAX_ROWS or tail_cut(cfg.audit_files)
         rows = rows[:MAX_ROWS]
         return {"items": rows[offset:offset + limit], "total": len(rows), "limit": limit, "offset": offset, "chain": chain,
-                "refusals": refusals}
+                "refusals": refusals, "truncated": truncated}
 
     @r.get("/audit/verify")
-    def audit_verify(_: Subject = Depends(require("audit.read"))):
+    async def audit_verify(request: Request, who: Subject = Depends(require("audit.read"))):
         """Verifies every worker chain directory. A broken chain is a 200 with status "broken" and the error code, never the rows."""
+        await limited(request, who, verify_reads, "audit.read")
+        return await asyncio.to_thread(verify_all)
+
+    def verify_all() -> dict:
         if not cfg.audit_chain:
             return {"status": "not_configured", "segments": 0, "rows": 0, "code": None}
         root, keys = cfg.audit_chain

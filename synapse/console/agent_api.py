@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
 from synapse.ids import HEX32 as CALL_ID
-from synapse.interventions import COACH_NOTES, NOTE_MAX, REJECT_REASONS, DeskPresence, HandBack, Page, RoutingMode
+from synapse.interventions import COACH_NOTES, NOTE_MAX, REJECT_REASONS, DeskPresence, HandBack, Page, RoutingMode, RoutingSave
 
 from . import masking
 from .auth import Subject, audit_off, require
@@ -415,6 +415,14 @@ def build_router(calls: CallsConfig) -> APIRouter:
     @routing.get("/mode")
     async def routing_read(request: Request, who: Subject = Depends(require("routing.mode"))):
         return await proxy(request, who, "GET", "/staff/routing/mode")
+
+    @routing.get("")
+    async def routing_doc(request: Request, who: Subject = Depends(require("routing.mode"))):
+        return await proxy(request, who, "GET", "/staff/routing", masked=False)  # queue names and hours are validated settings, not caller text
+
+    @routing.put("")
+    async def routing_put(body: RoutingSave, request: Request, who: Subject = Depends(require("routing.mode"))):
+        return await proxy(request, who, "PUT", "/staff/routing", body.model_dump(), "routing.queues", masked=False)
 
     @routing.put("/mode")
     async def routing_save(body: RoutingMode, request: Request, who: Subject = Depends(require("routing.mode"))):

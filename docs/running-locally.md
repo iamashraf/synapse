@@ -130,6 +130,18 @@ Script: `scripts/seed lines`. The key is the line, the flow and the version, so 
 
 Check: `scripts/seed lines --check` exits 3 on drift.
 
+### 7.15 Escalation
+
+Escalation queues decide which people can take a call an agent hands off. A queue has skills, hours, a ring time and a maximum wait. A map names the queue each agent uses.
+
+Needs: 7.1, and the console running.
+
+By hand: sign in as an admin or supervisor and save the whole routing document with `PUT /api/routing` (`queues`, `queue_map`, `skill_fallback_s`). `GET /api/routing` returns the same shape, so you can read it, edit it and save it back. A save replaces every queue, so a queue left out is removed. The routing mode is `PUT /api/routing/mode` with `{"mode": 0, "version": N}`.
+
+Script: `scripts/seed escalation`, from `seed/sample-bank/escalation.json`.
+
+Check: `scripts/seed escalation --check` exits 0 when the queues match the file.
+
 ### 7.16 Observers
 
 Observers score live calls in the background and may propose a coach note or a flag. They have a daily model spend cap. Both settings are environment variables, so there is nothing to seed.

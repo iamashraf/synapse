@@ -409,7 +409,7 @@ add("P-ESC-SYS", "tick move by call-state", Subject("callstate", "internal"), "e
 add("P-ESC-SYS", "tick move by a worker", AGENT_CAP, "escalation.move", E(), ctx(), False, "P29", "identity not allowed")
 for act in ("staff.presence_set", "staff.heartbeat", "staff.leaving", "staff.wrapup", "staff.offers_read", "staff.escalation_accept",
             "staff.escalation_decline", "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_end_call", "staff.escalation_mine", "staff.escalations_handled", "staff.monitor_read", "staff.monitor_start", "staff.monitor_renew", "staff.monitor_stop", "staff.take_over", "staff.call_end", "staff.escalation_aside",
-            "staff.routing_mode_read", "staff.routing_mode_set", "staff.transfer_targets", "staff.escalation_transfer"):
+            "staff.routing_mode_read", "staff.routing_mode_set", "staff.routing_read", "staff.routing_save", "staff.transfer_targets", "staff.escalation_transfer"):
     add("P4D", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
     add("P4D", f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
     add("P4D", f"{act} from e2e", Subject("e2e", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")

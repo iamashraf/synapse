@@ -29,11 +29,12 @@ from synapse.callstate.staff_auth import staff_auth
 from synapse.envcfg import env_setting
 from synapse.escalation import presence as pres
 from synapse.escalation.engine import EscalationEngine, EscalationRefused
+from synapse.escalation.settings import RoutingError
 from synapse.escalation.model import DISPOSITIONS, OPEN_STATES, MediaUnavailable, Reason, Trigger
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
 from synapse.flow.machine import Refused as FlowRefused
 from synapse.guard import mask_display
-from synapse.interventions import HandBack, Page, Presence, RoutingMode
+from synapse.interventions import HandBack, Page, Presence, RoutingMode, RoutingSave
 from synapse.knowledge.escalation import KnowledgeAttachment
 from synapse.callstate.staff_listen import WATCH, Denied, Monitors
 from synapse.livekit_grants import AGENT_PREFIX, agent_aside_token, agent_token
@@ -73,6 +74,7 @@ ERRORS = {
     "separation_of_duties": (403, "You cannot unlock a customer whose call you handled."),
     "end_forbidden": (403, "You cannot end calls."),
     "end_refused": (409, "This call has already ended or cannot be found."),
+    "invalid_routing": (422, "The routing settings are not valid."),
 }
 REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request",
            "invalid_disposition": "invalid_disposition", "bad_target": "bad_target", "target_unavailable": "target_unavailable",
@@ -800,6 +802,25 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             if old != body.mode:
                 eng.store.log_change(ctx.wall(), user, "routing_mode", old, body.mode, rec.ok)
             return routing_state()
+
+    @r.get("/staff/routing")
+    def routing_read(user: str = Depends(user_of)):
+        return routing_doc()
+
+    def routing_doc():
+        doc = refusing(eng.routing)
+        keys = ("qid", "name", "skills", "hours", "tz", "priority", "ring_s", "max_wait_s", "sl_target_s", "wrapup_s")
+        return {"queues": [{k: getattr(q, k) for k in keys} for q in doc.queues], "queue_map": doc.queue_map,
+                "skill_fallback_s": doc.skill_fallback_s}  # the shape PUT takes, so a read body can be saved back
+
+    @r.put("/staff/routing")
+    def routing_save(body: RoutingSave, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        rec.ok = "routing saved"
+        try:
+            refusing(lambda: eng.save_routing(body.model_dump(), actor=user, reason=rec.ok))
+        except RoutingError:
+            raise Refused("invalid_routing") from None  # the engine's message names a field; the answer is fixed
+        return routing_doc()
 
     @r.post("/staff/wrapup")
     def wrapup(body: Wrapup, rec: Rec = Depends(closing), user: str = Depends(user_of)):

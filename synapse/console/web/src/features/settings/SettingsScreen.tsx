@@ -32,7 +32,7 @@ export default function SettingsScreen({ theme, onThemeChange }: SettingsScreenP
       {canRoute && <RoutingPanel />}
       <Panel title={messages.appearance} headingLevel={2}>
         <div className="set-form">
-          <span className="hint" id="theme-hint">{messages.theme}. {messages.themeHint}</span>
+          <span className="hint">{messages.theme}. {messages.themeHint}</span>
           <Segmented label={messages.theme} value={theme} options={options} onChange={onThemeChange} />
         </div>
       </Panel>

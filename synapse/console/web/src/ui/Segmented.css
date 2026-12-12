@@ -12,6 +12,7 @@
   flex-shrink: 0; /* the row scrolls; a segment never squeezes below its label */
   cursor: pointer;
 }
+.seg button[aria-disabled="true"] { color: var(--text-3); cursor: not-allowed; }
 .seg button:last-child { border-right: 0; }
 .seg button[aria-pressed="true"], .seg button[role="tab"][aria-selected="true"], .seg button[aria-checked="true"] { background: var(--bg-selected); font-weight: var(--fw-semibold); box-shadow: inset 0 calc(-1 * var(--bw-2)) 0 var(--accent); }
 .seg button:focus-visible { outline-offset: calc(-1 * var(--ring)); }

@@ -2140,6 +2140,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 chat_left.pop(cid, None)
                 finish(call, "caller_gone", "caller_left")
                 call_ended(cid)
+        with lock:  # an ended call is read from the store once its keypad token has stopped working (see caller_gate)
+            for cid in [cid for cid, c in calls.items() if c["state"] == "ended" and c.get("ended_at") is not None and time.time() - c["ended_at"] > _ended_ttl()]:
+                del calls[cid]
+                vers.pop(cid, None)
 
     @app.get("/healthz")
     def healthz():

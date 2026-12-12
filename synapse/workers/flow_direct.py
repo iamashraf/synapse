@@ -215,8 +215,7 @@ class DirectEngine:
         if self._stopped:  # adopted after halt(), never realised: a person has the call
             self.view = new
             return
-        if new.step != self.view.step:
-            self.holds = 0
+        moved, held = new.step != self.view.step, self.total_holds
         self.view, self._idle = new, 0
         self._arm(new)
         if new.type == "end" and event in LAPSE_EVENTS:
@@ -225,6 +224,8 @@ class DirectEngine:
             if not new.line and not said and not person_has_call(deps):
                 self.session.say(lines.TURN_LIMIT if event == "max_turns" else lines.LAPSE, allow_interruptions=False)
         await self._enter(new)
+        if moved and self.total_holds == held:  # a step realised without a hold is progress; one that held (a mismatch) is not
+            self.holds = 0
 
     async def _reread(self) -> None:
         d = await self.client.get_flow()

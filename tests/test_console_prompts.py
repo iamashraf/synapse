@@ -183,3 +183,35 @@ def test_an_active_version_promoted_by_the_gate_or_a_seed_says_so(env):
     for agent, (version, how) in list(want.items())[:3]:
         v = next(x for x in env.sup.get(f"{A}/{agent}").json()["versions"] if x["version"] == version)
         assert v["changed_by"] == how
+
+
+def prompt_rows(env, action):
+    return [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == action]
+
+
+def test_a_feedback_insert_that_fails_leaves_no_success_row(env, monkeypatch):
+    from synapse.console import prompts_api
+
+    def broken(path):
+        raise OSError("db gone")
+    monkeypatch.setattr(prompts_api, "tx", broken)
+    try:
+        env.sup.post(f"{V2}/feedback", json={"code": "tone"}, headers=env.sup.h)
+    except OSError:
+        pass
+    assert "success" not in [o for o, _ in prompt_rows(env, "prompts.feedback")]
+    monkeypatch.undo()
+    assert env.sup.post(f"{V2}/feedback", json={"code": "tone"}, headers=env.sup.h).status_code == 201
+    assert prompt_rows(env, "prompts.feedback")[-2:] == [("attempt", "ok"), ("success", "201")]
+
+
+def test_a_release_that_cannot_write_the_registry_still_gets_an_outcome_row(env, monkeypatch):
+    from synapse.console import prompts_api
+    gated(env)
+
+    def broken(*a, **k):
+        raise OSError("read only")
+    monkeypatch.setattr(prompts_api, "change_state", broken)
+    r = stepped(env, env.admin, f"{V2}/promote", {"reason": "ready"}, ifm(env))
+    assert r.status_code == 503
+    assert prompt_rows(env, "prompts.promote") == [("attempt", "ok"), ("failure", "503")]

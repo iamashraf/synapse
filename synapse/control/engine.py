@@ -25,8 +25,19 @@ from synapse.tracing import call_attributes
 from synapse.usage import UsageLedger, log_usage_summary
 
 log = logging.getLogger("synapse.control.engine")
+
+
+def env_number(name: str, default, kind=float):
+    """A number from the environment. A bad value logs and keeps the default: the service must not crash-loop on a typo."""
+    try:
+        return kind(os.environ.get(name, default))
+    except ValueError:
+        log.error("%s is not a number: using %s", name, default)
+        return default
+
+
 QUALITY_EVERY = 3
-GUARD_TIMEOUT_S = float(os.environ.get("GUARD_TIMEOUT_S", "3.0"))
+GUARD_TIMEOUT_S = env_number("GUARD_TIMEOUT_S", 3.0)
 OBSERVER_TIMEOUT_S = 5.0
 REVIEW_TIMEOUT_S = 30.0
 MAX_WATCHES = 256
@@ -60,7 +71,7 @@ class Engine:
         self.guard, self.kinds = guard, kinds
         self.model, self.cs, self.sink, self.tracer, self.prompts = model, cs, sink, tracer, prompts
         self.models = models or {}
-        self._watches: OrderedDict[str, tuple[CallWatch, asyncio.Lock]] = OrderedDict()
+        self._watches: OrderedDict[str, CallWatch] = OrderedDict()
         self._ledgers: OrderedDict[str, UsageLedger] = OrderedDict()
         self._told: set[tuple[str, str]] = set()
 
@@ -73,9 +84,11 @@ class Engine:
         t = getattr(getattr(getattr(m, "_sdk", None), "resolved", None), "timeout_s", None)
         return float(t) if isinstance(t, (int, float)) and t > 0 else default
 
-    def _watch(self, call_id: str) -> tuple[CallWatch, asyncio.Lock]:
-        if call_id not in self._watches:
-            self._watches[call_id] = (CallWatch(), asyncio.Lock())
+    def _watch(self, call_id: str) -> CallWatch:
+        if call_id in self._watches:
+            self._watches.move_to_end(call_id)  # least recently used goes first: a long call keeps its state
+        else:
+            self._watches[call_id] = CallWatch()
             while len(self._watches) > MAX_WATCHES:
                 self._watches.popitem(last=False)
         return self._watches[call_id]
@@ -184,9 +197,8 @@ class Engine:
         risk, reason = obs.output.risk, mask_display(obs.output.reason)[:200]
         verdict = "pass" if risk in ("none", "low") else "block"
         seq = await self.cs.post_signal(job.call_id, job.turn, "guard", risk, reason)
-        watch, lock = self._watch(job.call_id)
-        async with lock:
-            decision = decide_guard(watch, job.turn, risk)
+        watch = self._watch(job.call_id)
+        decision = decide_guard(watch, job.turn, risk)
         by, why = "rules", "already locked"  # a risky turn the rules leave alone: the call is locked
         if isinstance(decision, Conflict):
             sup, said = self._m("supervisor"), None
@@ -216,9 +228,7 @@ class Engine:
         label, reason = obs.output.label, mask_display(obs.output.reason)[:200]
         seq = await self.cs.post_signal(job.call_id, job.turn, "sentiment", label, reason)
         self._score(job, sc.SENTIMENT, label, trace_id, obs_id, reason)
-        watch, lock = self._watch(job.call_id)
-        async with lock:
-            ivs = decide_mood(watch, job.turn, label)
+        ivs = decide_mood(self._watch(job.call_id), job.turn, label)
         await self._propose(job, ivs, seq)
         await self._decided(job, ivs, seq, "rules", "no rule fired")
         return status_of(obs)

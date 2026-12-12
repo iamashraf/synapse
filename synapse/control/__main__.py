@@ -11,7 +11,7 @@ from opentelemetry import trace
 
 from synapse import otel
 from synapse.control.client import CallStateControl
-from synapse.control.engine import Engine
+from synapse.control.engine import Engine, env_number
 from synapse.control.observers import observer_prompts
 from synapse.control.scores import DropSink
 from synapse.control.service import CappedModel, Coverage, ObserverService, feed_client, poll
@@ -23,7 +23,7 @@ from synapse.tracing import make_provider
 
 log = logging.getLogger("synapse.observer")
 REPEAT_S = 300.0
-CAP_USD = float(os.environ.get("OBSERVER_SPEND_CAP_USD", "2"))
+CAP_USD = env_number("OBSERVER_SPEND_CAP_USD", 2.0)
 WARM_TIMEOUT_S = 120.0  # a cold 8B load on the host; the warm call runs beside the feed, never in a call's path
 MODELS = {"guard": "guardrail", "sentiment": "sentiment", "quality": "quality", "reviewer": "reviewer"}
 
@@ -76,7 +76,11 @@ def build_model(role: str, agent: str | None, prompts: dict, spend: DaySpend, re
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     otel.setup("observer")
-    provider = make_provider("observer")
+    try:
+        provider = make_provider("observer")
+    except Exception as e:  # tracing is optional: the service runs without it
+        log.error("tracing not set up: %s", type(e).__name__)
+        provider = None
     try:
         url = os.environ["CALLSTATE_URL"]
         staff = read_secret_file(os.environ["STAFF_TOKEN_FILE"], entry="STAFF_TOKEN_FILE").reveal()

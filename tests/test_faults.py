@@ -269,6 +269,25 @@ def test_no_memory_limit_or_no_cgroup_is_no_memory_load(tmp_path, limit):
     assert h.load() == 0.0
 
 
+def test_a_zero_memory_limit_is_no_memory_load(tmp_path):
+    assert DependencyHealth({"stt": ok}, cgroup=cgroup(tmp_path, 1_800, 0)).load() == 0.0
+
+
+def test_a_probe_reuses_its_client_while_the_url_stays_the_same(monkeypatch):
+    made = []
+    real = httpx.Client
+
+    def client(**kw):
+        made.append(1)
+        return real(transport=httpx.MockTransport(lambda r: httpx.Response(200)), timeout=kw["timeout"])
+    monkeypatch.setattr(httpx, "Client", client)
+    monkeypatch.setenv("STT_URL", "http://stt:8000/v1")
+    probe = faults.default_probes()["stt"]
+    probe()
+    probe()
+    assert made == [1]
+
+
 def test_a_dependency_down_is_full_load_whatever_the_memory(tmp_path):
     h = DependencyHealth({"stt": fail_always}, failures=1, cgroup=cgroup(tmp_path, 100, 2_000))
     h.probe_once()

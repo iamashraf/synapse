@@ -176,3 +176,28 @@ def test_up_and_recreate_run_the_manifest_gate_before_anything_starts():
     assert up.index("tts_mlx_manifest_gate") < up.index("init_check") < up.index("podman machine start")
     rec = TEXT[TEXT.index("\nrecreate() {"):]
     assert rec.index("tts_mlx_manifest_gate") < rec.index("layered=")
+
+
+def venv_stub(tmp_path, exit_code):
+    stub = tmp_path / "root" / ".venv-stt" / "bin" / "python"
+    stub.parent.mkdir(parents=True, exist_ok=True)
+    stub.write_text(f'#!/bin/sh\necho "$*" > "{tmp_path}/args"\nexit {exit_code}\n')
+    stub.chmod(0o755)
+
+
+def test_the_flag_is_refused_when_the_spacy_model_is_not_installed_in_the_mlx_venv(tmp_path):
+    gate_run(tmp_path, "tts_mlx_spacy_gate", {})  # creates the scratch root
+    venv_stub(tmp_path, 1)
+    r = gate_run(tmp_path, "tts_mlx_spacy_gate", {"STACK_TTS_MLX": "1"})
+    assert r.returncode == 1 and "en_core_web_sm" in r.stderr and "setup.sh" in r.stderr and "nothing started" in r.stderr
+    assert "is_package('en_core_web_sm')" in (tmp_path / "args").read_text()  # the check asks the mlx venv, not the main one
+    assert gate_run(tmp_path, "tts_mlx_spacy_gate", {}).stdout.strip() == "passed"  # flag off: no check
+    venv_stub(tmp_path, 0)
+    assert gate_run(tmp_path, "tts_mlx_spacy_gate", {"STACK_TTS_MLX": "1"}).stdout.strip() == "passed"
+
+
+def test_up_and_recreate_run_the_spacy_gate_before_anything_starts():
+    up = TEXT[TEXT.index("\nup() {"):]
+    assert up.index("tts_mlx_spacy_gate") < up.index("init_check") < up.index("podman machine start")
+    rec = TEXT[TEXT.index("\nrecreate() {"):]
+    assert rec.index("tts_mlx_spacy_gate") < rec.index("layered=")

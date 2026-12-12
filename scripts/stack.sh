@@ -232,6 +232,14 @@ tts_mlx_manifest_gate() {
     echo "STACK_TTS_MLX=1: the manifest entries above are unfilled placeholders (zero hash or REVISION_PLACEHOLDER); fill them as in the MLX speech runbook (step 0); nothing started" >&2
     exit 1; }
 }
+# misaki (Kokoro's phonemizer) runs an unpinned spacy.cli.download("en_core_web_sm") on first speech when the model is absent. The manifest-pinned
+# wheel is installed by scripts/setup.sh; without it the flag is refused, so nothing is fetched at call time.
+tts_mlx_spacy_gate() {
+  [ "${STACK_TTS_MLX:-0}" = 1 ] || return 0
+  "$ROOT/.venv-stt/bin/python" -c "import spacy.util, sys; sys.exit(0 if spacy.util.is_package('en_core_web_sm') else 1)" >/dev/null 2>&1 || {
+    echo "STACK_TTS_MLX=1: en_core_web_sm is not installed in .venv-stt (misaki would download an unpinned copy on first speech); put the manifest-pinned wheel models/en_core_web_sm-3.8.0-py3-none-any.whl in place and run scripts/setup.sh; nothing started" >&2
+    exit 1; }
+}
 tts_mlx_healthy() { stt_curl ops -s -o /dev/null -m 2 --fail "$(stt_scheme)://127.0.0.1:8713/v1/models"; }
 warm_tts_mlx() {
   for voice in af_heart am_liam; do
@@ -545,6 +553,7 @@ up() {
   check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   tts_mlx_manifest_gate
+  tts_mlx_spacy_gate
   [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
   init_check
   if ! command podman info >/dev/null 2>&1; then
@@ -1029,6 +1038,7 @@ recreate() {
   [ $# -gt 0 ] || usage
   [ "${STACK_OTEL:-0}" = 1 ] && otel_gate  # first, as in up
   tts_mlx_manifest_gate
+  tts_mlx_spacy_gate
   case " $* " in *" otel-collector "* | *" jaeger "*) otel_gate ;; esac
   # the base file plus the overlays the caller's env layers (the same conditions as compose); livekit-tls and langfuse-tls are always named
   # because rotate's fallback line lists livekit-tls without an overlay

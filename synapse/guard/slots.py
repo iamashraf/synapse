@@ -97,6 +97,20 @@ def _event(slot: Slot | None, digits: int, decision: str, version: str) -> dict:
             "decision": decision, "policy_version": version}
 
 
+@dataclass(frozen=True)
+class Block:
+    reason: str
+    slot: Slot
+    count: int
+
+
+@dataclass(frozen=True)
+class Pass:
+    span: tuple[int, int]
+    slot: Slot
+    digits: str
+
+
 def decide(text: str, slots: tuple[Slot, ...], agent_line: str, call_id: str | None, vocab: Vocab | None = None, *,
            blocked: str | None = None, policy_version: str = "") -> Decision:
     """The one masker for a caller turn that may hold a declared identifier. It steps the call's cue state once, through
@@ -110,10 +124,10 @@ def decide(text: str, slots: tuple[Slot, ...], agent_line: str, call_id: str | N
     except Exception as e:  # only the type is logged, never the text; the turn is masked as before
         log.warning("slot decision failed, the turn is masked: %s", type(e).__name__)
         return Decision(mask_display(text, call_id, vocab=vocab), None, (_event(None, 0, "blocked:error", policy_version),))
-    if found is None or not isinstance(found[0], tuple):  # nothing opened, or a block
-        event = None if found is None else _event(found[1], found[2], found[0], policy_version)
+    if not isinstance(found, Pass):  # nothing opened, or a block
+        event = None if found is None else _event(found.slot, found.count, found.reason, policy_version)
         return Decision(mask_display(text, call_id, vocab=vocab), None, () if event is None else (event,))
-    (start, end), slot, digits, count = found
+    (start, end), slot, digits, count = found.span, found.slot, found.digits, len(found.digits)
     label = slot.label
     masked = mask_display(norm[:start] + label + norm[end:], call_id, vocab=vocab)
     if masked.count(label) != 1:  # the masker took the label out: the value is gone from this form already
@@ -122,7 +136,7 @@ def decide(text: str, slots: tuple[Slot, ...], agent_line: str, call_id: str | N
 
 
 def _pass(norm, slots, agent, vocab, blocked, live):
-    """None when the turn is of no interest to a slot; (reason, slot, digit count) for a block; ((start, end), slot, digits, count) for a pass."""
+    """None when the turn is of no interest to a slot; a Block, or a Pass with the span of the identifier."""
     slots = tuple({s.cls: s for s in slots}.values())  # one slot per class: two tools may declare it
     named = {s.cls: s for s in slots if any(re.search(_phrase(w), agent) for w in s.labels)}
     runs = [(s, r) for s in slots for r in _runs(norm, s)]
@@ -132,24 +146,24 @@ def _pass(norm, slots, agent, vocab, blocked, live):
     first = next(iter(named.values()), None) or valid[0][0]
     counted = lambda s: max((len(r[2]) for t, r in runs if t is s), default=0)  # noqa: E731
     if len(named) > 1:
-        return "blocked:ambiguous", first, counted(first)
+        return Block("blocked:ambiguous", first, counted(first))
     if blocked:
-        return f"blocked:{blocked}", first, counted(first)
+        return Block(f"blocked:{blocked}", first, counted(first))
     if any(s.label in norm for s in slots):  # the caller's own words hold the label: a swap could not tell them apart
-        return "blocked:error", first, counted(first)
+        return Block("blocked:error", first, counted(first))
     if names_cue(norm, vocab) or _WEAK.search(norm) or _IDENTITY.search(norm):
-        return "blocked:secret_cue", first, counted(first)
+        return Block("blocked:secret_cue", first, counted(first))
     if names_cue(agent, vocab) or _WEAK.search(agent) or _IDENTITY.search(agent):
-        return "blocked:agent_secret_cue", first, counted(first)
+        return Block("blocked:agent_secret_cue", first, counted(first))
     if live:
-        return "blocked:cue_window", first, counted(first)
+        return Block("blocked:cue_window", first, counted(first))
     if not named:
-        return "blocked:no_trigger", first, counted(first)
+        return Block("blocked:no_trigger", first, counted(first))
     (slot,) = named.values()
     mine = [r for s, r in valid if s is slot]
     if len(mine) > 1:
-        return "blocked:ambiguous", slot, counted(slot)
+        return Block("blocked:ambiguous", slot, counted(slot))
     if not mine:
-        return "blocked:shape", slot, counted(slot)
+        return Block("blocked:shape", slot, counted(slot))
     start, end, digits, _ = mine[0]
-    return (start, end), slot, digits, len(digits)
+    return Pass((start, end), slot, digits)

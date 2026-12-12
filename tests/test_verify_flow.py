@@ -626,3 +626,25 @@ async def test_done_said_just_after_a_keypad_send_gets_one_carry_on(tmp_path):
     assert h.record()["tier"] == "strong_verified" and lines.MODEL_TROUBLE not in text
     assert text.count(lines.VOICE_OK) == 1 and text.count("CARRYING ON") == 1
 
+
+
+async def _never(*a, **kw):
+    await asyncio.Event().wait()
+
+
+@sync
+async def test_a_voice_check_that_never_answers_fails_closed(tmp_path):
+    h = good(tmp_path)
+    h.deps.client.voice_verify = _never
+    r = await asyncio.wait_for(h.run(CallerVoiceTask(h.deps), id_turns(1)), 60)
+    assert heard(r) == heard_of(lines.ASK_CUSTOMER_ID, lines.SYSTEMS_DOWN) and h.result.status == "failed"
+    assert h.record()["tier"] == "unverified"
+
+
+@sync
+async def test_a_date_check_that_never_answers_fails_closed(tmp_path):
+    h = good(tmp_path, tier="voice_verified")
+    h.deps.client.verify_dob = _never
+    r = await asyncio.wait_for(h.run(DateOfBirthTask(h.deps), dob_turns(DOB1)), 60)
+    assert heard(r) == heard_of(lines.ASK_DOB, lines.SYSTEMS_DOWN) and h.result.status == "failed"
+    assert h.record()["tier"] == "voice_verified"

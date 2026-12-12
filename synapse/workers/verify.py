@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 QUIET, HOLD = 2.0, 4.0  # after an outcome: seconds of quiet to wait for, and the most it waits past the playout
 ENROL_CLIPS, ENROL_MIN_SECONDS = 3, 3.0  # clips of the caller's voice averaged into one template, and the least seconds each holds
 MAX_MISSES = 3  # unparseable answers one step accepts before it gives up
+CHECK_WAIT = 3.0  # seconds a voice or date check may take (as lookup.STATUS_WAIT); past it the step fails closed (_guarded)
 _NO_REPLY = {"preemptive_generation": {"enabled": False}}
 
 _DIGITS = {w: str(i) for i, w in enumerate(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"])}
@@ -256,7 +257,7 @@ class CallerVoiceTask(_VoiceStep):
             return await self._miss(lines.REASK_ID, lines.VOICE_FAILED)
         if self._rejoined():
             return await self._end("failed", lines.VOICE_FAILED)
-        r = await self._deps.client.voice_verify(cid, vec.tolist())
+        r = await asyncio.wait_for(self._deps.client.voice_verify(cid, vec.tolist()), CHECK_WAIT)
         if r.get("verified"):
             await self._end("ok", lines.voice_ok())
         elif r.get("attempts_left", 0) > 0:
@@ -387,7 +388,7 @@ class DateOfBirthTask(_Step):
             return await self._end(gone, None)
         if d is None:
             return await self._miss(lines.DOB_REASK, lines.DOB_FAILED)
-        r = await self._deps.client.verify_dob(d.isoformat())
+        r = await asyncio.wait_for(self._deps.client.verify_dob(d.isoformat()), CHECK_WAIT)
         if r.get("verified"):
             await self._end("ok", lines.DOB_OK)
         elif "refused" not in r and r.get("attempts_left", 0) > 0:

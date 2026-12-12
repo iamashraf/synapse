@@ -161,7 +161,7 @@ async def settle_expect(deps: CallDeps) -> None:
     if not deps.expecting:
         return
     try:
-        have = (await deps.client.get_record())["tier"]
+        have = (await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT))["tier"]
     except Exception as e:
         log.warning("could not read the call record: %s", type(e).__name__)
         return

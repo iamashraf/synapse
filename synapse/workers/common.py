@@ -23,7 +23,7 @@ from synapse.guard.slots import decide
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
-from synapse.usage import UsageLedger
+from synapse.usage import ExecMode, UsageLedger, declare_process
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.providers.registry import span_tags
@@ -1208,7 +1208,6 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
             "langfuse.observation.metadata.agent": "summariser", "gen_ai.agent.name": "summariser", "langfuse.observation.type": "generation",
             "gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model, **span_tags(sdk.resolved)},
             record_exception=False, set_status_on_exception=False) as span:
-        started = time.perf_counter()
         try:
             r = await sdk.messages.create(
                 max_tokens=max_tokens, thinking={"type": "disabled"},
@@ -1220,7 +1219,7 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
         # no prompt or summary text on the span: usage only
         if usage := getattr(r, "usage", None):
             if ledger is not None:
-                ledger.record_sdk("summariser", usage, sdk.resolved.model, time.perf_counter() - started)
+                ledger.record_sdk("summariser", usage, sdk.resolved.model)
             span.set_attributes({"gen_ai.usage.input_tokens": usage.input_tokens,
                                  "gen_ai.usage.output_tokens": usage.output_tokens,
                                  # the cache keys the observer spans use (control/engine.py), which Langfuse prices
@@ -1511,6 +1510,7 @@ def prewarm(proc):
 
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
+    declare_process(ExecMode.LIVE, "agent")  # a job process is not the main one
     proc.userdata["providers"] = check_providers()
     proc.userdata["sampling"] = sampling_offered()
 

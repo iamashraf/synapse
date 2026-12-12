@@ -21,6 +21,7 @@ from synapse.guard import mask_display
 from synapse.providers.registry import span_tags
 from synapse.tracing import call_attributes
 
+from synapse import usage
 from synapse.usage import UsageLedger, log_usage_summary
 
 log = logging.getLogger("synapse.control.engine")
@@ -130,7 +131,8 @@ class Engine:
             "gen_ai.operation.name": "chat", "gen_ai.request.model": model.model,
             **span_tags(getattr(getattr(model, "_sdk", None), "resolved", None))})
         try:
-            obs = await coro
+            with usage.scoped(call_id=job_call):
+                obs = await coro
             u = obs.usage
             self._ledger(job_call).record_counts(name if name in ("reviewer", "supervisor") else "observer", u, obs.model or model.model)
             span.set_attributes({"gen_ai.usage.input_tokens": u.input_tokens, "gen_ai.usage.output_tokens": u.output_tokens,

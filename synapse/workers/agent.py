@@ -18,7 +18,7 @@ from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, CloseR
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse.errlog import task_failed
-from synapse import otel
+from synapse import otel, usage
 from synapse.entry_agent import FRONT_DOOR
 from synapse.guard import cue_state, names_cue, unquote
 from synapse.envcfg import env_setting
@@ -283,6 +283,7 @@ async def entrypoint(ctx: JobContext):
     refuse_dev_mode(sys.argv, os.environ)
     meta = parse_job_meta(ctx)
     call_id, token = meta.call_id, meta.worker_token
+    usage.bind_scope(call_id=call_id)  # every model request of this job carries the call id
     channel = parse_channel(ctx)
     adopt_call_trace(ctx)
     evidence = TurnEvidence()
@@ -877,6 +878,7 @@ def use_livekit_credentials(env=os.environ) -> None:
 
 def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
+    usage.declare_process(usage.ExecMode.LIVE, "agent")
     otel.setup("agent", global_meter=True)
     use_livekit_credentials()
     engine_name()

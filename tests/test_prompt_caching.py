@@ -193,7 +193,7 @@ def _site_livekit(role):
     return sent
 
 
-SITES = {"voice": _site_livekit, "simcaller": _site_livekit, "compactor": _site_livekit, "observer": _site_observer,
+SITES = {"voice": _site_livekit, "simcaller": _site_livekit, "observer": _site_observer,
          "supervisor": _site_observer, "summariser": _site_summariser, "memory.extract": _site_memory,
          "eval.judge": _site_judge, "optimiser": _site_optimiser, "builder": _site_builder}
 

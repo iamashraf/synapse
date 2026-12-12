@@ -128,7 +128,7 @@ def test_default_config_reproduces_todays_role_numbers():
 
 def test_role_table_defaults_are_todays_numbers():
     assert (ROLES["summariser"].timeout_s, ROLES["summariser"].retries) == (3.5, 1)
-    assert (ROLES["compactor"].timeout_s, ROLES["compactor"].retries) == (6.0, 1)
+    assert "compactor" not in ROLES  # compaction runs in code on the summariser role
     assert ROLES["voice"].timeout_s is None and ROLES["voice"].needs == {"streaming", "tools", "usage"}
     assert ROLES["eval.judge"].needs == {"forced_tool", "usage"} and not ROLES["eval.judge"].sees_caller_content
     assert ROLES["summariser"].sees_caller_content and ROLES["builder"].service == "studio-assistant"

@@ -25,7 +25,7 @@ A role binds to an entry with `[roles."<role>"] provider = "<entry>"`. It may ad
 | Role | Sees caller speech | Needs |
 |---|---|---|
 | `voice` | yes | streaming, tools, usage |
-| `summariser`, `compactor` | yes | usage |
+| `summariser` | yes | usage |
 | `observer`, `supervisor` | yes | forced_tool, usage |
 | `eval.judge`, `builder` | no | forced_tool, usage |
 | `simcaller`, `optimiser` | no | usage |

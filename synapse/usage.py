@@ -1,16 +1,21 @@
-"""Per-call token ledger: counts by agent label, cache hits, cost against a budget. Never holds message text."""
+"""Per-call token ledger: counts by agent label, cache hits, cost against a budget. Never holds message text.
+Also the per-request UsageEvent every model call emits (counts and ids only) and the scope it is emitted under."""
+import contextvars
+import dataclasses
 import fcntl
 import json
 import logging
 import os
 from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from enum import StrEnum
+from typing import Any, Literal
 
 from livekit.agents.metrics import LLMMetrics
 
-from synapse import otel
 from synapse.envcfg import env_setting
 from synapse.evals.client import MODEL
 
@@ -55,6 +60,121 @@ def sdk_cost_usd(usage: Any, model: str = MODEL) -> float:
     p = price_of(model)
     return (g("input_tokens") * p.input + g("cache_read_input_tokens") * p.cache_read
             + g("cache_creation_input_tokens") * p.cache_write + g("output_tokens") * p.output) / 1_000_000
+
+
+class ExecMode(StrEnum):
+    LIVE = "live"
+    SANDBOX = "sandbox"
+
+
+@dataclass(frozen=True)
+class UsageScope:
+    mode: ExecMode
+    service: str
+    call_id: str | None = None
+    run_id: str | None = None
+
+
+# A process that never declares itself is SANDBOX, so a new entry point fails safe. Threads do not inherit a contextvar,
+# so the declared scope is the process default and a contextvar overrides it for one call or run.
+_PROCESS = UsageScope(ExecMode.SANDBOX, "unknown")
+_SCOPE: contextvars.ContextVar[UsageScope | None] = contextvars.ContextVar("usage_scope", default=None)
+
+
+def declare_process(mode: ExecMode, service: str) -> None:
+    """Once, at process entry: the live services say LIVE."""
+    global _PROCESS
+    _PROCESS = UsageScope(mode, service)
+
+
+def current_scope() -> UsageScope:
+    return _SCOPE.get() or _PROCESS
+
+
+def bind_scope(**changes: str | None) -> contextvars.Token:
+    """The current scope with call_id or run_id (or others) replaced, for this context and the tasks it creates after.
+    A job entrypoint binds its call id once and never resets."""
+    return _SCOPE.set(dataclasses.replace(current_scope(), **changes))
+
+
+@contextmanager
+def scoped(**changes: str | None) -> Iterator[None]:
+    token = bind_scope(**changes)
+    try:
+        yield
+    finally:
+        _SCOPE.reset(token)
+
+
+def in_scope(scope: UsageScope, fn: Callable[..., Any], *args: Any, **kw: Any) -> Any:
+    """Run fn under `scope` in a copy of the context: for a thread body, which does not inherit the caller's scope."""
+    def run() -> Any:
+        _SCOPE.set(scope)
+        return fn(*args, **kw)
+    return contextvars.copy_context().run(run)
+
+
+@dataclass(frozen=True)
+class UsageEvent:
+    """One model request. Counts, ids and names only, never text."""
+    at: str
+    role: str
+    entry: str
+    model: str
+    kind: str
+    mode: ExecMode
+    service: str
+    call_id: str | None
+    run_id: str | None
+    input: int
+    cache_read: int
+    cache_write: int
+    output: int
+    cost_micro: int | None  # None: unpriced
+    seconds: float | None
+    ttft_s: float | None
+    batch: bool
+    outcome: Literal["ok", "error", "estimated"]
+    tool_use: bool
+    turn: int | None
+    prefix_sha: str | None
+
+
+def event_of(*, role: str, entry: str, model: str, kind: str, input: int, cache_read: int, cache_write: int, output: int,
+             seconds: float | None = None, ttft_s: float | None = None, batch: bool = False, outcome: str = "ok",
+             tool_use: bool = False, turn: int | None = None, prefix_sha: str | None = None) -> UsageEvent:
+    """The one constructor: scope, time and cost are filled here. An unpriced model has no cost (not free)."""
+    s = current_scope()
+    try:
+        p = price_of(model)
+        cost: int | None = round(input * p.input + cache_read * p.cache_read + cache_write * p.cache_write + output * p.output)
+    except KeyError:
+        cost = None
+    return UsageEvent(at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), role=role, entry=entry, model=model,
+                      kind=kind, mode=s.mode, service=s.service, call_id=s.call_id, run_id=s.run_id, input=input,
+                      cache_read=cache_read, cache_write=cache_write, output=output, cost_micro=cost, seconds=seconds,
+                      ttft_s=ttft_s, batch=batch, outcome=outcome, tool_use=tool_use, turn=turn, prefix_sha=prefix_sha)  # type: ignore[arg-type]
+
+
+def event_json(e: UsageEvent) -> dict:
+    return {**dataclasses.asdict(e), "mode": e.mode.value}
+
+
+_SINKS: list[Callable[[UsageEvent], None]] = []
+
+
+def add_sink(sink: Callable[[UsageEvent], None]) -> None:
+    _SINKS.append(sink)
+
+
+def emit(e: UsageEvent) -> None:
+    """To the log and every sink. Never raises: a failing sink must not fail a model request."""
+    log.info("usage_event %s", json.dumps(event_json(e)))
+    for sink in _SINKS:
+        try:
+            sink(e)
+        except Exception as err:  # the type only
+            log.warning("usage sink failed: %s", type(err).__name__)
 
 
 # The budget bounds ONE process's ledger (the agent worker, or the control service), not a whole call: the services
@@ -108,18 +228,23 @@ class UsageLedger:
         m = self._models.setdefault(agent, {}).setdefault(model, Counter())
         m.update(input=input, cache_read=cache_read, cache_creation=cache_creation, output=output)
 
-    def record_llm_metrics(self, agent: str, m: LLMMetrics, model: str = MODEL) -> None:
+    def record_llm_metrics(self, agent: str, m: LLMMetrics, model: str = MODEL, *, role: str | None = None,
+                           run_id: str | None = None) -> None:
+        """The livekit path's one adapter: the ledger row and the UsageEvent (with ttft). `role` is the provider role
+        (default: the ledger label); `run_id` replaces a case id used as a label."""
         fresh = max(0, _n(m.prompt_tokens) - _n(m.prompt_cached_tokens) - _n(m.cache_creation_tokens))
         model = getattr(getattr(m, "metadata", None), "model_name", None) or model
         self.record(agent, input=fresh, cache_read=m.prompt_cached_tokens, cache_creation=m.cache_creation_tokens,
                     output=m.completion_tokens, model=model, cancelled=bool(m.cancelled))
+        with scoped(**({"run_id": run_id} if run_id else {})):
+            emit(event_of(role=role or agent, entry="", model=model, kind="livekit", input=fresh,
+                          cache_read=_n(m.prompt_cached_tokens), cache_write=_n(m.cache_creation_tokens),
+                          output=_n(m.completion_tokens), seconds=getattr(m, "duration", None), ttft_s=ttft if (ttft := getattr(m, "ttft", -1)) >= 0 else None))
 
-    def record_sdk(self, agent: str, usage: Any, model: str = MODEL, seconds: float | None = None) -> None:
+    def record_sdk(self, agent: str, usage: Any, model: str = MODEL) -> None:
         g = lambda k: getattr(usage, k, 0) or 0  # noqa: E731
         self.record(agent, input=g("input_tokens"), cache_read=g("cache_read_input_tokens"),
                     cache_creation=g("cache_creation_input_tokens"), output=g("output_tokens"), model=model)
-        otel.genai(model, g("input_tokens") + g("cache_read_input_tokens") + g("cache_creation_input_tokens"),
-                   g("output_tokens"), seconds)
 
     def record_counts(self, agent: str, u: Any, model: str = MODEL) -> None:
         """An observer's Usage (input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens)."""

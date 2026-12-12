@@ -2,7 +2,9 @@
 import asyncio
 import logging
 import os
+from types import SimpleNamespace
 
+import anthropic
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -16,7 +18,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import StatusCode
 
 from synapse import otel
-from synapse.usage import UsageLedger
+from synapse.providers.factory import make_sdk
 
 CALL = "a" * 32
 
@@ -206,15 +208,20 @@ def test_process_metrics_are_reported(t):
     assert {"process.cpu.time", "process.memory.usage", "process.thread.count", "cpython.gc.collections"} <= names
 
 
-def test_genai_metrics_carry_model_counts_and_time_only(t):
+def test_genai_metrics_carry_model_counts_and_time_only(t, monkeypatch):
     usage = type("U", (), {"input_tokens": 10, "cache_read_input_tokens": 5, "cache_creation_input_tokens": 0,
                            "output_tokens": 7})()
-    UsageLedger().record_sdk("summariser", usage, "claude-haiku-5-5", 0.4)
-    base = {"gen_ai.operation.name": "chat", "gen_ai.request.model": "claude-haiku-5-5", "gen_ai.provider.name": "anthropic"}
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: SimpleNamespace(messages=SimpleNamespace(
+        create=lambda **k: SimpleNamespace(content=[], usage=usage))))
+    sdk = make_sdk("summariser")  # the Meter in BoundSDK.create sends the sample
+    sdk.messages.create(max_tokens=5, messages=[])
+    base = {"gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model, "gen_ai.provider.name": "anthropic"}
     got = {p.attributes["gen_ai.token.type"]: (p.sum, dict(p.attributes)) for p in points(t, "gen_ai.client.token.usage")}
     assert got == {"input": (15, {**base, "gen_ai.token.type": "input"}), "output": (7, {**base, "gen_ai.token.type": "output"})}
     (d,) = points(t, "gen_ai.client.operation.duration")
-    assert dict(d.attributes) == base and d.sum == pytest.approx(0.4)
+    assert dict(d.attributes) == base and d.sum >= 0
 
 
 def _logger(t, name="synapse.test"):

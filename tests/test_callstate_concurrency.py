@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 import synapse.callstate.app as cs_app
-from test_callstate_store import client, make_app, mk
+from test_callstate_store import client, make_app, mk, verify
 
 T = 5  # seconds: the longest any wait here may take before the test fails instead of hanging
 
@@ -454,3 +454,26 @@ def test_an_oversize_bodys_refusal_hook_runs_off_the_event_loop():
         await mw(scope, asgi_receive, send)
         assert out[0]["status"] == 413
     assert loop_stays_free(work)
+
+
+def test_the_pin_hash_runs_outside_the_app_lock(tmp_path, monkeypatch):
+    """One keypad verify must not hold every other call's lock for the length of a scrypt."""
+    app = make_app(tmp_path)
+    call = mk(app)
+    held, real = [], cs_app._scrypt
+
+    def spy(pin, salt):
+        got = []
+
+        def probe():  # a second thread: the lock is an RLock, so the owner always gets it
+            got.append(app.state.lock.acquire(timeout=0.05))
+            if got[0]:
+                app.state.lock.release()
+        t = threading.Thread(target=probe)
+        t.start()
+        t.join()
+        held.append(not got[0])
+        return real(pin, salt)
+    monkeypatch.setattr(cs_app, "_scrypt", spy)
+    assert verify(app, call).status_code == 200
+    assert held and not any(held)

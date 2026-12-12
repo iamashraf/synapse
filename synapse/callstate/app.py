@@ -316,11 +316,6 @@ def _scrypt(pin: str, salt: bytes) -> bytes:
     return hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1)
 
 
-def _burn_scrypt() -> None:
-    """The cost of one PIN check, on the answers that skip it (a locked account, an unknown id): no timing tells the three apart."""
-    _scrypt("0000", bytes(16))
-
-
 def _dob_hash(dob_iso: str, salt: bytes, pepper: str) -> bytes:
     return hmac.new(pepper.encode(), _scrypt(dob_iso, salt), "sha256").digest()
 
@@ -2362,6 +2357,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             d = decider.decide(request, subject, "call.verify", Resource("call", call_id), decider.ctx(), call_id=call_id)
             deny(d, authed=False)
         allowed = False
+        with lock:  # the salt alone: the PIN hash is slow and must not hold every call's lock
+            srow = bank.execute("SELECT salt FROM customers WHERE id=?", (body.customer_id,)).fetchone()
+        pre_salt = srow[0] if srow else bytes(16)
+        pre_hash = _scrypt(body.pin, pre_salt)  # one PIN hash on every path (known, locked, unknown id): no timing tells them apart
         try:
             with escalate_after(call_id) as fire, mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
                 if call["state"] != "ended" and call.get("caller_sid") is None:  # no recorded participant to bind the verification to: a later joiner would count as the first
@@ -2391,7 +2390,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     elif d.reason == "account locked":
                         audit({**call, "customer_id": None}, "verify", "refused", "account locked")
                         tried(call_id, known)
-                        _burn_scrypt()
                         keypad_miss("account locked")
                     deny(d)
                 allowed = True
@@ -2402,12 +2400,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     raise HTTPException(401, VERIFY_FAILED)
 
                 if row is None:
-                    # unknown account: same answer, same cost and same third-miss escalation as a known one (no account oracle)
-                    _burn_scrypt()
+                    # unknown account: same answer, same cost (pre_hash above) and same third-miss escalation as a known one (no account oracle)
                     keypad_miss("id not verified")
                     bad_credentials()
                 salt, pin_hash, _, _ = row
-                ok = hmac.compare_digest(_scrypt(body.pin, salt), pin_hash)
+                ok = hmac.compare_digest(pre_hash if salt == pre_salt else _scrypt(body.pin, salt), pin_hash)  # a salt changed since the read: rehash
                 ok &= bank.execute("SELECT 1 FROM cards WHERE customer_id=? AND last4=?",
                                    (body.customer_id, body.card_last4)).fetchone() is not None
                 if not ok:

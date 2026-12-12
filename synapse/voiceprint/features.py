@@ -4,14 +4,19 @@ import kaldi_native_fbank as knf
 import numpy as np
 
 
-def to_16k_mono(pcm: np.ndarray, sample_rate: int) -> np.ndarray:
-    x = pcm.astype(np.float32) / 32768 if pcm.dtype == np.int16 else pcm.astype(np.float32)
-    if sample_rate == 16000:
-        return x
-    rs = av.AudioResampler(format="flt", layout="mono", rate=16000)
-    f = av.AudioFrame.from_ndarray(x[None, :], format="flt", layout="mono")
-    f.sample_rate = sample_rate
+def resample(x: np.ndarray, sr_in: int, sr_out: int) -> np.ndarray:
+    rs = av.AudioResampler(format="flt", layout="mono", rate=sr_out)
+    f = av.AudioFrame.from_ndarray(x[None, :].astype(np.float32), format="flt", layout="mono")
+    f.sample_rate = sr_in
     return np.concatenate([np.asarray(g.to_ndarray()).reshape(-1) for g in rs.resample(f) + rs.resample(None)])
+
+
+def to_16k_mono(pcm: np.ndarray, sample_rate: int) -> np.ndarray:
+    """int16 PCM is scaled to [-1, 1]; a float array is taken as already in that range. Any other dtype has no known scale."""
+    if pcm.dtype != np.int16 and pcm.dtype.kind != "f":
+        raise ValueError(f"pcm must be int16 or float, not {pcm.dtype}")
+    x = pcm.astype(np.float32) / 32768 if pcm.dtype == np.int16 else pcm.astype(np.float32)
+    return x if sample_rate == 16000 else resample(x, sample_rate, 16000)
 
 
 def trim_silence(pcm16k: np.ndarray, floor_db: float = -40.0, pad_s: float = 0.1) -> np.ndarray:

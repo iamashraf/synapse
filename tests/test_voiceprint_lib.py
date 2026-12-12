@@ -29,7 +29,7 @@ def emb():
 @pytest.mark.needs_models
 def test_embedding_shape_norm_and_determinism(emb):
     x = harmonic(f0=140, seconds=3)
-    a, b = emb.embed(x), emb.embed(x)
+    a, b = emb._embed(x), emb._embed(x)
     assert a.shape == (256,) and a.dtype == np.float32
     assert abs(np.linalg.norm(a) - 1) < 1e-5 and np.array_equal(a, b)
 
@@ -98,8 +98,8 @@ def test_probe_is_embedded_capped_and_never_written_or_logged(emb, tmp_path, mon
 
     monkeypatch.setattr(builtins, "open", no_write)
     seen = []
-    real = emb.embed
-    monkeypatch.setattr(emb, "embed", lambda x: seen.append(len(x)) or real(x))
+    real = emb._embed
+    monkeypatch.setattr(emb, "_embed", lambda x: seen.append(len(x)) or real(x))
     v = emb.embed_utterance(harmonic(140, 12, 24000), 24000)
     assert v.shape == (EMBEDDING_DIM,) and seen == [int(MAX_PROBE_SECONDS * 16000)]
     assert list(tmp_path.iterdir()) == [] and caplog.records == []
@@ -164,3 +164,9 @@ def test_fake_embedder_matches_the_real_contract():
     assert f.embed_utterance(np.zeros(8000), 16000) is None
     assert np.array_equal(f.embed_utterance(np.zeros(32000), 16000), unit(0)) and f.calls == 2
     assert MIN_PROBE_SECONDS == 1.5 and audio is not None
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.uint8])
+def test_to_16k_mono_refuses_a_dtype_with_no_known_scale(dtype):
+    with pytest.raises(ValueError, match="int16 or float"):
+        to_16k_mono(np.zeros(160, dtype), 16000)

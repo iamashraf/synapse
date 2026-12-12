@@ -28,13 +28,13 @@ class Embedder:
             raise ValueError(f"voiceprint model output size is not {EMBEDDING_DIM}")
         self._in = self._s.get_inputs()[0].name
 
-    def embed(self, pcm16k: np.ndarray) -> np.ndarray:
+    def _embed(self, pcm16k: np.ndarray) -> np.ndarray:
         e = self._s.run(None, {self._in: fbank(pcm16k)})[0][0]
         return (e / np.linalg.norm(e)).astype(np.float32)
 
     def embed_utterance(self, pcm: np.ndarray, sample_rate: int) -> np.ndarray | None:
         x = trim_silence(to_16k_mono(pcm, sample_rate))[: int(MAX_PROBE_SECONDS * 16000)]
-        return self.embed(x) if len(x) >= MIN_PROBE_SECONDS * 16000 else None
+        return self._embed(x) if len(x) >= MIN_PROBE_SECONDS * 16000 else None
 
 
 def load_embedder() -> Embedder | None:

@@ -5,12 +5,12 @@ from collections.abc import Sequence
 import av
 import numpy as np
 
-from synapse.voiceprint.features import to_16k_mono
+from synapse.voiceprint.features import resample, to_16k_mono
 
 
 def opus_roundtrip(pcm16k: np.ndarray, kbps: int = 24) -> np.ndarray:
     """Encode mono 48 kHz libopus at kbps, decode, return float32 at 16 kHz."""
-    pcm = (np.clip(_resample(pcm16k, 16000, 48000), -1, 1) * 32767).astype(np.int16)
+    pcm = (np.clip(resample(pcm16k, 16000, 48000), -1, 1) * 32767).astype(np.int16)
     buf = io.BytesIO()
     with av.open(buf, "w", format="ogg") as c:
         st = c.add_stream("libopus", rate=48000, layout="mono")
@@ -24,16 +24,7 @@ def opus_roundtrip(pcm16k: np.ndarray, kbps: int = 24) -> np.ndarray:
     buf.seek(0)
     with av.open(buf) as c:
         y = np.concatenate([np.asarray(f.to_ndarray(), np.float32).reshape(-1) for f in c.decode(audio=0)])
-    if y.dtype != np.float32 or np.abs(y).max() > 1.5:
-        y = y / 32768
-    return to_16k_mono(y.astype(np.float32), 48000)
-
-
-def _resample(x: np.ndarray, sr_in: int, sr_out: int) -> np.ndarray:
-    rs = av.AudioResampler(format="flt", layout="mono", rate=sr_out)
-    f = av.AudioFrame.from_ndarray(x[None, :].astype(np.float32), format="flt", layout="mono")
-    f.sample_rate = sr_in
-    return np.concatenate([np.asarray(g.to_ndarray()).reshape(-1) for g in rs.resample(f) + rs.resample(None)])
+    return to_16k_mono(y, 48000)  # the opus decoder yields float in [-1, 1]
 
 
 def add_noise(x: np.ndarray, snr_db: float, rng: np.random.Generator) -> np.ndarray:

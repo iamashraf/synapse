@@ -28,9 +28,9 @@ describe('a JSON field inside a list entry', () => {
     await user.click(screen.getByRole('button', { name: 'Add test scenario' }));
     await user.click(screen.getByRole('button', { name: 'Add test scenario' }));
     const [first, second] = screen.getAllByLabelText('Tool results');
-    fireEvent.change(first!, { target: { value: '{"first":1}' } });
-    fireEvent.change(second!, { target: { value: '{"second":2}' } });
-    await user.click(screen.getAllByRole('button', { name: /^Remove / })[0]!);
+    fireEvent.change(first ?? document.body, { target: { value: '{"first":1}' } });
+    fireEvent.change(second ?? document.body, { target: { value: '{"second":2}' } });
+    await user.click(screen.getAllByRole('button', { name: /^Remove / })[0] ?? document.body);
     const left = screen.getAllByLabelText('Tool results');
     expect(left).toHaveLength(1);
     expect((left[0] as HTMLTextAreaElement).value).toContain('second');

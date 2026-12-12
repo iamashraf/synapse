@@ -32,7 +32,7 @@ def _tool_label(name: str | None) -> str:
     return name if name in _known_tools() or registered(name) else "unknown"
 
 
-ENGINES =("direct", "langgraph")
+ENGINES = ("direct", "langgraph")
 
 
 async def confirm_over_without_engine(client, event: str) -> None:
@@ -78,9 +78,6 @@ class PositionView:
         """`d` is call-state's flow view; `graph` the `graph` of its `flow/graph` answer. The step body comes from the
         graph only; no graph, or a step it lacks: no body."""
         deadline = d["deadline_in"]
-        if d.get("studio_agents"):
-            from synapse.workers import defined_agent
-            defined_agent.register(d["studio_agents"])
         node = next((n for n in (graph or {}).get("nodes", ()) if n["id"] == d["step"]), None)
         edges = [e for e in (graph or {}).get("edges", ()) if node is not None and e["from"] == d["step"]]
         body = {} if node is None else {

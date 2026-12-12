@@ -84,7 +84,12 @@ class DirectEngine:
         return StepGuardLLM(inner, lambda: self.view)
 
     def _view(self, d) -> PositionView:
-        return d if isinstance(d, PositionView) else PositionView.from_view(d, self._graph)
+        if isinstance(d, PositionView):
+            return d
+        if d.get("studio_agents"):
+            from synapse.workers import defined_agent
+            defined_agent.register(d["studio_agents"])
+        return PositionView.from_view(d, self._graph)
 
     async def _pinned(self, d) -> None:
         """A view of another pinned flow (call-state's graph engine handed the call on through a call step): the step

@@ -982,6 +982,18 @@ def guard_turn_held(message, deps) -> bool:
     return guard_turn(message, deps.call_id, level, slots=slots, vocab=vocab, policy_version=version)
 
 
+def keep_held_turn(agent, message) -> None:
+    """A turn the framework drops (StopResponse) is not recorded by it: put it in the agent's context and the session's history.
+    The one place that reaches LiveKit's private `_conversation_item_added`."""
+    agent._chat_ctx.items.append(message)
+    agent.session._conversation_item_added(message)
+
+
+def held_screen(deps, raw: str):
+    """The screen at the call's remembered policy level (standard when none): what a flag's kind and reasons are read from."""
+    return screen_at(raw, (getattr(deps, "screen_policy", None) or ("standard",))[0])
+
+
 def agent_line_before(items, message) -> str:
     """What the agent said in the message just before this caller turn; "" when the line before it is anyone else's. An ask
     that another turn has come between is not an ask."""

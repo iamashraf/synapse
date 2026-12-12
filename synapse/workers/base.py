@@ -37,7 +37,7 @@ from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, end as end_assistant, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, agent_line_before, audit_rows, guard_turn,
-                                    load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx)
+                                    keep_held_turn, load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff, turn_hook
 from synapse.workers.pinned import live_view
@@ -739,8 +739,7 @@ class SynapseAgent(Agent):
             return
         new_message.content = [mask_display(new_message.text_content or "", deps.call_id, vocab=call_vocab(deps))]
         if deps.mode in ("waiting", "passive"):
-            self._chat_ctx.items.append(new_message)
-            self.session._conversation_item_added(new_message)
+            keep_held_turn(self, new_message)
         else:
             record_dropped(self.session, new_message)
 

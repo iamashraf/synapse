@@ -64,7 +64,7 @@ def walk(doc: FlowDoc, cat: Catalogue) -> WalkResult:
                     src_id = pos.step
                     pos = machine.apply(doc, pos, ev, clock)
                     if pos.step != to:  # a `when` route: the machine checked the event, the route picks the step
-                        pos = replace(pos, step=to, deadline_at=machine._deadline(doc.steps[to], clock))
+                        pos = replace(pos, step=to, deadline_at=machine.deadline(doc.steps[to], clock))
                     dest = doc.steps[pos.step]
                     if (src_id, ev, to) not in checked_edges:
                         checked_edges.add((src_id, ev, to))

@@ -210,6 +210,19 @@ def test_fetch_record_retries_then_raises():
     assert Counting.tries == 3
 
 
+def test_fetch_record_does_not_retry_a_4xx():
+    class Gone(Down):
+        tries = 0
+
+        async def get_record(self):
+            Gone.tries += 1
+            req = httpx.Request("GET", "http://x/record")
+            raise httpx.HTTPStatusError("404", request=req, response=httpx.Response(404, request=req))
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(fetch_record(Gone(), attempts=3, delay=0))
+    assert Gone.tries == 1
+
+
 def test_fetch_record_returns_the_first_success():
     seen = []
 

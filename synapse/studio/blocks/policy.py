@@ -6,8 +6,9 @@ from datetime import datetime, timezone
 from typing import Literal, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
-from pydantic import Field
+from pydantic import Field, model_serializer
 
+from synapse.escalation.hours import _zone, check_tz
 from synapse.flow.model import Name
 from synapse.policy.model import Decision
 from synapse.policy.rules import ACTIONS
@@ -17,7 +18,7 @@ LONDON = ZoneInfo("Europe/London")
 _HHMM = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 # memory.* and knowledge.* are decided by their own services, which never run narrow: a constraint on them would fail open
 _NARROWABLE = ("bank.",)
-_FIELDS = {"min_tier": {"tier"}, "max_calls": {"n"}, "deny": set(), "window": {"start", "end"}}
+_FIELDS = {"min_tier": {"tier"}, "max_calls": {"n"}, "deny": set(), "window": {"start", "end", "zone"}}
 
 
 class Constraint(Strict):
@@ -27,6 +28,14 @@ class Constraint(Strict):
     n: int | None = Field(None, ge=0, le=20)
     start: str | None = None
     end: str | None = None
+    zone: str | None = None  # a window's time zone; unset is Europe/London, and an unset one stays out of the dump so old shas hold
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler):
+        d = handler(self)
+        if d.get("zone") is None:
+            d.pop("zone", None)
+        return d
 
 
 class PolicyScope(Strict):
@@ -55,9 +64,18 @@ _MSG = {
     "action_not_narrowable": "only bank actions can be narrowed",
     "field_missing_for_kind": "constraint is missing a field its kind needs",
     "field_not_for_kind": "constraint has a field its kind does not use",
-    "window_bad": "window needs HH:MM start before end",
+    "window_bad": "window needs HH:MM start and end that differ (start after end runs overnight)",
+    "zone_unknown": "zone is not a known time zone",
     "duplicate_constraint": "the same kind and action appear twice",
 }
+
+
+def _zone_known(tz: str) -> bool:
+    try:
+        check_tz(tz)
+    except ValueError:
+        return False
+    return True
 
 
 def validate_policy_def(p: PolicyDef) -> list[BlockIssue]:
@@ -69,14 +87,16 @@ def validate_policy_def(p: PolicyDef) -> list[BlockIssue]:
         elif not c.action.startswith(_NARROWABLE):
             found.append(("action_not_narrowable", at))
         need = _FIELDS[c.kind]
-        given = {f for f in ("tier", "n", "start", "end") if getattr(c, f) is not None}
-        if need - given:
+        given = {f for f in ("tier", "n", "start", "end", "zone") if getattr(c, f) is not None}
+        if need - given - {"zone"}:
             found.append(("field_missing_for_kind", at))
         if given - need:
             found.append(("field_not_for_kind", at))
         if c.kind == "window" and {"start", "end"} <= given and not (
-                _HHMM.fullmatch(c.start) and _HHMM.fullmatch(c.end) and c.start < c.end):
+                _HHMM.fullmatch(c.start) and _HHMM.fullmatch(c.end) and c.start != c.end):
             found.append(("window_bad", at))
+        if c.zone is not None and not _zone_known(c.zone):
+            found.append(("zone_unknown", at))
         if (c.kind, c.action) in seen:
             found.append(("duplicate_constraint", at))
         seen.add((c.kind, c.action))
@@ -92,7 +112,9 @@ def _fails(c: Constraint, f: NarrowFacts) -> tuple[str, str] | None:
         return "PN03", "narrowed: not permitted"
     if c.kind == "window":
         wall = f.wall if f.wall.tzinfo else f.wall.replace(tzinfo=timezone.utc)
-        if not c.start <= wall.astimezone(LONDON).strftime("%H:%M") < c.end:
+        now = wall.astimezone(_zone(c.zone) if c.zone else LONDON).strftime("%H:%M")
+        inside = c.start <= now < c.end if c.start < c.end else now >= c.start or now < c.end  # start after end: start to midnight and midnight to end
+        if not inside:
             return "PN04", "narrowed: outside hours"
     return None
 

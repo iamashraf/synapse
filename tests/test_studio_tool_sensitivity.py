@@ -71,3 +71,12 @@ def test_a_param_named_like_a_secret_cannot_declare_an_identifier(name):
 @pytest.mark.parametrize("change", [{"pattern": ""}, {"pattern": "[0-9]{4}"}, {"pattern": "ORD-[0-9]{4}|[0-9]{12}"}, {"max_length": 5}])
 def test_a_param_whose_own_pattern_does_not_fit_the_class_shape_is_refused(change):
     assert "param_shape_mismatch" in codes(mk([{**P, **change}]), v2())
+
+
+def test_a_param_description_reaches_the_model_schema_and_an_empty_one_leaves_the_dump_alone():
+    plain = mk([{"name": "order_ref", "type": "string"}])
+    assert "description" not in dump(plain)["http"]["params"][0]
+    told = mk([{"name": "order_ref", "type": "string", "description": "The reference on the order email."}])
+    assert dump(told)["http"]["params"][0]["description"] == "The reference on the order email."
+    assert t.args_schema(told.http)["properties"]["order_ref"]["description"] == "The reference on the order email."
+    assert "description" not in t.args_schema(plain.http)["properties"]["order_ref"]

@@ -113,7 +113,7 @@ class RoleBinding(_Strict):
     retries: int | None = Field(None, ge=0, le=3)
     thinking: Literal["default", "disabled"] = "default"  # Anthropic kinds only; "disabled" needs a model that accepts it
     effort: Literal["low", "medium", "high"] | None = None  # Anthropic kinds only
-    caching: bool | Literal["static", "history"] = False  # prompt caching for the LLM the role builds (factory._with_role_settings)
+    caching: Literal["static", "history"] = "static"  # "history" adds a breakpoint on the last assistant message; an entry that does not declare ephemeral caching caches nothing (factory._with_role_settings)
 
 
 class Policy(_Strict):

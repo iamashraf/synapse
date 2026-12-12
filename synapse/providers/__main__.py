@@ -57,6 +57,7 @@ def main(argv: list[str] | None = None, providers: Providers | None = None) -> i
             return 1
         for line in found:
             print(f"STACK {line}")
+        print("note: only deploy/compose.yaml was read. The overlays stack.sh adds (local models, mTLS, relay) and providers.local.toml are not checked, so their egress and mounts are not.")
         return 1 if found else 0
     report = p.startup_check(roles, agents=agent_roles.names() if not a.roles else ())
     for note in report.notes:

@@ -133,7 +133,7 @@ def check_secret_env(env: Mapping[str, str] = os.environ) -> None:
 
 def secret_from_env(name: str, env: Mapping[str, str] | None = None, *, required: bool = True,
                     as_bytes: bool = False, strict_mode: bool = False) -> "Redacted | bytes | None":
-    """NAME_FILE set: the file's text minus one trailing newline (as_bytes: the exact bytes). NAME and NAME_FILE both set:
+    """NAME_FILE set: the file's text stripped, as read_secret_file does (as_bytes: the exact bytes). NAME and NAME_FILE both set:
     refused. Plain NAME only: refused under SYNAPSE_REQUIRE_SECRET_FILES=1, else used with a warning (the transition).
     Neither: None, or refused when required. The group/other and owner checks run only with strict_mode, since
     container secret mounts are often 0444 root; a host file wider than 600 is logged. Errors name the variable and the
@@ -164,7 +164,7 @@ def secret_from_env(name: str, env: Mapping[str, str] | None = None, *, required
         err = f"{path} is not valid UTF-8 text"
     if err:  # outside the except block: no __context__ keeps the raw bytes
         raise refuse(err)
-    text = text[:-1] if text.endswith("\n") else text
+    text = text.strip()   # as read_secret_file: one key file gives one value whichever reader loads it
     if not text:
         raise refuse(f"{path} is empty")
     return Redacted(text)

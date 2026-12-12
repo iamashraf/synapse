@@ -390,7 +390,7 @@ def test_audit_rows_for_draft_denied_and_refused_hold_no_graph_content(tmp_path)
     assert (env.admin.id, "flows.draft", "success", "ok") in flows
     assert (env.admin.id, "flows.draft", "refused", "stale_base") in flows
     assert (env.admin.id, "flows.draft", "refused", "invalid_flow") in flows
-    assert (env.sup.id, "flows.draft", "denied", "denied") in flows
+    assert (env.app.state.ctx.users.get_any(env.sup.id).staff_id, "flows.draft", "denied", "denied") in flows
     blob = json.dumps(rows)
     assert "DISTINCTIVE" not in blob and "front_door" not in blob and "lost_card_line@v001" in blob
 

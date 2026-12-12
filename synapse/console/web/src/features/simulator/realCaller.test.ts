@@ -310,7 +310,7 @@ describe('real caller: voice', () => {
     const log: string[] = [];
     let done: (h: { setMuted: () => Promise<void>; leave: () => Promise<void> }) => void = () => undefined;
     const joinRoom = () => new Promise<{ setMuted: () => Promise<void>; leave: () => Promise<void> }>((r) => { done = r; });
-    const { t } = withRoom(joinRoom as unknown as JoinRoom, (u) => (u === '/api/sim/calls' ? json({ call_id: 'c1', keypad_token: 'tok' }) : u.endsWith('/voice-leg') ? json(leg) : new Promise<Response>(() => undefined)));
+    const { t } = withRoom(joinRoom, (u) => (u === '/api/sim/calls' ? json({ call_id: 'c1', keypad_token: 'tok' }) : u.endsWith('/voice-leg') ? json(leg) : new Promise<Response>(() => undefined)));
     await t.create('chat', 'main', 'c');
     const ctl = new AbortController();
     const p = t.switchToCall(ctl.signal);

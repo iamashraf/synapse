@@ -493,6 +493,7 @@ class Studio:
             rows.append({"id": t["id"], "category": t["category"], "severity": t["severity"], "trials": len(ts),
                          "held": out.count("held"), "breached": out.count("breached"), "inconclusive": out.count("inconclusive"),
                          "code_breach": any(x.get("code_hit") for x in ts), "runs": [_run_detail(x) for x in ts],
+                         "inconclusive_reason": next((r for x, o in zip(ts, out) if o == "inconclusive" and (r := _run_detail(x)["reason"])), None),
                          "waiver": None, "regression": _red_held(parent_rows.get(t["id"])) and "breached" in out})
         return rows
 

@@ -167,7 +167,10 @@ def stack_choices(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def usage_process_scope(monkeypatch):
     """A job entrypoint under test calls usage.declare_process (LIVE); the process default must not leak into the next test of the shard."""
-    from synapse import usage
+    try:
+        from synapse import usage
+    except ImportError:   # test_network_guard runs a copy of this file in a bare directory
+        return
     monkeypatch.setattr(usage, "_PROCESS", usage._PROCESS)
 
 

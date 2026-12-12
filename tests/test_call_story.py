@@ -58,7 +58,7 @@ def drive(app, c, tmp_path, channel="voice", escalate=False) -> str:
     assert c.post(f"/calls/{cid}/action/get_balance", json={}, headers=wk).status_code == 200
     if escalate:  # the caller asks for a person: the queue offers the call to the one ready person, who declines it
         staff = {"X-Staff-Token": "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE", "X-Staff-Id": "agent-0001"}
-        assert c.put("/staff/presence", json={"state": "ready", "display_name": "Ann"}, headers=staff).status_code == 200
+        assert c.put("/staff/presence", json={"state": "ready"}, headers=staff).status_code == 200
         eid = c.post(f"/calls/{cid}/escalate", json={"trigger": "caller_request", "reason": "asked_for_person"}, headers=wk).json()["eid"]
         app.state.escalation.tick()
         assert c.post(f"/staff/escalations/{eid}/decline", headers=staff).status_code == 200

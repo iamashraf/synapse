@@ -455,7 +455,7 @@ def _pump(answers):
     return asyncio.run(go())
 
 
-ACCEPTED = {"mode": "waiting", "directives": [{"seq": 1, "key": "accepted", "display_name": "Ann"}]}
+ACCEPTED = {"mode": "waiting", "directives": [{"seq": 1, "key": "accepted"}]}
 
 
 @pytest.mark.parametrize("after, coming", [

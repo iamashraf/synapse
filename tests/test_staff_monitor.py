@@ -31,7 +31,7 @@ def test_needs_the_staff_token(w):
 def test_members_map_presence_and_go_offline_on_a_stale_heartbeat(w):
     w.ready("agent-0001")
     m = {x["id"]: x for x in mon(w)["members"]}
-    assert m["agent-0001"]["presence"] == "ready" and m["agent-0001"]["name"] == "Ann" and m["agent-0001"]["call_id"] is None
+    assert m["agent-0001"]["presence"] == "ready" and "name" not in m["agent-0001"] and m["agent-0001"]["call_id"] is None
     w.t += 100  # past the 45 s heartbeat window
     assert {x["id"]: x["presence"] for x in mon(w)["members"]}["agent-0001"] == "offline"
 

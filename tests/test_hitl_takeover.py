@@ -25,7 +25,7 @@ def con(app, user="sup-0001", role="supervisor"):
 
 
 def take(app, cid, user="sup-0001", role="supervisor"):
-    return con(app, user, role).post(f"/staff/calls/{cid}/take_over", json={"display_name": user.title(), "team": "Cards"})
+    return con(app, user, role).post(f"/staff/calls/{cid}/take_over", json={"team": "Cards"})
 
 
 SUMMARY = {"disposition": "resolved", "done": ["card_freeze"], "todo": ["card_replacement"], "mood": "upset", "identity_checked": True}

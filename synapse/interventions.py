@@ -52,11 +52,13 @@ class HandBack(BaseModel):  # the closed hand-back summary: codes only, nothing 
     identity_checked: StrictBool
 
 
-class Presence(BaseModel):
+class DeskPresence(BaseModel):  # what the desk browser may set: its own state only, never a name, team or routing skill
     model_config = ConfigDict(extra="forbid")
     state: str = Field(max_length=16)
     reason: str | None = Field(None, max_length=16)
-    display_name: str | None = Field(None, max_length=64)
+
+
+class Presence(DeskPresence):  # call-state's body; people are keyed by staff id and named by the console, never here
     team: str | None = Field(None, max_length=32)
     skills: list[Annotated[str, Field(max_length=40)]] | None = Field(None, max_length=8)
 

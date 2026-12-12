@@ -185,7 +185,7 @@ class DirectivePump:
                         self.coming = False
                     if d["key"] in DEAD_ENDS and self.dead_end is not None and await self.dead_end():
                         continue
-                    line = escalation_line(d["key"], d.get("display_name"))
+                    line = escalation_line(d["key"])
                     wait_staff = d["key"] in ("transferred", "back_to_ai")
                     if line and self.catch_up:
                         self._held = (line, wait_staff)

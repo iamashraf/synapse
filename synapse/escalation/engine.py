@@ -342,10 +342,10 @@ class EscalationEngine:
             return self._move(op, e, machine.HandBack())
         return self._do(f)
 
-    def take_over(self, call_id, user, *, display_name=None, team=None, ai=None) -> Moved:
+    def take_over(self, call_id, user, *, team=None, ai=None) -> Moved:
         """`user` (a supervisor, often with no desk presence) becomes the person on a live call (R14). A busy taker is
         refused before the call is looked at. The token is minted before the transaction, as accept's is. The taker's row
-        gets their name, team and a fresh beat; one with no row gets one. A voice taker has the media grace to join the room;
+        gets their team and a fresh beat; one with no row gets one. A voice taker has the media grace to join the room;
         a chat taker's beats keep the call. The row is marked, so the taker's wrap-up ends offline, never in offers.
         `ai` = (agent name, kind, attachment): the caller checked the call is live and has no person, so a call with no open
         row gets a new one, live at once with the taker as owner (R21); the same media grace bounds a taker who never joins."""
@@ -371,8 +371,8 @@ class EscalationEngine:
             busy()
             e = current()
             now, p = self.clock(), self.store.presence(user)
-            base = p or Presence(user, "offline", None, now, now, None, (), None, user, None, False)
-            self.store.put_presence(replace(base, display_name=display_name or base.display_name, team=team or base.team,
+            base = p or Presence(user, "offline", None, now, now, None, (), None, None, False)
+            self.store.put_presence(replace(base, team=team or base.team,
                                             last_heartbeat=now, left_at=None, left_pages=()))
             if e is None:
                 return self._take_from_ai(op, call_id, user, ai, now)
@@ -502,7 +502,7 @@ class EscalationEngine:
                 self.store.put(replace(e, media_lost_since=None))
         self._do(f)
 
-    def set_presence(self, user, state, reason=None, *, skills=None, team=None, display_name=None) -> None:
+    def set_presence(self, user, state, reason=None, *, skills=None, team=None) -> None:
         if skills is not None and not set(skills) <= set(SKILLS):  # skills decide who gets which call: only the known ones
             raise EscalationRefused("bad_skills")
 
@@ -513,14 +513,14 @@ class EscalationEngine:
                 raise EscalationRefused(err)
             if cur is not None and cur.state == "wrap_up" and (w := self._wrapped(cur)) is not None and w.outcome == "media_lost":
                 raise EscalationRefused("note_required")  # a call that lost its media owes a note; the wrap-up ends by saving one or by its timeout
-            base = cur or Presence(user, "offline", None, now, now, None, (), None, user, None, False)
+            base = cur or Presence(user, "offline", None, now, now, None, (), None, None, False)
             if base.state == "wrap_up":
                 base = replace(base, wrapup_expired=(e := self._wrapped(base)) and e.eid)
             self._put_presence(op, replace(
                 base, state=state, reason=reason, since=base.since if (base.state, base.reason) == (state, reason) else now,
                 last_heartbeat=now, last_idle_at=now if state == "ready" and base.state != "ready" else base.last_idle_at,
                 skills=base.skills if skills is None else tuple(skills), team=team or base.team,
-                display_name=display_name or base.display_name, wrapup_until=None, wrapup_extended=False,
+                wrapup_until=None, wrapup_extended=False,
                 left_at=None, left_pages=()))
         self._do(f)
 
@@ -724,12 +724,9 @@ class EscalationEngine:
             return self.store.directives_after(call_id, after)
 
     def directive_json(self, call_id, after):
-        """The worker poll's answer: each directive as JSON; a person_say names its author's display name."""
+        """The worker poll's answer: each directive as JSON. Never a person's name or id: the caller hears fixed lines."""
         with self.lock:
-            def name(d):
-                p = self.store.presence(d.author) if d.key == "person_say" and d.author else None
-                return p.display_name if p else ""
-            return [d.as_json(name(d)) for d in self.store.directives_after(call_id, after)]
+            return [d.as_json() for d in self.store.directives_after(call_id, after)]
 
     def directive_state(self, call_id, seq):
         with self.lock:

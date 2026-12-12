@@ -11,7 +11,7 @@ ESCALATION_EXPECTED = [
     ("nobody", "Nobody on the team is free right now, so I'll keep helping you. What do you need?"),
     ("outside_hours", "Our team isn't available right now, so I'll keep helping you. What do you need?"),
     ("timeout", "Sorry, the team is still busy. I'll keep helping you. What do you need?"),
-    ("accepted", "Thanks for waiting. I'm putting you through to {display_name} now."),
+    ("accepted", "Thanks for waiting. I'm putting you through to a colleague now."),
     ("back_to_ai", "Hi, it's the assistant again. Let me pick up from here."),
     ("transferred", "I'm passing you to another team. It may take a minute or two."),
     ("holding", "Just a moment, please. I'm checking who on the team is free to take your call."),
@@ -36,16 +36,10 @@ def test_unknown_key_gives_none():
     assert lines.escalation_line("nope") is None
 
 
-def test_accepted_line_uses_a_safe_display_name_only():
-    assert "putting you through to Sam now" in lines.escalation_line("accepted", "Sam")
-    for bad in ("Sam<script>", "A" * 41, None):
-        assert "to a colleague now" in lines.escalation_line("accepted", bad)
-
-
-def test_no_line_has_an_em_dash_or_a_placeholder_left_over():
+def test_no_line_has_an_em_dash_or_a_placeholder():
     for key in LINE_KEYS:
-        out = lines.escalation_line(key, "Sam")
-        assert "—" not in out and not re.search(r"[{}]", out)
+        out = lines.escalation_line(key)
+        assert "—" not in out and not re.search(r"[{}]", out) and out == lines.ESCALATION[key]
 
 
 def test_shared_md_is_unchanged_and_the_judgment_rules_live_in_the_composer():

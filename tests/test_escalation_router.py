@@ -19,7 +19,7 @@ def esc(eid="e1", priority="normal", queued_at=900.0, qid="general", offered_to=
 
 def agent(user="a", state="ready", idle=100.0, skills=(), hb=NOW - 5):
     return Presence(user=user, state=state, reason=None, since=0.0, last_heartbeat=hb, last_idle_at=idle,
-                    skills=tuple(skills), team=None, display_name=user, wrapup_until=None, wrapup_extended=False)
+                    skills=tuple(skills), team=None, wrapup_until=None, wrapup_extended=False)
 
 
 def queue(qid="general", skills=(), priority=0, hours="always"):

@@ -16,7 +16,7 @@ def w(tmp_path, monkeypatch):
 
 
 def take(w, cid, user="sup-0001", role="supervisor", body=None):
-    return w.c.post(f"/staff/calls/{cid}/take_over", headers=sup(w, user, role), json=body if body is not None else {"display_name": "Sue", "team": "Cards"})
+    return w.c.post(f"/staff/calls/{cid}/take_over", headers=sup(w, user, role), json=body if body is not None else {"team": "Cards"})
 
 
 def same(*rs):
@@ -36,7 +36,7 @@ def test_a_supervisor_takes_a_live_voice_call_and_gets_the_accept_handoff(w):
     claims = jwt.decode(b["token"], options={"verify_signature": False})
     assert claims["sub"] == "agent-human-sup-0001" and claims["video"]["room"] == f"call-{cid}"
     p = eng.store.presence("sup-0001")
-    assert (p.state, p.display_name, p.team) == ("on_call", "Sue", "Cards")
+    assert (p.state, p.team) == ("on_call", "Cards") and not hasattr(p, "display_name")
     assert (eng.store.get(eid).owner, eng.store.presence("agent-0001").state) == ("sup-0001", "wrap_up")
     assert (f"call-{cid}", "agent-human-agent-0001") in w.lk.removed
 
@@ -103,7 +103,7 @@ def test_take_overs_are_rate_limited_per_supervisor(w, monkeypatch):
 
 
 def test_a_bad_body_is_refused(w):
-    for body in ({"display_name": "x" * 65}, {"team": "x" * 33}, {"extra": 1}):
+    for body in ({"display_name": "Sue"}, {"team": "x" * 33}, {"extra": 1}):  # call-state takes no name: the console names people
         assert take(w, "f" * 32, body=body).status_code == 422
 
 

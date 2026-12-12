@@ -4,7 +4,7 @@ Every state change writes its console audit rows (closed reason codes, `flow@ver
 and calls the store with actor `u<user id>` and channel `console`. The seams are injected:
 `publish_event(kind, payload)` for the live stream, `adopt(flow, version)` so a bind is never answered 200 unless
 call-state took it. The default `adopt` refuses (a bind is never 200 without call-state); `publish_event` defaults to doing nothing.
-A publish needs no push to call-state: it re-checks the flow set's stamp at each call start and adopts a change itself.
+A publish waits for call-state to adopt the set (a call start only compares stamps and adopts a change on a thread).
 """
 import json
 import logging
@@ -690,6 +690,12 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 log.error(json.dumps({"event": "publish_gate_read_failed", "error_type": type(e).__name__}))
                 checks = []
             out = {"state": "active", "gate": {"ok": True, "checks": checks}}
+        try:  # a call only compares stamps and adopts on a thread, so the publisher waits until call-state holds the set
+            cfg.adopt(name, version)  # the publish is committed: an unadopted set is picked up by the next call's stamp check
+        except NotConfigured:
+            pass
+        except Exception as e:
+            log.warning(json.dumps({"event": "publish_adopt_failed", "error_type": type(e).__name__}))
         _emit(cfg, "flow.published", {"flow": name, "version": version, "sha256": v.sha256})
         return out
 

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiQuery, arrayOf, bool, droppedOf, field, literal, literalOr, nullable, num, object, optional, recordOf, rowsOf, str, type Endpoint, type Parser } from '@/api';
+import { apiQuery, arrayOf, bool, droppedOf, field, literalOr, nullable, num, object, optional, recordOf, rowsOf, str, type Endpoint, type Parser } from '@/api';
 import { turnTiming } from './turnsQueries';
 
 const decision = object({
@@ -41,7 +41,7 @@ const workerEvent = object({
 });
 const observedStatus = str;
 /** What one observer did with one line of the turn. */
-const observed = object({ observer: literal('guard', 'sentiment', 'quality'), seq: num, status: observedStatus });
+const observed = object({ observer: literalOr('unknown', 'guard', 'sentiment', 'quality'), seq: num, status: observedStatus });
 /** One observer over the whole call: counts of how each line it was due to judge (expected) went. */
 const observerSummary = object({
   observer: str,
@@ -93,7 +93,7 @@ const turn = object({
 const gap = object({ code: str, what: str, seq: optional(nullable(num)) });
 /** One node run of the call's flow graph (graph engine only): who decided the move, the prompt version and model it ran on. */
 const graphNode = object({
-  at: nullable(str), node: str, step: optional(nullable(str)), event: optional(nullable(str)), status: optional(literal('done', 'waiting', 'failed')),
+  at: nullable(str), node: str, step: optional(nullable(str)), event: optional(nullable(str)), status: optional(literalOr('unknown', 'done', 'waiting', 'failed')),
   durationMs: field('duration_ms', optional(nullable(num))), agent: optional(nullable(str)), tool: optional(nullable(str)),
   model: optional(nullable(str)), cost: optional(nullable(num)),
   by: optional(nullable(object({ kind: str, who: optional(nullable(str)) }))),
@@ -101,11 +101,11 @@ const graphNode = object({
 });
 /** One observer result, history kept. `turn` is the transcript line judged. `value` and `code` stay open: a new one must not blank the page. */
 const signal = object({
-  seq: num, at: nullable(str), name: literal('guard', 'sentiment', 'quality', 'supervisor'), value: str, turn: num, reason: str,
+  seq: num, at: nullable(str), name: literalOr('unknown', 'guard', 'sentiment', 'quality', 'supervisor'), value: str, turn: num, reason: str,
   by: optional(nullable(str)), code: optional(nullable(str)), sent: optional(nullable(bool)),
 });
 /** What call-state actually applied to the call. */
-const intervention = object({ kind: literal('coach', 'flag', 'lock'), code: nullable(str), source: str, turn: nullable(num), at: nullable(str) });
+const intervention = object({ kind: literalOr('unknown', 'coach', 'flag', 'lock'), code: nullable(str), source: str, turn: nullable(num), at: nullable(str) });
 const roleCost = object({ role: str, costUsd: field('cost_usd', nullable(num)), priced: bool });
 const explainRows = object({
   callId: field('call_id', str),

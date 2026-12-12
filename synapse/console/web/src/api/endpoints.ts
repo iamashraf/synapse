@@ -1,12 +1,12 @@
 import {
   parseAcceptHandoff, parseAgentPresenceAck, parseApproval, parseApprovalList, parseCorrectAck, parseCorrectionView, parseHeartbeat, parseAside, parseDecideAck, parseMonitorStart, parseDeclineAck, parseEndAck, parseEndCallAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck, parseTransferOut, parseTransferTargets,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList, parseShadowedLines,
-  parseLoginResult, parseMe, parsePresenceAck, parsePublishResult, parseValidation,
+  parseLoginResult, parseMe, parsePublishResult, parseValidation,
 } from './schemas';
 import {
   parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript, parseDraft, parseDraftSaved, parseSubmitResult, parseFlowVersionGraph,
 } from './assistantSchemas';
-import type { AcceptBody, AgentPresenceAck, CoachCode, CorrectBody, DecideBody, HandBackBody, PageBody, SayBody, TransferBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
+import type { AcceptBody, AgentPresenceAck, CoachCode, CorrectBody, DecideBody, HandBackBody, PageBody, SayBody, TransferBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody } from './types';
 import { nothing, type Parser } from './validate';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -40,12 +40,6 @@ export const endpoints = {
   login: endpoint<'/api/login', LoginBody, ReturnType<typeof parseLoginResult>>('login', 'POST', '/api/login', parseLoginResult),
   logout: endpoint('logout', 'POST', '/api/logout', nothing),
   me: endpoint('me', 'GET', '/api/me', parseMe),
-  setMyPresence: endpoint<'/api/me/presence', { readonly presence: 'ready' | 'not_ready' }, PresenceAck>(
-    'setMyPresence',
-    'PUT',
-    '/api/me/presence',
-    parsePresenceAck,
-  ),
   calls: endpoint('calls', 'GET', '/api/calls', parseCallList, 'state=all'),
   call: endpoint('call', 'GET', '/api/calls/{id}', parseCallDetail),
   health: endpoint('health', 'GET', '/api/health', parseHealth),
@@ -160,7 +154,6 @@ export const routeCatalogue: readonly Route[] = [
 
 /** Routes the reference feature and the live cache use that the contract lacks. Feature code outside those must not call them (endpoints.test.ts). */
 export const foundationRoutes: readonly Route[] = [
-  contractRoute('PUT', '/api/me/presence'),
   contractRoute('GET', '/api/health'),
   // The agent desk (gateway agent_api.py, permission desk.handle).
   contractRoute('PUT', '/api/agent/presence'),

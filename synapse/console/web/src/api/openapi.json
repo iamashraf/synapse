@@ -5044,14 +5044,6 @@
             "type": "integer"
           },
           "role": {
-            "enum": [
-              "voice",
-              "summariser",
-              "observer",
-              "supervisor",
-              "eval.judge",
-              "builder"
-            ],
             "title": "Role",
             "type": "string"
           }

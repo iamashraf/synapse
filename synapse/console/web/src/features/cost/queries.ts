@@ -1,12 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { addFixtureLayer, apiQuery, arrayOf, bool, literal, nullable, num, object, str, type Endpoint } from '@/api';
+import { addFixtureLayer, apiQuery, arrayOf, bool, nullable, num, object, str, type Endpoint } from '@/api';
 import { field } from '@/api/validate';
 
-/** The roles the ledger labels. The server drops any other label, so the screen never shows a name it did not expect. */
-export const COST_ROLES = ['voice', 'summariser', 'observer', 'supervisor', 'eval.judge', 'builder'] as const;
-
 const roleCost = object({
-  role: literal(...COST_ROLES),
+  role: str, // open: the server keeps any well-formed label, and a new role must not blank the page
   requests: num,
   input: num,
   cacheRead: field('cache_read', num),

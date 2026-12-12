@@ -162,3 +162,13 @@ def test_wt_cert_is_a_pinnable_p256_cert_and_is_kept_until_due(tmp_path):
 def test_wt_cert_replaces_an_unreadable_certificate(tmp_path):
     (tmp_path / "tls.crt").write_text("not a cert")
     assert re.fullmatch(r"[0-9a-f]{64}", wt_cert.ensure(tmp_path, NOW))
+
+
+def test_model_profile_is_remembered_like_the_overlays(tmp_path):
+    def profile(cmd, **env):
+        return subprocess.run(["sh", "-c", f"set -eu\nOUT={tmp_path}\n{stack_fn('remember_choices')}\nremember_choices {cmd}\necho \"${{SYNAPSE_MODEL_PROFILE-unset}}\""],
+                              env={k: v for k, v in os.environ.items() if k not in ("SYNAPSE_MODEL_PROFILE", "STACK_QUIC")} | env, capture_output=True, text=True).stdout
+    assert profile("up") == "unset\n"
+    assert profile("up", SYNAPSE_MODEL_PROFILE="local") == "local\n"
+    assert profile("recreate agent") == "local\n"  # a recreate from a bare shell keeps the local profile
+    assert profile("up", SYNAPSE_MODEL_PROFILE="cloud") == "cloud\n" and profile("recreate agent") == "cloud\n"  # switching back is explicit

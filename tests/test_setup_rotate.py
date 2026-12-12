@@ -31,7 +31,7 @@ class EnvRunner(FakeRunner):
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for k in ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN"):
+    for k in ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN", "SYNAPSE_MODEL_PROFILE"):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -492,3 +492,13 @@ def test_a_podman_timeout_is_treated_like_podman_absent(tmp_path):
     ctx, _, runner, _ = world(tmp_path, slow)
     assert go(ctx, "staff-token", "--yes") == 0, text(ctx)
     assert "Traceback" not in text(ctx) and "were not recreated" in ctx.out.getvalue()
+
+
+def test_rotate_refuses_from_a_cloud_shell_when_the_running_stack_is_local(tmp_path):
+    ps = RunResult(0, "synapse-agent-1\nsynapse-model-relay-1\n")
+    ctx, paths, runner, values = world(tmp_path, {"podman ps": ps})
+    with_ca(paths, True)
+    before = tree(tmp_path)
+    assert go(ctx, "livekit", "--yes") == 3
+    assert "SYNAPSE_MODEL_PROFILE=local scripts/synapse rotate livekit --yes" in text(ctx)
+    assert tree(tmp_path) == before and runner.calls == [["podman", "ps", "--format", "{{.Names}}"]]

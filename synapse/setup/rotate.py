@@ -38,7 +38,11 @@ def add_parser(sub) -> None:
 
 
 def _overlay() -> str:
-    return " ".join(f"{k}=1" for k in OVERLAYS if os.environ.get(k) == "1")
+    return " ".join([f"{k}=1" for k in OVERLAYS if os.environ.get(k) == "1"] + (["SYNAPSE_MODEL_PROFILE=local"] if _local_shell() else []))
+
+
+def _local_shell() -> bool:
+    return os.environ.get("SYNAPSE_MODEL_PROFILE") == "local"
 
 
 def _write_file(path, text: str) -> None:
@@ -106,9 +110,10 @@ def _stack_prefix(ctx: Ctx) -> str | None:
     want = [k for k, name in (("STACK_DEMO", "synapse-demo-crm-1"), ("STACK_MTLS", "synapse-langfuse-tls-1"),
                               ("STACK_CONSOLE_TLS", "synapse-console-tls-1"))
             if name in up or (k == "STACK_CONSOLE_TLS" and os.environ.get(k) == "1")]
-    if want == [k for k in ("STACK_DEMO", "STACK_MTLS", "STACK_CONSOLE_TLS") if os.environ.get(k) == "1"]:
+    local = "synapse-model-relay-1" in up  # stack.sh adds model-relay only under SYNAPSE_MODEL_PROFILE=local
+    if want == [k for k in ("STACK_DEMO", "STACK_MTLS", "STACK_CONSOLE_TLS") if os.environ.get(k) == "1"] and local == _local_shell():
         return None
-    return " ".join(f"{k}=1" for k in want) + (" STUDIO_USE_ANT_LOGIN=1" if os.environ.get("STUDIO_USE_ANT_LOGIN") == "1" else "")
+    return " ".join([f"{k}=1" for k in want] + (["SYNAPSE_MODEL_PROFILE=local"] if local else [])) + (" STUDIO_USE_ANT_LOGIN=1" if os.environ.get("STUDIO_USE_ANT_LOGIN") == "1" else "")
 
 
 def _refuse_posture(ctx: Ctx, c: SecretClass, args) -> bool:

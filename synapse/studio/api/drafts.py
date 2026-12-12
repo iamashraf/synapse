@@ -1,6 +1,7 @@
 """Staff review of one draft: read it whole, and submit it as a candidate version. Gate, approve and promote are the
 lifecycle routes (synapse/studio/api/lifecycle.py)."""
 from synapse.studio.api.errors import ApiError
+from synapse.studio.api.lifecycle import _all_versions
 from synapse.studio.blocks.common import Strict, version_sha
 from synapse.studio.ops import Actor, Refused
 from synapse.studio.store import RevConflict, StoreError, _check
@@ -25,8 +26,7 @@ def _draft(call):
 def _waiting(call, d) -> str | None:
     """The candidate already made from exactly this body, if one waits; a second submit of it would only add a duplicate."""
     sha = version_sha(d.body)
-    page = call.studio.store.list_versions(d.kind, d.name, after=None, limit=100)
-    return next((v.version for v in page.items if v.state == "candidate" and v.sha256 == sha), None)
+    return next((v.version for v in _all_versions(call.studio.store, d.kind, d.name) if v.state == "candidate" and v.sha256 == sha), None)
 
 
 def get(call):

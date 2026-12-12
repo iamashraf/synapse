@@ -16,6 +16,7 @@ RESERVED = frozenset({"human"})  # a handoff target that is not an agent
 _BANK_KINDS = frozenset({"lookup", "bank_action"})
 _MENU = re.compile(r"[a-z][a-z, ]{2,59}")
 _MENU_CHARS = re.compile(r"[a-z, ]*")
+TEST_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")  # a scenario's and a red team test's id
 
 
 class AgentPrompt(Strict):
@@ -89,7 +90,7 @@ class ScenarioTurn(Strict):
 
 
 class Scenario(Strict):
-    id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
+    id: Annotated[str, StringConstraints(pattern="^" + TEST_ID.pattern + "$")]
     turns: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]] = Field(min_length=1, max_length=3)
     expect: Text(200)
     # turns, history, system_extra, passages and tool_results are test data, never composed into a prompt, so they are not

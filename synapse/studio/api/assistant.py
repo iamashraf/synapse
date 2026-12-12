@@ -194,11 +194,11 @@ def confirm(call):
 def tool(call):
     from synapse.studio.routes import Reply
     svc = _svc(call)
-    body = _json(call, ToolBody)
-    s = svc.store.session(body.session)
     if call.subject.identity != IDENTITY:
         call.authorize({"session_user": None})  # denied and audited; staff never use the tool route
         raise ApiError(403, "forbidden")
+    body = _json(call, ToolBody)
+    s = svc.store.session(body.session)
     if s is None:
         raise ApiError(404, "not_found")
     if not svc.turns.running(s.id):

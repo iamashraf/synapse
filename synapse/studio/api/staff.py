@@ -1,6 +1,7 @@
 """The staff seam. GatewayStaff parses X-Synapse-Staff, trusted only from the mTLS peer `staff-gateway` (the console gateway
 builds that header from the verified session, never from anything the browser sent). TestStaff does the same with a test
 header and refuses to exist unless a test turned it on."""
+import math
 import re
 import time
 from typing import Protocol
@@ -43,6 +44,8 @@ class GatewayStaff:
         try:
             stepup = float(parts[2]) if parts[2] else None
         except ValueError:
+            return None
+        if stepup is not None and not math.isfinite(stepup):
             return None
         roles = parts[1].split(",")
         self._seen[parts[0]] = (roles[0], self._clock())

@@ -3,20 +3,20 @@ kill switch, history, approve. One admin may do every step of any change: no sec
 Each handler asks the policy once, with the facts it read, before any change and before any 404:
 a caller who may not read gets 403, never a hint that a name exists."""
 import json
+from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from synapse.audit.row import SubjectRef
 from synapse.flow import simulate
 from synapse.flow.loader import FlowFormatError, load_text
-from synapse.studio import forms, lifecycle
+from synapse.studio import catalogue, forms, lifecycle
 from synapse.studio.api.errors import ApiError
 from synapse.studio.api.headers import require_if_match
 from synapse.studio.api.page import page_of
 from synapse.studio.assistant.staging import diff_bodies
 from synapse.studio.audit import StudioUnavailable
 from synapse.studio.blocks.common import NAME, VERSION, Strict, version_sha
-from synapse.studio.blocks.tool import builtin_tooldefs
 from synapse.studio.ops import Actor, Refused, _ref
 from synapse.studio.policy_rows import A, D
 from synapse.studio.store import KINDS, MAX_PAGE, RevConflict, StoreError
@@ -36,7 +36,7 @@ class RollbackBody(Strict):
 
 class CanaryBody(Strict):
     share: int = Field(ge=0, le=100)  # percent of real calls; 0 stops the split
-    calls: list[str] = Field(default_factory=list, max_length=20)  # call ids that always get this version
+    calls: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]] = Field(default_factory=list, max_length=20)  # call ids that always get this version
 
 
 class ReasonBody(Strict):
@@ -69,7 +69,7 @@ def _ver(call) -> str | None:
 
 
 def _builtin(kind: str, name: str) -> bool:
-    return kind == "tool" and name in builtin_tooldefs()
+    return kind == "tool" and catalogue.get(name) is not None
 
 
 def _draft_owner(call, d) -> str:
@@ -129,13 +129,13 @@ def _gate_view(g) -> dict:
             "report": g.report, "at": g.at}
 
 
-def _summary(store, kind: str, name: str) -> dict:
+def _summary(store, kind: str, name: str, staged: list) -> dict:
     d, latest, t, live = (store.get_draft(kind, name), store.latest_version(kind, name), store.test_pointer(kind, name),
                           store.active_version(kind, name))
     if t and (tv := store.get_version(kind, name, t.version)) and tv.state == "retired":
         t = None  # a retired version serves no test call (staged() skips it), so it is not shown as in test
     g = store.get_gate(kind, name, latest.version) if latest else None
-    canary = next((r for r in store.staged() if r[:3] == ("canary", kind, name) and r[4]), None)
+    canary = next((r for r in staged if r[:3] == ("canary", kind, name) and r[4]), None)
     body = (live or latest or d).body if (live or latest or d) else None
     title = body.get("title") if isinstance(body, dict) else None
     return {"kind": kind, "name": name, "title": title if isinstance(title, str) else None, "draft_rev": d.rev if d else None,
@@ -187,7 +187,8 @@ def lc_blocks(call):
     if kind is not None and kind not in KINDS:
         raise ApiError(422, "bad_request")
     keys = sorted(f"{k}:{n}" for k, n in call.studio.store.objects() if kind in (None, k))
-    return _reply(page_of(keys, call.page(), key=lambda x: x, render=lambda x: _summary(call.studio.store, *x.split(":"))))
+    staged = call.studio.store.staged()
+    return _reply(page_of(keys, call.page(), key=lambda x: x, render=lambda x: _summary(call.studio.store, *x.split(":"), staged)))
 
 
 def lc_block(call):
@@ -199,7 +200,7 @@ def lc_block(call):
         raise _none()
     vs = _all_versions(store, kind, name)
 
-    return _reply(_summary(store, kind, name) | {
+    return _reply(_summary(store, kind, name, store.staged()) | {
         "draft": _draft_view(d) if d else None,
         "versions": page_of(vs, call.page(), key=lambda v: v.version, render=_version_view)})
 
@@ -357,8 +358,8 @@ def lc_draft_put(call):
     try:
         saved = _studio(save)
     except ApiError as e:
-        if e.code == "state_conflict":  # "exists": a create raced another
-            raise ApiError(412, "stale_revision", current_rev=(store.get_draft(kind, name) or d).rev) from None
+        if e.code == "state_conflict" and (cur := store.get_draft(kind, name) or d) is not None:  # "exists": a create raced another
+            raise ApiError(412, "stale_revision", current_rev=cur.rev) from None
         raise
     return _reply({"kind": kind, "name": name, "rev": saved.rev}, 201 if d is None else 200, headers={"ETag": f'"{saved.rev}"'})
 
@@ -385,8 +386,8 @@ def lc_draft_test(call):
     issues = studio.check(kind, name, d.body, active)
     if issues is None:
         raise ApiError(409, "state_conflict", refusal="invalid")  # fail closed: no validator
-    store.set_validation(kind, name, d.rev, {"ok": not issues, "issues": [
-        {"code": i.code, "path": i.path, "message": i.message} for i in issues]})
+    _studio(lambda: store.set_validation(kind, name, d.rev, {"ok": not issues, "issues": [
+        {"code": i.code, "path": i.path, "message": i.message} for i in issues]}))
     out = {"ok": not issues, "issues": _issues(issues), "rev": d.rev}
     if kind == "flow" and not issues:
         out["walk"] = _walk(d.body, active)

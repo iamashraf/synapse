@@ -187,6 +187,21 @@ describe('navigation drawer', () => {
     expect(screen.getByRole('main').hasAttribute('inert')).toBe(false);
   });
 
+  it('closes when the window widens to the wide layout, so the page is not left inert', async () => {
+    const listeners: ((event: MediaQueryListEvent) => void)[] = [];
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: (_: string, fn: (event: MediaQueryListEvent) => void) => { if (query.includes('64rem')) listeners.push(fn); },
+      removeEventListener: () => undefined,
+    }) as unknown as MediaQueryList);
+    const button = await open();
+    expect(screen.getByRole('main', { hidden: true }).hasAttribute('inert')).toBe(true);
+    act(() => { for (const fn of listeners) fn({ matches: true } as MediaQueryListEvent); });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('main').hasAttribute('inert')).toBe(false);
+  });
+
   it('closes on Escape and returns focus to the button', async () => {
     const button = await open();
     await userEvent.keyboard('{Escape}');

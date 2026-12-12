@@ -4,7 +4,7 @@ import { Button, ConfirmDialog, EmptyState, Icon, Segmented } from '@/ui';
 import { messages } from '../messages';
 import { ChipsField } from './ChipsField';
 import {
-  MAX_STATE_KEYS, MAX_VALUES, REDUCERS, SYSTEM_KEYS, TYPES, dropKey, keyUses, labelOk, nameProblem, putKey, reducerFits, retype, stateOf, type KeyUse, type StateVar,
+  MAX_STATE_KEYS, MAX_VALUES, REDUCERS, SYSTEM_KEYS, TYPES, dropKey, fits, keyUses, labelOk, nameProblem, putKey, reducerFits, retype, stateOf, type KeyUse, type StateVar,
 } from './flowState';
 import { issueSentence, type PathIssue } from './issueText';
 import { StateValue } from './StateValue';
@@ -300,7 +300,7 @@ export function NewKey({ taken, full, onAdd, onCancel, submitLabel = m.addKey, c
   const [error, setError] = useState<string>();
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => { first.current?.focus(); }, []);
-  const problem = () => nameProblem(name, taken) ?? (full ? m.full(MAX_STATE_KEYS) : v.type === 'enum' && (v.values ?? []).length < 2 ? messages.editor.issueText.valuesFew : v.type === 'str' && typeof v.default === 'string' && !/^[a-z][a-z0-9_]{0,47}$/.test(v.default) ? m.value.str : null);
+  const problem = () => nameProblem(name, taken) ?? (full ? m.full(MAX_STATE_KEYS) : v.type === 'enum' && (v.values ?? []).length < 2 ? messages.editor.issueText.valuesFew : v.type === 'str' && typeof v.default === 'string' && !fits(v, v.default) ? m.value.str : null);
   const submit = () => {
     const found = problem();
     setError(found ?? undefined);

@@ -112,7 +112,6 @@ export const messages = {
     last4Received: 'Last 4 digits of your card received. They are not shown in this chat.',
     switchingHeading: (line: ReactNode) => frag('Switching to a call on ', line),
     switchingTitle: 'Switching to a call',
-    stillOpen: 'Still open',
     switchSteps: ['Asking for your microphone', 'Connecting the call', 'You are now on a call'],
     switchingNote: 'Your chat and its reference stay. This usually takes a few seconds.',
     stay: 'Stay in the chat',

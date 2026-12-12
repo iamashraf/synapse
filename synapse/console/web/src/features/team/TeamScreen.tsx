@@ -161,6 +161,7 @@ function Body({ data, skew, frozen }: { readonly data: TeamPresence; readonly sk
 export default function TeamScreen() {
   const query = useTeam();
   const live = useLiveState();
+  const skew = query.data === undefined ? 0 : (timeMs(query.data.serverTime) ?? query.dataUpdatedAt) - query.dataUpdatedAt;
   const client = useQueryClient();
   // Between polls the stream moves a state or a count. The poll stays the truth: it replaces whatever the stream wrote.
   useLiveEvents((event) => {
@@ -168,7 +169,7 @@ export default function TeamScreen() {
       client.setQueryData<TeamPresence>(teamKey, (old) => old && {
         ...old,
         members: old.members.map((m) => (m.id === event.userId && m.presence !== event.presence
-          ? { ...m, presence: event.presence, since: new Date().toISOString(), callId: event.presence === 'on_call' ? m.callId : null }
+          ? { ...m, presence: event.presence, since: new Date(Date.now() + skew).toISOString(), callId: event.presence === 'on_call' ? m.callId : null }
           : m)),
       });
     } else if (event.type === 'queue.counts') {
@@ -182,7 +183,6 @@ export default function TeamScreen() {
   const failing = query.isError;
   const dimmed = (failing && query.data !== undefined) || isLiveStale(live.status);
   const fresh = query.dataUpdatedAt > 0 ? query.dataUpdatedAt : undefined;
-  const skew = query.data === undefined ? 0 : (timeMs(query.data.serverTime) ?? query.dataUpdatedAt) - query.dataUpdatedAt;
   const subtitle = fresh === undefined ? undefined : (dimmed ? messages.lastFresh : messages.updated)(formatClock(fresh));
 
   let content;

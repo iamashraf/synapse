@@ -1,19 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { endpoints, isApiError, request } from '@/api';
+import { endpoints, request } from '@/api';
 import { Banner, Button, Panel, Pill } from '@/ui';
 import { messages as m } from './messages';
+import { problemByCode, type Problem } from './problem';
 import './monitor.css';
 import { defaultJoins, type Joins, type ListenRoom, type TalkRoom } from './transport';
 
 const RENEW_MS = 30_000; // the server's lease is 90 s
 type Mode = 'listen' | 'whisper';
-interface Problem { readonly title: string; readonly body: string }
-type Errors = typeof m.errors;
-
-function problemOf(error: unknown): Problem {
-  const code = isApiError(error) ? error.code : undefined;
-  return code !== undefined && code in m.errors && code !== 'generic' && code !== 'joinFailed' ? m.errors[code as keyof Errors] : m.errors.generic;
-}
 
 /** Listen-in and whisper for a supervisor (the app shows it only with calls.monitor; the server decides). Holds no token past the join. */
 export function MonitorPanel({ callId, ended, joins = defaultJoins }: { readonly callId: string; readonly ended: boolean; readonly joins?: Joins }) {
@@ -78,7 +72,7 @@ export function MonitorPanel({ callId, ended, joins = defaultJoins }: { readonly
     } catch (error) {
       rooms.current = { active: false };
       setBusy(false);
-      setProblem(problemOf(error));
+      setProblem(problemByCode(error, m.errors, ['generic', 'joinFailed']));
     }
   };
   const toggleTalk = () => {

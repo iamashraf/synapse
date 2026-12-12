@@ -28,7 +28,9 @@ export function StudioBindDialog({ open, objects, onClose }: Props) {
   const { navigate } = useRouter();
   const { push } = useToast();
   const flows = objects.filter((o) => o.kind === 'flow' && o.live !== null && !o.live.disabled);
-  const [flow, setFlow] = useState(flows[0]?.name ?? '');
+  const [picked, setFlow] = useState('');
+  // The list may load after the dialog opens, so the first flow is the default until one is picked.
+  const flow = flows.some((f) => f.name === picked) ? picked : flows[0]?.name ?? '';
   const [line, setLine] = useState('');
   const [label, setLabel] = useState('');
   const [number, setNumber] = useState('');

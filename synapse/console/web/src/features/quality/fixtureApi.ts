@@ -22,9 +22,11 @@ interface Control {
   conflict: boolean;
   /** The next save is refused 403 own_call. */
   putForbidden: boolean;
+  /** The next save fails 500 (once). */
+  putFail: boolean;
   callMissing: boolean;
 }
-const initial = (): Control => ({ scenario: 'ok', readOnly: null, agentView: false, noVerdict: false, noTrace: false, traceUrl: null, conflict: false, putForbidden: false, callMissing: false });
+const initial = (): Control => ({ scenario: 'ok', readOnly: null, agentView: false, noVerdict: false, noTrace: false, traceUrl: null, conflict: false, putForbidden: false, putFail: false, callMissing: false });
 export const fixtureControl: Control = initial();
 
 interface Row { call_id: string; caller_label: string; line: string; ended_at: string; verdict: 'ok' | 'flagged' | null; flags: ItemKey[] }
@@ -119,6 +121,10 @@ const maskComment = (text: string) => text.trim().replace(/\d{4,}/g, '[number hi
 
 export function fixtureScore(cid: string, body: ScoreBody): Saved {
   if (fixtureControl.putForbidden) throw new ApiError('http', 'own call', 403, 'own_call');
+  if (fixtureControl.putFail) {
+    fixtureControl.putFail = false;
+    throw new ApiError('http', 'fixture error', 500, 'internal', 'e-7f31c2');
+  }
   const now = stateOf(cid);
   if (fixtureControl.conflict || body.expectedVersion !== now.version) {
     fixtureControl.conflict = false;

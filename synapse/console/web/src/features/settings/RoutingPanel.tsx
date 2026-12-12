@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, isApiError, request } from '@/api';
-import { Banner, Button, ConfirmDialog, Panel, Skeleton, formatDateTime } from '@/ui';
+import { Banner, Button, ConfirmDialog, Panel, SkeletonRows, formatDateTime } from '@/ui';
 import { modes, routingGet, routingPut, type RoutingMode } from './routing';
 import { routing as m } from './routingMessages';
 
@@ -59,7 +59,7 @@ export function RoutingPanel() {
   });
 
   let body;
-  if (query.isPending) body = <Skeleton />;
+  if (query.isPending) body = <SkeletonRows label={m.loading} />;
   else if (current === undefined) {
     const forbidden = isApiError(query.error) && query.error.status === 403;
     const text = forbidden ? m.forbidden : m.loadFailed;

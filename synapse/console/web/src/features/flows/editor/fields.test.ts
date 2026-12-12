@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StepField } from '@/api';
-import { checkOptions, controlFor } from './fields';
+import { check, checkOptions, controlFor } from './fields';
 
 const f = (name: string, kind: string, extra: Partial<StepField> = {}): StepField => ({ name, kind, required: false, ...extra });
 
@@ -13,6 +13,14 @@ describe('controlFor', () => {
     expect(controlFor(f('tags', 'list'), ['a', 'b'])).toBe('chips');
     expect(controlFor(f('tags', 'list'), [{ a: 1 }])).toBe('json');
     expect(controlFor(f('other', 'map'))).toBe('json');
+  });
+});
+
+describe('check', () => {
+  it('takes whole decimal numbers only', () => {
+    const n = f('limit', 'int');
+    for (const raw of ['0x10', '1e2', '1.0', '+', '--1']) expect(check(n, raw), raw).not.toBeNull();
+    for (const raw of ['5', ' 12 ', '-3']) expect(check(n, raw), raw).toBeNull();
   });
 });
 

@@ -55,14 +55,14 @@ export function SetWhen({ node, event, target, graph, disabled, issues, onPatch,
     putRoutes(next);
     setSaid(r.moved(from + 1, to + 1));
     // The moved row keeps focus: its button in the new position.
-    window.setTimeout(() => { document.querySelector<HTMLElement>(`[data-path="${base}.when.${event}.${String(to)}"] [aria-label="${(to < from ? r.up : r.down)(to + 1)}"]`)?.focus(); }, 0);
+    window.setTimeout(() => { document.querySelector<HTMLElement>(`[data-path="${CSS.escape(`${base}.when.${event}.${String(to)}`)}"] [aria-label="${CSS.escape((to < from ? r.up : r.down)(to + 1))}"]`)?.focus(); }, 0);
   };
   const noKeys = keys.length === 0;
   const declareOption = { value: NEW, label: keys.length >= MAX_STATE_KEYS ? r.declareFull(MAX_STATE_KEYS) : r.declare, disabled: keys.length >= MAX_STATE_KEYS };
   const closeDeclare = () => {
     const [path, label] = declaring === 'set' ? [`${base}.set.${event}`, r.setKey] : [`${base}.when.${event}.${String(declaring)}`, r.key(Number(declaring) + 1)];
     setDeclaring(null);
-    window.setTimeout(() => { document.querySelector<HTMLElement>(`[data-path="${path}"] [aria-label="${label}"]`)?.focus(); }, 0);
+    window.setTimeout(() => { document.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"] [aria-label="${CSS.escape(label)}"]`)?.focus(); }, 0);
   };
   const declare = (name: string, v: StateVar) => {
     const patch = declaring === 'set'
@@ -130,7 +130,7 @@ export function SetWhen({ node, event, target, graph, disabled, issues, onPatch,
                         {...(disabled ? { 'aria-disabled': true as const } : {})}
                         value={route.key}
                         options={[...(v ? [] : [{ value: route.key, label: route.key }]), ...keys.map((k) => ({ value: k, label: k })), declareOption]}
-                        onValueChange={(k) => { const nv = state[k]; if (k === NEW) setDeclaring(n); else if (!disabled && nv && k !== route.key) putRoutes(routes.map((o, i) => (i === n ? fresh(k, nv, o.to) : o))); }}
+                        onValueChange={(k) => { const nv = state[k]; if (disabled) return; if (k === NEW) setDeclaring(n); else if (nv && k !== route.key) putRoutes(routes.map((o, i) => (i === n ? fresh(k, nv, o.to) : o))); }}
                       />
                     </span>
                     {v && <>{r.is}<span data-path={`${at}.eq`}>

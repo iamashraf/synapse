@@ -99,7 +99,11 @@ const refuse = (state: EditorState, notice: string): EditorState => ({ ...state,
 /** `say_1`: the server takes step ids of [a-z][a-z0-9_]{0,23} only (synapse/flow/model.py STEP_ID), so no hyphen. */
 function smallestId(graph: FlowGraph, type: string): string {
   const used = new Set(graph.nodes.map((node) => node.id));
-  for (let n = 1; ; n += 1) if (!used.has(`${type}_${String(n)}`)) return `${type}_${String(n)}`;
+  for (let n = 1; ; n += 1) {
+    const tail = `_${String(n)}`;
+    const id = `${type.slice(0, 24 - tail.length)}${tail}`;
+    if (!used.has(id)) return id;
+  }
 }
 
 /** Required fields only, empty or at their minimum. Nothing the catalogue does not list. */
@@ -228,10 +232,12 @@ export function reduce(state: EditorState, action: Action): EditorState {
       const source = state.selection.kind === 'node' ? graph.nodes.find((n) => n.id === state.selection.id) : undefined;
       if (!source) return state;
       const id = smallestId(graph, source.type);
+      // set and when name events of edges; the copy has none.
+      const { set: _set, when: _when, ...rest } = source;
       const shown = shownLayout(graph, layout);
       return commit(
         state,
-        { graph: { ...graph, nodes: [...graph.nodes, { ...source, id }] }, layout: { ...shown, [id]: nextSlot(shown, source.id) }, selection: { kind: 'node', id } },
+        { graph: { ...graph, nodes: [...graph.nodes, { ...rest, id }] }, layout: { ...shown, [id]: nextSlot(shown, source.id) }, selection: { kind: 'node', id } },
         messages.editor.notice.added(id),
       );
     }

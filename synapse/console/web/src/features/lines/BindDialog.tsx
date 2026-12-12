@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request, type FlowSummary, type Line } from '@/api';
 import { Banner, ConfirmDialog, Field, IdText, Input, Select, formatVersion, flowStateLabel, refusalLabel, SkeletonRows, useToast } from '@/ui';
+import { newestFirst } from '../flows/format';
 import { bindProblem, type BindProblem } from './bindProblem';
 import { messages } from './messages';
 
@@ -28,7 +29,7 @@ export function BindDialog({ open, line, flows: loaded, failed, onClose }: Props
   const [version, setVersion] = useState(line.version);
   const [number, setNumber] = useState(line.number ?? '');
   const [problem, setProblem] = useState<BindProblem | null>(null);
-  const versions = [...(flows.find((f) => f.name === flow)?.versions ?? [])].sort((a, b) => numeric(b.version, a.version));
+  const versions = newestFirst(flows.find((f) => f.name === flow)?.versions ?? []);
   // The phone number may run a flow or version the list no longer has (retired, or a stale list): keep it choosable, labelled.
   const known = versions.some((v) => v.version === line.version);
   const typed = number.trim();
@@ -57,7 +58,7 @@ export function BindDialog({ open, line, flows: loaded, failed, onClose }: Props
   });
   const pickFlow = (next: string) => {
     setFlow(next);
-    const newest = [...(flows.find((f) => f.name === next)?.versions ?? [])].sort((a, b) => numeric(b.version, a.version))[0];
+    const newest = newestFirst(flows.find((f) => f.name === next)?.versions ?? [])[0];
     setVersion(next === line.flow ? line.version : newest?.version ?? '');
     setProblem(null);
   };
@@ -86,7 +87,7 @@ export function BindDialog({ open, line, flows: loaded, failed, onClose }: Props
           </Banner>
         )
       }
-      {...(loaded === undefined ? { disabledReason: failed ? messages.versionsUnavailable : messages.loadingVersions } : numberBad ? { disabledReason: m.numberBad } : unchanged ? { disabledReason: m.sameChoice } : {})}
+      {...(loaded === undefined ? { disabledReason: failed ? messages.versionsUnavailable : messages.loadingVersions } : numberBad ? { disabledReason: m.numberBad } : version === '' ? { disabledReason: m.noVersion } : unchanged ? { disabledReason: m.sameChoice } : {})}
       onConfirm={() => { bind.mutate(); }}
       onCancel={onClose}
     >

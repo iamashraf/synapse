@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { addFixtureLayer, apiQuery, arrayOf, droppedOf, field, literal, nullable, num, object, rowsOf, str, type Endpoint } from '@/api';
 
 const healthRow = object({
@@ -39,4 +39,4 @@ const fleetEndpoint = (days: Period): Endpoint<'/api/health/fleet', never, Fleet
 
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).healthLayer(r));
 
-export const useFleetHealth = (days: Period) => useQuery(apiQuery(fleetEndpoint(days)));
+export const useFleetHealth = (days: Period) => useQuery({ ...apiQuery(fleetEndpoint(days)), staleTime: 60_000, placeholderData: keepPreviousData });

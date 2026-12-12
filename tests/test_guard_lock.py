@@ -181,7 +181,7 @@ def action_sid(app, call, name, sid):
 
 
 @pytest.mark.parametrize("code,body,unsent", [(204, None, False), (409, {"detail": "call ended"}, False),
-                                              (409, {"detail": "reverify"}, True), (409, {"detail": "caller not joined"}, True),
+                                              (404, {"detail": "call not found"}, False), (409, {"detail": "reverify"}, True), (409, {"detail": "caller not joined"}, True),
                                               (500, {}, True)])
 def test_the_client_records_only_a_204_or_an_ended_call(code, body, unsent):
     import asyncio

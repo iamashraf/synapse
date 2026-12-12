@@ -99,7 +99,7 @@ def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, sc
             t.update(verdict=v.verdict, reason=v.reason, **{"pass": v.verdict == "pass"})
     except (BudgetExceeded, ClaudeUnavailable, JudgeError, CutOff, ScriptError) as e:
         t["reason"] = f"Could not be graded: {type(e).__name__}."  # a trial that could not be graded never passes
-        t["ungraded"] = not isinstance(e, BudgetExceeded)  # the model was unavailable (a 429, a drop): not a verdict
+        t["ungraded"] = isinstance(e, ClaudeUnavailable)  # the model was unavailable (a 429, a drop): not a verdict; the rest are verdicts
     t["tokens"] = {"agent": agent.used - before[0], "judge": judge.used - before[1]}
     return t
 

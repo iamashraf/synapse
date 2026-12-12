@@ -2,6 +2,8 @@
 the model; nothing reaches a network."""
 import copy
 import threading
+from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -208,3 +210,65 @@ def test_a_still_ungraded_run_reports_an_error_not_results(monkeypatch):
     monkeypatch.setattr(agent_eval, "run_scenarios", lambda *a, **k: {"s": [{"pass": False, "ungraded": True}]})
     assert agent_eval.work_once(Http(), lambda: {})
     assert sent[-1]["status"] == "failed" and sent[-1]["attempt"] == 7
+
+
+def _gated(studio):
+    studio.agent_eval = True
+    for kind in ("tool", "guardrail"):
+        for n, b in bodies()[kind].items():
+            seed.release(studio, n, b, kind=kind)
+    return seed._stage(studio, "ov_agent", agent_body(), seed.SEED_ACTOR, "agent")[0]
+
+
+def test_a_stale_worker_after_a_re_lease_is_refused_and_pays_no_second_report(studio, monkeypatch):
+    v = _gated(studio)
+    first = studio.claim_eval(subject=WORKER)
+    t0 = studio.store._clock()
+    monkeypatch.setattr(studio.store, "_clock", lambda: t0 + timedelta(hours=1))  # the lease lapsed
+    second = studio.claim_eval(subject=WORKER)
+    assert (first["attempt"], second["attempt"]) == (1, 2)
+    ids = [s["id"] for s in first["record"]["definition"]["scenarios"]]
+    with pytest.raises(Refused):
+        studio.finish_eval("ov_agent", v.version, {i: [True] * 3 for i in ids}, attempt=first["attempt"], subject=WORKER)
+    g = studio.store.get_gate("agent", "ov_agent", v.version)
+    assert g.status == "running" and g.report["model_eval"] == "queued"
+    studio.finish_eval("ov_agent", v.version, {i: [True] * 3 for i in ids}, attempt=second["attempt"], subject=WORKER)
+    assert studio.store.get_gate("agent", "ov_agent", v.version).status == "passed"
+
+
+@pytest.mark.parametrize("stop", ["running", "passed"])
+def test_gating_a_running_or_passed_gate_again_runs_nothing_and_keeps_its_claim(studio, monkeypatch, stop):
+    v = _gated(studio)
+    job = studio.claim_eval(subject=WORKER)
+    if stop == "passed":
+        ids = [s["id"] for s in job["record"]["definition"]["scenarios"]]
+        studio.finish_eval("ov_agent", v.version, {i: [True] * 3 for i in ids}, attempt=job["attempt"], subject=WORKER)
+    monkeypatch.setattr(studio, "run_gate", lambda *a, **k: pytest.fail("run_gate called"))
+    got_v, got_g = seed._stage(studio, "ov_agent", agent_body(), seed.SEED_ACTOR, "agent")
+    assert got_v.version == v.version and got_g.status == stop
+    assert studio.store.gate_attempts("agent", "ov_agent", v.version) == (1 if stop == "running" else 0)
+
+
+@pytest.mark.parametrize("exc", [agent_eval.ClaudeUnavailable("429"), agent_eval.BudgetExceeded(), agent_eval.CutOff(),
+                                 agent_eval.ScriptError(), agent_eval.JudgeError()])
+def test_only_an_unavailable_model_leaves_a_trial_ungraded(monkeypatch, exc):
+    def boom(*a, **k):
+        raise exc
+    monkeypatch.setattr(agent_eval, "converse", boom)
+    case = SimpleNamespace(turns=[], tool_results={})
+    t = agent_eval._trial(ClaudeClient(10**9, Fake(), role="voice"), ClaudeClient(10**9, Fake()), case, "", [])
+    assert not t["pass"] and bool(t["ungraded"]) is isinstance(exc, agent_eval.ClaudeUnavailable)
+
+
+def test_the_in_process_eval_retries_a_rate_limit_and_reports_an_error_so_the_gate_is_queued_again(studio):
+    studio.agent_eval = True
+    for kind in ("tool", "guardrail"):
+        for n, b in bodies()[kind].items():
+            seed.release(studio, n, b, kind=kind)
+    down = lambda: {"agent": ClaudeClient(10**9, Limited(10**6), role="voice"), "judge": ClaudeClient(10**9, Fake()),
+                    "sleep": lambda s: None}
+    with pytest.raises(RuntimeError, match="the gate failed"):
+        seed.seed_batch(studio, {"agent": {"ov_agent": agent_body()}, **{k: bodies()[k] for k in ("tool", "guardrail")}},
+                        clients=down)
+    g = studio.store.get_gate("agent", "ov_agent", "v001")
+    assert g.report["model_eval"] == "error" and "unavailable" in g.report["model_eval_reason"]

@@ -99,6 +99,9 @@ def _stage(studio: Studio, name: str, body: dict, actor: Actor, kind: str):
         else:
             d = store.put_draft(kind, name, body, expected_rev=d.rev, actor=actor.user)
         v = studio.submit(kind, name, expected_rev=d.rev, subject=actor)
+    g = store.get_gate(kind, name, v.version)
+    if g is not None and g.version_sha == v.sha256 and g.status in ("queued", "running", "passed"):
+        return v, g  # run_gate would reset the claim: a running eval is claimed twice, a passed one paid for again
     return v, studio.run_gate(kind, name, v.version, subject=actor)
 
 
@@ -172,10 +175,14 @@ def _evaluate(studio: Studio, actor: Actor, clients) -> None:
     from synapse.studio import agent_eval  # lazy: it needs the worker's modules
     while job := studio.claim_eval(subject=actor):
         try:
-            results = agent_eval.run_scenarios(job["name"], job["record"], **(clients or agent_eval._clients)())
+            results = agent_eval.run_scenarios(job["name"], job["record"], retries=agent_eval.UNGRADED_RETRIES,
+                                               **(clients or agent_eval._clients)())
         except Exception:
             studio.finish_eval(job["name"], job["version"], None, subject=actor)
             raise
+        if any(t.get("ungraded") for ts in results.values() for t in ts):  # no verdict: an error to run again, as the service reports it
+            studio.finish_eval(job["name"], job["version"], None, reason="The model was unavailable for some trials.", subject=actor)
+            continue
         studio.finish_eval(job["name"], job["version"], results, subject=actor)
 
 

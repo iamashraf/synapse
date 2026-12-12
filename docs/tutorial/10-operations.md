@@ -44,4 +44,5 @@ Call-state refuses a worker request that names an agent other than the call's ac
 
 - `stack.sh down` and `reset` need `STACK_CONFIRM_DESTROY=1`. Both keep the Langfuse volumes.
 - Each image build reads its own `.containerignore` (`./.containerignore`, `deploy/tts/`, `deploy/livekit.Dockerfile.containerignore`) so models and `node_modules` stay out.
+- The tts image gets its two Kokoro files from a separate `kokoro` build context. `build_images.sh` copies them out of `models/` (a symlink is fine) and checks their SHA-256 against `deploy/manifest.toml` before any podman step. A missing or changed file stops the build: run `scripts/fetch_models.py`.
 - Remove old images by tag (`podman rmi synapse-app:pre-<sha>`). Never `prune`.

@@ -30,9 +30,24 @@ check_export "$ROOT" "$ROOT/deploy/requirements.lock"
 if [ "${1:-}" = app ]; then app; exit; fi
 check_export "$ROOT/deploy/tts" "$ROOT/deploy/tts/requirements.lock"
 
+# The two Kokoro files the tts image ships go in as their own build context: models/ may be a symlink out of the checkout, which podman does not
+# follow inside a context. cp follows it; the staged copies are checked against their manifest SHA-256 before any podman step.
+kokoro="$(mktemp -d)"
+trap 'rm -rf "$kokoro"' EXIT
+for f in kokoro-v1.0.onnx voices-v1.0.bin; do
+  [ -f "$ROOT/models/$f" ] || { echo "$ROOT/models/$f is missing: run scripts/fetch_models.py; nothing built" >&2; exit 1; }
+  cp "$ROOT/models/$f" "$kokoro/"
+done
+"$ROOT/.venv/bin/python" -c 'import sys; sys.path.insert(0, sys.argv[1]); from scripts.verify_manifest import check, load
+es = [e for e in load()["file"] if e["name"] in sys.argv[3:]]
+errs = [x for x in (check({**e, "path": sys.argv[2] + "/" + e["name"]}) for e in es) if x] + [f"no manifest entry: {n}" for n in set(sys.argv[3:]) - {e["name"] for e in es}]
+errs and sys.exit("\n".join(errs) + "\nmodels/ does not match deploy/manifest.toml: run scripts/fetch_models.py; nothing built")' "$ROOT" "$kokoro" kokoro-v1.0.onnx voices-v1.0.bin
+
 app
 # shellcheck disable=SC2046
-command podman build $(meta "$ROOT") --ignorefile "$ROOT/deploy/tts/Dockerfile.containerignore" -t synapse-tts -f "$ROOT/deploy/tts/Dockerfile" "$ROOT"
+command podman build $(meta "$ROOT") --ignorefile "$ROOT/deploy/tts/Dockerfile.containerignore" --build-context kokoro="$kokoro" -t synapse-tts -f "$ROOT/deploy/tts/Dockerfile" "$ROOT"
+rm -rf "$kokoro"
+trap - EXIT
 # the patch goes onto a copy without .git; a tree that already carries it (a LIVEKIT_SRC override) is built as it is
 build_src="$src"
 if ! git -C "$src" apply --check -R "$ROOT/deploy/livekit-quic.patch" 2>/dev/null; then

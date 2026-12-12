@@ -22,7 +22,7 @@ from .model import (FINAL_STATES, Escalation, EscalationEvent, Hooks, MediaUnava
                     PresenceEvent, Queue, QueueEvent, Snapshot, mode_of)
 from .router import pick_offers, pick_routed
 from .settings import Change, RoutingDoc, diff, validate_routing
-from .store import SKILL_FALLBACK_S, EscalationStore
+from .store import SKILL_FALLBACK_S, EscalationStore, EscalationUnavailable
 
 log = logging.getLogger("synapse.escalation")
 
@@ -611,6 +611,24 @@ class EscalationEngine:
     def tick(self) -> list[Moved]:
         return self._do(self._tick)
 
+    def _row(self, op, label: str, fn):
+        """Run one row's move in its own savepoint: if it raises, only that row is rolled back and skipped (logged by id and
+        class), so one bad row cannot stall every other row's tick forever. A dead database still fails the whole tick."""
+        keep = (len(op.post), len(op.audits), len(op.routes), len(op.moves))
+        qids = set(op.qids)
+        try:
+            with self.store.tx():
+                return fn()
+        except EscalationUnavailable:
+            raise
+        except Exception as exc:
+            for lst, n in zip((op.post, op.audits, op.routes, op.moves), keep):
+                del lst[n:]
+            op.qids = qids
+            log.error("escalation tick skipped row %s: %s", label, type(exc).__name__)
+            emit_span("escalation.tick_row_failed", {"synapse.esc.id": label, "synapse.esc.error": type(exc).__name__})
+            return None
+
     def _tick(self, op) -> list[Moved]:
         now, out = self.clock(), []
         def silent():
@@ -626,8 +644,8 @@ class EscalationEngine:
 
         def due(state, make, test):
             for e in self.store.all_open():
-                if e.state == state and test(e):
-                    out.append(self._move(op, e, make(e)))
+                if e.state == state and test(e) and (m := self._row(op, e.eid, lambda: self._move(op, e, make(e)))):
+                    out.append(m)
 
         due("offered", lambda e: machine.RingExpired(e.offered_to), lambda e: (e.offer_expires or now + 1) <= now)
         due("connecting", lambda e: machine.ConnectTimeout(), lambda e: (e.connect_deadline or now + 1) <= now)
@@ -648,14 +666,15 @@ class EscalationEngine:
         silent()
         for p in self.store.all_presence():
             if p.state == "wrap_up" and p.wrapup_until is not None and p.wrapup_until <= now:
-                self._after_wrap(op, replace(p, wrapup_expired=(e := self._wrapped(p)) and e.eid), e)
+                self._row(op, p.user, lambda: self._after_wrap(op, replace(p, wrapup_expired=(e := self._wrapped(p)) and e.eid), e))
         queued = [e for e in self.store.all_open() if e.state == "queued"]
         mode = m if (m := self.store.setting("routing_mode")) in (1, 2) else 0  # junk stored value = default; 0 (unset): the idle-longest pick; 1: rules; 2: rules then scored
         queues = {q.qid: q for q in self.store.queues()}
         agents = self.store.all_presence()
         if not mode:
             for eid, user in pick_offers(queued, agents, queues, now, fallback_s=self._fallback(), any_queue=self.any_queue):
-                out.append(self._move(op, self.store.get(eid), machine.Offer(user)))
+                if m := self._row(op, eid, lambda: self._move(op, self.store.get(eid), machine.Offer(user))):
+                    out.append(m)
             return out
         opens = {}
         for e in self.store.all_open():
@@ -663,9 +682,13 @@ class EscalationEngine:
                 opens[e.owner] = opens.get(e.owner, 0) + 1
         history = {qid: self.store.closed_in(qid) for qid in {e.qid for e in queued}} if mode == 2 else {}
         for eid, user, why in pick_routed(queued, agents, queues, opens, history, now, use_scored=mode == 2, any_queue=self.any_queue):
-            e = self.store.get(eid)
-            out.append(self._move(op, e, machine.Offer(user)))
-            op.routes.append((e, why, mode))
+            def offer():
+                e = self.store.get(eid)
+                m = self._move(op, e, machine.Offer(user))
+                op.routes.append((e, why, mode))
+                return m
+            if m := self._row(op, eid, offer):
+                out.append(m)
         return out
 
     def recover(self) -> None:

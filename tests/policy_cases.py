@@ -251,7 +251,7 @@ def T(attrs):
 MCP = replace(AGENT_CAP, identity="mcp", audience=None, bound_call=None)
 add("P8M", "tool check by the MCP server", MCP, "tool.check", T({}), OPEN, True)
 add("P8M", "tool check, locked call", MCP, "tool.check", T({}), ctx(facts(guard_locked=True)), False, reason="call locked")
-add("P8M", "tool check, ended call", MCP, "tool.check", T({}), ENDED, False, reason="forbidden")
+add("P8M", "tool check, ended call", MCP, "tool.check", T({}), ENDED, False, reason="call ended")
 add("P8ME", "tool event by the MCP server, ended call", MCP, "tool.event", T({}), ENDED, True)
 add("P8ME", "tool event from an agent", AGENT_CAP, "tool.event", T({}), OPEN, False, "P29", "identity not allowed")
 for act in ("tool.write", "tool.confirm"):
@@ -263,7 +263,7 @@ add("P8T", "connector tool, strong caller, default tier", AGENT_CAP, "tool.conne
 add("P8T", "connector tool, unverified caller", AGENT_CAP, "tool.connector_call", T({"need": ""}), ctx(facts("unverified", None, tier="unverified")), False, reason="tier too low")
 add("P8T", "connector tool, unknown tier fails closed", AGENT_CAP, "tool.connector_call", T({"need": "bogus"}), ctx(facts(tier="voice_verified")), False, reason="tier too low")
 add("P8T", "connector tool, locked call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ctx(facts(guard_locked=True)), False, reason="call locked")
-add("P8T", "connector tool, ended call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ENDED, False, reason="forbidden")
+add("P8T", "connector tool, ended call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ENDED, False, reason="call ended")
 add("P8T", "connector tool, wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "tool.connector_call", T({"need": ""}), OPEN, False, reason="bad token")
 add("P8TR", "connector report, unverified and locked caller", AGENT_CAP, "tool.connector_result", T({}),
     ctx(facts("unverified", None, tier="unverified", guard_locked=True)), True)
@@ -284,7 +284,7 @@ for rule, subj in (("P9", AGENT_MEM), ("P9L", AGENT_CAP)):
 for rule, subj in (("P10", AGENT_KNW), ("P10L", AGENT_CAP)):
     add(rule, "search open call", subj, "knowledge.search", call_res(), OPEN, True)
     add(rule, "search unverified call", subj, "knowledge.search", call_res(), ctx(facts("unverified", None)), True)
-    add(rule, "search ended call", subj, "knowledge.search", call_res(), ENDED, False, reason="forbidden")
+    add(rule, "search ended call", subj, "knowledge.search", call_res(), ENDED, False, reason="call ended")
     add(rule, "search from memory", replace(subj, identity="memory"), "knowledge.search", call_res(), OPEN, False, "P29", "identity not allowed")
 add("P10", "search with a memory ticket", AGENT_MEM, "knowledge.search", call_res(), OPEN, False, "P29", "wrong audience")
 

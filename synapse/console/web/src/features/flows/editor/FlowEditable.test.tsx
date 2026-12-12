@@ -434,6 +434,15 @@ describe('flow editing', () => {
     expect(flyout()).toBeTruthy();
   });
 
+  it('ignores N from an element outside the flow stage', async () => {
+    await open();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    fireEvent.keyDown(outside, { key: 'n' });
+    expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
+    outside.remove();
+  });
+
   it('does not open the flyout with N behind an open dialog', async () => {
     await open();
     const dialog = document.createElement('dialog');

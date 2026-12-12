@@ -85,6 +85,15 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
     if (!navOpen) return undefined;
     drawer.current?.querySelector<HTMLElement>('a')?.focus();
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') {
+        // Focus cycles through the menu button and the drawer links; the rest of the page is inert.
+        const ring = [menuButton.current, ...(drawer.current?.querySelectorAll<HTMLElement>('a[href]') ?? [])].filter((el): el is HTMLElement => el !== null);
+        const first = ring[0];
+        const last = ring[ring.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+        return;
+      }
       if (event.key !== 'Escape') return;
       setNavOpen(false);
       menuButton.current?.focus();
@@ -105,7 +114,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
 
   return (
     <div className={cx('app', rail && 'is-rail')}>
-      <a className="skip" href="#main">
+      <a className="skip" href="#main" inert={navOpen}>
         Skip to content
       </a>
       <header className="top">
@@ -120,13 +129,13 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
         >
           <Icon name="list" />
         </button>
-        <div className="brand">
+        <div className="brand" inert={navOpen}>
           <span className="mark">
             <Icon name="sliders" />
           </span>
           <span>Synapse</span>
         </div>
-        <nav className="crumb sm" aria-label="Breadcrumb">
+        <nav className="crumb sm" aria-label="Breadcrumb" inert={navOpen}>
           {current ? (
             <>
               {current.group} / <b>{crumb}</b>
@@ -135,7 +144,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
             <b>Synapse console</b>
           )}
         </nav>
-        <div className="top-end row g3">
+        <div className="top-end row g3" inert={navOpen}>
           {FixtureTools && (
             <Suspense fallback={null}>
               <FixtureTools />

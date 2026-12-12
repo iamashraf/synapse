@@ -1,7 +1,7 @@
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiQuery, endpoints, setTransport } from '@/api';
+import { apiQuery, endpoints, request, setTransport } from '@/api';
 import { callList, fixtureCalls, wireCall, wireCallList } from '@/api/fixtures/data';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { testQueryClient } from '@/test/helpers';
@@ -238,6 +238,23 @@ describe('LiveProvider', () => {
     await vi.waitFor(() => { expect(served).toBe(1); });
     latest().emit('reset');
     await vi.waitFor(() => { expect(served).toBe(2); });
+  });
+
+  it('does not refetch a studio read on reset: the impact read writes an audit row', async () => {
+    let served = 0;
+    setTransport(() => {
+      served += 1;
+      return Promise.resolve(new Response(JSON.stringify({ agent: 'a', flows: [] })));
+    });
+    function Impact() {
+      useQuery({ queryKey: ['studioImpact', 'agent', 'a'], queryFn: () => request(endpoints.calls) });
+      return null;
+    }
+    renderLive(<Impact />);
+    await vi.waitFor(() => { expect(served).toBe(1); });
+    latest().emit('reset');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(served).toBe(1);
   });
 
   it('hands offers and banners to subscribers', () => {

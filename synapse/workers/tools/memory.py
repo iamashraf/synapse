@@ -12,6 +12,14 @@ from synapse.workers.tools.account import refusal
 log = logging.getLogger(__name__)
 
 
+def _detail(response: httpx.Response):
+    """The `detail` of the memory service's JSON error; None for any other body."""
+    try:
+        return response.json().get("detail")
+    except (ValueError, AttributeError):
+        return None
+
+
 @function_tool
 @timed_tool
 async def recall_memory(host, context: RunContext[CallDeps], query: str) -> str:
@@ -29,9 +37,10 @@ async def recall_memory(host, context: RunContext[CallDeps], query: str) -> str:
         log.info("call %s: recall_memory returned %d entries", context.userdata.call_id, len(entries))
         return format_memory(entries)
     except httpx.HTTPStatusError as e:
-        if e.response.status_code == 403 and "not verified" in e.response.text:
+        detail = _detail(e.response) if e.response.status_code == 403 else None
+        if detail == "caller not verified":
             return refusal(host, {"refused": "caller unverified"})
-        if e.response.status_code == 403 and "call locked" in e.response.text:
+        if detail == "call locked":
             return refusal(host, {"refused": "call locked"})
         return "Earlier calls are not available right now."
     except Exception as e:

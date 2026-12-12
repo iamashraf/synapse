@@ -38,7 +38,7 @@ async def fetch_record(client, attempts: int = 3, delay: float = 1.0) -> dict:
         try:
             return await client.get_record()
         except Exception as e:
-            if i == attempts - 1:
+            if i == attempts - 1 or (isinstance(e, httpx.HTTPStatusError) and 400 <= e.response.status_code < 500):  # a 4xx is an answer
                 raise
             log.warning("call %s: record read try %d failed: %s", getattr(client, "call_id", "?"), i + 1, type(e).__name__)
             await asyncio.sleep(delay)

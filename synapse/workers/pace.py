@@ -8,15 +8,15 @@ from dataclasses import dataclass
 from livekit.agents.types import NOT_GIVEN
 from livekit.agents.utils import is_given
 
-# (env name, default, low, high)
+# (env name, low, high): the defaults are Settings'
 _NUM = {
-    "endpoint_min": ("SPEECH_ENDPOINT_MIN", 0.3, 0.2, 0.6),
-    "endpoint_max": ("SPEECH_ENDPOINT_MAX", 2.5, 1.5, 4.0),
-    "digit_min": ("SPEECH_DIGIT_MIN", 1.2, 0.8, 2.5),
-    "digit_max": ("SPEECH_DIGIT_MAX", 4.0, 2.0, 6.0),
-    "digit_window": ("SPEECH_DIGIT_WINDOW", 20.0, 5.0, 60.0),
-    "filler_delay": ("SPEECH_FILLER_DELAY", 0.6, 0.3, 3.0),
-    "away_timeout": ("SPEECH_AWAY_TIMEOUT", 15.0, 5.0, 120.0),
+    "endpoint_min": ("SPEECH_ENDPOINT_MIN", 0.2, 0.6),
+    "endpoint_max": ("SPEECH_ENDPOINT_MAX", 1.5, 4.0),
+    "digit_min": ("SPEECH_DIGIT_MIN", 0.8, 2.5),
+    "digit_max": ("SPEECH_DIGIT_MAX", 2.0, 6.0),
+    "digit_window": ("SPEECH_DIGIT_WINDOW", 5.0, 60.0),
+    "filler_delay": ("SPEECH_FILLER_DELAY", 0.3, 3.0),
+    "away_timeout": ("SPEECH_AWAY_TIMEOUT", 5.0, 120.0),
 }
 _FLAGS = {"digit_pace": "SPEECH_DIGIT_PACE", "filler_variants": "SPEECH_FILLER_VARIANTS"}
 
@@ -47,7 +47,7 @@ def settings(env=None) -> Settings:
             if raw not in ("0", "1"):
                 raise ValueError(f"{name} must be 0 or 1")
             out[key] = raw == "1"
-    for key, (name, _default, low, high) in _NUM.items():
+    for key, (name, low, high) in _NUM.items():
         if (raw := env.get(name)) is None:
             continue
         try:

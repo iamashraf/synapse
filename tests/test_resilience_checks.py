@@ -393,6 +393,12 @@ def test_D_an_unverified_403_is_the_refusal_with_the_keypad_hint():
     assert out.startswith("Refused: caller unverified") and "keypad" in out and mem.n == 1
 
 
+def test_D_a_403_whose_text_only_mentions_the_words_is_not_a_refusal():
+    for body in ("a proxy says the caller is not verified", '{"detail":"x call locked x"}'):
+        out, _ = recall(Mem(status_error(403, body)))
+        assert out == "Earlier calls are not available right now."
+
+
 def test_D_a_flagged_turn_not_yet_recorded_refuses_before_memory_is_asked():
     mem = Mem(entries=[])
     out, _ = recall(mem, guard_unsent=True)

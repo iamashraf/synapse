@@ -25,8 +25,10 @@ class CopyRefused(ValueError):
 
 
 def _rows(conn, table: str, cols: list[str]) -> list[tuple]:
-    order = ", ".join(cols)
-    return [tuple(r) for r in conn.execute(f"SELECT {order} FROM {table} ORDER BY {order}").fetchall()]
+    """Sorted here, not by the engine: SQLite and Postgres order text and NULL differently. A NUL becomes U+FFFD, as Postgres stores it."""
+    out = [tuple(v.replace("\x00", "\ufffd") if isinstance(v, str) else v for v in r)
+           for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}").fetchall()]
+    return sorted(out, key=repr)
 
 
 def digest(rows: list[tuple]) -> str:

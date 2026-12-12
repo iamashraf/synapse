@@ -97,10 +97,32 @@ def test_the_overlay_sets_only_the_agents_speech_settings():
     assert e["TTS_MODEL_REV"] != "1"  # the cache of ONNX audio is never mixed with MLX audio
 
 
-def test_the_relay_forwards_the_speech_port_for_the_local_profile():
+def relay_forwards(d):
+    from synapse.egress.proxy import Policy
+    return Policy.from_env(d["model-relay"]["environment"]).forwards
+
+
+def test_the_relay_forwards_the_speech_port_only_through_the_flags_overlay():
     from tests.test_local_models_compose import overlay  # the file has `!override` tags that plain safe_load refuses
-    fwd = overlay()["model-relay"]["environment"]["EGRESS_FORWARD"]
-    assert "8713=host.containers.internal:8713" in fwd.split(",") and "8711=host.containers.internal:8711" in fwd.split(",")
+    assert 8713 not in relay_forwards(overlay())  # the local profile alone opens no hole to the MLX port
+    extra = yaml.safe_load((REPO / "deploy" / "compose.tts-mlx-relay.yaml").read_text())["services"]
+    assert list(extra) == ["model-relay"]
+    assert relay_forwards(extra) == {8711: ("host.containers.internal", 8711), 8713: ("host.containers.internal", 8713)}
+
+
+@pytest.mark.parametrize("env,relay", [
+    ({"STACK_TTS_MLX": "1", "SYNAPSE_MODEL_PROFILE": "local"}, True),
+    ({"STACK_TTS_MLX": "1", "SYNAPSE_MODEL_PROFILE": "local", "STACK_MTLS": "1"}, True),
+    ({"STACK_TTS_MLX": "1"}, False),  # cloud profile: no relay exists
+    ({"SYNAPSE_MODEL_PROFILE": "local"}, False),  # profile without the flag: 8713 stays closed
+], ids=["flag+local", "flag+local+mtls", "flag-only", "local-only"])
+def test_the_relay_overlay_is_layered_only_with_the_flag_and_the_local_profile(tmp_path, env, relay):
+    _, args = compose_call(tmp_path, env)
+    fs = files(args)
+    r = "/r/deploy/compose.tts-mlx-relay.yaml"
+    assert (r in fs) is relay, fs
+    if relay:  # after the file whose EGRESS_FORWARD it replaces
+        assert fs.index("/r/deploy/compose.local-models.yaml") < fs.index(r) < fs.index("/r/deploy/compose.tts-mlx.yaml")
 
 
 def test_setup_installs_the_spacy_wheel_only_after_the_hash_check_and_the_sync():

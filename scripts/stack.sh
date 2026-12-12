@@ -87,6 +87,8 @@ compose() {
     else TTS_MLX_URL=http://host.containers.internal:8713/v1; fi
     export TTS_MLX_URL
     set -- -f "$ROOT/deploy/compose.tts-mlx.yaml" "$@"
+    # the relay's forward to the host's 8713 exists only under the flag; it lands after compose.local-models.yaml, whose EGRESS_FORWARD it replaces
+    [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && set -- -f "$ROOT/deploy/compose.tts-mlx-relay.yaml" "$@"
   fi
   # under mTLS the local profile's speech-to-text goes back to Whisper's TLS listener (after compose.local-models.yaml, which it overrides)
   [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.local-models-mtls.yaml" "$@"

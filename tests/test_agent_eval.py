@@ -377,3 +377,12 @@ def test_a_bundle_wide_fault_in_the_studio_activeset_is_logged_not_silent(studio
     with caplog.at_level("WARNING", logger=bundle.log.name):
         bundle.store_activeset(studio.store)
     assert "body_invalid" in caplog.text
+
+
+def test_a_guardrail_max_passages_caps_the_passages_a_scenario_gives_the_agent():
+    s = {"id": "x", "expect": "e", "turns": ["hi"], "tool_results": {}, "passages": ["p1", "p2", "p3", "p4"]}
+    assert "[4] p4" in agent_eval._case(s, ["search_knowledge"]).system_extra  # no guardrail: unchanged
+    case = agent_eval._case(s, ["search_knowledge"], max_passages=2)
+    assert "[2] p2" in case.system_extra and "p3" not in case.system_extra and "p3" not in case.tool_results["search_knowledge"]
+    assert agent_eval.passage_cap({"guardrail": {"knowledge": {"max_passages": 2}}}) == 2
+    assert agent_eval.passage_cap({"guardrail": None}) == 6

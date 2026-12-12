@@ -1,4 +1,5 @@
 import { screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, request } from '@/api';
@@ -77,6 +78,21 @@ describe('MonitorPanel', () => {
     view.unmount();
     release();
     await waitFor(() => { expect(listenLeave).toHaveBeenCalledTimes(1); });
+    expect(req).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'DELETE' }), expect.anything());
+  });
+  it('a call that ends while the join is in flight leaves the room and never shows Listening', async () => {
+    req.mockReset(); req.mockResolvedValueOnce(ok('listen')).mockResolvedValue(undefined);
+    const { j: base, listenLeave } = joins();
+    let release: () => void = () => undefined;
+    const j: Joins = { ...base, listen: vi.fn(() => new Promise<{ leave: () => Promise<void> }>((res) => { release = () => { res({ leave: listenLeave }); }; })) };
+    const Harness = () => { const [ended, setEnded] = useState(false); return <><button onClick={() => { setEnded(true); }}>end it</button><MonitorPanel callId="c1" ended={ended} joins={j} /></>; };
+    renderWithProviders(<Harness />);
+    await userEvent.click(screen.getByRole('button', { name: /^Listen in/ }));
+    await waitFor(() => { expect(j.listen).toHaveBeenCalled(); });
+    await userEvent.click(screen.getByRole('button', { name: 'end it' }));
+    release();
+    await waitFor(() => { expect(listenLeave).toHaveBeenCalledTimes(1); });
+    expect(screen.queryByText('Listening')).toBeNull();
     expect(req).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'DELETE' }), expect.anything());
   });
   it('renews the lease while active and stops when a renewal is refused', async () => {

@@ -23,7 +23,7 @@ ROLE_PERMISSIONS = {
 INSIGHTS_ROLES = ("supervisor", "flow_designer", "admin", "superuser")
 ROLE_PERMISSIONS = {r: (*p, "insights.read") if r in INSIGHTS_ROLES else p for r, p in ROLE_PERMISSIONS.items()}
 PUBLIC = frozenset({"health.read", "session.login", "session.activate", "demo.read"})
-SIGNED_IN = frozenset({"session.logout", "session.read", "session.password"})
+SIGNED_IN = frozenset({"session.logout", "session.read", "session.password", "people.read"})
 ROLE_ACTIONS = frozenset(a for perms in ROLE_PERMISSIONS.values() for a in perms)
 ALL_ACTIONS = ROLE_ACTIONS | PUBLIC | SIGNED_IN
 
@@ -40,6 +40,7 @@ ROUTES = (
     ("POST", "/api/users/{id}/disable", "users.disable"),
     ("POST", "/api/users/{id}/enable", "users.disable"),
     ("POST", "/api/users/{id}/roles", "users.create"),
+    ("GET", "/api/people", "people.read"),
     ("GET", "/api/teams", "teams.assign"),
     ("POST", "/api/teams", "teams.manage"),
     ("POST", "/api/users/{id}/team", "teams.assign"),

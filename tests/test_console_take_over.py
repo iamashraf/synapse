@@ -42,17 +42,17 @@ def rows(env):
 def test_a_supervisor_takes_over_with_the_vouched_role_name_and_team(s):
     users = s.env.app.state.ctx.users
     users.assign_team(s.env.sup.id, users.create_team("Cards"))
-    r = post(s.env.sup, json={"display_name": "Mallory", "team": "Root"})  # the browser's body is ignored
+    r = post(s.env.sup, json={"display_name": "Mallory", "team": "Root"})  # the browser's body is ignored, and no name is sent
     assert r.status_code == 200 and r.json() == OK
     (m, p, h, body), = s.seen
-    assert (m, p, json.loads(body)) == ("POST", f"/staff/calls/{CID}/take_over", {"display_name": "sam", "team": "Cards"})
+    assert (m, p, json.loads(body)) == ("POST", f"/staff/calls/{CID}/take_over", {"team": "Cards"})
     assert h["x-staff-role"] == "supervisor" and h["x-staff-id"] == "sup-0001" and h["x-staff-token"] == SECRET
     assert rows(s.env) == [("calls.take_over", "attempt", CID), ("calls.take_over", "success", CID)]
 
 
 def test_a_supervisor_with_no_team_sends_none(s):
     assert post(s.env.sup).status_code == 200
-    assert json.loads(s.seen[0][3]) == {"display_name": "sam", "team": None}
+    assert json.loads(s.seen[0][3]) == {"team": None}
 
 
 @pytest.mark.parametrize("who", ["admin", "agent"])

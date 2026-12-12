@@ -4217,6 +4217,22 @@
         "title": "PathItem",
         "type": "object"
       },
+      "People": {
+        "properties": {
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "object"
+          }
+        },
+        "required": [
+          "names"
+        ],
+        "title": "People",
+        "type": "object"
+      },
       "Performance": {
         "properties": {
           "agent": {
@@ -10422,6 +10438,48 @@
           }
         },
         "summary": "Password"
+      }
+    },
+    "/api/people": {
+      "get": {
+        "description": "The names of up to 50 staff ids, for the ones the viewer may see. Unknown, hidden and malformed ids are left out alike.",
+        "operationId": "people_api_people_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 1000,
+              "title": "Ids",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/People"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "People"
       }
     },
     "/api/prompts": {

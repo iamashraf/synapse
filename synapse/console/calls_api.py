@@ -37,6 +37,7 @@ from .store import tx
 from .throttle import RateLimit
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
 from .masking import KeptMasked, Masked, PublicValue, safe
+from .names import name_persons
 from synapse.ids import HEX32 as CALL_ID
 
 log = logging.getLogger("synapse.console")
@@ -638,6 +639,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
             raise await asyncio.to_thread(_down, request, who, call_id, _cause(e)) from None
+        out["transcript"] = await asyncio.to_thread(name_persons, request.app.state.ctx, who.user, out["transcript"])
         log.info(json.dumps({"event": "call_detail", "call_id": call_id}))
         return out
 

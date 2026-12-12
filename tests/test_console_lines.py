@@ -101,7 +101,7 @@ def test_line_by_names_only_users_the_viewer_may_see(tmp_path):
 
     def by(c):
         return c.get("/api/lines").json()["items"][0]["by"]
-    assert (by(zed), by(env.admin), by(env.sup)) == ("zed", f"u{zed.id}", f"u{zed.id}")
+    assert (by(zed), by(env.admin), by(env.sup)) == ("zed", zed.staff_id, zed.staff_id)
 
 
 def test_a_line_never_bound_through_the_trail_has_no_stamp(tmp_path):

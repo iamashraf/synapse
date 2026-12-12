@@ -138,7 +138,4 @@ def init(data_dir: Path) -> Path:
         for (name,) in c.execute("SELECT name FROM users").fetchall():
             if STAFF_ID.fullmatch(name):
                 raise RuntimeError(f"user name {name!r} is shaped like a staff id: rename it before starting")
-        # one-off and idempotent: an author stored as the internal user id becomes the staff id (a data column, not a signed row)
-        c.execute("UPDATE tools SET created_by=(SELECT staff_id FROM users WHERE users.id=CAST(tools.created_by AS INTEGER)) "
-                  "WHERE CAST(created_by AS TEXT) GLOB '[0-9]*' AND EXISTS(SELECT 1 FROM users WHERE users.id=CAST(tools.created_by AS INTEGER) AND staff_id IS NOT NULL)")
     return path

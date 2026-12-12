@@ -12,6 +12,7 @@ import { DraftCard } from './components/DraftCard';
 import { PerformancePanel } from './components/PerformancePanel';
 import { when } from './format';
 import { messages } from './messages';
+import { usePeople } from '../people/Person';
 import { ifMatch, notFound, studioEndpoints, useBlock, useGate, type Detail, type Version } from './queries';
 import './workflows.css';
 
@@ -112,6 +113,7 @@ function VersionsPanel({ detail, versions, selected, onSelect, seen, onAction }:
   readonly onSelect: (v: string) => void; readonly seen: ReadonlySet<string>; readonly onAction: (a: Action) => void;
 }) {
   const m = messages.versions;
+  const person = usePeople(versions.map((v) => v.createdBy));
   const columns: readonly Column<Version>[] = [
     { id: 'version', header: m.columns.version, cell: (v) => <span className="mono" title={v.version}>{formatVersion(v.version)}</span> },
     { id: 'sha', header: m.columns.sha, cell: (v) => <Tooltip text={v.sha256}><span className="mono" tabIndex={0}>{shortSha(v.sha256)}</span></Tooltip> },
@@ -126,7 +128,7 @@ function VersionsPanel({ detail, versions, selected, onSelect, seen, onAction }:
     },
     { id: 'envs', header: m.columns.envs, cell: (v) => <EnvPills test={detail.test?.version ?? null} live={detail.live?.version ?? null} canary={detail.canary ?? undefined} only={v.version} /> },
     { id: 'gate', header: m.columns.gate, cell: (v) => <GateCell kind={detail.kind} name={detail.name} version={v.version} /> },
-    { id: 'by', header: m.columns.by, cell: (v) => <span className="wf-nowrap"><UntrustedText text={v.createdBy} /></span> },
+    { id: 'by', header: m.columns.by, cell: (v) => <span className="wf-nowrap"><UntrustedText text={person(v.createdBy)} /></span> },
     { id: 'at', header: m.columns.at, cell: (v) => <span className="wf-nowrap">{when(v.createdAt)}</span> },
     { id: 'actions', header: m.columns.actions, cell: (v) => <RowActions detail={detail} version={v} seen={seen} onAction={onAction} /> },
   ];

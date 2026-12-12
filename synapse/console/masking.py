@@ -20,7 +20,7 @@ log = logging.getLogger("synapse.console")
 
 
 def mask_text(text: str) -> str:
-    return mask_display(text)
+    return text if STAFF_ID.fullmatch(text) else mask_display(text)  # a staff id is a key, not a number: the masker would eat its digits
 
 
 _STAMP = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"
@@ -46,7 +46,7 @@ def mask_value(v: Any, key: str | None = None) -> Any:
     if key in FORMATS:
         return _checked(key, v)
     if isinstance(v, str):
-        return v if STAFF_ID.fullmatch(v) else mask_text(v)  # a staff id is a key, not a number: the masker would eat its digits
+        return mask_text(v)
     if isinstance(v, dict):
         return {k: mask_value(x, k) for k, x in v.items()}
     if isinstance(v, list):

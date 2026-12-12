@@ -183,6 +183,7 @@ const routes: readonly Route[] = [
     ];
     return { status: 200, body: { items, total: items.length, limit: 25, offset: 0, chain: 'ok', refusals: scenario === 'refusals_unavailable' ? 'unavailable' : scenario === 'refusals_off' ? 'off' : 'ok' } };
   }, 'audit.read'),
+  route('GET', '/api/people', () => ({ status: 200, body: { names: {} } })),  // a fixture user sees ids, as the server shows them where `sees` hides a name
   route('GET', '/api/audit/verify', () => ({ status: 200, body: { status: 'verified', segments: 1, rows: 2, code: null } }), 'audit.read'),
   route('POST', '/api/login', ({ body }) => {
     const { username, password } = (body ?? {}) as { username?: unknown; password?: unknown };

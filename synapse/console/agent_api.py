@@ -363,7 +363,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
         if not CALL_ID.fullmatch(call_id):
             raise ApiError(409, "take_over_refused", "This call cannot be taken over.")
         team = request.app.state.ctx.users.team_of(who.user.id)
-        body = {"display_name": who.user.name[:64], "team": team[1][:32] if team else None}
+        body = {"team": team[1][:32] if team else None}
         return desk_history(await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/take_over", body, "calls.take_over", supervisor(who), call_id=call_of(call_id)))
 
     @mon.post("/api/calls/{call_id}/end", response_model=Ended)

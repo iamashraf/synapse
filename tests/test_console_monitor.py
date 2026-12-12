@@ -168,3 +168,13 @@ def test_a_queue_alert_names_its_queue_and_a_limit_alert_its_count(tmp_path):
 def test_a_member_in_the_name_form_never_reaches_a_supervisor_it_fails_closed(tmp_path):
     env = env_with(tmp_path, members=[{**MEMBER, "id": "ann"}, {**MEMBER, "id": "AGENT-0001"}], queues=[QUEUE])
     assert env.sup.get("/api/team/presence").json()["members"] == []
+
+
+def test_a_member_is_named_as_the_viewer_may_see_them(tmp_path):
+    env = env_with(tmp_path, queues=[QUEUE])
+    users = env.app.state.ctx.users
+    ann = next(u for u, _s, _a in users.all() if u.name == "ann")
+    env.cs.monitor_data = {**env.cs.monitor_data, "members": [{**MEMBER, "id": ann.staff_id, "name": ann.staff_id}]}  # call-state holds no name
+    assert [m["name"] for m in env.sup.get("/api/team/presence").json()["members"]] == ["ann"]  # a supervisor sees their team's names
+    env.cs.monitor_data = {**env.cs.monitor_data, "members": [{**MEMBER, "id": ann.staff_id, "name": "Forged"}]}
+    assert [m["name"] for m in env.sup.get("/api/team/presence").json()["members"]] == ["ann"]  # call-state's own name is never shown

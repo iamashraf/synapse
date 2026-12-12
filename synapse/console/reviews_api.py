@@ -16,7 +16,6 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from synapse.guard import mask_display
 from synapse.ids import STAFF_ID
 
 from . import masking, store
@@ -26,7 +25,7 @@ from .callstate_client import CallStateDown
 from .calls_api import ACTIONS, CALL_ID, ActionName, ActionOutcome, CallDetail, CallsConfig, Id, Name, Stamp, _cause, _down, _trace, trace_link
 from .errors import ApiError
 from .masking import Masked, mask_capped, safe
-from .users_api import sees
+from .names import visible
 
 log = logging.getLogger("synapse.console")
 ITEMS = ("verification", "policy", "grounding", "progress", "tone")
@@ -130,9 +129,8 @@ def _stamp_ok(v) -> str | None:
 
 
 def _person(ctx, me, scored_by: str | None) -> str | None:
-    """A stored staff id as that user's name when the viewer may see them, else as stored (a name stored before the staff id passes through)."""
-    u = ctx.users.get_staff(scored_by) if scored_by else None
-    return mask_display(u.name) if u and sees(ctx, me, u) else scored_by
+    """A stored staff id as that user's name when the viewer may see them, else the id."""
+    return visible(ctx, me, [scored_by]).get(scored_by, scored_by) if scored_by else None
 
 
 def _empty() -> list[dict]:

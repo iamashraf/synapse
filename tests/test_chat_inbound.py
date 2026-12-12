@@ -367,5 +367,5 @@ def test_a_turn_that_is_not_recorded_is_dropped_audited_and_the_caller_asked_to_
     feed(h, r, ev(1, "SECRET what is my balance"))
     assert r.cursor == 1 and r._source.acks == [1]
     assert lines.CHAT.RESEND in posted
-    assert [a[2] for a in rows] == [[("chat.inbound", "dropped", "turn_not_recorded")]]
+    assert [a[2] for a in rows] == [[("turn.chat", "error", "turn_not_recorded")]]
     assert "SECRET" not in repr(rows)

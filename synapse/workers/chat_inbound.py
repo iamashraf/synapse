@@ -110,7 +110,7 @@ class ChatReader:
             sess.off("conversation_item_added", on_item)
         if lost:  # one try only: a held cursor re-polled the same row every second and lost it silently at the next message
             log.warning("chat inbound %s: turn not recorded; dropped", eid)
-            audit_rows(sess.userdata.call_id, "", [("chat.inbound", "dropped", "turn_not_recorded")])
+            audit_rows(sess.userdata.call_id, "", [("turn.chat", "error", "turn_not_recorded")])
             self._post("agent", lines.CHAT.RESEND)
         await self._advance(eid)
 

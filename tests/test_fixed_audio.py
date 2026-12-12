@@ -70,7 +70,8 @@ def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
 
 
 def test_the_fixed_set_is_small_and_the_cache_never_holds_more(tmp_path):
-    assert len(fixed_audio.sentences()) == 136 and len(fixed_audio.fixed_keys()) == 136 * len(fixed_audio.VOICES)
+    # 139: ac11413c7 next-step questions (+1 net), ecc60ef6b escalation holding lines (+2); every line is a WAV per voice in _memory
+    assert len(fixed_audio.sentences()) == 139 and len(fixed_audio.fixed_keys()) == 139 * len(fixed_audio.VOICES)
     service = Service()
     assert fixed_audio.warm("http://tts/v1", transport=service.transport) == len(fixed_audio.fixed_keys())
     assert len(list((tmp_path / "fixed").glob("*.wav"))) == len(fixed_audio.fixed_keys())

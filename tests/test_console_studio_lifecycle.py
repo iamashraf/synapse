@@ -571,6 +571,7 @@ def test_one_admin_takes_a_guardrail_from_draft_to_live_through_the_real_studio(
     kinded = a.get(f"{A}/blocks?kind=guardrail").json()["items"]
     assert kinded and {x["kind"] for x in kinded} == {"guardrail"}  # the proxy forwards kind
     assert kinded == direct.get("/internal/studio/v1/blocks?kind=guardrail").json()["items"]
+    assert a.get(f"{A}/blocks?kind=nope").status_code == 422  # an unknown kind fails loudly, never an unfiltered page
     store.close()
 
 

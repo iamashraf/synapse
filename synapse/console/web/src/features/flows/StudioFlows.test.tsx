@@ -4,6 +4,7 @@ import { setTransport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
+import { workflowsLayer } from '@/features/workflows/fixtureApi';
 import { messages } from './messages';
 
 describe('studio flows on the call flows page', () => {
@@ -24,5 +25,18 @@ describe('studio flows on the call flows page', () => {
     expect(within(table).getByRole('link', { name: 'Open lost_card in Workflows' })).toBeTruthy(); // a candidate shows too, not live
     expect(within(table).queryByText('strict_bank')).toBeNull(); // flows only
     expect(within(await screen.findByRole('table', { name: messages.tableLabel })).queryByText('dispute_desk')).toBeNull();
+  });
+});
+
+describe('studio flows request', () => {
+  it('asks the studio for the flow kind only, so flows past the first 100 objects are reachable', async () => {
+    const urls: string[] = [];
+    setTransport(async (r) => { urls.push(r.url); return (await workflowsLayer(r)) ?? fixtureTransport(r); });
+    setFixtureUser('admin');
+    renderApp('/flows');
+    await screen.findByRole('table', { name: messages.studio.title });
+    const lists = urls.filter((u) => u.includes('/api/studio/blocks?'));
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.every((u) => u.includes('kind=flow'))).toBe(true);
   });
 });

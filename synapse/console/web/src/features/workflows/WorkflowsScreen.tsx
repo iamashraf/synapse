@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { isApiError, request } from '@/api';
+import { isApiError, request, useBlocks } from '@/api';
 import { Can, StepUpProvider, roleName, rolesFor, useCan, useMe } from '@/auth';
 import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, formatVersion, href, useRouter, type Column, type MenuItem } from '@/ui';
 import { ActionDialog, type Action } from './ActionDialog';
@@ -7,7 +7,7 @@ import { Badges, GateBadge, LiveNote } from './Badges';
 import { messages } from './messages';
 import { DRAFT_KINDS, NewDraft, type DraftKind } from './NewDraft';
 import { NewTool } from './NewTool';
-import { KINDS, studioEndpoints, useBlocks, useKill, type Summary } from './queries';
+import { KINDS, studioEndpoints, useKill, type Summary } from './queries';
 import './workflows.css';
 
 const m = messages.list;

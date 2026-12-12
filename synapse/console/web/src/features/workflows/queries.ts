@@ -137,6 +137,7 @@ export const studioEndpoints = {
 
 const q = (value: string) => encodeURIComponent(value);
 const diffEndpoint = (from: string, to: string) => ep<`${typeof B}/diff`, never, Diff>('studioDiff', 'GET', `${B}/diff`, diff, `from=${q(from)}&to=${q(to)}`);
+const historyAfter = (after: string) => ep<`${typeof B}/history`, never, ReturnType<typeof history>>('studioHistory', 'GET', `${B}/history`, history, `${PAGE}&after=${q(after)}`);
 const impactEndpoint = (v: string) =>
   ep<'/api/studio/blocks/agent/{name}/impact', never, ReturnType<typeof impact>>('studioImpact', 'GET', '/api/studio/blocks/agent/{name}/impact', impact, `version=${q(v)}`);
 
@@ -151,7 +152,22 @@ export const usePerformance = (name: string) => useQuery({ ...apiQuery(performan
 export const useRedTemplates = () => useQuery({ ...apiQuery(studioEndpoints.redTemplates), staleTime: Infinity });
 export const useRedPlatform = (name: string) => useQuery({ ...apiQuery(studioEndpoints.redPlatform, { params: { name } }), retry: false });
 export const useKill = () => useQuery(apiQuery(studioEndpoints.kill));
-export const useHistory = (kind: string, name: string) => useQuery(apiQuery(studioEndpoints.history, { params: { kind, name } }));
+const HISTORY_PAGES = 20;
+/** The whole trail, oldest page first: the server pages it oldest first, so a trail past one page would hide its newest steps. */
+export const useHistory = (kind: string, name: string) => useQuery({
+  ...apiQuery(studioEndpoints.history, { params: { kind, name } }),
+  queryFn: async ({ signal }) => {
+    const items: HistoryRow[] = [];
+    let next: string | null = null;
+    for (let page = 0; page < HISTORY_PAGES; page += 1) {
+      const got: ReturnType<typeof history> = await request(next === null ? studioEndpoints.history : historyAfter(next), { params: { kind, name }, signal });
+      items.push(...got.items);
+      next = got.next;
+      if (next === null) break;
+    }
+    return { items, next };
+  },
+});
 
 /** A version with no gate run answers 404: that is "not run", not an error. A gate still queued or running (its model
  * evals run in the background) is read again until it settles, so the panel and the actions follow it without a reload. */

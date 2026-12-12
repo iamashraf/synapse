@@ -233,7 +233,12 @@ const routes: readonly Route[] = [
   { method: 'GET', tail: /^$/, needs: 'read', handle: (o) => reply(200, { ...summary(o), draft: o.draft, versions: { items: o.versions.map((v) => versionView(o, v)), next: null } }) },
   { method: 'GET', tail: /^\/draft$/, needs: 'read', handle: (o) => (o.draft === null ? notFound() : reply(200, { rev: o.draft.rev, body: o.body })) },
   { method: 'GET', tail: /^\/versions\/(v\d{3})$/, needs: 'read', handle: versionedBody },
-  { method: 'GET', tail: /^\/history$/, needs: 'read', handle: (o) => reply(200, { items: o.history, next: null }) },
+  { method: 'GET', tail: /^\/history$/, needs: 'read', handle: (o, r) => {
+    const q = new URL(r.url, 'http://fixture').searchParams;
+    const rest = o.history.filter((h) => h.seq > Number(q.get('after') ?? 0));
+    const items = rest.slice(0, Number(q.get('limit') ?? 25));
+    return reply(200, { items, next: rest.length > items.length ? String(items[items.length - 1]?.seq) : null });
+  } },
   { method: 'GET', tail: /^\/diff$/, needs: 'read', handle: (o, r) => {
     const query = new URLSearchParams(r.url.split('?')[1] ?? '');
     const changes = o.kind === 'guardrail'

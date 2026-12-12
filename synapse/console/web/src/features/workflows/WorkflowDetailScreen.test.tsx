@@ -168,6 +168,19 @@ it('shows the env pills, the draft, the versions newest first and the live note'
     expect(within(rows[0] ?? document.body).getByText('ari')).toBeTruthy();
   });
 
+  it('reads every page of the trail, so the newest steps show past the first 100', async () => {
+    resetWorkflowsFixture();
+    const o = fixtureControl.objects.find((x) => x.name === 'strict_bank');
+    if (!o) throw new Error('fixture changed');
+    while (o.history.length < 150) o.history.push({ seq: o.history.length + 1, version: 'v002', op: 'gate', from: 'candidate', to: 'candidate', actor: 'ari', reason: null, at: '2026-12-01T10:00:00Z' });
+    o.history.push({ seq: 151, version: 'v002', op: 'promote_test', from: 'candidate', to: 'candidate', actor: 'last_one', reason: null, at: '2026-12-02T10:00:00Z' });
+    setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
+    setFixtureUser('admin');
+    renderApp('/workflows/guardrail/strict_bank');
+    const rows = within(await screen.findByRole('table', { name: 'History' })).getAllByRole('row').slice(1);
+    expect(within(rows[0] ?? document.body).getByText('last_one')).toBeTruthy();
+  });
+
   it('says when the object does not exist', async () => {
     resetWorkflowsFixture();
     setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));

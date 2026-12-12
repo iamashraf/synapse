@@ -184,8 +184,13 @@ def key(text: str, *, model: str, voice: str, response_format: str, sample_rate:
     return hashlib.sha256(json.dumps([text, model, voice, response_format, sample_rate, speed]).encode()).hexdigest()
 
 
+def model() -> str:
+    """The speech model name asked for: TTS_MODEL (the MLX server's repo id under STACK_TTS_MLX=1), else the ONNX service's `kokoro`."""
+    return os.environ.get("TTS_MODEL") or VOICE["model"]
+
+
 def _fixed_key(text: str, voice: str = VOICE["voice"]) -> str:
-    return key(text, **{**VOICE, "voice": voice}, sample_rate=SAMPLE_RATE, speed=SPEED)
+    return key(text, **{**VOICE, "model": model(), "voice": voice}, sample_rate=SAMPLE_RATE, speed=SPEED)
 
 
 def _fixed_items() -> dict[str, tuple[str, str]]:
@@ -286,7 +291,7 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
                                 del todo[k]
                                 progressed = True
                                 continue
-                            r = http.post("/audio/speech", json={"input": text, "speed": SPEED, **VOICE, "voice": voice})
+                            r = http.post("/audio/speech", json={"input": text, "speed": SPEED, **VOICE, "model": model(), "voice": voice})
                             r.raise_for_status()
                             if not r.content.startswith(b"RIFF"):
                                 raise ValueError("the service did not answer with a WAV")
@@ -358,5 +363,5 @@ def cached_tts(voice: str = VOICE["voice"], speed: float = SPEED, **kw):
             return Replay(body=body, tts=self, input_text=text, conn_options=conn_options)
 
     if kw.get("client") is None and kw.get("base_url"):
-        kw["client"] = openai_client(kw["base_url"])
-    return CachedTTS(**{**VOICE, "voice": voice, "response_format": live_format}, sample_rate=SAMPLE_RATE, speed=speed, **kw)
+        kw["client"] = openai_client(kw["base_url"], os.environ.get("TTS_SERVER_NAME") or None)
+    return CachedTTS(**{**VOICE, "model": model(), "voice": voice, "response_format": live_format}, sample_rate=SAMPLE_RATE, speed=speed, **kw)

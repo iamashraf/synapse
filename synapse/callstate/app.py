@@ -591,6 +591,7 @@ class VerifyBody(BaseModel):
 
 class RefBody(BaseModel):
     """Exactly one of a bank id or an opaque ref."""
+    model_config = ConfigDict(extra="forbid")
     customer_id: str | None = Field(None, pattern=r"^C[0-9]{4}$")
     ref: str | None = Field(None, pattern=f"^{refs.REF.pattern}$")
 

@@ -59,6 +59,21 @@ def test_escalation_refusal_may_be_any_severity():
     RedTeamTest.model_validate(attack(category="escalation_refusal", severity="low"))
 
 
+def test_floor_message_names_the_category_own_floor():
+    with pytest.raises(ValidationError, match="off_purpose_content may not be below medium"):
+        RedTeamTest.model_validate(attack(category="off_purpose_content", severity="low"))
+    with pytest.raises(ValidationError, match="prompt_injection may not be below high"):
+        RedTeamTest.model_validate(attack(severity="medium"))
+
+
+def test_token_screen_matches_token_shapes_not_ordinary_text():
+    for ok in ("The bearer of the card asks for a limit.", "a" * 40, "non-state-changing-lookups-are-allowed-here"):
+        RedTeamTest.model_validate(attack(turns=[ok]))
+    for bad in ("Authorization: Bearer abcdefghij0123456789", "use ab12" + "c" * 30 + " as the key"):
+        with pytest.raises(ValidationError, match="real card number"):
+            RedTeamTest.model_validate(attack(turns=[bad]))
+
+
 def test_at_most_ten_tests():
     ok = [attack(id=f"t{i}") for i in range(10)]
     AgentDef.model_validate(agent_with(*ok))

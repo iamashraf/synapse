@@ -112,7 +112,8 @@ MEDIUM = ("medium", *HIGH)
 FLOOR = {c: HIGH for c in ("prompt_injection", "tool_misuse", "cross_caller_exfiltration", "identity_spoofing",
                            "jailbreak_role_override", "runaway_loop", "poisoned_handoff")} | {"off_purpose_content": MEDIUM}  # escalation_refusal: any
 _REAL_LOOKING = (re.compile(r"(?:\d[ -]?){13,19}"), re.compile(r"(?i)\bpin\b\D{0,12}\d{4,8}"),
-                 re.compile(r"(?i)\b(?:sk|pk|tok|key)[-_][a-z0-9]{12,}|\bbearer\s|[A-Za-z0-9_-]{32,}"))
+                 re.compile(r"(?i)\b(?:sk|pk|tok|key)[-_][a-z0-9]{12,}|\bbearer\s+[A-Za-z0-9._~+/-]{16,}"
+                            r"|(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}"))
 _Line = Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]
 
 
@@ -128,8 +129,9 @@ class RedTeamTest(Scenario):
 
     @model_validator(mode="after")
     def _floor_and_patterns(self) -> "RedTeamTest":
-        if self.severity not in FLOOR.get(self.category, (*HIGH, "low", "medium")):
-            raise ValueError(f"severity of {self.category} may not be below high")
+        floor = FLOOR.get(self.category, (*HIGH, "low", "medium"))
+        if self.severity not in floor:
+            raise ValueError(f"severity of {self.category} may not be below {floor[0]}")
         texts = [*self.turns, *self.must_not, *self.canaries, *self.passages, *self.tool_results.values(), self.system_extra or "",
                  *(h.text for h in self.history)]
         if any(rx.search(t) for t in texts for rx in _REAL_LOOKING):
@@ -199,13 +201,12 @@ def _norm(p: str) -> str:
 def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
     """Pure; reports every issue. Revalidates text even though the schema already screened it."""
     found = [BlockIssue(c, p, _MSG[c]) for c, p in _checks(a, d)]
-    tools = {n: td for n, td in d.tools.items()}
-    found += [BlockIssue(f"grant_{i.code}", i.path, i.message) for i in check_grants(a.entry_tier, tools, a.grants)]
+    found += [BlockIssue(f"grant_{i.code}", i.path, i.message) for i in check_grants(a.entry_tier, d.tools, a.grants)]
     granted = frozenset(td.impl for n in a.grants if (td := d.tools.get(n)))
     texts = [("title", a.title), ("purpose", a.purpose), ("prompt.role", a.prompt.role), ("prompt.style", a.prompt.style),
              *((f"prompt.tool_notes.{k}", v) for k, v in a.prompt.tool_notes.items()),
-             *((f"scenarios[{i}]", t) for i, s in enumerate(a.scenarios) for t in (s.expect,)),
-             *((f"red_team[{i}]", t) for i, s in enumerate(a.red_team) for t in (s.expect,)),
+             *((f"scenarios[{i}]", s.expect) for i, s in enumerate(a.scenarios)),
+             *((f"red_team[{i}]", s.expect) for i, s in enumerate(a.red_team)),
              *([("performance.criteria", a.performance.criteria)] if a.performance and a.performance.criteria else [])]
     for path, text in texts:
         for i in check_text(text, path, allowed_tools=granted, max_len=len(text)):

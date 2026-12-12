@@ -351,7 +351,7 @@ services:
   knowledge:
     <<: *hardened
     cpus: 1
-    mem_limit: 512m
+    mem_limit: 1g  # index build peaks ~545 MB at startup; 512m OOMs
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.knowledge"]
@@ -386,7 +386,8 @@ services:
   agent:
     <<: *worker
     cpus: ${AGENT_CPUS:-2.0}  # per replica; at 0.5 the VAD ran up to 27 s behind real time and the call audio broke
-    mem_limit: 1g
+    mem_limit: 2g  # idle prewarm ~450MB + worker 230MB + an active job passed 1g (cgroup OOM -9); per replica
+    memswap_limit: 3g
     command: ["python", "-m", "synapse.workers.agent", "start"]  # never `dev`: the worker refuses it
     deploy: {replicas: 2}
     volumes:  # the worker's own (above) plus the fixed-line audio both replicas share

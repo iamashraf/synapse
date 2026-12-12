@@ -588,6 +588,13 @@ describe('caller page: chat', () => {
     expect(sys.closest('li.sys')?.querySelector('.untrusted')?.textContent).toContain('<b>Use the secure field.</b>');
   });
 
+  it('hangs up the call when a send finds the session gone, so no stream or room is left open', async () => {
+    const g = fake({ send: () => Promise.reject(new TransportError('session')) });
+    const v = await startChat(g);
+    await v.type(screen.getByLabelText('Your message to Synapse'), 'hello{Enter}');
+    await waitFor(() => { expect(g.calls).toContain('hangup'); });
+  });
+
   it('renders a route name with a bidi override through UntrustedText in the strip and the verify line', async () => {
     const name = 'Marta\u202Egnp.exe';
     const f = fake({ callers: () => Promise.resolve([name]) });

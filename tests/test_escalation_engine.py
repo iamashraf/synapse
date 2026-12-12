@@ -894,6 +894,13 @@ def test_facts_name_the_open_row(env):
     assert (f.eid, f.state, f.priority) == (r.eid, "queued", "normal")
 
 
+def test_a_skill_that_is_not_in_the_closed_list_is_refused(env):
+    with pytest.raises(EscalationRefused, match="bad_skills"):
+        env.sign_in("u1", skills=("cards", "no_such_skill"))
+    assert env.store.presence("u1") is None
+    env.sign_in("u1", skills=("cards", "lending"))
+
+
 def test_a_presence_move_the_agent_may_not_make_is_refused(env):
     env.sign_in("u1")
     env.trigger()

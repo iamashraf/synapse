@@ -19,7 +19,7 @@ from synapse.tracing import emit_span
 from . import machine, presence as pres
 from .hours import is_open, parse_hours
 from .model import (FINAL_STATES, Escalation, EscalationEvent, Hooks, MediaUnavailable, NoHooks, Presence,
-                    PresenceEvent, Queue, QueueEvent, Snapshot, mode_of)
+                    PresenceEvent, Queue, QueueEvent, SKILLS, Snapshot, mode_of)
 from .router import pick_offers, pick_routed
 from .settings import Change, RoutingDoc, diff, validate_routing
 from .store import SKILL_FALLBACK_S, EscalationStore, EscalationUnavailable
@@ -501,6 +501,9 @@ class EscalationEngine:
         self._do(f)
 
     def set_presence(self, user, state, reason=None, *, skills=None, team=None, display_name=None) -> None:
+        if skills is not None and not set(skills) <= set(SKILLS):  # skills decide who gets which call: only the known ones
+            raise EscalationRefused("bad_skills")
+
         def f(op):
             now, cur = self.clock(), self.store.presence(user)
             err = pres.valid_move(cur.state if cur else "offline", cur.reason if cur else None, state, reason)

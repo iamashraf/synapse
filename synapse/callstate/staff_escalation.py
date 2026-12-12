@@ -428,8 +428,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def set_presence(body: Presence, rec: Rec = Depends(closing), user: str = Depends(user_of)):
         try:
             eng.set_presence(user, body.state, body.reason, skills=body.skills, team=body.team, display_name=body.display_name)
-        except EscalationRefused:
-            raise Refused("move_not_allowed") from None
+        except EscalationRefused as e:
+            raise Refused("bad_request" if str(e) == "bad_skills" else "move_not_allowed") from None
         return {"state": body.state}
 
     @r.post("/staff/heartbeat")

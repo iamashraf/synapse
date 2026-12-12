@@ -25,12 +25,12 @@ def test_the_seed_holds_every_eval_item_with_its_passages():
     assert any("020 7946 0100" in p for p in nine.passages)
 
 
-def test_its_lines_come_from_its_routing_menu():
+def test_its_transfer_line_comes_from_its_routing_menu():
     load_agent("general_help")
     line = lines.transfer_line("general_help")
     assert line == "Sure, I'll put you through to the team for general questions about us."
     assert lines.line_id(line) == "transfer"
-    assert lines.knowledge_refusal().endswith("products and loans, or general questions about Synapse.")
+    assert lines.knowledge_refusal() == "Sorry, I do not have that in our documents."
 
 
 def test_a_handoff_to_it_records_its_menu_and_its_ref(tmp_path):

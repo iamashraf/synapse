@@ -91,7 +91,7 @@ COST: contextvars.ContextVar[float | None] = contextvars.ContextVar("graph_cost"
 # who decided the move being made: set by a route where a person decides (a staff review); else taken from the event
 DECIDER: contextvars.ContextVar[dict | None] = contextvars.ContextVar("graph_decider", default=None)
 _BY_EVENT = {"approved": "staff", "edited": "staff", "rejected": "staff", "timeout": "clock", "yes": "caller",
-             "handoff_human": "escalation", "start": "call-state", "handoff": "call-state"}
+             "handoff_human": "escalation", "start": "call-state", "handoff": "call-state", "over_limit": "call-state"}
 
 
 @contextlib.contextmanager

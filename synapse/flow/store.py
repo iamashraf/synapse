@@ -438,7 +438,10 @@ def publish(flow: str, version: str, *, actor: str, channel: str, approval: str 
     if v.state != "candidate":
         raise PublishRefused(("not_a_candidate",), f"{flow}/{version} is {v.state}")
     try:
+        cat = publish_catalogue(cat) if cat.connectors is None else cat  # a connector removed since add_candidate is refused
         result = gate.run(flow, version, cat, root=root)
+    except ConnectorExportError as e:
+        raise PublishRefused(("tools_export_unreadable",), str(e)) from e
     except CallTargetDamaged as e:
         raise PublishRefused(("call_target_damaged",), str(e)) from e
     except FlowRegistryError as e:
@@ -495,10 +498,11 @@ def rollback(flow: str, reason: str, *, actor: str, channel: str, cat: Catalogue
         doc, _ = _read_checked(root, flow, prev, entry.versions[prev])
     except FlowRegistryError as e:
         raise PublishRefused(("rollback_target_unverified",), str(e)) from e
-    report = validate(doc, cat)
-    if not report.ok:
-        raise PublishRefused(("rollback_target_unverified",), ", ".join(sorted({i.code for i in report.issues})),
-                             tuple(report.issues))
+    from synapse.flow import gate  # gate reads through this module
+
+    issues = gate.check_runnable(doc, cat, root)  # the emergency path never activates what call-state would refuse
+    if issues:
+        raise PublishRefused(("rollback_target_unverified",), ", ".join(sorted({i.code for i in issues})), tuple(issues))
     at = stamp(now)
     _move(entry, bad, "rejected", reason, at)
     _move(entry, prev, "active", f"rollback from {bad}", at)

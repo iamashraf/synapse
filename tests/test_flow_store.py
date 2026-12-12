@@ -409,3 +409,24 @@ def test_the_flows_lock_depth_is_per_thread(rp, monkeypatch):
 def _short_lock_wait(monkeypatch):
     real = lock._flock
     monkeypatch.setattr(lock, "_flock", lambda fd, shared, timeout: real(fd, shared, 0.1))
+
+
+def test_rollback_refuses_a_version_the_engine_cannot_run(rp, monkeypatch):
+    """v001 uses a `when` route (graph engine only); with FLOW_EXEC off, call-state cannot run it, so rollback must not
+    make it active again."""
+    import copy
+    from flow_fixtures import example_data
+    root, prompts = rp
+    d = copy.deepcopy(example_data())
+    d["schema"] = 2
+    d["state"] = {"vip": {"type": "bool", "default": False}}
+    d["steps"]["freeze_confirm"]["when"] = {"yes": [{"key": "vip", "to": "lost_card"}]}
+    monkeypatch.setenv("FLOW_EXEC", "graph")
+    add(root, prompts, json.dumps(d))
+    publish(root, prompts, "v001")
+    add(root, prompts, EXAMPLE_V2)
+    publish(root, prompts, "v002")
+    monkeypatch.delenv("FLOW_EXEC")
+    with pytest.raises(PublishRefused) as e:
+        do_rollback(root, prompts, None)
+    assert e.value.reason == "rollback_target_unverified" and states(root)["v002"] == "active"

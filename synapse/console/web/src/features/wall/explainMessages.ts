@@ -112,6 +112,7 @@ export const explainMessages = {
     cost_limit: 'The call\'s cost budget was reached, so the call went to a person.',
     over_limit: 'A tool result went over its limit.',
   } as Readonly<Record<string, string>>,
+  admittedByVoice: 'Allowed by a voice match (demo setting)',
   rules: 'Guard rules',
   policy: 'Policy',
   rule: 'Policy rule',

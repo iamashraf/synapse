@@ -139,6 +139,15 @@ describe('explain panel', () => {
     expect(within(esc).getByText('Escalated to a person')).toBeTruthy();
     expect(within(esc).getByText('Queue: General')).toBeTruthy();
   });
+  it('says when a voice match alone allowed the call', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], decisions: [{ at: '2026-12-01T10:00:15Z', action: 'voice_verify', outcome: 'allowed', reason: null, rules: [], step: null, policy_sha256: null, admitted_by: 'voice_only' }] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(within(dialog).getByTestId('explain-decision')).getByText('Allowed by a voice match (demo setting)')).toBeTruthy();
+  });
   it('names the person behind a staff move', async () => {
     const turns = body().turns;
     const dec = (action: string, by: string | null) => ({ at: '2026-12-01T10:00:15Z', action, outcome: 'ok', reason: null, rules: [], step: null, policy_sha256: null, by });
@@ -529,6 +538,16 @@ describe('call story', () => {
     const wrong = within(story).getByTestId('story-wrong');
     expect(within(wrong).getByText('The reply was cut off before the caller heard it all')).toBeTruthy();
     expect(within(wrong).getByText('Started and never finished: Escalation')).toBeTruthy();
+  });
+});
+
+describe('call story voice match', () => {
+  it('lists an allowed voice match that has no grant or rule', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], decisions: [{ at: null, action: 'voice_verify', outcome: 'allowed', reason: null, rules: [], step: null, policy_sha256: null }] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    const story = await screen.findByTestId('call-story');
+    expect(within(story).getByText(/Voice match: allowed/)).toBeTruthy();
   });
 });
 

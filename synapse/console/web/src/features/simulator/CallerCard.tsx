@@ -1,26 +1,15 @@
-import { useState } from 'react';
-import { Button, Icon, UntrustedText, useToast } from '@/ui';
+import { Icon, UntrustedText } from '@/ui';
 import { messages } from './messages';
 
 interface CallerCardProps {
   /** Both missing means the demo could not say who this is. */
   readonly name?: string | undefined;
   readonly last4?: string | undefined;
-  /** The one-time code, when there is one. */
-  readonly code?: string;
 }
 
-/** "Pretend to be": who the tester is acting as, and a slot for the one-time code. */
-export function CallerCard({ name, last4, code }: CallerCardProps) {
+/** "Pretend to be": who the tester is acting as. */
+export function CallerCard({ name, last4 }: CallerCardProps) {
   const m = messages.card;
-  const toast = useToast();
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    if (code === undefined) return;
-    const failed = () => { toast.push({ tone: 'danger', title: m.copyFailed }); };
-    if (typeof navigator.clipboard === 'undefined') failed();
-    else navigator.clipboard.writeText(code).then(() => { setCopied(true); toast.push({ tone: 'success', title: m.copied }); }, failed);
-  };
   const known = name !== undefined && last4 !== undefined;
   return (
     <section className="tc" aria-labelledby="tc-heading">
@@ -37,19 +26,6 @@ export function CallerCard({ name, last4, code }: CallerCardProps) {
       ) : (
         <p className="sm tc-na"><Icon name="info" /> <span>{m.unavailable}</span></p>
       )}
-      <div className="tc-otprow">
-        <div className={code === undefined ? 'otp waiting' : 'otp'} role="status" aria-live="polite">
-          {code === undefined ? m.otpWaiting : (
-            <>
-              <span className="lbl">{m.otpLabel}</span>
-              <span className="code" aria-hidden="true">{code}</span>
-              <span className="sr">{m.otpSpoken(code)}</span>
-              {copied && <span className="sr">{m.copied}</span>}
-            </>
-          )}
-        </div>
-        {code !== undefined && <Button size="sm" icon="copy" aria-label={m.copyLabel} onClick={copy}>{m.copy}</Button>}
-      </div>
     </section>
   );
 }

@@ -35,10 +35,6 @@
 .last4 { font: var(--fw-semibold) var(--fs-h3) / 1 var(--font-mono); letter-spacing: var(--ls-mask); }
 .tc-hint, .tc-na { margin: 0; color: var(--text-2); }
 .tc-na { display: flex; align-items: flex-start; gap: var(--s-2); }
-.tc-otprow { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 3.5rem; padding-top: var(--s-2); border-top: var(--bw) solid var(--line); }
-.otp { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
-.otp.waiting { color: var(--text-3); font-size: var(--fs-sm); }
-.otp .code { font: var(--fw-semibold) var(--fs-h1) / 1 var(--font-mono); letter-spacing: var(--ls-mask); font-variant-numeric: tabular-nums; }
 @media (max-width: 48rem) { .verify input.in, .verify .btn, .verify summary { min-height: var(--target-touch); } }
 .caller-pretend .field { max-width: none; } /* as wide as the radio cards */
 .caller-wall { display: inline-flex; align-items: center; gap: var(--s-1); }

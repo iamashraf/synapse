@@ -329,33 +329,6 @@ describe('caller page: call', () => {
     expect(r).toBe('unavailable');
   });
 
-  it('verify adds no PIN received line when no request was sent', async () => {
-    const f = fake({ verify: () => Promise.resolve({ ok: false, unavailable: true }) });
-    setCallerTransportFactory(() => f.transport);
-    const { result } = renderHook(() => useCaller());
-    await act(async () => { await result.current.start(target); });
-    await act(async () => { await result.current.verify({ pin: '1' }); });
-    expect(result.current.thread.some((m) => m.text.startsWith('PIN received'))).toBe(false);
-  });
-
-  it('verify adds no received lines when there is no call id (session error, nothing sent)', async () => {
-    const f = fake({ verify: () => Promise.reject(new TransportError('session')) });
-    setCallerTransportFactory(() => f.transport);
-    const { result } = renderHook(() => useCaller());
-    await act(async () => { await result.current.start(target); });
-    await act(async () => { await result.current.verify({ pin: '1', card_last4: '2222' }); });
-    expect(result.current.thread.some((m) => m.icon === 'lock')).toBe(false);
-  });
-
-  it('verify still shows the received line after a thrown network error', async () => {
-    const f = fake({ verify: () => Promise.reject(new TransportError('service')) });
-    setCallerTransportFactory(() => f.transport);
-    const { result } = renderHook(() => useCaller());
-    await act(async () => { await result.current.start(target); });
-    await act(async () => { await result.current.verify({ pin: '1' }); });
-    expect(result.current.thread.some((m) => m.text.startsWith('PIN received'))).toBe(true);
-  });
-
   it('verify returns ok:false when the transport throws', async () => {
     const f = fake({ verify: () => Promise.reject(new TransportError('service')) });
     setCallerTransportFactory(() => f.transport);

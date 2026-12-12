@@ -26,4 +26,4 @@ Helper: `scripts/slate_export.mjs` (GET only). Binding numbers are masked in the
 | rates_hours_line_ta | rates_and_hours_line (+15550100193) | the-call |
 
 Not exported, derived: `chat-then-call` and `explain-a-call` `orders_desk_flow` (greeter, person, done) follows the build-a-flow spec assertions. `orders_greeter` there is `cdone_greeter` with grants `[refund_quote]`.
-Not in any folder: `opening_times_helper/flow/line` (build-an-agent builds them), the MCP sample set (`crm_*`, `delivery_*`, `mcp_demo*`: no demo lists them).
+Not in any demo folder: `opening_times_helper/flow/line` (build-an-agent builds them). The MCP sample set (`crm_*`, `delivery_*`, `mcp_demo*`, names kept) lives in `_base/` and is applied on every reset. `rates_helper` in release-gates-and-audit is a draft only (`.draft.json`).

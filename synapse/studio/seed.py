@@ -3,7 +3,8 @@
 An overlay is a folder <root>/<kind>/<name>.json of any kind (tool, guardrail, policy, template, agent, flow, binding),
 released in that order with the same sequence; a body is the draft body as the studio parses it. A binding body may omit
 "version": it then names the active version of its flow. `--root DIR` releases such a folder, `--stdin` reads
-{"<kind>": {"<name>": body}} instead. A non-agent kind needs no approval: step-up is a route rule, not an op rule.
+{"<kind>": {"<name>": body}} instead. A file <kind>/<name>.draft.json (key "drafts": {"<kind>": {"<name>": body}}) is a
+draft only: it is created after everything else is live and never submitted; a name that has a draft or any version is left alone. A non-agent kind needs no approval: step-up is a route rule, not an op rule.
 
 Usage: python -m synapse.studio.seed [--root DIR | --stdin]  (STUDIO_DB, AUDIT_DIR and AUDIT_KEY_DIR as for the studio service; STUDIO_PUBLISHED and
 STUDIO_BUNDLE_KEYS to publish the bundle). It runs the real ops in order, as a shell actor: draft, submit, gate, impact
@@ -68,7 +69,11 @@ def overlay_bodies(root: Path) -> dict[str, dict[str, dict]]:
     out: dict[str, dict[str, dict]] = {}
     for kind in KIND_ORDER:
         for p in sorted((root / kind).glob("*.json")):
-            out.setdefault(kind, {})[p.stem] = parse_body(kind, p.stem, json.loads(p.read_text()))
+            if p.name.endswith(".draft.json"):
+                name = p.name[: -len(".draft.json")]
+                out.setdefault("drafts", {}).setdefault(kind, {})[name] = parse_body(kind, name, json.loads(p.read_text()))
+            else:
+                out.setdefault(kind, {})[p.stem] = parse_body(kind, p.stem, json.loads(p.read_text()))
     if not out:
         raise FileNotFoundError(f"no definitions under {root}")
     return out
@@ -147,6 +152,15 @@ def seed_overlay(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Acto
             except Exception as e:  # noqa: BLE001
                 raise RuntimeError(f"{kind}/{name}: {getattr(e, 'issues', None) or e}") from e
             out[name if kind == "agent" else f"{kind}/{name}"] = v
+    for kind in KIND_ORDER:  # after every release, so a draft's tools are live
+        for name, raw in bodies.get("drafts", {}).get(kind, {}).items():
+            body = parse_body(kind, name, raw)
+            key = f"{kind}/{name}" if kind != "agent" else name
+            if studio.store.get_draft(kind, name) or studio.store.latest_version(kind, name):
+                out[key] = None
+                continue
+            studio.store.create_draft(kind, name, body, actor=actor.user)
+            out[key] = "draft"
     return out
 
 
@@ -186,7 +200,7 @@ def request(folder: Path, *, pickup_s: float = PICKUP_S, poll_s: float = 0.2, bo
     _write(folder / REQUEST, {"id": rid} if bodies is None else {"id": rid, "bodies": bodies})
     start = time.monotonic()
     agents = len(seed_bodies()) if bodies is None else len(bodies.get("agent", {}))
-    others = 0 if bodies is None else sum(len(v) for k, v in bodies.items() if k != "agent")
+    others = 0 if bodies is None else sum(len(v) for k, v in bodies.items() if k != "agent")  # "drafts" counts its kinds: cheap
     total = EVAL_WAIT_S * agents + 10 * others + 60
     while time.monotonic() - start < total:
         try:
@@ -222,7 +236,9 @@ def main(env=os.environ, argv=(), stdin=None) -> int:
     bodies = None
     if args.stdin:
         raw = json.load(stdin or sys.stdin)
-        bodies = {k: {n: parse_body(k, n, b) for n, b in v.items()} for k, v in raw.items()}
+        bodies = {k: {n: parse_body(k, n, b) for n, b in v.items()} for k, v in raw.items() if k != "drafts"}
+        if raw.get("drafts"):
+            bodies["drafts"] = {k: {n: parse_body(k, n, b) for n, b in v.items()} for k, v in raw["drafts"].items()}
     elif args.root:
         bodies = overlay_bodies(args.root)
     from synapse.studio.audit import StudioAudit

@@ -1,0 +1,35 @@
+{
+  "description": "MCP demo: one agent with the delivery and CRM tools. Relocked.",
+  "flow": "mcp_demo_flow",
+  "schema": 1,
+  "start": "help",
+  "steps": {
+    "bye": {
+      "type": "end"
+    },
+    "help": {
+      "agent": "mcp_demo_agent",
+      "entry_line": "GREETING",
+      "max_turns": 100,
+      "on": {
+        "handoff_human": "human",
+        "max_turns": "bye",
+        "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+        "crm_profile",
+        "delivery_track",
+        "delivery_change_address",
+        "crm_past_calls",
+        "crm_tickets",
+        "crm_open_ticket"
+      ],
+      "type": "agent"
+    },
+    "human": {
+      "queue": "general",
+      "type": "escalate"
+    }
+  }
+}

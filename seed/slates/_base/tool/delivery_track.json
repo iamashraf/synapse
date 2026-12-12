@@ -1,0 +1,34 @@
+{
+  "backend": "http",
+  "config": {
+    "max_calls": 3,
+    "min_tier": "voice_verified",
+    "tags": [],
+    "voice_table": false
+  },
+  "http": {
+    "app": "delivery",
+    "items": null,
+    "method": "GET",
+    "params": [],
+    "path": "/customers/{customer_id}/delivery",
+    "read_back": "",
+    "result": [
+      {
+        "max_length": 100,
+        "name": "status",
+        "type": "string"
+      },
+      {
+        "max_length": 100,
+        "name": "expected_date",
+        "type": "string"
+      }
+    ],
+    "timeout": 2.0
+  },
+  "impl": "delivery_track",
+  "name": "delivery_track",
+  "note": "",
+  "title": "Track the replacement card"
+}

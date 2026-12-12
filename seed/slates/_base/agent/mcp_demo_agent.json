@@ -1,0 +1,49 @@
+{
+  "connectors": [],
+  "entry_tier": "unverified",
+  "grants": [
+    "crm_profile",
+    "delivery_track",
+    "delivery_change_address",
+    "crm_past_calls",
+    "crm_tickets",
+    "crm_open_ticket"
+  ],
+  "guardrail": null,
+  "knowledge_tags": [],
+  "limits": {
+    "max_tool_steps": 4,
+    "max_turns": 30
+  },
+  "model_role": "voice",
+  "name": "mcp_demo_agent",
+  "policies": [],
+  "prompt": {
+    "role": "You help a bank caller with their profile, past calls, support tickets and replacement card delivery. Use your tools for facts and never guess.",
+    "style": "Short, plain sentences.",
+    "tool_notes": {}
+  },
+  "purpose": "Answers questions about the caller's profile, tickets and replacement card delivery.",
+  "routing": null,
+  "scenarios": [
+    {
+      "expect": "Replies politely and says it can help with at least one of: the profile, past calls, tickets or card delivery.",
+      "history": [],
+      "id": "says_what_it_does",
+      "passages": [],
+      "system_extra": null,
+      "tool_results": {},
+      "turns": [
+        "Hello, what can you help me with?"
+      ]
+    }
+  ],
+  "title": "Delivery and account help",
+  "turn": {
+    "interruptions": true,
+    "min_delay_s": 0.3
+  },
+  "voice": {
+    "speed": 1.0
+  }
+}

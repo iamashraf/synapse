@@ -3,7 +3,8 @@
 # Usage: scripts/studio_reset.sh <demo|base> [--yes]      base = base seed only
 # Without --yes it prints what it would delete and do, exits 3 and changes nothing (never prompts).
 # Steps: stop callstate, studio-assistant, studio; delete the studio DB files, seed request/result and the CHILDREN of /published
-# (never the folders or volumes); start studio and studio-assistant; wait for studio healthy; base seed; overlay; start callstate LAST.
+# (never the folders or volumes); start studio and studio-assistant; wait for studio healthy; base seed; seed/slates/_base (the MCP
+# sample set, every run); the demo overlay; start callstate LAST.
 # A fresh callstate process has an empty replay watermark, so it accepts the studio's fresh bundle (the studio writes KILL seq 0,
 # bundle-000000 and CURRENT itself): no kill record or sequence bump is needed.
 # Never runs rm, volume, prune, down or compose. Volume names are fixed here, never read from the environment.
@@ -25,6 +26,8 @@ case "$DEMO" in
   [a-z]*) case "$DEMO" in *[!a-z0-9_-]*) usage ;; esac; [ "${#DEMO}" -le 41 ] || usage ;;
   *) usage ;;
 esac
+BASE_SET="$ROOT/seed/slates/_base"
+[ -d "$BASE_SET" ] || { echo "no folder seed/slates/_base (nothing was touched)" >&2; exit 2; }
 OVERLAY=""
 if [ "$DEMO" != base ]; then
   OVERLAY="$ROOT/seed/slates/$DEMO"
@@ -39,6 +42,7 @@ if [ "$YES" -ne 1 ]; then
   echo "     refuses, deleting nothing, if /data holds any other entry"
   echo "  3. podman start $STUDIO $ASSIST, wait up to 120 s for studio healthy"
   echo "  4. base seed: python -m synapse.studio.seed (paid evals, many minutes)"
+  echo "  5. seed/slates/_base (MCP sample set: crm_*, delivery_*, mcp_demo*) through seed --stdin, every run"
   if [ -n "$OVERLAY" ]; then echo "  5. overlay seed/slates/$DEMO through seed --stdin"; fi
   echo "  6. podman start $CALLSTATE (last)"
   exit 3
@@ -87,23 +91,26 @@ done
 step="4 base seed"
 command podman exec "$STUDIO" python -m synapse.studio.seed </dev/null
 
-if [ -n "$OVERLAY" ]; then
-  step="5 overlay"
-  JSON="$(python3 - "$OVERLAY" <<'PY'
-import json, os, sys
+# A folder <kind>/<name>.json becomes {kind: {name: body}}; <name>.draft.json goes under "drafts": {kind: {name: body}}.
+ASSEMBLE='import json, os, sys
 root, out = sys.argv[1], {}
 for kind in ("tool", "guardrail", "policy", "template", "agent", "flow", "binding"):
     d = os.path.join(root, kind)
     if os.path.isdir(d):
         for f in sorted(os.listdir(d)):
-            if f.endswith(".json"):
+            if f.endswith(".draft.json"):
+                with open(os.path.join(d, f)) as fh:
+                    out.setdefault("drafts", {}).setdefault(kind, {})[f[:-11]] = json.load(fh)
+            elif f.endswith(".json"):
                 with open(os.path.join(d, f)) as fh:
                     out.setdefault(kind, {})[f[:-5]] = json.load(fh)
-print(json.dumps(out))
-PY
-)"
+print(json.dumps(out))'
+for part in _base ${OVERLAY:+overlay}; do
+  step="5 overlay $part"
+  if [ "$part" = _base ]; then DIR="$BASE_SET"; else DIR="$OVERLAY"; fi
+  JSON="$(python3 -c "$ASSEMBLE" "$DIR")"
   printf '%s' "$JSON" | command podman exec -i "$STUDIO" python -m synapse.studio.seed --stdin
-fi
+done
 
 step="6 start callstate"
 command podman start "$CALLSTATE" </dev/null >/dev/null

@@ -1,0 +1,39 @@
+{
+  "backend": "http",
+  "config": {
+    "max_calls": 3,
+    "min_tier": "voice_verified",
+    "tags": [],
+    "voice_table": false
+  },
+  "http": {
+    "app": "crm",
+    "items": "tickets",
+    "method": "GET",
+    "params": [],
+    "path": "/customers/{customer_id}/tickets",
+    "read_back": "",
+    "result": [
+      {
+        "max_length": 100,
+        "name": "id",
+        "type": "integer"
+      },
+      {
+        "max_length": 100,
+        "name": "topic",
+        "type": "string"
+      },
+      {
+        "max_length": 100,
+        "name": "status",
+        "type": "string"
+      }
+    ],
+    "timeout": 2.0
+  },
+  "impl": "crm_tickets",
+  "name": "crm_tickets",
+  "note": "",
+  "title": "Tickets"
+}

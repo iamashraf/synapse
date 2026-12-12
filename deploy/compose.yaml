@@ -85,14 +85,8 @@ x-worker: &worker
   image: localhost/synapse-app:latest
   # egress for Anthropic's API and host.containers.internal (Whisper); not restricted to those destinations
   networks: [offline, egress]
-  secrets: [livekit_api_secret, langfuse_secret_key]
   # longer than DRAIN_TIMEOUT so a worker finishes its call before it is killed
   stop_grace_period: 130s
-  volumes:
-    - ${HOME}/.config/anthropic:/home/app/.config/anthropic:rw
-    # the model config and its probe records, read-only (python -m synapse.providers check --stack verifies this)
-    - ./providers.toml:/app/deploy/providers.toml:ro
-    - ../results/providers:/app/results/providers:ro
   depends_on:
     livekit: {condition: service_healthy}
     tts: {condition: service_healthy}
@@ -390,7 +384,8 @@ services:
     memswap_limit: 3g
     command: ["python", "-m", "synapse.workers.agent", "start"]  # never `dev`: the worker refuses it
     deploy: {replicas: 2}
-    volumes:  # the worker's own (above) plus the fixed-line audio both replicas share
+    # the model config and its probe records, read-only (python -m synapse.providers check --stack verifies this)
+    volumes:  # the anthropic login and model config, plus the fixed-line audio both replicas share
       - ${HOME}/.config/anthropic:/home/app/.config/anthropic:rw
       - ./providers.toml:/app/deploy/providers.toml:ro
       - ../results/providers:/app/results/providers:ro
@@ -422,7 +417,7 @@ services:
       LANGSMITH_TRACING: "false"
       LANGCHAIN_TRACING_V2: "false"
       MEMORY_JOB_TOKEN_FILE: /run/secrets/memory_job_token  # the post-call fact extractor's bearer to memory's /jobs routes
-    secrets: [livekit_api_secret, langfuse_secret_key, memory_job_token]  # the worker's two plus the job token (a list replaces the anchor's)
+    secrets: [livekit_api_secret, langfuse_secret_key, memory_job_token]  # the job token joins the two the worker needs
     healthcheck:
       # the worker answers 503 until it has registered with LiveKit
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/', timeout=3)"]
@@ -700,6 +695,7 @@ services:
     # MINIO_ROOT_PASSWORD_FILE support is untested on this image). The value is in minio's environment only, never in inspect.
     command: ["-c", "mkdir -p /data/langfuse && MINIO_ROOT_PASSWORD=\"$$(cat /run/secrets/langfuse_minio_password)\" && [ -n \"$$MINIO_ROOT_PASSWORD\" ] && export MINIO_ROOT_PASSWORD && exec minio server --address ':9000' --console-address ':9001' /data"]
     environment:
+      MINIO_BROWSER: "off"  # the console page is off
       MINIO_ROOT_USER: ${LANGFUSE_MINIO_USER:?LANGFUSE_MINIO_USER missing from .env; run scripts/stack.sh up}  # the access key id: config
     secrets: [langfuse_minio_password]
     volumes:

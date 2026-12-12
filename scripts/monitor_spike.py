@@ -124,7 +124,7 @@ async def main(a):
     async def c6():
         r = f"{room_name}-s"
         caller = await join(tok(f"caller-{cid}s", r)); rooms.append(caller)
-        worker = await join(tok(f"agent-ai-{cid}", r))
+        worker = await join(tok(f"agent-ai-{cid}", r)); rooms.append(worker)
         await asyncio.sleep(1)
         await worker.disconnect()
         await asyncio.sleep(2)
@@ -135,7 +135,10 @@ async def main(a):
             await step(name, c())
     finally:
         for r in rooms:
-            await r.disconnect()
+            try:
+                await r.disconnect()
+            except Exception:
+                pass  # one failed disconnect must not leave the rest connected
 
 
 if __name__ == "__main__":

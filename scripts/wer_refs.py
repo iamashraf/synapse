@@ -70,7 +70,7 @@ def dobs(rng):
         day, month, yy = rng.randrange(1, 29), rng.randrange(12), rng.randrange(50, 100)
         say = f"{ordinal(day)} of {CAPS[month]} nineteen {ws.n2w(yy)}"
         ref = (ws.n2w(day) + f" of {ws.MONTHS[month]} nineteen " + ws.n2w(yy)).split()
-        out.append(item("dob", say, ref, [k for k, w in enumerate(ref) if w != "of"], yy in (50, 15)))
+        out.append(item("dob", say, ref, [k for k, w in enumerate(ref) if w != "of"], yy == 50))
     return out
 
 
@@ -135,5 +135,6 @@ def build() -> list[dict]:
 
 
 if __name__ == "__main__":
-    OUT.write_text(json.dumps(build(), indent=1) + "\n")
-    print(f"wrote {len(build())} items to {OUT}")
+    items = build()
+    OUT.write_text(json.dumps(items, indent=1) + "\n")
+    print(f"wrote {len(items)} items to {OUT}")

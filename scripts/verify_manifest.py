@@ -68,13 +68,15 @@ def main(argv: list[str]) -> int:
         # known) passes it. stack.sh refuses STACK_TTS_MLX=1 while any entry is still unfilled.
         bad = [e["name"] for e in manifest.get("file", [])
                if set(e.get("sha256", "")) <= {"0"} or "REVISION_PLACEHOLDER" in f"{e.get('path', '')}{e.get('url', '')}"]
-        bad and print("\n".join(f"placeholder: {n}" for n in bad))
+        if bad:
+            print("\n".join(f"placeholder: {n}" for n in bad))
         return 1 if bad else 0
     if argv[0] == "approved":
         held = frozenset() if "--all" in argv[1:] else HELD
         bad = [f"not approved: {e['name']}" for kind in KINDS for e in manifest.get(kind, [])
                if e.get("approved") is not True and (kind, e.get("name")) not in held]
-        bad and print("\n".join(bad))
+        if bad:
+            print("\n".join(bad))
         return 1 if bad else 0
     strict = "--strict" in argv[1:]
     failures = 0

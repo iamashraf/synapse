@@ -233,7 +233,7 @@ services:
     cpus: 0.25
     mem_limit: 128m  # 45 MB seen live
     memswap_limit: 128m
-    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server", "--listen-mtls", "0.0.0.0:3443:/run/synapse/tls/server:agent,callstate,memory,knowledge,observer"]
+    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server", "--listen-mtls", "0.0.0.0:3443:/run/synapse/tls/server:agent,callstate,memory,observer"]
     environment: *tls
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-server:/run/synapse/tls/server:ro

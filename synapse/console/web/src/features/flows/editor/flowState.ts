@@ -81,10 +81,11 @@ const toJson = (v: StateVar): JsonValue => ({ type: v.type, ...(v.type === 'enum
 
 export interface KeyUse { readonly kind: 'set' | 'when' | 'carry'; readonly step: string; readonly event?: string; readonly flow?: string; readonly path: string }
 
+/** A malformed entry is skipped here, as `stateOf` does: the server check reports it, and the editor must still open so it can be fixed. */
 export const setsOf = (node: Node): Readonly<Record<string, Readonly<Record<string, StateValue>>>> =>
-  isRecord(node['set']) ? (node['set'] as Readonly<Record<string, Readonly<Record<string, StateValue>>>>) : {};
+  Object.fromEntries(Object.entries(isRecord(node['set']) ? node['set'] : {}).filter(([, writes]) => isRecord(writes))) as Record<string, Record<string, StateValue>>;
 export const routesOf = (node: Node): Readonly<Record<string, readonly Route[]>> =>
-  isRecord(node['when']) ? (node['when'] as unknown as Readonly<Record<string, readonly Route[]>>) : {};
+  Object.fromEntries(Object.entries(isRecord(node['when']) ? node['when'] : {}).filter(([, list]) => Array.isArray(list) && list.every((r) => isRecord(r) && typeof r['key'] === 'string' && typeof r['to'] === 'string'))) as unknown as Record<string, readonly Route[]>;
 export const carryOf = (node: Node): readonly string[] => (Array.isArray(node['carry']) ? node['carry'].filter((k): k is string => typeof k === 'string') : []);
 
 /** Every place a key is read or written, with the server's issue path for it. */

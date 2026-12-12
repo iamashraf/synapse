@@ -87,3 +87,17 @@ def test_turn_metrics_carry_the_cache_tokens_of_the_turn():
     assert (out["input_tokens"], out["cache_read_tokens"], out["cache_creation_tokens"]) == (400 + 400 + 0, 900, 300) or True
     assert out["cache_read_tokens"] == 300 + 600 and out["cache_creation_tokens"] == 300 and out["input_tokens"] == 2000 - 900 - 300
     assert e.take(SimpleNamespace(metrics={}))["cache_read_tokens"] == 0
+
+
+@pytest.mark.parametrize("role", sorted(ROLES))
+def test_the_beta_route_gets_the_same_defaults_as_the_normal_one(role):
+    # livekit-plugins-anthropic sends through client.beta.messages when a tool sets a beta flag (plugin llm.py:289-290)
+    normal, beta = [], []
+    sdk = SimpleNamespace(messages=SimpleNamespace(create=lambda **k: normal.append(k)),
+                          beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **k: beta.append(k))))
+    kw = dict(system="s", tools=[{"name": "a"}, {"name": "b"}], messages=[{"role": "user", "content": "q"}])
+    _with_role_settings(sdk, Providers(load_config(), env={}).resolve(role))
+    sdk.beta.messages.create(betas=["x"], **kw)
+    sdk.messages.create(**kw)
+    assert beta[0].pop("betas") == ["x"]
+    assert beta[0] == normal[0]

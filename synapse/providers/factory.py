@@ -191,6 +191,10 @@ def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
     if d or static:
         # messages is a cached_property: an instance value wins
         client.messages = _RequestDefaults(client.messages, d, static, static and caching == "history")
+        # livekit-plugins-anthropic sends through client.beta.messages when a tool sets a beta flag (llm.py:289-290);
+        # the beta create/stream/count_tokens/parse take the same thinking, output_config and cache_control
+        if beta := getattr(client, "beta", None):
+            beta.messages = _RequestDefaults(beta.messages, d, static, static and caching == "history")
     return client
 
 

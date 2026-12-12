@@ -13,6 +13,7 @@ ESCALATION: dict[str, str] = {
     "back_to_ai": "Hi, it's the assistant again. Let me pick up from here.",
     "transferred": SPOKEN["TRANSFERRED"],
     "taken_over": "I'm bringing in a colleague to help you. Please hold on a moment.",
+    "holding": "One moment, please. I'm checking who on the team is free to take your call.",
     "escalation_limit": "I can't ask the team again just now, so I'll keep helping you myself. You can also start a chat or call back later.",
 }
 

@@ -178,8 +178,11 @@ class EscalationEngine:
     def __init__(self, store: EscalationStore, *, events, hooks: Hooks | None = None,
                  audit: Callable[[AuditEvent], None] | None = None, clock=time.time, lock=None,
                  fence: Callable[[], None] | None = None,
-                 queue_of: Callable[[str, str], str | None] = lambda call_id, agent: None):
-        self.queue_of = queue_of
+                 queue_of: Callable[[str, str], str | None] = lambda call_id, agent: None,
+                 hold_s: float = 0.0, any_queue: bool = False):
+        """hold_s: with nobody signed in, hold the caller this long for a person (R22); 0 says "nobody" at once (R1).
+        any_queue: a call whose queue has no free skilled agent is offered to any ready agent at once."""
+        self.queue_of, self.hold_s, self.any_queue = queue_of, hold_s, any_queue
         """fence(): run under the lock before every move; it raises to refuse the move (a caller fenced out since its check)."""
         self.store, self.events, self.hooks = store, events, hooks or NoHooks()
         self.audit, self.clock, self.lock, self.fence = audit, clock, lock or threading.RLock(), fence
@@ -316,7 +319,9 @@ class EscalationEngine:
         open_now = is_open(parse_hours(q.hours), q.tz, now)
         snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, self._fallback(), open_now)
         signed_in = any(pres.signed_in(p, now) for p in self.store.all_presence())
-        m = machine.step(None, ev, None, machine.StepCtx(now, signed_in, open_now, snap))
+        m = machine.step(None, ev, None, machine.StepCtx(now, signed_in, open_now, snap, self.hold_s))
+        if m.row == "R22":
+            snap = replace(snap, hold=True)
         e = Escalation(eid=_new_eid(), call_id=call_id, kind=kind, qid=q.qid, state="queued",
                        priority=ev.priority, trigger=trigger, reason=reason, queued_at=now, offered_to=None,
                        offer_expires=None, owner=None, accepted_at=None, connect_deadline=None, live_at=None,
@@ -645,7 +650,7 @@ class EscalationEngine:
         queues = {q.qid: q for q in self.store.queues()}
         agents = self.store.all_presence()
         if not mode:
-            for eid, user in pick_offers(queued, agents, queues, now, fallback_s=self._fallback()):
+            for eid, user in pick_offers(queued, agents, queues, now, fallback_s=self._fallback(), any_queue=self.any_queue):
                 out.append(self._move(op, self.store.get(eid), machine.Offer(user)))
             return out
         opens = {}
@@ -653,7 +658,7 @@ class EscalationEngine:
             if e.owner and e.state in ("connecting", "live"):
                 opens[e.owner] = opens.get(e.owner, 0) + 1
         history = {qid: self.store.closed_in(qid) for qid in {e.qid for e in queued}} if mode == 2 else {}
-        for eid, user, why in pick_routed(queued, agents, queues, opens, history, now, use_scored=mode == 2):
+        for eid, user, why in pick_routed(queued, agents, queues, opens, history, now, use_scored=mode == 2, any_queue=self.any_queue):
             e = self.store.get(eid)
             out.append(self._move(op, e, machine.Offer(user)))
             op.routes.append((e, why, mode))

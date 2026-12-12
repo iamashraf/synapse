@@ -103,9 +103,13 @@ def test_flag_off_there_is_no_escalation_and_the_flow_stays(tmp_path, monkeypatc
 
 def test_nobody_free_leaves_the_caller_with_the_agent(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch, flows_root=flows_with_person_line(tmp_path))
-    cid, h = new_call(w)  # nobody signed in: the escalation is unstaffed at once
+    cid, h = new_call(w)  # nobody signed in: the caller is held for the window (R22), then unstaffed (R23)
     r = ask(w, cid, h)
-    assert r.status_code == 200 and r.json()["mode"] == "active" and step_of(w, cid) == "front"
+    assert r.status_code == 200 and r.json()["mode"] == "waiting" and step_of(w, cid) == "human"
+    eng = w.app.state.escalation
+    w.t += eng.hold_s
+    eng.tick()
+    assert eng.store.open_escalation_of(cid) is None and eng.mode(cid) == "active"
 
 
 # ---- worker: the fixed fallback line ----

@@ -126,6 +126,7 @@ class StepCtx:
     signed_in: bool
     open_now: bool
     snap: Snapshot
+    hold_s: float = 0.0  # >0: nobody signed in holds the caller this long (R22) instead of R1 at once
 
 
 CONNECT_S = 15
@@ -154,11 +155,15 @@ TABLE: dict[tuple[str | None, str], str] = {
     (None, "Transfer"): "R20",
     (None, "TakeOver"): "R21",
 }
-for _r in ("R1", "R2"):
+for _r in ("R1", "R2", "R22"):
     TABLE[(None, f"Trigger:{_r}")] = _r
+TABLE[("queued", "MaxWait:R23")] = "R23"
 
 
 def open_escalation(ev: Trigger, ctx: StepCtx) -> Move:
+    if not ctx.signed_in and ctx.open_now and ctx.hold_s > 0:
+        return Move("queued", (Say("holding"), SetMode("waiting"),
+                               Deadline("max_wait", ctx.now + min(ctx.hold_s, ctx.snap.max_wait_s))), "R22")
     if not ctx.signed_in:
         return Move("unstaffed", (Say("nobody"), SetMode("active")), "R1")
     if not ctx.open_now:
@@ -193,7 +198,8 @@ _HANDLERS = {
     ("offered", "Accept"): lambda s, ev, e, c: Move("connecting", (MintToken(ev.user), Say("accepted"), Deadline("connect", c.now + CONNECT_S)), "R7"),
     ("connecting", "TrackSeen"): lambda s, ev, e, c: Move("live", (SetMode("passive"),) + _agent(e.owner, "on_call") + ((OnLive(e.owner),) if e.owner else ()), "R8"),
     ("connecting", "ConnectTimeout"): lambda s, ev, e, c: Move("queued", ((RevokeToken(e.owner),) if e.owner else ()) + _agent(e.owner, "not_ready", "connection_lost") + (Say("reassure"),), "R9"),
-    ("queued", "MaxWait"): lambda s, ev, e, c: Move("returned", (Say("timeout"), SetMode("active"), Outcome("timeout")), "R10"),
+    ("queued", "MaxWait"): lambda s, ev, e, c: (Move("unstaffed", (Say("nobody"), SetMode("active")), "R23") if e.snapshot.hold
+                                                else Move("returned", (Say("timeout"), SetMode("active"), Outcome("timeout")), "R10")),
     ("queued", "Cancel"): lambda s, ev, e, c: Move("returned", (SetMode("active"), Outcome("cancelled")), "R11"),
     ("live", "HandBack"): lambda s, ev, e, c: Move("returned", (Say("back_to_ai"), SetMode("active")) + _agent(e.owner, "wrap_up") + (Outcome("handed_back"),), "R12"),
     ("live", "MediaLost"): lambda s, ev, e, c: Move("returned", (Say("back_to_ai"), SetMode("active")) + _agent(e.owner, "wrap_up", forced_note=True) + (Outcome("media_lost"),), "R13"),

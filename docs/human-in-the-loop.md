@@ -27,7 +27,8 @@ Every voice line can bring in a person: a caller asks for one, a guard locks the
 - **Line:** person, +15550100002.
 - **Setup:** set every agent to Offline.
 - **Say:** "Can I speak to a person?"
-- **What happens:** the caller hears that no one is free. The call stays with the assistant. Nobody is told, by design.
+- **What happens:** the caller hears a short "one moment" line and is held for `ESCALATION_HOLD_S` (75 s). An agent who goes Ready in that window gets the offer within a second. If nobody does, the caller hears that no one is free and the call stays with the assistant.
+- **Any queue:** with `ESCALATION_ANY_QUEUE=1` (set in `deploy/compose.demo.yaml`), a call whose queue has no Ready agent with its skills goes to any Ready agent at once. Off, it waits the skill fallback (60 s) first.
 
 ## 3. A long wait
 

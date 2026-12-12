@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import Field
+
 from synapse.providers.legacy import LEGACY_MODEL  # noqa: F401  (re-exported)
 from synapse.prompts.render import frozen_sections, render
 from synapse.versioned import STATES, Transition, _Strict
@@ -66,6 +68,7 @@ class VersionEntry(_Strict):
 class AgentEntry(_Strict):
     versions: dict[str, VersionEntry]
     transitions: list[Transition]
+    token_ceiling: int | None = Field(default=None, gt=0)  # a candidate may grow to this many tokens even past the parent's +10%
 
 
 class Registry(_Strict):

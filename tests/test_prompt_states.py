@@ -460,6 +460,22 @@ def test_record_gate_refuses_a_non_promote_or_foreign_report(reg):
         states.record_gate("lost_card", "v001", gate_for(reg), root=reg)
 
 
+def test_promote_problem_allows_a_parented_candidate_when_nothing_is_active(reg):
+    candidate(reg)
+    states.record_gate("lost_card", "v002", gate_for(reg), root=reg)
+    r = load_registry(reg)
+    e = r.agents["lost_card"]  # an agent that was never active (a studio-added one), its v002 built on a rejected v001
+    e.versions["v001"].state = "rejected"
+    e.transitions = [t for t in e.transitions if t.to_state != "active"]
+    states._save(r, reg, frozenset({"lost_card"}))
+    problem = states.promote_problem("lost_card", "v002", root=reg)
+    assert "first promotion" in problem  # the first-promote gate checks ran, not a refusal for having a parent
+    v = load_registry(reg).agents["lost_card"].versions["v002"]
+    with pytest.raises(ValueError) as e:
+        change_state("lost_card", "v002", "active", "release", gate=v.gate, root=reg)
+    assert str(e.value) == problem  # the console and the engine write give the same answer
+
+
 def test_promote_problem_names_why(reg):
     candidate(reg)
     assert "no recorded gate" in states.promote_problem("lost_card", "v002", root=reg)
@@ -507,3 +523,13 @@ def test_lineage_and_model_gate_writers_wait_for_the_registry_lock(reg, write):
         assert not done.wait(0.5)
     t.join(5)
     assert done.is_set()
+
+
+def test_a_registry_token_ceiling_lets_a_prompt_grow_past_the_parent_plus_ten_percent():
+    assert states.tokens_within_limit(800, 600) is False
+    assert states.tokens_within_limit(800, 600, 900) is True and states.tokens_within_limit(901, 600, 900) is False
+    assert states.tokens_within_limit(None, 600, 900) is None
+
+
+def test_the_shipped_supervisor_entry_carries_the_900_ceiling():
+    assert load_registry().agents["supervisor"].token_ceiling == 900

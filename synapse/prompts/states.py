@@ -28,14 +28,11 @@ FIRST_VERSION_TOKEN_LIMIT = 1500  # a new agent's v001 has no parent to compare 
 TOKEN_LIMIT_RATIO = 1.10  # a candidate's prompt may be at most 10% more tokens than its parent's
 
 
-TOKEN_LIMIT_CEILING = {"supervisor": 900}
-
-
-def tokens_within_limit(candidate: int | None, parent: int | None, agent: str | None = None) -> bool | None:
-    """None when either count is unknown."""
+def tokens_within_limit(candidate: int | None, parent: int | None, ceiling: int | None = None) -> bool | None:
+    """None when either count is unknown. `ceiling` is the agent's registry token_ceiling."""
     if candidate is None or parent is None:
         return None
-    return candidate <= max(parent * TOKEN_LIMIT_RATIO, TOKEN_LIMIT_CEILING.get(agent, 0))
+    return candidate <= max(parent * TOKEN_LIMIT_RATIO, ceiling or 0)
 
 
 def token_input_sha256(agent: str, system: str, model: str | None = None) -> str:
@@ -114,6 +111,9 @@ def _locked(fn):
 
 def _save(reg: Registry, root: Path, check: frozenset[str]) -> None:
     data = reg.model_dump(mode="json")
+    for e in data["agents"].values():
+        if e["token_ceiling"] is None:
+            del e["token_ceiling"]  # most agents have none: keep the file as it was
     _validate(Registry.model_validate(data), root, check)
     _write_atomic(root / "registry.json", (json.dumps(data, indent=2) + "\n").encode())
 
@@ -177,7 +177,7 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
         # recomputed from the registry's counts, not taken from the claim
         ("tokens_ok", gate.get("tokens_ok") is True and tokens_within_limit(
             counted_tokens(entry.versions[version], agent, composed.text, gate.get("model")),
-            counted_tokens(entry.versions[active], agent, parent_composed.text, gate.get("model")), agent) is True),
+            counted_tokens(entry.versions[active], agent, parent_composed.text, gate.get("model")), entry.token_ceiling) is True),
         # at least one case, and every case passed: a flaky soft fail is not a pass for promotion
         ("cases", isinstance(cases, list) and bool(cases)
          and all(isinstance(c, dict) and c.get("outcome") == "pass" for c in cases)),
@@ -362,9 +362,7 @@ def promote_problem(agent: str, version: str, *, root: Path = PROMPTS_ROOT) -> s
             return f"{agent}/{version} has no recorded gate report"
         if any(x.state == "active" for x in entry.versions.values()):
             _check_promote(v.gate, agent, version, entry, root)
-        elif v.parent is not None:
-            return f"{agent}/{version}: no active version; only a first version (no parent) can be promoted"
-        else:
+        else:  # nothing active: any candidate, whatever its parent, passes the first-promote checks (as change_state does)
             _check_first_promote(v.gate, agent, version, entry, root)
     except ValueError as e:
         return str(e)

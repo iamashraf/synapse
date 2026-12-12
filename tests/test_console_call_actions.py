@@ -46,13 +46,22 @@ def test_unknown_call_404(tmp_path):
     assert env.sup.get(f"/api/calls/{CALL}/actions").status_code == 404
 
 
-def test_runtime_tool_name_passes_and_refusal_or_unsafe_names_drop(tmp_path):
-    extra = [{"at": "2026-11-22T10:03:00Z", "action": "open_dispute", "outcome": "done"},
-             {"at": "2026-11-22T10:04:00Z", "action": "handoff", "outcome": "refused"},
-             {"at": "2026-11-22T10:05:00Z", "action": "bad name!", "outcome": "done"}]
-    env = env_with(tmp_path, ITEMS + extra)
+def test_only_real_acts_pass_the_call_actions_view(tmp_path):
+    ok = [{"at": "2026-11-22T10:03:00Z", "action": "tool.write", "outcome": "done"},
+          {"at": "2026-11-22T10:03:30Z", "action": "tool.confirm", "outcome": "refused"}]
+    drop = [{"at": "2026-11-22T10:04:00Z", "action": "open_dispute", "outcome": "done"},
+            {"at": "2026-11-22T10:04:30Z", "action": "handoff", "outcome": "refused"},
+            {"at": "2026-11-22T10:05:00Z", "action": "bad name!", "outcome": "done"}]
+    env = env_with(tmp_path, ITEMS + ok + drop)
     r = env.sup.get(f"/api/calls/{CALL}/actions")
-    assert r.status_code == 200 and r.json()["items"] == ITEMS + extra[:1]
+    assert r.status_code == 200 and r.json()["items"] == ITEMS + ok
+
+
+def test_a_runtime_tool_name_is_still_a_valid_action_name_for_corrections_and_approvals():
+    from synapse.console.reviews_api import ReviewAction
+    assert ReviewAction(tool="open_dispute", at=1, outcome="done").tool == "open_dispute"
+    with pytest.raises(ValueError):
+        ReviewAction(tool="bad name!", at=1, outcome="done")
 
 
 def test_extra_fields_never_pass(tmp_path):

@@ -148,5 +148,6 @@ const REVIEW_WAIT_MS = 120_000;
 export const useCallExplain = (id: string, live: boolean, endedAt: string | null = null) =>
   useQuery({
     ...apiQuery(callExplainEndpoint, { params: { id } }),
+    refetchOnWindowFocus: false, // every read verifies the worker's audit chain and is rate limited: the poll alone keeps the story fresh
     refetchInterval: (query) => (live || (endedAt !== null && query.state.data?.review === undefined && Date.now() - Date.parse(endedAt) < REVIEW_WAIT_MS) ? 5000 : false),
   });

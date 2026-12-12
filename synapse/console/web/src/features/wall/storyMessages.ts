@@ -6,6 +6,7 @@ export const storyMessages = {
   title: 'What happened, in order',
   hint: 'Pick a step to see what was said and why. Only the checks that found something are shown.',
   loading: 'Building the call story',
+  stale: 'The story is not updating. The last read failed; showing the last good one.',
   unavailable: 'The call story is not available. The panels below still show the call.',
   empty: 'No replies on this call yet.',
   trace: 'Technical trace (Langfuse)',

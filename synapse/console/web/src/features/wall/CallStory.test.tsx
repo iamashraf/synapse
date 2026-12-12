@@ -101,4 +101,25 @@ describe('call story', () => {
     renderWithProviders(<CallStory call={parseCallDetail(angryDetail)} turns={[]} />);
     expect(await screen.findByText(/call story is not available/)).toBeTruthy();
   });
+
+  it('does not refetch the story on window focus, and says so when a poll fails', async () => {
+    const calls = { explain: 0 };
+    setTransport((input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!url.includes('/explain')) return fixtureTransport(input, init);
+      calls.explain += 1;
+      return calls.explain === 1 ? fixtureTransport(input, init) : Promise.resolve(new Response('{}', { status: 429, headers: { 'content-type': 'application/json' } }));
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await show({ ...angryDetail, state: 'live', ended_reason: null, ended_at: null });
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(calls.explain).toBe(1);
+      expect(screen.queryByText(/not updating/)).toBeNull();
+      await vi.advanceTimersByTimeAsync(6000);
+      await waitFor(() => { expect(screen.getByText(/not updating/)).toBeTruthy(); });
+    } finally { vi.useRealTimers(); }
+  });
 });

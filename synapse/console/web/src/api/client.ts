@@ -1,5 +1,5 @@
 import { ApiError } from './errors';
-import type { Endpoint, PathParams } from './endpoints';
+import type { Endpoint, Names, PathParams } from './endpoints';
 import { fetchTransport, type Scenario, type Transport, type TransportRequest } from './transport';
 import { ShapeError } from './validate';
 
@@ -52,7 +52,6 @@ async function activeTransport(): Promise<Transport> {
   return transport;
 }
 
-type Names<P extends string> = P extends `${string}{${infer N}}${infer Rest}` ? N | Names<Rest> : never;
 type NeedsParams<P extends string> = [Names<P>] extends [never] ? false : true;
 
 interface CommonOptions {
@@ -133,7 +132,10 @@ export async function sendRequest<Res>(
   options: LooseOptions = {},
 ): Promise<Res> {
   const body = options.body === undefined ? undefined : JSON.stringify(toWireBody(options.body));
-  const headers: Record<string, string> = { ...options.headers, Accept: 'application/json' };
+  const headers: Record<string, string> = Object.fromEntries(
+    Object.entries(options.headers ?? {}).filter(([name]) => !['accept', 'content-type', CSRF_HEADER.toLowerCase()].includes(name.toLowerCase())),
+  );
+  headers['Accept'] = 'application/json';
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (endpoint.method !== 'GET' && csrfToken !== undefined) headers[CSRF_HEADER] = csrfToken;
 
@@ -148,13 +150,14 @@ export async function sendRequest<Res>(
   };
   let response: Awaited<ReturnType<Transport>>;
   let text: string;
+  const url = buildUrl(endpoint.path, options.params) + (endpoint.search === undefined ? '' : `?${endpoint.search}`);
   try {
     const transmit = await activeTransport();
     signal.throwIfAborted();
     // A POST must never be repeated, so there is no retry here. TanStack Query decides about GETs.
     response = await transmit({
       method: endpoint.method,
-      url: buildUrl(endpoint.path, options.params) + (endpoint.search === undefined ? '' : `?${endpoint.search}`),
+      url,
       headers,
       body,
       signal,

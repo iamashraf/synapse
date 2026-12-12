@@ -25,6 +25,6 @@ export const parseRetrievalSaved = object({ scope: str, settings: parseRetrieval
 export type RetrievalItem = Infer<typeof parseRetrievalList>['items'][number];
 
 export const retrieval = endpoint('retrieval', 'GET', '/api/retrieval/settings', parseRetrievalList);
-export const saveRetrieval = endpoint<'/api/retrieval/settings/{scope}', ReturnType<typeof parseRetrievalSaved>, RetrievalBody>(
+export const saveRetrieval = endpoint<'/api/retrieval/settings/{scope}', RetrievalBody, ReturnType<typeof parseRetrievalSaved>>(
   'saveRetrieval', 'PUT', '/api/retrieval/settings/{scope}', parseRetrievalSaved,
 );

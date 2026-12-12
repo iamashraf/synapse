@@ -57,6 +57,7 @@ class LiveKitRoomLister:
             self._session = None
 
 
+LISTS_AT_ONCE = 8  # room listings in flight in one tick
 CALLER_GONE_S = 15  # a caller missing from the room this long ends the call
 
 
@@ -99,10 +100,20 @@ class AgentWatcher:
         self._seen = {c["id"]: self._seen.get(c["id"]) or _Seen(c) for c in live}
         if self.starts:
             self.starts.keep(self._seen)
-        for call in live:
+        gate = asyncio.Semaphore(LISTS_AT_ONCE)
+
+        async def look(call):
+            async with gate:
+                try:
+                    return await self.lister.list(call["room"])
+                except Exception as e:  # kept for this call's own turn below
+                    return e
+        listings = await asyncio.gather(*(look(c) for c in live))  # the lists overlap; the checks below stay in order
+        for call, parts in zip(live, listings):
             s = self._seen[call["id"]]
             try:
-                parts = await self.lister.list(call["room"])  # a listing that did not happen is never acted on
+                if isinstance(parts, Exception):  # a listing that did not happen is never acted on
+                    raise parts
                 await self._check(call, s, parts)
             except Exception as e:  # this call waits for the next tick; the calls after it still run
                 await self._report(call["id"], s, type(e).__name__)

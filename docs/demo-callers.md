@@ -141,6 +141,7 @@ scripts/demo_voice_enrol.sh check results/demo-out/wav-voice results/demo-out/wa
 What to know:
 
 - `id.wav` speaks C2001's ID in the enrolled voice. With `SYNAPSE_VOICE_AS_STRONG=1` it authenticates as C2001 on the demo stack, so the lost-card freeze runs without a PIN. Keep the WAVs under `results/` (git-ignored) and mute the ID in published audio.
+- The match threshold is `VOICEPRINT_THRESHOLD`, default 0.5. 0.5 is an untuned demo default, not measured against real callers or telephone audio. Call-state logs the value at start. Tune it on your own recordings before real use.
 - There is no anti-spoofing. A replay or a voice clone passes. The same synthetic voice enrols and calls, so this proves the pipeline, not real-world accuracy.
 - The store folder is writable for call-state, so an erasure (console or in-call forget) removes C2001's template and consent. The key folder stays read-only.
 

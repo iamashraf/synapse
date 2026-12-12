@@ -34,21 +34,21 @@ def own_audit_dir(env=os.environ) -> None:
 MIN_PEPPER = 32  # characters
 
 
-def make_app():
+def make_app(strict_identity: bool = False):
     """The date-of-birth step is on when DOB_PEPPER_FILE names the pepper file (mode 600, at least 32 characters; never
     an environment value). A bad file stops the start. With no file configured the service starts with the
     date-of-birth step off: /dob refuses, so no caller can reach strong_verified by voice (the voice match itself is
     unchanged and reaches no bank action)."""
     path = os.environ.get("DOB_PEPPER_FILE")
     if not path:
-        return create_app()
+        return create_app(strict_identity=strict_identity)
     try:
         pepper = read_secret_file(path, entry="DOB_PEPPER_FILE").reveal()
     except SecretFileError as e:
         raise SystemExit(f"DOB_PEPPER_FILE is unusable: {e.why}") from None  # the reason, never the content
     if len(pepper) < MIN_PEPPER:
         raise SystemExit(f"DOB_PEPPER_FILE must hold at least {MIN_PEPPER} characters")
-    return create_app(dob_pepper=pepper)
+    return create_app(dob_pepper=pepper, strict_identity=strict_identity)
 
 
 def _demo_seed(name):
@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int | None:
     check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     own_audit_dir()
     listeners = build_listeners()
-    app = make_app()
+    app = make_app(strict_identity=bool(listeners))  # TLS listeners: the peer's certificate names the service; plain HTTP stays lenient
     if listeners:
         serve_tls(app, listeners, policy_for(app))
     else:

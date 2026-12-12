@@ -78,7 +78,11 @@ def index(vb: bundle.VerifiedBundle) -> Index:
         if {f"binding/{line_id}/{rec['version']}", f"flow/{b.flow}/{b.version}"} & vb.disabled:
             continue  # a disabled binding or flow version: the line is unavailable
         entry = vb.flows[(b.flow, b.version)]
-        doc = loader.load_text(json.dumps(entry.document), fmt="json")
+        try:
+            doc = loader.load_text(json.dumps(entry.document), fmt="json")
+        except (ValueError, TypeError):  # a document the loader refuses: this line is unavailable, the others stay
+            dropped[f"binding/{line_id}"] = "flow_format"
+            continue
         try:
             agents = pin_agents(entry.locks, _as_locked(vb, entry.locks))
         except (PinError, KeyError, ValueError):  # a locked agent the bundle does not hold as active: the line is unavailable

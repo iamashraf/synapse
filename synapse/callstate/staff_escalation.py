@@ -316,7 +316,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
 
     def user_of(x_staff_user: str = Header("")) -> str:
         if USER.fullmatch(x_staff_user) and not x_staff_user.startswith("caller-"):
-            return x_staff_user
+            return x_staff_user.lower()  # one fold at the door: "Alice" and "alice" are one person
         raise Refused("bad_request")
 
     def staff_of(request):
@@ -597,7 +597,10 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                            "identity_checked": body.identity_checked}
                 hitl.hand_back(ctx.store.conn, e.call_id, user.lower(), summary, ctx.wall())  # /record carries it to the assistant
             rec.ok = "handed back with summary"
-            state, _ = refusing(lambda: eng.wrapup_saved(user, body.disposition))
+            try:
+                state, _ = refusing(lambda: eng.wrapup_saved(user, body.disposition))
+            except Refused:  # the hand-back and its summary are committed: a failed save must not answer as if they were not
+                return {"eid": m.eid, "state": m.state, "presence": None, "disposition": body.disposition, "disposition_saved": False}
         return {"eid": m.eid, "state": m.state, "presence": state, "disposition": body.disposition}
 
     def _closed(call_id: str):

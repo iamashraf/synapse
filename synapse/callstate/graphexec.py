@@ -361,15 +361,21 @@ def _flow_key(k: str) -> bool:
 
 
 def timeline(conn, call_id: str, limit: int = 1000) -> list[dict]:
-    """The call's call.delta rows in order, each with the state after it: the fold starts from each thread's __init__ row
+    return timeline_cut(conn, call_id, limit)[0]
+
+
+def timeline_cut(conn, call_id: str, limit: int = 1000) -> tuple[list[dict], bool]:
+    """The newest `limit` rows as `timeline` shows them, and whether older rows were left out. The call's call.delta rows in order, each with the state after it: the fold starts from each thread's __init__ row
     and re-applies the document's reducers (a delta holds a node's write before its reducer: `add` an increment, `latch`
     the bool written). A __resync__ row overwrites. A thread whose first rows the event cap trimmed is shown `partial`, with
     no state. Only flow keys are shown (step, event, seq and author keys): any other
     key is hidden, as is anything that is not an id, a bool or a number."""
     import json
     from synapse.workers.flow_graph import capped_add
-    rows = conn.execute("SELECT at, data FROM call_events WHERE call_id = ? AND kind = 'call.delta' ORDER BY seq LIMIT ?",
-                        (call_id, limit)).fetchall()
+    rows = conn.execute("SELECT at, data FROM call_events WHERE call_id = ? AND kind = 'call.delta' ORDER BY seq DESC LIMIT ?",
+                        (call_id, limit + 1)).fetchall()
+    cut = len(rows) > limit  # a thread whose first rows fall off is shown `partial`, as when the event cap trims it
+    rows = rows[:limit][::-1]
     out, values, reducers, whole = [], {}, {}, {}
     for at, data in rows:
         d = json.loads(data) if isinstance(data, str) else data
@@ -390,4 +396,4 @@ def timeline(conn, call_id: str, limit: int = 1000) -> list[dict]:
                 r = reducers.get(th, {}).get(k)
                 v[k] = capped_add(v.get(k) or 0, x) if r == "add" else (bool(v.get(k)) or bool(x)) if r == "latch" else x
         out.append({"at": at, **{k: d[k] for k in _SHOWN if d.get(k) is not None}, "delta": delta, "state": dict(v)})
-    return out
+    return out, cut

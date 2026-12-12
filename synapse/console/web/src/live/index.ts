@@ -13,3 +13,4 @@ export {
 } from './LiveProvider';
 export { liveEventTypes, parseLiveEvent, type LiveEvent, type LiveEventType } from './events';
 export { isCallLiveStale, useCallLive, type CallLiveState } from './callLive';
+export { useFeed } from './feed';

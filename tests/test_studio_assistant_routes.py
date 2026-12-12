@@ -251,7 +251,7 @@ def test_status_route_reports_down_when_no_heartbeat(env):
 
 def test_routes_in_policy_rows_and_registered():
     mine = [r for r in R.ROUTES if r.path.startswith(R.BASE + "/assistant")]
-    assert len(mine) == 13 and len({(r.method, r.path) for r in mine}) == 13
+    assert len(mine) == 14 and len({(r.method, r.path) for r in mine}) == 14
     for r in mine:
         assert r.action in policy_rows.ACTIONS and r.handler in R.HANDLERS
     assert {r.action for r in mine} == {"studio.assistant_use", "studio.submit", "studio.read", "studio.job_work"}

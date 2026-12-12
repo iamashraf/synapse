@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -52,6 +52,7 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/assistant/sessions/{sid}/messages", "studio.assistant_use", "assistant_message_post",
           body_cap=BODY_CAPS["document"]),
     Route("GET", BASE + "/assistant/sessions/{sid}/messages", "studio.assistant_use", "assistant_messages"),
+    Route("GET", BASE + "/assistant/sessions/{sid}/events", "studio.assistant_use", "assistant_events"),
     Route("GET", BASE + "/assistant/sessions/{sid}/proposals", "studio.assistant_use", "assistant_proposals"),
     Route("GET", BASE + "/assistant/sessions/{sid}/proposals/{pid}", "studio.assistant_use", "assistant_proposal"),
     Route("POST", BASE + "/assistant/sessions/{sid}/proposals/{pid}/accept", "studio.assistant_use", "assistant_accept"),
@@ -94,6 +95,7 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/gate", "studio.submit", "lc_gate_run",
           request=lifecycle_api.ConfirmBody),
     Route("GET", BASE + "/blocks/{kind}/{name}/versions/{v}/gate", "studio.read", "lc_gate_get"),
+    Route("GET", BASE + "/blocks/{kind}/{name}/versions/{v}/gate/events", "studio.read", "lc_gate_events"),
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/promote/test", "studio.submit", "lc_promote_test"),
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/promote/canary", "studio.activate", "lc_promote_canary",
           request=lifecycle_api.CanaryBody),
@@ -240,7 +242,7 @@ def _endpoint(s: Services, route: Route, handlers: Mapping[str, Callable[[Call],
     fn = handlers[route.handler]
     changing = s.decider.actions[route.action].state_changing
 
-    async def endpoint(request: Request) -> JSONResponse:
+    async def endpoint(request: Request) -> Response:
         # every audit write runs off the loop: the chain fsyncs under a lock that threadpool handlers also hold
         if route.principal == "staff":
             subject = s.staff.subject(request)
@@ -265,6 +267,8 @@ def _endpoint(s: Services, route: Route, handlers: Mapping[str, Callable[[Call],
             if changing and call.decision is not None:
                 await run_in_threadpool(s.decider.outcome, request, subject, route.action, ok=False, reason="not permitted")
             raise e
+        if isinstance(reply, StreamingResponse):  # a feed (api/feeds.py): the handler already authorised and took its slot
+            return reply
         if not isinstance(reply, Reply):
             reply = Reply(reply)
         out = reply.body
@@ -345,7 +349,8 @@ def build_app(studio, staff: StaffContext, *, decider: Decider, routes: tuple[Ro
 from synapse.studio.api import assistant as _assistant  # noqa: E402  (registers the assistant handlers; needs the names above)
 
 from synapse.studio.api import drafts as _drafts  # noqa: E402
+from synapse.studio.api import feeds as _feeds  # noqa: E402
 
-for _part in (_assistant, jobs_api, lifecycle_api, red_team_api, _drafts):
+for _part in (_assistant, jobs_api, lifecycle_api, red_team_api, _drafts, _feeds):
     for _name, _fn in _part.HANDLERS.items():
         handler(_name)(_fn)  # a name two modules both define is refused

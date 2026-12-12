@@ -49,6 +49,8 @@ interface LiveApi {
   readonly retry: () => void;
   /** The same factory, for a screen's own per-call stream (callLive.ts). Undefined when this user has no live updates. */
   readonly createSource: SourceFactory | undefined;
+  /** The factory for studio event feeds (feed.ts). Always set: a feed needs its own screen's permission, not calls.read. */
+  readonly feedSource: SourceFactory;
 }
 
 export const LiveContext = createContext<LiveApi | null>(null);
@@ -189,6 +191,7 @@ export function LiveProvider({
         restart.current();
       },
       createSource: enabled ? createSource : undefined,
+      feedSource: createSource,
     }),
     [state, enabled, createSource],
   );

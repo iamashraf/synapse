@@ -3,7 +3,7 @@ deleted after 30 days."""
 import json
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -71,6 +71,15 @@ class AssistantStore:
         with self._s._lock:
             r = self._s._db.execute(f"SELECT {_COLS} FROM assistant_sessions WHERE id=?", (sid,)).fetchone()
         return Session(*r) if r else None
+
+    def peek(self, sid: str) -> Session | None:
+        """Read only, for an event feed that asks every second: an idle session reads as expired, and nothing is written."""
+        with self._s._lock:
+            r = self._s._db.execute(f"SELECT {_COLS} FROM assistant_sessions WHERE id=?", (sid,)).fetchone()
+        if r is None:
+            return None
+        s = Session(*r)
+        return replace(s, status="expired") if s.status == "open" and s.last_at < (self._clock() - self._idle).isoformat() else s
 
     def get_session(self, sid: str, *, user: str) -> Session | None:
         s = self._get(sid)

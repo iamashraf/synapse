@@ -19,7 +19,7 @@ describe('useCallLive reset frame', () => {
     vi.useFakeTimers();
     const sources: Source[] = [];
     const createSource = () => { const s = new Source(); sources.push(s); return s; };
-    const wrapper = ({ children }: { children: ReactNode }) => createElement(LiveContext, { value: { state: { status: 'open', attempt: 0, lastFreshAt: undefined }, subscribe: () => () => undefined, retry: () => undefined, createSource } }, children);
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(LiveContext, { value: { state: { status: 'open', attempt: 0, lastFreshAt: undefined }, subscribe: () => () => undefined, retry: () => undefined, createSource, feedSource: createSource } }, children);
     const { result } = renderHook(() => useCallLive('c1', true, middle), { wrapper });
     expect(sources).toHaveLength(1);
     act(() => { sources[0]?.emit('reset'); });

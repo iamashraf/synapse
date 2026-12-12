@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request } from '@/api';
+import { useFeed } from '@/live';
 
 const POLL_MS = 3000;
 
@@ -13,11 +14,25 @@ export const useStartChat = () => useMutation({ mutationFn: () => request(endpoi
 export const endChatQuietly = (id: string, keepalive = false) => { void request(endpoints.assistantSessionEnd, { params: { s: id }, keepalive }).catch(() => undefined); };
 export const useEndChat = (sid: string) => useMutation({ mutationFn: () => request(endpoints.assistantSessionEnd, { params: { s: sid } }) });
 
-export const useMessages = (sid: string) =>
-  useQuery({ ...apiQuery(endpoints.assistantMessages, { params: { s: sid } }), refetchInterval: POLL_MS });
+/** The poll is the fallback: it runs only while the chat's event feed is not delivering (`live`). */
+export const useMessages = (sid: string, live = false) =>
+  useQuery({ ...apiQuery(endpoints.assistantMessages, { params: { s: sid } }), refetchInterval: live ? false : POLL_MS });
 
-export const useProposals = (sid: string) =>
-  useQuery({ ...apiQuery(endpoints.assistantProposals, { params: { s: sid } }), refetchInterval: POLL_MS });
+export const useProposals = (sid: string, live = false) =>
+  useQuery({ ...apiQuery(endpoints.assistantProposals, { params: { s: sid } }), refetchInterval: live ? false : POLL_MS });
+
+/** The chat's server-sent feed carries message ids and state only: an event makes both reads run again through their own routes. */
+const CHAT_EVENTS = ['message', 'state'] as const;
+
+/** The thread and the proposals of one chat, following the session's event feed and polling whenever it is not delivering. */
+export function useChat(sid: string) {
+  const client = useQueryClient();
+  const live = useFeed(`/api/studio/chat/sessions/${encodeURIComponent(sid)}/events`, CHAT_EVENTS, () => {
+    void client.invalidateQueries({ queryKey: ['assistantMessages'] });
+    void client.invalidateQueries({ queryKey: ['assistantProposals'] });
+  });
+  return { thread: useMessages(sid, live), proposals: useProposals(sid, live) };
+}
 
 export function useSend(sid: string) {
   const client = useQueryClient();

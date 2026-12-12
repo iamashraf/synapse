@@ -49,7 +49,7 @@ SID = re.compile(r"s[0-9a-f]{16}")
 PID = re.compile(r"p[0-9a-f]{16}")
 OPAQUE = re.compile(r"[a-z][0-9a-f]{16}")
 TIMEOUT = httpx.Timeout(10.0, connect=2.0)
-PASS = {400: "bad_request", 403: "forbidden", 404: "not_found", 409: "conflict", 412: "conflict", 422: "invalid_request", 429: "rate_limited"}
+PASS = {400: "bad_request", 403: "forbidden", 404: "not_found", 409: "conflict", 412: "conflict", 410: "proposal_expired", 413: "body_too_large", 422: "invalid_request", 429: "rate_limited"}
 
 
 def mask(v: Any) -> Any:

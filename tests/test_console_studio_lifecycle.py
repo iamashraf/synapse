@@ -767,3 +767,11 @@ def test_a_missed_blocking_target_holds_a_new_candidate_but_never_a_rollback(tmp
     assert (("POST", "/internal/studio/v1/blocks/agent/a_one/versions/v005/promote/live") in seen) is rollback
     if not rollback:
         assert r.json()["error"]["code"] == "release_blocked"
+
+
+@pytest.mark.parametrize("status, studio_code, want", [(410, "proposal_expired", "proposal_expired"), (413, "too_large", "body_too_large")])
+def test_chat_proxy_passes_an_expired_proposal_and_a_too_large_message(env, alice, status, studio_code, want):
+    env.fake.reply = (status, {"error": {"code": studio_code}}, {})
+    sid, pid = "s" + "0" * 16, "p" + "0" * 16
+    r = env.send(alice, "POST", f"/api/studio/chat/sessions/{sid}/proposals/{pid}/accept", {"change_ids": ["c1"], "if_match_rev": 0})
+    err(r, status, want)

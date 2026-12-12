@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request, type FlowSummary, type Line } from '@/api';
 import { Banner, ConfirmDialog, Field, IdText, Input, Select, formatVersion, flowStateLabel, refusalLabel, SkeletonRows, useToast } from '@/ui';
-import { newestFirst } from '../flows/format';
 import { bindProblem, type BindProblem } from './bindProblem';
 import { messages } from './messages';
 
 const m = messages.dialog;
 const numeric = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+// Local on purpose: a feature may not import another feature (architecture.test.ts).
+const newestFirst = <V extends { readonly version: string }>(versions: readonly V[]): V[] => [...versions].sort((a, b) => numeric(b.version, a.version));
 const E164 = /^\+[1-9][0-9]{6,14}$/;
 const target = (flow: string, version: string) => messages.runs(flow, formatVersion(version));
 

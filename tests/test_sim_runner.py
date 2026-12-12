@@ -159,6 +159,15 @@ def test_budgeted_llm_reserves_and_records(monkeypatch):
     assert isinstance(tiny.stopped, BudgetExceeded)
 
 
+def test_the_agent_models_tokens_reach_the_ledger_so_cost_counts_them(monkeypatch):
+    monkeypatch.setattr(lk_anthropic.LLM, "chat", lambda self, *, chat_ctx, **kw: StubStream(
+        self, chat_ctx=chat_ctx, tools=[], conn_options=DEFAULT_API_CONNECT_OPTIONS))
+    client = ClaudeClient(100_000, sdk=FakeSDK([]))
+    chat_once(BudgetedLLM(client, "case-9"))
+    t = client.ledger.total()
+    assert (t.input, t.output) == (120, 30)
+
+
 def test_budget_stop_reaches_the_runner(tmp_path):
     client = ClaudeClient(100, sdk=FakeSDK([]))
     with pytest.raises(BudgetExceeded):

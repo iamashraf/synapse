@@ -7,6 +7,7 @@ from pathlib import Path
 
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable, Usage
 from synapse.evals.harness import NOT_RUN, Outcome, judge_behaviour
+from synapse.errlog import warn_limited
 from synapse.evals.judge import JudgeError
 from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.sim.caller import CallerDrift
@@ -98,6 +99,9 @@ async def grade_once(client: ClaudeClient, scenario: Scenario, raw: str | None, 
     except CallerDrift as e:
         return done(Outcome.HARD_FAIL, [f"caller off-script: {e}"])
     except (ClaudeUnavailable, TimeoutError, JudgeError) as e:
+        return done(Outcome.UNGRADED, [f"{type(e).__name__}"])
+    except Exception as e:  # a drifted seed or route in one scenario is ungraded (never a pass), not the end of a paid run
+        warn_limited("sim.grade_once", e)
         return done(Outcome.UNGRADED, [f"{type(e).__name__}"])
 
 

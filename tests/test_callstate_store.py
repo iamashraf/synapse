@@ -402,6 +402,16 @@ def test_reset_restores_the_seed_bank_and_clears_calls_and_limits(tmp_path, monk
     assert verify(a, fresh).status_code == 200
 
 
+def test_reset_clears_the_per_customer_lock_and_code_rows(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    with a.state.lock, a.state.store.tx():
+        a.state.bank.execute("INSERT INTO dob_failure_log(customer_id, call_id, at) VALUES('C1001','c1',1)")
+        a.state.bank.execute("INSERT INTO otp(call_id, customer_id, code_hash, expires_at) VALUES('c1','C1001',NULL,1)")
+    assert reset(a).status_code == 200
+    for table in ("dob_failure_log", "otp"):
+        assert a.state.bank.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+
+
 def test_reset_is_durable_across_a_reopen(tmp_path, monkeypatch):
     a = posture_app(tmp_path, monkeypatch)
     call = mk(a)

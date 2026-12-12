@@ -164,6 +164,7 @@ def translate(sql: str) -> str:
     """SQLite's `?` placeholders as psycopg's `%s`, and every literal `%` doubled (psycopg reads `%` in the whole query string)."""
     if re.match(r"\s*(CREATE\s+TABLE|ALTER\s+TABLE)\b", sql, re.I):
         sql = _ddl(sql)
+    # shortcut: only single and double quotes are tracked; a ? or % in a SQL comment or a dollar-quoted string is misread, so the SQL here has none
     out, quote = [], None
     for ch in sql:
         if quote:

@@ -238,7 +238,7 @@ def _deny_no_staff(s: Services, request: Request, route: Route) -> None:
         if s.decider.chain is not None:
             s.decider.chain.write(event_from_decision(d, Subject(identity=peer, listener="internal"), kind="decision"))
     except AuditUnavailable as e:
-        s.decider._degrade(e)
+        s.decider.degrade(e)
     raise ApiError(401, "no_staff")
 
 

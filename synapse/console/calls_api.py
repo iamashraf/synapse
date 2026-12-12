@@ -28,6 +28,7 @@ from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from . import events, masking
 from synapse.callstate.actions import ACT_NAMES, ACTION_RE as ACTION_PATTERN
+from synapse.callstate.refusals import REFUSAL_ACTIONS
 from .auth import Subject, audit_off, require, signed_in
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
@@ -172,8 +173,7 @@ class CallActions(BaseModel):
     truncated: bool
 
 
-REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock")
-RefusalName = Literal["chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock"]
+RefusalName = Literal[*REFUSAL_ACTIONS]
 
 
 class RefusalItem(BaseModel):

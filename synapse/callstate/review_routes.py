@@ -21,14 +21,14 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from synapse.ids import HEX32 as CALL_ID
 from synapse.callstate import graphexec, hitl
 from synapse.callstate.ctx import Ctx
+from synapse.callstate.review_rules import ROLES
 from synapse.callstate.staff_auth import staff_auth
+from synapse.callstate.staff_escalation import USER
 from synapse.guard import mask_display
 from synapse.interventions import NOTE_MAX, REJECT_REASONS
 
 RID = re.compile(r"[0-9a-f]{16}")
 STAFF_ID = re.compile(r"[a-z0-9._-]{1,64}")  # the audit row's Name shape, as staff_escalation keeps it
-USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
-ROLES = ("agent", "supervisor")
 _TAG = str.maketrans("0123456789", "GHJKLMNPQR")  # as the wall: no digit run leaves in a label
 
 
@@ -108,7 +108,7 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
     # --- the worker's side
 
     @r.get("/calls/{call_id}/review")
-    def review_state(call_id: str, id: str = Query(pattern=RID.pattern), x_caller_sid: str = Header(""),
+    def review_state(call_id: str, id: str = Query(pattern=RID.pattern),
                      _gate=ctx.gate("call.review_read")):
         with ctx.mutate(call_id) as call:  # the invariant runs at the end: a lapsed deadline is a timeout by the time this answers
             pass

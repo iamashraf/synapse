@@ -122,7 +122,7 @@ function TransferForm({ eid, ended, problem, lockedQid, pending, onSubmit, onClo
                 name="transfer-queue"
                 value={q.qid}
                 checked={qid === q.qid}
-                disabled={unavailable}
+                aria-disabled={unavailable || undefined}
                 aria-describedby={why !== undefined ? reasonId : lockedOut ? lockId : undefined}
                 ref={q.qid === hookId ? first : undefined}
                 onChange={() => { if (!unavailable) setPicked(q.qid); }}

@@ -60,13 +60,24 @@ describe('TransferDialog', () => {
     expect(screen.getByText(/goes to the back of that queue/)).toBeTruthy();
     expect(screen.getByText(/will not be offered the call again/)).toBeTruthy();
     expect(await screen.findByRole('group', { name: 'Queue' })).toBeTruthy();
-    expect(((await queue('Cards')) as HTMLInputElement).disabled).toBe(false);
+    expect((await queue('Cards')).getAttribute('aria-disabled')).toBeNull();
     const closed = await queue('Billing');
-    expect((closed as HTMLInputElement).disabled).toBe(true);
+    expect(closed.getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText('Closed now')).toBeTruthy();
     expect(closed.getAttribute('aria-describedby')).toBe(screen.getByText('Closed now').id);
-    expect(((await queue('Fraud')) as HTMLInputElement).disabled).toBe(true);
+    expect((await queue('Fraud')).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText('Nobody ready')).toBeTruthy();
+  });
+
+  it('keeps a queue that cannot take the call focusable, so its reason is reachable, and not selectable', async () => {
+    const user = userEvent.setup();
+    show();
+    const closed = (await queue('Billing')) as HTMLInputElement;
+    expect(closed.disabled).toBe(false);
+    act(() => { closed.focus(); });
+    expect(document.activeElement).toBe(closed);
+    await user.click(closed);
+    expect(closed.checked).toBe(false);
   });
 
   it('puts focus on the first queue when it opens', async () => {
@@ -249,7 +260,7 @@ describe('TransferDialog', () => {
     await user.click(await queue('Cards'));
     await user.click(screen.getByRole('button', { name: 'Transfer' }));
     await screen.findByRole('button', { name: 'Try again' });
-    expect(screen.getByRole<HTMLInputElement>('radio', { name: /^General/ }).disabled).toBe(true);
+    expect(screen.getByRole('radio', { name: /^General/ }).getAttribute('aria-disabled')).toBe('true');
     await user.click(screen.getByRole('radio', { name: /^General/ }));
     expect(screen.getByRole<HTMLInputElement>('radio', { name: /^Cards/ }).checked).toBe(true);
     lose = false;
@@ -278,7 +289,7 @@ describe('TransferDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Transfer' }));
     await screen.findByRole('button', { name: 'Try again' });
     await user.click(screen.getByRole('button', { name: 'Keep the call' }));
-    await waitFor(() => { expect(screen.getByRole<HTMLInputElement>('radio', { name: /^General/ }).disabled).toBe(false); });
+    await waitFor(() => { expect(screen.getByRole('radio', { name: /^General/ }).getAttribute('aria-disabled')).toBeNull(); });
     set(false); set(true);
     await queue('General');
     expect(onTransferred).not.toHaveBeenCalled();

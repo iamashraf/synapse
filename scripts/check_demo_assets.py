@@ -4,7 +4,7 @@ demos/ holds only the player (demos/index.html, demos/player/) and the approved 
 Everything used to make the videos (specs, narration, guides, mux tooling) lives outside the repo; a tracked demos/ file of any other kind,
 or anything under e2e/demo/, is a problem.
 Limits: 300 KB per file under demos/ (videos aside), 3 MB total for them, 1 MB per file anywhere. Video, audio and archives are banned under demos/
-except the demo videos, each capped by MP4_CAP (keyed by file name) or DEFAULT_CAP.
+except the demo videos, each capped by MP4_CAP.
 Each tracked demo MP4 must carry the narration audio (LOCK, the parts of the narration lock this check reads: codec, the mux's encode tag,
 bitrate ceiling; ffprobe) at the lock's integrated loudness +/- 0.5 LU and a true peak at or under the lock's TP + 0.5 dB, measured after the encode
 (ffmpeg ebur128 peak=true). Either check is skipped, with a note, when its tool is not installed.
@@ -24,9 +24,8 @@ ALLOW_BIG: dict[str, str] = {}
 BANNED = (".webm", ".mp4", ".mov", ".wav", ".mp3", ".zip")
 DEMO_MP4 = re.compile(r"demos/[a-z0-9][a-z0-9-]*\.mp4")
 PLAYER = ("demos/index.html", "demos/player/")
-# video file name -> cap in bytes, sized for Opus 64k audio plus the video at crf 30 / fps 10 (a video that runs longer than about 3 minutes gets its own row)
-DEFAULT_CAP = 4_000_000
-MP4_CAP: dict[str, int] = {}
+# Per-file cap in bytes. Measured on staged takes at 10 fps: 1.8 to 2.2 MB per minute (Opus 64k audio plus video at crf 30), so 24 MB holds an 8-minute demo with headroom (about 10 minutes at 2.2 MB per minute).
+MP4_CAP = 24_000_000
 # The parts of the narration lock (demos/narration.lock.json in the demo sources, outside the repo) that media_problems reads.
 # Change them together with the lock; the demo sources' tests compare the two.
 LOCK = {
@@ -44,7 +43,7 @@ def problems(files: list[tuple[str, int]]) -> list[str]:
     out, total = [], 0
     for path, size in files:
         if DEMO_MP4.fullmatch(path):
-            cap = MP4_CAP.get(path.split("/")[1], DEFAULT_CAP)
+            cap = MP4_CAP
             if size > cap:
                 out.append(f"{path}: {size} bytes, demo video over {cap / 1_000_000:g} MB")
             continue

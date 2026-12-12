@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from check_demo_assets import DEFAULT_CAP, LOCK, MP4_CAP, encode_tag, media_problems, problems  # noqa: E402
+from check_demo_assets import LOCK, MP4_CAP, encode_tag, media_problems, problems  # noqa: E402
 
 
 def test_flags_oversize_and_media_in_the_player():
@@ -34,21 +34,15 @@ def test_tracked_files_are_small():
 
 def test_a_demo_video_is_capped():
     ok = "demos/build-a-tool.mp4"
-    assert problems([(ok, 900_000), ("demos/voice-verification.mp4", 3_900_000)]) == []
-    assert problems([(ok, 4_100_000)])
+    assert problems([(ok, 900_000), ("demos/voice-verification.mp4", 23_900_000)]) == []
+    assert problems([(ok, 24_100_000)])
 
 
-def test_mp4_cap_override_only_for_named_files(monkeypatch):
-    import check_demo_assets
-    monkeypatch.setitem(check_demo_assets.MP4_CAP, "big.mp4", 6_000_000)
-    assert problems([("demos/big.mp4", 5_900_000)]) == []
-    assert problems([("demos/big.mp4", 6_100_000)])
-    assert problems([("demos/x.mp4", 5_000_000)])
-
-
-def test_cap_table_is_sized_for_opus_64k():
-    assert MP4_CAP == {}
-    assert DEFAULT_CAP == 4_000_000
+def test_mp4_cap_holds_an_eight_minute_demo():
+    # measured staged takes: 1.8 to 2.2 MB per minute at 10 fps
+    assert MP4_CAP == 24_000_000
+    assert problems([("demos/x.mp4", 17_600_000)]) == []
+    assert problems([("demos/x.mp4", 24_100_000)])
 
 
 MP4 = "demos/x.mp4"

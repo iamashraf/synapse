@@ -235,12 +235,18 @@ def test_tool_resource_refuses_everything_else(value):
         AuditEvent(**{**GOOD, "resource": value})
 
 
-def test_a_long_name_passes_the_scan_but_a_real_secret_shaped_run_does_not():
-    # H1: agent and tool names run to 32 characters and hold no digit or capital; a secret does
-    name = "a_long_runtime_built_tool_name"
-    assert 24 <= len(name) <= 32
-    scan(AuditEvent(**{**GOOD, "resource": f"tool:{name}"}))
-    scan(AuditEvent(**{**GOOD, "resource": f"agent:{name}"}))
-    for secret in ("sk_live_4eC39HqLyjWDarjtT1zdp7dc", "tool:" + "a" * 20 + "4" + "b" * 10, "a1" * 16, "Zm9vYmFyYmF6cXV4Zm9vYmFy"):
-        with pytest.raises(AuditRefused):
-            scan(AuditEvent.model_construct(**{**GOOD, "resource": secret}))
+def test_a_registered_long_name_passes_the_scan_only_when_the_caller_lists_it():
+    name = "a_long_runtime_built_tool_name"  # 30 chars, lowercase: shaped like a token
+    ev = AuditEvent(**{**GOOD, "resource": f"tool:{name}"})
+    with pytest.raises(AuditRefused):
+        scan(ev)
+    scan(ev, frozenset({name}))
+    scan(AuditEvent(**{**GOOD, "resource": f"agent:{name}"}), frozenset({name}))
+
+
+def test_an_unregistered_long_lowercase_string_is_refused_even_when_other_ids_are_listed():
+    secret = "tool:" + "qzxwvutsrponmlkjihgfedcbazxy"  # 28 chars, no digit or capital
+    with pytest.raises(AuditRefused):
+        scan(AuditEvent.model_construct(**{**GOOD, "resource": secret}), frozenset({"a_long_runtime_built_tool_name"}))
+    with pytest.raises(AuditRefused):
+        scan(AuditEvent.model_construct(**{**GOOD, "resource": "qzxwvutsrponmlkjihgfedcbazxy"}), frozenset({"x"}))

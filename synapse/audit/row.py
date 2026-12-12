@@ -85,19 +85,20 @@ class AuditRow(AuditEvent):
 
 
 _DIGITS = re.compile(r"[0-9](?:[ -]?[0-9]){7,}")
-_TOKEN = re.compile(r"(?=[A-Za-z0-9_-]*[0-9A-Z])[A-Za-z0-9_-]{24,}")  # a long run of lowercase, _ and - is a name (up to 32 chars): a secret holds a digit or capital
+_TOKEN = re.compile(r"[A-Za-z0-9_-]{24,}")
 _CUSTOMER_REF = re.compile(r"cus_[a-z]{30}")
 _REF_TOKEN = re.compile(r"[a-z0-9_/-]{24,}")  # a ref is a name: only a long run that holds a digit looks like a secret
 
 
-def scan(event: AuditEvent) -> None:
+def scan(event: AuditEvent, known: frozenset[str] = frozenset()) -> None:
     """Reject a digit run, 'Bearer ' or a token-shaped run in the caller-supplied fields. Never scans the writer's own
-    fields (ts, hashes), which are long hex by design."""
+    fields (ts, hashes), which are long hex by design. A field that is exactly a registered id in `known` (alone or after a
+    'tool:'/'agent:' prefix) is skipped: the caller got the id from its registry, never from input."""
     s = event.subject
     customer = None if event.customer and _CUSTOMER_REF.fullmatch(event.customer) else event.customer
     for value in (event.action, event.reason, event.resource, customer,
                   s.identity, s.listener, s.audience, s.user, s.role):
-        if value is None:
+        if value is None or value in known or value.partition(":")[2] in known:
             continue
         if _DIGITS.search(value) or "Bearer " in value or _TOKEN.search(value):
             raise AuditRefused("audit field looks like a secret")  # the value is never repeated

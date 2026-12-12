@@ -149,9 +149,10 @@ class Chain:
         self._put(first)
 
 
-    def write(self, event: AuditEvent) -> AuditRow:
-        """Append one row. Raises AuditRefused for a bad event and AuditUnavailable when the row cannot be made durable."""
-        scan(event)
+    def write(self, event: AuditEvent, known: frozenset[str] = frozenset()) -> AuditRow:
+        """Append one row. Raises AuditRefused for a bad event and AuditUnavailable when the row cannot be made durable.
+        `known`: registered ids the caller took from its registry; see scan()."""
+        scan(event, known)
         if self._report is None:
             self.open()
         with self._lock:

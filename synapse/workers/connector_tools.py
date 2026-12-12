@@ -68,10 +68,10 @@ class ChainAudit:
     def __init__(self, chain: Chain):
         self.chain = chain
 
-    def write(self, actor, action, resource, outcome, call_id=None, reason=None) -> None:
+    def write(self, actor, action, resource, outcome, call_id=None, reason=None, known=frozenset()) -> None:
         rule = "P-TURN" if action.startswith("turn.") else "P-MEM" if action.startswith("memory.") else "P-TOOL"
         self.chain.write(AuditEvent(kind="outcome", action=action, decision=_DECISION[outcome], rule_id=rule, reason=reason or "ok",
-                                    subject=SubjectRef(), call_id=call_id, resource=resource))
+                                    subject=SubjectRef(), call_id=call_id, resource=resource), known)
 
 
 def audit_sink(env):
@@ -107,7 +107,11 @@ class ConnectorRuntime:
 
     def _audit(self, outcome, reason, call_id, tool):
         try:
-            self.audit.write("worker", "tools.call", f"tool:{tool}", outcome, call_id=call_id, reason=reason)
+            try:
+                known = frozenset(self._read())  # the registry: only a name the export lists is exempt from the secret scan
+            except ExportError:
+                known = frozenset()
+            self.audit.write("worker", "tools.call", f"tool:{tool}", outcome, call_id=call_id, reason=reason, known=known)
         except Exception as e:  # never an unaudited call
             log.error("tool audit unavailable: %s", type(e).__name__)
             raise Refused("tool_failed") from None

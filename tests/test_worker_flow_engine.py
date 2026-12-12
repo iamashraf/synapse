@@ -339,10 +339,12 @@ def clock(monkeypatch):
     class Clock:
         delays: list[float] = []
         release: asyncio.Event | None = None
+        loop = None
 
         async def sleep(self, delay):
             self.delays.append(delay)
-            self.release = self.release or asyncio.Event()
+            if self.loop is not asyncio.get_running_loop():  # a test may run several asyncio.run loops: an Event binds to one
+                self.loop, self.release = asyncio.get_running_loop(), asyncio.Event()
             await self.release.wait()
     c = Clock()
     c.delays = []

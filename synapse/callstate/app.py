@@ -305,7 +305,7 @@ def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, s
             if i == attempts - 1:
                 raise
             log.warning("%s: dispatch try %d failed: %s", room, i + 1, type(e).__name__)
-            sleep(sleeps[i])
+            sleep(sleeps[min(i, len(sleeps) - 1)])
 
 
 def _scrypt(pin: str, salt: bytes) -> bytes:
@@ -4227,7 +4227,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with lock:
                 try:
                     with store.tx():
-                        for table in ("customers", "cards", "calls", "call_tries", "accounts", "transactions", "disputes", "card_orders"):
+                        for table in ("customers", "cards", "calls", "call_tries", "accounts", "transactions", "disputes", "card_orders", "otp", "dob_failure_log"):
                             bank.execute(f"DELETE FROM {table}")
                         _insert_seed(bank)
                 except DB_ERRORS:

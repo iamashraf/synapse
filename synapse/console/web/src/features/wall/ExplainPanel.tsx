@@ -448,6 +448,8 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
           <>
             {q.data.decisions === 'unavailable' && <Banner tone="warning" title={m.decisionsUnavailableTitle}>{m.decisionsUnavailable}</Banner>}
             {q.data.decisions === 'truncated' && <p className="sm muted">{m.decisionsTruncated}</p>}
+            {q.data.decisions === 'unknown' && <p className="sm muted">{m.decisionsUnknown}</p>}
+            {q.data.worker === 'unknown' && <p className="sm muted">{m.workerUnknown}</p>}
             {q.data.worker === 'unavailable' && <p className="sm muted">{m.workerUnavailable}</p>}
             {q.data.worker === 'truncated' && <p className="sm muted">{m.workerTruncated}</p>}
             {q.data.engine !== undefined && <p className="sm muted" data-testid="explain-engine">{m.engine(m.engines[q.data.engine])}</p>}

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiQuery, arrayOf, bool, field, literal, nullable, num, object, optional, recordOf, rowsOf, str, type Endpoint } from '@/api';
+import { apiQuery, arrayOf, bool, field, literal, literalOr, nullable, num, object, optional, recordOf, rowsOf, str, type Endpoint } from '@/api';
 import { turnTiming } from './turnsQueries';
 
 const decision = object({
@@ -28,7 +28,7 @@ const prompt = object({
 const source = object({ document: str, headingPath: field('heading_path', str), effectiveDate: field('effective_date', nullable(str)) });
 const verdict = literal('pass', 'fail', 'not_run');
 const checks = object({ citation: verdict, figures: verdict, advice: verdict, currency: verdict });
-const grounding = object({ status: literal('answered', 'refused_below_floor'), gateScore: field('gate_score', nullable(num)), sources: arrayOf(source), checks: nullable(checks) });
+const grounding = object({ status: literalOr('unknown', 'answered', 'refused_below_floor'), gateScore: field('gate_score', nullable(num)), sources: arrayOf(source), checks: nullable(checks) });
 const step = object({ step: nullable(str), event: nullable(str), at: nullable(str) });
 /** A row of the agent worker's audit trail: a tool outcome, a turn fault, a context compaction or a LangGraph fault. */
 const workerEvent = object({
@@ -110,9 +110,9 @@ const roleCost = object({ role: str, costUsd: field('cost_usd', nullable(num)), 
 const callExplain = object({
   callId: field('call_id', str),
   turns: rowsOf(turn),
-  decisions: literal('ok', 'truncated', 'unavailable'),
-  worker: literal('ok', 'truncated', 'unavailable', 'off'),
-  engine: optional(literal('direct', 'langgraph')),
+  decisions: literalOr('unknown', 'ok', 'truncated', 'unavailable'),
+  worker: literalOr('unknown', 'ok', 'truncated', 'unavailable', 'off'),
+  engine: optional(literalOr('unknown', 'direct', 'langgraph')),
   memory: nullable(object({ facts: num, openItems: field('open_items', num) })),
   observers: optional(rowsOf(observerSummary)), // absent: call-state too old to say, so nothing is shown
   review: optional(review),

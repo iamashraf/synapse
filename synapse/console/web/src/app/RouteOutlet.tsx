@@ -13,7 +13,7 @@ export function findRoute(path: string): { route: RouteDef; params: Record<strin
   return undefined;
 }
 
-const alwaysAllowed = (path: string): boolean => path === '/' || path === '/settings';
+const alwaysAllowed = (path: string): boolean => path === '/' || path === '/settings' || path === '/activate';
 
 /**
  * Draws the screen for the current path: not-found for an unknown path, "Not available" (and no

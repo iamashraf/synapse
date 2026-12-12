@@ -56,7 +56,16 @@ export function ThemeProvider({ userId, children }: { readonly userId: string; r
     const root = document.documentElement;
     if (theme === 'system') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', theme);
+    return () => { root.removeAttribute('data-theme'); };
   }, [theme]);
+
+  const [prefersDark, setPrefersDark] = useState(systemPrefersDark);
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const sync = () => { setPrefersDark(query.matches); };
+    query.addEventListener('change', sync);
+    return () => { query.removeEventListener('change', sync); };
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -67,7 +76,7 @@ export function ThemeProvider({ userId, children }: { readonly userId: string; r
   const api = useMemo<ThemeApi>(
     () => ({
       theme,
-      resolved: theme === 'system' ? (systemPrefersDark() ? 'dark' : 'light') : theme,
+      resolved: theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme,
       setTheme: (next) => {
         setThemeState(next);
         writeTheme(key, next);
@@ -75,7 +84,7 @@ export function ThemeProvider({ userId, children }: { readonly userId: string; r
       density,
       setDensity,
     }),
-    [theme, density, key],
+    [theme, density, key, prefersDark],
   );
 
   return <ThemeContext value={api}>{children}</ThemeContext>;

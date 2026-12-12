@@ -1,25 +1,21 @@
 import type { ReactNode } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, request } from '@/api';
+import { endpoints, request } from '@/api';
 import { useMe } from '@/auth';
 import { Avatar, Button, Popover } from '@/ui';
 import { messages } from './messages';
-import { clearSessionEnding, markSessionEnding } from './providers';
+import { clearSessionEnding, markSessionEnding, resetToSession } from './providers';
 import './ProfileMenu.css';
 
 export function endSession(queryClient: QueryClient) {
   // Stop what is in flight and drop every other screen's data, so nothing refetches and answers 401
   // ("session ended"). Only /api/me is reset: the gate then shows the truth, even if logout failed.
   markSessionEnding();
-  const me = apiQuery(endpoints.me).queryKey;
   void queryClient.cancelQueries()
     .then(() => request(endpoints.logout))
     .catch(clearSessionEnding)
     .then(() => queryClient.cancelQueries())
-    .then(() => {
-      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== me[0] });
-      return queryClient.resetQueries({ queryKey: me });
-    });
+    .then(() => resetToSession(queryClient));
 }
 
 /**

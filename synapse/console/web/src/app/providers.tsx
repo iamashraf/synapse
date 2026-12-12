@@ -1,6 +1,6 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
-import { createQueryClient, setUnauthenticatedHandler } from '@/api';
+import { apiQuery, createQueryClient, endpoints, setUnauthenticatedHandler } from '@/api';
 import { AuthProvider, useCan, useMe } from '@/auth';
 import { LiveProvider, type SourceFactory } from '@/live';
 import { PrimitivesProvider, RouterProvider, ToastProvider } from '@/ui';
@@ -37,6 +37,13 @@ function SignedIn({ createSource, children }: { readonly createSource: SourceFac
   );
 }
 
+/** Drops every other screen's data and resets only /api/me, so the gate shows the truth and nothing refetches into a 401. */
+export function resetToSession(client: QueryClient) {
+  const me = apiQuery(endpoints.me).queryKey;
+  client.removeQueries({ predicate: (query) => query.queryKey[0] !== me[0] });
+  return client.resetQueries({ queryKey: me });
+}
+
 /** True once the session is known to be over (a 401, or a deliberate sign-out): later 401s must not show "session ended". */
 const ended = { current: false };
 /** Sign-out calls this before it asks the server to log out, so a 401 racing the logout is not read as a lost session. */
@@ -67,7 +74,7 @@ export function AppProviders({ children, queryClient, createSource }: AppProvide
       if (ended.current) return;
       ended.current = true;
       setSessionEnded(true);
-      void client.resetQueries();
+      void resetToSession(client);
     });
     return () => { setUnauthenticatedHandler(undefined); };
   }, [client]);

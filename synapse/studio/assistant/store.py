@@ -91,12 +91,16 @@ class AssistantStore:
 
         return self._s._write(go)
 
-    def messages(self, sid: str, *, after: int = 0, limit: int = 100) -> Page:
-        """Dicts of id, role, payload, at. `next` is the last id, to pass as `after`."""
+    def messages(self, sid: str, *, after: int = 0, limit: int = 100, newest: bool = False) -> Page:
+        """Dicts of id, role, payload, at. `next` is the last id, to pass as `after`. `newest` is the last `limit` rows, in order."""
         limit = max(1, min(MAX_PAGE, limit))
         with self._s._lock:
-            rows = self._s._db.execute("SELECT id, role, payload, at FROM assistant_messages WHERE session=? AND id>? "
-                                       "ORDER BY id LIMIT ?", (sid, after, limit + 1)).fetchall()
+            if newest:
+                rows = self._s._db.execute("SELECT id, role, payload, at FROM assistant_messages WHERE session=? "
+                                           "ORDER BY id DESC LIMIT ?", (sid, limit)).fetchall()[::-1]
+            else:
+                rows = self._s._db.execute("SELECT id, role, payload, at FROM assistant_messages WHERE session=? AND id>? "
+                                           "ORDER BY id LIMIT ?", (sid, after, limit + 1)).fetchall()
         items = tuple({"id": r[0], "role": r[1], "payload": json.loads(r[2]), "at": r[3]} for r in rows[:limit])
         return Page(items, str(items[-1]["id"]) if len(rows) > limit else None)
 

@@ -139,6 +139,16 @@ describe('builder chat', () => {
     expect(screen.getByRole('button', { name: 'Send message' }).getAttribute('aria-disabled')).toBe('true');
   });
 
+  it('names a per-turn cap with its value and the next step, and keeps the chat open', async () => {
+    await open();
+    await say('too many steps');
+    const status = await screen.findByRole('status', { name: 'Assistant job' });
+    expect(within(status).getByText('Refused')).toBeTruthy();
+    expect(within(status).getByText(/limit of 8 tool calls per turn.*smaller step.*split the request/i)).toBeTruthy();
+    expect(within(status).getByText('Reason code: turn_tool_calls')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /Message to the assistant/ }).hasAttribute('disabled')).toBe(false);
+  });
+
   it('shows the job as done after a normal reply', async () => {
     await open();
     await say('freeze first');

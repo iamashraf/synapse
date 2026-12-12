@@ -24,6 +24,10 @@ describe('jobOf', () => {
   it('is done after an answer', () => {
     expect(jobOf(items(admin, tool(2, 'draft.propose'), said))).toBe('done');
   });
+  it('is refused at a per-turn cap, so the wait ends', () => {
+    expect(jobOf(items(admin, tool(2, 'flows.read'), { id: 3, role: 'assistant', text: 'stopped', code: 'turn_tool_calls', value: 8 }))).toBe('refused');
+    expect(jobOf(items(admin, { id: 3, role: 'assistant', text: 'stopped', code: 'wall_s', value: 120 }))).toBe('refused');
+  });
   it('fails when the last step was refused and the turn staged nothing', () => {
     expect(jobOf(items(admin, tool(2, 'draft.propose', false), said))).toBe('failed');
   });

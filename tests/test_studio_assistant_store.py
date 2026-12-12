@@ -47,6 +47,15 @@ def test_messages_append_ordered_and_paged(env):
     assert [m["payload"]["text"] for m in p2.items] == ["2", "3", "4"] and p2.next is None
 
 
+def test_messages_newest_is_the_tail_in_order(env):
+    a, _, _ = env
+    s = a.create_session("alice", "admin")
+    for i in range(5):
+        a.add_message(s.id, "admin", {"text": str(i)})
+    p = a.messages(s.id, limit=2, newest=True)
+    assert [m["payload"]["text"] for m in p.items] == ["3", "4"] and p.next is None
+
+
 def test_get_session_other_user_none(env):
     a, _, _ = env
     s = a.create_session("alice", "admin")

@@ -140,6 +140,19 @@ def test_messages_page_returns_tool_rows_with_ok(env):
     assert [(i["text"], i["ok"]) for i in items[1:]] == [("catalogue.read", True), ("draft.propose", False)]
 
 
+def test_messages_without_after_are_the_newest_page_with_the_cap_value(env):
+    """A chat longer than a page still shows its latest reply: the console polls without `after`."""
+    sid = env.session()
+    for i in range(105):
+        env.assistant.add_message(sid, "admin", {"text": str(i), "attachments": []})
+    env.assistant.add_message(sid, "assistant", {"say": "stopped", "code": "turn_tool_calls", "value": 8})
+    page = env.call("GET", f"/sessions/{sid}/messages?limit=100").json()
+    assert len(page["items"]) == 100 and page["items"][0]["text"] == "6"
+    assert {k: page["items"][-1][k] for k in ("text", "code", "value")} == {"text": "stopped", "code": "turn_tool_calls", "value": 8}
+    forward = env.call("GET", f"/sessions/{sid}/messages?after=0&limit=2").json()
+    assert [i["text"] for i in forward["items"]] == ["0", "1"] and forward["next"]
+
+
 def staged(env, sid, body=None, name="t_new", kind="template", base=None):
     s = env.assistant.session(sid)
     from synapse.policy.model import Subject

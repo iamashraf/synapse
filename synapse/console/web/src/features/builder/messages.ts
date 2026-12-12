@@ -46,6 +46,11 @@ export const messages = {
   jobFailed: 'The last step was refused, so the assistant could not do what you asked. Nothing was changed.',
   jobUnavailable: 'The assistant could not answer. Nothing was changed.',
   jobUnconfigured: 'The assistant is not set up: ask an admin to configure the assistant key. Nothing was changed.',
+  /** A per-turn cap ends the turn only; the chat stays open. The value comes from the studio's own limit. */
+  turnCap: {
+    turn_tool_calls: (n: number) => `The assistant stopped: it reached its limit of ${String(n)} tool calls per turn. Ask for a smaller step, or split the request.`,
+    wall_s: (n: number) => `The assistant stopped: it reached its time limit of ${String(n)} seconds per turn. Try again, or ask for a smaller step.`,
+  },
   reasonCode: (code: string) => `Reason code: ${code}`,
   emptyReason: 'Write a message first',
   secretError: 'This message looks like it holds a card number, PIN or key. Remove it and send again.',

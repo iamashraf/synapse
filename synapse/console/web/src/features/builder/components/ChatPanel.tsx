@@ -16,6 +16,8 @@ function sendError(error: unknown): string {
   return m.sendFailed;
 }
 
+const isTurnCap = (code: string | null | undefined): code is keyof typeof m.turnCap => code === 'turn_tool_calls' || code === 'wall_s';
+
 export function jobOf(items: ChatMessages['items']): 'working' | 'done' | 'refused' | 'unavailable' | 'unconfigured' | 'failed' | null {
   const last = items[items.length - 1];
   if (last === undefined) return null;
@@ -24,14 +26,14 @@ export function jobOf(items: ChatMessages['items']): 'working' | 'done' | 'refus
   const staged = items.some((i) => i.role === 'tool' && i.ok !== false && i.text === 'draft.propose' && i.id > (items.findLast((a) => a.role === 'admin')?.id ?? 0));
   if (last.role === 'tool') return staged ? null : 'working';
   const lastStep = items.findLast((i) => i.role === 'tool');  // failed only when the turn's last step was refused and it staged nothing: a later step that worked, or a staged proposal, means it recovered
-  return last.code === 'limit' ? 'refused' : last.code === 'unavailable' ? 'unavailable' : last.code === 'no_key' ? 'unconfigured' : !staged && lastStep?.ok === false && lastStep.id > (items.findLast((i) => i.role === 'admin')?.id ?? 0) ? 'failed' : 'done';
+  return last.code === 'limit' || isTurnCap(last.code) ? 'refused' : last.code === 'unavailable' ? 'unavailable' : last.code === 'no_key' ? 'unconfigured' : !staged && lastStep?.ok === false && lastStep.id > (items.findLast((i) => i.role === 'admin')?.id ?? 0) ? 'failed' : 'done';
 }
 
 function Job({ items }: { readonly items: ChatMessages['items'] }) {
   const job = jobOf(items);
   if (job === null) return null;
   const last = items[items.length - 1];
-  const text = { working: m.jobWorking, done: m.jobDone, refused: m.jobRefused, unavailable: m.jobUnavailable, unconfigured: m.jobUnconfigured, failed: m.jobFailed }[job];
+  const text = { working: m.jobWorking, done: m.jobDone, refused: isTurnCap(last?.code) && last.value !== undefined ? m.turnCap[last.code](last.value) : m.jobRefused, unavailable: m.jobUnavailable, unconfigured: m.jobUnconfigured, failed: m.jobFailed }[job];
   return (
     <div role="status" aria-label={m.jobLabel} className="builder-job">
       <Pill tone={job === 'done' ? 'verified' : job === 'working' ? 'unverified' : 'danger'}>{m.job[job]}</Pill> <span className="sm">{text}</span>

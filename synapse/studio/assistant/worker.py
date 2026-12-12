@@ -29,6 +29,10 @@ DOWN_MESSAGE = "The assistant is unavailable right now. Nothing was changed."
 NO_DRAFT_MESSAGE = "I could not draft this yet. Tell me what you want changed, or edit it by hand."
 NO_KEY_MESSAGE = "The assistant is not set up: ask an admin to configure the assistant key. Nothing was changed."
 ENDED_MESSAGE = "This chat has ended ({status}). Start a new chat to go on."
+TURN_CAP_MESSAGES = {  # a per-turn cap ends the turn only: the chat stays open for a smaller ask
+    "turn_tool_calls": "I stopped this turn at its limit of {value} tool calls. Ask for a smaller step, or split the request.",
+    "wall_s": "I stopped this turn at its time limit of {value} seconds. Try again, or ask for a smaller step.",
+}
 
 
 def model_allowed(kind: str | None, model: str | None) -> bool:
@@ -108,7 +112,7 @@ class LocalPort:
         """The last messages of this session as API messages. Admin text is re-rendered (attachments quoted); a tool
         round of an earlier turn is left out, the model can read again."""
         out: list[dict] = []
-        for m in self.assistant.messages(sid, limit=100).items[-HISTORY_MESSAGES:]:
+        for m in self.assistant.messages(sid, limit=HISTORY_MESSAGES, newest=True).items:
             if m["role"] == "admin":
                 msg = parse_message(m["payload"])
                 role, blocks = "user", render_user_turn(msg, intake(msg))
@@ -219,6 +223,11 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             port.set_status(sid, "limit")
         return TurnResult(status, calls, tokens)
 
+    def turn_cap(cap: str) -> TurnResult:
+        value = getattr(limits, cap)
+        port.add_message(sid, "assistant", {"say": TURN_CAP_MESSAGES[cap].format(value=f"{value:g}"), "code": cap, "value": value})
+        return TurnResult("limit", calls, tokens)
+
     if s.turns >= limits.session_turns:
         return stop("limit", CAP_MESSAGE, "limit")
     port.add_usage(sid, 0, 1)
@@ -235,9 +244,12 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
         if s.status != "open":  # ended during this turn (a third refused call, or closed): the turn still answers
             return stop("ended", ENDED_MESSAGE.format(status=s.status), s.status)
         day = port.daily_tokens(s.user)
-        if (s.tokens >= limits.session_tokens or day >= limits.daily_tokens_per_admin or calls >= limits.turn_tool_calls
-                or clock() - start >= limits.wall_s):
+        if s.tokens >= limits.session_tokens or day >= limits.daily_tokens_per_admin:
             return stop("limit", CAP_MESSAGE, "limit")
+        if calls >= limits.turn_tool_calls:
+            return turn_cap("turn_tool_calls")
+        if clock() - start >= limits.wall_s:
+            return turn_cap("wall_s")
         budget = max(1, min(limits.session_tokens - s.tokens, limits.daily_tokens_per_admin - day))
         try:
             reply = _timed(lambda: model.call(system, messages, schemas, budget_tokens=budget), limits.model_timeout_s)
@@ -248,7 +260,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
         tokens += reply.tokens
         port.add_usage(sid, reply.tokens, 0)
         if clock() - start >= limits.wall_s:
-            return stop("limit", CAP_MESSAGE, "limit")
+            return turn_cap("wall_s")
         res = port.call_tool(sid, reply.tool, reply.args)
         if reply.tool == "say" and res.code == "propose_first":  # a second open question: back to the model once, then code ends the turn
             if nudged:

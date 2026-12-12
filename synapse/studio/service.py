@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing
 from synapse.flow import lines
-from synapse.flow.gate import GRAPH_ENGINE_OFF, graph_engine_on
+from synapse.flow.gate import graph_engine_off_text, graph_engine_on
 from synapse.flow.model import graph_only
 from synapse.providers.secrets import read_secret_file
 from synapse.studio import bundle, routes
@@ -63,7 +63,7 @@ def _flow(body: dict, active: ActiveSet, flows=None) -> list[BlockIssue]:
     `flows` resolves call targets; the bundle and binding checks pass none and check call steps within the flow only."""
     doc, issues = flow_block.check(body, active, flows)
     if doc is not None and graph_only(doc) and not graph_engine_on():  # set, when and call run on the graph engine only (as flows/ publish)
-        issues.append(BlockIssue("graph_engine_off", "", GRAPH_ENGINE_OFF))
+        issues.append(BlockIssue("graph_engine_off", "", graph_engine_off_text()))
     return issues
 
 

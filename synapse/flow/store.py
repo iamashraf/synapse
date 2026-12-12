@@ -166,21 +166,32 @@ def verify_audit(root: Path = FLOWS_ROOT) -> str:
     return prev
 
 
-def append_audit(root: Path, *, now: Clock, actor: str, channel: str, action: str, flow: str, version: str,
-                 sha256: str, reason: str) -> str:
-    """Append one row. Append-only: the file is never rewritten. Returns the new head."""
+def append_audit_rows(root: Path, rows: list[dict], *, now: Clock, actor: str, channel: str) -> str:
+    """Append rows in one write, the chain computed in one pass. Each row carries action, flow, version, sha256 and reason.
+    Append-only: the file is never rewritten. Returns the new head."""
     _who(actor, channel)
     lines = _audit_lines(root)
-    row = {"seq": len(lines) + 1, "at": stamp(now), "actor": actor, "channel": channel, "action": action,
-           "flow": flow, "version": version, "sha256": sha256, "reason": reason,
-           "prev": _sha(lines[-1]) if lines else ZERO}
-    line = json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
+    prev, seq = (_sha(lines[-1]) if lines else ZERO), len(lines)
+    out = []
+    for r in rows:
+        seq += 1
+        row = {"seq": seq, "at": stamp(now), "actor": actor, "channel": channel, **r, "prev": prev}
+        line = json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
+        out.append(line)
+        prev = _sha(line)
     root.mkdir(parents=True, exist_ok=True)
     with open(_audit_path(root), "ab") as f:
-        f.write(line + b"\n")
+        f.write(b"".join(line + b"\n" for line in out))
         f.flush()
         os.fsync(f.fileno())
-    return _sha(line)
+    return prev
+
+
+def append_audit(root: Path, *, now: Clock, actor: str, channel: str, action: str, flow: str, version: str,
+                 sha256: str, reason: str) -> str:
+    """Append one row. Returns the new head."""
+    return append_audit_rows(root, [{"action": action, "flow": flow, "version": version, "sha256": sha256, "reason": reason}],
+                             now=now, actor=actor, channel=channel)
 
 
 # ---- registry --------------------------------------------------------------------------------------------------
@@ -421,22 +432,10 @@ def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: 
                   f"flows: {flow} {version} added as candidate")
 
 
-@locked
-def publish(flow: str, version: str, *, actor: str, channel: str, approval: str | None, reason: str, cat: Catalogue,
-            now: Clock = utcnow, root: Path = FLOWS_ROOT) -> Change:
+def _gate(flow: str, version: str, cat: Catalogue, root: Path):
+    """The gate result, or the PublishRefused it raises."""
     from synapse.flow import gate  # gate reads through this module
 
-    _who(actor, channel)
-    reason = one_line(reason)
-    try:
-        verify_audit(root)
-    except AuditChainError as e:
-        raise PublishRefused(("audit_chain_broken",), str(e)) from e
-    reg = _read_registry(root)
-    entry = _entry(reg, flow)
-    v = _version(entry, flow, version)
-    if v.state != "candidate":
-        raise PublishRefused(("not_a_candidate",), f"{flow}/{version} is {v.state}")
     try:
         cat = publish_catalogue(cat) if cat.connectors is None else cat  # a connector removed since add_candidate is refused
         result = gate.run(flow, version, cat, root=root)
@@ -449,6 +448,51 @@ def publish(flow: str, version: str, *, actor: str, channel: str, approval: str 
     if not result.ok:
         raise PublishRefused(gate.reasons_for(result.issues), ", ".join(sorted({i.code for i in result.issues})),
                              tuple(result.issues))
+    return result
+
+
+def _gate_inputs(root: Path, flow: str, version: str) -> tuple[str, str]:
+    """What the gate result depends on: the registry bytes (states, active call targets) and the version file's bytes."""
+    return _sha(_registry_path(root).read_bytes()), _sha(_find_file(root, flow, version).read_bytes())
+
+
+def publish(flow: str, version: str, *, actor: str, channel: str, approval: str | None, reason: str, cat: Catalogue,
+            now: Clock = utcnow, root: Path = FLOWS_ROOT) -> Change:
+    """The gate compiles outside the lock, so a slow compile never stalls call-state's shared read. Under the lock the
+    inputs are compared again; when anything moved the gate runs again there, as it did before."""
+    pre = None
+    try:
+        before = _gate_inputs(root, flow, version)
+        try:
+            pre = (before, _gate(flow, version, cat, root), None)
+        except PublishRefused as e:
+            pre = (before, None, e)
+    except Exception:  # a missing registry or name error: the locked run raises the real refusal
+        pre = None
+    return _publish_locked(flow, version, actor=actor, channel=channel, approval=approval, reason=reason, cat=cat,
+                           now=now, root=root, pre=pre)
+
+
+@locked
+def _publish_locked(flow: str, version: str, *, actor: str, channel: str, approval: str | None, reason: str,
+                    cat: Catalogue, now: Clock, root: Path, pre) -> Change:
+    _who(actor, channel)
+    reason = one_line(reason)
+    try:
+        verify_audit(root)
+    except AuditChainError as e:
+        raise PublishRefused(("audit_chain_broken",), str(e)) from e
+    reg = _read_registry(root)
+    entry = _entry(reg, flow)
+    v = _version(entry, flow, version)
+    if v.state != "candidate":
+        raise PublishRefused(("not_a_candidate",), f"{flow}/{version} is {v.state}")
+    if pre is not None and pre[0] == _gate_inputs(root, flow, version):  # nothing the gate read has moved
+        if pre[2] is not None:
+            raise pre[2]
+        result = pre[1]
+    else:
+        result = _gate(flow, version, cat, root)
     at, old = stamp(now), _active(entry)
     _move(entry, version, "active", reason, at)
     if old is not None:

@@ -27,7 +27,7 @@ import anyio
 from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
 from synapse.flow import gate
-from synapse.flow.gate import GRAPH_ENGINE_OFF
+from synapse.flow.gate import graph_engine_off_text
 from synapse.flow.catalogue import Catalogue
 from synapse.flow.connectors import ConnectorExportError, exported, publish_catalogue
 from synapse.flow.graphview import from_graph_view, graph_view
@@ -674,7 +674,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     store.publish(name, version, actor=_actor(who), channel=CHANNEL, approval=None,
                                   reason="published from the console", cat=cat, root=cfg.root)
             except store.PublishRefused as e:
-                message = ("The gate refused this version: " + GRAPH_ENGINE_OFF + "."
+                message = ("The gate refused this version: " + graph_engine_off_text() + "."
                            if "graph_engine_off" in e.reasons else "The gate refused this version.")
                 raise _refuse(who, request, action, res, "publish_refused", 409, "publish_refused",
                               message, {"reasons": list(e.reasons)}) from None

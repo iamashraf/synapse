@@ -209,6 +209,19 @@ def test_rebind_moves_only_lines_pinned_to_the_version(rp):
     store.verify_audit(root)
 
 
+def test_rebind_writes_all_its_audit_rows_in_one_append(rp, monkeypatch):
+    root, prompts = rp
+    two_published(root, prompts)
+    for n in "abc":
+        bind(root, line=n, version="v002")
+    calls = []
+    real = store.append_audit_rows
+    monkeypatch.setattr(store, "append_audit_rows", lambda *a, **k: (calls.append(len(a[1])), real(*a, **k))[1])
+    lines.rebind("lost_card_line", "v002", "v001", actor=ACTOR, channel=CHANNEL, reason="why", now=clock, root=root)
+    assert calls == [3]
+    store.verify_audit(root)
+
+
 def test_rebind_refuses_a_candidate_target(rp):
     root, prompts = rp
     two_published(root, prompts)

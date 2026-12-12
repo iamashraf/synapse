@@ -195,6 +195,21 @@ def test_a_check_is_quiet_reads_the_catalogue_once_and_has_its_own_rate_bucket(w
     assert len([u for u in seen if u.endswith("/flow-catalogue")]) == 2
 
 
+def test_the_quiet_catalogue_is_cached_per_staff_member_not_shared(ws, monkeypatch):
+    env, _, a = ws
+    other = env.login("dee")
+    seen = []
+    real = httpx.AsyncClient.request
+
+    async def spy(self, method, url, **kw):
+        seen.append(str(url))
+        return await real(self, method, url, **kw)
+    monkeypatch.setattr(httpx.AsyncClient, "request", spy)
+    for who in (a, other, a, other):
+        env.send(who, "POST", "/api/studio/flow-check", {"graph": GRAPH})
+    assert len([u for u in seen if u.endswith("/flow-catalogue")]) == 2
+
+
 def test_a_hand_save_round_trips_a_description_with_markup_and_never_gains_an_untrusted_wrapper(ws):
     env, store, a = ws
     text = "Say <b>hello</b> & ask which card"

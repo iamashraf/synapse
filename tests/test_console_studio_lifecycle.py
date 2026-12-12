@@ -418,6 +418,13 @@ def test_the_right_password_pays_for_that_one_request_once(env, alice):
     assert stamp(env) == ""
 
 
+def test_a_bad_kind_is_refused_before_the_grant_is_spent(env, alice):
+    assert stepup(env, alice, challenge(env, alice)).status_code == 200
+    assert env.send(alice, "POST", LIVE + "?kind=nope", headers=IFM).status_code == 422
+    env.send(alice, "POST", LIVE, headers=IFM)
+    assert stamp(env) != ""
+
+
 @pytest.mark.parametrize("method,path,body,headers", [
     ("POST", f"{G}/versions/v002/promote/live", None, IFM),
     ("POST", LIVE, None, {"If-Match": f'"{"0" * 64}"'}),

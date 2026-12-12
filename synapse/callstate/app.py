@@ -2603,7 +2603,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             bank.execute("UPDATE otp SET used=1 WHERE call_id=?", (call_id,))  # one live code per call
             kill_code(call_id)  # the old code is gone even if the insert below fails
             bank.execute("INSERT INTO otp(call_id,customer_id,code_hash,expires_at) VALUES(?,?,?,?)",
-                         (call_id, cid, otp_hash(call_id, cid, code), clock() + OTP_TTL))
+                         (call_id, cid, otp_hash(call_id, cid, code), wall_clock() + OTP_TTL))  # wall clock: the row outlives a restart
             audit(call, "chat_verify_start", "allowed")
             failed = None
             try:
@@ -2637,7 +2637,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "otp_verify", "refused", REASON_OTP_DEAD)
                 return dead
             rid, cid, stored, expires, attempts = row
-            if clock() >= expires or dob_locked(cid):
+            if wall_clock() >= expires or dob_locked(cid):
                 bank.execute("UPDATE otp SET used=1 WHERE rowid=?", (rid,))
                 kill_code(call_id)
                 audit(call, "otp_verify", "refused", REASON_OTP_EXPIRED)
@@ -4187,7 +4187,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             # a live row only: unused, unexpired, on a call that has not ended. Anything else is "nothing sent" (404), never a 500
             row = bank.execute("SELECT c.contact, o.expires_at FROM otp o JOIN customers c ON c.id=o.customer_id WHERE o.call_id=? AND o.used=0",
                                (call_id,)).fetchone()
-            if code is None or call is None or call["state"] == "ended" or row is None or row[0] is None or clock() >= row[1]:
+            if code is None or call is None or call["state"] == "ended" or row is None or row[0] is None or wall_clock() >= row[1]:
                 kill_code(call_id)
                 raise HTTPException(404, "nothing sent")
             audit(call, "simulator_phone", "allowed", "pending code read")

@@ -203,6 +203,21 @@ def test_a_call_with_an_open_escalation_queues_no_second(tmp_path, monkeypatch):
 def test_nobody_signed_in_keeps_the_lock_and_the_step(tmp_path, monkeypatch):
     w = world(tmp_path, monkeypatch)
     cid, h = new_call(w)
+    assert flag(w, cid, h, kind="injection").status_code == 204  # nobody signed in: held for the window (R22), queued for a person
+    eng = w.app.state.escalation
+    assert w.app.state.calls[cid]["guard_locked"] is True and step_of(w, cid) == "human" and eng.mode(cid) == "waiting"
+    w.t += eng.hold_s
+    eng.tick()  # the window ends unanswered: unstaffed (R23), the agent has the caller back
+    assert eng.store.open_escalation_of(cid) is None and eng.mode(cid) == "active"
+    assert w.c.post(f"/calls/{cid}/caller_joined", headers=h, json={"sid": "PA_1"}).status_code < 300
+    assert w.c.get(f"/calls/{cid}/record", headers={**h, "X-Caller-Sid": "PA_1"}).status_code == 200  # a read runs the lazy resume
+    assert w.app.state.calls[cid]["guard_locked"] is True and step_of(w, cid) == "front"
+
+
+def test_nobody_signed_in_without_a_hold_window_keeps_the_lock_and_the_step(tmp_path, monkeypatch):
+    w = world(tmp_path, monkeypatch)
+    w.app.state.escalation.hold_s = 0  # no window: unstaffed at once (R1)
+    cid, h = new_call(w)
     assert flag(w, cid, h, kind="injection").status_code == 204
     assert w.app.state.calls[cid]["guard_locked"] is True and step_of(w, cid) == "front"
 

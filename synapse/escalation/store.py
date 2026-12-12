@@ -300,7 +300,7 @@ class EscalationStore:
         v[18] = None if e.attachment is None else json.dumps(e.attachment)
         v[19] = json.dumps({"ring_s": s.ring_s, "max_wait_s": s.max_wait_s, "sl_target_s": s.sl_target_s,
                             "wrapup_s": s.wrapup_s, "skills": list(s.skills),
-                            "skill_fallback_s": s.skill_fallback_s, "hours_open": s.hours_open})
+                            "skill_fallback_s": s.skill_fallback_s, "hours_open": s.hours_open, "hold": s.hold})
         self.conn.execute(  # INSERT OR REPLACE, in SQL both backends read
             'INSERT INTO escalations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(eid) DO UPDATE SET '
             'call_id=excluded.call_id, kind=excluded.kind, qid=excluded.qid, state=excluded.state, '

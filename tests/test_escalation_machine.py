@@ -3,6 +3,7 @@ import inspect
 import pathlib
 import re
 import sys
+from dataclasses import replace
 
 import pytest
 
@@ -13,8 +14,8 @@ NOW = 1000.0
 SNAP = Snapshot(ring_s=20, max_wait_s=180, sl_target_s=30, wrapup_s=120, skills=(), skill_fallback_s=60, hours_open=True)
 
 
-def ctx(signed_in=True, open_now=True):
-    return m.StepCtx(now=NOW, signed_in=signed_in, open_now=open_now, snap=SNAP)
+def ctx(signed_in=True, open_now=True, hold_s=0.0):
+    return m.StepCtx(now=NOW, signed_in=signed_in, open_now=open_now, snap=SNAP, hold_s=hold_s)
 
 
 def esc(state, **kw):
@@ -49,6 +50,26 @@ def test_R2_trigger_outside_hours_is_unstaffed_with_the_outside_hours_line():
 def test_R1_comes_before_R2_when_both_apply():
     mv = do(None, TRIG, signed_in=False, open_now=False)
     assert mv.row == "R1" and m.Say("nobody") in mv.effects
+
+
+def test_R22_trigger_with_nobody_signed_in_and_a_hold_window_queues_with_the_holding_line_until_the_window():
+    mv = do(None, TRIG, signed_in=False, hold_s=75)
+    assert (mv.new_state, mv.row) == ("queued", "R22")
+    assert mv.effects == (m.Say("holding"), m.SetMode("waiting"), m.Deadline("max_wait", NOW + 75))
+    assert do(None, TRIG, signed_in=False, hold_s=900).effects[2] == m.Deadline("max_wait", NOW + 180)  # never past the queue's own wait
+
+
+def test_R22_never_holds_outside_hours_and_no_window_keeps_R1():
+    assert do(None, TRIG, signed_in=False, open_now=False, hold_s=75).row == "R1"
+    assert do(None, TRIG, signed_in=False, hold_s=0).row == "R1"
+
+
+def test_R23_a_hold_window_that_ends_unanswered_is_unstaffed_with_the_nobody_line():
+    held = esc("queued", snapshot=replace(SNAP, hold=True))
+    mv = do("queued", m.MaxWait(), held)
+    assert (mv.new_state, mv.row) == ("unstaffed", "R23")
+    assert mv.effects == (m.Say("nobody"), m.SetMode("active"))
+    assert do("queued", m.MaxWait(), esc("queued")).row == "R10"  # a normal queue wait still times out as before
 
 
 def test_R3_trigger_queues_says_queued_sets_waiting_and_the_max_wait_deadline():
@@ -198,7 +219,7 @@ def test_final_states_accept_no_event_except_call_end_which_is_a_noop(final):
         if isinstance(ev, m.CallEnded):
             assert r.new_state == final and r.effects == ()
         elif isinstance(ev, m.Trigger) and final == "returned":
-            assert r.row in ("R1", "R2", "R3")
+            assert r.row in ("R1", "R2", "R3", "R22")
         else:
             assert isinstance(r, m.Refusal), (final, ev)
 
@@ -223,12 +244,12 @@ def test_every_event_without_a_row_is_refused_and_every_row_event_is_not():
 def test_every_row_of_the_table_has_a_test():
     names = [n for n, f in inspect.getmembers(sys.modules[__name__], inspect.isfunction)]
     tested = {f"R{n}" for name in names for n in re.findall(r"^test_R(\d+)_", name)}
-    assert tested == {f"R{i}" for i in range(1, 22)} == set(m.TABLE.values())
+    assert tested == {f"R{i}" for i in range(1, 24)} == set(m.TABLE.values())
 
 
 def test_table_matches_the_console_spec_rows():
-    assert set(m.TABLE.values()) == {f"R{i}" for i in range(1, 22)}
-    spec = {"R1": None, "R2": None, "R3": None, "R4": "queued", "R5": "offered", "R6": "offered", "R7": "offered",
+    assert set(m.TABLE.values()) == {f"R{i}" for i in range(1, 24)}
+    spec = {"R1": None, "R2": None, "R3": None, "R22": None, "R23": "queued", "R4": "queued", "R5": "offered", "R6": "offered", "R7": "offered",
             "R8": "connecting", "R9": "connecting", "R10": "queued", "R11": "queued", "R12": "live",
             "R13": "live", "R14": "live", "R17": "queued", "R19": "live", "R20": None, "R21": None}
     for (s, _), row in m.TABLE.items():

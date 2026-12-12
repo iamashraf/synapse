@@ -15,16 +15,19 @@
     "read_back": "",
     "result": [
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "date",
         "type": "string"
       },
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "reason",
         "type": "string"
       },
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "outcome",
         "type": "string"

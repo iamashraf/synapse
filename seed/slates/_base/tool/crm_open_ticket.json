@@ -40,16 +40,19 @@
     "read_back": "I'll open a {topic} ticket: {note}. Shall I go ahead?",
     "result": [
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "id",
         "type": "integer"
       },
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "topic",
         "type": "string"
       },
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "status",
         "type": "string"

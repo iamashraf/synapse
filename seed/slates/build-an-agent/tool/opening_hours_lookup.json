@@ -24,10 +24,12 @@
     "read_back": "",
     "result": [
       {
+        "data_class": "public",
         "name": "branch",
         "type": "string"
       },
       {
+        "data_class": "public",
         "name": "hours",
         "type": "string"
       }

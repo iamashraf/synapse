@@ -15,11 +15,13 @@
     "read_back": "",
     "result": [
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "status",
         "type": "string"
       },
       {
+        "data_class": "personal",
         "max_length": 100,
         "name": "expected_date",
         "type": "string"

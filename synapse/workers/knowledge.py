@@ -44,6 +44,7 @@ from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, audit_row
 log = logging.getLogger(__name__)
 TIMEOUT = 2.5
 RETRY_AFTER = 0.2
+PREFETCH_BUDGET = 3.0  # the whole prefetch, follow-up search included: two 2.5 s searches must not stack
 MAX_PASSAGES = 3
 MAX_ANSWER_BYTES = 65536
 RECORD_TIMEOUT = 2.0
@@ -477,10 +478,11 @@ class Grounding:
             if deps.knowledge is None:
                 return UNAVAILABLE
             masked = mask_display(text)  # leaves the process: masked
-            body = await deps.knowledge.search(search_query(masked), tags=self.tags, cache_key=self._version_key())
-            if body["status"] == NOT_IN_CONTEXT and self._topic:  # a follow-up ("am I qualified for it") names no topic itself
-                self._observe(body)
-                body = await deps.knowledge.search(search_query(f"{masked} {self._topic}"), tags=self.tags)
+            async with asyncio.timeout(PREFETCH_BUDGET):
+                body = await deps.knowledge.search(search_query(masked), tags=self.tags, cache_key=self._version_key())
+                if body["status"] == NOT_IN_CONTEXT and self._topic:  # a follow-up ("am I qualified for it") names no topic itself
+                    self._observe(body)
+                    body = await deps.knowledge.search(search_query(f"{masked} {self._topic}"), tags=self.tags)
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE

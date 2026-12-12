@@ -559,6 +559,13 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
     assert "console_data" not in str(cs) and "console.db" not in str(cs)
 
 
+def test_console_writes_its_bootstrap_password_into_a_folder_only_it_mounts():
+    demo = demo_doc()["services"]
+    assert demo["console"]["environment"]["CONSOLE_BOOTSTRAP_FILE"] == "/run/demo/console-bootstrap/bootstrap.env"
+    assert "../.secrets/seed/console-bootstrap:/run/demo/console-bootstrap" in demo["console"]["volumes"]
+    assert [n for n, d in demo.items() if "console-bootstrap" in str(d)] == ["console"]
+
+
 DEMO_LIMITS = {"customer": {"cpus": 0.25, "mem_limit": "256m"}, "tts": {"cpus": 2, "mem_limit": "8g"}, "langfuse-clickhouse": {"mem_limit": "2560m"},
                "demo-crm": {"cpus": 0.25, "mem_limit": "128m"}, "egress": {"cpus": 0.25, "mem_limit": "128m"},
                "retrieval-seed": {"cpus": 0.25, "mem_limit": "128m"}}

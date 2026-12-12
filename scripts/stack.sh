@@ -552,6 +552,7 @@ ensure_demo_pepper() {
     (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
   fi
   chmod 600 "$f"
+  mkdir -p -m 700 "$ROOT/.secrets/seed" && mkdir -p -m 700 "$ROOT/.secrets/seed/console-bootstrap"  # the console writes the superuser's one-time password here (scripts/seed staff reads it)
   d="$ROOT/.secrets/demo"
   mkdir -p -m 700 "$d/bank-seed"  # call-state writes the seeded bank's random credentials here (bank.env, mode 600)
   mkdir -p -m 700 "$d/voiceprint" "$d/voiceprint-key"  # compose.demo.yaml mounts both folders; empty means nobody enrolled (scripts/demo_voice_enrol.sh)

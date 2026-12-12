@@ -20,6 +20,16 @@ RETRY_CAP = 65.0  # seconds: one rate window is 60
 RATE_RETRIES = 5
 
 
+def open_http(ctx: Ctx) -> httpx.Client:
+    url = urlparse(ctx.console_url)
+    if not is_loopback(url.hostname):
+        raise Refuse(f"the console must be on loopback, not {url.hostname}: the seed operator's password goes nowhere else")
+    if ctx.http is not None:
+        return ctx.http
+    ca = ctx.root / ".pki" / "ca" / "ca.crt"
+    return httpx.Client(base_url=ctx.console_url, timeout=30.0, verify=str(ca) if url.scheme == "https" and ca.exists() else url.scheme == "https")
+
+
 class ConsoleClient:
     def __init__(self, http: httpx.Client, origin: str, user: str, password: str, sleep: Callable[[float], None] = time.sleep):
         self.http, self.origin, self._user, self._password, self._sleep = http, origin, user, password, sleep
@@ -27,9 +37,7 @@ class ConsoleClient:
 
     @classmethod
     def from_ctx(cls, ctx: Ctx) -> "ConsoleClient":
-        url = urlparse(ctx.console_url)
-        if not is_loopback(url.hostname):
-            raise Refuse(f"the console must be on loopback, not {url.hostname}: the seed operator's password goes nowhere else")
+        http = ctx.http_client()
         path = Path(ctx.env.get("SEED_CONSOLE_CREDENTIALS") or ctx.root / CREDENTIALS)
         try:
             entries = seedfile.read_section(path, "operator")
@@ -37,11 +45,11 @@ class ConsoleClient:
             raise Refuse("no seed operator credentials; run first: scripts/seed staff") from None
         if not entries or len(entries[0]) != 3:
             raise Refuse("no seed operator credentials; run first: scripts/seed staff")
-        http = ctx.http
-        if http is None:
-            ca = ctx.root / ".pki" / "ca" / "ca.crt"
-            http = httpx.Client(base_url=ctx.console_url, timeout=30.0, verify=str(ca) if url.scheme == "https" and ca.exists() else url.scheme == "https")
         return cls(http, ctx.console_url, entries[0][1], entries[0][2], ctx.sleep)
+
+    def rekey(self, password: str) -> None:
+        """After a password change the old session is gone: the next request signs in again with the new password."""
+        self._password, self._csrf = password, None
 
     def _send(self, method: str, path: str, body: Any = None) -> httpx.Response:
         headers = {"Origin": self.origin}

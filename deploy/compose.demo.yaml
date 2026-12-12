@@ -15,6 +15,7 @@ services:
     environment:
       <<: *usage-env
       SYNAPSE_DEMO_SEED: "1"  # demo accounts are allowed only with this; serve refuses to start otherwise
+      CONSOLE_BOOTSTRAP_FILE: /run/demo/console-bootstrap/bootstrap.env  # the superuser's one-time password; `scripts/seed staff` reads it on the host and the console removes it after the first change
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # the console writes the tools-only export the agent reads (no users, invites, sessions)
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # set by scripts/stack.sh only when the owner's file exists; empty offers nothing
       KNOWLEDGE_SETTINGS: /data/retrieval/knowledge_settings.json  # the RAG parameters file; the same path on knowledge (read-only there)
@@ -29,6 +30,7 @@ services:
       - usage_summary:/data/usage:ro  # reader
       - tools-audit:/var/lib/synapse/tools-audit:ro  # the console only reads the chain
       - ../.secrets/audit/tools:/run/tools-audit-keys:ro  # demo only: the console holds the signing key (read-only volume)
+      - ../.secrets/seed/console-bootstrap:/run/demo/console-bootstrap  # a folder: the console writes bootstrap.env and its lock here (scripts/stack.sh makes it, 0700)
   # Writes the default RAG parameters file once. open(..., "x") fails when the file exists, so a file (and any edit made in the console) is never overwritten.
   # Values equal the code defaults (synapse/knowledge/settings.py); the gate floor is a code constant and is not in this file.
   retrieval-seed:

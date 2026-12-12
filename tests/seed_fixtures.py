@@ -17,7 +17,8 @@ class Seed:
     def __init__(self, tmp_path, **env):
         self.root = tmp_path / "root"
         (self.root / "seed").mkdir(parents=True)
-        os.symlink(ROOT / "seed" / "sample-bank", self.root / "seed" / "sample-bank")
+        for pack in ("platform", "sample-bank"):
+            os.symlink(ROOT / "seed" / pack, self.root / "seed" / pack)
         self.env = {"SEED_WAIT_SECS": "0", **{k: str(v) for k, v in env.items()}}
         self.out, self.http = [], None
 

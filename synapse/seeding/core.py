@@ -59,6 +59,7 @@ class Ctx:
     out: Callable[[str], None] = print
     sleep: Callable[[float], None] = time.sleep
     _console: Any = None
+    _http: Any = None
 
     @property
     def console_url(self) -> str:
@@ -73,10 +74,17 @@ class Ctx:
             self._console = ConsoleClient.from_ctx(self)
         return self._console
 
+    def http_client(self) -> httpx.Client:
+        """The console connection, before any sign-in: `staff` needs it to wait for the console while it holds no credentials yet."""
+        from .client import open_http
+        if self._http is None:
+            self._http = open_http(self)
+        return self._http
+
     def wait_console(self) -> None:
         secs = float(self.env.get("SEED_WAIT_SECS", "60"))
         end = time.monotonic() + secs
-        client = self.console().http
+        client = self.http_client()
         while True:
             try:
                 if client.get(self.console_url + "/api/health").status_code == 200:

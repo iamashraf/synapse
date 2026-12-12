@@ -95,7 +95,7 @@ def test_a_backup_holds_every_store_and_no_credential(tmp_path):
     everything = b"".join(p.read_bytes() for p in (tmp_path / "backups").rglob("*") if p.is_file())
     assert SECRET.encode() not in everything
     m = json.loads((b / "manifest.json").read_text())
-    assert m["status"] == "ok" and m["langfuse"] == "skipped"
+    assert m["status"] == "ok" and "langfuse" not in m
     assert m["stores"] == {"memory": "ok", "callstate-data": "ok", "callstate-state": "ok", "callstate-audit": "ok", "console": "ok",
                            "knowledge": "ok", "studio": "ok", "studio-audit": "ok", "tools-audit": "absent", "retrieval": "absent"}
     assert (b / "callstate-state" / "state.db").is_file() and (b / "memory" / "memory.db").is_file()
@@ -188,18 +188,6 @@ case "$*" in *%Y%m%d-%H%M%S*) c=$(cat "{n}" 2>/dev/null || echo 0); echo $((c + 
     assert run(root, env).returncode == 0
     assert sorted(p.name for p in br.iterdir()) == ["20260101-000000", "20260101-000001"]
     assert sorted(p.name for p in (br / "20260101-000000").iterdir()) == ["manifest.json"]
-
-
-def test_langfuse_is_dumped_only_when_asked_and_with_no_password_argument(tmp_path):
-    root, env = repo(tmp_path)
-    run(root, env)
-    assert not [c for c in calls(tmp_path) if c.startswith("exec")]
-    shutil.rmtree(tmp_path / "backups")
-    assert run(root, env, BACKUP_LANGFUSE="1").returncode == 0
-    (ex,) = [c for c in calls(tmp_path) if c.startswith("exec")]
-    assert ex == "exec synapse-langfuse-postgres-1 pg_dump -U postgres --format=custom postgres"
-    b = only(tmp_path)
-    assert json.loads((b / "manifest.json").read_text())["langfuse"] == "ok" and (b / "langfuse" / "postgres.dump").read_text() == "PGDUMP\n"
 
 
 def test_callstate_postgres_is_dumped_only_when_asked(tmp_path):

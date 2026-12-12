@@ -10,7 +10,7 @@ const POLL_MS = 30_000;
 
 const row = object({
   call_id: str, caller_label: str, line: str, ended_at: str,
-  verdict: literal('ok', 'flagged'), flags: arrayOf(itemKey),
+  verdict: nullable(literal('ok', 'flagged')), flags: arrayOf(itemKey),
   review_state: literal('unreviewed', 'reviewed'), reviewed_by: nullable(str),
 });
 export type ReviewRow = ReturnType<typeof row>;

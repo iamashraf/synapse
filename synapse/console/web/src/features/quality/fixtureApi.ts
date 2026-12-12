@@ -27,7 +27,7 @@ interface Control {
 const initial = (): Control => ({ scenario: 'ok', readOnly: null, agentView: false, noVerdict: false, noTrace: false, traceUrl: null, conflict: false, putForbidden: false, callMissing: false });
 export const fixtureControl: Control = initial();
 
-interface Row { call_id: string; caller_label: string; line: string; ended_at: string; verdict: 'ok' | 'flagged'; flags: ItemKey[] }
+interface Row { call_id: string; caller_label: string; line: string; ended_at: string; verdict: 'ok' | 'flagged' | null; flags: ItemKey[] }
 interface Card { item: ItemKey; score: 'yes' | 'partly' | 'no' | null; comment: string }
 interface Saved { scorecard: Card[]; scored_by: string | null; scored_at: string | null; version: number }
 
@@ -36,7 +36,7 @@ const baseRows: readonly Row[] = [
   { call_id: 'q-1001', caller_label: 'Caller ending 6042', line: 'Cards', ended_at: `${day}T14:02:00.000Z`, verdict: 'flagged', flags: ['verification', 'grounding'] },
   { call_id: 'q-1002', caller_label: 'Caller ending 1180', line: 'Loans', ended_at: `${day}T13:41:00.000Z`, verdict: 'flagged', flags: ['tone'] },
   { call_id: 'q-1003', caller_label: 'Caller ending 7733', line: 'Cards', ended_at: `${day}T13:12:00.000Z`, verdict: 'ok', flags: [] },
-  { call_id: 'q-1004', caller_label: 'Caller ending 5521', line: 'Loans', ended_at: `${day}T12:50:00.000Z`, verdict: 'ok', flags: [] },
+  { call_id: 'q-1004', caller_label: 'Caller ending 5521', line: 'Loans', ended_at: `${day}T12:50:00.000Z`, verdict: null, flags: [] },
   { call_id: 'q-1005', caller_label: 'Caller ending 3090', line: 'Cards', ended_at: `${day}T12:10:00.000Z`, verdict: 'flagged', flags: ['policy'] },
 ];
 const emptyCard = (): Card[] => itemKeys.map((item) => ({ item, score: null, comment: '' }));

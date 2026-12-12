@@ -12,7 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = "synapse-mtls-test"
-assert PROJECT != "synapse", "its down -v must never target the real stack"
+if PROJECT == "synapse":
+    raise SystemExit("its down -v must never target the real stack")
 PROOF = ROOT / "deploy" / "compose.mtls-proof.yaml"
 PY = sys.executable
 results: list[tuple[str, bool, str]] = []

@@ -67,5 +67,6 @@ if __name__ == "__main__":
         end = expiry(Path(sys.argv[1]))
         if end is None:
             sys.exit(1)
-        sys.exit(print((end - datetime.now(timezone.utc)).days))
+        print((end - datetime.now(timezone.utc)).days)
+        sys.exit(0)
     print(ensure(Path(sys.argv[1]), datetime.now(timezone.utc), renew=sys.argv[2:] == ["--renew"]))

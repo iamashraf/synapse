@@ -140,7 +140,7 @@ Each takes seconds even on an idle machine, so only the full tier runs them. Lis
 | `test_callstate_messages.py`, `test_callstate_flow_routes.py`, one flood each | Many requests |
 | `test_console_planted_hard_forms.py::test_probe_sse` | An app and event stream per planted form |
 | `test_flow_engine_parity.py::test_the_scenarios_are_not_empty` | Runs every parity scenario |
-| `test_tls_clients.py` (2), `test_tls_agent_identities.py` (1) | Start live mTLS servers |
+| `test_tls_clients.py` (2) | Start live mTLS servers |
 | `test_run_tests.py`, changed-files map | Parses every module in the tree |
 | `test_setup_e2e.py`, init to doctor | The setup CLI end to end with real certificates |
 | `test_answer_set.py`, `test_knowledge_eval.py`, `test_knowledge_app.py`, one each | Embed the answer set or corpus with the real model |

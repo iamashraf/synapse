@@ -16,6 +16,24 @@ function navLinks(): string[] {
     .map((link) => link.textContent);
 }
 
+describe('shell errors', () => {
+  it('shows the shell and not-found for a URL with a malformed %-escape', async () => {
+    setFixtureUser('admin');
+    renderApp('/desk/call/%E0');
+    await screen.findByRole('navigation', { name: 'Main' });
+  });
+
+  it('catches a render error in the shell with a way home instead of a white page', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { AppErrorBoundary } = await import('./AppErrorBoundary');
+    const { render } = await import('@testing-library/react');
+    function Boom(): never { throw new Error('boom'); }
+    render(<AppErrorBoundary><Boom /></AppErrorBoundary>);
+    expect(screen.getByRole('button', { name: 'Go home' })).toBeTruthy();
+    error.mockRestore();
+  });
+});
+
 describe('shell', () => {
   it('draws only the navigation the server sent for this role', async () => {
     renderApp('/desk');

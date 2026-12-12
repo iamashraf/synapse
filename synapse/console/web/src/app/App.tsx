@@ -3,6 +3,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useMe } from '@/auth';
 import type { SourceFactory } from '@/live';
 import { SkeletonRows, SlotsProvider } from '@/ui';
+import { AppErrorBoundary } from './AppErrorBoundary';
 import { AppShell, NotificationsBell } from './AppShell';
 import { endSession } from './ProfileMenu';
 import { insightsSlots } from './insightsSlots';
@@ -33,7 +34,7 @@ export function App(props: { readonly queryClient?: QueryClient; readonly create
   return (
     <AppProviders {...props}>
       <SlotsProvider value={insightsSlots}>
-        <Routed />
+        <AppErrorBoundary><Routed /></AppErrorBoundary>
       </SlotsProvider>
     </AppProviders>
   );

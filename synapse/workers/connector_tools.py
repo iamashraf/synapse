@@ -255,7 +255,7 @@ class ConnectorRuntime:
         t.add_done_callback(self.reports.discard)
 
     async def _fetch(self, c: Connector, path: str) -> bytes:
-        """The body of a 200. Retryable on a connect error, a dropped connection and 502/503/504; Fatal for any other status,
+        """The body of a 200. Retryable on a connect error, a dropped connection and 500/502/503/504; Fatal for any other status,
         egress refused, a reply too large or malformed."""
         try:
             r, w = await asyncio.open_connection(*self.proxy)
@@ -338,8 +338,8 @@ def _filler(context: RunContext | None):
 
 
 def _status(head: bytes) -> None:
-    """Raise Retryable for a 502, 503 or 504 status line; return otherwise."""
-    if head[9:12] in (b"502", b"503", b"504"):
+    """Raise Retryable for a 500, 502, 503 or 504 status line (the connector is failing: the breaker must see it); return otherwise."""
+    if head[9:12] in (b"500", b"502", b"503", b"504"):
         raise Retryable(head[9:12].decode())
 
 

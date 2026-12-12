@@ -1,4 +1,4 @@
-"""The seed agents as the flows meet them: tests/fixtures/seed stays a copy of seed/studio/, the shortcut catalogue equals a
+"""The seed agents as the flows meet them: tests/fixtures/seed stays a copy of seed/sample-bank/studio/ and seed/platform/, the shortcut catalogue equals a
 really seeded studio's, every serving flows/ version validates against the seeded studio, and a fresh seeded studio.db
 serves main_line in an in-process call."""
 import json
@@ -12,7 +12,7 @@ from synapse.flow import store
 from synapse.flow.validate import validate
 from synapse.studio import bundle
 from synapse.studio.api import staff
-from synapse.studio.seed import SEED_ROOT
+from synapse.studio.seed import PLATFORM_ROOT, SEED_ROOT
 from synapse.studio.store import Store
 from synapse.workers import pinned as worker_pins
 from test_studio_wiring import Wired, pinned, start
@@ -26,7 +26,9 @@ def summary(cat):
 
 def test_the_fixture_is_a_copy_of_the_seed():
     mine = {p.relative_to(SEED): p.read_bytes() for p in SEED.rglob("*.json")}
-    assert mine == {p.relative_to(SEED_ROOT): p.read_bytes() for p in SEED_ROOT.rglob("*.json")}
+    seed = {p.relative_to(SEED_ROOT): p.read_bytes() for p in SEED_ROOT.rglob("*.json")}
+    seed |= {p.relative_to(PLATFORM_ROOT): p.read_bytes() for p in PLATFORM_ROOT.rglob("*.json")}
+    assert mine == seed
 
 
 def test_the_shortcut_catalogue_is_the_seeded_studios(tmp_path):

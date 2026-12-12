@@ -11,14 +11,15 @@ TIMEOUT = 60
 MAX_BYTES = 1 << 30
 
 
-def _opener(allow_loopback: bool) -> urllib.request.OpenerDirector:
-    def ok(url: str) -> bool:
-        u = urllib.parse.urlsplit(url)
-        return u.scheme == "https" or (allow_loopback and u.scheme == "http" and u.hostname == "127.0.0.1")
+def _ok(url: str, allow_loopback: bool) -> bool:
+    u = urllib.parse.urlsplit(url)
+    return u.scheme == "https" or (allow_loopback and u.scheme == "http" and u.hostname == "127.0.0.1")
 
+
+def _opener(allow_loopback: bool) -> urllib.request.OpenerDirector:
     class Redirects(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
-            if not ok(newurl):
+            if not _ok(newurl, allow_loopback):
                 raise ValueError("refusing redirect to a non-https url")
             return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -27,8 +28,7 @@ def _opener(allow_loopback: bool) -> urllib.request.OpenerDirector:
 
 def fetch(entry: dict, allow_loopback: bool = False, max_bytes: int = MAX_BYTES, root: Path = ROOT) -> bool:
     """Fetch one entry; return False if it was already present and correct. Raises ValueError on a bad URL, path, size or checksum."""
-    url = urllib.parse.urlsplit(entry["url"])
-    if not (url.scheme == "https" or (allow_loopback and url.scheme == "http" and url.hostname == "127.0.0.1")):
+    if not _ok(entry["url"], allow_loopback):
         raise ValueError(f"refusing non-https url for {entry['name']}")
     dest = (root / Path(entry["path"]).expanduser()).resolve()
     if not dest.is_relative_to(root.resolve()):

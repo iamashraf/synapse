@@ -17,6 +17,7 @@ import argparse
 import json
 import math
 import sys
+import traceback
 import uuid
 from datetime import date
 from pathlib import Path
@@ -163,8 +164,9 @@ def main(argv: list[str], sdk=None) -> int:
 def cli(argv: list[str], sdk=None) -> int:
     try:
         return main(argv, sdk)
-    except Exception as err:  # the type only: a crash is not "target missed"
-        print(f"crashed: {type(err).__name__}", file=sys.stderr)
+    except Exception as err:  # the type and the frames, no message: a crash is not "target missed"
+        where = "".join(f"\n  {Path(f.filename).name}:{f.lineno} {f.name}" for f in traceback.extract_tb(err.__traceback__))
+        print(f"crashed: {type(err).__name__}{where}", file=sys.stderr)
         return 3
 
 

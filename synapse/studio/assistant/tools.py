@@ -321,7 +321,12 @@ def _blocks(ctx: ToolContext, a: _BlocksRead) -> dict:
     drafts = ctx.store.list_drafts(a.kind, after=None, limit=100).items
     out += [{"name": d.name, "draft_rev": d.rev, "body": d.body} for d in drafts
             if ctx.subject.user in d.editors and a.name in (None, d.name)]
-    return {"blocks": out[:20]}  # free text is quoted by quoting.render_tool_result, where the model reads it
+    out = {"blocks": out[:20]}  # free text is quoted by quoting.render_tool_result, where the model reads it
+    if render_tool_result("blocks.read", out).endswith(TRUNCATED):  # a cut body proposed back would drop its keys
+        if a.name:
+            raise StoreError("limit", "block too large to read whole")
+        out = {"blocks": [{k: v for k, v in b.items() if k != "body"} for b in out["blocks"]]}  # names only: ask for one
+    return out
 
 
 def _flow_body(ctx: ToolContext, name: str) -> tuple[dict | None, int | None]:

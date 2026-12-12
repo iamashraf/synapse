@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { Proposal } from '@/api';
+import { ApiError, type Proposal } from '@/api';
 import { dropsTyped, useVoiceAutoSave } from './useVoiceAutoSave';
 import type { useMessages, useProposals } from './queries';
 
@@ -18,6 +18,20 @@ it('saves only the proposals the filter accepts', () => {
   rerender({ p: list([prop('p1', 'flow', 'a'), prop('p2', 'flow', 'b'), prop('p3', 'tool', 'a')]) });
   expect(save).toHaveBeenCalledTimes(1);
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }));
+});
+
+// the banner says why a save failed and what to do next, as the card does for the same accept errors
+it.each([
+  [412, 'conflict', /for a automatically\. The draft changed after this was proposed\. Ask the assistant to propose it again\./],
+  [409, 'conflict', /for a automatically\. It is no longer open\. Ask the assistant to propose it again\./],
+  [400, 'bad_request', /for a automatically\. It no longer passes the draft check\. Ask the assistant to fix it\./],
+  [500, 'internal', /for a automatically\. Use Save as draft on its card to try again\./],
+])('names the cause of a failed save (%i)', async (status, code, text) => {
+  save.mockRejectedValueOnce(new ApiError('http', 'x', status, code));
+  const { result, rerender } = renderHook(({ p }) => useVoiceAutoSave('s', p, undefined, thread, vi.fn()), { initialProps: { p: list([]) } });
+  act(() => { result.current.onVoice(true); });
+  await act(async () => { rerender({ p: list([prop(`q${String(status)}`, 'flow', 'a')]) }); await Promise.resolve(); });
+  expect(result.current.saveFailed).toMatch(text);
 });
 
 const with1 = (path: string, op: 'add' | 'remove' | 'replace', before: unknown = null, kind = 'flow'): Proposal =>

@@ -460,3 +460,15 @@ def test_a_call_inside_its_budget_is_not_handed_over(tmp_path, monkeypatch):
     h = long_call(tmp_path, monkeypatch, turns=4)
     h.deps.client.escalate = escalate
     assert asked == [] and ("turn.cost", "error", "cost_limit") not in h.events
+
+
+def test_the_audit_label_is_the_current_agent_when_rescue_runs_before_idle(monkeypatch):
+    from types import SimpleNamespace
+
+    from synapse.workers import compaction
+    rows = []
+    monkeypatch.setattr(compaction, "audit_rows", lambda call_id, label, r: rows.append(label))
+    monkeypatch.setattr(compaction, "emit_span", lambda *a, **k: None)
+    session = SimpleNamespace(userdata=SimpleNamespace(call_id="c"), current_agent=SimpleNamespace(label="lost_card"))
+    compaction.Compactor(session, None, None)._event("success", "context_overflow", 0)
+    assert rows == ["lost_card"]

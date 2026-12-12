@@ -111,7 +111,7 @@ function PromptLine({ d }: { readonly d: Detail }) {
 /** The "Results" tab for one agent step. Read only: every action is a link to the screen that already gates it. */
 export function AgentInsights({ agent }: { readonly agent: string }) {
   const can = useCan();
-  const detail = usePromptDetail(agent);
+  const detail = usePromptDetail(agent, can('prompts.read'));
   // The server's agent filter takes a registry-style name; a step that names another kind (a hyphen) has no miss read.
   const fits = /^[a-z][a-z0-9_]{0,39}$/.test(agent);
   const misses = useMisses(agent, can('insights.read') && fits);
@@ -126,7 +126,7 @@ export function AgentInsights({ agent }: { readonly agent: string }) {
         <p><Link to={href('/prompts/:agent', { agent })}>{m.prompt.open}</Link></p>
       </>
     );
-  } else if (isApiError(err) && err.forbidden) top = <ForbiddenState>{m.forbidden}</ForbiddenState>;
+  } else if (!can('prompts.read') || (isApiError(err) && err.forbidden)) top = <ForbiddenState>{m.forbidden}</ForbiddenState>;
   else if (isApiError(err) && err.status === 404) top = <EmptyState title={m.unknownAgent(agentLabel(agent))} />;
   else if (detail.isError) top = <ErrorState title={m.errorTitle} onRetry={() => { void detail.refetch(); }} reference={isApiError(err) ? err.ref : undefined}>{m.errorBody}</ErrorState>;
   else top = <SkeletonRows label={m.loading} />;

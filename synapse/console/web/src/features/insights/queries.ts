@@ -2,6 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { addFixtureLayer, apiQuery, arrayOf, bool, droppedOf, field, literal, nullable, num, object, optional, request, rowsOf, str, type Endpoint } from '@/api';
 import { recordOf } from '@/api/validate';
 
+/** Aggregates over days: a tab switch is not a reason to ask the server again. */
+const AGGREGATE_STALE = 60_000;
+
 const agentRow = object({
   agent: str, running: nullable(str), pendingRollout: field('pending_rollout', nullable(bool)), candidates: num,
   feedback: object({ total: num, improve: num }), attention: arrayOf(str),
@@ -36,11 +39,13 @@ const promptEndpoint: Endpoint<'/api/prompts/{agent}', never, PromptDetail> = { 
 
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (r.url.startsWith('/api/insights/') ? (await import('./fixtureApi')).insightsLayer(r) : undefined));
 
-export const usePromptDetail = (agent: string) => useQuery(apiQuery(promptEndpoint, { params: { agent } }));
+/** `enabled` is false when the role lacks prompts.read, so no request goes out. */
+export const usePromptDetail = (agent: string, enabled: boolean) => useQuery({ ...apiQuery(promptEndpoint, { params: { agent } }), enabled });
 /** `enabled` is false when the role lacks insights.read, so no request goes out. */
-export const useInsightAgents = (enabled: boolean) => useQuery({ ...apiQuery(agentsEndpoint), enabled });
+export const useInsightAgents = (enabled: boolean) => useQuery({ ...apiQuery(agentsEndpoint), enabled, staleTime: AGGREGATE_STALE });
 export const useMisses = (agent: string | undefined, enabled: boolean) => useQuery({
   queryKey: ['insightsMisses', agent ?? null],
   queryFn: ({ signal }) => request(missesEndpoint(agent), { signal }),
   enabled,
+  staleTime: AGGREGATE_STALE,
 });

@@ -37,7 +37,7 @@ describe('a save in flight', () => {
     await user.type(title, 'B');
     release();
     await screen.findByText('Draft saved.');
-    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('AB');
+    expect(screen.getByLabelText('Title')).toHaveProperty('value', 'AB');
     expect(screen.getByText('Unsaved changes.')).toBeTruthy();
   }, 30000);
 });

@@ -21,6 +21,22 @@ function Harness({ form = spec, issues = [] }: { readonly form?: FormSpec; reado
   return <SchemaForm spec={form} value={value} issues={issues} onChange={(v) => { latest = v; setValue(v); }} />;
 }
 
+describe('a JSON field inside a list entry', () => {
+  it('shows its own value after an earlier entry is removed, so the next keystroke cannot copy another entry\'s data', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: 'Add test scenario' }));
+    await user.click(screen.getByRole('button', { name: 'Add test scenario' }));
+    const [first, second] = screen.getAllByLabelText('Tool results');
+    fireEvent.change(first!, { target: { value: '{"first":1}' } });
+    fireEvent.change(second!, { target: { value: '{"second":2}' } });
+    await user.click(screen.getAllByRole('button', { name: /^Remove / })[0]!);
+    const left = screen.getAllByLabelText('Tool results');
+    expect(left).toHaveLength(1);
+    expect((left[0] as HTMLTextAreaElement).value).toContain('second');
+  });
+});
+
 describe('the schema form on the real agent schema', () => {
   it('labels every field, locks the name and shows tools with their identity level and state change', () => {
     render(<Harness />);

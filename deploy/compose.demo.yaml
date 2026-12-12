@@ -179,8 +179,6 @@ services:
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.demo_connector", "mock"]
-    volumes:
-      - ../synapse/demo_connector.py:/app/synapse/demo_connector.py:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/branch/AAA', timeout=3)"]
       interval: 5s
@@ -201,8 +199,6 @@ services:
     command: ["python", "-m", "synapse.demo_connector", "egress"]
     environment:
       EGRESS_ALLOW: demo-crm:8080  # exactly the mock; nothing else is reachable through this proxy
-    volumes:
-      - ../synapse/demo_connector.py:/app/synapse/demo_connector.py:ro
     depends_on:
       demo-crm: {condition: service_healthy}
     healthcheck:

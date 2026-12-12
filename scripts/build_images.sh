@@ -57,5 +57,5 @@ if ! git -C "$src" apply --check -R "$ROOT/deploy/livekit-quic.patch" 2>/dev/nul
   git -C "$build_src" apply "$ROOT/deploy/livekit-quic.patch"
 fi
 # shellcheck disable=SC2046
-command podman build $(meta "$src") --ignorefile "$ROOT/deploy/livekit.Dockerfile.containerignore" -t synapse-livekit -f "$ROOT/deploy/livekit.Dockerfile" \
+command podman build $(meta "$src") --ignorefile "$ROOT/deploy/livekit.Dockerfile.containerignore" --build-arg "SECURITY_REFRESH=$(date +%Y%m%d)" -t synapse-livekit -f "$ROOT/deploy/livekit.Dockerfile" \
   --build-context moqtransport="$G/moqtransport-quic" "$build_src"

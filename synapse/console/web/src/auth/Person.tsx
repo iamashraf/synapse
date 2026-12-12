@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiQuery, object, recordOf, str, type Endpoint } from '@/api';
-import { UntrustedText } from '@/ui/UntrustedText';
+import { UntrustedText } from '@/ui';
 
 const MAX_IDS = 50;
 const parse = object({ names: recordOf(str) });

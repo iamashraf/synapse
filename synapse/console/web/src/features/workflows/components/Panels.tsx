@@ -1,11 +1,10 @@
 import { useId, useState } from 'react';
 import type { JsonValue } from '@/api';
 import { request } from '@/api';
-import { useCan } from '@/auth';
+import { Person, useCan, usePeople } from '@/auth';
 import { Banner, Button, ErrorState, Panel, Pill, SkeletonRows, Table, UntrustedText, formatVersion, type Column } from '@/ui';
 import { GateBadge } from '../Badges';
 import { when } from '../format';
-import { Person, usePeople } from '../../people/Person';
 import { formMessages } from '../form/messages';
 import { messages } from '../messages';
 import { ActionDialog, type Action } from '../ActionDialog';

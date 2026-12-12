@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { isApiError, request } from '@/api';
-import { StepUpProvider, roleName, rolesFor, useCan, useMe } from '@/auth';
+import { StepUpProvider, roleName, rolesFor, useCan, useMe, usePeople } from '@/auth';
 import { Button, EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, Tooltip, UntrustedText, formatVersion, useSlots, href, shortSha, useParams, type Column, type MenuItem } from '@/ui';
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, EnvPills, GateBadge, LiveNote } from './Badges';
@@ -12,7 +12,6 @@ import { DraftCard } from './components/DraftCard';
 import { PerformancePanel } from './components/PerformancePanel';
 import { when } from './format';
 import { messages } from './messages';
-import { usePeople } from '../people/Person';
 import { ifMatch, notFound, studioEndpoints, useBlock, useGate, type Detail, type Version } from './queries';
 import './workflows.css';
 

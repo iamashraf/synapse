@@ -279,3 +279,11 @@ def test_reads_by_owner_use_an_index_and_the_index_is_added_to_an_old_database(t
     for sql in ("SELECT * FROM escalations WHERE owner=? AND state IN ('connecting','live') ORDER BY queued_at DESC LIMIT 1",
                 "SELECT eid FROM escalations WHERE owner = ?"):
         assert "USING INDEX esc_owner" in plan(sql), plan(sql)
+
+
+def test_all_open_skips_a_row_whose_json_no_longer_parses_and_lists_the_rest(tmp_path):
+    s = EscalationStore(conn_at(tmp_path / "s.db"))
+    s.put(esc("e1"))
+    s.put(esc("e2", call_id="c2"))
+    s.conn.execute("UPDATE escalations SET snapshot='{not json' WHERE eid='e1'")
+    assert [e.eid for e in s.all_open()] == ["e2"]

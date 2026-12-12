@@ -1,5 +1,6 @@
 """Escalation tables in call-state's SQLite file. Takes a connection; every statement is parameterised."""
 import json
+import logging
 import sqlite3
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
@@ -22,6 +23,8 @@ SKILL_FALLBACK_S = 60  # how long a queued escalation waits for a skilled agent 
 
 def default_queue(qid: str, name: str) -> Queue:
     return Queue(qid, name, (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)
+
+log = logging.getLogger(__name__)
 
 
 def _guard(fn: Callable) -> Callable:
@@ -289,8 +292,13 @@ class EscalationStore:
 
     @_guard
     def all_open(self) -> list[Escalation]:
-        return [_esc(r) for r in self.conn.execute(
-            "SELECT * FROM escalations WHERE state IN ('queued','offered','connecting','live') ORDER BY queued_at, eid")]
+        out = []
+        for r in self.conn.execute("SELECT * FROM escalations WHERE state IN ('queued','offered','connecting','live') ORDER BY queued_at, eid").fetchall():
+            try:
+                out.append(_esc(r))
+            except (ValueError, TypeError, KeyError) as e:  # one unreadable row must not stop the queue for every other call
+                log.error("escalation %s: row unreadable, skipped: %s", r[0], type(e).__name__)
+        return out
 
     @_guard
     def put(self, e: Escalation) -> None:

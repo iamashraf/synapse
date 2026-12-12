@@ -47,7 +47,7 @@ export function RedTeamHistory({ name, versions, selected }: { readonly name: st
     a.href = url;
     a.download = h.exportName(name, selected.version);
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => { URL.revokeObjectURL(url); }); // the browser starts the download after click returns
   };
   let compare;
   if (mine.isError && !notFound(mine.error)) compare = <ErrorState title={messages.gate.loadFailed} onRetry={() => { void mine.refetch(); }} />;

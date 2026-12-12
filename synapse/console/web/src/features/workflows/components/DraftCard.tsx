@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { request } from '@/api';
 import { Can, useGuard } from '@/auth';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Banner, Button, ConfirmDialog, Panel, Pill, UntrustedText, formatVersion, useToast } from '@/ui';
 import { messages } from '../messages';
 import { IssueList, Problem } from '../Problem';
@@ -20,9 +20,12 @@ export function DraftCard({ detail, unsaved = false, onPublished }: { readonly d
     mutationFn: () => guard(() => request(studioEndpoints.draftTest, { params: { kind, name } })),
     onSettled: () => refresh(),
   });
+  // One key per publish intent: a retry after a failure repeats it, so the server can treat it as the same publish.
+  const publishKey = useRef<string | null>(null);
   const publish = useMutation({
-    mutationFn: (rev: number) => guard(() => request(studioEndpoints.publish, { params: { kind, name }, headers: { ...ifMatch(rev), 'Idempotency-Key': crypto.randomUUID() } })),
+    mutationFn: (rev: number) => guard(() => request(studioEndpoints.publish, { params: { kind, name }, headers: { ...ifMatch(rev), 'Idempotency-Key': (publishKey.current ??= crypto.randomUUID()) } })),
     onSuccess: async (v) => {
+      publishKey.current = null;
       await refresh();
       push({ tone: 'success', title: m.published(formatVersion(v.version)), body: m.publishedBody });
       onPublished(v.version);

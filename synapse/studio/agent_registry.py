@@ -10,7 +10,7 @@ from pathlib import Path
 
 from synapse.prompts.registry import (PROMPTS_ROOT, AgentEntry, Transition, VersionEntry, check_names, load_registry)
 from synapse.prompts.render import FROZEN_END, FROZEN_START, frozen_sections
-from synapse.prompts.states import MAX_RAW_BYTES, Change, _save
+from synapse.prompts.states import MAX_RAW_BYTES, Change, _locked, _save
 from synapse.studio.compose import FROZEN_LIBRARY
 from synapse.versioned import stamp as _stamp
 from synapse.versioned import utcnow
@@ -57,6 +57,7 @@ def _write_new(path: Path, text: str) -> None:
         os.fsync(f.fileno())
 
 
+@_locked
 def add_agent(agent: str, body: str, run: str, *, root: Path = PROMPTS_ROOT,
               now: Callable[[], datetime] = utcnow) -> Change:
     check_names(agent, "v001")

@@ -490,3 +490,19 @@ def test_mutators_wait_for_the_registry_lock(reg):
         assert not done.wait(0.5)
     t.join(5)
     assert done.is_set()
+
+
+@pytest.mark.parametrize("write", [
+    lambda reg: states.record_lineage("lost_card", "v001", optimizer="o", optimizer_version=None, dataset_sha256="d", cost_usd=None, root=reg),
+    lambda reg: states.record_model_gate("lost_card", "v001", "m", {}, root=reg)])
+def test_lineage_and_model_gate_writers_wait_for_the_registry_lock(reg, write):
+    import fcntl
+    import threading
+    done = threading.Event()
+    with open(reg / ".registry.lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        t = threading.Thread(target=lambda: (write(reg), done.set()))
+        t.start()
+        assert not done.wait(0.5)
+    t.join(5)
+    assert done.is_set()

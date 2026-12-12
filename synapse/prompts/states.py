@@ -96,7 +96,9 @@ LOCK_NAME = ".registry.lock"
 
 def _locked(fn):
     """Hold an exclusive flock on <root>/.registry.lock across the whole load-modify-save, so two processes (the console and
-    the loop's CLI) cannot overwrite each other's registry.json. None of the mutators call each other."""
+    the loop's CLI) cannot overwrite each other's registry.json. None of the mutators call each other.
+    shortcut: flock excludes only processes on one kernel. A host CLI and the console in the podman VM share ../prompts over
+    a mount, and host and VM flocks may not see each other. Run registry-writing CLIs in the VM, or do not overlap them."""
     sig = inspect.signature(fn)
 
     @functools.wraps(fn)
@@ -410,6 +412,7 @@ def record_measurement(agent: str, version: str, *, token_count: int | None = No
                   f"prompts: {agent} {version} measurement recorded")
 
 
+@_locked
 def record_lineage(agent: str, version: str, *, optimizer: str, optimizer_version: str | None,
                    dataset_sha256: str, cost_usd: float | None, root: Path = PROMPTS_ROOT) -> Change:
     """Who wrote a candidate and from what data. Never changes state; the parent is already on the entry."""
@@ -424,6 +427,7 @@ MODEL_GATE_FIELDS = ("decision", "checks", "held_out", "red_team", "system_sha25
                      "token_count", "token_method", "token_input_sha256", "token_limit", "reasons")
 
 
+@_locked
 def record_model_gate(agent: str, version: str, model: str, report: dict, *, root: Path = PROMPTS_ROOT,
                       now: Callable[[], datetime] = utcnow) -> Change:
     """Store a verdict for `version` on `model` (a regate). The version, its state and its parent are untouched; a later

@@ -261,3 +261,16 @@ def test_no_exception_when_an_active_exists_and_the_parent_differs(reg):
     with pytest.raises(ValueError, match="not the active version"):
         _gate_v002(reg)
 
+
+
+def test_add_agent_waits_for_the_registry_lock(reg):
+    import fcntl
+    import threading
+    done = threading.Event()
+    with open(reg / ".registry.lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        t = threading.Thread(target=lambda: (add_agent("newbie", BODY, "run1", root=reg), done.set()))
+        t.start()
+        assert not done.wait(0.5)
+    t.join(5)
+    assert done.is_set()

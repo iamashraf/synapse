@@ -209,11 +209,14 @@ def jobs_from_events(items: list[dict]) -> list[TurnJob]:
     return out
 
 
+FEED_WAIT_S = 10  # call-state's feed MAX_WAIT: a quiet poll parks this long on the server
+
+
 async def poll(svc: ObserverService, http: httpx.AsyncClient, stop: asyncio.Event, every: float = 1.0) -> None:
     after, gaps = None, 0
     while not stop.is_set():
         try:
-            r = await http.get("/staff/events", params={"after": after} if after is not None else {})
+            r = await http.get("/staff/events", params={"after": after, "wait": FEED_WAIT_S} if after is not None else {})
             r.raise_for_status()
             body = r.json()
             if body.get("gap"):
@@ -235,4 +238,4 @@ async def poll(svc: ObserverService, http: httpx.AsyncClient, stop: asyncio.Even
 
 def feed_client(url: str, staff_token: str) -> httpx.AsyncClient:
     """The masked-feed reader: the staff token is a header the feed route checks; mutual TLS when TLS_CLIENT_DIR names this service's identity."""
-    return httpx.AsyncClient(base_url=url, headers={"X-Staff-Token": staff_token}, timeout=3, transport=async_transport(url))
+    return httpx.AsyncClient(base_url=url, headers={"X-Staff-Token": staff_token}, timeout=FEED_WAIT_S + 5, transport=async_transport(url))

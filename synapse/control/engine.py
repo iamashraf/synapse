@@ -13,7 +13,6 @@ from typing import Any
 from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract
 
-from synapse.control import scores as sc
 from synapse.control.client import CallStateControl
 from synapse.control.observers import (ObserverModel, Observation, QualityOut, ReviewOut, run_guard, run_quality, run_review, score_review,
                                        run_sentiment)
@@ -64,12 +63,12 @@ class TurnJob:
 
 
 class Engine:
-    def __init__(self, model: ObserverModel | None, cs: CallStateControl, sink: sc.ScoreSink, tracer: Any, prompts: dict[str, str],
+    def __init__(self, model: ObserverModel | None, cs: CallStateControl, tracer: Any, prompts: dict[str, str],
                  guard: bool = True, models: dict[str, ObserverModel | None] | None = None, kinds: frozenset[str] = frozenset()):
         """model: the default for every observer; models: one per observer name (observer.<name> bindings), None when it
         could not be built. kinds: the intervention kinds this service may propose (empty: score-only)."""
         self.guard, self.kinds = guard, kinds
-        self.model, self.cs, self.sink, self.tracer, self.prompts = model, cs, sink, tracer, prompts
+        self.model, self.cs, self.tracer, self.prompts = model, cs, tracer, prompts
         self.models = models or {}
         self._watches: OrderedDict[str, CallWatch] = OrderedDict()
         self._ledgers: OrderedDict[str, UsageLedger] = OrderedDict()
@@ -155,9 +154,6 @@ class Engine:
             return Observation(prompt, error="NoModel"), None, None
         return await self._observe(job.call_id, job.carrier, prompt, model, call(model))
 
-    def _score(self, job: TurnJob, name: str, value, trace_id, obs_id, comment: str = "") -> None:
-        self.sink.put(sc.Score(name, value, job.call_id, job.turn, trace_id, obs_id, mask_display(comment)[:200]))
-
     async def _decided(self, job: TurnJob, ivs: list[Intervention], evidence: int | None, by: str, why: str) -> None:
         """The call story's record of one decision: a supervisor row per intervention, or one "none". why: the model's own
         reason, or why nothing was chosen; a rule's intervention carries its own."""
@@ -184,7 +180,6 @@ class Engine:
                 continue
             if await self.cs.post_intervention(job.call_id, iv, job.turn, [evidence]):
                 landed.add(iv.kind)
-            self._score(job, sc.INTERVENTION, iv.kind, None, None, iv.reason)
         return landed
 
     async def _guard(self, job: TurnJob) -> str:
@@ -214,8 +209,6 @@ class Engine:
         elif any(i.kind == "lock" for i in decision):  # refused or never sent: a person must look, and the lock is proposed again
             await self._propose(job, [Intervention("flag", reason="lock not applied", signals=decision[0].signals)], seq)
         await self.cs.post_verdict(job.call_id, job.turn, verdict, risk, reason)
-        self._score(job, sc.GUARD_RISK, risk, trace_id, obs_id, reason)
-        self._score(job, sc.GUARD_VERDICT, verdict, trace_id, obs_id)
         if risk in ("medium", "high"):
             await self._decided(job, decision, seq, by, why)
         return status_of(obs)
@@ -227,7 +220,6 @@ class Engine:
             return status_of(obs)
         label, reason = obs.output.label, mask_display(obs.output.reason)[:200]
         seq = await self.cs.post_signal(job.call_id, job.turn, "sentiment", label, reason)
-        self._score(job, sc.SENTIMENT, label, trace_id, obs_id, reason)
         ivs = decide_mood(self._watch(job.call_id), job.turn, label)
         await self._propose(job, ivs, seq)
         await self._decided(job, ivs, seq, "rules", "no rule fired")
@@ -244,9 +236,6 @@ class Engine:
         blind = bool(job.untrusted) and all(t.rsplit(": ", 1)[-1] == "withheld" for t in job.untrusted)
         verdict = "ok" if q.on_policy and q.grounded and q.progressed else "unverifiable" if blind and q.on_policy and q.progressed else "weak"
         await self.cs.post_signal(job.call_id, job.turn, "quality", verdict, reason)
-        for name, value in ((sc.QUALITY_ON_POLICY, q.on_policy), (sc.QUALITY_GROUNDED, q.grounded),
-                            (sc.QUALITY_PROGRESSED, q.progressed)):
-            self._score(job, name, value, trace_id, obs_id, reason)
         return status_of(obs)
 
     async def review(self, call_id: str, carrier: dict[str, str] | None = None) -> str:
@@ -286,7 +275,6 @@ class Engine:
                 "questions": [{"turn": q["turn"], "about": mask_display(q["about"])[:400]} for q in s["questions"]],
                 "partial": inp.get("decisions_state") != "ok", "model": (obs.model or model.model)[:64],
                 "input_tokens": obs.usage.input_tokens, "output_tokens": obs.usage.output_tokens, "cost_usd": cost})
-            self._score(job, sc.REVIEW_QUALITY, str(s["quality"]), trace_id, obs_id, f"{s['quality_by']}: {r.summary}")
             return status
         except Exception as e:
             log.warning("review failed: %s call=%s", type(e).__name__, call_id)

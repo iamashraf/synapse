@@ -24,10 +24,10 @@ def no_value(*texts):
         assert SENTINEL not in t
 
 
-def test_file_is_read_and_one_trailing_newline_stripped(tmp_path):
+def test_file_is_read_and_trailing_whitespace_stripped(tmp_path):
     assert secret_from_env("X", {"X_FILE": f(tmp_path)}).reveal() == SENTINEL
     assert secret_from_env("X", {"X_FILE": f(tmp_path, SENTINEL + "\n")}).reveal() == SENTINEL
-    assert secret_from_env("X", {"X_FILE": f(tmp_path, SENTINEL + "\n\n")}).reveal() == SENTINEL + "\n"
+    assert secret_from_env("X", {"X_FILE": f(tmp_path, SENTINEL + "\n\n")}).reveal() == SENTINEL  # providers:M4: trimmed as read_secret_file does
 
 
 def test_bytes_are_exact(tmp_path):

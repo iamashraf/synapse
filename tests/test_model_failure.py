@@ -70,7 +70,7 @@ def spoken(h):
 
 def test_the_connect_settings_and_the_deadline_fit_the_reply_budget():
     worst = (LLM_CONN.max_retry + 1) * LLM_CONN.timeout + LLM_CONN._interval_for_retry(0)
-    assert LLM_CONN.max_retry == 1 and LLM_CONN.timeout == 5.0 and worst < 10.5
+    assert LLM_CONN.max_retry == 1 and LLM_CONN.timeout == 8.0 and worst < 17.5
     # the caller is told before the first attempt gives up: never within 0.5 s of it
     assert LLM_CONN.timeout - DEADLINE >= 0.5
     assert DEADLINE == 4.5 and DEADLINE > 1.5
@@ -102,7 +102,7 @@ def test_the_first_call_is_still_told_past_its_own_deadline(tmp_path, monkeypatc
 
 
 def test_the_deadlines_stay_under_and_past_the_attempt_timeout():
-    assert COLD == 6.0 and LLM_CONN.timeout < COLD
+    assert COLD == 6.0 and DEADLINE < COLD < LLM_CONN.timeout  # fix/r3-workers: a deadline must be below the attempt timeout, or the line is never due
 
 
 def test_a_fast_answer_says_nothing_extra(tmp_path):

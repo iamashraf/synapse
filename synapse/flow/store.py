@@ -467,7 +467,7 @@ def publish(flow: str, version: str, *, actor: str, channel: str, approval: str 
             pre = (before, _gate(flow, version, cat, root), None)
         except PublishRefused as e:
             pre = (before, None, e)
-    except Exception:  # a missing registry or name error: the locked run raises the real refusal
+    except Exception:  # noqa: BLE001 a missing registry or name error: the locked run raises the real refusal
         pre = None
     return _publish_locked(flow, version, actor=actor, channel=channel, approval=approval, reason=reason, cat=cat,
                            now=now, root=root, pre=pre)

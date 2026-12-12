@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import httpx
+import pytest
 
 from scripts import preflight
 from synapse import seedfile
@@ -112,6 +113,7 @@ def test_restart_starts_the_command_again_on_the_same_env(tmp_path):
         preflight.stop(q)
 
 
+@pytest.mark.load_sensitive  # boots the call-state process and waits for it against a deadline
 def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path, monkeypatch):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -438,6 +440,7 @@ def test_gateway_env_has_a_usage_summary_file_in_the_workspace(tmp_path):
     assert env["USAGE_SUMMARY_FILE"] == str(tmp_path / "usage.jsonl")
 
 
+@pytest.mark.load_sensitive  # boots the gateway process and waits for it against a deadline
 def test_gateway_launcher_serves_health_and_a_login_over_the_temp_flows(tmp_path):
     from synapse.console.store import init
     from synapse.console.users import Users

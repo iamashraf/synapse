@@ -4,7 +4,7 @@ The Python suite has 23,658 default tests in 636 files (22 more are left out by 
 
 ## Zero flakes
 
-A test that passes only sometimes is a failing test. There are no retries, no `flaky` markers and no known-failure list. Fix the cause: inject a clock, wait on a condition instead of a fixed sleep, use unique ports and temp paths. A skip needs a reason that still applies, such as a missing platform tool or an opt-in service (see Skips). Run a suspect test under load to see it fail:
+A test that passes only sometimes is a failing test. There are no retries, no `flaky` markers and no known-failure list. Fix the cause (the one exception is the load tier below): inject a clock, wait on a condition instead of a fixed sleep, use unique ports and temp paths. A skip needs a reason that still applies, such as a missing platform tool or an opt-in service (see Skips). Run a suspect test under load to see it fail:
 
 ```sh
 for i in 1 2 3 4 5 6 7 8; do perl -e 'alarm 300; 1 while 1' & done   # busy loops
@@ -19,6 +19,7 @@ pkill -f 'alarm 300'
 | changed | `scripts/run_tests.py changed` | Test files that import or name what your branch changed | While you work |
 | fast | `scripts/run_tests.py fast` | Every default test except `@pytest.mark.slow` | Before you hand work over |
 | full | `scripts/run_tests.py full` | Every default test, `slow` included | Once, before a merge |
+| load | `scripts/run_tests.py load` | Only the `load_sensitive` tests, in one process | Before a merge, with nothing else running |
 | smoke | `scripts/test_fast.sh` | Config, guard, policy, studio, prompt, registry, schema, flow document and console route tests, one process (about 8,200 tests, under 3 minutes) | Before a merge, to catch a stale `openapi.json` or contract break early. Not a replacement for `full` |
 
 Pass extra pytest arguments after `--`:
@@ -55,6 +56,7 @@ It lists the paths changed since the merge base with `main` (`--base` picks anot
 | `slow` | runs | left out | runs | `pytest -m slow` |
 | `needs_models` | runs | runs | runs | `pytest -m needs_models` |
 | `real_scrypt` | runs | runs | runs | `pytest -m real_scrypt` |
+| `load_sensitive` | runs | left out | left out | `scripts/run_tests.py load` |
 | `timing` | left out | left out | left out | `pytest -m timing` |
 | `network` | left out | left out | left out | `pytest -m network` |
 | `claude` | left out | left out | left out | `pytest -m claude` (costs tokens) |
@@ -66,6 +68,18 @@ A command-line `-m` replaces the one in `pytest.ini`. Keep `not claude and not n
 ```
 
 `needs_models` tests load files from `models/` and fail without them. Fetch them with `scripts/fetch_models.py`, or leave the tests out as above in a checkout that has none.
+
+## Load tier
+
+A test is `load_sensitive` only when its nature is a wall-clock or throughput bound: it boots a process and waits for it against a deadline, or reads a stream for a fixed wall-clock window. A race in a test is a bug: fix it with a condition or an injected clock (see `Harness.settle` in `tests/session_harness.py`), never with this marker, a longer timeout or a skip.
+
+`fast`, `changed` and `full` leave these tests out, so a loaded run never fails on them. `load` runs only them, in one pytest process, and fails like any tier. Run it when nothing else is running on the machine:
+
+```sh
+scripts/test_slot.sh .venv/bin/python scripts/run_tests.py load
+```
+
+`tests/test_run_tests.py` checks that every marked test is collected by `load` and by no other tier.
 
 ## Skips and deselected tests
 

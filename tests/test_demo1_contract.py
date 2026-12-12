@@ -140,6 +140,7 @@ def test_sse_events_have_v13_shapes_and_increasing_integer_ids(world):
     assert events[3]["data"]["reason"] in ("hangup", "closed", "expired")
 
 
+@pytest.mark.load_sensitive  # sse() ends the stream 0.5 s of wall clock after it opens
 @pytest.mark.parametrize("how", ["header", "query"])
 def test_sse_resumes_after_the_last_event_id(world, how):
     run_call(world)

@@ -493,6 +493,31 @@ def test_timer_firing_delivers_timeout_and_a_not_due_answer_is_harmless(clock):
     asyncio.run(go())
 
 
+def test_a_lost_deadline_post_is_retried_once_then_goes_to_a_person(clock):
+    async def go():
+        e, c = engine(events=[OSError("down"), OSError("down")])
+        await e.start()
+        await tick()
+        clock.release.set()
+        await tick(20)
+        assert [x for x in c.calls if x[0] == "event"] == [("event", "timeout", "front", 0)] * 2
+        assert clock.delays[1] == flow_direct.RETRY_FLOOR and e.session.userdata.fault is not None
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_lost_deadline_post_that_works_on_the_retry_moves_on(clock):
+    async def go():
+        e, c = engine(events=[OSError("down"), d("bye", seq=1)])
+        await e.start()
+        await tick()
+        clock.release.set()
+        await tick(20)
+        assert e.view.step == "bye" and e.session.userdata.fault is None
+        await e.aclose()
+    asyncio.run(go())
+
+
 def test_timer_stops_after_repeated_firings_that_move_nothing(clock):
     async def go():
         e, c = engine(events=[{"refused": "not_due", "status": 409}] * 10)

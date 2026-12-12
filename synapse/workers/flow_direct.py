@@ -338,13 +338,18 @@ class DirectEngine:
             self._timer = asyncio.create_task(self._fire(max(view.deadline_in, floor)))
 
     async def _fire(self, delay: float) -> None:
-        try:
-            await sleep(delay)
-            await self.deliver("timeout")
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            log.warning("call %s: timeout not delivered: %s", self.client.call_id, type(e).__name__)
+        for attempt in (1, 2):
+            try:
+                await sleep(delay)
+                await self.deliver("timeout")
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log.warning("call %s: timeout not delivered (try %d): %s", self.client.call_id, attempt, type(e).__name__)
+                delay = RETRY_FLOOR
+        # the deadline may be the only thing that moves this step on: a person takes the call, it is never parked
+        start_fault_handoff(self.session.userdata, self.session)
 
     def _enqueue(self, post: Callable[[], Awaitable]) -> None:
         if self._queue is None:

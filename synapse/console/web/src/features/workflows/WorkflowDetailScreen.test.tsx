@@ -76,6 +76,18 @@ it('shows the env pills, the draft, the versions newest first and the live note'
     expect(within(evals).queryByText('Passed')).toBeNull();
   });
 
+  it('lists the gate report warnings next to the checks', async () => {
+    resetWorkflowsFixture();
+    const gate = fixtureControl.objects.find((x) => x.name === 'strict_bank')?.gates['v002'];
+    if (!gate) throw new Error('fixture changed');
+    gate.report = { warnings: ['countermand phrase: ignore'] };
+    setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
+    setFixtureUser('admin');
+    renderApp('/workflows/guardrail/strict_bank');
+    const panel = await screen.findByRole('region', { name: 'Gate result for v2' });
+    expect(within(await within(panel).findByRole('list', { name: 'Warnings' })).getByText('countermand phrase: ignore')).toBeTruthy();
+  });
+
   it('follows a gate still waiting on its model evals until it settles, with no reload', async () => {
     resetWorkflowsFixture();
     const gate = fixtureControl.objects.find((x) => x.name === 'strict_bank')?.gates['v002'];

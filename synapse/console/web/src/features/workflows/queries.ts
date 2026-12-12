@@ -42,7 +42,7 @@ const redRow = object({
 export type RedRow = ReturnType<typeof redRow>;
 const gate = object({
   version: str, status: str, at: str,
-  report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str), modelEvalReason: field('model_eval_reason', optional(str)), scenarios: optional(arrayOf(object({ id: str, trials: num, passes: num, pass3: bool, runs: optional(arrayOf(run)), regression: optional(bool), parent: optional(object({ trials: num, passes: num, pass3: bool })) }))),
+  report: object({ checks: arrayOf(object({ id: str, ok: bool })), warnings: optional(arrayOf(str)), modelEval: field('model_eval', str), modelEvalReason: field('model_eval_reason', optional(str)), scenarios: optional(arrayOf(object({ id: str, trials: num, passes: num, pass3: bool, runs: optional(arrayOf(run)), regression: optional(bool), parent: optional(object({ trials: num, passes: num, pass3: bool })) }))),
     new: optional(object({ total: num, passed: num })), regression: optional(object({ total: num, passed: num })),
     redTeam: field('red_team', optional(arrayOf(redRow))), redTeamStatus: field('red_team_status', text), redTeamBlocked: field('red_team_blocked', optional(bool)),
     // the last run: `guards` is true when the agent's guardrails were in the loop (a run from before says nothing)

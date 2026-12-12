@@ -249,6 +249,13 @@ def test_bad_customer_id_rejected(env):
     assert post_voice(env, "C١٠٠١", [0.1] * 256).status_code == 422
 
 
+def test_a_customer_gone_mid_call_answers_dob_unavailable_not_500(voiced):
+    with voiced.app.state.lock, voiced.app.state.store.tx():
+        voiced.app.state.bank.execute("DELETE FROM customers WHERE id='C1001'")
+    r = dob(voiced, DOB)
+    assert r.status_code == 200 and r.json()["verified"] is False
+
+
 def test_validation_error_never_echoes_input(voiced):
     r = dob(voiced, "1988-03-14x")
     assert r.status_code == 422 and r.json() == {"detail": "invalid request"} and "1988" not in r.text

@@ -2526,7 +2526,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if dob_locked(cid) or dob_count("call_id", call_id) >= MAX_DOB_FAILURES:
                 audit(call, "dob_verify", "refused", REASON_DOB_LOCKED)
                 raise HTTPException(403, REASON_DOB_LOCKED)
-            salt, stored = bank.execute("SELECT dob_salt,dob_hash FROM customers WHERE id=?", (cid,)).fetchone()
+            salt, stored = bank.execute("SELECT dob_salt,dob_hash FROM customers WHERE id=?", (cid,)).fetchone() or (None, None)  # a customer erased mid-call has no row
             if dob_pepper is None or stored is None:  # no hash can exist: refuse closed in the wrong-date shape, count nothing
                 audit(call, "dob_verify", "refused", REASON_DOB_UNAVAILABLE)
                 return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}

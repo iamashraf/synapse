@@ -133,8 +133,8 @@ def test_new_escalations_are_capped_per_peer_with_the_fixed_line_and_no_row(w):
     body = r.json()
     assert r.status_code == 200 and body["mode"] == "active" and body["eid"] is None and body["state"] == "refused"
     assert body["directives"][-1]["key"] == "escalation_limit"
-    assert escalation_line("escalation_limit") == ("I can't ask the team again just now, so I'll keep helping you myself. "
-                                                   "You can also start a chat or call back later.")
+    assert escalation_line("escalation_limit") == ("I can't ask the team again just now. "
+                                                   "Would you like me to keep helping, or would you rather call back later?")
     assert "escalation_limit" in DEAD_ENDS  # a step whose only way on is a person ends politely, as for nobody free
     assert w.app.state.escalation.store.open_escalation_of(a) is None
     rows = [x for x in w.rows() if x["action"] == "escalation.raise" and x["call_id"] == a]

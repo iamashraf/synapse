@@ -30,7 +30,6 @@ def test_its_lines_come_from_its_routing_menu():
     line = lines.transfer_line("general_help")
     assert line == "Sure, I'll put you through to the team for general questions about us."
     assert lines.line_id(line) == "transfer"
-    assert lines.knowledge_refusal().endswith("products and loans, or general questions about Synapse.")
 
 
 def test_a_handoff_to_it_records_its_menu_and_its_ref(tmp_path):

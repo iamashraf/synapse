@@ -284,6 +284,10 @@ class Users:
         rows = self.raw(f"SELECT {self.COLS} FROM users WHERE id=?", (uid,))
         return self._user(rows[0]) if rows else None
 
+    def get_staff(self, staff_id: str) -> User | None:
+        rows = self.raw(f"SELECT {self.COLS} FROM users WHERE staff_id=?", (staff_id,))
+        return self._user(rows[0]) if rows else None
+
     def all(self, only: int | None = None) -> list[tuple[User, str, float]]:
         """Every user with status and creation time, oldest first; `only`: just that id."""
         where, args = ("WHERE id=? ", (only,)) if only is not None else ("", ())

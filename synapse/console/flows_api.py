@@ -374,24 +374,25 @@ def _connector_entries(cat: Catalogue) -> list[dict]:
 
 
 def _actor(who: Subject) -> str:
-    return f"u{who.user.id}"
+    return who.user.staff_id
 
 
-_CONSOLE_ACTOR = re.compile(r"u([0-9]{1,12})")
+_CONSOLE_ACTOR = re.compile(r"u([0-9]{1,12})")   # a trail row stored before the staff id: appended rows are never rewritten
+_STAFF_ACTOR = re.compile(r"[a-z]+-[0-9]{4,}")
 _ID_LIKE = re.compile(r"u?[0-9]+|[a-z]+-[0-9]+")
 
 
 def _namer(request: Request, who: Subject) -> Callable[[str | None, str | None], str | None]:
-    """Shows a console actor `u<id>` (channel console) as that staff user's name when the viewer may see that user
-    (users_api.sees), else the actor as stored."""
+    """Shows a console actor (channel console: a staff id, or `u<id>` on rows stored before that) as that staff user's name
+    when the viewer may see that user (users_api.sees), else the actor as stored."""
     ctx, seen = request.app.state.ctx, {}
 
     def name(actor: str | None, channel: str | None) -> str | None:
         m = _CONSOLE_ACTOR.fullmatch(actor or "") if channel == CHANNEL else None
-        if m is None:
+        if m is None and not (channel == CHANNEL and _STAFF_ACTOR.fullmatch(actor or "")):
             return actor
         if actor not in seen:
-            u = ctx.users.get_any(int(m[1]))
+            u = ctx.users.get_any(int(m[1])) if m else ctx.users.get_staff(actor)
             shown = u and sees(ctx, who.user, u)
             seen[actor] = (f"{mask_display(u.name)} ({actor})" if _ID_LIKE.fullmatch(u.name) else mask_display(u.name)) if shown else actor
         return seen[actor]

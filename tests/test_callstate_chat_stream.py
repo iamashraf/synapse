@@ -19,8 +19,8 @@ def new_call(app, channel="chat"):
     return call
 
 
-def say(app, call, seq, who, text, final=True):
-    r = client(app).post(f"/calls/{call['call_id']}/transcript", json={"who": who, "text": text, "seq": seq, "final": final},
+def say(app, call, seq, who, text, final=True, person=None):
+    r = client(app).post(f"/calls/{call['call_id']}/transcript", json={"who": who, "text": text, "seq": seq, "final": final, "person": person},
                          headers={"Authorization": f"Bearer {call['worker_token']}"})
     assert r.status_code == 204, r.text
 
@@ -64,12 +64,18 @@ async def next_frame(gen, timeout=5):
     return frames(await asyncio.wait_for(gen.__anext__(), timeout))[0]
 
 
-def test_replay_all_roles_ts_and_close_after_ended_state(tmp_path):
-    app = make_app(tmp_path)
+def test_replay_all_roles_ts_and_close_after_ended_state(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.ready("ann")
+    app = w.app
     call = new_call(app)
     say(app, call, 1, "caller", "hello")
     say(app, call, 2, "agent", "hi there")
-    say(app, call, 3, "person", "a human here")
+    eng = app.state.escalation
+    eng.trigger(call["call_id"], "front_door", "caller_request", "asked_for_person", kind="chat")
+    eng.tick()
+    assert w.c.post(f"/staff/escalations/{eng.store.open_escalation_of(call['call_id']).eid}/accept", headers=w.h()).status_code == 200
+    say(app, call, 3, "person", "a human here", person="ann")  # a person line needs a person who holds the call
     end(app, call)
     r = stream(app, call)
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")

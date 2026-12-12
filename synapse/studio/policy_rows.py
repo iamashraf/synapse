@@ -55,10 +55,10 @@ check_rules(RULES, ACTIONS)
 
 
 def policy_sha256() -> str:
+    """The studio table's hash: the production code bytes plus the studio conditions. The studio Decider carries it, so one
+    hash means the same thing in every row. Stored hashes of studio rows change once, when this lands (they were table-only)."""
     from pathlib import Path
-    here = Path(__file__).parent
-    return _sha(RULES, ACTIONS, (Path(production.__file__).parent / "conditions.py").read_bytes()
-                + (Path(production.__file__).parent / "calls.py").read_bytes() + (here / "conditions.py").read_bytes())
+    return _sha(RULES, ACTIONS, production.code_bytes() + (Path(__file__).parent / "conditions.py").read_bytes())
 
 
 def decide(subject: Subject, action: str, resource: Resource, ctx: Context) -> Decision:

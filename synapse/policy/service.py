@@ -21,7 +21,7 @@ from synapse.policy.engine import authorize, policy_sha256
 from synapse.policy.model import ActionSpec, Context, Decision, Resource, Rule, Subject
 from synapse.policy.routes import RouteSpec
 from synapse.policy.rules import ACTIONS, RULES
-from synapse.policy.rules import policy_sha256 as production_sha
+from synapse.policy.rules import code_bytes
 
 log = logging.getLogger("synapse.policy")
 
@@ -170,11 +170,12 @@ class Decider:
                  rules: tuple[Rule, ...] = RULES, actions: Mapping[str, ActionSpec] = ACTIONS,
                  clock: Callable[[], float] = lambda: time.monotonic(),  # looked up per call: tests patch time.monotonic
                  wall: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 narrow: Callable[[Decision, Context], Decision] | None = None):
+                 narrow: Callable[[Decision, Context], Decision] | None = None, sha: str | None = None):
         self.service, self.chain, self.strict = service, chain, strict_identity
         self.rules, self.actions, self.clock, self.wall = rules, actions, clock, wall
-        # one hash for every row this service writes; the production table also hashes the code its conditions run
-        self.sha = production_sha() if rules is RULES and actions is ACTIONS else policy_sha256(rules, actions)
+        # one hash for every row this service writes, always over the code the rules run: the same rules give the same hash in
+        # every service. A caller whose rows run more code (the studio's) passes its own `sha` built the same way.
+        self.sha = sha or policy_sha256(rules, actions, code_bytes())
         self.narrow = narrow  # policy blocks after the library: may turn an allow into a deny, never the reverse
         self._id_seen: dict[tuple, int] = {}
 

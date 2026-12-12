@@ -46,6 +46,16 @@ _REFUSE_TLS = "demo seed refused: the product posture (SYNAPSE_REQUIRE_TLS=1) ne
 RESEED_NOTE = ("demo callers reseeded: the memory service still holds their old call summaries; clear them "
                "(DELETE FROM mem WHERE customer_id IN the reseeded ids, memory container) before the next demo call")
 DECOY_DOB = "1949-12-31"  # outside the random range (1950..2000), so it never equals a file DOB
+
+
+def require_demo(env) -> None:
+    """The gates every demo write shares: the flag on, and never the product TLS posture."""
+    if env.get("SYNAPSE_DEMO_SEED") != "1":
+        raise ValueError(_REFUSE_FLAG)
+    if env.get("SYNAPSE_REQUIRE_TLS", "") not in ("", "0"):  # same allowlist as console/seed.py: any other value, even "true", is a TLS posture
+        raise ValueError(_REFUSE_TLS)
+
+
 _NO_TABLES = "bank tables are missing: start call-state first so it creates them, then run the seed again"
 
 
@@ -73,7 +83,7 @@ def insert_customer(db: sqlite3.Connection, cid: str, label: str, cards, contact
         db.execute("INSERT INTO cards VALUES(?,?,?,?,?)", (card_id, cid, last4, kind, "active"))
         entries.append(("card-last4", label, last4))
     stored = store_dob(db, cid, DECOY_DOB if decoy else dob, pepper)
-    entries.append(("dob", label, dob if stored or not decoy else "no DOB pepper"))
+    entries.append(("dob", label, "no DOB pepper" if decoy and not stored else dob))
     refs.create(db, cid, label)
     return entries
 
@@ -110,10 +120,7 @@ def _old_entries(out_path: str) -> list[tuple[str, ...]]:
 def seed_demo(db_path: str, out_path: str, *, reset: bool = False, add: bool = False, all_ids: bool = False,
               env=os.environ, write_section=None) -> bool:
     """True when existing rows were replaced (a reseed). `add` seeds only the missing ids and replaces nothing."""
-    if env.get("SYNAPSE_DEMO_SEED") != "1":
-        raise ValueError(_REFUSE_FLAG)
-    if env.get("SYNAPSE_REQUIRE_TLS", "") not in ("", "0"):  # same allowlist as console/seed.py: any other value, even "true", is a TLS posture
-        raise ValueError(_REFUSE_TLS)
+    require_demo(env)
     if all_ids and not reset:
         raise ValueError("--all needs --reset")  # alone it would replace C2001..C2003 whenever a fresh caller is missing
     write_section = write_section or seedfile.write_section  # tests inject a recorder
@@ -173,10 +180,7 @@ def add_customer(db_path: str, out_path: str, name: str, *, env=os.environ, writ
     """An admin adds one bank customer: the next free C3xxx id, a random PIN, one debit card, a made-up contact, its ref, and the
     mark remove-customer needs. Same gates and the same insert as the demo seed; the credentials go to the seed file's callers
     section only. Returns the new id."""
-    if env.get("SYNAPSE_DEMO_SEED") != "1":
-        raise ValueError(_REFUSE_FLAG)
-    if env.get("SYNAPSE_REQUIRE_TLS", "") not in ("", "0"):
-        raise ValueError(_REFUSE_TLS)
+    require_demo(env)
     if not NAME.fullmatch(name or ""):
         raise ValueError("the name must start with a capital and hold 2 to 40 letters, spaces, dots, apostrophes or dashes")
     old = _old_entries(out_path)
@@ -268,10 +272,7 @@ def demo_counts(db_path: str) -> dict:
 def wipe_store(db_path: str, *, env=os.environ) -> int:
     """The demo wipe on Postgres: every table of call-state's database goes in one write transaction, and its next start builds
     them again. Opening the Store takes the singleton, so it refuses while call-state runs. Returns how many tables went."""
-    if env.get("SYNAPSE_DEMO_SEED") != "1":
-        raise ValueError(_REFUSE_FLAG)
-    if env.get("SYNAPSE_REQUIRE_TLS", "") not in ("", "0"):
-        raise ValueError(_REFUSE_TLS)
+    require_demo(env)
     store = Store(db_path)
     try:
         cascade = " CASCADE" if store.backend == "postgres" else ""

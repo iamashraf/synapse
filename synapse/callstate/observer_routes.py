@@ -28,7 +28,7 @@ LINE_OBSERVERS = ("guard", "sentiment", "quality")  # the per-line observers; th
 # day's cap stopped the model call. no_prompt: no active prompt. no_model: its model could not be set up (no login, no
 # local model). off: not switched on. ok_stronger: judged by the stronger model after the first reply failed validation. A review is also "empty": the call had no line to review.
 STATUSES = ("ok", "error", "timeout", "dropped", "spend_cap", "cap_unreadable", "no_prompt", "no_model", "off", "ok_stronger")
-REVIEW_STATUSES = (*STATUSES[:3], *STATUSES[4:-1], "empty")
+REVIEW_STATUSES = (*(x for x in STATUSES if x not in ("dropped", "ok_stronger")), "empty")
 TEXT_MAX, SUMMARY_MAX, ITEMS_MAX = 160, 600, 5
 
 COVERAGE = """CREATE TABLE IF NOT EXISTS observer_coverage(

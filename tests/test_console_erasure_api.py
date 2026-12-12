@@ -22,6 +22,8 @@ class Fake(FakeCallState):
     async def forget_customer(self, customer_id):
         self._go(("forget",))
         self.forgot.append(customer_id)
+        if getattr(self, "lost", None):
+            raise self.lost
         return self.result
 
     async def voice_summary(self):
@@ -117,6 +119,15 @@ def test_call_state_failure_is_clean(tmp_path, mode):
     r = post(e.su)
     assert r.status_code == 503 and CID not in r.text and "Traceback" not in r.text and "1234" not in r.text
     assert rows(e)[-1]["outcome"] == "failure" and CID not in json.dumps(rows(e))
+
+
+@pytest.mark.parametrize("lost", [CallStateDown("ReadTimeout"), CallStateDown("http", 502)])
+def test_a_lost_erase_answer_is_outcome_unknown(tmp_path, lost):
+    e = world(tmp_path)
+    e.cs.lost = lost
+    r = post(e.su)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown" and CID not in r.text
+    assert [(x["outcome"], x["reason"]) for x in rows(e)] == [("attempt", "ok"), ("failure", "outcome unknown")]
 
 
 def test_not_configured(tmp_path):

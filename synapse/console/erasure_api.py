@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, 
 from .auth import Subject, audit_off, require
 from .calls_api import _trace
 from .callstate_client import CallStateDown, NotConfigured, Refused
-from .customers_api import customer_resource
+from .customers_api import SENT_UNLOCK, customer_resource
 from .errors import ApiError
 from .throttle import RateLimit
 
@@ -80,6 +80,11 @@ def build_router(calls) -> APIRouter:
                 raw = await client.forget_customer(body.customer_id)
             out = ErasureOut.model_validate({"done": raw["done"], "remaining": raw.get("remaining", []), "customer": tail})
         except (CallStateDown, Refused, ValidationError, KeyError, TypeError) as e:
+            # the request went out: call-state erases before it answers, so a 5xx, a timeout or a bad answer may follow an erase that happened
+            if not isinstance(e, Refused) and (not isinstance(e, CallStateDown) or (e.status or 0) >= 500 or str(e) in SENT_UNLOCK):
+                log.warning(json.dumps({"event": "erasure_outcome_unknown", "error_type": type(e).__name__}))
+                await audit_off(ctx, who.user.id, "erasure.run", res, "failure", "outcome unknown")
+                raise ApiError(503, "outcome_unknown", "The erasure result is not known. Check the summary before trying again.") from None
             await audit_off(ctx, who.user.id, "erasure.run", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
         await audit_off(ctx, who.user.id, "erasure.run", res, "success" if out.done else "failure",

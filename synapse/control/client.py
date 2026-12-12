@@ -1,6 +1,7 @@
 """The control service's client for the call-state service. A failure returns False; the token is only ever a header."""
 import asyncio
 import logging
+import time
 
 import httpx
 
@@ -10,6 +11,7 @@ from synapse.tracing import AGENT_HEADER, inject_headers
 log = logging.getLogger("synapse.control.client")
 TIMEOUT_S = 2.0
 RETRY_AFTER_S = 0.3
+FORBIDDEN_COOLDOWN_S = 60.0
 
 
 class CallStateRefused(Exception):
@@ -25,8 +27,13 @@ class CallStateControl:
         self._http = httpx.AsyncClient(base_url=base_url, timeout=TIMEOUT_S, transport=transport)
         self._token = token
         self.refused = 0
-        # 403 on a write: no accepted identity (no mTLS client certificate); the engine calls no model until a restart.
-        self.forbidden = False
+        # 403 on a write: no accepted identity (no mTLS client certificate); the engine calls no model for a cool-down,
+        # then tries once more (a rotated certificate or a restarted call-state heals without a restart here).
+        self._forbidden_at: float | None = None
+
+    @property
+    def forbidden(self) -> bool:
+        return self._forbidden_at is not None and time.monotonic() - self._forbidden_at < FORBIDDEN_COOLDOWN_S
 
     async def _send(self, method: str, path: str, **kw) -> httpx.Response:
         """One retry after 0.3 s on a connection error or a 5xx; the second failure raises or returns the 5xx."""
@@ -50,10 +57,11 @@ class CallStateControl:
             r = await self._send(method, f"/calls/{call_id}/{path}", json=body, headers={"X-Control-Token": self._token})
             if not r.is_success:
                 self.refused += 1
-                if r.status_code == 403 and not self.forbidden:
-                    self.forbidden = True
-                    log.error("call-state refused this service's writes (403): no observer identity (mTLS off?). "
-                              "No model calls until a restart with the observer certificate")
+                if r.status_code == 403:
+                    if not self.forbidden:
+                        log.error("call-state refused this service's writes (403): no observer identity (mTLS off?). "
+                                  "No model calls for %ds, then one more try", FORBIDDEN_COOLDOWN_S)
+                    self._forbidden_at = time.monotonic()
                 log.error("control post refused: route=%s status=%s call=%s refused_total=%d", what, r.status_code, call_id, self.refused)
                 return None
             return r

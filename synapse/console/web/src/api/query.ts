@@ -1,7 +1,8 @@
-import { QueryClient, queryOptions } from '@tanstack/react-query';
+import { QueryClient, queryOptions, useQuery } from '@tanstack/react-query';
 import { sendRequest, type LooseOptions, type RequestArgs } from './client';
 import type { Endpoint } from './endpoints';
 import { isApiError } from './errors';
+import { studioBlocks } from './studio';
 
 /**
  * Query options for a GET endpoint. Use it with `useQuery(apiQuery(endpoints.calls))`.
@@ -15,6 +16,13 @@ export function apiQuery<P extends string, B, R>(endpoint: Endpoint<P, B, R>, ..
     queryFn: ({ signal }) => sendRequest(endpoint, { ...loose, signal }),
   });
 }
+
+/** One kind's studio objects, or 'all'. The kind goes to the server, which filters before it pages, and into the key, so each kind is its own query. */
+export const useBlocks = (kind = 'all', enabled = true) => useQuery({
+  enabled,
+  queryKey: ['studioBlocks', kind] as const,
+  queryFn: ({ signal }) => sendRequest(kind === 'all' ? studioBlocks : { ...studioBlocks, search: `${studioBlocks.search ?? ''}&kind=${encodeURIComponent(kind)}` }, { signal }),
+});
 
 const MAX_QUERY_RETRIES = 2;
 

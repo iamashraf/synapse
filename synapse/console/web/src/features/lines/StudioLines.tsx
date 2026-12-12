@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { apiQuery, isApiError, studioBlocks, type StudioSummary } from '@/api';
+import { isApiError, useBlocks, type StudioSummary } from '@/api';
 import { useCan } from '@/auth';
 import { Button, DroppedNote, EmptyState, ErrorState, Link, Panel, Pill, SkeletonRows, Table, formatVersion, href, type Column } from '@/ui';
 import { messages } from './messages';
@@ -15,7 +14,8 @@ export function StudioLines() {
 
 function Section() {
   const can = useCan();
-  const query = useQuery(apiQuery(studioBlocks));
+  const query = useBlocks('binding');
+  const flows = useBlocks('flow'); // the bind dialog offers live flows
   // `n` remounts the dialog for each opening, so its choices start fresh; it stays mounted when closed so focus returns to its button.
   const [dialog, setDialog] = useState<{ readonly open: boolean; readonly n: number } | null>(null);
   const columns: readonly Column<StudioSummary>[] = [
@@ -40,7 +40,7 @@ function Section() {
         {body}
         <DroppedNote count={query.data?.dropped} />
       </Panel>
-      {dialog && query.data && <StudioBindDialog key={dialog.n} open={dialog.open} objects={query.data.items} onClose={() => { setDialog((d) => d && { ...d, open: false }); }} />}
+      {dialog && query.data && <StudioBindDialog key={dialog.n} open={dialog.open} objects={[...(flows.data?.items ?? []), ...query.data.items]} onClose={() => { setDialog((d) => d && { ...d, open: false }); }} />}
     </section>
   );
 }

@@ -340,6 +340,8 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         headers["X-Synapse-Staff"] = f"{who.user.name};{staff_roles(who)};{repr(clock()) if paid else ''}"
         if raw:
             headers["Content-Type"] = "application/json"
+        if (kd := request.query_params.get("kind")) is not None and not QUERY["kind"].fullmatch(kd):
+            raise ApiError(422, "invalid_request", "That kind is not one the studio has.")
         params = {k: x for k, x in request.query_params.items() if k in QUERY and QUERY[k].fullmatch(x)}
         try:
             res = await client.request(method, LC_BASE + tail, content=raw, headers=headers, params=params)

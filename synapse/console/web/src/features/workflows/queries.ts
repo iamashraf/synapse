@@ -135,11 +135,6 @@ const impactEndpoint = (v: string) =>
 
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).workflowsLayer(r));
 
-/** One kind's objects, or 'all'. The kind goes to the server, which filters before it pages, and into the key, so each kind is its own query. */
-export const useBlocks = (kind = 'all') => useQuery({
-  queryKey: ['studioBlocks', kind] as const,
-  queryFn: ({ signal }) => request(kind === 'all' ? studioBlocks : { ...studioBlocks, search: `${studioBlocks.search ?? ''}&kind=${encodeURIComponent(kind)}` }, { signal }),
-});
 export const useBlock = (kind: string, name: string) => useQuery(apiQuery(studioEndpoints.block, { params: { kind, name } }));
 const performanceEndpoint = ep<'/api/studio/performance/{name}', never, Performance>('studioPerformance', 'GET', '/api/studio/performance/{name}', performance);
 const proposeQueued = object({ agent: str, state: str, findings: num });

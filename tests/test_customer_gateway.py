@@ -30,10 +30,11 @@ class Clock:
 
 class Env:
     def __init__(self, tmp_path, web=None, **kw):
-        self.seen, self.status, self.clock, self.detail, self.minted = [], {}, Clock(), {}, 0
+        self.seen, self.status, self.clock, self.detail, self.minted, self.reads = [], {}, Clock(), {}, 0, {}
 
         def handler(req: httpx.Request):
             self.seen.append((req.method, req.url.path, dict(req.headers), req.content))
+            self.reads[req.url.path] = req.extensions["timeout"]["read"]
             if (st := self.status.get(req.url.path)) and req.url.path in self.detail:
                 return httpx.Response(st, json={"detail": self.detail[req.url.path], "keypad_token": KEYPAD})
             if (st := self.status.get(req.url.path)):
@@ -58,7 +59,8 @@ class Env:
                 return httpx.Response(200, json={"verified": True, "keypad_token": KEYPAD})
             return httpx.Response(200, json={"state": "sent"})
 
-        self.http = httpx.AsyncClient(base_url="http://callstate:8800", transport=httpx.MockTransport(handler))
+        self.http = httpx.AsyncClient(base_url="http://callstate:8800", transport=httpx.MockTransport(handler),
+                                      timeout=httpx.Timeout(10.0, connect=2.0, read=None))  # as __main__: no read limit, for the stream
         self.fb = tmp_path / "fb.jsonl"
         self.app = create_app(upstream=self.http, origin=ORIGIN, clock=self.clock, web_dir=web, feedback_file=self.fb, **kw)
         self.c = TestClient(self.app, base_url=ORIGIN, raise_server_exceptions=False)
@@ -70,6 +72,14 @@ class Env:
 @pytest.fixture
 def env(tmp_path):
     return Env(tmp_path)
+
+
+def test_plain_requests_have_a_read_timeout_and_only_the_stream_has_none(env):
+    """A stuck call-state handler must end in 503, not hold the page and a server task forever."""
+    assert env.start().status_code == 200
+    env.c.post("/customer/chat/messages", json={"text": "hi"}, headers=H)
+    assert env.reads["/calls"] == 10.0
+    assert all(v == 10.0 for k, v in env.reads.items() if not k.endswith("/chat/stream")) and len(env.reads) >= 2
 
 
 def test_route_table_equals_registered_routes(env):

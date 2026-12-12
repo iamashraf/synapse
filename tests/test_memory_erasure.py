@@ -229,6 +229,14 @@ def test_a_transcript_saved_after_a_staff_forget_queues_no_job_and_no_episode(en
         assert db.execute("SELECT count(*) FROM jobs").fetchone() == (0,)
 
 
+def test_a_transcript_saved_after_a_staff_forget_is_not_stored_or_recallable(env):
+    c, _, _, data = env
+    assert c.delete("/customers/C1001/memory", headers=STAFF).status_code == 200
+    end_call(c, text=f"caller: my dog is {CANARY}")
+    with sqlite3.connect(data / "m.db") as db:
+        assert db.execute("SELECT count(*) FROM mem").fetchone() == (0,)
+
+
 def test_the_callers_own_forget_fences_and_audits_too(env):
     c, _, _, data = env
     add_fact(c, "Prefers email")

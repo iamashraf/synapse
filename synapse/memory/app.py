@@ -362,9 +362,10 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         cust, ts, tier = st["customer_id"], stamp(), st.get("tier", "unverified")
         with lock:
             purge()
-            cur = db.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",
-                             (mask_display(body.text), cust, body.kind, ts))
             fenced = db.execute("SELECT 1 FROM forgotten WHERE customer_id=?", (cust,)).fetchone()
+            # a save after an erasure (staff, retention) must not bring the text back: the hang-up still answers 200
+            cur = None if fenced else db.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",
+                                                 (mask_display(body.text), cust, body.kind, ts))
             if body.kind == "transcript":
                 db.execute("DELETE FROM checkpoints WHERE call_id=?", (call_id,))
                 if not fenced:
@@ -379,7 +380,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                 db.execute("UPDATE episodes SET summary=? WHERE call_id=? AND customer_id=?",
                            (mask_display(body.text)[:800], call_id, cust))
             db.commit()
-        return {"id": cur.lastrowid}
+        return {"id": cur.lastrowid if cur else None}
 
     @app.put("/calls/{call_id}/checkpoint")
     def put_checkpoint(call_id: str, body: CheckpointBody, authorization: str = Header(""), x_caller_sid: str = Header("")):

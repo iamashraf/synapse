@@ -215,10 +215,7 @@ def test_the_memory_save_holds_the_label_for_a_read_back():
         async def save(self, kind, text):
             saved[kind] = text
     sess = SimpleNamespace(history=ctx, userdata=None)
-    try:
-        asyncio.run(save_call_memory(sess, Mem()))
-    except Exception:
-        pass
+    asyncio.run(save_call_memory(sess, Mem()))
     assert "transcript" in saved and "4821" not in saved["transcript"]
 
 
@@ -263,9 +260,7 @@ def test_the_transcript_line_for_an_agent_read_back_shows_the_label(monkeypatch)
 def test_once_a_policy_is_killed_the_next_request_and_the_stored_copies_hold_no_value():
     import asyncio
     from synapse.workers.base import SynapseAgent
-    m, ctx, _ = turn("ORD-4821")
-    readback(ctx)
-    ctx.items.append(user("thanks"))
+    m, ctx, _ = turn("ORD-4821")  # the turn is still open: only the killed agent's empty slots keep the value out
     sent = []
 
     class Stream:
@@ -288,6 +283,7 @@ def test_once_a_policy_is_killed_the_next_request_and_the_stored_copies_hold_no_
             pass
     asyncio.run(go())
     assert "4821" not in said(sent[0]) and "[order ref]" in said(sent[0])
+    assert "ORD-4821" in said(slot_request_ctx(ctx, OWN))  # a live policy would have sent it
     relabel_calls(SimpleNamespace())  # a history without items is left alone
     relabel_calls(ctx)
     assert "4821" not in said(ctx)

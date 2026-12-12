@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useRecentUsernames } from '@/auth';
+import { takeLoginPrefill, useRecentUsernames } from '@/auth';
 import { apiQuery, endpoints, isApiError, request } from '@/api';
 import { Banner, Button, Field, Input, LazyAutocomplete } from '@/ui';
 import { messages } from './messages';
@@ -23,7 +23,7 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
   // A failed health call shows nothing extra: it must never block sign-in.
   const health = useQuery({ ...apiQuery(endpoints.health), retry: false });
   const { names, remember, forget } = useRecentUsernames();
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(takeLoginPrefill);
   const [password, setPassword] = useState('');
   const [touched, setTouched] = useState({ username: false, password: false });
   const [busy, setBusy] = useState(false);

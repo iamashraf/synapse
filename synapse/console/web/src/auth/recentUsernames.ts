@@ -49,3 +49,12 @@ export function useRecentUsernames() {
   }, []);
   return { names, remember, forget };
 }
+
+// Switch account hands the name it signed out of to the next login screen, once, in memory only.
+let prefill = '';
+export const setLoginPrefill = (name: string): void => { prefill = name; };
+export function takeLoginPrefill(): string {
+  const name = prefill;
+  prefill = '';
+  return name;
+}

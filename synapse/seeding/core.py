@@ -55,6 +55,7 @@ class Ctx:
     env: Mapping[str, str] = field(default_factory=lambda: os.environ)
     packs: tuple[str, ...] = PACKS
     force: bool = False
+    reset: bool = False  # callers only: replace the base callers
     http: httpx.Client | None = None  # tests pass a client on an in-process console
     out: Callable[[str], None] = print
     sleep: Callable[[float], None] = time.sleep

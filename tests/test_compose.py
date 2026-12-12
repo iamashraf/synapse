@@ -545,17 +545,15 @@ def test_demo_voiceprint_store_is_writable_its_key_folder_read_only_on_callstate
     assert "VOICEPRINT_SEED" not in base and "VOICEPRINT_KEY_FILE" not in base and "secrets/demo/voiceprint" not in base
 
 
-BANK_SEED_MOUNT = "../.secrets/demo/bank-seed:/run/demo/bank-seed"  # call-state writes the seeded bank's random credentials here
-
-
 def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_console_database():
     cs = demo_doc()["services"]["callstate"]
     agent = demo_doc()["services"]["agent"]
     assert cs["environment"]["TOOLS_EXPORT"] == agent["environment"]["TOOLS_EXPORT"]
     assert cs["environment"]["CONSOLE_CONNECTORS_FILE"] == agent["environment"]["CONSOLE_CONNECTORS_FILE"]
     assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro", DEMO_PEPPER_MOUNT,
-                                            DEMO_VOICEPRINT_MOUNT, DEMO_VOICEPRINT_KEY_MOUNT, PEER_TOKEN_MOUNT, BANK_SEED_MOUNT])
-    assert sorted(v for v in cs["volumes"] if not str(v).endswith(":ro")) == sorted([DEMO_VOICEPRINT_MOUNT, BANK_SEED_MOUNT])
+                                            DEMO_VOICEPRINT_MOUNT, DEMO_VOICEPRINT_KEY_MOUNT, PEER_TOKEN_MOUNT])
+    assert sorted(v for v in cs["volumes"] if not str(v).endswith(":ro")) == sorted([DEMO_VOICEPRINT_MOUNT])
+    assert "SEED_CREDENTIALS_FILE" not in cs["environment"] and "bank-seed" not in str(cs)  # the bank seeds from a one-shot container
     assert "console_data" not in str(cs) and "console.db" not in str(cs)
 
 

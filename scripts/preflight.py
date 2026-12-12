@@ -168,6 +168,13 @@ def restart(p: subprocess.Popen, args: list[str], env: dict, base: str, seconds:
     return q, wait_ready(base, seconds)
 
 
+def seed_bank(db: Path, out: Path) -> int:
+    """`python -m synapse.callstate seed-bank`: call-state starts with an empty bank, so the sample customers come from here."""
+    env = {**os.environ, "SYNAPSE_DEMO_SEED": "1", "STORE_BACKEND": "sqlite"}
+    return subprocess.run([sys.executable, "-m", "synapse.callstate", "seed-bank", "--db", str(db), "--out", str(out)], env=env, cwd=REPO,
+                          stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=False).returncode
+
+
 def add_admin(name: str, password: str, data_dir: Path) -> int:
     """`python -m synapse.console users add NAME --roles admin,supervisor` under a pty: the command only takes a typed password."""
     pid, fd = pty.fork()
@@ -397,12 +404,15 @@ def main(argv=None) -> int:
                       "LIVEKIT_API_SECRET": "preflight-fake-secret-" + "0" * 24, "STAFF_TOKEN_FILE": str(w.staff_token),
                       "STATE_DB": str(w.callstate_db), "AUDIT_LOG": str(w.audit), "HANDOFF_FILE": str(w.handoff),
                       "FLOWS_ROOT": str(w.root / "flows"),
-                      "SYNAPSE_DEMO_SEED": "1", "SEED_CREDENTIALS_FILE": str(w.root / "bank.env"),  # C1001's random credentials, read below
+                      "SYNAPSE_DEMO_SEED": "1",  # the demo routes; the bank itself is seeded by seed-bank below
                       "ESCALATION_HUMANS": "1"}  # as compose.demo.yaml: without it /staff/routing/mode is 404 and /api/routing/mode 503
             repo_flows = tree_hash(REPO / "flows")
             shutil.copytree(REPO / "flows", w.root / "flows")  # call-state reads a copy: the repo's own folder is never touched
             procs.append(start([sys.executable, "scripts/preflight_callstate.py"], cs_env))
             if report.add("call-state starts", "PASS" if wait_ready(CS) else "FAIL") == "FAIL":
+                return report_out(report)
+            code = seed_bank(w.callstate_db, w.root / "bank.env")  # start made empty tables; C1001's random credentials are read below
+            if report.add("bank seeded by seed-bank", "PASS" if code == 0 else "FAIL", f"exit {code}") == "FAIL":
                 return report_out(report)
             bank = {(k, n): v for k, n, v in seedfile.read_section(w.root / "bank.env", "bank")}
             PIN, LAST4 = bank[("pin", "C1001")], bank[("debit-last4", "C1001")]

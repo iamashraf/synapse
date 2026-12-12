@@ -26,6 +26,7 @@ def main(argv=None, env: Mapping[str, str] | None = None, root: Path = ROOT, htt
     ap.add_argument("--dry-run", action="store_true", help="print what would change; exit 3 if anything would")
     ap.add_argument("--check", action="store_true", help="change nothing; exit 3 on any drift")
     ap.add_argument("--force", action="store_true", help="also replace what someone else made")
+    ap.add_argument("--reset", action="store_true", help="callers only: replace C2001..C2003 with new credentials")
     ap.add_argument("--pack", default=",".join(PACKS), help="seed packs to read, comma separated")
     args = ap.parse_args(argv)  # a usage error exits 2
     try:
@@ -36,7 +37,7 @@ def main(argv=None, env: Mapping[str, str] | None = None, root: Path = ROOT, htt
                 c = REGISTRY[n]
                 out(f"{n:<14} {c.klass}  needs: {', '.join(c.requires) or '-':<12} {c.summary}")
             return OK
-        ctx = Ctx(root=root, env=env, packs=_packs(args.pack, root), force=args.force, http=http, out=out)
+        ctx = Ctx(root=root, env=env, packs=_packs(args.pack, root), force=args.force, reset=args.reset, http=http, out=out)
         worst = OK
         for name in (ORDER if args.construct == "all" else [args.construct]):
             code = run(REGISTRY[name], ctx, REGISTRY, dry_run=args.dry_run, check=args.check)

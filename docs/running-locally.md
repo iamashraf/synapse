@@ -157,6 +157,34 @@ Script: `scripts/seed observers --check` reads both from your shell and rejects 
 
 Check: it exits 0.
 
+### 7.17 Bank customers
+
+Call-state starts with an empty bank. The sample customers (C1001, C1002) come from `seed/sample-bank/customers.json`. PINs and card endings are random and go to `.secrets/seed/bank/bank.env` (mode 600), never to the terminal.
+
+Needs: the demo stack up (`SYNAPSE_DEMO_SEED=1`) and the date-of-birth pepper the stack made at `.secrets/demo/dob_pepper`.
+
+By hand, in a throwaway container that mounts the call-state state volume and an output folder:
+
+`python -m synapse.callstate seed-bank --out /out/bank.env --db /state/state.db`
+
+Pass `--data FILE` to use another customers file. The command adds only the customers that are missing.
+
+Script: `scripts/seed bank`.
+
+Check: `scripts/seed bank --check` exits 0 when every customer is there and the credential file exists.
+
+### 7.18 Test callers
+
+Test callers (C2001 to C2006) are extra bank customers used for calls. They come from `seed/sample-bank/callers.json`. Their credentials go to the same `bank.env`.
+
+Needs: 7.17.
+
+By hand: `python -m synapse.callstate seed-callers --add --out /out/bank.env --db /state/state.db`, with the same mounts. `--data FILE` uses another callers file.
+
+Script: `scripts/seed callers`. `scripts/seed callers --reset` replaces C2001 to C2003 with new credentials. Memory keeps their old call summaries.
+
+Check: `scripts/seed callers --check`.
+
 ### 7.19 Audio fixtures and voice enrolment
 
 Optional. Synthetic WAV files let you make a call without a microphone. A voiceprint lets one test caller pass voice verification. Never enrol a real person: the voice is synthetic.

@@ -1,0 +1,10 @@
+{
+  "callers": [
+    {"id": "C2001", "label": "Ana Demo", "cards": [{"id": "CARD-2001-A", "kind": "debit"}], "base": true},
+    {"id": "C2002", "label": "Bo Demo (DOB check fails)", "cards": [{"id": "CARD-2002-A", "kind": "debit"}], "base": true, "decoy": true},
+    {"id": "C2003", "label": "Cy Demo", "cards": [{"id": "CARD-2003-A", "kind": "debit"}, {"id": "CARD-2003-B", "kind": "credit"}], "base": true},
+    {"id": "C2004", "label": "Dee Demo", "cards": [{"id": "CARD-2004-A", "kind": "debit"}]},
+    {"id": "C2005", "label": "Eli Demo", "cards": [{"id": "CARD-2005-A", "kind": "debit"}]},
+    {"id": "C2006", "label": "Fay Demo", "cards": [{"id": "CARD-2006-A", "kind": "debit"}, {"id": "CARD-2006-B", "kind": "credit"}]}
+  ]
+}

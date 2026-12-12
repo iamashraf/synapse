@@ -306,3 +306,11 @@ def test_a_flag_shows_on_the_supervisor_wall(tmp_path, monkeypatch):
     assert backed(c, call, peer_client(app, "observer"), "flag").status_code == 204
     alerts = peer_client(app, "console").get("/staff/monitor", headers=H).json()["alerts"]
     assert [(a["kind"], a["call_id"], a["detail_code"]) for a in alerts if a["kind"] == "observer_flag"] == [("observer_flag", cid, "flag")]
+
+
+def test_presence_skill_names_are_capped():
+    from pydantic import ValidationError
+    from synapse.interventions import Presence
+    assert Presence(state="idle", skills=["a" * 40]).skills == ["a" * 40]
+    with pytest.raises(ValidationError):
+        Presence(state="idle", skills=["a" * 41])

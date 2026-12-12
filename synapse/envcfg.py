@@ -12,5 +12,6 @@ def env_setting(name: str, default: str, kind: type, low: float, high: float = m
     except ValueError:
         ok = False
     if not ok:
-        raise ValueError(f"{name} must be a {kind.__name__} from {low} to {high}")  # the raw value is not echoed
+        floor = "above 0" if low == 0 else f"from {low}"  # low=0 means "greater than 0", not "0 or more"
+        raise ValueError(f"{name} must be a {kind.__name__} {floor} to {high}")  # the raw value is not echoed
     return value

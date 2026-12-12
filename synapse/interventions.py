@@ -1,6 +1,6 @@
 """The fixed list of supervisor interventions: plain data, no livekit import. Coach notes are written here, never by a model.
 The desk's request bodies are here too, so the console and call-state validate them with one definition."""
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
@@ -58,7 +58,7 @@ class Presence(BaseModel):
     reason: str | None = Field(None, max_length=16)
     display_name: str | None = Field(None, max_length=64)
     team: str | None = Field(None, max_length=32)
-    skills: list[str] | None = Field(None, max_length=8)
+    skills: list[Annotated[str, Field(max_length=40)]] | None = Field(None, max_length=8)
 
 
 class Page(BaseModel):

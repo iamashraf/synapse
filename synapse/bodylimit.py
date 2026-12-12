@@ -32,16 +32,18 @@ class BodyLimit:
         if length is not None and (not length.isdigit() or len(length) > 12 or int(length) > limit):
             await self._refused(match, int(length) if length.isdigit() and len(length) <= 12 else 0, headers)
             return await self._too_large(scope, receive, send)
-        body, more = b"", True
+        chunks, size, more = [], 0, True
         while more:
             message = await receive()
             if message["type"] != "http.request":
                 return
-            body += message.get("body", b"")
+            chunks.append(chunk := message.get("body", b""))
+            size += len(chunk)
             more = message.get("more_body", False)
-            if len(body) > limit:
-                await self._refused(match, len(body), headers)
+            if size > limit:
+                await self._refused(match, size, headers)
                 return await self._too_large(scope, receive, send)
+        body = b"".join(chunks)
         sent = False
 
         async def replay():

@@ -179,6 +179,7 @@ def test_the_stored_hash_names_the_set_that_is_served_when_a_writer_lands_after_
     monkeypatch.setattr(flowsnap, "load", real)
     assert "late" not in first["lines"] and first["set_sha"] == old_sha != set_sha(root)  # the hash names what is served
     c.post("/calls")  # the stamp changed after the attempt began: the next call finds the new set
+    settle(app)
     assert "late" in c.get("/staff/flows/adopted", headers=H).json()["lines"] and flows.adopted()["set_sha"] == set_sha(root)
 
 
@@ -220,12 +221,22 @@ def test_after_a_lock_busy_the_very_next_call_adopts_the_new_set(tmp_path, monke
     release, t = hold_lock(root)
     try:
         os.utime(root / "registry.json", None)
-        assert c.post("/calls").status_code == 200 and app.state.flows.adopted()["verified"] is False
+        assert c.post("/calls").status_code == 200
+        settle(app)
+        assert app.state.flows.adopted()["verified"] is False
     finally:
         release.set()
         t.join()
     c.post("/calls")  # no file changed since: the stamp was not remembered, so this call retries
+    settle(app)
     assert app.state.flows.adopted()["verified"] is True
+
+
+def settle(app):
+    """A call kicks a changed flow set's reload on a thread: wait for it before reading what the call-state adopted."""
+    deadline = time.monotonic() + 10
+    while app.state.flows._kick.locked() and time.monotonic() < deadline:
+        time.sleep(0.01)
 
 
 def hold_lock(root):
@@ -252,9 +263,11 @@ def test_a_busy_lock_does_not_stall_calls_and_the_reload_route_says_not_verified
         os.utime(root / "registry.json", None)  # a new stamp: the next call tries a reload
         t0 = time.monotonic()
         assert c.post("/calls").status_code == 200 and time.monotonic() - t0 < 2  # served from the old set
+        settle(app)
         assert app.state.flows.adopted()["verified"] is False
         os.utime(root / "registry.json", None)
         assert c.post("/calls").status_code == 200  # the stamp was not remembered as tried: it tries again, still busy
+        settle(app)
         assert [r for r in map(json.loads, (tmp_path / "audit.jsonl").read_text().splitlines())
                 if r["action"] == "flow_store" and r["reason"] == "lock busy"].__len__() == 2
         monkeypatch.setattr(flowsnap, "RELOAD_WAIT", 0.3)  # the staff's own request waits longer (30 s) than a call does

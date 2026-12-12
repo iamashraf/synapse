@@ -1,5 +1,7 @@
 """POST /calls/{call_id}/signals: the observer service's one write. A fixed (name, value) pair per turn and the observer's reason,
-masked here as a transcript line is. Each post is its own row, so the call keeps its reading history; the alert reads the newest per name.
+masked here as a transcript line is. A post is a reading per (turn, name): a retry with the same value answers the first row's seq and
+changes nothing; a new value is a new row, so the call keeps its reading history and an intervention's cited seqs stay put. The alert
+reads the newest per name.
 
 The route policy (P36) names the observer identity alone, so the route itself holds no credential."""
 from typing import Literal
@@ -55,13 +57,17 @@ def router(ctx: Ctx) -> APIRouter:
         tools = {"tools": next((tool_results(l, secrets) for l in call.get("transcript") or [] if l.get("seq") == body.turn), [])} \
             if body.name == "quality" else {}
         extra = body.model_dump(include={"by", "code", "sent"}, exclude_none=True)
-        [seq] = ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.signal",
-                               "data": {"name": body.name, "value": body.value, "turn": body.turn, "reason": reason, **tools, **extra}}])
+        with ctx.lock:  # the lookup and the write are one step, so two retries of one turn make one row
+            seen = ctx.store.signal_at(call_id, body.turn, body.name) if body.name != "supervisor" else None  # its rows are history, never a reading to dedupe
+            if seen and seen[1] == body.value:
+                return {"seq": seen[0]}
+            [seq] = ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.signal",
+                                   "data": {"name": body.name, "value": body.value, "turn": body.turn, "reason": reason, **tools, **extra}}])
         # the Langfuse score targets call-state's own record of the call, never an id the observer sends
         if body.name != "supervisor":  # not a reading of the line: no score (its proposal is scored by the observer)
             ctx.scores.put(Score(call_id, body.turn, body.name, body.value, call.get("trace_id"), reason))
         if ctx.on_signal:
-            ctx.on_signal(call_id, body.name, body.value)
+            ctx.on_signal(call_id, body.name, body.value, seen[1] if seen else None)
         return {"seq": seq}
 
     return r

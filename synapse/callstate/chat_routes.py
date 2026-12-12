@@ -16,6 +16,7 @@ from .staff import ended_reason, live
 from .transcript import mask
 
 PING_S = 15.0  # tests shorten these
+EXPIRE_S = 5.0  # the stream asks for the call's lazy flow expiry (a write) this often; the polls between read a snapshot
 POLL_S = 0.5  # shortcut: the stream polls the call snapshot; a push from the transcript write when polling cost matters
 _ROLE = {"caller": "caller", "agent": "assistant", "person": "person"}
 MAX_STREAMS = 4  # open streams per call
@@ -56,10 +57,13 @@ async def stream(ctx: Ctx, call_id: str, after: int):
 
 
 async def _frames(ctx: Ctx, call_id: str, after: int, sent: set, shown: dict, ev: asyncio.Event):
-    state, last = None, time.monotonic()
+    state, last, expired = None, time.monotonic(), None
     while True:
         ev.clear()
-        call = await asyncio.to_thread(ctx.fresh, call_id)
+        due = expired is None or time.monotonic() - expired >= EXPIRE_S
+        call = await asyncio.to_thread(ctx.fresh if due or ctx.snapshot is None else ctx.snapshot, call_id)
+        if due:
+            expired = time.monotonic()
         secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
         for l in call.get("transcript") or []:
             if l["seq"] > after and l.get("final", True) and l["seq"] not in sent and l.get("who") in _ROLE:

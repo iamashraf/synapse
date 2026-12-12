@@ -80,6 +80,7 @@ def test_delta_rows_have_their_own_cap_and_never_crowd_other_history(tmp_path, m
     from synapse.callstate import store as store_mod
     monkeypatch.setattr(store_mod, "EVENT_CAP", 5)
     monkeypatch.setattr(store_mod, "DELTA_CAP", 3)
+    monkeypatch.setattr(store_mod, "TRIM_EVERY", 1)  # trim on every write: the caps are exact
     s = Store(str(tmp_path / "state.db"))
 
     def row(kind, i):

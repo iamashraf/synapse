@@ -21,7 +21,7 @@ class Audit:
     def __init__(self):
         self.rows = []
 
-    def write(self, actor, action, resource, outcome, call_id=None, reason=None):
+    def write(self, actor, action, resource, outcome, call_id=None, reason=None, known=frozenset()):
         self.rows.append((outcome, reason))
 
 

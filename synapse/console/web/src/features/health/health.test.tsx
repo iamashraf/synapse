@@ -45,6 +45,9 @@ describe('health aggregation', () => {
     const rows = [vr({ day: '2026-11-11' }), vr({ day: '2026-11-13' })];
     expect(windowDays(rows)).toEqual(['2026-11-11', '2026-11-12', '2026-11-13']);
     expect(byVersion(rows)[0]?.trend[1]).toBeNull();
+    // The chosen period sets the axis length, ending on the last day with a row.
+    expect(windowDays(rows, 5)).toEqual(['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13']);
+    expect(windowDays(rows, 1)).toEqual(['2026-11-13']);
   });
 
   it('null cost stays null: no day cost means no sum, never 0', () => {

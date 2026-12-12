@@ -104,7 +104,7 @@ function Loaded({ d }: { readonly d: FleetHealth }) {
     <>
       <SummaryStats d={d} />
       <Panel title={messages.versions.title} headingLevel={2} body="flat" actions={<span className="sm muted">{messages.versions.hint}</span>}>
-        <div className="hl-versions"><Table label={messages.versions.table} columns={versionColumns} rows={byVersion(d.rows)} getRowId={(r) => r.key} stickyFirstColumn /></div>
+        <div className="hl-versions"><Table label={messages.versions.table} columns={versionColumns} rows={byVersion(d.rows, d.days)} getRowId={(r) => r.key} stickyFirstColumn /></div>
       </Panel>
       <Panel title={messages.worst.title} headingLevel={2} body="flat" actions={<span className="sm muted">{messages.worst.hint}</span>}>
         <Table label={messages.worst.table} columns={worstColumns} rows={d.worstTurns} getRowId={(r) => `${r.callId}-${String(r.seq)}`} empty={<p className="sm muted hl-pad">{messages.worst.empty}</p>} />

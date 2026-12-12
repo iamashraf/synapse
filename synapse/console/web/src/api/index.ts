@@ -1,5 +1,5 @@
 export { request, addFixtureLayer, setCsrfToken, setTransport, setUnauthenticatedHandler, type FixtureLayer, type RequestOptions } from './client';
-export { apiQuery, createQueryClient, useBlocks } from './query';
+export { apiQuery, createQueryClient, MAX_BLOCK_PAGES, useBlocks } from './query';
 export { endpoints, type Endpoint, type Method, type PathParams } from './endpoints';
 export { ApiError, isApiError, type ApiErrorKind } from './errors';
 export { issuesOf, reasonsOf, staleBase, staleBinding } from './flowErrors';

@@ -272,28 +272,20 @@ def test_publish_gates_activates_audits_and_emits(tmp_path):
 
 def test_version_by_is_a_name_only_for_a_console_actor(tmp_path):
     env = Env(tmp_path)
-    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{env.admin.id}", channel="shell", root=env.root, cat=CATALOGUE)
-    assert env.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == f"u{env.admin.id}"
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=env.admin.staff_id, channel="shell", root=env.root, cat=CATALOGUE)
+    assert env.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == env.admin.staff_id
     draft(env.admin, example_graph(), base_of(env))
     assert env.admin.get("/api/flows").json()["items"][0]["versions"][1]["by"] == "alice"
     gone = Env(tmp_path / "other")
-    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor="u999", channel="console", root=gone.root, cat=CATALOGUE)
-    assert gone.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "u999"
-
-
-def test_a_name_that_reads_like_an_actor_id_keeps_the_id_beside_it(tmp_path):
-    env = Env(tmp_path)
-    env.app.state.ctx.users.add_user("u7", PW, "admin")
-    fake = env.session("u7")
-    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{fake.id}", channel="console", root=env.root, cat=CATALOGUE)
-    assert fake.get("/api/flows").json()["items"][0]["versions"][0]["by"] == f"u7 (u{fake.id})"
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor="adm-9999", channel="console", root=gone.root, cat=CATALOGUE)
+    assert gone.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "adm-9999"
 
 
 def test_a_version_by_name_runs_through_the_masker(tmp_path):
     env = Env(tmp_path)
     env.app.state.ctx.users.add_user("abc12345", PW, "admin")
     me = env.session("abc12345")
-    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{me.id}", channel="console", root=env.root, cat=CATALOGUE)
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=me.staff_id, channel="console", root=env.root, cat=CATALOGUE)
     by = me.get("/api/flows").json()["items"][0]["versions"][0]["by"]
     assert by and "12345" not in by
 
@@ -302,12 +294,12 @@ def test_version_by_names_only_users_the_viewer_may_see(tmp_path):
     env.app.state.ctx.users.add_user("zed", PW, "superuser")
     zed = env.session("zed")
     for who in (env.admin, zed):
-        store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{who.id}", channel="console", root=env.root, cat=CATALOGUE)
+        store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=who.staff_id, channel="console", root=env.root, cat=CATALOGUE)
 
     def by(c):
         return [v["by"] for v in c.get("/api/flows").json()["items"][0]["versions"]]
-    assert by(env.admin) == ["alice", f"u{zed.id}"]
-    assert by(env.sup) == [f"u{env.admin.id}", f"u{zed.id}"]
+    assert by(env.admin) == ["alice", zed.staff_id]
+    assert by(env.sup) == [env.admin.staff_id, zed.staff_id]
     assert by(zed) == ["alice", "zed"]
 
 
@@ -649,12 +641,11 @@ def test_a_draft_hash_failure_closes_the_attempt_and_writes_no_success_row(tmp_p
     assert "secret" not in json.dumps(env.audit.rows)
 
 
-def test_a_chain_of_old_u_id_rows_and_new_staff_id_rows_verifies_and_names_both(tmp_path):
-    """Stored rows are never rewritten: the chain verifies a `u<id>` actor as stored and readers name both forms."""
+def test_a_chain_of_staff_id_rows_verifies_and_names_each_for_the_viewer(tmp_path):
     env = Env(tmp_path)
-    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{env.admin.id}", channel="console", root=env.root, cat=CATALOGUE)
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=env.admin.staff_id, channel="console", root=env.root, cat=CATALOGUE)
     assert draft(env.admin, example_graph(description="two"), base_of(env)).status_code == 201
     store.verify_audit(env.root)
-    assert [json.loads(x)["actor"] for x in store._audit_lines(env.root)] == [f"u{env.admin.id}", env.admin.staff_id]
+    assert [json.loads(x)["actor"] for x in store._audit_lines(env.root)] == [env.admin.staff_id, env.admin.staff_id]
     assert [v["by"] for v in env.admin.get("/api/flows").json()["items"][0]["versions"]] == ["alice", "alice"]
-    assert [v["by"] for v in env.sup.get("/api/flows").json()["items"][0]["versions"]] == [f"u{env.admin.id}", env.admin.staff_id]
+    assert [v["by"] for v in env.sup.get("/api/flows").json()["items"][0]["versions"]] == [env.admin.staff_id, env.admin.staff_id]

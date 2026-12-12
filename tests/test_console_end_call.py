@@ -45,7 +45,7 @@ def test_a_supervisor_ends_a_call_with_the_vouched_role_and_name_and_two_audit_r
     assert r.status_code == 200 and r.json() == {"call_id": CID, "state": "ended"}
     (m, p, h), = s.seen
     assert (m, p) == ("POST", f"/staff/calls/{CID}/end")
-    assert h["x-staff-role"] == "supervisor" and h["x-staff-user"] == "sam" and h["x-staff-token"] == SECRET
+    assert h["x-staff-role"] == "supervisor" and h["x-staff-id"] == "sup-0001" and h["x-staff-token"] == SECRET
     assert rows(s.env) == [("calls.end", "attempt", CID), ("calls.end", "success", CID)]
 
 

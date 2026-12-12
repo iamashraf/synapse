@@ -1,5 +1,5 @@
 """Staff routes for a human agent: presence, offers, accept, decline, wrap-up. Mounted only when
-ESCALATION_HUMANS=1. X-Staff-Token proves the gateway; X-Staff-User names the signed-in console user the gateway vouches for."""
+ESCALATION_HUMANS=1. X-Staff-Token proves the gateway; X-Staff-Id is the staff id of the signed-in console user the gateway vouches for."""
 import asyncio
 import logging
 import os
@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.versioned import iso_z
-from synapse.ids import HEX32 as CALL_ID
+from synapse.ids import HEX32 as CALL_ID, STAFF_ID
 from synapse.audit.row import AuditEvent, SubjectRef, scan
 from synapse.callstate import flowstate, hitl, staff_monitor
 from synapse.callstate.chat_routes import _ROLE
@@ -39,7 +39,6 @@ from synapse.callstate.staff_listen import WATCH, Denied, Monitors
 from synapse.livekit_grants import AGENT_PREFIX, agent_aside_token, agent_token
 
 log = logging.getLogger(__name__)
-USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 NAME = re.compile(r"[a-z0-9._-]{1,64}")  # the audit row's Name shape
 ROLE = re.compile(r"[a-z_]{1,32}")
 HISTORY_LINES, HISTORY_CHARS = 200, 1000  # what a desk shows of a chat at accept: the newest lines, each cut
@@ -317,17 +316,16 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     monitors = Monitors(lk_key, lk_secret, ctx.wall, revoke=revoke, ended=call_ended, recent=recent_calls, list_room=lambda room: dispatcher.list_participants(room), note=lapsed)
     eng.sweep_monitors = monitors.sweep
 
-    def user_of(x_staff_user: str = Header("")) -> str:
-        if USER.fullmatch(x_staff_user) and not x_staff_user.startswith("caller-"):
-            return x_staff_user.lower()  # one fold at the door: "Alice" and "alice" are one person
+    def user_of(x_staff_id: str = Header("")) -> str:
+        if STAFF_ID.fullmatch(x_staff_id):
+            return x_staff_id  # the one key of a person: a login name, however it is spelt, never matches
         raise Refused("bad_request")
 
     def staff_of(request):
-        """Who the console vouched for on this request: the stable staff id, the sign-in name and the role. Only shapes that fit are kept."""
+        """Who the console vouched for on this request: the staff id and the role. Only shapes that fit are kept."""
         h = request.headers
-        ident, name, role = h.get("x-staff-id", ""), h.get("x-staff-user", ""), h.get("x-staff-role", "")
-        return {k: v for k, v, ok in (("staff_id", ident, NAME.fullmatch(ident)), ("staff_user", name, USER.fullmatch(name)),
-                                      ("staff_role", role, ROLE.fullmatch(role))) if ok}
+        ident, role = h.get("x-staff-id", ""), h.get("x-staff-role", "")
+        return {k: v for k, v, ok in (("staff_id", ident, STAFF_ID.fullmatch(ident)), ("staff_role", role, ROLE.fullmatch(role))) if ok}
 
     def named(subject, rec):
         """The chain row's subject, with the acting staff member when the route knows them (a Name is lower-case; anything else stays unnamed)."""
@@ -395,8 +393,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         The handler fills in the yielded Rec (escalation, call, reason when it returns)."""
         state = request.scope.get("state", {})
         rec = Rec(state.get("action", ""))
-        if (who := staff_of(request)) and (who.get("staff_id") or who.get("staff_user")):  # the chain row names the person on every staff route
-            rec.who = (who.get("staff_id") or who["staff_user"].lower(), who.get("staff_role", "none"))
+        if (who := staff_of(request)) and who.get("staff_id"):  # the chain row names the person on every staff route
+            rec.who = (who["staff_id"], who.get("staff_role", "none"))
         spec = decider.actions.get(rec.action)
         changing = spec is not None and spec.state_changing and state.get("subject") is not None
 
@@ -534,7 +532,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         """The caller's own handled escalations, newest first, HANDLED_PAGE a page: the call id's last 4, channel, line, accept time,
         length, the wrap-up disposition (a closed set, nothing else), lost to a take-over or never connected (the connect ran out
         and the row went back to the queue), and whether a summary went with the offer. Keyed only on the
-        vouched X-Staff-User: no parameter names another person, and a user who handled nothing gets the same empty page."""
+        vouched X-Staff-Id: no parameter names another person, and a user who handled nothing gets the same empty page."""
         def item(e, line):
             att, yours = e.attachment or {}, e.owner == user
             lost = att.get("taken_from")  # the owners a take-over replaced, in order; a row from before the list has only the mark
@@ -645,7 +643,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def relay(call_id, identity, event):
         """The staff identity the escalation was accepted by, and nobody else, moves it; a repeat of an event it already had changes nothing."""
         user = identity.removeprefix(AGENT_PREFIX)
-        if not identity.startswith(AGENT_PREFIX) or not USER.fullmatch(user):
+        if not identity.startswith(AGENT_PREFIX) or not STAFF_ID.fullmatch(user):
             raise Refused("bad_request")
         def f():
             e = eng.store.open_escalation_of(call_id)

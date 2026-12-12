@@ -25,7 +25,7 @@ def env(tmp_path, monkeypatch):
     e = make_env(tmp_path, memory_delete=lambda customer_id: 0)
     assert keypad(e).status_code == 200
     e.desk = peer_client(e.app, "console")
-    e.desk.headers.update({**H, "X-Staff-User": "sam", "X-Staff-Role": "supervisor"})
+    e.desk.headers.update({**H, "X-Staff-Id": "sup-0002", "X-Staff-Role": "supervisor"})
     return e
 
 

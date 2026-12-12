@@ -173,7 +173,7 @@ def test_both_engines_hold_then_read_back_then_order_with_no_mismatch(tmp_path, 
     assert h.app.state.calls[h.call_id]["flow"]["pos"]["step"] == "order_review"
 
     async def approve():
-        hd = {**H, "X-Staff-User": "ann", "X-Staff-Role": "agent"}
+        hd = {**H, "X-Staff-Id": "agent-0001", "X-Staff-Role": "agent"}
         [a] = (await h.http.get("/staff/approvals", headers=hd)).json()["approvals"]
         v = (await h.http.post(f"/staff/approvals/{a['id']}/claim", json={"version": a["version"]}, headers=hd)).json()["version"]
         assert (await h.http.post(f"/staff/approvals/{a['id']}/decide", json={"outcome": "approve", "version": v}, headers=hd)).status_code == 200

@@ -1,6 +1,6 @@
 """/api/studio/chat/*: the builder assistant's staff routes, proxied to the studio service. Admin only (studio.chat).
 
-The studio reads who the staff member is from X-Synapse-Staff, which this gateway builds from the verified session (user name and
+The studio reads who the staff member is from X-Synapse-Staff, which this gateway builds from the verified session (staff id and
 every role, highest first, as the studio names them) and which the studio trusts only from the mTLS peer `staff-gateway`. Nothing the browser sent, in a header or in the body,
 reaches that header. Every call writes an attempt row before the studio is asked (an audit outage blocks it) and an outcome row after.
 Responses are masked with the one masker; opaque ids pass untouched.
@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from synapse.versioned import VERSION
 from synapse.flow.catalogue import DEFAULT, Catalogue, Tool
 from synapse.guard import mask_display
+from synapse.ids import STAFF_ID
 from synapse.flow.graphview import body_of, from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError, load_text
 from synapse.flow.store import FLOWS_ROOT, CallTargetDamaged, call_targets
@@ -58,7 +59,7 @@ PASS = {400: "bad_request", 403: "forbidden", 404: "not_found", 409: "conflict",
 
 def mask(v: Any) -> Any:
     if isinstance(v, str):
-        return v if OPAQUE.fullmatch(v) else mask_display(v, durations=True)
+        return v if OPAQUE.fullmatch(v) or STAFF_ID.fullmatch(v) else mask_display(v, durations=True)
     if isinstance(v, dict):
         return {k: mask(x) for k, x in v.items()}
     if isinstance(v, list):
@@ -165,7 +166,7 @@ async def feed_relay(request: Request, who: Subject, client: httpx.AsyncClient |
         if client is None:
             await outcome("error", "503")
             raise ApiError(503, "not_configured", "The studio is not configured on this server.")
-        headers = {"X-Synapse-Staff": f"{who.user.name};{staff_roles(who)};", "Accept": "text/event-stream"}
+        headers = {"X-Synapse-Staff": f"{who.user.staff_id};{staff_roles(who)};", "Accept": "text/event-stream"}
         last = request.headers.get("last-event-id") or request.query_params.get("last_event_id") or ""
         if last.isascii() and last.isdigit() and len(last) <= 19:
             headers["Last-Event-ID"] = last
@@ -244,7 +245,7 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
         if client is None:
             await done("error", "503")  # the attempt row always gets its outcome
             raise ApiError(503, "not_configured", "The builder assistant is not configured on this server.")
-        headers = {"X-Synapse-Staff": f"{who.user.name};{staff_roles(who)};", "Content-Type": "application/json", **(extra or {})}
+        headers = {"X-Synapse-Staff": f"{who.user.staff_id};{staff_roles(who)};", "Content-Type": "application/json", **(extra or {})}
         try:
             res = await client.request(method, path, content=raw, headers=headers, params=dict(request.query_params))
         except httpx.HTTPError:
@@ -515,11 +516,11 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
                 headers[k] = x.strip()
         if (kd := request.query_params.get("kind")) is not None and not QUERY["kind"].fullmatch(kd):
             raise ApiError(422, "invalid_request", "That kind is not one the studio has.")
-        challenge = None if method == "GET" else grants.digest(who.user.name, method, request.url.path,
+        challenge = None if method == "GET" else grants.digest(who.user.staff_id, method, request.url.path,
                                                                headers.get("if-match", ""), raw or b"")
         paid = challenge is not None and await run_in_threadpool(
             grants.consume, ctx.sessions.path, who.user.id, who.sid, challenge, clock())
-        headers["X-Synapse-Staff"] = f"{who.user.name};{staff_roles(who)};{repr(clock()) if paid else ''}"
+        headers["X-Synapse-Staff"] = f"{who.user.staff_id};{staff_roles(who)};{repr(clock()) if paid else ''}"
         if raw:
             headers["Content-Type"] = "application/json"
         params = {k: x for k, x in request.query_params.items() if k in QUERY and QUERY[k].fullmatch(x)}

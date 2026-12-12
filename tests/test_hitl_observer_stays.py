@@ -48,7 +48,7 @@ def test_the_observer_and_the_record_stay_on_after_a_take_over(tmp_path, monkeyp
     def _(ev):
         if ev.item.type == "message" and ev.item.role == "user":
             asyncio.get_running_loop().create_task(h.deps.client.transcript("caller", ev.item.text_content))
-    sup = {**H, "X-Staff-User": "sue", "X-Staff-Role": "supervisor"}
+    sup = {**H, "X-Staff-Id": "sup-0001", "X-Staff-Role": "supervisor"}
 
     async def take():
         r = await h.http.post(f"/staff/calls/{h.call_id}/take_over", json={"display_name": "Sue"}, headers=sup)

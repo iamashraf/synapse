@@ -88,9 +88,9 @@ def test_an_agent_reads_only_a_call_it_owns_and_the_owner_is_never_returned(tmp_
     assert env.agent.get(f"/api/calls/{CALL}").status_code == 404  # no owner yet: denied
     env.cs.calls[CALL]["owner"] = "bob"
     assert env.agent.get(f"/api/calls/{CALL}").status_code == 404  # another agent's call
-    env.cs.calls[CALL]["owner"] = "ann"
+    env.cs.calls[CALL]["owner"] = "agent-0001"
     r = env.agent.get(f"/api/calls/{CALL}")
-    assert r.status_code == 200 and "owner" not in r.json() and '"ann"' not in r.text  # quoted: "channel" contains ann
+    assert r.status_code == 200 and "owner" not in r.json() and '"agent-0001"' not in r.text
     env.cs.calls[CALL]["owner"] = "bob"
     env.cs.calls[CALL]["handled_by"] = ["bob", "zed"]  # internal to the separation of duties: never forwarded either
     r = env.sup.get(f"/api/calls/{CALL}")
@@ -557,3 +557,24 @@ def test_live_non_bool_final_is_null_and_the_line_still_shows(tmp_path):
         _emit(env, "call.transcript", who="caller", text="hi", seq=1, final=f)
     live = _live(env, "call.transcript")
     assert len(live) == 3 and all(x["final"] is None and x["text"] == "hi" and x["seq"] == 1 for x in live)
+
+
+def test_an_owner_in_the_name_form_never_opens_the_call_it_fails_closed(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.scenario(CALL)
+    for form in ("ann", "Ann", "AGENT-0001", "agent-1"):
+        env.cs.calls[CALL]["owner"] = form
+        assert env.agent.get(f"/api/calls/{CALL}").status_code == 404, form
+
+
+def test_a_person_line_names_the_staff_id_only_for_a_viewer_who_may_see_them(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.scenario(CALL)
+    users = env.app.state.ctx.users
+    ann = next(u for u, _s, _a in users.all() if u.name == "ann")
+    env.cs.calls[CALL]["transcript"] = [{"id": "a" * 32, "who": "person", "text": "hello", "person": ann.staff_id}]
+    line = lambda c: c.get(f"/api/calls/{CALL}").json()["transcript"][0]["person"]  # noqa: E731
+    assert line(env.sup) == ann.staff_id  # not on a team with ann: the id
+    users.assign_team(env.sup.id, users.create_team("t", env.sup.id))
+    users.assign_team(ann.id, users.team_of(env.sup.id)[0])
+    assert line(env.sup) == "ann"

@@ -26,7 +26,7 @@ from .calls_api import REFUSAL_ACTIONS, CallsConfig
 from .errors import ApiError
 from .throttle import RateLimit
 from .tools_api import TRAIL_FIELDS, ToolsConfig, _chain_iter, tail_cut, tail_rows
-from .users_api import sees
+from .names import visible
 
 MAX_ROWS = 20000
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
@@ -117,18 +117,13 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
         (rows, chain), (more, refusals) = await asyncio.gather(asyncio.to_thread(local_rows, "calls.watch" in permissions(who.user.all_roles), call_id),
                                                                _refusals(calls))
         rows += [] if call_id else more  # a refusal row names its call by a short hash only: it never matches a call id
-        # staff names only, of users the viewer may see. A console row's actor is a staff id; rows stored before that
-        # (numeric user id) are still named, and found by the staff id, so the id key stays for them only.
+        # staff names only, of users the viewer may see: a console row's actor is a staff id
         ctx = request.app.state.ctx
-
-        def visible_names() -> dict[str, str]:
-            return {k: mask_display(u.name) for u, _, _ in ctx.users.all() if sees(ctx, who.user, u) for k in (str(u.id), u.staff_id) if k}
-        names = await asyncio.to_thread(visible_names)
-        staff = await asyncio.to_thread(lambda: {str(u.id): u.staff_id for u, _, _ in ctx.users.all() if u.staff_id})
+        names = await asyncio.to_thread(visible, ctx, who.user, {x["actor"] for x in rows})
         rows = [{**x, "actor_name": names.get(x["actor"])} for x in rows]
         want = {"action": action, "outcome": outcome, "resource": resource}
         rows = [x for x in rows if all(v is None or x[k] == v for k, v in want.items())
-                and (actor is None or actor in (x["actor"], x["actor_name"], staff.get(x["actor"]) if x["actor_name"] else None))]
+                and (actor is None or actor in (x["actor"], x["actor_name"]))]
         rows.sort(key=lambda x: x["ts"] or "", reverse=True)
         truncated = len(rows) > MAX_ROWS or tail_cut(cfg.audit_files)
         rows = rows[:MAX_ROWS]

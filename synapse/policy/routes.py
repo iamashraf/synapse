@@ -88,10 +88,10 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /staff/calls/{call_id}/coach": RouteSpec("staff.coach", _I, static=True),  # the console identity; X-Staff-Role supervisor
     "GET /calls/{call_id}/review": RouteSpec("call.review_read", _I),  # the call's worker: its hold reads the review
     "POST /calls/{call_id}/review/cancel": RouteSpec("call.review_cancel", _I),  # the call's worker: the caller's cancel phrase
-    "GET /staff/approvals": RouteSpec("staff.approvals_read", _I, static=True),  # the console identity; X-Staff-User, X-Staff-Role
+    "GET /staff/approvals": RouteSpec("staff.approvals_read", _I, static=True),  # the console identity; X-Staff-Id, X-Staff-Role
     "POST /staff/approvals/{rid}/claim": RouteSpec("staff.approval_claim", _I, static=True),
     "POST /staff/approvals/{rid}/decide": RouteSpec("staff.approval_decide", _I, static=True),
-    "GET /staff/calls/{call_id}/correction": RouteSpec("staff.correction_read", _I, static=True),  # the console identity; X-Staff-User, X-Staff-Role
+    "GET /staff/calls/{call_id}/correction": RouteSpec("staff.correction_read", _I, static=True),  # the console identity; X-Staff-Id, X-Staff-Role
     "POST /staff/calls/{call_id}/correct": RouteSpec("staff.field_fix", _I, static=True),
     "GET /staff/flows/adopted": RouteSpec("staff.flows_adopted", _I, static=True),
     "POST /staff/flows/reload": RouteSpec("staff.flows_reload", _I, static=True),

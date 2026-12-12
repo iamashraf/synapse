@@ -29,7 +29,7 @@ def codes(issues):
 
 
 def seed(store, state="active", name="lost_card_flow"):
-    v = store.add_version("flow", name, example_data(), parent=None, locks=None, compiled_sha256=None, actor="alice")
+    v = store.add_version("flow", name, example_data(), parent=None, locks=None, compiled_sha256=None, actor="adm-0101")
     store.set_state("flow", name, v.version, state, None)
     return v
 
@@ -89,7 +89,7 @@ def test_binding_to_a_version_that_no_longer_checks_is_refused(validators, store
     def open_dispute(d):
         next(s for s in d["steps"].values() if s["type"] == "agent")["tools"].append("open_dispute")
     v = store.add_version("flow", "lost_card_flow", bad_flow(open_dispute), parent=None, locks=None, compiled_sha256=None,
-                          actor="alice")
+                          actor="adm-0101")
     store.set_state("flow", "lost_card_flow", v.version, state, None)
     assert codes(validators["binding"](BIND, ACTIVE)) == ["flow_invalid"]
 
@@ -130,7 +130,7 @@ def test_validating_never_activates_or_writes(validators, store, tmp_path, monke
 
 def live_binding(store, line, number):
     v = store.add_version("binding", line, BIND | {"line": line, "number": number}, parent=None, locks=None,
-                          compiled_sha256=None, actor="alice")
+                          compiled_sha256=None, actor="adm-0101")
     store.set_state("binding", line, v.version, "active", None)
 
 

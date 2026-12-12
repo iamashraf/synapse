@@ -211,7 +211,7 @@ def test_admin_forget_accepts_the_console_peer_and_only_it_besides_retention(env
     assert audit(env_strong)[-1]["actor"] == "console"
     unlock = TestClient(as_peer(env_strong.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
     for kind in ("dob", "pin"):  # the console's lock page may lift either lock too (nothing is locked here)
-        assert unlock.post(f"/admin/customers/C1001/{kind}_unlock", headers={**STAFF, "X-Staff-User": "sam"}).json() == {"unlocked": False}  # the console names its supervisor
+        assert unlock.post(f"/admin/customers/C1001/{kind}_unlock", headers={**STAFF, "X-Staff-Id": "sup-0001"}).json() == {"unlocked": False}  # the console names its supervisor
 
 
 @pytest.mark.parametrize("kind", ["dob", "pin"])
@@ -224,7 +224,7 @@ def test_the_unlocks_accept_retention_and_the_console_and_no_other_peer(env_stro
     for peer in ("retention", "console"):
         c = TestClient(as_peer(env_strong.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
         assert c.post(path, headers={"X-Staff-Token": "x" * 40}).status_code == 403  # still needs the staff token
-        assert c.post(path, headers={**STAFF, "X-Staff-User": "sam"} if peer == "console" else STAFF).json() == {"unlocked": False}
+        assert c.post(path, headers={**STAFF, "X-Staff-Id": "sup-0001"} if peer == "console" else STAFF).json() == {"unlocked": False}
     assert [r["actor"] for r in audit(env_strong) if r["action"] == f"{kind}_unlock"] == ["retention", "console"]
 
 

@@ -17,9 +17,9 @@ from .store import tx
 TTL = 120.0  # seconds from the password check to the request it pays for
 
 
-def digest(user: str, method: str, path: str, if_match: str, body: bytes) -> str:
+def digest(staff_id: str, method: str, path: str, if_match: str, body: bytes) -> str:
     """The request a grant pays for: who, which route and target, which version (If-Match) and exactly which body."""
-    fields = {"user": user, "method": method.upper(), "path": path, "if_match": if_match,
+    fields = {"user": staff_id, "method": method.upper(), "path": path, "if_match": if_match,
               "body": hashlib.sha256(body).hexdigest()}
     return hashlib.sha256(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 

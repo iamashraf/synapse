@@ -45,7 +45,7 @@ def test_no_bank_id_or_tail_anywhere_in_the_logs_after_verify_action_unlock_and_
     e.c.post(f"/calls/{e.id}/action/list_cards", json={"card": ""}, headers=e.auth)
     console = TestClient(as_peer(e.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
     for path in ("/admin/customers/C1001/pin_unlock", "/admin/customers/C9999/pin_unlock", "/admin/customers/C1001/forget"):
-        assert console.post(path, headers={**STAFF, "X-Staff-User": "sue"}).status_code == 200
+        assert console.post(path, headers={**STAFF, "X-Staff-Id": "sup-0001"}).status_code == 200
     text = e.audit_path.read_text() + "".join(f.read_text() for f in chain.log_dir.glob("audit-*.jsonl"))
     assert "forget_me" in text and "pin_unlock" in text and "list_cards" in text
     assert not re.search(r"\bC[0-9]{4}\b|C\*\*", text)

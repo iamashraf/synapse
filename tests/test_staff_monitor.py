@@ -19,7 +19,7 @@ def mon(w):
 
 def queue_one(w, call=CALL, reason="asked_for_person", trigger="caller_request"):
     eng = w.app.state.escalation
-    w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h("zed"))  # signed in, nobody free: it queues
+    w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h("agent-0005"))  # signed in, nobody free: it queues
     eng.trigger(call, "front_door", trigger, reason)
     return eng.store.open_escalation_of(call)
 
@@ -29,17 +29,17 @@ def test_needs_the_staff_token(w):
 
 
 def test_members_map_presence_and_go_offline_on_a_stale_heartbeat(w):
-    w.ready("ann")
+    w.ready("agent-0001")
     m = {x["id"]: x for x in mon(w)["members"]}
-    assert m["ann"]["presence"] == "ready" and m["ann"]["name"] == "Ann" and m["ann"]["call_id"] is None
+    assert m["agent-0001"]["presence"] == "ready" and m["agent-0001"]["name"] == "Ann" and m["agent-0001"]["call_id"] is None
     w.t += 100  # past the 45 s heartbeat window
-    assert {x["id"]: x["presence"] for x in mon(w)["members"]}["ann"] == "offline"
+    assert {x["id"]: x["presence"] for x in mon(w)["members"]}["agent-0001"] == "offline"
 
 
 def test_an_offer_reads_as_on_call_with_its_call(w):
-    w.offer("ann")
+    w.offer("agent-0001")
     m = {x["id"]: x for x in mon(w)["members"]}
-    assert (m["ann"]["presence"], m["ann"]["call_id"]) == ("on_call", CALL)
+    assert (m["agent-0001"]["presence"], m["agent-0001"]["call_id"]) == ("on_call", CALL)
 
 
 def test_waiting_and_queue_counts_oldest_first_with_a_masked_label(w):
@@ -188,12 +188,12 @@ def test_nobody_ready_alert_names_the_queue_links_the_oldest_call_and_clears_whe
     assert len(a) == 1 and a[0]["call_id"] == CALL and a[0]["detail_code"] == "everyone_not_ready"
     assert a[0]["queue"] == next(q["name"] for q in mon(w)["queues"] if q["waiting"] == 1) and a[0]["waited_seconds"] == 7
     assert a[0]["id"] == staff_monitor._id(e.qid, "nobody_ready") and not re.search(r"\d{3}", a[0]["caller_label"])
-    w.c.put("/staff/presence", json={"state": "ready"}, headers=w.h("zed"))
+    w.c.put("/staff/presence", json={"state": "ready"}, headers=w.h("agent-0005"))
     assert "nobody_ready" not in kinds(mon(w))
 
 
 def test_nobody_ready_says_when_everyone_is_on_a_call(w):
-    w.offer("ann")  # ann is ringing for the first call
+    w.offer("agent-0001")  # ann is ringing for the first call
     w.app.state.escalation.trigger(CALL2, "front_door", "caller_request", "asked_for_person")
     w.app.state.escalation.tick()
     a = [x for x in mon(w)["alerts"] if x["kind"] == "nobody_ready"]
@@ -216,9 +216,9 @@ def test_a_caller_who_leaves_the_queue_is_abandoned_with_wait_and_queue_for_an_h
 
 
 def test_a_call_a_person_answered_is_not_abandoned(w):
-    w.offer("ann")
+    w.offer("agent-0001")
     eid = w.app.state.escalation.store.open_escalation_of(CALL).eid
-    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("ann")).status_code == 200
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("agent-0001")).status_code == 200
     w.app.state.escalation.call_ended(CALL)
     assert mon(w)["abandoned"] == []
 

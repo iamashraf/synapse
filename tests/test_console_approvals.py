@@ -43,7 +43,7 @@ def test_an_agent_lists_claims_and_decides_with_its_own_name_and_role(cs):
     assert a.post(f"/api/approvals/{RID}/decide", json={"outcome": "edit", "version": 2, "card": "card-2"}, headers=a.h).status_code == 200
     paths = [(m, p) for m, p, _, _ in cs.seen]
     assert paths == [("GET", "/staff/approvals"), ("POST", f"/staff/approvals/{RID}/claim"), ("POST", f"/staff/approvals/{RID}/decide")]
-    assert all(h["x-staff-user"] == "ann" and h["x-staff-role"] == "agent" and h["x-staff-token"] == SECRET for _, _, h, _ in cs.seen)
+    assert all(h["x-staff-id"] == "agent-0001" and h["x-staff-role"] == "agent" and h["x-staff-token"] == SECRET for _, _, h, _ in cs.seen)
     assert cs.seen[-1][3] == {"outcome": "edit", "version": 2, "card": "card-2"}
     assert rows(cs.env, "approval.") == [("approval.claim", "attempt"), ("approval.claim", "success"),
                                          ("approval.edit", "attempt"), ("approval.edit", "success")]

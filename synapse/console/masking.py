@@ -14,12 +14,13 @@ from typing import Annotated, Any
 from pydantic import AfterValidator, BaseModel, BeforeValidator
 
 from synapse.guard import PUBLIC_VALUE, mask_display, mask_keeping
+from synapse.ids import STAFF_ID
 
 log = logging.getLogger("synapse.console")
 
 
 def mask_text(text: str) -> str:
-    return mask_display(text)
+    return text if STAFF_ID.fullmatch(text) else mask_display(text)  # a staff id is a key, not a number: the masker would eat its digits
 
 
 _STAMP = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"

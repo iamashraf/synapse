@@ -114,19 +114,19 @@ def test_the_worker_beats_while_it_runs_and_stops_after(env, monkeypatch):
 def test_a_proposal_request_that_lapses_three_times_is_failed(env):
     s, clock, _ = env
     lease = lambda: (clock.t - timedelta(minutes=10)).isoformat()
-    assert s.store.put_proposal_request("lost_card", ["f"], "alice", lease())
+    assert s.store.put_proposal_request("lost_card", ["f"], "adm-0101", lease())
     for _ in range(3):
         assert s.store.claim_proposal_request(lease())
         clock.t += timedelta(minutes=11)
     assert s.store.claim_proposal_request(lease()) is None
-    assert s.store.put_proposal_request("lost_card", ["f"], "alice", lease())  # failed: a new request is taken
+    assert s.store.put_proposal_request("lost_card", ["f"], "adm-0101", lease())  # failed: a new request is taken
 
 
 def test_a_turn_job_that_lapses_three_times_is_abandoned(env):
     from synapse.studio.assistant.store import AssistantStore
     from synapse.studio.jobs import KIND, LEASE, JobStore
     s, clock, _ = env
-    sid = AssistantStore(s.store, clock=clock).create_session("alice", "admin").id
+    sid = AssistantStore(s.store, clock=clock).create_session("adm-0101", "admin").id
     js = JobStore(s.store, Chain(), clock=clock)
     jid = js.enqueue(sid, 1)
     for n in (1, 2, 3):

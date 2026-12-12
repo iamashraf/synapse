@@ -1,7 +1,7 @@
 """One call's decisions from call-state's own audit file, for the console's Explain drawer: what the agent did or was
 refused, the reason call-state wrote, the guard rules that fired and the prompt and flow pin it acted on.
 
-A whitelist of closed fields: no customer, card, staff or trace ids (`by` and `by_kind` name who acted: a sign-in name, an agent id or a closed code), no sizes and no caller text. The console masks the
+A whitelist of closed fields: no customer, card or trace ids (`by` and `by_kind` name who acted: a staff id, an agent id or a closed code), no sizes and no caller text. The console masks the
 reason again."""
 import json
 from pathlib import Path
@@ -20,7 +20,7 @@ EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify"
 # of the flow rows only holds and the caller-away end: every move writes an `enter` row (the steps section shows moves), and
 # normal races (stale position, not_due) are not refusals the drawer should count
 FLOW_SHOWN = ("hold", "away")
-# who acted, from the row alone (never client input). person: the sign-in name the console vouched for; agent: the specialist the row
+# who acted, from the row alone (never client input). person: the staff id the console vouched for; agent: the specialist the row
 # was written under (its version is the row's `version`); rule: a policy or guard rule; code: a fixed check or limit; caller: the caller's own act
 PERSON = ("take_over", "review_claim", "review_decide", "field_fix")
 AGENT = ("handoff", "joined", "request_freeze", "freeze_card", "request_order_card", "order_card", "request_dispute", "open_dispute", "get_balance",
@@ -35,7 +35,7 @@ REFUSED_BY = {"call locked": ("call_lock", "code"), "tool_not_in_step": ("step_t
 
 def actor_of(row: dict) -> tuple[str, str] | None:
     """(who, kind) for a decision row, or None when the row holds nothing to name it by: never a guess."""
-    action, name = row["action"], row.get("staff_user") or row.get("actor")
+    action, name = row["action"], row.get("staff_id") or row.get("actor")
     if action.startswith("staff.") or action in PERSON:
         return (name, "person") if name else None
     if action == "reply_guard":
@@ -86,7 +86,7 @@ def read_call_explain(path: Path, call_id: str, limit: int = 200) -> dict:
                     break
                 if row["action"] == "tool.event" and row.get("outcome") == "allowed":  # allowed is only the report: show how the run went
                     row["outcome"] = row.get("tool_outcome")
-                who = actor_of(row)  # a sign-in name, an agent id or a closed code: never a staff id or an email
+                who = actor_of(row)  # a staff id, an agent id or a closed code: never a login name or an email
                 items.append({"at": utc_z(row.get("ts")), **{k: row[k] for k in FIELDS if row.get(k) not in (None, "", [])},
                               **({"by": who[0], "by_kind": who[1]} if who else {})})
     except FileNotFoundError:

@@ -16,11 +16,11 @@ def w(tmp_path, monkeypatch):
     return World(tmp_path, monkeypatch)
 
 
-def sup(w, user="sue", role="supervisor"):
+def sup(w, user="sup-0001", role="supervisor"):
     return {**w.h(user), "X-Staff-Role": role}
 
 
-def mon(w, cid, mode, user="sue", role="supervisor", method="post"):
+def mon(w, cid, mode, user="sup-0001", role="supervisor", method="post"):
     f = getattr(w.c, method)
     return f(f"/staff/calls/{cid}/monitor", headers=sup(w, user, role), **({"json": {"mode": mode}} if method == "post" else {}))
 
@@ -52,7 +52,7 @@ def test_listen_token_is_hidden_subscribe_only_for_the_call_room(w):
     assert v["room"] == f"call-{cid}" and v["hidden"] is True and v["canSubscribe"] is True
     assert not v.get("canPublish") and not v.get("canPublishSources") and not v.get("canPublishData")
     c = jwt.decode(b["listen"], options={"verify_signature": False})
-    assert c["sub"].startswith("monitor-sue-") and c["exp"] - c["nbf"] <= 60
+    assert c["sub"].startswith("monitor-sup-0001-") and c["exp"] - c["nbf"] <= 60
 
 
 @pytest.mark.parametrize("role", ["admin", "agent", "superuser", "", "SUPERVISOR"])
@@ -128,12 +128,12 @@ def test_chat_calls_are_not_monitorable(w):
 
 def test_at_most_two_supervisors_per_call_and_a_restart_by_the_same_one_is_fine(w):
     cid = new_call(w)
-    assert mon(w, cid, "listen", "s1").status_code == 200
-    assert mon(w, cid, "listen", "s2").status_code == 200
-    err(mon(w, cid, "listen", "s3"), 409, "monitor_busy")
-    assert mon(w, cid, "listen", "s1").status_code == 200
-    assert mon(w, cid, "listen", "s1", method="delete").status_code == 200
-    assert mon(w, cid, "listen", "s3").status_code == 200
+    assert mon(w, cid, "listen", "sup-0011").status_code == 200
+    assert mon(w, cid, "listen", "sup-0012").status_code == 200
+    err(mon(w, cid, "listen", "sup-0013"), 409, "monitor_busy")
+    assert mon(w, cid, "listen", "sup-0011").status_code == 200
+    assert mon(w, cid, "listen", "sup-0011", method="delete").status_code == 200
+    assert mon(w, cid, "listen", "sup-0013").status_code == 200
 
 
 def test_start_rate_limit_per_supervisor(w):
@@ -141,12 +141,12 @@ def test_start_rate_limit_per_supervisor(w):
     for _ in range(staff_listen.START_LIMIT):
         assert mon(w, cid, "listen").status_code == 200
     err(mon(w, cid, "listen"), 429, "rate_limited")
-    assert mon(w, cid, "listen", "other").status_code == 200  # another supervisor has their own budget
+    assert mon(w, cid, "listen", "sup-0014").status_code == 200  # another supervisor has their own budget
     w.t += staff_listen.START_WINDOW + 1
     assert mon(w, cid, "listen").status_code == 200
 
 
-def aside(w, user="ann"):
+def aside(w, user="agent-0001"):
     return w.c.get("/staff/escalations/aside", headers=w.h(user))
 
 
@@ -159,8 +159,8 @@ def test_the_agent_hears_only_a_whisper_opened_toward_them(w):
     a = aside(w).json()["aside"]
     v = video(a["token"])
     assert v["room"] == f"call-{cid}-aside" and v["canSubscribe"] is True and not v.get("canPublish") and not v.get("canPublishSources")
-    assert jwt.decode(a["token"], options={"verify_signature": False})["sub"] == "agent-human-ann"
-    assert aside(w, "bob").json() == {"aside": None}  # another person gets nothing
+    assert jwt.decode(a["token"], options={"verify_signature": False})["sub"] == "agent-human-agent-0001"
+    assert aside(w, "agent-0002").json() == {"aside": None}  # another person gets nothing
     assert mon(w, cid, "whisper", method="delete").status_code == 200
     assert aside(w).json() == {"aside": None}
 
@@ -171,17 +171,17 @@ def test_a_later_agent_does_not_inherit_a_whisper(w):
     eng = w.app.state.escalation
     w.c.post(f"/staff/escalations/{eng.store.open_escalation_of(cid).eid}/hand_back", headers=w.h())
     assert aside(w).json() == {"aside": None}
-    w.ready("bob")  # a second person takes the same call
+    w.ready("agent-0002")  # a second person takes the same call
     eng.trigger(cid, "front_door", "caller_request", "asked_for_person")
     eng.tick()
-    assert w.c.post(f"/staff/escalations/{eng.store.open_escalation_of(cid).eid}/accept", headers=w.h("bob")).status_code == 200
+    assert w.c.post(f"/staff/escalations/{eng.store.open_escalation_of(cid).eid}/accept", headers=w.h("agent-0002")).status_code == 200
     eng.track_seen(cid)
-    assert eng.store.open_owned_by("bob").state == "live"
-    assert aside(w, "bob").json() == {"aside": None}
+    assert eng.store.open_owned_by("agent-0002").state == "live"
+    assert aside(w, "agent-0002").json() == {"aside": None}
 
 
 def test_aside_requires_the_staff_token(w):
-    assert w.c.get("/staff/escalations/aside", headers={"X-Staff-User": "ann"}).status_code == 403
+    assert w.c.get("/staff/escalations/aside", headers={"X-Staff-Id": "agent-0001"}).status_code == 403
 
 
 def test_audit_rows_for_start_stop_and_refusal_carry_no_token_or_text(w):
@@ -201,11 +201,11 @@ def test_audit_rows_for_start_stop_and_refusal_carry_no_token_or_text(w):
     assert not any("mic" in json.dumps(r) for r in rows)
 
 
-def renew(w, cid, user="sue", role="supervisor"):
+def renew(w, cid, user="sup-0001", role="supervisor"):
     return w.c.post(f"/staff/calls/{cid}/monitor/renew", headers=sup(w, user, role))
 
 
-def listening(w, cid, user="sue", mode="listen"):
+def listening(w, cid, user="sup-0001", mode="listen"):
     assert mon(w, cid, mode, user).status_code == 200
 
 
@@ -215,7 +215,7 @@ def test_stop_removes_the_monitor_from_the_call_room_and_the_aside_room(w):
     listening(w, cid, mode="whisper")
     assert mon(w, cid, "x", method="delete").status_code == 200
     ident = next(i for _, i in w.lk.removed)
-    assert ident.startswith("monitor-sue-")
+    assert ident.startswith("monitor-sup-0001-")
     assert {r for r, _ in w.lk.removed} == {f"call-{cid}", f"call-{cid}-aside"}
 
 
@@ -232,8 +232,8 @@ def test_a_failed_removal_fails_closed_keeps_the_entry_and_is_audited(w):
     w.lk.fail = True
     err(mon(w, cid, "x", method="delete"), 503, "unavailable")
     assert [r["outcome"] for r in w.rows() if r["action"] == "staff.monitor_stop"] == ["error"]
-    listening(w, cid, "s2")  # the slot of the one that could not be removed still counts
-    err(mon(w, cid, "listen", "s3"), 409, "monitor_busy")
+    listening(w, cid, "sup-0012")  # the slot of the one that could not be removed still counts
+    err(mon(w, cid, "listen", "sup-0013"), 409, "monitor_busy")
     w.lk.fail = False
     assert mon(w, cid, "x", method="delete").status_code == 200  # and a retry works
 
@@ -262,11 +262,11 @@ def test_the_lease_lapses_without_renewal_and_the_participant_is_removed(w):
 
 def test_a_lapsed_whisper_stops_issuing_aside_tokens_and_frees_the_slot(w):
     cid = new_call(w, human=True)
-    listening(w, cid, "s1", "whisper")
-    listening(w, cid, "s2")
+    listening(w, cid, "sup-0011", "whisper")
+    listening(w, cid, "sup-0012")
     w.t += staff_listen.LEASE + 1
     assert aside(w).json() == {"aside": None}  # before any sweep: an expired whisper already issues nothing
-    listening(w, cid, "s3")  # start sweeps first: the dead browsers' slots are free
+    listening(w, cid, "sup-0013")  # start sweeps first: the dead browsers' slots are free
     assert aside(w).json() == {"aside": None}
 
 
@@ -274,7 +274,7 @@ def test_renew_is_supervisor_only_and_needs_an_entry(w):
     cid = new_call(w)
     err(renew(w, cid, role="admin"), 403, "forbidden")
     err(renew(w, cid), 409, "not_monitorable")
-    assert renew(w, cid, user="x").status_code == 409
+    assert renew(w, cid, user="sup-0030").status_code == 409
 
 
 def test_a_call_that_ends_removes_its_monitors_on_the_next_sweep(w):
@@ -302,7 +302,7 @@ def test_a_new_start_by_the_same_supervisor_removes_the_old_session(w):
     listening(w, cid)
     first = jwt.decode(mon(w, cid, "listen").json()["listen"], options={"verify_signature": False})["sub"]
     w.app.state.escalation.sweep_monitors()
-    assert w.lk.removed and w.lk.removed[0][1].startswith("monitor-sue-") and w.lk.removed[0][1] != first
+    assert w.lk.removed and w.lk.removed[0][1].startswith("monitor-sup-0001-") and w.lk.removed[0][1] != first
 
 
 def test_registry_is_bounded(w, monkeypatch):
@@ -378,10 +378,10 @@ def test_concurrent_starts_by_one_supervisor_never_orphan_a_session():
             self.n.k = 0
     m.lock = Widen()
     out = []
-    ts = [threading.Thread(target=lambda: out.append(go(m, "sue"))) for _ in range(2)]
+    ts = [threading.Thread(target=lambda: out.append(go(m, "sup-0001"))) for _ in range(2)]
     [x.start() for x in ts]; [x.join() for x in ts]
     minted = {jwt.decode(o["tokens"]["call-" + "c" * 32], options={"verify_signature": False})["sub"] for o in out}
-    tracked = {f"monitor-sue-{e['n']}" for e in m.open["c" * 32].values()}
+    tracked = {f"monitor-sup-0001-{e['n']}" for e in m.open["c" * 32].values()}
     owed = {p["ident"] for p in m.pending}
     assert len(m.open["c" * 32]) == 1 and minted == tracked | owed and len(tracked) == 1  # every other session is owed a removal
 
@@ -391,7 +391,7 @@ def test_the_monitor_cap_holds_under_concurrent_starts():
     res = []
     def run(i):
         try:
-            go(m, f"s{i}")
+            go(m, f"sup-{i:04d}")
             res.append("ok")
         except staff_listen.Denied as d:
             res.append(d.code)
@@ -406,13 +406,13 @@ def test_a_failed_sweep_removal_keeps_the_entry_and_the_next_sweep_retries():
         if state["fail"]:
             raise RuntimeError("down")
     m, t, gone = bare(rv)
-    go(m, "sue")
+    go(m, "sup-0001")
     t[0] += staff_listen.LEASE + 1
     m.sweep()
-    assert m.open["c" * 32]["sue"] and gone == []  # kept: the participant may still be in the room
+    assert m.open["c" * 32]["sup-0001"] and gone == []  # kept: the participant may still be in the room
     state["fail"] = False
     m.sweep()
-    assert m.open["c" * 32]["sue"]  # backoff: not retried in the same second
+    assert m.open["c" * 32]["sup-0001"]  # backoff: not retried in the same second
     t[0] += 40
     m.sweep()
     assert "c" * 32 not in m.open and [r for r, _ in gone] == ["call-" + "c" * 32]
@@ -420,18 +420,18 @@ def test_a_failed_sweep_removal_keeps_the_entry_and_the_next_sweep_retries():
 
 def test_one_failing_entry_does_not_block_the_others_and_a_pass_is_budgeted():
     def rv(room, ident):
-        if "bad" in ident:
+        if "sup-0066" in ident:
             raise RuntimeError("down")
     m, t, gone = bare(rv)
-    go(m, "bad", "a" * 32)
-    go(m, "good", "b" * 32)
+    go(m, "sup-0066", "a" * 32)
+    go(m, "sup-0067", "b" * 32)
     t[0] += staff_listen.LEASE + 1
     m.sweep()
     assert [r for r, _ in gone] == ["call-" + "b" * 32] and "a" * 32 in m.open
     calls = []
     m2, t2, _ = bare(lambda r, i: calls.append(i) or (_ for _ in ()).throw(RuntimeError("down")))
     for i in range(10):
-        go(m2, f"u{i}", f"{i:032d}")
+        go(m2, f"sup-{i + 100:04d}", f"{i:032d}")
     t2[0] += staff_listen.LEASE + 1
     m2.sweep()
     assert len(calls) == staff_listen.BUDGET
@@ -441,7 +441,7 @@ def test_a_sweep_never_raises_even_when_the_call_lookup_does():
     def boom(c):
         raise OSError("store")
     m, t, gone = bare(ended=boom)
-    go(m, "sue")
+    go(m, "sup-0001")
     m.sweep()  # an unreadable call is treated as over: the monitor is removed, and nothing escapes
     assert [r for r, _ in gone] == ["call-" + "c" * 32]
 
@@ -486,8 +486,8 @@ def dispatcher_with(lk):
 
 def test_remove_participant_sends_the_room_and_identity():
     lk = FakeLK()
-    dispatcher_with(lk).remove_participant("call-x", "monitor-sue-3")
-    assert lk.calls == [("call-x", "monitor-sue-3")]
+    dispatcher_with(lk).remove_participant("call-x", "monitor-sup-0001-3")
+    assert lk.calls == [("call-x", "monitor-sup-0001-3")]
 
 
 def test_remove_participant_treats_only_not_found_as_success():
@@ -503,19 +503,19 @@ def test_remove_participant_treats_only_not_found_as_success():
 def test_the_owed_removals_are_bounded(monkeypatch):
     monkeypatch.setattr(staff_listen, "MAX_PENDING", 1)
     m, t, gone = bare()
-    go(m, "sue")
-    go(m, "sue")  # replaces the first: one removal owed
+    go(m, "sup-0001")
+    go(m, "sup-0001")  # replaces the first: one removal owed
     with pytest.raises(staff_listen.Denied) as d:
-        go(m, "sue")
+        go(m, "sup-0001")
     assert d.value.code == "unavailable"
 
 
 def test_a_lapsed_monitor_deleted_by_another_supervisors_start_is_still_removed():
     m, t, gone = bare()
-    go(m, "a")
-    first = f"monitor-a-{m.open['c' * 32]['a']['n']}"
+    go(m, "sup-0021")
+    first = f"monitor-sup-0021-{m.open['c' * 32]['sup-0021']['n']}"
     t[0] += staff_listen.LEASE + 1
-    go(m, "b")  # a's slot is freed here ...
+    go(m, "sup-0022")  # a's slot is freed here ...
     m.sweep()  # ... and the removal it owes happens
     assert ("call-" + "c" * 32, first) in gone
 
@@ -539,17 +539,17 @@ def test_sessions_that_could_not_be_removed_still_count_against_the_cap():
     def rv(room, ident):
         raise RuntimeError("down")
     m, t, gone = bare(rv)
-    go(m, "a")
-    go(m, "b")
+    go(m, "sup-0021")
+    go(m, "sup-0022")
     t[0] += staff_listen.LEASE + 1
-    go(m, "c")  # a and b lapse: their slots free, removal owed
+    go(m, "sup-0023")  # a and b lapse: their slots free, removal owed
     m.sweep()  # fails: both are still in the room
-    for who in ("d", "e"):
+    for who in ("sup-0024", "sup-0025"):
         with pytest.raises(staff_listen.Denied) as d:
             go(m, who)
         assert d.value.code == "monitor_busy"
     with pytest.raises(staff_listen.Denied):
-        go(m, "c")  # nor can the registered one pile another session on top while removals are failing
+        go(m, "sup-0023")  # nor can the registered one pile another session on top while removals are failing
 
 
 def test_a_supervisor_cannot_pile_up_sessions_by_restarting_during_an_outage():
@@ -559,7 +559,7 @@ def test_a_supervisor_cannot_pile_up_sessions_by_restarting_during_an_outage():
     outcomes = []
     for _ in range(6):
         try:
-            go(m, "sue")
+            go(m, "sup-0001")
             outcomes.append("ok")
         except staff_listen.Denied as d:
             outcomes.append(d.code)
@@ -575,9 +575,9 @@ def test_both_rooms_are_tried_when_the_first_removal_fails():
         if not room.endswith("-aside"):
             raise RuntimeError("down")
     m, t, gone = bare(rv)
-    m.start("c" * 32, "sue", "whisper", role="supervisor", live=True, human="ann")
+    m.start("c" * 32, "sup-0001", "whisper", role="supervisor", live=True, human="agent-0001")
     with pytest.raises(staff_listen.Denied):
-        m.stop("c" * 32, "sue")
+        m.stop("c" * 32, "sup-0001")
     assert seen == ["call-" + "c" * 32, "call-" + "c" * 32 + "-aside"]
 
 
@@ -590,16 +590,16 @@ def joined(m, room, ident):
     m.rooms.setdefault(room, set()).add(ident)
 
 
-def ident_of(m, staff="sue"):
+def ident_of(m, staff="sup-0001"):
     return f"monitor-{staff}-{m.open[C][staff]['n']}"
 
 
 def test_a_participant_that_rejoins_after_a_stop_is_removed_within_one_poll():
     m, t, gone = bare()
-    go(m, "sue")
+    go(m, "sup-0001")
     me = ident_of(m)
     joined(m, CALLROOM, me)
-    m.stop(C, "sue")
+    m.stop(C, "sup-0001")
     gone.clear()
     for later in (4, 72, 700):  # the join token, the reconnect token, and past the old 660 s mark
         t[0] = 1000.0 + later
@@ -611,9 +611,9 @@ def test_a_participant_that_rejoins_after_a_stop_is_removed_within_one_poll():
 
 def test_the_rejoin_is_removed_in_the_aside_room_too():
     m, t, gone = bare()
-    m.start(C, "sue", "whisper", role="supervisor", live=True, human="ann")
+    m.start(C, "sup-0001", "whisper", role="supervisor", live=True, human="agent-0001")
     me = ident_of(m)
-    m.stop(C, "sue")
+    m.stop(C, "sup-0001")
     t[0] += 30
     joined(m, ASIDE, me)
     m.sweep()
@@ -622,9 +622,9 @@ def test_the_rejoin_is_removed_in_the_aside_room_too():
 
 def test_a_live_registered_monitor_is_left_alone_and_a_stranger_monitor_identity_is_removed():
     m, t, gone = bare()
-    go(m, "sue")
+    go(m, "sup-0001")
     me = ident_of(m)
-    for room, ident in ((CALLROOM, me), (CALLROOM, "monitor-ghost-1"), (CALLROOM, "agent-human-ann"), (CALLROOM, "caller-" + C), (ASIDE, me)):
+    for room, ident in ((CALLROOM, me), (CALLROOM, "monitor-ghost-1"), (CALLROOM, "agent-human-agent-0001"), (CALLROOM, "caller-" + C), (ASIDE, me)):
         joined(m, room, ident)
     m.sweep()
     assert sorted(gone) == sorted([(CALLROOM, "monitor-ghost-1"), (ASIDE, me)])  # a listener has no business in the aside room
@@ -632,7 +632,7 @@ def test_a_live_registered_monitor_is_left_alone_and_a_stranger_monitor_identity
 
 def test_a_whisper_monitor_keeps_its_aside_seat():
     m, t, gone = bare()
-    m.start(C, "sue", "whisper", role="supervisor", live=True, human="ann")
+    m.start(C, "sup-0001", "whisper", role="supervisor", live=True, human="agent-0001")
     me = ident_of(m)
     joined(m, CALLROOM, me)
     joined(m, ASIDE, me)
@@ -643,7 +643,7 @@ def test_a_whisper_monitor_keeps_its_aside_seat():
 def test_polls_are_spaced_by_the_interval():
     calls = []
     m, t, gone = bare(lister=lambda room: calls.append(room))
-    go(m, "sue")
+    go(m, "sup-0001")
     m.sweep()
     n = len(calls)
     m.sweep()
@@ -656,8 +656,8 @@ def test_polls_are_spaced_by_the_interval():
 def test_the_watch_outlasts_the_reconnect_token_chain_and_is_then_dropped():
     assert staff_listen.WATCH >= 15 * 60  # the measured chain is about 12.1 minutes
     m, t, gone = bare()
-    go(m, "sue")
-    m.stop(C, "sue")
+    go(m, "sup-0001")
+    m.stop(C, "sup-0001")
     for _ in range(200):  # polls every POLL seconds until the deadline
         t[0] += staff_listen.POLL
         m.sweep()
@@ -679,26 +679,26 @@ def test_a_failing_list_or_removal_keeps_the_watch_past_its_deadline():
         if state["rm"]:
             raise RuntimeError("down")
     m, t, gone = bare(rv, lister=lister)
-    go(m, "sue")
-    m.stop(C, "sue")
+    go(m, "sup-0001")
+    m.stop(C, "sup-0001")
     t[0] += staff_listen.WATCH + 10
     m.sweep()
     assert C in m.watch  # the list failed: nothing was checked, so it is still enforced
     state["list"], state["rm"] = False, True
-    joined(m, CALLROOM, "monitor-sue-1")
+    joined(m, CALLROOM, "monitor-sup-0001-1")
     t[0] += staff_listen.POLL
     m.sweep()
-    assert C in m.watch and "monitor-sue-1" in m.rooms[CALLROOM]  # removal failed: kept
+    assert C in m.watch and "monitor-sup-0001-1" in m.rooms[CALLROOM]  # removal failed: kept
     state["rm"] = False
     t[0] += staff_listen.POLL
     m.sweep()
-    assert "monitor-sue-1" not in m.rooms[CALLROOM]
+    assert "monitor-sup-0001-1" not in m.rooms[CALLROOM]
 
 
 def test_the_watch_survives_the_end_of_the_call_and_its_entry():
     ended = {"v": False}
     m, t, gone = bare(ended=lambda c: ended["v"])
-    go(m, "sue")
+    go(m, "sup-0001")
     me = ident_of(m)
     ended["v"] = True
     m.sweep()
@@ -711,7 +711,7 @@ def test_the_watch_survives_the_end_of_the_call_and_its_entry():
 
 def test_a_lapsed_monitor_that_returns_is_removed():
     m, t, gone = bare()
-    go(m, "sue")
+    go(m, "sup-0001")
     me = ident_of(m)
     t[0] += staff_listen.LEASE + 1
     m.sweep()
@@ -724,18 +724,18 @@ def test_a_lapsed_monitor_that_returns_is_removed():
 def test_the_number_of_watched_calls_is_bounded(monkeypatch):
     monkeypatch.setattr(staff_listen, "MAX_WATCH", 1)
     m, t, gone = bare()
-    go(m, "a", "a" * 32)
+    go(m, "sup-0021", "a" * 32)
     with pytest.raises(staff_listen.Denied) as d:
-        go(m, "b", "b" * 32)
+        go(m, "sup-0022", "b" * 32)
     assert d.value.code == "unavailable"
 
 
 def test_identities_do_not_repeat_after_a_restart():
     a, ta, _ = bare(clock=lambda: 1000.0)
     b, tb, _ = bare(clock=lambda: 1060.0)  # call-state restarted a minute later
-    go(a, "sue")
-    go(b, "sue")
-    assert a.open[C]["sue"]["n"] != b.open[C]["sue"]["n"]
+    go(a, "sup-0001")
+    go(b, "sup-0001")
+    assert a.open[C]["sup-0001"]["n"] != b.open[C]["sup-0001"]["n"]
 
 
 def test_the_dispatcher_lists_participants_and_treats_a_missing_room_as_empty():
@@ -743,7 +743,7 @@ def test_the_dispatcher_lists_participants_and_treats_a_missing_room_as_empty():
     class P:
         def __init__(self, i): self.identity = i
     class R:
-        participants = [P("monitor-sue-1"), P("caller-x")]
+        participants = [P("monitor-sup-0001-1"), P("caller-x")]
     class LK:
         def __init__(self, e=None): self.e, self.room, self.args = e, self, []
         async def list_participants(self, req):
@@ -752,7 +752,7 @@ def test_the_dispatcher_lists_participants_and_treats_a_missing_room_as_empty():
                 raise self.e
             return R()
     lk = LK()
-    assert dispatcher_with(lk).list_participants("call-x") == ["monitor-sue-1", "caller-x"] and lk.args == ["call-x"]
+    assert dispatcher_with(lk).list_participants("call-x") == ["monitor-sup-0001-1", "caller-x"] and lk.args == ["call-x"]
     assert dispatcher_with(LK(api.TwirpError("not_found", "x", status=404))).list_participants("r") == []
     with pytest.raises(api.TwirpError):
         dispatcher_with(LK(api.TwirpError("internal", "x", status=500))).list_participants("r")
@@ -769,13 +769,13 @@ def test_the_audit_chain_names_the_supervisor_on_start_and_stop(tmp_path, monkey
     chain = make_chain(tmp_path)
     w = World(tmp_path, monkeypatch, audit_chain=chain)
     cid = new_call(w)
-    mon(w, cid, "listen", user="sue")
-    mon(w, cid, "listen", user="Mix.Case", role="admin")  # refused, and still named
-    mon(w, cid, "x", user="sue", method="delete")
+    mon(w, cid, "listen", user="sup-0001")
+    mon(w, cid, "listen", user="adm-0002", role="admin")  # refused, and still named
+    mon(w, cid, "x", user="sup-0001", method="delete")
     rows = [r for r in chain_rows(chain) if r["action"] in ("staff.monitor_start", "staff.monitor_stop") and r["kind"] == "outcome"]
     assert [(r["action"], r["decision"], r["subject"].get("user"), r["subject"].get("role")) for r in rows] == [
-        ("staff.monitor_start", "ok", "sue", "supervisor"), ("staff.monitor_start", "error", "mix.case", "admin"),
-        ("staff.monitor_stop", "ok", "sue", "supervisor")]
+        ("staff.monitor_start", "ok", "sup-0001", "supervisor"), ("staff.monitor_start", "error", "adm-0002", "admin"),
+        ("staff.monitor_stop", "ok", "sup-0001", "supervisor")]
     assert all(r["subject"]["identity"] == "console" for r in rows) and not chain.degraded
 
 
@@ -785,23 +785,23 @@ def test_a_rejoin_of_a_stopping_entrys_identity_is_removed_by_the_watch_not_only
         if state["fail"]:
             raise RuntimeError("down")
     m, t, gone = bare(rv)
-    go(m, "sue")
+    go(m, "sup-0001")
     me = ident_of(m)
     with pytest.raises(staff_listen.Denied):
-        m.stop(C, "sue")  # stopping, its own retry is backed off
+        m.stop(C, "sup-0001")  # stopping, its own retry is backed off
     state["fail"] = False
     joined(m, CALLROOM, me)
-    m.open[C]["sue"]["retry"] = t[0] + 1000  # the entry's own retry is far away
+    m.open[C]["sup-0001"]["retry"] = t[0] + 1000  # the entry's own retry is far away
     m.sweep()
     assert (CALLROOM, me) in gone
 
 
 def test_a_call_with_an_open_monitor_is_watched_however_long_it_lasts():
     m, t, gone = bare()
-    go(m, "sue")
+    go(m, "sup-0001")
     for _ in range(staff_listen.WATCH // 60 + 2):
         t[0] += 60
-        m.renew(C, "sue", role="supervisor")
+        m.renew(C, "sup-0001", role="supervisor")
         m.sweep()
     assert C in m.watch
     joined(m, CALLROOM, "monitor-ghost-1")
@@ -812,29 +812,29 @@ def test_a_call_with_an_open_monitor_is_watched_however_long_it_lasts():
 
 def test_the_watch_runs_from_the_last_stop_not_from_the_start():
     m, t, gone = bare()
-    go(m, "sue")
+    go(m, "sup-0001")
     for _ in range(9):
         t[0] += 60
-        m.renew(C, "sue", role="supervisor")
-    m.stop(C, "sue")
+        m.renew(C, "sup-0001", role="supervisor")
+    m.stop(C, "sup-0001")
     t[0] += staff_listen.WATCH - 10
-    joined(m, CALLROOM, "monitor-sue-1")
+    joined(m, CALLROOM, "monitor-sup-0001-1")
     m.sweep()
-    assert C in m.watch and (CALLROOM, "monitor-sue-1") in gone
+    assert C in m.watch and (CALLROOM, "monitor-sup-0001-1") in gone
 
 
 # restart: nothing in memory survives, so a stray found after boot is removed -----------------------------------------------
 def test_after_a_restart_a_monitor_found_in_a_recent_calls_room_is_removed_on_the_first_pass():
     m, t, gone = bare(recent=lambda: [C])  # empty registry, as after a restart
-    joined(m, CALLROOM, "monitor-sue-5")  # a monitor that was live at the restart, or a pre-restart token coming back
-    joined(m, ASIDE, "monitor-sue-5")
+    joined(m, CALLROOM, "monitor-sup-0001-5")  # a monitor that was live at the restart, or a pre-restart token coming back
+    joined(m, ASIDE, "monitor-sup-0001-5")
     m.sweep()
-    assert sorted(gone) == sorted([(ASIDE, "monitor-sue-5"), (CALLROOM, "monitor-sue-5")])
+    assert sorted(gone) == sorted([(ASIDE, "monitor-sup-0001-5"), (CALLROOM, "monitor-sup-0001-5")])
     t[0] += 700
-    joined(m, CALLROOM, "monitor-sue-5")  # the reconnect token, minutes later
+    joined(m, CALLROOM, "monitor-sup-0001-5")  # the reconnect token, minutes later
     t[0] += staff_listen.POLL
     m.sweep()
-    assert (CALLROOM, "monitor-sue-5") in gone[2:]
+    assert (CALLROOM, "monitor-sup-0001-5") in gone[2:]
 
 
 def test_the_boot_watch_is_retried_until_the_call_list_can_be_read_and_never_before_the_first_sweep():
@@ -858,12 +858,12 @@ def test_boot_watches_do_not_use_up_the_slots_for_new_monitors(monkeypatch):
     m, t, gone = bare(recent=lambda: ["a" * 32, "b" * 32, "d" * 32])
     m.sweep()
     assert len(m.watch) == 3
-    go(m, "sue")  # a new call may still be monitored
+    go(m, "sup-0001")  # a new call may still be monitored
 
 
 def test_a_monitor_registered_before_the_first_sweep_survives_it():
     m, t, gone = bare(recent=lambda: [C])
-    go(m, "sue")
+    go(m, "sup-0001")
     joined(m, CALLROOM, ident_of(m))
     m.sweep()
     assert gone == []
@@ -871,18 +871,18 @@ def test_a_monitor_registered_before_the_first_sweep_survives_it():
 
 def test_the_first_sweep_in_the_app_watches_the_calls_it_knows(w):
     cid = new_call(w)
-    w.lk.rooms[f"call-{cid}"] = {"monitor-sue-1", "agent-human-ann"}
+    w.lk.rooms[f"call-{cid}"] = {"monitor-sup-0001-1", "agent-human-agent-0001"}
     w.app.state.escalation.sweep_monitors()
-    assert w.lk.rooms[f"call-{cid}"] == {"agent-human-ann"}
+    assert w.lk.rooms[f"call-{cid}"] == {"agent-human-agent-0001"}
 
 
 def test_a_call_that_ended_long_ago_is_not_watched_at_boot(w):
     call = w.c.post("/calls").json()
     w.c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
     w.t += staff_listen.WATCH + 50
-    w.lk.rooms[f"call-{call['call_id']}"] = {"monitor-sue-1"}
+    w.lk.rooms[f"call-{call['call_id']}"] = {"monitor-sup-0001-1"}
     w.app.state.escalation.sweep_monitors()
-    assert w.lk.rooms[f"call-{call['call_id']}"] == {"monitor-sue-1"}
+    assert w.lk.rooms[f"call-{call['call_id']}"] == {"monitor-sup-0001-1"}
 
 
 def test_the_per_pass_poll_budget_is_pinned():
@@ -900,7 +900,7 @@ def test_names_the_audit_would_refuse_leave_the_row_written_and_unnamed(tmp_path
     chain = make_chain(tmp_path)
     w = World(tmp_path, monkeypatch, audit_chain=chain)
     cid = new_call(w)
-    for user in ("sup-12345678", "fraud-team-supervisor-north-01"):
+    for user in ("sup-12345678", "agent-87654321"):
         mon(w, cid, "listen", user=user)
         mon(w, cid, "x", user=user, method="delete")
     rows = [r for r in chain_rows(chain) if r["action"] in ("staff.monitor_start", "staff.monitor_stop") and r["kind"] == "outcome"]
@@ -912,7 +912,7 @@ def test_a_call_that_ended_recently_is_watched_at_boot(w):
     cid = call["call_id"]
     w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
     w.t += staff_listen.WATCH - 100
-    w.lk.rooms[f"call-{cid}"] = {"monitor-sue-1"}
+    w.lk.rooms[f"call-{cid}"] = {"monitor-sup-0001-1"}
     w.app.state.escalation.sweep_monitors()
     assert w.lk.rooms[f"call-{cid}"] == set()
 
@@ -921,8 +921,8 @@ def test_a_monitor_started_after_the_room_was_listed_is_not_removed_as_a_stray()
     started = []
     def lister(room):  # the supervisor starts and joins while the list is being taken
         if not started and not room.endswith("-aside"):
-            started.append(go(m, "sue"))
-            joined(m, CALLROOM, f"monitor-sue-{m.open[C]['sue']['n']}")
+            started.append(go(m, "sup-0001"))
+            joined(m, CALLROOM, f"monitor-sup-0001-{m.open[C]['sup-0001']['n']}")
     m, t, gone = bare(lister=lister, recent=lambda: [C])
     m.sweep()
     assert started and gone == []

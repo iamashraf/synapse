@@ -77,11 +77,11 @@ def send(c, m, p, body, headers=None):
 
 @pytest.mark.parametrize("m,p,body,um,up", ROUTES)
 def test_proxies_with_the_gateway_token_and_the_session_user_never_the_browser_one(desk, m, p, body, um, up):
-    r = send(desk.env.agent, m, p, body, {"X-Staff-User": "mallory", "X-Staff-Token": "x" * 40})
+    r = send(desk.env.agent, m, p, body, {"X-Staff-Id": "agent-0099", "X-Staff-Token": "x" * 40})
     assert r.status_code == 200, r.text
     (sm, sp, h, content), = desk.seen
     assert (sm, sp) == (um, up)
-    assert h["x-staff-token"] == SECRET and h["x-staff-user"] == "ann"
+    assert h["x-staff-token"] == SECRET and h["x-staff-id"] == "agent-0001"
     assert (json.loads(content) if content else None) == body
 
 
@@ -324,10 +324,10 @@ def refuse(code, status=409, message="pin 1234"):
 
 def test_transfer_targets_proxy_the_queue_list_unaudited(desk):
     desk.answer = lambda req: httpx.Response(200, json={**QUEUES, "extra": "x"})
-    r = send(desk.env.agent, "GET", TARGETS, None, {"X-Staff-User": "mallory"})
+    r = send(desk.env.agent, "GET", TARGETS, None, {"X-Staff-Id": "agent-0099"})
     assert r.status_code == 200 and r.json() == QUEUES
     (m, p, h, _), = desk.seen
-    assert (m, p, h["x-staff-user"]) == ("GET", f"/staff/escalations/{EID}/transfer_targets", "ann")
+    assert (m, p, h["x-staff-id"]) == ("GET", f"/staff/escalations/{EID}/transfer_targets", "agent-0001")
     assert xfer_rows(desk.env) == []
 
 
@@ -347,10 +347,10 @@ def test_transfer_targets_a_bad_shape_is_503(desk, body):
 def test_transfer_moves_the_call_audited_by_escalation(desk, caplog):
     caplog.set_level(logging.DEBUG)
     desk.answer = lambda req: httpx.Response(200, json=MOVED)
-    r = send(desk.env.agent, "POST", XFER, {"qid": "specialists"}, {"X-Staff-User": "mallory"})
+    r = send(desk.env.agent, "POST", XFER, {"qid": "specialists"}, {"X-Staff-Id": "agent-0099"})
     assert r.status_code == 200 and r.json() == MOVED
     (m, p, h, content), = desk.seen
-    assert (m, p, h["x-staff-user"], json.loads(content)) == ("POST", f"/staff/escalations/{EID}/transfer", "ann", {"qid": "specialists"})
+    assert (m, p, h["x-staff-id"], json.loads(content)) == ("POST", f"/staff/escalations/{EID}/transfer", "agent-0001", {"qid": "specialists"})
     rows = xfer_rows(desk.env)
     assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("success", "transferred")]
     assert all(x["resource"] == f"esc:{EID}" and x["actor"] == desk.env.agent.staff_id for x in rows)

@@ -281,7 +281,7 @@ def test_a_chat_person_is_live_at_accept_and_is_not_requeued_for_want_of_a_track
     assert eng.store.get(eid).state == "live" and eng.mode(cid) == "passive"  # the person talks, the AI listens
     w.t += 60  # well past the connect window a voice call would have to meet
     eng.tick()
-    assert eng.store.get(eid).state == "live" and eng.store.get(eid).owner == "ann"
+    assert eng.store.get(eid).state == "live" and eng.store.get(eid).owner == "agent-0001"
 
 
 def test_chat_hand_back_returns_the_call_to_the_ai_and_wrap_up_saves(tmp_path, monkeypatch):
@@ -289,10 +289,10 @@ def test_chat_hand_back_returns_the_call_to_the_ai_and_wrap_up_saves(tmp_path, m
     eng.hand_back(cid)
     e = eng.store.get(eid)
     assert e.state == "returned" and eng.mode(cid) == "active"
-    assert eng.store.presence("ann").state == "wrap_up"
+    assert eng.store.presence("agent-0001").state == "wrap_up"
     assert step_of(w, cid) == "human"  # the flow has no edge back: the position stays (the AI agent carries on)
     assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
-    assert eng.store.get(eid).outcome == "resolved" and eng.store.presence("ann").state == "ready"
+    assert eng.store.get(eid).outcome == "resolved" and eng.store.presence("agent-0001").state == "ready"
     assert "escalation wrap-up saved" in {r["reason"] for r in esc_rows(w, eid)}
 
 
@@ -301,7 +301,7 @@ def test_chat_call_end_while_a_person_is_active_ends_the_escalation_and_wraps_up
     keypad = w.app.state.calls[cid]["keypad_token"]
     assert w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": keypad}).status_code == 200
     e = eng.store.get(eid)
-    assert e.state == "closed" and e.outcome == "call_ended" and eng.store.presence("ann").state == "wrap_up"
+    assert e.state == "closed" and e.outcome == "call_ended" and eng.store.presence("agent-0001").state == "wrap_up"
     assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
 
 
@@ -312,7 +312,7 @@ def test_chat_call_end_while_waiting_closes_the_queued_escalation(tmp_path, monk
     assert w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": keypad}).status_code == 200
     eng = w.app.state.escalation
     assert (eng.store.get(eid).state, eng.store.get(eid).outcome) == ("closed", "call_ended")
-    assert eng.store.open_escalation_of(cid) is None and eng.store.presence("ann").state == "ready"
+    assert eng.store.open_escalation_of(cid) is None and eng.store.presence("agent-0001").state == "ready"
 
 
 # ---- the desk's chat history: read-time mask, size cap, no voice token on chat ----

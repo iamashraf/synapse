@@ -15,7 +15,7 @@ def w(tmp_path, monkeypatch):
     return World(tmp_path, monkeypatch)
 
 
-def take(w, cid, user="sue", role="supervisor", body=None):
+def take(w, cid, user="sup-0001", role="supervisor", body=None):
     return w.c.post(f"/staff/calls/{cid}/take_over", headers=sup(w, user, role), json=body if body is not None else {"display_name": "Sue", "team": "Cards"})
 
 
@@ -32,20 +32,20 @@ def test_a_supervisor_takes_a_live_voice_call_and_gets_the_accept_handoff(w):
     r = take(w, cid)
     assert r.status_code == 200, r.text
     b = r.json()
-    assert (b["eid"], b["state"], b["kind"], b["room"], b["identity"], b["ws_url"]) == (eid, "live", "voice", f"call-{cid}", "agent-human-sue", "ws://lk.test:7880")
+    assert (b["eid"], b["state"], b["kind"], b["room"], b["identity"], b["ws_url"]) == (eid, "live", "voice", f"call-{cid}", "agent-human-sup-0001", "ws://lk.test:7880")
     claims = jwt.decode(b["token"], options={"verify_signature": False})
-    assert claims["sub"] == "agent-human-sue" and claims["video"]["room"] == f"call-{cid}"
-    p = eng.store.presence("sue")
+    assert claims["sub"] == "agent-human-sup-0001" and claims["video"]["room"] == f"call-{cid}"
+    p = eng.store.presence("sup-0001")
     assert (p.state, p.display_name, p.team) == ("on_call", "Sue", "Cards")
-    assert (eng.store.get(eid).owner, eng.store.presence("ann").state) == ("sue", "wrap_up")
-    assert (f"call-{cid}", "agent-human-ann") in w.lk.removed
+    assert (eng.store.get(eid).owner, eng.store.presence("agent-0001").state) == ("sup-0001", "wrap_up")
+    assert (f"call-{cid}", "agent-human-agent-0001") in w.lk.removed
 
 
 def test_a_failed_room_removal_still_hands_over(w):
     cid = new_call(w, human=True)
     w.lk.fail = True
     assert take(w, cid).status_code == 200
-    assert w.app.state.escalation.store.open_escalation_of(cid).owner == "sue"
+    assert w.app.state.escalation.store.open_escalation_of(cid).owner == "sup-0001"
 
 
 def test_a_chat_take_over_carries_the_history_and_no_token(w):
@@ -74,10 +74,10 @@ def test_every_call_it_cannot_take_gets_one_answer(w):
     w.app.state.escalation.trigger(queued, "front_door", "caller_request", "asked_for_person")
     assert w.app.state.escalation.store.open_escalation_of(queued).state == "queued"
     not_live = take(w, queued)
-    assert take(w, live, user="tom").status_code == 200
-    err(take(w, live, user="tom"), 409, "take_over_busy")
-    same(take(w, live, user="tom"), take(w, "f" * 32, user="tom"), take(w, "x", user="tom"))
-    owned = take(w, live, user="ann")
+    assert take(w, live, user="agent-0003").status_code == 200
+    err(take(w, live, user="agent-0003"), 409, "take_over_busy")
+    same(take(w, live, user="agent-0003"), take(w, "f" * 32, user="agent-0003"), take(w, "x", user="agent-0003"))
+    owned = take(w, live, user="agent-0001")
     err(owned, 409, "take_over_busy")
     status, body = same(unknown, junk, ai_only, not_live)
     assert status == 409 and body["code"] == "take_over_refused"
@@ -88,7 +88,7 @@ def test_only_a_supervisor_may_take_over_and_the_answer_is_the_same_for_any_call
     cid = new_call(w, human=True)
     same(take(w, cid, role=role), take(w, "f" * 32, role=role))
     err(take(w, cid, role=role), 403, "take_over_forbidden")
-    assert w.app.state.escalation.store.open_escalation_of(cid).owner == "ann"
+    assert w.app.state.escalation.store.open_escalation_of(cid).owner == "agent-0001"
 
 
 def test_take_overs_are_rate_limited_per_supervisor(w, monkeypatch):
@@ -97,7 +97,7 @@ def test_take_overs_are_rate_limited_per_supervisor(w, monkeypatch):
     for _ in range(5):
         err(take(w, "f" * 32), 409, "take_over_refused")
     err(take(w, "f" * 32), 429, "take_over_rate_limited")
-    err(take(w, "f" * 32, user="tom"), 409, "take_over_refused")
+    err(take(w, "f" * 32, user="agent-0003"), 409, "take_over_refused")
     now[0] += 61
     err(take(w, "f" * 32), 409, "take_over_refused")
 
@@ -114,7 +114,7 @@ def test_one_audit_row_per_take_over_and_per_refusal(w):
     take(w, cid)
     rows = [(r["action"], r["outcome"], r["reason"], r["resource"]) for r in w.rows() if r.get("action") == "staff.take_over"]
     assert rows == [("staff.take_over", "refused", "take-over refused", None), ("staff.take_over", "ok", "escalation taken over", f"esc:{eid}")]
-    assert not any("ann" in str(r) or "Sue" in str(r) for r in w.rows() if r.get("action") == "staff.take_over")
+    assert not any("agent-0001" in str(r) or "Sue" in str(r) for r in w.rows() if r.get("action") == "staff.take_over")
 
 
 def test_the_audit_chain_names_the_supervisor(tmp_path, monkeypatch):
@@ -124,7 +124,7 @@ def test_the_audit_chain_names_the_supervisor(tmp_path, monkeypatch):
     cid = new_call(w, human=True)
     assert take(w, cid).status_code == 200
     rows = [r for r in chain_rows(chain) if r["action"] == "staff.take_over" and r["kind"] == "outcome"]
-    assert [(r["decision"], r["subject"].get("user"), r["subject"].get("role")) for r in rows] == [("ok", "sue", "supervisor")]
+    assert [(r["decision"], r["subject"].get("user"), r["subject"].get("role")) for r in rows] == [("ok", "sup-0001", "supervisor")]
 
 
 def test_the_previous_persons_late_save_never_touches_the_taken_call(w):
@@ -136,12 +136,12 @@ def test_the_previous_persons_late_save_never_touches_the_taken_call(w):
     for _ in range(14):
         w.t += 10
         w.c.post("/staff/heartbeat", headers=w.h())
-        w.c.post("/staff/heartbeat", headers=w.h("sue"))
+        w.c.post("/staff/heartbeat", headers=w.h("sup-0001"))
         eng.tick()
-    assert eng.store.presence("ann").state == "ready"
+    assert eng.store.presence("agent-0001").state == "ready"
     err(w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()), 409, "not_in_wrap_up")
     e = eng.store.get(eid)
-    assert (e.state, e.owner, e.outcome) == ("live", "sue", None)
+    assert (e.state, e.owner, e.outcome) == ("live", "sup-0001", None)
 
 
 def test_the_taker_hands_back_to_the_ai_then_saves_the_wrap_up_and_goes_offline(w):
@@ -149,12 +149,12 @@ def test_the_taker_hands_back_to_the_ai_then_saves_the_wrap_up_and_goes_offline(
     eng = w.app.state.escalation
     eid = eng.store.open_escalation_of(cid).eid
     assert take(w, cid).status_code == 200
-    assert w.c.get("/staff/escalations/mine", headers=w.h("sue")).json()["open"]["eid"] == eid
-    r = w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h("sue"))
+    assert w.c.get("/staff/escalations/mine", headers=w.h("sup-0001")).json()["open"]["eid"] == eid
+    r = w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h("sup-0001"))
     assert r.status_code == 200, r.text
     assert eng.mode(cid) == "active" and w.app.state.ctx.fresh(cid)["state"] != "ended"
-    assert eng.store.presence("sue").state == "wrap_up"
-    r = w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h("sue"))
+    assert eng.store.presence("sup-0001").state == "wrap_up"
+    r = w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h("sup-0001"))
     assert r.json() == {"state": "offline", "disposition": "resolved"}
     assert eng.store.get(eid).outcome == "resolved"
 
@@ -201,14 +201,14 @@ def test_a_late_save_row_names_the_row_it_wrote(w):
 
 
 
-def monitoring(w, cid, mode="whisper", user="sue"):
+def monitoring(w, cid, mode="whisper", user="sup-0001"):
     from tests.test_staff_listen import mon
     r = mon(w, cid, mode, user=user)
     assert r.status_code == 200, r.text
     return jwt.decode(r.json()["listen"], options={"verify_signature": False})["sub"]
 
 
-def renew(w, cid, user="sue"):
+def renew(w, cid, user="sup-0001"):
     from tests.test_staff_listen import sup
     return w.c.post(f"/staff/calls/{cid}/monitor/renew", headers=sup(w, user))
 
@@ -219,7 +219,7 @@ def test_a_taker_who_was_whispering_leaves_both_rooms_as_a_monitor_and_frees_the
     assert take(w, cid).status_code == 200
     assert {(f"call-{cid}", ident), (f"call-{cid}-aside", ident)} <= set(w.lk.removed)
     from tests.test_staff_listen import mon
-    assert [mon(w, cid, "listen", user=u).status_code for u in ("bob", "cat")] == [200, 200]
+    assert [mon(w, cid, "listen", user=u).status_code for u in ("agent-0002", "agent-0006")] == [200, 200]
 
 
 def test_the_takers_late_stop_and_renew_are_answered_ok_and_bring_nothing_back(w):
@@ -233,7 +233,7 @@ def test_the_takers_late_stop_and_renew_are_answered_ok_and_bring_nothing_back(w
     assert len(w.lk.removed) == removed
     w.t += 1
     w.app.state.escalation.sweep_monitors()
-    assert [mon(w, cid, "listen", user=u).status_code for u in ("bob", "cat")] == [200, 200]
+    assert [mon(w, cid, "listen", user=u).status_code for u in ("agent-0002", "agent-0006")] == [200, 200]
 
 
 def test_a_failed_monitor_removal_still_hands_over_and_the_sweep_removes_it_later(w):

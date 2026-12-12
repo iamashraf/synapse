@@ -37,7 +37,7 @@ def ask(env, url):
     async def go():
         c = studio_client({"CONSOLE_STUDIO_URL": url, "SYNAPSE_REQUIRE_TLS": "1", **env})
         async with c:
-            return (await c.get("/who", headers={"x-synapse-staff": "alice;admin;"}, extensions={"sni_hostname": "studio"})).json()
+            return (await c.get("/who", headers={"x-synapse-staff": "adm-0001;admin;"}, extensions={"sni_hostname": "studio"})).json()
     return asyncio.run(go())
 
 
@@ -110,7 +110,15 @@ def test_a_non_finite_stepup_time_is_no_subject():
     staff = GatewayStaff()
 
     def subject(stepup):
-        return staff.subject(SimpleNamespace(scope={"state": {"peer": "staff-gateway"}}, headers={"x-synapse-staff": f"alice;admin;{stepup}"}))
+        return staff.subject(SimpleNamespace(scope={"state": {"peer": "staff-gateway"}}, headers={"x-synapse-staff": f"adm-0001;admin;{stepup}"}))
 
     assert subject("1700000000").stepup_at == 1700000000.0
     assert subject("inf") is None and subject("nan") is None and subject("-inf") is None
+
+
+@pytest.mark.parametrize("who,ok", [("adm-0001", True), ("agent-00031", True), ("alice", False), ("Adm-0001", False), ("adm-1", False),
+                                    ("seed", False), ("improvement-loop", False), ("alice-0001", False)])
+def test_only_a_staff_id_is_a_staff_subject_never_a_login_name_or_service_actor(who, ok):
+    from types import SimpleNamespace
+    s = GatewayStaff().subject(SimpleNamespace(scope={"state": {"peer": "staff-gateway"}}, headers={"x-synapse-staff": f"{who};admin;"}))
+    assert (s is not None and s.user == who) == ok

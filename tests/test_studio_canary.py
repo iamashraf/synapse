@@ -16,7 +16,7 @@ from synapse.studio.store import Store
 from test_staff_escalation import World
 from test_studio_api_foundation import Chain
 
-ANN = Actor("ann", "admin", "browser", None)
+ANN = Actor("adm-0102", "admin", "browser", None)
 CALLS = [f"call{i}" for i in range(200)]
 
 
@@ -41,10 +41,10 @@ def candidate(studio, *, test=True):
     """A second lost_card version: gated, impact seen and (with `test`) in test."""
     live = studio.store.active_version("agent", "lost_card")
     rev = studio.store.get_draft("agent", "lost_card").rev
-    d = studio.store.put_draft("agent", "lost_card", {**live.body, "title": "Lost card two"}, expected_rev=rev, actor="ann")
+    d = studio.store.put_draft("agent", "lost_card", {**live.body, "title": "Lost card two"}, expected_rev=rev, actor="adm-0102")
     v = studio.submit("agent", "lost_card", expected_rev=d.rev, subject=ANN)
     studio.run_gate("agent", "lost_card", v.version, subject=ANN)
-    studio.store.record_impact_seen("agent", "lost_card", v.version, "ann")
+    studio.store.record_impact_seen("agent", "lost_card", v.version, "adm-0102")
     if test:
         studio.promote_test("agent", "lost_card", v.version, sha=v.sha256, subject=ANN)
     return live, v

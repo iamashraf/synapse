@@ -37,6 +37,7 @@ import numpy as np
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from synapse.ids import STAFF_ID
 from synapse.versioned import iso_z
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.sqlsafe import ident
@@ -1412,7 +1413,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["size"] = size
         if actor:  # a staff identity acting outside any call
             row["actor"] = actor
-        if staff:  # the staff member the console vouched for (id, sign-in name, role): checked shapes only
+        if staff:  # the staff member the console vouched for (staff id, role): checked shapes only
             row.update(staff)
         if customer_class:  # a staff-typed id no customer has: the class, never the text
             row["customer_class"] = customer_class
@@ -3001,14 +3002,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"id": None, "customer_id": None}, "unknown"
 
     def not_own_customer(request, customer_id, user, action):
-        """Separation of duties: the console names its supervisor, and one who ever owned an escalation of a call
+        """Separation of duties: the console names its supervisor by staff id, and one who ever owned an escalation of a call
         verified as this customer cannot lift its lock. The retention identity names nobody. A lookup that fails refuses."""
         peer = request.scope.get("state", {}).get("peer")
         if not user:
             if peer == "console":  # the console always names its user: a request without one is not the console's
                 raise staff_escalation.Refused("bad_request")
             return
-        if not staff_escalation.USER.fullmatch(user):
+        if not STAFF_ID.fullmatch(user):
             raise staff_escalation.Refused("bad_request")
         if (eng := getattr(app.state, "escalation", None)) is None:
             return  # no person desk: nobody can have handled a call
@@ -3025,12 +3026,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     @app.post("/admin/customers/{customer_id}/dob_unlock")
     def admin_dob_unlock(request: Request, customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header(""),
-                         x_staff_user: str = Header("")):
+                         x_staff_id: str = Header("")):
         # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
         with recorded(request, subject_of(request, None), "staff.dob_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
             staff_check(x_staff_token)
-            not_own_customer(request, customer_id, x_staff_user, "dob_unlock")
+            not_own_customer(request, customer_id, x_staff_id, "dob_unlock")
             with lock, store.tx():  # the same lock and transaction as a call's mutate: a rollback there cannot undo the unlock
                 was = dob_locked(customer_id)
                 if was:  # a refused unlock changes nothing: the failure log still counts toward a later lock
@@ -3045,12 +3046,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     @app.post("/admin/customers/{customer_id}/pin_unlock")
     def admin_pin_unlock(request: Request, customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header(""),
-                         x_staff_user: str = Header("")):
+                         x_staff_id: str = Header("")):
         # as dob_unlock: the mTLS route policy names the identities (retention, console); this handler checks the credential
         with recorded(request, subject_of(request, None), "staff.pin_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
             staff_check(x_staff_token)
-            not_own_customer(request, customer_id, x_staff_user, "pin_unlock")
+            not_own_customer(request, customer_id, x_staff_id, "pin_unlock")
             with lock, store.tx():  # the verify route's lock and transaction: a miss cannot land between the check and the reset
                 was = pin_locked(customer_id)  # an unknown id, a lapsed lock and a few misses all answer "was not locked"
                 if was:  # the keypad count only: the date-of-birth lock, voice counts and cards are other locks

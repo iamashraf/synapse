@@ -102,13 +102,13 @@ def test_role_comes_from_the_session_not_the_body_or_headers(stack):
     h = {**stack.alice.h, "X-Synapse-Staff": "mallory;admin;", "X-Test-Staff": "mallory;admin;"}
     r = stack.alice.post(f"{API}/sessions/{sid}/messages", headers=h, json={"text": "hi", "role": "auditor", "user": "mallory"})
     assert r.status_code in (202, 400, 422)
-    assert stack.seen[-1][b"x-synapse-staff"] == b"alice;admin;"
+    assert stack.seen[-1][b"x-synapse-staff"] == b"adm-0001;admin;"
     direct = TestClient(Peer(stack.studio), base_url="http://studio:8804", raise_server_exceptions=False)
     body = {"text": "x", "role": "admin"}
-    as_agent = direct.post(f"{BASE}/assistant/sessions", headers={"x-peer": "staff-gateway", "x-synapse-staff": "ann;agent;"}, json=body)
+    as_agent = direct.post(f"{BASE}/assistant/sessions", headers={"x-peer": "staff-gateway", "x-synapse-staff": "agent-0001;agent;"}, json=body)
     assert as_agent.status_code == 403
-    assert direct.post(f"{BASE}/assistant/sessions", headers={"x-peer": "agent", "x-synapse-staff": "alice;admin;"}).status_code in (401, 403)
-    assert direct.post(f"{BASE}/assistant/sessions", headers={"x-peer": "staff-gateway", "x-test-staff": "alice;admin;"}).status_code == 401
+    assert direct.post(f"{BASE}/assistant/sessions", headers={"x-peer": "agent", "x-synapse-staff": "adm-0001;admin;"}).status_code in (401, 403)
+    assert direct.post(f"{BASE}/assistant/sessions", headers={"x-peer": "staff-gateway", "x-test-staff": "adm-0001;admin;"}).status_code == 401
 
 
 def test_the_stored_draft_comes_back_masked(stack):

@@ -44,14 +44,14 @@ def test_a_supervisor_starts_a_monitor_through_the_gateway_with_the_vouched_role
     assert r.status_code == 200 and r.json() == OK
     (m, p, h, body), = s.seen
     assert (m, p, json.loads(body)) == ("POST", f"/staff/calls/{CID}/monitor", {"mode": "whisper"})
-    assert h["x-staff-role"] == "supervisor" and h["x-staff-user"] == "sam" and h["x-staff-token"] == SECRET
+    assert h["x-staff-role"] == "supervisor" and h["x-staff-id"] == "sup-0001" and h["x-staff-token"] == SECRET
 
 
 def test_the_browser_cannot_set_the_role_user_or_token(s):
     c = s.env.sup
-    c.post(f"/api/calls/{CID}/monitor", json={"mode": "listen"}, headers={**c.h, "X-Staff-Role": "root", "X-Staff-User": "mallory", "X-Staff-Token": "x" * 40})
+    c.post(f"/api/calls/{CID}/monitor", json={"mode": "listen"}, headers={**c.h, "X-Staff-Role": "root", "X-Staff-Id": "agent-0099", "X-Staff-Token": "x" * 40})
     h = s.seen[0][2]
-    assert h["x-staff-role"] == "supervisor" and h["x-staff-user"] == "sam" and h["x-staff-token"] == SECRET
+    assert h["x-staff-role"] == "supervisor" and h["x-staff-id"] == "sup-0001" and h["x-staff-token"] == SECRET
 
 
 @pytest.mark.parametrize("who", ["admin", "agent"])

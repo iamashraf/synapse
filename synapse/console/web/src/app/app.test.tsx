@@ -65,6 +65,16 @@ describe('shell', () => {
     expect(window.location.pathname).toBe('/desk/calls');
   });
 
+  it('does not navigate on Alt+digit typed inside a text field', async () => {
+    renderApp('/desk');
+    await screen.findByRole('main');
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    await userEvent.keyboard('{Alt>}2{/Alt}');
+    expect(window.location.pathname).toBe('/desk');
+    field.remove();
+  });
+
   it('shows a not-found page for an unknown path', async () => {
     renderApp('/nope/at/all');
     expect(await screen.findByText('Page not found')).toBeTruthy();
@@ -150,6 +160,13 @@ describe('navigation drawer', () => {
   it('moves focus into the drawer on open', async () => {
     await open();
     expect(document.activeElement).toBe(within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link')[0]);
+  });
+
+  it('makes the page behind the open drawer inert, and live again after Escape', async () => {
+    await open();
+    expect(screen.getByRole('main', { hidden: true }).hasAttribute('inert')).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('main').hasAttribute('inert')).toBe(false);
   });
 
   it('closes on Escape and returns focus to the button', async () => {

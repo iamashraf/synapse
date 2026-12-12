@@ -4,7 +4,6 @@ import { setTransport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
-import { workflowsLayer } from '@/features/workflows/fixtureApi';
 import { messages } from './messages';
 
 describe('studio flows on the call flows page', () => {
@@ -31,7 +30,13 @@ describe('studio flows on the call flows page', () => {
 describe('studio flows request', () => {
   it('asks the studio for the flow kind only, so flows past the first 100 objects are reachable', async () => {
     const urls: string[] = [];
-    setTransport(async (r) => { urls.push(r.url); return (await workflowsLayer(r)) ?? fixtureTransport(r); });
+    const items = [{ kind: 'flow', name: 'dispute_desk', draft_rev: 1, latest: null, test: null, live: null, gate: null }];
+    setTransport((r) => {
+      urls.push(r.url);
+      return r.url.split('?')[0]?.endsWith('/api/studio/blocks')
+        ? Promise.resolve(new Response(JSON.stringify({ items, next: null }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        : fixtureTransport(r);
+    });
     setFixtureUser('admin');
     renderApp('/flows');
     await screen.findByRole('table', { name: messages.studio.title });

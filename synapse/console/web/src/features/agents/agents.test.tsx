@@ -4,7 +4,6 @@ import { setTransport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
-import { workflowsLayer } from '@/features/workflows/fixtureApi';
 
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const sectionOf = (name: string) => screen.findByRole('region', { name });
@@ -59,7 +58,7 @@ describe('specialist agents', () => {
 describe('studio agents list', () => {
   it('asks the studio for the agent kind only, so agents past the first 100 objects are reachable', async () => {
     const urls: string[] = [];
-    setTransport(async (r) => { urls.push(r.url); return (await workflowsLayer(r)) ?? fixtureTransport(r); });
+    setTransport((r) => { urls.push(r.url); return fixtureTransport(r); });
     renderApp('/agents');
     await screen.findByRole('heading', { level: 1, name: 'Specialist agents' });
     await waitFor(() => { expect(urls.some((u) => u.includes('/api/studio/blocks?') && u.includes('kind=agent'))).toBe(true); });

@@ -3022,7 +3022,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def state(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.read_state")):
         with mutate(call_id) as call:  # memory and knowledge forward the worker's sid, so a thief's request cannot read "verified"
             check_caller(call, x_caller_sid, read=True, chat_ok=True)
-            out = {"state": call["state"], "tier": call["record"].tier}
+            out = {"state": call["state"], "tier": call["record"].tier, "agent": call["record"].active}  # knowledge scopes a search by the agent named here
             if call.get("guard_locked"):  # the memory service refuses a recall on a locked call
                 out["guard_locked"] = True
             if voice_as_strong():  # memory and knowledge honour the demo switch only when this service has it on too

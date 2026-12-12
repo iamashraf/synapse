@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import sqlite3
 from collections.abc import Sequence
@@ -114,6 +115,11 @@ def miss_reason(a: dict) -> tuple[str, str | None] | None:
 
 def _words(text: str) -> list[str]:
     return re.findall(r"\w+", text.lower())
+
+
+def db_path() -> Path:
+    """The answer log file: KNOWLEDGE_DB, else results/knowledge/answers.db. The data volume's other files sit beside it."""
+    return Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db"))
 
 
 class AnswerLog:

@@ -3,11 +3,10 @@
 Prints JSON. An unknown answer id prints a message on stderr and exits 1. The staff endpoint POST /answers/{id}/review uses the same AnswerLog."""
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
-from synapse.knowledge.answerlog import AnswerLog
+from synapse.knowledge.answerlog import AnswerLog, db_path
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -30,7 +29,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    log = AnswerLog(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")))
+    log = AnswerLog(db_path())
     try:
         if args.cmd == "list":
             out = log.list(call_id=args.call, unreviewed=args.unreviewed)

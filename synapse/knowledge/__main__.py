@@ -10,11 +10,15 @@ from synapse.tls.asgi import Listener
 from synapse.tls.asgi import serve as serve_tls
 
 
+def _address(env=os.environ) -> tuple[str, int]:
+    return env.get("KNOWLEDGE_HOST", "127.0.0.1"), int(env.get("KNOWLEDGE_PORT", "8802"))
+
+
 def build_listeners(env=os.environ) -> list[Listener]:
     """One mTLS listener; empty while the stack is still plain http. Knowledge calls call-state, so it also needs TLS_CLIENT_DIR."""
     if (folder := switch.server_folder(env, calls_services=True)) is None:
         return []
-    return [Listener("knowledge", env.get("KNOWLEDGE_HOST", "127.0.0.1"), int(env.get("KNOWLEDGE_PORT", "8802")), folder, True)]
+    return [Listener("knowledge", *_address(env), folder, True)]
 
 
 def main() -> None:
@@ -28,7 +32,7 @@ def main() -> None:
         serve_tls(app, listeners, policies.KNOWLEDGE)
     else:
         # loopback by default; a container sets KNOWLEDGE_HOST and publishes no port
-        serve(app, host=os.environ.get("KNOWLEDGE_HOST", "127.0.0.1"), port=int(os.environ.get("KNOWLEDGE_PORT", "8802")))
+        serve(app, *_address())
 
 
 if __name__ == "__main__":

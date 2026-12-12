@@ -200,7 +200,9 @@ class StepRealiser:
             if self._left(view):
                 return
             await self.entered(view.step)
-        await self._deliver("ok", view)
+        # one retry, then a person: a say whose ok never posts would park the flow in silence
+        if not (await self._deliver("ok", view) or self._left(view) or await self._deliver("ok", view) or self._left(view)):
+            start_fault_handoff(session.userdata, session)
 
     async def _collect(self, view: PositionView, session) -> None:
         if not view.effects_done:

@@ -153,4 +153,5 @@ check_rules(RULES, ACTIONS)
 def policy_sha256() -> str:
     """The rule table, the action table and the bytes of the code the rules run."""
     here = Path(__file__).parent
-    return _sha(RULES, ACTIONS, b"".join((here / n).read_bytes() for n in ("conditions.py", "calls.py", "conditions_escalation.py", "rules_escalation.py")))
+    return _sha(RULES, ACTIONS, b"".join((here / n).read_bytes() for n in ("conditions.py", "calls.py", "conditions_escalation.py", "rules_escalation.py", "agent_view.py"))
+                          + (here.parent / "tiers.py").read_bytes())

@@ -28,7 +28,6 @@ def _role(name, service, caller, needs, timeout=None, retries=None) -> Role:
 ROLES: dict[str, Role] = {r.name: r for r in (
     _role("voice", "agent", True, ("streaming", "tools", "usage")),
     _role("summariser", "agent", True, ("usage",), 3.5, 1),
-    _role("compactor", "agent", True, ("usage",), 6.0, 1),
     _role("memory.extract", "agent", True, ("usage",), 20.0, 1),  # post-call facts, off every call path
     _role("observer", "observer", True, ("forced_tool", "usage")),
     _role("supervisor", "observer", True, ("forced_tool", "usage")),

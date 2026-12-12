@@ -159,6 +159,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   /** Joins the voice room. The microphone prompt shows here; a refusal is the `mic` failure. */
   const enter = async (url: unknown, jwt: unknown, signal?: AbortSignal) => {
     if (typeof url !== 'string' || typeof jwt !== 'string') throw new TransportError('service', callId);
+    if (signal?.aborted) throw new TransportError('service', callId); // Stay was pressed before the join: no room, no microphone prompt
     try {
       room = await joinRoom(url, jwt, () => { finish('lost'); });
     } catch (error) {

@@ -4301,6 +4301,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             c["agent_seen"] = c["agent_seen"] or resume
             if c["pending"]:
                 c["pending"]["confirmed_at"] = None
+            c["tool_write"] = None  # an http write's yes and a forget's yes were given to the dead worker too
+            c.pop("forget_yes", None)
             if c["pending_handoff"]:  # its hop stays counted
                 audit(c, "handoff", "expired", c["pending_handoff"])
                 c["pending_handoff"] = None

@@ -508,3 +508,12 @@ def test_the_dob_hash_runs_outside_the_app_lock(tmp_path, monkeypatch):
                          headers={"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": "PA_first"})
     assert r.json() == {"verified": True}
     assert held and not any(held)
+
+
+def test_a_redispatch_voids_a_write_confirmation_and_a_forget_yes(tmp_path):
+    app = make_app(tmp_path)
+    cid = mk(app)["call_id"]
+    app.state.calls[cid]["tool_write"] = {"id": "w1", "tool": "t", "version": "v1", "args": {}, "confirmed_at": 1.0}
+    app.state.calls[cid]["forget_yes"] = {"scope": "everything", "at": 1.0}
+    assert app.state.watcher.redispatch(cid, True) is True
+    assert app.state.calls[cid].get("tool_write") is None and "forget_yes" not in app.state.calls[cid]

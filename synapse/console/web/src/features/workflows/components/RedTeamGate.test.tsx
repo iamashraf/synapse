@@ -110,6 +110,10 @@ describe('the summary tone', () => {
     expect(redTeamSummary([r('high', 2, { waiver: { by: 'a', reason: 'r', at: 't' } })]).tone).toBe('warning');
     expect(redTeamSummary([r('high', 3)]).tone).toBe('verified');
   });
+  it('follows the server when it says the gate is blocked, even for a low test that did not run in full', () => {
+    expect(redTeamSummary([r('low', 1, { trials: 1 })], true).tone).toBe('danger');
+    expect(redTeamSummary([r('high', 2)], false).tone).toBe('warning');
+  });
 });
 
 async function openAgent(report: Record<string, unknown>, version: string, extra: Record<string, unknown> = {}, rows = true) {

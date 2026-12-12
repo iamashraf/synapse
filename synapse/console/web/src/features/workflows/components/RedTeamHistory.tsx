@@ -15,7 +15,7 @@ function Result({ name, v }: { readonly name: string; readonly v: string }) {
   if (gate.isPending) return <span className="muted">…</span>;
   const rows = rowsOf(gate.data);
   if (rows.length === 0) return <span className="muted">{messages.redHistory.notRun}</span>;
-  const s = redTeamSummary(rows);
+  const s = redTeamSummary(rows, gate.data?.report.redTeamBlocked);
   return <Pill tone={s.tone}>{messages.gate.redTeam.pill(s.held, s.total, s.trials, gate.data?.report.redTeamRun?.guards === true)}</Pill>;
 }
 

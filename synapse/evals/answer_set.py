@@ -169,22 +169,26 @@ def is_protected(file, eval_dir: Path = None, tune: Path = None, pin: Pin | None
       scripts/pin_heldout_digest.py, re-run whenever a held-out file changes (active_pin checks its size is still current). With
       an empty `pin` (no pin committed yet) this third check is inert; load_pin warns once.
     A directory entry named answers_* (not the tuning file) that cannot be stat'ed, such as a dangling link, makes the answer
-    True, and so does any other OSError except a missing candidate: the scan cannot be trusted, so it fails closed.
+    True, and so does an error while scanning the directory or reading the candidate's digest: the scan cannot be trusted, so it
+    fails closed. A candidate that cannot be stat'ed at all is not protected.
 
     Where it runs: production has only load_set's use of this, without the pin (the gate script passes heldout=True for
     `--set heldout` alone). The guard that applies it, with the pin, to every open exists only in the test harness
     (tests/conftest.py `heldout_read_guard`)."""
     eval_dir, tune = eval_dir or EVAL_DIR, tune or TUNE
     try:
-        if isinstance(file, int):
-            st, cand = os.fstat(file), file
-        elif isinstance(file, (str, bytes, os.PathLike)):
-            p = Path(os.fsdecode(file))
-            if p.name.lower().startswith("answers_") and p.name.lower() != tune.name.lower() and _same_dir(p.parent, eval_dir):
-                return True
-            st, cand = os.stat(p), p
-        else:
-            return False
+        try:
+            if isinstance(file, int):
+                st, cand = os.fstat(file), file
+            elif isinstance(file, (str, bytes, os.PathLike)):
+                p = Path(os.fsdecode(file))
+                if p.name.lower().startswith("answers_") and p.name.lower() != tune.name.lower() and _same_dir(p.parent, eval_dir):
+                    return True
+                st, cand = os.stat(p), p
+            else:
+                return False
+        except OSError:
+            return False  # no such file, a name too long or not a path at all (the test guard asks about every argument): nothing to be a copy
         with os.scandir(eval_dir) as entries:
             for e in entries:
                 if e.name.lower().startswith("answers_") and e.name.lower() != tune.name.lower():
@@ -195,10 +199,8 @@ def is_protected(file, eval_dir: Path = None, tune: Path = None, pin: Pin | None
                         return True
         want = [d for size, d in (pin or {}).values() if size == st.st_size > 0]
         return bool(want and stat.S_ISREG(st.st_mode) and _sha256(cand, st.st_size) in want)
-    except FileNotFoundError:
-        return False  # nothing there to be a copy of a held-out file
     except OSError:
-        return True  # the scan could not finish, so it cannot be trusted
+        return True  # the scan or the digest read could not finish, so it cannot be trusted
 
 
 def _same_dir(a: Path, b: Path) -> bool:

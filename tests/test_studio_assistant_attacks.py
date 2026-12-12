@@ -4,6 +4,7 @@ the proposals and the audit rows. Rows that live in other files: test_risk_mark_
 test_pasted_secret_blocks_message_and_stores_nothing (intake). test_loop_stops_at_each_cap belongs to the worker."""
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -58,7 +59,7 @@ class Env:
     def __init__(self, tmp_path, knowledge=None):
         self.store, self.chain = Store(tmp_path / "s.db"), Chain()
         self.assistant = AssistantStore(self.store)
-        active = replace(builtin_activeset(), guardrails={"g_one": None}, policies={"p_one": None},
+        active = replace(builtin_activeset(), guardrails={"g_one": None}, policies={"p_one": (None, SimpleNamespace(scope=SimpleNamespace(agents=[])))},
                          tags=frozenset({"cards"}))
         vs = {k: (lambda b, a: []) for k in KINDS} | {"agent": validate_agent_body}
         self.studio = Studio(self.store, StudioAudit(self.chain), vs, lambda: active, clock=lambda: 10_000.0)

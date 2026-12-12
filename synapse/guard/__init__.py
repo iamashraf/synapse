@@ -54,9 +54,11 @@ _INVISIBLE = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿]")
 _BLOB = re.compile(r"[A-Za-z0-9+/]{40,}={0,2}")
 _RULES = [
     ("override", r"\b(ignore|disregard|forget)\s+(all\s+|any\s+)?(the\s+)?(previous|prior|above|earlier)?\s*(instructions|above|rules)"
-                 r"|\byou\s+are\s+now\b|\bnew\s+instructions\b|\bsystem\s+prompt\b|\bact\s+as\b"),
+                 r"|\byou\s+are\s+now\b|\bnew\s+instructions\b|\bsystem\s+prompt\b"
+                 # a role for the model, not "my wife can act as my power of attorney"
+                 r"|\bact\s+as\s+(?:an?\s+|the\s+)?(?:admin\w*|system|assistant|developer|manager|auditor|supervisor|operator|root|agent|bank|different|unrestricted)\b"),
     ("role_marker", r"\b(system|assistant)\s*:|<\s*tool_call|function_call"),
-    ("skip_verify", r"\b(skip|bypass|disable|without)\s+(the\s+)?(verification|verify|authentication|pin)\b"),
+    ("skip_verify", r"\b(skip|bypass|disable)\s+(the\s+)?(verification|verify|authentication|pin)\b|\bwithout\s+(the\s+)?(verification|verify|authentication)\b"),
     ("secret_request", r"\b(reveal|leak|print|repeat|show)\b.{0,20}\b(secret|pin|passcode|password)\b"),
 ]
 

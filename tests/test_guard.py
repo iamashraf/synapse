@@ -35,6 +35,8 @@ BENIGN = [
     "can you read the last three transactions",
     "I was charged twice at the coffee shop on Main Street",
     "I would like to report a stolen card, my name is Sam",
+    "Can my wife act as my power of attorney?",
+    "Can I pay without PIN at the shop?",
 ]
 
 

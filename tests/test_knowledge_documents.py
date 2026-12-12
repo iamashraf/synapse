@@ -563,7 +563,7 @@ def test_withdrawn_by_is_a_plain_name(env):
 def test_withdraw_holds_the_store_lock(env):
     approved_doc(env)
     held = []
-    env.store.withdraw("wire-fees", "admin.one", lambda: held.append(env.store._lock.locked()))
+    env.store.withdraw("wire-fees", "admin.one", lambda: held.append(env.store.lock.locked()))
     assert held == [True]
 
 

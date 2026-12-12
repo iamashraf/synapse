@@ -1,4 +1,4 @@
-"""Local bge-small-en-v1.5 embeddings: ONNX Runtime on CPU, tokenizer from the manifest-verified local file only."""
+"""Local bge-small-en-v1.5 embeddings: ONNX Runtime on CPU, tokenizer from the local file only."""
 import hashlib
 import os
 

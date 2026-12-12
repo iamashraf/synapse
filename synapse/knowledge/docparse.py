@@ -194,7 +194,7 @@ def ingest(src: Path, root: Path, *, audience: str, approved_by: str, effective_
         tag_line = f"tags: {tags}\n" if tags else ""
         tmp.write_text(f"---\naudience: {audience}\napproved_by: {approved_by}\neffective_date: {effective_date}\n{tag_line}---\n{body}\n", encoding="utf-8")
         try:
-            passages._parse(tmp)   # the loader's own checks: front matter values, one title
+            passages.parse(tmp)   # the loader's own checks: front matter values, one title
         except ValueError:
             raise IngestRefused("invalid document") from None
         try:

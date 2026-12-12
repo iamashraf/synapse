@@ -561,7 +561,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             return
         retry = False
         try:
-            with docstore._lock:
+            with docstore.lock:
                 reindex()
             log.warning("index rebuilt after an edition rollback failure")
         except Exception:

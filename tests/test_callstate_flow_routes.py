@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 from flow_registry_fixtures import v002_flows
 from synapse.policy import calls as policy
 from synapse.callstate.customer_refs import ref_of
-from synapse.callstate.app import FLOW_ROUTES, INTERNAL_ROUTES, create_app
+from synapse.callstate.app import create_app
+from synapse.tls.policies import FLOW_ROUTES
 from synapse.flow.catalogue import DEFAULT
 
 ORIGIN = "http://127.0.0.1:8800"
@@ -562,7 +563,7 @@ def test_console_read_route_gives_position_on_the_pinned_graph(env):
 def test_flow_routes_are_listed_as_internal(env):
     app, _, _, _ = env
     paths = {r.path for r in app.routes}
-    assert set(INTERNAL_ROUTES + FLOW_ROUTES) <= paths and len(FLOW_ROUTES) == 7
+    assert {r.split(" ", 1)[1] for r in FLOW_ROUTES} <= paths and len(FLOW_ROUTES) == 7
 
 
 def test_flow_routes_refuse_an_ended_call(env):

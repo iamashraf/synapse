@@ -236,7 +236,7 @@ def _chain_iter(root: Path, keys: Path):
                     row = json.loads(ln)
                     yield row.get("resource"), {"ts": row["ts"], "actor": "worker", "action": row["action"], "outcome": _OUTCOME[row["decision"]],
                                                 "reason": row["reason"], "call_id": row.get("call_id")}
-    except (ValueError, OSError):
+    except (ValueError, OSError, KeyError, TypeError, AttributeError):  # a verified row of an unexpected shape reads as unreadable, not a 500
         raise ApiError(503, "audit_chain_unreadable", "The tool audit trail cannot be read.") from None
 
 

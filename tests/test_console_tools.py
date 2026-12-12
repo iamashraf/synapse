@@ -270,3 +270,25 @@ def _boom(r):
 def test_mcp_servers_unreachable_gateway_is_a_status_not_an_error(tmp_path, handler):
     got = mcp_env(tmp_path, handler).admin.get("/api/mcp/servers")
     assert got.status_code == 200 and got.json() == {"status": "unreachable", "items": []}
+
+
+def test_concurrent_exports_use_their_own_temp_file_and_leave_none_behind(tmp_path):
+    import json
+    import threading
+    from synapse.console import tools_export
+    from synapse.console.store import init
+    db = init(tmp_path / "c")
+    out = tmp_path / "export" / "tools.json"
+    out.parent.mkdir()
+    errs = []
+
+    def go():
+        try:
+            for _ in range(10):
+                tools_export.write(db, out)
+        except Exception as e:
+            errs.append(e)
+    ts = [threading.Thread(target=go) for _ in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert not errs and json.loads(out.read_text())["tools"] == [] and [p.name for p in out.parent.iterdir()] == ["tools.json"]

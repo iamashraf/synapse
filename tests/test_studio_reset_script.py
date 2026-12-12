@@ -111,6 +111,8 @@ def test_draft_files_go_under_drafts_and_the_dry_run_lists_base(tmp_path):
     assert r.returncode == 0, r.stderr
     assert json.loads((tmp_path / "stdin.json").read_text()) == {"agent": {"a1": {"y": 2}}, "drafts": {"agent": {"d1": {"x": 1}}}}
     assert dry.returncode == 3 and "seed/slates/_base" in dry.stdout
+    for text in ("replay watermark resets", "pointer_stale", "queue 'general' and presence", "set an agent Ready (heartbeat under 45 s)", "STACK_MTLS=1 STACK_MCP=1"):
+        assert text in dry.stdout, text
 
 
 def test_unexpected_entry_in_data_is_refused_and_nothing_deleted(tmp_path):

@@ -45,6 +45,10 @@ if [ "$YES" -ne 1 ]; then
   echo "  5. seed/slates/_base (MCP sample set: crm_*, delivery_*, mcp_demo*) through seed --stdin, every run"
   if [ -n "$OVERLAY" ]; then echo "  5. overlay seed/slates/$DEMO through seed --stdin"; fi
   echo "  6. podman start $CALLSTATE (last)"
+  echo "notes:"
+  echo "  - callstate is stopped first and restarted last so its in-memory replay watermark resets; a fresh bundle seq 0 would otherwise read as pointer_stale"
+  echo "  - queue 'general' and presence live in the callstate DB and survive; after the reset open the Desk and set an agent Ready (heartbeat under 45 s) or calls say nobody can answer"
+  echo "  - the MCP sample server survives; it needs STACK_MTLS=1 STACK_MCP=1"
   exit 3
 fi
 

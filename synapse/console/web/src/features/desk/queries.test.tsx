@@ -4,11 +4,22 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
 import { testQueryClient } from '@/test/helpers';
-import { useBeatLimited, useHeartbeat, useLeaving, useServerPresence } from './queries';
+import { useBeatLimited, useHeartbeat, useLeaving, useOffers, useServerPresence } from './queries';
 
 let client = testQueryClient();
 const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 const reply = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+describe('useOffers', () => {
+  it('keeps polling while the tab is hidden, so a backgrounded desk still hears an offer', () => {
+    client = testQueryClient();
+    setTransport(() => reply({ offers: [] }));
+    renderHook(() => useOffers(true), { wrapper });
+    const options = client.getQueryCache().getAll()[0]?.observers[0]?.options;
+    expect(options?.refetchIntervalInBackground).toBe(true);
+    setTransport(undefined);
+  });
+});
 
 describe('useHeartbeat', () => {
   beforeEach(() => { vi.useFakeTimers(); client = testQueryClient(); });

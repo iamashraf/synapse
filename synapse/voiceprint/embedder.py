@@ -41,5 +41,7 @@ def load_embedder() -> Embedder | None:
     try:
         return Embedder()
     except Exception as e:
-        log.warning("voiceprint model unavailable: %s", type(e).__name__)
+        # the ValueErrors above carry fixed text (no path, no secret): say why the model was refused; other errors log the type only
+        why = f"{type(e).__name__}: {e}" if isinstance(e, ValueError) else type(e).__name__
+        log.warning("voiceprint model unavailable: %s", why)
         return None

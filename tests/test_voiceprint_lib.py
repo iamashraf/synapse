@@ -75,8 +75,9 @@ def test_load_embedder_logs_no_exception_text_or_path(tmp_path, monkeypatch, cap
     p.write_bytes(b"junk")
     monkeypatch.setenv("VOICEPRINT_MODEL", str(p))
     assert load_embedder() is None
-    assert [r.getMessage() for r in caplog.records] == ["voiceprint model unavailable: ValueError"]
+    assert [r.getMessage() for r in caplog.records] == ["voiceprint model unavailable: ValueError: voiceprint model hash mismatch"]
     assert all(r.exc_info is None for r in caplog.records)
+    assert "secret-dir" not in caplog.text
 
 
 @pytest.mark.needs_models
@@ -149,7 +150,7 @@ def test_no_pickle_anywhere_in_the_package():
 def test_package_never_logs_audio_or_embeddings():
     import re
     src = "".join(p.read_text() for p in PKG.glob("*.py"))
-    assert re.findall(r"\blog\.\w+\([^)]*\)", src) == ['log.warning("voiceprint model unavailable: %s", type(e)']
+    assert re.findall(r"\blog\.\w+\([^)]*\)", src) == ['log.warning("voiceprint model unavailable: %s", why)']
     assert "print(" not in src
 
 def test_template_is_unit_norm_mean():

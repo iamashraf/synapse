@@ -3,7 +3,7 @@
 Model output is data: it is checked by `validate_utterance` and never run."""
 import asyncio
 
-from synapse.evals.client import MODEL, ClaudeClient
+from synapse.evals.client import ClaudeClient
 from synapse.guard import quote_untrusted
 from synapse.sim.scenario import Do, Say
 
@@ -37,7 +37,7 @@ def validate_utterance(text: str, step: Do) -> str | None:
 
 
 def _agent_line(text: str) -> str:
-    return quote_untrusted(text, "caller_speech").replace('source="caller_speech"', 'source="agent_speech"', 1)
+    return quote_untrusted(text, "agent_speech")
 
 
 def _prompt(step: Do, transcript: list[tuple[str, str]], reason: str | None) -> str:
@@ -64,7 +64,7 @@ class SimCaller:
         reason = None
         for _ in range(ATTEMPTS):
             r = await asyncio.to_thread(
-                self.client.create, self.case_id, model=MODEL, max_tokens=MAX_TOKENS,
+                self.client.create, self.case_id, max_tokens=MAX_TOKENS,
                 system=f"{CALLER_SYSTEM}\n\nYour persona: {self.persona}",
                 messages=[{"role": "user", "content": _prompt(step, transcript, reason)}])
             text = next((b.text for b in r.content if b.type == "text"), "").strip()

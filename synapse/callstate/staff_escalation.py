@@ -277,9 +277,9 @@ _KEYPAD_NOTE = {"id not verified": "Keypad misses: ID not verified", "account lo
 def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str, dispatcher=None,
            taken=None, end_call=None, fence=None, queue_of=lambda call_id, agent: None) -> tuple[APIRouter, EscalationEngine]:
     media = _Media(lk_key, lk_secret)
-    # Hold window with nobody signed in. 75 s: past one heartbeat TTL (45 s, a desk that dropped beats back in), past the skill
+    # Hold window with nobody signed in. 90 s: past one heartbeat TTL (75 s, a desk that dropped beats back in), past the skill
     # fallback (60 s), leaves a full ring (20 s) of the default queue's 180 s max wait; the machine caps it at the queue's own max wait.
-    hold_s = env_setting("ESCALATION_HOLD_S", "75", int, 1, 900)
+    hold_s = env_setting("ESCALATION_HOLD_S", "90", int, 1, 900)
     eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
                            lock=lock, fence=fence, queue_of=queue_of, hold_s=hold_s,
                            any_queue=os.environ.get("ESCALATION_ANY_QUEUE") == "1")

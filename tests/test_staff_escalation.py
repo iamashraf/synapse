@@ -10,6 +10,7 @@ from livekit import api
 
 from synapse.callstate.app import create_app
 from synapse.escalation.model import DISPOSITIONS
+from synapse.escalation.presence import HEARTBEAT_TTL
 
 ORIGIN = "http://127.0.0.1:8800"
 STAFF = "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE"
@@ -142,7 +143,7 @@ def test_leaving_sends_the_offer_back_and_the_closing_page_beat_does_not_count(w
     assert (eng.store.get(eid).state, eng.store.get(eid).declined_by) == ("queued", ())
     w.t += 2
     assert w.c.post("/staff/heartbeat", json={"page": PAGE}, headers=w.h()).json()["presence"] == "ready"
-    w.t += 43  # the closing page's beat did not count: the heartbeat ttl runs from before it
+    w.t += HEARTBEAT_TTL - 2  # the closing page's beat did not count: the heartbeat ttl runs from before it
     eng.tick()
     p = eng.store.presence("ann")
     assert (p.state, p.reason) == ("not_ready", "connection_lost")
@@ -260,7 +261,7 @@ def test_accept_after_decline_is_refused(w):
 
 def test_stale_presence_cannot_accept(w):
     eid = w.offer()
-    w.t += 46  # heartbeat ttl 45, ring 20 not yet ticked
+    w.t += HEARTBEAT_TTL + 1  # past the heartbeat ttl, ring 20 not yet ticked
     err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()), 409, "session_expired")
     assert w.app.state.escalation.store.get(eid).state == "offered"
 
@@ -615,7 +616,7 @@ def test_staff_refusals_are_logged_as_refusals_not_ok(w):
     err(w.c.put("/staff/presence", json={"state": "on_call"}, headers=w.h()), 422, "move_not_allowed")
     assert (w.rows()[-1]["outcome"], w.rows()[-1]["reason"]) == ("refused", "move not allowed")
     eid = w.offer()
-    w.t += 46  # heartbeat ttl 45: the session expired
+    w.t += HEARTBEAT_TTL + 1  # past the heartbeat ttl: the session expired
     err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()), 409, "session_expired")
     assert (w.rows()[-1]["outcome"], w.rows()[-1]["reason"], w.rows()[-1]["resource"]) == ("refused", "expired", f"esc:{eid}")
 
@@ -630,7 +631,7 @@ def test_every_staff_attempt_gets_one_terminal_row_under_P4D_and_the_legacy_log_
     w.c.put("/staff/presence", json={"state": "ready"}, headers=w.h(token="wrong" * 8))  # bad staff token
     w.c.put("/staff/presence", json={"state": "ready", "x": 1}, headers=w.h())  # bad body
     eid = w.offer()
-    w.t += 46
+    w.t += HEARTBEAT_TTL + 1
     w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())  # session expired
     w.c.post("/staff/heartbeat", headers=w.h())
     w.c.post(f"/staff/escalations/{eid}/decline", headers=w.h())

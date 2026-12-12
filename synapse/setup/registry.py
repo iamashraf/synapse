@@ -10,7 +10,6 @@ class SecretClass:
     consumers: tuple[str, ...] = ()
     hex_bytes: int = 0
     prefix: str = ""
-    optional: bool = False
     refusal: str = ""
 
 

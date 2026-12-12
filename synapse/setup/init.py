@@ -9,7 +9,7 @@ from synapse.setup.paths import Paths, env_values, pki_argv, pki_env, stack_argv
 from synapse.setup.registry import REGISTRY
 
 HINT = "podman is not answering; start the podman machine, then re-run init"
-_TRACKED = [c for c in REGISTRY if c.kind != "external" and not c.optional]
+_TRACKED = [c for c in REGISTRY if c.kind != "external"]
 
 
 def present(paths: Paths) -> set[str]:

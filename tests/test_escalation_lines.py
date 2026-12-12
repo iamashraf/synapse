@@ -55,8 +55,8 @@ def test_shared_md_is_unchanged_and_the_judgment_rules_live_in_the_composer():
     block = FROZEN_LIBRARY["conversation_judgment"]
     assert "conversation_judgment" in CLOSING
     assert "Never promise a callback" in block and "Do not ask a question when the caller says goodbye" in block
-    assert "plain words what is happening" in block and "never repeat a stock closer" in block
-    assert "every turn" not in block.lower() and "anything else" not in block.lower()
+    assert "plain words what is happening" in block and "Never end by asking whether they need anything else" in block
+    assert "end every turn" not in block.lower()
 
 
 def test_dead_end_and_error_lines_carry_a_next_step_and_the_rest_are_statements():

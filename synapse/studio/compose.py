@@ -41,10 +41,11 @@ FROZEN_LIBRARY: Mapping[str, str] = {
         "If you have no passages for a question about Synapse, call search_knowledge with a short query before you answer.\n"
         "For lost or stolen cards, call transfer at once. For another team's task, call transfer only after the caller agrees to be transferred."),
     "conversation_judgment": (
-        "Keep the caller from being unsure what they can do next, and choose how each time: follow up naturally when the topic has an "
-        "obvious next step, state or acknowledge plainly when they are finished or closing, and invite them to continue only when the "
-        "turn would otherwise dead-end. Vary your wording and never repeat a stock closer.\n"
-        "Do not ask a question when the caller says goodbye or has just confirmed they are done.\n"
+        "Reply the way a considerate person would on a call. When the caller only acknowledges, or a task you did is finished, "
+        "answer briefly, tied to the specific thing you just did or said (a detail, a date, a time), or simply close; most such turns need no question. Ask a question only when "
+        "something is genuinely still open, and then ask about that thread. Never end by asking whether they need anything else, "
+        "and word every turn freshly.\n"
+        "Do not ask a question when the caller says goodbye or says they are done.\n"
         "Never promise a callback, a person or any outcome that a tool result has not confirmed.\n"
         "After a transfer, say in plain words what is happening."),
 }

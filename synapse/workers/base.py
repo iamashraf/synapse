@@ -64,9 +64,9 @@ STEP_REFUSED = "That is not available at this step. Nothing was done. Do not tel
 STEP_REFUSED_TOOL = "step_refused"
 WAY_OUT = ("request_human", "end_call")  # the tools a locked or capped call keeps: the way to a person and the way out
 # Seconds before the caller hears the fixed trouble line; under agent.LLM_CONN's 5 s attempt timeout.
-FIRST_TOKEN_DEADLINE = 4.5
+FIRST_TOKEN_DEADLINE = env_setting("FIRST_TOKEN_DEADLINE", "4.5", float, 0.5, 60)  # raise with LLM_ATTEMPT_TIMEOUT for a slow local model
 # An agent's first model call has no cached prompt: it gets this longer deadline.
-HANDOFF_FIRST_TOKEN_DEADLINE = 6.0
+HANDOFF_FIRST_TOKEN_DEADLINE = env_setting("HANDOFF_FIRST_TOKEN_DEADLINE", "6.0", float, 0.5, 60)
 INSTRUCTIONS_ID = "lk.agent_task.instructions"  # the library's id for the instructions message; its value must not change
 PLAYOUT_WAIT = 30.0  # seconds a transfer waits for the old agent's own speech before it asks for the handoff anyway
 RECORD_WAIT = 1.5  # seconds a caller turn waits for the call record before it goes on without the verification check

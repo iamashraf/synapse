@@ -3028,11 +3028,6 @@
             "title": "Name",
             "type": "string"
           },
-          "policy_text": {
-            "maxLength": 8000,
-            "title": "Policy Text",
-            "type": "string"
-          },
           "tools": {
             "default": [],
             "items": {
@@ -3045,8 +3040,7 @@
         },
         "required": [
           "kind",
-          "name",
-          "policy_text"
+          "name"
         ],
         "title": "GroundIn",
         "type": "object"
@@ -5044,14 +5038,6 @@
             "type": "integer"
           },
           "role": {
-            "enum": [
-              "voice",
-              "summariser",
-              "observer",
-              "supervisor",
-              "eval.judge",
-              "builder"
-            ],
             "title": "Role",
             "type": "string"
           }
@@ -7277,7 +7263,8 @@
               "flow.graph",
               "memory.save",
               "turn.loop",
-              "turn.cost"
+              "turn.cost",
+              "other"
             ],
             "title": "Action",
             "type": "string"
@@ -8450,7 +8437,7 @@
     },
     "/api/audit": {
       "get": {
-        "description": "Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).\n`refusals` says the same for call-state's refused verification attempts: ok, off or unavailable.",
+        "description": "Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).\n`refusals` says the same for call-state's refused verification attempts: ok, off or unavailable.\n`truncated` is true when older rows exist that this page cannot show (a long file read from its tail, or the row cap).",
         "operationId": "audit_list_api_audit_get",
         "parameters": [
           {

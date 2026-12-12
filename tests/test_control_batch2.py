@@ -57,3 +57,18 @@ def test_the_spend_file_is_synced_before_the_rename(tmp_path, monkeypatch):
     from synapse.control.observers import Usage
     asyncio.run(spend.book("claude-haiku-4-5", Usage(100, 10)))
     assert len(calls) == 1 and (tmp_path / "s.json").read_text().startswith("{")
+
+
+def test_in_flight_calls_hold_their_estimate_so_the_cap_is_hard(tmp_path):
+    """control:L12. Two lanes pass the check together: without a hold both go out, with it the second is refused."""
+    from synapse.control.observers import SentimentOut
+    spend = DaySpend(str(tmp_path / "s.json"), 1e-9)
+    ok = tool_reply("SentimentOut", {"label": "calm", "reason": "r"})
+    sdk = AsyncFakeSDK([Delay(0.05, ok), Delay(0.05, ok)])
+    m = CappedModel(sdk, {"sentiment": "p"}, spend=spend)
+
+    async def two():
+        return await asyncio.gather(m.ask("sentiment", "s", "u", SentimentOut, 5), m.ask("sentiment", "s", "u", SentimentOut, 5))
+    a, b = asyncio.run(two())
+    assert sorted([a.error, b.error], key=str) == [None, "SpendCap"] and len(sdk.calls) == 1
+    assert spend.held == 0.0  # settled to the real cost

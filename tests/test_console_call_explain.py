@@ -480,3 +480,11 @@ def test_the_console_quality_values_are_the_ones_call_state_writes():
     assert all(set(RANK[n]) <= set(VALUES[n]) for n in RANK)  # the wall reads a subset of what call-state accepts
     assert set(typing.get_args(typing.get_args(WallRow.model_fields["mood"].annotation)[0])) == set(VALUES["sentiment"])
     assert set(typing.get_args(WatchValue)) == {v for vals in RANK.values() for v in vals}  # the wall's own subset: unverifiable is neutral there
+
+
+def test_an_unknown_worker_action_shows_as_other_with_no_detail(tmp_path):
+    """console-2 M3: not dropped, and nothing but when and how it ended (its reason may be anything the worker wrote)."""
+    rows = [wrow(), wrow("memory.recall", "error", "call_state_unavailable", ts="2026-12-01T10:00:19Z", resource="tool:crm_lookup")]
+    body = get(env_with_worker(tmp_path, rows))
+    seen = [w for t in body["turns"] for w in t["worker"] if w["action"] == "other"]
+    assert seen == [{"at": "2026-12-01T10:00:19Z", "action": "other", "outcome": "error", "reason": None, "tool": None, "by": None, "by_kind": None}]

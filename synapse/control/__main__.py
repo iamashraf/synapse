@@ -14,7 +14,6 @@ from synapse import otel
 from synapse.control.client import CallStateControl
 from synapse.control.engine import Engine, env_number
 from synapse.control.observers import observer_prompts
-from synapse.control.scores import DropSink
 from synapse.control.service import CappedModel, Coverage, ObserverService, feed_client, poll
 from synapse.control.spend import DaySpend
 from synapse.interventions import allowed_kinds
@@ -108,7 +107,7 @@ async def main() -> None:
     models["supervisor"] = build_model("supervisor", None, prompts, spend, reg)
     cs = CallStateControl(url, "", async_transport(url))
     tracer = provider.get_tracer("synapse.observer") if provider else trace.get_tracer("synapse.observer")
-    engine = Engine(None, cs, DropSink(), tracer, prompts, guard=True, models=models, kinds=kinds)
+    engine = Engine(None, cs, tracer, prompts, guard=True, models=models, kinds=kinds)
     log.info("observer up: profile=%s cap=%s interventions=%s", "local" if local else "cloud",
              "off (local)" if local else f"{CAP_USD} USD/day", ",".join(sorted(kinds)) or "none (score-only)")
     svc, stop = ObserverService(engine, coverage=Coverage(cs)), asyncio.Event()

@@ -152,4 +152,4 @@ def test_a_reading_counts_once_by_observer_value_agent_and_version_never_by_call
            if m.name == "synapse.observer.readings" for p in m.data.data_points]
     [(p,)] = [(p,) for p in pts]
     assert p.value == 2 and dict(p.attributes) == {"synapse.observer": "sentiment", "synapse.observer.value": "angry",
-                                                   "gen_ai.agent.name": "front_door", "synapse.prompt.version": ""}
+                                                   "gen_ai.agent.name": "front_door", "synapse.prompt.version": "v001"}

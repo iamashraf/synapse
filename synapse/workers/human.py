@@ -1,5 +1,6 @@
 """The request_human tool: queues the caller for a person. Code speaks every line; the model says nothing more that turn."""
 import asyncio
+import functools
 import logging
 from typing import Literal
 
@@ -9,6 +10,7 @@ from livekit.agents import stt as stt_lib
 
 from synapse.errlog import task_failed
 from synapse.livekit_grants import AGENT_PREFIX
+from synapse.tracing import emit_span
 
 from .closing import end, note_end, person_has_call
 from .escalation_lines import DEAD_ENDS, NO_COLLEAGUE, UNAVAILABLE, escalation_line
@@ -333,6 +335,39 @@ def fault_again(deps, session) -> bool:
     fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0), fault))
     fault.retry.add_done_callback(task_failed("fault handoff retry"))
     return True
+
+
+def turn_hook(hook):
+    """For on_user_turn_completed. An unexpected error there makes the library log it and drop the turn in silence
+    (agent_activity.py:2920-2927). Instead the caller hears MODEL_TROUBLE, the error counts on the model-failure streak
+    so a run of them hands the call to a person, and the turn still stops: its masking may not have run, so the model
+    never sees it. StopResponse is control flow and passes through."""
+    @functools.wraps(hook)
+    async def guarded(self, turn_ctx, new_message):
+        try:
+            await hook(self, turn_ctx, new_message)
+        except StopResponse:
+            raise
+        except Exception as e:
+            _hook_failed(self.session, e)
+            raise StopResponse() from None
+    return guarded
+
+
+def _hook_failed(session, e: Exception) -> None:
+    log.warning("turn hook failed: %s", type(e).__name__)  # the type only: the message may quote the caller
+    try:
+        deps = session.userdata
+        emit_span("turn.hook_error", {}, deps.call_id)
+        if deps.fault is not None:  # the call is with a person already: the turn gate's lines apply
+            return
+        deps.failures.streak += 1
+        if deps.failures.streak >= session.conn_options.max_unrecoverable_errors:
+            start_fault_handoff(deps, session)
+        else:
+            _say(deps, session, deps.lines.MODEL_TROUBLE)
+    except Exception as e2:
+        log.warning("turn hook failure not handled: %s", type(e2).__name__)
 
 
 def fault_turn(deps, session) -> None:

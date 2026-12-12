@@ -39,7 +39,7 @@ from synapse.workers.closing import can_close, enabled as closing_enabled, end a
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, agent_line_before, audit_rows, guard_turn,
                                     load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
-from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
+from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff, turn_hook
 from synapse.workers.pinned import live_view
 from synapse.workers.output import MaskCheck, SentenceCheck, TeamNames, checked_text
 from synapse.workers.providers_wiring import provider_ok
@@ -636,6 +636,7 @@ class SynapseAgent(Agent):
 
         return hold_backchannels(Agent.default.stt_node(self, audio, model_settings), talking, held)
 
+    @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message):
         for hook in self._hooks.get("turn_start", ()):
             hook(new_message)

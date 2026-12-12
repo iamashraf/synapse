@@ -24,6 +24,7 @@ from synapse.knowledge.answers import asks_for_human
 from synapse.voiceprint.features import to_16k_mono, trim_silence
 from synapse.workers import lines
 from synapse.workers.confirm import ANSWER_MAX_DELAY
+from synapse.workers.human import turn_hook
 from synapse.workers.secret import PLACEHOLDER, divert_secret, parse_spoken_dob
 
 if TYPE_CHECKING:
@@ -220,6 +221,7 @@ class CallerVoiceTask(_VoiceStep):
         self._tap, self._sid = True, self._caller_sid()
         self.session.say(lines.ASK_CUSTOMER_ID)
 
+    @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         await self._guarded(self._turn, lines.SYSTEMS_DOWN)
 
@@ -278,6 +280,7 @@ class EnrolCaptureTask(_VoiceStep):
         self._tap, self._sid = True, sid if isinstance(sid, str) else None
         self.session.say(lines.ENROL_SPEAK)
 
+    @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         await self._guarded(self._turn, lines.ENROL_FAILED)
 
@@ -370,6 +373,7 @@ class DateOfBirthTask(_Step):
         else:
             self.session.say(lines.ASK_DOB)
 
+    @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         await self._guarded(self._turn, lines.SYSTEMS_DOWN)
 

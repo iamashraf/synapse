@@ -12,6 +12,7 @@ from synapse.errlog import task_failed
 from synapse.guard.levels import screen_at
 from synapse.workers import lines
 from synapse.workers.common import guard_turn_held
+from synapse.workers.human import turn_hook
 from synapse.workers.waiting import is_cancel
 
 log = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ class ReviewHold(AgentTask[dict]):
             self._watch.cancel()
         self.complete(outcome)
 
+    @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         raw = new_message.text_content or ""
         flagged = guard_turn_held(new_message, self.session.userdata)  # masks the message before it is recorded

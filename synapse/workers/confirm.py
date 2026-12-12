@@ -12,6 +12,7 @@ from livekit.agents import AgentTask, StopResponse
 from synapse.errlog import task_failed
 from synapse.guard.levels import screen_at
 from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn_held, record_dropped
+from synapse.workers.human import turn_hook
 
 log = logging.getLogger(__name__)
 WAIT_SECONDS = 20.0
@@ -109,6 +110,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
             self._watch.cancel()
         self.complete(outcome)
 
+    @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         started = (new_message.metrics or {}).get("started_speaking_at")
         # a turn that began while the question was playing is not an answer to it (VAD_PREFIX_PADDING allows for the detector's backdating)

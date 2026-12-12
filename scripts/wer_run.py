@@ -1,6 +1,6 @@
 """Runs the results/wer clips through one model in process, offline, and writes results/wer/hyp-<model>.json.
 
-`/Users/USER/github_space/synapse/.venv-stt/bin/python scripts/wer_run.py parakeet|whisper`. One warm-up per model;
+`/Users/USER/github_space/synapse/.venv-stt/bin/python scripts/wer_run.py parakeet|whisper|small`. One warm-up per model;
 decode time per clip in ms. Not the server path: the model is loaded directly with mlx_audio.stt.load."""
 import json
 import os
@@ -17,7 +17,8 @@ from mlx_audio.stt.utils import load_audio  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "results" / "wer"
 MODELS = {"parakeet": str(ROOT / "models" / "parakeet-tdt-0.6b-v3"),
-          "whisper": "mlx-community/whisper-large-v3-turbo-asr-fp16"}
+          "whisper": "mlx-community/whisper-large-v3-turbo-asr-fp16",
+          "small": "mlx-community/whisper-small-mlx"}
 
 
 def main(name: str) -> None:

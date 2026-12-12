@@ -7,6 +7,7 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -141,10 +142,12 @@ def _fail(code: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message, "ref": secrets.token_hex(6)}}, status_code=status)
 
 
-def start_ticker(eng: EscalationEngine, interval: float = 1.0):
-    """Run eng.tick() every interval seconds on a daemon thread; returns stop(). tick takes the engine's lock (call-state's)."""
+def start_ticker(eng: EscalationEngine, interval: float = 1.0, alerts: Callable[[], object] | None = None, alerts_every: float = 5.0):
+    """Run eng.tick() every interval seconds on a daemon thread; returns stop(). tick takes the engine's lock (call-state's).
+    alerts, when given, runs every alerts_every seconds apart from the tick: the service alerts advance and log with nobody watching the wall."""
     stop = threading.Event()
     last_purge = [float("-inf")]
+    last_alerts = [float("-inf")]
 
     def loop():
         sweeper = threading.Thread()
@@ -152,6 +155,12 @@ def start_ticker(eng: EscalationEngine, interval: float = 1.0):
             if (sweep := getattr(eng, "sweep_monitors", None)) is not None and not sweeper.is_alive():  # before and apart from the tick: a failing tick must not stop removals
                 sweeper = threading.Thread(target=sweep, name="monitor-sweep", daemon=True)  # LiveKit calls never hold up the escalation tick
                 sweeper.start()
+            if alerts is not None and time.monotonic() - last_alerts[0] >= alerts_every:
+                last_alerts[0] = time.monotonic()
+                try:
+                    alerts()
+                except Exception as exc:
+                    log.error("service alerts pass failed: %s", type(exc).__name__)
             try:
                 eng.tick()
                 if time.monotonic() - last_purge[0] >= PURGE_EVERY_S:

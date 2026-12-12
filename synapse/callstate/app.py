@@ -45,7 +45,7 @@ from synapse.bodylimit import BodyLimit
 from synapse.callstate.actions import read_actions
 from synapse.callstate.breaker import Breaker
 from synapse.tools.spec import builtin_specs
-from synapse.callstate import graphexec, graphhost
+from synapse.callstate import graphexec, graphhost, staff_monitor
 from synapse.callstate.explain import read_call_explain
 from synapse.callstate.refusals import read_call_refusals, read_refusals
 from synapse.callstate.health_calls import read_call_health
@@ -1132,7 +1132,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     async def lifespan(_):
         task = asyncio.create_task(app.state.watcher.run()) if watch else None
         if (eng := getattr(app.state, "escalation", None)) is not None:  # only with ESCALATION_HUMANS=1
-            app.state.stop_ticker = staff_escalation.start_ticker(eng)
+            app.state.stop_ticker = staff_escalation.start_ticker(eng, alerts=lambda: staff_monitor.view(ctx, eng))
         purge = asyncio.create_task(purge_loop(store, lock, lambda rows: write_rows(rows), calls))
         drain = asyncio.create_task(scores.run()) if hasattr(scores, "run") else None
         try:

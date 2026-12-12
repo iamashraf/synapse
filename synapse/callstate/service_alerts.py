@@ -10,6 +10,7 @@ problem stays one alert, and resolved (gone from the list) once the problem has 
 """
 import hashlib
 import json
+import logging
 import os
 import threading
 import time
@@ -19,6 +20,8 @@ from datetime import datetime, timezone
 
 from synapse.versioned import iso_z
 from synapse.envcfg import env_setting
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -246,11 +249,13 @@ class Tracker:
                 if detail:
                     if o is None:
                         o = self._open[key] = _Open(now, detail)
+                        log.warning("service alert raised: %s (%s)", key, detail)
                     o.detail, o.quiet_since, o.meta = detail, None, (meta or {}).get(key, o.meta)
                 elif o is not None:
                     o.quiet_since = now if o.quiet_since is None else o.quiet_since
                     if now - o.quiet_since >= self.clear_s:
                         del self._open[key]
+                        log.info("service alert cleared: %s", key)
             return self._view()
 
     def open(self) -> list[dict]:

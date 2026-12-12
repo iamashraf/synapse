@@ -60,12 +60,12 @@ def test_budget_is_a_hard_cap(reg, budget):
     assert w.spent <= budget and res.stopped == "budget"
 
 
-def test_budget_already_spent_or_over_cap_refused(reg):
+def test_budget_already_spent_or_not_positive_refused(reg):
     w = World()
     w.spent = 5
     with pytest.raises(ValueError, match="already spent"):
         run(reg, w, budget_usd=5)
-    for bad in (0, -1, gepa.LIVE_SPEND_CAP_USD + 1):
+    for bad in (0, -1):
         with pytest.raises(ValueError, match="budget must be"):
             run(reg, World(), budget_usd=bad)
     assert w.calls == 0

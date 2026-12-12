@@ -15,8 +15,6 @@ from collections.abc import Awaitable, Callable
 import httpx
 
 from synapse.control.engine import Engine, TurnJob, env_number
-from synapse.control.observers import MAX_TOKENS, Observation, ObserverModel, Usage
-from synapse.control.spend import SPEND_CAP, DaySpend
 from synapse.tls.clients import async_transport
 
 log = logging.getLogger("synapse.control.service")
@@ -26,32 +24,6 @@ LINE_OBSERVERS = ("guard", "sentiment", "quality")
 DRAIN_WAIT_S = 30.0
 HEARD_MAX = 4096
 COVERAGE_EVERY_S = 0.5
-
-
-class CappedModel(ObserverModel):
-    """Every model call is checked against the day's persisted spend first, and booked after; past the cap, or with a
-    spend file that cannot be read, it refuses without calling the model."""
-
-    def __init__(self, *a, spend: DaySpend, **kw):
-        super().__init__(*a, **kw)
-        self.spend = spend
-
-    async def _attempt(self, sdk, model, observer, *a, **kw) -> Observation:
-        if why := self.spend.refusal():
-            return Observation(observer, error="SpendCap" if why == SPEND_CAP else "CapUnreadable")
-        system, user, _schema, _timeout, *rest = a
-        held = self.spend.hold(model, (len(system) + len(user)) // 4 + 1, rest[0] if rest else MAX_TOKENS)
-        try:
-            obs = await super()._attempt(sdk, model, observer, *a, **kw)
-            u = obs.usage
-            if obs.error == "TimeoutError" and not (u.input_tokens or u.output_tokens):
-                # the provider bills a call it was still running: book an estimate (chars/4 in, max_tokens out) so the cap holds
-                u = Usage((len(system) + len(user)) // 4 + 1, rest[0] if rest else MAX_TOKENS)
-                log.warning("observer call timed out: booked an estimate observer=%s", observer)
-            await self.spend.book(model, u)
-        finally:
-            self.spend.release(held)
-        return obs
 
 
 class Coverage:

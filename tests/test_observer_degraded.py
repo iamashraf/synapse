@@ -18,7 +18,7 @@ def test_a_missing_feed_idles_loudly_and_never_crash_loops(monkeypatch, caplog):
     monkeypatch.delenv("CALLSTATE_URL", raising=False)
     monkeypatch.setattr(entry, "REPEAT_S", 0.01)
     monkeypatch.setattr(entry.otel, "setup", lambda name: None)
-    for name in ("feed_client", "CappedModel", "CallStateControl", "Engine"):
+    for name in ("feed_client", "ObserverModel", "CallStateControl", "Engine"):
         monkeypatch.setattr(entry, name, lambda *a, **k: pytest.fail("degraded mode must not build this"))
 
     async def run():

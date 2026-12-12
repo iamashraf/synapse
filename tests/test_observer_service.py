@@ -8,8 +8,10 @@ from types import SimpleNamespace
 import yaml
 
 from synapse.control.engine import Engine, TurnJob
-from synapse.control.service import CappedModel, Coverage, ObserverService, jobs_from_events
-from synapse.control.spend import DaySpend
+from synapse.control.observers import ObserverModel
+from synapse.control.service import Coverage, ObserverService, jobs_from_events
+from synapse.evals.client import BudgetExceeded
+from synapse.usage_store import StoreUnreadable
 from tests.fake_claude import AsyncFakeSDK, Delay, tool_reply
 
 PROMPTS = {n: f"{n} prompt" for n in ("sentiment", "guardrail", "quality", "supervisor", "reviewer")}
@@ -68,13 +70,9 @@ def sent(label="angry"):
     return tool_reply("SentimentOut", {"label": label, "reason": SECRET}, inp=100, out=10)
 
 
-def spend(tmp_path, cap=2.0, applies=True):
-    return DaySpend(str(tmp_path / "spend.json"), cap, applies)
-
-
-def build(tmp_path, sdk, cs=None, cap=2.0, applies=True, guard=False):
+def build(tmp_path, sdk, cs=None, guard=False):
     cs = cs or CS()
-    m = CappedModel(sdk, PROMPTS, spend=spend(tmp_path, cap, applies))
+    m = ObserverModel(sdk, PROMPTS)
     return Engine(m, cs, TRACER, PROMPTS, guard=guard), cs
 
 
@@ -153,41 +151,15 @@ def test_a_full_queue_drops_the_oldest_and_reports_that_line_as_dropped(tmp_path
     assert (CID, "sentiment", 1, "dropped") in cs.coverage
 
 
-def test_spend_cap_refuses_without_a_model_call_and_reports_it(tmp_path):
-    eng, cs = build(tmp_path, AsyncFakeSDK([sent()]), cap=0.0)
+def test_a_refused_request_is_reported_as_the_cap_and_sends_nothing(tmp_path):
+    eng, cs = build(tmp_path, AsyncFakeSDK([BudgetExceeded("over")]))
     assert asyncio.run(eng.handle(job())) == {"sentiment": "spend_cap"}
     assert cs.signals == []
 
 
-def test_the_cap_survives_a_restart_and_resets_the_next_day(tmp_path):
-    day = ["2026-12-06"]
-    s = DaySpend(str(tmp_path / "spend.json"), 0.00002, today=lambda: day[0])
-    asyncio.run(s.book("claude-haiku-5-5", SimpleNamespace(input_tokens=100, output_tokens=20, cache_read_tokens=0, cache_creation_tokens=0)))
-    assert s.refusal() == "spend_cap"
-    again = DaySpend(str(tmp_path / "spend.json"), 0.00002, today=lambda: day[0])
-    assert again.refusal() == "spend_cap" and json.loads((tmp_path / "spend.json").read_text())["day"] == "2026-12-06"
-    day[0] = "2026-12-07"
-    assert again.refusal() is None
-
-
-def test_an_unreadable_spend_file_stops_every_model_call(tmp_path):
-    (tmp_path / "spend.json").write_text("{not json")
-    eng, cs = build(tmp_path, AsyncFakeSDK([sent()]))
+def test_an_unreadable_ledger_is_reported_as_cap_unreadable(tmp_path):
+    eng, cs = build(tmp_path, AsyncFakeSDK([StoreUnreadable("no store")]))
     assert asyncio.run(eng.handle(job())) == {"sentiment": "cap_unreadable"}
-    assert DaySpend(None, 2.0).refusal() == "cap_unreadable"
-
-
-def test_an_unpriced_model_reaches_the_cap(tmp_path):
-    s = spend(tmp_path)
-    asyncio.run(s.book("unknown-model", SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_tokens=0, cache_creation_tokens=0)))
-    assert s.refusal() == "spend_cap"
-
-
-def test_under_the_local_profile_the_cap_is_not_applied_and_no_file_is_touched(tmp_path):
-    (tmp_path / "spend.json").write_text("{not json")
-    s = DaySpend(str(tmp_path / "spend.json"), 0.0, applies=False)
-    asyncio.run(s.book("llama3.1:8b", SimpleNamespace(input_tokens=10, output_tokens=1, cache_read_tokens=0, cache_creation_tokens=0)))
-    assert s.refusal() is None and (tmp_path / "spend.json").read_text() == "{not json"
 
 
 def test_only_final_masked_lines_become_jobs_and_no_agent_is_guessed():

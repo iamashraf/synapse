@@ -41,7 +41,8 @@ GUARD_TIMEOUT_S = env_number("GUARD_TIMEOUT_S", 3.0)
 OBSERVER_TIMEOUT_S = 5.0
 REVIEW_TIMEOUT_S = 30.0
 MAX_WATCHES = 256
-STATUS_OF = {"SpendCap": "spend_cap", "CapUnreadable": "cap_unreadable", "TimeoutError": "timeout", "NoPrompt": "no_prompt",
+# BudgetExceeded and StoreUnreadable are what the usage ledger refuses a request with (providers/factory.py)
+STATUS_OF = {"BudgetExceeded": "spend_cap", "StoreUnreadable": "cap_unreadable", "TimeoutError": "timeout", "NoPrompt": "no_prompt",
              "NoModel": "no_model", "TypeError": "no_model", "AuthenticationError": "no_model"}
 
 

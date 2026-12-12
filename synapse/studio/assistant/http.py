@@ -86,8 +86,3 @@ class HttpPort:
     def heartbeat(self):
         self._op("heartbeat")
 
-    def spend(self):
-        return self._op("spend")
-
-    def add_spend(self, micro):
-        self._op("add_spend", micro)

@@ -138,11 +138,11 @@ def checked_reply(text: str, checks: list[SentenceCheck]) -> tuple[str, bool]:
 
 
 async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentinel],
-                       checks: list[SentenceCheck], on_filtered: Callable[[], None] | None = None
-                       ) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
+                       checks: list[SentenceCheck], on_filtered: Callable[[], None] | None = None,
+                       apology: Callable[[], str] | None = None) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
     """The reply's text through the checks, sentence by sentence. Tool-call and usage chunks and flush sentinels pass
     through after the text held before them. A failing check drops the rest of the reply and speaks the apology once;
-    `on_filtered` is told (no argument: the failure's text never leaves). An error from upstream propagates. All state
+    `on_filtered` is told (no argument: the failure's text never leaves); `apology` gives the line, FILTER_APOLOGY by default. An error from upstream propagates. All state
     is local to this call: replies can overlap."""
     buf = SentenceBuffer()
     it = upstream.__aiter__()
@@ -179,7 +179,7 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
     except _CheckFailed:
         if on_filtered is not None:
             on_filtered()
-        yield lines.FILTER_APOLOGY
+        yield apology() if apology else lines.FILTER_APOLOGY
     finally:
         if aclose := getattr(it, "aclose", None):
             await aclose()

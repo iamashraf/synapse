@@ -36,6 +36,7 @@ BACK_AT_MENU = "You're back at the main menu. What else can I help you with?"
 FINISH_FIRST = "Let me finish this request first. Then I can transfer you."
 MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give me a moment, or say that again."
 FILTER_APOLOGY = MODEL_TROUBLE
+MODEL_FAULT = "I could not finish that just now."  # a knowledge turn the model or a check failed: the person offer follows it
 LOOP_STUCK = "I keep trying the same thing and it is not working, and I cannot reach a colleague. Please tell me something different, or call back later."
 LOOP_END = "I am sorry, I am not getting anywhere and no colleague is free. Please call back later. Goodbye."
 MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this call. Please call back in a few minutes. Goodbye."
@@ -290,8 +291,7 @@ def cards_note(cards: list[dict]) -> str:
 
 def knowledge_refusal() -> str:
     """The line for a question the bank's information does not answer."""
-    return ("Sorry, I don't have that in our information. I can help with cards, balances and recent transactions, "
-            "products and loans, or general questions about Synapse.")
+    return "Sorry, I do not have that in our documents."
 
 
 def filler(step: int) -> str | None:
@@ -327,7 +327,7 @@ def fixed_lines() -> tuple[str, ...]:
     return (GREETING, MENU_TRANSFER, BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             CHANGE_DONE, CHANGE_NOT_CONFIRMED, CHANGE_FAILED, CHANGE_ASK_AGAIN, CHANGE_UNKNOWN, FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, ORDER_OTHER_DROPPED, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, LOOP_STUCK, LOOP_END, RESUME_LINE, STT_DOWN_TEXT, LAPSE, TURN_LIMIT, STILL_THERE, FEEDBACK_ASK, GOODBYE,
-            FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
+            FILTER_APOLOGY, MODEL_FAULT, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
             VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, TOOL_UNAVAILABLE, BANK_DOWN, WAITING_NOTICE, ACK_LINE,
             ADVICE_DISCLOSURE, PARTIAL_LINE, ANSWER_LOST, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, FAULT_NO_TEAM, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
 

@@ -97,6 +97,8 @@ def miss_reason(a: dict) -> tuple[str, str | None] | None:
         return None
     if status == "refused_in_code":
         return "not_in_corpus", None
+    if status == "model_error":
+        return "failed_check", "model_error"
     if status == "replaced":
         f = a.get("failures") or []
         sub = "uncited" if "uncited" in f or "source" in f else next((c for c in ("figures", "advice") if c in f), None)

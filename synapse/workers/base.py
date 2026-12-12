@@ -505,6 +505,19 @@ class SynapseAgent(Agent):
             async for chunk in stream:
                 yield chunk
 
+    def _fault_line(self, deps) -> str:
+        """The fixed line for a model fault that is not a handoff. A knowledge agent adds the person offer: no retry-only dead end."""
+        g = getattr(self, "grounding", None)
+        return deps.lines.MODEL_TROUBLE if g is None else g.model_fault()
+
+    def _slow_line(self, deps) -> tuple[str, bool]:
+        """(the line for a first token past its deadline, whether it is the trouble line). A knowledge turn waits with a filler:
+        the answer may still come."""
+        g = getattr(self, "grounding", None)
+        if g is None:
+            return deps.lines.MODEL_TROUBLE + " ", True
+        return (f"{line} " if (line := g.waiting_line()) else ""), False
+
     async def _turn_wall(self, deps, failures, told: bool):
         """The reply passed TURN_WALL_S: one model failure on the streak, so enough of them hand the call to a person."""
         failures.streak += 1
@@ -517,12 +530,12 @@ class SynapseAgent(Agent):
             if now:
                 yield fault_line(deps)
         elif not told:
-            yield deps.lines.MODEL_TROUBLE
+            yield self._fault_line(deps)
 
     async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck], sampling: dict | None = None,
                             retry: bool = True):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the caller hears
-        MODEL_TROUBLE once and the model's answer follows if it arrives. The call fails before any token: the same line
+        MODEL_TROUBLE once (a knowledge turn: a waiting line) and the model's answer follows if it arrives. The call fails before any token: the same line
         (unless already said) and the reply ends. The library's own limit of failures in a row would close the session without
         a word, so this streak applies it: the caller hears FAULT_HANDOFF and the call goes to a person; it is never ended for
         it. A request refused for its size is compacted and sent once more; refused again, the caller goes to a person the same
@@ -554,7 +567,7 @@ class SynapseAgent(Agent):
                  system is not None and "Call system update" in (system.text_content or ""))  # a boolean, never text
         # the model's text goes through the output check; the fixed lines yielded below do not
         node = self._sampled_node(chat_ctx, tools, model_settings, sampling) if sampling else Agent.default.llm_node(self, chat_ctx, tools, model_settings)
-        it = checked_text(node, checks, failures.filtered_reply).__aiter__()
+        it = checked_text(node, checks, failures.filtered_reply, lambda: self._fault_line(deps)).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
         told = False
         loop = asyncio.get_running_loop()
@@ -564,9 +577,10 @@ class SynapseAgent(Agent):
             self._cold_prompt = False
             await asyncio.wait({first}, timeout=min(deadline, TURN_WALL_S))
             if not first.done():
-                told = True
                 failures.deadlines += 1
-                yield deps.lines.MODEL_TROUBLE + " "
+                slow, told = self._slow_line(deps)
+                if slow:
+                    yield slow
             if not first.done():
                 await asyncio.wait({first}, timeout=max(wall - loop.time(), 0))
             if not first.done():
@@ -603,7 +617,7 @@ class SynapseAgent(Agent):
                     if now:
                         yield fault_line(deps)
                 elif not told:
-                    yield deps.lines.MODEL_TROUBLE
+                    yield self._fault_line(deps)
                 return
             failures.streak = 0
             yield chunk

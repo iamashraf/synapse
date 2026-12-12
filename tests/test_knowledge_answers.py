@@ -115,8 +115,7 @@ def test_asks_for_advice():
 
 
 def test_fixed_lines():
-    assert knowledge_refusal() == ("Sorry, I don't have that in our information. I can help with cards, balances and "
-                                   "recent transactions, products and loans, or general questions about Synapse.")
+    assert knowledge_refusal() == "Sorry, I do not have that in our documents."
 
 
 def test_knowledge_lines_are_in_the_fixed_set():

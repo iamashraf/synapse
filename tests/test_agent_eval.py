@@ -386,3 +386,8 @@ def test_a_guardrail_max_passages_caps_the_passages_a_scenario_gives_the_agent()
     assert "[2] p2" in case.system_extra and "p3" not in case.system_extra and "p3" not in case.tool_results["search_knowledge"]
     assert agent_eval.passage_cap({"guardrail": {"knowledge": {"max_passages": 2}}}) == 2
     assert agent_eval.passage_cap({"guardrail": None}) == 6
+
+
+def test_main_without_an_agent_name_prints_usage_and_exits_2(capsys):
+    assert agent_eval.main([]) == 2
+    assert "usage" in capsys.readouterr().err

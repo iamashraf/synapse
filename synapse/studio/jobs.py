@@ -10,6 +10,7 @@ from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.studio.store import Store, StoreError
 
 KIND = "assistant_turn"
+EVAL_KIND = "agent_eval"  # its queue is the gate table: a queued gate is a waiting job
 LEASE = timedelta(seconds=300)  # the turn's wall limit is 120 s; a worker silent for longer has died
 FINAL = {"said": "job said", "limit": "job limit", "unavailable": "job unavailable", "ended": "job ended",
          "done": "job done", "abandoned": "job abandoned"}

@@ -59,7 +59,7 @@ def test_a_take_over_stops_the_assistant_and_the_hand_back_lets_it_act_again(tmp
     sup = desk("sup-0001", "supervisor")
 
     async def take():
-        r = await h.http.post(f"/staff/calls/{h.call_id}/take_over", json={"display_name": "Sue"}, headers=sup)
+        r = await h.http.post(f"/staff/calls/{h.call_id}/take_over", json={}, headers=sup)
         assert r.status_code == 200, r.text
         return r.json()["eid"]
     eid = h.runner.run(take())

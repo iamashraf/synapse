@@ -168,6 +168,12 @@ def test_bad_eid_and_bad_bodies_never_reach_call_state(desk):
     assert desk.seen == []
 
 
+@pytest.mark.parametrize("extra", [{"display_name": "Your bank manager"}, {"team": "Root"}, {"skills": ["cards"]}])
+def test_the_desk_sets_its_state_only_never_its_name_team_or_skills(desk, extra):
+    assert send(desk.env.agent, "PUT", "/api/agent/presence", {"state": "ready", **extra}).status_code == 422
+    assert desk.seen == []
+
+
 def test_call_state_refusal_passes_through_once_in_the_house_shape(desk):
     desk.answer = lambda req: httpx.Response(403, json={"error": {"code": "not_offered_to_you",
                                                                   "message": "This call is not offered to you.", "ref": "abc"}})

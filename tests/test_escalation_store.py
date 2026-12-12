@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from synapse.callstate import pgconn
 from synapse.escalation import store as store_mod
 from synapse.escalation.model import Escalation, Presence, Snapshot
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
@@ -28,7 +29,7 @@ def esc(eid="e1", call_id="c1", state="queued", **kw):
 
 def pres(user="a", **kw):
     base = dict(user=user, state="ready", reason=None, since=1.0, last_heartbeat=2.0, last_idle_at=None,
-                skills=("cards",), team="t1", display_name="Agent A", wrapup_until=None, wrapup_extended=False)
+                skills=("cards",), team="t1", wrapup_until=None, wrapup_extended=False)
     base.update(kw)
     return Presence(**base)
 
@@ -159,6 +160,23 @@ def test_old_schema_presence_table_gains_the_leaving_mark_and_keeps_rows(tmp_pat
     assert (s.presence("ann").left_at, s.presence("ann").left_pages) == (5.0, ("a" * 32, "b" * 32))
     s.conn.execute("UPDATE presence SET left_page = ? WHERE user = 'ann'", ("c" * 32,))
     assert s.presence("ann").left_pages == ("c" * 32,)
+
+
+def test_an_old_presence_table_loses_its_name_column_and_keeps_every_other_field(tmp_path):
+    p = str(tmp_path / "old.db")
+    c = conn_at(p)
+    c.execute("""CREATE TABLE presence(user TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL, last_heartbeat REAL, last_idle_at REAL,
+        skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL, wrapup_extended INT)""")
+    c.execute("""INSERT INTO presence VALUES('agent-0001', 'not_ready', 'break', 1.0, 2.0, 3.0, '["cards"]', 't1', 'ann.k', 9.0, 1)""")
+    c.close()
+    for _ in range(2):
+        s = EscalationStore(conn_at(p))
+        assert "display_name" not in pgconn.columns(s.conn, "presence")  # a stored login name is gone, not just unread
+        got = s.presence("agent-0001")
+        assert (got.state, got.reason, got.since, got.last_heartbeat, got.last_idle_at, got.skills, got.team, got.wrapup_until,
+                got.wrapup_extended) == ("not_ready", "break", 1.0, 2.0, 3.0, ("cards",), "t1", 9.0, True)
+    s.put_presence(dataclasses.replace(got, left_at=5.0, wrapup_expired="e" * 12))
+    assert (s.presence("agent-0001").left_at, s.presence("agent-0001").wrapup_expired, s.presence("agent-0001").team) == (5.0, "e" * 12, "t1")
 
 
 def test_old_schema_directives_table_gains_text_and_keeps_rows(tmp_path):

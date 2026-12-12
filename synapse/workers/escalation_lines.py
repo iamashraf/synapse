@@ -1,6 +1,4 @@
-"""Fixed spoken lines for escalation, keyed by the call-state directive key."""
-import re
-
+"""Fixed spoken lines for escalation, keyed by the call-state directive key. No line names a person."""
 from synapse.guard.fixed_lines import SPOKEN
 
 ESCALATION: dict[str, str] = {
@@ -9,7 +7,7 @@ ESCALATION: dict[str, str] = {
     "nobody": "Nobody on the team is free right now, so I'll keep helping you. What do you need?",
     "outside_hours": "Our team isn't available right now, so I'll keep helping you. What do you need?",
     "timeout": "Sorry, the team is still busy. I'll keep helping you. What do you need?",
-    "accepted": "Thanks for waiting. I'm putting you through to {display_name} now.",
+    "accepted": "Thanks for waiting. I'm putting you through to a colleague now.",
     "back_to_ai": "Hi, it's the assistant again. Let me pick up from here.",
     "transferred": SPOKEN["TRANSFERRED"],
     "taken_over": "I'm bringing in a colleague to help you. Please hold on a moment.",
@@ -26,12 +24,6 @@ FAULT_NO_TEAM = "Sorry, I'm having trouble on my side and can't help any further
 FAULT_GAVE_UP = "I'm sorry, I can't reach a colleague right now. Please call back later."
 DEAD_ENDS = frozenset({"nobody", "outside_hours", "timeout", "escalation_limit"})
 
-_SAFE_NAME = re.compile(r"[A-Za-z .'-]{1,40}")
 
-
-def escalation_line(key: str, display_name: str | None = None) -> str | None:
-    text = ESCALATION.get(key)
-    if text is None:
-        return None
-    name = display_name if display_name and _SAFE_NAME.fullmatch(display_name) else "a colleague"
-    return text.format(display_name=name)
+def escalation_line(key: str) -> str | None:
+    return ESCALATION.get(key)

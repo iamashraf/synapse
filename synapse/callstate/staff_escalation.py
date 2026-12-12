@@ -88,9 +88,8 @@ AUDIT_REASON = {"not_offered_to_you": "not offered to you", "session_expired": "
                 "separation_of_duties": "own call unlock refused", "end_forbidden": "role not allowed", "end_refused": "call ended"}
 
 
-class TakeOverBody(BaseModel):  # what the console knows of the taker: shown on the team wall, never caller data
+class TakeOverBody(BaseModel):  # the taker's team as the console knows it; never a name, never caller data
     model_config = ConfigDict(extra="forbid")
-    display_name: str | None = Field(None, max_length=64)
     team: str | None = Field(None, max_length=32)
 
 
@@ -425,7 +424,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     @r.put("/staff/presence")
     def set_presence(body: Presence, rec: Rec = Depends(closing), user: str = Depends(user_of)):
         try:
-            eng.set_presence(user, body.state, body.reason, skills=body.skills, team=body.team, display_name=body.display_name)
+            eng.set_presence(user, body.state, body.reason, skills=body.skills, team=body.team)
         except EscalationRefused as e:
             raise Refused("bad_request" if str(e) == "bad_skills" else "move_not_allowed") from None
         return {"state": body.state}
@@ -709,14 +708,14 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             with eng.lock:  # the previous owner read with the move
                 pre = eng.store.open_escalation_of(call_id)
                 if not live:  # nothing to take: the engine's own answer (a busy taker first, for any id)
-                    m = eng.take_over(call_id, user, display_name=body.display_name, team=body.team)
+                    m = eng.take_over(call_id, user, team=body.team)
                 else:  # the move, the first-wins claim and the call's own change in one transaction
                     try:
                         with ctx.mutate(call_id) as call:
                             if call["state"] == "ended":
                                 raise EscalationRefused("not_live")
                             kind = "chat" if call.get("channel") == "chat" else "voice"
-                            m = eng.take_over(call_id, user, display_name=body.display_name, team=body.team,  # R14, or R21 with no person
+                            m = eng.take_over(call_id, user, team=body.team,  # R14, or R21 with no person
                                               ai=(call["record"].active, kind, person_note(call, "supervisor")) if pre is None else None)
                             if hitl.take(ctx.store.conn, call_id, user.lower(), ctx.wall(), owner=pre.owner.lower() if pre and pre.owner else None) is None:
                                 raise _Claimed()  # not an HTTP refusal: the whole transaction, the move included, rolls back

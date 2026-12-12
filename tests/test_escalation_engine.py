@@ -76,7 +76,7 @@ class Env:
                                     clock=lambda: self.t, hold_s=self.hold_s, any_queue=self.any_queue)
 
     def sign_in(self, user, state="ready", reason=None, skills=()):
-        self.eng.set_presence(user, state, reason, skills=skills, team="t1", display_name=user)
+        self.eng.set_presence(user, state, reason, skills=skills, team="t1")
 
     def trigger(self, call=CALL, trigger="caller_request", reason="asked_for_person", agent="front_door"):
         return self.eng.trigger(call, agent, trigger, reason)
@@ -930,7 +930,7 @@ def test_a_presence_move_the_agent_may_not_make_is_refused(env):
     env.trigger()
     env.eng.tick()
     with pytest.raises(EscalationRefused):
-        env.eng.set_presence("u1", "ready", None, skills=(), team="t1", display_name="u1")
+        env.eng.set_presence("u1", "ready", None, skills=(), team="t1")
 
 
 def test_the_engine_applies_every_effect_in_the_machines_closed_set():
@@ -1486,13 +1486,13 @@ def test_a_late_save_keeps_the_transferred_rule(env):
     assert env.store.get(eid).outcome == "transferred"
 
 
-def test_a_take_over_names_the_taker_and_their_team_and_refreshes_a_stale_row(env):
+def test_a_take_over_records_the_taker_s_team_and_refreshes_a_stale_row(env):
     to_live(env)
     env.sign_in("sup", "offline")
     env.t += 3600
-    env.eng.take_over(CALL, "sup", display_name="Sue", team="Cards")
+    env.eng.take_over(CALL, "sup", team="Cards")
     p = env.store.presence("sup")
-    assert (p.state, p.display_name, p.team, p.last_heartbeat, p.left_at) == ("on_call", "Sue", "Cards", env.t, None)
+    assert (p.state, p.team, p.last_heartbeat, p.left_at) == ("on_call", "Cards", env.t, None)
 
 
 def test_a_take_over_mints_the_takers_token_before_the_move_and_revokes_it_when_the_move_fails(env):
@@ -1611,7 +1611,7 @@ def test_a_take_over_whose_move_fails_revokes_the_token_and_writes_nothing(env):
     to_live(env)
     env.sink.fail_on = "escalation"
     with pytest.raises(EscalationUnavailable):
-        env.eng.take_over(CALL, "sup", display_name="Sue", team="Cards")
+        env.eng.take_over(CALL, "sup", team="Cards")
     env.sink.fail_on = None
     assert env.hooks.log[-2:] == [("mint", CALL, "sup"), ("revoke", CALL, "sup")]
     assert env.row().owner == "u1" and env.store.presence("sup") is None and env.store.presence("u1").state == "on_call"

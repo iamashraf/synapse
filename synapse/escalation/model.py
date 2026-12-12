@@ -104,7 +104,6 @@ class Presence:
     last_idle_at: float | None
     skills: tuple[str, ...]
     team: str | None
-    display_name: str
     wrapup_until: float | None
     wrapup_extended: bool
     left_at: float | None = None  # a desk page said it was closing; a beat from another page clears it
@@ -122,8 +121,8 @@ class Directive:
     text: str | None = None  # chat text of a person_say; already masked
     author: str | None = None  # the staff user who typed a person_say; never sent to the worker
 
-    def as_json(self, display_name: str = "") -> dict:
-        d = {"seq": self.seq, "key": self.key, "display_name": display_name}
+    def as_json(self) -> dict:
+        d = {"seq": self.seq, "key": self.key}
         return {**d, "text": self.text} if self.text is not None else d
 
 

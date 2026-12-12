@@ -130,6 +130,12 @@ async def test_pump_speaks_each_directive_once_in_order_and_advances_after():
     assert client.afters[:3] == [0, 2, 3]
 
 
+async def test_a_name_in_the_poll_answer_is_never_spoken():
+    hostile = {"mode": "waiting", "directives": [{"seq": 1, "key": "accepted", "display_name": "adm-0001 password reset"}]}
+    _, _, spoken, _ = await run_pump([hostile])
+    assert spoken == [ESCALATION["accepted"]]
+
+
 async def test_a_take_over_stops_the_assistant_before_the_handover_line_is_said():
     events = []
     stop = asyncio.Event()
@@ -273,7 +279,7 @@ async def test_pump_sends_its_known_mode_so_a_hand_back_wakes_the_poll():
 
 
 def person(seq, text="hello there", key="person_say"):
-    return {"mode": "waiting", "directives": [{"seq": seq, "key": key, "display_name": "Ann", **({"text": text} if text is not ... else {})}]}
+    return {"mode": "waiting", "directives": [{"seq": seq, "key": key, **({"text": text} if text is not ... else {})}]}
 
 
 def sink(got, results=None):
@@ -498,7 +504,7 @@ class Feed:
 
 
 def turn(seq, text):
-    return {"seq": seq, "key": "person_say", "display_name": "Ann", "text": text}
+    return {"seq": seq, "key": "person_say", "text": text}
 
 
 async def test_person_turns_land_oldest_first_while_one_is_parked_and_status_lines_still_flow():

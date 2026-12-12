@@ -112,7 +112,7 @@ def view(ctx: Ctx, eng: EscalationEngine) -> dict:
     members = []
     for p in people:
         state, call_id = _presence(p, now, busy)
-        members.append({"id": p.user, "name": p.display_name or p.user, "presence": state, "since": iso_z(p.since), "call_id": call_id})
+        members.append({"id": p.user, "presence": state, "since": iso_z(p.since), "call_id": call_id})
     counts = []
     for q in queues:
         w = [e for e in waiting if e.qid == q.qid and e.state == "queued"]

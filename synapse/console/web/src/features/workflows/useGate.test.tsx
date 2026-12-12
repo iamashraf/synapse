@@ -27,7 +27,7 @@ let reads: number;
 const report = { checks: [], model_eval: 'pending', red_team_status: 'none' };
 const wrapper = ({ children }: { readonly children: ReactNode }) => (
   <QueryClientProvider client={client}>
-    <LiveContext value={{ state: { status: 'open', attempt: 0, lastFreshAt: undefined }, subscribe: () => () => undefined, retry: () => undefined, createSource: (url) => { const s = new FakeSource(url); sources.push(s); return s; } }}>{children}</LiveContext>
+    <LiveContext value={{ state: { status: 'open', attempt: 0, lastFreshAt: undefined }, subscribe: () => () => undefined, retry: () => undefined, createSource: undefined, feedSource: (url) => { const s = new FakeSource(url); sources.push(s); return s; } }}>{children}</LiveContext>
   </QueryClientProvider>
 );
 const last = () => sources.at(-1) ?? new FakeSource('');

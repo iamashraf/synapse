@@ -26,7 +26,7 @@ const messages = () => seen.filter((u) => u.endsWith('/messages?limit=100')).len
 const proposals = () => seen.filter((u) => u.endsWith('/proposals')).length;
 const wrapper = ({ children }: { readonly children: ReactNode }) => (
   <QueryClientProvider client={client}>
-    <LiveContext value={{ state: { status: 'open', attempt: 0, lastFreshAt: undefined }, subscribe: () => () => undefined, retry: () => undefined, createSource: (url) => { const s = new FakeSource(url); sources.push(s); return s; } }}>{children}</LiveContext>
+    <LiveContext value={{ state: { status: 'open', attempt: 0, lastFreshAt: undefined }, subscribe: () => () => undefined, retry: () => undefined, createSource: undefined, feedSource: (url) => { const s = new FakeSource(url); sources.push(s); return s; } }}>{children}</LiveContext>
   </QueryClientProvider>
 );
 const last = () => (sources.at(-1) ?? new FakeSource(''));
@@ -86,13 +86,10 @@ describe('useChat', () => {
     expect(result.current.thread.isError).toBe(false);
   });
 
-  it('still polls when the feed can never open (no live updates for this user)', async () => {
-    const none = ({ children }: { readonly children: ReactNode }) => (
-      <QueryClientProvider client={client}>
-        <LiveContext value={{ state: { status: 'off', attempt: 0, lastFreshAt: undefined }, subscribe: () => () => undefined, retry: () => undefined, createSource: undefined }}>{children}</LiveContext>
-      </QueryClientProvider>
-    );
-    renderHook(() => useChat('s1'), { wrapper: none });
+  it('keeps polling when the feed never opens or speaks', async () => {
+    renderHook(() => useChat('s1'), { wrapper });
+    await tick(0);
+    last().emit('error');
     await tick(7000);
     expect(messages()).toBeGreaterThanOrEqual(3);
   });

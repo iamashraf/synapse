@@ -21,7 +21,7 @@ let sources: FakeSource[];
 const create: SourceFactory = (url) => { const s = new FakeSource(url); sources.push(s); return s; };
 const last = () => (sources.at(-1) ?? new FakeSource(''));
 const wrapper = ({ children }: { readonly children: ReactNode }) => (
-  <LiveContext value={{ state: { status: 'open', attempt: 0, lastFreshAt: undefined }, subscribe: () => () => undefined, retry: () => undefined, createSource: create }}>{children}</LiveContext>
+  <LiveContext value={{ state: { status: 'open', attempt: 0, lastFreshAt: undefined }, subscribe: () => () => undefined, retry: () => undefined, createSource: create, feedSource: create }}>{children}</LiveContext>
 );
 const EVENTS = ['message', 'state'] as const;
 const URL = '/api/studio/chat/sessions/s1/events';
@@ -135,15 +135,18 @@ describe('useFeed', () => {
     expect(sources).toHaveLength(1);
   });
 
-  it('a null url, or a user with no live updates, never connects and is never live', () => {
+  it('a null url never connects and is never live', () => {
     const off = renderHook(() => useFeed(null, EVENTS, vi.fn()), { wrapper });
     expect(sources).toHaveLength(0);
     expect(off.result.current).toBe(false);
-    const none = ({ children }: { readonly children: ReactNode }) => (
-      <LiveContext value={{ state: { status: 'off', attempt: 0, lastFreshAt: undefined }, subscribe: () => () => undefined, retry: () => undefined, createSource: undefined }}>{children}</LiveContext>
+  });
+
+  it('follows a feed for a user who has no call stream (an admin has no calls.read)', () => {
+    const admin = ({ children }: { readonly children: ReactNode }) => (
+      <LiveContext value={{ state: { status: 'off', attempt: 0, lastFreshAt: undefined }, subscribe: () => () => undefined, retry: () => undefined, createSource: undefined, feedSource: create }}>{children}</LiveContext>
     );
-    renderHook(() => useFeed(URL, EVENTS, vi.fn()), { wrapper: none });
-    expect(sources).toHaveLength(0);
+    renderHook(() => useFeed(URL, EVENTS, vi.fn()), { wrapper: admin });
+    expect(sources).toHaveLength(1);
   });
 
   it('with no provider and no EventSource in the browser it does nothing', () => {
@@ -177,4 +180,35 @@ describe('useFeed', () => {
     expect(a).not.toHaveBeenCalled();
     expect(b).toHaveBeenCalledTimes(1);
   });
+
+  it('components that follow the same url share one stream, one read per event, and the stream closes with the last of them', () => {
+    const a = vi.fn();
+    const b = vi.fn();
+    const first = renderHook(() => useFeed(URL, EVENTS, a), { wrapper });
+    last().emit('state');
+    const second = renderHook(() => useFeed(URL, EVENTS, b), { wrapper });
+    expect(sources).toHaveLength(1);
+    expect(second.result.current).toBe(true); // it joins a stream that is already delivering
+    last().emit('message');
+    settle();
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).not.toHaveBeenCalled(); // both read the same data: one is asked
+    first.unmount();
+    expect(last().closed).toBe(false);
+    last().emit('message');
+    settle();
+    expect(b).toHaveBeenCalledTimes(1);
+    second.unmount();
+    expect(last().closed).toBe(true);
+  });
+
+  it('a stream that gave up is tried afresh by the next component that mounts', () => {
+    const one = renderHook(() => useFeed(URL, EVENTS, vi.fn(), () => 0.5), { wrapper });
+    for (let i = 0; i < MAX_ATTEMPTS; i += 1) { last().emit('error'); act(() => { vi.advanceTimersByTime(40_000); }); }
+    const count = sources.length;
+    renderHook(() => useFeed(URL, EVENTS, vi.fn()), { wrapper });
+    expect(sources).toHaveLength(count + 1);
+    one.unmount();
+  });
 });
+

@@ -388,7 +388,7 @@ function wrongs(call: CallExplain): string[] {
 function StorySection({ call, callId }: { readonly call: CallExplain; readonly callId: string }) {
   const detail = useQuery(apiQuery(endpoints.call, { params: { id: callId } }));
   const words = new Map((detail.data?.transcript ?? []).map((l) => [l.seq, l.text]));
-  const text = (seq: number) => words.get(seq) ?? st.noText;
+  const text = (seq: number) => words.get(seq) ?? (detail.data === undefined ? st.textPending : st.noText);
   const wrong = wrongs(call);
   return (
     <section className="col" data-testid="call-story">

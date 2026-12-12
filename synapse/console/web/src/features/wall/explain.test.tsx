@@ -81,6 +81,14 @@ describe('explain panel', () => {
     expect(screen.queryByText(/could not read/i)).toBeNull();
   });
 
+  it('does not claim the words are gone while the transcript is not loaded, and the footer admits the transcript words', async () => {
+    answer(body());
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(screen.getByText(/masked transcript/)).toBeTruthy();
+    expect(screen.queryByText(/Never the caller/)).toBeNull();
+  });
+
   it.each([['uncited', 'Answer not in the documents (no cited source)'], ['model_error', 'Model failed, caller offered a person']])('labels the %s grounding status in plain words', async (status, text) => {
     const b = body();
     (b.turns[1] as { grounding: { status: string } }).grounding.status = status;

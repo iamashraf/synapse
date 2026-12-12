@@ -46,10 +46,8 @@ from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
 
 if TYPE_CHECKING:
-    from synapse.workers.knowledge import KnowledgeClient
-
-if TYPE_CHECKING:
     from synapse.voiceprint.embedder import Embedder
+    from synapse.workers.knowledge import KnowledgeClient
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT_HEAD = "No such agent"  # every refusal of a transfer target starts with this
@@ -380,7 +378,7 @@ class SynapseAgent(Agent):
         self._cold_prompt = True
         self._humans = humans
         self._resumed = resumed
-        self._claim: str | None = None  # "transfer" or "action": what this turn has started
+        self._claim: str | None = None  # "transfer", "action", "human" or "end": what this turn has started
         self._verify_told: set[str] = set()
         self._step, self._all_tools = step, list(self._tools)
         self._connectors, self._connector_tools = None, []
@@ -563,7 +561,7 @@ class SynapseAgent(Agent):
                 return
         failures: LlmFailures = deps.failures
         system = chat_ctx.get_by_id(INSTRUCTIONS_ID)
-        log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
+        log.debug("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
                  system is not None and "Call system update" in (system.text_content or ""))  # a boolean, never text
         # the model's text goes through the output check; the fixed lines yielded below do not
         node = self._sampled_node(chat_ctx, tools, model_settings, sampling) if sampling else Agent.default.llm_node(self, chat_ctx, tools, model_settings)
@@ -821,11 +819,7 @@ class SynapseAgent(Agent):
             try:
                 if attempt:
                     # call.handoff is the previous agent's act (policy/agent_identity.py): claim it for this request, then restore
-                    deps.client.set_agent(self._previous[0] if self._previous else self.label)
-                    try:
-                        refused = (await deps.client.request_handoff(self.label)).get("refused")
-                    finally:
-                        deps.client.set_agent(self.label)
+                    refused = (await deps.client.request_handoff(self.label, as_agent=self._previous[0] if self._previous else self.label)).get("refused")
                     if refused == "already active":
                         return True
                     if refused:

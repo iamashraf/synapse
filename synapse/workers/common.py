@@ -676,8 +676,9 @@ class CallStateClient:
             return
         r.raise_for_status()
 
-    async def request_handoff(self, to, reason=None):  # a refusal comes back as {"refused": reason}; `reason` a closed route code
-        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to, **({"reason": reason} if reason else {})}, headers=self._sid())
+    async def request_handoff(self, to, reason=None, *, as_agent=None):  # a refusal comes back as {"refused": reason}; `reason` a closed route code
+        headers = {**self._sid(), **({AGENT_HEADER: as_agent} if as_agent else {})}  # per request: the shared client's agent stays as it is across the await
+        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to, **({"reason": reason} if reason else {})}, headers=headers)
         if r.status_code in (403, 409):
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()

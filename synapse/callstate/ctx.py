@@ -36,6 +36,7 @@ class Ctx:
     # (action) -> the FastAPI dependency for a call's browser caller: 404 unknown id (ended calls included), 403 bad token or
     # denied, else the keypad-token decision on the call's facts. Order: 404, then 403.
     caller_gate: Callable[[str], Any] | None = None
+    snapshot: Callable[[str], dict] | None = None  # call_id -> a deep copy of the call as it is, no lazy flow expiry (no write): for a poll that repeats; None: fresh is used
     chat_raw: dict | None = None  # (call, inbound row id) -> (kind, raw text, expiry on `clock`): a secret the caller typed, memory only
     lock: Any = field(default_factory=threading.RLock)  # the app's RLock over the shared SQLite connection: a sync route's reads outside `mutate` take it
     chat_left: dict | None = None  # call id -> clock time its caller's last chat stream closed; reap ends the chat after CHAT_GONE
@@ -60,6 +61,6 @@ class Ctx:
     clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock
     # call id -> True and one new escalation counted for the call's peer, or False at the per-peer hourly cap
     escalation_gate: Callable[[str], bool] | None = None
-    on_signal: Callable[[str, str, str], None] | None = None  # (call id, signal name, value), after the event is stored
+    on_signal: Callable[[str, str, str, str | None], None] | None = None  # (call id, signal name, value, the value this turn had before or None), after the event is stored
     scores: Any = field(default_factory=DropSink)  # scores.ScoreSink: each observer signal, forwarded to Langfuse
     service: Any = None  # synapse.callstate.service_alerts.ServiceAlerts: the staff alerts' service checks; None: none shown

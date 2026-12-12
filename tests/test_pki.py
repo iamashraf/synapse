@@ -523,3 +523,17 @@ def test_new_style_ca_still_refuses_a_foreign_uri_host(ca, monkeypatch):
     monkeypatch.setattr("synapse.pki.local_ca.spiffe_id", lambda n: f"spiffe://evil.example/{n}")
     with pytest.raises(ValueError, match="URI host 'evil.example'"):
         ca.issue(IDENTITIES["agent"], "client", NOW)
+
+
+def test_watch_survives_an_os_error_in_a_pass(root, capsys, monkeypatch):
+    pki_main(["init"], now=NOW)
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(pki, "renew", boom)
+    pki.watch(root, 1, now_fn=lambda: NOW + timedelta(seconds=len(calls) * 60), sleep_fn=lambda _: None, iterations=3)
+    assert len(calls) == 3
+    assert "PermissionError: denied" in capsys.readouterr().out

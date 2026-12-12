@@ -3095,7 +3095,9 @@
           "status": {
             "enum": [
               "answered",
-              "refused_below_floor"
+              "refused_below_floor",
+              "uncited",
+              "model_error"
             ],
             "title": "Status",
             "type": "string"

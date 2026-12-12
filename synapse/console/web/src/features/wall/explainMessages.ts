@@ -178,6 +178,8 @@ export const explainMessages = {
   grounding: {
     answered: (score: string | null) => (score === null ? 'Answered from the knowledge base' : `Answered from the knowledge base, gate score ${score}`),
     refused_below_floor: (score: string | null) => (score === null ? 'Declined: no passage was close enough' : `Declined: no passage was close enough, gate score ${score}`),
+    uncited: () => 'Answer not in the documents (no cited source)',
+    model_error: () => 'Model failed, caller offered a person',
     unknown: () => 'Unknown',
   },
   checksLabel: 'Answer checks',

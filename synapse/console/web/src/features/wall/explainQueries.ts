@@ -28,7 +28,7 @@ const prompt = object({
 const source = object({ document: str, headingPath: field('heading_path', str), effectiveDate: field('effective_date', nullable(str)) });
 const verdict = literal('pass', 'fail', 'not_run');
 const checks = object({ citation: verdict, figures: verdict, advice: verdict, currency: verdict });
-const grounding = object({ status: literalOr('unknown', 'answered', 'refused_below_floor'), gateScore: field('gate_score', nullable(num)), sources: arrayOf(source), checks: nullable(checks) });
+const grounding = object({ status: literalOr('unknown', 'answered', 'refused_below_floor', 'uncited', 'model_error'), gateScore: field('gate_score', nullable(num)), sources: arrayOf(source), checks: nullable(checks) });
 const step = object({ step: nullable(str), event: nullable(str), at: nullable(str) });
 /** A row of the agent worker's audit trail: a tool outcome, a turn fault, a context compaction or a LangGraph fault. */
 const workerEvent = object({

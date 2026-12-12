@@ -69,6 +69,17 @@ describe('explain panel', () => {
     expect(within(within(dialog).getByRole('region', { name: 'Knowledge used' })).getByText('Unknown')).toBeTruthy();
   });
 
+  it.each([['uncited', 'Answer not in the documents (no cited source)'], ['model_error', 'Model failed, caller offered a person']])('labels the %s grounding status in plain words', async (status, text) => {
+    const b = body();
+    (b.turns[1] as { grounding: { status: string } }).grounding.status = status;
+    answer(b);
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button', { name: /^Why the AI replied as it did at / }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(within(dialog).getByRole('region', { name: 'Knowledge used' })).getByText(text)).toBeTruthy();
+  });
+
   it('opens the drawer for one reply with every section, and gives focus back on Escape', async () => {
     answer(body());
     renderWithProviders(<ExplainPanel callId={ID} />);

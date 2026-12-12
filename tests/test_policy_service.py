@@ -215,6 +215,31 @@ def test_listener_gate_closes_a_websocket_on_the_wrong_listener(tmp_path):
             pass
 
 
+def _ws_client(tmp_path, spec):
+    from fastapi import WebSocket
+    from starlette.routing import WebSocketRoute
+
+    async def ws(socket: WebSocket):
+        await socket.accept()
+        await socket.send_text("hi")
+        await socket.close()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.router.routes.append(WebSocketRoute("/ws", ws))
+    routes = {"WEBSOCKET /ws": spec} if spec is not None else {}
+    decider = Decider("toy", chain=make_chain(tmp_path), strict_identity=False, rules=TABLE, actions=ACT)
+    return TestClient(Peer(DecisionGuard(app, app, routes, decider), "browser", PUBLIC_PORT))
+
+
+def test_a_websocket_is_refused_unless_its_route_is_static(tmp_path):
+    for spec in (RouteSpec("secret.read", PUBLIC), None):
+        with pytest.raises(WebSocketDisconnect):
+            with _ws_client(tmp_path, spec).websocket_connect("/ws"):
+                pass
+    with _ws_client(tmp_path, RouteSpec("page.read", PUBLIC, static=True)).websocket_connect("/ws") as sock:
+        assert sock.receive_text() == "hi"
+
+
 def test_a_route_on_both_listeners_is_served_on_each(tmp_path):
     assert build(tmp_path, port=INTERNAL_PORT, peer="agent")[2].get("/shared").status_code == 200
 

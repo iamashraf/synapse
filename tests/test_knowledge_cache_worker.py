@@ -6,7 +6,7 @@ from synapse.workers.base import INSTRUCTIONS_ID
 from synapse.workers.knowledge import cacheable
 from synapse.workers.lines import CONTINUE
 
-CACHED = {**SWIFT, "cached": {"spoken": "A SWIFT payment costs £15.", "cited": [SWIFT_P["passage_id"]]}}
+CACHED = {**SWIFT, "cached": {"spoken": "A SWIFT payment costs £15.", "cited": [SWIFT_P["passage_id"]], "source": "c" * 32}}
 
 
 def ctx(*items) -> llm.ChatContext:
@@ -35,6 +35,7 @@ def test_a_hit_is_spoken_without_the_model_and_marked(tmp_path):
     h.close()
     r = h.knowledge.records[0]
     assert (r["cache"], r["status"], r["spoken"], r["model_calls"], r["cache_key"]) == ("hit", "cited", "A SWIFT payment costs £15.", 0, None)
+    assert r["cache_source"] == "c" * 32  # a review of this record can evict the answer it served
 
 
 HANDED = {"intent": "", "facts": {}, "done": [], "pending": [], "tier": "unverified", "active": "general_help", "hops": 1, "summary": ""}

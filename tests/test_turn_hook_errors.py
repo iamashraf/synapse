@@ -82,3 +82,13 @@ def test_a_broken_failure_path_still_stops_the_turn():
     a.session.userdata = None  # nothing to read: the path itself fails, the turn must still stop, never raise something else
     with pytest.raises(StopResponse):
         asyncio.run(a.on_user_turn_completed(None, None))
+
+
+def test_on_a_faulted_call_the_error_takes_the_faulted_turn_path(monkeypatch):
+    seen = []
+    monkeypatch.setattr(human, "fault_turn", lambda deps, session: seen.append(deps.call_id))
+    a = _Agent(ValueError("x"))
+    a.session.userdata.fault = object()
+    with pytest.raises(StopResponse):
+        asyncio.run(a.on_user_turn_completed(None, None))
+    assert seen == ["c1"] and a.said == [] and a.session.userdata.failures.streak == 0

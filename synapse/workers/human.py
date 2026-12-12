@@ -355,11 +355,13 @@ def turn_hook(hook):
 
 
 def _hook_failed(session, e: Exception) -> None:
-    log.warning("turn hook failed: %s", type(e).__name__)  # the type only: the message may quote the caller
+    # the type only: the message may quote the caller
+    log.warning("call %s: turn hook failed: %s", getattr(getattr(session, "userdata", None), "call_id", "?"), type(e).__name__)
     try:
         deps = session.userdata
         emit_span("turn.hook_error", {}, deps.call_id)
-        if deps.fault is not None:  # the call is with a person already: the turn gate's lines apply
+        if deps.fault is not None:  # already handed to a person: what the turn gate does on a faulted call
+            fault_turn(deps, session)
             return
         deps.failures.streak += 1
         if deps.failures.streak >= session.conn_options.max_unrecoverable_errors:

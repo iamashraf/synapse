@@ -29,7 +29,7 @@ def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exi
         (root / ".gitignore").write_text("secrets/\n")
     b = tmp_path / "bin"
     b.mkdir()
-    stub(b, "curl", f"cat > \"{tmp_path}/curl_stdin\"; " + f"case \"$*\" in *bank/counts*) " + ("exit 7; " if no_response else "") + f"echo '{counts}';; esac; case \"$*\" in *http_code*) printf '\\n{bank_code}\\n';; esac; " + ("exit 0" if ready else "exit 22"))
+    stub(b, "curl", f"echo \"$*\" >> \"{tmp_path}/curl.log\"; cat > \"{tmp_path}/curl_stdin\"; " + f"case \"$*\" in *bank/counts*) " + ("exit 7; " if no_response else "") + f"echo '{counts}';; esac; case \"$*\" in *http_code*) printf '\\n{bank_code}\\n';; esac; " + ("exit 0" if ready else "exit 22"))
     log, ctr = tmp_path / "podman.log", tmp_path / "container_roster"
     stub(b, "podman", f"""echo "$*" >> "{log}"
 case "$1" in
@@ -50,14 +50,17 @@ esac""")
     return root, f"{b}:{os.environ['PATH']}"
 
 
-def run(root, path, wait="2", flags="", stack_demo="1", args=""):
+def run(root, path, wait="2", flags="", stack_demo="1", args="", mtls=None):
     text = STACK.read_text()
     fns = text[text.index("service_line() {"):text.index("# prints one line per service")] + text[text.index("# seed: verify"):text.index("usage() {")]
     env = {**os.environ, "PATH": path, "SEED_WAIT_SECS": wait}
     env.pop("STACK_DEMO", None)
     if stack_demo is not None:
         env["STACK_DEMO"] = stack_demo
-    return subprocess.run(["sh", *([flags] if flags else []), "-c", f'ROOT="{root}"\nOUT="{root}/results/stack"\n{fns}\nseed {args}\n'], capture_output=True, text=True, timeout=30, env=env)
+    env.pop("STACK_MTLS", None)
+    if mtls is not None:
+        env["STACK_MTLS"] = mtls
+    return subprocess.run(["sh", *([flags] if flags else []), "-c", f'ROOT="{root}"\nOUT="{root}/results/stack"\nlive_pki="{root}/pki"\n{fns}\nseed {args}\n'], capture_output=True, text=True, timeout=30, env=env)
 
 
 def test_happy_path_lines_and_second_run_identical(tmp_path):
@@ -341,3 +344,30 @@ def test_dispatcher_accepts_only_seed_and_seed_rotate_and_usage_names_it(tmp_pat
     assert 'seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;' in text and "| seed [--rotate]" in text
     r = subprocess.run(["sh", str(STACK), "seed", "--bogus"], capture_output=True, text=True, env={**os.environ, "PATH": "/usr/bin:/bin"})
     assert r.returncode == 64 and "seed [--rotate]" in r.stderr
+
+
+def test_callstate_probes_use_plain_http_without_mtls(tmp_path):
+    root, path = setup(tmp_path)
+    r = run(root, path, mtls="0")
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = (tmp_path / "curl.log").read_text()  # -w's newline splits a call over two lines, so the whole log is checked
+    assert log.count("http://127.0.0.1:8800/\n") == 1 and log.count("http://127.0.0.1:8800/staff/bank/counts\n") == 1
+    assert "https://127.0.0.1:8800" not in log and "--cacert" not in log
+
+
+def test_callstate_probes_use_https_and_the_local_ca_under_mtls(tmp_path):
+    root, path = setup(tmp_path)
+    r = run(root, path, mtls="1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = (tmp_path / "curl.log").read_text()
+    assert log.count("https://127.0.0.1:8800/\n") == 1 and log.count("https://127.0.0.1:8800/staff/bank/counts\n") == 1
+    assert "http://127.0.0.1:8800" not in log
+    # 8800 asks for no client certificate (compose.mtls.yaml), so both calls pass the CA only
+    assert log.count(f"--cacert {root}/pki/ops-client/ca.crt ") == 2 and "--cert " not in log and "--key " not in log
+
+
+def test_callstate_down_under_mtls_exits_2(tmp_path):
+    root, path = setup(tmp_path, ready=False)
+    r = run(root, path, wait="1", mtls="1")
+    assert r.returncode == 2 and r.stdout.strip() == "seed FAILED: callstate not ready"
+    assert "https://127.0.0.1:8800/" in (tmp_path / "curl.log").read_text()

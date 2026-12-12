@@ -234,7 +234,7 @@ describe('the call page', () => {
 
   it('shows "Prompts used" to a supervisor', async () => {
     await open(`/wall/${id}`, 'supervisor');
-    expect((await screen.findByTestId('call-prompts')).textContent).toBe('Welcome v6, lost_card v7');
+    expect((await screen.findByTestId('call-prompts')).textContent).toBe('Welcome v6, Lost card v7');
     expect(screen.getByText('Prompts used')).toBeTruthy();
   });
 

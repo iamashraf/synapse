@@ -86,7 +86,7 @@ describe('Needs attention on Home', () => {
     shell(<OverviewScreen />);
     const table = await screen.findByRole('table', { name: 'Agents that need attention' });
     const rows = within(table).getAllByRole('row').slice(1);
-    expect(rows.map((r) => within(r).getAllByRole('cell')[0]?.textContent)).toEqual(['Welcome', 'lost_card']);
+    expect(rows.map((r) => within(r).getAllByRole('cell')[0]?.textContent)).toEqual(['Welcome', 'Lost card']);
     const [first] = rows;
     if (!first) throw new Error('no row');
     expect(within(first).getByText('Marked to improve')).toBeTruthy();

@@ -219,7 +219,7 @@ describe('explain panel', () => {
     await screen.findByRole('table', { name: 'Turns to explain' });
     fireEvent.click(within(row('3')).getByRole('button'));
     const dialog = await screen.findByRole('dialog');
-    for (const t of ['by sam', 'by returns agent v003', 'by Policy P8', 'by Rule: topic blocked', 'by System: identity check', 'by The caller', 'by System: result limit', 'by System: repeat limit', 'by System: cost budget']) {
+    for (const t of ['by sam', 'by Returns agent v003', 'by Policy P8', 'by Rule: topic blocked', 'by System: identity check', 'by The caller', 'by System: result limit', 'by System: repeat limit', 'by System: cost budget']) {
       expect(within(dialog).getAllByText(t).length).toBeGreaterThan(0);
     }
     expect(within(dialog).getByText('A tool result went over its limit.')).toBeTruthy();

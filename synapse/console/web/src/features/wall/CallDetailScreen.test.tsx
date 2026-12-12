@@ -56,7 +56,7 @@ describe('call detail', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getAllByText('Use these to find this call in the trace viewer.')).toHaveLength(1);
     expect(screen.getByText('card-lost@v2')).toBeTruthy();
-    expect(screen.getAllByText('lost-card-agent').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Lost card agent').length).toBeGreaterThan(0);
     expect(screen.getByText('Verified')).toBeTruthy();
     expect(screen.getAllByText('trace-ref-fixture-a210').length).toBeGreaterThan(0); // the shown value and its tooltip text
     expect(screen.getAllByRole('button', { name: /^Copy/ }).length).toBeGreaterThanOrEqual(3);

@@ -1,6 +1,7 @@
 import pytest
 
 from synapse.escalation import presence as p
+from synapse.escalation.presence import HEARTBEAT_TTL
 from synapse.escalation.model import Presence
 
 
@@ -30,12 +31,13 @@ def test_not_ready_needs_a_listed_reason(reason):
     assert p.valid_move("ready", None, "not_ready", reason)
 
 
-def test_heartbeat_silence_45s_moves_ready_to_not_ready_connection_lost():
-    assert p.expire_heartbeat(row(), 144.9) is None
-    n = p.expire_heartbeat(row(), 145.1)
-    assert (n.state, n.reason, n.since) == ("not_ready", "connection_lost", 145.1)
-    assert p.expire_heartbeat(row("not_ready", "break"), 145.1).reason == "connection_lost"
-    assert p.expire_heartbeat(row("wrap_up"), 145.1).state == "not_ready"
+def test_heartbeat_silence_past_the_ttl_moves_ready_to_not_ready_connection_lost():
+    before, after = 100.0 + HEARTBEAT_TTL - 0.1, 100.0 + HEARTBEAT_TTL + 0.1
+    assert p.expire_heartbeat(row(), before) is None
+    n = p.expire_heartbeat(row(), after)
+    assert (n.state, n.reason, n.since) == ("not_ready", "connection_lost", after)
+    assert p.expire_heartbeat(row("not_ready", "break"), after).reason == "connection_lost"
+    assert p.expire_heartbeat(row("wrap_up"), after).state == "not_ready"
     assert p.expire_heartbeat(row("not_ready", "connection_lost"), 500.0) is None
     assert p.expire_heartbeat(row("offline"), 500.0) is None
 
@@ -47,8 +49,8 @@ def test_heartbeat_silence_leaves_reserved_and_on_call_alone(st):
 
 def test_offline_is_not_signed_in_and_stale_heartbeat_is_not_signed_in():
     assert not p.signed_in(row("offline"), 101.0)
-    assert not p.signed_in(row("ready"), 145.0)
-    assert p.signed_in(row("ready"), 144.9)
+    assert not p.signed_in(row("ready"), 100.0 + HEARTBEAT_TTL + 0.1)
+    assert p.signed_in(row("ready"), 100.0 + HEARTBEAT_TTL - 0.1)
 
 
 def test_not_ready_counts_as_signed_in():

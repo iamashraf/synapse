@@ -428,7 +428,7 @@ class DirectEngine:
         tasks = [t for t in (self._worker, *self.realiser.background, *self._reports) if t is not None and t is not asyncio.current_task()]
         for t in tasks:
             t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)  # the cancels have landed before the caller goes on
+        await asyncio.gather(*tasks, return_exceptions=True)  # noqa: BLE001 the cancels have landed before the caller goes on; their outcomes are cancellations
 
     def _trace(self, how: str, event: str, view: PositionView | None = None) -> None:
         v = view or self.view

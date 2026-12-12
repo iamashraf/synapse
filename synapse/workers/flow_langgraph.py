@@ -247,7 +247,7 @@ class LangGraphEngine(DirectEngine):
     async def aclose(self) -> None:
         if self._driver is not None:
             self._driver.cancel()
-            await asyncio.gather(self._driver, return_exceptions=True)  # the run stops before the engine closes
+            await asyncio.gather(self._driver, return_exceptions=True)  # noqa: BLE001 the run stops before the engine closes; its outcome is the cancel
             while not self._jobs.empty():  # no waiter stays parked on a run that will never happen
                 if not (fut := self._jobs.get_nowait()[2]).done():
                     fut.set_result(None)

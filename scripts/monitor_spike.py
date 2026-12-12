@@ -137,7 +137,7 @@ async def main(a):
         for r in rooms:
             try:
                 await r.disconnect()
-            except Exception:
+            except Exception:  # noqa: BLE001 one failed disconnect must not leave the rest connected
                 pass  # one failed disconnect must not leave the rest connected
 
 

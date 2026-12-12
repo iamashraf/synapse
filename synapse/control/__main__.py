@@ -102,7 +102,7 @@ async def main() -> None:
         from synapse.providers.config import load_config
         from synapse.providers.registry import Providers
         reg = Providers(load_config())
-    except Exception:
+    except Exception:  # noqa: BLE001 each build_model retries the read and logs its own no_model
         reg = None
     models = {n: build_model("observer", p, prompts, spend, reg) for n, p in MODELS.items()}
     models["supervisor"] = build_model("supervisor", None, prompts, spend, reg)

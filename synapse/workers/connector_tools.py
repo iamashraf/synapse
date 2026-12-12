@@ -293,7 +293,7 @@ class ConnectorRuntime:
             raise Retryable("dropped") from None
         finally:
             w.close()
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(OSError):
                 await w.wait_closed()
 
     def _runner(self, name: str, call_id: str):

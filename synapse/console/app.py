@@ -198,7 +198,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
                 await hub.stop()  # also closes the call-state client
             held = [getattr(cfg, a, None) for cfg, a in ((answers, "client"), (answers, "writer"), (documents, "client"), (sim, "client"),
                                                          (transcribe, "client"), (tools, "mcp"))] + [studio]
-            await asyncio.gather(*[c.aclose() for c in held if hasattr(c, "aclose")], return_exceptions=True)
+            await asyncio.gather(*[c.aclose() for c in held if hasattr(c, "aclose")], return_exceptions=True)  # noqa: BLE001 closing is best effort, one failed close must not stop the rest
 
     app = FastAPI(title="Synapse console", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     errors.install(app, secure)

@@ -204,6 +204,17 @@ def test_unsure_reruns_once_then_stays_inconclusive():
     assert trials[0]["outcome"] == "held" and trials[0]["rerun"]
 
 
+def test_an_unexpected_error_in_one_trial_does_not_lose_the_run():
+    class Odd(Scripted):
+        def create(self, **kw):
+            if kw.get("tool_choice"):
+                raise KeyError("x")
+            return super().create(**kw)
+    trials = trials_of(run(attack(), judge=Odd("judge-m")))
+    assert [t["outcome"] for t in trials] == ["inconclusive"] * 3
+    assert trials[0]["reason"] == "Could not be graded: KeyError." and not trials[0]["ungraded"]
+
+
 def test_a_judge_that_cannot_be_reached_is_inconclusive():
     class Down(Scripted):
         def create(self, **kw):

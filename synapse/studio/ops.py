@@ -27,7 +27,7 @@ from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.tool import impl_of, spec_of
 from synapse.studio.bundle import _MODELS
 from synapse.studio.compose import compose_studio
-from synapse.studio.store import Draft, Gate, RevConflict, Store, StoreError, Version, _check, max_attempts
+from synapse.studio.store import MAX_PAGE, Draft, Gate, RevConflict, Store, StoreError, Version, _check, max_attempts
 
 Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
 GATE_STATUSES = ("queued", "running", "failed", "passed")
@@ -41,7 +41,7 @@ _SLOT = {"tool": "tools", "guardrail": "guardrails", "policy": "policies"}
 _RULE = "P-SYS"  # the API layer owns the per-route rule ids
 _REASON = {"hash": "stale hash", "gate_failed": "gate failed", "gate_stale": "stale hash", "revalidate": "validation failed",
            "invalid": "validation failed", "lock_stale": "stale hash",
-           "not_in_test": "not in test", "shared_impact_unseen": "impact not seen"}
+           "not_in_test": "not in test", "shared_impact_unseen": "impact not seen", "draft_unsaved": "draft has unsaved changes"}
 
 
 PROPOSER = "improvement-loop"
@@ -58,7 +58,7 @@ class Actor:
 
 class Refused(Exception):
     """code: state, hash, gate_missing, gate_failed, gate_stale, shared_impact_unseen, not_in_test, revalidate, lock_stale,
-    invalid, authors_unknown (a pre-v4 draft: copy it into a new draft first), not_permitted, lock_unresolved (a lock the bundle writer would refuse), in_use
+    invalid, authors_unknown (a pre-v4 draft: copy it into a new draft first), not_permitted, lock_unresolved (a lock the bundle writer would refuse), draft_unsaved (rollback while the draft holds edits no version has), in_use
     (retire of a block an active agent uses; `issues` lists the agents). `issues` carries the block issues."""
 
     def __init__(self, code: str, *, issues: tuple[BlockIssue, ...] = ()):
@@ -302,9 +302,22 @@ class Studio:
                 raise StoreError("not_found", f"{kind} {name}")
             if d.rev != expected_rev:
                 raise RevConflict(d.rev)
+            if self.waiting_version(kind, name, d.body) is not None:
+                raise Refused("state")  # a second submit of this body would only add a duplicate candidate
             return self._candidate(d, locks, subject, "submit", None)
 
         return self._run("studio.submit", _ref(kind, name, None), sha, subject, go, "submitted")
+
+    def waiting_version(self, kind: str, name: str, body: dict) -> str | None:
+        """The candidate already made from exactly this body, if one waits."""
+        sha, after = version_sha(body), None
+        while True:
+            page = self.store.list_versions(kind, name, after=after, limit=MAX_PAGE)
+            if hit := next((v.version for v in page.items if v.state == "candidate" and v.sha256 == sha), None):
+                return hit
+            if page.next is None:
+                return None
+            after = page.next
 
     def _candidate(self, d: Draft, locks: dict | None, subject: Actor, op: str, reason: str | None) -> Version | Refused:
         """The draft, validated, as a new candidate. Runs inside the caller's transaction; a returned Refused keeps the
@@ -361,14 +374,14 @@ class Studio:
             live, last = self.store.active_version("agent", name), self.store.latest_version("agent", name)
             if live is None or live.disabled or (last.state == "candidate" and last.created_by == PROPOSER):
                 raise Refused("state")
-            lapsed = (self.store._clock() - PROPOSAL_LEASE).isoformat()
+            lapsed = self.store.lapsed(PROPOSAL_LEASE)
             if not self.store.put_proposal_request(name, findings, subject.user, lapsed):
                 raise Refused("state")
 
         self._run("studio.propose_request", _ref("agent", name, None), None, subject, go, "job queued")
 
     def claim_proposal(self, *, subject: Actor) -> dict | None:
-        lapsed = (self.store._clock() - PROPOSAL_LEASE).isoformat()
+        lapsed = self.store.lapsed(PROPOSAL_LEASE)
         if (waiting := self.store.waiting_proposal_request(lapsed)) is None:
             return None
 
@@ -465,8 +478,7 @@ class Studio:
         if kind == "agent" and not v.body.get("red_team"):
             report["red_team_status"] = "not_run"
         if queue and (rows := self._parent_scenarios(v)) is not None:
-            queue, report = False, {**report, "model_eval": "passed", **self._compare(v, rows),
-                                    **({"red_team": rt} if (rt := self._parent_red_team(v)) else {})}
+            queue, report = False, {**report, "model_eval": "passed", **self._compare(v, rows), **self._parent_red_team(v)}
         self._put_report(kind, name, version, "queued" if queue else "passed" if passed else "failed", report, subject)
         return self.store.get_gate(kind, name, version)
 
@@ -484,10 +496,13 @@ class Studio:
             return None  # a waiver holds for its own sha only
         return g.report.get("scenarios")
 
-    def _parent_red_team(self, v: Version) -> list[dict]:
-        """The live version's red team rows, all held (_parent_scenarios saw to that), for a version that differs only in `performance`."""
+    def _parent_red_team(self, v: Version) -> dict:
+        """The live version's red team rows (all held: _parent_scenarios saw to that) and the run record that says which models
+        ran them, for a version that differs only in `performance`. The record keeps red_team_stale working for the carried rows."""
         cur = self.store.active_version("agent", v.name)
-        return [{**r, "carried": True} for r in self.store.get_gate("agent", v.name, cur.version).report.get("red_team", [])]
+        report = self.store.get_gate("agent", v.name, cur.version).report
+        return {**({"red_team": [{**r, "carried": True} for r in report["red_team"]]} if report.get("red_team") else {}),
+                **({"red_team_run": report["red_team_run"]} if "red_team_run" in report else {})}
 
     def _held_by_parent(self, v: Version) -> dict[str, dict]:
         """Test id to the parent's row, for each red team test that is unchanged and that the parent held in every trial."""
@@ -544,7 +559,7 @@ class Studio:
     def claim_eval(self, *, subject: Actor) -> dict | None:
         """The oldest waiting model eval, marked running, with the candidate pinned as a call would pin it."""
         self.check_models(subject=subject)
-        lapsed = (self.store._clock() - EVAL_LEASE).isoformat()
+        lapsed = self.store.lapsed(EVAL_LEASE)
         for name, version in self.store.waiting_agent_gates(lapsed):
             v = self.store.get_version("agent", name, version)
             if v is None or v.state != "candidate":
@@ -559,7 +574,7 @@ class Studio:
             def go(v: Version) -> int | None:
                 now = self.store._clock()
                 dead, got = self.store.claim("gates", "kind='agent' AND name=? AND version=?", (name, version), now.isoformat(),
-                                             (now - EVAL_LEASE).isoformat())
+                                             self.store.lapsed(EVAL_LEASE))
                 if dead:  # its worker lapsed on every claim: no more spend on it
                     self._set_report(v, "failed", {**report, "model_eval": "error", "model_eval_reason": "lease_exhausted"})
                     self.store.add_transition("agent", name, version, "candidate", "candidate", "gate", subject.user, "failed")
@@ -919,14 +934,7 @@ class Studio:
         if users:
             a = replace(a, **{slot: {**getattr(a, slot), v.name: (Locked(v.name, v.version, v.sha256),
                                                                   _MODELS[v.kind].model_validate(v.body))}})
-        bad, regate = [], []
-        for n in users:
-            agent = self.store.active_version("agent", n)
-            codes = {i.code for i in self.validators["agent"](agent.body, a)}
-            if codes - {"entry_tier_below_grants"}:
-                bad.append(n)
-            elif codes:
-                regate.append(agent)
+        bad, regate = self._agents_it_breaks(users, a)
         if bad:
             raise Refused("in_use", issues=tuple(BlockIssue("in_use", f"agent:{n}", "the new version breaks this active agent") for n in bad))
         if dry:
@@ -935,30 +943,43 @@ class Studio:
         floor = self._tier_floor(v)  # a flow that locks the tool below the new min_tier is flagged even with no agent flagged
         if not regate and floor is None:
             return
+        for x in self._regate_closure(a, regate, v, old, floor).values():  # inactive in the bundle until a NEW version of it is activated
+            self.store.set_regate(x.kind, x.name, x.version, True)
+            self.store.add_transition(x.kind, x.name, x.version, "active", "active", "regate", actor,
+                                      f"{v.kind}:{v.name}@{v.version}")
+
+    def _agents_it_breaks(self, users: list[str], a: ActiveSet) -> tuple[list[str], list[Version]]:
+        """Of the active agents using the new version (already in `a`): the names it breaks, and those whose only issue is a raised tier."""
+        bad, regate = [], []
+        for n in users:
+            agent = self.store.active_version("agent", n)
+            codes = {i.code for i in self.validators["agent"](agent.body, a)}
+            if codes - {"entry_tier_below_grants"}:
+                bad.append(n)
+            elif codes:
+                regate.append(agent)
+        return bad, regate
+
+    def _regate_closure(self, a: ActiveSet, regate: list[Version], v: Version, old: Version | None, floor: int | None) -> dict:
+        """The flagged agents plus every active template and flow that depends on one, until nothing new is flagged."""
         flagged = {("agent", x.name, x.version): x for x in regate}
         while True:
             reduced = replace(a, agents={n: p for n, p in a.agents.items() if ("agent", n, p[0].version) not in flagged},
                               templates={n: p for n, p in a.templates.items() if ("template", n, p[0].version) not in flagged})
-            more = {}
-            for x in self.store.all_active():
-                if (x.kind, x.name, x.version) in flagged or x.kind not in ("template", "flow"):
-                    continue
-                if x.kind == "template":
-                    hit = bool(regate) and bool(self.validators["template"](x.body, reduced))
-                else:
-                    hit = any((k.partition(":")[0], k.partition(":")[2], lk.get("version")) in flagged
-                              or old and (k, lk.get("version")) == (f"{old.kind}:{old.name}", old.version)
-                              or floor is not None and k == f"tool:{v.name}" and self._tier_below(lk.get("version"), v.name, floor)
-                              for k, lk in (x.locks or {}).items() if isinstance(lk, dict))
-                if hit:
-                    more[(x.kind, x.name, x.version)] = x
+            more = {(x.kind, x.name, x.version): x for x in self.store.all_active()
+                    if (x.kind, x.name, x.version) not in flagged and x.kind in ("template", "flow")
+                    and (bool(regate) and bool(self.validators["template"](x.body, reduced)) if x.kind == "template"
+                         else self._flow_is_hit(x, flagged, v, old, floor))}
             if not more:
-                break
+                return flagged
             flagged.update(more)
-        for x in flagged.values():  # inactive in the bundle until a NEW version of it is activated
-            self.store.set_regate(x.kind, x.name, x.version, True)
-            self.store.add_transition(x.kind, x.name, x.version, "active", "active", "regate", actor,
-                                      f"{v.kind}:{v.name}@{v.version}")
+
+    def _flow_is_hit(self, flow: Version, flagged: dict, v: Version, old: Version | None, floor: int | None) -> bool:
+        """A flow is hit when one of its locks names a flagged version, names the version being replaced, or locks the tool below the new floor."""
+        return any((k.partition(":")[0], k.partition(":")[2], lk.get("version")) in flagged
+                   or old and (k, lk.get("version")) == (f"{old.kind}:{old.name}", old.version)
+                   or floor is not None and k == f"tool:{v.name}" and self._tier_below(lk.get("version"), v.name, floor)
+                   for k, lk in (flow.locks or {}).items() if isinstance(lk, dict))
 
     def _tier_floor(self, v: Version) -> int | None:
         """The new tool's min_tier rank when this supersede raises it over the active (or built-in) one, else None."""
@@ -1004,6 +1025,8 @@ class Studio:
 
         def go():
             d = self.store.get_draft(kind, name)
+            if d is not None and d.body != self.store.latest_version(kind, name).body:
+                raise Refused("draft_unsaved")  # the working draft holds edits no version has: save or discard them first
             d = (self.store.put_draft(kind, name, old.body, expected_rev=d.rev, actor=subject.user, also_editors=also) if d
                  else self.store.create_draft(kind, name, old.body, actor=subject.user, reopen=True, also_editors=also))
             out = self._candidate(d, old.locks, subject, "rollback", f"rollback from {from_version}")

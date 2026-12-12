@@ -60,7 +60,7 @@ class JobStore:
     def claim(self, kind: str, *, identity: str) -> JobRow | None:
         def go() -> JobRow | None:
             now = self._clock()
-            dead, got = self._s.claim("studio_jobs", "kind=?", (kind,), now.isoformat(), (now - LEASE).isoformat(),
+            dead, got = self._s.claim("studio_jobs", "kind=?", (kind,), now.isoformat(), self._s.lapsed(LEASE),
                                       cols="id", stamp="updated_at", failed="abandoned")  # a dead one: its worker died on it each time
             for _ in dead:
                 self._audit(FINAL["abandoned"], identity)

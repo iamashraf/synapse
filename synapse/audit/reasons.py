@@ -55,7 +55,7 @@ _TEMPLATES = [
     "activated", "superseded", "rolled back", "retired", "discarded", "disabled", "kill switch on", "kill switch off", "published",
     "publish failed", "bound", "rebound", "unbound", "self approval refused", "second approver required",
     "cosign required", "stale hash", "stale revision", "step-up required", "not permitted", "promoted to test", "not in test", "not in this step",
-    "not a built-in edit", "not your draft", "impact not seen", "reason code not allowed", "not your session",
+    "not a built-in edit", "not your draft", "impact not seen", "draft has unsaved changes", "reason code not allowed", "not your session",
     "narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours",
     "ingested", "unsupported type", "too large", "too many pages", "encrypted", "corrupt", "archive too large", "already exists", "invalid document", "invalid name", "write failed",
     "refused", "off list", "misuse",

@@ -17,7 +17,6 @@ The system then reads the card back, asks the caller to confirm, does the freeze
 <!-- /frozen -->
 <!-- frozen -->
 Never refuse because you think the caller is not verified: call the tool and go by its result.
-Use recall_memory when the caller asks about an earlier call, or when it helps.
 <!-- /frozen -->
 <!-- frozen -->
 If a tool says the caller is not verified, tell them to use the on-screen keypad.

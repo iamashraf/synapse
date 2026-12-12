@@ -1,14 +1,7 @@
-"""Staff review of one draft: read it whole, and submit it as a candidate version. Gate, approve and promote are the
-lifecycle routes (synapse/studio/api/lifecycle.py)."""
+"""Staff review of one draft: read it whole. Submit, gate, approve and promote are the lifecycle routes
+(synapse/studio/api/lifecycle.py)."""
 from synapse.studio.api.errors import ApiError
-from synapse.studio.api.lifecycle import _all_versions
-from synapse.studio.blocks.common import Strict, version_sha
-from synapse.studio.ops import Actor, Refused
-from synapse.studio.store import RevConflict, StoreError, _check
-
-
-class SubmitBody(Strict):
-    expected_rev: int
+from synapse.studio.store import StoreError, _check
 
 
 def _draft(call):
@@ -23,12 +16,6 @@ def _draft(call):
     return d
 
 
-def _waiting(call, d) -> str | None:
-    """The candidate already made from exactly this body, if one waits; a second submit of it would only add a duplicate."""
-    sha = version_sha(d.body)
-    return next((v.version for v in _all_versions(call.studio.store, d.kind, d.name) if v.state == "candidate" and v.sha256 == sha), None)
-
-
 def get(call):
     from synapse.studio.routes import Reply
     call.authorize()
@@ -37,28 +24,7 @@ def get(call):
     return Reply({"kind": d.kind, "name": d.name, "rev": d.rev, "body": d.body, "updated_by": d.updated_by,
                   "updated_at": d.updated_at.isoformat() if hasattr(d.updated_at, "isoformat") else d.updated_at,
                   "validation": d.last_validation, "active_version": active.version if active else None,
-                  "waiting_version": _waiting(call, d)})
+                  "waiting_version": call.studio.waiting_version(d.kind, d.name, d.body)})
 
 
-def submit(call):
-    from synapse.studio.routes import Reply
-    d = _draft(call)
-    try:
-        body = SubmitBody.model_validate_json(call.raw or b"{}")
-    except ValueError:
-        raise ApiError(422, "bad_request") from None
-    owner = call.subject.user if call.subject.user in d.editors else d.updated_by
-    call.authorize({"created_by": owner})
-    if body.expected_rev == d.rev and _waiting(call, d) is not None:
-        raise ApiError(409, "state_conflict")
-    actor = Actor(call.subject.user, call.subject.role, "browser", call.subject.stepup_at)
-    try:
-        v = call.studio.submit(d.kind, d.name, expected_rev=body.expected_rev, subject=actor)
-    except RevConflict as e:
-        raise ApiError(412, "stale_revision", current_rev=e.current_rev) from None
-    except Refused as e:
-        raise (ApiError(400, "validation_failed", e.issues) if e.code == "invalid" else ApiError(409, "state_conflict")) from None
-    return Reply({"kind": d.kind, "name": d.name, "version": v.version, "state": v.state})
-
-
-HANDLERS = {"draft_get": get, "draft_submit": submit}
+HANDLERS = {"draft_get": get}

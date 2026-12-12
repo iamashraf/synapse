@@ -97,7 +97,7 @@ def concrete(path):
 
 def test_every_lifecycle_route_is_a_staff_route_from_the_gateway_only():
     pol = tls_policy()
-    assert len(LIFECYCLE) == 25
+    assert len(LIFECYCLE) == 26
     for r in LIFECYCLE:
         assert r.principal == "staff" and pol[f"{r.method} {r.path}"] == frozenset({"staff-gateway"})
 
@@ -120,7 +120,7 @@ def test_machine_identities_are_refused_on_every_staff_route(env, route, peer):
 
 READ = {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"}
 ALLOWED = {"studio.read": READ, "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
-           "studio.activate": {"admin", "studio_designer"}, "studio.approve": {"admin"}, "studio.reject": {"admin", "studio_designer", "supervisor"}, "studio.rollback": {"admin", "studio_designer"}, "studio.retire": {"admin"},
+           "studio.activate": {"admin", "studio_designer"}, "studio.impact_seen": {"admin", "studio_designer"}, "studio.approve": {"admin"}, "studio.reject": {"admin", "studio_designer", "supervisor"}, "studio.rollback": {"admin", "studio_designer"}, "studio.retire": {"admin"},
            "studio.disable": {"admin", "supervisor"}, "studio.kill_switch": {"admin"}}
 ROLES = ("admin", "studio_designer", "supervisor", "auditor", "operator", "engineer", "knowledge_reviewer", "agent")
 DENIED = [(r, role) for r in LIFECYCLE for role in ROLES if role not in ALLOWED[r.action]]
@@ -431,6 +431,22 @@ def test_a_designer_who_may_activate_has_their_impact_read_recorded(env):
     env.store.add_version("agent", "a_one", {"x": 1}, parent=None, locks=None, compiled_sha256=None, actor="ann", editors=("ann",))
     env.call("GET", f"{B}/agent/a_one/impact?version=v001", user="dee", role="studio_designer")
     assert env.store.impact_seen("agent", "a_one", "v001") == {"dee"}
+
+
+def test_impact_seen_is_an_explicit_post_the_policy_gates_by_role(env):
+    env.store.add_version("agent", "a_one", {"x": 1}, parent=None, locks=None, compiled_sha256=None, actor="ann", editors=("ann",))
+    url = f"{B}/agent/a_one/impact-seen?version=v001"
+    shaped(env.call("POST", url, role="auditor"), 403)
+    assert env.store.impact_seen("agent", "a_one", "v001") == frozenset()
+    shaped(env.call("POST", f"{B}/agent/a_one/impact-seen?version=v009"), 404)
+    shaped(env.call("POST", f"{B}/agent/a_one/impact-seen"), 404)
+    env.chain.fail = True
+    shaped(env.call("POST", url), 503)
+    env.chain.fail = False
+    assert env.store.impact_seen("agent", "a_one", "v001") == frozenset()
+    assert env.call("POST", url).json() == {"agent": "a_one", "version": "v001", "seen": True}
+    assert env.store.impact_seen("agent", "a_one", "v001") == {"ann"}
+    assert [(e.action, e.kind) for e in env.chain.rows[-2:]] == [("studio.impact_seen", "attempt"), ("studio.impact_seen", "outcome")]
 
 
 def test_kill_switch_reads_and_turns(env):

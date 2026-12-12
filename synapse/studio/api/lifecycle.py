@@ -291,9 +291,21 @@ def lc_history(call):
 _MAY_ACTIVATE = frozenset({A, D})  # the roles of rule P56 (studio.activate)
 
 
+def _note_impact_seen(call, name: str, want: str, vs: list) -> None:
+    """Record that this person saw the impact of one version: promoting it to live needs it. Audited like a change."""
+    sha = next(v.sha256 for v in vs if v.version == want)
+
+    def seen():
+        with call.studio.audit.audited("studio.impact_seen", ref=_ref("agent", name, want), sha=sha, subject=_who(call),
+                                       rule_id=call.decision.rule_id):
+            call.studio.store.record_impact_seen("agent", name, want, call.subject.user)
+
+    _studio(seen)
+
+
 def lc_impact(call):
-    """Active flows whose locks name this agent. A read of one version by someone who may activate records that they saw
-    it: promoting that version to live needs it."""
+    """Active flows whose locks name this agent. Until the console calls lc_impact_seen, a read of one version by someone who
+    may activate still records that they saw it (the old behaviour: a GET that writes)."""
     call.authorize()
     _, name, ok = _target(call)
     store = call.studio.store
@@ -303,16 +315,21 @@ def lc_impact(call):
         raise _none()
     flows = [{"name": f.name, "version": f.version, "state": f.state} for f in store.all_active()
              if f.kind == "flow" and f"agent:{name}" in (f.locks or {})]
-    if want is not None and call.subject.role in _MAY_ACTIVATE:  # a fact promotion reads: audited like a change
-        sha = next(v.sha256 for v in vs if v.version == want)
-
-        def seen():
-            with call.studio.audit.audited("studio.impact_seen", ref=_ref("agent", name, want), sha=sha, subject=_who(call),
-                                           rule_id=call.decision.rule_id):
-                store.record_impact_seen("agent", name, want, call.subject.user)
-
-        _studio(seen)
+    if want is not None and call.subject.role in _MAY_ACTIVATE:
+        _note_impact_seen(call, name, want, vs)
     return _reply({"agent": name, "flows": flows, "versions": [{"version": v.version, "state": v.state} for v in vs]})
+
+
+def lc_impact_seen(call):
+    """The explicit act of having seen one version's impact. Who may do it is a policy row, not a check here."""
+    call.authorize()
+    _, name, ok = _target(call)
+    want = call.request.query_params.get("version")
+    vs = _all_versions(call.studio.store, "agent", name) if ok else []
+    if want is None or want not in {v.version for v in vs}:
+        raise _none()
+    _note_impact_seen(call, name, want, vs)
+    return _reply({"agent": name, "version": want, "seen": True})
 
 
 def lc_kill_get(call):
@@ -512,5 +529,5 @@ def lc_kill_put(call):
 
 HANDLERS = {f.__name__: f for f in (
     lc_blocks, lc_block, lc_form, lc_draft_get, lc_draft_put, lc_draft_delete, lc_draft_test, lc_publish, lc_versions, lc_version, lc_diff,
-    lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_canary, lc_promote_live, lc_approve, lc_reject, lc_rollback, lc_retire, lc_disable, lc_impact,
+    lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_canary, lc_promote_live, lc_approve, lc_reject, lc_rollback, lc_retire, lc_disable, lc_impact, lc_impact_seen,
     lc_history, lc_kill_get, lc_kill_put, flow_catalogue)}

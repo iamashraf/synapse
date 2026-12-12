@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Generic, TypeVar
 
@@ -468,6 +468,10 @@ class Store:
     @property
     def clock(self) -> Callable[[], datetime]:
         return self._clock
+
+    def lapsed(self, lease: timedelta) -> str:
+        """The stamp before which a running row's lease has lapsed: the one cut-off every queue's claim uses."""
+        return (self._clock() - lease).isoformat()
 
     def job_get(self, jid: str) -> tuple | None:
         """(id, session, message_id, status, attempts) of a studio_jobs row."""

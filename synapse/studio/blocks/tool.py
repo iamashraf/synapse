@@ -309,8 +309,10 @@ def impl_of(td: ToolDef) -> catalogue.Impl | None:
     """The catalogue entry of a built-in tool, or the one an http tool stands in for: a lookup with no call-state action."""
     if td.backend == "builtin":
         return catalogue.get(td.impl)
-    return catalogue.Impl(td.name, "lookup", td.title, frozenset(), (), td.config.min_tier, td.config.max_calls, frozenset(),
-                          None, ("go_by_tool_result",), frozenset({"screen_tool_result", "policy_tier"}), "", frozenset(), None)
+    return catalogue.Impl(id=td.name, kind="lookup", title=td.title, call_actions=frozenset(), policy_rows=(),
+                          min_tier=td.config.min_tier, max_calls=td.config.max_calls, companions=frozenset(), confirm=None,
+                          frozen_blocks=("go_by_tool_result",), attack_tags=frozenset({"screen_tool_result", "policy_tier"}),
+                          factory="", params=frozenset(), entry_action=None)
 
 
 def _bad_param(p: Param) -> bool:
@@ -320,6 +322,8 @@ def _bad_param(p: Param) -> bool:
         return True
     if unsafe_pattern(p.pattern):
         return True
+    if (p.pattern and p.type != "string") or (p.type != "integer" and (p.minimum, p.maximum) != (None, None)):
+        return True  # a pattern is for strings, a range for integers
     return (p.type == "enum") != bool(p.choices) or None not in (p.minimum, p.maximum) and p.minimum > p.maximum
 
 

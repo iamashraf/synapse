@@ -41,6 +41,10 @@ def test_a_builtin_body_and_so_its_sha_is_unchanged():
     (mk(params=[{"name": "q", "type": "string", "pattern": "(a|a)*$"}]), "param_invalid"),
     (mk(params=[{"name": "q", "type": "string", "pattern": "(a)\\1"}]), "param_invalid"),
     (mk(params=[{"name": "q", "type": "string", "pattern": "(?=a)a"}]), "param_invalid"),
+    (mk(params=[{"name": "n", "type": "integer", "pattern": "[0-9]+"}]), "param_invalid"),
+    (mk(params=[{"name": "t", "type": "enum", "choices": ["a"], "pattern": "a"}]), "param_invalid"),
+    (mk(params=[{"name": "q", "type": "string", "minimum": 1}]), "param_invalid"),
+    (mk(params=[{"name": "t", "type": "enum", "choices": ["a"], "maximum": 3}]), "param_invalid"),
 ])
 def test_refused(td, code):
     assert code in codes(td)

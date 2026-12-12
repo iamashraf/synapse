@@ -342,7 +342,7 @@ class Grounding:
         """The agent version as the answer cache sees it: everything of the agent's that shapes an answer."""
         a = self.agent
         parts = (a._base_instructions, self.label, getattr(a.model(), "model", ""), getattr(a._step, "goal", ""),
-                 repr(getattr(getattr(a, "pinned", None), "guard", None)))
+                 repr(getattr(getattr(a, "pinned", None), "guard", None)), getattr(getattr(a, "pinned", None), "max_passages", None))
         return hashlib.sha256("\0".join(map(str, parts)).encode()).hexdigest()[:32]
 
     def _can_escalate(self) -> bool:
@@ -481,7 +481,9 @@ class Grounding:
         self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
             return NOT_IN_CONTEXT
-        formatted = self.sources.number(select_current(body["passages"], asks_about_past(self._asked or text, date.today())))
+        current = select_current(body["passages"], asks_about_past(self._asked or text, date.today()))
+        cap = getattr(getattr(self.agent, "pinned", None), "max_passages", None)  # the guardrail's cap, over the service's top_k
+        formatted = self.sources.number(current[:cap] if cap else current)
         return formatted if formatted.text else NOT_IN_CONTEXT
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:

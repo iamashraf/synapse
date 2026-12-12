@@ -1367,3 +1367,16 @@ def test_a_blocked_topic_stays_refused_after_a_tool_round(tmp_path, placement, m
     h.run(Q)
     spoken = " ".join(h.assistant_texts())
     assert REFUSAL_LINES["cannot_advise"] in spoken and "shares" not in spoken and "SWIFT payment costs" not in spoken
+
+
+def capped(n):
+    return lambda **kw: DefinedAgent(dataclasses.replace(ProductsLoans.args[0], max_passages=n), **kw)
+
+
+@pytest.mark.parametrize("cap,seen", [(2, 2), (None, 3)])
+def test_a_pinned_guardrail_max_passages_caps_what_the_model_sees(tmp_path, placement, cap, seen):
+    h = kharness(tmp_path, knowledge={Q: ok(SWIFT_P, PREMIER_P, ISA_P)}, start=capped(cap) if cap else ProductsLoans,
+                 responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    h.run(Q)
+    shown = " ".join(user_texts(h.llm.requests[0]))
+    assert sum(t in shown for t in ("A SWIFT payment costs £15.", "Premier SWIFT payments are free.", "The Cash ISA pays 3.10% AER.")) == seen

@@ -7,6 +7,7 @@ import seeded
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable, Usage
 from synapse.evals.harness import NOT_RUN, Outcome
 from synapse.evals.judge import JudgeError, Verdict
+from synapse.callstate.app import SEED_CARD_PLAN
 from synapse.sim import grade as g
 from synapse.sim.caller import CallerDrift
 from synapse.sim.runner import CallRecord
@@ -169,8 +170,7 @@ def test_grade_set_stops_on_budget(monkeypatch, tmp_path):
 
 
 def test_shipped_scenarios():
-    src = (REPO / "synapse" / "callstate" / "app.py").read_text()
-    cards = set(re.findall(r'\("(CARD-[^"]*)", "C\d+"', src))
+    cards = {card_id for card_id, _, _ in SEED_CARD_PLAN}
     ok_actions = seeded.lost_card_view().allowed_actions("lost_card") | {"list_cards"}
     ids = []
     for name in SETS:

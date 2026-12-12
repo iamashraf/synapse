@@ -27,12 +27,14 @@ import httpx
 REPO = Path(__file__).resolve().parent.parent
 SID = "PA_preflight"  # the participant sid the worker reports for the caller; flow routes check it
 sys.path.insert(0, str(REPO))  # run as a script
+from synapse import seedfile  # noqa: E402
 from scripts.preflight_publish import login, publish_and_bind, repo_flows_untouched, tree_hash  # noqa: E402
 from scripts.preflight_wire import Wire, capture_sse, fetch, fetch_flows, sse_live, sse_resume, sse_summary, wrong_password_login  # noqa: E402
 CS_PORT, GW_PORT = 8911, 8900
 CS, GW = f"http://127.0.0.1:{CS_PORT}", f"http://127.0.0.1:{GW_PORT}"
 STACK_CALLSTATE = 8800  # the compose stack's call-state: a preflight beside the stack must never take it
-CARD, PIN = "4111111111111111", "4821"  # planted fakes, the same as e2e/tests/demo-1.spec.mjs
+CARD = "4111111111111111"  # a planted fake, the same as e2e/tests/demo-1.spec.mjs
+PIN, LAST4 = "", ""  # the seeded C1001's, read from the file call-state writes (main sets them once it is up); planted in speech too
 BUILD = "cd synapse/console/web && npm ci --ignore-scripts && npm run build"
 OWNER_CS, OWNER_GW, OWNER_UI = "call-live synapse-d1", "gateway synapse-42", "console-screens synapse-45"
 
@@ -231,7 +233,7 @@ def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_t
     time.sleep(pause)
     # the handoff gate needs a verified caller; the customer is the planted one the CARD and PIN above belong to
     probe(c, "POST", f"/calls/{cid}/verify", headers={"X-Keypad-Token": r.json()["keypad_token"]},
-          json={"customer_id": "C1001", "pin": PIN, "card_last4": CARD[-4:]})
+          json={"customer_id": "C1001", "pin": PIN, "card_last4": LAST4})
     # the bound flow: front -> (handoff_lost_card) -> lost_card (main_line and lost_card_line share it), the way the worker moves the pinned flow
     worker("handoff", "handoff", {"to": "lost_card"})
     time.sleep(pause)
@@ -365,6 +367,7 @@ def run_playwright(web: dict, report: Report, root: Path, spec: str = "preflight
 
 
 def main(argv=None) -> int:
+    global PIN, LAST4
     ap = argparse.ArgumentParser()
     ap.add_argument("--web-dir")
     ap.add_argument("--keep", action="store_true")
@@ -394,12 +397,15 @@ def main(argv=None) -> int:
                       "LIVEKIT_API_SECRET": "preflight-fake-secret-" + "0" * 24, "STAFF_TOKEN_FILE": str(w.staff_token),
                       "STATE_DB": str(w.callstate_db), "AUDIT_LOG": str(w.audit), "HANDOFF_FILE": str(w.handoff),
                       "FLOWS_ROOT": str(w.root / "flows"),
+                      "SYNAPSE_DEMO_SEED": "1", "SEED_CREDENTIALS_FILE": str(w.root / "bank.env"),  # C1001's random credentials, read below
                       "ESCALATION_HUMANS": "1"}  # as compose.demo.yaml: without it /staff/routing/mode is 404 and /api/routing/mode 503
             repo_flows = tree_hash(REPO / "flows")
             shutil.copytree(REPO / "flows", w.root / "flows")  # call-state reads a copy: the repo's own folder is never touched
             procs.append(start([sys.executable, "scripts/preflight_callstate.py"], cs_env))
             if report.add("call-state starts", "PASS" if wait_ready(CS) else "FAIL") == "FAIL":
                 return report_out(report)
+            bank = {(k, n): v for k, n, v in seedfile.read_section(w.root / "bank.env", "bank")}
+            PIN, LAST4 = bank[("pin", "C1001")], bank[("debit-last4", "C1001")]
             name, password = f"preflight-{secrets.token_hex(3)}", None
             password = new_password(name)
             code = add_admin(name, password, w.console_data)

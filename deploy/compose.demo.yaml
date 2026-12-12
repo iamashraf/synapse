@@ -65,7 +65,8 @@ services:
   callstate:
     environment:
       SYNAPSE_VOICE_AS_STRONG: "1"  # a voice match counts as strong_verified where the tier table allows it (demo only); the recorded tier stays voice_verified
-      SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists only with this
+      SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists, and the bank seeds C1001 and C1002, only with this
+      SEED_CREDENTIALS_FILE: /run/demo/bank-seed/bank.env  # their random PINs and card endings, written once on a fresh bank, mode 600; never logged
       ESCALATION_HUMANS: "1"  # the escalation routes (a caller can reach a person); off in the default stack
       ESCALATION_ANY_QUEUE: "1"  # a queue with no Ready skilled agent offers the call to any Ready agent at once (off by default)
       ESCALATION_HOLD_S: "75"  # nobody signed in: hold the caller this long for a person before the "nobody" line (code default 75)
@@ -94,6 +95,8 @@ services:
       # folders, not files: empty folders start fine (scripts/stack.sh makes both, 0700). call-state only; no other service mounts either.
       # The store is writable so an erasure (console or in-call forget) can rewrite it (temp file, fsync, rename, mode 600); it holds templates only.
       - ../.secrets/demo/voiceprint:/run/demo/voiceprint
+      # a folder call-state writes the bank seed's credentials into (scripts/stack.sh makes it, 0700); read them on the host, nowhere else
+      - ../.secrets/demo/bank-seed:/run/demo/bank-seed
       # the key in its own folder, read-only: the container can never change or replace it
       - ../.secrets/demo/voiceprint-key:/run/demo/voiceprint-key:ro
       - ../.secrets/demo/customer_peer_token:/run/demo/customer_peer_token:ro  # made by scripts/stack.sh ensure_demo_pepper, mode 600

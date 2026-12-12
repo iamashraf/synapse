@@ -1,25 +1,17 @@
-"""The seeded customers' keypad details, read at run time from the call-state service's own seed.
+"""The simulator's seeded customers: a fixed fixture for its own in-process, throwaway call-state (runner.py passes it as
+`seed_creds`). No deployed stack can use these values: a stack seeds random ones, and only with SYNAPSE_DEMO_SEED=1.
 
 Nothing here is logged, and no error message holds a PIN or a card digit."""
-import re
-from functools import cache
-from pathlib import Path
+from synapse.callstate.app import SEED_CARD_PLAN, SeedCredentials
 
-_APP = Path(__file__).resolve().parents[1] / "callstate" / "app.py"
-
-
-@cache
-def _seed() -> tuple[dict[str, str], dict[tuple[str, str], str]]:
-    src = _APP.read_text()
-    pins = dict(re.findall(r'\("(C\d+)", "(\d+)"\)', src))
-    cards = {(c, kind): last4 for c, last4, kind in
-             re.findall(r'\("CARD-[^"]*", "(C\d+)", "(\d{4})", "(debit|credit)", "active"\)', src)}
-    return pins, cards
+FIXTURE = SeedCredentials(
+    pins={"C1001": "4821", "C1002": "7305"},
+    last4={"CARD-1001-A": "1111", "CARD-1001-B": "2222", "CARD-1002-A": "3333"})
 
 
 def credentials(customer: str, card: str) -> tuple[str, str]:
     """(PIN, last 4 digits of that customer's card of this kind)."""
-    pins, cards = _seed()
-    if customer not in pins or (customer, card) not in cards:
+    cards = {(c, kind): FIXTURE.last4[card_id] for card_id, c, kind in SEED_CARD_PLAN}
+    if customer not in FIXTURE.pins or (customer, card) not in cards:
         raise ValueError("unknown customer or card kind")
-    return pins[customer], cards[(customer, card)]
+    return FIXTURE.pins[customer], cards[(customer, card)]

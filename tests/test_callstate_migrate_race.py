@@ -9,6 +9,7 @@ from synapse.callstate import app as cs
 from synapse.callstate.store import Store
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.escalation.store import EscalationStore
+from synapse.sim.seed import FIXTURE
 
 PEPPER = "p" * 32
 OLD = ["CREATE TABLE customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)",
@@ -35,7 +36,7 @@ def _start_together(path, n=4):
         try:
             gate.wait()
             c = Store(path).conn
-            cs._seed(c)
+            cs._seed(c, FIXTURE)
             cs._migrate(c, PEPPER, 1000.0)
             EscalationStore(c)
         except Exception as e:  # noqa: BLE001 - every failure is the finding
@@ -78,7 +79,7 @@ def test_concurrent_starts_upgrade_and_seed_once(tmp_path, old):
 def test_a_column_another_opener_added_first_is_not_a_crash(tmp_path):
     path = str(tmp_path / "bank.db")
     c = _conn(path)
-    cs._seed(c)
+    cs._seed(c, FIXTURE)
     cs._migrate(c, PEPPER, 1000.0)
 
     class StaleSchema:  # reads the column list as it was before another opener added the columns
@@ -101,7 +102,7 @@ def test_the_upgrade_blanks_typed_unknown_ids_in_an_old_dob_failure_log(tmp_path
     """Before the fix a typed id no customer has was stored as typed: the upgrade keeps the row (it still counts) but not the id."""
     path = str(tmp_path / "bank.db")
     c = _conn(path)
-    cs._seed(c)
+    cs._seed(c, FIXTURE)
     c.execute("CREATE TABLE dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")
     c.executemany("INSERT INTO dob_failure_log VALUES(?, 'call', 1.0)", [("C1001",), ("C9999",), ("hello 4111",), (None,)])
     cs._migrate(c, PEPPER, 1000.0)

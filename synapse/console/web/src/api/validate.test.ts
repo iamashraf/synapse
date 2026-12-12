@@ -49,3 +49,12 @@ describe('field', () => {
     expect(() => parse({ liveUpdates: true, id: 'a' })).toThrow('$.live_updates');
   });
 });
+
+describe('nav entry path', () => {
+  const entry = (path: string) => ({ id: 'a', label: 'A', group: 'g', path, icon: 'i' });
+  it('accepts a path inside the console and rejects one that leaves it', async () => {
+    const { parseNavEntry } = await import('./schemas');
+    expect(parseNavEntry(entry('/wall')).path).toBe('/wall');
+    for (const bad of ['//evil.example', '/\\evil.example', 'https://evil.example', 'wall']) expect(() => parseNavEntry(entry(bad))).toThrow();
+  });
+});

@@ -24,7 +24,7 @@ export const messages = {
   toolRefused: (tool: string) => `The step ${tool} was refused.`,
   attached: (names: readonly string[]) => `Attached: ${names.join(', ')}`,
   emptyThreadTitle: 'No messages yet',
-  emptyThreadBody: 'Say what you want to change, for example: ask for the card first, then check the replacement.',
+  emptyThreadBody: 'Say what you want to change, for example: ask for the name first, then confirm the request.',
   loadingThread: 'Loading the conversation',
   threadFailed: 'Could not load the conversation.',
   threadFailedNext: 'Try again. Your messages are kept.',

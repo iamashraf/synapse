@@ -8,6 +8,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from synapse.ids import SERVICE_ACTORS, STAFF_ID
+
 from .store import connect, next_staff_id, tx
 
 PASSWORD_MIN, PASSWORD_MAX = 12, 256
@@ -37,6 +39,11 @@ class User:
 
 def fold(name: str) -> str:
     return name.strip().casefold()
+
+
+def reserved_name(name: str) -> bool:
+    """A login name shaped like a staff id, or equal to a service actor, would pose as another person or the system."""
+    return bool(STAFF_ID.fullmatch(name)) or name in SERVICE_ACTORS
 
 
 def make_hash(password: str, salt: bytes | None = None) -> str:
@@ -136,6 +143,8 @@ class Users:
         name = fold(name)
         if not name or len(name) > 64:
             raise ValueError("the name must be 1 to 64 characters")
+        if reserved_name(name):
+            raise ValueError("that name is reserved")
         roles = self.norm_roles(role, roles)
         role = roles[0]
         with tx(self.path) as c:

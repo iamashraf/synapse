@@ -4,6 +4,8 @@ import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from synapse.ids import STAFF_ID, STAFF_PREFIX
+
 USERS = """CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
   role TEXT NOT NULL CHECK(role IN ('agent','supervisor','flow_designer','admin','superuser')),
@@ -73,7 +75,7 @@ def read(path: Path):
         yield c
 
 
-PREFIX = {"superuser": "su", "admin": "adm", "flow_designer": "fd", "supervisor": "sup", "agent": "agent"}
+PREFIX = STAFF_PREFIX
 
 
 def next_staff_id(c, role: str) -> str:
@@ -132,6 +134,10 @@ def init(data_dir: Path) -> Path:
             if not any(r[1] == col for r in c.execute(f"PRAGMA table_info({table})")):
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
         _widen_role_check(c)
+        # the staff id shape is the person key on the wire, so no login name may look like one
+        for (name,) in c.execute("SELECT name FROM users").fetchall():
+            if STAFF_ID.fullmatch(name):
+                raise RuntimeError(f"user name {name!r} is shaped like a staff id: rename it before starting")
         # one-off and idempotent: an author stored as the internal user id becomes the staff id (a data column, not a signed row)
         c.execute("UPDATE tools SET created_by=(SELECT staff_id FROM users WHERE users.id=CAST(tools.created_by AS INTEGER)) "
                   "WHERE CAST(created_by AS TEXT) GLOB '[0-9]*' AND EXISTS(SELECT 1 FROM users WHERE users.id=CAST(tools.created_by AS INTEGER) AND staff_id IS NOT NULL)")

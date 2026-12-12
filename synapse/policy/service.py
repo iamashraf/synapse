@@ -10,6 +10,7 @@ from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
+import anyio.to_thread
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.routing import Match, Mount
@@ -127,7 +128,7 @@ class DecisionGuard:
             state["action"], state["route_listeners"] = spec.action, spec.listeners
         if spec is not None and spec.static:
             try:
-                decision = self.decider.decide_static(scope, spec.action)
+                decision = await anyio.to_thread.run_sync(self.decider.decide_static, scope, spec.action)  # the audit row fsyncs: not on the loop
             except HTTPException as e:
                 return await _refuse(scope, receive, send, e.status_code, e.detail)
             if not decision.allow:

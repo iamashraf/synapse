@@ -619,6 +619,18 @@ describe('caller page: chat', () => {
     expect(code.value).toBe('246810');
   });
 
+  it('Send a new code goes back to the date step and asks again', async () => {
+    const f = fake({ verify: (v) => { f.verified.push(v); return Promise.resolve({ ok: false, codeSent: true }); } });
+    const u = await startChat(f);
+    await u.type(screen.getByLabelText('Date of birth'), '1990-02-03');
+    await u.click(screen.getByRole('button', { name: 'Send me a code' }));
+    await screen.findByLabelText(/^One-time code/);
+    await u.click(screen.getByRole('button', { name: 'Send a new code' }));
+    await u.type(screen.getByLabelText('Date of birth'), '1990-02-03');
+    await u.click(screen.getByRole('button', { name: 'Send me a code' }));
+    expect(f.verified).toEqual([{ dob: '1990-02-03' }, { dob: '1990-02-03' }]);
+  });
+
   it('sends nothing until the date is full, and keeps only digits in the code', async () => {
     const f = fake({ verify: (v) => { f.verified.push(v); return Promise.resolve({ ok: false, codeSent: true }); } });
     const u = await startChat(f);

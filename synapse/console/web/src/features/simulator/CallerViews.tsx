@@ -198,6 +198,7 @@ function ChatVerifyForm({ who, onVerify }: { readonly who: string; readonly onVe
         )}
         <div className="row g3 wrap">
           <Button type="submit" loading={status === 'busy'}>{step === 'dob' ? m.sendCode : m.checkCode}</Button>
+          {step === 'code' && <Button onClick={() => { setStep('dob'); setStatus('idle'); }}>{m.resendCode}</Button>}
           <span className="sm" role="status">{status === 'idle' ? (step === 'dob' ? m.notSent : m.codeSent) : status === 'busy' ? m.checking : status === 'ok' ? m.ok : status === 'unavailable' ? m.unavailable : m.failed}</span>
         </div>
         <p className="sm">{m.neverShownChat}</p>

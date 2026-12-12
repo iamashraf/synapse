@@ -52,6 +52,32 @@ def _presence(r) -> Presence:
     return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:10], bool(r[10]), r[11], tuple(r[12].split(",")) if r[12] else (), r[13])
 
 
+def _presence_columns(conn) -> None:
+    cols = pgconn.columns(conn, "presence")
+    if "left_at" not in cols:
+        conn.execute("ALTER TABLE presence ADD COLUMN left_at REAL")
+        conn.execute("ALTER TABLE presence ADD COLUMN left_page TEXT")
+    if "wrapup_expired" not in cols:
+        conn.execute("ALTER TABLE presence ADD COLUMN wrapup_expired TEXT")
+
+
+def _directive_columns(conn) -> None:
+    have = pgconn.columns(conn, "directives")
+    if "text" not in have:
+        conn.execute("ALTER TABLE directives ADD COLUMN text TEXT")
+    if "taken" not in have:
+        conn.execute("ALTER TABLE directives ADD COLUMN taken INT NOT NULL DEFAULT 0")
+        conn.execute("UPDATE directives SET taken = 1")
+    if "author" not in have:
+        conn.execute("ALTER TABLE directives ADD COLUMN author TEXT")
+
+
+# Append-only. Entry N upgrades a database at schema_version N+1 to N+2 (version 1 is the CREATE TABLE block in _init). Each step
+# checks the columns first, because databases at version 1 were upgraded by hand-written checks before versions were read.
+MIGRATIONS: list[Callable] = [_presence_columns, _directive_columns]
+SCHEMA_VERSION = 1 + len(MIGRATIONS)
+
+
 class EscalationStore:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
@@ -86,27 +112,24 @@ class EscalationStore:
             # one open escalation per call (I8; a transfer closes the old row before it inserts the new one), one offer per agent
             pgconn.add_unique(self.conn, "esc_one_open_per_call", "escalations", "call_id", "state IN ('queued','offered','connecting','live')")
             pgconn.add_unique(self.conn, "esc_one_offer_per_agent", "escalations", "offered_to", "state = 'offered'")
-            cols = pgconn.columns(self.conn, "presence")
-            if "left_at" not in cols:
-                self.conn.execute("ALTER TABLE presence ADD COLUMN left_at REAL")
-                self.conn.execute("ALTER TABLE presence ADD COLUMN left_page TEXT")
-            if "wrapup_expired" not in cols:
-                self.conn.execute("ALTER TABLE presence ADD COLUMN wrapup_expired TEXT")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS directives(call_id TEXT, seq INT, eid TEXT, key TEXT, ts REAL,
         text TEXT, PRIMARY KEY(call_id, seq))""")
-            have = pgconn.columns(self.conn, "directives")
-            if "text" not in have:
-                self.conn.execute("ALTER TABLE directives ADD COLUMN text TEXT")
-            if "taken" not in have:
-                self.conn.execute("ALTER TABLE directives ADD COLUMN taken INT NOT NULL DEFAULT 0")
-                self.conn.execute("UPDATE directives SET taken = 1")
-            if "author" not in have:
-                self.conn.execute("ALTER TABLE directives ADD COLUMN author TEXT")
-            if not self.conn.execute("SELECT 1 FROM schema_version").fetchone():
-                self.conn.execute("INSERT INTO schema_version VALUES(?)", (1,))
+            self._migrate()
             if not self.conn.execute("SELECT 1 FROM queues").fetchone():
                 self.put_queues([default_queue("general", "General")], {FRONT_DOOR: "general"})
                 self.set_setting("skill_fallback_s", SKILL_FALLBACK_S)
+
+    def _migrate(self) -> None:
+        row = self.conn.execute("SELECT version FROM schema_version").fetchone()
+        have = row[0] if row else 1
+        if have > SCHEMA_VERSION:
+            raise EscalationUnavailable(f"schema {have} is newer than this code")
+        for step in MIGRATIONS[have - 1:]:
+            step(self.conn)
+        if row is None:
+            self.conn.execute("INSERT INTO schema_version VALUES(?)", (SCHEMA_VERSION,))
+        elif have != SCHEMA_VERSION:
+            self.conn.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
 
     @contextmanager
     def tx(self):

@@ -25,3 +25,14 @@ def _positive(env, name: str) -> int:
     if not raw.isdigit() or int(raw) <= 0:
         raise ValueError(f"{name} must be a positive whole number")  # the raw value is not echoed
     return int(raw)
+
+
+EVAL_WORKERS_MAX = 16
+
+
+def eval_workers(env=os.environ) -> int:
+    """STUDIO_EVAL_WORKERS: threads that each run one model eval at a time (default 4, 1 is serial). A value outside 1..16 stops startup."""
+    raw = env.get("STUDIO_EVAL_WORKERS", "4")
+    if not raw.isdigit() or not 1 <= int(raw) <= EVAL_WORKERS_MAX:
+        raise ValueError(f"STUDIO_EVAL_WORKERS must be a whole number from 1 to {EVAL_WORKERS_MAX}")
+    return int(raw)

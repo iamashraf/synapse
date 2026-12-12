@@ -80,34 +80,54 @@ def overlay_bodies(root: Path) -> dict[str, dict[str, dict]]:
     return out
 
 
-def release(studio: Studio, name: str, body: dict, actor: Actor = SEED_ACTOR, clients=None,
-            wait=None, kind: str = "agent") -> str | None:
-    """The version this run made live; None when the active version already holds this body."""
+def _stage(studio: Studio, name: str, body: dict, actor: Actor, kind: str):
+    """Draft, submit and run the deterministic gate: (version, gate), or None when the active version already holds this body.
+    A latest candidate with this body (its gate failed or lapsed on an earlier run) is gated again, not drafted twice."""
     store = studio.store
     cur = store.active_version(kind, name)
     if cur is not None and cur.sha256 == version_sha(body, cur.locks):
         g = store.get_gate(kind, name, cur.version)
         if kind != "agent" or not studio.agent_eval or not body.get("scenarios") or (g and g.report.get("model_eval") == "passed"):
             return None
-    d = store.get_draft(kind, name)
-    if d is None:
-        d = store.create_draft(kind, name, body, actor=actor.user, reopen=cur is not None)
+    last = store.latest_version(kind, name)
+    if last is not None and last.state == "candidate" and last.sha256 == version_sha(body, last.locks):
+        v = last
     else:
-        d = store.put_draft(kind, name, body, expected_rev=d.rev, actor=actor.user)
-    v = studio.submit(kind, name, expected_rev=d.rev, subject=actor)
-    gate = studio.run_gate(kind, name, v.version, subject=actor)
+        d = store.get_draft(kind, name)
+        if d is None:
+            d = store.create_draft(kind, name, body, actor=actor.user, reopen=cur is not None)
+        else:
+            d = store.put_draft(kind, name, body, expected_rev=d.rev, actor=actor.user)
+        v = studio.submit(kind, name, expected_rev=d.rev, subject=actor)
+    g = store.get_gate(kind, name, v.version)
+    if g is not None and g.version_sha == v.sha256 and g.status in ("queued", "running", "passed"):
+        return v, g  # run_gate would reset the claim: a running eval is claimed twice, a passed one paid for again
+    return v, studio.run_gate(kind, name, v.version, subject=actor)
+
+
+def _go_live(studio: Studio, name: str, v, actor: Actor, kind: str) -> str:
+    if kind == "agent":  # only an agent's activation asks for the impact to be seen
+        studio.store.record_impact_seen(kind, name, v.version, actor.user)
+    studio.promote_test(kind, name, v.version, sha=v.sha256, subject=actor)
+    studio.activate(kind, name, v.version, sha=v.sha256, subject=actor)
+    return v.version
+
+
+def release(studio: Studio, name: str, body: dict, actor: Actor = SEED_ACTOR, clients=None,
+            wait=None, kind: str = "agent") -> str | None:
+    """The version this run made live; None when the active version already holds this body."""
+    staged = _stage(studio, name, body, actor, kind)
+    if staged is None:
+        return None
+    v, gate = staged
     if gate.status == "queued" and wait:
         gate = wait(studio, name, v.version)
     elif gate.status == "queued":  # no service runs, so no worker polls: the eval runs here
         _evaluate(studio, actor, clients)
-        gate = store.get_gate(kind, name, v.version)
+        gate = studio.store.get_gate(kind, name, v.version)
     if gate.status != "passed":
         raise RuntimeError(f"seed {name}: the gate failed")
-    if kind == "agent":  # only an agent's activation asks for the impact to be seen
-        store.record_impact_seen(kind, name, v.version, actor.user)
-    studio.promote_test(kind, name, v.version, sha=v.sha256, subject=actor)
-    studio.activate(kind, name, v.version, sha=v.sha256, subject=actor)
-    return v.version
+    return _go_live(studio, name, v, actor, kind)
 
 
 def seed_sensitivity(studio: Studio, root: Path = SEED_ROOT, actor: Actor = SEED_ACTOR) -> list[str | None]:
@@ -155,16 +175,32 @@ def _evaluate(studio: Studio, actor: Actor, clients) -> None:
     from synapse.studio import agent_eval  # lazy: it needs the worker's modules
     while job := studio.claim_eval(subject=actor):
         try:
-            results = agent_eval.run_scenarios(job["name"], job["record"], **(clients or agent_eval._clients)())
+            results = agent_eval.run_scenarios(job["name"], job["record"], retries=agent_eval.UNGRADED_RETRIES,
+                                               **(clients or agent_eval._clients)())
         except Exception:
             studio.finish_eval(job["name"], job["version"], None, subject=actor)
             raise
+        if any(t.get("ungraded") for ts in results.values() for t in ts):  # no verdict: an error to run again, as the service reports it
+            studio.finish_eval(job["name"], job["version"], None, reason="The model was unavailable for some trials.", subject=actor)
+            continue
         studio.finish_eval(job["name"], job["version"], results, subject=actor)
 
 
 def seed(studio: Studio, root: Path = SEED_ROOT, actor: Actor = SEED_ACTOR, clients=None,
          wait=None) -> dict[str, str | None]:
     return {name: release(studio, name, body, actor, clients, wait) for name, body in seed_bodies(root).items()}
+
+
+def _drafts(studio: Studio, bodies: dict, actor: Actor, out: dict) -> None:
+    for kind in KIND_ORDER:  # after every release, so a draft's tools are live
+        for name, raw in bodies.get("drafts", {}).get(kind, {}).items():
+            body = parse_body(kind, name, raw)
+            key = f"{kind}/{name}" if kind != "agent" else name
+            if studio.store.get_draft(kind, name) or studio.store.latest_version(kind, name):
+                out[key] = None
+                continue
+            studio.store.create_draft(kind, name, body, actor=actor.user)
+            out[key] = "draft"
 
 
 def seed_overlay(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Actor = SEED_ACTOR, clients=None,
@@ -182,22 +218,88 @@ def seed_overlay(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Acto
             except Exception as e:  # noqa: BLE001
                 raise RuntimeError(f"{kind}/{name}: {getattr(e, 'issues', None) or e}") from e
             out[name if kind == "agent" else f"{kind}/{name}"] = v
-    for kind in KIND_ORDER:  # after every release, so a draft's tools are live
-        for name, raw in bodies.get("drafts", {}).get(kind, {}).items():
-            body = parse_body(kind, name, raw)
-            key = f"{kind}/{name}" if kind != "agent" else name
-            if studio.store.get_draft(kind, name) or studio.store.latest_version(kind, name):
-                out[key] = None
-                continue
-            studio.store.create_draft(kind, name, body, actor=actor.user)
-            out[key] = "draft"
+    _drafts(studio, bodies, actor, out)
     return out
 
 
-def _seed_all(studio: Studio, bodies: dict | None, wait=None) -> dict[str, str | None]:
+GATE_RETRIES = 1  # an eval that errored (not one that judged a scenario failed) is queued once more
+
+
+def _flow_agents(body: dict) -> set[str]:
+    return {st["agent"] for st in body.get("steps", {}).values() if isinstance(st, dict) and st.get("agent")}
+
+
+def seed_batch(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Actor = SEED_ACTOR, clients=None, wait=None,
+               workers: int | None = None) -> dict[str, str | None]:
+    """The objects of seed_overlay in phases, so the model evals overlap: (a) tools, guardrails, policies and templates live;
+    (b) every agent's gate queued without waiting; (c) all gates waited on together, an errored eval queued once more;
+    (d) the agents that passed live, then flows, bindings and drafts. A failure is collected and never stops the rest: a flow
+    or binding that needs a failed object is skipped. It raises at the end listing each failure. A rerun resumes: what is live
+    or passed is skipped, a failed candidate is gated again. `workers == 1` keeps the serial order of seed_overlay."""
+    if workers == 1:
+        return seed_overlay(studio, bodies, actor, clients, wait)
+    parsed = {k: {n: parse_body(k, n, b) for n, b in bodies.get(k, {}).items()} for k in KIND_ORDER}
+    out: dict[str, str | None] = {}
+    failed: dict[str, str] = {}
+    key = lambda kind, name: name if kind == "agent" else f"{kind}/{name}"
+
+    def attempt(kind: str, name: str, fn) -> None:
+        try:
+            out[key(kind, name)] = fn()
+        except Exception as e:  # noqa: BLE001
+            failed[key(kind, name)] = str(getattr(e, "issues", None) or e)
+
+    for kind in ("tool", "guardrail", "policy", "template"):
+        for name, body in parsed[kind].items():
+            attempt(kind, name, lambda: release(studio, name, body, actor, clients, wait, kind))
+    queued: dict[str, tuple] = {}
+    for name, body in parsed["agent"].items():
+        def stage() -> str | None:
+            if (staged := _stage(studio, name, body, actor, "agent")) is None:
+                return None
+            queued[name] = staged
+            return "queued"
+        attempt("agent", name, stage)
+    if queued and wait is None:  # no service runs: evaluate here
+        _evaluate(studio, actor, clients)
+    for name, (v, gate) in queued.items():
+        def settle() -> str:
+            g = gate
+            for left in range(GATE_RETRIES, -1, -1):
+                if g.status == "queued":
+                    g = wait(studio, name, v.version) if wait else studio.store.get_gate("agent", name, v.version)
+                if g.status == "passed" or left == 0 or g.report.get("model_eval") != "error":
+                    break
+                g = studio.run_gate("agent", name, v.version, subject=actor)
+                if g.status == "queued" and wait is None:
+                    _evaluate(studio, actor, clients)
+                    g = studio.store.get_gate("agent", name, v.version)
+            if g.status != "passed":
+                raise RuntimeError(f"seed {name}: the gate failed ({g.report.get('model_eval') or g.status})")
+            return _go_live(studio, name, v, actor, "agent")
+        attempt("agent", name, settle)
+    for kind in ("flow", "binding"):
+        for name, body in parsed[kind].items():
+            if kind == "flow" and (bad := sorted(_flow_agents(body) & set(failed))):
+                failed[key(kind, name)] = f"skipped: agent {', '.join(bad)} is not live"
+                continue
+            if kind == "binding":
+                if (f := key("flow", body.get("flow", ""))) in failed:
+                    failed[key(kind, name)] = f"skipped: {f} is not live"
+                    continue
+                if "version" not in body and (live := studio.store.active_version("flow", body.get("flow", ""))):
+                    body = {**body, "version": live.version}
+            attempt(kind, name, lambda: release(studio, name, body, actor, clients, wait, kind))
+    _drafts(studio, bodies, actor, out)
+    if failed:
+        raise RuntimeError(f"seed: {len(failed)} not live, {len(out)} done: " + "; ".join(f"{k}: {v}" for k, v in failed.items()))
+    return out
+
+
+def _seed_all(studio: Studio, bodies: dict | None, wait=None, workers: int | None = None) -> dict[str, str | None]:
     """The caller-data policy first (a tool or agent may name its classes), then the agents or the overlay."""
     sens = ", ".join(v or "unchanged" for v in seed_sensitivity(studio))
-    versions = seed(studio, wait=wait) if bodies is None else seed_overlay(studio, bodies, wait=wait)
+    versions = seed(studio, wait=wait) if bodies is None else seed_batch(studio, bodies, wait=wait, workers=workers)
     return {**versions, "sensitivity": sens}
 
 
@@ -217,8 +319,8 @@ def serve(studio: Studio, folder: Path, stop: threading.Event, tick_s: float = 1
             (folder / REQUEST).unlink()
             rid = json.loads(text)["id"]
             try:
-                bodies = json.loads(text).get("bodies")
-                out = {"id": rid, "versions": _seed_all(studio, bodies, wait=wait_gate)}
+                bodies, workers = json.loads(text).get("bodies"), json.loads(text).get("workers")
+                out = {"id": rid, "versions": _seed_all(studio, bodies, wait=wait_gate, workers=workers)}
             except Exception as e:  # noqa: BLE001  the command reports it
                 log.exception("seed request failed")
                 out = {"id": rid, "error": str(e)}
@@ -229,11 +331,12 @@ def serve(studio: Studio, folder: Path, stop: threading.Event, tick_s: float = 1
             log.exception("seed request unreadable or result not written")
 
 
-def request(folder: Path, *, pickup_s: float = PICKUP_S, poll_s: float = 0.2, bodies: dict | None = None) -> int:
+def request(folder: Path, *, pickup_s: float = PICKUP_S, poll_s: float = 0.2, bodies: dict | None = None,
+            workers: int | None = None) -> int:
     """The command's side: leave a request for the running service and wait for its result. `bodies` ride in the request;
     without them the service releases its own SEED_ROOT agents."""
     rid = uuid.uuid4().hex
-    _write(folder / REQUEST, {"id": rid} if bodies is None else {"id": rid, "bodies": bodies})
+    _write(folder / REQUEST, {"id": rid, **({} if bodies is None else {"bodies": bodies}), **({} if workers is None else {"workers": workers})})
     start = time.monotonic()
     agents = len(seed_bodies()) if bodies is None else len(bodies.get("agent", {}))
     others = 0 if bodies is None else sum(len(v) for k, v in bodies.items() if k != "agent")  # "drafts" counts its kinds: cheap
@@ -277,6 +380,7 @@ def main(env=os.environ, argv=(), stdin=None) -> int:
             bodies["drafts"] = {k: {n: parse_body(k, n, b) for n, b in v.items()} for k, v in raw["drafts"].items()}
     elif args.root:
         bodies = overlay_bodies(args.root)
+    workers = int(env["SEED_WORKERS"]) if env.get("SEED_WORKERS", "").isdigit() else None  # 1: serial, for debugging
     from synapse.studio.audit import StudioAudit
     from synapse.studio.models import switches
     from synapse.studio.service import _chain, make_publisher, make_validators
@@ -286,14 +390,14 @@ def main(env=os.environ, argv=(), stdin=None) -> int:
         try:
             probe.open()
         except AuditLocked:
-            return request(Path(env.get("STUDIO_DB", "/data/studio.db")).parent, bodies=bodies)
+            return request(Path(env.get("STUDIO_DB", "/data/studio.db")).parent, bodies=bodies, workers=workers)
         probe.close()
     store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
     publisher = make_publisher(store, env)
     studio = Studio(store, StudioAudit(_chain(env)), make_validators(store),
                     lambda: bundle.store_activeset(store), on_change=publisher.run if publisher else None,
                     **switches(env))
-    _report(_seed_all(studio, bodies))
+    _report(_seed_all(studio, bodies, workers=workers))
     return 0
 
 

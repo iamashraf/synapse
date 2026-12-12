@@ -493,6 +493,7 @@ services:
       STUDIO_SPEND_CAP_USD: ${STUDIO_SPEND_CAP_USD:-20}
       ASSISTANT_DAILY_TOKENS_PER_ADMIN: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN:-200000}  # per admin per UTC day; the demo stack raises it
       ASSISTANT_SESSION_TOKENS: ${ASSISTANT_SESSION_TOKENS:-60000}  # per chat; the demo stack raises it
+      STUDIO_EVAL_WORKERS: ${STUDIO_EVAL_WORKERS:-4}  # 1..16 model evals at once, each on its own gate; 1 is serial
     volumes:
       - ../.secrets/studio/token:/run/studio/token:ro
       # the role and model config is baked into the image (synapse.Dockerfile); only the key is mounted, never the login or providers.toml

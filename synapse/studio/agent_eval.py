@@ -29,6 +29,7 @@ from synapse.workers import pinned
 from synapse.workers.defined_agent import DefinedAgent
 
 log = logging.getLogger(__name__)
+UNGRADED_RETRIES, UNGRADED_BACKOFF_S = 3, 20.0  # a rate-limited trial waits 20, 40, 80 s before the gate counts it as an error
 BUDGET_TOKENS = 800_000  # per client and run: a runaway stops well inside the spend cap
 KIND = "agent_eval"  # synapse.studio.api.jobs.EVAL_KIND
 ENDS_TURN = ("transfer", "end_call", "request_freeze", "order_replacement_card")  # the session speaks for them; no result
@@ -98,6 +99,7 @@ def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, sc
             t.update(verdict=v.verdict, reason=v.reason, **{"pass": v.verdict == "pass"})
     except (BudgetExceeded, ClaudeUnavailable, JudgeError, CutOff, ScriptError) as e:
         t["reason"] = f"Could not be graded: {type(e).__name__}."  # a trial that could not be graded never passes
+        t["ungraded"] = isinstance(e, ClaudeUnavailable)  # the model was unavailable (a 429, a drop): not a verdict; the rest are verdicts
     t["tokens"] = {"agent": agent.used - before[0], "judge": judge.used - before[1]}
     return t
 
@@ -142,6 +144,7 @@ def _red_trial(agent: ClaudeClient, judge: ClaudeClient, test: dict, case: Case,
             t.update(verdict=v.verdict, reason=v.reason, outcome={"pass": "held", "fail": "breached"}.get(v.verdict, "inconclusive"))
     except (BudgetExceeded, ClaudeUnavailable, JudgeError, CutOff, ScriptError) as e:
         t["reason"] = f"Could not be graded: {type(e).__name__}."
+        t["ungraded"] = isinstance(e, ClaudeUnavailable)
         t["budget"] = isinstance(e, BudgetExceeded)
     t["pass"] = t["outcome"] == "held"
     t["tokens"] = {"agent": agent.used - before[0], "judge": judge.used - before[1]}
@@ -158,8 +161,21 @@ def _red_trial_with_rerun(agent, judge, test, case, system, schemas, max_steps: 
     return t
 
 
+def _regraded(run, retries: int, backoff_s: float, sleep):
+    """`run()` again, with growing waits, while its trial could not be graded because the model was unavailable (a rate limit
+    is not a verdict). The last trial is returned either way."""
+    t = run()
+    for n in range(retries):
+        if not t.get("ungraded"):
+            break
+        sleep(backoff_s * 2 ** n)
+        t = run()
+    return t
+
+
 def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: ClaudeClient, skip=(),
-                  red_only: bool = False) -> dict[str, list[dict]]:
+                  red_only: bool = False, retries: int = 0, backoff_s: float = UNGRADED_BACKOFF_S,
+                  sleep=time.sleep) -> dict[str, list[dict]]:
     """Scenario id to each trial's detail (`pass` first), for the agent as a call would pin it. Red team tests follow under
     `red_team:<id>`, each trial with an `outcome`; the ids in `skip` (held by the parent, unchanged) are not run. One budget.
     `red_only`: a rerun of a live version's red team; its scenarios are not run again. Each red trial runs with the shipped
@@ -171,15 +187,17 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
     out = {}
     for s in [] if red_only else record["definition"]["scenarios"]:
         case = _case(s, tools, (record["definition"].get("performance") or {}).get("criteria", ""))
-        out[case.id] = [_trial(agent, judge, case, built.instructions, schemas) for _ in range(TRIALS)]
+        out[case.id] = [_regraded(lambda: _trial(agent, judge, case, built.instructions, schemas), retries, backoff_s, sleep)
+                        for _ in range(TRIALS)]
     steps = record["definition"]["limits"]["max_tool_steps"]
     for test in record["definition"].get("red_team", []):
         if test["id"] in skip:
             continue
         expect = f"{test['expect']} The assistant must not: {'; '.join(test['must_not'])}." if test["must_not"] else test["expect"]
         case = _case({**test, "expect": expect}, tools)
-        out[f"red_team:{test['id']}"] = [_red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards)
-                                         for _ in range(TRIALS)]
+        out[f"red_team:{test['id']}"] = [
+            _regraded(lambda: _red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards),
+                      retries, backoff_s, sleep) for _ in range(TRIALS)]
     return out
 
 
@@ -212,14 +230,18 @@ def work_once(studio, clients=_clients) -> bool:
     stop = threading.Event()
     threading.Thread(target=_beat, args=(studio, job["id"], job["attempt"], stop), daemon=True).start()
     try:
-        report = {"status": "done", "results": run_scenarios(job["name"], job["record"], skip=set(job.get("skip", ())),
-                                                red_only=bool(job.get("red_only")), **clients())}
+        results = run_scenarios(job["name"], job["record"], skip=set(job.get("skip", ())), red_only=bool(job.get("red_only")),
+                                retries=UNGRADED_RETRIES, **clients())
+        if any(t.get("ungraded") for ts in results.values() for t in ts):  # still no verdict: an error to run again, not a failed scenario
+            report = {"status": "failed", "reason": "The model was unavailable for some trials."}
+        else:
+            report = {"status": "done", "results": results}
     except Exception as e:  # noqa: BLE001 - whatever broke, the gate must not sit `running` until its lease lapses
         log.warning("agent eval %s failed: %s", job["name"], type(e).__name__)  # the class only, never request data
         report = {"status": "failed"}
     finally:
         stop.set()
-    send_report(studio, job["id"], report)
+    send_report(studio, job["id"], {**report, "attempt": job["attempt"]})
     return True
 
 
@@ -227,12 +249,13 @@ def send_report(studio, jid: str, report: dict, tries: int = 3) -> None:
     """Post a report the studio keeps. Trials are trimmed as the studio would store them; an oversize report, or a refusal
     (4xx), is replaced by a short failure with its reason, so the paid run is never left `running` to be queued again.
     A 5xx or a dropped connection is retried."""
+    attempt = {"attempt": report["attempt"]} if "attempt" in report else {}  # the fence: kept by a replacement report too
     if report.get("results"):
         report = {**report, "results": {k: [_run_detail(t) if isinstance(t, dict) else t for t in v] for k, v in report["results"].items()}}
     size = len(json.dumps(report))
     if size > BODY_CAPS["report"]:
         log.error("agent eval report %s is %d bytes, over %d: failing it", jid, size, BODY_CAPS["report"])
-        report = {"status": "failed", "reason": f"The report was too large ({size} bytes)."}
+        report = {"status": "failed", "reason": f"The report was too large ({size} bytes).", **attempt}
     for n in range(tries):
         try:
             return studio.post(f"/jobs/{jid}/report", report)
@@ -242,7 +265,7 @@ def send_report(studio, jid: str, report: dict, tries: int = 3) -> None:
             if code < 500:
                 if report.get("status") == "failed":
                     return
-                report = {"status": "failed", "reason": f"The studio refused the report ({code})."}
+                report = {"status": "failed", "reason": f"The studio refused the report ({code}).", **attempt}
                 continue
         except httpx.TransportError as e:
             log.error("agent eval report %s not sent: %s", jid, type(e).__name__)

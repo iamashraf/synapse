@@ -127,7 +127,7 @@ def report(call):
             if call.body.results is not None or call.body.attempt is None or not _studio(lambda: call.studio.heartbeat_eval(name, version, call.body.attempt)):
                 raise ApiError(409, "state_conflict")
             return Reply({"id": call.path["jid"], "state": "running"})
-        _studio(lambda: call.studio.finish_eval(name, version, None if call.body.status == "failed" else call.body.results or {}, reason=call.body.reason, subject=_actor(call)))
+        _studio(lambda: call.studio.finish_eval(name, version, None if call.body.status == "failed" else call.body.results or {}, reason=call.body.reason, attempt=call.body.attempt, subject=_actor(call)))
         return Reply({"id": call.path["jid"], "state": "done"})
     if kind == PROPOSAL_KIND:
         if call.body.status not in ("done", "failed") or not NAME.fullmatch(ref):

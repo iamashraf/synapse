@@ -542,23 +542,34 @@ class Studio:
         of it is running, or it was claimed again since (`attempt` is the number its claim got): the worker stops."""
         if self.store.renew_gate("agent", name, version, attempt):
             return True
-        queue = self._rerun_queue()
-        entry = next((e for e in queue if e["name"] == name and e["version"] == version and e["state"] == "running"
-                      and e.get("attempts") == attempt), None)
-        if entry is None:
-            return False
-        entry["at"] = self.clock()
-        self._rerun_save(queue)
-        return True
+        def beat() -> bool:
+            queue = self._rerun_queue()
+            entry = next((e for e in queue if e["name"] == name and e["version"] == version and e["state"] == "running"
+                          and e.get("attempts") == attempt), None)
+            if entry is None:
+                return False
+            entry["at"] = self.clock()
+            self._rerun_save(queue)
+            return True
+
+        return self.store.transaction(beat)
 
     def finish_eval(self, name: str, version: str, results: dict[str, list[bool | dict]] | None, *,
-                    reason: str | None = None, subject: Actor) -> None:
+                    reason: str | None = None, attempt: int | None = None, subject: Actor) -> None:
         """Pass only when every scenario of the candidate has EVAL_TRIALS trials and all of them passed. No results: the
         run itself broke, so the gate fails now and can be run again."""
+        return self.store.transaction(lambda: self._finish_eval(name, version, results, reason, attempt, subject))
+
+    def _finish_eval(self, name: str, version: str, results, reason: str | None, attempt: int | None, subject: Actor) -> None:
+        """One transaction: the attempt check and the report cannot be split by a second worker's claim."""
         v, g = self._get("agent", name, version), self.store.get_gate("agent", name, version)
         if (entry := self._rerun_entry(name, version)) and entry["state"] == "running" and v.state == "active":
+            if attempt is not None and entry.get("attempts") != attempt:  # a stale rerun worker: the entry was claimed again
+                raise Refused("state")
             return self._finish_rerun(v, g, entry, results, subject)
         if g is None or g.status != "running" or g.version_sha != v.sha256:
+            raise Refused("state")
+        if attempt is not None and self.store.gate_attempts("agent", name, version) != attempt:  # a stale worker: the gate was claimed again
             raise Refused("state")
         if results is None:
             return self._put_report("agent", name, version, "failed", {**g.report, "model_eval": "error", **({"model_eval_reason": reason[:300]} if reason else {})}, subject)
@@ -699,6 +710,9 @@ class Studio:
         return v.version
 
     def _claim_rerun(self, subject: Actor) -> dict | None:
+        return self.store.transaction(lambda: self._claim_rerun_tx(subject))  # read-modify-write: two threads never claim one entry
+
+    def _claim_rerun_tx(self, subject: Actor) -> dict | None:
         queue = self._rerun_queue()
         for e in list(queue):
             if e["state"] == "failed" or e["state"] == "running" and self.clock() - e["at"] < EVAL_LEASE.total_seconds():

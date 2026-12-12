@@ -206,3 +206,34 @@ def test_compare_names_newly_breached_and_never_calls_a_changed_test_a_regressio
     out = studio.red_team_compare("lost_card", v2.version)
     assert out["parent"] == v1.version and out["newly_breached"] == ["poisoned-passage"]
     assert out["new"] == ["second"] and out["newly_held"] == [] and out["removed"] == []
+
+
+def _queued_rerun(studio):
+    v = go_live(studio, attack())
+    assert studio._queue_rerun("lost_card", v.version, WORKER, manual=True)
+    return v
+
+
+def test_two_threads_claim_one_rerun_entry_exactly_once(studio):
+    import threading
+    _queued_rerun(studio)
+    got, barrier = [], threading.Barrier(4)
+
+    def claim():
+        barrier.wait()
+        got.append(studio.claim_eval(subject=WORKER))
+
+    ts = [threading.Thread(target=claim) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len([j for j in got if j]) == 1 and studio._rerun_queue()[0]["attempts"] == 1
+
+
+def test_a_stale_rerun_worker_is_refused(studio):
+    v = _queued_rerun(studio)
+    job = studio.claim_eval(subject=WORKER)
+    with pytest.raises(Refused):
+        studio.finish_eval("lost_card", v.version, run(attack(), record=job["record"]), attempt=job["attempt"] + 1, subject=WORKER)
+    assert studio._rerun_queue()[0]["state"] == "running"
+    studio.finish_eval("lost_card", v.version, run(attack(), record=job["record"]), attempt=job["attempt"], subject=WORKER)
+    assert studio._rerun_queue() == []

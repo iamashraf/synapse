@@ -14,7 +14,7 @@ from synapse.prompts.render import render
 from synapse.studio import agent_eval, improve
 from synapse.providers.secrets import read_secret_file
 from synapse.studio.assistant.http import TIMEOUT, HttpPort, HttpQueue, Studio
-from synapse.studio.assistant.limits import AssistantLimits
+from synapse.studio.assistant.limits import AssistantLimits, eval_workers
 from synapse.studio.assistant.model import build_model
 from synapse.studio.assistant.worker import AssistantWorker
 from synapse.tls.clients import sync_transport
@@ -47,6 +47,26 @@ def run(worker: AssistantWorker, stop: threading.Event, *, evals=lambda: False, 
         stop.wait(wait)
 
 
+def run_evals(work, stop: threading.Event, workers: int, *, tick_s: float = TICK_S, backoff_s: float = BACKOFF_S) -> list[threading.Thread]:
+    """`workers` threads, each claiming and running one eval at a time with `work()` (False when none waits). The studio's
+    per-gate lease keeps two of them off one gate. A failed tick waits longer and tries again."""
+    def loop() -> None:
+        while not stop.is_set():
+            wait = tick_s
+            try:
+                if work():
+                    continue
+            except Exception as e:  # noqa: BLE001
+                log.warning("eval tick failed: %s", type(e).__name__)
+                wait = backoff_s
+            stop.wait(wait)
+
+    threads = [threading.Thread(target=loop, name=f"eval-{i}", daemon=True) for i in range(workers)]
+    for t in threads:
+        t.start()
+    return threads
+
+
 def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
     logging.basicConfig(level=logging.INFO)
     stop = stop or threading.Event()
@@ -59,7 +79,10 @@ def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
     worker = AssistantWorker(HttpQueue(studio), port, model, prompt=_prompt(), limits=AssistantLimits.from_env(env),
                              clock=time.monotonic)
     log.info("studio-assistant: started (credential: %s)", model.credential_kind)
-    run(worker, stop, evals=lambda: agent_eval.work_once(studio) or improve.work_once(studio))
+    n = eval_workers(env)
+    log.info("studio-assistant: %d eval worker(s)", n)
+    run_evals(lambda: agent_eval.work_once(studio), stop, n)  # httpx.Client is thread-safe
+    run(worker, stop, evals=lambda: improve.work_once(studio))
     return 0
 
 

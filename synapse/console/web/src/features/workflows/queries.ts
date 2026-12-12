@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useFeed } from '@/live';
 import { addFixtureLayer, apiQuery, request, arrayOf, bool, field, isApiError, recordOf, nullable, num, object, optional, str, studioBlocks, studioSummaryFields, type Endpoint, type StudioSummary, type JsonValue, type Body, type Parser } from '@/api';
 
 /** The studio's object kinds (synapse/studio/store.py KINDS). */
@@ -170,13 +171,21 @@ export const useHistory = (kind: string, name: string) => useQuery({
 });
 
 /** A version with no gate run answers 404: that is "not run", not an error. A gate still queued or running (its model
- * evals run in the background) is read again until it settles, so the panel and the actions follow it without a reload. */
-export const useGate = (kind: string, name: string, v: string) =>
-  useQuery({
-    ...apiQuery(studioEndpoints.gate, { params: { kind, name, v } }), retry: false,
-    refetchInterval: (query) => (query.state.data?.status === 'queued' || query.state.data?.status === 'running' ? GATE_POLL_MS : false),
-  });
+ * evals run in the background) is followed on the version's event feed, which carries the status only: each event reads the
+ * report again, so the panel and the actions follow it without a reload. The 3 s poll is the fallback, on whenever the feed
+ * is not delivering (not opened, not yet spoken, dropped, or given up). */
+const GATE_EVENTS = ['gate.started', 'gate.progress', 'gate.settled'] as const;
 const GATE_POLL_MS = 3000;
+const waiting = (status: string | undefined) => status === 'queued' || status === 'running';
+export const useGate = (kind: string, name: string, v: string) => {
+  const client = useQueryClient();
+  const options = apiQuery(studioEndpoints.gate, { params: { kind, name, v } });
+  const active = waiting(client.getQueryData(options.queryKey)?.status); // the status the last read left in the cache: it is read before the feed and the poll are decided
+  const live = useFeed(
+    active ? `/api/studio/blocks/${encodeURIComponent(kind)}/${encodeURIComponent(name)}/versions/${encodeURIComponent(v)}/gate/events` : null,
+    GATE_EVENTS, () => { void client.invalidateQueries({ queryKey: options.queryKey }); });
+  return useQuery({ ...options, retry: false, refetchInterval: active && !live ? GATE_POLL_MS : false });
+};
 export const useRedCompare = (name: string, v: string, on: boolean) => useQuery({ ...apiQuery(studioEndpoints.redCompare, { params: { kind: 'agent', name, v } }), retry: false, enabled: on });
 
 // The query string is part of the endpoint here, so it goes in the key too (apiQuery keys by path params only).

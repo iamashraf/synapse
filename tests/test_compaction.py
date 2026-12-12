@@ -433,7 +433,7 @@ def test_a_call_past_its_spend_budget_goes_to_a_person_once_and_is_never_ended(t
     h = over_budget_call(tmp_path, monkeypatch, escalate)
     talk(h, LINE.format(n=3))
     talk(h, LINE.format(n=4))
-    assert asked == [("ai_flag", "cannot_help")]
+    assert asked == [("ai_flag", "cost_limit")]
     assert h.events.count(("turn.cost", "error", "cost_limit")) == 1
     assert h.deps.mode == "waiting" and not h.deps.end_reason
 
@@ -447,7 +447,7 @@ def test_past_the_budget_with_nobody_to_take_it_the_call_goes_on(tmp_path, monke
     h = over_budget_call(tmp_path, monkeypatch, nobody)
     for n in range(3, 6):
         talk(h, LINE.format(n=n))
-    assert asked == ["cannot_help"] and not h.deps.end_reason
+    assert asked == ["cost_limit"] and not h.deps.end_reason
     assert len(h.fake.requests) >= 5  # the model still answers
 
 

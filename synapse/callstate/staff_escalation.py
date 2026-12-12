@@ -186,7 +186,7 @@ class WorkerMedia(BaseModel):
 
 _TIER_LABEL = {"unverified": "not verified", "voice_verified": "verified: voice", "strong_verified": "verified: keypad"}
 _WHY = {"asked_for_person": "The caller asked for a person.", "complaint": "The caller has a complaint.",
-        "cannot_help": "The assistant could not help the caller."}
+        "cannot_help": "The assistant could not help the caller.", "cost_limit": "The call reached its spend cap."}
 
 
 def person_note(call, reason) -> dict:

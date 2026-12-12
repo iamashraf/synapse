@@ -12,6 +12,7 @@ import httpx
 from opentelemetry import trace
 from pydantic import TypeAdapter, ValidationError
 
+from synapse import usage
 from synapse.guard import mask_display, quote_untrusted
 from synapse.memory.app import FactOp, read_job_token
 from synapse.tls.clients import sync_transport
@@ -69,7 +70,8 @@ def run_once(http, model, tracer=None) -> bool:
                                                                      "langfuse.observation.type": "generation"}) as span:
         t = time.monotonic()
         try:
-            reply = model(build_messages(job["transcript"], job["facts"]))
+            with usage.scoped(call_id=job["call_id"]):
+                reply = model(build_messages(job["transcript"], job["facts"]))
         except Exception as e:  # the type only: an exception text can quote the caller
             span.set_attribute("synapse.error", type(e).__name__)
             log.warning("extraction failed for call %s: %s", job["call_id"], type(e).__name__)

@@ -23,7 +23,7 @@ from synapse.guard.slots import decide
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
-from synapse.usage import UsageLedger
+from synapse.usage import ExecMode, UsageLedger, declare_process
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.providers.registry import span_tags
@@ -1510,6 +1510,7 @@ def prewarm(proc):
 
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
+    declare_process(ExecMode.LIVE, "agent")  # a job process is not the main one
     proc.userdata["providers"] = check_providers()
     proc.userdata["sampling"] = sampling_offered()
 

@@ -85,3 +85,16 @@ def test_a_request_that_produced_no_output_has_no_ttft(events):
 
 def test_the_event_serialises_to_json_for_a_sink():
     json.dumps(u.event_json(make()))
+
+
+def test_bind_scope_reaches_tasks_created_after_it_and_not_a_sibling_context(events):
+    import asyncio
+
+    async def job(call):
+        u.bind_scope(call_id=call)
+        await asyncio.sleep(0)
+        return await asyncio.create_task(asyncio.sleep(0, make().call_id))
+
+    async def both():
+        return await asyncio.gather(job("c1"), job("c2"))
+    assert asyncio.run(both()) == ["c1", "c2"] and u.current_scope().call_id is None

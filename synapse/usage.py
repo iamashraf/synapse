@@ -91,13 +91,17 @@ def current_scope() -> UsageScope:
     return _SCOPE.get() or _PROCESS
 
 
+def bind_scope(**changes: str | None) -> contextvars.Token:
+    """The current scope with call_id or run_id (or others) replaced, for this context and the tasks it creates after.
+    A job entrypoint binds its call id once and never resets."""
+    return _SCOPE.set(dataclasses.replace(current_scope(), **changes))
+
+
 @contextmanager
-def scoped(**changes: str | None) -> Iterator[UsageScope]:
-    """The current scope with call_id or run_id (or others) replaced, for the block."""
-    scope = dataclasses.replace(current_scope(), **changes)
-    token = _SCOPE.set(scope)
+def scoped(**changes: str | None) -> Iterator[None]:
+    token = bind_scope(**changes)
     try:
-        yield scope
+        yield
     finally:
         _SCOPE.reset(token)
 

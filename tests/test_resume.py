@@ -610,3 +610,37 @@ def test_no_checkpoint_is_written_when_the_forget_finishes_while_the_turn_is_rea
         await Checkpointer(Client(done=["a"]), memory, session, prefix=asyncio.ensure_future(slow_prefix())).maybe()
     asyncio.run(go())
     assert memory.written == []
+
+
+def test_a_pending_change_alone_writes_a_checkpoint():
+    client, memory = Client(done=["a"]), Memory()
+    cp = Checkpointer(client, memory, session_with(("user", "x")))
+
+    async def go():
+        await cp.maybe()
+        client.record["pending"] = ["freeze the card"]
+        await cp.maybe()
+    asyncio.run(go())
+    assert len(memory.written) == 2 and "pending: freeze the card" in memory.written[1]
+
+
+def test_two_overlapping_checkpoints_write_once_and_in_order():
+    client, memory = Client(done=["a"]), Memory()
+    gate, order = asyncio.Event(), []
+
+    class Slow(Memory):
+        async def checkpoint(self, text):
+            order.append("start")
+            await gate.wait()
+            order.append("end")
+            self.written.append(text)
+    memory = Slow()
+    cp = Checkpointer(client, memory, session_with(("user", "x")))
+
+    async def go():
+        a, b = asyncio.create_task(cp.maybe()), asyncio.create_task(cp.maybe())
+        await asyncio.sleep(0.05)
+        gate.set()
+        await asyncio.gather(a, b)
+    asyncio.run(go())
+    assert order == ["start", "end"] and len(memory.written) == 1

@@ -64,18 +64,23 @@ class Checkpointer:
     def __init__(self, client, memory, session, prefix: asyncio.Future | None = None):
         """prefix: a task that gives the text from before the line dropped (full_transcript), for a resumed call."""
         self._client, self._memory, self._session, self._prefix = client, memory, session, prefix
-        self._done: list[str] = []
+        self._seen: tuple[list[str], list[str]] = ([], [])  # (done, pending) as last written
+        self._lock = asyncio.Lock()
 
     def _forgotten(self) -> bool:
         return getattr(getattr(self._session, "userdata", None), "forgotten", False)
 
     async def maybe(self) -> None:
+        async with self._lock:  # two overlapping turns would write twice, the older text last
+            await self._maybe()
+
+    async def _maybe(self) -> None:
         try:
             if self._forgotten():  # a late checkpoint would write deleted data back
                 return
             record = await self._client.get_record()
-            done = list(record["done"])
-            if done == self._done:
+            seen = (list(record["done"]), list(record["pending"]))
+            if seen == self._seen:
                 return
             before = await asyncio.shield(self._prefix) if self._prefix else ""
             own = "\n".join(f"{m.role}: {m.text_content}" for m in self._session.history.messages() if m.text_content)
@@ -84,7 +89,7 @@ class Checkpointer:
             if self._forgotten():
                 return
             await self._memory.checkpoint(text[-MAX_CHECKPOINT:])
-            self._done = done
+            self._seen = seen
         except Exception as e:  # the type only: an exception text can quote the caller
             log.warning("call %s: checkpoint not written: %s", getattr(self._client, "call_id", "?"), type(e).__name__)
 

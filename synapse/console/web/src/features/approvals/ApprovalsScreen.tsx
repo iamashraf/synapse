@@ -62,7 +62,7 @@ function ApprovalCard({ approval: a, user, elapsed, decided, busy, onClaim, onDe
   const holder = a.claimedBy === null ? 'none' : a.claimedBy.toLowerCase() === user ? 'you' : 'other';
   const leaseLeft = Math.max(0, Math.ceil((a.leaseIn ?? 0) - elapsed));
   const canEdit = a.editable.includes('card') && a.options.length > 0;
-  const action = m.tools[a.tool];
+  const action = (m.tools as Readonly<Record<string, string>>)[a.tool] ?? a.tool;
   const holderPill = {
     none: <Pill tone="unverified" icon="flag">{m.holder.none}</Pill>,
     you: <Pill tone="human">{m.holder.you}</Pill>,

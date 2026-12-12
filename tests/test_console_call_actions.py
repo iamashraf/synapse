@@ -46,10 +46,13 @@ def test_unknown_call_404(tmp_path):
     assert env.sup.get(f"/api/calls/{CALL}/actions").status_code == 404
 
 
-def test_unknown_action_is_dropped_not_503(tmp_path):
-    env = env_with(tmp_path, ITEMS + [{"at": "2026-11-22T10:03:00Z", "action": "open_dispute", "outcome": "done"}])
+def test_runtime_tool_name_passes_and_refusal_or_unsafe_names_drop(tmp_path):
+    extra = [{"at": "2026-11-22T10:03:00Z", "action": "open_dispute", "outcome": "done"},
+             {"at": "2026-11-22T10:04:00Z", "action": "handoff", "outcome": "refused"},
+             {"at": "2026-11-22T10:05:00Z", "action": "bad name!", "outcome": "done"}]
+    env = env_with(tmp_path, ITEMS + extra)
     r = env.sup.get(f"/api/calls/{CALL}/actions")
-    assert r.status_code == 200 and r.json()["items"] == ITEMS
+    assert r.status_code == 200 and r.json()["items"] == ITEMS + extra[:1]
 
 
 def test_extra_fields_never_pass(tmp_path):

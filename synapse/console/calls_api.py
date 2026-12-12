@@ -151,8 +151,17 @@ class CallDetail(CallItem):
     memory: MemoryCounts | None = None  # counts of what memory gave the call (call-state's recalled_*), never content
 
 
-ACTIONS = ("request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card")
-ActionName = Literal["request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card"]
+ACTION_RE = r"[A-Za-z][A-Za-z0-9_.:-]{0,63}"
+ActionName = safe(ACTION_RE)  # any tool or act name: runtime-built tools are not a closed list
+
+
+class _Acts:
+    """`in` test for a call's acts: any safe name that is not a refusal."""
+    def __contains__(self, name) -> bool:
+        return isinstance(name, str) and re.fullmatch(ACTION_RE, name) is not None and name not in REFUSAL_ACTIONS
+
+
+ACTIONS = _Acts()
 ActionOutcome = Literal["done", "refused"]
 
 

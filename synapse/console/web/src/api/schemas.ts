@@ -354,7 +354,7 @@ export const parseApproval = object({
   callId: field('call_id', str),
   callerLabel: field('caller_label', str),
   line: str,
-  tool: literal('order_replacement_card', 'request_freeze', 'open_dispute', 'forget_me'),
+  tool: str, // any tool name: a runtime-built tool is held like the bank ones
   state: literal('open', 'claimed'),
   card: nullable(parseApprovalCard),
   /** The exact request the run will use, as the review row keeps it: handles, amounts and the caller's masked words; never digits of a card. */
@@ -378,7 +378,7 @@ export const parseCorrectionView = object({
   callId: field('call_id', str),
   callerLabel: field('caller_label', str),
   correction: nullable(object({
-    action: literal('order_replacement_card', 'request_freeze'),
+    action: str,
     field: literal('card'),
     current: parseFixCard,
     options: arrayOf(parseFixCard),

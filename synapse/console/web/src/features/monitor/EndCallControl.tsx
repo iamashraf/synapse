@@ -1,16 +1,12 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, isApiError, request } from '@/api';
+import { apiQuery, endpoints, request } from '@/api';
 import { Banner, Button, ConfirmDialog, Panel } from '@/ui';
+import { queueOverviewKey } from '../queue/queries';
 import { messages } from './messages';
+import { problemByCode, type Problem } from './problem';
 
 const m = messages.endCall;
-type Errors = typeof m.errors;
-
-function problemOf(error: unknown): { readonly title: string; readonly body: string } {
-  const code = isApiError(error) ? error.code : undefined;
-  return code !== undefined && code in m.errors ? m.errors[code as keyof Errors] : m.errors.generic;
-}
 
 /** A supervisor ends a stale or stuck call. Irreversible, so it asks first; a call that has ended offers nothing (the app shows it only with calls.end; the server decides). */
 export function EndCallControl({ callId, ended, size, callerLabel }: { readonly callId: string; readonly ended: boolean; readonly size?: 'sm'; readonly callerLabel?: string }) {
@@ -18,7 +14,7 @@ export function EndCallControl({ callId, ended, size, callerLabel }: { readonly 
   const anchor = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<{ readonly title: string; readonly body: string } | undefined>();
+  const [problem, setProblem] = useState<Problem | undefined>();
   if (ended) return null;
   const end = () => {
     setBusy(true); setProblem(undefined);
@@ -27,10 +23,10 @@ export function EndCallControl({ callId, ended, size, callerLabel }: { readonly 
         // The row goes away with the call: send focus to its table, after the dialog has handed focus back.
         const list = anchor.current?.closest<HTMLElement>('.tblwrap');
         setBusy(false); setOpen(false);
-        for (const key of [['queueOverview'], [endpoints.calls.key], apiQuery(endpoints.call, { params: { id: callId } }).queryKey]) void client.invalidateQueries({ queryKey: key });
+        for (const key of [queueOverviewKey, [endpoints.calls.key], apiQuery(endpoints.call, { params: { id: callId } }).queryKey]) void client.invalidateQueries({ queryKey: key });
         setTimeout(() => { list?.focus(); }, 0);
       },
-      (error: unknown) => { setBusy(false); setProblem(problemOf(error)); },
+      (error: unknown) => { setBusy(false); setProblem(problemByCode(error, m.errors)); },
     );
   };
   return (

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseCallDetail, type CallDetail } from '@/api';
+import type { CallDetail } from '@/api';
+import { parseCallDetail } from '@/api/schemas';
 import { callExplainEndpoint, type CallExplain } from './explainQueries';
 import { buildStory } from './story';
 import { angryDetail, angryExplain } from '@/api/fixtures/story';

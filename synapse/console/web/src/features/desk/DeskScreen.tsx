@@ -129,7 +129,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
     onSuccess: ({ offer, handoff }) => { setTaken({ callId: offer.callId, handoff }); setWrapping(false); setMovedTo(undefined); setNotice(undefined); setHandedBack(false); },
     onError: (error) => {
       const code = isApiError(error) ? error.code : undefined;
-      setNotice((code === undefined ? undefined : m.accept.failed[code]) ?? m.accept.fallback);
+      setNotice((code !== undefined && Object.hasOwn(m.accept.failed, code) ? m.accept.failed[code] : undefined) ?? m.accept.fallback);
       void client.invalidateQueries({ queryKey: apiQuery(endpoints.agentOffers).queryKey });
     },
     onSettled: () => { setBusy(undefined); },

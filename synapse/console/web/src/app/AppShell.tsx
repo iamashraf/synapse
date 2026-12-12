@@ -162,7 +162,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
         <nav aria-label="Main">
           {groupNav(me.nav).map(({ group, items }) => (
             <div key={group} className="nav-group">
-              <h4>{group}</h4>
+              <h2>{group}</h2>
               {items.map((entry) => {
                 const link = (
                   <Link to={entry.path} className="nav" onClick={closeNav} current={entry === current}>

@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setTransport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
@@ -63,5 +64,15 @@ describe('studio agents list', () => {
     await screen.findByRole('heading', { level: 1, name: 'Specialist agents' });
     await waitFor(() => { expect(urls.some((u) => u.includes('/api/studio/blocks?') && u.includes('kind=agent'))).toBe(true); });
     expect(urls.filter((u) => u.includes('/api/studio/blocks?') && !u.includes('/blocks/')).every((u) => u.includes('kind='))).toBe(true);
+  });
+
+  it('says the id is used when the draft already exists, not that the create failed', async () => {
+    setTransport((r) => (r.url.includes('/schema') ? Promise.resolve(reply(200, { schema: {}, choices: {}, template: {} }))
+      : r.method === 'PUT' && r.url.includes('/draft') ? Promise.resolve(reply(412, { error: { code: 'stale_revision', message: 'x' } })) : fixtureTransport(r)));
+    renderApp('/agents');
+    await userEvent.click(await screen.findByRole('button', { name: 'New agent' }));
+    await userEvent.type(await screen.findByLabelText('Id'), 'card_coach');
+    await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('That id is already used.');
   });
 });

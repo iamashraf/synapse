@@ -58,6 +58,23 @@ describe('request', () => {
     expect(calls[0]?.body).toBe('{"presence":"ready"}');
   });
 
+  it('drops caller Accept, Content-Type and CSRF headers whatever their case', async () => {
+    const calls = fake(() => json(200, { presence: 'ready' }));
+    setCsrfToken('secret');
+    await request(endpoints.setMyPresence, { body: { presence: 'ready' }, headers: { accept: 'text/html', 'content-type': 'text/plain', 'x-csrf-token': 'forged' } });
+    expect(Object.keys(calls[0]?.headers ?? {}).sort()).toEqual(['Accept', 'Content-Type', 'X-CSRF-Token']);
+    expect(calls[0]?.headers['Accept']).toBe('application/json');
+    setCsrfToken(undefined);
+  });
+
+  it('rejects a missing path param as a plain error, not a retryable network error', async () => {
+    const calls = fake(() => json(200, {}));
+    // @ts-expect-error the params are required for this path
+    const error: unknown = await request(endpoints.agentSay, { body: { text: 'x' } }).catch((cause: unknown) => cause);
+    expect(error).not.toBeInstanceOf(ApiError);
+    expect(calls).toHaveLength(0);
+  });
+
   it('sends extra headers such as If-Match, but never lets them replace the CSRF header', async () => {
     setCsrfToken('secret');
     const calls = fake(() => json(200, { presence: 'ready' }));

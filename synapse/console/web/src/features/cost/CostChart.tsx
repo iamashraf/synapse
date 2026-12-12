@@ -6,8 +6,6 @@ const short = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short',
 const long = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const at = (day: string) => new Date(`${day}T00:00:00Z`);
 
-/** Money on the axis and in labels: whole cents, or four decimals under a cent so a small cost is not rounded to $0.00. */
-
 function axis(max: number): { readonly top: number; readonly ticks: readonly number[] } {
   const step = STEPS.find((s) => max / s <= 4) ?? STEPS[STEPS.length - 1] ?? 1;
   const top = Math.max(step, Math.ceil(max / step) * step);

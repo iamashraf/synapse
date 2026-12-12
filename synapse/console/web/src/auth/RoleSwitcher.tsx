@@ -1,27 +1,20 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
-import { fixtureMode } from '@/api';
 import {
   fixtureUserKeys,
   getFixtureUser,
+  isUserKey,
   setFixtureUser,
   subscribeFixtureUser,
-  type FixtureUserKey,
 } from '@/api/fixtures/control';
 import { Select } from '@/ui';
 
-function isUserKey(value: string): value is FixtureUserKey {
-  return fixtureUserKeys.some((key) => key === value);
-}
-
 /**
- * Switches the fake signed-in user. It exists ONLY in fixture mode: outside it, it renders nothing,
- * and the shell does not even load it in a normal build.
+ * Switches the fake signed-in user. Only FixtureTools renders it, and the shell loads that only in fixture mode.
  */
 export function RoleSwitcher() {
   const queryClient = useQueryClient();
   const current = useSyncExternalStore(subscribeFixtureUser, getFixtureUser);
-  if (!fixtureMode) return null;
 
   return (
     <div className="row sm">

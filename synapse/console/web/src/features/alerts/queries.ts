@@ -3,7 +3,7 @@ import { addFixtureLayer, arrayOf, ApiError, nullable, num, object, optional, re
 
 export const ALERTS_POLL_MS = 10_000;
 
-// `field` is not exported from '@/api', so the wire (snake_case) shape is parsed, then renamed.
+// The wire (snake_case) shape is parsed, then renamed.
 const parseWireAlert = object({
   id: str,
   /** Open set: "long_wait" and "guard_lock" are known, anything else renders as a generic warning. */

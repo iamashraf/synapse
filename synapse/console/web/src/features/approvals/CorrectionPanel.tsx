@@ -6,7 +6,7 @@ import { correctionMessages as m } from './correctionMessages';
 import { approvalsTestIds } from './testIds';
 import './approvals.css';
 
-export const CORRECTION_POLL_MS = 3000;
+const CORRECTION_POLL_MS = 3000;
 
 type FixCard = NonNullable<CorrectionView['correction']>['current'];
 interface Sent { readonly current: FixCard; readonly value: FixCard }

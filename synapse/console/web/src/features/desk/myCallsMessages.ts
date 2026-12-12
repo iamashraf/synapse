@@ -1,4 +1,4 @@
-import type { DISPOSITIONS } from './myCalls';
+import type { DISPOSITIONS } from '@/api';
 
 export const m = {
   title: 'My calls',

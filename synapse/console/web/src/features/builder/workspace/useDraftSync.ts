@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError } from '@/api';
 import { formatVersion } from '@/ui';
 import { allBlocksQuery } from './allBlocks';
-import { retryUnlessClient } from '../queries';
 import type { Shown } from './studioSource';
 
 const POLL_MS = 3000;
@@ -15,7 +14,7 @@ const POLL_MS = 3000;
  * `lost` is true while hand edits stay open on a draft that went away or no longer loads.
  */
 export function useDraftSync(name: string, dirty: boolean) {
-  const query = useQuery({ ...apiQuery(endpoints.assistantDraft, { params: { kind: 'flow', name } }), refetchInterval: POLL_MS, retry: retryUnlessClient });
+  const query = useQuery({ ...apiQuery(endpoints.assistantDraft, { params: { kind: 'flow', name } }), refetchInterval: POLL_MS });
   const [shown, setShown] = useState<Shown | null>(null);
   const [taken, setTaken] = useState<number | null>(null);
   const none = query.isError && isApiError(query.error) && query.error.status === 404;

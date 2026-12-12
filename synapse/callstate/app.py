@@ -40,7 +40,7 @@ from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.sqlsafe import ident
 from synapse.providers.secrets import secret_from_env
 from synapse.audit.keys import KeyRing
-from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.audit.row import AuditEvent, RegisteredRef, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.actions import read_actions
 from synapse.callstate.breaker import Breaker
@@ -666,7 +666,7 @@ def tool_ref(tool: str) -> str:
     The body is model input: an unregistered name never goes into a row."""
     try:
         if any(t["name"] == tool for t in json.loads(Path(os.environ["TOOLS_EXPORT"]).read_text())["tools"]):
-            return f"tool:{tool}"
+            return RegisteredRef(f"tool:{tool}")
     except (OSError, ValueError, KeyError, TypeError):  # unset env or unreadable export: nothing is registered
         pass
     return "tool:*"
@@ -798,7 +798,7 @@ def pinned_agents(call: dict) -> dict:
 
 def agent_ref(call: dict, name: str) -> str | None:
     """The audit ref of an agent pinned on this call. Any other name is model input: no ref."""
-    return f"agent:{name}" if name in pinned_agents(call) else None
+    return RegisteredRef(f"agent:{name}") if name in pinned_agents(call) else None
 
 
 def routing_queue(call: dict, name: str) -> str | None:
@@ -1291,7 +1291,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     if audit_chain is not None:  # chain rows carry the ref too: one wrap covers the Decider, system and fold rows
         chain_write = audit_chain.write
-        audit_chain.write = lambda e: chain_write(e.model_copy(update={"customer": cref(e.customer)}) if e.customer else e)
+        audit_chain.write = lambda e, known=frozenset(): chain_write(e.model_copy(update={"customer": cref(e.customer)}) if e.customer else e, known)
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None, evidence=None, rule=None, route_reason=None, fields=None):
         set_outcome(outcome, reason)

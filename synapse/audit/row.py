@@ -90,6 +90,10 @@ _CUSTOMER_REF = re.compile(r"cus_[a-z]{30}")
 _REF_TOKEN = re.compile(r"[a-z0-9_/-]{24,}")  # a ref is a name: only a long run that holds a digit looks like a secret
 
 
+class RegisteredRef(str):
+    """A `tool:`/`agent:` ref its caller built only after checking the name against the registry. Policy passes it to scan() as known."""
+
+
 def scan(event: AuditEvent, known: frozenset[str] = frozenset()) -> None:
     """Reject a digit run, 'Bearer ' or a token-shaped run in the caller-supplied fields. Never scans the writer's own
     fields (ts, hashes), which are long hex by design. A field that is exactly a registered id in `known` (alone or after a

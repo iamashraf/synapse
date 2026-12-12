@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from starlette.routing import Match, Mount
 
 from synapse.audit.chain import AuditUnavailable, Chain
-from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.audit.row import AuditEvent, RegisteredRef, SubjectRef
 from synapse.policy.engine import authorize
 from synapse.policy.model import ActionSpec, Context, Decision, Resource, Rule, Subject
 from synapse.policy.routes import RouteSpec
@@ -156,6 +156,11 @@ def event_from_decision(d: Decision, subject: Subject, *, kind: str, call_id: st
                       suppressed=suppressed, policy=d.policy_sha256)
 
 
+def _known(ref) -> tuple[frozenset[str], ...]:
+    """The extra chain.write argument: the registered id a row's resource ref was validated against at the call site; none for any other ref."""
+    return (frozenset({ref}),) if isinstance(ref, RegisteredRef) else ()
+
+
 class Decider:
     """Builds the subject, runs the library and writes the audit row for one service."""
 
@@ -261,7 +266,7 @@ class Decider:
             kind = "attempt" if d.allow and spec is not None and spec.state_changing else "decision"
             try:
                 self.chain.write(event_from_decision(d, subject, kind=kind, call_id=call_id, customer=customer,
-                                                     resource=resource_ref, suppressed=suppressed))
+                                                     resource=resource_ref, suppressed=suppressed), *_known(resource_ref))
             except AuditUnavailable as e:
                 self._degrade(e)
                 if d.allow:  # nothing runs that could not be recorded
@@ -278,7 +283,7 @@ class Decider:
             self.chain.write(AuditEvent(
                 kind="outcome", action=action, decision="ok" if ok else "error",
                 rule_id=earlier.rule_id if earlier else "P-ERR", reason=reason, subject=ref, call_id=call_id,
-                customer=customer, resource=resource_ref, policy=earlier.policy_sha256 if earlier else "-"))
+                customer=customer, resource=resource_ref, policy=earlier.policy_sha256 if earlier else "-"), *_known(resource_ref))
         except Exception as e:  # never raises: the act already happened
             self._degrade(e)
 

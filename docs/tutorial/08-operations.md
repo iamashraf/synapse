@@ -1,4 +1,4 @@
-# 10. Operations
+# 8. Operations
 
 This section covers day-two work: rebuild one service, roll back, renew certificates, set the agent identity check and keep images tidy.
 
@@ -38,7 +38,7 @@ STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate leaf --yes
 
 ## Agent identities
 
-Call-state refuses a worker request that names an agent other than the call's active one (`SYNAPSE_AGENT_IDENTITY_CHECK=strict`, the default). Set `log` on `callstate` to record mismatches without refusing. Old `live/agent-<name>-client` folders are no longer renewed; `scripts/pki.py status` marks them retired and they can be deleted. See [section 9](09-security-and-tracing.md).
+Call-state refuses a worker request that names an agent other than the call's active one (`SYNAPSE_AGENT_IDENTITY_CHECK=strict`, the default). Set `log` on `callstate` to record mismatches without refusing. Old `live/agent-<name>-client` folders are no longer renewed; `scripts/pki.py status` marks them retired and they can be deleted. See [section 7](07-security-and-tracing.md).
 
 ## Reset and image hygiene
 

@@ -182,3 +182,17 @@ scripts/race_check.sh 100
 ```
 
 It reruns the race tests and the older concurrency tests (audit chain, seed file, staff escalation, console SSE, TLS proxy, locks, call-state store) under one CPU burner per core (`RACE_BURNERS` to change). It stops at the first failure and prints the pytest command to reproduce it. With `pytest-randomly` installed it shuffles each run and prints the seed; without it, it passes `-p no:randomly`.
+
+## Benchmarks and probes (run by hand)
+
+These scripts are not in any tier. Each needs a running stack or local models.
+
+| Script | What it checks |
+|---|---|
+| `scripts/bench_stt_realtime.py CLIP.wav` | Early partials from the realtime STT route (run with `.venv-stt/bin/python`) |
+| `scripts/bench_tts_stream.py` | Kokoro time to first audio, whole utterance against stream |
+| `scripts/eval_general_help.py` | General-help retrieval against the gate floor, offline |
+| `scripts/parity_live.sh --engine direct\|langgraph` | Five scripted calls per engine (see `e2e/README.md`) |
+| `scripts/room_text_probe.py CALL_ID` | Text streams a live call room carries. Uses `wss://call.localhost:9980` when `STACK_MTLS=1`, else `ws://127.0.0.1:9980` |
+
+The speech-model comparison has its own section in [local-models.md](local-models.md#stt-benchmark).

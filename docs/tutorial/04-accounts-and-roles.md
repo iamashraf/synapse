@@ -8,7 +8,7 @@ Read credentials from these files. They never appear in docs, logs or chat.
 
 | Secret | File |
 |---|---|
-| Staff demo accounts | `secrets/demo-roster.md` (mode 600, written by `scripts/stack.sh seed`) |
+| Staff demo accounts | `.secrets/demo/demo-roster.md` (mode 600, written by `scripts/stack.sh seed`) |
 | Demo caller accounts C2001 to C2006 | the demo accounts file written by `python -m synapse.callstate seed-callers` |
 | Langfuse admin password | `.secrets/langfuse/admin_password` |
 

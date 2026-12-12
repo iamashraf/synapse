@@ -1,4 +1,4 @@
-# 9. Security and tracing (in progress)
+# 7. Security and tracing (in progress)
 
 This section covers the security controls and how to find a call's trace. Controls that were not checked in a browser or live are labelled.
 

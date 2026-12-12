@@ -122,3 +122,9 @@ def test_a_pin_never_reaches_the_model_raw(text, where):
 def test_a_short_benign_number_stays_readable(text):
     r = intake(msg(text, [att(text)]))
     assert r.text == text and r.attachments[0].text == text
+
+
+def test_an_iso_date_is_not_a_secret_but_a_card_next_to_it_is():
+    assert intake(msg("open from 2026-12-15 to 2027-01-02")).text
+    assert refused("open 2026-12-15 card 4111 1111 1111 1111").code == "secret_in_message"
+    assert refused("code 2026-12-15-1234").code == "secret_in_message"

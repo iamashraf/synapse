@@ -111,3 +111,20 @@ def test_403_bad_token_is_a_stale_worker_and_stops_silently(clock):
         assert e._stopped and e.session.said == [] and len([x for x in c.calls if x[0] == "event"]) == 1
         await e.aclose()
     asyncio.run(go())
+
+
+def test_aclose_drops_a_listener_whose_line_never_came_and_awaits_the_cancelled_tasks():
+    from synapse.workers.flow_direct import DirectEngine
+    on, off = [], []
+    session = SimpleNamespace(on=lambda name, f: on.append(f), off=lambda name, f: off.append(f))
+    e = DirectEngine(SimpleNamespace(call_id="c"), session)
+    e.view = SimpleNamespace(step="front")
+
+    async def go():
+        e.entered_after("never said")
+        t = asyncio.create_task(asyncio.sleep(60))
+        e._reports.add(t)
+        await e.aclose()
+        return t
+    t = asyncio.run(go())
+    assert off == on and len(on) == 1 and t.cancelled()

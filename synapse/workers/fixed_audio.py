@@ -98,11 +98,10 @@ def first_cut(text: str, n: int) -> int | None:
         k = m.start() + (1 if text[m.start()] in ",;:" else 0)
         if _may_cut(text[lead:k], text[k:]):
             return k
-    for m in re.finditer(r"\s+", text[lead + n:]):
+    if m := re.search(r"\s+", text[lead + n:]):  # the first word boundary only: a later one is not tried
         k = lead + n + m.start()
         if _may_cut(text[lead:k], text[k:]):
             return k
-        return None
     return None
 
 

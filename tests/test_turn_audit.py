@@ -142,7 +142,7 @@ def test_a_worker_audit_write_never_blocks_the_event_loop(monkeypatch):
     released, seen = threading.Event(), []
 
     class Slow:
-        def write(self, actor, action, resource, outcome, call_id=None, reason=None):
+        def write(self, actor, action, resource, outcome, call_id=None, reason=None, known=frozenset()):
             seen.append((reason, released.wait(2)))
     monkeypatch.setattr(connector_tools, "audit_sink", lambda env: Slow())
 
@@ -159,3 +159,16 @@ def test_a_worker_audit_write_never_blocks_the_event_loop(monkeypatch):
 def test_a_builtin_tool_row_names_the_tool_as_its_resource(jsonl):
     audit_rows(CALL, "front_door", [("tools.call", "success", "tool_ok")], resource="tool:end_call")
     assert [(r["action"], r["resource"], r["reason"]) for r in rows(jsonl)] == [("tools.call", "tool:end_call", "tool_ok")]
+
+
+def test_a_long_registered_agent_name_still_lands_on_the_chain(tmp_path, monkeypatch):
+    """A 40-letter agent name looks like a token to the scan: the row names the agent the worker pinned, so it passes known."""
+    keygen(tmp_path / "keys")
+    monkeypatch.delenv("TOOLS_AUDIT_JSONL", raising=False)
+    monkeypatch.setenv("TOOLS_AUDIT_DIR", str(tmp_path / "chain"))
+    monkeypatch.setenv("TOOLS_AUDIT_KEY_DIR", str(tmp_path / "keys"))
+    agent = "a_long_registered_agent_name_of_forty_"[:40]
+    audit_rows(CALL, agent, [("turn.model", "error", "model_failed")])
+    (d,) = [d for d in chain_dirs(tmp_path / "chain") if segments(d)]
+    got = [json.loads(x) for s in segments(d) for x in s.read_text().splitlines() if CALL in x]
+    assert [(r["resource"], r["reason"]) for r in got] == [(f"agent:{agent}", "model_failed")]

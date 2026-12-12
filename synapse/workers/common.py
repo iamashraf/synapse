@@ -1437,8 +1437,9 @@ def audit_rows(call_id: str, agent: str, rows: list[tuple[str, str, str]], resou
     def write():
         try:
             for action, outcome, reason in rows:
-                sink.write("worker", action, resource or (f"agent:{agent}" if _AGENT.fullmatch(agent) else None), outcome,
-                           call_id=call_id, reason=reason)
+                res = resource or (f"agent:{agent}" if _AGENT.fullmatch(agent) else None)
+                # the worker's own pinned name or a fixed tool: not model input, so a long one is not a secret
+                sink.write("worker", action, res, outcome, call_id=call_id, reason=reason, known=frozenset({res} if res else ()))
         except Exception as e:
             log.warning("turn audit unavailable: %s", type(e).__name__)
     try:  # not on the audit thread: the process's chain is opened once, by the loop's thread alone

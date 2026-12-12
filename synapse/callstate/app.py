@@ -1413,7 +1413,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["size"] = size
         if actor:  # a staff identity acting outside any call
             row["actor"] = actor
-        if staff:  # the staff member the console vouched for (id, sign-in name, role): checked shapes only
+        if staff:  # the staff member the console vouched for (staff id, role): checked shapes only
             row.update(staff)
         if customer_class:  # a staff-typed id no customer has: the class, never the text
             row["customer_class"] = customer_class

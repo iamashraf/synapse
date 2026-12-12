@@ -96,7 +96,7 @@ class Decision(BaseModel):
     tier: Name = None
     route_reason: Name = None  # the edge a hand-off took
     admitted_by: Name = None
-    by: Name = None  # who acted: a sign-in name, an agent id (its version is `version`), a rule id or a closed code, derived from the audit row (callstate/explain.py)
+    by: Name = None  # who acted: a staff id, an agent id (its version is `version`), a rule id or a closed code, derived from the audit row (callstate/explain.py)
     by_kind: ByKind | None = None
     queue: Name = None  # the queue an escalation raise put the call in
     turn: int | None = None  # the transcript line a coach or intervention row was on
@@ -208,7 +208,7 @@ class QualityCheck(BaseModel):
 
 class PersonLine(BaseModel):
     seq: int
-    by: Name = None  # the sign-in name call-state stamped on the line
+    by: Name = None  # the staff id call-state stamped on the line
     by_kind: Literal["person"] = "person"
 
 
@@ -244,7 +244,7 @@ Value = bool | int | Name
 
 class GraphDecider(BaseModel):
     kind: Literal["staff", "clock", "caller", "escalation", "call-state", "assistant"]
-    who: Name = None  # a staff sign-in name, only when a person decided
+    who: Name = None  # a staff id, only when a person decided
 
 
 class GraphPrompt(BaseModel):

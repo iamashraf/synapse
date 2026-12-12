@@ -67,3 +67,23 @@ def test_a_review_is_stored_by_staff_id(env):
     db = e.app.state.ctx.users.path
     assert sqlite3.connect(db).execute("SELECT scored_by FROM review_scores WHERE call_id=?", (CALL,)).fetchone() == (e.sup.staff_id,)
     assert e.sup.get(f"/api/reviews/{CALL}").json()["scored_by"] == "sam"
+
+
+ALLOWED_NAME_READS = {  # a login name is read only to sign in, to manage users, and to show it to a viewer who may see it
+    "auth.py", "users.py", "users_api.py", "names.py", "store.py", "seed.py", "__main__.py", "bootstrap.py",
+    "studio_api.py",  # step-up: the signed-in user's own password is checked against their own name
+}
+
+
+def test_no_console_code_reads_a_login_name_outside_sign_in_user_management_and_the_display_helper():
+    """The staff id is the key. A login name is half a credential pair, so only `names.visible` turns an id into a name."""
+    bad = []
+    for p in sorted(CONSOLE.glob("*.py")):
+        if p.name in ALLOWED_NAME_READS:
+            continue
+        for n in ast.walk(ast.parse(p.read_text())):
+            if isinstance(n, ast.Attribute) and n.attr == "name":
+                v = ast.unparse(n.value)
+                if v in ("u", "user", "me", "viewer", "who") or v.endswith(".user") or v.endswith("_user"):
+                    bad.append(f"{p.name}:{n.lineno} {ast.unparse(n)}")
+    assert not bad, bad

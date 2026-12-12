@@ -1,6 +1,6 @@
 """/api/studio/chat/*: the builder assistant's staff routes, proxied to the studio service. Admin only (studio.chat).
 
-The studio reads who the staff member is from X-Synapse-Staff, which this gateway builds from the verified session (user name and
+The studio reads who the staff member is from X-Synapse-Staff, which this gateway builds from the verified session (staff id and
 every role, highest first, as the studio names them) and which the studio trusts only from the mTLS peer `staff-gateway`. Nothing the browser sent, in a header or in the body,
 reaches that header. Every call writes an attempt row before the studio is asked (an audit outage blocks it) and an outcome row after.
 Responses are masked with the one masker; opaque ids pass untouched.

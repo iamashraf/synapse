@@ -123,7 +123,7 @@ class TranscriptItem(BaseModel):
     truncated: LenientBool = None
     seg: Seg = None
     sources: Sources = None
-    person: Name = None  # a person line: the sign-in name of who held the call (call-state stamps it)
+    person: Name = None  # a person line: the staff id of who held the call (call-state stamps it), shown as a name when the viewer may see it
 
 
 class PathItem(BaseModel):
@@ -303,7 +303,7 @@ class TranscriptEvent(BaseModel):
     seg: Seg = None
     truncated: LenientBool = None
     sources: Sources = None
-    person: Name = None  # a person line: the sign-in name of who held the call (call-state stamps it)
+    person: Name = None  # a person line: the staff id of who held the call (call-state stamps it), shown as a name when the viewer may see it
 
 
 class PartialItem(BaseModel):

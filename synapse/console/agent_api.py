@@ -387,7 +387,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
 
     @r.get("/calls", response_model=HandledPage)
     async def my_calls(request: Request, offset: int = Query(0, ge=0, le=10_000), who: Subject = Depends(require(ACTION))):
-        """My calls: the session user's own handled calls, newest first. call-state keys them on the vouched user name only;
+        """My calls: the session user's own handled calls, newest first. call-state keys them on the vouched staff id only;
         nothing the browser sends names a person. The first view in a console session writes one audit row."""
         ctx, action = request.app.state.ctx, "agent.calls_read"
         if not calls_reads.allow(who.sid):

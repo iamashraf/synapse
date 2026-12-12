@@ -54,7 +54,12 @@ def test_cap_table_is_sized_for_opus_64k():
     assert DEFAULT_CAP == 4_000_000
 
 
-LOCK = json.loads((ROOT / "demos" / "narration.lock.json").read_text())
+# The parts of demos/narration.lock.json (local only) that media_problems reads; the node cross-check below compares the real lock when it is here.
+LOCK = {
+    "loudness": {"I": -16, "TP": -2, "LRA": 11},
+    "encode": {"codec": "libopus", "bitrate": "64k", "application": "audio", "rate": 48000, "channels": 1},
+    "encode_fallback_aac": {"codec": "aac", "bitrate": "128k", "rate": 48000, "channels": 1},
+}
 MP4 = "demos/x/x-demo.mp4"
 
 
@@ -95,6 +100,7 @@ def test_true_peak_reads_a_real_file(tmp_path):
     assert -24.5 < c.true_peak(f) < -23.5
 
 
+@pytest.mark.skipif(not (ROOT / "e2e/demo/narration-lock.mjs").is_file(), reason="narration-lock.mjs is local only")
 def test_encode_tag_matches_the_node_side():
     r = subprocess.run(["node", "-e", "import('./e2e/demo/narration-lock.mjs').then((m) => console.log(m.encodeTag(m.loadLock().encode)))"],
                        cwd=ROOT, capture_output=True, text=True, check=True)
@@ -125,6 +131,7 @@ def test_committed_demo_player_is_up_to_date():
     assert player_stale() == []
 
 
+@pytest.mark.skipif(not (ROOT / "demos/demo.md").is_file(), reason="demos/demo.md is local only")
 def test_demo_player_goes_stale_when_a_guide_changes(tmp_path):
     import shutil
     from check_demo_assets import player_stale

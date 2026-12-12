@@ -5,8 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { CONSOLE, signIn } from '../demo/lib.mjs';
-import { getJson } from '../demo/sv-lib.mjs';
+import { CONSOLE, signIn, getJson } from './console-auth.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const OUT = `${ROOT}/results/e2e`;

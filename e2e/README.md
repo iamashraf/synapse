@@ -127,7 +127,7 @@ A **mismatch** is a different flow step sequence or tool-call sequence, a hold (
 
 ## Scripted WAV caller
 
-`demo/wav_caller.py` joins a voice call with the Python LiveKit client, plays a WAV, records the agent's reply and ends the call after the first reply. It needs `uv`, makes a real model call and books one entry in the spend ledger (`demo/spend_gate.py`).
+`demo/wav_caller.py` (local tooling: `e2e/demo/` is not in the repo) joins a voice call with the Python LiveKit client, plays a WAV, records the agent's reply and ends the call after the first reply. It needs `uv`, makes a real model call and books one entry in the spend ledger (`demo/spend_gate.py`).
 
 ```sh
 DEMO_LLM_OK=1 uv run --with livekit e2e/demo/wav_caller.py main OUTDIR e2e/demo/wav/caller-balance.wav --live

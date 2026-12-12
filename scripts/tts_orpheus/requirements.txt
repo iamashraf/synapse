@@ -1,8 +1,0 @@
-# pinned from the voice-lab venv (Python 3.12); mlx-whisper is the local ASR check
-mlx-audio==0.6.8
-mlx==0.32.4
-transformers==5.24.0
-huggingface-hub==2.4.0
-numpy==2.5.5
-soundfile==0.14.0
-mlx-whisper==0.4.3

@@ -1,6 +1,6 @@
 # Synapse tutorial
 
-Synapse is a multi-agent voice and chat platform on LangGraph and LiveKit. This tutorial takes a new engineer from a fresh clone to a running stack. Every demo and its steps are in [demos/demo.md](../../demos/demo.md).
+Synapse is a multi-agent voice and chat platform on LangGraph and LiveKit. This tutorial takes a new engineer from a fresh clone to a running stack. The recorded demos play in the demo player: open `demos/index.html`.
 
 ## Sections
 

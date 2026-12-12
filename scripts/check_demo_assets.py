@@ -7,6 +7,7 @@ integrated loudness +/- 0.5 LU and a true peak at or under the lock's TP + 0.5 d
 A demo's text files are narration.json, README.md and GUIDE.md (the steps to redo it by hand); the 300 KB limit applies. The only exception is
 e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
 demos/index.html (the file:// demo player) must be rebuilt when demos/*/ or demos/player/ source changes: player_stale().
+The demos/*/ inputs (demo.md, README, GUIDE, narration.json) and the narration lock are local only; where they are absent their checks are skipped with a note.
 Repo-wide allowlist (path -> reason): empty, nothing tracked is over 1 MB.
 """
 import hashlib
@@ -169,7 +170,8 @@ def player_stale(root: Path = ROOT) -> list[str]:
         return [f"{STALE}: {e.filename} is missing. Run npm ci && npm run player:build in demos/player"]
     out = []
     m = re.search(r'"inputs": "([0-9a-f]{64})"', manifest)
-    if not m or m.group(1) != _hash_files(_player_inputs(demos), root):
+    # demo.md and the per-demo README, GUIDE and narration are local only: with no demo.md (a fresh clone) the inputs hash cannot be checked
+    if (demos / "demo.md").is_file() and (not m or m.group(1) != _hash_files(_player_inputs(demos), root)):
         out.append(f"{STALE}: demos/*/ README, GUIDE, narration or video changed. Run node demos/player/scripts/build-manifest.ts (no npm needed)")
     s = re.match(r"/\* demo-player source sha256:([0-9a-f]{64}) \*/", app)
     if not s or s.group(1) != _hash_files(_player_source(player), root):
@@ -179,7 +181,12 @@ def player_stale(root: Path = ROOT) -> list[str]:
 
 if __name__ == "__main__":
     files = tracked()
-    media, notes = media_problems([p for p, _ in files], json.loads(LOCK.read_text()))
+    if LOCK.is_file():
+        media, notes = media_problems([p for p, _ in files], json.loads(LOCK.read_text()))
+    else:
+        media, notes = [], ["demos/narration.lock.json is not here (local only): demo MP4 codec/bitrate/loudness check skipped"]
+    if not (ROOT / "demos" / "demo.md").is_file():
+        notes.append("demos/demo.md is not here (local only): the demo player inputs check skipped, the player source check still runs")
     ps = problems(files) + media + player_stale()
     print("\n".join(notes + ps) or "ok")
     sys.exit(1 if ps else 0)

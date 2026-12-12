@@ -160,7 +160,7 @@ def speak_answer(deps, session, answer, only=False) -> bool:
     for d in answer.get("directives") or []:
         if pump is not None and d["seq"] <= pump.after:
             continue
-        line = escalation_line(d["key"], d.get("display_name"))
+        line = escalation_line(d["key"])
         if line and only and d["key"] in DEAD_ENDS:
             gone = True
         elif line:

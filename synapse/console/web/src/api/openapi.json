@@ -1922,6 +1922,33 @@
         "title": "Decision",
         "type": "object"
       },
+      "DeskPresence": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "maxLength": 16,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "DeskPresence",
+        "type": "object"
+      },
       "DraftIn": {
         "additionalProperties": false,
         "properties": {
@@ -4434,73 +4461,6 @@
           "status"
         ],
         "title": "PostCallReview",
-        "type": "object"
-      },
-      "Presence": {
-        "additionalProperties": false,
-        "properties": {
-          "display_name": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Display Name"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "maxLength": 16,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "skills": {
-            "anyOf": [
-              {
-                "items": {
-                  "maxLength": 40,
-                  "type": "string"
-                },
-                "maxItems": 8,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Skills"
-          },
-          "state": {
-            "maxLength": 16,
-            "title": "State",
-            "type": "string"
-          },
-          "team": {
-            "anyOf": [
-              {
-                "maxLength": 32,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Team"
-          }
-        },
-        "required": [
-          "state"
-        ],
-        "title": "Presence",
         "type": "object"
       },
       "PromoteBody": {
@@ -8107,7 +8067,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Presence"
+                "$ref": "#/components/schemas/DeskPresence"
               }
             }
           },

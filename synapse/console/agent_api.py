@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
 from synapse.ids import HEX32 as CALL_ID
-from synapse.interventions import COACH_NOTES, NOTE_MAX, REJECT_REASONS, HandBack, Page, Presence, RoutingMode
+from synapse.interventions import COACH_NOTES, NOTE_MAX, REJECT_REASONS, DeskPresence, HandBack, Page, RoutingMode
 
 from . import masking
 from .auth import Subject, audit_off, require
@@ -243,7 +243,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
         return eid
 
     @r.put("/presence")
-    async def presence(body: Presence, request: Request, who: Subject = Depends(require(ACTION))):
+    async def presence(body: DeskPresence, request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "PUT", "/staff/presence", body.model_dump(exclude_unset=True), "agent.presence")
 
     tabs = "Too many console tabs are open for this sign-in. Close some and try again."

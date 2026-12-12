@@ -7,7 +7,7 @@ from synapse.escalation.model import Presence
 
 def row(state="ready", reason=None, hb=100.0):
     return Presence(user="u", state=state, reason=reason, since=0.0, last_heartbeat=hb, last_idle_at=0.0,
-                    skills=(), team="t", display_name="U", wrapup_until=None, wrapup_extended=False)
+                    skills=(), team="t", wrapup_until=None, wrapup_extended=False)
 
 
 def test_agent_may_go_ready_not_ready_offline_only():

@@ -70,8 +70,8 @@ def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
 
 
 def test_the_fixed_set_is_small_and_the_cache_never_holds_more(tmp_path):
-    # 140: NO_COLLEAGUE is warmed (+1); 139: ac11413c7 next-step questions (+1 net), ecc60ef6b escalation holding lines (+2); every line is a WAV per voice in _memory
-    assert len(fixed_audio.sentences()) == 140 and len(fixed_audio.fixed_keys()) == 140 * len(fixed_audio.VOICES)
+    # 141: the accepted line no longer names a person, so it is fixed and warmed (+1); 140: NO_COLLEAGUE is warmed (+1); 139: ac11413c7 next-step questions (+1 net), ecc60ef6b escalation holding lines (+2); every line is a WAV per voice in _memory
+    assert len(fixed_audio.sentences()) == 141 and len(fixed_audio.fixed_keys()) == 141 * len(fixed_audio.VOICES)
     service = Service()
     assert fixed_audio.warm("http://tts/v1", transport=service.transport) == len(fixed_audio.fixed_keys())
     assert len(list((tmp_path / "fixed").glob("*.wav"))) == len(fixed_audio.fixed_keys())

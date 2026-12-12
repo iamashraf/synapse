@@ -36,7 +36,6 @@ class Dispatcher:
         return sorted(self.rooms.get(room, set()))
 
 
-DISPLAY = {"agent-0001": "Ann", "agent-0002": "Bob", "sup-0001": "Sue"}  # the desk shows a name the person chose, never the staff id
 
 
 class World:
@@ -58,7 +57,7 @@ class World:
         return {"X-Staff-Token": token, "X-Staff-Id": user}
 
     def ready(self, user="agent-0001"):
-        r = self.c.put("/staff/presence", json={"state": "ready", "display_name": DISPLAY.get(user, user)}, headers=self.h(user))
+        r = self.c.put("/staff/presence", json={"state": "ready"}, headers=self.h(user))
         assert r.status_code == 200, r.text
 
     def offer(self, user="agent-0001", call=CALL):
@@ -135,6 +134,12 @@ def test_heartbeat_returns_state_and_reason(w):
 
 def test_heartbeat_without_presence_is_null(w):
     assert w.c.post("/staff/heartbeat", headers=w.h("agent-0098")).json() == {"ok": True, "presence": None, "reason": None}
+
+
+def test_presence_takes_no_name(w):
+    # call-state keys people by staff id only; the console names them for each viewer
+    assert w.c.put("/staff/presence", json={"state": "ready", "display_name": "Ann"}, headers=w.h()).status_code == 422
+    assert w.app.state.escalation.store.presence("agent-0001") is None
 
 
 PAGE, PAGE2 = "a" * 32, "b" * 32
@@ -532,8 +537,8 @@ def test_owner_say_in_connecting_and_live_reaches_the_worker_poll_masked(w, live
     before = _transcript_rows(w)
     assert _say(w, eid, "your card 4111 1111 1111 1111 pin 123456 ok").status_code == 200
     (d,) = [x for x in eng.directive_json(CALL, 0) if x["key"] == "person_say"]
-    assert d["display_name"] == "Ann" and "4111 1111 1111 1111" not in d["text"] and "123456" not in d["text"]
-    assert all(set(x) == {"seq", "key", "display_name"} for x in eng.directive_json(CALL, 0) if x["key"] != "person_say")
+    assert set(d) == {"seq", "key", "text"} and "4111 1111 1111 1111" not in d["text"] and "123456" not in d["text"]
+    assert all(set(x) == {"seq", "key"} for x in eng.directive_json(CALL, 0) if x["key"] != "person_say")  # no name reaches the worker
     assert _transcript_rows(w) == before
     assert "4111" not in w.audit_path.read_text() and "123456" not in w.audit_path.read_text()
     assert {"escalation person turn"} <= {r["reason"] for r in w.rows() if r.get("resource") == f"esc:{eid}"}
@@ -1001,11 +1006,11 @@ def test_a_person_turn_of_an_author_who_no_longer_owns_the_row_is_refused(w):
     assert _say(w, eid, "ann typed this").status_code == 200
     w.ready("sup-0001")
     eng.take_over(cid, "sup-0001")  # the same row, a new owner
-    assert eng.directive_json(cid, 2)[0]["display_name"] == "Ann"  # the author's name, never the new owner's
+    assert set(eng.directive_json(cid, 2)[0]) == {"seq", "key", "text"}  # neither the author's nor the new owner's name or id
     assert _run(client.person_line(3, "ann typed this")) is True
     _stale_refused(w, cid)
     assert _say(w, eid, "sue typed this", user="sup-0001").status_code == 200
-    assert eng.directive_json(cid, 3)[-1]["display_name"] == "Sue"
+    assert set(eng.directive_json(cid, 3)[-1]) == {"seq", "key", "text"}
     assert _run(client.person_line(4, "sue typed this")) is True
     assert [m["text"] for m in _lines(w, call)] == ["sue typed this"]
 

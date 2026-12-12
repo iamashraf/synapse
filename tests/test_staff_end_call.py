@@ -59,7 +59,7 @@ def accepted(cs, user="agent-0001", live=True):
     call = at_replace(cs.app, cs.c)
     cid = call["call_id"]
     eng = cs.app.state.escalation
-    assert con(cs.app, user).put("/staff/presence", json={"state": "ready", "display_name": user.title()}).status_code == 200
+    assert con(cs.app, user).put("/staff/presence", json={"state": "ready"}).status_code == 200
     eng.trigger(cid, "lost_card", "caller_request", "asked_for_person")
     eng.tick()
     eid = eng.store.open_escalation_of(cid).eid
@@ -120,7 +120,7 @@ def test_nothing_pending_runs_after_the_staff_end(cs):
 def test_a_supervisor_who_took_the_call_over_can_end_it(cs):
     call = at_replace(cs.app, cs.c)
     sue = con(cs.app, "sup-0001", "supervisor")
-    eid = sue.post(f"/staff/calls/{call['call_id']}/take_over", json={"display_name": "Sue", "team": "Cards"}).json()["eid"]
+    eid = sue.post(f"/staff/calls/{call['call_id']}/take_over", json={"team": "Cards"}).json()["eid"]
     cs.app.state.escalation.media_ok(call["call_id"])
     assert end_call(cs, eid, "sup-0001", "supervisor").status_code == 200
     assert cs.app.state.calls[call["call_id"]]["ended_reason"] == "staff_end"
@@ -307,9 +307,9 @@ def test_a_lost_chat_reads_the_escalation_s_lines_and_the_pump_s(monkeypatch):
     queued = {"eid": "e1", "mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
 
     def directive(deps):  # a later directive the pump speaks (a colleague accepted)
-        asyncio.get_running_loop().create_task(deps.pump.say(escalation_line("accepted", "Ann")))
+        asyncio.get_running_loop().create_task(deps.pump.say(escalation_line("accepted")))
     ctx, _ = _error_close(monkeypatch, queued, then=directive, metadata=CHAT)
-    assert _agent_lines(ctx) == [lines.CHAT.FAULT_HANDOFF, ESCALATION["queued"], escalation_line("accepted", "Ann")]
+    assert _agent_lines(ctx) == [lines.CHAT.FAULT_HANDOFF, ESCALATION["queued"], ESCALATION["accepted"]]
 
 
 def test_a_lost_chat_whose_escalation_failed_reads_the_retry_line(monkeypatch):

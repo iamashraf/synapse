@@ -49,7 +49,7 @@ def _esc(r) -> Escalation:
 
 
 def _presence(r) -> Presence:
-    return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:10], bool(r[10]), r[11], tuple(r[12].split(",")) if r[12] else (), r[13])
+    return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:9], bool(r[9]), r[10], tuple(r[11].split(",")) if r[11] else (), r[12])
 
 
 def _presence_columns(conn) -> None:
@@ -72,9 +72,15 @@ def _directive_columns(conn) -> None:
         conn.execute("ALTER TABLE directives ADD COLUMN author TEXT")
 
 
+def _presence_no_name(conn) -> None:
+    # rows read and written by position: a stale name column would shift every field after it; it held login names
+    if "display_name" in pgconn.columns(conn, "presence"):
+        conn.execute("ALTER TABLE presence DROP COLUMN display_name")
+
+
 # Append-only. Entry N upgrades a database at schema_version N+1 to N+2 (version 1 is the CREATE TABLE block in _init). Each step
 # checks the columns first, because databases at version 1 were upgraded by hand-written checks before versions were read.
-MIGRATIONS: list[Callable] = [_presence_columns, _directive_columns]
+MIGRATIONS: list[Callable] = [_presence_columns, _directive_columns, _presence_no_name]
 SCHEMA_VERSION = 1 + len(MIGRATIONS)
 
 
@@ -98,7 +104,7 @@ class EscalationStore:
         accepted_at REAL, connect_deadline REAL, live_at REAL, ended_at REAL, outcome TEXT, declined_by TEXT,
         attachment TEXT, snapshot TEXT, max_wait_at REAL, last_directive_at REAL, media_lost_since REAL)""")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS presence(\"user\" TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL,
-        last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL,
+        last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, wrapup_until REAL,
         wrapup_extended INT, left_at REAL, left_page TEXT, wrapup_expired TEXT)""")
             # every user who ever owned a row: separation of duties needs them all
             self.conn.execute("CREATE TABLE IF NOT EXISTS escalation_owners(eid TEXT, call_id TEXT, \"user\" TEXT, PRIMARY KEY(eid, \"user\"))")
@@ -358,13 +364,13 @@ class EscalationStore:
     def put_presence(self, p: Presence) -> None:
         v = list(astuple(p))
         v[6] = json.dumps(p.skills)
-        v[10] = int(p.wrapup_extended)
-        v[12] = ",".join(p.left_pages) or None
+        v[9] = int(p.wrapup_extended)
+        v[11] = ",".join(p.left_pages) or None
         self.conn.execute(  # "user" is a reserved word in Postgres
-            'INSERT INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT("user") DO UPDATE SET '
+            'INSERT INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT("user") DO UPDATE SET '
             'state=excluded.state, reason=excluded.reason, since=excluded.since, '
             'last_heartbeat=excluded.last_heartbeat, last_idle_at=excluded.last_idle_at, skills=excluded.skills, '
-            'team=excluded.team, display_name=excluded.display_name, wrapup_until=excluded.wrapup_until, '
+            'team=excluded.team, wrapup_until=excluded.wrapup_until, '
             'wrapup_extended=excluded.wrapup_extended, left_at=excluded.left_at, left_page=excluded.left_page, '
             'wrapup_expired=excluded.wrapup_expired', v)
 

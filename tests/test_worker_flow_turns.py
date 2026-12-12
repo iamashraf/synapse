@@ -527,7 +527,7 @@ def test_back_to_menu_after_a_confirmed_freeze(tmp_path):
 
 def test_lost_card_freeze_texts_unchanged(tmp_path):
     assert lines.FREEZE_NOT_CONFIRMED == "Okay, I haven't frozen anything. What would you like to do?"
-    assert lines.FREEZE_FAILED == "Sorry, I couldn't freeze that card, so nothing has changed."
+    assert lines.FREEZE_FAILED == "Sorry, I couldn't freeze that card, so nothing has changed. Would you like me to try again?"
     assert lines.FREEZE_ASK_AGAIN == "Sorry, I need a plain yes or no. Shall I freeze it?"
     assert R1 == "I'll freeze your debit card ending one one one one. Shall I go ahead?"
     assert lines.frozen_line("debit", "1111") == "Done. Your debit card ending one one one one is now frozen."

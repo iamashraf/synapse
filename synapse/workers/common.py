@@ -1132,6 +1132,16 @@ def format_memory(entries) -> str:
     return "\n".join([head] + [_spoken_date(e["ts"]) + safe_tool_result(f"{e['kind']}: {e['text']}", "memory") for e in entries])
 
 
+def _unverified(e: Exception) -> bool:
+    """The memory service's 403 "caller not verified" (synapse/memory/app.py verified_customer)."""
+    if not isinstance(e, httpx.HTTPStatusError) or e.response.status_code != 403:
+        return False
+    try:
+        return e.response.json().get("detail") == "caller not verified"
+    except (ValueError, AttributeError):
+        return False
+
+
 async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedger | None = None):
     """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown. prefix: what a
     resumed call said before the line dropped, put before this session's own lines."""
@@ -1144,6 +1154,9 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
     try:
         await memory.save("transcript", transcript)
     except Exception as e:
+        if _unverified(e):  # memory keeps verified callers' calls only: nothing to keep is no failure
+            log.info("transcript not kept for call %s: caller not verified", memory.call_id)
+            return
         log.warning("transcript not saved for call %s: %s", memory.call_id, type(e).__name__)
         audit_rows(memory.call_id, "", [("memory.save", "error", "memory_transcript")])
         return

@@ -12,15 +12,15 @@ from synapse.guard.patterns import say_digits
 from synapse.tracing import emit_span
 
 GREETING = "Hello, how can I help you today?"
-HOP_LIMIT = "Sorry, I can't transfer you again on this call."
-TRANSFER_NOT_POSSIBLE = "Sorry, I can't transfer you right now."
+HOP_LIMIT = "Sorry, I can't transfer you again on this call. What do you need?"
+TRANSFER_NOT_POSSIBLE = "Sorry, I can't transfer you right now. What do you need?"
 TRANSFER_DID_NOT_HAPPEN = "Sorry, the transfer didn't happen. You're still with the same team. What do you need?"
 FREEZE_NOT_CONFIRMED = "Okay, I haven't frozen anything. What would you like to do?"
-FREEZE_FAILED = "Sorry, I couldn't freeze that card, so nothing has changed."
+FREEZE_FAILED = "Sorry, I couldn't freeze that card, so nothing has changed. Would you like me to try again?"
 FREEZE_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I freeze it?"
 CHANGE_DONE = "Done. I've made that change for you."
 CHANGE_NOT_CONFIRMED = "Okay, I haven't changed anything. What would you like to do?"
-CHANGE_FAILED = "Sorry, I couldn't make that change, so nothing has changed."
+CHANGE_FAILED = "Sorry, I couldn't make that change, so nothing has changed. Would you like me to try again?"
 CHANGE_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I go ahead?"
 CHANGE_UNKNOWN = "Sorry, I can't tell whether that change went through. I'm passing you to a colleague who can check."
 FREEZE_OTHER_DROPPED = "I haven't asked about your other card. Tell me if you still want it frozen."
@@ -69,7 +69,7 @@ ANSWER_LOST = "Sorry, my answer was cut off before you heard it. Please ask me a
 HUMAN_OFFER = "Would you like me to pass your question to our team?"
 REGULATED_OFFER = "Our team can help with this directly. Would you like me to pass your question to them?"
 ESCALATION_NOTED = "I've passed your question to our team. There's no one free to talk right now, so I'll keep helping you myself."
-ESCALATION_FAILED = "Sorry, I couldn't pass that to our team just now. I'll keep helping you myself."
+ESCALATION_FAILED = "Sorry, I couldn't pass that to our team just now. What do you need?"
 CONTINUE = "Answer the caller's latest request now. Do not ask them to repeat it."
 # Notes to the model, built by code: never spoken, never carrying anything the caller said or typed.
 SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outcome lines) appear in this conversation as "

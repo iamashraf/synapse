@@ -52,7 +52,7 @@ describe('check-dist bundle budget', () => {
     expect(initialScripts(html)).toEqual(['assets/index-Ab1.js', 'assets/ui-x.js']);
     expect(initialScripts('<p>no script</p>')).toEqual([]);
   });
-  it('fails a load over the ceiling and passes one at it', () => {
+  it('reports a load over the ceiling (a warning, not a build failure) and none at it', () => {
     expect(budgetProblems(INITIAL_GZIP_CEILING)).toEqual([]);
     expect(budgetProblems(INITIAL_GZIP_CEILING + 1)).toEqual([`initial load is ${INITIAL_GZIP_CEILING + 1} B gzip, over the ${INITIAL_GZIP_CEILING} B ceiling`]);
   });

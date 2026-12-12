@@ -123,8 +123,9 @@ def err(r, status, code):
 
 def test_the_console_routes_mirror_the_studio_lifecycle_rows_one_to_one():
     console = {(m, "/internal/studio/v1" + p) for m, p, _, _ in studio_api.LIFECYCLE}
+    console.add(("GET", "/internal/studio/v1/blocks/{kind}/{name}/versions/{v}/gate/events"))  # the event feed: relayed by feed_relay, not a LIFECYCLE row
     studio = {(r.method, r.path) for r in R.ROUTES if r.handler.startswith("lc_")}
-    assert console == studio and len(ROUTES) == len(studio) == 25
+    assert console == studio and len(ROUTES) == len(studio) - 1 == 25
 
 
 def test_the_console_checks_names_and_kinds_as_the_studio_does():

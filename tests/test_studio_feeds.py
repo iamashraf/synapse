@@ -1,6 +1,7 @@
 """The studio's two server-sent event feeds: a builder chat session and a version's gate. Events carry ids and state only."""
 import asyncio
 import json
+from datetime import timedelta
 
 import pytest
 
@@ -196,6 +197,22 @@ def test_an_admin_who_is_no_longer_staff_gets_revoked_and_the_feed_ends(env, mon
         return out
 
     assert run(go())[-1].startswith("event: revoked")
+
+
+def test_a_probe_writes_nothing_and_an_idle_session_still_reads_as_expired(env, monkeypatch):
+    sid = env.session()
+    writes = []
+    db = env.store._db
+    monkeypatch.setattr(env.assistant, "_expire_idle", lambda: writes.append("expire"))
+    assert env.assistant.peek(sid).status == "open" and env.assistant.peek("snope") is None
+    env.clock.t += timedelta(days=2)
+    assert env.assistant.peek(sid).status == "expired"
+    assert writes == [] and db.execute("SELECT status FROM assistant_sessions WHERE id=?", (sid,)).fetchone()[0] == "open"
+
+
+def test_a_feed_lives_shorter_than_the_role_it_asserted_at_open():
+    from synapse.studio.api import staff
+    assert feeds.MAX_S < staff.ROLE_TTL  # the role check inside a feed reads an assertion that is at most one feed old
 
 
 def test_an_idle_feed_sends_heartbeat_comments(env, monkeypatch):

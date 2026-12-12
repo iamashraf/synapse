@@ -90,7 +90,7 @@ def _cursor(raw: str) -> int | None:
 def _chat_probe(svc, sid: str, user: str, cursor: int | None, last: dict | None):
     if current_role(svc.roles, user) is None:
         return [frame("revoked")], cursor, last, True
-    s = svc.store.session(sid)
+    s = svc.store.peek(sid)
     if s is None:
         return [frame("end")], cursor, last, True
     if cursor is None:  # no Last-Event-ID: the client reads the whole chat itself, so only what comes next is an event

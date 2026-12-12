@@ -1,5 +1,8 @@
 """Registry state changes. Each returns a Change; the caller commits Change.files with Change.message. No git here."""
 import argparse
+import fcntl
+import functools
+import inspect
 import json
 import os
 import sys
@@ -86,6 +89,25 @@ class Change:
     to_state: str | None
     files: tuple[Path, ...]
     message: str
+
+
+LOCK_NAME = ".registry.lock"
+
+
+def _locked(fn):
+    """Hold an exclusive flock on <root>/.registry.lock across the whole load-modify-save, so two processes (the console and
+    the loop's CLI) cannot overwrite each other's registry.json. None of the mutators call each other."""
+    sig = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        b = sig.bind(*args, **kwargs)
+        b.apply_defaults()
+        root = Path(b.arguments["root"])
+        with open(root / LOCK_NAME, "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            return fn(*args, **kwargs)  # closing f releases the lock
+    return wrapper
 
 
 def _save(reg: Registry, root: Path, check: frozenset[str]) -> None:
@@ -230,6 +252,7 @@ def _one_line_reason(reason: str) -> str:
     return reason
 
 
+@_locked
 def _add_candidate(agent, raw, parent, run, token_count, root, now, frozen_change, frozen_blocks) -> Change:
     reg = load_registry(root, agent)
     entry = _entry(reg, agent)
@@ -281,6 +304,7 @@ def _add_candidate(agent, raw, parent, run, token_count, root, now, frozen_chang
                   f"prompts: {agent} {version} added as candidate (run {run})")
 
 
+@_locked
 def change_state(agent: str, version: str, to: str, reason: str, *, gate: dict | None = None,
                  root: Path = PROMPTS_ROOT, now: Callable[[], datetime] = utcnow) -> Change:
     reg = load_registry(root, agent)
@@ -308,6 +332,7 @@ def change_state(agent: str, version: str, to: str, reason: str, *, gate: dict |
     return Change(agent, version, frm, to, (root / "registry.json",), f"prompts: {agent} {version} {frm} -> {to} ({reason})")
 
 
+@_locked
 def record_gate(agent: str, version: str, report: dict, *, root: Path = PROMPTS_ROOT) -> Change:
     """Keep a candidate's promote gate report on its entry; the state stays candidate, so a person releases it later
     (the console's Promote). Promotion passes this stored report to change_state, which re-checks every claim from disk."""
@@ -344,6 +369,7 @@ def promote_problem(agent: str, version: str, *, root: Path = PROMPTS_ROOT) -> s
     return None
 
 
+@_locked
 def rollback(agent: str, reason: str, *, to_state: str = "rejected", root: Path = PROMPTS_ROOT,
              now: Callable[[], datetime] = utcnow) -> Change:
     """Re-activate the previous live version. The version rolled back from becomes `to_state`: rejected (the loop's
@@ -364,6 +390,7 @@ def rollback(agent: str, reason: str, *, to_state: str = "rejected", root: Path 
                   f"prompts: {agent} rollback {active} -> {prev} ({reason})")
 
 
+@_locked
 def record_measurement(agent: str, version: str, *, token_count: int | None = None,
                        token_input_sha256: str | None = None, token_model: str | None = None,
                        scores: dict[str, float] | None = None, root: Path = PROMPTS_ROOT) -> Change:
@@ -418,6 +445,7 @@ def _reason(reason: str) -> str:
     return reason.strip()
 
 
+@_locked
 def record_seed(agent: str, reason: str, *, frozen_change: str | None = None, root: Path = PROMPTS_ROOT,
                 now: Callable[[], datetime] = utcnow) -> Change:
     """Record the active seed's hashes: for a new seed, or after a deliberate edit to shared.md or the seed file.
@@ -470,6 +498,7 @@ def record_seed(agent: str, reason: str, *, frozen_change: str | None = None, ro
                   f"prompts: {agent} {version} seed recorded ({reason})")
 
 
+@_locked
 def recover(agent: str, reason: str, *, root: Path = PROMPTS_ROOT, now: Callable[[], datetime] = utcnow) -> Change:
     """Roll an agent back to its retired parent when its active gated version no longer matches its gate (for example
     after shared.md was edited). Refuses when the active version still matches. The transition records the reason

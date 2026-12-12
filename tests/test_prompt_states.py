@@ -239,7 +239,7 @@ def test_failed_write_leaves_registry_unchanged(reg, monkeypatch):
     with pytest.raises(OSError):
         record_measurement("lost_card", "v001", token_count=1, token_input_sha256="a" * 64, root=reg)
     assert (reg / "registry.json").read_bytes() == before
-    assert sorted(p.name for p in reg.iterdir() if p.is_file()) == ["registry.json", "shared.md"]
+    assert sorted(p.name for p in reg.iterdir() if p.is_file()) == [".registry.lock", "registry.json", "shared.md"]
 
 
 def test_failed_registry_write_removes_new_version_file(reg, monkeypatch):
@@ -476,3 +476,17 @@ def test_rollback_can_retire_instead_of_reject(reg):
     assert (r.versions["v001"].state, r.versions["v002"].state, ch.to_state) == ("active", "retired", "retired")
     with pytest.raises(ValueError):
         rollback("lost_card", "r", to_state="candidate", root=reg)
+
+
+def test_mutators_wait_for_the_registry_lock(reg):
+    """Another process (console vs loop CLI) holding the registry lock makes a writer wait, so no release is lost."""
+    import fcntl
+    import threading
+    done = threading.Event()
+    with open(reg / ".registry.lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        t = threading.Thread(target=lambda: (measure(reg, "v001", 5), done.set()))
+        t.start()
+        assert not done.wait(0.5)
+    t.join(5)
+    assert done.is_set()

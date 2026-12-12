@@ -169,3 +169,20 @@ def test_a_transcript_that_lost_its_first_lines_says_so_in_the_story_gaps():
 def test_a_failed_first_post_is_not_reported_as_lines_lost_to_the_cap():
     lines = [{"seq": 1, "at": "2026-01-01T00:00:05Z", "who": "caller", "text": "x", "final": True}]  # seq 0 never reached the store
     assert story.gaps(story.from_transcript(lines), "t1", stages=()) == []
+
+
+def test_a_state_db_path_with_uri_characters_opens_read_only(tmp_path, monkeypatch):
+    import sqlite3
+    d = tmp_path / "a#b?c"
+    d.mkdir()
+    db = d / "state.db"
+    sqlite3.connect(db).execute("CREATE TABLE t(x)")
+    monkeypatch.setenv("STATE_DB", str(db))
+    monkeypatch.delenv("STORE_BACKEND", raising=False)
+    conn, _ = story._connect()
+    try:
+        assert conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 1
+        with pytest.raises(sqlite3.OperationalError):
+            conn.execute("CREATE TABLE u(y)")
+    finally:
+        conn.close()

@@ -159,7 +159,7 @@ def _connect():
         conn = pgconn.connect()
         return conn, pgconn.translate
     path = os.environ.get("STATE_DB", "results/state.db")
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True), lambda sql: sql
+    return sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True), lambda sql: sql  # as_uri escapes ? and # in the path
 
 
 def read(call_id: str, audit_path: str, worker_files=()) -> tuple[dict | None, list[dict]]:

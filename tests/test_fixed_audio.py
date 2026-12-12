@@ -70,8 +70,8 @@ def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
 
 
 def test_the_fixed_set_is_small_and_the_cache_never_holds_more(tmp_path):
-    # 139: ac11413c7 next-step questions (+1 net), ecc60ef6b escalation holding lines (+2); every line is a WAV per voice in _memory
-    assert len(fixed_audio.sentences()) == 139 and len(fixed_audio.fixed_keys()) == 139 * len(fixed_audio.VOICES)
+    # 140: NO_COLLEAGUE is warmed (+1); 139: ac11413c7 next-step questions (+1 net), ecc60ef6b escalation holding lines (+2); every line is a WAV per voice in _memory
+    assert len(fixed_audio.sentences()) == 140 and len(fixed_audio.fixed_keys()) == 140 * len(fixed_audio.VOICES)
     service = Service()
     assert fixed_audio.warm("http://tts/v1", transport=service.transport) == len(fixed_audio.fixed_keys())
     assert len(list((tmp_path / "fixed").glob("*.wav"))) == len(fixed_audio.fixed_keys())
@@ -415,3 +415,17 @@ def test_the_session_speaks_in_the_calls_voice(per_call, monkeypatch, no_llm_pre
         return agent.build_session(None, SimpleNamespace(call_id=male))
     t = asyncio.run(build()).tts
     assert getattr(t, "_wrapped_tts", t)._opts.voice == "am_liam"
+
+
+def test_the_voices_and_model_come_from_the_providers_file(tmp_path, monkeypatch):
+    p = tmp_path / "p.toml"
+    p.write_text('default="a"\n[providers.a]\nkind="openai-compatible"\nmodel="m"\nbase_url="http://127.0.0.1:1/v1"\n'
+                 '[speech]\nmodel="other"\nvoices=["v1","v2"]\n')
+    monkeypatch.setenv("SYNAPSE_PROVIDERS_FILE", str(p))
+    monkeypatch.delenv("TTS_MODEL", raising=False)
+    monkeypatch.delenv("SPEECH_VOICE", raising=False)
+    assert fixed_audio.voices() == ("v1", "v2") and fixed_audio.model() == "other"
+    assert fixed_audio.call_voice("c1") in ("v1", "v2")
+    monkeypatch.setenv("SPEECH_VOICE", "af_heart")
+    with pytest.raises(ValueError):
+        fixed_audio.voices()

@@ -142,3 +142,15 @@ def test_subject_for_follows_voice_role(tmp_path):
     cfg2 = load_config(write(tmp_path, f'default="a"\n[providers.a]\n{COMPAT}[providers.b]\n{COMPAT}'
                                        '[roles.voice]\nprovider="b"\n'))
     assert subject_for("lost_card", cfg2) == "b"
+
+
+def test_speech_defaults_and_a_custom_section(tmp_path):
+    base = f'default="a"\n[providers.a]\n{COMPAT}'
+    assert load_config(write(tmp_path, base)).speech.model == "kokoro"
+    cfg = load_config(write(tmp_path, base + '[speech]\nmodel="mlx/x"\nvoices=["v1","v2","v3"]\n'))
+    assert cfg.speech.model == "mlx/x" and cfg.speech.voices == ["v1", "v2", "v3"]
+
+
+@pytest.mark.parametrize("body", ['voices=[]', 'voices=["a","a"]', 'voices=["bad name"]', 'model="-x"', 'bogus=1'])
+def test_a_bad_speech_section_is_refused(tmp_path, body):
+    assert "speech" in refused(tmp_path, f'default="a"\n[providers.a]\n{COMPAT}[speech]\n{body}\n')

@@ -90,6 +90,10 @@ To try a model first, set `SYNAPSE_UNGATED_AGENTS=quality` in the shell that sta
 
 Delete its `[roles."<role>"]` block. It returns to the default entry. Restart the worker.
 
+## Speech voices
+
+`[speech]` sets the text-to-speech model name and the voices calls are spoken in. A call takes one voice by its id. The defaults are `model = "kokoro"` and `voices = ["af_heart", "am_liam"]`. `TTS_MODEL` still overrides the model, and `SPEECH_VOICE` still forces one of the listed voices. A new voice also needs a recorded `workers/audio/tts_down_<voice>.wav`, or the worker refuses to start. Restart the worker after a change.
+
 ## Data leaving the machine
 
 `status` shows `data leaves machine: yes` for every entry whose host is not loopback or the host gateway. The worker logs one line per role at start, with entry, kind and model. It never logs a URL, path or key.

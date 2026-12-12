@@ -79,7 +79,7 @@ class JobStore:
 
     def report(self, jid: str, status: str, *, identity: str, attempt: int | None = None) -> JobRow:
         if status not in FINAL:
-            raise StoreError("bad_request", "status")
+            raise StoreError("invalid", "status")
 
         def go() -> JobRow:
             j = self._get(jid)

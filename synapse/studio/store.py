@@ -112,61 +112,12 @@ class StoreError(Exception):
         self.code = code
 
 
-def _schema_v1(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema.sql")).read_text())
-
-
 # Append-only. Entry N upgrades a database at schema_version N-1 to N; each runs inside one transaction at open.
-def _schema_v2(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v2.sql")).read_text())
+def _script(name: str) -> Callable[[sqlite3.Connection], None]:
+    return lambda db: db.executescript(Path(__file__).with_name(name).read_text())
 
 
-def _schema_v3(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v3.sql")).read_text())
-
-
-def _schema_v4(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v4.sql")).read_text())
-
-
-def _schema_v5(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v5.sql")).read_text())
-
-
-def _schema_v6(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v6.sql")).read_text())
-
-
-def _schema_v7(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v7.sql")).read_text())
-
-
-def _schema_v8(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v8.sql")).read_text())
-
-
-def _schema_v9(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v9.sql")).read_text())
-
-
-def _schema_v10(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v10.sql")).read_text())
-
-
-def _schema_v11(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v11.sql")).read_text())
-
-
-def _schema_v12(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v12.sql")).read_text())
-
-
-def _schema_v13(db: sqlite3.Connection) -> None:
-    db.executescript((Path(__file__).with_name("schema_v13.sql")).read_text())
-
-
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4, _schema_v5, _schema_v6,
-                                                         _schema_v7, _schema_v8, _schema_v9, _schema_v10, _schema_v11, _schema_v12, _schema_v13]
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_script(f) for f in ("schema.sql", *(f"schema_v{n}.sql" for n in range(2, 14)))]
 
 
 def max_attempts() -> int:
@@ -612,7 +563,8 @@ class Store:
     def set_canary(self, kind: str, name: str, version: str, sha256: str, *, share: int, calls: list[str], actor: str) -> None:
         _check(kind, name, version)
         with self._lock:
-            self._db.execute("INSERT OR REPLACE INTO studio_env VALUES (?,?,'canary',?,?,?,?,?,?)",
+            self._db.execute("INSERT OR REPLACE INTO studio_env (kind, name, env, version, sha256, promoted_by, at, share, calls) "
+                             "VALUES (?,?,'canary',?,?,?,?,?,?)",
                              (kind, name, version, sha256, actor, self._now(), share, json.dumps(calls)))
 
     def staged(self) -> list[tuple[str, str, str, str, int, list[str]]]:

@@ -705,3 +705,50 @@ def test_an_error_while_waiting_for_the_speech_still_requests_the_handoff(tmp_pa
     h.run("x")
     agree(h, "lost_card")
     assert h.record()["hops"] == 1
+
+
+def logged_calls(h, fail_record_after=None):
+    """Log each record read and handoff request next to the speaker's playout marks; the record reads after the first
+    `fail_record_after` raise."""
+    log, plain_get, plain_request, reads = h.speaker.log, h.deps.client.get_record, h.deps.client.request_handoff, [0]
+
+    async def get_record():
+        log.append(("get_record", time.monotonic()))
+        reads[0] += 1
+        if fail_record_after is not None and reads[0] > fail_record_after:
+            raise RuntimeError("record down")
+        return await plain_get()
+
+    async def request_handoff(to, reason=None):
+        log.append(("request_handoff", time.monotonic()))
+        return await plain_request(to, reason)
+    h.deps.client.get_record, h.deps.client.request_handoff = get_record, request_handoff
+    return log
+
+
+def test_the_record_check_runs_while_the_speech_plays_and_the_request_waits_for_its_end(tmp_path, monkeypatch):
+    h = long_reply_then_transfer(tmp_path, monkeypatch)
+    log = logged_calls(h)
+    h.run("x")
+    agree(h, "lost_card")
+    kinds = [k for k, _ in log]
+    assert kinds.count("request_handoff") == 1, kinds
+    asked = kinds.index("request_handoff")
+    end = max(i for i in range(asked) if kinds[i] == "playout_end")  # the long reply's end
+    assert "get_record" not in kinds[end:asked], kinds  # the record check already ran while the reply played
+
+
+def test_a_record_check_that_fails_during_the_speech_says_nothing_before_it_ends(tmp_path, monkeypatch):
+    h = long_reply_then_transfer(tmp_path, monkeypatch)
+    log = logged_calls(h, fail_record_after=1)
+    plain_say = h.session.say
+
+    def say(text, *a, **kw):
+        log.append(("say", time.monotonic()))
+        return plain_say(text, *a, **kw)
+    h.session.say = say
+    h.run("x")
+    kinds = [k for k, _ in log]
+    assert "request_handoff" not in kinds and h.record()["hops"] == 0, kinds
+    assert kinds.index("playout_end") < kinds.index("say"), kinds
+    assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN

@@ -24,6 +24,7 @@ _CANCEL = {
 }
 
 
+PARK_RAISES = 5  # a parked staff reply whose delivery raises is retried this many times, then dropped
 MODES = frozenset({"active", "waiting", "passive"})
 
 
@@ -70,6 +71,7 @@ class DirectivePump:
         # a turn the fast tries could not deliver is parked: retried on a slow jittered timer, and at once when the caller's sid changes
         self.park_interval, self.park_jitter, self.park_tick = park_interval, park_jitter, park_tick
         self._parked: dict[int, str] = {}
+        self._raised: dict[int, int] = {}  # parked turn -> times its delivery raised
         self._parker: asyncio.Task | None = None
         self._wake = asyncio.Event()
         self._delay = backoff
@@ -132,11 +134,13 @@ class DirectivePump:
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:
-                    log.warning("a parked person turn was dropped: %s", type(e).__name__)
-                    ok = True
+                    self._raised[seq] = self._raised.get(seq, 0) + 1
+                    ok = self._raised[seq] >= PARK_RAISES  # a staff reply is kept until it has raised this often
+                    log.warning("a parked person turn %s: %s", "was dropped" if ok else "raised, kept", type(e).__name__)
                 if not ok:
                     break
                 del self._parked[seq]
+                self._raised.pop(seq, None)
 
     async def _run(self) -> None:
         while True:

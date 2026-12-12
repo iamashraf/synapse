@@ -31,7 +31,7 @@ from .upstream import Upstream
 
 log = logging.getLogger("synapse.console")
 LIST_CAP = 100
-CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
+ANSWER_CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
 MAX_BODY = 512 * 1024
 PassageId = safe(r"[A-Za-z0-9_.:#-]{1,120}")
 Tag = safe(r"[a-z]{2,20}")
@@ -136,7 +136,7 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
         return await up.call(cfg.client, request, "GET", path, params=params)
 
     @r.get("/answers")
-    async def list_answers(request: Request, call_id: Annotated[str | None, Query(pattern=CALL_ID)] = None, unreviewed: bool = False,
+    async def list_answers(request: Request, call_id: Annotated[str | None, Query(pattern=ANSWER_CALL_ID)] = None, unreviewed: bool = False,
                            limit: Annotated[int, Query(ge=1, le=LIST_CAP)] = 50, _: Subject = Depends(require("answer.read"))):
         params = {"limit": limit, "unreviewed": str(unreviewed).lower(), **({"call_id": call_id} if call_id else {})}
         resp = await fetch(request, "/answers", params)
@@ -154,7 +154,7 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
             raise ApiError(503, *DOWN)
         out = parse(Misses, resp)
         if "answer.read" not in permissions(who.user.all_roles):
-            out["rows"] = [r | {"question": None} for r in out["rows"]]
+            out["rows"] = [row | {"question": None} for row in out["rows"]]
         return out
 
     @r.get("/answers/{answer_id}")

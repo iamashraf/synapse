@@ -182,7 +182,8 @@ def test_stream_of_a_non_chat_call_is_409_and_the_stream_slot_is_freed(sim):
         assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
 
 
-def test_stream_stops_when_the_staff_session_ends(sim):
+def test_stream_stops_when_the_staff_session_ends(sim, monkeypatch):
+    monkeypatch.setattr("synapse.console.sim_api.RECHECK_S", 0)
     sim.cfg.client._transport = httpx.MockTransport(lambda req: httpx.Response(200, content=_Long(sim)))
     r = sim.admin.get(f"/api/sim/calls/{CID}/stream", headers={"X-Keypad-Token": KEYPAD})
     assert r.status_code == 200 and r.text.count("data:") < 50

@@ -93,6 +93,14 @@ scripts/seed observers
 ```
 
 ```sh
+STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1 scripts/stack.sh studio
+```
+
+```sh
+scripts/studio_reset.sh base --yes --seed-only
+```
+
+```sh
 STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1 scripts/stack.sh up --test
 ```
 

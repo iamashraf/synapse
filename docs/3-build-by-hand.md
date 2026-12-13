@@ -21,7 +21,7 @@ The studio holds agents, tools, policies and flows as versioned data. `scripts/s
 
 ### Sample agents first
 
-Once the studio holds any live object, call-state pins every file-based line's agents (`flows/entrypoints.json`, such as main and general) from the studio. An agent the studio does not hold makes its line send every call to a person. So make the four sample agents live first:
+Call-state pins every file-based line's agents (`flows/entrypoints.json`, such as main and general) from the studio. An agent the studio does not hold makes its line send every call to a person. So make the four sample agents live first:
 
 ```sh
 scripts/studio_reset.sh base --yes --seed-only   # no wipe; runs the paid gates

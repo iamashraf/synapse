@@ -9,16 +9,17 @@ import { STACK, audit, hasPin, redact, stackLogFiles, stackLogs, testResetToken 
 const podman = (args, timeout) => execFileSync('podman', args, { encoding: 'utf8', timeout });
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Keypad credentials of a seeded customer: the card id from the call-state seed plan, the PIN and card ending from the 0600 file call-state
-// wrote when it seeded the bank (SYNAPSE_DEMO_SEED=1, random per bank: .secrets/demo/bank-seed/bank.env). Read at each call, never printed.
-export function creds(customerId, file = `${ROOT}/.secrets/demo/bank-seed/bank.env`) {
-  const card = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8').match(new RegExp(`\\("(CARD-[^"]*)", "${esc(customerId)}", "debit"\\)`));
+// Keypad credentials of a seeded customer: the debit card id from the sample bank plan (seed/sample-bank/customers.json), the PIN and card ending from the 0600 file
+// scripts/seed_bank.sh wrote (random per bank: $SEED_BANK_DIR/bank.env, default .secrets/seed/bank). Read at each call, never printed.
+export function creds(customerId, file = `${process.env.SEED_BANK_DIR ?? `${ROOT}/.secrets/seed/bank`}/bank.env`) {
+  const plan = JSON.parse(readFileSync(`${ROOT}/seed/sample-bank/customers.json`, 'utf8')).customers.find((c) => c.id === customerId);
+  const card = plan?.cards.find((k) => k.kind === 'debit')?.id;
   let rows = [];
   try { rows = readFileSync(file, 'utf8').split('\n').map((l) => l.split('\t')); } catch { /* no file: the error below */ }
   const get = (kind) => rows.find((r) => r[0] === kind && r[1] === customerId)?.[2];
   const [pin, last4] = [get('pin'), get('debit-last4')];
   if (!card || !/^\d{4}$/.test(pin ?? '') || !/^\d{4}$/.test(last4 ?? '')) throw new Error(`customer ${customerId} not found in the bank seed credentials file (start the stack with STACK_DEMO=1)`);
-  return { id: customerId, pin, last4, debit: card[1] };
+  return { id: customerId, pin, last4, debit: card };
 }
 
 // Ends a call through the end endpoint with the call's own keypad token. Never prints the token.

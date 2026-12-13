@@ -4,7 +4,7 @@ Playwright tests that place spoken calls against the running stack. A muted Chro
 
 ## Needs
 
-- The stack running in the test posture with the demo layer: `STACK_DEMO=1 scripts/stack.sh up --test` from the repo root. The suite's customers C1001 and C1002 exist only with `SYNAPSE_DEMO_SEED=1`. Their random PINs are in `.secrets/demo/bank-seed/bank.env`, which `creds()` reads.
+- The stack running in the test posture with the demo layer: `STACK_DEMO=1 scripts/stack.sh up --test` from the repo root. The suite's customers C1001 and C1002 exist only with `SYNAPSE_DEMO_SEED=1`. Their random PINs are in `.secrets/seed/bank/bank.env` (written by `scripts/seed_bank.sh`), which `creds()` reads.
 - Without the demo layer, use `scripts/stack.sh up --test`. Plain `up` is the product posture and has no bank-reset route, so the suite stops with "start the stack with scripts/stack.sh up --test".
 - The bank-reset token is the file `.secrets/callstate/test_reset_token`, made by `stack.sh up` or `ensure-secrets`. A plain `up` afterwards recreates call-state without the posture.
 - `up` rebuilds `synapse-app` (cached) when its `synapse.src` label differs from `scripts/app_src_id.sh`, the hash of the files the Dockerfile copies (uncommitted edits included). It prints one line when it does, and removes no image. The other two images still need `scripts/build_images.sh`.

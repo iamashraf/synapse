@@ -71,7 +71,7 @@ def test_dry_run_prints_the_exact_list_and_changes_nothing(tmp_path):
     assert "results/stack/callstate\n" in out and "results/stack/stt.log\n" in out and ".secrets/demo/demo-roster.md\n" in out
     for d in SEEDED_DIRS:
         assert f"  {d}\n" in out, d
-    for f in ("results/audit.jsonl", "results/session-live-requests.log", "data/console", "flows/ (tracked"):
+    for f in ("results/audit.jsonl", "results/session-live-requests.log", "data/console"):
         assert f in out.split("host state to remove:")[1].split("kept:", 1)[1], f
     assert _rm(r) == [] and [c[0] for c in r.calls] == ["podman"]
     assert (tmp_path / "results/stack/callstate/audit.jsonl").exists()

@@ -33,7 +33,7 @@ COPY deploy/providers.toml deploy/providers.toml
 # The mount points: a named volume copies its folder's owner (and mode) on first use; without this the volume is root's and the app cannot write.
 # /state, /data/*: call state, console and customer data, the cost summary (compose.demo.yaml), the RAG parameters (console writes, knowledge reads),
 # the fixed-line audio the agent replicas share (compose.yaml). tools-audit (demo overlay): owner-only, writable by app. tools-export (demo overlay): the
-# console (app) writes it, the agent mounts it read-only. /published: the studio bundle (studio writes, call-state mounts it read-only).
+# console (app) writes it, the agent mounts it read-only. /published: the studio bundle (studio writes, call-state mounts it read-only). /app/flows: the call flows' volume (console writes).
 # /var/lib/usage: the usage ledger (compose.yaml, volume `usage`), shared by the agent, the observer and the assistant (owner-only).
 RUN chmod -R a+rX /app/prompts \
  && mkdir -p /state /data /data/console /data/customer && chown app /state /data /data/console /data/customer \
@@ -43,6 +43,7 @@ RUN chmod -R a+rX /app/prompts \
  && mkdir -p /data/retrieval && chown app /data/retrieval \
  && mkdir -p /data/fixed-audio && chown app /data/fixed-audio \
  && mkdir -p /published && chown app /published \
+ && mkdir -p /app/flows && chown app /app/flows \
  && mkdir -p -m 700 /var/lib/usage && chown app /var/lib/usage
 # set last so a new commit changes only this metadata layer, never the cached ones above
 ARG REVISION=unknown

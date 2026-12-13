@@ -4,6 +4,7 @@ from typing import Any
 
 import anthropic
 
+from synapse.providers.batch import run_batch
 from synapse.providers.config import ConfigError, load_config
 from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.providers.factory import make_sdk
@@ -104,6 +105,25 @@ class ClaudeClient:
                     getattr(r.usage, "cache_read_input_tokens", 0) or 0,
                     getattr(r.usage, "cache_creation_input_tokens", 0) or 0)
         return r
+
+    @property
+    def can_batch(self) -> bool:
+        return bool(self.resolved and self.resolved.capabilities.has("batch"))
+
+    def create_batch(self, requests: dict[str, dict]) -> dict[str, Any]:
+        """create for many independent requests at once: custom_id to the reply, or to the ClaudeUnavailable that item got.
+        Billed to the budget and the ledger like create (the ledger prices a batch at the list rate)."""
+        self.reserve(sum(kw["max_tokens"] for kw in requests.values()))
+        self.requests += 1
+        started = time.perf_counter()
+        out = run_batch(self._sdk.batches, {cid: self._sdk.batch_params(kw) for cid, kw in requests.items()})
+        for cid, r in out.items():
+            if not isinstance(r, Exception):
+                self.ledger.record_sdk(self._label(requests[cid]), r.usage, self.model, time.perf_counter() - started)
+                self.record(cid, r.usage.input_tokens, r.usage.output_tokens,
+                            getattr(r.usage, "cache_read_input_tokens", 0) or 0,
+                            getattr(r.usage, "cache_creation_input_tokens", 0) or 0)
+        return out
 
     def count_tokens(self, system: str, tools: list[dict]) -> int:
         # the fixed user message keeps counts comparable between versions

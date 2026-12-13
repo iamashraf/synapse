@@ -96,6 +96,14 @@ class BoundSDK:
                 gate.settle(micro if outcome == "ok" and micro is not None else gate.est[2])
         return reply
 
+    def batch_params(self, kw):
+        """What create would send, for a batch item."""
+        return {**_one_tool_auto(kw, self.resolved), "model": self.resolved.model}
+
+    @property
+    def batches(self):
+        return self._inner.messages.batches
+
     def count_tokens(self, **kw):
         return self._inner.messages.count_tokens(**{**kw, "model": self.resolved.model})
 

@@ -34,13 +34,18 @@ class JudgeError(Exception):
     pass
 
 
+def judge_request(tool_name: str, model: type[BaseModel], prompt: str) -> dict:
+    return dict(max_tokens=JUDGE_MAX_TOKENS,
+                tools=[{"name": tool_name, "description": "Record your answer. reason: at most 500 characters; at most 20 claims.", "input_schema": model.model_json_schema()}],
+                tool_choice={"type": "tool", "name": tool_name}, messages=[{"role": "user", "content": prompt}])
+
+
 def ask_judge(client: ClaudeClient, case_id: str, tool_name: str, model: type[BaseModel], prompt: str) -> BaseModel:
     """No tool call, several, or input that fails the schema is a JudgeError. ClaudeUnavailable propagates."""
-    r = client.create(case_id, judge=True, max_tokens=JUDGE_MAX_TOKENS,
-                      tools=[{"name": tool_name, "description": "Record your answer. reason: at most 500 characters; at most 20 claims.",
-                              "input_schema": model.model_json_schema()}],
-                      tool_choice={"type": "tool", "name": tool_name},
-                      messages=[{"role": "user", "content": prompt}])
+    return judge_answer(client.create(case_id, judge=True, **judge_request(tool_name, model, prompt)), tool_name, model)
+
+
+def judge_answer(r, tool_name: str, model: type[BaseModel]) -> BaseModel:
     calls = [b for b in r.content if getattr(b, "type", None) == "tool_use" and getattr(b, "name", None) == tool_name]
     if len(calls) != 1:
         raise JudgeError(f"{tool_name}: expected one tool call, got {len(calls)}")

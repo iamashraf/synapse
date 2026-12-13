@@ -477,7 +477,7 @@ def test_rotate_reverse_direction_keeps_the_marker_that_is_running(tmp_path, mon
 def test_rotate_proceeds_with_an_overlay_when_nothing_is_running(tmp_path, monkeypatch):
     monkeypatch.setenv("STACK_DEMO", "1")
     monkeypatch.setenv("STACK_MTLS", "1")
-    ctx, _, runner, _ = world(tmp_path, ps("sibling-agent-ee-1"))
+    ctx, _, runner, _ = world(tmp_path, ps("other-agent-ee-1"))
     assert go(ctx, "staff-token", "--yes") == 0, text(ctx)
     assert any("recreate" in x for x in calls(runner))
 

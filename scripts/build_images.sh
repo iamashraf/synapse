@@ -1,13 +1,13 @@
 #!/bin/sh
 # Build the three Synapse images (`build_images.sh app` builds synapse-app only, for stack.sh up). Bases are pinned by digest in the Dockerfiles; see deploy/manifest.toml.
-# LiveKit builds from $LIVEKIT_SRC (default: $G/livekit-quic, which scripts/fetch_forks.sh clones at the commit in deploy/manifest.toml),
+# LiveKit builds from $LIVEKIT_SRC (default: $G/livekit-quic, G defaulting to vendor/ in the repo, which scripts/fetch_forks.sh clones at the commit in deploy/manifest.toml),
 # with deploy/livekit-quic.patch applied to a temporary copy (the checkout is never modified) and moqtransport (its go.mod replace target) as an extra context.
 # The console and customer web bundles are built inside the image (the web stage of deploy/synapse.Dockerfile: npm ci from the lockfile, then
 # npm run build and build:customer), so a stale git-ignored dist can never be baked in. Check the image holds a fresh build:
 #   podman run --rm --entrypoint grep synapse-app -o 'index-[A-Za-z0-9_-]*\.js' synapse/console/web/dist/index.html   # equals: (cd synapse/console/web && npm ci && npm run build) && grep -o 'index-[A-Za-z0-9_-]*\.js' dist/index.html
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-G="${G:-$HOME/github_space}"
+G="${G:-$ROOT/vendor}"
 src="${LIVEKIT_SRC:-}"
 [ -n "$src" ] || src="$G/livekit-quic"
 # org.opencontainers.image.revision/source labels, set with --label (a build-arg value does not key buildah's cached LABEL layer, so it went stale): the checkout's HEAD and origin URL (unknown when it has no origin)

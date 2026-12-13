@@ -45,7 +45,7 @@ def forks(tmp_path):
 
     def write_manifest():
         (tmp_path / "manifest.toml").write_text("".join(
-            f'[[build]]\nname = "{n}"\ncontext = "~/github_space/{n}"\nremote = "{tmp_path / "remotes" / n}"\ncommit = "{pins[n]}"\n\n' for n in FORKS))
+            f'[[build]]\nname = "{n}"\ncontext = "vendor/{n}"\nremote = "{tmp_path / "remotes" / n}"\ncommit = "{pins[n]}"\n\n' for n in FORKS))
     write_manifest()
     return tmp_path, env, pins, write_manifest
 
@@ -99,7 +99,7 @@ def test_the_manifest_pins_the_three_forks_the_stack_builds_from():
     builds = {e["name"]: e for e in tomllib.loads((ROOT / "deploy/manifest.toml").read_text())["build"] if "commit" in e}
     assert set(builds) == {"livekit-server", "moqtransport", "client-sdk-js"}
     for e in builds.values():
-        assert re.fullmatch(r"[0-9a-f]{40}", e["commit"]) and e["remote"].startswith("https://github.com/iamashraf/") and e["context"].startswith("~/github_space/")
+        assert re.fullmatch(r"[0-9a-f]{40}", e["commit"]) and e["remote"].startswith("https://github.com/iamashraf/") and e["context"].startswith("vendor/")
     assert {e["context"].rsplit("/", 1)[-1] for e in builds.values()} == set(FORKS)
 
 

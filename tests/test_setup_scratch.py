@@ -29,7 +29,7 @@ def _world(tmp_path, existing=ALL + LF, down_rc=0, rm_fail=()):
             return RunResult(1 if argv[3] in rm_fail else 0, "")
         if argv[0] == "sh":
             return RunResult(down_rc, "")
-        return RunResult(0, "sibling project / agent\n")
+        return RunResult(0, "other / agent\n")
     r = FakeRunner(answer)
     ctx, paths = make_ctx(tmp_path, r)
     for d in ("results/stack/callstate", "results/stack/memory", "results/stack/knowledge/docs", "results/stack/connectors", "results/demo-out",
@@ -134,7 +134,7 @@ def test_langfuse_needs_its_own_phrase_warns_and_lists_tenants(tmp_path):
     assert cli.main(["scratch-reset", "--langfuse", "--confirm", "WIPE-ALL-TENANTS"], ctx) == 0
     assert sorted(_rm(r)) == sorted(ALL + LF)
     out = ctx.out.getvalue()
-    assert "WARNING" in out and "sibling project / agent" in out
+    assert "WARNING" in out and "other / agent" in out
     _kept(tmp_path, paths)
     assert (tmp_path / ".secrets/langfuse/postgres_password").exists()
 

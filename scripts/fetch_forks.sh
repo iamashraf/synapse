@@ -4,8 +4,8 @@
 # elsewhere is fetched to it, and a dirty or foreign checkout is refused, never overwritten. Then builds the client SDK dist when it is missing.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
-G="${G:-$HOME/github_space}"
 VENDOR="${VENDOR_DIR:-$ROOT/vendor}"  # the SDK dist is mounted into the console, so its checkout lives in the repo (git-ignored)
+G="${G:-$VENDOR}"  # livekit-quic and moqtransport-quic; override to keep them elsewhere
 PY="${PYTHON:-$ROOT/.venv/bin/python}"
 command -v git >/dev/null 2>&1 || { echo "git not found; install it first" >&2; exit 1; }
 

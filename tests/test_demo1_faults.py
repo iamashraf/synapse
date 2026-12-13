@@ -1,6 +1,6 @@
 """Demo-1 failure paths: what the supervisor wall sees when things go wrong.
 
-Written to the slice API contract (notes/sdd/tracks/slice-api-contract.md, v1.4). The gateway and call-state
+Written to the slice API contract (v1.4). The gateway and call-state
 surfaces are merged, so every case runs for real. The world comes from tests/contract_world.py.
 """
 import json

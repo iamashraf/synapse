@@ -62,8 +62,6 @@ export SECRETS_DIR  # absolute: compose resolves the secrets block's file source
 # the containers of the one service that has replicas: agent-1 .. agent-N, N from `deploy.replicas` in compose
 N="$(sed -n '/^  agent:/,/^  [a-z]/s/.*replicas: *\([0-9][0-9]*\).*/\1/p' "$ROOT/deploy/compose.yaml" | head -1)"
 REPLICAS="$(seq 1 "${N:?no deploy.replicas for agent in deploy/compose.yaml}" | sed 's/^/agent-/' | paste -sd' ' -)"
-G="${G:-$HOME/github_space}"
-export G
 P="${COMPOSE_PROJECT:-synapse}"  # compose.yaml takes its project name from this too: container and volume names derive from it
 export COMPOSE_PROJECT="$P"
 cd "$ROOT"

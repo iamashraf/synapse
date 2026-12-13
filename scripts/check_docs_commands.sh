@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fresh-clone command check: clone HEAD into a scratch folder, then
-#  1. every scripts/ file, `python -m` module and stack.sh or seed subcommand named in docs/running-locally.md exists there,
+#  1. every scripts/ file, `python -m` module, stack.sh or seed subcommand and --flag (of seed, preflight, scratch_reset, enrol_caller, smoke_call, synapse, stack.sh) named in docs/running-locally.md exists there,
 #  2. `scripts/seed list` and `scripts/seed <construct> --dry-run` (and `all`) with no stack end 0, 2 or 3: never 1, never a traceback,
 #  3. the dry runs wrote nothing, not even into an ignored folder.
 # --live also needs a running stack: every `scripts/seed <c> --check` exits 0 and a second `scripts/seed all` changes nothing.
@@ -21,7 +21,7 @@ bad() { echo "FAIL: $*"; fail=1; }
 
 # 1. documented commands exist
 "$C/.venv/bin/python" -I -B - "$C" <<'PY' || fail=1
-import importlib.util, os, re, shlex, sys
+import importlib.util, os, re, shlex, subprocess, sys
 root = sys.argv[1]
 os.chdir(root); sys.path.insert(0, root)
 text = open("docs/running-locally.md").read()
@@ -30,6 +30,16 @@ spans += re.findall(r"`([^`\n]+)`", re.sub(r"```.*?```", "", text, flags=re.S))
 seed_names = None
 stack = open("scripts/stack.sh").read()
 missing = set()
+HELP = {"scripts/seed", "scripts/scratch_reset", "scripts/preflight", "scripts/synapse"}  # their --help is safe to run; the rest are read as source
+flags_ok = {}
+def flag_known(script, sub, flag):
+    key = (script, tuple(sub))
+    if key not in flags_ok:
+        text = open(script).read()
+        if script in HELP:
+            text += subprocess.run([script, *sub, "--help"], capture_output=True, text=True, timeout=60).stdout
+        flags_ok[key] = text
+    return re.search(rf"(?<![\w-]){re.escape(flag)}(?![\w-])", flags_ok[key]) is not None
 for s in spans:
     try:
         words = shlex.split(s.strip().removeprefix("$ ").split(" #")[0])
@@ -39,6 +49,15 @@ for s in spans:
         words = words[1:]
     if not words:
         continue
+    if words[0].startswith("scripts/") and os.path.isfile(words[0]):
+        sub = []
+        for w in words[1:]:
+            if not re.fullmatch(r"[a-z][a-z-]*", w):
+                break
+            sub.append(w)
+        for f in [w.split("=")[0] for w in words[1:] if re.fullmatch(r"--[a-z][a-z-]*(=.*)?", w)]:
+            if not flag_known(words[0], sub, f):
+                missing.add(f"{words[0]} {' '.join(sub)} has no flag {f}")
     if words[0].startswith("scripts/") and not words[0].endswith("/"):
         if not os.path.isfile(words[0]):
             missing.add(f"{words[0]} does not exist")

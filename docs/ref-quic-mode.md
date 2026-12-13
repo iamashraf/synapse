@@ -52,7 +52,7 @@ STACK_MTLS=1 STACK_QUIC=0 scripts/stack.sh recreate livekit callstate
 
 | Piece | Default | QUIC mode |
 |---|---|---|
-| livekit image | `docker.io/livekit/livekit-server` v1.13.11, pinned by digest | `localhost/synapse-livekit:latest` (fork build) |
+| livekit image | `docker.io/livekit/livekit-server` v1.14.0, pinned by digest | `localhost/synapse-livekit:latest` (fork build) |
 | livekit config | `livekit.yaml` or `livekit.mtls.yaml` | `livekit.quic.yaml`: the mTLS config plus a `webtransport` listener on UDP 9990, published on `127.0.0.1:9990/udp` |
 | callstate | `CALLER_TRANSPORT=webrtc` | `CALLER_TRANSPORT=moq`, `LIVEKIT_WT_PORT=9990`, `LIVEKIT_WT_CERT_HASH`, `LIVEKIT_WS_URL=wss://127.0.0.1:9980` |
 | console, customer | CSP `connect-src` allows `wss://call.localhost:9980` | Allows `wss://127.0.0.1:9980`. `stack.sh` exports it once as `CALLER_LIVEKIT_WS_URL` |
@@ -65,7 +65,7 @@ The call page (`synapse/web/index.html`) has one code path. It imports `/sdk/liv
 - Default: the app image copies `node_modules/livekit-client/dist` (the version pinned in `synapse/console/web/package-lock.json`) to `/sdk`.
 - QUIC mode: `compose.quic.yaml` mounts the fork's `dist` at `/sdk`, over the stock copy.
 
-Both builds export the same API (`livekit-client` 2.23.0, the same 139 exports). The page passes the `quic` connect option only when call-state answers `transport: moq`. Only the fork reads that option. In MoQ mode the page blocks WebRTC, so a stock SDK, a failed QUIC session (the fork then retries over WebRTC) or a browser without WebTransport all end with `QUIC mode is on, but no QUIC session started`, plus the underlying error.
+The builds differ: stock `livekit-client` 2.26.3 (145 exports), the fork 2.23.0 (139). Both export everything the page imports: `Room`, `RoomEvent`, `ParticipantKind` and `Track`. The page passes the `quic` connect option only when call-state answers `transport: moq`. Only the fork reads that option. In MoQ mode the page blocks WebRTC, so a stock SDK, a failed QUIC session (the fork then retries over WebRTC) or a browser without WebTransport all end with `QUIC mode is on, but no QUIC session started`, plus the underlying error.
 
 The SDK fork is built from its pinned checkout. `@iamashraf/quic-rtc-client` was not found on registry.npmjs.org on 2026-12-13, so nothing installs it from npm.
 
@@ -103,4 +103,4 @@ Open `https://127.0.0.1:8800/` in Chrome and start a call. Then check:
 - mTLS only.
 - `call.localhost` does not work: Chrome tries `::1` first for QUIC, and the port is published on IPv4 only.
 - Tested with Chrome only.
-- The fork LiveKit is upstream `master` from after v1.13.11 plus the QUIC work. The default stock image is the v1.13.11 release, so the two servers differ beyond QUIC.
+- The fork LiveKit is upstream `master` from after v1.13.11 plus the QUIC work. The default stock image is the v1.14.0 release, so the two servers differ beyond QUIC.

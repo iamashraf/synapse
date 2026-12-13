@@ -299,7 +299,7 @@ Licences come from the installed `node_modules/<pkg>/package.json`. Console lock
 | @base-ui/react | 1.9.0 | MIT | https://www.npmjs.com/package/@base-ui/react/v/1.9.0 |
 | @tanstack/react-query | 5.105.0 | MIT | https://www.npmjs.com/package/@tanstack/react-query/v/5.105.0 |
 | @xyflow/react | 12.12.0 | MIT | https://www.npmjs.com/package/@xyflow/react/v/12.12.0 |
-| livekit-client | 2.23.0 | Apache-2.0 | https://www.npmjs.com/package/livekit-client/v/2.23.0 (the call page SDK by default; QUIC mode swaps in the fork, see Forks) |
+| livekit-client | 2.26.3 | Apache-2.0 | https://www.npmjs.com/package/livekit-client/v/2.26.3 (the call page SDK by default; QUIC mode swaps in the fork, see Forks) |
 | react | 19.3.1 | MIT | https://www.npmjs.com/package/react/v/19.3.1 |
 | react-dom | 19.3.1 | MIT | https://www.npmjs.com/package/react-dom/v/19.3.1 |
 
@@ -367,7 +367,7 @@ Versions are the tag recorded in `deploy/manifest.toml` or the compose file; eve
 
 | Name | Version | Licence (SPDX) | Source |
 |---|---|---|---|
-| livekit/livekit-server (the default LiveKit server; QUIC mode builds the fork instead) | v1.13.11 | Apache-2.0 | https://github.com/livekit/livekit |
+| livekit/livekit-server (the default LiveKit server; QUIC mode builds the fork instead) | v1.14.0 | Apache-2.0 | https://github.com/livekit/livekit |
 | langfuse/langfuse (web) | 4.79.0 | MIT (except `ee/`, see review list) | https://github.com/langfuse/langfuse |
 | langfuse/langfuse-worker | 4.79.0 | MIT (except `ee/`) | https://github.com/langfuse/langfuse |
 | clickhouse/clickhouse-server | 26.3.62.3 | Apache-2.0 | https://github.com/ClickHouse/ClickHouse |

@@ -125,8 +125,8 @@ services:
     mem_limit: 512m
     memswap_limit: 512m  # = mem_limit: no swap on the media path (it would add latency)
     networks: [offline]
-    # stock upstream LiveKit v1.13.11 (deploy/manifest.toml), pulled by scripts/setup.sh; STACK_QUIC=1 swaps in the fork build (compose.quic.yaml)
-    image: docker.io/livekit/livekit-server@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+    # stock upstream LiveKit v1.14.0 (deploy/manifest.toml), pulled by scripts/setup.sh; STACK_QUIC=1 swaps in the fork build (compose.quic.yaml)
+    image: docker.io/livekit/livekit-server@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2
     user: "65532:65532"  # the upstream image sets no USER; the uid the fork image runs as
     # the key file holds "<key id>: <secret>"; LiveKit refuses one that group or other can read (the bind shows 600)
     command: ["--config", "/etc/livekit.yaml", "--key-file", "/run/secrets/livekit_keys"]

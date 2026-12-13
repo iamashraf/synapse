@@ -147,11 +147,11 @@ licence = "CC-BY-4.0 (model card front matter, license: cc-by-4.0, read 2026-11-
 format_checked = "ONNX graph, loaded from hash-verified bytes by onnxruntime; no pickle"
 approved = true
 
-# The default LiveKit server: stock upstream, no fork, WebRTC only. v1.14.0 (2026-12-10) is newer but under two weeks old on 2026-12-13.
+# The default LiveKit server: stock upstream, no fork, WebRTC only. v1.14.0 is under two weeks old on 2026-12-13: the owner chose the latest release.
 [[image]]
 name = "livekit"
-ref = "docker.io/livekit/livekit-server@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20"
-source = "docker.io, tag v1.13.11 (2026-10-25), multi-arch index digest from the registry (metadata query, no pull), 2026-12-13; owner decision of 2026-12-13: stock LiveKit is the default, the fork is STACK_QUIC=1 only"
+ref = "docker.io/livekit/livekit-server@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2"
+source = "docker.io, tag v1.14.0 (2026-12-10), multi-arch index digest from the registry (metadata query, no pull), 2026-12-13; owner decisions of 2026-12-13: stock LiveKit is the default, the fork is STACK_QUIC=1 only; the latest stable release"
 approved = true
 
 # golang and alpine: the fork LiveKit build only (deploy/livekit.Dockerfile, STACK_QUIC=1).

@@ -4,7 +4,7 @@ Synapse is a demo platform that runs on one machine. It is not hardened for prod
 
 ## Report a vulnerability
 
-Do not open a public issue. Report it privately to `SECURITY_CONTACT`, or through GitHub's private vulnerability reporting on this repository if it is turned on.
+Do not open a public issue. Open this repository's Security tab, choose Report a vulnerability, and describe it there. Only the maintainer can read the report.
 
 Include the affected file or route, steps to reproduce and the impact you expect.
 

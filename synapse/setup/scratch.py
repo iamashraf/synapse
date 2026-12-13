@@ -1,5 +1,6 @@
-"""Wipe Synapse's own state back to a first run: its named volumes and the host state under results/stack.
-Never touches .secrets, .pki, .env, models, the ant login or any cache. Langfuse (shared with other tenants) only with --langfuse."""
+"""Wipe Synapse's own state back to a first run: its named volumes, the host state under results/stack, and the seed credentials and
+voiceprint pair that name rows in those volumes. Keeps the rest of .secrets, .pki, .env, models, the ant login and every cache.
+Langfuse (shared with other tenants) only with --langfuse."""
 import os
 import shutil
 import subprocess
@@ -11,10 +12,15 @@ from synapse.setup.paths import stack_argv
 
 PHRASE = "scratch-reset"
 PHRASE_LANGFUSE = "WIPE-ALL-TENANTS"
-HOST_DIRS = ("results/stack/callstate", "results/stack/memory", "results/stack/knowledge", "results/stack/otel")
-HOST_GLOBS = ("results/stack/*.log", "results/stack/*.pid", "results/stack/warm-stt.wav")
-KEPT = (".secrets, .pki, .env", "models and the Hugging Face cache", "the ant login", "results/stack/connectors, staff_token, choice.*",
-        "results/demo-out, backups, evals, providers, test-runs")
+# .secrets/seed (operator, bootstrap and bank credentials) and the voiceprint store with its key name rows of the wiped volumes:
+# kept, `scripts/seed staff` signs in with a dead password and `seed voice` sees C2001 enrolled. stack.sh up remakes the folders.
+HOST_DIRS = ("results/stack/callstate", "results/stack/memory", "results/stack/knowledge", "results/stack/otel",
+             ".secrets/seed", ".secrets/demo/voiceprint", ".secrets/demo/voiceprint-key")
+HOST_GLOBS = ("results/stack/*.log", "results/stack/*.pid", "results/stack/warm-stt.wav", ".secrets/demo/seed-callers.env")
+KEPT = (".secrets (other files), .pki, .env", "models and the Hugging Face cache", "the ant login", "results/stack/connectors, staff_token, choice.*",
+        "results/demo-out, backups, evals, providers, test-runs",
+        "results/audit.jsonl and data/console (call-state and console run on the host, outside compose; the stack never reads them)",
+        "results/session-live-requests.log (request counts of tests/test_session_live.py)")
 LOUD = """WARNING: --langfuse deletes the whole Langfuse instance: every organization, project and trace, not only Synapse's.
 It is shared with other tenants (for example the sibling project agent). Their traces cannot be recovered."""
 

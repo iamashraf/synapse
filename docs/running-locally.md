@@ -211,4 +211,4 @@ Check: `scripts/seed voice --check` reads the sealed store on the host and exits
 ## 11. Health checks
 ## 12. Tear down and reset to scratch
 
-`scripts/scratch_reset --dry-run` lists every volume and folder it would wipe. `scripts/scratch_reset --confirm scratch-reset` does it. It keeps secrets, certificates, models and the ant login, and keeps Langfuse unless you add `--langfuse`.
+`scripts/scratch_reset --dry-run` lists every volume and folder it would wipe. `scripts/scratch_reset --confirm scratch-reset` does it. It also removes the seed credentials (`.secrets/seed`, `.secrets/demo/seed-callers.env`) and the voiceprint store with its key, since they name rows of the wiped volumes; run `scripts/seed` again after `up`. It keeps the other secrets, certificates, models and the ant login, and keeps Langfuse unless you add `--langfuse`.

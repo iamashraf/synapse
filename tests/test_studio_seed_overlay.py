@@ -135,8 +135,7 @@ def test_the_folder_reads_draft_files_and_the_base_set_parses(tmp_path):
     (tmp_path / "agent" / "ov_draft.draft.json").write_text(json.dumps(draft_body()))
     got = seed.overlay_bodies(tmp_path)
     assert list(got) == ["drafts"] and set(got["drafts"]["agent"]) == {"ov_draft"}
-    root = seed.SEED_ROOT.parent / "slates"
-    base = seed.overlay_bodies(root / "_base")
+    base = seed.overlay_bodies(seed.SEED_ROOT.parent / "mcp-apps")
     assert set(base) == {"tool", "agent", "flow", "binding"} and len(base["tool"]) == 6
     assert base["binding"]["mcp_demo"]["number"] is None
 

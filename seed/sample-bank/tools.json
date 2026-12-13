@@ -1,0 +1,5 @@
+{"tools": [
+  {"name": "branch_lookup", "title": "Branch details", "connector": "demo_crm"},
+  {"name": "fx_quote", "title": "Exchange rate", "connector": "fx_rate"},
+  {"name": "atm_check", "title": "Cash machine status", "connector": "atm_status"}
+]}

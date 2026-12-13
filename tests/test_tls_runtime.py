@@ -183,7 +183,7 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
         **{k: {"console"} for k in ("PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/leaving", "POST /staff/wrapup", "GET /staff/escalations/offers",
                                     "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline",
                                     "POST /staff/escalations/{eid}/say", "POST /staff/escalations/{eid}/hand_back", "GET /staff/escalations/mine", "GET /staff/escalations/handled",
-                                    "GET /staff/monitor", "GET /staff/routing/mode", "PUT /staff/routing/mode",
+                                    "GET /staff/monitor", "GET /staff/routing/mode", "PUT /staff/routing/mode", "GET /staff/routing", "PUT /staff/routing",
                                     "POST /staff/calls/{call_id}/monitor", "DELETE /staff/calls/{call_id}/monitor",
                                     "POST /staff/calls/{call_id}/monitor/renew", "GET /staff/escalations/aside",
                                     "GET /staff/escalations/{eid}/transfer_targets", "POST /staff/escalations/{eid}/transfer",
@@ -195,7 +195,7 @@ def test_staff_escalation_routes_allow_exactly_the_identities_rule_p4d_names():
     from synapse.policy.rules import RULES
     p4d = next(r for r in RULES if r.id == "P4D")
     staff = {k: v for k, v in ESCALATION_ROUTES.items() if "/staff/" in k}
-    assert len(staff) == 23 and {v.action for v in staff.values()} == set(p4d.actions)
+    assert len(staff) == 25 and {v.action for v in staff.values()} == set(p4d.actions)
     for k in staff:
         assert CALLSTATE[k] == set(p4d.identities) == {"console"}, k
     assert CALLSTATE["POST /calls/{call_id}/caller_joined"] == CALLSTATE["POST /calls/{call_id}/closed"] == AGENTS

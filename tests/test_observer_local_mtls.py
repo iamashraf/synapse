@@ -49,7 +49,7 @@ def free_port() -> int:
 @pytest.fixture
 def stack(tmp_path, monkeypatch):
     """call-state in TLS mode with one call that has a caller line and an agent line; the local provider file on the fake."""
-    for k in ("TLS_CLIENT_DIR", "SYNAPSE_REQUIRE_TLS", "SYNAPSE_MODEL_RELAY", "OBSERVER_SPEND_FILE", "OBSERVER_INTERVENTIONS"):
+    for k in ("TLS_CLIENT_DIR", "SYNAPSE_REQUIRE_TLS", "SYNAPSE_MODEL_RELAY", "USAGE_DB", "OBSERVER_INTERVENTIONS"):
         monkeypatch.delenv(k, raising=False)
     make_pki(tmp_path, NOW)
     live = tmp_path / "live"

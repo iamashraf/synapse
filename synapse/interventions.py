@@ -74,6 +74,27 @@ class RoutingMode(BaseModel):
     version: StrictInt = Field(ge=0)  # the version the caller read; a stale one is a 409
 
 
+class RoutingQueue(BaseModel):  # one queue as Engine.save_routing takes it; the engine's validate_routing judges the values
+    model_config = ConfigDict(extra="forbid")
+    qid: str = Field(max_length=32)
+    name: str = Field(max_length=40)
+    skills: list[Annotated[str, Field(max_length=40)]] = Field(max_length=8)
+    hours: str | dict[str, list[list[str]]]  # "always" or a day map
+    tz: str = Field(max_length=64)
+    priority: StrictInt
+    ring_s: StrictInt
+    max_wait_s: StrictInt
+    sl_target_s: StrictInt
+    wrapup_s: StrictInt
+
+
+class RoutingSave(BaseModel):  # the whole routing document: a save replaces it, so the same body twice is the same state
+    model_config = ConfigDict(extra="forbid")
+    queues: list[RoutingQueue] = Field(max_length=8)
+    queue_map: dict[Annotated[str, Field(max_length=40)], Annotated[str, Field(max_length=32)]] = Field(max_length=8)
+    skill_fallback_s: StrictInt
+
+
 def handback_note(summary: dict) -> str | None:
     """The fixed note for the assistant's next turn from a hand-back's closed summary; None for anything off the lists.
     The colleague's "identity checked" never relaxes verification: only a "no" is told, so the assistant stays careful."""

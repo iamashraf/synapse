@@ -1,4 +1,4 @@
-"""Release the seed agent definitions (seed/studio/agent/*.json at the repo root) through the studio's own lifecycle.
+"""Release the seed agent definitions (seed/sample-bank/studio/agent/*.json at the repo root) through the studio's own lifecycle.
 
 An overlay is a folder <root>/<kind>/<name>.json of any kind (tool, guardrail, policy, template, agent, flow, binding),
 released in that order with the same sequence; a body is the draft body as the studio parses it. A binding body may omit
@@ -34,7 +34,8 @@ from synapse.studio.blocks.sensitivity import SensitivityDef
 from synapse.studio.bundle import _MODELS
 from synapse.studio.ops import Actor, Studio
 
-SEED_ROOT = Path(__file__).resolve().parents[2] / "seed" / "studio"
+PLATFORM_ROOT = Path(__file__).resolve().parents[2] / "seed" / "platform"
+SEED_ROOT = Path(__file__).resolve().parents[2] / "seed" / "sample-bank" / "studio"
 SEED_ACTOR = Actor("seed", "owner", "shell", None)
 KIND_ORDER = ("tool", "guardrail", "policy", "template", "agent", "flow", "binding")
 EVAL_WAIT_S = 900.0  # per agent; a run is minutes
@@ -139,8 +140,8 @@ def release(studio: Studio, name: str, body: dict, actor: Actor = SEED_ACTOR, cl
     return _go_live(studio, name, v, actor, kind)
 
 
-def seed_sensitivity(studio: Studio, root: Path = SEED_ROOT, actor: Actor = SEED_ACTOR) -> list[str | None]:
-    """The caller-data policy versions in seed/studio/sensitivity/ released in file order (v001 the default, v002 with the
+def seed_sensitivity(studio: Studio, root: Path = PLATFORM_ROOT, actor: Actor = SEED_ACTOR) -> list[str | None]:
+    """The caller-data policy versions in seed/platform/sensitivity/ released in file order (v001 the default, v002 with the
     order number), each through the same ops. None for a body some version already holds, so a second run never goes back."""
     files = sorted((root / "sensitivity").glob("*.json"))
     if not files:

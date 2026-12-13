@@ -95,7 +95,7 @@ def test_mock_rejects_every_method_but_get():
 
 
 def test_connectors_file_loads_through_the_real_loader_and_matches_the_overlay_allow_list():
-    c = load_connectors(ROOT / "deploy" / "demo-connectors.json")["demo_crm"]
+    c = load_connectors(ROOT / "seed" / "sample-bank" / "connectors.template.json")["demo_crm"]
     assert (c.id, c.host, c.port, c.scheme) == ("demo_crm", dc.HOST, dc.PORT, "http")
     assert OVERLAY["egress"]["environment"]["EGRESS_ALLOW"] == f"{c.host}:{c.port}"
 
@@ -139,7 +139,7 @@ def test_only_the_mock_host_may_resolve_privately(monkeypatch):
 
 
 def test_the_runtime_fetches_the_fixed_json_through_the_proxy():
-    c = load_connectors(ROOT / "deploy" / "demo-connectors.json")["demo_crm"]
+    c = load_connectors(ROOT / "seed" / "sample-bank" / "connectors.template.json")["demo_crm"]
 
     async def local(host, port):
         return "127.0.0.1"
@@ -158,7 +158,7 @@ def test_the_runtime_fetches_the_fixed_json_through_the_proxy():
 
 def test_the_shipped_connector_is_typed_so_retry_breaker_and_the_fixed_line_cover_it():
     from synapse.tools.spec import connector_spec, shape
-    c = load_connectors(ROOT / "deploy" / "demo-connectors.json")["demo_crm"]
+    c = load_connectors(ROOT / "seed" / "sample-bank" / "connectors.template.json")["demo_crm"]
     spec = connector_spec("branch_lookup", c)
     assert spec.retries == 1 and spec.breaker == "connector:demo_crm" and c.description
     assert shape(spec, dc.BODY).model_dump() == {"branch": "Demo Branch", "hours": "Mon-Fri 09:00-17:00", "phone": "0000 000 000"}
@@ -175,7 +175,7 @@ def test_overlay_services_are_internal_limited_hardened_and_publish_no_host_port
 
 def test_fx_and_atm_entries_load_typed_public_on_the_same_allowed_host():
     from synapse.tools.spec import connector_spec, shape
-    cs = load_connectors(ROOT / "deploy" / "demo-connectors.json")
+    cs = load_connectors(ROOT / "seed" / "sample-bank" / "connectors.template.json")
     assert {(c.host, c.port) for c in cs.values()} == {(dc.HOST, dc.PORT)} and all(c.result and c.data_class == "public" for c in cs.values())
     fx, atm = connector_spec("fx_rate", cs["fx_rate"]), connector_spec("atm_status", cs["atm_status"])
     assert shape(fx, json.dumps({"ccy": "EUR", "rate": 0.92, "demo": True}).encode()).model_dump() == {"rate": 0.92, "currency": "EUR"}

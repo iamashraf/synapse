@@ -179,11 +179,6 @@ class LocalPort:
     def heartbeat(self):
         self.assistant.beat()
 
-    def spend(self):
-        return self.assistant.spend()
-
-    def add_spend(self, micro):
-        self.assistant.add_spend(micro)
 
 
 def run_turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],

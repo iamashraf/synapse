@@ -8,8 +8,8 @@
 # STORE_BACKEND=postgres (scripts/demo_store.sh): callstate-postgres stays up. The backup is a pg_dump and the wipe drops every
 # table of call-state's database in one transaction. A state.db left from before the cutover is not touched, and dropped rows
 # can stay in the database's WAL until it is overwritten.
-# After it: start the stack (call-state seeds C1001/C1002 with fresh refs and new random credentials in .secrets/demo/bank-seed/bank.env), then DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all
-# (fresh C2001..C2006, new refs, new seed file, C2001 voice re-enrolled), and add more with `python -m synapse.callstate add-customer`.
+# After it: start the stack (call-state starts with an empty bank), then scripts/seed bank and scripts/seed callers
+# (new random credentials in .secrets/seed/bank/bank.env), then scripts/seed voice to enrol C2001 again.
 set -eu
 [ "${DEMO_WIPE_CONFIRM:-}" = 1 ] || { echo "set DEMO_WIPE_CONFIRM=1 to back up and wipe the demo customer data" >&2; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,6 +56,6 @@ fi
 rm -f "$MEM/memory.db" "$MEM/memory.db-wal" "$MEM/memory.db-shm"
 rm -rf "$MEM/mem0"
 
-next="start the stack, then DEMO_RESEED_CONFIRM=1"
-[ "$STORE" = sqlite ] || next="start memory and call-state with its Postgres overlay (never stack.sh up: it starts SQLite), then STORE_BACKEND=postgres DEMO_RESEED_CONFIRM=1"
-echo "3/3 done: backup in $BK. Next: $next scripts/demo_reseed.sh all"
+next="start the stack, then"
+[ "$STORE" = sqlite ] || next="start memory and call-state with its Postgres overlay (never stack.sh up: it starts SQLite), then STORE_BACKEND=postgres"
+echo "3/3 done: backup in $BK. Next: $next scripts/seed bank, scripts/seed callers, scripts/seed voice"

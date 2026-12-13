@@ -20,7 +20,7 @@ from .users import Users, generate_password, new_invite_code
 
 log = logging.getLogger("synapse.console")
 ROSTER_DEFAULT = ".secrets/demo/demo-roster.md"
-CREDENTIALS_NOTE = "The callers' credentials are in results/stack/seed-credentials.txt (a separate file, never merged with this one)."
+CREDENTIALS_NOTE = "The callers' credentials are in `.secrets/seed/bank/bank.env` (a separate file, never merged with this one)."
 HEADER = "| name | roles | staff_id | team | password | invite code |"
 ACTIVE = ([(f"demo-admin-{i}", ("admin",)) for i in (1, 2)] + [(f"demo-sup-{i}", ("supervisor",)) for i in (1, 2, 3)]
           + [(f"demo-agent-{i}", ("agent",)) for i in range(1, 9)]

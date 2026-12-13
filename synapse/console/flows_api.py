@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 import anyio
@@ -265,6 +265,13 @@ class Pinned(_In):
 
 
 E164 = r"^\+[1-9][0-9]{6,14}$"
+
+
+class LineIn(Pinned):
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,23}$")
+    label: str = Field(min_length=1, max_length=60, pattern=r"^[^\x00-\x1f\x7f]+$")
+    number: str | None = Field(None, max_length=16, pattern=E164)
+    test_only: bool = False
 
 
 class BindIn(Pinned):
@@ -718,12 +725,80 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 "version": row["version"], "test_only": row["exposure"] == "test_only", "bound_at": at, "by": name_of(by, channel),
                 "can": _can(who, "lines.bind")}
 
+    def adopt_or_undo(who: Subject, request: Request, action: str, res: str, flow: str, version: str, undo) -> None:
+        """Call-state takes the binding or `undo` puts the line back; never a bind without call-state's yes."""
+        ctx = request.app.state.ctx
+        try:
+            result = cfg.adopt(flow, version)
+        except Exception as e:
+            log.error(json.dumps({"event": "adopt_failed", "error_type": type(e).__name__}))
+            undo()
+            audit(ctx, who.user.staff_id, action, res, "refused", "bind_refused")
+            if isinstance(e, NotConfigured):
+                raise ApiError(503, "not_configured", "Live call-state is not configured here, so the binding was put back.") from None
+            raise ApiError(503, "dependency_down", "Call-state could not take the binding, so it was put back.") from None
+        if not result.ok:
+            undo()
+            reason = result.reason if _CODE.fullmatch(result.reason or "") else "adopt_refused"
+            raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
+                          "Call-state did not take the binding, so it was put back.", {"reasons": [reason]})
+
     @r.get("/lines", response_model=LineList)
     def get_lines(request: Request, who: Subject = Depends(require("lines.read"))):
         with _store_errors():
             rows, entries = store.audit_rows(cfg.root), lines.list_lines(cfg.root)
         name_of = _namer(request, who)
         return {"items": [line_item(e, rows, who, name_of) for e in entries], "next": None}
+
+    @r.post("/lines", response_model=LineOut)
+    def create_line(body: LineIn, request: Request, response: Response, who: Subject = Depends(require("lines.bind"))):
+        """Create a line. The same line, flow and version again is 200 and changes nothing; 201 when it was made."""
+        ctx, action = request.app.state.ctx, "lines.bind"
+        if not model.FLOW_ID.fullmatch(body.flow) or not re.fullmatch(r"v[0-9]{3}", body.version):
+            raise ApiError(400, "invalid_request", "The request is not valid.")
+        res = f"{body.flow}@{body.version}"
+        with cfg.lock:
+            with _store_errors():
+                have = lines.list_lines(cfg.root)
+            current = next((e for e in have if e["id"] == body.id), None)
+            if current is not None:
+                if (current["flow"], current["version"]) != (body.flow, body.version):
+                    raise _refuse(who, request, action, res, "bind_refused", 409, "line_exists",
+                                  f"That line is bound to {current['flow']}@{current['version']}; rebind it with POST /api/lines/{body.id}/bind.")
+                with _store_errors():
+                    return line_item(current, store.audit_rows(cfg.root), who, _namer(request, who))
+            if body.number is not None and any(e["number"] and lines.norm(e["number"]) == lines.norm(body.number) for e in have):
+                raise _refuse(who, request, action, res, "number_taken", 409, "number_taken", "That number is already on another line.")
+            reasons = _bind_reasons(cfg, body.flow, body.version)
+            if reasons:
+                raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
+                              "That version cannot be bound.", {"reasons": reasons})
+            audit(ctx, who.user.staff_id, action, res, "attempt", "ok")
+
+            def undo() -> None:
+                try:
+                    lines.unbind(body.id, actor=_actor(who), channel=CHANNEL, root=cfg.root)
+                except Exception as e:
+                    log.error(json.dumps({"event": "bind_rollback_failed", "error_type": type(e).__name__}))
+                    audit(ctx, who.user.staff_id, action, res, "error", "upstream_down")
+                    raise ApiError(503, "dependency_down", "The binding could not be put back.") from None
+
+            try:
+                with _close_attempt(ctx, who, action, res, (ValueError,)), _store_errors():
+                    lines.bind(body.id, body.flow, body.version, number=body.number, label=body.label,
+                               exposure="test_only" if body.test_only else "public", actor=_actor(who), channel=CHANNEL,
+                               approval=None, root=cfg.root)
+            except ValueError:
+                raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
+                              "That version cannot be bound.", {"reasons": ["not_bindable"]}) from None
+            adopt_or_undo(who, request, action, res, body.flow, body.version, undo)
+            audit(ctx, who.user.staff_id, action, res, "success", "ok")
+            with _store_errors():
+                item = next(e for e in lines.list_lines(cfg.root) if e["id"] == body.id)
+                out = line_item(item, store.audit_rows(cfg.root), who, _namer(request, who))
+        _emit(cfg, "line.bound", {"line": body.id, "flow": body.flow, "version": body.version})
+        response.status_code = 201
+        return out
 
     @r.post("/lines/{line_id}/bind", response_model=LineOut)
     def bind(line_id: str, body: BindIn, request: Request, who: Subject = Depends(require("lines.bind"))):
@@ -771,20 +846,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             except ValueError:
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
                               "That version cannot be bound.", {"reasons": ["not_bindable"]}) from None
-            try:
-                result = cfg.adopt(body.flow, body.version)
-            except Exception as e:
-                log.error(json.dumps({"event": "adopt_failed", "error_type": type(e).__name__}))
-                undo()
-                audit(ctx, who.user.staff_id, action, res, "refused", "bind_refused")
-                if isinstance(e, NotConfigured):
-                    raise ApiError(503, "not_configured", "Live call-state is not configured here, so the binding was put back.") from None
-                raise ApiError(503, "dependency_down", "Call-state could not take the binding, so it was put back.") from None
-            if not result.ok:
-                undo()
-                reason = result.reason if _CODE.fullmatch(result.reason or "") else "adopt_refused"
-                raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
-                              "Call-state did not take the binding, so it was put back.", {"reasons": [reason]})
+            adopt_or_undo(who, request, action, res, body.flow, body.version, undo)
             audit(ctx, who.user.staff_id, action, res, "success", "ok")
             out = None
             try:

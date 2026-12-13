@@ -6,7 +6,7 @@ from synapse.guard import screen
 from synapse.knowledge.passages import document_paths
 
 ROOT = Path(__file__).resolve().parent.parent / "knowledge"
-DOCS = ROOT / "docs"
+DOCS = ROOT.parent / "seed" / "sample-bank" / "knowledge" / "docs"
 QUESTIONS = ROOT / "eval" / "questions.jsonl"
 UNANSWERABLE = {"near_miss", "out_of_scope"}
 

@@ -3,7 +3,7 @@ on the same checks, keep the Pareto front, and write the best as a PROPOSED vers
 
 It never activates, promotes or rejects: promotion stays with `python -m synapse.evals.promote` and a person. Frozen
 sections are refused by frozen_intact here and again by add_candidate. Guard prompts are on a denylist.
-Live use (the CLI) is owner-gated and spends against a hard USD budget; tests use fakes only."""
+Live use (the CLI) is owner-gated and spends against a USD budget per run and the dev_cloud ledger budget; tests use fakes only."""
 import argparse
 import re
 import sys
@@ -18,7 +18,6 @@ from synapse.prompts.registry import PROMPTS_ROOT, Prompt, active_version, check
 from synapse.prompts.render import frozen_intact, render
 from synapse.prompts.states import MAX_RAW_BYTES, Change, add_candidate
 
-LIVE_SPEND_CAP_USD = 20.0  # the owner's live spend gate; a budget above it is refused
 DENY_AGENTS = frozenset({"guardrail"})
 _DENY_PATTERN = re.compile(r"guard|citation")
 PROPOSE_MAX_TOKENS = 4096
@@ -67,8 +66,8 @@ def optimise(agent: str, proposer: Proposer, scorer: Scorer, spent_usd: Callable
     check_names(agent)
     if denied(agent):
         raise ValueError(f"{agent}: guard and citation prompts are never edited by the optimizer")
-    if not 0 < budget_usd <= LIVE_SPEND_CAP_USD:
-        raise ValueError(f"budget must be above 0 and at most {LIVE_SPEND_CAP_USD} USD, got {budget_usd}")
+    if not budget_usd > 0:  # the lifetime dev_cloud budget caps what a run can really spend (usage_store)
+        raise ValueError(f"budget must be above 0 USD, got {budget_usd}")
     entry = load_registry(root, agent).agents[agent]
     parent = active_version(agent, entry)
     parent_raw = read_raw(agent, parent, root)

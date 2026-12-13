@@ -14,6 +14,22 @@ model = "claude-sonnet-5-5"
 prices = "builtin"
 forced_tool_via = "auto"
 
+# Money caps (docs/model-providers.md). dev_cloud is the owner's $20 for development and sandbox work on paid models: lifetime,
+# raised only by editing this file (the change is logged as a budget_changes row). observer_day caps the live reviewers.
+[budgets.dev_cloud]
+mode = "sandbox"
+cap_usd = 20.0
+
+[budgets.assistant]
+roles = ["builder"]
+cap_usd = 20.0
+
+[budgets.observer_day]
+mode = "live"
+roles = ["observer", "supervisor"]
+cap_usd = 2.0
+period = "day"
+
 [speech]  # the text-to-speech model and the voices a call is given by its id (docs/model-providers.md)
 model = "kokoro"
 voices = ["af_heart", "am_liam"]

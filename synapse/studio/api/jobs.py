@@ -10,7 +10,6 @@ from pydantic import Field, StringConstraints
 from synapse.audit.chain import AuditUnavailable
 from synapse.studio.api.errors import ApiError
 from synapse.studio.api.lifecycle import _actor as _staff_actor, _studio
-from synapse.studio.assistant.store import ok_spend
 from synapse.studio.blocks.common import NAME, Strict
 from synapse.studio.jobs import EVAL_KIND, KIND
 from synapse.studio.ops import PROPOSER, Actor
@@ -179,8 +178,8 @@ def proposal(call):
 
 # op -> (positional parameter names). Session ops carry the session id first and need a running job for it.
 _OPS = {"session": 1, "history": 1, "add_message": 3, "add_usage": 3, "daily_tokens": 1, "set_status": 2, "staged_since": 2,
-        "answered_since": 2, "heartbeat": 0, "spend": 0, "add_spend": 1}
-_NO_JOB = {"daily_tokens", "heartbeat", "spend", "add_spend"}
+        "answered_since": 2, "heartbeat": 0}
+_NO_JOB = {"daily_tokens", "heartbeat"}
 
 
 def _ok_args(op: str, a: list) -> bool:
@@ -192,8 +191,6 @@ def _ok_args(op: str, a: list) -> bool:
         return all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in a[1:])
     if op == "set_status":
         return a[1] == "limit"  # the worker closes a session only at a cap
-    if op == "add_spend":
-        return ok_spend(a[0])
     if op in ("staged_since", "answered_since"):
         return isinstance(a[1], int)
     return True
@@ -205,7 +202,7 @@ def port(call):
     svc, op, a = call.s.assistant, call.path["op"], call.body.args
     if svc is None:
         raise ApiError(503, "assistant_unavailable")
-    if op not in _OPS or not _ok_args(op, a) or (_OPS[op] and op != "add_spend" and not isinstance(a[0], str)):
+    if op not in _OPS or not _ok_args(op, a) or (_OPS[op] and not isinstance(a[0], str)):
         raise ApiError(422, "bad_request")
     if op not in _NO_JOB and not svc.turns.running(a[0]):
         raise ApiError(409, "state_conflict")  # only the worker that holds this session's job may call

@@ -35,6 +35,7 @@ def _parser() -> argparse.ArgumentParser:
     q = sub.add_parser("add")
     q.add_argument("flow")
     q.add_argument("file", type=Path)
+    q.add_argument("--version", help="store as this new version, for example v001; the same content again changes nothing")
     for name in ("publish", "reject"):
         q = sub.add_parser(name)
         q.add_argument("flow")
@@ -104,7 +105,7 @@ def _run(args: argparse.Namespace, who: dict, root: Path, studio: Callable[[], C
     if cmd == "add":
         text = args.file.read_text(encoding="utf-8")
         fmt = "json" if args.file.suffix == ".json" else "yaml"
-        change = store.add_candidate(args.flow, text, fmt=fmt, cat=studio(), root=root, **who)
+        change = store.add_candidate(args.flow, text, fmt=fmt, cat=studio(), root=root, version=args.version, **who)
         print(change.message)
     elif cmd == "publish":
         print(store.publish(args.flow, args.version, approval=None, reason=args.reason, cat=studio(), root=root,

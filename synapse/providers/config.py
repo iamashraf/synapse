@@ -144,6 +144,23 @@ class Policy(_Strict):
     profile: Literal["cloud", "local"] = "cloud"  # local: no entry may be Anthropic or leave this machine
 
 
+class Budget(_Strict):
+    """A money cap and the requests it counts. A request counts when every given selector matches: `mode`, `roles` (a role or
+    its parent, so "observer" covers observer.sentiment; none listed is every role) and `cloud_only` (the data leaves this
+    machine). Local models cost nothing and never match. A change of `cap_usd` is logged as a budget_changes row."""
+    mode: Literal["live", "sandbox"] | None = None
+    roles: list[str] = []
+    cloud_only: bool = True
+    cap_usd: float = Field(gt=0)
+    period: Literal["lifetime", "day"] = "lifetime"  # day is a UTC day
+
+    def matches(self, mode: str, role: str, cloud: bool | None) -> bool:
+        """`cloud` None (a voice event does not say) matches either: a local model's cost is zero, so it adds nothing."""
+        return ((self.mode is None or self.mode == mode)
+                and (not self.roles or any(role == r or role.startswith(r + ".") for r in self.roles))
+                and (not self.cloud_only or cloud is not False))
+
+
 def is_local_host(host: str) -> bool:
     if host.lower() in LOCAL_HOSTS:
         return True
@@ -165,6 +182,7 @@ class ProvidersConfig(_Strict):
     roles: dict[str, RoleBinding] = {}
     policy: Policy = Policy()
     speech: Speech = Speech()
+    budgets: dict[str, Budget] = {}
 
     @model_validator(mode="after")
     def _cross(self) -> "ProvidersConfig":
@@ -173,6 +191,11 @@ class ProvidersConfig(_Strict):
                 raise ValueError("an entry name is letters, digits, _ and -, 1 to 40 characters")
         if self.default not in self.providers:
             raise ValueError("default names no entry in providers")
+        for key, bud in self.budgets.items():
+            if not ENTRY_NAME.fullmatch(key):
+                raise ValueError("a budget name is letters, digits, _ and -, 1 to 40 characters")
+            if bad := [r for r in bud.roles if not role_names_valid(r)]:
+                raise ValueError(f"budgets.{key} names a role that is not known: {bad[0]}")
         for role, b in self.roles.items():
             if role == "eval.subject":
                 raise ValueError("roles.eval.subject cannot be configured: the eval grades the model callers hear "

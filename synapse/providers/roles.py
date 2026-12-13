@@ -8,7 +8,7 @@ from synapse.flow.model import NAME_ID
 if TYPE_CHECKING:
     from synapse.providers.config import ProvidersConfig
 
-DEFINITIONS = Path(__file__).resolve().parents[2] / "seed" / "studio" / "agent"
+DEFINITIONS = Path(__file__).resolve().parents[2] / "seed" / "sample-bank" / "studio" / "agent"
 
 
 @dataclass(frozen=True)

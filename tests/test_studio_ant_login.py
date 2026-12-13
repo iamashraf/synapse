@@ -76,13 +76,6 @@ def test_login_refused_when_a_key_variable_is_set_beside_it(monkeypatch, caplog)
     assert "ValueError" in caplog.text
 
 
-def test_the_spend_cap_still_applies_on_the_login():
-    m = M.build_model({M.LOGIN_FLAG: "1", M.CAP_ENV: "7"}, make=lambda p: object())
-    assert m._sdk.cap_usd == 7.0
-    with pytest.raises(ValueError):
-        M.build_model({M.LOGIN_FLAG: "1", M.CAP_ENV: "0"}, make=lambda p: object())
-
-
 def test_no_key_path_unchanged_still_refuses_calls():
     with pytest.raises(ModelUnavailable):
         M.build_model({}).call("s", [], [], budget_tokens=1)

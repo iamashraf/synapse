@@ -334,9 +334,24 @@ def test_extra_upstream_fields_are_ignored(tmp_path):
     assert set(d) == DETAIL and d["ended_at"] is None  # a malformed end time is format-checked to null
 
 
+HOSTILE = ("4 8 2 1 " * 4000 + "tok_live_" + "a1b2c3d4" * 3000 + " Bearer " + "x9" * 5000 + " 4929 3847 5566 7788 " * 100)[:100_000]
+
+
+def test_a_100k_hostile_transcript_line_is_masked_and_capped(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    env.cs.say(CALL, "caller", HOSTILE)
+    r = env.sup.get(f"/api/calls/{CALL}")
+    assert r.status_code == 200, r.text[:200]
+    text = r.json()["transcript"][0]["text"]
+    assert len(text) <= 2000 and "tok_live" not in text and "7788" not in text and "4 8 2 1" not in text
+    assert env.sup.get("/api/calls?state=all").status_code == 200
+
+
+@pytest.mark.load_sensitive  # asserts a 2 s wall-clock bound: it runs alone in `run_tests.py load`
 def test_a_100k_hostile_transcript_line_is_bounded_in_time_and_masked_or_capped(tmp_path):
     import time
-    hostile = ("4 8 2 1 " * 4000 + "tok_live_" + "a1b2c3d4" * 3000 + " Bearer " + "x9" * 5000 + " 4929 3847 5566 7788 " * 100)[:100_000]
+    hostile = HOSTILE
     env = calls_env(tmp_path)
     env.cs.start(CALL)
     env.cs.say(CALL, "caller", hostile)

@@ -1,6 +1,6 @@
 # DEMO ONLY, opt in: scripts/stack.sh layers this file only when STACK_DEMO=1 and STUDIO_USE_ANT_LOGIN=1 (default off).
 # The studio assistant then uses the host `ant` login, as the agents do, instead of its own key file. The mount is read-only
-# (the assistant never writes the login); the spend cap (STUDIO_SPEND_CAP_USD), the builder role and its tools are unchanged.
+# (the assistant never writes the login); the spend cap ([budgets.assistant] in providers.toml), the builder role and its tools are unchanged.
 # Risk: while on, the shared login sits in this container (egress network); a compromise exposes the agents' identity and the cap
 # does not bound it. Recovery: unset the flag and rerun `stack.sh studio`, then rotate the login. The mount is read-only, so an
 # expired login cannot refresh here: re-run `ant auth login` on the host.

@@ -15,6 +15,7 @@ services:
     environment:
       <<: *usage-env
       SYNAPSE_DEMO_SEED: "1"  # demo accounts are allowed only with this; serve refuses to start otherwise
+      CONSOLE_BOOTSTRAP_FILE: /run/demo/console-bootstrap/bootstrap.env  # the superuser's one-time password; `scripts/seed staff` reads it on the host and the console removes it after the first change
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # the console writes the tools-only export the agent reads (no users, invites, sessions)
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # set by scripts/stack.sh only when the owner's file exists; empty offers nothing
       KNOWLEDGE_SETTINGS: /data/retrieval/knowledge_settings.json  # the RAG parameters file; the same path on knowledge (read-only there)
@@ -29,6 +30,7 @@ services:
       - usage_summary:/data/usage:ro  # reader
       - tools-audit:/var/lib/synapse/tools-audit:ro  # the console only reads the chain
       - ../.secrets/audit/tools:/run/tools-audit-keys:ro  # demo only: the console holds the signing key (read-only volume)
+      - ../.secrets/seed/console-bootstrap:/run/demo/console-bootstrap  # a folder: the console writes bootstrap.env and its lock here (scripts/stack.sh makes it, 0700)
   # Writes the default RAG parameters file once. open(..., "x") fails when the file exists, so a file (and any edit made in the console) is never overwritten.
   # Values equal the code defaults (synapse/knowledge/settings.py); the gate floor is a code constant and is not in this file.
   retrieval-seed:
@@ -65,8 +67,7 @@ services:
   callstate:
     environment:
       SYNAPSE_VOICE_AS_STRONG: "1"  # a voice match counts as strong_verified where the tier table allows it (demo only); the recorded tier stays voice_verified
-      SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists, and the bank seeds C1001 and C1002, only with this
-      SEED_CREDENTIALS_FILE: /run/demo/bank-seed/bank.env  # their random PINs and card endings, written once on a fresh bank, mode 600; never logged
+      SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists only with this; call-state seeds no bank at start (scripts/seed bank does)
       ESCALATION_HUMANS: "1"  # the escalation routes (a caller can reach a person); off in the default stack
       ESCALATION_ANY_QUEUE: "1"  # a queue with no Ready skilled agent offers the call to any Ready agent at once (off by default)
       ESCALATION_HOLD_S: "75"  # nobody signed in: hold the caller this long for a person before the "nobody" line (code default 75)
@@ -95,8 +96,6 @@ services:
       # folders, not files: empty folders start fine (scripts/stack.sh makes both, 0700). call-state only; no other service mounts either.
       # The store is writable so an erasure (console or in-call forget) can rewrite it (temp file, fsync, rename, mode 600); it holds templates only.
       - ../.secrets/demo/voiceprint:/run/demo/voiceprint
-      # a folder call-state writes the bank seed's credentials into (scripts/stack.sh makes it, 0700); read them on the host, nowhere else
-      - ../.secrets/demo/bank-seed:/run/demo/bank-seed
       # the key in its own folder, read-only: the container can never change or replace it
       - ../.secrets/demo/voiceprint-key:/run/demo/voiceprint-key:ro
       - ../.secrets/demo/customer_peer_token:/run/demo/customer_peer_token:ro  # made by scripts/stack.sh ensure_demo_pepper, mode 600
@@ -168,7 +167,7 @@ services:
       retries: 5
       start_period: 10s
   # Local mock connector for the demo tools path (no internet): demo-crm answers fixed JSON on GET; egress is the real proxy,
-  # allowed to reach exactly demo-crm:8080. The owner copies deploy/demo-connectors.json to results/stack/connectors/connectors.json.
+  # allowed to reach exactly demo-crm:8080. The owner copies seed/sample-bank/connectors.template.json to results/stack/connectors/connectors.json.
   # The module is mounted, so the app image needs no rebuild. Neither service publishes a host port.
   demo-crm:
     restart: unless-stopped

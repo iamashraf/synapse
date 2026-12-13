@@ -94,6 +94,16 @@ Delete its `[roles."<role>"]` block. It returns to the default entry. Restart th
 
 `[speech]` sets the text-to-speech model name and the voices calls are spoken in. A call takes one voice by its id. The defaults are `model = "kokoro"` and `voices = ["af_heart", "am_liam"]`. `TTS_MODEL` still overrides the model, and `SPEECH_VOICE` still forces one of the listed voices. A new voice also needs a recorded `workers/audio/tts_down_<voice>.wav`, or the worker refuses to start. Restart the worker after a change.
 
+## Budgets
+
+Every model request emits one usage event. With `USAGE_DB` set to a SQLite file, events are kept for 180 days and the `[budgets.<name>]` tables cap spend. Each budget has `cap_usd`, a `period` (`lifetime` or a UTC `day`) and selectors: `mode` (`live` or `sandbox`), `roles` (a role or its parent; none means every role) and `cloud_only` (default true, so a local model is never capped).
+
+- A sandbox request on a capped budget reserves its worst-case cost first. It is refused with `BudgetExceeded` when that would pass the cap, or when the ledger cannot be read. The caller never sends it.
+- A request that times out counts at the estimate. A request that fails before it was sent releases its hold.
+- A live request (the observers) never waits on the file. It reads a status refreshed every 10 seconds. A voice turn is not in any budget and is never refused for money.
+- `SPEND_ENFORCE` is `on` (default: refuse, fail closed), `shadow` (log what would be refused, send) or `off` (no budget check, events still kept).
+- Raising `cap_usd` in the file is the audited top-up: the next start writes a `budget_changes` row with the old and new cap.
+
 ## Data leaving the machine
 
 `status` shows `data leaves machine: yes` for every entry whose host is not loopback or the host gateway. The worker logs one line per role at start, with entry, kind and model. It never logs a URL, path or key.

@@ -107,7 +107,7 @@ Known gaps:
 - Cold loads take seconds. `qwen3:1.7b` took about 3 s for its first summary, close to the 3.5 s summary timeout. Warm the models before calls.
 - Each observer resolves its own `observer.<name>` binding (`guardrail`, `sentiment`, `quality`, `reviewer`), falling back to `roles.observer` (`ollama-t2`).
 - The observers write only under `STACK_MTLS=1`, in both profiles: their identity is their client certificate. Without mTLS, call-state refuses their writes (403). After the first refusal they call no model, and each call's Explain shows them as not running.
-- No spend cap under `local`: the models are free and the cap file is not read.
+- No spend cap under `local`: the models are free, and a budget with `cloud_only` (the default) never counts them.
 - Observer escalation is off in the file: to `gpt-oss:20b` it would load 13 GB during a call and delay the guard verdict.
 
 ## How to verify

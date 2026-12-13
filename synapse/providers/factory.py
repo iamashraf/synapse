@@ -1,5 +1,6 @@
 """The one place a provider SDK object is built. SDKs are looked up as anthropic.X and openai.X at call time, so tests
 can monkeypatch them."""
+import asyncio
 import hashlib
 import inspect
 import json
@@ -25,6 +26,9 @@ from synapse.tls.files import public_context
 log = logging.getLogger("synapse.providers")
 
 
+_SENT_ERRORS = (asyncio.CancelledError, TimeoutError, anthropic.APITimeoutError, openai.APITimeoutError)
+
+
 class BoundSDK:
     """An SDK bound to one entry. The model id comes from the entry, never from the caller. Sync or async follows the
     SDK inside: create and count_tokens return what it returns, and close() likewise."""
@@ -36,27 +40,34 @@ class BoundSDK:
         self.count_method = "api" if resolved.kind.startswith("anthropic") else "probe"
 
     def create(self, **kw):
-        """The Meter: every request through an SDK emits one UsageEvent, whatever the caller does with the reply."""
+        """The Meter: every request through an SDK emits one UsageEvent, whatever the caller does with the reply. A request
+        on a capped budget (usage_store) is reserved first, so BudgetExceeded refuses it before anything is sent."""
         kw = {**_one_tool_auto(kw, self.resolved), "model": self.resolved.model}
+        from synapse import usage_store  # lazy: usage_store imports usage, which imports the eval client, which imports this module
+        gate = usage_store.ledger().gate(self.resolved, kw)
         started = time.perf_counter()
         try:
             reply = self._inner.messages.create(**kw)
-        except Exception:
-            self._meter(kw, None, started, "error")
+        except BaseException as e:
+            self._meter(kw, None, started, "error", gate, e)
             raise
-        return self._metered(reply, kw, started) if inspect.isawaitable(reply) else self._meter(kw, reply, started)
+        return self._metered(reply, kw, started, gate) if inspect.isawaitable(reply) else self._meter(kw, reply, started, gate=gate)
 
-    async def _metered(self, pending, kw: dict, started: float):
+    async def _metered(self, pending, kw: dict, started: float, gate):
         try:
             reply = await pending
-        except BaseException:  # a timeout's cancel counts too: the request was sent
-            self._meter(kw, None, started, "error")
+        except BaseException as e:  # a timeout's cancel counts too: the request was sent
+            self._meter(kw, None, started, "error", gate, e)
             raise
-        return self._meter(kw, reply, started)
+        return self._meter(kw, reply, started, gate=gate)
 
-    def _meter(self, kw: dict, reply: Any, started: float, outcome: str = "ok"):
-        """Emit the event and give the reply back. Never raises: a metering fault must not fail the request."""
+    def _meter(self, kw: dict, reply: Any, started: float, outcome: str = "ok", gate=None, exc: BaseException | None = None):
+        """Emit the event, settle the budget hold and give the reply back. Never raises: a metering fault must not fail the
+        request. A timeout or cancel after sending counts at the estimate (the provider may still bill it); any other
+        error releases the hold."""
         from synapse import otel, usage  # lazy: usage imports the eval client, which imports this module
+        sent = gate is not None and isinstance(exc, _SENT_ERRORS)
+        micro = None
         try:
             r, seconds = self.resolved, time.perf_counter() - started
             u = getattr(reply, "usage", None)
@@ -64,15 +75,25 @@ class BoundSDK:
                 outcome = "estimated"
             g = lambda k: (getattr(u, k, 0) or 0) if outcome != "error" else 0  # noqa: E731
             fresh, cr, cw, out = g("input_tokens"), g("cache_read_input_tokens"), g("cache_creation_input_tokens"), g("output_tokens")
-            usage.emit(usage.event_of(
+            if sent:
+                outcome, fresh, out = "estimated", gate.est[0], gate.est[1]
+            ev = usage.event_of(
                 role=r.role, entry=r.entry_name, model=r.model, kind=r.kind, input=fresh, cache_read=cr, cache_write=cw,
                 output=out, seconds=seconds, outcome=outcome,
                 tool_use=any(getattr(b, "type", None) == "tool_use" for b in getattr(reply, "content", None) or ()),
-                prefix_sha=_prefix_sha(kw) if r.capabilities.caching == "ephemeral" else None))
+                prefix_sha=_prefix_sha(kw) if r.capabilities.caching == "ephemeral" else None)
+            micro = ev.cost_micro if outcome in ("ok", "estimated") and ev.cost_micro is not None else None
+            usage.emit(ev)
             if outcome == "ok":
                 otel.genai(r.model, fresh + cr + cw, out, seconds)
         except Exception as e:  # the type only
             log.warning("usage not metered: %s", type(e).__name__)
+        if gate is not None:
+            # a reply without exact usage counts at the estimate, never at zero
+            if exc is not None and not sent:
+                gate.release()
+            else:
+                gate.settle(micro if outcome == "ok" and micro is not None else gate.est[2])
         return reply
 
     def count_tokens(self, **kw):

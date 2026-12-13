@@ -1,0 +1,6 @@
+#!/bin/sh
+# Seed one construct: scripts/seed list | <construct> [--dry-run] [--check] [--force] [--pack P] | all. See docs/running-locally.md.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+cd "$ROOT"
+exec .venv/bin/python -m synapse.seeding "$@"

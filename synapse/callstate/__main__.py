@@ -68,8 +68,8 @@ def _copy_to_postgres():
     return main
 
 
-# one-shot commands (they import lazily): seed-callers, the reseed's steps, operator-only removal, the cutover's copy (call-state stopped)
-ONE_SHOTS = {"seed-callers": _demo_seed("main"), "add-customer": _demo_seed("add_main"), "remove-customer": _remove_customer,
+# one-shot commands (they import lazily): seed-bank, seed-callers, the reseed's steps, operator-only removal, the cutover's copy (call-state stopped)
+ONE_SHOTS = {"seed-bank": _demo_seed("bank_main"), "seed-callers": _demo_seed("main"), "add-customer": _demo_seed("add_main"), "remove-customer": _remove_customer,
              "wipe-store": _demo_seed("wipe_main"), "demo-counts": _demo_seed("counts_main"),
              "copy-to-postgres": _copy_to_postgres, "grant-consent": _demo_seed("consent_main")}
 
@@ -79,7 +79,8 @@ def main(argv: list[str] | None = None) -> int | None:
     if argv and argv[0] in ONE_SHOTS:  # a one-shot command never starts the server
         return ONE_SHOTS[argv[0]]()(argv[1:])
     if argv:  # a typo or --help must not start the server (and seed an empty bank)
-        print("usage: python -m synapse.callstate [seed-callers --out FILE [--db STATE_DB] [--reset [--all] | --add]"
+        print("usage: python -m synapse.callstate [seed-bank --out FILE [--db STATE_DB] [--data customers.json]"
+              " | seed-callers --out FILE [--db STATE_DB] [--data callers.json] [--reset [--all] | --add]"
               " | add-customer --name NAME --out FILE [--db STATE_DB]"
               " | remove-customer --id ID --out FILE [--db STATE_DB]"
               " | grant-consent --store FILE --key FILE [--db STATE_DB]"

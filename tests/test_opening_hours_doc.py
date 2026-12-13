@@ -8,7 +8,7 @@ from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from synapse.knowledge.search import search
 
-DOCS = Path(__file__).resolve().parents[1] / "knowledge" / "docs"
+DOCS = Path(__file__).resolve().parents[1] / "seed" / "sample-bank" / "knowledge" / "docs"
 
 
 def test_every_passage_with_saturday_hours_says_sunday_too():

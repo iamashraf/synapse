@@ -59,8 +59,8 @@ describe('check-dist bundle budget', () => {
   it('records the pre-Base UI baseline, and the ceiling is a deliberate number above it', () => {
     expect(INITIAL_GZIP_BASELINE).toBe(107_488);
     expect(INITIAL_GZIP_CEILING).toBeGreaterThan(INITIAL_GZIP_BASELINE);
-    expect(INITIAL_GZIP_CEILING - INITIAL_GZIP_BASELINE).toBeLessThanOrEqual(45_000);
-    expect(INITIAL_GZIP_CEILING).toBe(152_480);
+    expect(INITIAL_GZIP_CEILING - INITIAL_GZIP_BASELINE).toBeLessThanOrEqual(45_000 + 1_819); // the UI's 45 kB plus the livekit-client 2.26.3 growth
+    expect(INITIAL_GZIP_CEILING).toBe(154_299);
   });
 });
 

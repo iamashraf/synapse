@@ -40,7 +40,7 @@ export function fontLicenceProblems(files) {
  * Advisory only: an over-ceiling load prints a warning and the build still passes. Fixture data, fonts and CSP stay hard failures.
  */
 export const INITIAL_GZIP_BASELINE = 107_488;
-export const INITIAL_GZIP_CEILING = 152_480; // +130 B (2026-12-08): the call list parses each call's live wall row (api/schemas.ts parseWallRow). Before that 152_350, +100 B (2026-12-08): the live stream says why a 4th tab is refused (429 probe and banner). Before that 152_250, +250 B from 152_000 (2026-12-08): toasts move into an open modal dialog (inert under it otherwise), toast Dismiss, empty Select locks
+export const INITIAL_GZIP_CEILING = 154_299; // +1_819 B (2026-12-13): livekit-client 2.23.0 to 2.26.3 (with @livekit/protocol 1.56.0), no app change; measured. Before that 152_480, +130 B (2026-12-08): the call list parses each call's live wall row (api/schemas.ts parseWallRow). Before that 152_350, +100 B (2026-12-08): the live stream says why a 4th tab is refused (429 probe and banner). Before that 152_250, +250 B from 152_000 (2026-12-08): toasts move into an open modal dialog (inert under it otherwise), toast Dismiss, empty Select locks
 
 /** Pure: the module entry and the modulepreloaded chunks named in the built index.html, e.g. ["assets/index-abc.js", ...]. */
 export function initialScripts(html) {

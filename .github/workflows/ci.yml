@@ -1,0 +1,28 @@
+# Checks that need no secrets, models, Podman or network beyond package downloads: the setup-doc command check and
+# the smoke test tier. macOS because the project targets macOS (Apple Silicon); the shell scripts use BSD tools.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.5"  # pyproject.toml required-version
+      - run: uv sync --locked --group pki --group langgraph
+      - name: setup docs name only commands that exist
+        run: scripts/check_docs_commands.sh
+      - name: smoke tier (no model files)
+        run: scripts/test_fast.sh -m "not claude and not network and not timing and not slow and not needs_models"

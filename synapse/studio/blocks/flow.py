@@ -1,5 +1,5 @@
 """The flow draft check every builder editor shares (the canvas save, a chat or voice proposal, its accept, flows.read):
-the strict loader, then flow.gate.check (the validator, and the LangGraph compile check for a schema-2 document, as the
+the strict loader, then flow.gate.check (the validator, and the LangGraph compile check, as the
 console canvas and the publish gate run) against the catalogue the active tools make. Reads only. Submit adds the
 graph-engine rule on top (service._flow). Call targets resolve through flow.store.call_targets: the studio's active flows,
 then the flows/ registry publish uses."""

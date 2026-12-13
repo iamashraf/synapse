@@ -259,9 +259,11 @@ class CompileResult:
 
 
 def compile_check(doc: FlowDoc) -> CompileResult:
-    """Builds and compiles the document's graph with stub effects and draws it. Never runs a node."""
+    """Builds and compiles the document's graph with stub effects, in both shapes that run (the worker's, and call-state's
+    sync hosted one), and draws call-state's. Never runs a node."""
     try:
-        graph = compile_flow(doc)
+        compile_flow(doc).compile()
+        graph = compile_flow(doc, sync=True, hosted=True)
         graph.compile()
     except Exception as e:  # any build fault means the graph engine could not run this document
         return CompileResult([Issue("compile_failed", None, f"the graph could not be built: {str(e)[:200]}")], "")

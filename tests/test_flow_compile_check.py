@@ -30,7 +30,7 @@ def test_v1_doc_compiles_as_before_and_draws_the_same_picture():
     d, _ = loader.load_file(ROOT / "flows/lost_card_line/v002.yaml")
     found = compile_check(d)
     assert found.errors == []
-    assert found.picture == mermaid(compile_flow(d))
+    assert found.picture == mermaid(compile_flow(d, sync=True, hosted=True))  # the shape call-state runs
     assert set(compile_flow(d).channels) - {"__start__"} >= {"step", "event", "seq"}
     assert not any(k.startswith("v__") for k in compile_flow(d).channels)
 
@@ -68,6 +68,25 @@ def test_compile_check_reports_a_graph_that_cannot_be_built():
     found = compile_check(d)
     assert [e.code for e in found.errors] == ["compile_failed"] and found.picture == ""
     assert "ghost" in found.errors[0].message
+
+
+def test_compile_check_compiles_the_hosted_shape_call_state_runs(monkeypatch):
+    real = flow_graph.hosted_waiting
+    def broken(step):
+        raise RuntimeError("hosted shape only")
+    monkeypatch.setattr(flow_graph, "hosted_waiting", broken)
+    d, _ = loader.load_file(ROOT / "flows/lost_card_line/v002.yaml")  # a v1 flow: checked too
+    found = compile_check(d)
+    assert [e.code for e in found.errors] == ["compile_failed"] and "hosted shape only" in found.errors[0].message
+    assert found.picture == ""
+    monkeypatch.setattr(flow_graph, "hosted_waiting", real)
+    assert "__wait" in compile_check(d).picture
+
+
+@pytest.mark.parametrize("path", sorted(ROOT.glob("flows/*/v*.yaml")), ids=lambda p: f"{p.parent.name}/{p.name}")
+def test_every_repo_flow_passes_compile_check(path):
+    d, _ = loader.load_file(path)
+    assert compile_check(d).errors == []
 
 
 def test_structure_digest_of_a_v2_doc_tracks_its_routes():

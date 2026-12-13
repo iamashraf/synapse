@@ -1,4 +1,5 @@
 """Sync Claude client for evals: the worker's model, a timeout, the SDK's bounded retry, a token budget per run."""
+import time
 from dataclasses import dataclass
 from typing import Any
 

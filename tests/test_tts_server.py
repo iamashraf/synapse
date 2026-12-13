@@ -277,8 +277,17 @@ def test_tts_logs_the_wait_for_the_lock_apart_from_the_synthesis(tts, caplog):
     """A slow first audio is either queueing behind another request on the one lock or a slow synthesis: the line says which."""
     caplog.set_level("INFO", logger="tts")
     server.synth_lock.acquire()
-    threading.Timer(0.4, server.synth_lock.release).start()
-    assert call(tts, "agent-client", body=b'{"input":"secret words"}').status_code == 200
+    got = []
+    t = threading.Thread(target=lambda: got.append(call(tts, "agent-client", body=b'{"input":"secret words"}')))
+    t.start()
+    deadline = time.monotonic() + 10  # release 0.4 s after the request is queued on the lock, not after it was sent: load cannot shorten the wait
+    while server._live != 1 and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert server._live == 1
+    time.sleep(0.4)
+    server.synth_lock.release()
+    t.join(10)
+    assert got[0].status_code == 200
     m = re.fullmatch(r"speech chars=12 wait=(\d+\.\d\d) synth=(\d+\.\d\d)", [r.getMessage() for r in caplog.records if r.name == "tts"][0])
     assert float(m.group(1)) >= 0.35
 

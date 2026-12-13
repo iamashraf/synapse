@@ -51,7 +51,7 @@ If the reseed fails, stop. It is one transaction, so the bank is unchanged. Rest
 Each customer has an opaque ref (`cus_...`) in call-state's `customer_refs` table. Old data is not migrated: wipe it and seed fresh customers.
 
 1. `scripts/scratch_reset` lists what it would remove; `scripts/scratch_reset --confirm scratch-reset` wipes all app state to a first run, call-state's Postgres included. It keeps Langfuse unless you add `--langfuse`.
-2. Start the stack (`STACK_DEMO=1`). Without `SYNAPSE_DEMO_SEED=1` the bank starts empty.
+2. Start the stack with `STACK_DEMO=1`. Call-state starts with an empty bank; the overlay's `SYNAPSE_DEMO_SEED=1` lets the seed steps below write to it.
 3. `scripts/seed bank` and `scripts/seed callers` add C1001, C1002 and C2001 to C2006 with fresh refs, random PINs and card endings. Credentials go to `<repo>/.secrets/seed/bank/bank.env` (mode 0600).
 4. To add more: `python -m synapse.callstate add-customer --name "Gus Demo" --out /tmp/seed.env` (ids C3001 up). Run it in a throwaway container on the state volume with `SYNAPSE_DEMO_SEED=1`, as `demo_reseed.sh` does for `seed-callers`.
 

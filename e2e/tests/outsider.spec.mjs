@@ -5,6 +5,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { OUT, openCall, state, tryJoin } from '../lib/caller.mjs';
 import { audit } from '../lib/stack.mjs';
 import { callLimits, endUnended, serviceLogs } from '../lib/flow.mjs';
+import { CALL_ORIGIN } from '../lib/origin.mjs';
 
 test('a token edited to name another call\'s room is refused; a leaked caller token is the caller (recorded as a known limit)', async ({}, testInfo) => {
   const { origin } = callLimits();
@@ -14,7 +15,7 @@ test('a token edited to name another call\'s room is refused; a leaked caller to
     const rowsA = () => audit(a.call.call_id).map((r) => `${r.action} ${r.outcome}`);
     await expect.poll(rowsA, { timeout: 15000 }).toContain('caller_joined allowed'); // the worker reports it once the caller is in
     const before = rowsA();
-    const r = await fetch('http://127.0.0.1:8800/calls', { method: 'POST', headers: { origin }, signal: AbortSignal.timeout(10000) });
+    const r = await fetch(`${CALL_ORIGIN}/calls`, { method: 'POST', headers: { origin }, signal: AbortSignal.timeout(10000) });
     expect(r.status).toBe(200);
     const b = await r.json();
     calls.push(b);
@@ -35,7 +36,7 @@ test('a token edited to name another call\'s room is refused; a leaked caller to
       const claims = JSON.parse(Buffer.from(a.call.token.split('.')[1], 'base64url').toString()).video;
       const out = await tryJoin(a.call.token, a.call.livekit.ws_url, 4000);
       const s = await state(a.page), connected = await a.page.evaluate(() => document.getElementById('s-connected').classList.contains('on'));
-      const id = a.call.call_id, base = `http://127.0.0.1:8800/calls/${id}`;
+      const id = a.call.call_id, base = `${CALL_ORIGIN}/calls/${id}`;
       // with the LiveKit token in the keypad token's place, and with none: both refused, nothing recorded as allowed
       const post = (path, headers, body) => fetch(`${base}/${path}`, { method: 'POST', headers: { origin, 'content-type': 'application/json', ...headers }, body, signal: AbortSignal.timeout(10000) }).then((r) => r.status);
       const noData = JSON.stringify({ customer_id: 'C1001', pin: '0000', card_last4: '0000' });

@@ -7,10 +7,12 @@ import { OUT, openCall } from '../lib/caller.mjs';
 import { audit, offLoopbackListeners } from '../lib/stack.mjs';
 import { callAgain, callLimits, endCall, endUnended, hangUp, parsePorts, restartContainers, stackStatus, workerContainers } from '../lib/flow.mjs';
 import { execFileSync } from 'node:child_process';
-import { request } from 'node:http';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { CALL_ORIGIN, MTLS } from '../lib/origin.mjs';
 
 const BURST = 10, MIN_GAP_MS = 2000, JOIN_MS = 15000;
-const CALLS = 'http://127.0.0.1:8800/calls';
+const CALLS = `${CALL_ORIGIN}/calls`;
 const ALLOWED = ['8800/tcp', '9980/tcp', '9981/tcp', '9982/udp', '3000/tcp']; // 3000 is the Langfuse page
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 // An unjoined call holds a line until its room token expires (CALL_TOKEN_TTL, 600 s in compose) unless it is ended.
@@ -19,7 +21,7 @@ const burstPosts = []; // when each burst call was posted, for the limit test th
 
 // GET / on the call-state port with the given Host header; node:http lets the header be set (fetch does not)
 const getWithHost = (host) => new Promise((resolve, reject) => {
-  const req = request({ host: '127.0.0.1', port: 8800, path: '/', headers: { Host: host }, timeout: 5000 }, (res) => {
+  const req = (MTLS ? httpsRequest : httpRequest)({ host: '127.0.0.1', port: 8800, path: '/', headers: { Host: host }, timeout: 5000 }, (res) => {
     let body = ''; res.on('data', (d) => { body += d; }); res.on('end', () => resolve({ status: res.statusCode, body }));
   });
   req.on('timeout', () => req.destroy(new Error('no answer in 5 s')));

@@ -103,7 +103,35 @@ Check: the gate shows `passed` and the agent is live.
 
 ## Studio flows and bindings
 
-A flow routes a call between agents. A binding puts a flow on a line. Build the flow on the Builder page (`/builder/flows/<name>`), then run the lifecycle for kinds `flow` and `binding`. This needs gated agents. Lines in `flows/entrypoints.json` are a separate, file-based store.
+A flow routes a call between agents. A binding puts a flow on a line. Build the flow on the Builder page (`/builder/flows/<name>`), or save the body below with the lifecycle. Then run the lifecycle for kinds `flow` and `binding`. This needs live agents. Lines in `flows/entrypoints.json` are a separate, file-based store.
+
+```json
+{"schema":1,"flow":"hand_help_line","description":"hand_help answers from the documents. Callers can ask for a person.","start":"help",
+ "steps":{"help":{"type":"agent","agent":"hand_help","entry_line":"GREETING","tools":["search_knowledge"],"max_turns":200,"timeout_s":1800,
+                  "on":{"handoff_human":"human","timeout":"bye","max_turns":"bye"}},
+          "human":{"type":"escalate","queue":"general"},"bye":{"type":"end"}}}
+```
+
+The binding's name is its `line`. Pick a number no other line uses (`flows/entrypoints.json` holds +15550100001 to +15550100012):
+
+```json
+{"line":"hand_help","label":"Hand-built help","number":"+15550100020","flow":"hand_help_line","version":"v001","exposure":"public"}
+```
+
+Check: `GET /api/studio/lines` lists the line.
+
+### Try the line
+
+- Chat: open the customer page (`http://help.localhost:8901`) and dial the number. Over the API, send header `X-Synapse-Customer: 1` and `Origin: http://help.localhost:8901`:
+
+  ```sh
+  curl ... -X POST -d '{"to_number":"+15550100020","channel":"chat"}' $U/customer/session
+  curl ... -N $U/customer/events &          # the transcript, as server-sent events
+  curl ... -X POST -d '{"text":"What are your opening hours?"}' $U/customer/chat/messages
+  ```
+
+- Staff: the Caller simulator (`/simulator`) lists studio lines (`POST /api/sim/calls` with `{"line":"hand_help","channel":"chat"}` or `"voice"`).
+- The customer page's line menu lists only the file-based lines (`LINES` in `synapse/customer/routes_table.py`). A studio line is reached by its number.
 
 ## Voice prompts
 
@@ -124,4 +152,4 @@ On the local profile, grade each voice agent for the local model. Run the held-o
 
 ## Retrieval settings
 
-Retrieval settings are per-agent search options. Set them on the Answer search page (`/policies`), or `PUT /api/retrieval/settings/{agent}`. The agent must grant `search_knowledge`, so build the agent first. Knowledge uploads are on the Documents page.
+Retrieval settings are per-agent search options. Set them on the Answer search page (`/policies`), or `PUT /api/retrieval/settings/{agent}` with the whole settings object. `GET /api/retrieval/settings` lists every agent's current settings to start from. `top_k` goes up to 6. The guardrail's `knowledge.max_passages` then caps what the agent shows. The agent must grant `search_knowledge`, so build the agent first. Knowledge uploads are on the Documents page.

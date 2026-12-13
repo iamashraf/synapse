@@ -1,6 +1,7 @@
 #!/bin/sh
 # One-time setup for a fresh clone; safe to run again. Creates the two locked uv environments (.venv for Synapse and
-# its tests, .venv-stt for Whisper), fetches and verifies model files, installs the e2e suite and builds the images.
+# its tests, .venv-stt for Whisper), fetches and verifies model files, installs the e2e suite, pulls the pinned images and builds ours.
+# STACK_QUIC=1 also fetches the three forks and builds the QUIC LiveKit image (docs/ref-quic-mode.md).
 # Then start the stack with scripts/stack.sh up.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
@@ -38,7 +39,7 @@ fi
 echo "== e2e (npm, from e2e/package-lock.json, no install scripts)"
 (cd "$ROOT/e2e" && npm ci --ignore-scripts)
 
-echo "== Langfuse images (pinned by digest in deploy/compose.yaml)"
+echo "== LiveKit and Langfuse images (pinned by digest in deploy/compose.yaml)"
 # Two of them come from cgr.dev/chainguard. The Podman VM's image policy refuses any registry it does not list. This only checks;
 # it never edits the VM's policy.
 if ! command podman machine ssh 'grep -q "\"cgr.dev/chainguard\"" ~/.config/containers/policy.json' >/dev/null 2>&1; then
@@ -60,8 +61,11 @@ for ref in $("$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" refs "$
   command podman pull "$ref"
 done
 
-echo "== fork checkouts (pinned in deploy/manifest.toml; the QUIC call transport builds from them)"
-"$ROOT/scripts/fetch_forks.sh"
+# QUIC mode only (docs/ref-quic-mode.md): the default stack runs stock LiveKit and the npm livekit-client, no forks
+if [ "${STACK_QUIC:-0}" = 1 ]; then
+  echo "== fork checkouts (pinned in deploy/manifest.toml; the QUIC call transport builds from them)"
+  "$ROOT/scripts/fetch_forks.sh"
+fi
 
 echo "== images"
 "$ROOT/scripts/build_images.sh"

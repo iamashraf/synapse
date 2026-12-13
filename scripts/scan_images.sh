@@ -14,7 +14,7 @@ trivy() { command podman run --rm -v trivy-cache:/root/.cache/ "$@"; }
 
 fail() { echo "SCAN FAILED: $1: $2" >&2; failed="$failed $1"; }
 
-for name in python golang alpine langfuse-web langfuse-worker langfuse-clickhouse langfuse-minio langfuse-redis langfuse-postgres; do
+for name in python livekit golang alpine langfuse-web langfuse-worker langfuse-clickhouse langfuse-minio langfuse-redis langfuse-postgres; do
   ref=$(sed -n "/^name = \"$name\"\$/{n;s/^ref = \"\(.*\)\"\$/\1/p;}" "$ROOT/deploy/manifest.toml")
   [ -n "$ref" ] || { fail "$name" "no manifest ref"; continue; }
   if trivy "$TRIVY" image --severity HIGH,CRITICAL --quiet "$ref" > "$OUT/$name.txt" 2>&1; then echo "scanned $name"
@@ -22,6 +22,7 @@ for name in python golang alpine langfuse-web langfuse-worker langfuse-clickhous
 done
 
 for img in synapse-app synapse-tts synapse-livekit; do
+  [ "$img" != synapse-livekit ] || command podman image exists "localhost/$img:latest" || continue  # the QUIC fork build (STACK_QUIC=1) only
   command podman save -o "$TMP/$img.tar" "localhost/$img:latest" || { fail "$img" "podman save failed"; continue; }
   if trivy -v "$TMP:/in:ro" "$TRIVY" image --severity HIGH,CRITICAL --quiet --input "/in/$img.tar" > "$OUT/$img.txt" 2>&1; then echo "scanned $img"
   else fail "$img" "trivy did not finish, see $OUT/$img.txt"; fi

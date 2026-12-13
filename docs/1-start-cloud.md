@@ -1,7 +1,7 @@
 # Setup with the cloud profile
 
 ```sh
-brew install python@3.14 podman node pnpm git gh anthropics/tap/ant
+brew install python@3.14 podman node git gh anthropics/tap/ant
 ```
 
 ```sh

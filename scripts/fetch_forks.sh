@@ -1,5 +1,5 @@
 #!/bin/sh
-# Clone or update the three fork checkouts the QUIC stack builds from (docs/ref-quic.md), each at the commit pinned in deploy/manifest.toml
+# Clone or update the three fork checkouts the opt-in QUIC mode builds from (docs/ref-quic-mode.md; the default stack needs none), each at the commit pinned in deploy/manifest.toml
 # (the [[build]] entries with a `commit`). Shallow, idempotent, no credentials: a checkout already at its pin is left alone, one that is
 # elsewhere is fetched to it, and a dirty or foreign checkout is refused, never overwritten. Then builds the client SDK dist when it is missing.
 set -eu

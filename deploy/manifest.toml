@@ -147,6 +147,14 @@ licence = "CC-BY-4.0 (model card front matter, license: cc-by-4.0, read 2026-11-
 format_checked = "ONNX graph, loaded from hash-verified bytes by onnxruntime; no pickle"
 approved = true
 
+# The default LiveKit server: stock upstream, no fork, WebRTC only. v1.14.0 (2026-12-10) is newer but under two weeks old on 2026-12-13.
+[[image]]
+name = "livekit"
+ref = "docker.io/livekit/livekit-server@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20"
+source = "docker.io, tag v1.13.11 (2026-10-25), multi-arch index digest from the registry (metadata query, no pull), 2026-12-13; owner decision of 2026-12-13: stock LiveKit is the default, the fork is STACK_QUIC=1 only"
+approved = true
+
+# golang and alpine: the fork LiveKit build only (deploy/livekit.Dockerfile, STACK_QUIC=1).
 [[image]]
 name = "golang"
 ref = "golang:1.27.3-alpine3.24@sha256:f2c872bcee949b7be9c490efd02b48a8a2fbf947cdf533f1c58525ec9d8170fd"
@@ -190,6 +198,7 @@ source = "docker.io, digest from scripts/scan_images.sh; a scanner, not part of 
 approved = true
 
 # The three fork checkouts scripts/fetch_forks.sh clones (shallow) at `commit`; `remote` and `commit` are what it reads. Bump a commit here to move a fork.
+# QUIC mode only (STACK_QUIC=1, docs/ref-quic-mode.md): the default stack uses the stock livekit image and npm livekit-client.
 [[build]]
 name = "livekit-server"
 context = "vendor/livekit-quic"

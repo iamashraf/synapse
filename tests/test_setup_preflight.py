@@ -145,8 +145,18 @@ def test_a_remembered_choice_picks_the_overlay(tmp_path):
     (paths.out_dir).mkdir(parents=True, exist_ok=True)
     (paths.out_dir / "choice.STACK_MCP").write_text("1")
     assert preflight.choices(paths, {"STACK_MTLS": "1"})["mcp"] is True
-    assert preflight.choices(paths, {"STACK_MTLS": "1"})["quic"] is True and preflight.choices(paths, {"STACK_MTLS": "1", "STACK_QUIC": "0"})["quic"] is False
-    assert preflight.choices(paths, {})["quic"] is False
+    assert preflight.choices(paths, {"STACK_MTLS": "1"})["quic"] is False  # QUIC is opt in
+    assert preflight.choices(paths, {"STACK_MTLS": "1", "STACK_QUIC": "1"})["quic"] is True and preflight.choices(paths, {"STACK_QUIC": "1"})["quic"] is False
+    (paths.out_dir / "choice.STACK_QUIC").write_text("1")
+    assert preflight.choices(paths, {"STACK_MTLS": "1"})["quic"] is True
+
+
+def test_quic_mode_without_the_forked_sdk_fails_with_the_fetch_command(tmp_path):
+    ctx, _ = _world(tmp_path)
+    rc, _, err = _run(ctx, {"STACK_MTLS": "1", "STACK_QUIC": "1"})
+    assert rc == 1 and "FAIL quic.forks" in err and "scripts/fetch_forks.sh" in err
+    ctx, _ = _world(tmp_path / "default")
+    assert "quic.forks" not in _run(ctx, {"STACK_MTLS": "1"})[2]  # the default stack needs no fork
 
 
 def test_off_macos_there_is_no_vm_to_check(tmp_path):

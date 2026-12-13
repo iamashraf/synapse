@@ -17,6 +17,6 @@ Open the file that matches what you are doing. The numbers give the order.
 | [ops/memory.md](ops/memory.md) | You work on caller memory |
 | [ops/observability.md](ops/observability.md) | You turn on traces and telemetry |
 | [ops/ca-recovery.md](ops/ca-recovery.md) | A certificate authority switch did not finish |
-| [ref-quic.md](ref-quic.md) | You need how the QUIC caller path works |
+| [ref-quic-mode.md](ref-quic-mode.md) | You want the opt-in QUIC caller (forks, build, certificate, limits) |
 | [ref-console-sse.md](ref-console-sse.md) | You need the console event stream details |
 | [ref-model-attributions.md](ref-model-attributions.md) | You need model licences and credits |

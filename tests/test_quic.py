@@ -1,4 +1,4 @@
-"""The QUIC caller overlay (STACK_QUIC=1, docs/ref-quic.md) and its pinned WebTransport certificate. Parses and runs scripts only; starts nothing."""
+"""The QUIC caller overlay (STACK_QUIC=1, docs/ref-quic-mode.md) and its pinned WebTransport certificate. Parses and runs scripts only; starts nothing."""
 import hashlib
 import os
 import re
@@ -42,6 +42,8 @@ def test_overlay_publishes_the_listener_and_points_the_call_page_at_it():
     port = yaml.safe_load((DEPLOY / "livekit.quic.yaml").read_text())["webtransport"]["port"]
     assert s["livekit"]["ports"] == [f"127.0.0.1:{port}:{port}/udp"]
     assert "./livekit.quic.yaml:/etc/livekit.yaml:ro" in s["livekit"]["volumes"]
+    assert s["livekit"]["image"] == "localhost/synapse-livekit:latest"  # the fork build, only in QUIC mode
+    assert "${SDK_DIST:-../vendor/client-sdk-js/dist}:/sdk:ro" in s["callstate"]["volumes"]  # the forked SDK over the image's stock one
     env = s["callstate"]["environment"]
     assert env["CALLER_TRANSPORT"] == "moq" and env["LIVEKIT_WT_PORT"] == str(port)
     assert env["LIVEKIT_WT_CERT_HASH"] == "${LIVEKIT_WT_CERT_HASH:-}" and ":-wss://127.0.0.1:" in env["LIVEKIT_WS_URL"]
@@ -100,13 +102,22 @@ def remember(tmp_path, cmd, **env):
     return subprocess.run(["sh", "-c", body], env={**base, **env}, capture_output=True, text=True)
 
 
-def test_stack_quic_defaults_on_under_mtls_only(tmp_path):
-    assert remember(tmp_path, "up", STACK_MTLS="1").stdout == "1\n"  # QUIC is the default transport
-    assert remember(tmp_path, "up", STACK_MTLS="0").stdout == "unset\n"  # QUIC needs mTLS, so the plain stack stays off
+def test_stack_quic_is_off_by_default_and_opt_in(tmp_path):
+    assert remember(tmp_path, "up", STACK_MTLS="1").stdout == "unset\n"  # stock LiveKit over WebRTC, also under mTLS
+    assert remember(tmp_path, "up", STACK_MTLS="0").stdout == "unset\n"
     assert not (tmp_path / "choice.STACK_QUIC").exists()  # a default is not a remembered choice
-    assert remember(tmp_path, "up", STACK_MTLS="1", STACK_QUIC="0").stdout == "0\n"  # the WebRTC fallback
-    assert remember(tmp_path, "up", STACK_MTLS="1").stdout == "0\n"  # and it is remembered over the default
     assert remember(tmp_path, "up", STACK_MTLS="1", STACK_QUIC="1").stdout == "1\n" and remember(tmp_path, "up", STACK_MTLS="1").stdout == "1\n"
+    assert remember(tmp_path, "up", STACK_MTLS="1", STACK_QUIC="0").stdout == "0\n" and remember(tmp_path, "up", STACK_MTLS="1").stdout == "0\n"
+
+
+def test_default_stack_runs_stock_livekit_and_the_baked_stock_sdk():
+    base = yaml.safe_load((DEPLOY / "compose.yaml").read_text())["services"]
+    assert base["livekit"]["image"].startswith("docker.io/livekit/livekit-server@sha256:")
+    assert base["callstate"]["environment"]["SDK_DIST"] == "/sdk" and not [v for v in base["callstate"]["volumes"] if "vendor" in v]
+    assert "COPY --from=web /web/node_modules/livekit-client/dist /sdk" in (DEPLOY / "synapse.Dockerfile").read_text()
+    text = STACK.read_text()  # up asks for the fork image and SDK only in QUIC mode
+    assert 'for img in synapse-app synapse-tts $([ "${STACK_QUIC:-0}" = 1 ] && echo synapse-livekit); do' in text
+    assert '[ "${STACK_QUIC:-0}" != 1 ] || [ -f "${SDK_DIST:-$ROOT/vendor/client-sdk-js/dist}/livekit-client.esm.mjs" ]' in text
 
 
 def test_stack_quic_is_strict_remembered_and_needs_mtls(tmp_path):

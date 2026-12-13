@@ -23,6 +23,8 @@ WORKDIR /app
 COPY --exclude=console/web synapse/ synapse/
 COPY --from=web /web/dist synapse/console/web/dist
 COPY --from=web /web/dist-customer synapse/console/web/dist-customer
+# the call page (synapse/web/index.html) imports /sdk/livekit-client.esm.mjs: the stock SDK npm ci verified above (package-lock.json pins it)
+COPY --from=web /web/node_modules/livekit-client/dist /sdk
 COPY prompts/ prompts/
 COPY seed/ seed/
 # the red team test templates and platform attacks the studio reads (synapse/studio/red_team.py)

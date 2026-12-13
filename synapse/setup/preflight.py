@@ -47,7 +47,7 @@ def choices(paths: Paths, env: Mapping[str, str]) -> dict[str, bool]:
     mtls = val("STACK_MTLS") == "1"
     quic = val("STACK_QUIC")
     return {"mtls": mtls, "demo": val("STACK_DEMO") == "1", "console_tls": val("STACK_CONSOLE_TLS") == "1", "tts_mlx": val("STACK_TTS_MLX") == "1",
-            "mcp": val("STACK_MCP") == "1", "quic": mtls if quic in (None, "") else quic == "1",  # QUIC is on by default under mTLS
+            "mcp": val("STACK_MCP") == "1", "quic": mtls and quic == "1",  # QUIC is opt in, and stack.sh refuses it without mTLS
             "local": val("SYNAPSE_MODEL_PROFILE") == "local", "pg": val("STORE_BACKEND") == "postgres"}
 
 
@@ -142,6 +142,10 @@ def file_checks(ctx: Ctx, env: Mapping[str, str], on: Mapping[str, bool]) -> lis
     corpus = env.get("KNOWLEDGE_CORPUS_DIR") or str(ctx.paths.out_dir / "knowledge/docs")
     if not any(f.endswith(".md") for f in (os.listdir(corpus) if os.path.isdir(corpus) else [])):
         out.append(Check("knowledge.corpus", "fail", f"no documents in {corpus}", "scripts/seed knowledge"))
+    sdk = Path(env.get("SDK_DIST") or ctx.paths.root / "vendor/client-sdk-js/dist")
+    if on["quic"] and not (sdk / "livekit-client.esm.mjs").is_file():
+        out.append(Check("quic.forks", "fail", f"STACK_QUIC=1 needs the forked client SDK at {sdk} and the fork LiveKit image (docs/ref-quic-mode.md)",
+                         "scripts/fetch_forks.sh && STACK_QUIC=1 scripts/build_images.sh   (or STACK_QUIC=0)"))
     return out
 
 

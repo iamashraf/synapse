@@ -503,6 +503,8 @@ def test_editing_an_esc_resource_breaks_the_mac(chain):
 
 
 
+# A golden chain: keys/k0001.key is a random test-only key (never used by a stack) that signed log/, so a change to the MAC
+# or canonical JSON fails here. Regenerating it would hide exactly that drift.
 OLD = ROOT / "tests" / "fixtures" / "audit_old"
 
 

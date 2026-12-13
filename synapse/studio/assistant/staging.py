@@ -100,13 +100,25 @@ class Proposal:
 
 
 def _deps_in(kind: str, body: dict, drafts: frozenset[tuple[str, str]]) -> tuple[tuple[str, str], ...]:
-    """What the body refers to that exists only as a draft of this chat, read from the body and never from chat text."""
+    """What the body refers to that exists only as a draft of this chat, read from the body and never from chat text.
+    A body of the wrong shape (it is staged as invalid) refers to nothing."""
     if kind == "agent":
-        refs = [("tool", n) for n in body.get("grants", [])] + [("policy", n) for n in body.get("policies", [])]
-        if body.get("guardrail"):
-            refs.append(("guardrail", body["guardrail"]))
+        grants, policies, guardrail = body.get("grants", []), body.get("policies", []), body.get("guardrail")
+        if not all(isinstance(v, list) and all(isinstance(n, str) for n in v) for v in (grants, policies)):
+            return ()
+        refs = [("tool", n) for n in grants] + [("policy", n) for n in policies]
+        if isinstance(guardrail, str) and guardrail:
+            refs.append(("guardrail", guardrail))
+        elif guardrail is not None:
+            return ()
     elif kind == "flow":
-        refs = [("agent", s["agent"]) for s in body.get("steps", {}).values() if isinstance(s, dict) and "agent" in s]
+        steps = body.get("steps", {})
+        if not isinstance(steps, dict) or not all(isinstance(s, dict) for s in steps.values()):
+            return ()
+        names = [s["agent"] for s in steps.values() if "agent" in s]
+        if not all(isinstance(n, str) for n in names):
+            return ()
+        refs = [("agent", n) for n in names]
     else:
         return ()
     return tuple(dict.fromkeys(r for r in refs if r in drafts))

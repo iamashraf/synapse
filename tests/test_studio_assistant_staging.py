@@ -738,3 +738,45 @@ def test_flow_proposal_lists_draft_agent_dependency(real):
                                "on": {"timeout": "bye", "max_turns": "bye"}}, "bye": {"type": "end"}}
     flow["start"] = "front"
     assert real.staging.propose(ctx, "flow", "lost_card_flow", None, flow).draft_deps == (("agent", "draft_agent"),)
+
+
+@pytest.mark.parametrize("bad", [{"grants": [["a"]]}, {"guardrail": {"a": 1}}, {"steps": {"a": {"agent": ["x"]}}},
+                                 {"grants": 5}, {"steps": [1]}])
+@pytest.mark.parametrize("kind", ["agent", "flow"])
+def test_malformed_body_is_staged_invalid_with_no_dependencies(real, kind, bad):
+    ctx = real.ctx()
+    p = real.staging.propose(ctx, kind, "odd", None, bad)
+    assert p.status == "invalid" and p.draft_deps == ()
+    assert real.staging.proposals(ALICE, ctx.session.id)[0]["draft_deps"] == []
+
+
+def test_agent_lists_draft_only_guardrail_and_policy(real):
+    from test_studio_assistant_overlay import GUARDRAIL, POLICY
+    ctx = real.ctx()
+    accepted(real, ctx, "guardrail", GUARDRAIL["name"], GUARDRAIL)
+    accepted(real, ctx, "policy", POLICY["name"], POLICY)
+    p = real.staging.propose(ctx, "agent", "draft_agent", None,
+                             {**AGENT, "grants": ["list_cards"], "guardrail": GUARDRAIL["name"], "policies": [POLICY["name"]]})
+    assert set(p.draft_deps) == {("guardrail", "strict_bank"), ("policy", "no_freeze")}
+
+
+def test_flow_row_in_proposals_carries_draft_deps(real):
+    ctx = real.ctx()
+    accepted(real, ctx, "tool", "freeze_extra", TOOL)
+    accepted(real, ctx, "agent", "draft_agent", AGENT)
+    flow = example_data()
+    flow["steps"] = {"front": {**flow["steps"]["lost_card"], "agent": "draft_agent", "tools": ["list_cards"],
+                               "on": {"timeout": "bye", "max_turns": "bye"}}, "bye": {"type": "end"}}
+    flow["start"] = "front"
+    p = real.staging.propose(ctx, "flow", "lost_card_flow", None, flow)
+    row = [r for r in real.staging.proposals(ALICE, ctx.session.id) if r["id"] == p.id][0]
+    assert row["draft_deps"] == [{"kind": "agent", "name": "draft_agent"}]
+
+
+def test_two_draft_tools_of_one_kind_are_each_listed_once(real):
+    ctx = real.ctx()
+    other = {**TOOL, "name": "freeze_two"}
+    accepted(real, ctx, "tool", "freeze_extra", TOOL)
+    accepted(real, ctx, "tool", "freeze_two", other)
+    p = real.staging.propose(ctx, "agent", "draft_agent", None, {**AGENT, "grants": ["freeze_extra", "freeze_two"]})
+    assert sorted(p.draft_deps) == [("tool", "freeze_extra"), ("tool", "freeze_two")]

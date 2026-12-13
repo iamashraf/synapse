@@ -19,9 +19,10 @@ const median = (xs) => { const s = [...xs].sort((a, b) => a - b), m = s.length >
 const LEFTOVER = 'if the server created that call it holds a line for up to the room token lifetime (CALL_TOKEN_TTL, 600 s) and its id is unknown';
 const burstPosts = []; // when each burst call was posted, for the limit test that follows
 
-// GET / on the call-state port with the given Host header; node:http lets the header be set (fetch does not)
+// GET / on the call-state port with the given Host header; node:http lets the header be set (fetch does not).
+// servername '' stops https taking the SNI name from that Host: the certificate is checked for 127.0.0.1, and the server answers the bad Host
 const getWithHost = (host) => new Promise((resolve, reject) => {
-  const req = (MTLS ? httpsRequest : httpRequest)({ host: '127.0.0.1', port: 8800, path: '/', headers: { Host: host }, timeout: 5000 }, (res) => {
+  const req = (MTLS ? httpsRequest : httpRequest)({ host: '127.0.0.1', port: 8800, path: '/', headers: { Host: host }, servername: '', timeout: 5000 }, (res) => {
     let body = ''; res.on('data', (d) => { body += d; }); res.on('end', () => resolve({ status: res.statusCode, body }));
   });
   req.on('timeout', () => req.destroy(new Error('no answer in 5 s')));

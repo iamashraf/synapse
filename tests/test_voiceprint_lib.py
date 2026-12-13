@@ -27,6 +27,7 @@ def emb():
 
 
 @pytest.mark.needs_models
+@pytest.mark.needs_models
 def test_embedding_shape_norm_and_determinism(emb):
     x = harmonic(f0=140, seconds=3)
     a, b = emb._embed(x), emb._embed(x)
@@ -49,6 +50,7 @@ def test_embedder_refuses_non_onnx_suffix(tmp_path):
 
 
 @pytest.mark.needs_models
+@pytest.mark.needs_models
 def test_embedder_loads_the_verified_bytes_not_the_path(monkeypatch):
     seen = []
     real = embedder.ort.InferenceSession
@@ -57,6 +59,7 @@ def test_embedder_loads_the_verified_bytes_not_the_path(monkeypatch):
     assert isinstance(seen[0], bytes)
 
 
+@pytest.mark.needs_models
 @pytest.mark.needs_models
 def test_embedder_refuses_wrong_output_size(monkeypatch):
     monkeypatch.setattr(embedder, "EMBEDDING_DIM", 128)
@@ -81,11 +84,13 @@ def test_load_embedder_logs_no_exception_text_or_path(tmp_path, monkeypatch, cap
 
 
 @pytest.mark.needs_models
+@pytest.mark.needs_models
 def test_short_or_silent_probe_returns_none(emb):
     assert emb.embed_utterance(harmonic(140, 0.5), 16000) is None
     assert emb.embed_utterance(np.zeros(48000, np.float32), 16000) is None
 
 
+@pytest.mark.needs_models
 @pytest.mark.needs_models
 def test_probe_is_embedded_capped_and_never_written_or_logged(emb, tmp_path, monkeypatch, caplog):
     caplog.set_level(logging.DEBUG)

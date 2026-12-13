@@ -49,6 +49,10 @@ scripts/synapse doctor --brief
 ```
 
 ```sh
+for e in ollama-t2 ollama-t1 ollama-t3 ollama-t3-judge; do SYNAPSE_MODEL_PROFILE=local .venv/bin/python -m synapse.providers probe $e; done
+```
+
+```sh
 scripts/seed knowledge
 ```
 

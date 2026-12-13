@@ -1,9 +1,11 @@
-# The caller over QUIC: the call page joins with MoQ on WebTransport, the agent workers stay on WebRTC (docs/ref-quic.md).
+# The caller over QUIC: the call page joins with MoQ on WebTransport, the agent workers stay on WebRTC (docs/ref-quic-mode.md).
+# Opt in: it needs the three forks (scripts/fetch_forks.sh) and the fork LiveKit image (STACK_QUIC=1 scripts/build_images.sh).
 # scripts/stack.sh layers this file only when STACK_QUIC=1 and STACK_MTLS=1, after compose.mtls.yaml and compose.demo-mtls.yaml.
 # The WebTransport certificate is self-signed and pinned (scripts/wt_cert.py): Chrome refuses the local CA for QUIC.
 services:
   livekit:
-    # the image (synapse-livekit:latest) carries deploy/livekit-quic.patch (webtransport.bind_addresses): signalling stays on loopback behind livekit-tls
+    # the fork build, not the stock image; it carries deploy/livekit-quic.patch (webtransport.bind_addresses): signalling stays on loopback behind livekit-tls
+    image: localhost/synapse-livekit:latest
     volumes:
       - ./livekit.quic.yaml:/etc/livekit.yaml:ro  # same target as the base and mTLS mounts, so it replaces them
       - ${SYNAPSE_PKI_DIR:-../.pki}/webtransport:/run/synapse/webtransport:ro
@@ -16,6 +18,8 @@ services:
       LIVEKIT_WS_URL: ${CALLER_LIVEKIT_WS_URL:-wss://127.0.0.1:9980}  # one source with the console and customer CSP below: stack.sh exports CALLER_LIVEKIT_WS_URL
       LIVEKIT_WT_PORT: "9990"
       LIVEKIT_WT_CERT_HASH: ${LIVEKIT_WT_CERT_HASH:-}  # set by stack.sh from the certificate on every compose call
+    volumes:
+      - ${SDK_DIST:-../vendor/client-sdk-js/dist}:/sdk:ro  # the forked client SDK over the image's stock one (SDK_DIST=/sdk either way)
   console:
     environment:
       LIVEKIT_WS_URL: ${CALLER_LIVEKIT_WS_URL:-wss://127.0.0.1:9980}  # the desk's CSP connect-src must allow the URL call-state hands the desk

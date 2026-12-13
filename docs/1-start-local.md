@@ -1,7 +1,7 @@
 # Setup with the local model profile
 
 ```sh
-brew install python@3.14 podman node pnpm git gh ollama
+brew install python@3.14 podman node git gh ollama
 ```
 
 ```sh

@@ -37,7 +37,7 @@ def make_root(tmp_path):
         f'echo "$*" >> "{log}"\n'
         f'echo "ENV POSTURE=[$SYNAPSE_TEST_POSTURE] RESET=[$TEST_RESET_TOKEN] TRACE=[$CONSOLE_TRACE_URL] DEMO=[$STACK_DEMO] MTLS=[$STACK_MTLS] ENROL=[$SYNAPSE_VOICE_ENROL]" >> "{log}"\n')
     (b / "podman").chmod(0o755)
-    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "HOME": str(tmp_path), "STACK_QUIC": "0"}  # QUIC is the default under mTLS; tests/test_quic.py covers it
+    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "HOME": str(tmp_path), "STACK_QUIC": "0"}  # QUIC off whatever the shell has; tests/test_quic.py covers it
     for k in ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN", "SYNAPSE_TEST_POSTURE", "TEST_RESET_TOKEN", "CONSOLE_TRACE_URL", "AUDIT_KEYS", "FAKE_IMAGE_LABEL", "SYNAPSE_VOICE_ENROL"):
         env.pop(k, None)
     return root, env, log

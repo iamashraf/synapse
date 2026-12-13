@@ -104,8 +104,15 @@
       room.on(RoomEvent.Disconnected, () => { flag('connected', false); release(); });
       const lk = call.livekit;
       // no ICE servers: everything is on this machine, and the server's list would otherwise be used
-      await room.connect(lk.ws_url, call.token, { rtcConfig: { iceServers: [] },
-        ...(transport === 'moq' ? { quic: { port: Number(lk.wt_port), certHash: lk.cert_hash, moq: true } } : {}) });
+      // /sdk is the stock livekit-client unless STACK_QUIC=1 mounts the fork there: one page, the SDK chosen by the mount. Only the fork
+      // reads the quic option (it sets room.engine.quic first), so stock under MoQ fails with this message, not a bare WebRTC error.
+      try {
+        await room.connect(lk.ws_url, call.token, { rtcConfig: { iceServers: [] },
+          ...(transport === 'moq' ? { quic: { port: Number(lk.wt_port), certHash: lk.cert_hash, moq: true } } : {}) });
+      } catch (e) {
+        if (transport === 'moq' && !room.engine?.quic) throw new Error('QUIC mode is on, but the loaded SDK has no QUIC support (the stock livekit-client, or a browser without WebTransport): docs/ref-quic-mode.md');
+        throw e;
+      }
       info.quic = !!room.engine.quic;
       flag('connected');
       seen();

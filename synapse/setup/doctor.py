@@ -194,19 +194,19 @@ def pki_modes(ctx: Ctx) -> Check:
 
 
 def _quic_on(ctx: Ctx) -> bool:
-    """As scripts/stack.sh: STACK_QUIC from the shell, else the remembered choice, else on under STACK_MTLS=1."""
+    """As scripts/stack.sh: STACK_QUIC from the shell, else the remembered choice, else off (QUIC is opt in)."""
     v = os.environ.get("STACK_QUIC")
     if v is None:
         try:
             v = (ctx.paths.root / "results/stack/choice.STACK_QUIC").read_text().strip()
         except OSError:
-            v = "1" if os.environ.get("STACK_MTLS") == "1" else "0"
+            v = "0"
     return v == "1"
 
 
 def pki_webtransport(ctx: Ctx) -> Check:
     if not _quic_on(ctx):
-        return Check("pki.webtransport", "skip", "QUIC is off (STACK_QUIC=0 or no STACK_MTLS=1)")
+        return Check("pki.webtransport", "skip", "QUIC is off (the default; STACK_QUIC=1 opts in)")
     end = wt_expiry(ctx.paths.pki_dir / "webtransport")
     hint = "run `scripts/stack.sh recreate livekit callstate` (it renews the pair)"
     if end is None:

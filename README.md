@@ -11,14 +11,14 @@ It exists to show how a multi-agent voice system can be safe, observable and exp
 Full steps: [cloud profile (Claude)](docs/1-start-cloud.md) or [local profile (Ollama)](docs/1-start-local.md). In outline (the full doc adds `ant auth login`, the Podman machine and seed steps before the smoke call):
 
 ```sh
-STACK_DEMO=1 scripts/setup.sh                                      # venvs, forks, images
+STACK_DEMO=1 scripts/setup.sh                                      # venvs, models, images
 scripts/synapse init && scripts/synapse trust-ca --yes             # local CA, certs, secrets
 scripts/seed knowledge && scripts/preflight                        # corpus, checks
 STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1 scripts/stack.sh up --test   # or SYNAPSE_MODEL_PROFILE=local
 scripts/smoke_call                                                 # one call end to end (needs up --test)
 ```
 
-Needs macOS, Homebrew, Podman (16 GB VM), Python 3.14, uv, Node, pnpm and the `ant` CLI (cloud profile). See [Status](#status) before you try it. Every other guide is indexed in [docs/README.md](docs/README.md).
+Needs macOS, Homebrew, Podman (16 GB VM), Python 3.14, uv, Node and the `ant` CLI (cloud profile). See [Status](#status) before you try it. Every other guide is indexed in [docs/README.md](docs/README.md).
 
 ## At a glance
 
@@ -120,7 +120,7 @@ A handoff is three steps: the model asks with `transfer`, call-state checks the 
 
 Call-state dispatches one LiveKit worker session per call ([`agent.py`](synapse/workers/agent.py)). The pipeline is Silero VAD, the LiveKit turn detector, Whisper on the host and Kokoro in a container. All speech stays local, and the worker refuses remote LiveKit hosts.
 
-Under mTLS, QUIC is on by default: the browser reaches LiveKit over Media over QUIC on WebTransport, and LiveKit bridges to the WebRTC worker ([`docs/ref-quic.md`](docs/ref-quic.md)). `STACK_QUIC=0` falls back to WebRTC.
+Calls run over WebRTC on stock LiveKit by default. QUIC mode is an opt-in (`STACK_QUIC=1`, needs mTLS and three forks): the browser reaches LiveKit over Media over QUIC on WebTransport, and LiveKit bridges to the WebRTC worker ([`docs/ref-quic-mode.md`](docs/ref-quic-mode.md)).
 
 Chat uses the same agents: text reaches the worker by long-poll, and a chat can add a voice leg on the same call id.
 
@@ -187,12 +187,12 @@ Under `STACK_MCP=1` an MCP server ([`synapse/mcpserver/`](synapse/mcpserver/)) i
 
 Built and tested on one machine: about 25,000 Python tests, about 2,000 web tests and a Playwright suite that places 35 calls ([`docs/4-testing.md`](docs/4-testing.md)). Not built or limited:
 
-- **Setup needs forks.** The stack builds LiveKit from a patched fork, and QUIC needs two more forks. Those fork repos must be public before setup works for anyone else.
+- **QUIC mode needs forks.** The default stack runs stock LiveKit and the stock `livekit-client`, no forks. The opt-in QUIC mode needs three forks, which must be public before anyone else can use it ([`docs/ref-quic-mode.md`](docs/ref-quic-mode.md)).
 - **Platform.** macOS and Podman only; Apple Silicon is assumed (Whisper runs on MLX). No Docker or Linux docs. CI runs only the setup-doc check and the smoke test tier, and only by hand: verify locally with `scripts/test_fast.sh`, `scripts/check_docs_commands.sh` or `scripts/ci_local.sh` (the CI steps in a throwaway Linux container).
 - **No SSO.** Staff log in with local passwords. Releases need no second approver.
 - **Not seedable yet.** Studio agents and flows, caller-data policy, tools, guardrails, policies, templates and retrieval settings are built by hand ([`docs/3-build-by-hand.md`](docs/3-build-by-hand.md)). A reset script releases the sample agents through the real gates.
 - **Gates.** Prompt `promote` and `regate` record the held-out and red-team results you pass in; they do not run the sets. The `request_human` branch is tested only by live calls.
-- **QUIC.** Caller leg only, mTLS only, tested in Chrome only. Its certificate is renewed by hand.
+- **QUIC.** Opt in. Caller leg only, mTLS only, tested in Chrome only. Its certificate is renewed by hand.
 - **Scale.** Customer chat sessions, the knowledge index and Qdrant live in memory. The `/cost` page shows live calls only.
 - **Cloud login.** The cloud profile uses `ant auth login`; an API key file is the alternative ([`docs/2-models.md`](docs/2-models.md)).
 

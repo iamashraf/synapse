@@ -157,9 +157,9 @@ def test_doctor_webtransport_cert_is_skipped_when_quic_is_off_and_checked_when_o
     ctx, paths, _ = tree
     assert by_id(ctx)["pki.webtransport"].status == "skip"  # no STACK_MTLS, no STACK_QUIC
     monkeypatch.setenv("STACK_MTLS", "1")
-    assert by_id(ctx)["pki.webtransport"].status == "fail"  # QUIC is on by default under mTLS, and there is no certificate yet
-    monkeypatch.setenv("STACK_QUIC", "0")
-    assert by_id(ctx)["pki.webtransport"].status == "skip"  # the WebRTC fallback
+    assert by_id(ctx)["pki.webtransport"].status == "skip"  # QUIC is opt in, also under mTLS
+    monkeypatch.setenv("STACK_QUIC", "1")
+    assert by_id(ctx)["pki.webtransport"].status == "fail"  # on, and there is no certificate yet
     monkeypatch.delenv("STACK_QUIC")
     choice = paths.root / "results/stack/choice.STACK_QUIC"
     choice.parent.mkdir(parents=True, exist_ok=True)

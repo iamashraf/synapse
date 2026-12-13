@@ -134,9 +134,22 @@ Check: `GET /api/studio/lines` lists the line.
 - Staff: the Caller simulator (`/simulator`) lists studio lines (`POST /api/sim/calls` with `{"line":"hand_help","channel":"chat"}` or `"voice"`).
 - The customer page's line menu lists only the file-based lines (`LINES` in `synapse/customer/routes_table.py`). A studio line is reached by its number.
 
+## Build by chat
+
+The studio assistant builds drafts from a plain request. It needs the studio profile (`scripts/stack.sh studio`) and admin. It proposes, you accept: nothing goes live from the chat. Its spend counts against the `assistant` budget.
+
+1. Open a session on the Builder chat page (`/builder`), or `POST /api/studio/chat/sessions` with `{}`.
+2. Send the request: `POST .../sessions/{s}/messages` with `{"text": "Build a new flow named chat_help_line. Callers are greeted, then the live hand_help agent answers with search_knowledge. A request for a person goes to the general queue. Timeout or max turns ends the call."}`.
+3. Read the reply: `GET .../sessions/{s}/messages`. A turn takes seconds.
+4. Read the proposal: `GET .../sessions/{s}/proposals`. Each change has an id (`c0`, `c1`, ...).
+5. Accept it: `POST .../proposals/{p}/accept` with `{"change_ids": ["c0", ...], "if_match_rev": 0}` (0 for a new draft, else the draft's rev). This saves the draft.
+6. Run the lifecycle from step 2 (publish), then bind it to a line.
+
+The assistant refuses a message that holds a secret, such as a PIN or a long digit run.
+
 ## Voice prompts
 
-Voice prompts are the registry agents in `prompts/`. Promote a version on the Prompts page (`/prompts`), or `POST /api/prompts/{agent}/versions/{v}/promote`. A new clone has the seed release only:
+A studio agent carries its own prompt, so it needs nothing here. Voice prompts are the registry agents in `prompts/`. Promote a version on the Prompts page (`/prompts`), or `POST /api/prompts/{agent}/versions/{v}/promote`. A new clone has the seed release only:
 
 ```sh
 .venv/bin/python -m synapse.prompts.states record-seed AGENT --reason TEXT

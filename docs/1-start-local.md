@@ -1,7 +1,7 @@
 # Setup with the local model profile
 
 ```sh
-brew install python@3.14 podman node git gh ollama
+brew install python@3.14 podman node pnpm git gh ollama
 ```
 
 ```sh
@@ -61,7 +61,7 @@ STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up
 ```
 
 ```sh
-scripts/stack.sh status
+STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh status
 ```
 
 ```sh

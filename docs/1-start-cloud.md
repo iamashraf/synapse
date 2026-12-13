@@ -1,7 +1,7 @@
 # Setup with the cloud profile
 
 ```sh
-brew install python@3.14 podman node git gh
+brew install python@3.14 podman node pnpm git gh
 ```
 
 ```sh
@@ -57,7 +57,7 @@ STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1 scripts/stack.sh up
 ```
 
 ```sh
-scripts/stack.sh status
+STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1 scripts/stack.sh status
 ```
 
 ```sh

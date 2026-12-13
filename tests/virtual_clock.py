@@ -17,15 +17,36 @@ import anyio.to_thread
 
 _busy = 0
 _run_sync = anyio.to_thread.run_sync
+_REAL_MONOTONIC = time.monotonic
+_held = 0.0  # real seconds during which some thread was counted busy
+_since = 0.0
+
+
+def _enter() -> None:
+    global _busy, _since
+    if not _busy:
+        _since = _REAL_MONOTONIC()
+    _busy += 1
+
+
+def _leave() -> None:
+    global _busy, _held
+    _busy -= 1
+    if not _busy:
+        _held += _REAL_MONOTONIC() - _since
+
+
+def held() -> float:
+    """Real seconds spent with a thread counted busy, the current stretch included."""
+    return _held + (_REAL_MONOTONIC() - _since if _busy else 0.0)
 
 
 async def _counted_run_sync(*a, **kw):
-    global _busy
-    _busy += 1
+    _enter()
     try:
         return await _run_sync(*a, **kw)
     finally:
-        _busy -= 1
+        _leave()
 
 
 anyio.to_thread.run_sync = _counted_run_sync
@@ -55,14 +76,9 @@ class VirtualClockLoop(asyncio.SelectorEventLoop):
         return self.base["monotonic"] + self.skew
 
     def run_in_executor(self, executor, func, *args):
-        global _busy
-        _busy += 1
+        _enter()
         fut = super().run_in_executor(executor, func, *args)
-
-        def done(_):
-            global _busy
-            _busy -= 1
-        fut.add_done_callback(done)
+        fut.add_done_callback(lambda _: _leave())
         return fut
 
 

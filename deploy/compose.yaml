@@ -101,6 +101,7 @@ x-worker-env: &worker-env
   KNOWLEDGE_URL: http://knowledge:8802
   TTS_URL: http://tts:8712/v1
   STT_URL: http://host.containers.internal:8711/v1
+  STT_MODEL: ${STT_MODEL:-mlx-community/whisper-large-v3-turbo-asr-fp16}  # the model the agent asks Whisper for (stack.sh warms the same one)
   WORKER_HOST: 0.0.0.0
   SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
   DRAIN_TIMEOUT: "120"

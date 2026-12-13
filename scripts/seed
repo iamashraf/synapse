@@ -1,5 +1,5 @@
 #!/bin/sh
-# Seed one construct: scripts/seed list | <construct> [--dry-run] [--check] [--force] [--pack P] | all. See docs/running-locally.md.
+# Seed one construct: scripts/seed list | <construct> [--dry-run] [--check] [--force] [--pack P] | all. See setup.md.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$ROOT"

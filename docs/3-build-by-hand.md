@@ -58,11 +58,37 @@ The kind is `sensitivity`. It says what caller data agents may see and keep, and
 
 ## Studio tools, guardrails, policies, templates
 
-- Studio tools (kind `tool`): the tool an agent binds to. It needs a registered console tool and the caller-data policy.
+- Studio tools (kind `tool`): a new tool an agent can grant, backed by `http` (the `crm` or `delivery` demo app), `sql`, `system` or `mcp`. The built-in tools (`search_knowledge`, `check_balance` and the rest) exist already and cannot be drafted (`P51`, "not a built-in edit"). An agent grants them by name.
 - Guardrails and policies (kinds `guardrail`, `policy`): rules checked on every turn, and tool limits. The Policies page covers answer search. The rest are on Workflows.
-- Templates (kind `template`): prompt text agents share.
+- Templates (kind `template`): reusable flow steps (`say_then`, `end_call`, `choice_menu`, `confirmed_action`, `lookup_then`), not prompt text. A `line` param is a fixed line id such as `GREETING`.
 
-There is no sample file for guardrails, policies or templates. Write the body in the editor. The page shows the kind's schema (`GET .../schema`).
+There is no sample file for these kinds. `GET .../schema` gives the schema, the choices and a starter body. Bodies that pass the gate:
+
+```json
+{"name":"past_calls","impl":"past_calls","backend":"http","title":"Caller's recent calls",
+ "config":{"min_tier":"voice_verified","max_calls":2},
+ "http":{"app":"crm","method":"GET","path":"/customers/{customer_id}/past-calls","params":[],"items":"calls",
+  "result":[{"name":"date","type":"string","data_class":"personal"},{"name":"reason","type":"string","data_class":"personal"},
+            {"name":"outcome","type":"string","data_class":"personal"}],"read_back":"","timeout":2.0}}
+```
+
+```json
+{"name":"help_guard","title":"General help guard","screen":"standard","verdict_gate":"state_changing",
+ "extra_masks":["email","phone"],"blocked_topics":["investment_advice","legal_advice"],"refusal":"cannot_advise",
+ "max_reply_sentences":3,"escalate_on":["sentiment_negative_twice"],"knowledge":{"citations":"required","max_passages":3}}
+```
+
+```json
+{"name":"help_limits","title":"General help limits","scope":{"agents":["hand_help"],"flows":[]},
+ "constraints":[{"kind":"deny","action":"bank.order_card"},{"kind":"max_calls","action":"bank.get_balance","n":2}]}
+```
+
+```json
+{"name":"greet_then","title":"Greet, then go on","kind":"say_then","params":{"line":"GREETING","required":false,"timeout_s":15}}
+```
+
+- A tool that reads the caller's own data (`{customer_id}`) or writes needs `min_tier` `voice_verified` or higher.
+- Every result field needs a `data_class`: `personal` or `public`.
 
 ## Studio agents and gating
 

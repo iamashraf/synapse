@@ -28,7 +28,7 @@ scripts/studio_reset.sh base --yes --seed-only   # no wipe; runs the paid gates
 ```
 
 - It releases `seed/platform/sensitivity/`, `seed/sample-bank/studio/` and `seed/sample-bank/mcp-apps/`. Objects already live are skipped.
-- Measured 2026-12-12 on cloud: about 10 minutes and $0.80 for the five agent gates.
+- Measured 2026-12-12 on cloud: about 10 minutes and $0.60 for the five agent gates.
 - Check: a chat on the general line (+15550100010) answers the opening hours.
 
 The sample bodies are JSON files under `seed/platform/sensitivity/` and `seed/sample-bank/studio/`. Paste a file as the draft body, or write your own.

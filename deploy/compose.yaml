@@ -125,7 +125,9 @@ services:
     mem_limit: 512m
     memswap_limit: 512m  # = mem_limit: no swap on the media path (it would add latency)
     networks: [offline]
-    image: localhost/synapse-livekit:latest
+    # stock upstream LiveKit v1.13.11 (deploy/manifest.toml), pulled by scripts/setup.sh; STACK_QUIC=1 swaps in the fork build (compose.quic.yaml)
+    image: docker.io/livekit/livekit-server@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+    user: "65532:65532"  # the upstream image sets no USER; the uid the fork image runs as
     # the key file holds "<key id>: <secret>"; LiveKit refuses one that group or other can read (the bind shows 600)
     command: ["--config", "/etc/livekit.yaml", "--key-file", "/run/secrets/livekit_keys"]
     secrets: [livekit_keys]
@@ -208,7 +210,7 @@ services:
       STUDIO_PUBLISHED: /published
       STUDIO_BUNDLE_KEY_DIR: /run/studio-bundle-keys
       ORT_DISABLE_TELEMETRY: "1"
-      SDK_DIST: /sdk
+      SDK_DIST: /sdk  # stock livekit-client, baked into the image (deploy/synapse.Dockerfile); STACK_QUIC=1 mounts the fork build over it
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # the file's path; one name on both sides (see the secrets block)
       # owner decision: a replacement card order waits for a person's approval (a freeze stays immediate: it protects)
       REVIEW_RULES_FILE: /run/review-rules.json
@@ -223,7 +225,6 @@ services:
       - studio-published:/published:ro  # the studio is the only writer
       - ../.secrets/studio/bundle-keys:/run/studio-bundle-keys:ro  # the bundle MAC ring, not an audit key (stack.sh ensure_studio_secrets)
       - flows:/flows:ro  # the named volume `flows`, seeded once from the tracked flows/ by stack.sh seed_flows_volume
-      - ${SDK_DIST:-../vendor/client-sdk-js/dist}:/sdk:ro
       - flows:/app/flows:ro  # the console is the only writer
     ports:
       - "127.0.0.1:8800:8800/tcp"

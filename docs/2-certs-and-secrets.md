@@ -34,7 +34,7 @@ Without `--dry-run`, `init` needs podman running only when keys in `.env` are mi
 | `pki.leaves` | fails if a leaf is missing or expires within 1 hour. Warns within 8 hours, when the renewer should already have renewed it |
 | `pki.leaf_hours` | fails if the `leaf_hours` file or `SYNAPSE_PKI_LEAF_HOURS` is invalid. Warns if leaves live longer than 25 hours but neither is set. Reports the variable as the source when it is set |
 | `pki.modes` | a `tls.key` is not 600 or a directory is not 700 |
-| `pki.webtransport` | QUIC only (`STACK_QUIC=1`, the default under `STACK_MTLS=1`; see `docs/ref-quic.md`). Fails if the WebTransport certificate is missing or expired. Warns within 3 days of expiry. Skips when QUIC is off |
+| `pki.webtransport` | QUIC mode only (`STACK_QUIC=1`, opt in, needs `STACK_MTLS=1`; see `docs/ref-quic-mode.md`). Fails if the WebTransport certificate is missing or expired. Warns within 3 days of expiry. Skips when QUIC is off |
 | `ant.login` | warns if the `ant` credentials file is missing. Fails on a bad mode |
 | `keychain.trust` | fails if the macOS keychain does not trust the CA. Skips off macOS |
 | `watcher.alive` | the certificate renewer is not running |

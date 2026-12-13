@@ -8,15 +8,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (got '$STACK_MTLS'); nothing started" >&2; exit 1 ;; esac
 # STACK_MTLS, STACK_DEMO, STACK_MCP, STUDIO_USE_ANT_LOGIN and STACK_QUIC each change the stack's overlays or transport, so a recreate from a shell without them would silently drop it.
 # A value set in the shell is remembered ($OUT/choice.<name>) and used until it is set again; 0 drops it.
-# STACK_QUIC is on by default under STACK_MTLS=1 (QUIC is the call transport, WebRTC the fallback: STACK_QUIC=0); without mTLS it stays off.
+# STACK_QUIC is off by default (stock LiveKit over WebRTC); STACK_QUIC=1 is the opt-in QUIC caller, which needs STACK_MTLS=1 and the forks (docs/ref-quic-mode.md).
 OUT="$ROOT/results/stack"
 remember_choices() {
-  for k in STACK_MTLS STACK_DEMO STACK_MCP STUDIO_USE_ANT_LOGIN STACK_QUIC; do  # STACK_MTLS first: STACK_QUIC's default and the checks below read it
+  for k in STACK_MTLS STACK_DEMO STACK_MCP STUDIO_USE_ANT_LOGIN STACK_QUIC; do
     f="${STACK_CHOICE_DIR:-$OUT}/choice.$k"  # the tests point STACK_CHOICE_DIR away from the machine's own choices
     eval "v=\${$k-}"
     case "$v" in
-      "") if [ -f "$f" ]; then v="$(cat "$f")"; export "$k=$v"; echo "$k=$v (remembered in $f; set $k=0 to drop it)" >&2
-         elif [ "$k" = STACK_QUIC ] && [ "${STACK_MTLS:-0}" = 1 ]; then export STACK_QUIC=1; fi ;;
+      "") if [ -f "$f" ]; then v="$(cat "$f")"; export "$k=$v"; echo "$k=$v (remembered in $f; set $k=0 to drop it)" >&2; fi ;;
       0 | 1) case "${1-}" in "" | status | logs) ;; *) mkdir -p "${f%/*}"; echo "$v" > "$f" ;; esac ;;
       *) echo "$k must be unset, 0 or 1 (got '$v'); nothing started" >&2; exit 1 ;;
     esac
@@ -106,7 +105,7 @@ compose() {
   # the owner's connector file, mounted at /run/connectors by compose.demo.yaml; unset when absent so the console never reads a missing file
   unset TOOLS_CONNECTORS_FILE
   if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
-  # STACK_QUIC=1 (with STACK_MTLS=1): the caller over MoQ (docs/ref-quic.md); after the mTLS and demo-mtls files, whose livekit and callstate values it replaces.
+  # STACK_QUIC=1 (with STACK_MTLS=1): the caller over MoQ (docs/ref-quic-mode.md); after the mTLS and demo-mtls files, whose livekit and callstate values it replaces.
   # The pinned hash is read from the certificate on every call. A due certificate is renewed only by a force-recreate of both livekit
   # (reads it at start) and callstate (pins its hash), so the two never disagree.
   if [ "${STACK_QUIC:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ]; then
@@ -658,10 +657,12 @@ up() {
     exit 1
   fi
 
-  for img in synapse-app synapse-tts synapse-livekit; do
+  for img in synapse-app synapse-tts $([ "${STACK_QUIC:-0}" = 1 ] && echo synapse-livekit); do  # synapse-livekit: the QUIC fork build only
     command podman image exists "localhost/$img:latest" || {
-      echo "image $img is missing: run scripts/build_images.sh" >&2; exit 1; }
+      echo "image $img is missing: run scripts/build_images.sh (STACK_QUIC=1 builds synapse-livekit)" >&2; exit 1; }
   done
+  [ "${STACK_QUIC:-0}" != 1 ] || [ -f "${SDK_DIST:-$ROOT/vendor/client-sdk-js/dist}/livekit-client.esm.mjs" ] || {
+    echo "STACK_QUIC=1: the forked client SDK is not built; run scripts/fetch_forks.sh (docs/ref-quic-mode.md)" >&2; exit 1; }
   # `up` never rebuilds on its own otherwise, so a worker could run older code than the tree; build (cached) only the app image
   app_image_ids
   if app_image_stale "$have" "$want"; then
@@ -774,7 +775,8 @@ down() {
   else
     # a shell without STACK_CONSOLE_TLS gives compose no console-tls, and console cannot be removed while that sidecar exists
     if command podman container exists "$P-console-tls-1" 2>/dev/null; then command podman rm -f "$P-console-tls-1" >/dev/null || true; fi
-    compose down || { echo "compose down failed (is the Podman VM running?); stopping Whisper anyway" >&2; rc=1; }
+    # the studio profile too: compose down skips a profiled service, and its containers would keep the networks in use
+    compose --profile studio-assistant down || { echo "compose down failed (is the Podman VM running?); stopping Whisper anyway" >&2; rc=1; }
   fi
   if pid="$(stt_pid)"; then
     kill "$pid"
@@ -1052,7 +1054,7 @@ recreate_up() {  # $prof is set by recreate
 usage() {
   echo "usage: $0 up [--test] | down | status | logs [service] | studio | callstate-pg | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE... | rotate-bundle-key" >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
-  echo "note: STACK_QUIC=1 (the default with mTLS on; STACK_QUIC=0 falls back to WebRTC; strict 0/1, remembered in results/stack/choice.STACK_QUIC) joins calls over QUIC: docs/ref-quic.md." >&2
+  echo "note: STACK_QUIC=1 (opt in, needs mTLS and the forks; strict 0/1, remembered in results/stack/choice.STACK_QUIC) joins calls over QUIC: docs/ref-quic-mode.md. Default: stock LiveKit over WebRTC." >&2
   echo "note: down keeps every volume; down -v is refused. scripts/scratch_reset wipes app state; only its --langfuse (typed WIPE-ALL-TENANTS) deletes the Langfuse volumes shared with other tenants." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
   exit 64

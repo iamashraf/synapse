@@ -57,7 +57,7 @@ STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1 scripts/stack.sh up
 ```
 
 ```sh
-STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1 scripts/stack.sh status
+scripts/stack.sh status
 ```
 
 ```sh

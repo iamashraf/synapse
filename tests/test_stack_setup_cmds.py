@@ -209,7 +209,7 @@ def test_recreate_accepts_exactly_the_services_of_the_layered_compose_files(tmp_
             want |= _yaml_services(dep / "compose.demo.yaml")
         if len(extra) == 2:
             want |= _yaml_services(dep / "compose.demo-mtls.yaml")
-        r = run(root, env, "recreate", "nope", **extra)
+        r = run(root, env, "recreate", "nope", **{"STACK_DEMO": "0", "STACK_MTLS": "0", **extra})  # 0 drops what the last call remembered
         assert r.returncode == 2
         assert set(re.search(r"accepted: (.*)", r.stderr).group(1).split()) == want, extra
 
@@ -222,7 +222,7 @@ def test_recreate_accepts_every_name_rotate_prints_including_customer_under_demo
     assert r.returncode == 0, r.stderr
     assert "up -d --no-deps --force-recreate" in log.read_text() and "customer" in log.read_text()
     log.unlink()
-    assert run(root, env, "recreate", "customer").returncode == 2
+    assert run(root, env, "recreate", "customer", STACK_DEMO="0", STACK_MTLS="0").returncode == 2
 
 
 def test_recreate_of_livekit_without_stack_mtls_has_no_sidecar_to_handle(tmp_path):

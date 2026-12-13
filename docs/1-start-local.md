@@ -61,7 +61,7 @@ STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up
 ```
 
 ```sh
-STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh status
+scripts/stack.sh status
 ```
 
 ```sh

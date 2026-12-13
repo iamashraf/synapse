@@ -6,15 +6,12 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
 case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (got '$STACK_MTLS'); nothing started" >&2; exit 1 ;; esac
-# STACK_CONSOLE_TLS=1 (with STACK_MTLS=1 only) adds the console at https://console.localhost:8943; strict like STACK_MTLS
-case "${STACK_CONSOLE_TLS-0}" in 0 | 1) ;; *) echo "STACK_CONSOLE_TLS must be unset, 0 or 1 (got '$STACK_CONSOLE_TLS'); nothing started" >&2; exit 1 ;; esac
-if [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && [ "${STACK_MTLS:-0}" != 1 ]; then echo "STACK_CONSOLE_TLS=1 needs STACK_MTLS=1; nothing started" >&2; exit 1; fi
-# STACK_MCP, STUDIO_USE_ANT_LOGIN and STACK_QUIC each add an overlay, so a recreate from a shell without them would silently drop it.
+# STACK_MTLS, STACK_DEMO, STACK_MCP, STUDIO_USE_ANT_LOGIN and STACK_QUIC each change the stack's overlays or transport, so a recreate from a shell without them would silently drop it.
 # A value set in the shell is remembered ($OUT/choice.<name>) and used until it is set again; 0 drops it.
 # STACK_QUIC is on by default under STACK_MTLS=1 (QUIC is the call transport, WebRTC the fallback: STACK_QUIC=0); without mTLS it stays off.
 OUT="$ROOT/results/stack"
 remember_choices() {
-  for k in STACK_MCP STUDIO_USE_ANT_LOGIN STACK_QUIC; do
+  for k in STACK_MTLS STACK_DEMO STACK_MCP STUDIO_USE_ANT_LOGIN STACK_QUIC; do  # STACK_MTLS first: STACK_QUIC's default and the checks below read it
     f="${STACK_CHOICE_DIR:-$OUT}/choice.$k"  # the tests point STACK_CHOICE_DIR away from the machine's own choices
     eval "v=\${$k-}"
     case "$v" in
@@ -36,6 +33,9 @@ remember_choices() {
   [ "${STACK_QUIC:-0}" != 1 ] || [ "${STACK_MTLS:-0}" = 1 ] || { echo "STACK_QUIC=1 needs STACK_MTLS=1 (or set STACK_QUIC=0); nothing started" >&2; exit 1; }
 }
 remember_choices "${1-}"
+# STACK_CONSOLE_TLS=1 (with STACK_MTLS=1 only) adds the console at https://console.localhost:8943; strict like STACK_MTLS
+case "${STACK_CONSOLE_TLS-0}" in 0 | 1) ;; *) echo "STACK_CONSOLE_TLS must be unset, 0 or 1 (got '$STACK_CONSOLE_TLS'); nothing started" >&2; exit 1 ;; esac
+if [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && [ "${STACK_MTLS:-0}" != 1 ]; then echo "STACK_CONSOLE_TLS=1 needs STACK_MTLS=1; nothing started" >&2; exit 1; fi
 # STACK_TTS_MLX=1 (opt in): speech from a second host-native mlx_audio process (Kokoro on Metal, 127.0.0.1:8713) instead of the tts container; strict like STACK_MTLS.
 # The container stays in the stack, so unsetting the flag is the whole rollback.
 case "${STACK_TTS_MLX-0}" in 0 | 1) ;; *) echo "STACK_TTS_MLX must be unset, 0 or 1 (got '$STACK_TTS_MLX'); nothing started" >&2; exit 1 ;; esac

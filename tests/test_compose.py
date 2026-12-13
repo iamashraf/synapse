@@ -827,7 +827,8 @@ def test_stack_sh_remembers_the_mcp_and_ant_login_choices_and_refuses_mcp_withou
     assert run("up").stdout == "unset unset\n"
     assert run("up", STACK_MCP="1", STUDIO_USE_ANT_LOGIN="1", STACK_MTLS="1").stdout == "1 1\n"
     assert run("up", STACK_MTLS="1").stdout == "1 1\n"  # a recreate from a bare shell keeps both
-    gone = run("up")
+    assert run("up").stdout == "1 1\n"  # mTLS is remembered too, so the bare shell still has the MCP server
+    gone = run("up", STACK_MTLS="0")
     assert gone.returncode == 1 and "STACK_MTLS=1" in gone.stderr  # never silently without the MCP server
     assert run("status").returncode == 0
     run("status", STACK_MCP="0")
@@ -836,6 +837,21 @@ def test_stack_sh_remembers_the_mcp_and_ant_login_choices_and_refuses_mcp_withou
     assert run("up", STACK_MCP="yes").returncode == 1
     bare = run("up", STACK_DEMO="0", STACK_MTLS="1")
     assert bare.returncode == 1 and "STACK_DEMO=1" in bare.stderr
+
+
+def test_stack_sh_remembers_mtls_and_demo_so_a_bare_status_sees_them(tmp_path):
+    def run(cmd, **env):
+        base = {k: v for k, v in os.environ.items() if k not in ("STACK_MCP", "STUDIO_USE_ANT_LOGIN", "STACK_MTLS", "STACK_DEMO", "STACK_QUIC")}
+        body = f"set -eu\nOUT={tmp_path}\n{stack_fn('remember_choices')}\nremember_choices {cmd}\necho \"${{STACK_MTLS-unset}} ${{STACK_DEMO-unset}}\""
+        return subprocess.run(["sh", "-c", body], env={**base, **env}, capture_output=True, text=True)
+
+    assert run("status", STACK_MTLS="1", STACK_DEMO="1").returncode == 0 and not list(tmp_path.glob("choice.*"))  # read-only records nothing
+    assert run("up", STACK_MTLS="1", STACK_DEMO="1").stdout == "1 1\n"
+    bare = run("status")
+    assert bare.stdout == "1 1\n" and "STACK_MTLS=1 (remembered" in bare.stderr
+    assert run("up", STACK_DEMO="0").stdout == "1 0\n" and run("logs").stdout == "1 0\n"
+    assert run("up", STACK_MTLS="0").stdout == "0 0\n"
+    assert run("up", STACK_MTLS="yes").returncode == 1 and run("up", STACK_DEMO="true").returncode == 1
 
 
 def _bytes(v) -> int:

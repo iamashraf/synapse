@@ -102,7 +102,7 @@ def remember(tmp_path, cmd, **env):
 
 def test_stack_quic_defaults_on_under_mtls_only(tmp_path):
     assert remember(tmp_path, "up", STACK_MTLS="1").stdout == "1\n"  # QUIC is the default transport
-    assert remember(tmp_path, "up").stdout == "unset\n"  # QUIC needs mTLS, so the plain stack stays off
+    assert remember(tmp_path, "up", STACK_MTLS="0").stdout == "unset\n"  # QUIC needs mTLS, so the plain stack stays off
     assert not (tmp_path / "choice.STACK_QUIC").exists()  # a default is not a remembered choice
     assert remember(tmp_path, "up", STACK_MTLS="1", STACK_QUIC="0").stdout == "0\n"  # the WebRTC fallback
     assert remember(tmp_path, "up", STACK_MTLS="1").stdout == "0\n"  # and it is remembered over the default

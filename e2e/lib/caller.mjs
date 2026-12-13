@@ -5,12 +5,12 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { CALL_ORIGIN, MTLS } from './origin.mjs';
 import { CONSOLE, signIn, getJson } from './console-auth.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const OUT = `${ROOT}/results/e2e`;
-const MTLS = process.env.STACK_MTLS === '1'; // as scripts/stack.sh: the call page is then https, signed by the local CA
-const REAL_PAGE = `http${MTLS ? 's' : ''}://127.0.0.1:8800/`;
+const REAL_PAGE = `${CALL_ORIGIN}/`;
 const PAGE = `${REAL_PAGE}?test=1`;
 
 const WATCH = `{ const P = window.RTCPeerConnection; window.__pcs = [];

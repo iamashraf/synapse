@@ -2,6 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { CALL_ORIGIN } from './origin.mjs';
 import { LINE_LAG_MS, OUT, ROOT, say, waitQuiet } from './caller.mjs';
 import { STACK, audit, hasPin, redact, stackLogFiles, stackLogs, testResetToken } from './stack.mjs';
 
@@ -21,7 +22,7 @@ export function creds(customerId, file = `${ROOT}/.secrets/demo/bank-seed/bank.e
 }
 
 // Ends a call through the end endpoint with the call's own keypad token. Never prints the token.
-export const endCall = (c) => fetch(`http://127.0.0.1:8800/calls/${c.call_id}/end`, { method: 'POST', headers: { 'X-Keypad-Token': c.keypad_token }, signal: AbortSignal.timeout(10000) });
+export const endCall = (c) => fetch(`${CALL_ORIGIN}/calls/${c.call_id}/end`, { method: 'POST', headers: { 'X-Keypad-Token': c.keypad_token }, signal: AbortSignal.timeout(10000) });
 
 // Cleanup for a test: ends every call that has no `end` audit row yet, so a failed test never holds a line.
 // Never throws, so it cannot hide the error that sent the test here.
@@ -69,7 +70,7 @@ export async function restartContainers(names, d = {}) {
 // The bank is durable (a restart keeps it), so the test posture's route puts it back to seed data. A 404 means the stack runs
 // the product posture, where the route does not exist. The token goes into one header and into no message.
 export async function resetBank({ token = testResetToken, post = fetch } = {}) {
-  const r = await post('http://127.0.0.1:8800/test/reset_bank', { method: 'POST', headers: { 'X-Test-Reset-Token': token() }, signal: AbortSignal.timeout(10000) });
+  const r = await post(`${CALL_ORIGIN}/test/reset_bank`, { method: 'POST', headers: { 'X-Test-Reset-Token': token() }, signal: AbortSignal.timeout(10000) });
   if (r.status === 404) throw new Error('start the stack with scripts/stack.sh up --test');
   if (!r.ok) throw new Error(`bank reset refused: HTTP ${r.status}`);
 }
@@ -206,7 +207,7 @@ export function redactJson(text, pins) {
 export const callsPlaced = (rows, sinceMs) => new Set(rows.filter((r) => r.action === 'caller_joined' && r.outcome === 'allowed' && Date.parse(r.ts) >= Math.floor(sinceMs / 1000) * 1000).map((r) => r.call_id)).size;
 
 export async function callAgain(page) {
-  await page.goto('http://127.0.0.1:8800/?test=1');
+  await page.goto(`${CALL_ORIGIN}/?test=1`);
   const postAt = Date.now();
   const [res] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/calls') && r.request().method() === 'POST'),

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { LINE_LAG_MS, agentText, callerText, joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav, watchLines, withLines } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
+import { CALL_ORIGIN, stackMtls } from '../lib/origin.mjs';
 import { leaks, parseSse, streamingProblems } from '../lib/console.mjs';
 import { THRESHOLDS, compare, percentile, splitTurn, summarize, verdict } from '../lib/first-speech.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
@@ -584,7 +585,7 @@ test('resetBank posts the token as a header and says how to start the stack on a
   const seen = [];
   const post = (status) => async (url, init) => { seen.push({ url, headers: init.headers, method: init.method }); return { status, ok: status === 200 }; };
   await resetBank({ token: () => secret, post: post(200) });
-  expect(seen[0]).toMatchObject({ url: 'http://127.0.0.1:8800/test/reset_bank', method: 'POST', headers: { 'X-Test-Reset-Token': secret } });
+  expect(seen[0]).toMatchObject({ url: `${CALL_ORIGIN}/test/reset_bank`, method: 'POST', headers: { 'X-Test-Reset-Token': secret } });
   const e404 = await resetBank({ token: () => secret, post: post(404) }).catch((e) => e);
   expect(e404.message).toBe('start the stack with scripts/stack.sh up --test');
   const e403 = await resetBank({ token: () => secret, post: post(403) }).catch((e) => e);
@@ -732,4 +733,15 @@ test('streamingProblems flags batched events, a late page, and a line that never
   expect(streamingProblems([1000, 1200, 1400], [1500, 1700, 1900])).toEqual([expect.stringContaining('batched')]);
   expect(streamingProblems([1000, 9000, 17000], [1500, 14000, undefined])).toEqual([expect.stringContaining('line 2 showed 5000 ms'), expect.stringContaining('line 3 never showed')]);
   expect(streamingProblems([1000], [1200])).toEqual([expect.stringContaining('fewer than two')]);
+});
+
+test('stackMtls: env wins, else the remembered choice file, else off', () => {
+  const file = (v) => () => v;
+  const none = () => { throw new Error('no file'); };
+  expect(stackMtls({ STACK_MTLS: '1' }, none)).toBe(true);
+  expect(stackMtls({ STACK_MTLS: '0' }, file('1\n'))).toBe(false);
+  expect(stackMtls({}, file('1\n'))).toBe(true);
+  expect(stackMtls({}, file('0\n'))).toBe(false);
+  expect(stackMtls({}, none)).toBe(false);
+  expect(CALL_ORIGIN).toMatch(/^https?:\/\/127\.0\.0\.1:8800$/);
 });

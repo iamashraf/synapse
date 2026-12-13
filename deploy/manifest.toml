@@ -192,7 +192,7 @@ approved = true
 # The three fork checkouts scripts/fetch_forks.sh clones (shallow) at `commit`; `remote` and `commit` are what it reads. Bump a commit here to move a fork.
 [[build]]
 name = "livekit-server"
-context = "~/github_space/livekit-quic"
+context = "vendor/livekit-quic"
 remote = "https://github.com/iamashraf/livekit-quic"
 branch = "quic-moq"
 commit = "7026763b228e7607bc5077897a20eb8da6d2e6c8"
@@ -201,7 +201,7 @@ approved = true
 
 [[build]]
 name = "moqtransport"
-context = "~/github_space/moqtransport-quic"
+context = "vendor/moqtransport-quic"
 remote = "https://github.com/iamashraf/moqtransport-quic"
 branch = "hang-interop"
 commit = "634caafd348e5092bd0ffaed06ef98cf23b957cc"
@@ -210,7 +210,7 @@ approved = true
 
 [[build]]
 name = "client-sdk-js"
-context = "~/github_space/client-sdk-js"
+context = "vendor/client-sdk-js"
 remote = "https://github.com/iamashraf/client-sdk-js"
 branch = "quic-moq"
 commit = "fc7299740826c43e59579f95c9cd037b6db6d958"

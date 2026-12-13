@@ -18,11 +18,11 @@ The call page joins a call over QUIC by default. The browser sends and receives 
 
 QUIC needs three forks, pinned by commit in `deploy/manifest.toml` (`[[build]]` entries with a `commit`).
 
-| Checkout under `$G` (default `~/github_space`) | Remote and branch |
+| Checkout under `$G` (default `vendor/` in the repo, git-ignored) | Remote and branch |
 |---|---|
 | `livekit-quic` | `iamashraf/livekit-quic`, `quic-moq` |
 | `moqtransport-quic` | `iamashraf/moqtransport-quic`, `hang-interop` |
-| `client-sdk-js` | `iamashraf/client-sdk-js`, `quic-moq` (cloned to `vendor/client-sdk-js` in the repo, not `$G`) |
+| `client-sdk-js` | `iamashraf/client-sdk-js`, `quic-moq` (always `vendor/client-sdk-js`: compose mounts its `dist`) |
 
 `scripts/fetch_forks.sh` clones each one shallow at its pin, moves an existing one to the pin, and builds the SDK `dist` (`pnpm install --frozen-lockfile && pnpm build`) when missing. It refuses a checkout with local changes or another origin. `scripts/setup.sh` runs it before the image build. It needs `git` and `pnpm`.
 

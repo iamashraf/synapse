@@ -97,6 +97,14 @@ scripts/seed observers
 ```
 
 ```sh
+STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh studio
+```
+
+```sh
+scripts/studio_reset.sh base --yes --seed-only
+```
+
+```sh
 STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up --test
 ```
 

@@ -1,0 +1,284 @@
+{
+ "schema_version": 3,
+ "diagram_type": "lifecycle",
+ "meta": {
+  "title": "Studio block version lifecycle",
+  "output": "docs/diagrams/version-lifecycle.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "66c4cabef09e1ab48db0704a91afb5c7e7da2464"
+  }
+ },
+ "mainPath": [
+  "draft",
+  "candidate",
+  "gate",
+  "test",
+  "active"
+ ],
+ "states": [
+  {
+   "id": "draft",
+   "type": "start",
+   "label": "Draft",
+   "sublabel": "designer or assistant",
+   "tag": "P51",
+   "step": "01",
+   "sources": [
+    {
+     "path": "synapse/studio/policy_rows.py",
+     "line": 26,
+     "end_line": 27
+    },
+    {
+     "path": "synapse/studio/assistant/staging.py",
+     "line": 1,
+     "end_line": 3
+    }
+   ]
+  },
+  {
+   "id": "candidate",
+   "type": "active",
+   "label": "Candidate",
+   "sublabel": "immutable, hashed",
+   "tag": "submit",
+   "step": "02",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 292,
+     "end_line": 300
+    },
+    {
+     "path": "synapse/versioned.py",
+     "line": 13,
+     "end_line": 13
+    }
+   ]
+  },
+  {
+   "id": "gate",
+   "type": "decision",
+   "label": "Gate",
+   "sublabel": "checks + eval 3/3",
+   "tag": "evidence",
+   "step": "03",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 453,
+     "end_line": 488
+    },
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 610,
+     "end_line": 640
+    },
+    {
+     "path": "synapse/studio/agent_eval.py",
+     "line": 1,
+     "end_line": 3
+    }
+   ]
+  },
+  {
+   "id": "test",
+   "type": "waiting",
+   "label": "In test",
+   "sublabel": "test pointer",
+   "tag": "promote_test",
+   "step": "04",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 861,
+     "end_line": 875
+    }
+   ]
+  },
+  {
+   "id": "active",
+   "type": "success",
+   "label": "Active",
+   "sublabel": "in signed bundle",
+   "tag": "live",
+   "step": "05",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 896,
+     "end_line": 925
+    },
+    {
+     "path": "synapse/studio/lifecycle.py",
+     "line": 11,
+     "end_line": 15
+    }
+   ]
+  },
+  {
+   "id": "canary",
+   "type": "waiting",
+   "label": "Canary",
+   "sublabel": "agents: share of real calls",
+   "tag": "optional",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 876,
+     "end_line": 895
+    }
+   ]
+  },
+  {
+   "id": "failed",
+   "type": "failure",
+   "label": "Gate failed",
+   "sublabel": "fix in a new draft",
+   "tag": "blocked",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 453,
+     "end_line": 488
+    }
+   ]
+  },
+  {
+   "id": "rejected",
+   "type": "failure",
+   "label": "Rejected",
+   "sublabel": "reason code, step-up",
+   "tag": "terminal",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 437,
+     "end_line": 452
+    },
+    {
+     "path": "synapse/studio/policy_rows.py",
+     "line": 32,
+     "end_line": 32
+    }
+   ]
+  },
+  {
+   "id": "retired",
+   "type": "neutral",
+   "label": "Retired",
+   "sublabel": "superseded or retired",
+   "tag": "terminal",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 1076,
+     "end_line": 1090
+    },
+    {
+     "path": "synapse/studio/lifecycle.py",
+     "line": 14,
+     "end_line": 14
+    }
+   ]
+  }
+ ],
+ "transitions": [
+  {
+   "id": "t-submit",
+   "from": "draft",
+   "to": "candidate",
+   "label": "submit"
+  },
+  {
+   "id": "t-gate",
+   "from": "candidate",
+   "to": "gate",
+   "label": "gate"
+  },
+  {
+   "id": "t-pass",
+   "from": "gate",
+   "to": "test",
+   "label": "pass"
+  },
+  {
+   "id": "t-activate",
+   "from": "test",
+   "to": "active",
+   "label": "step-up",
+   "variant": "security"
+  },
+  {
+   "id": "t-fail",
+   "from": "gate",
+   "to": "failed",
+   "label": "failed",
+   "variant": "security"
+  },
+  {
+   "id": "t-redraft",
+   "from": "failed",
+   "to": "draft",
+   "label": "new draft"
+  },
+  {
+   "id": "t-reject",
+   "from": "candidate",
+   "to": "rejected",
+   "label": "reject"
+  },
+  {
+   "id": "t-canary",
+   "from": "test",
+   "to": "canary",
+   "label": "canary split",
+   "variant": "dashed"
+  },
+  {
+   "id": "t-canary-active",
+   "from": "canary",
+   "to": "active",
+   "label": "activate"
+  },
+  {
+   "id": "t-retire",
+   "from": "active",
+   "to": "retired",
+   "label": "supersede / retire"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Gate evidence",
+   "items": [
+    "Validate, flow walk, frozen sections, locks, supersede checks",
+    "Agent eval: every scenario passes 3 runs of 3",
+    "Red-team sets are required only with STUDIO_RED_TEAM_REQUIRED=1"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Step-up and roles",
+   "items": [
+    "Activate, reject, retire, rollback need a fresh step-up (300 s)",
+    "One person releases; there is no second approver",
+    "The assistant can propose and request a gate, never activate"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Prompts use the same states",
+   "items": [
+    "candidate, active, retired, rejected (synapse/versioned.py)",
+    "Prompt promote and rollback need step-up in the console",
+    "Regate grades the active prompt on another model"
+   ]
+  }
+ ]
+}

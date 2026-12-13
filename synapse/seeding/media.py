@@ -22,6 +22,16 @@ def _env(ctx: Ctx, **more: str) -> dict[str, str]:
     return {**ctx.env, **more}
 
 
+def _tts_env(ctx: Ctx) -> dict[str, str]:
+    """Under mTLS the tts service wants a client cert: the agent identity's, unless PKI_DIR or TTS_URL is set. Same signal as scripts/stack.sh: STACK_MTLS, else the remembered choice."""
+    if "PKI_DIR" in ctx.env or "TTS_URL" in ctx.env:
+        return {}
+    choice = ctx.root / "results" / "stack" / "choice.STACK_MTLS"
+    mtls = ctx.env.get("STACK_MTLS") or (choice.read_text().strip() if choice.is_file() else "")
+    pki = Path(ctx.env.get("SYNAPSE_PKI_DIR") or ctx.root / ".pki")
+    return {"PKI_DIR": str(pki / "live" / "agent-client")} if mtls == "1" else {}
+
+
 def wavs_plan(ctx: Ctx) -> list[Item]:
     d = _wav_dir(ctx)
     missing = [c for c in CLIPS if not (d / c).is_file()]
@@ -29,7 +39,7 @@ def wavs_plan(ctx: Ctx) -> list[Item]:
 
 
 def wavs_apply(ctx: Ctx, item: Item) -> None:
-    code = run_script(["scripts/demo_caller_wavs.sh", str(item.data)], _env(ctx, DEMO_SET="generic"), ctx.root)
+    code = run_script(["scripts/demo_caller_wavs.sh", str(item.data)], _env(ctx, DEMO_SET="generic", **_tts_env(ctx)), ctx.root)
     if code:
         raise StepFailed(f"scripts/demo_caller_wavs.sh exited {code} (is the stack up, with tts?)")
 

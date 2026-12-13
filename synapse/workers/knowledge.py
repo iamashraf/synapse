@@ -29,7 +29,7 @@ from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, NO_P
 from synapse.guard import mask_display
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.passages import DOMAIN_TAGS
-from synapse.knowledge.settings import RetrievalSettings
+from synapse.knowledge.settings import MAX_TOP_K, RetrievalSettings
 from synapse.knowledge.escalation import AttachedPassage, KnowledgeAttachment, offer_trigger, regulated_topic
 from synapse.knowledge.quote import Formatted
 from synapse.tls.clients import async_transport
@@ -45,7 +45,7 @@ log = logging.getLogger(__name__)
 TIMEOUT = 2.5
 RETRY_AFTER = 0.2
 PREFETCH_BUDGET = 3.0  # the whole prefetch, follow-up search included: two 2.5 s searches must not stack
-MAX_PASSAGES = 3
+MAX_PASSAGES = MAX_TOP_K  # an agent's top_k may be set up to this on the Answer search page
 MAX_ANSWER_BYTES = 65536
 RECORD_TIMEOUT = 2.0
 NO_CHECK = {"citation": "not_run", "figures": "not_run", "advice": "not_run", "currency": "not_run"}

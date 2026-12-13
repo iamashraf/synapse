@@ -35,9 +35,12 @@ def available_embeddings() -> list[str]:
     return sorted(found | {DEFAULT_EMBEDDING})
 
 
+MAX_TOP_K = 6  # the answer record holds at most 6 passages; the agent's client accepts as many
+
+
 class RetrievalSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    top_k: int = Field(3, ge=1, le=6)   # 6: the answer record holds at most 6 passages
+    top_k: int = Field(3, ge=1, le=MAX_TOP_K)
     temperature: float | None = Field(None, ge=0, le=1)   # None: the model's own default; sent only to a model that accepts it (sampling_offered)
     top_p: float | None = Field(None, gt=0, le=1)
     method: Literal["fused", "vector", "keyword"] = "fused"   # how passages are ranked; the refusal gate is the same for all

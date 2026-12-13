@@ -6,6 +6,7 @@ import httpx
 import pytest
 from knowledge_fakes import psg
 
+from synapse.knowledge.settings import MAX_TOP_K
 from synapse.workers import knowledge
 from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
 
@@ -20,7 +21,7 @@ def mock(reply: httpx.Response) -> httpx.MockTransport:
 @pytest.mark.parametrize("reply,exc", [
     (httpx.Response(403), KnowledgeUnavailable), (httpx.Response(503), KnowledgeUnavailable),
     (httpx.Response(200, text="nope"), KnowledgeUnavailable), (httpx.Response(200, json={"status": "maybe"}), KnowledgeUnavailable),
-    (httpx.Response(200, json={"status": "ok", "passages": [SWIFT_P] * 4}), KnowledgeUnavailable),
+    (httpx.Response(200, json={"status": "ok", "passages": [SWIFT_P] * (MAX_TOP_K + 1)}), KnowledgeUnavailable),
     (httpx.Response(200, json={"status": "ok", "passages": [{"passage_id": "x"}]}), KnowledgeUnavailable),
     (httpx.Response(422, json={}), ValueError)])
 def test_client_maps_failures(reply, exc):
@@ -28,6 +29,13 @@ def test_client_maps_failures(reply, exc):
         await KnowledgeClient("c1", "tok", agent="products_loans", base_url="http://k", transport=mock(reply)).search("fees")
     with pytest.raises(exc):
         asyncio.run(go())
+
+
+def test_client_takes_every_passage_the_top_k_setting_allows():
+    """top_k is settable up to MAX_TOP_K on the Answer search page: the client must not call that answer bad."""
+    reply = httpx.Response(200, json={"status": "ok", "passages": [SWIFT_P] * MAX_TOP_K})
+    out = asyncio.run(KnowledgeClient("c1", "tok", agent="general_help", base_url="http://k", transport=mock(reply)).search("hours"))
+    assert len(out["passages"]) == MAX_TOP_K
 
 
 class FlakyTransport(httpx.AsyncBaseTransport):

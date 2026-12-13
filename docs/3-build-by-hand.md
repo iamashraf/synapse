@@ -24,22 +24,31 @@ The sample bodies are JSON files under `seed/platform/sensitivity/` and `seed/sa
 
 Every studio kind moves through the same steps. The console page for a kind is `/workflows/<kind>/<name>`.
 
-1. Save a draft: `PUT /api/studio/blocks/{kind}/{name}/draft`.
-2. Publish it: `POST .../publish`. The result is a version, such as `v001`.
-3. Run the gate: `POST .../versions/{v}/gate`. Read progress at `.../gate/events`.
-4. Promote to test: `POST .../versions/{v}/promote/test`.
-5. Promote to live: `POST .../versions/{v}/promote/live`.
+1. Save a draft: `PUT /api/studio/blocks/{kind}/{name}/draft` with `{"body": ...}`. `{name}` must equal the body's `name`. A new draft sends `If-None-Match: *`, a later save `If-Match: "<rev>"`.
+2. Publish it: `POST .../publish` with `If-Match: "<draft rev>"`. The result is a version, such as `v001`, with its `sha256`.
+3. Run the gate: `POST .../versions/{v}/gate` with `{"confirm": true}`. Read progress at `.../gate/events`.
+4. Promote to test: `POST .../versions/{v}/promote/test` with `If-Match: "<sha256>"`.
+5. Promote to live: `POST .../versions/{v}/promote/live` with `If-Match: "<sha256>"`.
+
+Sign in first. The password is in `.secrets/seed/console.env`, section `[operator]`.
 
 ```sh
-B=$C/api/studio/blocks/sensitivity/policy
-curl ... -X PUT -d @seed/platform/sensitivity/001.json $B/draft
-curl ... -X POST $B/publish
-curl ... -X POST $B/versions/v001/gate
-curl ... -X POST $B/versions/v001/promote/test
-curl ... -X POST $B/versions/v001/promote/live
+C=http://127.0.0.1:8900
+jq -n --arg u seed-operator --arg p "$PW" '{username:$u,password:$p}' \
+  | curl -s -c jar -H "Origin: $C" -H 'Content-Type: application/json' --data @- $C/api/login   # 204
+CSRF=$(curl -s -b jar $C/api/me | jq -r .csrf)
 ```
 
-`curl ...` stands for a signed-in session: the cookie jar (`-b jar`), an `Origin` header and an `X-CSRF-Token` header. A step can ask for step-up confirmation. The console page asks for it. The API route is `POST /api/studio/stepup`. The console allows 30 changing calls a minute per session, so a long run waits.
+```sh
+B=$C/api/studio/blocks/sensitivity/sensitivity
+jq '{body:.}' seed/platform/sensitivity/001.json | curl ... -X PUT -H 'If-None-Match: *' --data @- $B/draft
+curl ... -X POST -H 'If-Match: "1"' $B/publish            # note the sha256
+curl ... -X POST -d '{"confirm":true}' $B/versions/v001/gate
+curl ... -X POST -H "If-Match: \"$SHA\"" $B/versions/v001/promote/test
+curl ... -X POST -H "If-Match: \"$SHA\"" $B/versions/v001/promote/live
+```
+
+`curl ...` stands for a signed-in session: the cookie jar (`-b jar`), an `Origin` header, an `X-CSRF-Token` header and `Content-Type: application/json`. A step can answer `step_up_required` with a `challenge`. The console page asks for the password. Over the API, `POST /api/studio/stepup` with `{"password": ..., "challenge": ...}`, then repeat the same request. The console allows 30 changing calls a minute per session, so a long run waits.
 
 Check: `GET $B/versions` shows the version with its state, and the Workflows page shows it live.
 

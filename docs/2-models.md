@@ -112,7 +112,7 @@ podman run --rm --network none --read-only --tmpfs /tmp -v synapse_usage:/u:ro l
   'cp /u/usage.db* /tmp/ && python -c "import sqlite3; print(list(sqlite3.connect(\"/tmp/usage.db\").execute(\"select key, spent_micro/1e6, cap_micro/1e6 from budgets\")))"'
 ```
 
-It prints each budget with dollars spent and the cap. A studio agent gate counts under `dev_cloud`, the studio assistant under `assistant`.
+It prints each budget with dollars spent and the cap. A studio agent gate counts under `dev_cloud`, the studio assistant under `assistant`. The console's Cost page (`/cost`) shows live call spend only.
 
 ## Data leaving the machine
 

@@ -16,7 +16,20 @@ The studio holds agents, tools, policies and flows as versioned data. `scripts/s
 
 - The stack is up with `STACK_DEMO=1`, and `scripts/stack.sh studio` has started the studio.
 - Sign in as an admin or a flow designer: both hold `studio.build` and `studio.promote`. The operator from `scripts/seed staff` is an admin.
-- Studio tools need a registered console tool. Agents that search need the corpus (`scripts/seed knowledge`).
+- Agents that search need the corpus (`scripts/seed knowledge`).
+- Make the sample agents live before you build anything (below).
+
+### Sample agents first
+
+Once the studio holds any live object, call-state pins every file-based line's agents (`flows/entrypoints.json`, such as main and general) from the studio. An agent the studio does not hold makes its line send every call to a person. So make the four sample agents live first:
+
+```sh
+scripts/studio_reset.sh base --yes --seed-only   # no wipe; runs the paid gates
+```
+
+- It releases `seed/platform/sensitivity/`, `seed/sample-bank/studio/` and `seed/sample-bank/mcp-apps/`. Objects already live are skipped.
+- Measured 2026-12-12 on cloud: about 10 minutes and $0.80 for the five agent gates.
+- Check: a chat on the general line (+15550100010) answers the opening hours.
 
 The sample bodies are JSON files under `seed/platform/sensitivity/` and `seed/sample-bank/studio/`. Paste a file as the draft body, or write your own.
 
@@ -34,6 +47,7 @@ Sign in first. The password is in `.secrets/seed/console.env`, section `[operato
 
 ```sh
 C=http://127.0.0.1:8900
+PW=$(awk -F'\t' '/^\[operator\]/{s=1;next} /^\[/{s=0} s&&$1=="user"{print $3}' .secrets/seed/console.env)   # prints nothing
 jq -n --arg u seed-operator --arg p "$PW" '{username:$u,password:$p}' \
   | curl -s -c jar -H "Origin: $C" -H 'Content-Type: application/json' --data @- $C/api/login   # 204
 CSRF=$(curl -s -b jar $C/api/me | jq -r .csrf)
@@ -98,6 +112,10 @@ An agent is a prompt, tools, a guardrail and test scenarios as data. The gate ru
 2. Before promote to live, read the impact (`GET /api/studio/blocks/agent/{name}/impact`) and confirm it (`POST .../impact-seen?version=v002`). Without it, live answers `shared_impact_unseen`.
 3. The gate is queued. Poll `GET .../versions/{v}/gate` until `status` is `passed` or `failed`. A failed scenario shows its reply and the judge's reason under `report.scenarios`. Each scenario must pass 3 runs of 3. Measured 2026-12-12: about 5 minutes and $0.19 per gate for `general_help`.
 4. A profile switch needs a new gate for that model.
+
+Routing intents must be unique. A copy of a sample agent fails the other agent's gate with `intent_overlap`: give the copy its own `routing.menu` and five `intents_yes`.
+
+A flow pins the agent versions it was published with. After a new agent version goes live, the old one retires and call-state drops every line whose flow pins it (`binding/<line> agent_unpinned` in `scripts/stack.sh logs callstate`). The impact step lists those flows. For each one, publish the same flow body again (a new version pins the live agent), then publish its binding with the new flow `version`.
 
 Check: the gate shows `passed` and the agent is live.
 

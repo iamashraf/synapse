@@ -258,12 +258,20 @@ def test_a_busy_lock_does_not_stall_calls_and_the_reload_route_says_not_verified
     app, c, root, _ = make(tmp_path, monkeypatch)
     monkeypatch.setattr(flowsnap, "FLOWS_LOCK_WAIT", 0.3)
     old = c.get("/staff/flows/adopted", headers=H).json()
+    flows, posted, order = app.state.flows, threading.Event(), []
+    real_attempt = flows._attempt
+
+    def gated(wait):  # the reload may start only once the call has returned: a call that waited for it would hold it 10 s
+        order.append(posted.wait(10))
+        return real_attempt(wait)
+    monkeypatch.setattr(flows, "_attempt", gated)
     release, t = hold_lock(root)
     try:
         os.utime(root / "registry.json", None)  # a new stamp: the next call tries a reload
-        t0 = time.monotonic()
-        assert c.post("/calls").status_code == 200 and time.monotonic() - t0 < 2  # served from the old set
+        assert c.post("/calls").status_code == 200  # served from the old set
+        posted.set()
         settle(app)
+        assert order == [True]  # the call returned before its reload read the flows
         assert app.state.flows.adopted()["verified"] is False
         os.utime(root / "registry.json", None)
         assert c.post("/calls").status_code == 200  # the stamp was not remembered as tried: it tries again, still busy

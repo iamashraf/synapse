@@ -50,7 +50,13 @@ curl ... -d '{"team_id":"ID"}' $C/api/users/ID/team
 
 Script: `scripts/seed staff`. On the first run it signs in as `superuser` with the bootstrap password, changes it to a random one and drops it from memory (it stays a person's account), makes `seed-operator` (roles admin, supervisor, flow_designer) and writes its password to `.secrets/seed/console.env`, section `[operator]`. It then makes one sample supervisor, flow designer and agent and a team, and writes their passwords to `[staff]` in the same file. Later runs sign in as the operator and change nothing.
 
-If a run stops after the superuser password changed, reset it: `python -m synapse.console users reset-password superuser --out FILE`.
+If a run stops after the superuser password changed, reset it inside the console container. Its database is the container's own volume, and only `/tmp` is writable there:
+
+```sh
+podman exec synapse-console-1 python -m synapse.console users reset-password superuser --out /tmp/reset.env
+podman exec synapse-console-1 cat /tmp/reset.env
+podman exec synapse-console-1 rm /tmp/reset.env
+```
 
 Check: `scripts/seed staff --check` exits 0. The Users page lists the operator and the three sample users.
 

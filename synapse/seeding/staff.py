@@ -13,7 +13,14 @@ from .core import Construct, Ctx, Item, Refuse, StepFailed
 OPERATOR = "seed-operator"
 OPERATOR_ROLES = ["admin", "supervisor", "flow_designer"]  # an admin makes supervisors and designers, a supervisor makes agents
 BOOTSTRAP = ".secrets/seed/console-bootstrap/bootstrap.env"  # the console writes it there (compose.demo.yaml)
-RESET = "python -m synapse.console users reset-password"
+
+
+def _reset(ctx: Ctx, name: str) -> str:
+    """How to reset a console password: the console DB is the console container's own volume, and the container is read-only but
+    for /tmp, so the one-time password file is written there and read back."""
+    c = f"{ctx.env.get('COMPOSE_PROJECT') or 'synapse'}-console-1"
+    return (f"podman exec {c} python -m synapse.console users reset-password {name} --out /tmp/reset.env, "
+            f"then podman exec {c} cat /tmp/reset.env and podman exec {c} rm /tmp/reset.env")
 
 
 def _credentials(ctx: Ctx) -> Path:
@@ -42,7 +49,7 @@ def plan(ctx: Ctx) -> list[Item]:
     if not _read(_credentials(ctx), "operator"):
         if not _read(_bootstrap(ctx), "bootstrap"):
             raise Refuse("no seed operator and no bootstrap password: sign in as superuser by hand once and change it, "
-                         f"then make the operator by hand (docs/running-locally.md 7.1), or reset the console ({RESET} superuser --out FILE)")
+                         f"then make the operator by hand (docs/running-locally.md 7.1), or reset the superuser ({_reset(ctx, 'superuser')})")
         return ([Item(f"operator/{OPERATOR}", "create", "first run: sign in with the bootstrap password")]
                 + [Item(f"team/{t['name']}", "create") for t in want["teams"]]
                 + [Item(f"user/{u['name']}", "create", "+".join(u["roles"]), u) for u in want["users"]])
@@ -90,7 +97,7 @@ def _make_operator(ctx: Ctx) -> None:
         _activate(ctx, OPERATOR, made["invite"]["code"], password)
         _remember(ctx, "operator", "user", OPERATOR, password, _credentials(ctx))
     except (StepFailed, seedfile.SeedFileError, OSError) as e:
-        raise StepFailed(f"{e}; the superuser password was changed and not kept, so reset it: {RESET} superuser --out FILE") from None
+        raise StepFailed(f"{e}; the superuser password was changed and not kept, so reset it: {_reset(ctx, 'superuser')}") from None
 
 
 def _make_user(ctx: Ctx, api: ConsoleClient, want: dict) -> None:
@@ -103,7 +110,7 @@ def _make_user(ctx: Ctx, api: ConsoleClient, want: dict) -> None:
         try:
             _remember(ctx, "staff", "user", want["name"], password, _credentials(ctx))
         except (seedfile.SeedFileError, OSError) as e:
-            raise StepFailed(f"{want['name']} is active but its password was not written ({type(e).__name__}): reset it with {RESET} {want['name']} --out FILE") from None
+            raise StepFailed(f"{want['name']} is active but its password was not written ({type(e).__name__}): reset it with {_reset(ctx, want['name'])}") from None
     if want.get("team") and (have.get("team") or {}).get("name") != want["team"]:
         team = next(t for t in api.call("GET", "/api/teams")["items"] if t["name"] == want["team"])
         api.call("POST", f"/api/users/{have['id']}/team", {"team_id": team["id"]})

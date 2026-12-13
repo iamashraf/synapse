@@ -87,7 +87,8 @@ def test_a_failure_after_the_superuser_password_changed_says_how_to_reset_it(sta
         assert stack("staff") == 1
     finally:
         stack.cred.parent.chmod(0o700)
-    assert "reset it: python -m synapse.console users reset-password superuser" in stack.text
+    # the console DB is the console container's own volume: the hint runs inside it
+    assert "reset it: podman exec synapse-console-1 python -m synapse.console users reset-password superuser --out /tmp/reset.env" in stack.text
 
 
 def test_the_console_must_be_up_and_on_loopback(stack, capsys):

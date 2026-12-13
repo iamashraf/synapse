@@ -67,3 +67,43 @@ scripts/stack.sh status
 ```sh
 scripts/seed staff
 ```
+
+```sh
+scripts/seed connectors
+```
+
+```sh
+scripts/seed console-tools
+```
+
+```sh
+scripts/seed bank
+```
+
+```sh
+scripts/seed callers
+```
+
+```sh
+scripts/seed lines
+```
+
+```sh
+scripts/seed escalation
+```
+
+```sh
+scripts/seed observers
+```
+
+```sh
+STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up --test
+```
+
+```sh
+scripts/smoke_call
+```
+
+```sh
+STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up
+```

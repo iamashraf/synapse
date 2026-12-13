@@ -105,6 +105,15 @@ Rules:
 - `SPEND_ENFORCE` is `on` (default: refuse, fail closed), `shadow` (log what would be refused, send) or `off` (no budget check, events still kept).
 - Raising `cap_usd` in the file is the audited top-up: the next start writes a `budget_changes` row with the old and new cap.
 
+Check spend. The ledger is the `synapse_usage` volume, SQLite with a WAL, so read a copy:
+
+```sh
+podman run --rm --network none --read-only --tmpfs /tmp -v synapse_usage:/u:ro localhost/synapse-app:latest sh -c \
+  'cp /u/usage.db* /tmp/ && python -c "import sqlite3; print(list(sqlite3.connect(\"/tmp/usage.db\").execute(\"select key, spent_micro/1e6, cap_micro/1e6 from budgets\")))"'
+```
+
+It prints each budget with dollars spent and the cap. A studio agent gate counts under `dev_cloud`, the studio assistant under `assistant`.
+
 ## Data leaving the machine
 
 `status` shows `data leaves machine: yes` for every entry whose host is not loopback or the host gateway. The worker logs one line per role at start, with entry, kind and model. It never logs a URL, path or key.

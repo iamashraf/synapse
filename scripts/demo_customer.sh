@@ -4,7 +4,7 @@
 #        DEMO_CUSTOMER_CONFIRM=1 scripts/demo_customer.sh remove C3005        only a customer `add` made (call-state refuses any other)
 # STORE_BACKEND=postgres (shell or .env; scripts/demo_store.sh): the same commands against call-state's Postgres.
 # env: APP_IMAGE, STATE_VOLUME, AUDIT_VOLUME, STACK_NETWORK, SECRETS_DIR. The image must hold remove-customer.
-# A spec takes the customer with DEMO_PERSONA="Lena Demo". More: docs/3-test-callers.md, Throwaway customers.
+# More: docs/3-test-callers.md, Throwaway customers.
 set -eu
 usage() { echo 'usage: DEMO_CUSTOMER_CONFIRM=1 scripts/demo_customer.sh add "<Name Demo>" | remove <customer id>' >&2; exit 2; }
 [ $# -eq 2 ] || usage

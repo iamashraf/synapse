@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only: after a demo take, check that Langfuse holds every expected span name for one call. Exit 1 when one is missing.
+"""Read-only: after a call, check that Langfuse holds every expected span name for one call. Exit 1 when one is missing.
 
     LANGFUSE_HOST=... LANGFUSE_PUBLIC_KEY=... LANGFUSE_SECRET_KEY=... scripts/check_trace_completeness.py CALL_ID [--since ISO] [--names a,b]
 

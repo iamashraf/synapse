@@ -1,4 +1,4 @@
-# Setup
+# Setup with the cloud profile
 
 ```sh
 brew install python@3.14 podman node git gh

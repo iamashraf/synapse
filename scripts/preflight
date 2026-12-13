@@ -1,4 +1,4 @@
 #!/bin/sh
-# Before `up`: can this machine start the stack? One line per failed check with its fix; exit 1 on any. See setup.md.
+# Before `up`: can this machine start the stack? One line per failed check with its fix; exit 1 on any. See setup-with-cloud-profile.md and setup-with-local-model-profile.md.
 set -eu
 exec "$(dirname "$0")/synapse" preflight "$@"

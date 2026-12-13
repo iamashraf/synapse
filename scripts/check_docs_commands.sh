@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fresh-clone command check: clone HEAD into a scratch folder, then
-#  1. every scripts/ file, `python -m` module, stack.sh or seed subcommand and --flag (of seed, preflight, scratch_reset, enrol_caller, smoke_call, synapse, stack.sh) named in setup.md exists there,
+#  1. every scripts/ file, `python -m` module, stack.sh or seed subcommand and --flag (of seed, preflight, scratch_reset, enrol_caller, smoke_call, synapse, stack.sh) named in setup-with-cloud-profile.md exists there,
 #  2. `scripts/seed list` and `scripts/seed <construct> --dry-run` (and `all`) with no stack end 0, 2 or 3: never 1, never a traceback,
 #  3. the dry runs wrote nothing, not even into an ignored folder.
 # --live also needs a running stack: every `scripts/seed <c> --check` exits 0 and a second `scripts/seed all` changes nothing.
@@ -24,7 +24,7 @@ bad() { echo "FAIL: $*"; fail=1; }
 import importlib.util, os, re, shlex, subprocess, sys
 root = sys.argv[1]
 os.chdir(root); sys.path.insert(0, root)
-text = open("setup.md").read()
+text = open("setup-with-cloud-profile.md").read()
 spans = [l for blk in re.findall(r"```[a-z]*\n(.*?)```", text, re.S) for l in blk.splitlines()]
 spans += re.findall(r"`([^`\n]+)`", re.sub(r"```.*?```", "", text, flags=re.S))
 seed_names = None

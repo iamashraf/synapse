@@ -22,7 +22,7 @@ exit 0
 
 
 def make_repo(path: Path, doc=DOC, mode="ok") -> Path:
-    files = {"setup.md": doc, "scripts/seed": SEED, "scripts/mode": mode, "scripts/stack.sh": "case $1 in\n  up) :;;\nesac\n",
+    files = {"setup-with-cloud-profile.md": doc, "scripts/seed": SEED, "scripts/mode": mode, "scripts/stack.sh": "case $1 in\n  up) :;;\nesac\n",
              "synapse/__init__.py": "", "synapse/thing.py": "", "synapse/seeding/__init__.py": "", "synapse/seeding/registry.py": 'ORDER = ("a",)\n',
              ".gitignore": "results/\n"}
     for name, text in files.items():

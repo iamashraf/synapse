@@ -49,7 +49,7 @@ def plan(ctx: Ctx) -> list[Item]:
     if not _read(_credentials(ctx), "operator"):
         if not _read(_bootstrap(ctx), "bootstrap"):
             raise Refuse("no seed operator and no bootstrap password: sign in as superuser by hand once and change it, "
-                         f"then make the operator by hand (setup.md), or reset the superuser ({_reset(ctx, 'superuser')})")
+                         f"then make the operator by hand (setup-with-cloud-profile.md), or reset the superuser ({_reset(ctx, 'superuser')})")
         return ([Item(f"operator/{OPERATOR}", "create", "first run: sign in with the bootstrap password")]
                 + [Item(f"team/{t['name']}", "create") for t in want["teams"]]
                 + [Item(f"user/{u['name']}", "create", "+".join(u["roles"]), u) for u in want["users"]])

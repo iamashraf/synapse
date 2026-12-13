@@ -379,6 +379,8 @@ def test_total_time_limit_closes_a_busy_tunnel(monkeypatch):
                 task = asyncio.create_task(chatter())
                 try:
                     await asyncio.wait_for(r.read(-1), 3)
+                except ConnectionResetError:
+                    pass  # closed with our unread chatter in its buffer: the kernel sends RST, not FIN; either way it closed in time
                 finally:
                     task.cancel()
                 w.close()

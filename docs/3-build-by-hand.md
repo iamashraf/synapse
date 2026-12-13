@@ -95,8 +95,9 @@ There is no sample file for these kinds. `GET .../schema` gives the schema, the 
 An agent is a prompt, tools, a guardrail and test scenarios as data. The gate runs its scenarios on the model the stack uses. On the cloud profile this costs money and takes minutes per agent (not timed).
 
 1. Do the five lifecycle steps for kind `agent`. Samples: `seed/sample-bank/studio/agent/*.json`.
-2. Before promote to live, read the impact (`GET /api/studio/blocks/agent/{name}/impact`) and confirm it (`POST .../impact-seen`).
-3. A profile switch needs a new gate for that model.
+2. Before promote to live, read the impact (`GET /api/studio/blocks/agent/{name}/impact`) and confirm it (`POST .../impact-seen?version=v002`). Without it, live answers `shared_impact_unseen`.
+3. The gate is queued. Poll `GET .../versions/{v}/gate` until `status` is `passed` or `failed`. A failed scenario shows its reply and the judge's reason under `report.scenarios`. Each scenario must pass 3 runs of 3. Measured 2026-12-12: about 5 minutes and $0.19 per gate for `general_help`.
+4. A profile switch needs a new gate for that model.
 
 Check: the gate shows `passed` and the agent is live.
 

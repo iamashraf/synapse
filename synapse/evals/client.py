@@ -1,5 +1,4 @@
 """Sync Claude client for evals: the worker's model, a timeout, the SDK's bounded retry, a token budget per run."""
-import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -116,11 +115,10 @@ class ClaudeClient:
         Billed to the budget and the ledger like create (the ledger prices a batch at the list rate)."""
         self.reserve(sum(kw["max_tokens"] for kw in requests.values()))
         self.requests += 1
-        started = time.perf_counter()
         out = run_batch(self._sdk.batches, {cid: self._sdk.batch_params(kw) for cid, kw in requests.items()})
         for cid, r in out.items():
             if not isinstance(r, Exception):
-                self.ledger.record_sdk(self._label(requests[cid]), r.usage, self.model, time.perf_counter() - started)
+                self.ledger.record_sdk(self._label(True), r.usage, self.model)
                 self.record(cid, r.usage.input_tokens, r.usage.output_tokens,
                             getattr(r.usage, "cache_read_input_tokens", 0) or 0,
                             getattr(r.usage, "cache_creation_input_tokens", 0) or 0)

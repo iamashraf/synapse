@@ -1,6 +1,6 @@
 # Studio constructs by hand
 
-The studio holds agents, tools, policies and flows as versioned data. `scripts/seed` does not build these yet, so you build them in the console. Both the click path and the API below call the same console routes.
+The studio holds agents, tools, policies and flows as versioned data. `scripts/seed` does not build these yet, so build them in the console. The click path and the API below call the same console routes.
 
 ## What is not seedable yet
 
@@ -9,14 +9,14 @@ The studio holds agents, tools, policies and flows as versioned data. `scripts/s
 | Studio agents and flows (with their model gate) | Waits on gate evidence tasks T4 and T5. A script today would record a gate that no eval produced | [Studio agents](#studio-agents-and-gating), [Flows](#studio-flows-and-bindings) |
 | Caller-data policy, studio tools, guardrails and policies, templates | Same studio write path, not yet scripted | [The lifecycle](#the-lifecycle) |
 | Voice prompts and gating on a model | Gating needs the gate evidence work | [Voice prompts](#voice-prompts) |
-| Retrieval settings and knowledge uploads | Not built as seed constructs | [Retrieval settings](#retrieval-settings) and 7.8 in the guide |
-| Metrics profile | Not built. Nothing in this guide uses it | none |
+| Retrieval settings and knowledge uploads | Not built as seed constructs | [Retrieval settings](#retrieval-settings) |
+| Metrics profile | Not built | none |
 
 ## Before you start
 
 - The stack is up with `STACK_DEMO=1`, and `scripts/stack.sh studio` has started the studio.
-- Sign in as an admin or a flow designer: they hold `studio.build` and `studio.promote`. `seed-operator` from 7.1 is an admin.
-- Studio tools need console tools (7.3). Agents that search need the corpus (7.8).
+- Sign in as an admin or a flow designer: both hold `studio.build` and `studio.promote`. The operator from `scripts/seed staff` is an admin.
+- Studio tools need a registered console tool. Agents that search need the corpus (`scripts/seed knowledge`).
 
 The sample bodies are JSON files under `seed/platform/sensitivity/` and `seed/sample-bank/studio/`. Paste a file as the draft body, or write your own.
 
@@ -39,25 +39,25 @@ curl ... -X POST $B/versions/v001/promote/test
 curl ... -X POST $B/versions/v001/promote/live
 ```
 
-`curl ...` stands for the sign-in options in part 7 of the guide (`-b jar`, `Origin`, `X-CSRF-Token`). A step can ask for step-up confirmation. The console page asks for it; the API route is `POST /api/studio/stepup`. The console allows 30 changing calls a minute per session, so a long run waits.
+`curl ...` stands for a signed-in session: the cookie jar (`-b jar`), an `Origin` header and an `X-CSRF-Token` header. A step can ask for step-up confirmation. The console page asks for it. The API route is `POST /api/studio/stepup`. The console allows 30 changing calls a minute per session, so a long run waits.
 
 Check: `GET $B/versions` shows the version with its state, and the Workflows page shows it live.
 
 ## Caller-data policy
 
-The kind is `sensitivity`. It says what caller data agents may see and keep, and every agent is gated against it. The two sample versions are `seed/platform/sensitivity/001.json` and `002.json`. Needs: 7.1.
+The kind is `sensitivity`. It says what caller data agents may see and keep, and every agent is gated against it. The two sample versions are `seed/platform/sensitivity/001.json` and `002.json`.
 
 ## Studio tools, guardrails, policies, templates
 
-- Studio tools (kind `tool`): the tool an agent binds to. It needs a registered console tool from 7.3. Needs: 7.3 and the caller-data policy.
-- Guardrails and policies (kinds `guardrail`, `policy`): rules checked on every turn, and tool limits. The Policies page covers answer search; the rest are on Workflows.
+- Studio tools (kind `tool`): the tool an agent binds to. It needs a registered console tool and the caller-data policy.
+- Guardrails and policies (kinds `guardrail`, `policy`): rules checked on every turn, and tool limits. The Policies page covers answer search. The rest are on Workflows.
 - Templates (kind `template`): prompt text agents share.
 
-There is no sample file for guardrails, policies or templates. Write the body in the editor; the page shows the schema for the kind (`GET .../schema`).
+There is no sample file for guardrails, policies or templates. Write the body in the editor. The page shows the kind's schema (`GET .../schema`).
 
 ## Studio agents and gating
 
-An agent is a prompt, tools, a guardrail and test scenarios as data. The gate runs its scenarios on the model the stack uses. On the cloud profile this costs money and takes minutes per agent; this guide has not timed it.
+An agent is a prompt, tools, a guardrail and test scenarios as data. The gate runs its scenarios on the model the stack uses. On the cloud profile this costs money and takes minutes per agent (not timed).
 
 1. Do the five lifecycle steps for kind `agent`. Samples: `seed/sample-bank/studio/agent/*.json`.
 2. Before promote to live, read the impact (`GET /api/studio/blocks/agent/{name}/impact`) and confirm it (`POST .../impact-seen`).
@@ -67,7 +67,7 @@ Check: the gate shows `passed` and the agent is live.
 
 ## Studio flows and bindings
 
-A flow routes a call between agents. A binding puts a flow on a line. Build the flow on the Builder page (`/builder/flows/<name>`), then run the lifecycle for kinds `flow` and `binding`. Needs: gated agents. The lines in 7.13 are a separate, file-based store.
+A flow routes a call between agents. A binding puts a flow on a line. Build the flow on the Builder page (`/builder/flows/<name>`), then run the lifecycle for kinds `flow` and `binding`. This needs gated agents. Lines in `flows/entrypoints.json` are a separate, file-based store.
 
 ## Voice prompts
 
@@ -88,4 +88,4 @@ On the local profile, grade each voice agent for the local model. Run the held-o
 
 ## Retrieval settings
 
-Retrieval settings are per-agent search options. On the Answer search page (`/policies`), or `PUT /api/retrieval/settings/{agent}`. The agent must grant `search_knowledge`, so build the agent first. Knowledge uploads are on the Documents page (see 7.8).
+Retrieval settings are per-agent search options. Set them on the Answer search page (`/policies`), or `PUT /api/retrieval/settings/{agent}`. The agent must grant `search_knowledge`, so build the agent first. Knowledge uploads are on the Documents page.

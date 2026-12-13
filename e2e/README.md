@@ -4,7 +4,10 @@ Playwright tests that place spoken calls against the running stack. A muted Chro
 
 ## Needs
 
-- The stack running in the test posture with the demo layer: `STACK_DEMO=1 scripts/stack.sh up --test` from the repo root (the suite's customers C1001 and C1002 exist only with `SYNAPSE_DEMO_SEED=1`; their random PINs are in `.secrets/demo/bank-seed/bank.env`, which `creds()` reads). Without the demo layer: `scripts/stack.sh up --test` (plain `up` is the product posture, which has no bank-reset route, and the suite then stops with "start the stack with scripts/stack.sh up --test"). The bank-reset token is a file, `.secrets/callstate/test_reset_token`, made by `stack.sh up` or `ensure-secrets`; a plain `up` afterwards recreates call-state without the posture. `up` rebuilds `synapse-app` (cached) when its `synapse.src` label differs from `scripts/app_src_id.sh`, the hash of the files the Dockerfile copies, uncommitted edits included, and prints one line saying so. It builds only; it removes no image. The other two images still need `scripts/build_images.sh`.
+- The stack running in the test posture with the demo layer: `STACK_DEMO=1 scripts/stack.sh up --test` from the repo root. The suite's customers C1001 and C1002 exist only with `SYNAPSE_DEMO_SEED=1`. Their random PINs are in `.secrets/demo/bank-seed/bank.env`, which `creds()` reads.
+- Without the demo layer, use `scripts/stack.sh up --test`. Plain `up` is the product posture and has no bank-reset route, so the suite stops with "start the stack with scripts/stack.sh up --test".
+- The bank-reset token is the file `.secrets/callstate/test_reset_token`, made by `stack.sh up` or `ensure-secrets`. A plain `up` afterwards recreates call-state without the posture.
+- `up` rebuilds `synapse-app` (cached) when its `synapse.src` label differs from `scripts/app_src_id.sh`, the hash of the files the Dockerfile copies (uncommitted edits included). It prints one line when it does, and removes no image. The other two images still need `scripts/build_images.sh`.
 - Node and `sqlite3` on the Mac.
 - Playwright's Chromium build 1254 in `~/Library/Caches/ms-playwright`.
 
@@ -16,20 +19,29 @@ npm ci --ignore-scripts   # only when node_modules is missing
 npx playwright test
 ```
 
-A full run places 35 calls: 7 spoken (1 lost-card, 3 memory recall, 3 one-session: a verified handoff, a paused yes and a paused sentence), 1 keypad, 4 silent-microphone (two silent 25 s calls, one with Chrome's fake capture device, whose sent track must show real audio (packets/s, bytes/s and source energy above floors the silent source cannot reach; the server's active-speaker count is recorded, not asserted), one negative control; nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so Claude requests come from the 7 spoken calls, several each (the lost-card call hands over twice and has a front-door turn after the hand-back), from the summary the worker writes for the verified tab-close call, and from the fake-tone call only if the page's tone is heard as speech by Whisper. Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
+A full run places 35 calls:
+
+- 7 spoken: 1 lost-card, 3 memory recall, 3 one-session (a verified handoff, a paused yes, a paused sentence)
+- 1 keypad
+- 4 silent-microphone: two silent 25 s calls, one with Chrome's fake capture device, and one negative control. Nothing is spoken. The fake-device call's sent track must show real audio (packets/s, bytes/s and source energy above floors a silent source cannot reach). The server's active-speaker count is recorded, not asserted
+- 2 outsider (nothing spoken)
+- 10 dispatch burst that only hear the greeting
+- 11 from the limit test: 10 until the 20 per 60 s limit refuses the next, plus 1 after the wait
+
+The greeting is fixed text, so Claude requests come only from the 7 spoken calls (several each), the summary for the verified tab-close call, and the fake-tone call if Whisper hears the tone as speech. Do not add live calls without changing this list.
 
 Projects, set in `playwright.config.mjs`:
 
 - `helpers`: `tests/lib.spec.mjs` only. Needs no stack and places no call: `npx playwright test tests/lib.spec.mjs`.
-- `bank-reset`: checks the stack is up (`scripts/stack.sh status`), then resets the bank through `POST /test/reset_bank`. `bank-reset-after` is its teardown and resets the bank again after the run.
-- `demo1`: `demo-1.spec.mjs` (a call shown live on the console wall, masked, with an end reason) and `demo-1-streaming.spec.mjs` (the transcript streams line by line to the open detail page). Needs the stack with the `console` service; each makes a supervisor with `lib/add-user.py` and disables it at the end. Run alone: `npx playwright test --project=demo1` (with `STACK_MTLS=1` on an mTLS stack).
-- `live`: every other spec except the demo-1 ones, after `bank-reset`. `one-session.spec.mjs` resets the bank itself first (the lost-card spec has already frozen the debit card).
+- `bank-reset`: checks the stack is up (`scripts/stack.sh status`), then resets the bank. Its teardown, `bank-reset-after`, resets it again after the run.
+- `demo1`: `demo-1.spec.mjs` (a call shown live on the console wall, masked, with an end reason) and `demo-1-streaming.spec.mjs` (the transcript streams line by line to the open detail page). Needs the stack with the `console` service. Each makes a supervisor with `lib/add-user.py` and disables it at the end. Run alone: `npx playwright test --project=demo1` (with `STACK_MTLS=1` on an mTLS stack).
+- `live`: every other spec except the demo-1 ones, after `bank-reset`. `one-session.spec.mjs` resets the bank itself first, because the lost-card spec has already frozen the debit card.
 
-No retries: a flaky check is investigated, not rerun.
+There are no retries: investigate a flaky check, do not rerun it.
 
 ## First-speech measurement
 
-`first-speech.mjs` measures how soon the agent speaks. It is a standalone script, not a spec, so it is not part of the suite's call count. It places about 4 turns per call (a content question, a yes/no, a verified tool turn, a paused line), so it makes live Claude requests.
+`first-speech.mjs` measures how soon the agent speaks. It is a standalone script, not a spec, so it is not in the suite's call count. It places about 4 turns per call (a content question, a yes/no, a verified tool turn, a paused line) and makes live Claude requests.
 
 ```sh
 node first-speech.mjs --label before [--calls 10]   # 10 calls by default
@@ -38,19 +50,17 @@ node first-speech.mjs --compare results/first-speech/<before>.json results/first
 ```
 
 - Needs the stack up in the test posture. It resets the bank first, as the suite does.
-- Measures the greeting gap, and for each turn the time from the end of the caller's speech to the first agent audio. All times are the page's clock.
-- Checks the limits in `THRESHOLDS` (`lib/first-speech.mjs`), plus no hang (8 s) and no cut-in on the paused line.
+- Checks the greeting gap and each turn's time to first agent audio against `THRESHOLDS` (`lib/first-speech.mjs`), plus no hang (8 s) and no cut-in on the paused line.
 - A 1-minute load average above 4, or too few turns, makes the run inconclusive.
-- Writes `results/first-speech/<label>-<UTC time>.json` with every turn, the server-side p50 split (best effort) and the compose settings that matter.
+- Writes `results/first-speech/<label>-<UTC time>.json` with every turn, the server-side p50 split (best effort) and the compose settings that matter. The `SPEECH_*` values (endpointing, digit pace, filler variants and delay) are in its `environment`. The digits turn is not measured: no voice step asks for digits yet.
 - Exit codes: 0 pass, 1 fail, 2 inconclusive or a setup error. `--compare` fails on more cut-ins, a slower content p50, or a slow-tool answerGap p50 more than 1.2 s later (one filler line).
-- `--slow-s N` adds a slow-tool turn (a prime turn that hands off to the card team, then "Which cards do I have?"). Start the stack with `TEST_READ_DELAY=N scripts/stack.sh up --test`: call-state then answers bank reads N s late (test posture only, refused otherwise). A filler is any agent audio that starts before the tool returns; the turn is gated on `answerGap` (first audio at or after it, filler excluded), reported as the time past N. `fillerFired` is reported, not gated.
-- Settings compared before and after are recorded: the `SPEECH_*` values (endpointing, digit pace, filler variants and delay) are in the JSON's `environment`. The digits turn is not measured: no voice step asks for digits yet.
+- `--slow-s N` adds a slow-tool turn (a prime turn that hands off to the card team, then "Which cards do I have?"). Start the stack with `TEST_READ_DELAY=N scripts/stack.sh up --test`: call-state then answers bank reads N s late (test posture only, refused otherwise). A filler is any agent audio that starts before the tool returns. The turn is gated on `answerGap` (first audio at or after it, filler excluded), reported as the time past N. `fillerFired` is reported, not gated.
 
 ## State
 
-- The bank is durable (SQLite in call-state's `/state` volume): a restart keeps it. The suite resets it before and after the live specs with `POST /test/reset_bank` (header `X-Test-Reset-Token`, read from `.secrets/callstate/test_reset_token` by the helper, never printed), which exists only in the test posture. The reset also ends every call and writes one `bank reset` audit row. The audit file and memory are kept.
-- The suite clears the memory rows of its own customer `C1002` at the start of each run (the setup test deletes them from the memory database with the host's `sqlite3`, 5 s busy timeout, and checks that none remain and that other customers' row counts are unchanged; it prints how many it cleared). It never touches another customer's memory. `mem` is an FTS5 table, so a plain `DELETE` keeps its index right. The teardown leaves the rows: the next run's setup clears them.
-- The memory spec picks the place and weekday least recently used in `C1002`'s rows. After the clear, the only `C1002` rows are this run's, so the reply naming the expected day and no other (`namesOnlyDay`, a hard assertion) is a full proof that it came from this run's call 1. The call-id save, this call's recall `200` and the unverified control call hold as before. The caller asks in plain words ("Please check my earlier calls") with no mention of the keypad: the worker tells the model the caller verified. The unverified control call says the same words and must still be refused by the service.
+- The bank is durable (SQLite in call-state's `/state` volume), so a restart keeps it. The suite resets it before and after the live specs with `POST /test/reset_bank` (header `X-Test-Reset-Token`, read from the token file by the helper, never printed). That route exists only in the test posture. The reset ends every call and writes one `bank reset` audit row. The audit file and memory are kept.
+- At the start of each run the setup test deletes the memory rows of its own customer `C1002` with the host's `sqlite3` (5 s busy timeout). It checks that none remain and that other customers' row counts are unchanged. The teardown leaves the rows: the next setup clears them.
+- The memory spec picks the place and weekday least recently used in `C1002`'s rows. After the clear, the only `C1002` rows are this run's, so a reply that names the expected day and no other (`namesOnlyDay`, a hard assertion) proves it came from this run's call 1. The unverified control call says the same plain words ("Please check my earlier calls") and the service must still refuse it.
 - `scripts/scratch_reset --confirm scratch-reset` then `up` is the only full clean-up. It wipes every Synapse volume (not Langfuse).
 
 ## Retired spike checks
@@ -80,47 +90,40 @@ The three spike runners (`spikes/smoke`, `spikes/dispatch`, `spikes/voice`) star
 | New: a request with a Host that is not on the allow-list gets 403 forbidden, the allowed Host gets 200 (spikes had none) | moved | `tests/dispatch.spec.mjs` :: DNS-rebinding guard: a Host that is not on the allow-list is refused |
 | New: caller_joined audit row (spikes had none) | moved | `tests/keypad.spec.mjs` :: caller_joined |
 
+
 ## Output
 
 Everything goes under `results/e2e/`:
 
 - `report/`: the HTML report, with the reply delays and the transcript attached.
-- `last-call-<name>.json` (`verified-handoff`, `paused-yes`, `paused-sentence`): the one-session calls' turns, reply delays, audio spans and `turn_metrics`. Reply delays are bounded per kind of turn by `REPLY_BOUNDS` in `lib/flow.mjs`: each kind's median in a call must stay under the measured p90 plus 25%; the 1.5 s target is not asserted.
+- `last-call-<name>.json` (`verified-handoff`, `paused-yes`, `paused-sentence`): the one-session calls' turns, reply delays, audio spans and `turn_metrics`. `REPLY_BOUNDS` in `lib/flow.mjs` bounds reply delays per kind of turn: each kind's median in a call must stay under the measured p90 plus 25%. The 1.5 s target is not asserted.
 - `last-call.json`: the last spoken call's turns, agent states, active agent, agent audio spans, `turn_metrics` log lines and transcript.
-- `agent-network.txt`: every destination the `agent` containers connected to during the spoken call, and the names, ports and resolvers it was checked against. Each allowed destination is an exact `address:port` pair (LiveKit 9980, call-state 8800, memory 8801, text-to-speech 8712, the host's speech-to-text 8711, Anthropic 443); port 53 only to the container's own resolver; a call-state address from before a call-state restart (call-state's port, compose subnet only). The sockets are polled once a second, so a connection that opens and closes between two polls is not seen.
-- `calls-placed.txt` (in each run folder): how many calls the run placed: distinct calls with an allowed `caller_joined` audit row since it began (an allowed `POST /calls` writes no audit row, so a call nobody joined is not counted). JSON files in the folder are redacted inside strings only, and a file that is not valid JSON is not saved.
-- `console-silent-mic.log`: the browser console of the last silent-microphone call.
-- `outsider-displacement.log`: the LiveKit server's lines saying a leaked caller token removed the first holder.
-- `wav/`: the caller's lines, made once per run, with trailing silence cut.
-- `console.log`: the browser console, with the PIN, call tokens and ICE passwords blanked out.
-- `chrome-sockets.txt`: the browser's sockets during the call.
+- `agent-network.txt`: every destination the `agent` containers connected to during the spoken call, and the names, ports and resolvers it was checked against. Each allowed destination is an exact `address:port` pair (LiveKit 9980, call-state 8800, memory 8801, text-to-speech 8712, the host's speech-to-text 8711, Anthropic 443). Port 53 is allowed only to the container's own resolver. A call-state address from before a call-state restart is allowed on call-state's port, compose subnet only. Sockets are polled once a second, so a connection shorter than a poll is not seen.
+- `calls-placed.txt` (in each run folder): distinct calls with an allowed `caller_joined` audit row since the run began. A call nobody joined is not counted. JSON files are redacted inside strings only, and a file that is not valid JSON is not saved.
+- `console-silent-mic.log`, `console.log` (PIN, call tokens and ICE passwords blanked), `chrome-sockets.txt`, `outsider-displacement.log`, and `wav/` (the caller's lines, made once per run).
 
 The throwaway Chromium profile is scanned for secrets, then deleted at the end of each run.
 
-After the bank reset, the teardown copies this run's files above and `scripts/stack.sh logs <service>` for every service (PINs blanked) to `results/e2e/runs/<UTC time>/`, and fails if the copy holds a PIN or a `worker_token` value.
-The run's summary (counts, wall time, each test's status) is written to `playwright-summary.txt` in that folder when the run ends.
-It keeps the 20 newest run folders. `results/` is gitignored.
+After the bank reset, the teardown copies this run's files above, plus `scripts/stack.sh logs <service>` for every service (PINs blanked), to `results/e2e/runs/<UTC time>/`. It fails if the copy holds a PIN or a `worker_token` value. The run's summary (counts, wall time, each test's status) is written to `playwright-summary.txt` in that folder. The 20 newest run folders are kept. `results/` is gitignored.
 
 ## Known gaps
 
-- Fillers: every tool call is faster than the 0.6 s filler delay, so no filler fires in the lost-card call. Its check is marked `vacuous` (annotation and a printed line) and the feature is unproven end to end; unit tests cover it.
-- Typed text and the second participant (lost-card steps 5b and 5c) prove the combined outcome only: nothing came of it. Each setting is guarded alone by a unit test: `test_room_input_is_the_callers_audio_only` and `test_the_sdk_default_registers_the_channels_and_ours_registers_none` (no text input), `test_a_second_participant_is_not_linked_as_the_caller` (identity and kind), `test_room_token_grants_only_what_the_call_page_uses` (no data publishing).
+- Fillers: every tool call is faster than the 0.6 s filler delay, so no filler fires in the lost-card call. Its check is marked `vacuous` (annotation and a printed line) and the feature is unproven end to end. Unit tests cover it.
+- Typed text and the second participant (lost-card steps 5b and 5c) prove the combined outcome only: nothing came of it. A unit test guards each setting alone: `test_room_input_is_the_callers_audio_only` and `test_the_sdk_default_registers_the_channels_and_ours_registers_none` (no text input), `test_a_second_participant_is_not_linked_as_the_caller` (identity and kind), `test_room_token_grants_only_what_the_call_page_uses` (no data publishing).
 - A leaked caller token joins as the caller. The outsider spec records it as a `known-limit` and asserts what limits it.
 
 ## Engine parity run (direct vs langgraph)
 
-`parity-live.mjs` places 5 scripted spoken calls on whichever engine the stack runs, so two passes make 10 calls. The scenarios are `content`, `verified-tool`, `handoff`, `freeze-yes-back` (freeze, hand-back, one more turn) and `freeze-no`. Each call records the flow moves (worker log), the tool calls (call-state audit rows), the agent's lines and the reply delay. It makes live Claude requests: cap 2 USD for both passes. That is 11 spoken turns a pass, 22 in all, so it is tight (the earlier first-speech estimate is 0.4 for 4 turns): the guard stops before a call that would pass the cap, and the report then lists the missing scenarios and is inconclusive. Raising the cap is the owner's call. Its offline core is checked with `node --test e2e/tests/parity.test.mjs`; the engines' offline parity is `tests/test_flow_engine_parity.py` and `tests/test_flow_engine_conformance.py`.
+`parity-live.mjs` places 5 scripted spoken calls on whichever engine the stack runs, so two passes make 10 calls. The scenarios are `content`, `verified-tool`, `handoff`, `freeze-yes-back` (freeze, hand-back, one more turn) and `freeze-no`. Each call records the flow moves (worker log), the tool calls (call-state audit rows), the agent's lines and the reply delay.
+
+It makes live Claude requests, capped at 2 USD for both passes (11 spoken turns a pass, so the cap is tight). The guard stops before a call that would pass the cap, and the report then lists the missing scenarios and is inconclusive. Raising the cap is the owner's call.
 
 1. Offline first: `.venv/bin/python -m pytest tests/test_flow_engine_parity.py tests/test_flow_engine_conformance.py tests/test_flow_engine_langgraph.py` and `node --test e2e/tests/parity.test.mjs`. A dry run (`node parity-live.mjs --engine direct`, no `--live`) uses a fake driver and spends nothing.
 2. Stack up with `scripts/stack.sh up --test`, host `ant` login valid, load1 at most 4, no other live run going (each call resets the bank).
-3. Direct pass: recreate the agent service with `FLOW_ENGINE=direct` (the compose default is `langgraph`). `node parity-live.mjs --engine direct --live`.
+3. Direct pass: recreate the agent service with `FLOW_ENGINE=direct` (the compose default is `langgraph`). Run `node parity-live.mjs --engine direct --live`.
 4. Recreate the agent service with `FLOW_ENGINE=langgraph` (additive only: recreate `agent`, never down or prune the shared podman). The script refuses when the worker's env does not match `--engine`.
-5. Langgraph pass: `node parity-live.mjs --engine langgraph --live`. It reads the direct pass's spend from `results/parity/direct.json` (and refuses without it), so the 2 USD cap holds across both.
+5. Langgraph pass: `node parity-live.mjs --engine langgraph --live`. It reads the direct pass's spend from `results/parity/direct.json` and refuses without it, so the 2 USD cap holds across both.
 6. `node parity-live.mjs --report results/parity/direct.json results/parity/langgraph.json` writes `results/parity/report-<time>.md`. Put the engine back to `langgraph` after.
 
-A **mismatch** is a different flow step sequence or tool-call sequence, a hold (`via hold` in the worker log), or a turn with no reply. Wording is model text and is reported as a note only. Latency uses the W5 limit (langgraph median reply delay at most 50 ms over direct). A mismatch on a single scenario can be model variance: rerun that scenario before blaming an engine. Exit 0 pass, 1 mismatch, 2 setup error or inconclusive. Barge-in and the error path are not scripted live (a live caller cannot cut in at a chosen character, and the bank cannot be made to fail); they are covered offline.
+A **mismatch** is a different flow step sequence or tool-call sequence, a hold (`via hold` in the worker log), or a turn with no reply. Wording is model text and is a note only. Latency uses the W5 limit (langgraph median reply delay at most 50 ms over direct). A mismatch on one scenario can be model variance, so rerun that scenario before blaming an engine. Exit 0 pass, 1 mismatch, 2 setup error or inconclusive. Barge-in and the error path are covered offline only: a live caller cannot cut in at a chosen character, and the bank cannot be made to fail.
 
-## Helpers
-
-- `lib/caller.mjs`: open a call, say a line, wait for the agent to finish, read the transcript and agent states.
-- `lib/stack.mjs`: the audit log, memory rows, logs and listeners, read from outside the services.

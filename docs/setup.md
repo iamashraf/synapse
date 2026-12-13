@@ -1,14 +1,14 @@
 # Setup and secrets
 
-`scripts/synapse` creates, checks and rotates the secrets and certificates the stack needs. A fresh clone runs it once after `scripts/setup.sh` and before `up`, and each rotation is a named step with a stated effect. It prints class names, paths and dates, never a secret value.
+`scripts/synapse` creates, checks and rotates the secrets and certificates the stack needs. Run it once after `scripts/setup.sh` and before `up`. It prints class names, paths and dates, never a secret value.
 
 Exit codes: 0 ok, 1 a step failed, 2 usage error, 3 refused, or a plan printed because `--yes` is missing (`trust-ca` without `--yes` prints its command and exits 0).
 
 ## First run
 
-The order is `scripts/setup.sh` (tools, models, images), then `scripts/synapse init` (every secret and certificate), then `scripts/stack.sh up`. `up` also creates most secrets and only warns when `init` has not run; with `SYNAPSE_REQUIRE_INIT=1` it refuses until it has.
+The order is `scripts/setup.sh` (tools, models, images), then `scripts/synapse init` (every secret and certificate), then `scripts/stack.sh up`. `up` also creates most secrets and only warns when `init` has not run. With `SYNAPSE_REQUIRE_INIT=1` it refuses instead.
 
-`init` creates what is missing and never overwrites. `--dry-run` lists what it would create and runs nothing. `--leaf-hours N` sets the certificate lifetime (see [Leaf lifetime](#leaf-lifetime)).
+`init` creates what is missing and never overwrites. `--dry-run` lists what it would create. `--leaf-hours N` sets the certificate lifetime (see [Leaf lifetime](#leaf-lifetime)).
 
 ```sh
 scripts/synapse init --dry-run
@@ -31,7 +31,7 @@ Without `--dry-run`, `init` needs podman running only when keys in `.env` are mi
 | `audit.keys` | an audit key ring has no key |
 | `pki.ca` | fails if the CA is missing or expired. Warns within 30 days of expiry |
 | `pki.phase2` | fails if the next CA is ready, not yet the issuer, and the CA expires within 7 days |
-| `pki.leaves` | fails if a leaf is missing or expires within 1 hour. Warns within 8 hours, the point where the renewer should already have renewed it |
+| `pki.leaves` | fails if a leaf is missing or expires within 1 hour. Warns within 8 hours, when the renewer should already have renewed it |
 | `pki.leaf_hours` | fails if the `leaf_hours` file or `SYNAPSE_PKI_LEAF_HOURS` is invalid. Warns if leaves live longer than 25 hours but neither is set. Reports the variable as the source when it is set |
 | `pki.modes` | a `tls.key` is not 600 or a directory is not 700 |
 | `pki.webtransport` | QUIC only (`STACK_QUIC=1`, the default under `STACK_MTLS=1`; see `docs/quic.md`). Fails if the WebTransport certificate is missing or expired. Warns within 3 days of expiry. Skips when QUIC is off |
@@ -46,7 +46,7 @@ A leaf is a short-lived certificate for one service. The CA is the local certifi
 
 `rotate CLASS` prints a plan and changes nothing until you add `--yes`. `rotate --list` shows every class and its safety.
 
-On a demo or mTLS stack, set the same `STACK_*` variables you used for `up` (`STACK_DEMO=1`, `STACK_MTLS=1`, `STUDIO_USE_ANT_LOGIN=1`). `rotate` asks podman which stack is running. If that stack has an overlay your shell lacks, it exits 3, changes nothing and prints the prefix to use. The examples below use the demo and mTLS prefix; drop it on a plain stack.
+On a demo or mTLS stack, set the same `STACK_*` variables you used for `up` (`STACK_DEMO=1`, `STACK_MTLS=1`, `STUDIO_USE_ANT_LOGIN=1`). `rotate` asks podman which stack is running. If that stack has an overlay your shell lacks, it exits 3, changes nothing and prints the prefix to use. The examples use the demo and mTLS prefix. Drop it on a plain stack.
 
 ```sh
 scripts/synapse rotate --list
@@ -65,7 +65,7 @@ STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate staff-token --yes
 
 The refusal text names the safe path.
 
-`rotate leaf` and `rotate ca` do not recreate services (after a CA switch you recreate the agent yourself, see [CA roll](#ca-roll)). Python services, tts and Whisper pick up new leaves within `TLS_RELOAD_SECONDS` (30 s). Langfuse reads its certificates at start, so the command restarts it when `STACK_MTLS=1`.
+`rotate leaf` and `rotate ca` do not recreate services (after a CA switch, recreate the agent yourself: see [CA roll](#ca-roll)). Python services, tts and Whisper pick up new leaves within `TLS_RELOAD_SECONDS` (30 s). Langfuse reads its certificates at start, so the command restarts it when `STACK_MTLS=1`.
 
 The command prints the fallback `scripts/stack.sh recreate <services>`. Run `synapse doctor` and read `services.certs` to confirm.
 
@@ -86,7 +86,11 @@ scripts/synapse init --leaf-hours 336
 STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate leaf --leaf-hours 336 --yes
 ```
 
-Both write `<pki dir>/leaf_hours` and pass the value to the certificate steps, so it wins over an exported `SYNAPSE_PKI_LEAF_HOURS`. `pki.py new-ca`, `renew` and `watch` also record an exported value when no file exists yet, and never replace one. A running `pki.py watch` renewer reads the lifetime at start: restart it to pick the file up. A renewer started with `SYNAPSE_PKI_LEAF_HOURS` exported keeps that value because the variable wins over the file, so restart it without the variable to use the file. `init` writes it after the secrets step and before the certificate steps. The lifetime comes from the first of these:
+Both write `<pki dir>/leaf_hours` and pass the value to the certificate steps, so it wins over an exported `SYNAPSE_PKI_LEAF_HOURS`. `pki.py new-ca`, `renew` and `watch` also record an exported value when no file exists yet, and never replace one. `init` writes the file after the secrets step and before the certificate steps.
+
+A running `pki.py watch` renewer reads the lifetime at start, so restart it to pick up the file. A renewer started with `SYNAPSE_PKI_LEAF_HOURS` exported keeps that value. Restart it without the variable to use the file.
+
+The lifetime comes from the first of these:
 
 1. The environment variable `SYNAPSE_PKI_LEAF_HOURS`
 2. The `leaf_hours` file
@@ -103,7 +107,7 @@ STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate ca --yes
 scripts/synapse trust-ca --yes
 ```
 
-Right after the switch, recreate the agent (and `customer` under demo plus mTLS) with the printed `scripts/stack.sh recreate agent` line. From the switch on, `livekit-tls` serves a leaf from the new CA within 30 seconds, and an agent started earlier trusts only the old CA, so waiting breaks calls.
+Right after the switch, recreate the agent (and `customer` under demo plus mTLS) with the printed `scripts/stack.sh recreate agent` line. From the switch on, `livekit-tls` serves a leaf from the new CA within 30 seconds. An agent started earlier trusts only the old CA, so waiting breaks calls.
 
 ## Seed and users
 
@@ -114,7 +118,7 @@ scripts/synapse user add NAME --roles admin,supervisor
 scripts/synapse status
 ```
 
-`seed demo` runs `scripts/seed staff`: the seed operator and one sample user per lower role. The stack must be up; it exits 2 if the console is not ready. `user add` makes the console prompt for the password.
+`seed demo` runs `scripts/seed staff`: the seed operator and one sample user per lower role. The stack must be up, or it exits 2. `user add` makes the console prompt for the password.
 
 ## Interactive prompt
 

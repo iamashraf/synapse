@@ -1,6 +1,6 @@
 # Synapse console, web app
 
-The staff console for agents, supervisors and admins: React 19, TypeScript and Vite, built to static files that the gateway serves. This folder is the foundation: shell, router, API client, auth, live updates, design tokens, shared components and one reference feature. Feature screens are built on top of it.
+The staff console for agents, supervisors and admins: React 19, TypeScript and Vite, built to static files that the gateway serves. This folder holds the shell, router, API client, auth, live updates, design tokens, shared components and one reference feature. Feature screens build on it.
 
 ## Run it
 
@@ -11,9 +11,9 @@ npm ci --ignore-scripts
 VITE_FIXTURES=1 npm run dev          # prints the local URL
 ```
 
-- Open `/states` for the reference screen. A "Fixture user" switch in the top bar changes between agent, supervisor and admin. `?as=supervisor` picks the first user.
+- `/states` is the reference screen. The "Fixture user" switch in the top bar changes role. `?as=supervisor` picks the first user.
 - "Drop live stream" simulates an outage and shows the Disconnected banner.
-- Without `VITE_FIXTURES=1` the app calls the real `/api/*` and contains no fixture code.
+- Without `VITE_FIXTURES=1` the app calls the real `/api/*` and holds no fixture code.
 
 | Script | What it does |
 |---|---|
@@ -85,23 +85,23 @@ Layers are checked by `src/architecture.test.ts`:
 
 `/flows/:name` opens a flow in the editor. The bar switches between three views: Editor (canvas, step panel), Changes (what a version changed, marked on the canvas) and Versions (history, publish, roll back). Ctrl+K searches steps and outcomes.
 
-Step positions are kept in this browser, per user, flow and version, under `synapse.flow-layout.v1:<user>:<flow>@<version>`. They hold step ids and coordinates only. The server writes a layout only with a new version, so this is the stand-in until it can store one on its own (owner decision 2026-11-23).
+Step positions are kept in this browser, per user, flow and version, under `synapse.flow-layout.v1:<user>:<flow>@<version>` (step ids and coordinates only). The server writes a layout only with a new version, so this is the stand-in until it can store one itself (owner decision 2026-11-23).
 
 ## Tests that need git
 
-`src/api/fixtures/allRealFlows.test.ts` asks `git ls-files flows` which flow versions are tracked, and fails when `allRealFlows.ts` was not regenerated (`.venv/bin/python synapse/console/web/scripts/gen_real_flows.py` from the repo root). CI must run from a git checkout, not an export: without `.git` this test fails on purpose and is never skipped.
+`src/api/fixtures/allRealFlows.test.ts` asks `git ls-files flows` which flow versions are tracked, and fails when `allRealFlows.ts` was not regenerated (`.venv/bin/python synapse/console/web/scripts/gen_real_flows.py` from the repo root). Run it from a git checkout: without `.git` it fails on purpose and is never skipped.
 
 ## Fonts
 
-IBM Plex Sans and Mono (400, 500, 600) are self-hosted in `fonts/IBM-Plex/` and declared in `fonts/plex.css`, which the console and the customer page both import. The files are IBM's unmodified release files: never subset, re-encode or rename them ("Plex" is a Reserved Font Name under the OFL). `THIRD_PARTY_NOTICES.md` lists their versions and sha256, and `src/styles/fonts.test.ts` checks it. Both builds copy `LICENSE.txt` next to the fonts in `assets/`.
+IBM Plex Sans and Mono (400, 500, 600) are self-hosted in `fonts/IBM-Plex/` and declared in `fonts/plex.css`, which the console and the customer page both import. Keep IBM's release files unmodified: never subset, re-encode or rename them ("Plex" is a Reserved Font Name under the OFL). `THIRD_PARTY_NOTICES.md` lists their versions and sha256, and `src/styles/fonts.test.ts` checks it. Both builds copy `LICENSE.txt` next to the fonts in `assets/`.
 
 ## Security
 
 - `csp.ts` holds the policy. The build injects it as a meta tag. The gateway sends the same policy as a header (`cspHeader`; the header also carries `frame-ancestors`).
-- No inline script or style, no `data:` URIs, no source maps. Tests check `index.html` and the rules above.
+- No inline script or style, no `data:` URIs, no source maps. Tests check `index.html`.
 - The session is an HttpOnly cookie. The CSRF token stays in memory. `localStorage` holds only `synapse.theme.<user id>` and `synapse.recent-usernames` (up to 5 usernames, never a password or token).
 - The dev server injects inline scripts, so it has no CSP. It runs on loopback against fixtures only.
 
 ## Supply chain
 
-Versions are exact. The lockfile was resolved with `npm install --ignore-scripts --before=<date>`, so no package is newer than two weeks at that date. Install with `npm ci --ignore-scripts` and run `npm audit --audit-level=high`.
+Versions are exact. The lockfile was resolved with `npm install --ignore-scripts --before=<date>`, so no package is newer than two weeks at that date. Install with `npm ci --ignore-scripts`, then run `npm audit --audit-level=high`.

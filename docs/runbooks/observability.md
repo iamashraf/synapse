@@ -1,15 +1,15 @@
 # Observability runbook: OpenTelemetry endpoints and masking
 
-With telemetry on, every Synapse service sends spans, metrics and logs to `otel-collector`. It is off by default. This path is for operators and on-call tools. Langfuse keeps its own path and its own masking.
+With telemetry on, every Synapse service sends spans, metrics and logs to `otel-collector`. It is off by default. This path is for operators and on-call tools. Langfuse keeps its own path and masking.
 
 ## Start it: the owner's approval first
 
-`otel-collector` and `jaeger` sit behind the compose profile `otel`, and the services' collector address lives in `deploy/compose.otel.yaml`. `scripts/stack.sh up` layers neither, so by default nothing exports and nothing waits for a flush.
+`otel-collector` and `jaeger` sit behind the compose profile `otel`. The services' collector address lives in `deploy/compose.otel.yaml`. `scripts/stack.sh up` layers neither, so by default nothing exports.
 
-1. The owner reviews the two `[[image]]` entries `otel-collector` and `jaeger` in `deploy/manifest.toml` (source, digest, build date).
+1. The owner reviews the `[[image]]` entries `otel-collector` and `jaeger` in `deploy/manifest.toml` (source, digest, build date).
 2. The owner sets `approved = true` on both and commits. Until then `scripts/setup.sh` does not pull them and `stack.sh up` does not need them (`verify_manifest.py refs`).
-3. If the VM lacks them, `scripts/setup.sh` now pulls both by digest.
-4. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: the overlay and the profile are layered, the two services start and the app services are recreated with the collector's address. It refuses while either entry is unapproved (`verify_manifest.py approved --all`). So does any other compose call naming `otel-collector` or `jaeger`, and a caller's `COMPOSE_PROFILES` is ignored.
+3. If the VM lacks them, `scripts/setup.sh` pulls both by digest.
+4. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: it layers the overlay and profile, starts the two services and recreates the app services with the collector's address. It refuses while either entry is unapproved (`verify_manifest.py approved --all`). So does any other compose call naming them, and a caller's `COMPOSE_PROFILES` is ignored.
 5. Keep `STACK_OTEL=1` on later `up` and `recreate` calls. Without it the services are recreated with telemetry off.
 
 ## Endpoints
@@ -21,7 +21,7 @@ With telemetry on, every Synapse service sends spans, metrics and logs to `otel-
 | Jaeger UI and API | `http://127.0.0.1:16687` | In memory, 5000 traces |
 | Logs | `results/stack/otel/synapse.jsonl` | OTLP JSON, one batch per line; 5 files of 32 MB |
 
-Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowledge`, `studio`, `observer`. `tts` and Whisper (`stt`) run outside the app image. They show up as the agent's client calls (`server.address` `tts` or `host.containers.internal`).
+Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowledge`, `studio`, `observer`. `tts` and Whisper (`stt`) run outside the app image and show up as the agent's client calls (`server.address` `tts` or `host.containers.internal`).
 
 ## Signals
 
@@ -31,7 +31,7 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 - `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`: model, operation, provider, token type.
 - `lk.agents.*`: livekit's turn latency and usage counters (agent only).
 
-Logs: the root logger's level applies. The agent logs INFO; services that set no level send WARNING and up, plus uvicorn's error lines. On call-state and memory call routes a log line's `trace_id` is the Langfuse request span's, which is not in Jaeger.
+Logs follow the root logger's level. The agent logs INFO. Services that set no level send WARNING and up, plus uvicorn's error lines. On call-state and memory call routes a log line's `trace_id` is the Langfuse request span's, which is not in Jaeger.
 
 ## Masking rules
 
@@ -41,9 +41,9 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 |---|---|---|
 | Span | `SPAN_KEYS`, `gen_ai.usage.*`, `synapse.turn.*`, every string through `mask_text` | Call, customer, room and participant ids; URLs; prompts and transcripts; events; status text |
 | Metric | `METRIC_KEYS` labels | Every other label, on every instrument (livekit's `room_id` and `job_id` too) |
-| Log | Level, logger name, trace and span ids, `exception.type`. For `synapse.*` and `uvicorn.error` only: the format string (never its arguments) through `mask_text`, cut at a `?` and at 160 characters | Every other logger's body (livekit, httpx, libraries), formatted arguments, `extra` fields, code paths, exception message and stack trace |
+| Log | Level, logger name, trace and span ids, `exception.type`. For `synapse.*` and `uvicorn.error` only: the format string (never its arguments) through `mask_text`, cut at a `?` and at 160 characters | Every other logger's body, formatted arguments, `extra` fields, code paths, exception message and stack trace |
 
-`mask_text` withholds PINs, card numbers, keypad runs, secrets and customer ids. Names and free words are kept out by structure, not by masking: only format strings leave, and Synapse code never logs an f-string (`tests/test_otel.py`).
+`mask_text` withholds PINs, card numbers, keypad runs, secrets and customer ids. Names and free words stay out by structure: only format strings leave, and Synapse code never logs an f-string (`tests/test_otel.py`).
 
 ## When something is wrong
 

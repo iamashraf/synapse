@@ -1,6 +1,6 @@
 # Security checks
 
-`tests/test_security_patterns.py` reads the shipped code and fails on patterns that lead to injection. It runs in the normal pytest suite and takes under a second. It needs no extra tools.
+`tests/test_security_patterns.py` reads the shipped code and fails on patterns that lead to injection. It runs in the normal pytest suite in under a second and needs no extra tools.
 
 ## What fails the check
 
@@ -17,7 +17,7 @@ Python is checked under `synapse/`, `scripts/` and `deploy/` with `ast`, so comm
 
 ## Writing SQL that passes
 
-Values always go in as `?` parameters. SQL text may still vary when every run-time piece is fixed in the source: a constant, a constant of another `synapse` module, or a loop over a literal tuple.
+Values go in as `?` parameters. SQL text may vary when every run-time piece is fixed in the source: a constant, a constant of another `synapse` module, or a loop over a literal tuple.
 
 A table or column name chosen at run time goes through `ident`, which raises unless the name is in a fixed set. An `IN (...)` list uses `marks`:
 
@@ -28,23 +28,23 @@ col = ident(kind, ("voice", "dob"))
 db.execute(f"SELECT {col}_failures FROM customers WHERE id IN ({marks(len(ids))})", ids)
 ```
 
+A function parameter always counts as unknown, even when reassigned. Put the `ident` result in a new name, as above.
+
 ## The baseline
 
-`tests/security_baseline.txt` lists reviewed sites that are safe but that the check cannot prove safe. Each line is one site:
+`tests/security_baseline.txt` lists reviewed sites that are safe but that the check cannot prove safe. One line per site:
 
 ```
 <path> :: <rule> :: <expression, as the failing test prints it> :: <why it is safe>
 ```
 
-- The key is the exact expression, so a new site or a changed one fails again.
-- One line covers one site. The same expression added again in that file fails.
+- The key is the exact expression, so a new or changed site fails again.
+- The same expression added again in that file fails.
 - A line that matches no code fails the test, so the file only shrinks.
 - Never list a whole file or directory. Prefer `ident` over a new line.
 
-A function parameter is always treated as unknown, even when it is reassigned. Put the `ident` result in a new name, as in the example above.
-
 ## What it does not catch
 
-- SQL built in one function and passed as a parameter to a wrapper. The check follows names inside a function and module constants, not calls between functions.
+- SQL built in one function and passed to a wrapper. The check follows names inside a function and module constants, not calls between functions.
 - Path traversal, SSRF, open redirects, weak hashing and secrets in logs. These need a reviewer. The last audit found none.
 - Calls through an alias, such as `from os import system` or `from pickle import loads`.

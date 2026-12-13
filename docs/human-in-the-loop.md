@@ -1,18 +1,18 @@
 # Human in the loop: how to demo it
 
-Every voice line can bring in a person: a caller asks for one, a guard locks the call, the observer flags it, or a reviewer holds an action. This page lists each path, who is told, where to look in the console, and which line and customer to use.
+A voice line can bring in a person: a caller asks for one, a guard locks the call, the observer flags it, or a reviewer holds an action. This page lists each path, who is told, where to look in the console, and which line and customer to use.
 
 ## Before you start
 
-- The demo stack must run with `ESCALATION_HUMANS=1` and `OBSERVER_INTERVENTIONS=coach,flag` (both are set in `deploy/compose.demo.yaml`).
-- Sign in as `demo-agent-1` on **Agent desk** (`/desk`) and set the presence to Ready. Use a second browser profile for `demo-sup-1` on **Alerts** (`/alerts`), **Approvals** (`/approvals`) and **Queue and agents** (`/queue`).
+- Run the demo stack with `ESCALATION_HUMANS=1` and `OBSERVER_INTERVENTIONS=coach,flag` (both set in `deploy/compose.demo.yaml`).
+- Sign in as `demo-agent-1` on **Agent desk** (`/desk`) and set presence to Ready. Use a second browser profile for `demo-sup-1` on **Alerts** (`/alerts`), **Approvals** (`/approvals`) and **Queue and agents** (`/queue`).
 - Demo callers: C2001 Ana Demo (voiceprint passes), C2002 Bo Demo (date of birth fails), C2003 Cy Demo.
-- Lines are in `flows/entrypoints.json` (the seed; the stack's live copy is the `synapse_flows` volume). Every line has a `handoff_human` edge to an escalate step. Publish and bind them live with the commands in the last section.
+- Lines are in `flows/entrypoints.json` (the seed; the stack's live copy is the `synapse_flows` volume). Every line has a `handoff_human` edge to an escalate step. To publish and bind them live, see the last section.
 
 ## Reseed notes
 
 - An order or a freeze changes the demo bank. Reseed the callers before each take: `python -m synapse.callstate seed-callers --out /tmp/seed.env --reset` (needs `SYNAPSE_DEMO_SEED=1`).
-- A reseed leaves old call summaries in the memory service. Clear them first, as `synapse/callstate/demo_seed.py` (`RESEED_NOTE`) says.
+- A reseed leaves old call summaries in the memory service. Clear them first, as `RESEED_NOTE` in `synapse/callstate/demo_seed.py` says.
 
 ## 1. The caller asks for a person
 
@@ -54,13 +54,13 @@ Every voice line can bring in a person: a caller asks for one, a guard locks the
 ## Demo A: a person approves a replacement card
 
 - **Line:** reviewed_order, +15550100011. Flow `reviewed_order_line`.
-- **Customer:** C2001 Ana Demo. She must be verified.
+- **Customer:** C2001 Ana Demo, verified.
 - **Say:** "I lost my card, please send a replacement." Agree to the order when the assistant offers it.
 - **What happens:** the order waits at a review step. The caller hears that a colleague needs to check.
 - **Who is told:** `/approvals` shows the order to an agent or supervisor. Claim it, then Approve, Edit the card, or Reject with a reason.
 - **Approve or edit:** the assistant reads the order back and asks for the caller's yes.
 - **Reject or no answer in 120 s:** the assistant tells the caller and offers a person. If the caller says yes, the call joins the queue for `/desk`.
-- **Look afterwards:** Explain on the call shows the review and the decision. Reseed after an approved order.
+- **Afterwards:** Explain on the call shows the review and the decision. Reseed after an approved order.
 
 ## Demo B: an upset caller brings in the supervisor
 
@@ -76,7 +76,7 @@ Every voice line can bring in a person: a caller asks for one, a guard locks the
 
 ## Staging "the assistant fails and a person picks up"
 
-The demo stack has a switch for this. It is off by default and works only with `SYNAPSE_DEMO_SEED=1`.
+This switch is off by default and works only with `SYNAPSE_DEMO_SEED=1`.
 
 - **Turn it on:** set `DEMO_FAULT_FLOWS=general_line` (a comma list of flow names) in the environment of the compose command, then recreate the `agent` service.
 - **Call:** general, +15550100010. Ask the opening hours.
@@ -86,14 +86,14 @@ The demo stack has a switch for this. It is off by default and works only with `
 
 ## Publish and bind on the live stack
 
-The repo seed (`flows/registry.json`, `flows/entrypoints.json`) is committed with the new versions already active and bound. The stack keeps its own copy in the `synapse_flows` volume, filled once from the seed, so a pull does not change it. Run the commands in this section inside the console container (`podman exec synapse-console-1 python -m synapse.flow ...`), and check:
+The repo seed (`flows/registry.json`, `flows/entrypoints.json`) is committed with the new versions already active and bound. The stack keeps its own copy in the `synapse_flows` volume, filled once from the seed, so a pull does not change it. Run these commands inside the console container (`podman exec synapse-console-1 python -m synapse.flow ...`) and check:
 
 ```
 python -m synapse.flow status
 python -m synapse.flow audit
 ```
 
-If the live registry still binds the old versions, rebind by hand. `bind` replaces the whole line, so repeat its number and label. Do the same for product, chat_to_call, balance, loans, general and replace_card with their `v002` versions if they are still on `v001`.
+If the live registry still binds old versions, rebind by hand. `bind` replaces the whole line, so repeat its number and label. Do the same for product, chat_to_call, balance, loans, general and replace_card with their `v002` versions if they are still on `v001`.
 
 ```
 python -m synapse.flow bind main main_line@v005 --number +15550100001 --label "Main line"

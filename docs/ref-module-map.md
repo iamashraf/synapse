@@ -2,6 +2,47 @@
 
 Where each capability lives in the code, and the doc that explains it. Back to the [README](../README.md).
 
+Synapse is several services plus versioned studio data, so it has no one folder per concern. This page maps the usual production-agent concerns to the folders that hold them. The module table below lists each folder in detail.
+
+## Concerns to folders
+
+```text
+orchestrator  synapse/callstate/ synapse/workers/ synapse/flow/ synapse/control/   runs the call and its flow
+state         synapse/callstate/                                                   checkpoints, call record
+prompts       prompts/ synapse/prompts/                                            versioned, gated
+providers     synapse/providers/ deploy/providers.toml                             models per agent
+tools         synapse/tools/ synapse/mcpserver/ synapse/studio/blocks/tool.py     typed, gated runner
+search        synapse/knowledge/                                                   retrieval with citations
+memory        synapse/memory/                                                      long-term, erasable
+validation    synapse/guard/ synapse/redteam/ synapse/studio/blocks/guardrail.py   checks every sentence
+permissions   synapse/policy/ synapse/console/authz.py synapse/pki/ synapse/egress/   default deny
+tracing       synapse/tracing.py synapse/audit/ Langfuse                           one trace per call
+tests         tests/ e2e/
+evals         synapse/evals/ synapse/sim/ synapse/redteam/ redteam/
+config        synapse/envcfg.py deploy/providers.toml deploy/manifest.toml
+deploy        deploy/ scripts/stack.sh
+```
+
+## One call, by folder
+
+```mermaid
+flowchart LR
+  A["Call arrives: synapse/workers"] --> B["Flow engine takes next step: synapse/flow, synapse/control"]
+  B --> C["Specialist agent runs: synapse/prompts, synapse/providers"]
+  C --> D["Memory and search: synapse/memory, synapse/knowledge"]
+  C --> E["Tool call passes permissions: synapse/policy, synapse/tools"]
+  E --> F["Guard checks each sentence: synapse/guard"]
+  F --> G["Checkpoint and trace written: synapse/callstate, synapse/tracing.py"]
+  G --> H["Handoff or escalation to a person: synapse/escalation"]
+```
+
+## Why not one folder per concern
+
+- Agents, flows, policies and guardrails are versioned studio data, not code folders.
+- The call checkpoint shares a transaction with the call record, so state stays inside `synapse/callstate/`.
+
+## Module table
+
 | Capability | Module | What it does | Doc |
 |---|---|---|---|
 | Call state | `synapse/callstate/` | Call record, masked transcript, flow position, policy | [call path](ref-call-path.md) |

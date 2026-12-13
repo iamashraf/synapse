@@ -75,3 +75,32 @@ def test_the_generic_wav_set_needs_no_callers_file(tmp_path):
     assert r.returncode == 0, r.stderr
     assert sorted(p.name for p in out.glob("*.wav")) == ["enrol-1.wav", "enrol-2.wav", "enrol-3.wav"]
 
+
+
+def _wavs_env(seed, tmp_path, monkeypatch, **env):
+    seen = []
+    seed.env["SEED_WAV_DIR"] = str(tmp_path / "w")
+    seed.env.update(env)
+    monkeypatch.setattr(media, "run_script", lambda a, e, c: seen.append(e) or 0)
+    assert seed("wavs") == 0
+    return seen[0]
+
+
+def test_wavs_use_the_agent_client_cert_when_mtls_is_on(seed, tmp_path, monkeypatch):
+    got = _wavs_env(seed, tmp_path, monkeypatch, STACK_MTLS="1", SYNAPSE_PKI_DIR=str(tmp_path / "pki"))
+    assert got["PKI_DIR"] == str(tmp_path / "pki" / "live" / "agent-client")
+
+
+def test_wavs_use_the_remembered_mtls_choice(seed, tmp_path, monkeypatch):
+    (seed.root / "results" / "stack").mkdir(parents=True, exist_ok=True)
+    (seed.root / "results" / "stack" / "choice.STACK_MTLS").write_text("1\n")
+    got = _wavs_env(seed, tmp_path, monkeypatch)
+    assert got["PKI_DIR"] == str(seed.root / ".pki" / "live" / "agent-client")
+
+
+def test_wavs_stay_plain_http_when_mtls_is_off(seed, tmp_path, monkeypatch):
+    assert "PKI_DIR" not in _wavs_env(seed, tmp_path, monkeypatch, STACK_MTLS="0")
+
+
+def test_an_explicit_pki_dir_wins(seed, tmp_path, monkeypatch):
+    assert _wavs_env(seed, tmp_path, monkeypatch, STACK_MTLS="1", PKI_DIR="/mine")["PKI_DIR"] == "/mine"

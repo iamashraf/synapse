@@ -32,7 +32,7 @@ DURATIONS = TESTS / "durations.json"
 DEFAULT_WEIGHT = 3.0  # seconds assumed for a file with no recorded time
 # whole-suite inputs: a change here runs the fast tier instead of a mapped subset
 EVERYTHING = {"tests/conftest.py", "pytest.ini", "pyproject.toml", "uv.lock", "scripts/run_tests.py"}
-IGNORED = re.compile(r"^(docs/|demos/|results/|[^/]+\.md$)")  # prose; a .md under prompts/ or flows/ is data
+IGNORED = re.compile(r"^(docs/|results/|[^/]+\.md$)")  # prose; a .md under prompts/ or flows/ is data
 
 
 def default_marks() -> str:

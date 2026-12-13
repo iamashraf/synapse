@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "check_docs_commands.sh"
 DOC = "Run `scripts/seed list`.\n\n```sh\nscripts/stack.sh up\nSTACK_DEMO=1 .venv/bin/python -m synapse.thing --x\nscripts/seed a --check\n```\n"
 SEED = """#!/bin/sh
+# flags: --check --dry-run
 case "$1" in list) echo "a  S  needs: -  the only one"; exit 0 ;; esac
 case "$(cat scripts/mode)" in
   crash) exit 1 ;;

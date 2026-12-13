@@ -22,6 +22,9 @@ def test_up_studio_and_the_rest_never_tear_down():
     sidecar = 'command podman rm -f "synapse-$side-1" >/dev/null ||'  # $side is only console-tls or livekit-tls (test_stack_setup_cmds.py)
     assert safe.count(sidecar) == 1 and sidecar in fn("recreate", "recreate_up() {")
     safe = safe.replace(sidecar, "")
+    flows_undo = 'command podman volume rm "${P}_flows" >/dev/null 2>&1;'  # drops the volume seed_flows_volume created a line before, when its seed copy fails
+    assert safe.count(flows_undo) == 1
+    safe = safe.replace(flows_undo, "")
     assert not DESTRUCTIVE.search(safe), DESTRUCTIVE.search(safe)
     assert "compose down" in fn("down", "status() {")
 

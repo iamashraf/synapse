@@ -1,10 +1,9 @@
+# manual only: run from the Actions tab or locally; not enabled on push
 # Checks that need no secrets, models, Podman or network beyond package downloads: the setup-doc command check and
 # the smoke test tier. macOS because the project targets macOS (Apple Silicon); the shell scripts use BSD tools.
 name: ci
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

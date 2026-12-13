@@ -18,6 +18,9 @@ UV_PYTHON_DOWNLOADS=never uv sync --locked --group pki --group langgraph
 | `scripts/run_tests.py fast` | Before you open a pull request |
 | `scripts/test_fast.sh` | The smoke tier CI runs |
 | `scripts/check_docs_commands.sh` | After you change a setup doc |
+| `scripts/ci_local.sh` | The CI steps in a throwaway Linux container (Podman) |
+
+The CI workflow (`.github/workflows/ci.yml`) is manual only: it never runs on push. Run it from the Actions tab or locally with `scripts/ci_local.sh`.
 
 Tests marked `needs_models` need `scripts/fetch_models.py` first. Tiers and markers are in [docs/4-testing.md](docs/4-testing.md). A test that passes only sometimes counts as failing.
 

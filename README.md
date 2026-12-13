@@ -188,7 +188,7 @@ Under `STACK_MCP=1` an MCP server ([`synapse/mcpserver/`](synapse/mcpserver/)) i
 Built and tested on one machine: about 25,000 Python tests, about 2,000 web tests and a Playwright suite that places 35 calls ([`docs/4-testing.md`](docs/4-testing.md)). Not built or limited:
 
 - **Setup needs forks.** The stack builds LiveKit from a patched fork, and QUIC needs two more forks. Those fork repos must be public before setup works for anyone else.
-- **Platform.** macOS and Podman only; Apple Silicon is assumed (Whisper runs on MLX). No Docker or Linux docs. CI runs only the setup-doc check and the smoke test tier.
+- **Platform.** macOS and Podman only; Apple Silicon is assumed (Whisper runs on MLX). No Docker or Linux docs. CI runs only the setup-doc check and the smoke test tier, and only by hand: verify locally with `scripts/test_fast.sh`, `scripts/check_docs_commands.sh` or `scripts/ci_local.sh` (the CI steps in a throwaway Linux container).
 - **No SSO.** Staff log in with local passwords. Releases need no second approver.
 - **Not seedable yet.** Studio agents and flows, caller-data policy, tools, guardrails, policies, templates and retrieval settings are built by hand ([`docs/3-build-by-hand.md`](docs/3-build-by-hand.md)). A reset script releases the sample agents through the real gates.
 - **Gates.** Prompt `promote` and `regate` record the held-out and red-team results you pass in; they do not run the sets. The `request_human` branch is tested only by live calls.

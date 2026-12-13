@@ -4,6 +4,9 @@ One linear path from an empty Mac to a first call. Part 7 builds every construct
 
 ## 1. What this is
 ## 2. Prerequisites
+
+`scripts/preflight` checks podman, the VM size and mounts, ports and required files before `up`. It prints one line per failed check with the fix.
+
 ## 3. Clone and one-time setup
 ## 4. Certs, CA and secrets
 ## 5. Config
@@ -205,3 +208,5 @@ Check: `scripts/seed voice --check` reads the sealed store on the host and exits
 ## 10. See the story
 ## 11. Health checks
 ## 12. Tear down and reset to scratch
+
+`scripts/scratch_reset --dry-run` lists every volume and folder it would wipe. `scripts/scratch_reset --confirm scratch-reset` does it. It keeps secrets, certificates, models and the ant login, and keeps Langfuse unless you add `--langfuse`.

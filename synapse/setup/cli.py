@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from synapse.setup.ctx import Ctx, real_runner
 from synapse.setup.paths import Paths
 
-MODULES = ("doctor", "init", "rotate", "trust", "ops", "preflight")
+MODULES = ("doctor", "init", "rotate", "trust", "ops", "scratch", "preflight")
 
 
 def build_parser():

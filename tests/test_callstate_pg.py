@@ -288,18 +288,13 @@ def test_a_failed_restore_drops_the_database_it_made(tmp_path):
     assert r.returncode == 1 and log.read_text().splitlines()[-1] == "exec c1 dropdb -h /tmp -U postgres callstate_restore"
 
 
-# stack.sh: start it on purpose, reload certificates on renewal, reset deletes it with the other call data
+# stack.sh: start it on purpose, reload certificates on renewal
 
 def test_stack_sh_starts_it_only_on_its_own_command_and_bootstraps_it():
     body = re.search(r"^callstate_pg\(\) \{.*?^\}", STACK, re.S | re.M).group(0)
     assert "compose --profile callstate-pg up -d --no-deps --wait callstate-postgres" in body
     assert 'scripts/callstate_pg.sh" bootstrap' in body
     assert "callstate-pg) callstate_pg ;;" in STACK
-
-
-def test_reset_removes_the_volume_with_the_other_synapse_volumes():
-    vols = re.search(r'^SYNAPSE_VOLUMES="([^"]*)"', STACK, re.M).group(1).split()
-    assert "callstate_pg_data" in vols
 
 
 def test_certificate_renewal_reloads_the_database_without_a_restart():

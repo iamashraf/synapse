@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wipe all Synapse app state to a first run. Lists first; needs --confirm scratch-reset (Langfuse only with --langfuse). See --help.
+set -eu
+exec "$(dirname "$0")/synapse" scratch-reset "$@"

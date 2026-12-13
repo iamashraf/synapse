@@ -1,7 +1,7 @@
 #!/bin/sh
-# Start, stop, reset or inspect the Synapse stack: fourteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
+# Start, stop or inspect the Synapse stack: fourteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
-# Usage: scripts/stack.sh up [--test] | down | reset [--yes] [--wipe-langfuse-instance]  (down and reset need STACK_CONFIRM_DESTROY=1) | status | logs [service]
+# Usage: scripts/stack.sh up [--test] | down (down needs STACK_CONFIRM_DESTROY=1; to wipe state use scripts/scratch_reset) | status | logs [service]
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
@@ -48,7 +48,7 @@ fi
 ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"
 PIDFILE_TTS="$OUT/tts-mlx.pid"
-# The compose services are listed once, here. The call data folders "callstate memory" (mounted at /data; reset deletes
+# The compose services are listed once, here. The call data folders "callstate memory" (mounted at /data; scripts/scratch_reset deletes
 # exactly these) and the six published ports are spelled out where used.
 SERVICES="livekit tts callstate memory knowledge agent langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio langfuse-web langfuse-worker"
 # Ids (not credentials) that stay in .env: the LiveKit key id (make_env), the Langfuse public key and MinIO user, generated when absent.
@@ -340,7 +340,7 @@ lf_refuse() {
 $1 is missing or empty (in .env, or its file under $SECRETS_DIR), and Langfuse data already exists (podman volumes ${P}_langfuse_*).
 It cannot be generated again: the store and login values apply only on first initialisation, and a new SALT or
 ENCRYPTION_KEY makes the stored data unreadable. The only safe path: put the original value back (its .env line or its file) from a copy.
-If the data may be lost, scripts/stack.sh reset deletes it (and every trace); the next up generates every value.
+If the data may be lost, scripts/scratch_reset --langfuse deletes it (and every trace); the next up generates every value.
 MSG
   exit "${SYNAPSE_REFUSE_RC:-1}"  # ensure-secrets sets 3 (refused); up keeps 1
 }
@@ -487,7 +487,7 @@ ensure_audit_key() {
     || { echo "could not create the memory audit key" >&2; exit 1; }
 }
 
-# down, reset and logs only read or tear down, but compose still needs every ${VAR:?} to parse. On a .env from before
+# down and logs only read or tear down, but compose still needs every ${VAR:?} to parse. On a .env from before
 # the Langfuse keys, give the missing ones a placeholder in the environment only: nothing is generated or written to .env.
 placeholders_for_missing() {
   for k in LIVEKIT_API_KEY $LF_KEYS; do  # ids only: compose renders without the secret files (a down never reads them)
@@ -758,7 +758,7 @@ ready() {
 }
 
 down() {
-  [ $# -eq 0 ] || { echo "refusing 'down $*': down never removes volumes (-v/--volumes would delete every Langfuse tenant's traces); use reset" >&2; exit 64; }
+  [ $# -eq 0 ] || { echo "refusing 'down $*': down never removes volumes (-v/--volumes would delete every Langfuse tenant's traces); the wipe is scripts/scratch_reset" >&2; exit 64; }
   rc=0
   if [ ! -f "$ENV_FILE" ]; then
     echo "no .env, so compose cannot stop the containers; stopping Whisper only" >&2; rc=1
@@ -806,66 +806,6 @@ down() {
     sleep 1
   done
   return "$rc"
-}
-
-# prints the resolved path of a data folder (empty if absent); fails unless it resolves inside this repo's results/stack
-data_dir() {
-  base="$(cd "$OUT" && pwd -P)"
-  [ "$base" = "$ROOT/results/stack" ] || { echo "refusing: $OUT resolves to $base, outside the repo" >&2; return 1; }
-  [ -e "$OUT/$1" ] || return 0
-  real="$(cd "$OUT/$1" && pwd -P)"
-  case "$real" in
-    "$base"/?*) echo "$real" ;;
-    *) echo "refusing to delete $OUT/$1: it resolves to $real, outside $base" >&2; return 1 ;;
-  esac
-}
-
-reset() {
-  yes=0; wipe=0
-  for a in "$@"; do
-    case "$a" in --yes) yes=1 ;; --wipe-langfuse-instance) wipe=1 ;; *) echo "reset: unknown argument '$a'" >&2; exit 64 ;; esac
-  done
-  [ "$wipe" = 0 ] || confirm_wipe_instance
-  [ -d "$OUT" ] || { echo "nothing to reset: $OUT does not exist (the stack has never been started)"; return 0; }
-  if [ "$yes" = 0 ]; then
-    printf "This stops the stack and deletes its call data (%s and %s) and Synapse's own volumes. The Langfuse volumes (traces of every tenant) are kept; the demo-overlay volumes (tools-export, tools-audit, customer_data, usage_summary, retrieval_cfg) are removed even when STACK_DEMO is off, and anonymous volumes of removed containers are left behind. Continue? [y/N] " "$OUT/callstate" "$OUT/memory"
-    read -r answer || answer=""
-    case "$answer" in y | Y | yes) ;; *) echo "nothing changed"; return 0 ;; esac
-  fi
-  # check both folders before stopping or deleting anything
-  data_dir callstate >/dev/null && data_dir memory >/dev/null || { echo "reset refused; nothing changed" >&2; exit 1; }
-  down || { echo "down failed; nothing deleted" >&2; exit 1; }
-  remove_volumes $SYNAPSE_VOLUMES
-  [ "$wipe" = 0 ] || remove_volumes $LANGFUSE_VOLUMES
-  for d in callstate memory; do
-    real="$(data_dir "$d")" || exit 1
-    if [ -n "$real" ]; then rm -rf -- "$real"; echo "removed $real"; fi
-  done
-  echo "reset done"
-}
-
-# Volumes are removed by explicit name only (compose project "synapse"), never by pattern or label. The Langfuse
-# instance is shared with other tenants, so its five volumes are not in SYNAPSE_VOLUMES.
-# tests/test_stack_script.py keeps both lists equal to the volumes in deploy/compose*.yaml.
-SYNAPSE_VOLUMES="fixed_audio usage callstate_state knowledge-data callstate-audit studio-data studio-audit studio-published console_data tools-export tools-audit customer_data usage_summary retrieval_cfg callstate_pg_data"
-LANGFUSE_VOLUMES="langfuse_postgres_data langfuse_clickhouse_data langfuse_clickhouse_logs langfuse_minio_data langfuse_redis_data"
-remove_volumes() {
-  for v in "$@"; do
-    command podman volume exists "${P}_$v" 2>/dev/null || continue
-    command podman volume rm "${P}_$v" >/dev/null && echo "removed volume ${P}_$v" || echo "could not remove volume ${P}_$v" >&2
-  done
-}
-
-# --wipe-langfuse-instance: needs a person at a terminal, shows who shares the instance (read-only), then the typed phrase.
-confirm_wipe_instance() {
-  [ -t 0 ] || { echo "refusing --wipe-langfuse-instance: stdin is not a terminal; nothing changed" >&2; exit 2; }
-  echo "This deletes the whole Langfuse instance: every organization, project and trace, not only Synapse's."
-  t="$(PGPASSWORD="$(cat "$SECRETS_DIR/langfuse/postgres_password" 2>/dev/null)" command podman exec -i -e PGPASSWORD "$P-langfuse-postgres-1" psql -At -U postgres -d postgres -c "SELECT o.name || ' / ' || p.name FROM projects p JOIN organizations o ON o.id = p.org_id ORDER BY 1" 2>/dev/null)" \
-    && { echo "organization / project present:"; printf '%s\n' "$t" | sed 's/^/  /'; } \
-    || echo "Langfuse is not reachable, so the tenants cannot be listed"
-  printf 'Type WIPE-ALL-TENANTS to continue: '
-  read -r a </dev/tty || a=""
-  [ "$a" = WIPE-ALL-TENANTS ] || { echo "nothing changed"; exit 1; }
 }
 
 status() { demo_banner; rc=0; report || rc=$?; connectors_line; quic_cert_line; return "$rc"; }
@@ -948,7 +888,7 @@ ensure_knowledge_write_token() {
 }
 
 # Additive: starts only studio and studio-assistant beside a running stack. No host port (the compose files publish none).
-# down and reset remove containers (reset also data): they run only when the caller says so on purpose
+# down removes containers: it runs only when the caller says so on purpose
 confirm_destroy() {
   [ "${STACK_CONFIRM_DESTROY:-0}" = 1 ] || { echo "refusing '$1': it removes containers. Re-run with STACK_CONFIRM_DESTROY=1 to confirm" >&2; exit 2; }
 }
@@ -1101,10 +1041,10 @@ recreate_up() {  # $prof is set by recreate
 }
 
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | studio | callstate-pg | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE... | rotate-bundle-key" >&2
+  echo "usage: $0 up [--test] | down | status | logs [service] | studio | callstate-pg | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE... | rotate-bundle-key" >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   echo "note: STACK_QUIC=1 (the default with mTLS on; STACK_QUIC=0 falls back to WebRTC; strict 0/1, remembered in results/stack/choice.STACK_QUIC) joins calls over QUIC: docs/quic.md." >&2
-  echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
+  echo "note: down keeps every volume; down -v is refused. scripts/scratch_reset wipes app state; only its --langfuse (typed WIPE-ALL-TENANTS) deletes the Langfuse volumes shared with other tenants." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
   exit 64
 }
@@ -1131,7 +1071,7 @@ cmd="${1:-}"
 case "$cmd" in
   up) up "$@" ;;
   down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; down "$@" ;;
-  reset) confirm_destroy reset; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; reset "$@" ;;
+  reset) echo "reset moved: scripts/scratch_reset --dry-run lists what it wipes; --confirm scratch-reset runs it" >&2; exit 64 ;;
   status) status ;;
   studio) studio ;;
   callstate-pg) callstate_pg ;;

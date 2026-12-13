@@ -18,7 +18,7 @@ def _lf(key: str) -> str:
         f"{key} cannot be generated again: Langfuse applies its store and login values only on first initialisation, "
         "and a new SALT or ENCRYPTION_KEY makes the stored data unreadable. "
         "The only safe path: put the original value back (its file under .secrets/, or its .env line for an id) from a copy. "
-        "If the data may be lost, scripts/stack.sh reset deletes it (and every trace); the next up generates every value."
+        "If the data may be lost, scripts/scratch_reset --langfuse deletes it (and every trace); the next up generates every value."
     )
 
 

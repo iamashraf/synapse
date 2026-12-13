@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wipe the old demo customer data in Synapse's own stores, after a backup. The customer ref store starts clean; nothing is migrated.
+# Wipe the old demo customer data in Synapse's own stores, after a backup. To wipe everything to a first run use scripts/scratch_reset. The customer ref store starts clean; nothing is migrated.
 # Usage: DEMO_WIPE_CONFIRM=1 [APP_IMAGE=...] [STATE_VOLUME=...] [BACKUP_DIR=...] scripts/demo_wipe.sh
 # Wipes: call-state's state.db (bank, calls, cards, refs, consent; volume synapse_callstate_state) and the memory service's
 # memory.db (memory, episodes, facts, tombstones) plus its mem0 folder (results/stack/memory). Never Langfuse, never another

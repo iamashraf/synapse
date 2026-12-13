@@ -32,8 +32,10 @@ Copyleft, custom, attribution and unverified items. Items marked "image" matter 
 | Parakeet TDT 0.6B v3 (opt-in STT trial) | CC-BY-4.0 | Needs attribution. Already credited in `docs/ref-model-attributions.md`. |
 | Whisper large-v3-turbo MLX conversion (`mlx-community/whisper-large-v3-turbo-asr-fp16`) | Upstream `openai/whisper-large-v3-turbo` is MIT. The conversion's own card declares no licence. | `deploy/manifest.toml` still says "unverified". The upstream MIT is verified, the conversion repo is silent. |
 | Langfuse images 4.79.0 | MIT, except `ee/` directories under a separate Langfuse enterprise licence | Images are unmodified and not part of this repo. Check the `ee/` terms if you host Langfuse for others. |
-| Go module trees of `livekit-quic` and `moqtransport-quic` | not inventoried | The forks pull many Go modules (pion, quic-go and others). Not scanned here. Run `go-licenses` before you publish the LiveKit image. |
-| npm dependency trees (console, `vendor/client-sdk-js`, e2e) | only the top level and the installed tree summary below were checked | `caniuse-lite` is CC-BY-4.0 (data, dev only). `vendor/client-sdk-js` has its own 52-entry `node_modules` that was not walked. |
+| Go modules `github.com/hashicorp/go-cleanhttp`, `go-retryablehttp`, `go-version`, `golang-lru`, `golang-lru/v2` (LiveKit image) | MPL-2.0 | File-level copyleft, compiled unmodified into the LiveKit binary. Keep the licence text if you publish the image. See [Go modules](#go-modules). |
+| npm `lightningcss` (console build tool), `dompurify` (`MPL-2.0 OR Apache-2.0`, SDK dev tree) | MPL-2.0 | Dev and build only, not in the shipped bundle. |
+| npm `caniuse-lite` | CC-BY-4.0 | Browser data, dev only (console and SDK). |
+| npm `machina` (SDK runtime) and `machina-*` (SDK dev) | `MIT OR GPL` | Dual licence; take MIT. |
 | Debian, Alpine and Node base-image packages | many licences, including GPL | Normal for base images. No per-package scan was done. Run Trivy or `syft` on the built images if you publish them. |
 
 ## Files tracked in this repo
@@ -325,12 +327,39 @@ The `overrides` entries `jose` 6.2.14 and `sdp` 3.2.2 are not installed at the t
 
 Installed tree summary (top-level packages of `synapse/console/web/node_modules`, 259 packages): MIT 198, Apache-2.0 21, ISC 18, BSD-2-Clause 8, BSD-3-Clause 5, MPL-2.0 2 (`lightningcss`, build tool), MIT-0 2, 0BSD 1, BlueOak-1.0.0 1, CC0-1.0 1, `(Apache-2.0 AND BSD-3-Clause)` 1, CC-BY-4.0 1 (`caniuse-lite`, data). No GPL or AGPL.
 
+### Full tree scan, 2026-12-13
+
+Every installed package, read from each `package.json` (or the LICENSE file when the field says "see licence"). `vendor/client-sdk-js` comes from `pnpm licenses list --json`. A row counts each name and version once.
+
+| Tree | Packages | Licences (count) | Non-permissive or unclear |
+|---|---|---|---|
+| `synapse/console/web` (51 runtime per the lockfile, rest dev) | 266 | MIT 202, Apache-2.0 22, ISC 19, BSD-2-Clause 8, BSD-3-Clause 5, MIT-0 2, MPL-2.0 2, BlueOak-1.0.0 2, CC0-1.0 1, 0BSD 1, `Apache-2.0 AND BSD-3-Clause` 1, CC-BY-4.0 1 | `lightningcss`, `lightningcss-darwin-arm64` (MPL-2.0, dev); `caniuse-lite` (CC-BY-4.0, dev) |
+| `vendor/client-sdk-js` (23 runtime, rest dev) | 857 | MIT 694, ISC 62, Apache-2.0 39, BSD-2-Clause 18, BSD-3-Clause 16, BlueOak-1.0.0 6, `MIT OR Apache-2.0` 5, `MIT OR GPL` 4, CC0-1.0 2, MPL-2.0 2, MIT-0 1, 0BSD 1, Unlicense 1, Python-2.0 1, CC-BY-4.0 1, `MPL-2.0 OR Apache-2.0` 1, `Apache-2.0 AND BSD-3-Clause` 1, unknown 2 | `machina` (runtime) and `eslint-plugin-machina`, `machina-inspect`, `machina-test` (`MIT OR GPL`); `lightningcss` x2 (MPL-2.0, dev); `dompurify` (`MPL-2.0 OR Apache-2.0`, dev); `caniuse-lite` (CC-BY-4.0, dev); `khroma`, `spawndamnit` (no SPDX field; their LICENSE files are MIT) |
+
+No AGPL, SSPL or EPL package, and no package without a licence. The full per-package list is not kept: it passes 1,100 rows.
+
 ### e2e (dev only), `e2e/package.json`
 
 | Name | Version | Licence (SPDX) | Source |
 |---|---|---|---|
 | @playwright/test | 1.65.0 | Apache-2.0 | https://www.npmjs.com/package/@playwright/test/v/1.65.0 |
 | agent-browser | 0.45.0 | Apache-2.0 | https://www.npmjs.com/package/agent-browser/v/0.45.0 |
+
+## Go modules
+
+The LiveKit image compiles the forks `vendor/livekit-quic` and `vendor/moqtransport-quic`. Their build graph (`go list -deps ./...`, test-only modules left out) holds 127 third-party modules. Licences come from each module's LICENSE file in the Go module cache. Full list: [docs/ref-licences-go.md](docs/ref-licences-go.md).
+
+| Licence | Count | Notable modules |
+|---|---|---|
+| MIT | 60 | `github.com/quic-go/quic-go`, `go.uber.org/zap`, `github.com/gammazero/deque` |
+| Apache-2.0 | 35 | `github.com/livekit/protocol`, `github.com/prometheus/client_golang`, `go.opentelemetry.io/otel` |
+| BSD-3-Clause | 23 | `golang.org/x/*`, `google.golang.org/protobuf` |
+| MPL-2.0 | 5 | `github.com/hashicorp/go-cleanhttp`, `go-retryablehttp`, `go-version`, `golang-lru`, `golang-lru/v2` |
+| BSD-2-Clause | 4 | `github.com/redis/go-redis/v9`, `github.com/gorilla/websocket`, `github.com/pkg/errors` |
+
+Modules counted once per name and version; the two forks pin different versions of some `golang.org/x` modules and `quic-go`.
+
+No GPL, LGPL, AGPL, EPL or SSPL module, and none without a licence file. The forks' `go.mod` graphs name about 100 more modules that the build never compiles; those are not scanned.
 
 ## Container images
 

@@ -52,7 +52,7 @@ Each customer has an opaque ref (`cus_...`) in call-state's `customer_refs` tabl
 
 1. Stop call-state and memory. The script refuses while either runs and never stops anything itself.
 2. `DEMO_WIPE_CONFIRM=1 scripts/demo_wipe.sh`. It backs up `state.db`, `memory.db` and `mem0` to `results/demo-out/wipe-<time>/`, then deletes them. It never touches Langfuse, other projects' volumes or the audit logs.
-3. Start the stack (`STACK_DEMO=1`). With `SYNAPSE_DEMO_SEED=1`, call-state seeds C1001 and C1002 with fresh refs and random PINs and card endings. It writes them to `<repo>/.secrets/seed/bank/bank.env` (mode 0600, section `bank`: `customer-id`, `pin`, `debit-last4`, `credit-last4`). Without the flag the bank starts empty. A bank seeded before this change keeps its old C1001 and C1002 rows (known PINs): wipe it and restart.
+3. Start the stack (`STACK_DEMO=1`), then run `scripts/seed bank`. It seeds C1001 and C1002 with fresh refs and random PINs and card endings. It writes them to `<repo>/.secrets/seed/bank/bank.env` (mode 0600, section `bank`: `customer-id`, `pin`, `debit-last4`, `credit-last4`). Until then the bank is empty. A bank seeded before this change keeps its old C1001 and C1002 rows (known PINs): wipe it and restart.
 4. `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all`, then `add-callers` if needed. Each caller gets a new ref.
 5. To add more: `python -m synapse.callstate add-customer --name "Gus Demo" --out /tmp/seed.env` (ids C3001 up). Run it in a throwaway container on the state volume with `SYNAPSE_DEMO_SEED=1`, as `demo_reseed.sh` does for `seed-callers`.
 

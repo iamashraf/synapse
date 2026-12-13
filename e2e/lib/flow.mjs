@@ -18,7 +18,7 @@ export function creds(customerId, file = `${process.env.SEED_BANK_DIR ?? `${ROOT
   try { rows = readFileSync(file, 'utf8').split('\n').map((l) => l.split('\t')); } catch { /* no file: the error below */ }
   const get = (kind) => rows.find((r) => r[0] === kind && r[1] === customerId)?.[2];
   const [pin, last4] = [get('pin'), get('debit-last4')];
-  if (!card || !/^\d{4}$/.test(pin ?? '') || !/^\d{4}$/.test(last4 ?? '')) throw new Error(`customer ${customerId} not found in the bank seed credentials file (start the stack with STACK_DEMO=1)`);
+  if (!card || !/^\d{4}$/.test(pin ?? '') || !/^\d{4}$/.test(last4 ?? '')) throw new Error(`customer ${customerId} not found in the bank seed credentials file (run scripts/seed bank on a STACK_DEMO=1 stack)`);
   return { id: customerId, pin, last4, debit: card };
 }
 

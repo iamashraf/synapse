@@ -6,7 +6,7 @@ One linear path from an empty Mac to a first call. Part 7 builds every construct
 
 This guide takes an empty Apple silicon Mac to a first call with the Synapse stack. The stack is 14 containers (the agent runs two replicas, six are Langfuse) plus native Whisper on `127.0.0.1:8711`.
 
-The first run uses the cloud model profile (Claude through the `ant` login) with `STACK_DEMO=1 STACK_MTLS=1`. The local profile (Ollama) is a variant in section 5. Every command below exists in this repo; `scripts/check_docs_commands.sh` checks that.
+The first run uses the cloud model profile (Claude through the `ant` login) with `STACK_DEMO=1 STACK_MTLS=1`. The local profile (Ollama) is a variant in section 5.
 
 ## 2. Prerequisites
 
@@ -95,8 +95,6 @@ scripts/synapse doctor --brief
 ```
 
 Check: `doctor --brief` exits 0. `up` also creates missing secrets, so `init` is optional but gives you the failure early. `init --leaf-hours N` sets the certificate lifetime (9 to 720); the renewer that `up` starts keeps leaves valid. [docs/setup.md](setup.md) has the lifetimes, rotation and the full check table.
-
-The browser needs the CA trusted before it opens `https://127.0.0.1:8800/` without a warning.
 
 ## 5. Config
 
@@ -530,8 +528,6 @@ The test posture lasts until the next plain `up`. Exit codes: 0 passed, 1 the ca
 A pass: the agent greets you in speech, answers in speech, and the call shows on the Live wall (`/wall`).
 
 ## 10. See the story
-
-Every call leaves a record in the console, the call-state store and Langfuse.
 
 - Console: the Live wall (`/wall`) and a call's detail page (`/wall/<call id>`). Quality (`/quality`) holds finished calls.
 - `scripts/call_story.sh CALL_ID` prints every stage of one call. `--json` prints it as JSON. It reads only, and exits 1 when a stage is missing.

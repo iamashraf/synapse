@@ -12,8 +12,6 @@ The studio holds agents, tools, policies and flows as versioned data. `scripts/s
 | Retrieval settings and knowledge uploads | Not built as seed constructs | [Retrieval settings](#retrieval-settings) and 7.8 in the guide |
 | Metrics profile | Not built. Nothing in this guide uses it | none |
 
-There is no model mapping field and no single-sign-on login in this version.
-
 ## Before you start
 
 - The stack is up with `STACK_DEMO=1`, and `scripts/stack.sh studio` has started the studio.

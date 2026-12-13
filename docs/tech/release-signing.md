@@ -2,7 +2,7 @@
 
 Mode: explanation. Studio never lets call-state read its database. It publishes a signed, read-only bundle of every live block, and call-state trusts only what verifies. This page explains how a version goes from "activate" to a bundle on disk, and how the kill switch survives a broken bundle.
 
-For the version lifecycle see [version-lifecycle](../diagrams/version-lifecycle.html). For the call that reads the bundle see [ref-call-path.md](../ref-call-path.md).
+For the version lifecycle (four states, three moves) see [version-lifecycle](../diagrams/version-lifecycle.html). For the call that reads the bundle see [ref-call-path.md](../ref-call-path.md).
 
 ## From activate to a signed bundle
 

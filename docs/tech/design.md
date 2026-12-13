@@ -2,7 +2,7 @@
 
 Type: explanation. Twin page: [build.md](build.md), which covers the builder assistant and prompt releases.
 
-A studio block (agent, tool, flow, policy, guardrail, template, sensitivity, binding) is data. Staff edit a draft, the studio freezes it as a hashed version, a gate checks it, and only then can it serve calls. This page explains each step and why it exists. For the click path see [3-build-by-hand.md](../3-build-by-hand.md); for the stage picture see [version-lifecycle](../diagrams/version-lifecycle.html).
+A studio block (agent, tool, flow, policy, guardrail, template, sensitivity, binding) is data. Staff edit a draft, the studio freezes it as a hashed version, a gate checks it, and only then can it serve calls. This page explains each step and why it exists. For the click path see [3-build-by-hand.md](../3-build-by-hand.md); for the state picture see [version-lifecycle](../diagrams/version-lifecycle.html).
 
 ## One version, four states
 
@@ -22,7 +22,7 @@ stateDiagram-v2
 
 *Look for: gate, test and canary are not states. They are marks on a candidate, recorded as candidate-to-candidate rows.*
 
-The [version-lifecycle diagram](../diagrams/version-lifecycle.html) draws Gate, In test and Canary as stages for readers. The code has no such states. A candidate carries a gate report, a test pointer and a canary split beside its state. 
+The [version-lifecycle diagram](../diagrams/version-lifecycle.html) draws the four states and three moves above. Gate, test and canary are not states, so it shows them as marks on a candidate: a gate report, a test pointer and a canary split.
 ### Rules that must hold
 
 Not model checked. Each rule is read from the code, not proved.

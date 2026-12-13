@@ -97,6 +97,7 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false, 
   const open = proposal.status === 'staged';
   const walk = proposal.diff.walk;
   const undoable = proposal.status === 'accepted' ? undoText(proposal) : null;
+  const deps = proposal.draftDeps ?? [];
   const typed = open ? typedChanges(proposal) : [];
 
   const fail = (error: unknown) => {
@@ -131,6 +132,13 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false, 
         <p className="sm">
           {m.walk(walk.edgesCovered, walk.edges)} {walk.issues.length > 0 && m.walkProblems(walk.issues.length)}
         </p>
+      )}
+      {deps.length > 0 && (
+        <ul className="builder-deps">
+          {deps.map((d) => (
+            <li key={`${d.kind}-${d.name}`}><UntrustedText text={`${d.kind} ${d.name}`} /> <Pill tone="unverified">{m.draftDep}</Pill></li>
+          ))}
+        </ul>
       )}
       {typed.length > 0 && <Banner tone="warning" title={m.typedNote(typed.join(', '))} />}
       {proposal.issues.length > 0 && (

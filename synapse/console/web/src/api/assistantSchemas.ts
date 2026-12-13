@@ -61,6 +61,7 @@ const parseProposal = object({
   riskRaising: field('risk_raising', bool),
   status: literal('staged', 'accepted', 'rejected', 'invalid'),
   issues: arrayOf(issue),
+  draftDeps: field('draft_deps', optional(arrayOf(object({ kind: str, name: str })))),
 });
 
 export const parseProposals = object({ items: rowsOf(parseProposal), dropped: field('items', droppedOf(parseProposal)) });

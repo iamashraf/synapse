@@ -2,7 +2,7 @@
 .builder-grid > * { min-width: 0; }
 .builder-col { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; align-items: stretch; }
 .builder-log { max-height: 24rem; overflow-y: auto; }
-.builder-turns, .builder-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.builder-turns, .builder-changes, .builder-deps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
 .builder-turn { display: flex; flex-direction: column; gap: var(--s-1); max-inline-size: var(--field-max); }
 .builder-job { margin-top: var(--gap); }
 .builder-composer { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--gap); max-inline-size: var(--field-max); align-items: flex-start; }

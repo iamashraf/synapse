@@ -15,7 +15,7 @@ from synapse.policy.model import Subject
 from synapse.studio import lifecycle
 from synapse.studio.api.errors import ApiError
 from synapse.studio.activeset import ActiveSet
-from synapse.studio.assistant.overlay import overlay_activeset
+from synapse.studio.assistant.overlay import draft_names, overlay_activeset
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.tools import ToolContext, current_role, effective_allowed
 from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
@@ -86,6 +86,7 @@ class Proposal:
     risk: str
     status: Status
     issues: tuple[BlockIssue, ...]
+    draft_deps: tuple[tuple[str, str], ...] = ()
 
     @property
     def risk_raising(self) -> bool:
@@ -94,7 +95,21 @@ class Proposal:
     def as_dict(self) -> dict:
         return {"id": self.id, "kind": self.kind, "name": self.name, "base_rev": self.base_rev, "diff": self.diff,
                 "risk": self.risk, "risk_raising": self.risk_raising, "status": self.status,
-                "issues": [{"code": i.code, "path": i.path[:40], "message": i.message[:80]} for i in self.issues]}
+                "issues": [{"code": i.code, "path": i.path[:40], "message": i.message[:80]} for i in self.issues],
+                "draft_deps": [{"kind": k, "name": n} for k, n in self.draft_deps]}
+
+
+def _deps_in(kind: str, body: dict, drafts: frozenset[tuple[str, str]]) -> tuple[tuple[str, str], ...]:
+    """What the body refers to that exists only as a draft of this chat, read from the body and never from chat text."""
+    if kind == "agent":
+        refs = [("tool", n) for n in body.get("grants", [])] + [("policy", n) for n in body.get("policies", [])]
+        if body.get("guardrail"):
+            refs.append(("guardrail", body["guardrail"]))
+    elif kind == "flow":
+        refs = [("agent", s["agent"]) for s in body.get("steps", {}).values() if isinstance(s, dict) and "agent" in s]
+    else:
+        return ()
+    return tuple(dict.fromkeys(r for r in refs if r in drafts))
 
 
 def _issues_json(issues) -> str:
@@ -170,7 +185,8 @@ class Staging:
                         risk, status, _issues_json(issues), now.isoformat(), base_sha, (now + PROPOSAL_TTL).isoformat()))
 
         self.store.transaction(insert)
-        return Proposal(pid, ctx.session.id, kind, name, base_rev, diff, risk, status, tuple(issues))
+        return Proposal(pid, ctx.session.id, kind, name, base_rev, diff, risk, status, tuple(issues),
+                        _deps_in(kind, body, draft_names(self.session_activeset(ctx.session.id))))
 
     def _walk(self, body: dict, sid: str) -> dict:
         try:
@@ -237,12 +253,14 @@ class Staging:
         """The admin's own proposals of one session, as the console shows them. Risk is the stored, code-computed mark."""
         with self.store._lock:
             rows = self.store._db.execute(
-                "SELECT t.id, t.kind, t.name, t.base_rev, t.diff, t.risk, t.status, t.issues FROM assistant_proposals t "
+                "SELECT t.id, t.kind, t.name, t.base_rev, t.diff, t.risk, t.status, t.issues, t.body FROM assistant_proposals t "
                 "JOIN assistant_sessions s ON s.id=t.session WHERE t.session=? AND s.user=? AND (? IS NULL OR t.id=?) "
                 "ORDER BY t.created_at, t.id", (sid, subject.user, pid, pid)).fetchall()
+        drafts = draft_names(self.session_activeset(sid)) if rows else frozenset()
         return [{"id": r[0], "kind": r[1], "name": r[2], "base_rev": r[3], "diff": json.loads(r[4]), "risk": r[5],
                  "risk_raising": r[5] == "R1", "class": r[5], "status": r[6],
-                 "issues": [{"code": c, "path": p[:40], "message": m[:80]} for c, p, m in json.loads(r[7])]} for r in rows]
+                 "issues": [{"code": c, "path": p[:40], "message": m[:80]} for c, p, m in json.loads(r[7])],
+                 "draft_deps": [{"kind": k, "name": n} for k, n in _deps_in(r[1], json.loads(r[8]), drafts)]} for r in rows]
 
     def accept(self, subject: Subject, proposal_id: str, change_ids: list[str], *, if_match_rev: int) -> Draft:
         self._admin_only(subject)

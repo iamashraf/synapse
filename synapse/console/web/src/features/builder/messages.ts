@@ -60,6 +60,7 @@ export const messages = {
   noProposalsTitle: 'No proposed changes yet',
   noProposalsBody: 'When the assistant drafts a change, it shows here for you to check.',
   proposalHeading: 'Proposed change to ',
+  draftDep: 'Draft, not live yet',
   risk: { raising: 'Raises risk', low: 'Low risk' },
   status: { staged: 'Waiting for you', accepted: 'Saved as draft', rejected: 'Rejected', invalid: 'Not valid' },
   changesLegend: 'Changes to include',

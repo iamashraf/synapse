@@ -711,3 +711,30 @@ def test_submit_of_agent_whose_tool_is_not_live_is_still_refused(real):
         real.studio.submit("agent", "draft_agent", expected_rev=1, subject=Actor("adm-0101", "admin", "browser", None))
     assert e.value.code == "invalid"
     assert real.store.list_versions("agent", "draft_agent", after=None, limit=5).items == ()
+
+
+def test_agent_proposal_lists_draft_only_dependencies(real):
+    ctx = real.ctx()
+    accepted(real, ctx, "tool", "freeze_extra", TOOL)
+    p = real.staging.propose(ctx, "agent", "draft_agent", None, AGENT)
+    assert p.draft_deps == (("tool", "freeze_extra"),)
+    assert p.as_dict()["draft_deps"] == [{"kind": "tool", "name": "freeze_extra"}]
+    assert real.staging.proposals(ALICE, ctx.session.id, p.id)[0]["draft_deps"] == [{"kind": "tool", "name": "freeze_extra"}]
+
+
+def test_agent_proposal_with_live_dependencies_lists_none(real):
+    ctx = real.ctx()
+    body = {**AGENT, "grants": ["list_cards"]}
+    p = real.staging.propose(ctx, "agent", "draft_agent", None, body)
+    assert p.draft_deps == () and real.staging.proposals(ALICE, ctx.session.id)[0]["draft_deps"] == []
+
+
+def test_flow_proposal_lists_draft_agent_dependency(real):
+    ctx = real.ctx()
+    accepted(real, ctx, "tool", "freeze_extra", TOOL)
+    accepted(real, ctx, "agent", "draft_agent", AGENT)
+    flow = example_data()
+    flow["steps"] = {"front": {**flow["steps"]["lost_card"], "agent": "draft_agent", "tools": ["list_cards"],
+                               "on": {"timeout": "bye", "max_turns": "bye"}}, "bye": {"type": "end"}}
+    flow["start"] = "front"
+    assert real.staging.propose(ctx, "flow", "lost_card_flow", None, flow).draft_deps == (("agent", "draft_agent"),)

@@ -139,6 +139,7 @@
             }
           ]
         },
+        "draft_deps": [],
         "id": "p0000000000000001",
         "issues": [],
         "kind": "guardrail",

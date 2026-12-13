@@ -39,23 +39,27 @@ def run(r, tmp_path, script, *args, ps="", **env):
     return out, log.read_text() if log.exists() else ""
 
 
-@pytest.mark.parametrize("text,pg", [("", False), ("STORE_BACKEND=postgres\nFLOW_EXEC=graph\n", True)])
+@pytest.mark.parametrize("text,pg", [("", True), ("STORE_BACKEND=postgres\nFLOW_EXEC=graph\n", True),
+                                     ("STORE_BACKEND=sqlite\n", False), ("STORE_BACKEND=sqlite\nFLOW_EXEC=\n", False),
+                                     ("STORE_BACKEND=sqlite\nFLOW_EXEC=machine\n", False)])
 def test_every_stack_sh_compose_call_follows_env(tmp_path, text, pg):
     out, log = run(repo(tmp_path, text), tmp_path, "stack.sh", "logs")
     [call] = [x for x in log.splitlines() if x.startswith("compose ")]
     assert ("compose.callstate-pg.yaml --profile callstate-pg" in call) == pg, out.stderr
-    assert call.endswith("[STORE=postgres FLOW=graph]" if pg else "[STORE=sqlite FLOW=]")
+    machine = "FLOW=machine]" if "machine" in text else "FLOW=]"
+    assert call.endswith("[STORE=postgres FLOW=graph]" if pg else f"[STORE=sqlite {machine}")
 
 
-@pytest.mark.parametrize("text,env", [("STORE_BACKEND=postgres\n", {"STORE_BACKEND": "sqlite"}), ("", {"STORE_BACKEND": "postgres"}),
-                                      ("", {"FLOW_EXEC": "graph"}), ("FLOW_EXEC=graph\n", {}), ("STORE_BACKEND=pg\n", {})])
+@pytest.mark.parametrize("text,env", [("STORE_BACKEND=postgres\n", {"STORE_BACKEND": "sqlite"}), ("", {"STORE_BACKEND": "sqlite"}),
+                                      ("STORE_BACKEND=sqlite\n", {"FLOW_EXEC": "graph"}), ("STORE_BACKEND=sqlite\nFLOW_EXEC=graph\n", {}),
+                                      ("FLOW_EXEC=\n", {"FLOW_EXEC": "graph"}), ("STORE_BACKEND=pg\n", {})])
 def test_a_choice_that_would_not_last_is_refused(tmp_path, text, env):
     out, log = run(repo(tmp_path, text), tmp_path, "stack.sh", "logs", **env)
     assert out.returncode == 1 and "nothing started" in out.stderr and log == ""
 
 
-def test_the_base_file_passes_the_choice_and_defaults_to_sqlite_and_the_machine():
+def test_the_base_file_passes_the_choice_and_defaults_to_postgres_and_the_graph_engine():
     s = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["services"]
-    assert s["callstate"]["environment"]["STORE_BACKEND"] == "${STORE_BACKEND:-sqlite}"
+    assert s["callstate"]["environment"]["STORE_BACKEND"] == "${STORE_BACKEND:-postgres}"
     for name in ("callstate", "console", "studio"):
-        assert s[name]["environment"]["FLOW_EXEC"] == "${FLOW_EXEC:-}"
+        assert s[name]["environment"]["FLOW_EXEC"] == "${FLOW_EXEC-graph}"  # no colon: an opted-out empty value stays empty

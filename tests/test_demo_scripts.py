@@ -37,6 +37,7 @@ def demo_root(tmp_path, wavs=True, key=True, store=True) -> Path:
         (sec / "voiceprint-key" / "key").write_text(KEY + "\n")
     if store:
         (sec / "voiceprint" / "voiceprints.sealed").write_bytes(b"sealed")
+    (root / ".env").write_text("STORE_BACKEND=sqlite\n")  # no line would mean Postgres, as stack.sh
     (sec / "seed-callers.env").write_text("x=1\n")
     (sec / "dob_pepper").write_text("p\n")
     if wavs:

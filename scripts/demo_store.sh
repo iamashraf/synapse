@@ -3,7 +3,7 @@
 # file is mounted, never read here. [CALLSTATE_PG_PASSWORD_SRC=...] [SYNAPSE_PKI_DIR=...]
 # the shell's value, else the persisted one (.env, as stack.sh reads it)
 STORE="${STORE_BACKEND:-$(sed -n 's/^STORE_BACKEND=//p' "$ROOT/.env" 2>/dev/null | head -1 | tr -d "\"'")}"
-STORE="${STORE:-sqlite}"
+if grep -q '^STORE_BACKEND=' "$ROOT/.env" 2>/dev/null; then STORE="${STORE:-sqlite}"; else STORE="${STORE:-postgres}"; fi  # no line: stack.sh's default
 P="${COMPOSE_PROJECT:-synapse}"  # the compose project: container and volume names derive from it
 case "$STORE" in sqlite | postgres) ;; *) echo "STORE_BACKEND must be sqlite or postgres" >&2; exit 2 ;; esac
 PGPW="${CALLSTATE_PG_PASSWORD_SRC:-$ROOT/.secrets/callstate/pg_password}"

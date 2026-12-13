@@ -22,6 +22,7 @@ def run(tmp_path, *args, **env):
     (repo / ".secrets/demo").mkdir(parents=True, exist_ok=True)
     for name in ("demo_customer.sh", "demo_store.sh"):
         shutil.copy(ROOT / "scripts" / name, repo / "scripts" / name)
+    (repo / ".env").write_text("STORE_BACKEND=sqlite\n")  # no line would mean Postgres, as stack.sh
     if env.pop("PERSIST_PG", None):
         (repo / ".env").write_text("STORE_BACKEND=postgres\n")
         (repo / ".secrets/callstate").mkdir(exist_ok=True)

@@ -684,3 +684,20 @@ def test_preflights_own_services_never_inherit_a_postgres_store(tmp_path, monkey
     monkeypatch.setattr(preflight.subprocess, "Popen", lambda args, env, **kw: seen.update(env))
     preflight.start(["x"], {"STATE_DB": str(tmp_path / "s.db")})
     assert seen["STORE_BACKEND"] == "sqlite"
+
+
+def test_sse_closed_before_the_first_read_is_normal(monkeypatch):
+    """The closer thread can win the race against the first read on a loaded machine: run it before the read."""
+    class Now:
+        def __init__(self, target, daemon):
+            self.target = target
+
+        def start(self):
+            self.target()
+    monkeypatch.setattr(pw.threading, "Thread", Now)
+    stop = threading.Event()
+    stop.set()
+    r = preflight.Report()
+    pw.capture_sse(httpx.Client(base_url="http://x"), _NullWire(), r, stop, seconds=0.05,
+                   transport=httpx.MockTransport(lambda q: httpx.Response(200, stream=_Stream([b'event: a\ndata: {}\n\n']))))
+    assert r.rows[0][1] == "NOT YET"

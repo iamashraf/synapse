@@ -187,7 +187,7 @@ def capture_sse(c: httpx.Client, wire: Wire, report, stop: threading.Event, seco
                     return
                 threading.Thread(target=lambda: (stop.wait(seconds), r.close()), daemon=True).start()  # ends the read
                 save_events(wire, _tee(parse_sse(_raw(r.iter_lines(), raw)), seen["events"], seen["times"]), saved)
-        except httpx.TransportError as e:
+        except (httpx.TransportError, httpx.StreamClosed) as e:  # StreamClosed: the closer thread won the race to the first read
             if status != 200:
                 report.add(name, "FAIL", f"{type(e).__name__}, status {status}")
                 return

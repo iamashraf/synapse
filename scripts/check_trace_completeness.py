@@ -3,7 +3,7 @@
 
     LANGFUSE_HOST=... LANGFUSE_PUBLIC_KEY=... LANGFUSE_SECRET_KEY=... scripts/check_trace_completeness.py CALL_ID [--since ISO] [--names a,b]
 
-GET only (Langfuse is shared with sibling project). A call that never escalated has no escalation.* span: pass --names for it.
+GET only (Langfuse may be shared with other projects). A call that never escalated has no escalation.* span: pass --names for it.
 """
 import argparse
 import base64

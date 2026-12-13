@@ -63,5 +63,5 @@ Never put an older audit chain (`callstate-audit`, `studio-audit`, `tools-audit`
 
 - `.secrets`, `.secrets/audit` and `.pki` (credentials, audit keys, certificates). A bare restore needs them from your own escrow.
 - Voiceprint templates (the sealed store is under `.secrets/demo`).
-- Langfuse (Postgres, ClickHouse, MinIO). It is shared with sibling project, so a dump would hold their traces. Back it up from Langfuse itself.
+- Langfuse (Postgres, ClickHouse, MinIO). It may be shared with other projects, so a dump would hold their traces. Back it up from Langfuse itself.
 - Console sessions: everyone signs in again after a restore.

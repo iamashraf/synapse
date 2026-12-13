@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run by `pki.py watch --on-renew` (STACK_MTLS=1) after certificates are renewed. Langfuse is shared with sibling project, so each step is
+# Run by `pki.py watch --on-renew` (STACK_MTLS=1) after certificates are renewed. Langfuse may be shared with other projects, so each step is
 # written to a notice file they can watch (default results/stack/langfuse-restarts.log, one line per step) and the order is kept:
 # Postgres reloads its certificate on SIGHUP (no restart, no dropped connection); Redis, ClickHouse and MinIO read theirs once at
 # start, so they restart, each one waited on until its health check passes (bounded). Only then do web, its TLS sidecar (shares web's

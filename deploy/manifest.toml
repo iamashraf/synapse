@@ -174,13 +174,13 @@ approved = true
 [[image]]
 name = "otel-collector"
 ref = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib@sha256:1f2c54a30e713fac6b3ae77a1ec84010c2007e29ced8ec666214fc2f6739c1cc"
-source = "ghcr.io, contrib 0.159.0 (built 2026-08-18), digest of the copy already on the VM (sibling project's demo pulled it); the operators' collector (issue #3)"
+source = "ghcr.io, contrib 0.159.0 (built 2026-08-18), digest of the copy already on the VM; the operators' collector (issue #3)"
 approved = false  # the owner's: until true, `stack.sh otel` refuses (scripts/verify_manifest.py HELD)
 
 [[image]]
 name = "jaeger"
 ref = "quay.io/jaegertracing/jaeger@sha256:ede4864215be4cd85bd8c3129a2fea6c5713c5653c7282c429dba123014bc68b"
-source = "quay.io, v2.19.0 (built 2026-06-03), digest of the copy already on the VM (sibling project's demo pulled it); the in-memory span store behind the collector"
+source = "quay.io, v2.19.0 (built 2026-06-03), digest of the copy already on the VM; the in-memory span store behind the collector"
 approved = false
 
 [[image]]

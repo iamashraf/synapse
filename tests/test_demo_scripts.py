@@ -400,7 +400,7 @@ def test_wipe_needs_confirm_and_refuses_while_callstate_or_memory_runs(tmp_path)
 
 def test_wipe_backs_up_first_then_wipes_only_our_stores(tmp_path):
     root = wipe_root(tmp_path)
-    r = wipe(root, env_with_fakes(tmp_path, ps="synapse-langfuse-web-1 sibling-agent-1"), DEMO_WIPE_CONFIRM="1")
+    r = wipe(root, env_with_fakes(tmp_path, ps="synapse-langfuse-web-1 other-agent-1"), DEMO_WIPE_CONFIRM="1")
     assert r.returncode == 0, r.stderr
     runs = [c for c in calls(tmp_path) if " run " in c]
     assert [c.split("synapse-wipe-")[1].split("-")[0] for c in runs] == ["backup", "wipe"]

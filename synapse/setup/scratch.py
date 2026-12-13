@@ -22,7 +22,7 @@ KEPT = (".secrets (other files), .pki, .env", "models and the Hugging Face cache
         "results/audit.jsonl and data/console (call-state and console run on the host, outside compose; the stack never reads them)",
         "results/session-live-requests.log (request counts of tests/test_session_live.py)")
 LOUD = """WARNING: --langfuse deletes the whole Langfuse instance: every organization, project and trace, not only Synapse's.
-It is shared with other tenants (for example the sibling project agent). Their traces cannot be recovered."""
+It is shared with other tenants (other projects on the same Langfuse). Their traces cannot be recovered."""
 
 
 def add_parser(sub) -> None:

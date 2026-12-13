@@ -530,7 +530,7 @@ services:
       - ./otel/collector.yaml:/etc/otelcol/config.yaml:ro
       - ../results/stack/otel:/logs  # the log store: rotating JSON files, at most 160 MB
     ports:
-      - "127.0.0.1:8889:8889/tcp"  # Prometheus scrape endpoint (sibling project binds 4317, 4318, 9090 and 16686)
+      - "127.0.0.1:8889:8889/tcp"  # Prometheus scrape endpoint (not 4317, 4318, 9090 or 16686: other projects on the same host may bind those)
     depends_on:
       jaeger: {condition: service_healthy}
 

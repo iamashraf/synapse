@@ -1,4 +1,4 @@
-"""How a call ends (the hang-up matrix, ~/notes/synapse/specs/2026-12-03-hangup-matrix.md): every end the
+"""How a call ends (the hang-up matrix): every end the
 assistant makes plays its line in full and really ends the call and its room; each call gets one end reason from
 store.END_REASONS, written once; a person on the call keeps it. SYNAPSE_CLOSING_FEEDBACK is off here: these paths
 must work without it."""

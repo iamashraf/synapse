@@ -153,6 +153,8 @@ project_containers() { command podman ps -aq --filter label=com.docker.compose.p
 [ "${STACK_MTLS:-0}" = 1 ] && SERVICES="livekit livekit-tls ${SERVICES#livekit } stt-relay"  # stt-relay: builder voice input; listed so status shows it missing
 [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && SERVICES="$SERVICES model-relay"
 [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && SERVICES="$SERVICES console-tls"
+SERVICES="$SERVICES console"
+[ "${STACK_DEMO:-0}" = 1 ] && SERVICES="$SERVICES customer"  # the customer page is a demo overlay service (compose.demo.yaml)
 PKI_PIDFILE="$OUT/pki-watch.pid"
 
 # mTLS (STACK_MTLS=1 only): issue short-lived certificates from the local CA, check them, keep a renewer running.
@@ -289,6 +291,8 @@ report() {
   elif [ "${STACK_MTLS:-0}" != 1 ] && stt_pid >/dev/null; then
     printf '%-11s %s\n' whisper "running unhealthy - (no answer over http; a mTLS stack needs STACK_MTLS=1)"; ok=1
   else printf '%-11s %s\n' whisper "stopped - -"; ok=1; fi
+  # the studio profile starts only with `stack.sh studio`: listed when present, never a failure (studio-assistant has no health check)
+  for n in studio studio-assistant; do line="$(service_line "$n-1")"; [ "${line%% *}" = absent ] || printf '%-11s %s\n' "$n" "$line"; done
   if [ "${STACK_TTS_MLX:-0}" = 1 ]; then
     if tts_mlx_pid >/dev/null && tts_mlx_healthy; then printf '%-11s %s\n' tts-mlx "running healthy 8713/tcp=127.0.0.1:8713"
     else printf '%-11s %s\n' tts-mlx "stopped - -"; ok=1; fi
@@ -949,7 +953,7 @@ netns_sharers() {
 # Two exceptions: console under STACK_CONSOLE_TLS=1 and livekit under STACK_MTLS=1 first have their stateless sidecar (console-tls, livekit-tls)
 # removed by name, then both are created, parent first (restart_langfuse.sh's order; a restart would not do here, since podman cannot replace
 # a parent its sidecar holds). LiveKit signalling is down between the removal and the sidecar's creation: seconds.
-# Any compose service name works ($SERVICES omits console and observer, which `up` starts too). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
+# Any compose service name works ($SERVICES omits observer, which `up` starts too). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
 recreate() {
   [ $# -gt 0 ] || usage
   [ "${STACK_OTEL:-0}" = 1 ] && otel_gate  # first, as in up

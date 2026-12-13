@@ -542,3 +542,16 @@ def test_status_without_stack_mtls_says_why_a_live_whisper_does_not_answer(tmp_p
     r = run(root, env, "status")
     (line,) = [x for x in r.stdout.splitlines() if x.startswith("whisper")]
     assert r.returncode == 1 and "running unhealthy" in line and "STACK_MTLS=1" in line
+
+
+def test_status_lists_console_customer_under_stack_demo_and_studio_only_when_present(tmp_path):
+    root, env, _ = make_root(tmp_path)
+    rows = lambda out: [x.split()[0] for x in out.splitlines() if x.strip()]  # noqa: E731
+    plain = rows(run(root, env, "status").stdout)
+    assert "console" in plain and "customer" not in plain
+    assert "customer" in rows(run(root, env, "status", STACK_DEMO="1").stdout)
+    assert {"studio", "studio-assistant"} <= set(plain)  # the stub answers every inspect: present
+    stub = tmp_path / "bin" / "podman"
+    stub.write_text('#!/bin/sh\ncase "$*" in *synapse-studio*) exit 1 ;; esac\nexit 0\n')
+    r = run(root, env, "status")
+    assert "studio" not in rows(r.stdout) and "studio-assistant" not in rows(r.stdout)

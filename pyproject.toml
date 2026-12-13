@@ -3,6 +3,10 @@
 [project]
 name = "synapse"
 version = "0.1.0"
+description = "Multi-agent voice and chat system on LangGraph, LiveKit, MCP and Langfuse, with a bank contact center as the sample use case."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+keywords = ["multi-agent", "agentic-ai", "langgraph", "livekit", "mcp", "langfuse", "voice-agents", "guardrails", "human-in-the-loop"]
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "aiofiles==25.1.0",

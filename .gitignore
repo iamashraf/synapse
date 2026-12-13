@@ -60,6 +60,4 @@ flows/publish_demo_line/
 /scripts/check_demo_gaps.mjs
 /scripts/narration_asr.py
 /scripts/tts_orpheus/
-/tests/test_demo_narration_script.py
-/tests/test_demo_graph_flow.py
 .registry.lock

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Before `up`: can this machine start the stack? One line per failed check with its fix; exit 1 on any. See docs/running-locally.md.
+set -eu
+exec "$(dirname "$0")/synapse" preflight "$@"

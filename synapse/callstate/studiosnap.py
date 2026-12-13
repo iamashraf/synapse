@@ -21,6 +21,7 @@ from synapse.audit.keys import KeyRing
 from synapse.callstate.studiopin import PinError, pin_agents, pin_one
 from synapse.flow import lines, loader
 from synapse.flow.lines import Resolved
+from synapse.flow.model import FlowDoc
 from synapse.flow.validate import validate
 from synapse.guard.floor import FLOOR_SHA256
 from synapse.prompts.registry import PROMPTS_ROOT
@@ -242,6 +243,10 @@ class StudioSnapshot:
         if found[0] == "test_only" and not test:
             raise lines.LineUnavailable(lines.UNAVAILABLE)
         return found[1]
+
+    def docs(self) -> list[tuple[FlowDoc, str]]:
+        """(document, sha256) of each line the studio serves: what the graph cache must hold before the first call."""
+        return [(r.doc, r.sha256) for _, r in self._lines().values()]
 
     def flow_catalogue(self):
         """The current bundle's flow catalogue, for checking a flows/ line at call start; None with no bundle or under the

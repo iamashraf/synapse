@@ -15,7 +15,7 @@ from synapse.audit.keys import keygen
 from synapse.callstate.app import create_app
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.callstate.studiosnap import StudioSnapshot
-from synapse.flow import lines
+from synapse.flow import lines, loader
 from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.studio import bundle
 from synapse.studio.api import staff
@@ -126,6 +126,16 @@ def test_promoted_flow_and_test_line_reach_a_caller(w):
     assert (f["line"], f["name"], f["version"]) == (LINE, "demo_flow", "v001")
     assert f["studio"]["binding_version"] == "v001" and f["studio"]["seq"] >= 2
     assert ("studio_store", "loaded", f"seq {f['studio']['seq']}") in w.rows
+
+
+def test_the_snapshot_lists_the_document_and_sha_of_each_line_it_serves(w):
+    assert w.callstate() and w.app.state.studio.docs() == []
+    w.live_flow()
+    w.live_binding()
+    c = w.callstate()
+    f = pinned(w, start(c, line=LINE, test=True))
+    [(doc, sha)] = w.app.state.studio.docs()
+    assert sha == f["sha256"] and loader.sha256(doc) == sha
 
 
 def test_test_only_line_needs_the_test_flag(w):

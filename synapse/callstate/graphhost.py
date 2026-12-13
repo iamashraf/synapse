@@ -148,6 +148,12 @@ class GraphCache:
         return failed
 
 
+def served_flows(flows, studio) -> list[tuple[FlowDoc, str]]:
+    """(document, sha256) of every flow a new call can start on: flows/'s active versions and the studio's lines."""
+    published = [(doc, sha) for _, sha, doc in (flows.snapshot.active.values() if flows.snapshot else ())]
+    return [*published, *getattr(studio, "docs", list)()]
+
+
 class SaverBinder(Protocol):
     """Binds this move's checkpoint saver to the shared compiled graph and returns the bound copy. A stock saver keeps
     one head per (thread, checkpoint_ns), so a subgraph's checkpoints never overwrite the parent's."""

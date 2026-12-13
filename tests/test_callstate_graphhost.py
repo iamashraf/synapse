@@ -128,6 +128,18 @@ def test_a_document_that_is_not_its_key_is_refused_and_not_cached():
     assert e.value.reason == "doc_mismatch" and len(cache) == 0
 
 
+def test_served_flows_lists_the_flows_files_and_the_studio_lines_and_warm_all_compiles_them(monkeypatch):
+    calls = counting_compiles(monkeypatch)
+    (da, sa), (db, sb) = (keyed(doc(lambda x, n=n: x["state"]["tries"].update(default=n))) for n in (1, 2))
+    flows = SimpleNamespace(snapshot=SimpleNamespace(active={"f": ("v001", sa, da)}))
+    studio = SimpleNamespace(docs=lambda: [(db, sb)])
+    served = gh.served_flows(flows, studio)
+    assert served == [(da, sa), (db, sb)]
+    assert gh.served_flows(SimpleNamespace(snapshot=None), object()) == []  # no snapshot, no studio: nothing
+    cache = gh.GraphCache()
+    assert cache.warm_all(served) == [] and len(calls) == 2 and len(cache) == 2
+
+
 def test_the_cache_logs_each_compile_and_eviction_and_counts_hits_misses_evictions(monkeypatch, caplog):
     counting_compiles(monkeypatch)
     cache = gh.GraphCache(max_size=1)

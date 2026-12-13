@@ -61,7 +61,7 @@ STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/preflight
 ```
 
 ```sh
-STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up
+STACK_DEMO=1 STACK_MTLS=1 STACK_MCP=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up
 ```
 
 ```sh
@@ -101,7 +101,7 @@ scripts/seed observers
 ```
 
 ```sh
-STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh studio
+STACK_DEMO=1 STACK_MTLS=1 STACK_MCP=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh studio
 ```
 
 ```sh
@@ -109,7 +109,7 @@ scripts/studio_reset.sh base --yes --seed-only
 ```
 
 ```sh
-STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up --test
+STACK_DEMO=1 STACK_MTLS=1 STACK_MCP=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up --test
 ```
 
 ```sh
@@ -117,5 +117,5 @@ scripts/smoke_call
 ```
 
 ```sh
-STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up
+STACK_DEMO=1 STACK_MTLS=1 STACK_MCP=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up
 ```

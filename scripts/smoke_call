@@ -1,0 +1,18 @@
+#!/bin/sh
+# One silent test call with no microphone: the agent joins, speaks its greeting, the call is hung up (e2e/smoke-call.mjs).
+# Usage: scripts/smoke_call [--check | --dry-run]    needs the stack up in the test posture: scripts/stack.sh up --test
+# --check changes nothing and places no call: it verifies node, the e2e packages and the running stack. --dry-run prints the steps.
+# Exit 0 passed, 1 the call failed, 2 a prerequisite is missing, 3 --dry-run.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+MODE="${1-run}"
+case "$MODE" in run | --check | --dry-run) ;; *) echo "usage: scripts/smoke_call [--check | --dry-run]" >&2; exit 2 ;; esac
+if [ "$MODE" = --dry-run ]; then
+  echo "would check node, e2e/node_modules and scripts/stack.sh status, then run: node e2e/smoke-call.mjs"
+  exit 3
+fi
+command -v node >/dev/null 2>&1 || { echo "node not found: brew install node" >&2; exit 2; }
+[ -d "$ROOT/e2e/node_modules/@playwright" ] || { echo "no e2e packages: cd e2e && npm ci --ignore-scripts" >&2; exit 2; }
+"$ROOT/scripts/stack.sh" status >/dev/null 2>&1 || { echo "the stack is not up and healthy: scripts/stack.sh up --test" >&2; exit 2; }
+[ "$MODE" = --check ] && { echo "smoke_call ready"; exit 0; }
+cd "$ROOT/e2e" && exec node smoke-call.mjs

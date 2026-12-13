@@ -205,6 +205,8 @@ Check: `scripts/seed voice --check` reads the sealed store on the host and exits
 
 ## 8. First sign-in and roles
 ## 9. First test call
+
+`scripts/enrol_caller` makes the test callers (add `--voice` for the audio and voiceprint). `scripts/smoke_call` places one silent call and exits 0 when the agent greets; start the stack with `scripts/stack.sh up --test` first.
 ## 10. See the story
 ## 11. Health checks
 ## 12. Tear down and reset to scratch

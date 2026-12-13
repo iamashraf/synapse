@@ -8,7 +8,7 @@ The sample scenario is a bank's voice calls and customer chat. The bank is sampl
 
 ## Sample use case
 
-A caller phones a bank, a front-door agent verifies them and hands off to specialists. The system masks personal data, checks policy before each action, and escalates to a person when it cannot help. See [one call's path](docs/ref-call-path.md) and [human in the loop](docs/3-human-in-the-loop.md).
+A caller starts a call to a bank. A front-door agent verifies them and hands off to specialists. The system masks personal data, checks policy before each action, and escalates to a person when it cannot help. See [one call's path](docs/ref-call-path.md) and [human in the loop](docs/3-human-in-the-loop.md).
 
 ## Architecture
 

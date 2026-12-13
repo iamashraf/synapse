@@ -595,3 +595,9 @@ def test_wipe_store_drops_every_table_and_counts_read_through_the_tools_connecti
     c = pgconn.tool_conn(db)
     assert pgconn.tables(c) - {"sqlite_sequence"} == set()
     c.close()
+
+
+def test_bank_count_prints_the_customers(world, capsys):
+    app, db, out = world
+    assert demo_seed.bank_count_main(["--db", db]) == 0
+    assert capsys.readouterr().out.strip() == str(len(rows(db, "SELECT id FROM customers")))

@@ -361,6 +361,19 @@ def counts_main(argv: list[str]) -> int:
     return 0
 
 
+def bank_count_main(argv: list[str]) -> int:
+    """Prints the number of customers: what GET /staff/bank/counts answers, for the seed's plan (no staff identity needed)."""
+    import argparse
+    ap = argparse.ArgumentParser(prog="python -m synapse.callstate bank-count")
+    ap.add_argument("--db", default=os.environ.get("STATE_DB", "results/state.db"))
+    db = pgconn.tool_conn(ap.parse_args(argv).db)
+    try:
+        print(db.execute("SELECT COUNT(*) FROM customers").fetchone()[0])
+    finally:
+        db.close()
+    return 0
+
+
 def add_main(argv: list[str]) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="python -m synapse.callstate add-customer")

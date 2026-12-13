@@ -1,12 +1,11 @@
 """bank and callers: the sample bank's customers (C1001, C1002) and test callers (C2001..C2006), inserted by call-state's own
 one-shots (scripts/seed_bank.sh runs them in a throwaway container). call-state starts with an empty bank.
 
-Plan reads call-state's staff counts route (the way stack.sh seed did) and the credential file. The route is the only live
-truth of what the bank holds, and it needs no podman; the file says whether the generated credentials survived.
+Plan counts the customers through scripts/seed_bank.sh count (the writer's own throwaway container, so it works under mTLS) and reads
+the credential file: the count is the live truth of what the bank holds; the file says whether the generated credentials survived.
 Credentials go to SEED_BANK_DIR/bank.env (default .secrets/seed/bank), sections `bank` and `callers`. `callers --reset` replaces C2001..C2003."""
+import subprocess
 from pathlib import Path
-
-import httpx
 
 from synapse import seedfile
 from synapse.callstate import bankdata
@@ -26,21 +25,16 @@ def _file(ctx: Ctx) -> Path:
     return Path(ctx.env.get("SEED_BANK_DIR") or ctx.root / ".secrets" / "seed" / "bank") / "bank.env"
 
 
+def _count_script(ctx: Ctx) -> subprocess.CompletedProcess:
+    return subprocess.run(["scripts/seed_bank.sh", "count"], cwd=ctx.root, env=dict(ctx.env), capture_output=True, text=True, timeout=120, check=False)
+
+
 def _count(ctx: Ctx) -> int:
-    """Customers in call-state's bank, from GET /staff/bank/counts with the stack's staff token."""
-    token_file = Path(ctx.env.get("SEED_STAFF_TOKEN_FILE") or ctx.root / "results" / "stack" / "staff_token")
-    try:
-        token = token_file.read_text().strip()
-    except OSError:
-        raise Refuse(f"no staff token at {token_file}: start the stack first") from None
-    url = ctx.env.get("SEED_CALLSTATE_URL", "http://127.0.0.1:8800").rstrip("/") + "/staff/bank/counts"
-    try:
-        r = (ctx.http or httpx.Client(verify=ctx.env.get("SEED_CALLSTATE_CA") or True, timeout=5)).get(url, headers={"X-Staff-Token": token})
-    except httpx.HTTPError:
-        raise Refuse("call-state is not reachable: start the stack first (SEED_CALLSTATE_URL, SEED_CALLSTATE_CA for TLS)") from None
-    if r.status_code != 200:
-        raise Refuse(f"call-state refused the bank check (HTTP {r.status_code})")
-    return r.json()["customers"]
+    """Customers in call-state's bank, counted by the same throwaway container the writer uses: under mTLS the host holds no staff identity."""
+    r = _count_script(ctx)
+    if r.returncode:
+        raise Refuse(f"could not count the bank (scripts/seed_bank.sh count exited {r.returncode}): start the stack first")
+    return int(r.stdout.strip().splitlines()[-1])
 
 
 def _in_file(ctx: Ctx, section: str, ids: set[str]) -> bool:

@@ -1,8 +1,8 @@
-"""bank and callers: plan from call-state's staff counts route and the credential file; apply runs scripts/seed_bank.sh."""
+"""bank and callers: plan from the count script and the credential file; apply runs scripts/seed_bank.sh."""
 import os
+import subprocess
 from pathlib import Path
 
-import httpx
 import pytest
 
 from synapse import seedfile
@@ -14,19 +14,16 @@ REG = {"bank": bank.BANK, "callers": bank.CALLERS}
 
 
 class Env:
-    def __init__(self, tmp_path, monkeypatch, customers=0, status=200):
+    def __init__(self, tmp_path, monkeypatch, customers=0, count_code=0):
         self.root = tmp_path / "root"
         (self.root / "seed").mkdir(parents=True)
         os.symlink(ROOT / "seed" / "sample-bank", self.root / "seed" / "sample-bank")
-        (self.root / "results/stack").mkdir(parents=True)
-        (self.root / "results/stack/staff_token").write_text("tok\n")
-        self.customers, self.status, self.ran, self.out, self.seen = customers, status, [], [], []
+        self.customers, self.count_code, self.ran, self.out = customers, count_code, [], []
         monkeypatch.setattr(bank, "run_script", self.script)
-        self.http = httpx.Client(transport=httpx.MockTransport(self.route))
+        monkeypatch.setattr(bank, "_count_script", self.count)
 
-    def route(self, req):
-        self.seen.append((req.url.path, req.headers.get("x-staff-token")))
-        return httpx.Response(self.status, json={"customers": self.customers, "cards": 0})
+    def count(self, ctx):
+        return subprocess.CompletedProcess(["count"], self.count_code, f"{self.customers}\n", "")
 
     def script(self, args, env, cwd):
         self.ran.append((args, env["SEED_BANK_DIR"]))
@@ -35,7 +32,7 @@ class Env:
     code = 0
 
     def ctx(self, **kw):
-        return Ctx(root=self.root, env={}, http=self.http, out=self.out.append, **kw)
+        return Ctx(root=self.root, env={}, out=self.out.append, **kw)
 
     def go(self, name, **kw):
         flags = {k: kw.pop(k) for k in ("dry_run", "check") if k in kw}
@@ -56,7 +53,6 @@ def test_an_empty_bank_is_created_by_the_script_and_a_dry_run_changes_nothing(en
     assert env.go("bank", check=True) == DRIFT and env.ran == []
     assert env.go("bank") == OK
     assert env.ran == [(["scripts/seed_bank.sh", "bank"], str(env.root / ".secrets/seed/bank"))]
-    assert env.seen[0] == ("/staff/bank/counts", "tok")
     assert "bank/customers: created" in "\n".join(env.out)
 
 
@@ -100,18 +96,7 @@ def test_a_failing_script_fails_the_construct(env):
     assert env.go("bank") == FAILED and any("exited 5" in o for o in env.out)
 
 
-@pytest.mark.parametrize("status", [403, 503])
-def test_a_refused_staff_token_is_a_missing_prerequisite(env, status):
-    env.status = status
-    with pytest.raises(Refuse, match=str(status)):
-        env.go("bank")
-
-
-def test_no_staff_token_or_no_service_is_a_missing_prerequisite(env):
-    (env.root / "results/stack/staff_token").unlink()
-    with pytest.raises(Refuse, match="staff token"):
-        env.go("bank")
-    (env.root / "results/stack/staff_token").write_text("tok")
-    env.http = httpx.Client(transport=httpx.MockTransport(lambda r: (_ for _ in ()).throw(httpx.ConnectError("x"))))
-    with pytest.raises(Refuse, match="not reachable"):
+def test_a_failing_count_is_a_missing_prerequisite(env):
+    env.count_code = 1
+    with pytest.raises(Refuse, match="could not count the bank"):
         env.go("bank")

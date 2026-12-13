@@ -73,3 +73,11 @@ def test_postgres_uses_its_network_and_no_state_volume(tmp_path):
     assert r.returncode == 0, r.stderr
     [one] = runs
     assert "--network synapse_csdb" in one and "STORE_BACKEND=postgres" in one and "synapse_callstate_state" not in one
+
+
+def test_count_runs_the_counter_offline_needing_no_pepper_or_credential_folder(tmp_path):
+    r, runs, repo = run(tmp_path, "count", pepper=False)
+    assert r.returncode == 0, r.stderr
+    [one] = runs
+    assert "--network none" in one and "synapse_callstate_state:/state" in one and "/out" not in one and "dob_pepper" not in one
+    assert one.endswith("python -m synapse.callstate bank-count --db /state/state.db")

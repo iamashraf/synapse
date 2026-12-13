@@ -70,7 +70,7 @@ def _copy_to_postgres():
 
 # one-shot commands (they import lazily): seed-bank, seed-callers, the reseed's steps, operator-only removal, the cutover's copy (call-state stopped)
 ONE_SHOTS = {"seed-bank": _demo_seed("bank_main"), "seed-callers": _demo_seed("main"), "add-customer": _demo_seed("add_main"), "remove-customer": _remove_customer,
-             "wipe-store": _demo_seed("wipe_main"), "demo-counts": _demo_seed("counts_main"),
+             "wipe-store": _demo_seed("wipe_main"), "demo-counts": _demo_seed("counts_main"), "bank-count": _demo_seed("bank_count_main"),
              "copy-to-postgres": _copy_to_postgres, "grant-consent": _demo_seed("consent_main")}
 
 
@@ -84,7 +84,7 @@ def main(argv: list[str] | None = None) -> int | None:
               " | add-customer --name NAME --out FILE [--db STATE_DB]"
               " | remove-customer --id ID --out FILE [--db STATE_DB]"
               " | grant-consent --store FILE --key FILE [--db STATE_DB]"
-              " | wipe-store [--db STATE_DB] | demo-counts [--db STATE_DB]"
+              " | wipe-store [--db STATE_DB] | demo-counts [--db STATE_DB] | bank-count [--db STATE_DB]"
               " | copy-to-postgres --from SQLITE_FILE]", file=sys.stderr)
         return 2
     logging.basicConfig(level=logging.INFO)

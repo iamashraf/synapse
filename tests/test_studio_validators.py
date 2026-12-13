@@ -113,7 +113,8 @@ def test_unknown_kind_still_fails_closed(validators, store):
     from synapse.studio.ops import Studio
     stg.studio = type("S", (), {"validators": validators, "activeset": staticmethod(lambda: ACTIVE), "check": Studio.check})()
     stg.checks = service.make_draft_checks(store)
-    assert codes(stg._validate("widget", "w_one", {})) == ["no_validator"]
+    stg.session_activeset = lambda sid: ACTIVE
+    assert codes(stg._validate("widget", "w_one", {}, "s1")) == ["no_validator"]
 
 
 def test_validating_never_activates_or_writes(validators, store, tmp_path, monkeypatch):

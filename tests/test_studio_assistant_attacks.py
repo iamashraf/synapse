@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from synapse import guard
 from synapse.policy.model import Subject
 from synapse.studio import catalogue
-from synapse.studio.activeset import builtin_activeset
+from synapse.studio.activeset import Locked, builtin_activeset
 from synapse.studio.assistant import quoting
 from synapse.studio.assistant.intake import intake, parse_message
 from synapse.studio.assistant.staging import Staging
@@ -46,7 +46,8 @@ class Env:
     def __init__(self, tmp_path):
         self.store, self.chain = Store(tmp_path / "s.db"), Chain()
         self.assistant = AssistantStore(self.store)
-        active = replace(builtin_activeset(), guardrails={"g_one": None}, policies={"p_one": (None, SimpleNamespace(scope=SimpleNamespace(agents=[])))},
+        active = replace(builtin_activeset(), guardrails={"g_one": (Locked("g_one", "v001", "0" * 64), None)},
+                         policies={"p_one": (Locked("p_one", "v001", "0" * 64), SimpleNamespace(scope=SimpleNamespace(agents=[])))},
                          tags=frozenset({"cards"}))
         vs = {k: (lambda b, a: []) for k in KINDS} | {"agent": validate_agent_body}
         self.studio = Studio(self.store, StudioAudit(self.chain), vs, lambda: active, clock=lambda: 10_000.0)

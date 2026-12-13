@@ -3,7 +3,7 @@
 # Usage: DEMO_RESEED_CONFIRM=1 [SECRETS_DIR=...] [APP_IMAGE=...] [BACKUP_DIR=...] [VOICE_WAV_DIR=...] [DEMO_RESEED_NO_RECREATE=1] scripts/demo_reseed.sh [add-callers|all]
 #   no mode: reset C2001..C2003; all: reset all six; add-callers: seed only the missing fresh callers (C2004..C2006), change
 #   nothing else, and skip every voice step (no erase first, no WAVs, no recreate).
-# The app image must hold the card_orders fix (see docs/demo-callers.md). Erase C2001..C2003 on the console first.
+# The app image must hold the card_orders fix (see docs/3-test-callers.md). Erase C2001..C2003 on the console first.
 # With a voiceprint store, step 4 re-enrols C2001 (scripts/demo_voice_enrol.sh reenrol) and, only if it did, the last step recreates
 # call-state (STACK_DEMO=1 scripts/stack.sh recreate callstate, which keeps its stale-image guard) so it loads the store.
 # STORE_BACKEND=postgres (scripts/demo_store.sh): the backup is a pg_dump, the writes go through call-state's write lock on its
@@ -40,14 +40,14 @@ store_run() { n="$1"; shift; if [ "$STORE" = postgres ]; then pg_run "synapse-re
 if voice_store; then
   if [ ! -f "$KD/key" ]; then
     if [ -f "$VP/key" ]; then
-      echo "the voiceprint key is still in $VP: C2001 cannot be re-enrolled, so nothing was changed. Do the one-time key move first (docs/demo-callers.md)" >&2
+      echo "the voiceprint key is still in $VP: C2001 cannot be re-enrolled, so nothing was changed. Do the one-time key move first (docs/3-test-callers.md)" >&2
     else
-      echo "no voiceprint key at $KD/key: C2001 cannot be re-enrolled, so nothing was changed (see docs/demo-callers.md, Voice enrolment)" >&2
+      echo "no voiceprint key at $KD/key: C2001 cannot be re-enrolled, so nothing was changed (see docs/3-test-callers.md, Voice enrolment)" >&2
     fi
     exit 1
   fi
   for i in 1 2 3; do
-    [ -r "$WAVS/enrol-$i.wav" ] || { echo "no $WAVS/enrol-$i.wav: C2001 cannot be re-enrolled, so nothing was changed. Make the WAVs (docs/demo-callers.md, Voice enrolment) or set VOICE_WAV_DIR" >&2; exit 1; }
+    [ -r "$WAVS/enrol-$i.wav" ] || { echo "no $WAVS/enrol-$i.wav: C2001 cannot be re-enrolled, so nothing was changed. Make the WAVs (docs/3-test-callers.md, Voice enrolment) or set VOICE_WAV_DIR" >&2; exit 1; }
   done
 fi
 # a re-enrol ends with a recreate of call-state, on the overlays the running stack uses (as scripts/synapse rotate checks): a plain

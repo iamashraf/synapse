@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read a Postgres server log and fail on deadlocks and long lock waits. Usage (docs/testing.md "Running on Postgres"):
+"""Read a Postgres server log and fail on deadlocks and long lock waits. Usage (docs/4-testing.md "Running on Postgres"):
 
     scripts/pg_lock_report.py synapse-pgtest-$USER             # reads `podman logs` of that container
     scripts/pg_lock_report.py --log-file server.log --max-wait-ms 3000

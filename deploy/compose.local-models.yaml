@@ -2,7 +2,7 @@
 # Every service that calls a model leaves the open `egress` network and gets no `ant` login, so no cloud call has a route or a
 # credential. Their one way off the offline network is model-relay: Ollama's chat and model-list routes (never pull, delete,
 # create or push) and the Whisper port, both on the host. The model config is deploy/providers.local.toml, read-only; its
-# [policy] profile = "local" makes every start refuse an Anthropic or off-machine entry. docs/local-models.md has the steps.
+# [policy] profile = "local" makes every start refuse an Anthropic or off-machine entry. docs/2-models.md has the steps.
 # Under STACK_MTLS=1 stack.sh layers compose.local-models-mtls.yaml after this file: the agent's speech-to-text goes back to
 # Whisper's mTLS listener. base compose.yaml is unchanged; `!override` replaces a list where compose would merge it.
 x-local: &local-env

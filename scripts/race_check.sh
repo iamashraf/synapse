@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rerun the race tests and the existing concurrency tests N times (default 20) under CPU-burner load.
-# Stops at the first failure and prints the command that reproduces it. See docs/testing.md, "Race hunting".
+# Stops at the first failure and prints the command that reproduces it. See docs/4-testing.md, "Race hunting".
 #   scripts/race_check.sh [N]
 # Env: RACE_ONLY=1 runs only tests/test_race_*.py; RACE_BURNERS=<count> CPU burners (default: one per core); RACE_PYTHON=<python> (default: .venv/bin/python).
 set -u

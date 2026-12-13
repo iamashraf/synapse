@@ -59,7 +59,7 @@ print(f'enrolled {sys.argv[1]} from {len(vecs)} clips')" "$CID" || { rm -f "$KD/
   ;;
 reenrol|replace)
   for f in "$KD/key" "$VP/voiceprints.sealed"; do
-    [ -f "$f" ] || { echo "$f is missing; refusing (reenrol never makes a key or a store: run enrol once, see docs/demo-callers.md)" >&2; exit 1; }
+    [ -f "$f" ] || { echo "$f is missing; refusing (reenrol never makes a key or a store: run enrol once, see docs/3-test-callers.md)" >&2; exit 1; }
   done
   for i in 1 2 3; do
     [ -r "$WAV/enrol-$i.wav" ] || { echo "$WAV/enrol-$i.wav is missing; refusing: C2001 stays unenrolled (make the WAVs with scripts/demo_caller_wavs.sh)" >&2; exit 1; }

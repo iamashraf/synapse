@@ -112,7 +112,7 @@ class LocalCA:
         """Phase 2: the next CA becomes the issuer; the old certificate stays in the bundle until it expires.
 
         Not one atomic step: a crash between the ca.key and ca.crt writes leaves a pair load() refuses. next.key and next.crt
-        are removed last, so if they still exist the switch did not finish. Recovery: docs/runbooks/ca-switch-recovery.md."""
+        are removed last, so if they still exist the switch did not finish. Recovery: docs/ops/ca-recovery.md."""
         if not self.has_next:
             raise ValueError("no next CA to switch to; run renew first")
         nxt = _read_ca(self.ca_dir, "next")

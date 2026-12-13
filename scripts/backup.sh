@@ -1,6 +1,6 @@
 #!/bin/sh
 # Nightly backup of the Synapse stores into BACKUP_ROOT/<UTC stamp>/ (0700), then the oldest beyond BACKUP_KEEP are deleted
-# (docs/runbooks/backup-restore.md). Prints store names and counts, never content.
+# (docs/ops/backup-restore.md). Prints store names and counts, never content.
 # Usage: [BACKUP_ROOT=results/backups] [BACKUP_KEEP=7] [BACKUP_CALLSTATE_PG=1] [APP_IMAGE=...] scripts/backup.sh
 # Credentials stay out (decision 0110): .secrets, .pki, .env and results/stack/staff_token are never sources. Each store is named
 # below; no parent folder is copied. The audit keys under .secrets/audit are read on the host to verify the chain copies, never copied.

@@ -1,4 +1,4 @@
-# Human in the loop: how to demo it
+# Human in the loop: how to try it
 
 A voice line can bring in a person: a caller asks for one, a guard locks the call, the observer flags it, or a reviewer holds an action. This page lists each path, who is told, where to look in the console, and which line and customer to use.
 

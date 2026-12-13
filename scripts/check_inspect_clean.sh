@@ -1,5 +1,5 @@
 #!/bin/sh
-# Names-only check of the running stack (docs/runbooks/secrets-rollout.md): for every container of the compose project (default
+# Names-only check of the running stack (the archived secrets rollout runbook): for every container of the compose project (default
 # synapse), FAIL when `podman inspect` shows a credential-looking environment name set plainly (synapse.providers.secrets rules)
 # or a command, entrypoint or healthcheck carrying a password. Prints container names, variable names and PASS/FAIL, never a
 # value: the template keeps only the part before "=", and the command text is matched without being printed. Read-only.

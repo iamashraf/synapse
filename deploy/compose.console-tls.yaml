@@ -1,7 +1,7 @@
 # The staff console at https://console.localhost:8943. scripts/stack.sh layers this file only when STACK_MTLS=1 and STACK_CONSOLE_TLS=1.
 # The plain listener on 127.0.0.1:8900 stays (e2e and health checks). The cookie and demo posture are unchanged.
 # console-tls shares the console's network namespace: `stack.sh recreate console` removes and recreates it with the console
-# (docs/runbooks/secrets-rollout.md).
+# (the archived secrets rollout runbook).
 services:
   console:
     environment:

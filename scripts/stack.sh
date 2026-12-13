@@ -74,7 +74,7 @@ cd "$ROOT"
 # approved = true. compose() is the one way this script runs compose, so every path (up, recreate, otel) passes here.
 otel_gate() {
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved --all || {
-    echo "otel: telemetry needs otel-collector and jaeger approved in deploy/manifest.toml first (docs/runbooks/observability.md); nothing started or changed" >&2; exit 1; }
+    echo "otel: telemetry needs otel-collector and jaeger approved in deploy/manifest.toml first (docs/ops/observability.md); nothing started or changed" >&2; exit 1; }
 }
 
 compose() {
@@ -108,7 +108,7 @@ compose() {
   # the owner's connector file, mounted at /run/connectors by compose.demo.yaml; unset when absent so the console never reads a missing file
   unset TOOLS_CONNECTORS_FILE
   if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
-  # STACK_QUIC=1 (with STACK_MTLS=1): the caller over MoQ (docs/quic.md); after the mTLS and demo-mtls files, whose livekit and callstate values it replaces.
+  # STACK_QUIC=1 (with STACK_MTLS=1): the caller over MoQ (docs/ref-quic.md); after the mTLS and demo-mtls files, whose livekit and callstate values it replaces.
   # The pinned hash is read from the certificate on every call. A due certificate is renewed only by a force-recreate of both livekit
   # (reads it at start) and callstate (pins its hash), so the two never disagree.
   if [ "${STACK_QUIC:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ]; then
@@ -1021,7 +1021,7 @@ recreate() {
     elif [ "$side" = livekit-tls ]; then
       echo "Re-run with STACK_MTLS=1 (and the stack's other flags): recreate then handles $side itself." >&2
     else
-      echo "Recreating $side alone is fine. Recreating $parent needs an owner window: docs/runbooks/secrets-rollout.md." >&2
+      echo "Recreating $side alone is fine. Recreating $parent needs an owner window: the archived secrets rollout runbook." >&2
     fi
     exit 2
   done || exit 2
@@ -1054,7 +1054,7 @@ recreate_up() {  # $prof is set by recreate
 usage() {
   echo "usage: $0 up [--test] | down | status | logs [service] | studio | callstate-pg | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE... | rotate-bundle-key" >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
-  echo "note: STACK_QUIC=1 (the default with mTLS on; STACK_QUIC=0 falls back to WebRTC; strict 0/1, remembered in results/stack/choice.STACK_QUIC) joins calls over QUIC: docs/quic.md." >&2
+  echo "note: STACK_QUIC=1 (the default with mTLS on; STACK_QUIC=0 falls back to WebRTC; strict 0/1, remembered in results/stack/choice.STACK_QUIC) joins calls over QUIC: docs/ref-quic.md." >&2
   echo "note: down keeps every volume; down -v is refused. scripts/scratch_reset wipes app state; only its --langfuse (typed WIPE-ALL-TENANTS) deletes the Langfuse volumes shared with other tenants." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
   exit 64

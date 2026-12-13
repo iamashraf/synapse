@@ -1,4 +1,4 @@
-# The local model profile: SYNAPSE_MODEL_PROFILE=local selects this file (docs/local-models.md). Every entry is Ollama on this
+# The local model profile: SYNAPSE_MODEL_PROFILE=local selects this file (docs/2-models.md). Every entry is Ollama on this
 # Mac; the start-up check refuses any Anthropic or off-machine entry while [policy] profile is "local", so nothing falls back
 # to the cloud. base_url is the host's loopback: inside the stack SYNAPSE_MODEL_RELAY (set by deploy/compose.local-models.yaml)
 # sends it to model-relay, which forwards only the chat and model-list routes to Ollama. The models come from

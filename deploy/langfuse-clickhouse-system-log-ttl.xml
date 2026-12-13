@@ -2,7 +2,7 @@
      merges into the image's config.xml table of the same name and sets only its TTL. Not listed: tables the image leaves commented out
      (an element would switch one on), opentelemetry_span_log (its own engine clause, no event_date), asynchronous_insert_log (the image
      keeps 3 days), and the rarely written backup, crash, s3queue, blob_storage, zookeeper, instrumentation_trace and lake metadata logs. Read at start: it takes effect when the container is recreated
-     (docs/runbooks/secrets-rollout.md, step 9). A table whose TTL changes is renamed (query_log_0 and so on) and a new one made; the
+     (the archived secrets rollout runbook, step 9). A table whose TTL changes is renamed (query_log_0 and so on) and a new one made; the
      old rows stay until that table is dropped by hand. Langfuse's own tables (traces, observations, scores) are not touched. -->
 <clickhouse>
     <query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>

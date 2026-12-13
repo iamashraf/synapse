@@ -279,7 +279,7 @@ def open_rw(path: Path) -> sqlite3.Connection:
     return c
 
 
-ROWS = ("mem", "checkpoints", "episodes", "jobs")  # every memory.db table keyed by customer and time (docs/runbooks/memory.md)
+ROWS = ("mem", "checkpoints", "episodes", "jobs")  # every memory.db table keyed by customer and time (docs/ops/memory.md)
 
 
 def reapply_memory(mem: Path, forgets: dict[str, datetime]) -> tuple[int, int]:

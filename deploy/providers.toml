@@ -14,7 +14,7 @@ model = "claude-sonnet-5-5"
 prices = "builtin"
 forced_tool_via = "auto"
 
-# Money caps (docs/model-providers.md). dev_cloud is the owner's $20 for development and sandbox work on paid models: lifetime,
+# Money caps (docs/2-models.md). dev_cloud is the owner's $20 for development and sandbox work on paid models: lifetime,
 # raised only by editing this file (the change is logged as a budget_changes row). observer_day caps the live reviewers.
 [budgets.dev_cloud]
 mode = "sandbox"
@@ -30,7 +30,7 @@ roles = ["observer", "supervisor"]
 cap_usd = 2.0
 period = "day"
 
-[speech]  # the text-to-speech model and the voices a call is given by its id (docs/model-providers.md)
+[speech]  # the text-to-speech model and the voices a call is given by its id (docs/2-models.md)
 model = "kokoro"
 voices = ["af_heart", "am_liam"]
 
@@ -65,7 +65,7 @@ retries = 2
 [roles.optimiser]
 timeout_s = 30.0
 retries = 2
-# Examples are in docs/model-providers.md. A key goes in a mode-600 file named by secret_file, never here.
+# Examples are in docs/2-models.md. A key goes in a mode-600 file named by secret_file, never here.
 
 # Prompt caching: every role on an entry with ephemeral caching is
 # marked, set here or not ("static": system up to the caller section, and the last tool; never a message). Each prefix is

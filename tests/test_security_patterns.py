@@ -1,4 +1,4 @@
-"""Static guard against injection-class patterns in shipped code (docs/security-checks.md).
+"""Static guard against injection-class patterns in shipped code (docs/4-security-checks.md).
 
 Python under synapse/, scripts/ and deploy/ is parsed with ast and fails on:
   sql      SQL text built at run time (f-string, %, +, .format, .join) passed to execute/executemany/executescript,
@@ -337,7 +337,7 @@ def test_no_new_unsafe_pattern():
         if (p, rule, key) not in allowed or (p, rule, key) in used:
             new.append(f"{p}:{line} [{rule}] {key}")
         used.add((p, rule, key))
-    assert not new, ("unsafe pattern (see docs/security-checks.md): use bound parameters, synapse.sqlsafe, an argv "
+    assert not new, ("unsafe pattern (see docs/4-security-checks.md): use bound parameters, synapse.sqlsafe, an argv "
                      "list, a safe loader; or add a reviewed line to tests/security_baseline.txt\n" + "\n".join(new))
 
 

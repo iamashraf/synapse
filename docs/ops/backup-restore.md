@@ -51,7 +51,7 @@ On a Postgres store, give `scripts/callstate_pg.sh restore` the dump in the stag
    It builds `<staging>.partial` and renames it when every step passed. A leftover `.partial` is a failed restore: delete it. It prints `erasures`, `memory_rows_removed`, `facts_removed`, `consent_rows_removed`. Pass each live ledger that still opens. It refuses with no erasure source newer than the backup; `--no-newer-source` accepts that a forget made since may come back.
 3. MANUAL. Stop only the service whose store you replace: `podman stop synapse-<service>-1`. Never `down`, `rm` or prune.
 4. MANUAL. Replace the folder's contents, never copy over them: a leftover `-wal` or `-journal` file at any depth (`mem0/` has its own) would roll the restored file back.
-   - Host folders (`memory`, `callstate-data`): move `results/stack/<folder>` aside, then copy the staged folder in its place. `memory.db` and `mem0/` go together (`docs/runbooks/memory.md`).
+   - Host folders (`memory`, `callstate-data`): move `results/stack/<folder>` aside, then copy the staged folder in its place. `memory.db` and `mem0/` go together (`docs/ops/memory.md`).
    - Volumes: `podman run --rm --network none -v synapse_<volume>:/dst -v /tmp/synapse-restore/<store>:/src:ro localhost/synapse-app:latest sh -c 'find /dst -mindepth 1 -delete && cp -a /src/. /dst/'`. This deletes the live volume's contents; step 1's backup is the only copy.
    - Safer, if approved: fill a new volume (`podman volume create synapse_<volume>-restored`, same copy without the delete) and point the service at it. This needs a compose change first, since compose names its volumes.
 5. MANUAL. Start it again: `scripts/stack.sh recreate <service>`.

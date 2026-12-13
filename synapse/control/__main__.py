@@ -94,7 +94,7 @@ async def main() -> None:
         kinds = frozenset()
     prompts, missing = observer_prompts()
     for name, why in missing.items():
-        log.error("observer %s has no active prompt (%s): it reports no_prompt per line. docs/observer-prompts.md", name, why)
+        log.error("observer %s has no active prompt (%s): it reports no_prompt per line. docs/3-prompt-releases.md", name, why)
     local = os.environ.get("SYNAPSE_MODEL_PROFILE") == "local"
     try:  # one config read for every role; if it fails, each build_model retries and logs its own no_model
         from synapse.providers.config import load_config

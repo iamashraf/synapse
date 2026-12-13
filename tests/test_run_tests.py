@@ -42,7 +42,7 @@ def test_a_changed_module_maps_to_the_tests_that_import_it_through_helpers():
     picked = rt.tests_for(["tests/voice_session.py"])
     assert "tests/test_verify_flow.py" in picked
     assert "tests/test_console_users.py" not in picked
-    assert rt.tests_for(["docs/testing.md"]) == []
+    assert rt.tests_for(["docs/4-testing.md"]) == []
     assert rt.tests_for(["tests/conftest.py"]) is None
 
 

@@ -1,4 +1,4 @@
-# The caller over QUIC: the call page joins with MoQ on WebTransport, the agent workers stay on WebRTC (docs/quic.md).
+# The caller over QUIC: the call page joins with MoQ on WebTransport, the agent workers stay on WebRTC (docs/ref-quic.md).
 # scripts/stack.sh layers this file only when STACK_QUIC=1 and STACK_MTLS=1, after compose.mtls.yaml and compose.demo-mtls.yaml.
 # The WebTransport certificate is self-signed and pinned (scripts/wt_cert.py): Chrome refuses the local CA for QUIC.
 services:

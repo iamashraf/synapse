@@ -1,4 +1,4 @@
-# Reseed the demo callers
+# Test callers: reseed C2001 to C2003
 
 Demo callers C2001 to C2003 start each take with an unfrozen card and no replacement order. A run freezes the card and orders a replacement, and the bank has no unfreeze. Reseed before every take.
 

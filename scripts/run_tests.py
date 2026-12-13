@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Python test suite in parallel shards. Usage (docs/testing.md):
+"""Run the Python test suite in parallel shards. Usage (docs/4-testing.md):
 
     scripts/run_tests.py fast            # everything but @slow, in parallel: the everyday run
     scripts/run_tests.py changed         # only the tests that import what this branch changed

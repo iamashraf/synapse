@@ -1,4 +1,4 @@
-"""The QUIC caller overlay (STACK_QUIC=1, docs/quic.md) and its pinned WebTransport certificate. Parses and runs scripts only; starts nothing."""
+"""The QUIC caller overlay (STACK_QUIC=1, docs/ref-quic.md) and its pinned WebTransport certificate. Parses and runs scripts only; starts nothing."""
 import hashlib
 import os
 import re

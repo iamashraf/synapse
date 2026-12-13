@@ -5,7 +5,7 @@ An index of what is here, by group. Each file's header says how to run it. `COMP
 ## Stack and setup
 
 - `setup.sh`: one-time setup of a fresh clone: environments, models, forks, images.
-- `synapse`: secrets and certificate CLI (`doctor`, `init`, `rotate`; see `docs/setup.md`).
+- `synapse`: secrets and certificate CLI (`doctor`, `init`, `rotate`; see `docs/2-certs-and-secrets.md`).
 - `stack.sh`: start, stop, reset and inspect the stack.
 - `build_images.sh`, `app_src_id.sh`: build the images; the id of what the app image copies.
 - `fetch_models.py`, `fetch_forks.sh`, `verify_manifest.py`: fetch and verify what `deploy/manifest.toml` pins.
@@ -15,7 +15,7 @@ An index of what is here, by group. Each file's header says how to run it. `COMP
 
 ## Operations
 
-- `backup.sh`, `backup_store.py`: nightly backup and restore into staging (`docs/runbooks/backup-restore.md`).
+- `backup.sh`, `backup_store.py`: nightly backup and restore into staging (`docs/ops/backup-restore.md`).
 - `callstate_pg.sh`, `pg_lock_report.py`: call-state Postgres tools.
 - `audit_verify.py`: check an audit chain.
 - `call_story.sh`, `check_trace_completeness.py`, `check_inspect_clean.sh`: look at one call; check traces and secrets on the live stack.

@@ -37,4 +37,4 @@ An index of what is here, by group. Each file's header says how to run it. `COMP
 
 ## Demo
 
-- `demo_store.sh`, `demo_reseed.sh`, `demo_wipe.sh`, `demo_customer.sh`, `demo_voice_enrol.sh`, `demo_caller_wavs.sh`: demo data.
+- `demo_store.sh`, `demo_reseed.sh`, `demo_customer.sh`, `demo_voice_enrol.sh`, `demo_caller_wavs.sh`: demo data.

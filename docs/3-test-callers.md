@@ -1,6 +1,6 @@
 # Test callers: reseed C2001 to C2003
 
-Demo callers C2001 to C2003 start each take with an unfrozen card and no replacement order. A run freezes the card and orders a replacement, and the bank has no unfreeze. Reseed before every take.
+Test callers C2001 to C2003 start with an unfrozen card and no replacement order. A lost-card call freezes the card and orders a replacement, and the bank has no unfreeze. Reseed before the next such call. `scripts/seed callers --reset` resets them too, without the backups and voice steps below.
 
 ## What it changes
 
@@ -46,19 +46,18 @@ By hand, each step is a throwaway container: `podman run --rm --network none --r
 
 If the reseed fails, stop. It is one transaction, so the bank is unchanged. Restore from the backups only if a check shows damage.
 
-## Start clean: wipe the old demo data
+## Start clean
 
 Each customer has an opaque ref (`cus_...`) in call-state's `customer_refs` table. Old data is not migrated: wipe it and seed fresh customers.
 
-1. Stop call-state and memory. The script refuses while either runs and never stops anything itself.
-2. `DEMO_WIPE_CONFIRM=1 scripts/demo_wipe.sh`. It backs up `state.db`, `memory.db` and `mem0` to `results/demo-out/wipe-<time>/`, then deletes them. It never touches Langfuse, other projects' volumes or the audit logs.
-3. Start the stack (`STACK_DEMO=1`), then run `scripts/seed bank`. It seeds C1001 and C1002 with fresh refs and random PINs and card endings. It writes them to `<repo>/.secrets/seed/bank/bank.env` (mode 0600, section `bank`: `customer-id`, `pin`, `debit-last4`, `credit-last4`). Until then the bank is empty. A bank seeded before this change keeps its old C1001 and C1002 rows (known PINs): wipe it and restart.
-4. `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all`, then `add-callers` if needed. Each caller gets a new ref.
-5. To add more: `python -m synapse.callstate add-customer --name "Gus Demo" --out /tmp/seed.env` (ids C3001 up). Run it in a throwaway container on the state volume with `SYNAPSE_DEMO_SEED=1`, as `demo_reseed.sh` does for `seed-callers`.
+1. `scripts/scratch_reset` lists what it would remove; `scripts/scratch_reset --confirm scratch-reset` wipes all app state to a first run, call-state's Postgres included. It keeps Langfuse unless you add `--langfuse`.
+2. Start the stack with `STACK_DEMO=1`. Call-state starts with an empty bank; the overlay's `SYNAPSE_DEMO_SEED=1` lets the seed steps below write to it.
+3. `scripts/seed bank` and `scripts/seed callers` add C1001, C1002 and C2001 to C2006 with fresh refs, random PINs and card endings. Credentials go to `<repo>/.secrets/seed/bank/bank.env` (mode 0600).
+4. To add more: `python -m synapse.callstate add-customer --name "Gus Demo" --out /tmp/seed.env` (ids C3001 up). Run it in a throwaway container on the state volume with `SYNAPSE_DEMO_SEED=1`, as `demo_reseed.sh` does for `seed-callers`.
 
 ## Fresh callers C2004 to C2006
 
-Use these when a demo needs a caller nobody has used yet (unfrozen card, no memory facts) without an erase or reseed. Each is added once and stays as the demo left it.
+Use these when a call needs a caller nobody has used yet (unfrozen card, no memory facts) without an erase or reseed. Each is added once and stays as the last call left it.
 
 | Id | Name | Cards |
 |---|---|---|
@@ -77,18 +76,18 @@ DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh add-callers
 - A second run is a no-op.
 - The app image must hold this change. Recreate console so `CONSOLE_SIM_CUSTOMERS` lists the new ids.
 
-A fresh caller is used up once any demo has called as it. The verify step shows the bank side (a `frozen` card or a `card_orders` row) but not memory facts, so treat every called id as used. To get them back:
+A fresh caller is used up once any call has used it. The verify step shows the bank side (a `frozen` card or a `card_orders` row) but not memory facts, so treat every called id as used. To get them back:
 
 1. Erase them on the erasure page. This clears memory, the voice template and voice consent, not cards or card orders.
 2. Run `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all`. It resets all six (`seed-callers --reset --all`) with new credentials. A plain reset never touches C2004 to C2006.
 
 ## Throwaway customers
 
-Use one for a take that changes the bank, then remove it. No erase and no reseed.
+Use one for a call that changes the bank, then remove it. No erase and no reseed.
 
 ```sh
 DEMO_CUSTOMER_CONFIRM=1 scripts/demo_customer.sh add "Lena Demo"   # prints the new id (C3xxx)
-# run the spec with DEMO_PERSONA='Lena Demo', check the take
+# place the call as Lena Demo, check the result
 DEMO_CUSTOMER_CONFIRM=1 scripts/demo_customer.sh remove C3005
 ```
 
@@ -138,7 +137,7 @@ scripts/demo_voice_enrol.sh check results/demo-out/wav-voice results/demo-out/wa
 
 Know before you use it:
 
-- `id.wav` speaks C2001's ID in the enrolled voice. With `SYNAPSE_VOICE_AS_STRONG=1` it authenticates as C2001, so the lost-card freeze runs without a PIN. Keep the WAVs under `results/` (git-ignored) and mute the ID in published audio.
+- `id.wav` speaks C2001's ID in the enrolled voice. With `SYNAPSE_VOICE_AS_STRONG=1` it authenticates as C2001, so the lost-card freeze runs without a PIN. Keep the WAVs under `results/` (git-ignored).
 - The threshold is `VOICEPRINT_THRESHOLD`, default 0.5. It is an untuned demo default, not measured on real callers or telephone audio. Call-state logs it at start. Tune it on your own recordings before real use.
 - There is no anti-spoofing. A replay or voice clone passes. The same synthetic voice enrols and calls, so this proves the pipeline, not accuracy.
 - An erasure (console or in-call forget) removes C2001's template and consent.

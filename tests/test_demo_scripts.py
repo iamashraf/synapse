@@ -57,7 +57,7 @@ def env_with_fakes(tmp_path, out="re-enrolled", rc=0, ps="", **extra) -> dict:
 [ "$1" = ps ] && {{ [ "${{PS_RC:-0}}" = 0 ] || exit "$PS_RC"; printf '%s\\n' $PS_NAMES; exit 0; }}
 [ "$1" = inspect ] && {{ [ -n "${{CS_ENV:-}}" ] || exit 125; echo "$CS_ENV"; exit 0; }}
 for a in "$@"; do case "$a" in *"/backup/state-backup-"*) n="${{a#*/backup/}}"; n="${{n%%.db*}}.db"; : > "$BACKUP_DIR/$n" ;; esac; done
-case "$*" in *synapse-reseed-*|*synapse-wipe-*) exit 0 ;; esac
+case "$*" in *synapse-reseed-*) exit 0 ;; esac
 printf '%s\\n' "$FAKE_OUT"; exit "$FAKE_RC"
 ''')
     fake(b, "openssl", f'echo "openssl $*" >> "{log}"; echo {KEY}\n')
@@ -370,47 +370,6 @@ def test_check_after_an_erasure_prints_fail_instead_of_crashing(tmp_path):
     assert "FAIL same voice: not enrolled" in out.stdout and "pass stranger: not enrolled" in out.stdout
 
 
-# --- demo_wipe.sh ---
-
-def wipe_root(tmp_path) -> Path:
-    root = tmp_path / "repo"
-    (root / "scripts").mkdir(parents=True)
-    for s in ("demo_wipe.sh", "demo_store.sh"):
-        shutil.copy(ROOT / "scripts" / s, root / "scripts" / s)
-    mem = root / "results" / "stack" / "memory"
-    (mem / "mem0").mkdir(parents=True)
-    for f in ("memory.db", "audit.jsonl", "mem0/x"):
-        (mem / f).write_text(f)
-    return root
-
-
-def wipe(root, env, **extra):
-    return subprocess.run(["sh", str(root / "scripts" / "demo_wipe.sh")], capture_output=True, text=True, timeout=30,
-                          env={**env, "BACKUP_DIR": str(root / "results" / "demo-out"), **extra})
-
-
-def test_wipe_needs_confirm_and_refuses_while_callstate_or_memory_runs(tmp_path):
-    root = wipe_root(tmp_path)
-    assert wipe(root, env_with_fakes(tmp_path)).returncode == 2
-    for ps in ("synapse-callstate-1", "synapse-memory-1"):
-        r = wipe(root, env_with_fakes(tmp_path, ps=f"synapse-langfuse-web-1 {ps}"), DEMO_WIPE_CONFIRM="1")
-        assert r.returncode == 1 and "nothing was changed" in r.stderr
-    assert (root / "results" / "stack" / "memory" / "memory.db").exists() and not [c for c in calls(tmp_path) if " run " in c]
-
-
-def test_wipe_backs_up_first_then_wipes_only_our_stores(tmp_path):
-    root = wipe_root(tmp_path)
-    r = wipe(root, env_with_fakes(tmp_path, ps="synapse-langfuse-web-1 other-agent-1"), DEMO_WIPE_CONFIRM="1")
-    assert r.returncode == 0, r.stderr
-    runs = [c for c in calls(tmp_path) if " run " in c]
-    assert [c.split("synapse-wipe-")[1].split("-")[0] for c in runs] == ["backup", "wipe"]
-    assert all("synapse_callstate_state:/state" in c and "langfuse" not in c for c in runs) and ":ro" in runs[0]
-    mem = root / "results" / "stack" / "memory"
-    assert not (mem / "memory.db").exists() and not (mem / "mem0").exists() and (mem / "audit.jsonl").exists()  # the audit stays
-    [bk] = (root / "results" / "demo-out").glob("wipe-*")
-    assert (bk / "memory.db").read_text() == "memory.db" and (bk / "mem0" / "x").exists()
-
-
 @pytest.mark.parametrize("path, pattern", [
     ("scripts/demo_caller_wavs.sh", r'VOICE="\$\{VOICE:-(\w+)\}"'),
     ("e2e/lib/caller.mjs", r'\\"voice\\":\\"(\w+)\\"|"voice":"(\w+)"'),
@@ -471,12 +430,6 @@ def test_a_backend_the_running_stack_does_not_use_changes_nothing(tmp_path, back
     pg_files(root, tmp_path)
     before = snapshot(root)
     refused_before_any_change(root, tmp_path, reseed(root, env_with_fakes(tmp_path, ps=ps), STORE_BACKEND=backend), before)
-    w = wipe_root(tmp_path / "w")
-    pg_files(w, tmp_path)
-    r = wipe(w, env_with_fakes(tmp_path, ps=ps.replace("synapse-callstate-1", "x")), DEMO_WIPE_CONFIRM="1",
-             STORE_BACKEND=backend if backend == "sqlite" else "postgres")
-    assert r.returncode == 1 and "nothing was changed" in r.stderr
-    assert (w / "results" / "stack" / "memory" / "memory.db").exists()
 
 
 def test_callstates_own_setting_wins_over_a_running_postgres(tmp_path):
@@ -486,24 +439,3 @@ def test_callstates_own_setting_wins_over_a_running_postgres(tmp_path):
     before = snapshot(root)
     env = env_with_fakes(tmp_path, ps=PG_PS, CS_ENV="STORE_BACKEND=sqlite")  # Postgres up, call-state not cut over
     refused_before_any_change(root, tmp_path, reseed(root, env, STORE_BACKEND="postgres"), before)
-
-
-def test_wipe_on_postgres_runs_beside_its_server_dumps_first_and_drops_through_the_store(tmp_path):
-    root = wipe_root(tmp_path)
-    pg_files(root, tmp_path)
-    r = wipe(root, env_with_fakes(tmp_path, ps=PG_PS), DEMO_WIPE_CONFIRM="1", STORE_BACKEND="postgres")
-    assert r.returncode == 0, r.stderr
-    log = calls(tmp_path)
-    [run] = [c for c in log if c.startswith("podman run")]
-    assert log.index(next(c for c in log if c.startswith("pg dump "))) < log.index(run)
-    assert_pg_wiring(run, root)
-    assert "-e SYNAPSE_DEMO_SEED=1 " in run and run.endswith("python -m synapse.callstate wipe-store")
-    assert not (root / "results" / "stack" / "memory" / "memory.db").exists()
-
-
-def test_wipe_on_postgres_stops_at_a_failed_dump(tmp_path):
-    root = wipe_root(tmp_path)
-    pg_files(root, tmp_path, dump_rc=1)
-    r = wipe(root, env_with_fakes(tmp_path, ps=PG_PS), DEMO_WIPE_CONFIRM="1", STORE_BACKEND="postgres")
-    assert r.returncode != 0 and not [c for c in calls(tmp_path) if c.startswith("podman run")]
-    assert (root / "results" / "stack" / "memory" / "memory.db").exists()

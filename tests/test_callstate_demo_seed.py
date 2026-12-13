@@ -578,9 +578,9 @@ def test_grant_seed_consent_adds_each_enrolled_caller_once_under_the_write_lock(
     assert [tuple(r) for r in rows] == [("C2001", "seed"), ("C2003", "seed")]
 
 
-def test_wipe_store_drops_every_table_and_counts_read_through_the_tools_connection(tmp_path, monkeypatch):
+def test_demo_counts_reads_through_the_tools_connection(tmp_path, monkeypatch):
     from synapse.callstate import pgconn
-    from synapse.callstate.demo_seed import demo_counts, wipe_store
+    from synapse.callstate.demo_seed import demo_counts
     monkeypatch.delenv("STORE_BACKEND", raising=False)
     db = str(tmp_path / "state.db")
     c = pgconn.tool_conn(db)
@@ -589,12 +589,6 @@ def test_wipe_store_drops_every_table_and_counts_read_through_the_tools_connecti
     c.execute("INSERT INTO cards VALUES('c','C2001','1111','debit','active')")
     c.close()
     assert demo_counts(db) == {"cards": [("C2001", "active", 1)], "card_orders": []}
-    with pytest.raises(ValueError):
-        wipe_store(db, env={})
-    wipe_store(db, env={"SYNAPSE_DEMO_SEED": "1"})
-    c = pgconn.tool_conn(db)
-    assert pgconn.tables(c) - {"sqlite_sequence"} == set()
-    c.close()
 
 
 def test_bank_count_prints_the_customers(world, capsys):

@@ -419,7 +419,7 @@ def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None
         pgconn.add_check(db, "customers", f"customers_{k}_nonneg", f"{k} >= 0")
     for cid, contact in DEMO_CONTACTS.items():
         db.execute("UPDATE customers SET contact=? WHERE id=? AND contact IS NULL", (contact, cid))
-    refs.create_table(db)  # no backfill: refs are minted at creation; an old bank is wiped (scripts/demo_wipe.sh), not migrated
+    refs.create_table(db)  # no backfill: refs are minted at creation; an old bank is wiped (scripts/scratch_reset), not migrated
     if pepper:
         for cid, dob in DEMO_DOBS.items():
             if db.execute("SELECT 1 FROM customers WHERE id=? AND dob_hash IS NULL", (cid,)).fetchone():

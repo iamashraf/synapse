@@ -23,7 +23,6 @@ from pathlib import Path
 
 from synapse import seedfile
 from synapse.providers.secrets import SecretFileError, read_secret_file
-from synapse.sqlsafe import ident
 
 from synapse.demo_secrets import DEMO_DOBS
 
@@ -31,7 +30,7 @@ from . import bankdata
 from . import customer_refs as refs
 from . import pgconn
 from .app import DEMO_CONTACTS, CUSTOMERS, _dob_hash, _insert_seed, _scrypt, new_seed_credentials
-from .store import DB_ERRORS, Store
+from .store import DB_ERRORS
 
 
 
@@ -316,40 +315,6 @@ def demo_counts(db_path: str) -> dict:
                                                              "GROUP BY 1 ORDER BY 1", IDS).fetchall()]}
     finally:
         db.close()
-
-
-def wipe_store(db_path: str, *, env=os.environ) -> int:
-    """The demo wipe on Postgres: every table of call-state's database goes in one write transaction, and its next start builds
-    them again. Opening the Store takes the singleton, so it refuses while call-state runs. Returns how many tables went."""
-    require_demo(env)
-    store = Store(db_path)
-    try:
-        cascade = " CASCADE" if store.backend == "postgres" else ""
-        with store.tx():
-            names = pgconn.tables(store.conn)
-            drop = sorted(t for t in names if not t.startswith("sqlite_"))
-            for t in drop:
-                store.conn.execute(f"DROP TABLE IF EXISTS {ident(t, names)}{cascade}")
-        return len(drop)
-    finally:
-        store.close()
-
-
-def wipe_main(argv: list[str]) -> int:
-    import argparse
-    ap = argparse.ArgumentParser(prog="python -m synapse.callstate wipe-store")
-    ap.add_argument("--db", default=os.environ.get("STATE_DB", "results/state.db"))
-    a = ap.parse_args(argv)
-    try:
-        n = wipe_store(a.db)
-    except (ValueError, pgconn.SecondProcess) as e:
-        print(f"{e}; nothing was changed", file=sys.stderr)
-        return 1
-    except DB_ERRORS as e:
-        print(f"the state database refused the write ({type(e).__name__}); nothing was changed, run it again", file=sys.stderr)
-        return 1
-    print("tables dropped", n)
-    return 0
 
 
 def counts_main(argv: list[str]) -> int:

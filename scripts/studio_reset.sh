@@ -81,7 +81,7 @@ for p in todo:
     print("deleted " + p)'
 
 step=""
-trap 'rc=$?; [ "$rc" -eq 0 ] || echo "studio_reset FAILED at: ${step:-start}. Rerunning is safe; add --seed-only to resume only the seed. $CALLSTATE is left stopped." >&2' EXIT
+trap 'rc=$?; [ "$rc" -eq 0 ] || echo "studio_reset FAILED at: ${step:-start}. Rerunning is safe; add --seed-only to resume only the seed. $CALLSTATE is $([ "$SEED_ONLY" -eq 1 ] && echo untouched || echo left stopped)." >&2' EXIT
 
 if [ "$SEED_ONLY" -eq 0 ]; then
 step="1 stop"

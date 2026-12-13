@@ -9,9 +9,9 @@ How each copyleft or custom-licensed item reaches a user. This repo is source on
 - **Redis 8, MinIO (AGPL or tri-licence):** images pulled by digest at setup and run unmodified as separate containers. Not redistributed by this repo.
 - **eSpeak NG, `phonemizer-fork` (GPL-3.0):** installed into the TTS image when you build it locally (`scripts/build_images.sh`). Not redistributed unless someone publishes that image.
 - **`psycopg` (LGPL-3.0):** a pip dependency installed at build time, used unmodified. Not vendored.
-- **LiveKit Model Licence (turn detector):** model files come inside the `livekit-local-inference` wheel at install time and are used only with LiveKit Agents. Not redistributed.
+- **LiveKit Model Licence (turn detector):** the model appears to be embedded in the `livekit-local-inference` wheel's native module (no download URL in it), installed by pip and used only with LiveKit Agents. Not redistributed.
 - **Llama 3.1 (Community Licence):** optional; the user pulls it with Ollama on the local profile. Not redistributed.
-- **Whisper MLX conversion (no stated licence):** downloaded by `scripts/fetch_models.py` from Hugging Face into `models/` or the Hugging Face cache. Upstream weights are MIT. Not redistributed.
+- **Whisper MLX conversion (no stated licence):** `mlx-audio` downloads it from Hugging Face into the Hugging Face cache on first use; `deploy/manifest.toml` pins its hash. Upstream weights are MIT. Not redistributed.
 
 ## Needs owner review
 
@@ -35,6 +35,10 @@ Copyleft, custom, attribution and unverified items. Items marked "image" matter 
 | Go module trees of `livekit-quic` and `moqtransport-quic` | not inventoried | The forks pull many Go modules (pion, quic-go and others). Not scanned here. Run `go-licenses` before you publish the LiveKit image. |
 | npm dependency trees (console, `vendor/client-sdk-js`, e2e) | only the top level and the installed tree summary below were checked | `caniuse-lite` is CC-BY-4.0 (data, dev only). `vendor/client-sdk-js` has its own 52-entry `node_modules` that was not walked. |
 | Debian, Alpine and Node base-image packages | many licences, including GPL | Normal for base images. No per-package scan was done. Run Trivy or `syft` on the built images if you publish them. |
+
+## Files tracked in this repo
+
+The only third-party files in git are the IBM Plex fonts (SIL OFL 1.1) under `synapse/console/web/fonts/`. Their notice is `synapse/console/web/THIRD_PARTY_NOTICES.md`.
 
 ## Python
 

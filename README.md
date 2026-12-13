@@ -8,7 +8,7 @@ It exists to show how a multi-agent voice system can be safe, observable and exp
 
 ## Quick start
 
-Full steps: [cloud profile (Claude)](docs/1-start-cloud.md) or [local profile (Ollama)](docs/1-start-local.md). In outline (the full doc adds seed steps before the smoke call):
+Full steps: [cloud profile (Claude)](docs/1-start-cloud.md) or [local profile (Ollama)](docs/1-start-local.md). In outline (the full doc adds `ant auth login`, the Podman machine and seed steps before the smoke call):
 
 ```sh
 STACK_DEMO=1 scripts/setup.sh                                      # venvs, forks, images
@@ -18,7 +18,7 @@ STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1 scripts/stack.sh up --test   # 
 scripts/smoke_call                                                 # one call end to end (needs up --test)
 ```
 
-Needs macOS, Homebrew, Podman (16 GB VM), Python 3.14 and uv. See [Status](#status) before you try it. Every other guide is indexed in [docs/README.md](docs/README.md).
+Needs macOS, Homebrew, Podman (16 GB VM), Python 3.14, uv, Node, pnpm and the `ant` CLI (cloud profile). See [Status](#status) before you try it. Every other guide is indexed in [docs/README.md](docs/README.md).
 
 ## At a glance
 

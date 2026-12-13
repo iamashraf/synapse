@@ -221,9 +221,9 @@ services:
       - ../.secrets/audit/callstate:/run/audit-keys:ro
       - studio-published:/published:ro  # the studio is the only writer
       - ../.secrets/studio/bundle-keys:/run/studio-bundle-keys:ro  # the bundle MAC ring, not an audit key (stack.sh ensure_studio_secrets)
-      - ../flows:/flows:ro
+      - flows:/flows:ro  # the named volume `flows`, seeded once from the tracked flows/ by stack.sh seed_flows_volume
       - ${SDK_DIST:-../vendor/client-sdk-js/dist}:/sdk:ro
-      - ../flows:/app/flows:ro  # the console is the only writer
+      - flows:/app/flows:ro  # the console is the only writer
     ports:
       - "127.0.0.1:8800:8800/tcp"
     depends_on:
@@ -301,7 +301,7 @@ services:
       CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE: /run/secrets/knowledge_write_token  # the documents page's and the answer review's bearer: a separate secret from the read token
     secrets: [staff_token, studio_gateway_token, knowledge_read_token, knowledge_write_token]
     volumes:
-      - ../flows:/app/flows
+      - flows:/app/flows
       - console_data:/data/console  # the code sets 700 on the folder and 600 on its files; see the Dockerfile note in the report
       - ../prompts:/app/prompts  # rw: the Prompts screen records releases in registry.json; agents still read the image copy
     ports:
@@ -479,7 +479,7 @@ services:
       # the same model config and probe records the agent reads, so its gates (judge_differs, red-team rerun) judge the models calls run on
       - ./providers.toml:/app/deploy/providers.toml:ro
       - ../results/providers:/app/results/providers:ro
-      - ../flows:/app/flows:ro  # call targets: a studio flow's call step may name a flows/ flow (flow.store.call_targets)
+      - flows:/app/flows:ro  # call targets: a studio flow's call step may name a flows/ flow (flow.store.call_targets)
     healthcheck:  # health needs the token too
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8804/healthz', headers={'Authorization': 'Bearer ' + open('/run/studio/token').read().strip()}), timeout=3)"]
       interval: 5s
@@ -789,6 +789,7 @@ secrets:
     file: ${SECRETS_DIR:-../.secrets}/callstate/pg_admin_password
 
 volumes:
+  flows:  # the runtime copy of the call flows (versions, registry, lines, audit chain): the console writes it; the tracked flows/ is only its seed
   fixed_audio:
   usage:
   callstate_state:

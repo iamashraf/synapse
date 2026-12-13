@@ -11,6 +11,12 @@ from tests.setup_helpers import FakeRunner, make_ctx
 ROOT = Path(__file__).resolve().parents[1]
 ALL = [f"synapse_{v}" for v in compose.volume_names(ROOT) if not v.startswith("langfuse_")]
 LF = [f"synapse_{v}" for v in compose.volume_names(ROOT) if v.startswith("langfuse_")]
+# credentials and the voiceprint pair that name rows in the wiped volumes; scripts/seed and stack.sh up make them again
+SEEDED = (".secrets/seed/console.env", ".secrets/seed/console-bootstrap/bootstrap.env", ".secrets/seed/bank/bank.env",
+          ".secrets/demo/seed-callers.env", ".secrets/demo/voiceprint/voiceprints.sealed", ".secrets/demo/voiceprint-key/key")
+SEEDED_DIRS = (".secrets/seed", ".secrets/demo/seed-callers.env", ".secrets/demo/voiceprint", ".secrets/demo/voiceprint-key")
+KEPT_SECRETS = (".secrets/demo/dob_pepper", ".secrets/demo/customer_peer_token", ".secrets/langfuse/salt", ".secrets/callstate/pg_password")
+KEPT_HOST = ("results/audit.jsonl", "results/session-live-requests.log", "data/console/console.sqlite3")
 
 
 def _world(tmp_path, existing=ALL + LF, down_rc=0, rm_fail=()):
@@ -30,7 +36,8 @@ def _world(tmp_path, existing=ALL + LF, down_rc=0, rm_fail=()):
               ".secrets/audit", ".pki/ca", "models"):
         (tmp_path / d).mkdir(parents=True)
     for f in ("results/stack/callstate/audit.jsonl", "results/stack/stt.log", "results/stack/stt.pid", "results/stack/staff_token",
-              "results/stack/connectors/connectors.json", ".env", ".secrets/audit/k0001.key", ".pki/ca/ca.key", "models/m.onnx", ".secrets/demo/demo-roster.md"):
+              "results/stack/connectors/connectors.json", ".env", ".secrets/audit/k0001.key", ".pki/ca/ca.key", "models/m.onnx", ".secrets/demo/demo-roster.md",
+              *SEEDED, *KEPT_SECRETS, *KEPT_HOST):
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / f).write_text("x")
     paths.ant_dir.mkdir(parents=True)
@@ -39,7 +46,7 @@ def _world(tmp_path, existing=ALL + LF, down_rc=0, rm_fail=()):
 
 
 def _kept(tmp_path, paths):
-    for f in (".env", ".secrets/audit/k0001.key", ".pki/ca/ca.key", "models/m.onnx", "results/stack/staff_token",
+    for f in (*KEPT_SECRETS, *KEPT_HOST, ".env", ".secrets/audit/k0001.key", ".pki/ca/ca.key", "models/m.onnx", "results/stack/staff_token",
               "results/stack/connectors/connectors.json", "results/demo-out"):
         assert (tmp_path / f).exists(), f
     assert (paths.ant_dir / "login").exists()
@@ -62,6 +69,10 @@ def test_dry_run_prints_the_exact_list_and_changes_nothing(tmp_path):
         assert f"  {v}\n" in out
     assert not any(v in out for v in LF)
     assert "results/stack/callstate\n" in out and "results/stack/stt.log\n" in out and ".secrets/demo/demo-roster.md\n" in out
+    for d in SEEDED_DIRS:
+        assert f"  {d}\n" in out, d
+    for f in ("results/audit.jsonl", "results/session-live-requests.log", "data/console"):
+        assert f in out.split("host state to remove:")[1].split("kept:", 1)[1], f
     assert _rm(r) == [] and [c[0] for c in r.calls] == ["podman"]
     assert (tmp_path / "results/stack/callstate/audit.jsonl").exists()
 
@@ -74,6 +85,8 @@ def test_dry_run_on_an_empty_machine_exits_0(tmp_path):
     for f in ("stt.log", "stt.pid"):
         (tmp_path / "results/stack" / f).unlink()
     (tmp_path / ".secrets/demo/demo-roster.md").unlink()
+    for d in SEEDED_DIRS:
+        shutil.rmtree(tmp_path / d) if (tmp_path / d).is_dir() else (tmp_path / d).unlink()
     assert cli.main(["scratch-reset", "--dry-run"], ctx) == 0
 
 
@@ -91,10 +104,19 @@ def test_confirmed_run_removes_app_state_and_keeps_infra_and_langfuse(tmp_path):
     assert sorted(_rm(r)) == sorted(ALL)
     down = [c for c in r.calls if c[0] == "sh"]
     assert down == [["sh", str(tmp_path / "scripts/stack.sh"), "down"]]
-    for gone in ("results/stack/callstate", "results/stack/memory", "results/stack/knowledge", "results/stack/stt.log", "results/stack/stt.pid", ".secrets/demo/demo-roster.md"):
+    for gone in ("results/stack/callstate", "results/stack/memory", "results/stack/knowledge", "results/stack/stt.log", "results/stack/stt.pid", ".secrets/demo/demo-roster.md",
+                 *SEEDED_DIRS):
         assert not (tmp_path / gone).exists(), gone
     _kept(tmp_path, paths)
     assert not any("prune" in " ".join(c) or "--volumes" in c for c in r.calls)
+
+
+def test_a_voiceprint_key_without_its_store_goes_too(tmp_path):
+    ctx, r, paths = _world(tmp_path)
+    (tmp_path / ".secrets/demo/voiceprint/voiceprints.sealed").unlink()
+    assert cli.main(["scratch-reset", "--confirm", "scratch-reset"], ctx) == 0
+    assert not (tmp_path / ".secrets/demo/voiceprint-key").exists() and not (tmp_path / ".secrets/demo/voiceprint").exists()
+    _kept(tmp_path, paths)
 
 
 def test_down_runs_with_the_confirm_variable_and_a_failed_down_deletes_nothing(tmp_path):
@@ -107,7 +129,7 @@ def test_down_runs_with_the_confirm_variable_and_a_failed_down_deletes_nothing(t
 
 def test_langfuse_needs_its_own_phrase_warns_and_lists_tenants(tmp_path):
     ctx, r, paths = _world(tmp_path)
-    (tmp_path / ".secrets/langfuse").mkdir()
+    (tmp_path / ".secrets/langfuse").mkdir(exist_ok=True)
     (tmp_path / ".secrets/langfuse/postgres_password").write_text("pw")
     assert cli.main(["scratch-reset", "--langfuse", "--confirm", "WIPE-ALL-TENANTS"], ctx) == 0
     assert sorted(_rm(r)) == sorted(ALL + LF)

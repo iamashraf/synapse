@@ -121,7 +121,9 @@ END_OF_TURN_S = 0.42  # the library's end_of_turn_delay the harness puts on each
 
 class _SkippingLoop(asyncio.SelectorEventLoop):
     """An event loop whose clock can skip ahead: while `skip` is set, a wait for the next timer advances the clock
-    to it instead of sleeping, so a 2 s observation window costs no real time and timers fire in their real order."""
+    to it instead of sleeping, so a 2 s observation window costs no real time and timers fire in their real order.
+    The clock also stands still while a call-state request runs on a thread (virtual_clock._busy): the in-process service
+    answers in no time, as a fast one would, so a worker timeout (RECORD_WAIT, STATUS_WAIT) never fires on machine load."""
     skip = False
     _skew = 0.0
 
@@ -139,7 +141,7 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
         self._selector.select = fast_select
 
     def time(self):
-        return super().time() + self._skew
+        return super().time() + self._skew - virtual_clock.held()
 
 
 class Harness:

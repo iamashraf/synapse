@@ -205,7 +205,13 @@ curl ... -d '{"team_id":"ID"}' $C/api/users/ID/team
 
 Script: `scripts/seed staff`. On the first run it signs in as `superuser` with the bootstrap password, changes it to a random one and drops it from memory (it stays a person's account), makes `seed-operator` (roles admin, supervisor, flow_designer) and writes its password to `.secrets/seed/console.env`, section `[operator]`. It then makes one sample supervisor, flow designer and agent and a team, and writes their passwords to `[staff]` in the same file. Later runs sign in as the operator and change nothing.
 
-If a run stops after the superuser password changed, reset it: `python -m synapse.console users reset-password superuser --out FILE`.
+If a run stops after the superuser password changed, reset it inside the console container. Its database is the container's own volume, and only `/tmp` is writable there:
+
+```sh
+podman exec synapse-console-1 python -m synapse.console users reset-password superuser --out /tmp/reset.env
+podman exec synapse-console-1 cat /tmp/reset.env
+podman exec synapse-console-1 rm /tmp/reset.env
+```
 
 Check: `scripts/seed staff --check` exits 0. The Users page lists the operator and the three sample users.
 
@@ -567,9 +573,11 @@ scripts/scratch_reset --dry-run                    # lists every volume and fold
 scripts/scratch_reset --confirm scratch-reset      # does it
 ```
 
-It keeps `.secrets`, `.pki`, `.env`, `models`, the Hugging Face cache, the `ant` login and the files under `results/stack` that hold your choices (`connectors`, `choice.*`, `staff_token`). Langfuse is shared with other tenants, so it stays unless you add `--langfuse` and `--confirm WIPE-ALL-TENANTS`, which deletes every organisation's traces.
+The list includes `synapse_flows`, the live copy of the call flows. The tracked `flows/` folder is only the seed: `stack.sh up` copies it into that volume when the volume does not exist, so console flow edits never dirty git and a reset returns the lines to the shipped samples.
 
-After a reset, the credential files in `.secrets/seed/` are stale: the new stores do not know those passwords. Delete `.secrets/seed/console.env` and `.secrets/seed/bank/bank.env`, then run the seeds again (part 7).
+It also removes the seed credentials (`.secrets/seed`, `.secrets/demo/seed-callers.env`) and the voiceprint store with its key, since they name rows of the wiped volumes. It keeps the other `.secrets` files, `.pki`, `.env`, `models`, the Hugging Face cache, the `ant` login and the files under `results/stack` that hold your choices (`connectors`, `choice.*`, `staff_token`). Langfuse is shared with other tenants, so it stays unless you add `--langfuse` and `--confirm WIPE-ALL-TENANTS`, which deletes every organisation's traces.
+
+After `up`, run the seeds again (part 7).
 
 Back up first if the data matters: `scripts/backup.sh` ([backup and restore](runbooks/backup-restore.md)). On a shared machine, never run `podman system prune` or remove volumes you did not create.
 

@@ -224,10 +224,18 @@ def test_no_audit_key_value_is_in_compose():
 def test_only_callstate_console_and_studio_mount_flows_and_only_console_writes():
     """The studio reads flows/ for call targets only (a studio flow may call a flows/ flow)."""
     mounts = {n: [v for v in s.get("volumes", []) if "flows" in v.split(":")[0]] for n, s in services().items()}
-    assert {n: m for n, m in mounts.items() if m} == {"callstate": ["../flows:/flows:ro", "../flows:/app/flows:ro"],
-                                                      "console": ["../flows:/app/flows"], "studio": ["../flows:/app/flows:ro"]}
+    assert {n: m for n, m in mounts.items() if m} == {"callstate": ["flows:/flows:ro", "flows:/app/flows:ro"],
+                                                      "console": ["flows:/app/flows"], "studio": ["flows:/app/flows:ro"]}
     assert env("callstate")["FLOWS_ROOT"] == "/flows"
     assert not any("FLOWS_ROOT" in env(n) for n in services() if n != "callstate")
+
+
+def test_flows_is_a_named_volume_the_app_user_owns_and_stack_sh_seeds_once():
+    """Runtime flow edits live in the volume, not the tracked tree; the image dir gives the volume app's ownership on first use."""
+    assert "flows" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
+    assert "chown app /app/flows" in (ROOT / "deploy" / "synapse.Dockerfile").read_text()
+    stack = (ROOT / "scripts" / "stack.sh").read_text()
+    assert stack.count("seed_flows_volume") == 2 and 'volume exists "${P}_flows" && return 0' in stack
 
 
 def test_console_is_published_on_exactly_loopback_8900_and_only_on_the_callstate_network():

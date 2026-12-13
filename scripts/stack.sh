@@ -574,6 +574,16 @@ ensure_flows_lock() {
   chmod 600 "$ROOT/flows/.lock"
 }
 
+# flows/ runtime copy: the named volume ${P}_flows, filled once from the tracked flows/ (the shipped sample lines and the .lock above).
+# The console edits the volume, never the tree. scripts/scratch_reset removes it; the next up reseeds it. A failed copy removes the half-filled volume.
+seed_flows_volume() {
+  command podman volume exists "${P}_flows" && return 0
+  command podman volume create --label "com.docker.compose.project=$P" --label com.docker.compose.volume=flows "${P}_flows" >/dev/null || return 1
+  command podman run --rm --user 0 --entrypoint sh -v "${P}_flows:/app/flows" -v "$ROOT/flows:/seed:ro" localhost/synapse-app:latest \
+    -c 'cp -a /seed/. /app/flows/ && chown -R app /app/flows' \
+    || { command podman volume rm "${P}_flows" >/dev/null 2>&1; echo "could not seed the flows volume from flows/" >&2; return 1; }
+}
+
 # plain-HTTP demo mode: the login cookie holds only on 127.0.0.1:8900 when the console runs with this setting
 check_console_cookies() {
   grep -q '^ *CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"' "$ROOT/deploy/compose.yaml" || { echo "deploy/compose.yaml: the console service must set CONSOLE_INSECURE_LOOPBACK_COOKIES to \"1\"; refusing to start" >&2; exit 1; }
@@ -668,6 +678,7 @@ up() {
   done
 
   mkdir -p "$OUT/callstate" "$OUT/memory" "$ROOT/results/providers"
+  seed_flows_volume || exit 1
 
   # the model providers against compose: egress hosts, key-file mounts, read-only config. It only reports; EGRESS_ALLOW is the owner's to edit.
   "$ROOT/.venv/bin/python" -m synapse.providers check --stack || { echo "provider stack check failed (above); nothing started" >&2; exit 1; }

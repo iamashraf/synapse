@@ -7,7 +7,7 @@ Every voice line can bring in a person: a caller asks for one, a guard locks the
 - The demo stack must run with `ESCALATION_HUMANS=1` and `OBSERVER_INTERVENTIONS=coach,flag` (both are set in `deploy/compose.demo.yaml`).
 - Sign in as `demo-agent-1` on **Agent desk** (`/desk`) and set the presence to Ready. Use a second browser profile for `demo-sup-1` on **Alerts** (`/alerts`), **Approvals** (`/approvals`) and **Queue and agents** (`/queue`).
 - Demo callers: C2001 Ana Demo (voiceprint passes), C2002 Bo Demo (date of birth fails), C2003 Cy Demo.
-- Lines are in `flows/entrypoints.json`. Every line has a `handoff_human` edge to an escalate step. Publish and bind them live with the commands in the last section.
+- Lines are in `flows/entrypoints.json` (the seed; the stack's live copy is the `synapse_flows` volume). Every line has a `handoff_human` edge to an escalate step. Publish and bind them live with the commands in the last section.
 
 ## Reseed notes
 
@@ -86,7 +86,7 @@ The demo stack has a switch for this. It is off by default and works only with `
 
 ## Publish and bind on the live stack
 
-The repo registry (`flows/registry.json`, `flows/entrypoints.json`) is committed with the new versions already active and bound. On a stack that keeps its own copy of `flows/`, pull the merge and check:
+The repo seed (`flows/registry.json`, `flows/entrypoints.json`) is committed with the new versions already active and bound. The stack keeps its own copy in the `synapse_flows` volume, filled once from the seed, so a pull does not change it. Run the commands in this section inside the console container (`podman exec synapse-console-1 python -m synapse.flow ...`), and check:
 
 ```
 python -m synapse.flow status

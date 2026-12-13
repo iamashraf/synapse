@@ -58,8 +58,8 @@ def test_console_env_and_flows_mounts():
     assert e["CONSOLE_CALLSTATE_URL"] == "http://callstate:8800"
     assert e["CONSOLE_DATA_DIR"] == "/data/console" and "CONSOLE_WEB_DIR" not in e
     assert e["CONSOLE_INSECURE_LOOPBACK_COOKIES"] == "1"
-    assert "../flows:/app/flows" in d["volumes"]
-    assert "../flows:/app/flows:ro" in svc("callstate")["volumes"]
+    assert "flows:/app/flows" in d["volumes"]
+    assert "flows:/app/flows:ro" in svc("callstate")["volumes"]
     assert "../prompts:/app/prompts" in d["volumes"]
     assert "../prompts:/app/prompts" not in str(svc("callstate")["volumes"])
     assert d["depends_on"]["callstate"] == {"condition": "service_healthy"}

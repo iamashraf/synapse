@@ -17,6 +17,7 @@ from synapse.setup.paths import Paths
 # shortcut: floors, not measured (images, models and first-run volumes); raise them once a first run is timed
 MIN_VM_DISK_GIB = 40
 MIN_HOST_FREE_GIB = 10
+DISK_BASIS = "an estimate: the repo records no image or volume sizes"
 WHISPER_PORT = 8711
 MLX_TTS_PORT = 8713
 REMEMBERED = ("STACK_MCP", "STACK_QUIC", "SYNAPSE_MODEL_PROFILE")
@@ -92,7 +93,7 @@ def machine_checks(ctx: Ctx, need_mem: int, need_cpus: int, sources: list, root_
     if res.get("Memory", 0) < need_mem:
         out.append(Check("machine.memory", "fail", f"{res.get('Memory')} MiB, the stack needs {need_mem}", f"podman machine stop; podman machine set --memory {need_mem}"))
     if res.get("DiskSize", 0) < MIN_VM_DISK_GIB:
-        out.append(Check("machine.disk", "fail", f"{res.get('DiskSize')} GiB VM disk, the stack needs {MIN_VM_DISK_GIB}", f"podman machine stop; podman machine set --disk-size {MIN_VM_DISK_GIB}"))
+        out.append(Check("machine.disk", "fail", f"{res.get('DiskSize')} GiB VM disk, under the {MIN_VM_DISK_GIB} GiB minimum ({DISK_BASIS})", f"podman machine stop; podman machine set --disk-size {MIN_VM_DISK_GIB}"))
     try:  # inspect does not list the mounts: they are in the machine's own config file, next to which it names its folder
         cfg = json.loads((Path(m["ConfigDir"]["Path"]) / f"{m['Name']}.json").read_text())
         mounted = [os.path.normpath(x["Source"]) for x in cfg["Mounts"]]
@@ -152,7 +153,7 @@ def run(args, ctx: Ctx, env: Mapping[str, str] | None = None) -> int:
     svcs = compose.active(compose.merged_services(files), profiles)
     mem, cpus = sizing(svcs, env)
     disk = shutil.disk_usage(ctx.paths.root).free // 2**30
-    print(f"the stack needs: {mem} MiB memory (sum of compose mem_limit), {cpus} CPUs, {MIN_VM_DISK_GIB} GiB VM disk, {MIN_HOST_FREE_GIB} GiB free on this disk", file=ctx.out)
+    print(f"the stack needs: {mem} MiB memory (sum of compose mem_limit), {cpus} CPUs, {MIN_VM_DISK_GIB} GiB VM disk minimum, {MIN_HOST_FREE_GIB} GiB free on this disk minimum ({DISK_BASIS})", file=ctx.out)
     checks: list[Check] = []
     if _run(ctx, ["podman", "--version"]).rc != 0:
         checks.append(Check("podman", "fail", "podman is not installed", "brew install podman"))
@@ -160,7 +161,7 @@ def run(args, ctx: Ctx, env: Mapping[str, str] | None = None) -> int:
         checks += machine_checks(ctx, mem, cpus, compose.host_sources(svcs, ctx.paths.root / "deploy", env), ctx.paths.root)
         checks += port_checks(ctx, ports(svcs, on))
     if disk < MIN_HOST_FREE_GIB:
-        checks.append(Check("disk", "fail", f"{disk} GiB free on this disk, the stack needs {MIN_HOST_FREE_GIB}", "free some disk space"))
+        checks.append(Check("disk", "fail", f"{disk} GiB free on this disk, under the {MIN_HOST_FREE_GIB} GiB minimum ({DISK_BASIS})", "free some disk space"))
     checks += file_checks(ctx, env, on)
     failed = [c for c in checks if c.status == "fail"]
     for c in checks:

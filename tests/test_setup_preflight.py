@@ -96,6 +96,14 @@ def test_a_small_machine_names_each_shortfall(tmp_path):
     assert rc == 1
     for cid in ("machine.cpus", "machine.memory", "machine.disk"):
         assert f"FAIL {cid}:" in err
+    disk = next(l for l in err.splitlines() if "machine.disk" in l)
+    assert "minimum" in disk and preflight.DISK_BASIS in disk
+
+
+def test_the_disk_floors_are_printed_as_estimated_minimums(tmp_path):
+    ctx, _ = _world(tmp_path)
+    _, out, _ = _run(ctx)
+    assert f"{preflight.MIN_VM_DISK_GIB} GiB VM disk minimum" in out and preflight.DISK_BASIS in out
 
 
 def test_a_path_outside_every_vm_mount_is_one_line_naming_the_folder(tmp_path):

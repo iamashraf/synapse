@@ -115,6 +115,9 @@ def test_default_stack_runs_stock_livekit_and_the_baked_stock_sdk():
     assert base["livekit"]["image"].startswith("docker.io/livekit/livekit-server@sha256:")
     assert base["callstate"]["environment"]["SDK_DIST"] == "/sdk" and not [v for v in base["callstate"]["volumes"] if "vendor" in v]
     assert "COPY --from=web /web/node_modules/livekit-client/dist /sdk" in (DEPLOY / "synapse.Dockerfile").read_text()
+    text = STACK.read_text()  # up asks for the fork image and SDK only in QUIC mode
+    assert 'for img in synapse-app synapse-tts $([ "${STACK_QUIC:-0}" = 1 ] && echo synapse-livekit); do' in text
+    assert '[ "${STACK_QUIC:-0}" != 1 ] || [ -f "${SDK_DIST:-$ROOT/vendor/client-sdk-js/dist}/livekit-client.esm.mjs" ]' in text
 
 
 def test_stack_quic_is_strict_remembered_and_needs_mtls(tmp_path):

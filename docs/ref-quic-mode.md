@@ -65,9 +65,9 @@ The call page (`synapse/web/index.html`) has one code path. It imports `/sdk/liv
 - Default: the app image copies `node_modules/livekit-client/dist` (the version pinned in `synapse/console/web/package-lock.json`) to `/sdk`.
 - QUIC mode: `compose.quic.yaml` mounts the fork's `dist` at `/sdk`, over the stock copy.
 
-Both builds export the same API (`livekit-client` 2.23.0). The page passes the `quic` connect option only when call-state answers `transport: moq`. Only the fork reads that option, and it sets `room.engine.quic` first. So if QUIC mode is on but the stock SDK is loaded, the page fails with `QUIC mode is on, but the loaded SDK has no QUIC support`, not a bare WebRTC error.
+Both builds export the same API (`livekit-client` 2.23.0, the same 139 exports). The page passes the `quic` connect option only when call-state answers `transport: moq`. Only the fork reads that option. In MoQ mode the page blocks WebRTC, so a stock SDK, a failed QUIC session (the fork then retries over WebRTC) or a browser without WebTransport all end with `QUIC mode is on, but no QUIC session started`, plus the underlying error.
 
-The SDK fork is built from its pinned checkout. A published npm package (`@iamashraf/quic-rtc-client`) is planned. It is not on the npm registry yet, so nothing installs it.
+The SDK fork is built from its pinned checkout. `@iamashraf/quic-rtc-client` was not found on registry.npmjs.org on 2026-12-13, so nothing installs it from npm.
 
 ## The three forks
 

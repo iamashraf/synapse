@@ -775,7 +775,8 @@ down() {
   else
     # a shell without STACK_CONSOLE_TLS gives compose no console-tls, and console cannot be removed while that sidecar exists
     if command podman container exists "$P-console-tls-1" 2>/dev/null; then command podman rm -f "$P-console-tls-1" >/dev/null || true; fi
-    compose down || { echo "compose down failed (is the Podman VM running?); stopping Whisper anyway" >&2; rc=1; }
+    # the studio profile too: compose down skips a profiled service, and its containers would keep the networks in use
+    compose --profile studio-assistant down || { echo "compose down failed (is the Podman VM running?); stopping Whisper anyway" >&2; rc=1; }
   fi
   if pid="$(stt_pid)"; then
     kill "$pid"

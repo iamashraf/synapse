@@ -26,7 +26,7 @@ def test_up_studio_and_the_rest_never_tear_down():
     assert safe.count(flows_undo) == 1
     safe = safe.replace(flows_undo, "")
     assert not DESTRUCTIVE.search(safe), DESTRUCTIVE.search(safe)
-    assert "compose down" in fn("down", "status() {")
+    assert "compose --profile studio-assistant down" in fn("down", "status() {")
 
 
 def test_partial_up_is_additive():

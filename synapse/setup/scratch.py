@@ -16,8 +16,10 @@ PHRASE_LANGFUSE = "WIPE-ALL-TENANTS"
 # kept, `scripts/seed staff` signs in with a dead password and `seed voice` sees C2001 enrolled. stack.sh up remakes the folders.
 HOST_DIRS = ("results/stack/callstate", "results/stack/memory", "results/stack/knowledge", "results/stack/otel",
              ".secrets/seed", ".secrets/demo/voiceprint", ".secrets/demo/voiceprint-key")
-HOST_GLOBS = ("results/stack/*.log", "results/stack/*.pid", "results/stack/warm-stt.wav", ".secrets/demo/seed-callers.env")
-KEPT = (".secrets (other files), .pki, .env", "models and the Hugging Face cache", "the ant login", "results/stack/connectors, staff_token, choice.*",
+# choice.* (stack.sh's remembered STACK_QUIC, STACK_MTLS, model profile...): a first run has none, so a leftover STACK_QUIC=1 cannot
+# turn the next up into QUIC mode. The guides set every other choice on each stack.sh line.
+HOST_GLOBS = ("results/stack/*.log", "results/stack/*.pid", "results/stack/warm-stt.wav", "results/stack/choice.*", ".secrets/demo/seed-callers.env")
+KEPT = (".secrets (other files), .pki, .env", "models and the Hugging Face cache", "the ant login", "results/stack/connectors, staff_token",
         "results/demo-out, backups, evals, providers, test-runs",
         "results/audit.jsonl and data/console (call-state and console run on the host, outside compose; the stack never reads them)",
         "results/session-live-requests.log (request counts of tests/test_session_live.py)")

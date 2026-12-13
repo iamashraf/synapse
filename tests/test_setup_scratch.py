@@ -36,6 +36,7 @@ def _world(tmp_path, existing=ALL + LF, down_rc=0, rm_fail=()):
               ".secrets/audit", ".pki/ca", "models"):
         (tmp_path / d).mkdir(parents=True)
     for f in ("results/stack/callstate/audit.jsonl", "results/stack/stt.log", "results/stack/stt.pid", "results/stack/staff_token",
+              "results/stack/choice.STACK_QUIC", "results/stack/choice.SYNAPSE_MODEL_PROFILE",
               "results/stack/connectors/connectors.json", ".env", ".secrets/audit/k0001.key", ".pki/ca/ca.key", "models/m.onnx", ".secrets/demo/demo-roster.md",
               *SEEDED, *KEPT_SECRETS, *KEPT_HOST):
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
@@ -82,7 +83,7 @@ def test_dry_run_on_an_empty_machine_exits_0(tmp_path):
     import shutil
     for d in ("callstate", "memory", "knowledge"):
         shutil.rmtree(tmp_path / "results/stack" / d)
-    for f in ("stt.log", "stt.pid"):
+    for f in ("stt.log", "stt.pid", "choice.STACK_QUIC", "choice.SYNAPSE_MODEL_PROFILE"):
         (tmp_path / "results/stack" / f).unlink()
     (tmp_path / ".secrets/demo/demo-roster.md").unlink()
     for d in SEEDED_DIRS:
@@ -105,7 +106,7 @@ def test_confirmed_run_removes_app_state_and_keeps_infra_and_langfuse(tmp_path):
     down = [c for c in r.calls if c[0] == "sh"]
     assert down == [["sh", str(tmp_path / "scripts/stack.sh"), "down"]]
     for gone in ("results/stack/callstate", "results/stack/memory", "results/stack/knowledge", "results/stack/stt.log", "results/stack/stt.pid", ".secrets/demo/demo-roster.md",
-                 *SEEDED_DIRS):
+                 "results/stack/choice.STACK_QUIC", "results/stack/choice.SYNAPSE_MODEL_PROFILE", *SEEDED_DIRS):
         assert not (tmp_path / gone).exists(), gone
     _kept(tmp_path, paths)
     assert not any("prune" in " ".join(c) or "--volumes" in c for c in r.calls)

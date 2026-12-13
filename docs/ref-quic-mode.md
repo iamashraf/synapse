@@ -9,7 +9,7 @@ QUIC mode needs three forks, a Go build of LiveKit and a pinned certificate. The
 | Need | Why |
 |---|---|
 | `STACK_MTLS=1` | The QUIC overlay builds on the mTLS LiveKit config |
-| `STACK_QUIC=1` | Turns the mode on. Strict `0`/`1`, remembered in `results/stack/choice.STACK_QUIC` |
+| `STACK_QUIC=1` | Turns the mode on. Strict `0`/`1`, remembered in `results/stack/choice.STACK_QUIC` (`scripts/scratch_reset` clears it) |
 | `git`, `pnpm` | `scripts/fetch_forks.sh` clones the forks and builds the SDK |
 | The three forks | Pinned by commit in `deploy/manifest.toml` (`[[build]]` entries) |
 | The fork LiveKit image | `localhost/synapse-livekit:latest`, built by `scripts/build_images.sh` |

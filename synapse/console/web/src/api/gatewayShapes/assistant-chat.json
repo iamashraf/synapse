@@ -148,7 +148,8 @@
         "risk_raising": false,
         "status": "staged"
       }
-    ]
+    ],
+    "promote_order": []
   },
   "session": {
     "created_at": "T",

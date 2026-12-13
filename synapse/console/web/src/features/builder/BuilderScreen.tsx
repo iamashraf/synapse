@@ -68,7 +68,7 @@ function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (
   return (
     <div className="builder-grid">
       <div className="builder-col">
-        <ChatPanel sid={sid} thread={thread} onDown={down} onVoice={onVoice} hold={hold} onWaiting={setWaiting} />
+        <ChatPanel sid={sid} thread={thread} promoteOrder={proposals.data?.promoteOrder} onDown={down} onVoice={onVoice} hold={hold} onWaiting={setWaiting} />
         {/* a failed end still leaves the chat: the studio expires it after 8 idle hours */}
         <Button loading={end.isPending} onClick={() => { end.mutate(undefined, { onSettled: onNew }); }}>{m.endChat}</Button>
       </div>

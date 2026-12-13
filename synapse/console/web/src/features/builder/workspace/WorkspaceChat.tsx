@@ -84,7 +84,7 @@ function Chat({ sid, name, dirty, onVoice, onPending, onDown, escapeScope }: Pro
   useEffect(() => { onPending(pending.length); }, [pending.length, onPending]);
 
   return (
-    <ChatPanel bare sid={sid} thread={thread} onDown={down} onVoice={voiceChanged} hold={hold} onWaiting={setWaiting} voiceBlocked={dirty ? m.voiceDirty : undefined} escapeScope={escapeScope}>
+    <ChatPanel bare sid={sid} thread={thread} promoteOrder={proposals.data?.promoteOrder} onDown={down} onVoice={voiceChanged} hold={hold} onWaiting={setWaiting} voiceBlocked={dirty ? m.voiceDirty : undefined} escapeScope={escapeScope}>
       <div className="builder-ws-proposals">
         <div className="row">
           <h3>{m.proposals} {pending.length > 0 && <span className="builder-ws-count">{pending.length}</span>}</h3>

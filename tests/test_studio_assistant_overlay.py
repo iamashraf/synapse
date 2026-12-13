@@ -1,7 +1,7 @@
 import pytest
 
 from synapse.studio.activeset import builtin_activeset
-from synapse.studio.assistant.overlay import draft_names, overlay_activeset
+from synapse.studio.assistant.overlay import draft_names, overlay_activeset, promote_order
 from synapse.studio.blocks.common import dump, version_sha
 from synapse.studio.blocks.tool import builtin_tooldefs
 
@@ -65,3 +65,8 @@ def test_every_kind_overlays_a_valid_draft_and_skips_an_invalid_one(kind):
     assert getattr(ov, ATTR[kind])[valid["name"]][0].version == "draft"
     assert "bad" not in getattr(ov, ATTR[kind])
     assert draft_names(ov) == frozenset({(kind, valid["name"])})
+
+
+def test_promote_order_ranks_tool_before_agent_before_flow():
+    items = [("flow", "f"), ("agent", "b"), ("tool", "z"), ("agent", "a"), ("guardrail", "g"), ("mystery", "m"), ("tool", "y")]
+    assert promote_order(items) == [("tool", "y"), ("tool", "z"), ("guardrail", "g"), ("agent", "a"), ("agent", "b"), ("flow", "f"), ("mystery", "m")]

@@ -1,6 +1,6 @@
 """The live active set plus the drafts a chat has accepted, for validating the next proposal."""
 from dataclasses import replace
-from typing import Mapping
+from typing import Iterable, Mapping
 
 from pydantic import ValidationError
 
@@ -13,6 +13,7 @@ from synapse.studio.blocks.template import TemplateDef
 from synapse.studio.blocks.tool import ToolDef
 
 DRAFT = "draft"
+_PROMOTE_RANK = {kind: i for i, kind in enumerate(("tool", "guardrail", "policy", "template", "agent", "flow", "binding"))}
 _KINDS = {"tool": ("tools", ToolDef), "guardrail": ("guardrails", GuardrailDef), "policy": ("policies", PolicyDef),
           "agent": ("agents", AgentDef), "template": ("templates", TemplateDef)}
 
@@ -34,3 +35,7 @@ def overlay_activeset(base: ActiveSet, drafts: Mapping[tuple[str, str], dict]) -
 def draft_names(overlay: ActiveSet) -> frozenset[tuple[str, str]]:
     return frozenset((kind, name) for kind, (attr, _) in _KINDS.items()
                      for name, (lk, _) in getattr(overlay, attr).items() if lk.version == DRAFT)
+
+
+def promote_order(items: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
+    return sorted(set(items), key=lambda it: (_PROMOTE_RANK.get(it[0], len(_PROMOTE_RANK)), it[1]))

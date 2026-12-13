@@ -188,6 +188,17 @@ def test_accept_route_applies_selected_changes(env):
     assert env.store.get_draft("template", "t_two") is None
 
 
+def test_proposals_route_lists_promote_order_of_accepted_drafts(env):
+    sid = env.session()
+    for name, kind in (("card_agent", "agent"), ("t_one", "template"), ("t_staged", "template")):
+        p = staged(env, sid, {"title": "t"}, name=name, kind=kind)
+        if name != "t_staged":
+            ids = [c["id"] for c in p.diff["changes"]]
+            assert env.call("POST", f"/sessions/{sid}/proposals/{p.id}/accept", json={"change_ids": ids, "if_match_rev": 0}).status_code == 200
+    assert env.call("GET", f"/sessions/{sid}/proposals").json()["promote_order"] == [
+        {"kind": "template", "name": "t_one"}, {"kind": "agent", "name": "card_agent"}]
+
+
 def test_confirm_gate_request_only_by_admin_identity(env):
     env.store.create_draft("agent", "a", {"title": "x"}, actor="adm-0101")
     sid = env.session()

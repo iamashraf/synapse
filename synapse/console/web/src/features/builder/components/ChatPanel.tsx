@@ -47,8 +47,8 @@ function Job({ items }: { readonly items: ChatMessages['items'] }) {
   );
 }
 
-export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaiting, bare = false, voiceBlocked, escapeScope, children }: {
-  readonly sid: string; readonly thread: UseQueryResult<ChatMessages>; readonly onDown: (error: unknown) => void; readonly onVoice?: (on: boolean) => void;
+export function ChatPanel({ sid, thread, promoteOrder = [], onDown, onVoice, hold = false, onWaiting, bare = false, voiceBlocked, escapeScope, children }: {
+  readonly sid: string; readonly thread: UseQueryResult<ChatMessages>; readonly promoteOrder?: readonly { readonly kind: string; readonly name: string }[] | undefined; readonly onDown: (error: unknown) => void; readonly onVoice?: (on: boolean) => void;
   /** Keep spoken text back: the last turn's proposal is not saved yet, so the next turn would build on an old revision. */
   readonly hold?: boolean; readonly onWaiting?: (n: number) => void;
   /** No panel header (the workspace names the chat itself); the AI disclosure moves under the composer. */
@@ -124,6 +124,12 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
       {thread.data !== undefined && <DroppedNote count={thread.data.dropped} />}
       {thread.data !== undefined && <Job items={thread.data.items} />}
       {children}
+      {promoteOrder.length >= 2 && (
+        <footer className="sm">
+          <b>{m.promoteOrder}</b>
+          <ol>{promoteOrder.map((d) => <li key={`${d.kind} ${d.name}`}>{d.kind} {d.name}</li>)}</ol>
+        </footer>
+      )}
       <form onSubmit={submit} className="builder-composer">
         <VoiceControl
           key={closed ? 'closed' : 'open'}

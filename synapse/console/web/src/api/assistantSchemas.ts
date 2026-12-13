@@ -64,6 +64,10 @@ const parseProposal = object({
   draftDeps: field('draft_deps', optional(arrayOf(object({ kind: str, name: str })))),
 });
 
-export const parseProposals = object({ items: rowsOf(parseProposal), dropped: field('items', droppedOf(parseProposal)) });
+export const parseProposals = object({
+  items: rowsOf(parseProposal),
+  dropped: field('items', droppedOf(parseProposal)),
+  promoteOrder: field('promote_order', optional(arrayOf(object({ kind: str, name: str })))),
+});
 
 export const parseAcceptResult = object({ kind: str, name: str, rev: num });

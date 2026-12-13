@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from synapse.studio.api.errors import ApiError
 from synapse.studio.assistant.intake import intake, parse_message
 from synapse.studio.assistant.limits import AssistantLimits
+from synapse.studio.assistant.overlay import promote_order
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.tools import current_role, from_wire
@@ -149,7 +150,9 @@ def messages(call):
 def proposals(call):
     from synapse.studio.routes import Reply
     s = _mine(call, call.path["sid"])
-    return Reply({"items": _svc(call).staging.proposals(call.subject, s.id)})
+    items = _svc(call).staging.proposals(call.subject, s.id)
+    order = promote_order((p["kind"], p["name"]) for p in items if p["status"] == "accepted")
+    return Reply({"items": items, "promote_order": [{"kind": k, "name": n} for k, n in order]})
 
 
 def proposal(call):

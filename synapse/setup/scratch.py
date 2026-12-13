@@ -20,7 +20,10 @@ HOST_GLOBS = ("results/stack/*.log", "results/stack/*.pid", "results/stack/warm-
 KEPT = (".secrets (other files), .pki, .env", "models and the Hugging Face cache", "the ant login", "results/stack/connectors, staff_token, choice.*",
         "results/demo-out, backups, evals, providers, test-runs",
         "results/audit.jsonl and data/console (call-state and console run on the host, outside compose; the stack never reads them)",
-        "results/session-live-requests.log (request counts of tests/test_session_live.py)")
+        "results/session-live-requests.log (request counts of tests/test_session_live.py)",
+        # shortcut: flows/ is still bind-mounted (D4a not built); a volume would join the wipe list through compose.volume_names
+        "flows/ (tracked; the console writes flow edits, registry.json, entrypoints.json and audit.jsonl into it, so they survive "
+        "this reset: see git status flows/)")
 LOUD = """WARNING: --langfuse deletes the whole Langfuse instance: every organization, project and trace, not only Synapse's.
 It is shared with other tenants (for example the sibling project agent). Their traces cannot be recovered."""
 

@@ -36,8 +36,6 @@ def test_draft_shadows_live_object_of_same_name():
 
 def test_draft_names_lists_only_draft_entries():
     ov = overlay_activeset(BASE, {("tool", "my_tool"): body()})
-    assert getattr(ov, ATTR[kind])[valid["name"]][0].version == "draft"
-    assert "bad" not in getattr(ov, ATTR[kind])
     assert draft_names(ov) == frozenset({("tool", "my_tool")})
 
 

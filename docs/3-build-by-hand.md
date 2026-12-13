@@ -130,6 +130,7 @@ Check: `GET /api/studio/lines` lists the line.
   curl ... -X POST -d '{"text":"What are your opening hours?"}' $U/customer/chat/messages
   ```
 
+- Voice, headless: `cd e2e && node line-call.mjs +15550100020 "What are your opening hours?"`. It dials the number, speaks each turn with the stack's text-to-speech, prints the agent's replies and exits 0 when every turn got one.
 - Staff: the Caller simulator (`/simulator`) lists studio lines (`POST /api/sim/calls` with `{"line":"hand_help","channel":"chat"}` or `"voice"`).
 - The customer page's line menu lists only the file-based lines (`LINES` in `synapse/customer/routes_table.py`). A studio line is reached by its number.
 

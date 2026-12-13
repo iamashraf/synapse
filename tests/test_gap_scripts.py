@@ -81,7 +81,8 @@ def test_smoke_call_check_names_the_first_missing_prerequisite(tmp_path):
     assert ok.returncode == 0 and "ready" in ok.stdout
 
 
-def test_the_smoke_call_module_parses():
+@pytest.mark.parametrize("module", ["smoke-call.mjs", "line-call.mjs"])
+def test_the_call_modules_parse(module):
     if not shutil.which("node"):
         pytest.skip("no node")  # the browser half is not run here; only its syntax
-    assert subprocess.run(["node", "--check", str(ROOT / "e2e/smoke-call.mjs")], capture_output=True, timeout=30).returncode == 0
+    assert subprocess.run(["node", "--check", str(ROOT / "e2e" / module)], capture_output=True, timeout=30).returncode == 0

@@ -204,7 +204,7 @@ def test_the_database_holds_one_dispute_per_transaction_even_past_the_route(app_
     opened(app, c)
     [(txn_id, cust, _)] = disputes(app)
     if app.state.store.backend != "postgres":
-        pytest.skip("SQLite relies on its file lock (pgconn.add_unique), as card_orders does")
+        pytest.skip("Postgres only: run with STORE_BACKENDS=postgres (SQLite relies on its file lock, pgconn.add_unique, as card_orders does)")
     with pytest.raises(psycopg.errors.UniqueViolation), app.state.lock, app.state.store.tx():
         app.state.bank.execute("INSERT INTO disputes(txn_id, customer_id, reason) VALUES(?,?,?)", (txn_id, cust, "again"))
     assert len(disputes(app)) == 1

@@ -13,7 +13,7 @@ describe('ChatPanel promote order', () => {
   it('lists the accepted drafts in order when two or more are accepted', () => {
     show([{ kind: 'tool', name: 'freeze' }, { kind: 'agent', name: 'desk' }]);
     expect(screen.getByText('Promote in this order')).toBeTruthy();
-    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['tool freeze', 'agent desk']);
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['tool Untrusted text: freeze', 'agent Untrusted text: desk']);
   });
 
   it('shows nothing for a single accepted draft', () => {

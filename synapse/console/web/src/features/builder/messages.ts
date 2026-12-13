@@ -62,6 +62,7 @@ export const messages = {
   proposalHeading: 'Proposed change to ',
   draftDep: 'Draft, not live yet',
   promoteOrder: 'Promote in this order',
+  kindWord: { tool: 'tool', guardrail: 'guardrail', policy: 'policy', template: 'template', agent: 'agent', flow: 'flow', binding: 'binding' } as Record<string, string>,
   risk: { raising: 'Raises risk', low: 'Low risk' },
   status: { staged: 'Waiting for you', accepted: 'Saved as draft', rejected: 'Rejected', invalid: 'Not valid' },
   changesLegend: 'Changes to include',

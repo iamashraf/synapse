@@ -127,7 +127,7 @@ export function ChatPanel({ sid, thread, promoteOrder = [], onDown, onVoice, hol
       {promoteOrder.length >= 2 && (
         <footer className="sm">
           <b>{m.promoteOrder}</b>
-          <ol>{promoteOrder.map((d) => <li key={`${d.kind} ${d.name}`}>{d.kind} {d.name}</li>)}</ol>
+          <ol className="builder-promote">{promoteOrder.map((d) => <li key={`${d.kind} ${d.name}`}>{m.kindWord[d.kind] ?? d.kind} <UntrustedText text={d.name} /></li>)}</ol>
         </footer>
       )}
       <form onSubmit={submit} className="builder-composer">

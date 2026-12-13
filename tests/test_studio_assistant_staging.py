@@ -11,6 +11,7 @@ from synapse.policy.model import Subject
 from synapse.studio.activeset import builtin_activeset
 from synapse.studio.api.errors import ApiError
 from synapse.studio.assistant import tools
+from synapse.studio.assistant.overlay import draft_names
 from synapse.studio.assistant.staging import Staging, apply_changes, diff_bodies
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.tools import ToolContext, call_tool
@@ -433,9 +434,9 @@ def test_fix_round_limit_holds_under_concurrent_proposals(env):
     ctx, bar, errors = env.ctx(), threading.Barrier(5), []
     real = env.staging._validate
 
-    def slow(kind, name, body, sid):
+    def slow(kind, name, body, sid, active=None):
         bar.wait(timeout=10)
-        return real(kind, name, body, sid)
+        return real(kind, name, body, sid, active)
 
     env.staging._validate = slow
 
@@ -668,7 +669,8 @@ def test_agent_granting_a_rejected_tool_is_invalid(real):
     ctx = real.ctx()
     t = real.staging.propose(ctx, "tool", "freeze_extra", None, TOOL)
     real.staging.reject(ALICE, t.id)
-    assert real.staging.propose(ctx, "agent", "draft_agent", None, AGENT).status == "invalid"
+    p = real.staging.propose(ctx, "agent", "draft_agent", None, AGENT)
+    assert p.status == "invalid" and "grant_tool_unknown" in [i.code for i in p.issues]
 
 
 def test_other_sessions_accepted_draft_is_not_visible(real):
@@ -709,7 +711,7 @@ def test_submit_of_agent_whose_tool_is_not_live_is_still_refused(real):
     accepted(real, ctx, "agent", "draft_agent", AGENT)
     with pytest.raises(Refused) as e:
         real.studio.submit("agent", "draft_agent", expected_rev=1, subject=Actor("adm-0101", "admin", "browser", None))
-    assert e.value.code == "invalid"
+    assert e.value.code == "invalid" and "grant_tool_unknown" in [i.code for i in e.value.issues]
     assert real.store.list_versions("agent", "draft_agent", after=None, limit=5).items == ()
 
 
@@ -780,3 +782,33 @@ def test_two_draft_tools_of_one_kind_are_each_listed_once(real):
     accepted(real, ctx, "tool", "freeze_two", other)
     p = real.staging.propose(ctx, "agent", "draft_agent", None, {**AGENT, "grants": ["freeze_extra", "freeze_two"]})
     assert sorted(p.draft_deps) == [("tool", "freeze_extra"), ("tool", "freeze_two")]
+
+
+def _flow_on_draft_agent():
+    flow = example_data()
+    flow["steps"] = {"front": {**flow["steps"]["lost_card"], "agent": "draft_agent", "tools": ["list_cards"],
+                               "on": {"timeout": "bye", "max_turns": "bye"}}, "bye": {"type": "end"}}
+    flow["start"] = "front"
+    return flow
+
+
+def test_read_tools_show_the_sessions_accepted_draft_agent_only_to_that_session(real):
+    from synapse.studio.assistant.tools import call_tool
+    ctx = real.ctx()
+    accepted(real, ctx, "tool", "freeze_extra", TOOL)
+    accepted(real, ctx, "agent", "draft_agent", AGENT)
+    real.store.create_draft("flow", "lost_card_flow", _flow_on_draft_agent(), actor="adm-0101")
+    assert "draft_agent" in call_tool(ctx, "catalogue.read", {}).data["flow"]["agents"]
+    issues = call_tool(ctx, "flows.read", {"name": "lost_card_flow"}).data["issues"]
+    assert "unknown_agent" not in [i["code"] for i in issues]
+    other = real.ctx()
+    assert "draft_agent" not in call_tool(other, "catalogue.read", {}).data["flow"]["agents"]
+    assert "unknown_agent" in [i["code"] for i in call_tool(other, "flows.read", {"name": "lost_card_flow"}).data["issues"]]
+
+
+def test_overlay_skips_a_draft_recreated_by_another_admin(real):
+    ctx = real.ctx()
+    accepted(real, ctx, "tool", "freeze_extra", TOOL)
+    real.store.delete_draft("tool", "freeze_extra", expected_rev=1, actor="adm-0101")
+    real.store.create_draft("tool", "freeze_extra", TOOL, actor="adm-0103")
+    assert ("tool", "freeze_extra") not in draft_names(real.staging.session_activeset(ctx.session.id))

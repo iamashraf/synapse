@@ -285,8 +285,13 @@ def _index(ctx: ToolContext) -> dict:
     return out
 
 
+def _session_set(ctx: ToolContext):
+    """The live set, plus this session's accepted drafts when a stager is wired (what `propose` checks against)."""
+    return ctx.stager.session_activeset(ctx.session.id) if ctx.stager is not None else ctx.studio.activeset()
+
+
 def _flow_context(ctx: ToolContext) -> dict:
-    fc = ctx.studio.activeset().to_flow_catalogue()
+    fc = _session_set(ctx).to_flow_catalogue()
     agents = set(fc.agents)
     return {"agents": sorted(agents), "agent_tools": {t.name: sorted(t.agents) for t in fc.tools},
             "lines": sorted(fc.line_ids), "example": FLOW_EXAMPLE, "example_v2": FLOW_EXAMPLE_V2, "step_types": STEP_TYPES, "note": FLOW_NOTE}
@@ -321,7 +326,7 @@ def _flows(ctx: ToolContext, a: _Named) -> dict:
     body, rev = _flow_body(ctx, a.name)
     if body is None:
         raise StoreError("not_found", "flow")
-    _, issues = flow_block.check(body, ctx.studio.activeset(), flow_block.targets(ctx.store))
+    _, issues = flow_block.check(body, _session_set(ctx), flow_block.targets(ctx.store))
     out = {"body": body, **({"draft_rev": rev} if rev is not None else {}), "issues": [{"code": i.code, "path": i.path, "message": i.message} for i in issues]}
     if render_tool_result("flows.read", out).endswith(TRUNCATED):  # a cut body proposed back would drop its tail steps
         raise StoreError("limit", "flow too large to read whole")

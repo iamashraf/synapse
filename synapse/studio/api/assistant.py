@@ -151,7 +151,8 @@ def proposals(call):
     from synapse.studio.routes import Reply
     s = _mine(call, call.path["sid"])
     items = _svc(call).staging.proposals(call.subject, s.id)
-    order = promote_order((p["kind"], p["name"]) for p in items if p["status"] == "accepted")
+    order = promote_order((p["kind"], p["name"]) for p in items
+                          if p["status"] == "accepted" and _svc(call).staging.store.get_draft(p["kind"], p["name"]) is not None)
     return Reply({"items": items, "promote_order": [{"kind": k, "name": n} for k, n in order]})
 
 

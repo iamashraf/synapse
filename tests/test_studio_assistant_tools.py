@@ -44,6 +44,9 @@ class Stager:
         self.calls.append(("propose", kind, name))
         return {"id": "p1", "status": "staged"}
 
+    def session_activeset(self, sid):
+        return builtin_activeset()
+
     def stage_gate_request(self, ctx, kind, name):
         self.calls.append(("gate", kind, name))
         return {"id": "r1", "status": "staged"}

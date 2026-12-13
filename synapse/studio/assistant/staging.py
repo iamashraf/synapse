@@ -15,7 +15,7 @@ from synapse.policy.model import Subject
 from synapse.studio import lifecycle
 from synapse.studio.api.errors import ApiError
 from synapse.studio.activeset import ActiveSet
-from synapse.studio.assistant.overlay import draft_names, overlay_activeset
+from synapse.studio.assistant.overlay import _KINDS, draft_names, overlay_activeset
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.tools import ToolContext, current_role, effective_allowed
 from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
@@ -155,13 +155,16 @@ class Staging:
     def session_activeset(self, sid: str) -> ActiveSet:
         """The live set plus the current bodies of the drafts this session has accepted; a deleted draft is skipped."""
         with self.store._lock:
-            keys = self.store._db.execute("SELECT DISTINCT kind, name FROM assistant_proposals WHERE session=? AND status='accepted'",
-                                          (sid,)).fetchall()
-        drafts = {(k, n): d.body for k, n in keys if (d := self.store.get_draft(k, n)) is not None}
+            rows = self.store._db.execute(
+                "SELECT DISTINCT p.kind, p.name, s.user FROM assistant_proposals p JOIN assistant_sessions s ON s.id=p.session "
+                f"WHERE p.session=? AND p.status='accepted' AND p.kind IN ({','.join('?' * len(_KINDS))})",
+                (sid, *_KINDS)).fetchall()
+        # only a draft the session's admin edits: a same-named draft another admin recreated is not theirs
+        drafts = {(k, n): d.body for k, n, u in rows if (d := self.store.get_draft(k, n)) is not None and u in d.editors}
         return overlay_activeset(self.studio.activeset(), drafts)
 
-    def _validate(self, kind: str, name: str, body: dict, sid: str) -> list[BlockIssue]:
-        active = self.session_activeset(sid)
+    def _validate(self, kind: str, name: str, body: dict, sid: str, active: ActiveSet | None = None) -> list[BlockIssue]:
+        active = self.session_activeset(sid) if active is None else active
         if check := self.checks.get(kind):
             return check(body, active)
         issues = self.studio.check(kind, name, body, active)
@@ -173,12 +176,13 @@ class Staging:
         if len(canonical_json(body)) > MAX_BODY_BYTES:
             raise StoreError("limit", "body over 64 KiB")
         base, base_sha = self._base(kind, name, base_rev)
-        issues = self._validate(kind, name, body, ctx.session.id)
+        overlay = self.session_activeset(ctx.session.id)  # built once: validate, walk and deps read the same set
+        issues = self._validate(kind, name, body, ctx.session.id, overlay)
         diff = diff_bodies(base, body)
         if not diff["changes"]:
             raise StoreError("invalid", "no_change")
         if kind == "flow" and not issues:
-            diff["walk"] = self._walk(body, ctx.session.id)
+            diff["walk"] = self._walk(body, ctx.session.id, overlay)
         active = self.store.active_version(kind, name)
         risk = lifecycle.risk_of(kind, active.body if active else None, body)
         status: Status = "invalid" if issues else "staged"
@@ -198,14 +202,14 @@ class Staging:
 
         self.store.transaction(insert)
         return Proposal(pid, ctx.session.id, kind, name, base_rev, diff, risk, status, tuple(issues),
-                        _deps_in(kind, body, draft_names(self.session_activeset(ctx.session.id))))
+                        _deps_in(kind, body, draft_names(overlay)))
 
-    def _walk(self, body: dict, sid: str) -> dict:
+    def _walk(self, body: dict, sid: str, active: ActiveSet | None = None) -> dict:
         try:
             doc = load_text(json.dumps(body), fmt="json")
         except FlowFormatError:
             return {"edges": 0, "edges_covered": 0, "issues": ["flow_format"]}
-        w = simulate.walk(doc, self.session_activeset(sid).to_flow_catalogue())
+        w = simulate.walk(doc, (self.session_activeset(sid) if active is None else active).to_flow_catalogue())
         return {"edges": w.edges, "edges_covered": w.edges_covered, "issues": [i.code for i in w.issues]}
 
     def stage_gate_request(self, ctx: ToolContext, kind: str, name: str) -> dict:

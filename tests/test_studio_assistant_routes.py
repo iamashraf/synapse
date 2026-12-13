@@ -197,6 +197,8 @@ def test_proposals_route_lists_promote_order_of_accepted_drafts(env):
             assert env.call("POST", f"/sessions/{sid}/proposals/{p.id}/accept", json={"change_ids": ids, "if_match_rev": 0}).status_code == 200
     assert env.call("GET", f"/sessions/{sid}/proposals").json()["promote_order"] == [
         {"kind": "template", "name": "t_one"}, {"kind": "agent", "name": "card_agent"}]
+    env.store.delete_draft("template", "t_one", expected_rev=1, actor="adm-0101")
+    assert env.call("GET", f"/sessions/{sid}/proposals").json()["promote_order"] == [{"kind": "agent", "name": "card_agent"}]
 
 
 def test_confirm_gate_request_only_by_admin_identity(env):

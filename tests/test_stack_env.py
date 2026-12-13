@@ -185,9 +185,9 @@ def test_compose_parses_on_a_piece_1_env_only_with_the_placeholders(tmp_path):
     assert env.read_text() == before
 
 
-def test_down_reset_and_logs_use_the_placeholders_and_up_does_not():
+def test_down_and_logs_use_the_placeholders_and_up_does_not():
     disp = STACK.read_text().split('case "$cmd" in')[1]
-    for c in ("down", "reset", "logs"):
+    for c in ("down", "logs"):
         assert re.search(rf"{c}\) (confirm_destroy {c}; )?placeholders_for_missing;", disp)
     assert 'up) up "$@" ;;' in disp
 
@@ -270,7 +270,7 @@ def test_the_posture_flag_comes_from_the_command_line_not_from_env():
 def test_ensure_audit_key_makes_one_owner_only_key_once_and_prints_no_bytes(tmp_path):
     from synapse.audit.keys import KeyRing
     text = STACK.read_text()
-    body = text[text.index("ensure_audit_key() {"):text.index("# down, reset and logs only")]
+    body = text[text.index("ensure_audit_key() {"):text.index("# down and logs only")]
     script = f'ROOT="{repo_root(tmp_path)}"\nAUDIT_KEYS="{tmp_path}/.secrets/audit/callstate"\n{body}\nensure_audit_key\n'
     run_ = lambda: subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env={**os.environ, "PATH": f"{sys.prefix}/bin:{os.environ['PATH']}"})
     r = run_()

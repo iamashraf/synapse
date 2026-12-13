@@ -1,4 +1,4 @@
-"""stack.sh up is additive: a partly-up stack is completed, never torn down; down and reset need STACK_CONFIRM_DESTROY=1."""
+"""stack.sh up is additive: a partly-up stack is completed, never torn down; down needs STACK_CONFIRM_DESTROY=1."""
 import os
 import re
 import subprocess
@@ -18,12 +18,12 @@ def fn(name, end):
 
 
 def test_up_studio_and_the_rest_never_tear_down():
-    safe = TEXT.replace(fn("down", "data_dir() {"), "").replace(fn("reset", "status() {"), "")
+    safe = TEXT.replace(fn("down", "status() {"), "")
     sidecar = 'command podman rm -f "synapse-$side-1" >/dev/null ||'  # $side is only console-tls or livekit-tls (test_stack_setup_cmds.py)
     assert safe.count(sidecar) == 1 and sidecar in fn("recreate", "recreate_up() {")
     safe = safe.replace(sidecar, "")
     assert not DESTRUCTIVE.search(safe), DESTRUCTIVE.search(safe)
-    assert "compose down" in fn("down", "data_dir() {")
+    assert "compose down" in fn("down", "status() {")
 
 
 def test_partial_up_is_additive():
@@ -40,13 +40,13 @@ def fake_podman(tmp_path):
     return {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "STACK_CONFIRM_DESTROY": ""}
 
 
-def test_down_and_reset_refuse_without_the_flag(tmp_path):
+def test_down_refuses_without_the_flag(tmp_path):
     env = fake_podman(tmp_path)
-    for cmd in (["down"], ["reset", "--yes"]):
+    for cmd in (["down"],):
         r = subprocess.run(["sh", str(STACK), *cmd], capture_output=True, text=True, timeout=30, env=env)
         assert r.returncode != 0 and "STACK_CONFIRM_DESTROY=1" in r.stderr
     assert not (tmp_path / "podman.log").exists()
 
 
 def test_gate_sits_before_any_work_in_the_dispatch():
-    assert re.search(r"^  down\) confirm_destroy down;", TEXT, re.M) and re.search(r"^  reset\) confirm_destroy reset;", TEXT, re.M)
+    assert re.search(r"^  down\) confirm_destroy down;", TEXT, re.M)

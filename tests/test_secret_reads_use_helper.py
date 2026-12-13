@@ -62,6 +62,7 @@ LITERAL_ALLOWED = {
     ("synapse/setup/registry.py", "LANGFUSE_NEXTAUTH_SECRET"),
     ("synapse/setup/registry.py", "LANGFUSE_REDIS_AUTH"),
     ("synapse/setup/registry.py", "LANGFUSE_VIEWER_PASSWORD"),
+    ("synapse/setup/scratch.py", "PGPASSWORD"),  # handed to psql inside the Langfuse container to list tenants
     ("synapse/sim/runner.py", "LIVEKIT_API_SECRET"),
 }
 

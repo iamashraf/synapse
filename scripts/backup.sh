@@ -88,8 +88,9 @@ tools tools-audit/chain -
 EOF
 
 cs=skipped
-# on a Postgres store (the persisted STORE_BACKEND line of .env, that key only) the dump is not optional: state.db is the old copy
-if grep -Eq "^STORE_BACKEND=['\"]?postgres" "$ROOT/.env" 2>/dev/null; then BACKUP_CALLSTATE_PG=1; fi
+# on a Postgres store (the persisted STORE_BACKEND line of .env, that key only; no line means Postgres, as stack.sh) the dump is not
+# optional: state.db is the old copy
+if ! grep -q "^STORE_BACKEND=" "$ROOT/.env" 2>/dev/null || grep -Eq "^STORE_BACKEND=['\"]?postgres" "$ROOT/.env"; then BACKUP_CALLSTATE_PG=1; fi
 if [ "${BACKUP_CALLSTATE_PG:-0}" = 1 ]; then  # call-state's own Postgres (STORE_BACKEND=postgres): a custom-format dump over its socket
   if sh "$ROOT/scripts/callstate_pg.sh" dump "$WORK/callstate-pg" </dev/null >/dev/null \
     && sh "$ROOT/scripts/callstate_pg.sh" voice "$WORK/callstate-pg" </dev/null; then cs=ok; else cs=failed; rc=1; fi

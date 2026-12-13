@@ -14,6 +14,7 @@ These variables are read in code but are not set in `deploy/compose.yaml`. Each 
 | `CONSOLE_BOOTSTRAP_FILE` | unset | Path of the console bootstrap file, passed to the console app at start. Unset passes none. |
 | `CUSTOMER_CSP_MODE` | strict | `relaxed` drops the two trusted-types directives from the customer page CSP. Any other value stays strict. |
 | `EGRESS_PORT` | `3128` | Listen port of the egress proxy and the demo connector. |
+| `FLOW_EXEC` | `graph` with Postgres, else empty | Which engine runs a flow in call-state. `graph`: one compiled LangGraph graph per flow version, checkpointed in call-state's Postgres. Empty or `machine`: the state machine, with a LangGraph mirror in the worker. `graph` needs `STORE_BACKEND=postgres`, or call-state stops at start. The machine refuses a typed schema-2 flow (state, set, when or a call step) at publish and at call start. `scripts/stack.sh` reads it from `.env`; with `STORE_BACKEND=sqlite` and no `FLOW_EXEC` line it runs the machine. |
 | `GUARD_TIMEOUT_S` | `3.0` | Seconds the guard check may take before it counts as timed out. |
 | `KNOWLEDGE_APPROVED` | `<data>/approved` | Folder of approved knowledge entries. |
 | `KNOWLEDGE_BACKEND` | unset | `module:attr` spec of a plug-in knowledge index. Unset builds the built-in index. |
@@ -25,6 +26,7 @@ These variables are read in code but are not set in `deploy/compose.yaml`. Each 
 | `OBSERVER_QUEUE_MAX` | `100` | Length of each observer job queue. |
 | `PROXY_UPSTREAM_GRACE` | `30.0` | Seconds the TLS proxy waits for its upstream. |
 | `RETENTION_DAYS` | `90` | Days the memory service keeps facts. |
+| `STORE_BACKEND` | `postgres` | Call-state's store: `postgres` or `sqlite` (one file). `postgres` needs the layer `deploy/compose.callstate-pg.yaml` and the `callstate-postgres` service, which `scripts/stack.sh up` adds unless `.env` says `sqlite`. A default stack runs Postgres with the graph engine. |
 | `SYNAPSE_CLOSING_FEEDBACK` | on | `0` turns off the closing feedback question. Ending the call still works. |
 | `TOOLS_AUDIT_FILE` | `/var/lib/synapse/tools-audit/tools-audit.jsonl` | Tool audit file the console and the call story read. |
 | `VOICEPRINT_THRESHOLD` | `0.5` | Match score a voiceprint needs to count as the same voice. |

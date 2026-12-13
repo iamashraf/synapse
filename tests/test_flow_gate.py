@@ -107,3 +107,14 @@ def test_graph_engine_off_refusal_names_the_value_it_saw(monkeypatch, seen, show
     else:
         monkeypatch.setenv("FLOW_EXEC", seen)
     assert gate.graph_engine_off_text().endswith(f"(seen: {shown})")
+
+
+def test_gate_refuses_a_v1_flow_that_fails_only_in_the_hosted_shape(rp, monkeypatch):
+    from synapse.workers import flow_graph
+    root, prompts = rp
+    def broken(step):
+        raise RuntimeError("hosted shape only")
+    monkeypatch.setattr(flow_graph, "hosted_waiting", broken)
+    result = gate.run("lost_card_line", "v001", CATALOGUE, root=root)
+    assert not result.ok and codes(result) == {"compile_failed"}
+    assert gate.reasons_for(result.issues) == ("compile_failed",)

@@ -128,6 +128,43 @@ def test_a_document_that_is_not_its_key_is_refused_and_not_cached():
     assert e.value.reason == "doc_mismatch" and len(cache) == 0
 
 
+def test_served_flows_lists_the_flows_files_and_the_studio_lines_and_warm_all_compiles_them(monkeypatch):
+    calls = counting_compiles(monkeypatch)
+    (da, sa), (db, sb) = (keyed(doc(lambda x, n=n: x["state"]["tries"].update(default=n))) for n in (1, 2))
+    flows = SimpleNamespace(snapshot=SimpleNamespace(active={"f": ("v001", sa, da)}))
+    studio = SimpleNamespace(docs=lambda: [(db, sb)])
+    served = gh.served_flows(flows, studio)
+    assert served == [(da, sa), (db, sb)]
+    assert gh.served_flows(SimpleNamespace(snapshot=None), object()) == []  # no snapshot, no studio: nothing
+    cache = gh.GraphCache()
+    assert cache.warm_all(served) == [] and len(calls) == 2 and len(cache) == 2
+
+
+def test_the_cache_logs_each_compile_and_eviction_and_counts_hits_misses_evictions(monkeypatch, caplog):
+    counting_compiles(monkeypatch)
+    cache = gh.GraphCache(max_size=1)
+    a, b = (keyed(doc(lambda x, n=n: x["state"]["tries"].update(default=n))) for n in (1, 2))
+    with caplog.at_level("INFO", logger="synapse.callstate"):
+        cache.get(*a)
+        cache.get(*a)
+        cache.get(*b)  # evicts a
+    assert cache.stats == {"hits": 1, "misses": 2, "evictions": 1}
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert text.count("compiled") == 2 and a[1][:12] in text and b[1][:12] in text and " ms" in text
+    assert "evicted" in text and "card_kind_line" in text
+
+
+def test_a_hit_refuses_a_document_that_is_not_its_key_and_accepts_an_equal_copy():
+    cache = gh.GraphCache()
+    a, b = (keyed(doc(lambda x, n=n: x["state"]["tries"].update(default=n))) for n in (1, 2))
+    graph = cache.get(*b)
+    with pytest.raises(gh.HostRefused) as e:
+        cache.get(a[0], b[1])  # a's document under b's key: a hit that would run b's graph
+    assert e.value.reason == "doc_mismatch"
+    copy = doc(lambda x: x["state"]["tries"].update(default=2))
+    assert cache.get(copy, b[1]) is graph and len(cache) == 1
+
+
 def test_a_compile_failure_is_refused_with_the_plain_error_for_every_waiter(monkeypatch):
     started, release = threading.Event(), threading.Event()
 

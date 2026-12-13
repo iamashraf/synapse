@@ -1064,13 +1064,17 @@ usage() {
   exit 64
 }
 
-# The store backend and flow engine are one persisted choice: the STORE_BACKEND and FLOW_EXEC lines of .env (absent: SQLite
-# and the machine). Every up, recreate and rotate reads them, so none can put call-state back on the old file by omission. A
-# shell value that says otherwise is refused: it would last for one run only.
+# The store backend and flow engine are one persisted choice: the STORE_BACKEND and FLOW_EXEC lines of .env. Absent: Postgres and
+# the graph engine (the callstate-postgres service starts with the stack). The opt-out is STORE_BACKEND=sqlite, which with no
+# FLOW_EXEC line means the machine. Every up, recreate and rotate reads them, so none can put call-state back on the old file by
+# omission. A shell value that says otherwise is refused: it would last for one run only.
 persisted_choice() {
   for k in STORE_BACKEND FLOW_EXEC; do
     v="$(env_line_value "$k")"
-    case "$k" in STORE_BACKEND) v="${v:-sqlite}"; s="${STORE_BACKEND-}" ;; *) s="${FLOW_EXEC-}" ;; esac
+    if ! grep -q "^$k=" "$ENV_FILE" 2>/dev/null; then  # absent: the default; the graph engine only runs on Postgres
+      case "$k" in STORE_BACKEND) v=postgres ;; *) [ "$STORE_BACKEND" = postgres ] && v=graph || v= ;; esac
+    elif [ "$k" = STORE_BACKEND ]; then v="${v:-sqlite}"; fi
+    case "$k" in STORE_BACKEND) s="${STORE_BACKEND-}" ;; *) s="${FLOW_EXEC-}" ;; esac
     [ -z "$s" ] || [ "$s" = "$v" ] || { echo "$k=$s in this shell, but .env says '${v}': set it in .env (the persisted choice) or unset it; nothing started" >&2; exit 1; }
     export "$k=$v"
   done

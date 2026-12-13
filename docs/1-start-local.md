@@ -64,6 +64,8 @@ STACK_DEMO=1 STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/preflight
 STACK_DEMO=1 STACK_MTLS=1 STACK_MCP=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up
 ```
 
+The stack includes a Postgres container (`callstate-postgres`) for call-state, and runs flows on the graph engine. To use SQLite and the state machine instead, put `STORE_BACKEND=sqlite` in `.env` before the first `up`.
+
 ```sh
 scripts/stack.sh status
 ```

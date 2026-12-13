@@ -6,7 +6,9 @@ per node for the `call.delta` audit row.
 Call-state imports this module whatever FLOW_EXEC says, so langgraph is imported inside functions only. Every graph
 function here runs under call-state's lock, inside `mutate`: the lock is the only serialisation (LangGraph has none)."""
 import contextlib
+import logging
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -16,6 +18,8 @@ from typing import Any, Protocol
 from synapse.flow import loader
 from synapse.flow.gate import GRAPH_ENGINE_OFF
 from synapse.flow.model import ActionStep, AgentStep, FlowDoc, graph_only
+
+log = logging.getLogger("synapse.callstate")
 
 needs_graph = graph_only  # a document using state, set, when or call: only the graph can run it
 
@@ -64,8 +68,16 @@ def _compile(doc: FlowDoc, sha256: str, hosted: bool = False):
         raise HostRefused("compile_failed", f"{doc.flow}: the graph could not be built: {str(e)[:200]}") from e
 
 
+def _same_doc(doc: FlowDoc, held: FlowDoc, sha256: str) -> None:
+    """A hit is by key alone, so a caller that pairs a document with another version's sha would run that version's graph.
+    The same object passes at once; any other copy must hash to the key."""
+    if doc is not held and loader.sha256(doc) != sha256:
+        raise HostRefused("doc_mismatch", f"{doc.flow}: the document does not hash to {sha256[:12]}")
+
+
 class _Pending:
-    def __init__(self):
+    def __init__(self, doc: FlowDoc):
+        self.doc = doc
         self.done = threading.Event()
         self.graph = None
         self.error = HostRefused("compile_failed", "the compile did not finish")
@@ -78,8 +90,9 @@ class GraphCache:
 
     def __init__(self, max_size: int = 64, hosted: bool = False):
         self._max, self._lock, self._hosted = max_size, threading.Lock(), hosted
-        self._graphs: OrderedDict[tuple[str, str], Any] = OrderedDict()
+        self._graphs: OrderedDict[tuple[str, str], tuple[FlowDoc, Any]] = OrderedDict()  # key -> (the document it compiled, graph)
         self._pending: dict[tuple[str, str], _Pending] = {}
+        self.stats = {"hits": 0, "misses": 0, "evictions": 0}  # a waiter on another thread's compile counts as a hit
 
     def __len__(self) -> int:
         return len(self._graphs)
@@ -87,20 +100,28 @@ class GraphCache:
     def get(self, doc: FlowDoc, sha256: str):
         key = (doc.flow, sha256)
         with self._lock:
-            if (graph := self._graphs.get(key)) is not None:
+            if (held := self._graphs.get(key)) is not None:
                 self._graphs.move_to_end(key)
-                return graph
+                _same_doc(doc, held[0], sha256)
+                self.stats["hits"] += 1
+                return held[1]
             pending, owner = self._pending.get(key), False
             if pending is None:
-                pending, owner = _Pending(), True
+                pending, owner = _Pending(doc), True
                 self._pending[key] = pending
+                self.stats["misses"] += 1
+            else:
+                self.stats["hits"] += 1
         if not owner:
             pending.done.wait()
             if pending.graph is None:
                 raise HostRefused(pending.error.reason, pending.error.message)
+            _same_doc(doc, pending.doc, sha256)
             return pending.graph
         try:
+            started = time.perf_counter()
             pending.graph = _compile(doc, sha256, self._hosted)
+            log.info("flow graph compiled: %s %s in %.1f ms", doc.flow, sha256[:12], (time.perf_counter() - started) * 1000)
         except HostRefused as e:
             pending.error = e
             raise
@@ -108,9 +129,11 @@ class GraphCache:
             with self._lock:
                 del self._pending[key]
                 if pending.graph is not None:
-                    self._graphs[key] = pending.graph
+                    self._graphs[key] = (doc, pending.graph)
                     while len(self._graphs) > self._max:
-                        self._graphs.popitem(last=False)
+                        (flow, old), _ = self._graphs.popitem(last=False)
+                        self.stats["evictions"] += 1
+                        log.info("flow graph evicted: %s %s", flow, old[:12])
             pending.done.set()
         return pending.graph
 
@@ -123,6 +146,12 @@ class GraphCache:
             except HostRefused as e:
                 failed.append(e)
         return failed
+
+
+def served_flows(flows, studio) -> list[tuple[FlowDoc, str]]:
+    """(document, sha256) of every flow a new call can start on: flows/'s active versions and the studio's lines."""
+    published = [(doc, sha) for _, sha, doc in (flows.snapshot.active.values() if flows.snapshot else ())]
+    return [*published, *getattr(studio, "docs", list)()]
 
 
 class SaverBinder(Protocol):

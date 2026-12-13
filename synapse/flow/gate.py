@@ -42,13 +42,12 @@ def reasons_for(issues: Iterable[Issue]) -> tuple[str, ...]:
 
 
 def check(doc, cat: Catalogue, *, flows=None) -> list[Issue]:
-    """The one document check every flow editor and this gate run: the validator, then for a schema-2 document the LangGraph
-    compile check. `flows` resolves call targets (validate). Langgraph is imported only for a schema-2 document, as call-state
-    imports this package."""
+    """The one document check every flow editor and this gate run: the validator, then the LangGraph compile check for every
+    document (call-state runs a v1 flow on the graph too under FLOW_EXEC=graph). `flows` resolves call targets (validate).
+    Langgraph is imported here, in the function, as call-state imports this package."""
     issues = list(validate(doc, cat, flows=flows).issues)
-    if graph_only(doc):
-        from synapse.workers.flow_graph import compile_check
-        issues.extend(compile_check(doc).errors)
+    from synapse.workers.flow_graph import compile_check
+    issues.extend(compile_check(doc).errors)
     return issues
 
 

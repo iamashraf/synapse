@@ -26,6 +26,7 @@ def run(tmp_path, *args, pepper=True, **env):
         shutil.copy(ROOT / "scripts" / name, repo / "scripts" / name)
     if pepper:
         (repo / ".secrets/demo/dob_pepper").write_text("p" * 40)
+    (repo / ".env").write_text("STORE_BACKEND=sqlite\n")  # no line would mean Postgres, as stack.sh
     if env.pop("PERSIST_PG", None):
         (repo / ".env").write_text("STORE_BACKEND=postgres\n")
         (repo / ".secrets/callstate").mkdir(exist_ok=True)

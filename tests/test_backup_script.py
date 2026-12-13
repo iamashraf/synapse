@@ -43,7 +43,7 @@ def repo(tmp_path, volumes=VOLUMES) -> tuple[Path, dict]:
     (root / "results" / "stack" / "connectors" / "connectors.json").write_text(SECRET)
     (root / ".secrets" / "langfuse").mkdir(parents=True)
     (root / ".secrets" / "langfuse" / "secret_key").write_text(SECRET)
-    (root / ".env").write_text(f"X={SECRET}\n")
+    (root / ".env").write_text(f"X={SECRET}\nSTORE_BACKEND=sqlite\n")  # no line would mean Postgres, as stack.sh
     (root / ".pki" / "ca").mkdir(parents=True)
     (root / ".pki" / "ca" / "ca.key").write_text(SECRET)
     vols = tmp_path / "volumes"
@@ -205,6 +205,13 @@ def test_callstate_postgres_is_dumped_only_when_asked(tmp_path):
     assert json.loads((b / "manifest.json").read_text())["callstate_pg"] == "ok" and dump.read_text() == "PGDUMP\n"
     shutil.rmtree(tmp_path / "backups")
     assert run(root, env, BACKUP_CALLSTATE_PG="1", PGDUMP_RC="1").returncode != 0  # a failed dump fails the backup
+
+
+def test_no_store_line_in_env_means_postgres_and_the_dump_is_not_optional(tmp_path):
+    root, env = repo(tmp_path)
+    (root / ".env").write_text(f"X={SECRET}\n")
+    assert run(root, env).returncode == 0
+    assert json.loads((only(tmp_path) / "manifest.json").read_text())["callstate_pg"] == "ok"
 
 
 def test_a_persisted_postgres_store_is_dumped_without_being_asked(tmp_path):

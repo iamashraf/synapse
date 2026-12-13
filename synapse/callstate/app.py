@@ -1516,6 +1516,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             loads.append(reason)
             if getattr(app.state, "studio", None) is not None:  # unset during the first load: the start passes the shell itself
                 shell_to(app.state.studio)
+            if (warm := getattr(app.state, "warm_graphs", None)) is not None:  # a reload, after boot's own warm-up
+                warm()
         else:
             store_row(outcome, reason)
 
@@ -1536,6 +1538,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         snap.set_shell(s.lines if s else (), s.numbers if s else {})
 
     def studio_store_audit(action, outcome, reason):  # one row per load or per changed refusal or shadow, never per call
+        if outcome == "loaded" and (warm := getattr(app.state, "warm_graphs", None)) is not None:
+            warm()
         write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
                      "action": action, "outcome": outcome, "reason": reason}])
 
@@ -1554,12 +1558,18 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             else:
                 audit(c, "flow", "refused", "stored flow failed verification")
                 c["flow"] = None  # no flow: every action is refused
-    if graphs is not None:  # compile every published flow and every flow a live call is pinned to, before the first move
-        pinned = [(flowstate.doc_of(c["flow"]), c["flow"]["sha256"]) for c in calls.values()
-                  if c.get("flow") is not None and c["flow"].get("exec") == "graph"]
-        published = [(d, sha) for _, sha, d in (flows.snapshot.active.values() if flows.snapshot else ())]
-        for refused in graphs.warm_all([*published, *pinned]):
-            log.error("flow graph not compiled at boot: %s", refused.reason)
+    def warm_graphs(pinned=()):
+        """Compile every flow a new call can start on, so no first call pays the compile under the app lock."""
+        try:  # runs inside a reload's audit hook: a fault here must not fail the reload
+            for refused in graphs.warm_all([*graphhost.served_flows(flows, studio), *pinned]):
+                log.error("flow graph not compiled: %s", refused.reason)
+        except Exception:
+            log.exception("flow graph warm-up failed")
+
+    if graphs is not None:  # boot: also every flow a live call is pinned to; a reload warms again (flow_store_audit, studio_store_audit)
+        warm_graphs([(flowstate.doc_of(c["flow"]), c["flow"]["sha256"]) for c in calls.values()
+                     if c.get("flow") is not None and c["flow"].get("exec") == "graph"])
+        app.state.warm_graphs = warm_graphs
 
     def graph_host(call_id):
         return graphexec.Host(call_id, graphexec.PgBinder(store.conn), graphs, lambda flow: hop_target(flow, studio, flows),

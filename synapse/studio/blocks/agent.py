@@ -178,8 +178,8 @@ _MSG = {
     "name_reserved": "name is reserved or already used by another block",
     "tool_note_not_granted": "a tool note names a tool the agent does not grant",
     "tool_name_in_text_not_granted": "text names a tool the agent does not grant",
-    "guardrail_unknown": "guardrail is not defined",
-    "policy_unknown": "policy is not defined",
+    "guardrail_unknown": "guardrail '{}' is not live; promote it first",
+    "policy_unknown": "policy '{}' is not live; promote it first",
     "policy_scope_excludes_agent": "policy scope names agents but not this one, so the policy would never apply",
     "tag_unknown": "knowledge tag is not defined",
     "queue_unknown": "queue is not defined",
@@ -201,8 +201,9 @@ def _norm(p: str) -> str:
 
 def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
     """Pure; reports every issue. Revalidates text even though the schema already screened it."""
-    found = [BlockIssue(c, p, _MSG[c]) for c, p in _checks(a, d)]
-    found += [BlockIssue(f"grant_{i.code}", i.path, i.message) for i in check_grants(a.entry_tier, d.tools, a.grants)]
+    found = [BlockIssue(c, p, _MSG[c].format(*n)) for c, p, *n in _checks(a, d)]
+    found += [BlockIssue(f"grant_{i.code}", i.path, f"tool '{i.path}' is not live; promote it first" if i.code == "tool_unknown" else i.message)
+              for i in check_grants(a.entry_tier, d.tools, a.grants)]
     granted = frozenset(td.impl for n in a.grants if (td := d.tools.get(n)))
     texts = [("title", a.title), ("purpose", a.purpose), ("prompt.role", a.prompt.role), ("prompt.style", a.prompt.style),
              *((f"prompt.tool_notes.{k}", v) for k, v in a.prompt.tool_notes.items()),
@@ -215,14 +216,14 @@ def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
     return found
 
 
-def _checks(a: AgentDef, d: Directory) -> list[tuple[str, str]]:
-    f: list[tuple[str, str]] = []
+def _checks(a: AgentDef, d: Directory) -> list[tuple[str, ...]]:
+    f: list[tuple[str, ...]] = []
     if a.name in (*RESERVED, *catalogue.ALL_TOOL_NAMES, *d.tools, *d.guardrails, *d.policies):
         f.append(("name_reserved", "name"))
     f += [("tool_note_not_granted", f"prompt.tool_notes.{k}") for k in a.prompt.tool_notes if k not in a.grants]
     if a.guardrail is not None and a.guardrail not in d.guardrails:
-        f.append(("guardrail_unknown", "guardrail"))
-    f += [("policy_unknown", f"policies[{i}]") for i, p in enumerate(a.policies) if p not in d.policies]
+        f.append(("guardrail_unknown", "guardrail", a.guardrail))
+    f += [("policy_unknown", f"policies[{i}]", p) for i, p in enumerate(a.policies) if p not in d.policies]
     f += [("policy_scope_excludes_agent", f"policies[{i}]") for i, p in enumerate(a.policies)
           if (s := d.policy_scopes.get(p)) and a.name not in s]
     f += [("tag_unknown", f"knowledge_tags[{i}]") for i, t in enumerate(a.knowledge_tags) if t not in d.tags]

@@ -320,7 +320,7 @@ def validate_policy(doc: FlowDoc, cat: Catalogue) -> list[Issue]:
 def _agent_policy(doc, cat, sid, step, add) -> None:
     known = step.agent in cat.agents
     if not known:
-        add("unknown_agent", sid, f"agent {step.agent} is not an active agent")
+        add("unknown_agent", sid, f"agent '{step.agent}' is not live; promote it first")
     # what its grants give it; call-state enforces the same set from the pinned definition
     allowed = frozenset().union(*(t.call_actions for t in cat.tools if step.agent in t.agents))
     for name in step.tools:

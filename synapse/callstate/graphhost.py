@@ -6,7 +6,9 @@ per node for the `call.delta` audit row.
 Call-state imports this module whatever FLOW_EXEC says, so langgraph is imported inside functions only. Every graph
 function here runs under call-state's lock, inside `mutate`: the lock is the only serialisation (LangGraph has none)."""
 import contextlib
+import logging
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -16,6 +18,8 @@ from typing import Any, Protocol
 from synapse.flow import loader
 from synapse.flow.gate import GRAPH_ENGINE_OFF
 from synapse.flow.model import ActionStep, AgentStep, FlowDoc, graph_only
+
+log = logging.getLogger("synapse.callstate")
 
 needs_graph = graph_only  # a document using state, set, when or call: only the graph can run it
 
@@ -88,6 +92,7 @@ class GraphCache:
         self._max, self._lock, self._hosted = max_size, threading.Lock(), hosted
         self._graphs: OrderedDict[tuple[str, str], tuple[FlowDoc, Any]] = OrderedDict()  # key -> (the document it compiled, graph)
         self._pending: dict[tuple[str, str], _Pending] = {}
+        self.stats = {"hits": 0, "misses": 0, "evictions": 0}  # a waiter on another thread's compile counts as a hit
 
     def __len__(self) -> int:
         return len(self._graphs)
@@ -98,11 +103,15 @@ class GraphCache:
             if (held := self._graphs.get(key)) is not None:
                 self._graphs.move_to_end(key)
                 _same_doc(doc, held[0], sha256)
+                self.stats["hits"] += 1
                 return held[1]
             pending, owner = self._pending.get(key), False
             if pending is None:
                 pending, owner = _Pending(doc), True
                 self._pending[key] = pending
+                self.stats["misses"] += 1
+            else:
+                self.stats["hits"] += 1
         if not owner:
             pending.done.wait()
             if pending.graph is None:
@@ -110,7 +119,9 @@ class GraphCache:
             _same_doc(doc, pending.doc, sha256)
             return pending.graph
         try:
+            started = time.perf_counter()
             pending.graph = _compile(doc, sha256, self._hosted)
+            log.info("flow graph compiled: %s %s in %.1f ms", doc.flow, sha256[:12], (time.perf_counter() - started) * 1000)
         except HostRefused as e:
             pending.error = e
             raise
@@ -120,7 +131,9 @@ class GraphCache:
                 if pending.graph is not None:
                     self._graphs[key] = (doc, pending.graph)
                     while len(self._graphs) > self._max:
-                        self._graphs.popitem(last=False)
+                        (flow, old), _ = self._graphs.popitem(last=False)
+                        self.stats["evictions"] += 1
+                        log.info("flow graph evicted: %s %s", flow, old[:12])
             pending.done.set()
         return pending.graph
 

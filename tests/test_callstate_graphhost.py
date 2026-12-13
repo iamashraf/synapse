@@ -128,6 +128,20 @@ def test_a_document_that_is_not_its_key_is_refused_and_not_cached():
     assert e.value.reason == "doc_mismatch" and len(cache) == 0
 
 
+def test_the_cache_logs_each_compile_and_eviction_and_counts_hits_misses_evictions(monkeypatch, caplog):
+    counting_compiles(monkeypatch)
+    cache = gh.GraphCache(max_size=1)
+    a, b = (keyed(doc(lambda x, n=n: x["state"]["tries"].update(default=n))) for n in (1, 2))
+    with caplog.at_level("INFO", logger="synapse.callstate"):
+        cache.get(*a)
+        cache.get(*a)
+        cache.get(*b)  # evicts a
+    assert cache.stats == {"hits": 1, "misses": 2, "evictions": 1}
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert text.count("compiled") == 2 and a[1][:12] in text and b[1][:12] in text and " ms" in text
+    assert "evicted" in text and "card_kind_line" in text
+
+
 def test_a_hit_refuses_a_document_that_is_not_its_key_and_accepts_an_equal_copy():
     cache = gh.GraphCache()
     a, b = (keyed(doc(lambda x, n=n: x["state"]["tries"].update(default=n))) for n in (1, 2))

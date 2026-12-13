@@ -6,6 +6,7 @@ import pytest
 from flow_fixtures import example_data
 from synapse.audit.chain import AuditUnavailable
 from synapse.audit.row import scan
+from synapse.flow import simulate
 from synapse.policy.model import Subject
 from synapse.studio.activeset import builtin_activeset
 from synapse.studio.api.errors import ApiError
@@ -15,7 +16,8 @@ from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.tools import ToolContext, call_tool
 from synapse.studio.audit import StudioAudit, StudioUnavailable
 from synapse.studio.blocks.common import BlockIssue
-from synapse.studio.ops import Studio
+from synapse.studio.ops import Actor, Refused, Studio
+from synapse.studio.service import make_draft_checks, make_validators
 from synapse.studio.store import KINDS, RevConflict, Store, StoreError
 from registry_fixture import _tightened_risk_table  # noqa: F401 (autouse fixture)
 
@@ -56,14 +58,15 @@ class Clock:
 
 
 class Env:
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, real=False):
         self.clock = Clock()
         self.store, self.chain = Store(tmp_path / "s.db", clock=self.clock), Chain()
         self.assistant = AssistantStore(self.store, clock=self.clock)
-        self.studio = Studio(self.store, StudioAudit(self.chain), {k: validate for k in KINDS},
+        self.studio = Studio(self.store, StudioAudit(self.chain), make_validators(self.store) if real else {k: validate for k in KINDS},
                              builtin_activeset, clock=lambda: NOW)
         self.roles = {"adm-0101": "admin", "adm-0103": "admin"}
-        self.staging = Staging(self.studio, self.assistant, self.chain, roles=self.roles.get)
+        self.staging = Staging(self.studio, self.assistant, self.chain, roles=self.roles.get,
+                               checks=make_draft_checks(self.store) if real else None)
 
     def ctx(self, subject=ALICE) -> ToolContext:
         s = self.assistant.create_session(subject.user, subject.role)
@@ -83,6 +86,29 @@ def env(tmp_path):
     e = Env(tmp_path)
     yield e
     e.store.close()
+
+
+@pytest.fixture
+def real(tmp_path):
+    e = Env(tmp_path, real=True)
+    yield e
+    e.store.close()
+
+
+TOOL = {"name": "freeze_extra", "impl": "request_freeze", "title": "Freeze", "config": {"min_tier": "strong_verified", "max_calls": 1}}
+AGENT = {"name": "draft_agent", "title": "Draft agent", "purpose": "Helps a caller.", "prompt": {"role": "You help a caller."},
+         "grants": ["list_cards", "freeze_extra"], "policies": [], "knowledge_tags": [],
+         "routing": {"menu": "lost or stolen cards", "intents_yes": ["lost my card", "stolen card", "freeze my card",
+                                                                      "card was taken", "cannot find my card"],
+                     "intents_no": ["open an account", "check balance", "change address"], "queue": "cards_q"},
+         "entry_tier": "strong_verified", "limits": {"max_turns": 20}, "voice": {"speed": 1.0},
+         "turn": {"min_delay_s": 0.5, "interruptions": True}, "model_role": "voice", "scenarios": []}
+
+
+def accepted(env, ctx, kind, name, body):
+    p = env.staging.propose(ctx, kind, name, None, body)
+    assert p.status == "staged", p.issues
+    env.staging.accept(ALICE, p.id, [c["id"] for c in p.diff["changes"]], if_match_rev=0)
 
 
 def test_propose_valid_agent_stages_with_diff_and_risk(env):
@@ -407,9 +433,9 @@ def test_fix_round_limit_holds_under_concurrent_proposals(env):
     ctx, bar, errors = env.ctx(), threading.Barrier(5), []
     real = env.staging._validate
 
-    def slow(kind, name, body):
+    def slow(kind, name, body, sid):
         bar.wait(timeout=10)
-        return real(kind, name, body)
+        return real(kind, name, body, sid)
 
     env.staging._validate = slow
 
@@ -521,9 +547,9 @@ def test_concurrent_accept_writes_once_and_the_guard_is_in_the_transaction(env, 
     bar, out, writes = threading.Barrier(2), [], []
     real_validate, real_create = env.staging._validate, env.store.create_draft
 
-    def validate(kind, name, body):
+    def validate(kind, name, body, sid):
         bar.wait(timeout=10)
-        return real_validate(kind, name, body)
+        return real_validate(kind, name, body, sid)
 
     def create(*a, **k):
         writes.append(1)
@@ -551,9 +577,9 @@ def test_session_closed_after_the_early_checks_still_stops_accept(env):
     p = env.staging.propose(ctx, "template", "t_one", None, {"title": "y"})
     real = env.staging._validate
 
-    def validate(kind, name, body):
+    def validate(kind, name, body, sid):
         env.assistant.set_status(ctx.session.id, "closed")
-        return real(kind, name, body)
+        return real(kind, name, body, sid)
 
     env.staging._validate = validate
     with pytest.raises(ApiError) as e:
@@ -623,3 +649,65 @@ def test_reject_never_overwrites_an_accept_that_committed_first(env, monkeypatch
     with pytest.raises(ApiError) as e:
         env.staging.reject(ALICE, p.id)
     assert e.value.status == 409 and env.rows("assistant_proposals", "status='accepted'") == 1
+
+
+def test_agent_granting_an_accepted_draft_tool_is_staged(real):
+    ctx = real.ctx()
+    accepted(real, ctx, "tool", "freeze_extra", TOOL)
+    assert real.staging.propose(ctx, "agent", "draft_agent", None, AGENT).status == "staged"
+
+
+def test_agent_granting_a_merely_staged_tool_is_invalid(real):
+    ctx = real.ctx()
+    assert real.staging.propose(ctx, "tool", "freeze_extra", None, TOOL).status == "staged"
+    p = real.staging.propose(ctx, "agent", "draft_agent", None, AGENT)
+    assert p.status == "invalid" and "grant_tool_unknown" in [i.code for i in p.issues]
+
+
+def test_agent_granting_a_rejected_tool_is_invalid(real):
+    ctx = real.ctx()
+    t = real.staging.propose(ctx, "tool", "freeze_extra", None, TOOL)
+    real.staging.reject(ALICE, t.id)
+    assert real.staging.propose(ctx, "agent", "draft_agent", None, AGENT).status == "invalid"
+
+
+def test_other_sessions_accepted_draft_is_not_visible(real):
+    accepted(real, real.ctx(), "tool", "freeze_extra", TOOL)
+    assert real.staging.propose(real.ctx(), "agent", "draft_agent", None, AGENT).status == "invalid"
+
+
+def test_accept_of_agent_revalidates_against_session_overlay(real):
+    ctx = real.ctx()
+    accepted(real, ctx, "tool", "freeze_extra", TOOL)
+    p = real.staging.propose(ctx, "agent", "draft_agent", None, AGENT)
+    real.store.delete_draft("tool", "freeze_extra", expected_rev=1, actor="adm-0101")
+    with pytest.raises(ApiError) as e:
+        real.staging.accept(ALICE, p.id, [c["id"] for c in p.diff["changes"]], if_match_rev=0)
+    assert (e.value.status, e.value.code) == (400, "validation_failed")
+    assert real.store.get_draft("agent", "draft_agent") is None
+
+
+def test_flow_walk_sees_an_accepted_draft_agent(real, monkeypatch):
+    ctx = real.ctx()
+    accepted(real, ctx, "tool", "freeze_extra", TOOL)
+    accepted(real, ctx, "agent", "draft_agent", AGENT)
+    seen = []
+    walk = simulate.walk
+    monkeypatch.setattr("synapse.studio.assistant.staging.simulate.walk", lambda doc, cat: seen.append(cat) or walk(doc, cat))
+    flow = example_data()
+    flow["steps"] = {"front": {**flow["steps"]["lost_card"], "agent": "draft_agent", "tools": ["list_cards"],
+                               "on": {"timeout": "bye", "max_turns": "bye"}}, "bye": {"type": "end"}}
+    flow["start"] = "front"
+    p = real.staging.propose(ctx, "flow", "lost_card_flow", None, flow)
+    assert p.status == "staged", p.issues
+    assert "draft_agent" in seen[0].agents and seen[0].tool("freeze_extra") is not None
+
+
+def test_submit_of_agent_whose_tool_is_not_live_is_still_refused(real):
+    ctx = real.ctx()
+    accepted(real, ctx, "tool", "freeze_extra", TOOL)
+    accepted(real, ctx, "agent", "draft_agent", AGENT)
+    with pytest.raises(Refused) as e:
+        real.studio.submit("agent", "draft_agent", expected_rev=1, subject=Actor("adm-0101", "admin", "browser", None))
+    assert e.value.code == "invalid"
+    assert real.store.list_versions("agent", "draft_agent", after=None, limit=5).items == ()

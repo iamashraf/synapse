@@ -128,6 +128,17 @@ def test_a_document_that_is_not_its_key_is_refused_and_not_cached():
     assert e.value.reason == "doc_mismatch" and len(cache) == 0
 
 
+def test_a_hit_refuses_a_document_that_is_not_its_key_and_accepts_an_equal_copy():
+    cache = gh.GraphCache()
+    a, b = (keyed(doc(lambda x, n=n: x["state"]["tries"].update(default=n))) for n in (1, 2))
+    graph = cache.get(*b)
+    with pytest.raises(gh.HostRefused) as e:
+        cache.get(a[0], b[1])  # a's document under b's key: a hit that would run b's graph
+    assert e.value.reason == "doc_mismatch"
+    copy = doc(lambda x: x["state"]["tries"].update(default=2))
+    assert cache.get(copy, b[1]) is graph and len(cache) == 1
+
+
 def test_a_compile_failure_is_refused_with_the_plain_error_for_every_waiter(monkeypatch):
     started, release = threading.Event(), threading.Event()
 

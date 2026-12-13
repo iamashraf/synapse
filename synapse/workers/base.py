@@ -451,7 +451,8 @@ class SynapseAgent(Agent):
         """The checks on each sentence the model says, in order; new instances for every reply."""
         from synapse.workers import pinned
         titles = pinned.team_titles()
-        return [MaskCheck(), *([TeamNames(titles)] if titles else ())]
+        g = getattr(self, "grounding", None)  # a knowledge agent's published numbers stay readable
+        return [MaskCheck(g.published_numbers if g else None), *([TeamNames(titles)] if titles else ())]
 
     def reply_checks(self) -> list[SentenceCheck]:
         """make_checks() once per reply. The answer after a tool call is a new llm_node call under the same speech handle

@@ -26,7 +26,7 @@ from synapse.guard.profile import MaxSentencesCheck, TopicCheck
 from synapse.errlog import task_failed
 from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, NO_PASSAGES, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
                                        asks_for_advice, asks_for_human, is_ack, is_farewell, is_routing, search_query, search_result_text, select_current, worth_searching)
-from synapse.guard import mask_display
+from synapse.guard import KEEP_MAX, mask_display, public_numbers
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.knowledge.settings import MAX_TOP_K, RetrievalSettings
@@ -452,6 +452,10 @@ class Grounding:
         if self._began is None:
             self._began = time.monotonic()
 
+    def published_numbers(self) -> list[str]:
+        """The numbers the reply's public passages print: a bank's own published lines, never caller data."""
+        return public_numbers(p["text"] for p in self.sources.reply.values() if p.get("audience") == "public")
+
     def _filler(self, _step: int = 0) -> str | None:
         """The turn's next filler line (with_filler's step is ignored), so the lookup and the tool never both say the first."""
         s = pace.settings()
@@ -758,19 +762,20 @@ class Grounding:
             "checks": checks, "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
             "gate_score": self._gate, "tags": line["tags"], "low_confidence": self._low, "searched_tags": list(self.tags), "cache": cache, "cache_key": cache_key, "cache_source": source, "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
-        deps.grounding = self._grounding(status, passages, shown, checks)  # before the draft's gate score is reset
+        deps.grounding = self._grounding(status, passages, shown, checks, spoken)  # before the draft's gate score is reset
         self._asked = ""
         self._reset_draft()
 
-    def _grounding(self, status: str, cited, shown, checks: dict[str, str]) -> dict | None:
+    def _grounding(self, status: str, cited, shown, checks: dict[str, str], spoken: str = "") -> dict | None:
         """What the caller's page shows under the reply: the cited sources, or that the bank's documents had no answer. None for
         a reply with no retrieval. The strings are corpus text; call-state masks them."""
         if status in LABEL:
             return {"status": LABEL[status], "gate_score": self._gate, "sources": [], "checks": checks}
         if status in ("cited", "partial") and (src := [p for p in shown if p["passage_id"] in cited]):
+            public = [n for n in public_numbers(p.get("text", "") for p in src if p.get("audience") == "public") if n in spoken][:KEEP_MAX]
             return {"status": "answered", "gate_score": self._gate,
                     "sources": [{k: p[k] for k in ("passage_id", "document", "heading_path", "effective_date")} for p in src[:6]],
-                    "checks": checks}
+                    "checks": checks, **({"public": public} if public else {})}
         return None
 
     @function_tool

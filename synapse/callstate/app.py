@@ -88,7 +88,7 @@ from .scores import ScoreSink, score_sink as langfuse_score_sink
 from .store import DB_ERRORS, END_REASONS, WORKER_END_REASONS, StaleCall, Store
 from synapse.escalation.store import default_queue
 
-from .transcript import add_line, mask, person_of, sources as transcript_sources, tool_results
+from .transcript import add_line, kept_numbers, mask, person_of, sources as transcript_sources, tool_results
 from .transcript_routes import Window
 from . import chat_routes, feed, flow_admin, hitl, intervention_routes, observer_routes, review_routes, review_rules, signals, staff, staff_escalation, staff_state, transcript_routes
 from .ctx import Ctx
@@ -3988,7 +3988,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         budget(export_w, call_id)
         call = fresh(call_id)
         secret = (call.get("keypad_token", ""), call.get("worker_token", ""))
-        text = "".join(f"{WHO[l['who']]}: {mask(l['text'], secret)}\n" for l in call.get("transcript") or [] if l.get("final", True))
+        text = "".join(f"{WHO[l['who']]}: {mask(l['text'], secret, keep=kept_numbers(l))}\n" for l in call.get("transcript") or [] if l.get("final", True))
         audit(call, "transcript_export", "allowed")
         return Response(text, media_type="text/plain; charset=utf-8")
 

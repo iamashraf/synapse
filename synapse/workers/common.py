@@ -545,7 +545,7 @@ class CallStateClient:
                 **({"grounding": grounding} if grounding else {}), **({"timings": timings} if timings else {}),
                 **({"person": person} if person else {})}  # in body, so the 422 retry keeps the speaker
         live = {**({"seg": seg} if seg else {}), **({"truncated": True} if truncated else {}), **({"cue": True} if cue else {})}
-        older = {**body, **({"grounding": {k: v for k, v in grounding.items() if k != "checks"}} if grounding and "checks" in grounding else {}),
+        older = {**body, **({"grounding": {k: v for k, v in grounding.items() if k not in ("checks", "public")}} if grounding and {"checks", "public"} & set(grounding) else {}),
                  **({"timings": {k: v for k, v in timings.items() if k not in NEWER_TIMING_KEYS}} if timings and set(timings) & set(NEWER_TIMING_KEYS) else {})}
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript", json={**body, **live}, headers=self._sid())

@@ -304,7 +304,7 @@ def response_body(result: search.SearchResult, query: str, count_tokens: Callabl
     passages = []
     for n, (p, s) in enumerate(result.passages, 1):
         text = trim_passage(p.text, query, cap, count_tokens)
-        passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path,
+        passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path, "audience": p.audience,
                          "effective_date": p.effective_date, "superseded_by": p.superseded_by, "tags": list(p.tags), "score": float(s),
                          "text": text, "tokens": count_tokens(text)})
     return {"status": result.status, "gate_score": result.gate_score, "passages": passages,

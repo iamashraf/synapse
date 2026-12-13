@@ -7,7 +7,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synapse.versioned import iso_z
 from synapse.callmemory import RECALL_ITEM_MAX, RECALL_ITEMS, SUMMARY_MAX
-from synapse.guard import PUBLIC_VALUE, PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, mask_keeping, mask_partial, screen
+from synapse.guard import KEEP_MAX, PUBLIC_NUMBER, PUBLIC_VALUE, PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, mask_keeping, mask_partial, screen
 from synapse.tiers import tier_ok
 
 from .ctx import Ctx
@@ -43,6 +43,7 @@ class Grounding(BaseModel):
     gate_score: float | None = Field(None, ge=0, le=1)
     sources: list[Source] = Field(default_factory=list, max_length=6)
     checks: Checks | None = None  # absent from a worker before the checks rode the grounding
+    public: list[Annotated[str, Field(pattern=f"^{PUBLIC_NUMBER}$")]] | None = Field(None, max_length=KEEP_MAX)  # published numbers the line may show
 
 
 SEG = r"^[a-z]{1,16}$"  # letters only: the console masks digit runs in any field it does not know

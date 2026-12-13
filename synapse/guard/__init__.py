@@ -462,6 +462,29 @@ def mask_keeping(text: str, keep, mask=mask_display) -> str:
     return "".join(out) + mask(text[at:])
 
 
+# a number a public passage prints (a published phone line): 8 to 15 digits, so never a PIN, a card's last four or a card number
+PUBLIC_NUMBER = r"\+?\d(?:[ -]?\d){7,14}"
+_WHOLE = r"(?<![\w+-])(?<!\d[ -])(?:%s)(?![\w-]|[ -]\d)"  # the whole run as the maskers see it: no digit joined on either side
+_PUBLIC_RUN = re.compile(_WHOLE % PUBLIC_NUMBER)
+_SLOT = 0xE000  # private-use characters stand in for kept numbers while the rest of the text is masked
+KEEP_MAX = 8
+
+
+def public_numbers(texts) -> list[str]:
+    """The numbers (PUBLIC_NUMBER), as written, that these public passage texts print."""
+    return list(dict.fromkeys(m.group() for t in texts for m in _PUBLIC_RUN.finditer(t)))
+
+
+def mask_keeping_numbers(text: str, keep, mask=mask_display) -> str:
+    """`mask`, except a number in `keep` (public_numbers of the public passages a reply cited) that stands whole in the text
+    passes. `mask` runs once on the whole text, so a call's cue state steps once."""
+    keep = sorted({k for k in keep or () if isinstance(k, str) and re.fullmatch(PUBLIC_NUMBER, k)}, key=len, reverse=True)[:KEEP_MAX]
+    if not keep or any(_SLOT <= ord(c) < _SLOT + KEEP_MAX for c in text):
+        return mask(text)
+    held = re.sub(_WHOLE % "|".join(map(re.escape, keep)), lambda m: chr(_SLOT + keep.index(m.group())), text)
+    return re.sub(f"[{chr(_SLOT)}-{chr(_SLOT + KEEP_MAX - 1)}]", lambda m: keep[ord(m.group()) - _SLOT], mask(held))
+
+
 # a word at the end that may still become part of a number or a date ("the fourteenth of", "March", "two hundred and")
 _HELD_WORD = re.compile(rf"(?i)\w*\d\w*|{_ONES}|{_TEENS}|{_TENS}|hundred|thousand|double|triple|{_ORD}|{_DMONTH}|of|the|and")
 _HELD_NUMBER = re.compile(rf"(?i)\w*\d\w*|{_ONES}|{_TEENS}|{_TENS}|hundred|thousand|double|triple|{_ORD}")

@@ -2,11 +2,11 @@
 then is it released to speech. Fixed lines said by code never come through here."""
 import logging
 import re
-from collections.abc import AsyncIterable, AsyncIterator, Callable
+from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
 from typing import Protocol
 
 from livekit.agents import FlushSentinel, llm
-from synapse.guard import mask_speech
+from synapse.guard import mask_keeping_numbers, mask_speech
 from synapse.guard.patterns import is_digit_word
 from synapse.workers import lines
 
@@ -58,8 +58,11 @@ class SentenceCheck(Protocol):
 
 
 class MaskCheck:
+    def __init__(self, keep: Callable[[], Iterable[str]] | None = None) -> None:
+        self._keep = keep  # the reply's published numbers (guard.public_numbers), read at check time: a search adds passages
+
     def push(self, sentence: str) -> list[str]:
-        return [mask_speech(sentence)]
+        return [mask_keeping_numbers(sentence, self._keep() if self._keep else (), mask_speech)]
 
     def finish(self) -> list[str]:
         return []

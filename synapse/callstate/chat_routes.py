@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .ctx import Ctx
 from .staff import ended_reason, live
-from .transcript import mask
+from .transcript import kept_numbers, mask
 
 PING_S = 15.0  # tests shorten these
 EXPIRE_S = 5.0  # the stream asks for the call's lazy flow expiry (a write) this often; the polls between read a snapshot
@@ -68,7 +68,7 @@ async def _frames(ctx: Ctx, call_id: str, after: int, sent: set, shown: dict, ev
         for l in call.get("transcript") or []:
             if l["seq"] > after and l.get("final", True) and l["seq"] not in sent and l.get("who") in _ROLE:
                 sent.add(l["seq"])
-                yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets), "ts": l["at"],
+                yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets, keep=kept_numbers(l)), "ts": l["at"],
                                           **({"seg": l["seg"]} if l.get("seg") else {}), **({"truncated": True} if l.get("truncated") else {})}, l["seq"])
         channel = call.get("channel", "voice")
         tier = getattr(call.get("record"), "tier", "unverified")  # the page words the verification from this

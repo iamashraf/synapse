@@ -62,7 +62,7 @@ def test_search_returns_numbered_passages(client):
     r = post(client, "v", "how much is a SWIFT payment", "verified").json()
     assert r["status"] == "ok" and 1 <= len(r["passages"]) <= 3
     assert [p["n"] for p in r["passages"]] == list(range(1, len(r["passages"]) + 1))
-    assert set(r["passages"][0]) == {"n", "passage_id", "document", "heading_path", "effective_date", "superseded_by", "tags", "score", "text", "tokens"}
+    assert set(r["passages"][0]) == {"n", "passage_id", "document", "heading_path", "audience", "effective_date", "superseded_by", "tags", "score", "text", "tokens"}
     assert r["passages"][0]["passage_id"] == "fees-x#0"
 
 

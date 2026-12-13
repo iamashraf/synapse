@@ -22,7 +22,7 @@ from synapse.ids import HEX32 as CALL_ID, STAFF_ID
 from synapse.audit.row import AuditEvent, SubjectRef, scan
 from synapse.callstate import flowstate, hitl, staff_monitor
 from synapse.callstate.chat_routes import _ROLE
-from synapse.callstate.transcript import mask
+from synapse.callstate.transcript import kept_numbers, mask
 from synapse.callstate.transcript_routes import Window
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
@@ -461,7 +461,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         secrets_ = (call.get("keypad_token", ""), call.get("worker_token", ""))
         shown = [l for l in call.get("transcript") or [] if l.get("final", True) and l.get("who") in _ROLE]
         kept = shown[-HISTORY_LINES:]  # the oldest go first
-        return {"history": [{"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets_)[:HISTORY_CHARS], "ts": l["at"]}  # cut after masking
+        return {"history": [{"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets_, keep=kept_numbers(l))[:HISTORY_CHARS], "ts": l["at"]}  # cut after masking
                             for l in kept], "history_dropped": len(shown) - len(kept)}
 
     @r.get("/staff/escalations/mine")

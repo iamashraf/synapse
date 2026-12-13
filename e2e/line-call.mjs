@@ -1,9 +1,9 @@
 // One headless voice call on a dialed line (a studio binding's number): greeting, caller turns spoken by TTS, hang up.
 // Usage: node line-call.mjs +15550100020 "first question" ["second" ...]   Exit 0: the agent answered every turn, 1 failed, 2 stack not up.
-import { readFileSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { request } from 'playwright';
-import { OUT, ROOT, openCall, waitQuiet, say, synth } from './lib/caller.mjs';
-import { CONSOLE } from './lib/console-auth.mjs';
+import { OUT, openCall, waitQuiet, say, synth } from './lib/caller.mjs';
+import { CONSOLE, operatorApi } from './lib/console-auth.mjs';
 import { endUnended, hangUp, stackStatus } from './lib/flow.mjs';
 
 const [number, ...turns] = process.argv.slice(2);
@@ -14,11 +14,8 @@ if (!s.ok) { console.error(`the stack is not up\n${s.text}`); process.exit(2); }
 const init = `(() => { const f = window.fetch; window.fetch = (u, o) => (u === '/calls' && o && o.method === 'POST')
   ? f(u, { ...o, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to_number: ${JSON.stringify(number)} }) }) : f(u, o); })();`;
 const wavs = turns.map(synth);
-// the transcript, read as the seeded operator (scripts/seed staff): the demo roster the other e2e callers read is not made on a fresh stack
-const op = readFileSync(`${ROOT}/.secrets/seed/console.env`, 'utf8').split('[operator]')[1].split('\n').map((l) => l.split('\t')).find((t) => t[0] === 'user');
-const api = await request.newContext();
-const signed = await api.post(`${CONSOLE}/api/login`, { data: { username: op[1], password: op[2].trim() }, headers: { origin: new URL(CONSOLE).origin } });
-if (signed.status() !== 204) { console.error(`console sign-in answered ${signed.status()}`); process.exit(2); }
+// the transcript, read as the seeded operator
+const api = await operatorApi(request).catch((e) => { console.error(e.message); process.exit(2); });
 const said = async (id) => ((await (await api.get(`${CONSOLE}/api/calls/${id}`)).json()).transcript ?? []).filter((x) => x.who === 'agent').map((x) => x.text);
 let session, code = 1;
 try {

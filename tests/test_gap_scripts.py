@@ -1,4 +1,5 @@
 """scripts/enrol_caller and scripts/smoke_call: the order of the steps, the flags passed on, the exit codes and the refusals. No stack, no browser."""
+import json
 import os
 import shutil
 import subprocess
@@ -86,3 +87,15 @@ def test_the_call_modules_parse(module):
     if not shutil.which("node"):
         pytest.skip("no node")  # the browser half is not run here; only its syntax
     assert subprocess.run(["node", "--check", str(ROOT / "e2e" / module)], capture_output=True, timeout=30).returncode == 0
+
+
+def test_smoke_call_fails_a_call_that_started_no_flow():
+    # a start-faulted call still plays the greeting; only the call record's line and flow tell it apart
+    if not shutil.which("node"):
+        pytest.skip("no node")
+    js = (f"import {{ flowFault }} from {str(ROOT / 'e2e/lib/console-auth.mjs')!r};"
+          "console.log(JSON.stringify([{id: 'a', line: 'main', flow: 'main_line'}, {id: 'b', line: null, flow: null}, {id: 'c', line: 'main'}].map(flowFault)));")
+    r = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, timeout=30)
+    ok, none, half = json.loads(r.stdout)
+    assert ok is None and "call b started no flow" in none and "flow none" in half
+    assert "flowFault(await r.json())" in (ROOT / "e2e/smoke-call.mjs").read_text()

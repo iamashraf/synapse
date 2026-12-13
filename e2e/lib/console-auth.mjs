@@ -24,3 +24,16 @@ export async function getJson(context, consoleUrl, path) {
   if (!r.ok()) throw new Error(`GET ${path} answered ${r.status()}`);
   return r.json();
 }
+
+// A request context (from playwright's `request`) signed in as the seeded operator (scripts/seed staff): a fresh stack has no demo roster.
+export async function operatorApi(request) {
+  const op = readFileSync(`${REPO}/.secrets/seed/console.env`, 'utf8').split('[operator]')[1].split('\n').map((l) => l.split('\t')).find((t) => t[0] === 'user');
+  const api = await request.newContext();
+  const signed = await api.post(`${CONSOLE}/api/login`, { data: { username: op[1], password: op[2].trim() }, headers: { origin: new URL(CONSOLE).origin } });
+  if (signed.status() !== 204) throw new Error(`console sign-in answered ${signed.status()}`);
+  return api;
+}
+
+// Why a call record (GET /api/calls/{id}) shows no started flow, or null. No line or flow means call-state faulted at the start
+// and handed the call to a person: the greeting still plays, so a call check must not pass on that alone.
+export const flowFault = (rec) => (rec.line && rec.flow ? null : `call ${rec.id} started no flow (line ${rec.line ?? 'none'}, flow ${rec.flow ?? 'none'}): is a studio agent live? (scripts/studio_reset.sh base --yes --seed-only)`);

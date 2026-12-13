@@ -18,6 +18,7 @@ Open the file that matches what you are doing. The numbers give the order.
 | [ops/observability.md](ops/observability.md) | You turn on traces and telemetry |
 | [ops/ca-recovery.md](ops/ca-recovery.md) | A certificate authority switch did not finish |
 | [ref-call-path.md](ref-call-path.md) | You want the path of one call through the services |
+| [tech/index.md](tech/index.md) | You want the technical diagrams and state machines of the platform |
 | [ref-quic-mode.md](ref-quic-mode.md) | You want the opt-in QUIC caller (forks, build, certificate, limits) |
 | [ref-console-sse.md](ref-console-sse.md) | You need the console event stream details |
 | [ref-model-attributions.md](ref-model-attributions.md) | You need model licences and credits |

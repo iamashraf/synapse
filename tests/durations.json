@@ -339,7 +339,6 @@
 "tests/test_policy_golden.py": 4.7,
 "tests/test_policy_rules.py": 3.7,
 "tests/test_policy_service.py": 0.3,
-"tests/test_preflight.py": 15.5,
 "tests/test_preflight_demo2.py": 0.1,
 "tests/test_preflight_demo3.py": 15.9,
 "tests/test_products_loans_handoff.py": 0.9,

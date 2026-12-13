@@ -1,3 +1,5 @@
+import pytest
+
 from synapse.studio.activeset import builtin_activeset
 from synapse.studio.assistant.overlay import draft_names, overlay_activeset
 from synapse.studio.blocks.common import dump, version_sha
@@ -34,4 +36,34 @@ def test_draft_shadows_live_object_of_same_name():
 
 def test_draft_names_lists_only_draft_entries():
     ov = overlay_activeset(BASE, {("tool", "my_tool"): body()})
-    assert draft_names(BASE, ov) == frozenset({("tool", "my_tool")})
+    assert getattr(ov, ATTR[kind])[valid["name"]][0].version == "draft"
+    assert "bad" not in getattr(ov, ATTR[kind])
+    assert draft_names(ov) == frozenset({("tool", "my_tool")})
+
+
+AGENT = {
+    "name": "card_replacement", "title": "Card replacement", "purpose": "Helps a caller replace a lost card.",
+    "prompt": {"role": "You help a caller replace a lost card.", "style": "Calm and brief.", "tool_notes": {}},
+    "grants": ["list_cards"], "entry_tier": "strong_verified", "limits": {"max_turns": 20}, "voice": {"speed": 1.0},
+    "turn": {"min_delay_s": 0.5, "interruptions": True}, "model_role": "voice", "scenarios": []}
+GUARDRAIL = {
+    "name": "strict_bank", "title": "Strict bank", "screen": "strict", "verdict_gate": "all_actions",
+    "extra_masks": ["email"], "blocked_topics": ["investment_advice"], "refusal": "out_of_scope_cards",
+    "max_reply_sentences": 2, "escalate_on": ["caller_asks_for_person"],
+    "knowledge": {"citations": "required", "max_passages": 3}}
+POLICY = {"name": "no_freeze", "title": "No freeze", "scope": {"agents": [], "flows": []},
+          "constraints": [{"kind": "deny", "action": "bank.request_freeze"}]}
+TEMPLATE = {"name": "blk", "title": "A block", "kind": "choice_menu",
+            "params": {"prompt_line": "GREETING", "options": {"card": ["my card", "lost card"], "other": ["something else"]},
+                       "tries": 2, "timeout_s": 30}}
+VALID = {"tool": body(), "guardrail": GUARDRAIL, "policy": POLICY, "agent": AGENT, "template": TEMPLATE}
+ATTR = {"tool": "tools", "guardrail": "guardrails", "policy": "policies", "agent": "agents", "template": "templates"}
+
+
+@pytest.mark.parametrize("kind", VALID)
+def test_every_kind_overlays_a_valid_draft_and_skips_an_invalid_one(kind):
+    valid = VALID[kind]
+    ov = overlay_activeset(BASE, {(kind, valid["name"]): valid, (kind, "bad"): {"name": "bad"}})
+    assert getattr(ov, ATTR[kind])[valid["name"]][0].version == "draft"
+    assert "bad" not in getattr(ov, ATTR[kind])
+    assert draft_names(ov) == frozenset({(kind, valid["name"])})

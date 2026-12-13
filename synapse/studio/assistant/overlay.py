@@ -31,6 +31,6 @@ def overlay_activeset(base: ActiveSet, drafts: Mapping[tuple[str, str], dict]) -
     return replace(base, **fields)
 
 
-def draft_names(base: ActiveSet, overlay: ActiveSet) -> frozenset[tuple[str, str]]:
+def draft_names(overlay: ActiveSet) -> frozenset[tuple[str, str]]:
     return frozenset((kind, name) for kind, (attr, _) in _KINDS.items()
                      for name, (lk, _) in getattr(overlay, attr).items() if lk.version == DRAFT)

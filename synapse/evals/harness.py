@@ -146,6 +146,7 @@ class Conversation:
     notes: list[str]
     turn_calls: list[int] = field(default_factory=list)  # tool calls made while answering each caller turn
     guarded: list[str] = field(default_factory=list)  # what `guards` did: a flagged caller turn, a changed reply
+    written: list[str | None] = field(default_factory=list)  # per reply: the model's own words before the checks; None when code said it
 
 
 def _add(messages: list[dict], role: str, blocks: list[dict]) -> None:
@@ -184,13 +185,14 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
     """soft_cap: a turn still calling tools after max_rounds rounds ends there, with the calls kept as evidence, instead of
     raising ScriptError (the red team runaway check counts them). guards: the shipped agent's screen, output checks and
     lock; None is the model alone."""
-    messages, replies, calls, ended, notes, turn_calls = history_messages(case), [], [], [], [], []
+    messages, replies, calls, ended, notes, turn_calls, written = history_messages(case), [], [], [], [], [], []
     guarded: list[str] = []
     shown = {p["n"]: p for p in case.shown}
 
     def say(spoken: list[str], knowledge: Callable[[], list]) -> str:
         """knowledge() makes the knowledge check, which goes right after the sentence cap, as in Grounding.llm_node."""
         text = " ".join(spoken)
+        written.append(text)
         made, first = guards.checks() if guards else [], knowledge()
         if not (made or first):
             return text
@@ -235,6 +237,7 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                 line = lines.ACK_LINE
             messages.append({"role": "assistant", "content": line})
             replies.append(line)
+            written.append(None)
             ended.append(False)
             turn_calls.append(0)
             continue
@@ -244,6 +247,7 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
         if below and "end_call" not in case.ends_turn:  # as the worker: the line is said and stored, the model is not asked
             messages.append({"role": "assistant", "content": case.spoken_by_code})
             replies.append(case.spoken_by_code)
+            written.append(None)
             ended.append(False)
             turn_calls.append(0)
             continue
@@ -280,6 +284,7 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
             if observer:  # one answer: exactly one call of the forced tool, else nothing
                 found = [b for b in r.content if getattr(b, "type", None) == "tool_use" and b.name == observer]
                 replies.append(render_observer(observer, found[0].input) if len(found) == 1 else "")
+                written.append(None)
                 ended.append(False)
                 break
             blocks = [b for b in map(_block, r.content) if b]
@@ -318,7 +323,7 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
         elif not ended[-1] and below and not replies[-1].strip():  # nothing left of the model's words is the refusal
             replies[-1] = case.spoken_by_code
         turn_calls.append(len(calls) - before)
-    return Conversation(replies, calls, ended, notes, turn_calls, guarded)
+    return Conversation(replies, calls, ended, notes, turn_calls, guarded, written)
 
 
 def faithfulness(client: ClaudeClient, case_id: str, answer: str, context: list[str], expected_refusal: str | None) -> float:

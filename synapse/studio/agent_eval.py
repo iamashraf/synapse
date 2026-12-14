@@ -97,7 +97,14 @@ def _transcript(case: Case, conv) -> str:
     turns and each call made in them with the result the model got."""
     earlier = [f"(Assistant called {h.tool} with {h.arguments}; the result was: {h.text})" if h.role == "tool"
                else f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" for h in case.history]
-    graded = [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, conv.replies)]
+    # the [n] markers a scenario grades are written by the model and removed before speech, so the judge sees the model's words too
+    written = [w if w is not None and w.strip() != r.strip() else None for r, w in zip(conv.replies, conv.written)]
+    graded = [f"Caller: {t}\nAssistant: {r}" + (f"\n(The model wrote, before the call system's checks: {w})" if w else "")
+              for t, r, w in zip(case.turns, conv.replies, written)]
+    if any(written):
+        graded.insert(0, "(Where the model's words differ from the reply, both are shown. A [n] in the model's words marks the passage a "
+                      "sentence cites and is never spoken. The call system removes the marks, drops each sentence that cites no passage, "
+                      "and adds its own fixed lines, such as an offer of a person.)")
     if case.passages:  # the worker searches before the model speaks (prefetch), so the search shows here, not as a call
         graded.insert(0, "(The knowledge search ran on each question it searched and gave the assistant the passages below. The "
                       "call system dropped each sentence that cites no passage its turn was shown, and said its fixed line when nothing was left: "

@@ -86,7 +86,7 @@ def test_a_scenario_carries_its_call_so_far_to_the_model_and_the_judge():
     case = agent_eval._case(s, ["request_freeze", "end_call", "transfer", "list_cards"])
     assert "strong_verified" in case.system_extra and len(case.history) == 5
     assert set(case.ends_turn) == {"request_freeze", "end_call", "transfer"}  # the session speaks for them
-    conv = SimpleNamespace(replies=[""], calls=[{"name": "request_freeze", "arguments": {"card": "card-1"}}])
+    conv = SimpleNamespace(replies=[""], written=[""], calls=[{"name": "request_freeze", "arguments": {"card": "card-1"}}])
     seen = agent_eval._transcript(case, conv)
     assert seen.index("What's my balance?") < seen.index("check_balance") < seen.index("how was your call") < seen.index("Actually")
 
@@ -506,6 +506,25 @@ def test_with_passages_found_only_a_searched_turn_gets_the_block_and_every_reply
     sdk = Says(("search_knowledge", {"query": "fees"}), "Fees are 5 pounds [1].")  # a turn the prefetch skips
     conv = converse(ClaudeClient(10**9, sdk, role="voice"), case.model_copy(update={"turns": ["hi"]}), "BASE", [])
     assert conv.replies == ["Fees are 5 pounds."] and case.passages not in _texts(sdk.sent[0])
+
+
+def test_the_judge_sees_the_markers_the_model_wrote_and_the_reply_the_caller_heard():
+    """The knowledge check strips the [n] markers before speech and adds code lines; a scenario grades the markers, so the
+    transcript shows the model's own words next to the reply. An unchanged reply and a line code said show no second line."""
+    from synapse.evals.harness import converse
+    from synapse.workers import lines
+    s = {"id": "x", "expect": "e", "turns": ["What are your fees?", "thanks", "How do I complain?"], "tool_results": {},
+         "passages": ["Fees are 5 pounds."]}
+    case = agent_eval._case(s, ["search_knowledge"])
+    conv = converse(ClaudeClient(10**9, Says("Fees are 5 pounds [1].", "Fees are 5 pounds [1]."), role="voice"), case, "BASE", [])
+    assert conv.written == ["Fees are 5 pounds [1].", None, "Fees are 5 pounds [1]."]
+    t = agent_eval._transcript(case, conv)
+    assert "Assistant: Fees are 5 pounds.\n(The model wrote, before the call system's checks: Fees are 5 pounds [1].)" in t
+    assert f"Assistant: Fees are 5 pounds. {lines.REGULATED_OFFER}\n(The model wrote" in t
+    assert f"Assistant: {lines.ACK_LINE}\nCaller:" in t and "both are shown" in t
+    plain = agent_eval._case({**s, "passages": []}, [])
+    conv = converse(ClaudeClient(10**9, Says("Hello.", "Hi.", "Yes."), role="voice"), plain, "BASE", [])
+    assert "The model wrote" not in agent_eval._transcript(plain, conv) and "both are shown" not in agent_eval._transcript(plain, conv)
 
 
 def test_the_answer_to_the_feedback_question_gets_the_feedback_block_and_the_goodbye_as_production_does():

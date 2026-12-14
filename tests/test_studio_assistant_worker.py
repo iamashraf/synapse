@@ -247,6 +247,24 @@ def test_the_note_lists_each_status_and_the_replaced_values_of_the_newest_three_
     assert [e["name"] for e in note["staged"]] == ["pending_one"] and "id" in note["staged"][0]
 
 
+def test_an_oversize_replaced_value_is_named_as_left_out_and_costs_no_other_entry(env):
+    env.staging.propose(_ctx(env), "agent", "older_one", None, {"title": "t"})
+    big = {"title": "t", "description": "old " * 2_000}
+    env.studio.store.create_draft("agent", "big_edit", big, actor="adm-0101")
+    _accept(env, env.staging.propose(_ctx(env), "agent", "big_edit", 1, {**big, "description": "new"}))
+    env.staging.propose(_ctx(env), "agent", "newer_one", None, {"title": "t"})
+    note = env.port.state_note(env.session.id)
+    assert "left_out" not in note and [e["name"] for e in note["staged"]] == ["older_one", "newer_one"]
+    (change,) = note["accepted"][0]["replaced"]
+    assert change["path"] == "description" and change["before_left_out"] is True and "before" not in change
+
+
+def test_the_compaction_cut_only_moves_forward(env):
+    env.assistant.set_compacted_through(env.session.id, 50)
+    env.assistant.set_compacted_through(env.session.id, 20)
+    assert env.assistant.compacted_through(env.session.id) == 50
+
+
 def test_compaction_keeps_the_first_message_and_the_last_four_turns_and_is_sticky(env):
     _turns(env, 12, attach=8_000)
     env.ask("next")

@@ -109,6 +109,11 @@ class Port(Protocol):
     def heartbeat(self) -> None: ...
 
 
+def _before(value) -> dict:
+    """A replaced value for the note, whole or not at all: one over half the note's budget is named as left out, never cut."""
+    return {"before_left_out": True} if len(canonical_json(value)) > NOTE_MAX_BYTES // 2 else {"before": value}
+
+
 class LocalPort:
     def __init__(self, studio, assistant: AssistantStore, chain, stager, *, roles: Callable[[str], str | None], **services: Any):
         """`roles` gives a user's role now (the staff directory); None when the user is no longer staff."""
@@ -167,7 +172,7 @@ class LocalPort:
                 d = self.studio.store.get_draft(p["kind"], p["name"])
                 e["draft_rev"] = d.rev if d else None
                 if p["id"] in newest_accepted:
-                    e["replaced"] = [{"path": ".".join(c["path"]), "before": c["before"]} for c in p["diff"]["changes"]]
+                    e["replaced"] = [{"path": ".".join(c["path"]), **_before(c["before"])} for c in p["diff"]["changes"]]
             elif p["status"] == "staged":
                 e["id"] = p["id"]
             elif p["status"] == "invalid":

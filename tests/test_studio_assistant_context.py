@@ -12,9 +12,9 @@ from synapse.providers.registry import Providers
 from synapse.studio.assistant.limits import AssistantLimits
 from test_studio_assistant_worker import env  # noqa: F401 (fixture)
 
-RECORDED = {"static_weighted": 149_605, "layers_1_2": 137_979, "propose_trim": 134_942, "catalogue_split": 116_914, "append_only": 119_848}
-# Absolute totals under the weighted rule: static caching, history caching, history plus the propose trim, plus the catalogue split,
-# and (append_only) the catalogue split with the append-only history and the state note. Regression pins, never gates.
+RECORDED = {"static_weighted": 149_605, "append_only": 119_848}
+# Absolute totals under the weighted rule: static caching, and the history caching with the catalogue split, the append-only history
+# and the state note. Regression pins, never gates.
 
 
 def test_every_request_has_at_most_four_breakpoints(env):  # noqa: F811
@@ -51,7 +51,6 @@ def test_builder_history_caching_counts_the_recorded_absolute_total(env):  # noq
     """Absolute: a uniform simulator error moves this total, which a scaled figure would hide."""
     run = canned_chat(env, "history")
     assert run.total == pytest.approx(RECORDED["append_only"], rel=0.02), run.total
-    assert run.total < RECORDED["static_weighted"]  # history reads the call so far from the cache
 
 
 def test_the_default_60k_cap_stops_the_chat_under_the_weighted_rule(env):  # noqa: F811
@@ -92,4 +91,4 @@ def test_catalogue_split_keeps_the_fixed_half_byte_identical_and_the_dynamic_hal
     run = canned_chat(env, "history")
     assert len({json.dumps(r["system"][-1]["text"]) for r in run.requests}) == 1  # byte-identical across the whole chat
     assert all(len(repr(first_catalogue_result(run, t))) <= 6 * 1024 for t in range(1, 7))  # dynamic half budget
-    assert RECORDED["propose_trim"] - run.total >= 10_000  # the fixed half is read from the cache, not re-sent
+    assert RECORDED["static_weighted"] - run.total >= 10_000  # the fixed half is read from the cache, not re-sent

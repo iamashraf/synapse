@@ -391,3 +391,18 @@ def test_v10_migration_keeps_the_test_pointer(tmp_path, monkeypatch):
     assert (t.version, t.sha256, t.promoted_by) == ("v001", "a" * 64, "u1")
     assert tuple(s._db.execute("SELECT share, calls FROM studio_env").fetchone()) == (0, "[]")
     s.close()
+
+
+def test_v14_migration_gives_an_existing_assistant_session_no_compaction(tmp_path, monkeypatch):
+    from synapse.studio.assistant.store import AssistantStore
+    p = tmp_path / "s.db"
+    with monkeypatch.context() as m:
+        m.setattr(store_mod, "MIGRATIONS", store_mod.MIGRATIONS[:13])
+        s = Store(p)
+        sid = AssistantStore(s).create_session("adm-0101", "admin").id
+        assert s.meta_get("schema_version") == "13"
+        s.close()
+    s = Store(p)
+    assert s.meta_get("schema_version") == str(len(store_mod.MIGRATIONS)) and len(store_mod.MIGRATIONS) >= 14
+    assert AssistantStore(s).compacted_through(sid) == 0
+    s.close()

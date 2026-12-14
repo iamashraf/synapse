@@ -123,8 +123,9 @@ class AssistantStore:
         return r[0] if r else 0
 
     def set_compacted_through(self, sid: str, mid: int) -> None:
+        """Only forward: a lapsed job that computes a smaller cut cannot move it back."""
         with self._s._lock:
-            self._s._db.execute("UPDATE assistant_sessions SET compacted_through=? WHERE id=?", (mid, sid))
+            self._s._db.execute("UPDATE assistant_sessions SET compacted_through=? WHERE id=? AND compacted_through<?", (mid, sid, mid))
 
     def question_open(self, sid: str) -> bool:
         """The last assistant message asked the admin a question and no proposal was staged after it."""

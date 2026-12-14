@@ -162,3 +162,26 @@ def test_a_held_image_licence_row_carries_the_manifest_version():
         row = [r for r in rows if r[0].rsplit("/", 1)[-1] == leaf]
         assert version and len(row) == 1, i["name"]
         assert row[0][1] == version.group(0), f"{i['name']}: licence row says {row[0][1]!r}, manifest says {version.group(0)!r}"
+
+
+def _kept_keys():
+    cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
+    stmts = cfg["processors"]["transform/metric_labels"]["metric_statements"]
+    assert len(stmts) == 1 and stmts[0]["context"] == "datapoint" and len(stmts[0]["statements"]) == 1
+    stmt = stmts[0]["statements"][0].replace("[ ", "[").replace(" ]", "]")
+    assert stmt.startswith("keep_keys(attributes, [") and stmt.endswith("])"), stmt
+    return cfg, [k.strip().strip('"') for k in stmt[len("keep_keys(attributes, ["):-2].split(",")]
+
+
+def test_the_collector_keeps_exactly_the_metric_label_keys_the_services_export():
+    """Defence in depth: 4318 is open on the offline network, so the collector drops every datapoint attribute off the list
+    synapse/otel.py allows (resource attributes are untouched: service.name and service.instance.id become job and instance)."""
+    from synapse.otel import DOMAIN_KEYS, METRIC_KEYS
+    cfg, kept = _kept_keys()
+    assert len(kept) == len(set(kept))
+    assert set(kept) == set(METRIC_KEYS) | set(DOMAIN_KEYS), (
+        "in otel.py only: %s; in the collector only: %s" % (sorted((set(METRIC_KEYS) | set(DOMAIN_KEYS)) - set(kept)),
+                                                            sorted(set(kept) - set(METRIC_KEYS) - set(DOMAIN_KEYS))))
+    procs = cfg["service"]["pipelines"]["metrics"]["processors"]
+    assert procs == ["memory_limiter", "transform/metric_labels", "batch"]
+    assert "transform/metric_labels" not in cfg["service"]["pipelines"]["logs"]["processors"]  # logs: MaskLogs in the process, no collector processor for them

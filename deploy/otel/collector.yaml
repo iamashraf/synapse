@@ -1,6 +1,7 @@
 # The operators' collector. Synapse services send OTLP over HTTP; metrics (with exemplars) go to a Prometheus scrape endpoint,
 # logs to rotating JSON files. Spans are not on this path: services send them to Langfuse directly, the one trace store.
-# The services drop every attribute off their allow-list before export (synapse/otel.py); this file adds no attribute.
+# The services drop every attribute off their allow-list before export (synapse/otel.py); this file adds no attribute and,
+# for metrics, drops any off the same list (transform/metric_labels).
 receivers:
   otlp:
     protocols:
@@ -12,6 +13,24 @@ processors:
     check_interval: 1s
     limit_mib: 150
     spike_limit_mib: 30
+  # Defence in depth: 4318 is open to every container on the offline network, so a service could push any label. Keep only the keys
+  # synapse/otel.py allows (METRIC_KEYS | DOMAIN_KEYS; tests/test_otel_compose.py fails when the two lists differ). Datapoint attributes only:
+  # the resource (service.name, service.instance.id) is untouched. Logs have no such processor: the services mask them before export.
+  transform/metric_labels:
+    error_mode: ignore
+    metric_statements:
+      - context: datapoint
+        statements:
+          - >-
+            keep_keys(attributes, [
+            "cpu.mode", "cpython.gc.generation", "error.type", "gen_ai.agent.name", "gen_ai.operation.name", "gen_ai.provider.name",
+            "gen_ai.request.model", "gen_ai.response.model", "gen_ai.token.type", "gen_ai.tool.name", "http.request.method",
+            "http.response.status_code", "http.route", "server.address", "server.port", "synapse.assistant.status",
+            "synapse.budget.kind", "synapse.call.event", "synapse.cap", "synapse.cert.identity", "synapse.cert.kind",
+            "synapse.escalation.trigger", "synapse.flow.node_status", "synapse.guard.verdict", "synapse.handoff.from",
+            "synapse.handoff.to", "synapse.moment", "synapse.observer", "synapse.observer.value", "synapse.outcome",
+            "synapse.prompt.version", "synapse.role", "synapse.tool.kind", "synapse.tool.outcome", "synapse.tool.reason"
+            ])
   batch: {}
 
 exporters:
@@ -42,7 +61,7 @@ service:
   pipelines:
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, transform/metric_labels, batch]
       exporters: [prometheus]
     logs:
       receivers: [otlp]

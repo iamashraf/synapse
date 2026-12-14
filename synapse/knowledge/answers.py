@@ -75,6 +75,18 @@ def is_ack(text: str) -> bool:
     return 1 <= len(words) <= 5 and all(w in ACK_WORDS for w in words)
 
 
+HESITATION = frozenset({"um", "umm", "uh", "uhh", "er", "erm", "ah", "eh", "hmm", "mm", "mmm"})
+UNCLEAR_WORDS = HESITATION | {"sorry", "the", "a", "an", "what", "so", "like", "well", "oh", "i", "pardon"}
+MAX_UNCLEAR_WORDS = 8
+
+
+def is_unclear(text: str) -> bool:
+    """A turn of hesitation sounds and filler only ("sorry um the uh what"): nothing to search or answer. At least one
+    hesitation sound, so a bare "what?" or "pardon?" (the caller did not hear us) is not one."""
+    words = _ack_words(text)
+    return 1 <= len(words) <= MAX_UNCLEAR_WORDS and all(w in UNCLEAR_WORDS for w in words) and any(w in HESITATION for w in words)
+
+
 def is_farewell(text: str) -> bool:
     """An acknowledgement that finishes the call ("thanks, bye", "no, that's all"); a bare "thanks" or "no thanks" is not one."""
     return is_ack(text) and bool(FAREWELL.search(" ".join(_ack_words(text))))

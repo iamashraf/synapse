@@ -24,6 +24,14 @@ def test_query_helpers():
     assert not is_ack("") and not is_ack("ok thanks that is all you got it much")
 
 
+def test_unclear_is_hesitation_sounds_only():
+    from synapse.knowledge.answers import is_unclear
+    assert is_unclear("sorry um the uh what") and is_unclear("Um...") and is_unclear("uh, erm")
+    assert not is_unclear("what?") and not is_unclear("pardon") and not is_unclear("sorry")  # they did not hear us
+    assert not is_unclear("um what is the ISA rate") and not is_unclear("") and not is_unclear("um " * 9)
+    assert not is_ack("sorry um the uh what")
+
+
 def test_farewell_is_an_ack_that_finishes_the_call():
     assert all(is_farewell(t) for t in ("Thanks, bye", "No, that's everything, thanks", "thats all thanks", "Goodbye!", "Thanks, that's all."))
     assert not any(is_farewell(t) for t in ("thanks", "no thanks", "All right, thanks", "That's all right, thanks", "ok great",

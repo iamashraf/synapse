@@ -508,6 +508,17 @@ def test_with_passages_found_only_a_searched_turn_gets_the_block_and_every_reply
     assert conv.replies == ["Fees are 5 pounds."] and case.passages not in _texts(sdk.sent[0])
 
 
+def test_hesitation_sounds_to_a_knowledge_agent_get_the_say_again_line_in_code_as_production_does():
+    from synapse.evals.harness import converse
+    from synapse.workers import lines
+    s = {"id": "x", "expect": "e", "turns": ["sorry um the uh what"], "tool_results": {}, "passages": ["Branches open at 9am."]}
+    sdk = Recording()
+    conv = converse(ClaudeClient(10**9, sdk, role="voice"), agent_eval._case(s, ["search_knowledge"]), "BASE", [])
+    assert conv.replies == [lines.UNCLEAR_LINE] and sdk.sent == [] and conv.written == [None]
+    conv = converse(ClaudeClient(10**9, Says("Could you say that again?"), role="voice"), agent_eval._case(s, []), "BASE", [])
+    assert conv.replies == ["Could you say that again?"]  # no knowledge tool: no Grounding, the model answers
+
+
 def test_the_judge_sees_the_markers_the_model_wrote_and_the_reply_the_caller_heard():
     """The knowledge check strips the [n] markers before speech and adds code lines; a scenario grades the markers, so the
     transcript shows the model's own words next to the reply. An unchanged reply and a line code said show no second line."""

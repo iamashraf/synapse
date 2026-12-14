@@ -335,6 +335,15 @@ def test_ack_line_without_model_call(tmp_path, placement):
     assert h.knowledge_log()[-1]["status"] == "ack"
 
 
+def test_hesitation_sounds_get_the_say_again_line_without_model_call(tmp_path, placement):
+    """Asked, the model writes an unmarked "say that again?", which the knowledge check turns into the refusal and an offer."""
+    from synapse.workers.lines import UNCLEAR_LINE
+    h = kharness(tmp_path)
+    h.run("sorry um the uh what")
+    assert h.assistant_texts()[-1] == UNCLEAR_LINE and h.llm.requests == [] and h.knowledge.calls == []
+    assert h.knowledge_log()[-1]["status"] == "ack"
+
+
 def test_advice_request_gets_disclosure_first(tmp_path, placement):
     h = kharness(tmp_path, knowledge={QA: ok(SAVINGS_P)}, responses=[say(QA, "The Easy Access Saver pays 3.10% AER [1].")])
     h.run(QA)

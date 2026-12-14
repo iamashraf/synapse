@@ -25,7 +25,7 @@ from opentelemetry import trace
 from synapse.guard.profile import MaxSentencesCheck, TopicCheck
 from synapse.errlog import task_failed
 from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, NO_PASSAGES, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
-                                       asks_for_advice, asks_for_human, is_ack, is_farewell, is_routing, search_query, search_result_text, select_current, worth_searching)
+                                       asks_for_advice, asks_for_human, is_ack, is_farewell, is_routing, is_unclear, search_query, search_result_text, select_current, worth_searching)
 from synapse.guard import KEEP_MAX, mask_display, public_numbers
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.passages import DOMAIN_TAGS
@@ -552,6 +552,10 @@ class Grounding:
                 raise StopResponse()
             self.session.say(lines.ACK_LINE)
             self._record("ack", spoken=lines.ACK_LINE)
+            raise StopResponse()
+        if is_unclear(raw):  # said in code: the model's unmarked "say that again?" would fail the knowledge check into the refusal
+            self.session.say(lines.UNCLEAR_LINE)
+            self._record("ack", spoken=lines.UNCLEAR_LINE)
             raise StopResponse()
         if advice := asks_for_advice(raw):
             self.session.say(lines.ADVICE_DISCLOSURE)

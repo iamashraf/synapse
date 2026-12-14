@@ -15,7 +15,7 @@ from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, Claud
 from synapse.control import observers as obs
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
 from synapse.guard import quote_untrusted
-from synapse.knowledge.answers import NO_PASSAGES, asks_for_human, is_ack, is_farewell, worth_searching
+from synapse.knowledge.answers import NO_PASSAGES, asks_for_human, is_ack, is_farewell, is_unclear, worth_searching
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.escalation import regulated_topic
 from synapse.guard.profile import MaxSentencesCheck
@@ -230,8 +230,10 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
         said = [_text(m["content"]) for m in messages[:at] if m["role"] == "assistant"]
         # as Grounding._turn: the turn after the feedback question answers it, with no acknowledgement or prefetch
         answering = case.knowledge and "end_call" in case.ends_turn and said[-1:] == [lines.FEEDBACK_ASK]
-        if case.knowledge and not answering and is_ack(turn):  # said in code, the model is not asked
-            if "end_call" in case.ends_turn and is_farewell(turn):  # closing.close: the feedback question first, then the goodbye
+        if case.knowledge and not answering and (is_ack(turn) or is_unclear(turn)):  # said in code, the model is not asked
+            if not is_ack(turn):  # as Grounding._turn: hesitation sounds only
+                line = lines.UNCLEAR_LINE
+            elif "end_call" in case.ends_turn and is_farewell(turn):  # closing.close: the feedback question first, then the goodbye
                 line = lines.GOODBYE if lines.FEEDBACK_ASK in said else lines.FEEDBACK_ASK
             else:
                 line = lines.ACK_LINE

@@ -130,6 +130,8 @@ class Case(BaseModel):
     passages: str | None = None
     # knowledge with every passage withheld: the refusal the worker speaks on a turn its prefetch searches (evals.harness.converse)
     spoken_by_code: str | None = None
+    # the agent holds search_knowledge, so the worker grounds each turn (workers/knowledge.Grounding): evals.harness.converse
+    knowledge: bool = False
     expect_tool: ExpectedTool | None = None
     context: list[str] | None = None
     expected_refusal: str | None = None

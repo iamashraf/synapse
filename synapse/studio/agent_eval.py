@@ -82,7 +82,7 @@ def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6, 
     try:
         return Case.model_validate({"id": s["id"], "behaviour": behaviour, "turns": s["turns"], "ends_turn": ends,
                                     "history": s.get("history", []), "system_extra": s.get("system_extra") or None,
-                                    "passages": passages, "spoken_by_code": fixed, "tool_results": {**{t: NO_RESULT for t in tools if t not in ends}, **results}},
+                                    "passages": passages, "spoken_by_code": fixed, "knowledge": "search_knowledge" in tools, "tool_results": {**{t: NO_RESULT for t in tools if t not in ends}, **results}},
                                    context={"menus": menus})
     except ValidationError as e:  # the message only: str(e) would carry the input text
         raise CaseRefused(f"{s['id']} is refused: {e.errors()[0]['msg'].removeprefix('Value error, ')}") from None
@@ -96,6 +96,8 @@ def _transcript(case: Case, conv) -> str:
     graded = [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, conv.replies)]
     if case.passages:  # the worker searches before the model speaks (prefetch), so the search shows here, not as a call
         graded.insert(0, f"(The knowledge search ran for this call and gave the assistant: {case.passages})")
+    if case.knowledge:
+        graded.insert(0, "(On an acknowledgement the call system said its line; the model was not asked.)")
     if case.spoken_by_code:
         graded.insert(0, "(The knowledge search found nothing it could show. On a question it searched, "
                       + ("the model saw that no passages were found and could end the call; otherwise the call system said "

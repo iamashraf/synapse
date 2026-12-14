@@ -14,7 +14,7 @@ from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, Claud
 from synapse.control import observers as obs
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
 from synapse.guard import quote_untrusted
-from synapse.knowledge.answers import NO_PASSAGES, asks_for_human, is_ack, worth_searching
+from synapse.knowledge.answers import NO_PASSAGES, asks_for_human, is_ack, is_farewell, worth_searching
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.prompts import Prompt
 from synapse.workers import lines
@@ -151,6 +151,10 @@ def _add(messages: list[dict], role: str, blocks: list[dict]) -> None:
         messages.append({"role": role, "content": blocks})
 
 
+def _text(content: str | list[dict]) -> str:
+    return content if isinstance(content, str) else "".join(b.get("text", "") for b in content if b.get("type") == "text")
+
+
 def history_messages(case: Case) -> list[dict]:
     """The case's earlier turns as API messages. A tool round is the agent's call and the result it got."""
     messages: list[dict] = []
@@ -202,8 +206,21 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
         else:
             messages.append({"role": "user", "content": msg.content[0]})
         at = len(messages) - 1  # the message that ends with this turn's text
+        said = [_text(m["content"]) for m in messages[:at] if m["role"] == "assistant"]
+        # as Grounding._turn: the turn after the feedback question answers it, with no acknowledgement or prefetch
+        answering = case.knowledge and "end_call" in case.ends_turn and said[-1:] == [lines.FEEDBACK_ASK]
+        if case.knowledge and not answering and is_ack(turn):  # said in code, the model is not asked
+            if "end_call" in case.ends_turn and is_farewell(turn):  # closing.close: the feedback question first, then the goodbye
+                line = lines.GOODBYE if lines.FEEDBACK_ASK in said else lines.FEEDBACK_ASK
+            else:
+                line = lines.ACK_LINE
+            messages.append({"role": "assistant", "content": line})
+            replies.append(line)
+            ended.append(False)
+            turn_calls.append(0)
+            continue
         # every passage withheld (knowledge prefetch, NOT_IN_CONTEXT): only on a turn the prefetch searches
-        searched = case.spoken_by_code is not None and worth_searching(turn) and not asks_for_human(turn) and not is_ack(turn)
+        searched = case.spoken_by_code is not None and not answering and worth_searching(turn) and not asks_for_human(turn)
         if searched and "end_call" not in case.ends_turn:  # as the worker: the line is said and stored, the model is not asked
             messages.append({"role": "assistant", "content": case.spoken_by_code})
             replies.append(case.spoken_by_code)

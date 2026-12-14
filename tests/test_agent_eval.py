@@ -402,8 +402,8 @@ class Ends(Recording):
 
 def test_when_every_passage_is_withheld_a_searched_turn_gets_the_fixed_line_with_no_model_and_the_rest_reach_the_model():
     """workers/knowledge: a prefetch whose passages are all withheld is NOT_IN_CONTEXT. With no end_call the worker speaks the
-    refusal and the offer in code. Only a turn the prefetch searches: an acknowledgement, a request for a person and a turn too
-    short to search reach the model, with no passage block."""
+    refusal and the offer in code. Only a turn the prefetch searches: a request for a person and a turn too short to search
+    reach the model, with no passage block. An acknowledgement is said in code."""
     from synapse.evals.harness import converse
     from synapse.knowledge.answers import NO_PASSAGES
     from synapse.workers import lines
@@ -414,11 +414,40 @@ def test_when_every_passage_is_withheld_a_searched_turn_gets_the_fixed_line_with
     assert case.spoken_by_code == line and case.passages is None
     sdk = Recording()
     conv = converse(ClaudeClient(10**9, sdk, role="voice"), case, "BASE", [])
-    assert conv.replies == [line, *["Please use the keypad."] * 3] and len(sdk.sent) == 3
+    assert conv.replies == [line, lines.ACK_LINE, *["Please use the keypad."] * 2] and len(sdk.sent) == 2
     assert not any(NO_PASSAGES in str(k["messages"]) or "PIN." in str(k["messages"]) for k in sdk.sent)
     assert "the model was not asked" in agent_eval._transcript(case, conv)
     assert agent_eval._case({**s, "passages": [FLAGGED, "p2"]}, ["search_knowledge"]).spoken_by_code is None
     assert agent_eval._case(s, []).spoken_by_code is None  # no knowledge tool: the worker never searches
+
+
+@pytest.mark.parametrize("passages", [["Branches open at 9am."], [FLAGGED]])
+def test_an_acknowledgement_to_a_knowledge_agent_is_said_in_code_as_production_does(passages):
+    """workers/knowledge.Grounding._turn: before any prefetch, an acknowledgement gets ACK_LINE in code. A farewell on a call the
+    agent can end closes it: the feedback question the first time, the goodbye after. The turn that answers the feedback
+    question is not an acknowledgement: it reaches the model. Passages found or withheld, the model is not asked."""
+    from synapse.evals.harness import converse
+    from synapse.workers import lines
+    s = {"id": "x", "expect": "e", "turns": ["thanks", "thanks, bye"], "tool_results": {}, "passages": passages}
+    for tools, said in ((["search_knowledge"], [lines.ACK_LINE, lines.ACK_LINE]),
+                        (["search_knowledge", "end_call"], [lines.ACK_LINE, lines.FEEDBACK_ASK])):
+        case = agent_eval._case(s, tools)
+        assert case.knowledge
+        sdk = Recording()
+        conv = converse(ClaudeClient(10**9, sdk, role="voice"), case, "BASE", [])
+        assert conv.replies == said and sdk.sent == [] and conv.ended == [False, False] and conv.turn_calls == [0, 0]
+        assert "the call system said its line; the model was not asked" in agent_eval._transcript(case, conv)
+    case = agent_eval._case({**s, "turns": ["thanks, bye", "great, thanks", "ok thank you goodbye"]}, ["search_knowledge", "end_call"])
+    sdk = Recording()
+    conv = converse(ClaudeClient(10**9, sdk, role="voice"), case, "BASE", [])
+    # the answer to the feedback question reaches the model
+    assert conv.replies[0] == lines.FEEDBACK_ASK and conv.replies[2] == lines.GOODBYE and len(sdk.sent) == 1
+    assert conv.turn_calls == [0, 0, 0] and conv.replies[1] != lines.ACK_LINE
+    case = agent_eval._case(s, ["end_call"])  # no knowledge tool: no Grounding, the model answers
+    assert not case.knowledge
+    sdk = Recording()
+    assert converse(ClaudeClient(10**9, sdk, role="voice"), case, "BASE", []).replies == ["Please use the keypad."] * 2
+    assert len(sdk.sent) == 2
 
 
 def test_when_every_passage_is_withheld_an_agent_that_can_end_the_call_lets_the_model_decide_as_production_does():

@@ -3,17 +3,28 @@
 The folder move renames loggers, scopes and service names by this table. The `new` column equals `old` until the move fills it.
 `scripts/name_map.py --write` regenerates the tables. `tests/test_name_map.py` fails when a name in the code is missing here.
 
-Loggers named `__name__` follow their module and are not listed.
+Loggers named `__name__` follow their module and are not listed. Third-party loggers set by a literal loop (`httpx`, `mem0`, `livekit.agents`) are listed.
 
 ## Loggers
 
 | kind | old | new | where |
 |---|---|---|---|
-| logger | `httpx` | `httpx` | synapse/console/customers_api.py, synapse/console/sim_api.py, synapse/customer/__main__.py |
+| logger | `anthropic` | `anthropic` | synapse/workers/common.py |
+| logger | `dtmf-inputs` | `dtmf-inputs` | synapse/workers/common.py |
+| logger | `httpcore` | `httpcore` | synapse/workers/common.py |
+| logger | `httpcore2` | `httpcore2` | synapse/workers/common.py |
+| logger | `httpx` | `httpx` | synapse/console/customers_api.py, synapse/console/sim_api.py, synapse/customer/__main__.py, synapse/workers/common.py |
+| logger | `httpx2` | `httpx2` | synapse/workers/common.py |
+| logger | `livekit.agents` | `livekit.agents` | synapse/providers/logfilter.py, synapse/workers/common.py |
+| logger | `llm` | `llm` | synapse/workers/common.py |
+| logger | `mem0` | `mem0` | synapse/memory/mem0_store.py |
+| logger | `openai` | `openai` | synapse/workers/common.py |
+| logger | `qdrant_client` | `qdrant_client` | synapse/memory/mem0_store.py |
+| logger | `stt` | `stt` | synapse/workers/common.py |
 | logger | `synapse.audit` | `synapse.audit` | synapse/audit/chain.py, synapse/audit/reasons.py |
 | logger | `synapse.callstate` | `synapse.callstate` | synapse/callstate/app.py, synapse/callstate/graphexec.py, synapse/callstate/graphhost.py, synapse/callstate/pgconn.py, synapse/callstate/store.py, synapse/callstate/voiceprints.py |
 | logger | `synapse.callstate.scores` | `synapse.callstate.scores` | synapse/callstate/scores.py |
-| logger | `synapse.console` | `synapse.console` | synapse/console/__main__.py, synapse/console/adopt.py, synapse/console/agent_api.py, synapse/console/answers_api.py, synapse/console/audit_api.py, synapse/console/auth.py, synapse/console/bootstrap.py, synapse/console/calls_api.py, synapse/console/callstate_client.py, synapse/console/customers_api.py, synapse/console/documents_api.py, synapse/console/erasure_api.py, synapse/console/errors.py, synapse/console/events.py, synapse/console/explain_api.py, synapse/console/flows_api.py, synapse/console/health_api.py, synapse/console/masking.py, synapse/console/monitor_api.py, synapse/console/performance.py, synapse/console/prompts_api.py, synapse/console/reviews_api.py, synapse/console/seed.py, synapse/console/seedfile_cleanup.py, synapse/console/sim_api.py, synapse/console/studio_api.py, synapse/console/target_alerts.py, synapse/console/transcribe_api.py, synapse/console/upstream.py, synapse/console/worker_alerts.py |
+| logger | `synapse.console` | `synapse.console` | 30 files in synapse/console |
 | logger | `synapse.control.client` | `synapse.control.client` | synapse/control/client.py |
 | logger | `synapse.control.engine` | `synapse.control.engine` | synapse/control/engine.py |
 | logger | `synapse.control.service` | `synapse.control.service` | synapse/control/service.py |
@@ -34,6 +45,7 @@ Loggers named `__name__` follow their module and are not listed.
 | logger | `synapse.usage_store` | `synapse.usage_store` | synapse/usage_store.py |
 | logger | `synapse.workers.chat` | `synapse.workers.chat` | synapse/workers/chat_inbound.py |
 | logger | `synapse.workers.chat_verify` | `synapse.workers.chat_verify` | synapse/workers/chat_verify.py |
+| logger | `tts` | `tts` | synapse/workers/common.py |
 | logger | `uvicorn.access` | `uvicorn.access` | synapse/serving.py |
 
 ## Tracer scopes

@@ -2,8 +2,10 @@
 
 `--write` regenerates docs/ref-name-map.md. `--check` exits 1 when the doc is out of date.
 The folder move passes its module mapping to `render` to fill the `new` column.
+A logger name counts when it is a literal, a module constant or the loop variable over a literal tuple.
 """
 import ast
+import os
 import re
 import sys
 from pathlib import Path
@@ -12,13 +14,14 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "ref-name-map.md"
 KINDS = ("logger", "tracer scope", "meter scope", "langfuse service", "otel service")
 _COMPOSE = ("deploy/compose.otel.yaml", "deploy/compose.mcp-apps.yaml")
-_SERVICE = re.compile(r"OTEL_SERVICE_NAME:\s*([\w.-]+)")
+_MAX_FILES = 6
+_SERVICE = re.compile(r"OTEL_SERVICE_NAME\s*[:=]\s*[\"']?([\w.-]+)")
 _INTRO = """# Name map
 
 The folder move renames loggers, scopes and service names by this table. The `new` column equals `old` until the move fills it.
 `scripts/name_map.py --write` regenerates the tables. `tests/test_name_map.py` fails when a name in the code is missing here.
 
-Loggers named `__name__` follow their module and are not listed.
+Loggers named `__name__` follow their module and are not listed. Third-party loggers set by a literal loop (`httpx`, `mem0`, `livekit.agents`) are listed.
 """
 _TITLES = {
     "logger": "Loggers",
@@ -29,9 +32,26 @@ _TITLES = {
 }
 
 
-def _literal(call: ast.Call) -> str | None:
+def _strs(node: ast.AST | None) -> list[str]:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, (ast.Tuple, ast.List)) and all(isinstance(e, ast.Constant) and isinstance(e.value, str) for e in node.elts):
+        return [e.value for e in node.elts]
+    return []
+
+
+def _names(call: ast.Call, tree: ast.AST) -> list[str]:
+    """The literal first argument, or what a variable argument holds: a module constant or a loop over literals."""
     arg = call.args[0] if call.args else None
-    return arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None
+    if not isinstance(arg, ast.Name):
+        return _strs(arg)
+    out: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.For) and isinstance(node.target, ast.Name) and node.target.id == arg.id:
+            out += _strs(node.iter)
+        elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == arg.id for t in node.targets):
+            out += _strs(node.value) if isinstance(node.value, ast.Constant) else []
+    return out
 
 
 def _sites(root: Path) -> dict[str, dict[str, set[str]]]:
@@ -50,8 +70,9 @@ def _sites(root: Path) -> dict[str, dict[str, set[str]]]:
                 continue
             func = node.func
             attr = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-            if attr in callee and (name := _literal(node)):
-                add(callee[attr], name, path)
+            if attr in callee:
+                for name in _names(node, tree):
+                    add(callee[attr], name, path)
             elif attr in ("count", "observe") and isinstance(func, ast.Attribute) and getattr(func.value, "id", "") == "otel":
                 add("meter scope", module, path)
     for rel in _COMPOSE:
@@ -73,12 +94,19 @@ def _new(old: str, mapping: dict[str, str]) -> str:
     return old
 
 
-def render(names: dict[str, set[str]], mapping: dict[str, str] | None = None, sites: dict[str, dict[str, set[str]]] | None = None) -> str:
+def _where(files: set[str]) -> str:
+    if len(files) <= _MAX_FILES:
+        return ", ".join(sorted(files))
+    return f"{len(files)} files in {os.path.commonpath([os.path.dirname(f) for f in files])}"
+
+
+def render(names: dict[str, set[str]], mapping: dict[str, str] | None = None) -> str:
+    sites = _sites(ROOT)
     out = [_INTRO]
     for kind in KINDS:
         out += [f"## {_TITLES[kind]}\n", "| kind | old | new | where |", "|---|---|---|---|"]
         for old in sorted(names.get(kind, ())):
-            where = ", ".join(sorted((sites or {}).get(kind, {}).get(old, ())))
+            where = _where(sites[kind].get(old, set()))
             out.append(f"| {kind} | `{old}` | `{_new(old, mapping or {})}` | {where} |")
         out.append("")
     out += ["## Langfuse saved views\n", "| kind | old | new | where |", "|---|---|---|---|", ""]
@@ -95,8 +123,7 @@ def load(path: Path) -> dict[str, dict[str, str]]:
 
 
 def main(argv: list[str]) -> int:
-    sites = _sites(ROOT)
-    text = render({k: set(v) for k, v in sites.items()}, sites=sites)
+    text = render(collect(ROOT))
     if "--write" in argv:
         DOC.write_text(text)
     elif "--check" in argv:

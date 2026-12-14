@@ -62,3 +62,39 @@ def test_render_applies_the_longest_prefix(tmp_path):
 def test_check_passes_on_the_committed_doc():
     run = subprocess.run([sys.executable, str(ROOT / "scripts" / "name_map.py"), "--check"], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
+
+
+def _fake_root(tmp_path, source="", compose=""):
+    (tmp_path / "synapse").mkdir()
+    (tmp_path / "synapse" / "m.py").write_text(source)
+    (tmp_path / "deploy").mkdir()
+    for rel in name_map._COMPOSE:
+        (tmp_path / rel).write_text(compose)
+    return tmp_path
+
+
+def test_service_name_matches_quoted_and_list_forms(tmp_path):
+    root = _fake_root(tmp_path, compose='  a: {environment: {OTEL_SERVICE_NAME: "zq"}}\n  env:\n    - OTEL_SERVICE_NAME=zl\n    - "OTEL_SERVICE_NAME=zm"\n  b: {OTEL_SERVICE_NAME: zp}\n')
+    assert name_map.collect(root)["otel service"] == {"zq", "zl", "zm", "zp"}
+
+
+def test_loggers_named_by_loop_tuple_or_constant_are_found(tmp_path):
+    src = 'import logging\nNAME = "zc.logger"\nfor _n in ("za.one", "za.two"):\n    logging.getLogger(_n).setLevel(1)\n' \
+          'def f():\n    for n in ["zb.one"]:\n        logging.getLogger(n)\n    logging.getLogger(NAME)\n'
+    found = name_map.collect(_fake_root(tmp_path, src))["logger"]
+    assert found == {"za.one", "za.two", "zb.one", "zc.logger"}
+
+
+def test_third_party_loggers_are_in_the_map():
+    listed = name_map.load(DOC)["logger"]
+    for name in ("mem0", "qdrant_client", "httpcore", "anthropic", "openai", "livekit.agents", "dtmf-inputs"):
+        assert name in listed
+
+
+def test_render_where_column_matches_the_committed_doc():
+    assert name_map.render(name_map.collect(ROOT)) == DOC.read_text()
+
+
+def test_where_cell_shows_a_count_for_many_files():
+    row = next(line for line in DOC.read_text().splitlines() if line.startswith("| logger | `synapse.console` |"))
+    assert "30 files" in row and "synapse/console/adopt.py" not in row

@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Mapping, Sequence, Set
 
 from pydantic import Field, StringConstraints, model_validator
 
+from synapse.entry_agent import FRONT_DOOR
 from synapse.flow.model import Name, Phrase
 from synapse.measures import CATALOGUE, MIN_CALLS
 from synapse.providers.roles import agent_model_roles
@@ -230,6 +231,22 @@ def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
     return found
 
 
+def _menu_faults(menu: str) -> list[str]:
+    spoken = " " + menu.lower().replace("_", " ") + " "
+    return [*([] if _MENU_CHARS.fullmatch(menu) else ["menu_charset"]),
+            *(["menu_names_a_tool"] if any(w in menu.lower() or f" {w.replace('_', ' ')} " in spoken for w in catalogue.ALL_TOOL_NAMES) else [])]
+
+
+def title_menu_issues(a: AgentDef) -> list[BlockIssue]:
+    """A draft check only: with no routing, the title is the menu other agents' teams lines offer (AgentDef.menu), so it gets
+    the menu checks, capitals allowed. Not in validate_agent, which also checks live versions: one made before this check
+    would drop from the set. The main menu is never a team row."""
+    if a.routing is not None or a.name == FRONT_DOOR:
+        return []
+    return [BlockIssue(f"title_{c}", "title", "the title is this agent's menu (it has no routing): " + _MSG[c])
+            for c in _menu_faults(a.title.lower())]
+
+
 def _checks(a: AgentDef, d: Directory) -> list[tuple[str, ...]]:
     f: list[tuple[str, ...]] = []
     if a.name in (*RESERVED, *catalogue.ALL_TOOL_NAMES, *d.tools, *d.guardrails, *d.policies):
@@ -258,11 +275,7 @@ def _checks(a: AgentDef, d: Directory) -> list[tuple[str, ...]]:
     if r is not None:
         if d.queues is not None and r.queue not in d.queues:
             f.append(("queue_unknown", "routing.queue"))
-        if not _MENU_CHARS.fullmatch(r.menu):
-            f.append(("menu_charset", "routing.menu"))
-        spoken = " " + r.menu.lower().replace("_", " ") + " "
-        if any(w in r.menu.lower() or f" {w.replace('_', ' ')} " in spoken for w in catalogue.ALL_TOOL_NAMES):
-            f.append(("menu_names_a_tool", "routing.menu"))
+        f += [(c, "routing.menu") for c in _menu_faults(r.menu)]
         yes, no = [_norm(p) for p in r.intents_yes], [_norm(p) for p in r.intents_no]
         if len(set(yes)) != len(yes) or len(set(no)) != len(no):
             f.append(("intent_duplicate", "routing"))

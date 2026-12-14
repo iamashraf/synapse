@@ -39,6 +39,7 @@ HISTORY_CAP = 20  # runs kept per version
 _CODE = re.compile(r"[a-z][a-z_]{0,39}")
 _SLOT = {"tool": "tools", "guardrail": "guardrails", "policy": "policies"}
 _RULE = "P-SYS"  # the API layer owns the per-route rule ids
+DRAFT_ONLY = frozenset({"scenario_system_extra", "title_menu_charset", "title_menu_names_a_tool"})  # service.VALIDATORS["agent"]
 _REASON = {"hash": "stale hash", "gate_failed": "gate failed", "gate_stale": "stale hash", "revalidate": "validation failed",
            "invalid": "validation failed", "lock_stale": "stale hash",
            "not_in_test": "not in test", "shared_impact_unseen": "impact not seen", "draft_unsaved": "draft has unsaved changes"}
@@ -962,8 +963,8 @@ class Studio:
         bad, regate = [], []
         for n in users:
             agent = self.store.active_version("agent", n)
-            # a scenario the draft check refuses is about the eval only: the agent still serves calls, its next eval fails closed
-            codes = {i.code for i in self.validators["agent"](agent.body, a)} - {"scenario_system_extra"}
+            # draft-only checks (a scenario's system_extra, a title serving as the menu): the agent still serves calls
+            codes = {i.code for i in self.validators["agent"](agent.body, a)} - DRAFT_ONLY
             if codes - {"entry_tier_below_grants"}:
                 bad.append(n)
             elif codes:

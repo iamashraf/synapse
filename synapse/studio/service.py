@@ -32,7 +32,7 @@ from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.worker import LocalPort
 from synapse.studio.audit import StudioAudit
 from synapse.evals.cases import split_system_extra
-from synapse.studio.blocks.agent import AgentDef, Directory, team_menus, validate_agent
+from synapse.studio.blocks.agent import AgentDef, Directory, team_menus, title_menu_issues, validate_agent
 from synapse.studio.blocks import flow as flow_block
 from synapse.studio.blocks.common import BlockIssue
 from synapse.studio.blocks.guardrail import GuardrailDef, validate_guardrail
@@ -122,7 +122,7 @@ def _runtime_text_only(a: AgentDef, d: Directory) -> list[BlockIssue]:
 VALIDATORS = {"tool": _validator(ToolDef, lambda td, a: [*validate_tool(td, new=True), *tool_issues(td, a)], lambda a: a), "guardrail": _validator(GuardrailDef, validate_guardrail),
               "policy": _validator(PolicyDef, validate_policy_def),
               "sensitivity": _validator(SensitivityDef, validate_sensitivity, lambda a: a),
-              "agent": _validator(AgentDef, lambda a, d: [*validate_agent(a, d), *_runtime_text_only(a, d)], lambda a: a.directory()),
+              "agent": _validator(AgentDef, lambda a, d: [*validate_agent(a, d), *title_menu_issues(a), *_runtime_text_only(a, d)], lambda a: a.directory()),
               "template": _validator(TemplateDef, validate_template, lambda a: a.to_flow_catalogue()), "flow": _flow}
 
 

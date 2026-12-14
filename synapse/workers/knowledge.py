@@ -555,7 +555,7 @@ class Grounding:
             raise StopResponse()
         if is_unclear(raw):  # said in code: the model's unmarked "say that again?" would fail the knowledge check into the refusal
             self.session.say(lines.UNCLEAR_LINE)
-            self._record("ack", spoken=lines.UNCLEAR_LINE)
+            self._record("unclear", spoken=lines.UNCLEAR_LINE)
             raise StopResponse()
         if advice := asks_for_advice(raw):
             self.session.say(lines.ADVICE_DISCLOSURE)

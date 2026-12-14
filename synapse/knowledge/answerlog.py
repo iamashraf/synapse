@@ -92,9 +92,10 @@ MISS_REASONS = ("not_in_corpus", "failed_check", "partial", "low_grounding", "re
 
 
 def miss_reason(a: dict) -> tuple[str, str | None] | None:
-    """(reason, sub-code) for an answer that missed, else None. Derived on read, first match wins. `unavailable` and `ack` never miss."""
+    """(reason, sub-code) for an answer that missed, else None. Derived on read, first match wins. `unavailable`, `ack` and `unclear`
+    (code asked the caller to say it again) never miss."""
     status = a["status"]
-    if status in ("unavailable", "ack"):
+    if status in ("unavailable", "ack", "unclear"):
         return None
     if status == "refused_in_code":
         return "not_in_corpus", None

@@ -25,7 +25,7 @@ def test_the_closed_list_of_reasons():
     assert miss_reason(row(low_confidence=True)) == ("low_grounding", None)
     assert miss_reason(row(review={"verdict": "incorrect"})) == ("reviewed_incorrect", None)
     assert miss_reason(row(review={"verdict": "correct"})) is None
-    for quiet in ("unavailable", "ack"):
+    for quiet in ("unavailable", "ack", "unclear"):
         assert miss_reason(row(status=quiet, review={"verdict": "incorrect"})) is None
 
 

@@ -48,7 +48,7 @@ def test_every_topic_is_case_insensitive_and_named():
 @pytest.mark.parametrize("status,topic,low,want", [
     ("replaced", None, False, "knowledge_refused"), ("refused_in_code", "complaint", False, "knowledge_refused"),
     ("partial", None, False, None), ("cited", "complaint", True, "regulated_topic"), ("partial", "fraud", False, "regulated_topic"),
-    ("cited", None, True, "low_confidence"), ("cited", None, False, None), ("ack", "complaint", False, None),
+    ("cited", None, True, "low_confidence"), ("cited", None, False, None), ("ack", "complaint", False, None), ("unclear", "complaint", True, None),
     ("unavailable", "complaint", True, None)])
 def test_offer_trigger(status, topic, low, want):
     assert offer_trigger(status, topic, low) == want

@@ -341,7 +341,7 @@ def test_hesitation_sounds_get_the_say_again_line_without_model_call(tmp_path, p
     h = kharness(tmp_path)
     h.run("sorry um the uh what")
     assert h.assistant_texts()[-1] == UNCLEAR_LINE and h.llm.requests == [] and h.knowledge.calls == []
-    assert h.knowledge_log()[-1]["status"] == "ack"
+    assert h.knowledge_log()[-1]["status"] == "unclear"  # its own status: never a miss, never an offer (answerlog, escalation)
 
 
 def test_advice_request_gets_disclosure_first(tmp_path, placement):

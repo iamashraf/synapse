@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "ref-name-map.md"
 _spec = importlib.util.spec_from_file_location("name_map", ROOT / "scripts" / "name_map.py")
@@ -98,3 +100,37 @@ def test_render_where_column_matches_the_committed_doc():
 def test_where_cell_shows_a_count_for_many_files():
     row = next(line for line in DOC.read_text().splitlines() if line.startswith("| logger | `synapse.console` |"))
     assert "30 files" in row and "synapse/console/adopt.py" not in row
+
+
+_METER_FORMS = {
+    "from-import": "from synapse.otel import count\ncount('m', 1)\n",
+    "from-import-as": "from synapse.otel import observe as obs\nobs('m', 1)\n",
+    "import-as": "import synapse.otel as o\no.count('m', 1)\n",
+    "from-package-as": "from synapse import otel as o\no.observe('m', 1)\n",
+    "from-package": "from synapse import otel\notel.count('m', 1)\n",
+}
+
+
+@pytest.mark.parametrize("form", _METER_FORMS)
+def test_meter_scan_resolves_imported_names(tmp_path, form):
+    found = name_map.collect(_fake_root(tmp_path, _METER_FORMS[form]))["meter scope"]
+    assert found == {"synapse.m"}
+
+
+def test_meter_scan_ignores_unrelated_count(tmp_path):
+    src = "from collections import Counter\nimport itertools\nitertools.count()\nx = [].count(1)\ncount = 3\n"
+    assert name_map.collect(_fake_root(tmp_path, src))["meter scope"] == set()
+
+
+def test_bridge_logger_names_are_collected(tmp_path):
+    src = "from synapse import otel\nN = 'zb.const'\notel.bridge_logger('zb.lit')\notel.bridge_logger(N)\n"
+    assert name_map.collect(_fake_root(tmp_path, src))["logger"] == {"zb.lit", "zb.const"}
+
+
+def test_bridge_logger_with_a_computed_name_fails_loud(tmp_path):
+    with pytest.raises(ValueError, match="bridge_logger"):
+        name_map.collect(_fake_root(tmp_path, "from synapse import otel\notel.bridge_logger(f'x.{1}')\n"))
+
+
+def test_bridge_logger_caller_name_is_listed():
+    assert "uvicorn.error" in name_map.load(DOC)["logger"]

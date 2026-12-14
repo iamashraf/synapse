@@ -15,6 +15,7 @@ DOC = ROOT / "docs" / "ref-name-map.md"
 KINDS = ("logger", "tracer scope", "meter scope", "langfuse service", "otel service")
 _COMPOSE = ("deploy/compose.otel.yaml", "deploy/compose.mcp-apps.yaml")
 _MAX_FILES = 6
+_METERED = ("count", "observe")
 _SERVICE = re.compile(r"OTEL_SERVICE_NAME\s*[:=]\s*[\"']?([\w.-]+)")
 _INTRO = """# Name map
 
@@ -54,6 +55,20 @@ def _names(call: ast.Call, tree: ast.AST) -> list[str]:
     return out
 
 
+def _otel_aliases(tree: ast.AST) -> tuple[set[str], dict[str, str]]:
+    """Local names bound to the synapse.otel module, and local names bound to its count or observe."""
+    mods: set[str] = set()
+    funcs: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods |= {a.asname for a in node.names if a.name == "synapse.otel" and a.asname}
+        elif isinstance(node, ast.ImportFrom) and node.module == "synapse":
+            mods |= {a.asname or a.name for a in node.names if a.name == "otel"}
+        elif isinstance(node, ast.ImportFrom) and node.module == "synapse.otel":
+            funcs |= {a.asname or a.name: a.name for a in node.names if a.name in _METERED}
+    return mods, funcs
+
+
 def _sites(root: Path) -> dict[str, dict[str, set[str]]]:
     """Kind to name to the files that hold it."""
     found: dict[str, dict[str, set[str]]] = {k: {} for k in KINDS}
@@ -61,19 +76,25 @@ def _sites(root: Path) -> dict[str, dict[str, set[str]]]:
     def add(kind: str, name: str, path: Path) -> None:
         found[kind].setdefault(name, set()).add(path.relative_to(root).as_posix())
 
-    callee = {"getLogger": "logger", "get_tracer": "tracer scope", "get_meter": "meter scope", "make_provider": "langfuse service"}
+    callee = {"getLogger": "logger", "bridge_logger": "logger", "get_tracer": "tracer scope", "get_meter": "meter scope", "make_provider": "langfuse service"}
     for path in sorted((root / "synapse").rglob("*.py")):
         tree = ast.parse(path.read_text(), str(path))
         module = ".".join(path.relative_to(root).with_suffix("").parts).removesuffix(".__init__")
+        mods, funcs = _otel_aliases(tree)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
             attr = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
             if attr in callee:
-                for name in _names(node, tree):
+                names = _names(node, tree)
+                if attr == "bridge_logger" and not names:
+                    raise ValueError(f"{path}:{node.lineno}: bridge_logger name is not a literal or constant; the map cannot list it")
+                for name in names:
                     add(callee[attr], name, path)
-            elif attr in ("count", "observe") and isinstance(func, ast.Attribute) and getattr(func.value, "id", "") == "otel":
+            elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in mods and func.attr in _METERED:
+                add("meter scope", module, path)
+            elif isinstance(func, ast.Name) and funcs.get(func.id) in _METERED:
                 add("meter scope", module, path)
     for rel in _COMPOSE:
         for name in _SERVICE.findall((root / rel).read_text()):

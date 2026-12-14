@@ -21,6 +21,7 @@ from synapse.studio.assistant.intake import stored
 from synapse.studio.assistant.quoting import render_tool_result, render_user_turn
 from synapse.studio.assistant.store import AssistantStore, Session
 from synapse.studio.assistant.tools import ToolContext, ToolResult, current_role
+from synapse.studio.blocks.common import canonical_json
 from synapse.usage import price_of
 
 IDENTITY = "studio-assistant"
@@ -45,7 +46,13 @@ def model_allowed(kind: str | None, model: str | None) -> bool:
 
 class NoKeyError(ModelUnavailable):
     """No usable key: a model outage that is the operator's to fix, so the turn says so (code no_key)."""
-HISTORY_MESSAGES = 20
+COMPACT_AT_BYTES = 64 * 1024
+COMPACT_KEEP_TURNS = 4
+NOTE_MAX_BYTES = 4 * 1024
+NOTE_REPLACED = 3
+COMPACTED_LINE = "{n} earlier turns of this chat were left out to keep it short. The state note lists the proposals of this chat."
+STATE_LEAD = ("Proposals in this chat so far, written by code from the proposal table, with the values each accepted save replaced "
+              "(for an undo; compare with blocks_read, a save may have been partial): ")
 
 
 @dataclass(frozen=True)
@@ -91,6 +98,7 @@ class Port(Protocol):
 
     def session(self, sid: str) -> Session | None: ...
     def history(self, sid: str) -> list[dict]: ...
+    def state_note(self, sid: str) -> dict | None: ...
     def call_tool(self, sid: str, name: str, args: dict) -> ToolResult: ...
     def add_message(self, sid: str, role: str, payload: dict) -> int: ...
     def add_usage(self, sid: str, tokens: int, turns: int) -> Session: ...
@@ -111,35 +119,74 @@ class LocalPort:
         return self.assistant.session(sid)
 
     def history(self, sid):
-        """The last messages of this session as API messages. Admin text is re-rendered (attachments quoted); a tool
-        round of an earlier turn is left out, the model can read again."""
+        """Every admin and say row of the session as API messages, verbatim: admin text is re-rendered (attachments quoted), a tool
+        round of an earlier turn is left out (the model reads again; the state note carries what it cannot). Past COMPACT_AT_BYTES the
+        sticky compaction leaves out the middle once: the first message and the newest COMPACT_KEEP_TURNS turns stay whole."""
+        rows, cut = self.assistant.chat_messages(sid), self.assistant.compacted_through(sid)
+        out = self._render(rows, cut)
+        later = [m["id"] for m in rows if m["role"] == "admin" and m["id"] > cut]
+        if len(later) >= 2 * COMPACT_KEEP_TURNS and len(canonical_json(out)) > COMPACT_AT_BYTES:
+            cut = rows[[m["id"] for m in rows].index(later[-COMPACT_KEEP_TURNS]) - 1]["id"]
+            self.assistant.set_compacted_through(sid, cut)
+            out = self._render(rows, cut)
+        return out
+
+    @staticmethod
+    def _render(rows, cut):
+        first = next((m for m in rows if m["role"] == "admin"), None)
         out: list[dict] = []
-        for m in self.assistant.messages(sid, limit=HISTORY_MESSAGES, newest=True).items:
+        for m in rows:
+            if m["id"] <= cut and m is not first:
+                continue
             if m["role"] == "admin":
                 role, blocks = "user", render_user_turn(None, stored(m["payload"]))
-            elif m["role"] == "assistant":
-                role, blocks = "assistant", [{"type": "text", "text": m["payload"]["say"]}]
             else:
-                continue
+                role, blocks = "assistant", [{"type": "text", "text": m["payload"]["say"]}]
             if out and out[-1]["role"] == role:
                 out[-1]["content"] += blocks
             else:
                 out.append({"role": role, "content": blocks})
-        saved = self._saved(sid)
-        if saved and out and out[-1]["role"] == "user":
-            out[-1]["content"].append({"type": "text", "text": "Saved earlier in this chat, newest first, with the values each save "
-                                       "replaced (for an undo; compare with blocks_read, a save may have been partial): "
-                                       + render_tool_result("saved", saved)})
+            if m is first and cut:
+                left = sum(1 for x in rows if x["role"] == "admin" and x["id"] <= cut and x is not first)
+                if left:
+                    out[-1]["content"].append({"type": "text", "text": COMPACTED_LINE.format(n=left)})
         return out
 
-    def _saved(self, sid, n=3):
-        """The old values of the last saved proposals, written by code: a tool round of an earlier turn is not replayed, so an
-        undo would otherwise rebuild the old body (and description) from memory."""
+    def state_note(self, sid):
+        """The proposals of this session, written by code from the proposal table (never from model text): a tool round of an
+        earlier turn is not replayed, so an undo would otherwise rebuild the old body from memory. Over NOTE_MAX_BYTES the oldest
+        entries are dropped whole."""
         s = self.assistant.session(sid)
-        subject = Subject(IDENTITY, "internal", user=s.user, role="admin")
-        done = [p for p in self.stager.proposals(subject, sid) if p["status"] == "accepted"][-n:]
-        return [{"kind": p["kind"], "name": p["name"], "replaced": [{"path": ".".join(c["path"]), "before": c["before"]}
-                                                                 for c in p["diff"]["changes"]]} for p in reversed(done)]
+        props = self.stager.proposals(Subject(IDENTITY, "internal", user=s.user, role="admin"), sid)
+        newest_accepted = [p["id"] for p in props if p["status"] == "accepted"][-NOTE_REPLACED:]
+        last_invalid = next((p["id"] for p in reversed(props) if p["status"] == "invalid"), None)
+        entries = []  # (section, entry) in proposal order, so the oldest is first
+        for p in props:
+            e = {"kind": p["kind"], "name": p["name"]}
+            if p["status"] == "accepted":
+                d = self.studio.store.get_draft(p["kind"], p["name"])
+                e["draft_rev"] = d.rev if d else None
+                if p["id"] in newest_accepted:
+                    e["replaced"] = [{"path": ".".join(c["path"]), "before": c["before"]} for c in p["diff"]["changes"]]
+            elif p["status"] == "staged":
+                e["id"] = p["id"]
+            elif p["status"] == "invalid":
+                if p["id"] != last_invalid:
+                    continue
+                e["issues"] = [i["code"] for i in p["issues"]]
+            entries.append((p["status"], e))
+        left_out = 0
+        while entries:
+            note = {sec: [e for k, e in entries if k == sec] for sec in ("accepted", "staged", "rejected") if any(k == sec for k, _ in entries)}
+            if any(k == "invalid" for k, _ in entries):
+                note["invalid"] = next(e for k, e in reversed(entries) if k == "invalid")
+            if left_out:
+                note["left_out"] = left_out
+            if len(render_tool_result("state", note).encode()) <= NOTE_MAX_BYTES:
+                return note
+            entries.pop(0)
+            left_out += 1
+        return {"left_out": left_out} if left_out else None
 
     def call_tool(self, sid, name, args):
         s = self.assistant.session(sid)
@@ -229,12 +276,15 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
     port.add_usage(sid, 0, 1)
     system, messages, schemas = tools.builder_system(prompt), port.history(sid), tools.wire_schemas()
     pre = port.call_tool(sid, "catalogue.read", {})
-    if pre.ok and messages and messages[-1]["role"] == "user":
+    if messages and messages[-1]["role"] == "user":
         use_id = f"toolu_{job.id}_0"
+        round_ = [{"type": "tool_result", "tool_use_id": use_id,
+                   "content": render_tool_result("catalogue.read", pre.data) if pre.ok else json.dumps({"error": pre.code})}]
+        if (note := port.state_note(sid)) is not None:
+            round_.append({"type": "text", "text": STATE_LEAD + render_tool_result("state", note)})
         messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": use_id, "name": tools.wire_name("catalogue.read"),
                                                            "input": {}}]})
-        messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": use_id,
-                                                      "content": render_tool_result("catalogue.read", pre.data)}]})
+        messages.append({"role": "user", "content": round_})
     while True:
         s = port.session(sid)
         if s.status != "open":  # ended during this turn (a third refused call, or closed): the turn still answers

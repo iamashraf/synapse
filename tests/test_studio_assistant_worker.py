@@ -14,6 +14,7 @@ from synapse.providers.errors import ModelUnavailable
 from synapse.studio import policy_rows
 from seeded import activeset as seeded_activeset  # the built-in tools and the seed agents
 from synapse.studio.assistant import tools, worker
+from synapse.studio.assistant.quoting import render_tool_result
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.worker import (CAP_MESSAGE, DOWN_MESSAGE, NO_DRAFT_MESSAGE, NO_KEY_MESSAGE, NoKeyError, ALLOWED_MODELS, AssistantLimits, AssistantWorker, ClaudeForced,
@@ -164,13 +165,115 @@ def test_a_turn_cap_names_the_limit_and_its_value_and_leaves_the_chat_open(env, 
     assert env.turn(Model([say("smaller step done")])).status == "said"
 
 
-def test_history_is_the_newest_messages_once_a_chat_passes_a_page(env):
-    """Past 100 rows the model must still see the admin's latest message, not the chat's first page."""
-    for i in range(110):
-        env.assistant.add_message(env.session.id, "admin", {"text": f"old {i}", "attachments": []})
-        env.assistant.add_message(env.session.id, "assistant", {"say": "ok"})
-    env.assistant.add_message(env.session.id, "admin", {"text": "the newest ask", "attachments": []})
-    assert "the newest ask" in json.dumps(env.port.history(env.session.id)[-1])
+def _turns(env, n, tool_rows=5, attach=0, attachments=1):
+    for i in range(n):
+        atts = [{"name": f"a{i}_{k}.txt", "text": f"{i}_{k}_" + "x" * attach} for k in range(attachments)] if attach else []
+        env.assistant.add_message(env.session.id, "admin", {"text": f"ask {i}" + (" names start with zz_" if i == 0 else ""), "attachments": atts})
+        for _ in range(tool_rows):
+            env.assistant.add_message(env.session.id, "tool", {"tool": "blocks.read", "ok": True, "code": None, "staged": False})
+        env.assistant.add_message(env.session.id, "assistant", {"say": f"reply {i}"})
+
+
+def _ctx(env):
+    from synapse.studio.assistant.tools import ToolContext
+    return ToolContext(env.session, Subject("studio-assistant", "internal", user="adm-0101", role="admin"), env.studio, env.assistant,
+                       env.chain, stager=env.staging)
+
+
+def _accept(env, p):
+    env.staging.accept(Subject("staff-gateway", "internal", user="adm-0101", role="admin"), p.id, ["c0"], if_match_rev=1)
+
+
+def test_a_turn_one_constraint_survives_thirty_turns(env):
+    _turns(env, 30)
+    env.ask("next")
+    h = env.port.history(env.session.id)
+    assert "names start with zz_" in json.dumps(h) and h[0]["role"] == "user"
+    assert all(b.get("type") != "tool_result" for m in h for b in m["content"])
+    assert "reply 3" in json.dumps(h) and env.assistant.compacted_through(env.session.id) == 0
+
+
+def test_the_state_note_sits_after_the_catalogue_result_not_in_the_admin_message(env):
+    first = {"title": "t", "description": "the first words"}
+    env.studio.store.create_draft("agent", "card_agent", first, actor="adm-0101")
+    _accept(env, env.staging.propose(_ctx(env), "agent", "card_agent", 1, {**first, "description": "the edited words"}))
+    m = Model([say("ok")])
+    env.turn(m, env.ask("undo that"))
+    msgs = m.inputs[0][1]
+    last = msgs[-1]["content"]
+    assert [b["type"] for b in last] == ["tool_result", "text"] and last[1]["text"].startswith(worker.STATE_LEAD)
+    assert not any(b.get("text", "").startswith(worker.STATE_LEAD) for b in msgs[-3]["content"])
+    assert "the first words" in last[1]["text"] and "the edited words" not in last[1]["text"]
+
+
+def test_a_chat_without_proposals_has_no_note(env):
+    m = Model([say("ok")])
+    env.turn(m)
+    assert env.port.state_note(env.session.id) is None and [b["type"] for b in m.inputs[0][1][-1]["content"]] == ["tool_result"]
+
+
+def test_a_failed_catalogue_read_still_puts_the_note_after_the_boundary(env):
+    first = {"title": "t", "description": "d"}
+    env.studio.store.create_draft("agent", "card_agent", first, actor="adm-0101")
+    _accept(env, env.staging.propose(_ctx(env), "agent", "card_agent", 1, {**first, "description": "e"}))
+    real = env.port.call_tool
+    env.port.call_tool = lambda sid, name, args: tools.ToolResult(False, code="unavailable") if name == "catalogue.read" else real(sid, name, args)
+    m = Model([say("ok")])
+    env.turn(m)
+    last = m.inputs[0][1][-1]["content"]
+    assert last[0]["type"] == "tool_result" and last[0]["content"] == json.dumps({"error": "unavailable"})
+    assert last[1]["text"].startswith(worker.STATE_LEAD)
+
+
+def test_the_state_note_drops_whole_entries_never_truncates(env):
+    name = lambda i: f"agent_{chr(97 + i // 26)}{chr(97 + i % 26)}"  # noqa: E731
+    for i in range(120):
+        env.staging.propose(_ctx(env), "agent", name(i), None, {"title": "t", "description": "d" * 50})
+    note = env.port.state_note(env.session.id)
+    text = render_tool_result("state", note)
+    assert len(text.encode()) <= worker.NOTE_MAX_BYTES and note["left_out"] > 0 and "truncated" not in text
+    assert name(119) in text and name(0) not in text and "say" not in note
+    assert len(note["staged"]) + note["left_out"] == 120
+
+
+def test_the_note_lists_each_status_and_the_replaced_values_of_the_newest_three_accepted(env):
+    for i in range(4):
+        env.studio.store.create_draft("agent", f"a{'abcd'[i]}", {"title": "t", "description": f"old{i}"}, actor="adm-0101")
+        _accept(env, env.staging.propose(_ctx(env), "agent", f"a{'abcd'[i]}", 1, {"title": "t", "description": f"new{i}"}))
+    env.staging.propose(_ctx(env), "agent", "pending_one", None, {"title": "t"})
+    note = env.port.state_note(env.session.id)
+    assert [e["name"] for e in note["accepted"]] == ["aa", "ab", "ac", "ad"] and note["accepted"][0]["draft_rev"] == 2
+    assert [("replaced" in e) for e in note["accepted"]] == [False, True, True, True]
+    assert [e["name"] for e in note["staged"]] == ["pending_one"] and "id" in note["staged"][0]
+
+
+def test_compaction_keeps_the_first_message_and_the_last_four_turns_and_is_sticky(env):
+    _turns(env, 12, attach=8_000)
+    env.ask("next")
+    h = env.port.history(env.session.id)
+    text = json.dumps(h)
+    assert "names start with zz_" in text and all(f"ask {i}" in text for i in (9, 10, 11)) and "next" in text
+    assert "ask 5" not in text and worker.COMPACTED_LINE.format(n=8) in text and h[0]["role"] == "user"
+    cut = env.assistant.compacted_through(env.session.id)
+    assert cut > 0
+    env.assistant.add_message(env.session.id, "assistant", {"say": "ok"})
+    env.ask("again")
+    h2 = env.port.history(env.session.id)
+    assert env.assistant.compacted_through(env.session.id) == cut and h2[:len(h)] == h
+
+
+def test_compaction_with_an_oversized_tail_does_not_slide(env):
+    att = 8_700
+    _turns(env, 7, attach=att, attachments=3)
+    cuts = []
+    for i in range(7, 11):
+        env.ask(f"ask {i}")
+        h = env.port.history(env.session.id)
+        cuts.append(env.assistant.compacted_through(env.session.id))
+        env.assistant.add_message(env.session.id, "assistant", {"say": f"reply {i}"})
+    assert cuts[0] > 0 and len(set(cuts)) == 1  # fired once at the eighth message, then never in the next three turns
+    assert len(json.dumps(h)) > worker.COMPACT_AT_BYTES  # the four newest alone are over the limit
+    assert all(f"{i}_{k}_" + "x" * att in json.dumps(h) for i in (4, 5, 6) for k in range(3))  # no kept text is cut
 
 
 def test_a_create_request_stages_a_valid_flow_from_the_preloaded_context(env):
@@ -547,21 +650,6 @@ def test_session_cap_is_an_env_setting():
         with pytest.raises(ValueError) as e:
             AssistantLimits.from_env({"ASSISTANT_SESSION_TOKENS": bad})
         assert bad not in str(e.value) or bad == ""
-
-
-def test_history_tells_the_model_what_a_saved_proposal_replaced(env):
-    """An undo needs the old values (body and description): earlier tool rounds are not replayed, so code states them."""
-    from synapse.studio.assistant.tools import ToolContext
-    ctx = ToolContext(env.session, Subject("studio-assistant", "internal", user="adm-0101", role="admin"), env.studio, env.assistant,
-                      env.chain, stager=env.staging)
-    first = {"title": "t", "description": "the first words"}
-    env.studio.store.create_draft("agent", "card_agent", first, actor="adm-0101")
-    p = env.staging.propose(ctx, "agent", "card_agent", 1, {**first, "description": "the edited words"})
-    env.staging.accept(Subject("staff-gateway", "internal", user="adm-0101", role="admin"), p.id, ["c0"], if_match_rev=1)
-    env.ask("undo that")
-    last = env.port.history(env.session.id)[-1]["content"]
-    text = " ".join(b.get("text", "") for b in last)
-    assert "the first words" in text and "description" in text and "the edited words" not in text
 
 
 def test_history_renders_a_stored_message_that_masking_made_longer_than_the_intake_limit(env):

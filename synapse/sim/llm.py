@@ -17,7 +17,8 @@ def budgeted_llm(client: ClaudeClient, case_id: str, entry: str | None = None):
         if isinstance(m, LLMMetrics):
             cached, created = m.prompt_cached_tokens or 0, m.cache_creation_tokens or 0
             client.record(case_id, max(0, m.prompt_tokens - cached - created), m.completion_tokens, cached, created)
-            client.ledger.record_llm_metrics(case_id, m, model.model, role="voice", run_id=case_id)  # the run's cost counts the agent model, cache split kept
+            client.ledger.record_llm_metrics(case_id, m, model.model, role="voice", run_id=case_id,
+                                         entry=getattr(model, "synapse_entries", {}).get(m.label, ""))  # the run's cost counts the agent model, cache split kept
 
     model.on("metrics_collected", record)
     chat = model.chat

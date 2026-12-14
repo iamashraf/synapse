@@ -171,11 +171,14 @@ def test_valid_switch_sets_voice_lines_and_chat_plus_voice_never_downgrades():
 def test_the_switch_drops_the_written_chat_note_from_the_agent_prompt():
     from types import SimpleNamespace
 
+    from synapse.providers.factory import voice_prefix_sha
     from synapse.workers import lines
     fn, s, d, _ = _deps("chat")
-    s.current_agent = SimpleNamespace(_base_instructions="You are an agent.\n\n" + lines.CHAT.PROMPT_NOTE)
+    s.current_agent = SimpleNamespace(_base_instructions="You are an agent.\n\n" + lines.CHAT.PROMPT_NOTE, tools=[SimpleNamespace(id="t1")])
+    d.evidence.prefix_sha = "stale"
     fn(s, d, '{"channel":"chat+voice"}')
     assert s.current_agent._base_instructions == "You are an agent."
+    assert d.evidence.prefix_sha == voice_prefix_sha("You are an agent.", ["t1"])  # the rows after the switch name the prefix they send
 
 
 def test_voice_call_ignores_the_switch():

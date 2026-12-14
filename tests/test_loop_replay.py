@@ -178,3 +178,18 @@ def test_script_refuses_an_unknown_entry_before_any_run(tmp_path, monkeypatch, c
     f.write_text(json.dumps(recorded(("caller", "hi"))))
     assert cli.main(["--call", str(f), "--candidate-entry", "nope"]) == 2
     assert "unknown entry" in capsys.readouterr().err
+
+
+def test_the_replay_and_the_sim_rows_name_the_entry_that_answered(monkeypatch):
+    import synapse.usage as u
+    from livekit.agents.metrics import LLMMetrics
+    got = []
+    monkeypatch.setattr(u, "_SINKS", [got.append])
+    m = LLMMetrics(label="lk:cand", request_id="r", timestamp=0, duration=1, ttft=.1, cancelled=False, completion_tokens=5,
+                   prompt_tokens=10, prompt_cached_tokens=0, cache_creation_tokens=0, total_tokens=15, tokens_per_second=1)
+    a, b = Priced([]), Priced([])
+    a.synapse_entries = b.synapse_entries = {"lk:cand": "cand"}
+    replay._metered(lambda: a, u.UsageLedger(), [])().emit("metrics_collected", m)
+    monkeypatch.setattr("synapse.sim.llm.make_livekit_llm", lambda role, **kw: b)
+    budgeted_llm(ClaudeClient(1000, sdk=FakeSDK([])), "c", entry="cand").emit("metrics_collected", m)
+    assert [e.entry for e in got] == ["cand", "cand"]

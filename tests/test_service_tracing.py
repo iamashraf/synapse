@@ -84,11 +84,17 @@ def test_wrong_pin_is_refused_bad_credentials(traced):
 
 
 def test_unaudited_4xx_is_refused_with_http_status(traced):
-    c, exp, _ = traced
+    c, exp, app = traced
     call = c.post("/calls").json()
-    c.get(f"/calls/{call['call_id']}/state", headers={"Authorization": "Bearer wrong"})
-    s = by_route(exp, "/calls/{call_id}/state")[0]
-    assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "http 403"
+    cid = call["call_id"]
+    wk = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    assert c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=wk).status_code == 200
+    assert c.patch(f"/calls/{cid}/transcript/99", json={"text": "x", "final": False}, headers=wk).status_code == 404
+    s = by_route(exp, "/calls/{call_id}/transcript/{seq}")[0]
+    assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "http 404"
+    # a request with no valid credential for the call exports no span at all (owner rule: every span belongs to a call)
+    c.get(f"/calls/{cid}/state", headers={"Authorization": "Bearer wrong"})
+    assert by_route(exp, "/calls/{call_id}/state") == []
 
 
 @pytest.mark.parametrize("value", ["Lost Card!", "x" * 33, "../etc"])
@@ -204,8 +210,12 @@ def test_handler_exception_propagates_not_a_tracing_error(mem):
         TestClient(app).get("/calls/abcdef01abcdef01abcdef01abcdef01/boom", headers={"traceparent": TP_UNSAMPLED, "Authorization": "Bearer x"})
 
 
-def test_unmatched_route_and_bad_call_id_are_not_recorded_raw(traced):
+def test_unmatched_route_and_bad_call_id_are_not_recorded_raw(traced, tmp_path, mem):
     c, exp, _ = traced
+    c.get("/calls/" + "x" * 500 + "/nothing")
+    c.get("/calls/" + "Z" * 300 + "/state", headers={"Authorization": "Bearer x"})
+    assert not spans(exp)  # call-state: no stored call, nothing exported
+    c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=mem[0]))
     c.get("/calls/" + "x" * 500 + "/nothing")
     c.get("/calls/" + "Z" * 300 + "/state", headers={"Authorization": "Bearer x"})
     assert len(spans(exp)) == 2
@@ -511,11 +521,12 @@ def test_memory_junk_bearer_and_forged_traceparent_is_refused_on_a_fresh_root_wi
     assert_fresh_root_with_one_link(by_route(exp, "/calls/{call_id}/memory")[0])
 
 
-def test_callstate_junk_bearer_and_forged_traceparent_is_refused_on_a_fresh_root_with_a_link(traced):
+def test_callstate_junk_bearer_and_forged_traceparent_exports_nothing(traced):
     c, exp, _ = traced
-    r = c.get(f"/calls/{'a' * 32}/state", headers={"Authorization": "Bearer junk", "traceparent": TP_SAMPLED})
-    assert r.status_code in (403, 404)
-    assert_fresh_root_with_one_link(by_route(exp, "/calls/{call_id}/state")[0])
+    cid = c.post("/calls").json()["call_id"]
+    r = c.get(f"/calls/{cid}/state", headers={"Authorization": "Bearer junk", "traceparent": TP_SAMPLED})
+    assert r.status_code in (401, 403)
+    assert by_route(exp, "/calls/{call_id}/state") == []
 
 
 def test_a_service_without_the_hook_never_adopts_a_header_even_with_a_valid_credential(mem):
@@ -538,26 +549,28 @@ def test_a_service_without_the_hook_never_adopts_a_header_even_with_a_valid_cred
         assert s.context.trace_flags.sampled
 
 
-def test_a_malformed_traceparent_gives_no_link(traced):
-    c, exp, _ = traced
-    c.get(f"/calls/{'a' * 32}/state", headers={"traceparent": "00-xyz-1-01"})
-    assert by_route(exp, "/calls/{call_id}/state")[0].links == ()
+def test_a_malformed_traceparent_gives_no_link(tmp_path, mem):
+    provider, exp = mem
+    c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
+    c.get(f"/calls/{'a' * 32}/memory", headers={"traceparent": "00-xyz-1-01"})
+    assert by_route(exp, "/calls/{call_id}/memory")[0].links == ()
 
 
 @pytest.mark.parametrize("stored", [False, True])  # True: call-state's stored-trace path, re-exported from a scratch span
 @pytest.mark.parametrize("path", ["boom", "fail", "ok"])
 def test_a_5xx_or_an_exception_marks_the_span_error_with_no_text(mem, path, stored):
     """Issue 3: a 5xx or an exception sets status ERROR; the status carries no description (it could quote the caller)."""
-    from fastapi import FastAPI
+    from fastapi import FastAPI, Request
     from fastapi.responses import Response
     from opentelemetry.trace import StatusCode
 
-    from synapse.tracing import trace_requests
+    from synapse.tracing import CALL_AUTHED, trace_requests
     provider, exp = mem
     app = FastAPI()
 
     @app.get("/calls/{call_id}/{what}")
-    def route(call_id: str, what: str):
+    def route(call_id: str, what: str, request: Request):
+        request.scope[CALL_AUTHED] = call_id  # as call-state's credential check does: only then does a stored-trace span export
         if what == "boom":
             raise RuntimeError("caller said 4821")
         return Response(status_code=503 if what == "fail" else 200)

@@ -6,9 +6,9 @@ For setup commands see [ops/observability.md](../ops/observability.md). For the 
 
 ## One call, one session, one trace
 
-Call-state starts the trace. When `POST /calls` creates a call it stores the creation span's trace id and span id on the call (`synapse/callstate/app.py:2384`, `:2397`). It keeps them only when the span is sampled (`app.py:2327`). Every provider uses `ALWAYS_ON` so the creation span is sampled (`synapse/tracing.py:539`).
+Call-state starts the trace. When `POST /calls` creates a call it stores the creation span's trace id and span id on the call (`synapse/callstate/app.py:2384`, `:2397`). It keeps them only when the span is sampled (`app.py:2327`). Every provider uses `ALWAYS_ON` so the creation span is sampled (`synapse/tracing.py:543`).
 
-`call_attributes` stamps `langfuse.session.id` and `gen_ai.conversation.id` with the call id, plus the agent name (`tracing.py:54`). That is what groups spans into one Langfuse session. `CallSpanProcessor` adds them to every span in the worker, root or child (`tracing.py:58`, `synapse/workers/common.py:1325`).
+`call_attributes` stamps `langfuse.session.id` and `gen_ai.conversation.id` with the call id, plus the agent name (`tracing.py:58`). That is what groups spans into one Langfuse session. `CallSpanProcessor` adds them to every span in the worker, root or child (`tracing.py:62`, `synapse/workers/common.py:1325`).
 
 ```mermaid
 flowchart LR
@@ -27,50 +27,51 @@ Look for: call-state and the worker both end in one masked exporter, and both ha
 
 Call-state builds a W3C `traceparent` from the stored ids and puts it in the worker's dispatch metadata (`app.py:2310`, `:2311`). The worker accepts it only when it matches the strict pattern, and it sets the sampled flag (`synapse/workers/common.py:1260`, `:1263`, `:1270`). `adopt_call_trace` then makes it the current context (`common.py:1273`).
 
-Other services pass the header on. `inject_headers` writes the current context into a request's headers (`tracing.py:555`). It is used by the console, the control client, the memory service and the worker's HTTP client (`synapse/console/callstate_client.py:137`, `synapse/control/client.py:33`, `synapse/memory/app.py:50`, `synapse/workers/common.py:101`). The console continues an incoming `traceparent` for its upstream calls (`synapse/console/calls_api.py:391`).
+Other services pass the header on. `inject_headers` writes the current context into a request's headers (`tracing.py:559`). It is used by the console, the control client, the memory service and the worker's HTTP client (`synapse/console/callstate_client.py:137`, `synapse/control/client.py:33`, `synapse/memory/app.py:50`, `synapse/workers/common.py:101`). The console continues an incoming `traceparent` for its upstream calls (`synapse/console/calls_api.py:391`).
 
-An incoming `traceparent` is never trusted as a parent on a service route. `_TraceRequests` makes each request span a fresh root, and turns a valid header into a link (`tracing.py:597`, `:617`). For a call's own route in call-state, the parent is the stored trace (`tracing.py:609`, `:627`). Anyone who knows a call id can reach the route, so the span joins the call's trace only when the handler marked the request as authenticated for that call (`tracing.py:655`, `:676`). Otherwise it exports as a fresh root (`tracing.py:678`).
+An incoming `traceparent` is never trusted as a parent on a service route. `_TraceRequests` makes each request span a fresh root, and turns a valid header into a link (`tracing.py:626`, `:646`). For a call's own route in call-state, the parent is the stored trace (`tracing.py:638`, `:656`). Anyone who knows a call id can reach the route, so the span joins the call's trace only when the handler marked the request as authenticated for that call (`tracing.py:684`, `:711`). Otherwise only a staff request that passed the staff token check exports, as a root linked to the call (`tracing.py:714`). Any other request exports nothing, and neither does any request for an unknown or malformed call id (`tracing.py:690`). Every exported span belongs to a call.
 
 ```mermaid
 flowchart TD
     A[Request on /calls route] --> B{stored trace for this call}
-    B -->|no| F[fresh root, header becomes a link]
+    B -->|no| F[call-state: nothing exported; POST /calls and other services: fresh root, header becomes a link]
     B -->|yes| C[span built off the export path]
     C --> D{valid credential bound to this call}
     D -->|yes| J[export under the call's trace]
-    D -->|no| K[export as fresh root, staff routes link to the call]
+    D -->|no| K[staff token checked: root linked to the call; otherwise nothing exported]
 ```
 
-Look for: the stored trace is only a candidate parent. The auth check decides (`tracing.py:676`, `:677`).
+Look for: the stored trace is only a candidate parent. The auth check decides (`tracing.py:711`, `:714`).
 
-While the handler runs, the unexported span already sits under the call's trace. Log lines, moment spans and metrics recorded inside a call route therefore carry the call's trace id.
+While the handler runs, the unexported span already sits under the call's trace. Log lines written inside a call route therefore carry the call's trace id. That span is only a carrier of ids: it is never the parent of an exported span. It is recorded but not sampled (`tracing.py:616`), so a metric recorded inside the route, such as an outgoing HTTP call, gets no exemplar pointing at it.
 
-- An authenticated request exports its span into the call's trace, as before.
-- An unauthenticated request still exports nothing into the call's trace. Its request span is a fresh root.
-- Tradeoff: that request's log lines show the call's trace id, though its request span is not in that trace. A span the handler emits before auth is known would also land in the call's trace. Call-state emits moment spans only after the credential check.
-- A moment span's parent is the unexported span, so in Langfuse it hangs off a parent id that is not in the trace.
+- `emit_span` inside a call route exports only once the request is authenticated for that call. That is `CALL_AUTHED` from the caller or worker credential check, or `STAFF_AUTHED` from the staff token check (`staff_auth.py`). The span then hangs on the call's stored root span.
+- Before that check, or for another call's id, `emit_span` exports nothing (`tracing.py:592`). The rule is in `emit_span` itself, so a future handler cannot break it by emitting too early. A move for another call inside a call route is dropped, not exported under the wrong trace.
+- Staff-route escalation moves join the call's trace only when the staff token check set the marker. Every `/staff/calls/{id}` route runs that check as a dependency before its handler. The staff request span itself stays a root linked to the call.
+- A call stored before span ids were kept has a trace id but no root span id. Its request spans and moments hang on a made-up parent id that is not in the trace.
+- Tradeoff: an unauthenticated request's log lines show the call's trace id, though nothing of that request is exported.
 
 The exported request span's context is left in the ASGI scope under `REQUEST_CONTEXT`. The operator path uses it as the exemplar of the request metric (see below).
 
 ## What is masked before export
 
-`MaskingExporter` is the last step before Langfuse (`tracing.py:477`). It copies each span and runs every attribute and event through `_mask` (`tracing.py:442`, `:498`). The rules are default-deny:
+`MaskingExporter` is the last step before Langfuse (`tracing.py:481`). It copies each span and runs every attribute and event through `_mask` (`tracing.py:446`, `:502`). The rules are default-deny:
 
-- `SPAN_KEYS` (exact keys, each with one allowed value shape) pass only when the value fits (`tracing.py:162`, `:202`).
-- `synapse.turn.*` keys pass only with a number or a closed value (`tracing.py:144`).
-- `PLAIN_KEYS` and `PLAIN_PREFIXES` pass as written: ids, counts, model names (`tracing.py:113`).
-- Any other string goes through `mask_text`: secrets, the mask library, keypad runs, card numbers, last four, digit words (`tracing.py:87`).
-- Exception text, status text and transcript attributes count as content (`tracing.py:46`, `:221`).
-- A tool result passes only when its tool is `public`; a studio tool shows only its public fields (`tracing.py:255`, `:274`).
-- A PIN said in pieces across spans of one call is masked piece by piece (`tracing.py:415`).
+- `SPAN_KEYS` (exact keys, each with one allowed value shape) pass only when the value fits (`tracing.py:166`, `:206`).
+- `synapse.turn.*` keys pass only with a number or a closed value (`tracing.py:148`).
+- `PLAIN_KEYS` and `PLAIN_PREFIXES` pass as written: ids, counts, model names (`tracing.py:117`).
+- Any other string goes through `mask_text`: secrets, the mask library, keypad runs, card numbers, last four, digit words (`tracing.py:91`).
+- Exception text, status text and transcript attributes count as content (`tracing.py:50`, `:225`).
+- A tool result passes only when its tool is `public`; a studio tool shows only its public fields (`tracing.py:259`, `:278`).
+- A PIN said in pieces across spans of one call is masked piece by piece (`tracing.py:419`).
 
-If masking fails on one value, that value becomes `[content withheld]` and the batch still goes (`tracing.py:436`).
+If masking fails on one value, that value becomes `[content withheld]` and the batch still goes (`tracing.py:440`).
 
-Langfuse prices any span that has a model. Only `llm_request` keeps the model and token usage (`tracing.py:458`, `:500`). A model that costs nothing locally gets a zero cost row (`tracing.py:468`, `:503`).
+Langfuse prices any span that has a model. Only `llm_request` keeps the model and token usage (`tracing.py:462`, `:504`). A model that costs nothing locally gets a zero cost row (`tracing.py:472`, `:507`).
 
 ## Moment spans
 
-`emit_span` writes a short span for one moment, such as an escalation move, a handoff or a filler (`tracing.py:577`). It keeps only `SPAN_KEYS` with a valid shape, and never raises (`tracing.py:581`, `:587`). It needs `use_moments(provider)` called in the process, or it is a no-op (`tracing.py:570`). Call-state and the worker do (`synapse/callstate/app.py:1278`, `synapse/workers/common.py:1334`).
+`emit_span` writes a short span for one moment, such as an escalation move, a handoff or a filler (`tracing.py:581`). It keeps only `SPAN_KEYS` with a valid shape, and never raises (`tracing.py:594`, `:600`). It needs `use_moments(provider)` called in the process, or it is a no-op (`tracing.py:574`). Call-state and the worker do (`synapse/callstate/app.py:1278`, `synapse/workers/common.py:1334`).
 
 ## The operator path is built but not enabled
 
@@ -102,12 +103,12 @@ The scope in `usage.py:101` supplies `call_id`, so a call's total cost is the su
 
 | Symbol | File:line | What it does |
 |---|---|---|
-| `make_provider` | `synapse/tracing.py:529` | Langfuse OTLP provider with the masking exporter, or `None` |
-| `CallSpanProcessor` | `synapse/tracing.py:58` | Stamp call id and agent on each span |
-| `MaskingExporter` | `synapse/tracing.py:477` | Mask every span before export |
-| `trace_requests` | `synapse/tracing.py:714` | Add the request-span middleware |
-| `inject_headers` | `synapse/tracing.py:555` | Write `traceparent` into outgoing headers |
-| `emit_span` | `synapse/tracing.py:577` | One safe moment span |
+| `make_provider` | `synapse/tracing.py:533` | Langfuse OTLP provider with the masking exporter, or `None` |
+| `CallSpanProcessor` | `synapse/tracing.py:62` | Stamp call id and agent on each span |
+| `MaskingExporter` | `synapse/tracing.py:481` | Mask every span before export |
+| `trace_requests` | `synapse/tracing.py:751` | Add the request-span middleware |
+| `inject_headers` | `synapse/tracing.py:559` | Write `traceparent` into outgoing headers |
+| `emit_span` | `synapse/tracing.py:581` | One safe moment span |
 | `adopt_call_trace` | `synapse/workers/common.py:1273` | Worker joins the call's trace |
 | `setup` | `synapse/otel.py:195` | Start the operator path (metrics and logs), if configured |
 | `emit` | `synapse/usage.py:175` | Send one usage event to log, sinks and ledger |

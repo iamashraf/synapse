@@ -9,6 +9,7 @@ import re
 import threading
 import time
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Literal
 
@@ -24,7 +25,7 @@ from opentelemetry.propagate import extract, inject
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
-from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+from opentelemetry.sdk.trace.sampling import ALWAYS_ON, Decision, Sampler, SamplingResult
 from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
 from synapse.guard import patterns
@@ -39,8 +40,11 @@ AGENT_HEADER = "X-Synapse-Agent"
 _CALL_PATH = re.compile(r"/(?:staff/)?calls/([0-9a-f]{32})(?:/|$)")
 _TRACE_ID_RE, _SPAN_ID_RE = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{16}")
 CALL_AUTHED = "synapse.call_authed"
+STAFF_AUTHED = "synapse.staff_authed"  # set by staff_authed(): the staff token check passed on this call's request
 # ASGI scope key: the context of the request span this process exported, for otel._Requests' metric exemplar
 REQUEST_CONTEXT = "synapse.request_context"
+# (scope, call id, the call's stored root context) while a request on a call with a stored trace runs: emit_span's gate
+_REQUEST_CALL: ContextVar[tuple[dict, str, otel_context.Context] | None] = ContextVar("synapse_request_call", default=None)
 
 # Transcript-bearing keys that is_pii_attribute() does not cover: exception text can quote what the model or a caller said.
 CONTENT_KEYS = frozenset({"exception.message", "exception.stacktrace"})
@@ -576,22 +580,47 @@ def use_moments(provider: TracerProvider | None) -> None:
 
 def emit_span(name: str, attrs: Mapping, call_id: str = "", start: float | None = None, end: float | None = None) -> None:
     """A short span for one demo moment (start and end, epoch seconds, make it cover a stretch that is already over). Only SPAN_KEYS pass; a string is an id or code (a reason must be a registered audit
-    reason), never free text. Never raises: tracing must not fail the call."""
+    reason), never free text. Never raises: tracing must not fail the call.
+
+    Inside a request on a call with a stored trace, the span exports only once the request is authenticated for that call
+    (CALL_AUTHED, or STAFF_AUTHED on a staff route), and then hangs on the call's stored root span, never on the request's
+    unexported scratch span. Before that, or for another call, nothing is exported."""
     try:
+        context = None
+        if (req := _REQUEST_CALL.get()) is not None:
+            scope, cid, context = req
+            if not cid or call_id not in ("", cid) or cid not in (scope.get(CALL_AUTHED), scope.get(STAFF_AUTHED)):
+                return
         safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and _span_value_ok(k, v)}
         if call_id:
             safe |= {k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY}
         span = (_moments or trace.get_tracer("synapse.moments")).start_span(
-            name, attributes=safe, start_time=None if start is None else int(start * 1e9))
+            name, context=context, attributes=safe, start_time=None if start is None else int(start * 1e9))
         span.end(None if end is None else int(end * 1e9))
     except Exception as e:
         warn_limited("trace moment span", e)
+
+
+def staff_authed() -> None:
+    """The staff token check passed: the current call request (if any) may export moment spans into its call's trace."""
+    if (req := _REQUEST_CALL.get()) is not None and req[1]:
+        req[0][STAFF_AUTHED] = req[1]
 
 
 def set_call(call_id: str) -> None:
     span = trace.get_current_span()
     agent = (getattr(span, "attributes", None) or {}).get(AGENT_KEY, "caller")
     span.set_attributes(call_attributes(call_id, agent))
+
+
+class _RecordOnly(Sampler):
+    """The scratch span records (its attributes are copied on export) but is never sampled, so no metric exemplar points at it."""
+
+    def should_sample(self, parent_context, trace_id, name, kind=None, attributes=None, links=None, trace_state=None):
+        return SamplingResult(Decision.RECORD_ONLY, attributes)
+
+    def get_description(self) -> str:
+        return "RecordOnly"
 
 
 class _TraceRequests:
@@ -603,7 +632,7 @@ class _TraceRequests:
     def __init__(self, app, service: str, provider: TracerProvider,
                  stored_trace: Callable[[str], tuple[str, str] | None] | None = None):
         self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
-        self.scratch = TracerProvider(sampler=ALWAYS_ON, shutdown_on_exit=False).get_tracer("synapse.scratch")
+        self.scratch = TracerProvider(sampler=_RecordOnly(), shutdown_on_exit=False).get_tracer("synapse.scratch")
         self.stored_trace = stored_trace
 
     def _parent(self, path: str, method: str) -> otel_context.Context:
@@ -653,29 +682,37 @@ class _TraceRequests:
         parent = await asyncio.to_thread(self._parent, path, scope["method"]) if self.stored_trace else otel_context.Context()
         stored = trace.get_current_span(parent).get_span_context().is_valid
         # a stored-trace span is kept off the export path until the handler says whether the request carried a valid credential
-        # bound to this call: that one joins the call's trace whatever its outcome (a refused 404/409/429 included); an
-        # unauthenticated or wrong-call request came from anyone who knows the call id and gets a fresh root. The scratch span
-        # still runs under the call's trace, so the handler's log lines and moment spans carry the call's trace id.
-        tracer = self.scratch if stored else self.tracer
+        # bound to this call: that one joins the call's trace whatever its outcome (a refused 404/409/429 included); a staff
+        # request that passed the staff token check exports a root linked to the call; an unauthenticated or wrong-call
+        # request came from anyone who knows the call id and exports nothing, as does any request for a call with no stored
+        # trace (an unknown or malformed id belongs to no call). The scratch span runs under the call's trace, so the handler's
+        # log lines carry the call's trace id; it is never the parent of an exported span.
+        gated = self.stored_trace is not None and not (scope["method"] == "POST" and path == "/calls")
+        tracer = self.scratch if gated else self.tracer
+        call_id = _CALL_PATH.match(path).group(1) if stored else ""
         started = time.time_ns()
         with tracer.start_as_current_span(
                 f"{self.service} {scope['method']} unmatched", kind=SpanKind.SERVER, context=parent,
                 links=self._claimed_link(scope), attributes=attrs, record_exception=False, set_status_on_exception=False) as span:
-            if not stored:
+            if not gated:
                 scope[REQUEST_CONTEXT] = trace.set_span_in_context(span)
             failed = False
+            gate = _REQUEST_CALL.set((scope, call_id, parent)) if gated else None
             try:
                 await self.app(scope, receive, send_wrapper)
             except Exception:
                 failed = True
                 raise
             finally:
+                if gate is not None:
+                    _REQUEST_CALL.reset(gate)
                 try:
                     self._finish(span, scope, status, failed)
-                    if stored:
-                        joined = scope.get(CALL_AUTHED) == _CALL_PATH.match(path).group(1)
-                        link = [] if joined or not path.startswith("/staff/") else self._call_link(parent)
-                        real = self._export_scratch(span, parent if joined else otel_context.Context(), started, link)
+                    if stored and scope.get(CALL_AUTHED) == call_id:
+                        real = self._export_scratch(span, parent, started)
+                        scope[REQUEST_CONTEXT] = trace.set_span_in_context(real)
+                    elif stored and path.startswith("/staff/") and scope.get(STAFF_AUTHED) == call_id:
+                        real = self._export_scratch(span, otel_context.Context(), started, self._call_link(parent))
                         scope[REQUEST_CONTEXT] = trace.set_span_in_context(real)
                 except Exception as e:
                     warn_limited("trace call export", e)

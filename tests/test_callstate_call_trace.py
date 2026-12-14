@@ -199,8 +199,7 @@ def test_an_old_call_without_a_stored_trace_never_adopts_a_header(env):
     call = c.post("/calls").json()
     app.state.calls[call["call_id"]]["trace_id"] = None
     c.post(f"/calls/{call['call_id']}/closed", headers={"Authorization": "Bearer x", "traceparent": FORGED_TP})
-    s = [s for s in exp.get_finished_spans() if s.name.endswith("/closed")][0]
-    assert s.parent is None and format(s.context.trace_id, "032x") != FORGED
+    assert [s for s in exp.get_finished_spans() if s.name.endswith("/closed")] == []  # no stored trace: no span at all
 
 
 def test_the_sampled_flag_comes_from_the_creation_span(tmp_path, monkeypatch):
@@ -254,9 +253,9 @@ def test_an_anonymous_request_never_lands_a_span_in_the_calls_trace(env):  # mut
     tid = app.state.calls[call["call_id"]]["trace_id"]
     r = c.get(f"/calls/{call['call_id']}/state", headers={"traceparent": FORGED_TP})
     assert r.status_code in (401, 403)
-    s = [s for s in exp.get_finished_spans() if s.name.endswith("/state")][0]
-    assert format(s.context.trace_id, "032x") != tid and s.parent is None
-    assert s.attributes["http.response.status_code"] == r.status_code and s.attributes["synapse.outcome"] == "refused"
+    # not in the call's trace, and not exported as a stray root either: every exported span belongs to a call
+    assert [s for s in exp.get_finished_spans() if s.name.endswith("/state")] == []
+    assert {format(s.context.trace_id, "032x") for s in exp.get_finished_spans()} == {tid}
 
 
 def test_an_authenticated_refusal_stays_in_the_calls_trace_but_a_wrong_call_token_does_not(env):
@@ -273,5 +272,35 @@ def test_an_authenticated_refusal_stays_in_the_calls_trace_but_a_wrong_call_toke
     spans = exp.get_finished_spans()
     refused = [s for s in spans if s.attributes.get("http.response.status_code") in (404, 409) and s.attributes["http.route"].startswith("/calls/{call_id}/transcript")]
     assert len(refused) == 2 and all(format(s.context.trace_id, "032x") == tid for s in refused)
-    bad = [s for s in spans if s.attributes.get("http.response.status_code") == 403][0]
-    assert format(bad.context.trace_id, "032x") != tid and bad.parent is None
+    assert [s for s in spans if s.attributes.get("http.response.status_code") == 403] == []  # a wrong-call token exports nothing
+
+
+def test_every_exported_span_hangs_on_an_exported_span_of_its_own_trace(env):
+    """Owner rule: every exported span belongs to a call, nothing dangling. A moment span (guard.verdict, escalation moves)
+    hangs on the call's stored root span, never on a request's unexported scratch span."""
+    app, c, exp, _ = env
+    call = c.post("/calls").json()
+    cid = call["call_id"]
+    wk = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    assert c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=wk).status_code == 200
+    assert c.post(f"/calls/{cid}/guard_flag", json={"kind": "injection"}, headers=wk).status_code == 204
+    c.post(f"/calls/{cid}/guard_flag", json={"kind": "injection"})  # no credential: exports nothing
+    assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": STAFF}).status_code == 200
+    assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": "x" * 40}).status_code == 403
+    spans = exp.get_finished_spans()
+    assert any(s.name == "guard.verdict" for s in spans)
+    ids = {(s.context.trace_id, s.context.span_id) for s in spans}
+    dangling = [s.name for s in spans if s.parent is not None and (s.parent.trace_id, s.parent.span_id) not in ids]
+    assert dangling == []
+    assert sum(1 for s in spans if s.name.startswith("callstate GET /staff")) == 1  # the refused staff read exports nothing
+
+
+@pytest.mark.parametrize("path", ["/calls/" + "e" * 32 + "/state", "/staff/calls/" + "e" * 32, "/calls/nothex/state",
+                                  "/calls/" + "e" * 32 + "/guard_flag"])
+def test_a_request_for_no_stored_call_exports_nothing(env, path):
+    """An unknown or malformed call id belongs to no call: no span, not even a throwaway root, with or without a staff token."""
+    app, c, exp, _ = env
+    for headers in ({}, {"X-Staff-Token": STAFF}):
+        r = c.post(path, json={"kind": "injection"}, headers=headers) if path.endswith("guard_flag") else c.get(path, headers=headers)
+        assert r.status_code >= 400
+    assert exp.get_finished_spans() == ()

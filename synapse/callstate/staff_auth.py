@@ -9,6 +9,7 @@ from fastapi import Header, HTTPException
 from synapse.callstate.ctx import Ctx
 from synapse.providers.config import ConfigError
 from synapse.providers.secrets import read_secret_file
+from synapse.tracing import staff_authed
 
 MIN_LEN = 32
 FOLD_SECONDS = 60  # one refusal audit row per window, so a flood of bad requests cannot grow the log
@@ -48,6 +49,7 @@ def staff_auth(ctx: Ctx) -> Callable:
                 last[0] = now
                 ctx.audit(None, "staff", "refused", "forbidden")
             raise HTTPException(403, "forbidden")
+        staff_authed()  # this call request's moment spans may now join the call's trace
 
     check.token = token  # the token this check was built with: the routes mask exactly it
     return check

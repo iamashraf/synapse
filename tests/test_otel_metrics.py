@@ -142,31 +142,43 @@ def test_instruments_are_cached_by_scope_and_name(t):
 
 CALL_ID = "b" * 32
 CALL_TRACE = int("c" * 32, 16)
+STORED_SPAN = int("d" * 16, 16)
 
 
-def _call_app(provider, stored=None, authed=True, inside=None):
+def _call_app(provider, stored=None, authed=True, inside=None, emit_first=False, staff=False):
+    """authed: True marks this call authenticated, a string marks that call id instead, False marks nothing."""
     from fastapi import FastAPI, Request
 
     from synapse import tracing
     app = FastAPI()
 
     @app.get("/calls/{call_id}/state")
+    @app.get("/staff/calls/{call_id}/state")
     def state(call_id: str, request: Request):
-        if authed:
-            request.scope[tracing.CALL_AUTHED] = call_id
-        if inside is not None:
-            from opentelemetry import trace
-            inside.append(trace.get_current_span().get_span_context().trace_id)
-            tracing.emit_span("flow.node", {}, call_id)
+        def emit():
+            if inside is not None:
+                from opentelemetry import trace
+                inside.append(trace.get_current_span().get_span_context().trace_id)
+                tracing.emit_span("flow.node", {}, call_id)
+                otel._current.client_duration.record(0.1, {})  # as the httpx patch records an outgoing call here
+        if emit_first:
+            emit()
+        if staff:
+            tracing.staff_authed()
+        elif authed:
+            request.scope[tracing.CALL_AUTHED] = call_id if authed is True else authed
+        if not emit_first:
+            emit()
         return {}
 
     tracing.trace_requests(app, "callstate", provider,
-                           stored_trace=(lambda cid: (f"{CALL_TRACE:032x}", "d" * 16)) if stored else None)
+                           stored_trace=(lambda cid: None) if stored == "unknown" else
+                           (lambda cid: (f"{CALL_TRACE:032x}", "d" * 16)) if stored else None)
     tracing.use_moments(provider)
     return otel.instrument(app)
 
 
-def _get_call(app):
+def _get_call(app, prefix=""):
     import asyncio
 
     import httpx
@@ -174,7 +186,7 @@ def _get_call(app):
     async def go():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://callstate") as c:
-            return (await c.get(f"/calls/{CALL_ID}/state")).status_code
+            return (await c.get(f"{prefix}/calls/{CALL_ID}/state")).status_code
     return asyncio.run(go())
 
 
@@ -197,26 +209,113 @@ def test_a_joined_call_request_exemplar_is_the_call_trace(t, mem):
     assert span.context.trace_id == CALL_TRACE == _request_exemplar(t).trace_id
 
 
+def _moments(exp):
+    return [s for s in exp.get_finished_spans() if s.name == "flow.node"]
+
+
 def test_work_inside_a_call_route_sees_the_call_trace(t, mem):
     provider, exp = mem
     inside = []
     assert _get_call(_call_app(provider, stored=True, inside=inside)) == 200
     assert inside == [CALL_TRACE]
-    [moment] = [s for s in exp.get_finished_spans() if s.name == "flow.node"]
-    assert moment.context.trace_id == CALL_TRACE
+    [moment] = _moments(exp)
+    # on the call's stored root span, never on the request's unexported scratch span
+    assert moment.context.trace_id == CALL_TRACE and moment.parent.span_id == STORED_SPAN
 
 
-def test_an_unauthenticated_call_request_exports_nothing_into_the_call_trace(t, mem):
+def test_a_client_metric_inside_a_call_route_never_points_at_an_unexported_span(t, mem):
+    provider, exp = mem
+    assert _get_call(_call_app(provider, stored=True, inside=[])) == 200
+    ids = {(s.context.trace_id, s.context.span_id) for s in exp.get_finished_spans()}
+    seen = [(e.trace_id, e.span_id) for e in exemplars(t.reader.get_metrics_data(), "http.client.request.duration")]
+    assert [e for e in seen if e not in ids] == []
+
+
+def test_an_unauthenticated_call_request_exports_nothing(t, mem):
     provider, exp = mem
     inside = []
     assert _get_call(_call_app(provider, stored=True, authed=False, inside=inside)) == 200
     assert inside == [CALL_TRACE]  # the log line's trace id is the call's: see docs/tech/tracing.md
+    assert exp.get_finished_spans() == ()  # neither the request span nor the moment, not even as a throwaway root
+    [p] = points(t, "http.server.request.duration")
+    assert p.exemplars == []
+
+
+def test_a_moment_emitted_before_the_credential_check_is_not_exported(t, mem):
+    provider, exp = mem
+    assert _get_call(_call_app(provider, stored=True, inside=[], emit_first=True)) == 200
+    [request] = exp.get_finished_spans()
+    assert request.context.trace_id == CALL_TRACE  # the request itself authenticated afterwards and joined
+    assert _moments(exp) == []
+
+
+@pytest.mark.parametrize("staff", [False, True])
+def test_a_request_for_a_call_with_no_stored_trace_exports_nothing_even_marked(t, mem, staff):
+    provider, exp = mem
+    inside = []
+    assert _get_call(_call_app(provider, stored="unknown", inside=inside, staff=staff), "/staff" if staff else "") == 200
+    assert inside != [] and exp.get_finished_spans() == ()
+
+
+def test_a_marker_for_another_call_does_not_authorise_this_one(t, mem):
+    provider, exp = mem
+    assert _get_call(_call_app(provider, stored=True, inside=[], authed="a" * 32)) == 200
+    assert exp.get_finished_spans() == ()
+
+
+def test_a_moment_for_another_call_inside_an_authenticated_route_is_not_exported(t, mem):
+    from opentelemetry import context as otel_context
+
+    from synapse import tracing
+    provider, exp = mem
+    tracing.use_moments(provider)
+    token = tracing._REQUEST_CALL.set(({tracing.CALL_AUTHED: CALL_ID}, CALL_ID, otel_context.Context()))
+    try:
+        tracing.emit_span("flow.node", {}, "a" * 32)
+        assert _moments(exp) == []
+        tracing.emit_span("flow.node", {}, CALL_ID)
+        assert len(_moments(exp)) == 1
+    finally:
+        tracing._REQUEST_CALL.reset(token)
+
+
+def test_a_staff_checked_request_puts_its_moments_in_the_call_trace_and_its_span_stays_out(t, mem):
+    provider, exp = mem
+    assert _get_call(_call_app(provider, stored=True, inside=[], staff=True), "/staff") == 200
     [request] = [s for s in exp.get_finished_spans() if s.name != "flow.node"]
-    assert request.context.trace_id != CALL_TRACE
-    # the tradeoff: a span the handler emits joins the call trace before auth is known (callstate emits after auth only)
-    [moment] = [s for s in exp.get_finished_spans() if s.name == "flow.node"]
-    assert moment.context.trace_id == CALL_TRACE
-    assert _request_exemplar(t).trace_id == request.context.trace_id
+    assert request.context.trace_id != CALL_TRACE and request.parent is None  # unchanged: a root linked to the call
+    assert [link.context.trace_id for link in request.links] == [CALL_TRACE]
+    [moment] = _moments(exp)
+    assert moment.context.trace_id == CALL_TRACE and moment.parent.span_id == STORED_SPAN
+
+
+def test_a_staff_route_without_the_staff_check_exports_nothing(t, mem):
+    provider, exp = mem
+    assert _get_call(_call_app(provider, stored=True, inside=[], authed=False), "/staff") == 200
+    assert exp.get_finished_spans() == ()
+
+
+def test_the_staff_token_check_marks_the_request(tmp_path, monkeypatch):
+    from opentelemetry import context as otel_context
+
+    from synapse import tracing
+    from synapse.callstate.staff_auth import staff_auth
+    f = tmp_path / "staff"
+    f.write_text("s" * 40 + "\n")
+    f.chmod(0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+    check = staff_auth(type("C", (), {"wall": staticmethod(lambda: 0.0), "audit": staticmethod(lambda *a: None)})())
+    scope = {}
+    token = tracing._REQUEST_CALL.set((scope, CALL_ID, otel_context.Context()))
+    try:
+        with pytest.raises(Exception):
+            check("wrong")
+        assert tracing.STAFF_AUTHED not in scope
+        check("s" * 40)
+        assert scope[tracing.STAFF_AUTHED] == CALL_ID
+    finally:
+        tracing._REQUEST_CALL.reset(token)
+    check("s" * 40)  # outside a call request: nothing to mark, never raises
 
 
 def test_setup_exports_no_spans(monkeypatch):

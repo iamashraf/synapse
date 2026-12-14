@@ -666,13 +666,31 @@ def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_
         return httpx.Response(r.status_code, content=r.content, headers={"content-type": r.headers.get("content-type", "")})
     memory = TestClient(otel.instrument(create_memory_app(HttpCallState(url=ORIGIN, transport=httpx.MockTransport(to_callstate)),
                                                           str(tmp_path / "m.db"), tracer_provider=mem[0])))
-    stored = {}
+    from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
+    from synapse.knowledge import search
+    from synapse.knowledge.app import HttpCallState as KnowledgeCallState, create_app as create_knowledge
+    from synapse.knowledge.index import Index
+    from synapse.knowledge.passages import load_corpus
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    write(docs, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs 15 pounds and arrives in two days.")
+    monkeypatch.setattr(search, "METHOD", "fused")
+    monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
+    drop_floor_for_fake_scores(monkeypatch)
+    knowledge = TestClient(create_knowledge(
+        index=Index.build(load_corpus(docs, count_words), FakeEmbedder()), tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20,
+        callstate=KnowledgeCallState(url=ORIGIN, transport=httpx.MockTransport(to_callstate))))
+    stored, driven = {}, []
     for channel in ("voice", "chat"):
         cid = drive(app, c, tmp_path, channel=channel, escalate=True)
         wk = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}", "X-Caller-Sid": "PA_first"}
         assert memory.post(f"/calls/{cid}/memory", json={"kind": "summary", "text": "lost card"}, headers=wk).status_code == 200
         assert memory.get(f"/calls/{cid}/checkpoint", headers=wk).status_code == 403  # ended: an authenticated refusal
         assert memory.get(f"/calls/{cid}/checkpoint").status_code == 403  # no credential
+        driven.append(cid)
+        ask = {"call_id": cid, "query": "swift payment", "tier": "unverified"}
+        assert knowledge.post("/search", json=ask, headers=wk).status_code == 403  # ended: refused, but the credential was good
+        assert knowledge.post("/search", json=ask, headers={"Authorization": "Bearer x"}).status_code == 403  # no valid credential
         assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE"}).status_code == 200
         assert c.get(f"/calls/{cid}/state").status_code in (401, 403)
         stored[cid] = app.state.store.trace_of(cid)
@@ -734,6 +752,8 @@ def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_
     assert [n for n, e in marks if e not in ids] == []
     names = {s.name for s in spans}
     assert {"memory POST /calls/{call_id}/memory", "memory GET /calls/{call_id}/checkpoint", "escalation.move"} <= names
+    searches = [s for s in spans if s.name == "knowledge POST /search"]
+    assert len(searches) == 2 and {s.attributes["langfuse.session.id"] for s in searches} == set(driven)  # one per call: the bad credential exports none
     for cid, (tid, root) in stored.items():  # one root per call, the one its row names: never a second one (an old row's
         # creation span, exported before this test made the row old, is the only other)
         assert [format(s.context.span_id, "016x") for s in _roots(spans, tid)] == [first[cid], root] if cid in first else [root]

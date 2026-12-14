@@ -3700,7 +3700,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             used = call.setdefault("tool_calls", {})
             used[tool] = used.get(tool, 0) + 1
             audit(call, action, "allowed", tool, rule=d.rule_id)
-            return {"ok": True, "customer": call["customer_id"] if own else None, "pending": args, "spec": spec, "backend": body["backend"]}
+            grant = {"ok": True, "customer": call["customer_id"] if own else None, "pending": args, "spec": spec, "backend": body["backend"]}
+        if (t := stored_trace(call_id)) and all(t):  # the MCP server's span for this hop hangs on the call's root (tracing.join_call); read outside the call lock: an old row falls back to the store
+            grant["traceparent"] = f"00-{t[0]}-{t[1]}-01"
+        return grant
 
     @app.post("/calls/{call_id}/action/tool_write")
     def tool_write(call_id: str, body: ToolWriteBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):

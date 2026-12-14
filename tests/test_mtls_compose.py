@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below.
 PINNED = {
-    "deploy/compose.yaml": "26bf9b4464354bd46900b4ce34feaefaab68b9ad400189fb9a8fef17d6be7d64",
+    "deploy/compose.yaml": "a51ad5798b8bc43c022939a7bf7ccf4c708887a2ff4d215f3bd0c9ded72580fa",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -394,3 +394,20 @@ def test_mtls_langfuse_redis_keeps_the_maxmemory():
     from pathlib import Path
     doc = yaml.safe_load((Path(__file__).resolve().parents[1] / "deploy" / "compose.mtls.yaml").read_text())
     assert "--maxmemory 144mb" in " ".join(doc["services"]["langfuse-redis"]["command"])
+
+
+def test_langfuse_tls_accepts_knowledge_and_mcp_and_not_studio():
+    """Every service that exports spans presents its own client certificate to langfuse-tls, which lists it by identity name."""
+    cmd = services(OVERLAY)["langfuse-tls"]["command"]
+    clients = cmd[cmd.index("--listen-mtls") + 1].rsplit(":", 1)[1].split(",")
+    assert {"mcp", "knowledge"} <= set(clients) and "studio" not in clients
+    base, mcp_apps = services(DEPLOY / "compose.yaml"), services(DEPLOY / "compose.mcp-apps.yaml")
+    for name, doc in (("knowledge", services(OVERLAY)), ("mcp", mcp_apps)):
+        env = doc[name]["environment"]
+        assert env["LANGFUSE_HOST"] == "https://langfuse-web:3443", name  # the mTLS listener, never the plain one
+        assert any(v.endswith(f"/live/{name}-client:/run/synapse/tls/client:ro") for v in doc[name]["volumes"]), name
+    for name, doc in (("knowledge", base), ("mcp", mcp_apps)):
+        assert "langfuse_secret_key" in doc[name]["secrets"], name
+        env = doc[name]["environment"]
+        assert env["LANGFUSE_SECRET_KEY_FILE"] == "/run/secrets/langfuse_secret_key" and "LANGFUSE_PUBLIC_KEY" in env, name
+    assert "LANGFUSE_HOST" not in base["studio"]["environment"] and "langfuse_secret_key" not in base["studio"]["secrets"]  # studio tracing is Task 6b's

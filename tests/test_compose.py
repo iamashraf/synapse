@@ -162,15 +162,16 @@ def test_the_login_host_is_the_published_and_printed_host():
     assert env("langfuse-worker")["NEXTAUTH_URL"] == env("langfuse-web")["NEXTAUTH_URL"]
 
 
-def test_tracing_env_on_the_three_tracing_services():
-    for s in ("callstate", "memory", "agent"):
+def test_tracing_env_on_the_tracing_services():
+    for s in ("callstate", "memory", "agent", "knowledge"):
         e = env(s)
         assert e["LANGFUSE_HOST"] == "http://langfuse-web:3000"
         assert e["LANGFUSE_PUBLIC_KEY"].startswith("${LANGFUSE_PUBLIC_KEY:?") and e["LANGFUSE_SECRET_KEY_FILE"] == "/run/secrets/langfuse_secret_key"
         assert "LANGFUSE_SECRET_KEY" not in e and "langfuse_secret_key" in svc(s)["secrets"]
         assert "offline" in svc(s)["networks"]
     assert not any(k.startswith("OTEL_") for s in services().values() for k in s.get("environment", {}))
-    assert "LANGFUSE_HOST" not in env("knowledge") and "LANGFUSE_HOST" not in env("tts")
+    assert all(not k.startswith("LANGFUSE_") for k in env("studio")) and "langfuse_secret_key" not in svc("studio")["secrets"]  # studio tracing is Task 6b's
+    assert "LANGFUSE_HOST" not in env("tts")
 
 
 def test_callstate_state_db_is_on_a_named_volume_and_the_root_stays_read_only():

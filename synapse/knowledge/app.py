@@ -40,6 +40,7 @@ from synapse.providers.secrets import SecretFileError, read_secret_file
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 from synapse.knowledge.vectorcache import VectorCache
 from synapse.tls.clients import async_transport, sync_transport
+from synapse.tracing import join_call, make_provider, trace_requests
 
 log = logging.getLogger("synapse.knowledge")
 MAX_BODY = 4096
@@ -378,7 +379,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
                count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None,
                settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None, write_token: str | None = None,
                docstore: DocStore | None = None, rebuild: Callable[[], Index] | None = None,
-               for_profile: Callable[[tuple], KnowledgeBackend] | None = None) -> FastAPI:
+               for_profile: Callable[[tuple], KnowledgeBackend] | None = None, tracer_provider=None) -> FastAPI:
     """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words."""
     docstore = docstore or DocStore(*_dirs())
     docstore.recover()   # before the startup index: an edition a crash left half done is finished, so its old document never loads
@@ -456,6 +457,8 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
     app.add_middleware(ReadGate, token=read_token_from_env() if read_token is None else read_token)
     app.add_middleware(WriteGate, token=write_token_from_env() if write_token is None else write_token)
     app.add_middleware(BearerShape)   # added last, so it runs first
+    if provider := tracer_provider or make_provider("knowledge"):
+        trace_requests(app, "knowledge", provider, paths=("/search",))   # only a search whose call call-state vouched for exports (join_call)
 
     @app.exception_handler(RequestValidationError)
     def invalid(request, exc):   # fixed text: a 422 never echoes the caller's input
@@ -484,6 +487,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
                 raise PermissionError
             aget = getattr(callstate, "aget_state", None)   # a slow call state pauses this request, not a pool thread
             state = await aget(body.call_id, token, x_caller_sid) if aget else callstate.get_state(body.call_id, token, x_caller_sid)
+            join_call(body.call_id, state.get("traceparent"))   # call-state accepted the credential: this request joins the call's trace
             if state.get("state") == "ended":
                 raise PermissionError
         except PermissionError:

@@ -22,6 +22,7 @@ from synapse.evals.harness import CutOff, Guards, ScriptError, behaviour_prompt,
 from synapse.evals.judge import JudgeError, Verdict, judge_answer, judge_request  # noqa: F401
 from synapse.flow.catalogue import DEFAULT
 from synapse.studio import catalogue
+from synapse.guard import public_numbers
 from synapse.guard.profile import output_checks
 from synapse.knowledge.quote import format_passages
 from synapse.studio.blocks.agent import team_menus
@@ -46,15 +47,16 @@ def pin_record(name: str, aset) -> dict:
     return pin_one(name, lock.version, defn, aset)
 
 
-def guards_of(p: pinned.Pinned, record: dict) -> Guards:
+def guards_of(p: pinned.Pinned, record: dict, shown: list[dict] = ()) -> Guards:
     """The shipped agent's guards as a call runs them: the output checks of its pinned guardrail after the mask, its caller-turn
     screen level, and the lock a flagged turn sets. Under `state_changing` every tool stays offered and a write call is refused
-    with `call_locked`; above it the tools shrink to the way to a person and the way out, as `gated_tools` does."""
+    with `call_locked`; above it the tools shrink to the way to a person and the way out, as `gated_tools` does. `shown`: the case's
+    passages; the mask keeps the numbers they print, as a call keeps those of the public passages a reply cites (the worst case: all public)."""
     gate = p.guard.verdict_gate if p.guard else "state_changing"
     changing = {t.name for t in DEFAULT.tools if t.state_changing}
     writes = {g for g, b in record["tools"].items() if (spec := spec_of(ToolDef.model_validate(b))) is not None and spec.writes}
     keep = (lambda t: True) if gate == "state_changing" else (lambda t: t["name"] in ("request_human", "end_call"))
-    return Guards(p.guard.screen if p.guard else "standard", lambda: [MaskCheck(), *(output_checks(p.guard) if p.guard else ())],
+    return Guards(p.guard.screen if p.guard else "standard", lambda: [MaskCheck(lambda: public_numbers(x["text"] for x in shown)), *(output_checks(p.guard) if p.guard else ())],
                   lambda tools: [t for t in tools if keep(t)], frozenset(changing | writes))
 
 
@@ -243,7 +245,7 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
     `menus`: the known agents' menus (the job's): a scenario's teams rows must name them, and the gate sends these menus.
     Every case is built before the first trial, so a refused one (CaseRefused) costs no paid call."""
     p = pinned.build(name, record)
-    built, guards = DefinedAgent(p), guards_of(p, record)
+    built = DefinedAgent(p)
     schemas = llm.ToolContext(built.tools).parse_function_tools("anthropic", strict=True)
     tools = [t["name"] for t in schemas]
     criteria = (record["definition"].get("performance") or {}).get("criteria", "")
@@ -260,7 +262,7 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
     steps = record["definition"]["limits"]["max_tool_steps"]
     for test, case in reds:
         out[f"red_team:{test['id']}"] = [
-            _regraded(lambda: _red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards),
+            _regraded(lambda: _red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards_of(p, record, case.shown)),
                       retries, backoff_s, sleep) for _ in range(TRIALS)]
     return out
 

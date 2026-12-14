@@ -7,6 +7,7 @@ import pytest
 from livekit.agents import llm
 
 import synapse.workers.common as common
+from synapse.guard import PREAMBLE
 from synapse.workers.handoff import HANDOFF_TURNS, RollingSummary, handoff_context
 
 
@@ -235,6 +236,9 @@ async def test_a_resumed_worker_builds_on_the_stored_summary(monkeypatch):
     r = RollingSummary(session, client, background=set(), prior="The caller lost a card in Paris and froze it.")
     r.turn(); await settle(r)
     assert "lost a card in Paris" in sdk.prompts[0] and "line 0" in sdk.prompts[0]
+    sent = sdk.sent["messages"][0]["content"]  # the model-written summary is the call record, quoted on its own, before the lines
+    assert sent.startswith('<untrusted source="call_record">The caller lost a card in Paris and froze it.</untrusted>\n<untrusted source="call_record">')
+    assert "caller_speech" not in sent
     r.restart()
     msgs += [SimpleNamespace(role="user", text_content=f"new {i}") for i in range(HANDOFF_TURNS + 1)]
     r.turn(); await settle(r)
@@ -329,6 +333,9 @@ async def test_both_summaries_ask_for_wording_the_output_screen_accepts(monkeypa
     assert common.SUMMARY_WORDING in sdk.sent["system"] and "briefly" in sdk.sent["system"]
     assert "Caller: hi" in sdk.sent["messages"][0]["content"] and "Caller: hi" not in sdk.sent["system"]
     assert "Summarise" not in sdk.sent["messages"][0]["content"]
+    # the transcript holds both sides of the call: quoted as the call record, and the system says what the tag means
+    assert sdk.sent["messages"][0]["content"] == '<untrusted source="call_record">Caller: hi</untrusted>'
+    assert sdk.sent["system"].endswith(PREAMBLE)
     offered = re.findall(r'"([^"]+)"', common.SUMMARY_WORDING.split("ways is true:")[1])
     assert len(offered) == 3 and not any(screen(f"The caller {x}.").flagged for x in offered)
     assert screen("The caller asked to go ahead without verification.").reasons == ["skip_verify"]

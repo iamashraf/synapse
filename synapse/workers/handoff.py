@@ -165,16 +165,17 @@ class RollingSummary:
 
     def _request(self, spoken: list[str]) -> asyncio.Task:
         self._done = len(spoken)
-        prior = [f"summary of the call before these lines: {self._prior}"] if self._prior else []
-        self._task = asyncio.create_task(self._write(mask_display("\n".join(prior + spoken[self.covered:]))[-SUMMARY_WINDOW:], len(spoken)))
+        prior = mask_display(self._prior) if self._prior else ""
+        window = mask_display("\n".join(spoken[self.covered:]))[-(SUMMARY_WINDOW - len(prior)):]
+        self._task = asyncio.create_task(self._write(window, len(spoken), prior))
         self._task.add_done_callback(task_failed("call summary"))
         self._background.add(self._task)
         self._task.add_done_callback(self._background.discard)
         return self._task
 
-    async def _write(self, transcript: str, lines_in: int) -> None:
+    async def _write(self, transcript: str, lines_in: int, prior: str = "") -> None:
         try:
-            text = await summarise(self._session, transcript, self._client.call_id, self._ledger, SUMMARY_ASK, SUMMARY_TOKENS)
+            text = await summarise(self._session, transcript, self._client.call_id, self._ledger, SUMMARY_ASK, SUMMARY_TOKENS, prior)
             if text and not self._forgotten():
                 await self._client.save_summary(text)
                 self._prior, self.covered = text[:SUMMARY_MAX], lines_in

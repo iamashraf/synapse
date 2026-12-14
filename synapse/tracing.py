@@ -1,6 +1,7 @@
 """Langfuse tracing shared by the services and the workers: one OTLP provider, call attributes, masking."""
 import asyncio
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -598,13 +599,15 @@ def use_moments(provider: TracerProvider | None, stored_trace=None) -> None:
 def _call_root(stored_trace, call_id: str) -> tuple[otel_context.Context, str | None] | None:
     """(context of the call's stored root span, keep), or None when the call has no stored trace. keep is None unless the
     row kept a trace id but no valid root span id (stored before span ids were kept): then it is that stored value ("" for
-    none) and the span id in the context is made here."""
+    none) and the span id in the context is derived from the trace id, so every adopter (after a lost row write, a crash
+    or a restart) exports the same root id, never a second root."""
     try:
         trace_id, span_id = stored_trace(call_id) or (None, None)
         if not (trace_id and _TRACE_ID_RE.fullmatch(trace_id) and int(trace_id, 16)):
             return None
         adopt = not (span_id and _SPAN_ID_RE.fullmatch(span_id) and int(span_id, 16))
-        span = RandomIdGenerator().generate_span_id() if adopt else int(span_id, 16)
+        span = (int.from_bytes(hashlib.sha256(b"synapse-root:" + trace_id.lower().encode()).digest()[:8], "big") or 1) \
+            if adopt else int(span_id, 16)
         sc = trace.SpanContext(int(trace_id, 16), span, is_remote=True, trace_flags=trace.TraceFlags(1))
         return trace.set_span_in_context(trace.NonRecordingSpan(sc)), (span_id or "") if adopt else None
     except Exception as e:

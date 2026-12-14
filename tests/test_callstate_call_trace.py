@@ -354,9 +354,21 @@ def test_an_adoption_root_is_stored_only_once_exported_whatever_fails_after_its_
     assert _dangling(spans) == []
 
 
-def test_an_ended_call_adoption_whose_row_write_fails_still_names_its_exported_root(env, monkeypatch):
-    """An ended call is read from the store only. Its adopted root exported, then the row write failed: the process still
-    names that root, so later spans hang on it and no second root is made."""
+def test_two_adoptions_of_one_old_row_make_the_same_root_id():
+    """The adopted root id comes from the trace id: a lost write, a crash or a restart re-exports the same id, never a second root."""
+    import hashlib
+
+    from synapse import tracing
+    tid = "a" * 32
+    one, two = (tracing._call_root(lambda cid: (tid, None), "c1") for _ in range(2))
+    ids = [tracing.trace.get_current_span(r[0]).get_span_context().span_id for r in (one, two)]
+    assert ids[0] == ids[1] == int.from_bytes(hashlib.sha256(b"synapse-root:" + tid.encode()).digest()[:8], "big")
+    assert one[1] == two[1] == ""
+
+
+def test_an_ended_call_adoption_whose_row_write_fails_re_exports_the_same_root(env, monkeypatch):
+    """An ended call is read from the store only. Its adopted root exported, then the row write failed: the next
+    authenticated request adopts again with the same root id, so the trace still has one root id, then the row keeps it."""
     app, c, exp, _ = env
     call = c.post("/calls").json()
     cid, keypad = call["call_id"], {"X-Keypad-Token": call["keypad_token"]}
@@ -370,13 +382,34 @@ def test_an_ended_call_adoption_whose_row_write_fails_still_names_its_exported_r
         raise sqlite3.OperationalError("disk I/O error")
     monkeypatch.setattr(type(app.state.store), "set_trace_span", write)
     assert c.get(f"/calls/{cid}/transcript/export", headers=keypad).status_code == 200
+    assert app.state.store.trace_of(cid)[1] is None
     monkeypatch.setattr(type(app.state.store), "set_trace_span", real_write)
     assert c.get(f"/calls/{cid}/transcript/export", headers=keypad).status_code == 200
     spans = exp.get_finished_spans()
     tid = app.state.store.trace_of(cid)[0]
-    [root] = _roots(spans, tid)
-    assert len(spans) == 2 and _dangling(spans) == []
-    assert [s.parent.span_id for s in spans if s.parent is not None] == [root.context.span_id]
+    assert len(spans) == 2 and _dangling(spans) == [] and len(_roots(spans, tid)) == 2
+    assert {s.context.span_id for s in spans} == {int(app.state.store.trace_of(cid)[1], 16)}
+
+
+def test_an_adoption_write_that_changes_no_row_is_an_error_and_names_nothing(env, monkeypatch, caplog):
+    """Under the app lock, after the check passed, a row write that changes nothing means another writer took the row:
+    logged as an error, and this process never names its own id over the row's."""
+    app, c, exp, _ = env
+    call = c.post("/calls").json()
+    cid, keypad = call["call_id"], {"X-Keypad-Token": call["keypad_token"]}
+    assert c.post(f"/calls/{cid}/end", headers=keypad).status_code == 200
+    app.state.calls.pop(cid, None)
+    app.state.store.conn.execute("UPDATE calls SET trace_span=NULL WHERE id=?", (cid,))
+    monkeypatch.setattr(type(app.state.store), "set_trace_span", lambda self, *a, **kw: False)
+    with caplog.at_level("ERROR", logger="synapse.callstate"):
+        assert c.get(f"/calls/{cid}/transcript/export", headers=keypad).status_code == 200
+    assert any(r.levelname == "ERROR" and "another writer" in r.getMessage() for r in caplog.records)
+    assert app.state.store.trace_of(cid)[1] is None
+    live = c.post("/calls").json()["call_id"]  # a live call's cache does not take the id over the row's either
+    lwk = {"Authorization": f"Bearer {app.state.calls[live]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    _old_row(app, c, {"call_id": live})
+    assert c.post(f"/calls/{live}/transcript", json={"who": "caller", "text": "hi", "seq": 0}, headers=lwk).status_code == 204
+    assert app.state.calls[live]["trace_span"] is None
 
 
 def test_an_ended_call_after_a_restart_still_joins_its_trace(tmp_path, monkeypatch, mem):

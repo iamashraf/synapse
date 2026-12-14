@@ -186,10 +186,16 @@ source = "ghcr.io, contrib 0.159.0 (built 2026-08-18), digest of the copy alread
 approved = false  # the owner's: until true, `stack.sh otel` refuses (scripts/verify_manifest.py HELD)
 
 [[image]]
-name = "jaeger"
-ref = "quay.io/jaegertracing/jaeger@sha256:ede4864215be4cd85bd8c3129a2fea6c5713c5653c7282c429dba123014bc68b"
-source = "quay.io, v2.19.0 (built 2026-06-03), digest of the copy already on the VM; the in-memory span store behind the collector"
-approved = false
+name = "prometheus"
+ref = "docker.io/prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06"
+source = "docker.io, v3.16.0 (released 2026-11-05), multi-arch index digest from the registry (metadata query, no pull), 2026-12-13; the operators' metrics store"
+approved = false  # the owner's: until true, `stack.sh otel` refuses (scripts/verify_manifest.py HELD)
+
+[[image]]
+name = "grafana"
+ref = "docker.io/grafana/grafana@sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7"
+source = "docker.io, 12.4.16 (released 2026-11-24), multi-arch index digest from the registry (metadata query, no pull), 2026-12-13; the operators' dashboards"
+approved = false  # the owner's: until true, `stack.sh otel` refuses (scripts/verify_manifest.py HELD)
 
 [[image]]
 name = "trivy"

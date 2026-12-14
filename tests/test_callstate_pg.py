@@ -378,11 +378,12 @@ def test_restore_reapplies_later_erasures_and_refuses_a_backup_folder_itself(tmp
 
 
 def test_the_graph_engine_is_the_env_choice_and_the_publish_gates_agree():
-    """FLOW_EXEC is the .env line stack.sh keeps (it refuses graph without Postgres): no file forces it, and call-state and
-    both publish gates (console, studio) read the same one."""
+    """FLOW_EXEC is the .env line stack.sh keeps (it refuses graph without Postgres). The base file defaults an absent line to
+    graph, and an empty one stays empty (the machine; no colon). No overlay forces it, and call-state and both publish gates
+    (console, studio) read the same one."""
     base = doc(BASE)["services"]
     for name in ("callstate", "console", "studio"):
-        assert base[name]["environment"]["FLOW_EXEC"] == "${FLOW_EXEC:-}", name
+        assert base[name]["environment"]["FLOW_EXEC"] == "${FLOW_EXEC-graph}", name
     over = doc(PG)["services"]
     assert over["callstate"]["environment"]["STORE_BACKEND"] == "postgres"
     assert not [n for n, s in over.items() if "FLOW_EXEC" in (s.get("environment") or {})]

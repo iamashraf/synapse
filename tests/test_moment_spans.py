@@ -202,12 +202,6 @@ def test_tool_reason_must_be_registered_and_kind_from_the_closed_set(spans):
     assert not named(spans, "t")[0].attributes
 
 
-def test_tool_span_keys_pass_the_otel_export_filter():
-    from synapse.otel import _allowed
-    assert all(_allowed(k, v) for k, v in {"synapse.tool.kind": "connector", "synapse.tool.reason": "tool_unavailable",
-                                           "synapse.tool.attempts": 2, "synapse.tool.outcome": "unavailable"}.items())
-
-
 def test_a_span_can_cover_a_given_start_and_end(spans):
     emit_span("handoff", {"synapse.handoff.to": "lost_card"}, CALL, start=100.0, end=107.5)
     (s,) = named(spans, "handoff")

@@ -7,7 +7,6 @@ Call-state masks every line on write (it holds the per-call cue state), so /staf
 import asyncio
 import functools
 import logging
-import os
 import re
 from collections import Counter, OrderedDict, deque
 from collections.abc import Awaitable, Callable
@@ -19,6 +18,7 @@ from synapse.tls.clients import async_transport
 
 log = logging.getLogger("synapse.control.service")
 _TRACE_ID = re.compile(r"[0-9a-f]{32}")
+_SPAN_ID = re.compile(r"[0-9a-f]{16}")
 QUEUE_MAX = env_number("OBSERVER_QUEUE_MAX", 100, int)
 LINE_OBSERVERS = ("guard", "sentiment", "quality")
 DRAIN_WAIT_S = 30.0
@@ -160,12 +160,14 @@ def _is_fixed(text: str) -> bool:
 
 
 def carrier_of(event: dict) -> dict[str, str]:
-    """A parent under the call's own trace (the feed has its trace id, not its span id: a random one stands in, as
-    synapse.tracing does for a call's stored trace), so observer spans land in the call's trace. No valid id: {}."""
-    t = event.get("trace_id")
-    if not (isinstance(t, str) and _TRACE_ID.fullmatch(t) and int(t, 16)):
+    """The call's stored root span, which the feed names: observer spans hang on it, in the call's trace. No valid trace
+    id or root span id (an old row not adopted yet): {}, never a made-up parent that was never exported; the observer's
+    provider (tracing.UNDER_CALL) then exports nothing for that line."""
+    t, s = event.get("trace_id"), event.get("trace_span")
+    if not (isinstance(t, str) and _TRACE_ID.fullmatch(t) and int(t, 16)
+            and isinstance(s, str) and _SPAN_ID.fullmatch(s) and int(s, 16)):
         return {}
-    return {"traceparent": f"00-{t}-{int.from_bytes(os.urandom(8), 'big') or 1:016x}-01"}
+    return {"traceparent": f"00-{t}-{s}-01"}
 
 
 def jobs_from_events(items: list[dict]) -> list[TurnJob]:

@@ -16,8 +16,9 @@ import uuid
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 
-from synapse import usage
+from synapse import otel, usage
 from synapse.evals.client import BudgetExceeded
+from synapse.providers.config import UNAVAILABLE_KIND
 
 log = logging.getLogger("synapse.usage_store")
 STALE_S = 15 * 60  # a reservation never settled counts at its estimate after this
@@ -118,12 +119,18 @@ class UsageStore:
                 if not enforce and (row := db.execute("SELECT spent_micro + reserved_micro + ? > cap_micro FROM budgets WHERE key = ?",
                                                       (est, k)).fetchone()) and row[0]:
                     log.warning("shadow: would refuse key=%s est_micro=%d", k, est)
+                    _refused(k, "shadow")
                 cap = "AND spent_micro + reserved_micro + ? <= cap_micro" if enforce else ""
                 n = db.execute(f"UPDATE budgets SET reserved_micro = reserved_micro + ? WHERE key = ? {cap}",
                                (est, k, *((est,) if enforce else ()))).rowcount
                 if n == 0:
                     row = db.execute("SELECT spent_micro, cap_micro FROM budgets WHERE key = ?", (k,)).fetchone()
                     log.warning("budget refusal key=%s spent_micro=%s cap_micro=%s est_micro=%d", k, *(row or (None, None)), est)
+                    _refused(k)
+                    for rest in keys[keys.index(k) + 1:]:  # the rest that are also over count too, as in shadow and LIVE
+                        if (r := db.execute("SELECT spent_micro + reserved_micro + ? > cap_micro FROM budgets WHERE key = ?",
+                                            (est, rest)).fetchone()) and r[0]:
+                            _refused(rest)
                     raise BudgetExceeded(f"budget {k} would pass its cap" if row else f"budget {k} is not in the ledger")
             db.execute("INSERT INTO reservations VALUES (?, ?, ?, ?)", (rid, json.dumps(keys), est, self._clock()))
         return rid
@@ -234,18 +241,22 @@ class Ledger:
         try:
             est = estimate(kw, r.model)
         except KeyError:
+            for k in keys:  # every budget that covers it refuses it
+                _refused(k, None if enforce else "shadow")
             return self._refuse(keys, BudgetExceeded("unpriced model"), enforce)
         if mode is usage.ExecMode.LIVE:
             try:
-                self._check_live(keys)
+                self._check_live(keys, enforce)
             except BudgetExceeded as e:
                 self._refuse(keys, e, enforce)
             return Gate(self, keys, None, est)
         try:
             if (s := self.store()) is None:
+                _refused(UNAVAILABLE_KIND, None if enforce else "shadow")
                 raise StoreUnreadable("the usage ledger is not available")
             return Gate(self, keys, s.reserve(keys, est[2], enforce=enforce), est)
         except sqlite3.Error as e:
+            _refused(UNAVAILABLE_KIND, None if enforce else "shadow")
             return self._refuse(keys, StoreUnreadable(f"the usage ledger cannot be used ({type(e).__name__})"), enforce)
         except BudgetExceeded as e:
             return self._refuse(keys, e, enforce)
@@ -256,15 +267,23 @@ class Ledger:
             raise err
         _shadow_log(keys, err)
 
-    def _check_live(self, keys: list[str]) -> None:
+    def _check_live(self, keys: list[str], enforce: bool) -> None:
         self._ensure_thread()
         if self._live_at == 0.0:  # the first LIVE request reads once; the thread keeps it fresh after that
             self.refresh_live()
-        for k in keys:
+        first: BudgetExceeded | None = None
+        unknown = False
+        for k in keys:  # every over budget counts, as reserve does in shadow; the first one refuses
             if (over := self._live.get(k)) is None:
-                raise StoreUnreadable("the usage ledger status is unknown")
-            if over:
-                raise BudgetExceeded(f"budget {k} is at its cap")
+                if not unknown:  # an outage is one refusal, whatever the number of budgets
+                    _refused(UNAVAILABLE_KIND, None if enforce else "shadow")
+                unknown = True
+                first = first or StoreUnreadable("the usage ledger status is unknown")
+            elif over:
+                _refused(k, None if enforce else "shadow")
+                first = first or BudgetExceeded(f"budget {k} is at its cap")
+        if first:
+            raise first
 
     def refresh_live(self) -> None:
         keys = [k for k, b in self.budgets.items() if b.mode != "sandbox"]
@@ -333,6 +352,12 @@ class Ledger:
 
 
 _shown: dict[str, float] = {}
+
+
+def _refused(key: str, outcome: str | None = None) -> None:
+    """One refusal, by the budget's name from the config (letters, digits, _ and -) or `unavailable` (no budget may take it): the kind is never free text."""
+    attrs = {"synapse.budget.kind": key, **({"synapse.outcome": outcome} if outcome else {})}
+    otel.count(__name__, "synapse.budget.refusals", attrs=attrs, unit="{refusal}")
 
 
 def _shadow_log(keys: list[str], err: Exception) -> None:

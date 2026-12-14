@@ -6,7 +6,7 @@ Synapse is Apache-2.0 (see `LICENSE`). This file lists the third-party code, ima
 
 How each copyleft or custom-licensed item reaches a user. This repo is source only: it publishes no images and tracks no model files. Each note is flagged for the owner; none is a legal ruling.
 
-- **Redis 8, MinIO (AGPL or tri-licence):** images pulled by digest at setup and run unmodified as separate containers. Not redistributed by this repo.
+- **Redis 8, MinIO, Grafana (AGPL or tri-licence):** images pulled by digest at setup and run unmodified as separate containers. Not redistributed by this repo.
 - **eSpeak NG, `phonemizer-fork` (GPL-3.0):** installed into the TTS image when you build it locally (`scripts/build_images.sh`). Not redistributed unless someone publishes that image.
 - **`psycopg` (LGPL-3.0):** a pip dependency installed at build time, used unmodified. Not vendored.
 - **LiveKit Model Licence (turn detector):** the model appears to be embedded in the `livekit-local-inference` wheel's native module (no download URL in it), installed by pip and used only with LiveKit Agents. Not redistributed.
@@ -21,6 +21,7 @@ Copyleft, custom, attribution and unverified items. Items marked "image" matter 
 |---|---|---|
 | Redis image 8.10 (Langfuse store) | RSALv2 OR SSPL-1.0 OR AGPL-3.0-only (tri-licence since Redis 8) | Not OSI-permissive. Used unmodified as a separate container, so the source repo is unaffected. Publishing an image brings AGPL or SSPL duties. Redis 7.2 and older are BSD-3-Clause. |
 | MinIO image (chainguard, Langfuse blob store) | AGPL-3.0 (upstream repo; Chainguard build not checked separately) | Network copyleft. Same position as Redis: separate container, fine for source, a duty if you ship the image. |
+| Grafana image (`grafana/grafana`, otel profile, held until approved) | AGPL-3.0-only | Network copyleft. Same position as Redis and MinIO: separate container, run unmodified, fine for source, a duty if you ship the image. |
 | `phonemizer-fork` 3.3.1 / 3.3.2 | GPL-3.0-or-later | Imported by `kokoro-onnx` and `misaki` in the TTS image and the host Whisper server. GPL covers the TTS image as a combined work if you distribute it. Does not touch the app image. |
 | eSpeak NG (`libespeak-ng1`, `espeak-ng-data` in the TTS image; also bundled in the `espeakng-loader` wheel) | GPL-3.0 (upstream repo) | Same TTS-image question as `phonemizer-fork`. The `espeakng-loader` wheel itself is MIT but ships the GPL library. |
 | `psycopg`, `psycopg-binary`, `psycopg-pool` | LGPL-3.0-only | In the app image. Used as an unmodified library, which LGPL allows. Anyone who ships the image must allow replacing it and pass on the LGPL text. |
@@ -375,7 +376,8 @@ Versions are the tag recorded in `deploy/manifest.toml` or the compose file; eve
 | cgr.dev/chainguard/postgres | PostgreSQL 18.7 | PostgreSQL | https://github.com/postgres/postgres |
 | cgr.dev/chainguard/minio | tag latest on 2026-11-13, MinIO release not recorded | AGPL-3.0-only (upstream) | https://github.com/minio/minio |
 | otel/opentelemetry-collector-contrib | 0.159.0 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector-contrib |
-| jaegertracing/jaeger | 2.19.0 | Apache-2.0 | https://github.com/jaegertracing/jaeger |
+| prom/prometheus | v3.16.0 | Apache-2.0 | https://github.com/prometheus/prometheus |
+| grafana/grafana | 12.4.16 | AGPL-3.0-only | https://github.com/grafana/grafana |
 | golang (build stage of the LiveKit image) | 1.27.3-alpine3.24 | BSD-3-Clause | https://github.com/golang/go |
 | alpine (runtime of the LiveKit image) | 3.24.3 | MIT for the Alpine build scripts; installed packages carry their own licences, not scanned | https://alpinelinux.org |
 | python (app, TTS images, models stage) | 3.14-slim-trixie | PSF-2.0 for CPython; Debian packages carry their own licences, not scanned | https://github.com/python/cpython |

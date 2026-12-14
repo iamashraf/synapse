@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from livekit.agents.metrics import LLMMetrics
 
+from synapse import otel
 from synapse.envcfg import env_setting
 from synapse.evals.client import MODEL
 
@@ -176,6 +177,9 @@ def _store_sink(e: UsageEvent) -> None:
 def emit(e: UsageEvent) -> None:
     """To the log, the durable ledger (USAGE_DB) and every sink. Never raises: a failing sink must not fail a model request."""
     log.info("usage_event %s", json.dumps(event_json(e)))
+    if e.outcome in ("ok", "estimated") and e.cost_micro is not None:
+        otel.count(__name__, "synapse.cost", e.cost_micro, {"synapse.role": e.role, "gen_ai.request.model": e.model},
+                   unit="{micro_usd}")
     for sink in (*_SINKS, _store_sink):
         try:
             sink(e)
@@ -326,8 +330,7 @@ def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None,
     s = ledger.summary(framework=framework)
     payload = {"event": s["event"], "call_id": call_id, "service": service,
                "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **{k: v for k, v in s.items() if k != "event"}}
-    line = json.dumps(payload)
-    log.info(line)
+    log.info(line := json.dumps(payload))
     if path := os.environ.get("USAGE_SUMMARY_FILE"):
         try:
             # one writer at a time across processes: two rotating at once lose a generation or a line

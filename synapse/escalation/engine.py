@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
+from synapse import otel
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.guard import mask_display
 from synapse.knowledge.escalation import is_iso_date
@@ -329,7 +330,10 @@ class EscalationEngine:
                        offer_expires=None, owner=None, accepted_at=None, connect_deadline=None, live_at=None,
                        ended_at=None, outcome=None, declined_by=(), attachment=attachment, snapshot=snap,
                        max_wait_at=None, last_directive_at=None, media_lost_since=None)
-        return self._commit(op, e, ev, m, now)
+        moved = self._commit(op, e, ev, m, now)
+        op.post.append(lambda: otel.count(__name__, "synapse.escalation.to_human", attrs={"synapse.escalation.trigger": trigger},
+                                          unit="{escalation}"))  # after the row commits
+        return moved
 
     def cancel(self, call_id): return self._on_call(call_id, machine.Cancel())
     def track_seen(self, call_id, owner=None): return self._on_call(call_id, machine.TrackSeen(), owner)
@@ -400,7 +404,10 @@ class EscalationEngine:
                        snapshot=snap, max_wait_at=None, last_directive_at=None,
                        media_lost_since=None if kind == "chat" else now)
         m = machine.step(None, machine.TakeOver(user), None, machine.StepCtx(now, True, True, snap))
-        return self._commit(op, e, machine.TakeOver(user), m, now)
+        moved = self._commit(op, e, machine.TakeOver(user), m, now)
+        op.post.append(lambda: otel.count(__name__, "synapse.escalation.to_human", attrs={"synapse.escalation.trigger": "supervisor_flag"},
+                                          unit="{escalation}"))  # a person takes the call from the AI: it is handed to a human
+        return moved
 
     def transfer(self, user, eid, qid) -> Moved:
         """The owner moves their live escalation to queue `qid`: the row closes (R19) and a new one for the same call queues

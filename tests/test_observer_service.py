@@ -259,15 +259,21 @@ def test_the_observer_starts_with_the_stack_and_keeps_its_spend_on_a_volume():
 TRACE = "c" * 32
 
 
-def test_a_feed_line_carries_its_calls_trace_so_observer_spans_join_it():
+ROOT = "d" * 16
+
+
+def test_a_feed_line_carries_its_calls_root_so_observer_spans_hang_on_it():
+    """The parent is the call's stored root span, which exported: never a made-up span id that would dangle."""
     from opentelemetry import trace as ot
     from opentelemetry.propagate import extract
-    line = {**LINE, "trace_id": TRACE}
+    line = {**LINE, "trace_id": TRACE, "trace_span": ROOT}
     [j] = jobs_from_events([line])
     ctx = ot.get_current_span(extract(j.carrier)).get_span_context()
-    assert f"{ctx.trace_id:032x}" == TRACE and ctx.span_id
+    assert (f"{ctx.trace_id:032x}", f"{ctx.span_id:016x}") == (TRACE, ROOT)
     for bad in (None, "", "0" * 32, "x" * 32, "c" * 31):
-        assert jobs_from_events([{**LINE, "trace_id": bad}])[0].carrier == {}
+        assert jobs_from_events([{**line, "trace_id": bad}])[0].carrier == {}
+    for bad in (None, "", "0" * 16, "x" * 16, "d" * 15):  # no stored root (an old row): no parent
+        assert jobs_from_events([{**line, "trace_span": bad}])[0].carrier == {}
 
 
 def test_the_reviewer_gets_the_ended_calls_trace(tmp_path):
@@ -278,8 +284,8 @@ def test_the_reviewer_gets_the_ended_calls_trace(tmp_path):
         seen.append((call_id, (carrier or {}).get("traceparent", "")))
         return "ok"
     eng.review = review
-    run_poll(eng, [{**ENDED, "trace_id": TRACE}])
-    assert [(c, tp.split("-")[1]) for c, tp in seen] == [(CID, TRACE)]
+    run_poll(eng, [{**ENDED, "trace_id": TRACE, "trace_span": ROOT}])
+    assert [(c, tp.split("-")[1:3]) for c, tp in seen] == [(CID, [TRACE, ROOT])]
 
 
 def test_the_observer_sends_its_spans_to_langfuse_like_the_other_traced_services():

@@ -272,6 +272,20 @@ def reset_moments_tracer():
 
 
 @pytest.fixture(autouse=True)
+def root_logger_restored():
+    """A service main() calls configure_logging, which sets the root level to INFO and adds a handler. Left set, a later
+    test's caplog also gets every library's INFO lines (httpx's request lines name ids from the path)."""
+    import logging
+
+    root = logging.getLogger()
+    level, before = root.level, list(root.handlers)
+    yield
+    root.setLevel(level)
+    for h in [h for h in root.handlers if h not in before and getattr(h, "_synapse", False)]:
+        root.removeHandler(h)
+
+
+@pytest.fixture(autouse=True)
 def close_session_harnesses():
     yield
     import sys

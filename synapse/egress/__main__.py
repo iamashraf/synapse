@@ -2,12 +2,12 @@
 EGRESS_HTTP_ROUTES and EGRESS_PORT."""
 
 import asyncio
-import logging
 import os
 
 from synapse.egress.proxy import Policy, serve
+from synapse.logsetup import configure_logging
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    configure_logging()
     policy = Policy.from_env(os.environ)
     asyncio.run(serve(policy, port=int(os.environ.get("EGRESS_PORT", "3128"))))

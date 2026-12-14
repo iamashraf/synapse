@@ -24,6 +24,7 @@ from starlette.routing import Mount, Route
 from synapse.mcpserver.client import McpError, call_tool, list_tools
 from synapse.studio.blocks.tool import HttpSpec, McpSpec, OpSpec, SqlSpec, SystemSpec, check_args
 from synapse.studio.catalogue import RELAYED
+from synapse.tracing import join_call, make_provider, trace_requests
 
 log = logging.getLogger(__name__)
 CALL_HEADER = "x-synapse-call"
@@ -197,6 +198,7 @@ class Runner:
         if r.status_code != 200:
             return {"ok": False, "outcome": "unavailable"}
         grant = r.json()
+        join_call(call_id, grant.get("traceparent"))  # call-state granted this call's tool: the hop joins the call's trace
         try:
             spec = SPECS[grant.get("backend", "http")].model_validate(grant["spec"])
         except (KeyError, ValidationError):
@@ -287,7 +289,7 @@ class Runner:
         t.add_done_callback(self.events.discard)
 
 
-def create_app(runner: Runner) -> Starlette:
+def create_app(runner: Runner, tracer_provider=None) -> Starlette:
     server = Server("synapse-mcp")
 
     @server.call_tool(validate_input=False)  # checked against the pinned body, which only call-state hands out
@@ -314,4 +316,6 @@ def create_app(runner: Runner) -> Starlette:
         return JSONResponse({"items": await runner.servers()})
 
     app = Starlette(routes=[Route("/healthz", healthz, methods=["GET"]), Route("/servers", servers, methods=["GET"]), Mount("/mcp", app=manager.handle_request)], lifespan=lifespan)
+    if provider := tracer_provider or make_provider("mcp"):
+        trace_requests(app, "mcp", provider, paths=("/mcp",))  # a tool hop exports only once call-state granted it (join_call)
     return app

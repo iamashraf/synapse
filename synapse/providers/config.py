@@ -19,6 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 MAX_FILE_BYTES = 64 * 1024
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}")  # fullmatch: a trailing newline does not slip through
 ENTRY_NAME = re.compile(r"[A-Za-z0-9_-]{1,40}")
+UNAVAILABLE_KIND = "unavailable"  # the budget-refusal kind when the ledger cannot be used: no budget may take the name
 LOCAL_HOSTS = frozenset({"localhost", "host.containers.internal", "host.docker.internal"})
 PROFILES = {"cloud": "providers.toml", "local": "providers.local.toml"}  # SYNAPSE_MODEL_PROFILE -> the file in deploy/
 SECRET_FIELDS = frozenset({"api_key", "apikey", "key", "token", "password", "secret", "authorization",
@@ -197,6 +198,8 @@ class ProvidersConfig(_Strict):
         for key, bud in self.budgets.items():
             if not ENTRY_NAME.fullmatch(key):
                 raise ValueError("a budget name is letters, digits, _ and -, 1 to 40 characters")
+            if key.strip().lower() == UNAVAILABLE_KIND:
+                raise ValueError(f"a budget cannot be named {UNAVAILABLE_KIND}: the refusal metric uses it when the ledger is down")
             if bad := [r for r in bud.roles if not role_names_valid(r)]:
                 raise ValueError(f"budgets.{key} names a role that is not known: {bad[0]}")
         for role, b in self.roles.items():

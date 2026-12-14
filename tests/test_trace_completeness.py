@@ -74,13 +74,25 @@ def test_a_scripted_call_exports_every_moment_span(exported, tmp_path):
         assert "4821" not in repr(dict(s.attributes))
 
 
-def test_memory_extract_span_exports_with_the_call_id():
+def test_memory_extract_span_exports_under_the_calls_root_or_not_at_all():
+    """The job carries the call's root (memory kept call-state's traceparent): the span hangs on it. A job without one
+    exports nothing, never a trace of its own."""
+    tp = f"00-{'b' * 32}-{'c' * 16}-01"
+
     class Http:
+        def __init__(self, job):
+            self.job = job
+
         def post(self, path, payload=None):
-            return {"call_id": "a" * 32, "lease": "l", "transcript": f"caller: {SECRET}", "facts": []} if path == "/jobs/claim" else {}
+            return {"call_id": "a" * 32, "lease": "l", "transcript": f"caller: {SECRET}", "facts": []} | self.job if path == "/jobs/claim" else {}
     mem = InMemorySpanExporter()
-    extract.run_once(Http(), lambda messages: json.dumps({"ops": []}), tracer=provider_into(mem).get_tracer("synapse.memory"))
-    (s,) = [s for s in mem.get_finished_spans() if s.name == "memory.extract"]
+    tracer = provider_into(mem).get_tracer("synapse.memory")
+    for job in ({}, {"traceparent": None}, {"traceparent": "00-" + "0" * 32 + "-" + "c" * 16 + "-01"}, {"traceparent": tp[:-2] + "00"}):
+        extract.run_once(Http(job), lambda messages: json.dumps({"ops": []}), tracer=tracer)
+    assert mem.get_finished_spans() == ()
+    extract.run_once(Http({"traceparent": tp}), lambda messages: json.dumps({"ops": []}), tracer=tracer)
+    (s,) = mem.get_finished_spans()
+    assert s.name == "memory.extract" and s.parent is not None and (format(s.context.trace_id, "032x"), format(s.parent.span_id, "016x")) == ("b" * 32, "c" * 16)
     assert s.attributes["langfuse.session.id"] == "a" * 32 and "4821" not in repr(dict(s.attributes))
 
 

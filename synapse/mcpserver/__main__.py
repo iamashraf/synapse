@@ -1,8 +1,8 @@
-import logging
 import os
 
 import httpx
 
+from synapse.logsetup import configure_logging
 from synapse.mcpserver.app import Runner, create_app
 from synapse.providers.secrets import check_secret_env
 from synapse.serving import serve
@@ -46,7 +46,7 @@ def sources(env=os.environ) -> tuple[dict[str, str], dict[str, str]]:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
     check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     listeners = build_listeners()
     app = build_app()

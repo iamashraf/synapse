@@ -281,6 +281,11 @@ def test_leaf_and_ca_print_the_reload_window_and_the_fallback(tmp_path, monkeypa
     assert names == BASE + (["customer"] if customer else [])
     assert (("STACK_DEMO=1" in fb[0]) is demo) and (("STACK_MTLS=1" in fb[0]) is mtls)
     assert ("customer needs a recreate only under the demo overlay" in out) is (name == "ca")
+    # the collector's client CA reload is not known to work, so a CA roll recreates it with the telemetry overlay on
+    otel = [ln for ln in out.splitlines() if ln.endswith("scripts/stack.sh recreate otel-collector")]
+    assert len(otel) == (name == "ca" and mtls)
+    if otel:
+        assert otel[0].startswith("STACK_OTEL=1 ") and ("STACK_DEMO=1" in otel[0]) is demo and "STACK_MTLS=1" in otel[0]
 
 
 def test_the_fallback_services_are_exactly_the_compose_services_that_mount_pki_material():
@@ -291,8 +296,11 @@ def test_the_fallback_services_are_exactly_the_compose_services_that_mount_pki_m
     for f in ("compose.mtls.yaml", "compose.demo-mtls.yaml"):
         for n, svc in yaml.safe_load((REPO / "deploy" / f).read_text())["services"].items():
             every.add(n)
-            # Langfuse's stores and callstate-postgres pick up new leaves through restart_langfuse.sh (the renewer's hook), not a recreate
-            if any("/live/" in str(v) for v in svc.get("volumes", [])) and not n.startswith("langfuse-") and n != "callstate-postgres":
+            # Langfuse's stores and callstate-postgres pick up new leaves through restart_langfuse.sh (the renewer's hook), not a recreate.
+            # grafana-tls reloads its leaf in place (environment *tls, 30 s), like the other proxies, and has no restart hook, so no recreate either.
+            # otel-collector reloads its client leaf in place too (reload_interval: 30s, deploy/otel/collector.yaml); it is not in PY_SERVICES,
+            # since every fallback line would then name it and stack.sh's otel gate would trip; a CA roll prints its own recreate line
+            if any("/live/" in str(v) for v in svc.get("volumes", [])) and not n.startswith("langfuse-") and n not in ("callstate-postgres", "grafana-tls", "otel-collector"):
                 mounting.add(n)
     listed = set(PY_SERVICES.split()) | {CUSTOMER}
     assert mounting == listed
@@ -444,7 +452,8 @@ def test_rotate_with_nothing_initialised_is_rc_1_and_says_to_run_init(tmp_path, 
     assert "run synapse init" in ctx.err.getvalue() and "Traceback" not in text(ctx) and runner.calls == []
 
 
-@pytest.mark.parametrize("name,note", [("test-reset-token", "next `scripts/stack.sh up --test`"), ("viewer-password", "run scripts/stack.sh up to re-seed")])
+@pytest.mark.parametrize("name,note", [("test-reset-token", "next `scripts/stack.sh up --test`"), ("viewer-password", "run scripts/stack.sh up to re-seed"),
+                                       ("otel-traces-token", "STACK_OTEL=1 scripts/stack.sh recreate otel-collector studio-assistant")])
 def test_classes_without_consumers_recreate_nothing(tmp_path, name, note):
     ctx, _, runner, values = world(tmp_path)
     assert go(ctx, name, "--yes") == 0, text(ctx)
@@ -526,3 +535,18 @@ def test_the_env_rewrite_is_synced_to_disk_before_and_after_the_rename(tmp_path,
     monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd))
     _write_file(tmp_path / ".env", "A=1\n")
     assert len(synced) == 2 and (tmp_path / ".env").read_text() == "A=1\n"
+
+
+def test_rotate_and_stack_sh_write_the_same_otel_traces_token_bytes(tmp_path, monkeypatch):
+    # the collector's bearertokenauth compares the file's bytes: a trailing newline from one writer would 401 every span
+    from synapse.setup import rotate
+    from tests.test_stack_env import run as stack_run
+    v = "ab" * 24
+    stack = tmp_path / "stack"
+    stack.mkdir()
+    (stack / ".env").write_text(f"LIVEKIT_API_KEY=APIabc\nOTEL_TRACES_TOKEN={v}\n")
+    assert stack_run(stack, fn="ensure_secret_files").returncode == 0
+    monkeypatch.setattr(rotate.secrets, "token_hex", lambda n: v)
+    ctx, paths, _, _ = world(tmp_path)
+    assert go(ctx, "otel-traces-token", "--yes") == 0, text(ctx)
+    assert (paths.root / ".secrets/otel/traces_token").read_bytes() == (stack / ".secrets/otel/traces_token").read_bytes() == v.encode()

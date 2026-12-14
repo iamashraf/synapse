@@ -28,7 +28,7 @@ from synapse.guard import mask_display, screen
 from synapse.providers.secrets import SecretFileError, secret_from_env
 from synapse.tiers import TIERS, meets_tier, min_tier, tier_ok
 from synapse.tls.clients import sync_transport
-from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
+from synapse.tracing import AGENT_HEADER, inject_headers, join_call, make_provider, set_outcome, trace_requests
 
 
 class CallStateClient(Protocol):
@@ -86,7 +86,7 @@ MEMORY_TABLES = (
     "CREATE TABLE IF NOT EXISTS fact_map(mem0_id TEXT PRIMARY KEY, customer_id TEXT NOT NULL, call_id TEXT, tier TEXT,"
     " text_hash TEXT NOT NULL, ts TEXT, expires_at TEXT, UNIQUE(customer_id, text_hash))",
     "CREATE TABLE IF NOT EXISTS jobs(call_id TEXT PRIMARY KEY, customer_id TEXT, tier TEXT, ts TEXT,"
-    " mem_rowid INTEGER, lease TEXT, lease_until TEXT, tries INTEGER DEFAULT 0)",
+    " mem_rowid INTEGER, lease TEXT, lease_until TEXT, tries INTEGER DEFAULT 0, traceparent TEXT)",
     "CREATE TABLE IF NOT EXISTS erased(customer_id TEXT PRIMARY KEY, ts TEXT)",
 )
 
@@ -209,6 +209,13 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     db.execute("CREATE TABLE IF NOT EXISTS forgotten(customer_id TEXT PRIMARY KEY, ts TEXT)")
     for ddl in MEMORY_TABLES:
         db.execute(ddl)
+    # a jobs table made before the call's root was kept: its rows claim no traceparent, so their extract exports nothing
+    if "traceparent" not in {r[1] for r in db.execute("PRAGMA table_info(jobs)")}:
+        try:
+            db.execute("ALTER TABLE jobs ADD COLUMN traceparent TEXT")
+        except sqlite3.OperationalError as e:  # another starter added it first
+            if "duplicate column" not in str(e):
+                raise
     db.commit()
     _clear_freed_text(db, now().isoformat(timespec="seconds"))
     lock = threading.RLock()
@@ -220,7 +227,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     _store = []
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
-    if provider := tracer_provider or make_provider("memory"):
+    if provider := tracer_provider or make_provider("memory", roots=False):
         trace_requests(app, "memory", provider)
 
     def store():
@@ -245,6 +252,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             detail = "bad token" if isinstance(e, TokenReplaced) else "call refused"
             set_outcome("refused", detail)
             raise HTTPException(403, detail) from e
+        join_call(call_id, st.get("traceparent"))  # call-state accepted the credential: this request joins the call's trace
         if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):
             set_outcome("refused", "caller not verified")
             raise HTTPException(403, "caller not verified")
@@ -393,8 +401,10 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             if body.kind == "transcript":
                 db.execute("DELETE FROM checkpoints WHERE call_id=?", (call_id,))
                 if not fenced:
-                    db.execute("INSERT OR IGNORE INTO jobs(call_id,customer_id,tier,ts,mem_rowid) VALUES(?,?,?,?,?)",
-                               (call_id, cust, tier, ts, cur.lastrowid))
+                    # the call's root (call-state's answer): the extract span hangs on it, in the call's trace
+                    tp = st.get("traceparent")
+                    db.execute("INSERT OR IGNORE INTO jobs(call_id,customer_id,tier,ts,mem_rowid,traceparent) VALUES(?,?,?,?,?,?)",
+                               (call_id, cust, tier, ts, cur.lastrowid, tp if isinstance(tp, str) else None))
                     if isinstance(ep := st.get("episode"), dict):
                         db.execute("INSERT OR IGNORE INTO episodes(call_id,customer_id,ts,tier,intent,done,pending,outcome)"
                                    " VALUES(?,?,?,?,?,?,?,?)", (call_id, cust, ts, tier, mask_display(str(ep.get("intent", ""))[:200]),
@@ -486,7 +496,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         with lock:
             purge()
             db.execute("DELETE FROM jobs WHERE tries >= ? AND lease_until < ?", (MAX_TRIES, stamp(t)))
-            row = db.execute("SELECT call_id,customer_id,mem_rowid FROM jobs WHERE lease_until IS NULL OR lease_until < ?"
+            row = db.execute("SELECT call_id,customer_id,mem_rowid,traceparent FROM jobs WHERE lease_until IS NULL OR lease_until < ?"
                              " ORDER BY ts LIMIT 1", (stamp(t),)).fetchone()
             if not row:
                 db.commit()
@@ -498,7 +508,8 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                                             " ORDER BY ts DESC LIMIT ?", (row[1], stamp(t), FACTS_PER_CUSTOMER))]
             db.commit()
             facts = [{"id": i, "text": mask_display(x)} for i in ids if (x := store().get(i)) is not None]
-        return {"call_id": row[0], "lease": lease, "transcript": mask_display(text[0] if text else ""), "facts": facts}
+        return {"call_id": row[0], "lease": lease, "transcript": mask_display(text[0] if text else ""), "facts": facts,
+                "traceparent": row[3]}
 
     @app.post("/jobs/{call_id}/result")
     def job_result(call_id: str, body: ResultBody, authorization: str = Header("")):

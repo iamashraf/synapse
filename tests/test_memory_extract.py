@@ -112,6 +112,7 @@ def test_the_span_carries_no_caller_or_fact_text(env):  # noqa: F811
     exp = InMemorySpanExporter()
     tp = TracerProvider()
     tp.add_span_processor(SimpleSpanProcessor(exp))
+    env[2].extra = {**env[2].extra, "traceparent": f"00-{'c' * 32}-{'d' * 16}-01"}
     save(c, "e", f"caller: my dog is {CANARY}")
     extract.run_once(Http(c), model_says(json.dumps({"ops": [{"op": "add", "text": f"Dog is {CANARY}"}]})), tracer=tp.get_tracer("t"))
     spans = exp.get_finished_spans()
@@ -197,3 +198,62 @@ def test_the_extractor_runs_on_the_local_profile(monkeypatch):
         reply = extract.registry_model()([{"role": "user", "content": "hi"}])
     assert "thinking" not in srv.requests[0]
     assert [(o["op"], o["text"]) for o in extract.parse_ops(reply)] == [("add", "Prefers large print letters")]
+
+
+CALL_TRACE, CALL_ROOT = "c" * 32, "d" * 16
+
+
+def _traced():
+    exp, tp = InMemorySpanExporter(), TracerProvider()
+    tp.add_span_processor(SimpleSpanProcessor(exp))
+    return exp, tp.get_tracer("t")
+
+
+def test_the_extract_span_hangs_on_the_calls_root(env):  # noqa: F811
+    """No dangling traces: the job keeps the traceparent call-state named when the transcript was saved."""
+    c, _, cs, _ = env
+    cs.extra = {**cs.extra, "traceparent": f"00-{CALL_TRACE}-{CALL_ROOT}-01"}
+    save(c, "e", "caller: I prefer email")
+    exp, tracer = _traced()
+    extract.run_once(Http(c), model_says(json.dumps({"ops": []})), tracer=tracer)
+    (s,) = exp.get_finished_spans()
+    assert s.name == "memory.extract" and format(s.context.trace_id, "032x") == CALL_TRACE
+    assert format(s.parent.span_id, "016x") == CALL_ROOT
+
+
+def test_a_job_with_no_call_root_exports_nothing_and_still_runs(env):  # noqa: F811
+    c, *_ = env
+    save(c, "e", "caller: I prefer email")
+    exp, tracer = _traced()
+    assert extract.run_once(Http(c), model_says(json.dumps({"ops": [{"op": "add", "text": "Prefers email"}]})), tracer=tracer)
+    assert exp.get_finished_spans() == () and texts(c) == ["Prefers email"]
+
+
+def test_the_claim_returns_the_saved_traceparent(env):  # noqa: F811
+    c, _, cs, _ = env
+    cs.extra = {**cs.extra, "traceparent": f"00-{CALL_TRACE}-{CALL_ROOT}-01"}
+    save(c, "e", "caller: hi")
+    assert claim(c).json()["traceparent"] == f"00-{CALL_TRACE}-{CALL_ROOT}-01"
+
+
+def test_an_old_jobs_table_gains_the_traceparent_column_and_its_rows_claim_none(tmp_path):
+    import sqlite3
+
+    from synapse.memory.app import create_app
+    from tests.test_memory_layers import Clock, FakeCallState, WordEmbedder
+    db = tmp_path / "m.db"
+    old = sqlite3.connect(db)
+    old.execute("CREATE TABLE jobs(call_id TEXT PRIMARY KEY, customer_id TEXT, tier TEXT, ts TEXT,"
+                " mem_rowid INTEGER, lease TEXT, lease_until TEXT, tries INTEGER DEFAULT 0)")
+    old.execute("INSERT INTO jobs(call_id,customer_id,tier,ts,mem_rowid) VALUES('old','C1001','strong_verified','2026-01-01T00:00:00+00:00',1)")
+    old.commit()
+    old.close()
+    for _ in range(2):  # a second start finds the column already there
+        app = create_app(FakeCallState(), str(db), now=Clock(), embedder=WordEmbedder(), job_token="job-token")
+        app.state.close()
+    app = create_app(FakeCallState(), str(db), now=Clock(), embedder=WordEmbedder(), job_token="job-token")
+    try:
+        job = claim(TestClient(app)).json()
+        assert job["call_id"] == "old" and job["traceparent"] is None
+    finally:
+        app.state.close()

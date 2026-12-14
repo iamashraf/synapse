@@ -207,3 +207,42 @@ def test_memory_main_refuses_a_plain_credential_under_strict(monkeypatch):
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-y")
     with pytest.raises(ValueError, match="LANGFUSE_SECRET_KEY"):
         main()
+
+
+def test_a_process_that_owns_no_call_root_never_starts_a_trace(monkeypatch, tmp_path):
+    """Only call-state starts a call's trace. The worker, the observer and memory export a span only under a sampled
+    parent (the call's root): livekit's job_entrypoint, a worker with no traceparent and an observer line with no stored
+    root (carrier {}) export nothing, never a session-only trace. The worker's per-job setup and memory's app are run
+    with make_provider recorded; the two main()s are checked by source, since running them starts a server or a worker."""
+    import inspect
+    from types import SimpleNamespace
+
+    from opentelemetry.propagate import extract
+    from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+
+    from synapse import tracing
+    from synapse.control import __main__ as control_main
+    from synapse.memory import app as memory_app
+    from synapse.workers import agent, common
+    assert make_provider("svc", env=KEYS).sampler is ALWAYS_ON  # call-state makes the roots
+    assert make_provider("svc", env=KEYS, roots=False).sampler is tracing.UNDER_CALL
+    made = []
+    for mod in (common, memory_app):
+        monkeypatch.setattr(mod, "make_provider", lambda service, **kw: made.append((service, kw)))
+    monkeypatch.setattr(common.otel, "setup", lambda *a, **kw: None)
+    common.setup_tracing(SimpleNamespace(userdata={}))
+    memory_app.create_app(None, str(tmp_path / "m.db"))
+    assert made == [("synapse-worker", {"roots": False}), ("memory", {"roots": False})]
+    for fn, service in ((agent.main, "synapse-worker-main"), (control_main.main, "observer")):
+        assert f'make_provider("{service}", roots=False)' in inspect.getsource(fn), service
+    mem, provider = InMemorySpanExporter(), TracerProvider(sampler=tracing.UNDER_CALL)
+    provider.add_span_processor(SimpleSpanProcessor(mem))
+    t = provider.get_tracer("t")
+    with t.start_as_current_span("job_entrypoint"):
+        t.start_span("room_disconnect").end()
+    t.start_span("observer.guard", context=extract({})).end()
+    t.start_span("unsampled", context=extract({"traceparent": f"00-{'b' * 32}-{'c' * 16}-00"})).end()
+    assert mem.get_finished_spans() == ()
+    with t.start_as_current_span("observer.quality", context=extract({"traceparent": f"00-{'b' * 32}-{'c' * 16}-01"})):
+        t.start_span("child").end()
+    assert [s.name for s in mem.get_finished_spans()] == ["child", "observer.quality"]

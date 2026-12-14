@@ -15,6 +15,9 @@ def page_client(app, headers=None):
     return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN, **(headers or {})})
 
 
+CALL_TRACE, CALL_ROOT = "c0" * 16, "d1" * 8  # the call's stored trace, as call-state's /state answer names it
+
+
 class FakeCallState:
     calls = {"abcdef01abcdef01abcdef01abcdef01": ("tok-a", "verified", "C1001"), "abcdef02abcdef02abcdef02abcdef02": ("tok-u", "unverified", None)}
 
@@ -22,7 +25,11 @@ class FakeCallState:
         tok, state, cust = self.calls.get(call_id, (None, None, None))
         if token != tok:
             raise PermissionError
-        return {"state": state, "customer_id": cust}
+        return {"state": state, "customer_id": cust, "traceparent": f"00-{CALL_TRACE}-{CALL_ROOT}-01"}
+
+
+def in_call_trace(s):
+    return format(s.context.trace_id, "032x") == CALL_TRACE and format(s.parent.span_id, "016x") == CALL_ROOT
 
 
 class FakeDispatcher:
@@ -84,11 +91,17 @@ def test_wrong_pin_is_refused_bad_credentials(traced):
 
 
 def test_unaudited_4xx_is_refused_with_http_status(traced):
-    c, exp, _ = traced
+    c, exp, app = traced
     call = c.post("/calls").json()
-    c.get(f"/calls/{call['call_id']}/state", headers={"Authorization": "Bearer wrong"})
-    s = by_route(exp, "/calls/{call_id}/state")[0]
-    assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "http 403"
+    cid = call["call_id"]
+    wk = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    assert c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=wk).status_code == 200
+    assert c.patch(f"/calls/{cid}/transcript/99", json={"text": "x", "final": False}, headers=wk).status_code == 404
+    s = by_route(exp, "/calls/{call_id}/transcript/{seq}")[0]
+    assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "http 404"
+    # a request with no valid credential for the call exports no span at all (owner rule: every span belongs to a call)
+    c.get(f"/calls/{cid}/state", headers={"Authorization": "Bearer wrong"})
+    assert by_route(exp, "/calls/{call_id}/state") == []
 
 
 @pytest.mark.parametrize("value", ["Lost Card!", "x" * 33, "../etc"])
@@ -134,14 +147,45 @@ def test_memory_refusal_records_reason(tmp_path, mem):
     s = by_route(exp, "/calls/{call_id}/memory")[0]
     assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "caller not verified"
     assert s.attributes["langfuse.session.id"] == "abcdef02abcdef02abcdef02abcdef02" and "langfuse.observation.metadata.agent" not in s.attributes
+    assert in_call_trace(s)  # call-state accepted the token: an authenticated refusal stays in the call's trace
 
 
-def test_memory_a_refused_token_records_call_refused(tmp_path, mem):
+@pytest.mark.parametrize("auth", ["Bearer nope", "", "Basic tok-a"])
+def test_memory_a_refused_or_missing_token_exports_nothing(tmp_path, mem, auth):
     provider, exp = mem
     c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
-    c.get("/calls/abcdef01abcdef01abcdef01abcdef01/memory", headers={"Authorization": "Bearer nope"})
-    s = by_route(exp, "/calls/{call_id}/memory")[0]
-    assert s.attributes["synapse.refusal_reason"] == "call refused"
+    assert c.get("/calls/abcdef01abcdef01abcdef01abcdef01/memory", headers={"Authorization": auth}).status_code == 403
+    c.post("/calls", headers={"Authorization": auth})  # only call-state starts a call's trace: no fresh root here
+    assert spans(exp) == ()
+
+
+def test_an_unsampled_span_is_never_propagated(mem):
+    from opentelemetry.sdk.trace import TracerProvider
+
+    from synapse.tracing import _RecordOnly, inject_headers
+    with TracerProvider(sampler=_RecordOnly()).get_tracer("scratch").start_as_current_span("s"):
+        assert inject_headers({}) == {}  # a call request's scratch span: the receiver's link would point at nothing
+    with mem[0].get_tracer("t").start_as_current_span("s"):
+        assert "traceparent" in inject_headers({})
+
+
+MEMORY_ROUTES = [("POST", "/memory", {"kind": "summary", "text": "x"}), ("GET", "/memory", None), ("DELETE", "/memory", None),
+                 ("PUT", "/checkpoint", {"text": "x"}), ("GET", "/checkpoint", None), ("GET", "/recall", None)]
+
+
+@pytest.mark.parametrize("method, tail, body", MEMORY_ROUTES)
+def test_every_memory_call_route_joins_the_call_trace_through_the_state_lookup(tmp_path, mem, method, tail, body):
+    """Memory keeps no trace of its own: call-state's answer to the credential check names the call's root span. Joined
+    only with that answer; no credential, a refused one, an unknown call: nothing is exported."""
+    provider, exp = mem
+    c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
+    known, unknown = "abcdef01abcdef01abcdef01abcdef01", "e" * 32
+    for cid, auth in ((known, "Bearer nope"), (known, ""), (unknown, "Bearer tok-a")):
+        c.request(method, f"/calls/{cid}{tail}", json=body, headers={"Authorization": auth})
+    assert spans(exp) == ()
+    c.request(method, f"/calls/{known}{tail}", json=body, headers={"Authorization": "Bearer tok-a"})
+    (s,) = spans(exp)
+    assert in_call_trace(s) and s.attributes["langfuse.session.id"] == known
 
 
 def test_http_callstate_sends_agent_and_trace_headers(mem, monkeypatch):
@@ -204,15 +248,15 @@ def test_handler_exception_propagates_not_a_tracing_error(mem):
         TestClient(app).get("/calls/abcdef01abcdef01abcdef01abcdef01/boom", headers={"traceparent": TP_UNSAMPLED, "Authorization": "Bearer x"})
 
 
-def test_unmatched_route_and_bad_call_id_are_not_recorded_raw(traced):
+def test_unmatched_route_and_bad_call_id_are_not_recorded_raw(traced, tmp_path, mem):
     c, exp, _ = traced
     c.get("/calls/" + "x" * 500 + "/nothing")
     c.get("/calls/" + "Z" * 300 + "/state", headers={"Authorization": "Bearer x"})
-    assert len(spans(exp)) == 2
-    for s in spans(exp):
-        assert "x" * 50 not in json.dumps(dict(s.attributes)) + s.name and "Z" * 50 not in json.dumps(dict(s.attributes)) + s.name
-        assert "langfuse.session.id" not in s.attributes
-    assert spans(exp)[0].attributes["http.route"] == "unmatched"
+    assert not spans(exp)  # call-state: no stored call, nothing exported
+    c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=mem[0]))
+    c.get("/calls/" + "x" * 500 + "/nothing")
+    c.get("/calls/" + "Z" * 300 + "/state", headers={"Authorization": "Bearer x"})
+    assert not spans(exp)  # memory: no call vouched for by call-state, nothing exported
 
 
 def test_agent_header_never_labels_a_span(traced):
@@ -262,26 +306,25 @@ def test_forbidden_host_is_refused_before_any_span(traced):
     assert spans(exp) == ()
 
 
-def test_origin_refusal_span_has_the_audit_reason(traced, tmp_path):
+def test_an_origin_refusal_exports_nothing_and_keeps_the_audit_reason(traced, tmp_path):
     c, exp, _ = traced
     foreign = page_client(c.app, headers={"Origin": "http://evil.example"})
     assert foreign.post("/calls").status_code == 403
     assert foreign.post("/calls").status_code == 403  # folded into the first audit row, still a refused span
     rows = [json.loads(line) for line in (tmp_path / "a.jsonl").read_text().splitlines()]
     assert [r["reason"] for r in rows] == ["origin"]
-    for s in by_route(exp, "/calls"):
-        assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "origin"
+    assert by_route(exp, "/calls") == []  # a refusal is not a call: no root that belongs to no call; the audit row keeps it
 
 
-def test_rate_limit_refusal_span_has_the_audit_reason(tmp_path, mem, monkeypatch):
+def test_a_rate_limit_refusal_exports_nothing_and_keeps_the_audit_reason(tmp_path, mem, monkeypatch):
     monkeypatch.setenv("CALL_RATE_LIMIT", "1")
     provider, exp = mem
     app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), tracer_provider=provider)
     c = page_client(app)
     assert c.post("/calls").status_code == 200 and c.post("/calls").status_code == 429
-    reason = json.loads((tmp_path / "a.jsonl").read_text().splitlines()[-1])["reason"]
-    s = by_route(exp, "/calls")[1]
-    assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == reason
+    assert json.loads((tmp_path / "a.jsonl").read_text().splitlines()[-1])["reason"] == "rate_limit"
+    [s] = by_route(exp, "/calls")  # only the created call: the refusal is not a call and exports nothing
+    assert s.attributes["synapse.outcome"] == "allowed" and s.attributes["langfuse.session.id"] in app.state.calls
 
 
 def test_closed_is_traced_like_the_other_worker_routes(traced):
@@ -496,68 +539,78 @@ def test_rotated_client_leaf_is_used_by_the_next_new_connection(tmp_path, keep_a
 FORGED_ID = "0af7651916cd43dd8448eb211c80319c"
 
 
-def assert_fresh_root_with_one_link(s):
-    assert s.parent is None and format(s.context.trace_id, "032x") != FORGED_ID
-    assert "langfuse.observation.metadata.agent" not in s.attributes
-    assert [format(l.context.trace_id, "032x") for l in s.links] == [FORGED_ID]
-
-
-def test_memory_junk_bearer_and_forged_traceparent_is_refused_on_a_fresh_root_with_a_link(tmp_path, mem):
+def test_memory_junk_bearer_and_forged_traceparent_exports_nothing(tmp_path, mem):
     provider, exp = mem
     c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
     r = c.get("/calls/abcdef01abcdef01abcdef01abcdef01/memory",
               headers={"Authorization": "Bearer junk", "X-Synapse-Agent": "lost_card", "traceparent": TP_SAMPLED})
     assert r.status_code == 403
-    assert_fresh_root_with_one_link(by_route(exp, "/calls/{call_id}/memory")[0])
+    assert spans(exp) == ()
 
 
-def test_callstate_junk_bearer_and_forged_traceparent_is_refused_on_a_fresh_root_with_a_link(traced):
+def test_memory_a_forged_traceparent_with_a_good_token_is_a_link_only(tmp_path, mem):
+    provider, exp = mem
+    c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
+    c.get("/calls/abcdef01abcdef01abcdef01abcdef01/checkpoint", headers={"Authorization": "Bearer tok-a", "traceparent": TP_SAMPLED})
+    (s,) = spans(exp)
+    assert in_call_trace(s) and [format(l.context.trace_id, "032x") for l in s.links] == [FORGED_ID]
+
+
+def test_callstate_junk_bearer_and_forged_traceparent_exports_nothing(traced):
     c, exp, _ = traced
-    r = c.get(f"/calls/{'a' * 32}/state", headers={"Authorization": "Bearer junk", "traceparent": TP_SAMPLED})
-    assert r.status_code in (403, 404)
-    assert_fresh_root_with_one_link(by_route(exp, "/calls/{call_id}/state")[0])
+    cid = c.post("/calls").json()["call_id"]
+    r = c.get(f"/calls/{cid}/state", headers={"Authorization": "Bearer junk", "traceparent": TP_SAMPLED})
+    assert r.status_code in (401, 403)
+    assert by_route(exp, "/calls/{call_id}/state") == []
 
 
-def test_a_service_without_the_hook_never_adopts_a_header_even_with_a_valid_credential(mem):
+@pytest.mark.parametrize("joined", [False, True])
+def test_a_service_without_the_hook_never_adopts_a_header_even_with_a_valid_credential(mem, joined):
     from fastapi import FastAPI
 
-    from synapse.tracing import trace_requests
+    from synapse.tracing import join_call, trace_requests
     provider, exp = mem
     app = FastAPI()
 
     @app.get("/calls/{call_id}/state")
     def state(call_id: str):
+        if joined:  # what memory does once call-state accepted the credential
+            join_call(call_id, f"00-{CALL_TRACE}-{CALL_ROOT}-01")
         return {}
     trace_requests(app, "svc", provider)
     for tp in (TP_SAMPLED, TP_UNSAMPLED):  # an unsampled claim does not switch recording off
         TestClient(app).get("/calls/" + "a" * 32 + "/state", headers={"Authorization": "Bearer ok", "traceparent": tp})
     found = by_route(exp, "/calls/{call_id}/state")
-    assert len(found) == 2
+    assert len(found) == (2 if joined else 0)
     for s in found:
-        assert_fresh_root_with_one_link(s)
+        assert in_call_trace(s) and [format(l.context.trace_id, "032x") for l in s.links] == [FORGED_ID]
         assert s.context.trace_flags.sampled
 
 
-def test_a_malformed_traceparent_gives_no_link(traced):
-    c, exp, _ = traced
-    c.get(f"/calls/{'a' * 32}/state", headers={"traceparent": "00-xyz-1-01"})
-    assert by_route(exp, "/calls/{call_id}/state")[0].links == ()
+def test_a_malformed_traceparent_gives_no_link(tmp_path, mem):
+    provider, exp = mem
+    c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
+    c.get("/calls/abcdef01abcdef01abcdef01abcdef01/checkpoint", headers={"Authorization": "Bearer tok-a", "traceparent": "00-xyz-1-01"})
+    assert by_route(exp, "/calls/{call_id}/checkpoint")[0].links == ()
 
 
 @pytest.mark.parametrize("stored", [False, True])  # True: call-state's stored-trace path, re-exported from a scratch span
 @pytest.mark.parametrize("path", ["boom", "fail", "ok"])
 def test_a_5xx_or_an_exception_marks_the_span_error_with_no_text(mem, path, stored):
     """Issue 3: a 5xx or an exception sets status ERROR; the status carries no description (it could quote the caller)."""
-    from fastapi import FastAPI
+    from fastapi import FastAPI, Request
     from fastapi.responses import Response
     from opentelemetry.trace import StatusCode
 
-    from synapse.tracing import trace_requests
+    from synapse.tracing import CALL_AUTHED, join_call, trace_requests
     provider, exp = mem
     app = FastAPI()
 
     @app.get("/calls/{call_id}/{what}")
-    def route(call_id: str, what: str):
+    def route(call_id: str, what: str, request: Request):
+        request.scope[CALL_AUTHED] = call_id  # as call-state's credential check does: only then does a stored-trace span export
+        if not stored:
+            join_call(call_id, f"00-{CALL_TRACE}-{CALL_ROOT}-01")  # as memory does after call-state's check
         if what == "boom":
             raise RuntimeError("caller said 4821")
         return Response(status_code=503 if what == "fail" else 200)
@@ -574,3 +627,110 @@ def test_the_scratch_provider_records_whatever_sampler_the_environment_sets(monk
     mw = _TraceRequests(lambda *a: None, "callstate", TracerProvider())
     with mw.scratch.start_as_current_span("x") as span:
         assert span.is_recording()
+
+
+# --- knowledge and mcp: a request exports only inside a call's stored trace (studio tracing is Task 6b's)
+
+HOSTILE_TP = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+HOSTILE_TRACE = "0af7651916cd43dd8448eb211c80319c"
+KNOW_CALL = "abcdef01abcdef01abcdef01abcdef01"
+
+
+@pytest.fixture
+def knowledge(tmp_path, mem, monkeypatch):
+    from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
+    from synapse.knowledge import search
+    from synapse.knowledge.app import create_app as create_knowledge
+    from synapse.knowledge.index import Index
+    from synapse.knowledge.passages import load_corpus
+
+    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs 15 pounds and arrives in two days.")
+    monkeypatch.setattr(search, "METHOD", "fused")
+    monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
+    drop_floor_for_fake_scores(monkeypatch)
+    index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
+    app = create_knowledge(index=index, callstate=FakeCallState(), tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20)
+    return TestClient(app), mem[1]
+
+
+def search_for(client, call=KNOW_CALL, token="tok-a", **headers):
+    return client.post("/search", json={"call_id": call, "query": "swift payment", "tier": "unverified"},
+                       headers={"Authorization": f"Bearer {token}", **headers})
+
+
+def test_a_knowledge_search_opens_a_server_span_in_its_calls_trace(knowledge, mem):
+    client, exp = knowledge
+    assert search_for(client).status_code == 200
+    [s] = spans(exp)
+    assert s.name == "knowledge POST /search" and in_call_trace(s)
+    assert s.attributes["langfuse.session.id"] == KNOW_CALL and s.attributes["http.response.status_code"] == 200
+    assert not any(a in s.attributes for a in ("http.url", "url.full", "http.request.body", "http.request.header.authorization"))
+
+
+def test_mcp_traces_only_with_a_langfuse_host(monkeypatch):
+    from synapse.mcpserver.app import Runner, create_app as create_mcp
+
+    traced = lambda app: any(m.cls is _TraceRequests for m in app.user_middleware)
+    monkeypatch.delenv("LANGFUSE_HOST", raising=False)
+    assert not traced(create_mcp(Runner(None, {}, None)))
+    monkeypatch.setenv("LANGFUSE_HOST", "http://langfuse.invalid:3000")
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk")
+    assert traced(create_mcp(Runner(None, {}, None)))
+
+
+def test_a_search_with_no_valid_credential_or_no_call_exports_nothing(knowledge):
+    client, exp = knowledge
+    assert search_for(client, token="wrong").status_code == 403
+    assert search_for(client, call="e" * 32).status_code == 403  # a call nobody knows
+    assert client.post("/search", json={"call_id": KNOW_CALL, "query": "x"}).status_code in (401, 403)  # no bearer at all
+    assert client.get("/healthz").status_code == 200
+    assert spans(exp) == ()
+
+
+def test_an_incoming_traceparent_is_a_link_never_a_parent_on_knowledge(knowledge):
+    client, exp = knowledge
+    assert search_for(client, traceparent=HOSTILE_TP).status_code == 200
+    [s] = spans(exp)
+    assert in_call_trace(s) and format(s.context.trace_id, "032x") != HOSTILE_TRACE
+    assert [format(link.context.trace_id, "032x") for link in s.links] == [HOSTILE_TRACE]
+
+
+from tests.test_mcp_server import env as mcp_env  # noqa: E402,F401 (fixture: the real call-state, MCP server and demo apps)
+
+
+@pytest.fixture
+def mcp_traced(mem, monkeypatch):
+    """Call-state and the MCP server both export into one in-memory exporter; set before the env fixture builds them."""
+    monkeypatch.setattr("synapse.callstate.app.make_provider", lambda service: mem[0])
+    monkeypatch.setattr("synapse.mcpserver.app.make_provider", lambda service: mem[0])
+    return mem[1]
+
+
+def test_an_mcp_tool_hop_exports_under_its_calls_root_and_only_once_granted(mcp_traced, mcp_env):
+    from tests.test_mcp_server import PROFILE
+
+    env = mcp_env
+
+    exp = mcp_traced
+    cid = env.h.call_id
+    assert env.run(PROFILE["name"], {"version": "v001", "args": {}})["ok"] is True
+    tid, root = env.h.app.state.store.trace_of(cid)
+    [hop] = [s for s in spans(exp) if s.name == "mcp POST /mcp"]
+    assert (format(hop.context.trace_id, "032x"), format(hop.parent.span_id, "016x")) == (tid, root)
+    assert hop.attributes["langfuse.session.id"] == cid
+    before = len(spans(exp))
+    assert env.run(PROFILE["name"], {"version": "v001", "args": {}}, call_id="e" * 32)["ok"] is False  # no such call: nothing joins
+    assert env.run("not_a_tool", {"version": "v001", "args": {}})["ok"] is False  # a tool the call does not hold
+    assert [s.name for s in spans(exp)[before:] if s.name.startswith("mcp ")] == []
+
+
+def test_a_moment_outside_any_request_exports_nothing_in_knowledge_and_mcp(knowledge, mem):
+    """knowledge and mcp never call use_moments: a span emitted with no request around it (a worker thread, a startup hook) would be a dangling root."""
+    from synapse.mcpserver.app import Runner, create_app as create_mcp
+    from synapse.tracing import emit_span
+
+    create_mcp(Runner(None, {}, None), tracer_provider=mem[0])
+    emit_span("tool.call", {"synapse.tool.name": "t"}, call_id=KNOW_CALL)
+    emit_span("tool.call", {"synapse.tool.name": "t"})
+    assert spans(knowledge[1]) == ()

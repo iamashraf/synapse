@@ -55,7 +55,7 @@ LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_MINIO_USER"
 # Credentials are files: NAME=path under SECRETS_DIR, mode 600 in 700 folders, made by
 # ensure_secret_files (migrated from a .env line when one exists, else generated), never overwritten, never printed. Compose mounts each
 # at /run/secrets/<name> (deploy/compose.yaml `secrets:`); livekit/keys is derived from the key id and livekit/api_secret.
-SECRET_FILES="LIVEKIT_API_SECRET=livekit/api_secret LANGFUSE_SECRET_KEY=langfuse/secret_key LANGFUSE_NEXTAUTH_SECRET=langfuse/nextauth_secret LANGFUSE_SALT=langfuse/salt LANGFUSE_ENCRYPTION_KEY=langfuse/encryption_key LANGFUSE_POSTGRES_PASSWORD=langfuse/postgres_password LANGFUSE_CLICKHOUSE_PASSWORD=langfuse/clickhouse_password LANGFUSE_REDIS_AUTH=langfuse/redis_auth LANGFUSE_MINIO_PASSWORD=langfuse/minio_password LANGFUSE_ADMIN_PASSWORD=langfuse/admin_password LANGFUSE_VIEWER_PASSWORD=langfuse/viewer_password TEST_RESET_TOKEN=callstate/test_reset_token MEMORY_JOB_TOKEN=memory/job_token CALLSTATE_PG_PASSWORD=callstate/pg_password CALLSTATE_PG_ADMIN_PASSWORD=callstate/pg_admin_password"
+SECRET_FILES="LIVEKIT_API_SECRET=livekit/api_secret LANGFUSE_SECRET_KEY=langfuse/secret_key LANGFUSE_NEXTAUTH_SECRET=langfuse/nextauth_secret LANGFUSE_SALT=langfuse/salt LANGFUSE_ENCRYPTION_KEY=langfuse/encryption_key LANGFUSE_POSTGRES_PASSWORD=langfuse/postgres_password LANGFUSE_CLICKHOUSE_PASSWORD=langfuse/clickhouse_password LANGFUSE_REDIS_AUTH=langfuse/redis_auth LANGFUSE_MINIO_PASSWORD=langfuse/minio_password LANGFUSE_ADMIN_PASSWORD=langfuse/admin_password LANGFUSE_VIEWER_PASSWORD=langfuse/viewer_password TEST_RESET_TOKEN=callstate/test_reset_token MEMORY_JOB_TOKEN=memory/job_token CALLSTATE_PG_PASSWORD=callstate/pg_password CALLSTATE_PG_ADMIN_PASSWORD=callstate/pg_admin_password GRAFANA_ADMIN_PASSWORD=grafana/admin_password OTEL_TRACES_TOKEN=otel/traces_token"
 SECRETS_DIR="$ROOT/.secrets"  # not relocatable: compose mounts ../.secrets/... in places that cannot follow an override
 export SECRETS_DIR  # absolute: compose resolves the secrets block's file sources from it
 # the containers of the one service that has replicas: agent-1 .. agent-N, N from `deploy.replicas` in compose
@@ -67,11 +67,11 @@ cd "$ROOT"
 
 # STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
 # STACK_MTLS=1 layers deploy/compose.mtls.yaml (mutual TLS between services, certificates from scripts/pki.py); default off
-# The owner's image gate for the otel profile: otel-collector and jaeger start only once both manifest entries say
+# The owner's image gate for the otel profile: otel-collector, prometheus and grafana start only once all three manifest entries say
 # approved = true. compose() is the one way this script runs compose, so every path (up, recreate, otel) passes here.
 otel_gate() {
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved --all || {
-    echo "otel: telemetry needs otel-collector and jaeger approved in deploy/manifest.toml first (docs/ops/observability.md); nothing started or changed" >&2; exit 1; }
+    echo "otel: telemetry needs otel-collector, prometheus and grafana approved in deploy/manifest.toml first (docs/ops/observability.md); nothing started or changed" >&2; exit 1; }
 }
 
 compose() {
@@ -80,6 +80,9 @@ compose() {
   # set and empty, never unset: the process env wins over the --env-file in both compose tools, so neither a
   # caller's nor an .env line's profile list can start the held otel services past the gate; profiles are chosen here
   export COMPOSE_PROFILES=
+  # the address the mcp-apps services (which compose.otel.yaml cannot name) export to: empty means off, as with the profile
+  export STACK_OTEL_ENDPOINT=
+  [ "${STACK_OTEL:-0}" = 1 ] && export STACK_OTEL_ENDPOINT=http://otel-collector:4318
   # STACK_TTS_MLX=1: the overlay sets the agent's TTS_URL, model and health path; first here, so it is the very last file and beats compose.mtls.yaml's TTS_URL
   unset TTS_MLX_URL TTS_MLX_SERVER_NAME
   if [ "${STACK_TTS_MLX:-0}" = 1 ]; then
@@ -101,7 +104,7 @@ compose() {
   [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && set -- -f "$ROOT/deploy/compose.local-models.yaml" "$@"
   # STACK_OTEL=1 (`stack.sh otel`): telemetry on. The services get the collector's address and the otel profile starts.
   [ "${STACK_OTEL:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.otel.yaml" --profile otel "$@"
-  case " $* " in *" otel-collector "* | *" jaeger "* | *" --profile otel "*) otel_gate ;; esac
+  case " $* " in *" otel-collector "* | *" prometheus "* | *" grafana "* | *" --profile otel "*) otel_gate ;; esac
   # the owner's connector file, mounted at /run/connectors by compose.demo.yaml; unset when absent so the console never reads a missing file
   unset TOOLS_CONNECTORS_FILE
   if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
@@ -959,7 +962,7 @@ recreate() {
   [ "${STACK_OTEL:-0}" = 1 ] && otel_gate  # first, as in up
   tts_mlx_manifest_gate
   tts_mlx_spacy_gate
-  case " $* " in *" otel-collector "* | *" jaeger "*) otel_gate ;; esac
+  case " $* " in *" otel-collector "* | *" prometheus "* | *" grafana "*) otel_gate ;; esac
   # the base file plus the overlays the caller's env layers (the same conditions as compose); livekit-tls and langfuse-tls are always named
   # because rotate's fallback line lists livekit-tls without an overlay
   layered=""

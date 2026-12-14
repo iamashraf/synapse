@@ -1,27 +1,43 @@
 # Observability runbook: OpenTelemetry endpoints and masking
 
-With telemetry on, every Synapse service sends spans, metrics and logs to `otel-collector`. It is off by default. This path is for operators and on-call tools. Langfuse keeps its own path and masking.
+With telemetry on, every Synapse service sends metrics and logs to `otel-collector`. It is off by default. This path is for operators and on-call tools. Spans go to Langfuse only, the one trace store, with its own masking. The collector forwards one kind of span there: studio-assistant's Builder chat turns.
 
 ## Start it: the owner's approval first
 
-`otel-collector` and `jaeger` sit behind the compose profile `otel`. The services' collector address lives in `deploy/compose.otel.yaml`. `scripts/stack.sh up` layers neither, so by default nothing exports.
+`otel-collector`, `prometheus` and `grafana` sit behind the compose profile `otel`. The services' collector address lives in `deploy/compose.otel.yaml`. `scripts/stack.sh up` layers neither, so by default nothing exports.
 
-1. The owner reviews the `[[image]]` entries `otel-collector` and `jaeger` in `deploy/manifest.toml` (source, digest, build date).
-2. The owner sets `approved = true` on both and commits. Until then `scripts/setup.sh` does not pull them and `stack.sh up` does not need them (`verify_manifest.py refs`).
-3. If the VM lacks them, `scripts/setup.sh` pulls both by digest.
-4. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: it layers the overlay and profile, starts the two services and recreates the app services with the collector's address. It refuses while either entry is unapproved (`verify_manifest.py approved --all`). So does any other compose call naming them, and a caller's `COMPOSE_PROFILES` is ignored.
+1. The owner reviews the `[[image]]` entries `otel-collector`, `prometheus` and `grafana` in `deploy/manifest.toml` (source, digest, build date).
+2. The owner sets `approved = true` on all three and commits. Until then `scripts/setup.sh` does not pull them and `stack.sh up` does not need them (`verify_manifest.py refs`).
+3. If the VM lacks them, `scripts/setup.sh` pulls them by digest.
+4. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: it layers the overlay and profile, starts the three services and recreates the app services with the collector's address. It refuses while any entry is unapproved (`verify_manifest.py approved --all`). So does any other compose call naming them, and a caller's `COMPOSE_PROFILES` is ignored.
 5. Keep `STACK_OTEL=1` on later `up` and `recreate` calls. Without it the services are recreated with telemetry off.
+
+Spans go to Langfuse only. Prometheus keeps 15 days or 1 GB of metrics in the volume `prometheus_data`.
+
+## Builder chat traces and the Langfuse key
+
+studio-assistant runs model-chosen tool calls, so it holds no Langfuse key (owner ruling 2026-12-14). It sends its `assistant.turn` spans to the collector's traces receiver on 4319, with a bearer token. The collector holds the project key pair and forwards them to Langfuse. With telemetry off there are no Builder traces.
+
+- **Key custody.** The public key is the env value `LANGFUSE_PUBLIC_KEY`. The secret is the compose secret `langfuse_secret_key`, read from `/run/secrets/langfuse_secret_key` by the `basicauth/langfuse` extension, never an env value.
+- **Token custody.** The traces token is `.secrets/otel/traces_token`: `stack.sh ensure-secrets` makes it (`SECRET_FILES`, mode 600 in a 700 folder), never prints it and never overwrites it. It is the compose secret `otel_traces_token`, mounted into `otel-collector` (the `bearertokenauth/builder` extension reads the file) and, only with telemetry on, into `studio-assistant` (`OTEL_TRACES_TOKEN_FILE`, read by `tracing.collector_provider`). No env value carries it. A set traces endpoint with no readable token stops the assistant's tracing setup.
+- **Spans enter only on 4319.** 4318 takes metrics and logs from every container on offline and has no traces pipeline, so a span posted there is refused. The traces receiver on 4319 answers 401 without the token.
+- **Rotate the token.** `synapse rotate otel-traces-token --yes` writes a new file and recreates nothing. Then recreate both holders with telemetry on, as it prints: `STACK_OTEL=1 scripts/stack.sh recreate otel-collector studio-assistant`, plus the stack's other overlays.
+- **Only Builder turns pass.** `filter/builder_turns` drops any span not from `studio-assistant`, any span not named `assistant.turn` or `llm_request`, and every span event. `transform/span_keys` keeps the attributes in `synapse/tracing.py` `COLLECTOR_SPAN_KEYS` and the resource's `service.name`. It then deletes a kept string that does not fit its shape in `COLLECTOR_SPAN_SHAPES`: the studio chat id, a model id, a turn or generation outcome, `chat`, `generation` and the zero cost. Both use `error_mode: propagate`, so a condition that errors fails the batch.
+- **mTLS.** Under `STACK_MTLS=1` the collector reaches `langfuse-tls` on 3443 with its own client identity, `otel-collector`. The three `LANGFUSE_TLS_*_FILE` paths are set only there. The span hop into the collector (4319) stays plain on the internal offline network, as for metrics.
+- **Limit.** The token holder can still send spans that pass the filter and the shapes: a forged turn, model or token count inside a real chat id. Only `studio-assistant` and the collector hold the token. Neither path reads Langfuse.
+
 
 ## Endpoints
 
 | What | Where | Notes |
 |---|---|---|
-| OTLP in | `http://otel-collector:4318` (offline network) | HTTP only; not published |
-| Prometheus scrape | `http://127.0.0.1:8889/metrics` | `job` is the service name, `instance` the process |
-| Jaeger UI and API | `http://127.0.0.1:16687` | In memory, 5000 traces |
+| OTLP in | `http://otel-collector:4318` (offline network) | Metrics and logs; HTTP only; not published |
+| OTLP traces in | `http://otel-collector:4319/v1/traces` (offline network) | studio-assistant's spans only; bearer token required; HTTP only; not published |
+| Prometheus scrape | `http://otel-collector:8889/metrics` (internal networks; not published) | `job` is the service name, `instance` the process |
+| Grafana | `http://127.0.0.1:3301`, or `https://127.0.0.1:3301` under `STACK_MTLS=1` (the `grafana-tls` sidecar, identity `grafana`, server-only TLS) | User `admin`; the password is the file `.secrets/grafana/admin_password`, made by `stack.sh ensure-secrets`. Grafana reads it once, when `grafana_data` is first created. A new file changes nothing and `synapse rotate` refuses it: reset the password with `grafana cli admin reset-admin-password`, or remove the `grafana_data` volume. Prometheus is not published |
 | Logs | `results/stack/otel/synapse.jsonl` | OTLP JSON, one batch per line; 5 files of 32 MB |
 
-Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowledge`, `studio`, `observer`. `tts` and Whisper (`stt`) run outside the app image and show up as the agent's client calls (`server.address` `tts` or `host.containers.internal`).
+Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowledge`, `studio`, `studio-assistant`, `observer`, `mcp`, `crm`, `delivery`. `tts` and Whisper (`stt`) run outside the app image and show up as the agent's client calls (`server.address` `tts` or `host.containers.internal`).
 
 ## Signals
 
@@ -30,8 +46,79 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 - `process.cpu.time`, `process.memory.usage`, `process.thread.count`, `cpython.gc.collections`.
 - `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`: model, operation, provider, token type (`input`, `output`, `cache_read`, `cache_creation`; token metric only) and `synapse.role` (token metric only, SDK calls only, not livekit's voice points; the duration keeps the semconv attributes it had). `input` is the total input. `cache_read` and `cache_creation` are subsets of it, so a dashboard must not add them to `input`.
 - `lk.agents.*`: livekit's turn latency and usage counters (agent only).
+- `synapse.moments`: every moment span built, by moment name and a few enum labels. A moment dropped before a span is built (its call has no stored root) is not a moment and is not counted. The exemplar opens the span in Langfuse and is set only when the span was exported, so with Langfuse off the count stays right and has no exemplar.
+- `synapse.budget.refusals`: one count per refused or would-refuse request and budget, by the budget's config name (`synapse.budget.kind`), with `shadow` as outcome when the budget only logs. A LIVE request counts every budget that is over its cap, so two overlapping budgets give two counts for one request. A ledger reservation (non-LIVE) counts every budget that would pass its cap, in enforce and shadow alike. A ledger that cannot be used (no store, a sqlite error, an unknown LIVE status) counts once under kind `unavailable`, which no budget may be named: it reads as an outage, not as budget exhaustion.
+- `synapse.escalation.to_human`: new escalations to a person by trigger, including a supervisor taking a call from the AI (`supervisor_flag`). A move of an open escalation is not counted.
+- `synapse.assistant.turns`: Builder assistant turns by `synapse.assistant.status` (`said`, `limit`, `unavailable`, `ended`). One count per claimed turn at `run_once`. A turn that raises counts as `unavailable`.
+- `synapse.assistant.counted_tokens`: histogram of the tokens one turn counted against the caps (`counted_tokens`, see `docs/tech/build.md`). No labels. A turn that made no model call adds no sample. A turn that raises after a paid call records what it had charged.
+- `synapse.assistant.tool_rounds`: histogram of the tool calls one turn made (`TurnResult.tool_calls`; buckets 0 to 16). No labels. A said turn with no tool call records 0. A turn that made no model call, or was refused before it ran, adds no sample. A turn that raises after a paid call records the rounds it made so far.
+- `synapse.assistant.cap_hits`: a turn ended by a cap, by `synapse.cap`, which is the `AssistantLimits` field name (`session_turns`, `session_tokens`, `daily_tokens_per_admin`, `turn_tool_calls`, `wall_s`). The hard cap and `synapse.assistant.soft_limit` use the same names, so the two are told apart by metric name. The exemplar of every `synapse.assistant.*` turn metric is the `assistant.turn` span, and none when tracing is off.
+- `synapse.assistant.soft_limit`: the first call that takes a session or daily total past its soft limit, by `synapse.cap` (`session_tokens`, `daily_tokens_per_admin`).
 
-Logs follow the root logger's level. The agent logs INFO. Services that set no level send WARNING and up, plus uvicorn's error lines. On call-state and memory call routes a log line's `trace_id` is the Langfuse request span's, which is not in Jaeger.
+Logs follow the root logger's level. The agent logs INFO. Services that set no level send WARNING and up, plus uvicorn's error lines. A log line's `trace_id` is the current Langfuse span's. On a call-state call route it is the call's trace, even for a request that was not authenticated. Such a request exports no span at all. A refused `POST /calls` (no call was made), and a request for an id that belongs to no call, have no trace Langfuse will receive: their lines say `-`.
+
+Container logs carry the same id. Every service calls `configure_logging()` (`synapse/logsetup.py`), which prints `trace=<id>` on each line, or `trace=-` outside a span or inside one Langfuse never receives (`exported_trace` in `synapse/logtrace.py`, the same test the OTLP log records use). The console keeps JSON lines and adds a `"trace"` key. The agent worker keeps livekit's handler and adds the id to it. The `tts` image copies only `synapse/tls`, `synapse/pki` and `entry_agent.py`, so `deploy/tts/server.py` keeps its own `basicConfig` and its lines carry no trace id. The TLS sidecars use the same module on purpose: they have a 128 MB limit and cannot import `synapse.tracing`.
+
+The request metric's exemplar is the Langfuse request span's trace id, so an exemplar opens the same trace in Langfuse. Routes with no Langfuse request span record no exemplar.
+
+## Dashboards and alerts
+
+Dashboards and rules are files (`deploy/grafana/`, `deploy/prometheus/`). The UI cannot edit or delete them. An exemplar dot on a panel opens that trace in Langfuse by trace id. Moments are all counted, but an exemplar exists only where the span was exported.
+
+| Dashboard | Shows |
+|---|---|
+| `synapse-platform-health` | Firing alerts, processes reporting, request rate, 5xx share and p95 by service and route, upstream client errors, memory, threads, CPU, points the collector refused or failed to export |
+| `synapse-calls-and-flows` | Calls started and ended by outcome, call duration, livekit turn latency, moments by name, flow node status, handoffs, tool count, failures and p95 |
+| `synapse-builder-assistant` | Builder turns by status, counted tokens per turn, cache read share, cap hits, soft limits, model latency, tool rounds per turn. Its alerts sit in their own file, `rules.assistant.yml` |
+| `synapse-guardrails-and-humans` | Guard verdicts, refused tools by reason, escalations by trigger, call faults, observer readings |
+| `synapse-cost` | Cost by role and model, budget refusals by kind, tokens by type and role |
+| `synapse-certificates` | Time left per identity: CA red under 7 days and orange under 30, server and client red under 8 hours |
+
+Alerts show in Grafana: in the alert list (the data source has `manageAlerts: true`, read-only because Prometheus has no ruler API) and in the platform-health "Firing alerts" table. Nothing is sent: there is no notifier.
+
+| Alert | Fires when |
+|---|---|
+| `ServiceAbsent` | A service that reported in the last 24 hours has sent no metrics for about 2 minutes, while the collector is scraped. Its series expire 1 minute after the last export, then the rule waits 1 minute. Stopping a service on purpose keeps the alert until the service is back or 24 hours pass |
+| `CollectorDown` | Prometheus cannot scrape the collector for 2 minutes |
+| `HttpServerErrorShare` | 5xx above 5% of a service's requests for 5 minutes (at least 20 requests) |
+| `ToolErrorShare` | Tool failures (`error`, `unavailable`, `unknown`) above 10% for 10 minutes (at least 10 calls) |
+| `CallFaults` | Any call fault in 15 minutes |
+| `AssistantCapHits` | Any Builder cap hit in 1 hour (`rules.assistant.yml`) |
+| `BuilderCacheReadShareLow` | Builder cache read share under 20% over 1 hour, with traffic (`rules.assistant.yml`) |
+| `CertCaExpiring`, `CertCaExpiringSoon` | CA under 30 days (warning), under 7 days (critical, and the warning stops). One alert for the CA, not one per service |
+| `CertLeafNotRenewed` | A server or client certificate under 8 hours left: the renewer missed. A leaf lives 24 hours, so a days rule would always fire |
+
+**No-data policy.** Only `ServiceAbsent` and `CollectorDown` fire on missing data, and `ServiceAbsent` ignores a service never seen in the last 24 hours. Every ratio rule has a traffic floor, so an idle system stays quiet. A certificate rule stays silent when its series is missing, because only mTLS runs emit it. A stopped service shows as `ServiceAbsent`.
+
+**Certificates without a series.** `synapse.cert.expiry` comes from `otel.setup`, so only a process that sends metrics reports its leaf: the services in `compose.otel.yaml` and the mcp-apps services. The other holders of a live leaf cannot run it: the TLS proxies must not import `synapse.tracing` (128 MB limit), which `synapse.otel` imports, the collector is a Go binary, the `tts` image carries only `synapse/tls` and `synapse/pki`, and the rest run no Synapse code. So the Certificates dashboard and `CertLeafNotRenewed` cannot see them: the TLS proxies `livekit-tls`, `langfuse-tls` and `grafana-tls` (leaf `grafana-server`), `otel-collector` (leaf `otel-collector-client`, a Go binary), `tts`, Langfuse and its stores (`langfuse-*`), `callstate-postgres` and the demo `customer`. `synapse doctor pki.leaves` checks every leaf on disk, these included.
+
+**Counting across processes.** Each process pushes its own series (`instance` is its `service.instance.id`), and a livekit job process serves one call. Most worker series are born inside a window, and `increase()` drops a series' first sample, so a call's single fault would never show. Rules and panels count a window as each series' last value minus its value before the window, or its whole value when it was born in the window:
+
+```promql
+last_over_time(x[w]) - last_over_time(x[10m] offset w) or last_over_time(x[w])
+```
+
+Rules look back `24h` for the baseline, so a scrape gap shorter than a day counts nothing twice. Panels look back `10m`, which is cheaper at every step: after a gap longer than 10 minutes a panel shows one spike of each series' whole count. `http_server_*` and `process_*` keep `rate()`: they come from long-lived processes. No panel groups by `instance`.
+
+**Latency buckets.** livekit's turn and model latencies and `synapse.tool.duration` bring no buckets, so `synapse/otel.py` gives them its latency buckets, 5 ms to 10 s (`LATENCY_HISTOGRAMS`). A slower call reads as 10 s. A histogram that brings its own buckets keeps them: the HTTP durations and the Builder's tool rounds and counted tokens.
+
+`promtool` is not required: `tests/test_grafana_provisioning.py` models the counting form and the certificate rules, and checks every series, label and label value in a dashboard or rule against the code. It runs `promtool check rules` too when the tool is installed.
+
+**Check on the live stack (Task 13).** These cannot be seen from the files:
+- Prometheus rules appear in Grafana's alert list, read-only.
+- Exemplar dots show on the p95 panels and open Langfuse.
+- The collector's own metrics carry the names the platform-health panel reads: `otelcol_receiver_refused_metric_points_total`, `otelcol_receiver_refused_log_records_total`, `otelcol_exporter_send_failed_metric_points_total`, `otelcol_exporter_send_failed_log_records_total`.
+- The Builder histograms read as `synapse_assistant_tool_rounds_bucket` and `synapse_assistant_counted_tokens_bucket`, with no `{call}` or `{token}` unit suffix.
+- The collector logs at `warn`, which hides the "Everything is ready" info line: do not wait for it. Its log shows none of `failed to resolve`, `401`, `x509`, `permission denied` or `error`.
+- `otelcol-contrib validate --config=/etc/otelcol/config.yaml` passes with the plain env (empty `LANGFUSE_TLS_*`) and with the mTLS env. That proves `basicauth`, `bearertokenauth` with `filename`, `${file:}`, `${env:X:-}`, the OTTL `keep_keys`, `delete_key` and `IsMatch` statements and the filter's `"true"` span event condition parse on 0.159.0.
+- After one Builder chat, on job `otel-collector-self`: `otelcol_exporter_sent_spans{exporter="otlphttp/langfuse"}` is above 0 and `otelcol_exporter_send_failed_spans` stays 0. Langfuse shows the turn with no 401, so `${file:}` trimmed the key file's newline.
+- A span posted to 4318 is refused (no traces pipeline). One posted to 4319 with no token gets 401. One posted to 4319 with the token and a `service.name` other than `studio-assistant` is dropped by the filter, and nothing new appears in Langfuse.
+- After `synapse rotate otel-traces-token --yes`, whose file ends in a newline, and the printed recreate, the next chat's spans still arrive: `bearertokenauth` matches the token in the file.
+- Leaf reload: force `scripts/pki.py renew` and wait 60 s. `otelcol_exporter_send_failed_spans` stays 0 and the next chat's spans arrive. If they do not, add `otel-collector` to the rotate recreate list instead of its exemption in `tests/test_setup_rotate.py`.
+- `langfuse-tls` logs no refused `otel-collector` identity. The Go client offers ALPN `h2` and the proxy sets none, so expect HTTP/1.1.
+- Prometheus lists `synapse_*` series with `job` set to the service name.
+- Grafana reads `/run/secrets/grafana_admin_password` as uid 472 (the file is mode 600) and admin login works. It logs no `read-only file system`, `/api/search` returns the 6 dashboards, and its healthcheck's `wget` exists in the image.
+- Before `stack.sh otel` under mTLS, `scripts/pki.py renew` issues `grafana-server` and `otel-collector-client`, and `synapse doctor pki.leaves` is ok.
 
 ## Masking rules
 
@@ -39,15 +126,15 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 
 | Signal | Kept | Dropped |
 |---|---|---|
-| Span | `SPAN_KEYS`, `gen_ai.usage.*`, `synapse.turn.*`, every string through `mask_text` | Call, customer, room and participant ids; URLs; prompts and transcripts; events; status text |
-| Metric | `METRIC_KEYS` labels | Every other label, on every instrument (livekit's `room_id` and `job_id` too) |
-| Log | Level, logger name, trace and span ids, `exception.type`. For `synapse.*` and `uvicorn.error` only: the format string (never its arguments) through `mask_text`, cut at a `?` and at 160 characters | Every other logger's body, formatted arguments, `extra` fields, code paths, exception message and stack trace |
+| Metric | `METRIC_KEYS` and `DOMAIN_KEYS` labels; an exemplar keeps its trace and span ids only | Every other label, on every instrument (livekit's `room_id` and `job_id` too) |
+| Log | Level, logger name, trace and span ids, `exception.type`. For `synapse.*` and `uvicorn.error` only: the format string (never its arguments), or the event name of a `json.dumps` event line, through `mask_text`, cut at a `?` and at 160 characters | Every other logger's body, formatted arguments, `extra` fields, code paths, exception message and stack trace |
 
-`mask_text` withholds PINs, card numbers, keypad runs, secrets and customer ids. Names and free words stay out by structure: only format strings leave, and Synapse code never logs an f-string (`tests/test_otel.py`).
+`mask_text` withholds PINs, card numbers, keypad runs, secrets and customer ids. Names and free words stay out by structure: only format strings and event names leave, and Synapse code logs a string literal or a `json.dumps` line only (`tests/test_otel.py`).
 
 ## When something is wrong
 
 - **No data.** Check `OTEL_EXPORTER_OTLP_ENDPOINT` in the service (`podman exec <c> env | grep OTEL`) and that `otel-collector` runs. It has no health check: read `podman logs synapse-otel-collector-1`.
+- **No Builder traces in Langfuse.** Read the collector's log for the `otlphttp/langfuse` exporter. A 401 means the key pair is wrong, a TLS error means the `otel-collector-client` folder is missing or expired. A 401 in studio-assistant's log, from 4319, means the two holders read different tokens: recreate both with `STACK_OTEL=1`.
 - **A new attribute is missing.** It is not on the allow-list. Add the key in `synapse/otel.py` only if it can never hold text or an id, with a test in `tests/test_otel.py`.
-- **Stop it.** `podman stop synapse-otel-collector-1 synapse-jaeger-1`. Nothing else depends on them.
+- **Stop it.** `podman stop synapse-grafana-1 synapse-prometheus-1 synapse-otel-collector-1`. Nothing else depends on them.
 - **Turn it off.** `scripts/stack.sh up` without `STACK_OTEL=1` recreates the services without the collector's address. Langfuse is unaffected.

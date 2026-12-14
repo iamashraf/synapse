@@ -661,5 +661,9 @@ class Store:
         """(trace_id, trace_span) of one call, ended or not: one primary-key probe, no row decoded."""
         return self.conn.execute("SELECT trace_id, trace_span FROM calls WHERE id=?", (call_id,)).fetchone()
 
+    def set_trace_span(self, call_id: str, span: str | None, keep: str | None) -> bool:
+        """An old row's root span id, only over the value it had then (`keep`). True when the row took it."""
+        return self.conn.execute("UPDATE calls SET trace_span=? WHERE id=? AND COALESCE(trace_span, '')=?", (span, call_id, keep or "")).rowcount == 1
+
     def get_ended(self, call_id: str) -> dict | None:
         return next(iter(self._calls("WHERE state = 'ended' AND id = ?", (call_id,))), None)

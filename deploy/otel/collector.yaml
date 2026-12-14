@@ -1,29 +1,114 @@
-# The operators' collector. Synapse services send OTLP over HTTP; spans go to Jaeger (in memory), metrics to a
-# Prometheus scrape endpoint, logs to rotating JSON files. Langfuse is not on this path: services keep sending to it directly.
-# The services drop every attribute off their allow-list before export (synapse/otel.py); this file adds no attribute.
+# The operators' collector. Synapse services send OTLP over HTTP; metrics (with exemplars) go to a Prometheus scrape endpoint,
+# logs to rotating JSON files. Spans: the services send theirs to Langfuse directly, except studio-assistant, which holds no
+# Langfuse key (owner ruling 2026-12-14): its Builder chat spans come here and the traces pipeline forwards them, with the key
+# this collector alone holds, and nothing else. Spans enter only on 4319, with the bearer token only studio-assistant and this
+# collector hold (owner ruling 2026-12-14): 4318, open to every container on offline, takes metrics and logs and no spans.
+# The services drop every attribute off their allow-list before export (synapse/otel.py, synapse/tracing.py); this file adds
+# none and drops any off the same lists (transform/metric_labels, transform/span_keys).
+extensions:
+  # The Langfuse project key pair. The secret is the compose secret file (deploy/compose.yaml), never an env value.
+  basicauth/langfuse:
+    client_auth:
+      username: ${env:LANGFUSE_PUBLIC_KEY}
+      password: ${file:/run/secrets/langfuse_secret_key}
+  # The traces receiver's token: the compose secret file otel_traces_token (scripts/stack.sh makes it, mode 600), re-read when it changes.
+  bearertokenauth/builder:
+    filename: /run/secrets/otel_traces_token
+
 receivers:
-  otlp:
+  otlp:  # metrics and logs only: no traces pipeline names it, so a span sent here is refused
     protocols:
       http:
         endpoint: 0.0.0.0:4318
+  otlp/builder_traces:  # studio-assistant's Builder chat spans; a request without the bearer token gets 401
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4319
+        auth:
+          authenticator: bearertokenauth/builder
 
 processors:
   memory_limiter:  # under mem_limit (256m) and GOMEMLIMIT (160MiB): refuse data before the container is killed
     check_interval: 1s
     limit_mib: 150
     spike_limit_mib: 30
+  # Defence in depth: 4318 is open to every container on the offline network, so a service could push any label. Keep only the keys
+  # synapse/otel.py allows (METRIC_KEYS | DOMAIN_KEYS; tests/test_otel_compose.py fails when the two lists differ). Datapoint attributes only:
+  # the resource (service.name, service.instance.id) is untouched. Logs have no such processor: the services mask them before export.
+  transform/metric_labels:
+    error_mode: ignore
+    metric_statements:
+      - context: datapoint
+        statements:
+          - >-
+            keep_keys(attributes, [
+            "cpu.mode", "cpython.gc.generation", "error.type", "gen_ai.agent.name", "gen_ai.operation.name", "gen_ai.provider.name",
+            "gen_ai.request.model", "gen_ai.response.model", "gen_ai.token.type", "gen_ai.tool.name", "http.request.method",
+            "http.response.status_code", "http.route", "server.address", "server.port", "synapse.assistant.status",
+            "synapse.budget.kind", "synapse.call.event", "synapse.cap", "synapse.cert.identity", "synapse.cert.kind",
+            "synapse.escalation.trigger", "synapse.flow.node_status", "synapse.guard.verdict", "synapse.handoff.from",
+            "synapse.handoff.to", "synapse.moment", "synapse.observer", "synapse.observer.value", "synapse.outcome",
+            "synapse.prompt.version", "synapse.role", "synapse.tool.kind", "synapse.tool.outcome", "synapse.tool.reason"
+            ])
+  # Builder chat turns only. Defence in depth behind 4319's token: a span is dropped unless it names studio-assistant and it is a
+  # turn or one of its generations (the worker exports nothing else: a span outside a turn is never sampled).
+  # Span events go too: the assistant's spans carry none. propagate: a condition that errors fails the batch, never lets it through.
+  filter/builder_turns:
+    error_mode: propagate
+    traces:
+      span:
+        - resource.attributes["service.name"] != "studio-assistant"
+        - name != "assistant.turn" and name != "llm_request"
+      spanevent:
+        - "true"
+  # The span attributes synapse/tracing.py COLLECTOR_SPAN_KEYS allows (tests/test_otel_compose.py fails when the two lists differ):
+  # ids, the model and token counts, never text. The resource keeps service.name only.
+  transform/span_keys:
+    error_mode: propagate
+    trace_statements:
+      - context: span
+        statements:
+          - >-
+            keep_keys(attributes, [
+            "gen_ai.conversation.id", "gen_ai.operation.name", "gen_ai.request.model", "gen_ai.usage.cache_read.input_tokens",
+            "gen_ai.usage.cache_write.input_tokens", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
+            "langfuse.observation.cost_details", "langfuse.observation.type", "langfuse.session.id", "synapse.outcome"
+            ])
+          # each kept string must fit its shape (synapse/tracing.py COLLECTOR_SPAN_SHAPES), or the key goes; a value IsMatch cannot read fails the batch
+          - 'delete_key(attributes, "gen_ai.conversation.id") where attributes["gen_ai.conversation.id"] != nil and not IsMatch(attributes["gen_ai.conversation.id"], "^(?:s[0-9a-f]{16})$")'
+          - 'delete_key(attributes, "gen_ai.operation.name") where attributes["gen_ai.operation.name"] != nil and not IsMatch(attributes["gen_ai.operation.name"], "^(?:chat)$")'
+          - 'delete_key(attributes, "gen_ai.request.model") where attributes["gen_ai.request.model"] != nil and not IsMatch(attributes["gen_ai.request.model"], "^(?:[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99})$")'
+          - 'delete_key(attributes, "langfuse.observation.cost_details") where attributes["langfuse.observation.cost_details"] != nil and not IsMatch(attributes["langfuse.observation.cost_details"], "^(?:\\{\"input\": 0, \"output\": 0, \"total\": 0\\})$")'
+          - 'delete_key(attributes, "langfuse.observation.type") where attributes["langfuse.observation.type"] != nil and not IsMatch(attributes["langfuse.observation.type"], "^(?:generation)$")'
+          - 'delete_key(attributes, "langfuse.session.id") where attributes["langfuse.session.id"] != nil and not IsMatch(attributes["langfuse.session.id"], "^(?:s[0-9a-f]{16})$")'
+          - 'delete_key(attributes, "synapse.outcome") where attributes["synapse.outcome"] != nil and not IsMatch(attributes["synapse.outcome"], "^(?:said|limit|unavailable|ended|ok|error|estimated)$")'
+      - context: resource
+        statements:
+          - keep_keys(attributes, ["service.name"])
   batch: {}
 
 exporters:
-  otlp_grpc/jaeger:
-    endpoint: jaeger:4317
-    tls:
-      insecure: true  # the offline network; Jaeger has no Synapse certificate
-    sending_queue: {enabled: true, queue_size: 1000}
-    retry_on_failure: {enabled: true, max_elapsed_time: 60s}
   prometheus:
-    endpoint: 0.0.0.0:8889  # scraped by the operators' Prometheus; a series not updated for 5 minutes goes
-    metric_expiration: 5m
+    endpoint: 0.0.0.0:8889  # scraped by the operators' Prometheus
+    enable_open_metrics: true  # exemplars (the trace id of a request) only travel in the OpenMetrics format
+    # a series not updated for 1 minute goes (services export every 15 s): a stopped service leaves within a minute,
+    # so ServiceAbsent fires about 2 minutes after the stop
+    metric_expiration: 1m
+  # Langfuse's OTLP endpoint: plain on the offline network, or langfuse-tls's mTLS listener under STACK_MTLS=1, where
+  # compose.mtls.yaml names the collector's client certificate (the three files stay empty in the plain stack).
+  otlphttp/langfuse:
+    traces_endpoint: ${env:LANGFUSE_HOST}/api/public/otel/v1/traces
+    auth:
+      authenticator: basicauth/langfuse
+    headers:
+      x-langfuse-ingestion-version: "4"  # as synapse/tracing.py exporter_headers sends it
+    compression: none
+    timeout: 5s
+    tls:
+      ca_file: ${env:LANGFUSE_TLS_CA_FILE:-}
+      cert_file: ${env:LANGFUSE_TLS_CERT_FILE:-}
+      key_file: ${env:LANGFUSE_TLS_KEY_FILE:-}
+      reload_interval: 30s  # a renewed certificate is picked up, as TLS_RELOAD_SECONDS does for the services
   file/logs:
     path: /logs/synapse.jsonl
     format: json
@@ -32,19 +117,27 @@ exporters:
       max_backups: 4
 
 service:
+  extensions: [basicauth/langfuse, bearertokenauth/builder]
   telemetry:
     logs:
       level: warn
+    metrics:  # the collector's own counters (refused and failed points) for Prometheus; like 8889, on the internal offline and metrics networks, not published
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
   pipelines:
-    traces:
-      receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlp_grpc/jaeger]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, transform/metric_labels, batch]
       exporters: [prometheus]
     logs:
       receivers: [otlp]
       processors: [memory_limiter, batch]
       exporters: [file/logs]
+    traces:
+      receivers: [otlp/builder_traces]
+      processors: [memory_limiter, filter/builder_turns, transform/span_keys, batch]
+      exporters: [otlphttp/langfuse]

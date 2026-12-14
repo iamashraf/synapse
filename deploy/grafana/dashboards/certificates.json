@@ -1,0 +1,164 @@
+{
+  "uid": "synapse-certificates",
+  "title": "Synapse: Certificates",
+  "editable": false,
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": [
+    "synapse"
+  ],
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Series availability",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Services report the time left on their own certificates only under mTLS (STACK_MTLS=1). Without it these panels show No data. Leaves live 24 hours and renew 8 hours before the end; the CA rolls 30 days before the end. Only processes that send metrics report: the TLS proxies (grafana-server among them), the collector (otel-collector-client), tts, Langfuse and the Postgres servers have no series here. Run synapse doctor pki.leaves for those."
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Time left on the CA (red under 7 days, orange under 30 days)",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "min by (synapse_cert_identity) (synapse_cert_expiry_seconds{synapse_cert_kind=\"ca\"})",
+          "legendFormat": "{{synapse_cert_identity}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 604800
+              },
+              {
+                "color": "green",
+                "value": 2592000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Time left on server and client certificates (red under 8 hours: the renewer missed)",
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "min by (synapse_cert_identity, synapse_cert_kind) (synapse_cert_expiry_seconds{synapse_cert_kind=~\"server|client\"})",
+          "legendFormat": "{{synapse_cert_identity}} {{synapse_cert_kind}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 28800
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Time left by identity and kind",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "min by (synapse_cert_identity, synapse_cert_kind) (synapse_cert_expiry_seconds)",
+          "legendFormat": "{{synapse_cert_identity}} {{synapse_cert_kind}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}

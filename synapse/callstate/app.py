@@ -109,7 +109,8 @@ from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
 from synapse.entry_agent import FRONT_DOOR
 from synapse.tiers import voice_as_strong, admitted_by_flag, meets_tier, tier_ok
-from synapse.tracing import AGENT_HEADER, CALL_AUTHED, emit_span, make_provider, set_call, set_outcome, trace_requests, use_moments
+from synapse import otel
+from synapse.tracing import AGENT_HEADER, CALL_AUTHED, adopt_live_roots, emit_span, make_provider, root_handed_out, set_call, set_outcome, stored_root, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")
 LOCK_WAIT_S = 10.0  # lock-design D6: the longest a request waits for the app lock at mutate entry and the gates
@@ -1274,8 +1275,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.add_middleware(WorkerAuthBox)  # outside every route and the body cap
     scores = score_sink or langfuse_score_sink()  # the observer's signals, forwarded as Langfuse scores with this service's key
     if provider := tracer_provider or make_provider("callstate"):
-        trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid))
-        use_moments(provider)  # escalation.move / escalation.route run in this process
+        trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid), adopt=lambda *a: adopt_trace(*a))
+        use_moments(provider, lambda cid: stored_trace(cid))  # escalation.move / escalation.route run here, the tick off any request
 
     @app.exception_handler(RequestValidationError)
     def invalid(request, exc):  # fixed text: a 422 never echoes the caller's or the model's input
@@ -2319,6 +2320,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 m["fault"] = True
             if (t := stored_trace(cid)) and all(t):  # the worker parents its session span here: one trace per call
                 m["traceparent"] = f"00-{t[0]}-{t[1]}-01"
+                root_handed_out()
             return json.dumps(m)
 
         if create := getattr(dispatcher, "create_room", None):
@@ -2338,8 +2340,39 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def stored_trace(cid):
         """(trace id, creation span id) of a call, live or ended; None when unknown. Either part may be None (old rows)."""
-        call = calls.get(cid)
-        return (call.get("trace_id"), call.get("trace_span")) if call else store.trace_of(cid)
+        if call := calls.get(cid):
+            return call.get("trace_id"), call.get("trace_span")
+        return store.trace_of(cid)
+
+    def adopt_trace(cid, span, keep, export):
+        """An old row (trace id, no root span id) whose root span id still holds `keep` ("" or None for none): `export()`
+        runs, then its id `span` is stored (cache, row). Returns the exported root. Under the app lock throughout, so no
+        reader sees the id before the root has left, and a raised export stores nothing. A busy lock (bounded wait) or
+        another request that adopted first: None, nothing exported. A failed row write after the export: a live call's
+        cache keeps the id (its next save writes the row); an ended call's next authenticated request adopts again, and
+        `span` comes from the trace id (tracing._call_root), so that export repeats the same root id."""
+        if not lock.acquire(timeout=LOCK_WAIT_S):
+            log.warning("call %s: root span id not kept: the app lock was busy", cid)
+            return None
+        try:
+            if ((stored_trace(cid) or (None, None))[1] or "") != (keep or ""):
+                return None
+            root = export()  # an enqueue on the BatchSpanProcessor (make_provider), never a network call under the app lock
+            written = None
+            try:
+                with store.tx():
+                    written = store.set_trace_span(cid, span, keep)
+            except DB_ERRORS as e:
+                log.warning("call %s: root span id not written to the row: %s", cid, type(e).__name__)
+            if written is False:
+                # the check above passed under the app lock, so only another call-state process on the same database can
+                # have changed the row; call-state runs one process, so this should never happen. The row's value stands.
+                log.error("call %s: root span id not written: another writer changed the row", cid)
+            elif cid in calls:
+                calls[cid]["trace_span"] = span
+            return root
+        finally:
+            lock.release()
 
     def caller_jwt(call):
         return (api.AccessToken(lk_key, lk_secret)
@@ -2392,6 +2425,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             flow, engine, fault = None, None, True
         keypad_token = secrets.token_urlsafe(24)
         trace_id, trace_span = trace_now()
+        set_call(cid)  # the creation span names its call: it exports only if this call is stored with its ids
         # the plain tokens live in this process's dict only; the store keeps their hashes. Until a dispatch is attempted,
         # the worker hash is of a token nobody holds
         call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,
@@ -2451,7 +2485,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if isinstance(e, HTTPException) and e.status_code == 503:  # the store, not the dispatcher: say so
                 raise HTTPException(503, "state unavailable") from None
             raise HTTPException(502, "dispatch failed") from e
-        set_call(cid)
+        otel.count(__name__, "synapse.call.events", attrs={"synapse.call.event": "started"}, unit="{call}")  # the call stored and dispatched
         # worker_token stays server-side; workers get it only in dispatch metadata
         if call["channel"] == "chat":  # no room token (it carries mic rights): POST /calls/{id}/voice-leg is the only source
             return {"call_id": cid, "room": call["room"], "keypad_token": keypad_token}
@@ -3144,6 +3178,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 out["guard_locked"] = True
             if voice_as_strong():  # memory and knowledge honour the demo switch only when this service has it on too
                 out["voice_as_strong"] = True
+            if (t := stored_trace(call_id)) and all(t):  # memory's spans for this call hang on its root (tracing.join_call)
+                out["traceparent"] = f"00-{t[0]}-{t[1]}-01"
             if call["customer_id"]:  # kept after hang-up so the summary can still be saved
                 out["customer_id"] = call["customer_id"]
                 if "forget_me" in (agent_view(call, studio) or NO_AGENTS).impls(call["record"].active):
@@ -3664,7 +3700,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             used = call.setdefault("tool_calls", {})
             used[tool] = used.get(tool, 0) + 1
             audit(call, action, "allowed", tool, rule=d.rule_id)
-            return {"ok": True, "customer": call["customer_id"] if own else None, "pending": args, "spec": spec, "backend": body["backend"]}
+            grant = {"ok": True, "customer": call["customer_id"] if own else None, "pending": args, "spec": spec, "backend": body["backend"]}
+        if (t := stored_trace(call_id)) and all(t):  # the MCP server's span for this hop hangs on the call's root (tracing.join_call); read outside the call lock: an old row falls back to the store
+            grant["traceparent"] = f"00-{t[0]}-{t[1]}-01"
+        return grant
 
     @app.post("/calls/{call_id}/action/tool_write")
     def tool_write(call_id: str, body: ToolWriteBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
@@ -3913,6 +3952,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 system(c, "call.end", reason)
             except ValueError as e:  # a row its own checks refuse (an id outside the bank's form) never keeps a call open
                 log.error("call %s: end row refused: %s", call["id"], type(e).__name__)
+        otel.count(__name__, "synapse.call.events", attrs={"synapse.call.event": "ended", "synapse.outcome": reason}, unit="{call}")
+        otel.observe(__name__, "synapse.call.duration", c["ended_at"] - c["created_at"], {"synapse.outcome": reason}, unit="s",
+                     context=stored_root(c["trace_id"], c["trace_span"]))  # the exemplar is the call's trace; after the commit: a rolled-back end counts when it is retried
         store.wake_inbound(call["id"])  # the worker's parked chat poll answers 409 now: its job ends with the call
         # every channel: a chat room has no end of its own, and a voice caller whose agent is gone hears silence
         # until they hang up. The delete ends the page's call (its one rejoin is refused, the call being ended). Off the
@@ -4269,7 +4311,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:
             return observer_routes.observed(store, call_id)
 
-    ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh, snapshot=snapshot,
+    ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh, snapshot=snapshot, stored_trace=stored_trace,
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock, lock=lock, chat_left=chat_left, chat_streams=chat_streams,
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
@@ -4453,6 +4495,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock, starts=service.starts, caller_gone_grace=CALLER_GONE_S,
                                      person=person_on, hand_over=hand_over, chat_open=chat_open, reap=reap)
+    if provider:  # before the watcher's first tick: a call live across a deploy has its root before any redispatch
+        adopt_live_roots(provider, "callstate", {cid: c.get("created_at") for cid, c in calls.items()}, stored_trace, adopt_trace)
 
 
     sdk = os.environ.get("SDK_DIST")

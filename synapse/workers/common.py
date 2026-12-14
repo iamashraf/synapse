@@ -23,6 +23,7 @@ from synapse.guard.slots import decide
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
+from synapse.logsetup import stamp_trace_ids
 from synapse.usage import ExecMode, UsageLedger, declare_process
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
@@ -1267,18 +1268,20 @@ _TRACEPARENT = re.compile(r"00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-
 
 
 def parse_traceparent(ctx) -> str | None:
-    """The call's W3C traceparent from the job metadata, only when well formed; else None. Never raises, never reads the token."""
+    """The call's W3C traceparent from the job metadata, only when well formed; else None. Its flag stands: an unsampled
+    root was never exported, and UNDER_CALL then drops the job's spans. Never raises, never reads the token."""
     try:
         tp = json.loads(ctx.job.metadata).get("traceparent")
     except (ValueError, TypeError, AttributeError):
         return None
 
-    return tp[:-2] + "01" if isinstance(tp, str) and _TRACEPARENT.fullmatch(tp) else None
+    return tp if isinstance(tp, str) and _TRACEPARENT.fullmatch(tp) else None
 
 
 def adopt_call_trace(ctx) -> None:
     """Make the call's trace the current context. Call it at the start of the entrypoint and of the shutdown callback.
-    Never detached: each job runs in its own process. Idempotent per context."""
+    Never detached: each job runs in its own process. Idempotent per context. No traceparent: the job's spans have no
+    sampled parent, and the worker's provider (tracing.UNDER_CALL) exports none of them."""
     tp = parse_traceparent(ctx)
     if tp and format(trace.get_current_span().get_span_context().trace_id, "032x") != tp[3:35]:
         otel_context.attach(propagate.extract({"traceparent": tp}))
@@ -1325,7 +1328,8 @@ def job_pins(proc, agent: str) -> dict[str, str]:
 
 def setup_tracing(proc) -> None:
     otel.setup("agent", global_meter=True)
-    provider = make_provider("synapse-worker")
+    stamp_trace_ids()
+    provider = make_provider("synapse-worker", roots=False)
     if provider is None:
         return
     provider.add_span_processor(CallSpanProcessor(lambda: job_call(get_job_context(required=False)), lambda agent: job_pins(proc, agent)))
@@ -1335,7 +1339,6 @@ def setup_tracing(proc) -> None:
         use_free_models(free_models(Providers(load_config())))
     except Exception as e:  # tracing never stops a worker: the local voice cost then shows blank in Langfuse
         log.warning("free model prices not read: %s", type(e).__name__)
-    otel.export_spans(provider)
     set_tracer_provider(provider, allow_pii=True)
     use_moments(provider)
     proc.userdata["tracer_provider"] = provider

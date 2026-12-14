@@ -1,0 +1,21 @@
+# Builder assistant alerts, apart from rules.yml as the Builder dashboard is apart from the others. The no-data policy and
+# the counting form are the ones in rules.yml: both rules are silent without traffic. A cache
+# read series exists only after a hit (otel.genai records it only when non-zero), so zero hits reads as 0, not as nothing.
+groups:
+  - name: synapse-assistant
+    rules:
+      - alert: AssistantCapHits
+        expr: sum by (synapse_cap) (last_over_time(synapse_assistant_cap_hits_total[1h]) - last_over_time(synapse_assistant_cap_hits_total[24h] offset 1h) or last_over_time(synapse_assistant_cap_hits_total[1h])) > 0
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: "A Builder turn hit the {{ $labels.synapse_cap }} cap in the last hour"
+      - alert: BuilderCacheReadShareLow
+        expr: >-
+          (sum(last_over_time(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="cache_read"}[1h]) - last_over_time(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="cache_read"}[24h] offset 1h) or last_over_time(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="cache_read"}[1h])) or vector(0))
+          / sum(last_over_time(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="input"}[1h]) - last_over_time(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="input"}[24h] offset 1h) or last_over_time(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="input"}[1h])) < 0.2
+          and sum(last_over_time(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="input"}[1h]) - last_over_time(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="input"}[24h] offset 1h) or last_over_time(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="input"}[1h])) > 0
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: Under 20% of Builder input tokens were served from the cache over the last hour

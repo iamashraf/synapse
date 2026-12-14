@@ -28,13 +28,13 @@ def _stub(monkeypatch, mode="ok"):
     monkeypatch.setitem(sys.modules, "synapse.callstate.staff_auth", mod)
 
 
-def _client(tmp_path, monkeypatch, mode="ok"):
+def _client(tmp_path, monkeypatch, mode="ok", stored_trace=None, lock=None):
     _stub(monkeypatch, mode)
     from synapse.callstate.feed import router
     store = Store(str(tmp_path / "s.db"))
     nope = lambda *a, **k: None  # noqa: E731
     ctx = Ctx(store=store, mutate=nope, worker_call=nope, fresh=nope, fresh_all=nope, flow_view=nope, audit=nope,
-              wall=lambda: 0.0, gate=nope, check_caller=nope)
+              wall=lambda: 0.0, gate=nope, check_caller=nope, stored_trace=stored_trace or nope, **({"lock": lock} if lock else {}))
     app = FastAPI()
     app.include_router(router(ctx))
     return TestClient(app), store
@@ -55,7 +55,7 @@ def test_paging_next_and_item_shape(cs):
     assert r.status_code == 200
     b = r.json()
     assert [i["seq"] for i in b["items"]] == [1, 2] and b["next"] == 2 and b["gap"] is False
-    assert set(b["items"][0]) == {"seq", "id", "trace_id", "at", "kind", "data"} and b["items"][0]["id"] == "c1"
+    assert set(b["items"][0]) == {"seq", "id", "trace_id", "trace_span", "at", "kind", "data"} and b["items"][0]["id"] == "c1"
     b = c.get("/staff/events?after=2&limit=10", headers=H).json()
     assert [i["seq"] for i in b["items"]] == [3, 4, 5] and b["next"] == 5
     b = c.get("/staff/events?after=5", headers=H).json()
@@ -144,3 +144,25 @@ def test_concurrent_pollers_share_one_connection_safely(cs):
     with ThreadPoolExecutor(8) as pool:
         got = list(pool.map(poll, [i % 50 for i in range(800)]))
     assert all(code == 200 and seqs == list(range(after + 1, 51)) for after, (code, seqs) in zip([i % 50 for i in range(800)], got))
+
+
+def test_an_item_names_its_calls_stored_root_span_only_under_the_same_trace(tmp_path, monkeypatch):
+    """The observer hangs its spans on this root: a call with no stored root, or another trace, names none."""
+    roots = {"c1": ("t1", "d" * 16), "c2": ("t9", "e" * 16), "c3": ("t3", None)}
+    c, s = _client(tmp_path, monkeypatch, stored_trace=roots.get)
+    s.add_events([ev(1), ev(2, call_id="c2", trace_id="t2"), ev(3, call_id="c3", trace_id="t3"), ev(4, call_id="c4")])
+    items = c.get("/staff/events?after=0", headers=H).json()["items"]
+    assert [(i["id"], i["trace_span"]) for i in items] == [("c1", "d" * 16), ("c2", None), ("c3", None), ("c4", None)]
+
+
+def test_roots_are_read_under_the_shared_connection_lock_while_pollers_race(tmp_path, monkeypatch):
+    """The root lookup probes the shared connection (store.trace_of for an ended call): it must hold ctx.lock like the row
+    read, or one poller's probe runs inside another thread's open transaction."""
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    owned, lock = [], threading.RLock()
+    c, s = _client(tmp_path, monkeypatch, stored_trace=lambda cid: owned.append(lock._is_owned()) or ("t1", "d" * 16), lock=lock)
+    s.add_events([ev(i, call_id=f"c{i % 5}") for i in range(1, 21)])
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(pool.map(lambda a: c.get(f"/staff/events?after={a}", headers=H).status_code, [i % 20 for i in range(200)]))
+    assert set(codes) == {200} and owned and all(owned)

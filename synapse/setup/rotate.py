@@ -167,6 +167,9 @@ def _after_pki(ctx: Ctx, is_ca: bool) -> None:
               "recreate it right now, not later", file=ctx.out)
         print(f"{_overlay()} scripts/stack.sh recreate {agent}".strip(), file=ctx.out)
         print("customer needs a recreate only under the demo overlay (STACK_DEMO=1 and STACK_MTLS=1): it file-mounts the CA", file=ctx.out)
+        if os.environ.get("STACK_MTLS") == "1":  # no check shows the collector's client reloads its CA file: recreate it, telemetry on
+            print("with telemetry on (stack.sh otel), recreate otel-collector so its client trusts the new CA:", file=ctx.out)
+            print(f"STACK_OTEL=1 {_overlay()} scripts/stack.sh recreate otel-collector", file=ctx.out)
     print("if a service still serves the old certificate: " + f"{_overlay()} scripts/stack.sh recreate {names}".strip(), file=ctx.out)
     print("run `synapse doctor` (check services.certs) to confirm", file=ctx.out)
 
@@ -259,7 +262,8 @@ def run(args, ctx: Ctx) -> int:
             print(f"{c.name} was not rotated: nothing written, nothing restarted", file=ctx.err)
             return 1
     if c.kind == "file":
-        _write_file(root / c.location, new_value(c) + "\n")
+        # stack.sh write_secret makes the traces token with no newline, and the collector's bearertokenauth may compare the raw bytes
+        _write_file(root / c.location, new_value(c) + ("" if c.name == "otel-traces-token" else "\n"))
     elif c.kind == "env":
         for k in c.location.split(","):
             _set_env_line(ctx.paths.env_file, k, new_value(c, k))
@@ -275,6 +279,9 @@ def run(args, ctx: Ctx) -> int:
     if not c.consumers:
         print({"viewer-password": "run scripts/stack.sh up to re-seed the viewer login",
                "test-reset-token": "no service was recreated: run `scripts/stack.sh recreate callstate` (with the stack's overlays) for a running test posture, or the next `scripts/stack.sh up --test`",
-               "callstate-pg-admin": "nothing was recreated: Postgres reads it only at its first initialisation, and the superuser has no TCP login"}[c.name], file=ctx.out)
+               "callstate-pg-admin": "nothing was recreated: Postgres reads it only at its first initialisation, and the superuser has no TCP login",
+               "otel-traces-token": "nothing was recreated: with telemetry on (stack.sh otel), the collector and studio-assistant take the new "
+               "token only together: " + " ".join(["STACK_OTEL=1", *_overlay().split(), "scripts/stack.sh recreate otel-collector studio-assistant"]),
+               }[c.name], file=ctx.out)
         return 0
     return _apply_recreate(ctx, c)

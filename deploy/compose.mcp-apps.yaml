@@ -24,7 +24,11 @@ services:
     <<: *app
     networks: [offline, apps]
     command: ["python", "-m", "synapse.mcpserver"]
+    secrets: [langfuse_secret_key]
     environment:
+      LANGFUSE_HOST: https://langfuse-web:3443  # spans go to langfuse-tls's mTLS listener (this file assumes the mTLS overlay)
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
+      LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse_secret_key
       TLS_RELOAD_SECONDS: "30"
       MCP_HOST: 0.0.0.0
       MCP_PORT: "8822"
@@ -36,6 +40,8 @@ services:
       SYNAPSE_REQUIRE_SECRET_FILES: "1"
       MCP_SQL_CRM: /data/crm/crm.db
       MCP_UPSTREAMS: sample=http://mcp-sample:8823/mcp/
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${STACK_OTEL_ENDPOINT:-}  # empty unless `stack.sh otel` (compose.otel.yaml cannot name this service)
+      OTEL_SERVICE_NAME: mcp
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/mcp-server:/run/synapse/tls/server:ro
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/mcp-client:/run/synapse/tls/client:ro
@@ -68,6 +74,8 @@ services:
       CRM_HOST: 0.0.0.0
       CRM_PORT: "8820"
       CRM_DB: /data/crm.db
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${STACK_OTEL_ENDPOINT:-}  # empty unless `stack.sh otel` (compose.otel.yaml cannot name this service)
+      OTEL_SERVICE_NAME: crm
       SYNAPSE_REQUIRE_SECRET_FILES: "1"
     volumes:
       - crm-data:/data
@@ -84,6 +92,8 @@ services:
       DELIVERY_HOST: 0.0.0.0
       DELIVERY_PORT: "8821"
       DELIVERY_DB: /data/delivery.db
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${STACK_OTEL_ENDPOINT:-}  # empty unless `stack.sh otel` (compose.otel.yaml cannot name this service)
+      OTEL_SERVICE_NAME: delivery
       SYNAPSE_REQUIRE_SECRET_FILES: "1"
     volumes:
       - delivery-data:/data

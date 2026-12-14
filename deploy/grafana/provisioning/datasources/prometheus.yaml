@@ -1,0 +1,20 @@
+# The one datasource. The exemplar link opens the trace in Langfuse by id; SYNAPSE_TRACE_URL comes from the compose env, and
+# $$ keeps Grafana from expanding ${__value.raw}, which Grafana itself fills in per exemplar.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prom
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      # Grafana's alert list shows a Prometheus data source's rules only when this is on. Prometheus has no ruler API, so
+      # the rules stay the files in deploy/prometheus, read-only in the UI. The platform-health "Firing alerts" table does
+      # not depend on it.
+      manageAlerts: true
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          url: "${SYNAPSE_TRACE_URL}/project/synapse/traces/$${__value.raw}"
+          urlDisplayLabel: Langfuse

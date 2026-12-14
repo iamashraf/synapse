@@ -1,5 +1,5 @@
 """The real OTLP exporters, end to end on loopback: serving.server_config and the worker's setup_tracing send
-spans, metrics and logs to OTEL_EXPORTER_OTLP_ENDPOINT, and the Langfuse provider keeps its own URL and service name."""
+metrics and logs to OTEL_EXPORTER_OTLP_ENDPOINT and no spans; spans go to the Langfuse provider's own URL only."""
 import asyncio
 import logging
 import threading
@@ -36,7 +36,6 @@ def sink(monkeypatch):
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", f"http://127.0.0.1:{srv.server_port}")
     yield got, f"http://127.0.0.1:{srv.server_port}"
     if otel._current is not None:
-        otel._current.tracer_provider.shutdown()
         otel._current.meter_provider.shutdown(timeout_millis=1000)
         otel._current.logger_provider.shutdown()
     root.handlers, root.level = handlers, level
@@ -48,7 +47,7 @@ def _service_names(body: bytes) -> set[str]:
     return {a.value.string_value for rs in req.resource_spans for a in rs.resource.attributes if a.key == "service.name"}
 
 
-def test_a_service_started_through_serving_exports_all_three_signals(sink, monkeypatch):
+def test_a_service_started_through_serving_exports_metrics_and_logs_and_no_spans(sink, monkeypatch):
     got, _ = sink
     monkeypatch.setenv("OTEL_SERVICE_NAME", "knowledge")
     app = FastAPI()
@@ -70,8 +69,7 @@ def test_a_service_started_through_serving_exports_all_three_signals(sink, monke
     logging.getLogger("synapse.e2e").warning("lookup at /customers/x/memory?q=Alice Smith alice@example.com")
     logging.getLogger("uvicorn.error").error("Exception in ASGI application")
     assert otel.flush(10)
-    assert {"/v1/traces", "/v1/metrics", "/v1/logs"} <= set(got)
-    assert _service_names(got["/v1/traces"][0]) == {"knowledge"}
+    assert {"/v1/metrics", "/v1/logs"} <= set(got) and "/v1/traces" not in got
     logs = [r for b in got["/v1/logs"] for rl in ExportLogsServiceRequest.FromString(b).resource_logs
             for sl in rl.scope_logs for r in sl.log_records]
     bodies = [r.body.string_value for r in logs]
@@ -98,7 +96,7 @@ def test_langfuse_keeps_its_own_url_and_service_name_next_to_the_otel_env(sink, 
     provider.shutdown()
 
 
-def test_the_worker_also_sends_its_langfuse_spans_through_the_filter(sink, monkeypatch, tmp_path):
+def test_the_worker_sends_its_spans_to_langfuse_only(sink, monkeypatch, tmp_path):
     from synapse.workers.common import setup_tracing
     got, base = sink
     key = tmp_path / "sk"
@@ -111,10 +109,13 @@ def test_the_worker_also_sends_its_langfuse_spans_through_the_filter(sink, monke
     setup_tracing(proc)
     provider = proc.userdata["tracer_provider"]
     try:
-        with provider.get_tracer("lk").start_as_current_span("agent_turn") as span:
+        from opentelemetry.propagate import extract
+        # under the call's root, as a real job is (adopt_call_trace): the worker exports nothing outside a call's trace
+        with provider.get_tracer("lk").start_as_current_span("agent_turn", context=extract({"traceparent": f"00-{'a' * 32}-{'b' * 16}-01"})) as span:
             span.set_attributes({"lk.agent_name": "front_door", "lk.user_transcript": "my pin is 4821"})
         assert tracing.flush(provider, 10) and otel.flush(10)
-        assert _service_names(got["/v1/traces"][0]) == {"agent"}
-        assert b"front_door" in got["/v1/traces"][0] and b"4821" not in got["/v1/traces"][0]
+        assert "/v1/traces" not in got
+        assert _service_names(got["/api/public/otel/v1/traces"][0]) == {"synapse-worker"}
+        assert b"4821" not in got["/api/public/otel/v1/traces"][0]
     finally:
         provider.shutdown()

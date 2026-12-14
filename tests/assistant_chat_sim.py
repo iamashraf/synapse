@@ -24,7 +24,7 @@ from synapse.studio.assistant.worker import ClaudeForced, Job
 from seeded import SEED
 from test_studio_assistant_worker import GREET_AND_HAND_OVER
 
-BYTES_PER_TOKEN = 2.5  # calibration: the measured 2.3 KB prompt plus 4.1 KB schemas cached as 2,551 tokens
+BYTES_PER_TOKEN = 2.5  # MODELLED, not verified for today's prefix: it comes from an earlier calibration (2.3 KB prompt plus 4.1 KB schemas cached as 2,551 tokens); Task 11 measures it live
 AGENT_NAME = "zz_card_agent"
 TOOL_NAME = "crm_profile"
 GUARD_NAME = "zz_card_guard"
@@ -69,7 +69,8 @@ def _positions(blocks: list[dict]) -> list[int]:
 
 
 class CacheSim:
-    """Prefix cache with explicit breakpoints, a clock and a TTL. Each key holds its expiry. A read refreshes only the key it hit; a write
+    """A MODEL of the provider's prefix cache, not a measurement: its token estimate (BYTES_PER_TOKEN), call duration and refresh rule are
+    assumptions that Task 11's live usage replaces. Explicit breakpoints, a clock and a TTL. Each key holds its expiry. A read refreshes only the key it hit; a write
     (a mark past the hit) sets that key's expiry to now + the mark's ttl. The marks under the hit are left alone. From each mark at most LOOKBACK earlier positions are checked, and a mark whose prefix is under
     MIN_TOKENS is neither written nor read. The clock moves only once a turn has used a gap (new_turn(gap_s)), so new_turn(None),
     which clears everything, keeps the within-turn recordings valid."""

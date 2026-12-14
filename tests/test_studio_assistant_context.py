@@ -241,7 +241,9 @@ def test_history_bytes_are_deterministic(env):  # noqa: F811
 
 
 def test_compaction_rewrites_once(env):  # noqa: F811
-    run = long_chat(env, "turns", 11, 8000, RECORDING_GAPS)  # the second compaction needs 8 more turns
+    # Proves one rewrite per compaction. The run is sized (11 turns) so that the second compaction, 8 turns after the first, does not
+    # fall inside it; "at most one compaction in the next 3 turns" is test_compaction_with_an_oversized_tail_does_not_slide.
+    run = long_chat(env, "turns", 11, 8000, RECORDING_GAPS)
     firsts = _firsts(run, 11)
     assert sum(CacheSim.read_of(b) < boundary_of(a) for a, b in zip(firsts, firsts[1:])) == 1
 

@@ -16,7 +16,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 
-from synapse import usage
+from synapse import otel, usage
 from synapse.evals.client import BudgetExceeded
 
 log = logging.getLogger("synapse.usage_store")
@@ -118,12 +118,14 @@ class UsageStore:
                 if not enforce and (row := db.execute("SELECT spent_micro + reserved_micro + ? > cap_micro FROM budgets WHERE key = ?",
                                                       (est, k)).fetchone()) and row[0]:
                     log.warning("shadow: would refuse key=%s est_micro=%d", k, est)
+                    _refused(k, "shadow")
                 cap = "AND spent_micro + reserved_micro + ? <= cap_micro" if enforce else ""
                 n = db.execute(f"UPDATE budgets SET reserved_micro = reserved_micro + ? WHERE key = ? {cap}",
                                (est, k, *((est,) if enforce else ()))).rowcount
                 if n == 0:
                     row = db.execute("SELECT spent_micro, cap_micro FROM budgets WHERE key = ?", (k,)).fetchone()
                     log.warning("budget refusal key=%s spent_micro=%s cap_micro=%s est_micro=%d", k, *(row or (None, None)), est)
+                    _refused(k)
                     raise BudgetExceeded(f"budget {k} would pass its cap" if row else f"budget {k} is not in the ledger")
             db.execute("INSERT INTO reservations VALUES (?, ?, ?, ?)", (rid, json.dumps(keys), est, self._clock()))
         return rid
@@ -333,6 +335,12 @@ class Ledger:
 
 
 _shown: dict[str, float] = {}
+
+
+def _refused(key: str, outcome: str | None = None) -> None:
+    """One refusal, by the kind of budget (the part before the colon), never the key: a key can hold an admin id."""
+    attrs = {"synapse.budget.kind": key.split(":", 1)[0], **({"synapse.outcome": outcome} if outcome else {})}
+    otel.count(__name__, "synapse.budget.refusals", attrs=attrs, unit="{refusal}")
 
 
 def _shadow_log(keys: list[str], err: Exception) -> None:

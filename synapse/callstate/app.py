@@ -109,7 +109,8 @@ from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
 from synapse.entry_agent import FRONT_DOOR
 from synapse.tiers import voice_as_strong, admitted_by_flag, meets_tier, tier_ok
-from synapse.tracing import AGENT_HEADER, CALL_AUTHED, emit_span, make_provider, set_call, set_outcome, trace_requests, use_moments
+from synapse import otel
+from synapse.tracing import _call_root, AGENT_HEADER, CALL_AUTHED, emit_span, make_provider, set_call, set_outcome, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")
 LOCK_WAIT_S = 10.0  # lock-design D6: the longest a request waits for the app lock at mutate entry and the gates
@@ -2458,6 +2459,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     pass
             raise HTTPException(503, "state unavailable") from None
         calls[cid] = call
+        otel.count(__name__, "synapse.call.events", attrs={"synapse.call.event": "started"}, unit="{call}")
         if call["start_fault"]:
             audit(call, "flow", "refused", "line unavailable")  # the line refused; the call itself goes to a person
         try:
@@ -3933,6 +3935,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (over := c.get("worker_refusals", 0) - WORKER_REFUSAL_ROWS) > 0:  # the refusals past the cap: one row, the count
                 audit(c, "tool_refused", "refused", "too many requests", suppressed=over)
             audit(c, action, "allowed", detail or reason)
+            otel.count(__name__, "synapse.call.events", attrs={"synapse.call.event": "ended", "synapse.outcome": reason}, unit="{call}")
+            root = _call_root(lambda _: (c["trace_id"], c["trace_span"]), c["id"])  # the exemplar is the call's trace
+            otel.observe(__name__, "synapse.call.duration", c["ended_at"] - c["created_at"], {"synapse.outcome": reason},
+                         unit="s", context=root and root[0])
             try:  # the chain's one row per end: who ended the call and why
                 system(c, "call.end", reason)
             except ValueError as e:  # a row its own checks refuse (an id outside the bank's form) never keeps a call open

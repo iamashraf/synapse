@@ -182,6 +182,8 @@ SPAN_KEYS = frozenset({
     "synapse.flow.lg_step", "synapse.flow.agent", "synapse.flow.model", "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason",
     "synapse.guard.verdict", "synapse.guard.check", "synapse.guard.slot.class", "synapse.guard.slot.tool", "synapse.guard.slot.param",
     "synapse.guard.slot.decision", "synapse.guard.slot.digits", "synapse.guard.slot.policy_version"})
+_MOMENT_LABELS = ("synapse.tool.outcome", "synapse.tool.kind", "synapse.guard.verdict", "synapse.flow.node_status",
+                  "synapse.handoff.from", "synapse.handoff.to")
 STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.", "synapse.prompt.", "synapse.context.",
                    "synapse.guard.")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
@@ -659,7 +661,22 @@ def emit_span(name: str, attrs: Mapping, call_id: str = "", start: float | None 
 
 
 def _moment(name, context, attrs, start: int, end: int) -> None:
-    (_moments or trace.get_tracer("synapse.moments")).start_span(name, context=context, attributes=attrs, start_time=start).end(end)
+    span = (_moments or trace.get_tracer("synapse.moments")).start_span(name, context=context, attributes=attrs, start_time=start)
+    span.end(end)
+    _count_moment(name, attrs, span)
+
+
+def _count_moment(name: str, attrs: Mapping, span) -> None:
+    """synapse.moments for every moment span, and synapse.tool.duration for a tool call, on the span's own trace.
+    Imported here: otel imports this module. Nothing when telemetry is off."""
+    from synapse import otel
+    ctx = trace.set_span_in_context(span)
+    labels = {"synapse.moment": name, **{k: attrs[k] for k in _MOMENT_LABELS if k in attrs}}
+    otel.count(__name__, "synapse.moments", attrs=labels, unit="{moment}", context=ctx)
+    if name == "tool.call" and isinstance(lat := attrs.get("synapse.tool.latency_s"), (int, float)):
+        otel.observe(__name__, "synapse.tool.duration", lat, {"gen_ai.tool.name": attrs.get("synapse.tool.name"),
+                                                             "synapse.tool.outcome": attrs.get("synapse.tool.outcome")},
+                     unit="s", context=ctx)
 
 
 def _release(held: list) -> None:

@@ -6,12 +6,14 @@ import copy
 import dataclasses
 import gc
 import logging
+import math
 import os
 import re
 import threading
 import time
 import uuid
 from collections.abc import Mapping
+from pathlib import Path
 
 import httpx
 import psutil
@@ -27,6 +29,7 @@ from opentelemetry.sdk.metrics.view import View
 from opentelemetry.sdk.resources import Resource
 
 from synapse.errlog import warn_limited
+from synapse.tls.certdates import validity
 from synapse.tracing import REQUEST_CONTEXT, _SHAPE, mask_text, tls_files
 
 _ENUM = re.compile(r"[a-z][a-z0-9_]{0,39}")
@@ -44,9 +47,11 @@ DOMAIN_KEYS = {
                               "synapse.flow.node_status", "synapse.handoff.from", "synapse.handoff.to")},
     "synapse.escalation.trigger": _ENUM, "synapse.budget.kind": _ENUM,
     "synapse.assistant.status": re.compile(r"said|limit|unavailable|ended"),
-    "synapse.cert.identity": re.compile(r"[a-z][a-z0-9-]{0,39}"), "synapse.cert.kind": re.compile(r"server|client|ca")}
+    "synapse.cert.identity": re.compile(r"[a-z][a-z0-9-]{0,39}"), "synapse.cert.kind": re.compile(r"server|client|ca"),
+    "synapse.role": _ENUM, "synapse.cap": re.compile(r"session_tokens|daily_tokens_per_admin")}
 # value shapes for METRIC_KEYS entries; a key in neither table is capped only
-_METRIC_SHAPES = {"gen_ai.tool.name": _ENUM, "gen_ai.agent.name": _ENUM,
+_METRIC_SHAPES = {"gen_ai.tool.name": _ENUM, "gen_ai.agent.name": _ENUM, "synapse.observer": _ENUM,
+                  "synapse.observer.value": _ENUM, "synapse.prompt.version": re.compile(r"(?:v[0-9]{3})?"),
                   "gen_ai.request.model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}")}
 # distinct values kept per label key in this process; past it a value becomes "other"
 CAPS = {"gen_ai.tool.name": 40, "gen_ai.agent.name": 30, "synapse.handoff.from": 30, "synapse.handoff.to": 30,
@@ -150,7 +155,6 @@ class Telemetry:
         self.token_usage = meter.create_histogram("gen_ai.client.token.usage", unit="{token}")
         self.operation_duration = meter.create_histogram("gen_ai.client.operation.duration", unit="s",
                                                          explicit_bucket_boundaries_advisory=_BUCKETS)
-        self.observer_readings = meter.create_counter("synapse.observer.readings", unit="{reading}")
         _process_metrics(meter)
         self.logger_provider = LoggerProvider(resource=resource, shutdown_on_exit=False)
         self.logger_provider.add_log_record_processor(MaskLogs())  # first: the batch processor sees the masked record
@@ -188,6 +192,24 @@ def _process_metrics(meter) -> None:
         Observation(s["collections"], {"cpython.gc.generation": i}) for i, s in enumerate(gc.get_stats())]])
 
 
+def _cert_expiry(meter, service: str, env: Mapping) -> None:
+    """synapse.cert.expiry: seconds left on the leaf (tls.crt, kind client or server) and the CA (ca.crt) of the
+    TLS_CLIENT_DIR and TLS_SERVER_DIR folders, read on each collection. An absent or unreadable file gives no point;
+    the CA of two folders gives the nearer end."""
+    def read(_):
+        left: dict[str, float] = {}
+        for var, leaf in (("TLS_CLIENT_DIR", "client"), ("TLS_SERVER_DIR", "server")):
+            for name, kind in (("tls.crt", leaf), ("ca.crt", "ca")):
+                try:
+                    end = validity(Path(env.get(var) or "/nonexistent", name).read_bytes())[1]
+                except (OSError, ValueError):
+                    continue
+                left[kind] = min(left.get(kind, math.inf), end - time.time())
+        return [Observation(v, metric_attrs({"synapse.cert.identity": service, "synapse.cert.kind": k}))
+                for k, v in left.items()]
+    meter.create_observable_gauge("synapse.cert.expiry", unit="s", callbacks=[read])
+
+
 _current: Telemetry | None = None
 _lock = threading.Lock()
 
@@ -216,6 +238,7 @@ def setup(service: str, env=os.environ, *, global_meter: bool = False) -> Teleme
         if global_meter:
             metrics.set_meter_provider(t.meter_provider)
         logging.getLogger().addHandler(t.handler)
+        _cert_expiry(t.meter_provider.get_meter(__name__), resource.attributes["service.name"], env)
         _patch_httpx()
         _current = t
         return t
@@ -346,13 +369,9 @@ def genai(model: str, input_tokens: int, output_tokens: int, seconds: float | No
 
 def observer_reading(observer: str, value: str, agent: str, prompt_version) -> None:
     """One observer reading (guard, sentiment, quality) as a count by observer, value, agent and prompt version. Never the call id."""
-    if (t := _current) is None:
-        return
-    try:
-        t.observer_readings.add(1, {"synapse.observer": observer, "synapse.observer.value": value,
-                                    "gen_ai.agent.name": agent, "synapse.prompt.version": str(prompt_version or "")})
-    except Exception as e:
-        warn_limited("otel observer metric", e)
+    count(__name__, "synapse.observer.readings", attrs={
+        "synapse.observer": observer, "synapse.observer.value": value, "gen_ai.agent.name": agent,
+        "synapse.prompt.version": str(prompt_version or "")}, unit="{reading}")
 
 
 def metric_attrs(attrs: Mapping) -> dict:

@@ -9,6 +9,7 @@ from livekit import rtc
 from livekit.agents import RunContext, StopResponse, function_tool
 from livekit.agents import stt as stt_lib
 
+from synapse import otel
 from synapse.errlog import task_failed
 from synapse.livekit_grants import AGENT_PREFIX
 from synapse.tracing import emit_span
@@ -247,6 +248,7 @@ def start_fault_handoff(deps, session, *, said: bool = False) -> None:
     if getattr(deps, "fault", None) is not None:
         return
     deps.fault = fault = FaultHandoff()
+    otel.count(__name__, "synapse.call.faults", unit="{fault}")
     if (engine := getattr(deps, "engine", None)) is not None:
         engine.halt()
     if getattr(deps, "fault_hold", False):

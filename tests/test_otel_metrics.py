@@ -271,7 +271,7 @@ def test_a_moment_for_another_call_inside_an_authenticated_route_is_not_exported
     from synapse import tracing
     provider, exp = mem
     tracing.use_moments(provider)
-    scope = {tracing.CALL_AUTHED: CALL_ID, tracing.CALL_ROOT: (otel_context.Context(), False)}
+    scope = {tracing.CALL_AUTHED: CALL_ID, tracing.CALL_ROOT: (otel_context.Context(), None)}
     token = tracing._REQUEST_CALL.set((scope, CALL_ID))
     try:
         tracing.emit_span("flow.node", {}, "a" * 32)

@@ -44,12 +44,16 @@ CALL_AUTHED = "synapse.call_authed"
 STAFF_AUTHED = "synapse.staff_authed"  # set by staff_authed(): the staff token check passed on this call's request
 # ASGI scope key: the context of the request span this process exported, for otel._Requests' metric exemplar
 REQUEST_CONTEXT = "synapse.request_context"
-# ASGI scope key: (context of the call's root span, adopt). adopt: an old row kept no root span id, so the id in the context
-# was made for this request and the request span becomes that root once it exports (_TraceRequests._root)
+# ASGI scope key: (context of the call's root span, keep). keep is None, except for an old row that kept no root span id:
+# then it is the value the row held ("" for none), the id in the context was made for this request, and the request span
+# becomes that root only once the row takes its id (_TraceRequests._export)
 CALL_ROOT = "synapse.call_root"
 # (scope, call id from the path) while a call request runs: emit_span's gate
 _REQUEST_CALL: ContextVar[tuple[dict, str] | None] = ContextVar("synapse_request_call", default=None)
 _ADOPT: ContextVar[tuple[int, int] | None] = ContextVar("synapse_adopt_ids", default=None)
+# (root span id, held moments) while a request's root exports only at its end (a call's creation, an old row's adoption):
+# a moment on that root waits for it, and is dropped if the root never exports
+_PENDING: ContextVar[tuple[int, list] | None] = ContextVar("synapse_pending_root", default=None)
 
 # Transcript-bearing keys that is_pii_attribute() does not cover: exception text can quote what the model or a caller said.
 CONTENT_KEYS = frozenset({"exception.message", "exception.stacktrace"})
@@ -588,9 +592,10 @@ def use_moments(provider: TracerProvider | None, stored_trace=None) -> None:
     _stored = stored_trace
 
 
-def _call_root(stored_trace, call_id: str) -> tuple[otel_context.Context, bool] | None:
-    """(context of the call's stored root span, adopt), or None when the call has no stored trace. adopt: the row kept a
-    trace id but no valid root span id (stored before span ids were kept); the span id in the context is made here."""
+def _call_root(stored_trace, call_id: str) -> tuple[otel_context.Context, str | None] | None:
+    """(context of the call's stored root span, keep), or None when the call has no stored trace. keep is None unless the
+    row kept a trace id but no valid root span id (stored before span ids were kept): then it is that stored value ("" for
+    none) and the span id in the context is made here."""
     try:
         trace_id, span_id = stored_trace(call_id) or (None, None)
         if not (trace_id and _TRACE_ID_RE.fullmatch(trace_id) and int(trace_id, 16)):
@@ -598,7 +603,7 @@ def _call_root(stored_trace, call_id: str) -> tuple[otel_context.Context, bool] 
         adopt = not (span_id and _SPAN_ID_RE.fullmatch(span_id) and int(span_id, 16))
         span = RandomIdGenerator().generate_span_id() if adopt else int(span_id, 16)
         sc = trace.SpanContext(int(trace_id, 16), span, is_remote=True, trace_flags=trace.TraceFlags(1))
-        return trace.set_span_in_context(trace.NonRecordingSpan(sc)), adopt
+        return trace.set_span_in_context(trace.NonRecordingSpan(sc)), (span_id or "") if adopt else None
     except Exception as e:
         warn_limited("trace stored context", e)
         return None
@@ -631,22 +636,39 @@ def emit_span(name: str, attrs: Mapping, call_id: str = "", start: float | None 
             root = scope.get(CALL_ROOT)
             if not cid or root is None or call_id not in ("", cid):
                 return
-            context, adopt = root
-            if cid != scope.get(CALL_AUTHED) and (adopt or cid != scope.get(STAFF_AUTHED)):
+            context, keep = root
+            if cid != scope.get(CALL_AUTHED) and (keep is not None or cid != scope.get(STAFF_AUTHED)):
                 return
         elif _stored is not None:
             root = _call_root(_stored, call_id) if call_id else None
-            if root is None or root[1]:
+            if root is None or root[1] is not None:
                 return
             context = root[0]
         safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and _span_value_ok(k, v)}
         if call_id:
             safe |= {k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY}
-        span = (_moments or trace.get_tracer("synapse.moments")).start_span(
-            name, context=context, attributes=safe, start_time=None if start is None else int(start * 1e9))
-        span.end(None if end is None else int(end * 1e9))
+        moment = (name, context, safe, time.time_ns() if start is None else int(start * 1e9),
+                  time.time_ns() if end is None else int(end * 1e9))
+        if (p := _PENDING.get()) is not None and context is not None \
+                and trace.get_current_span(context).get_span_context().span_id == p[0]:
+            p[1].append(moment)  # its root is not exported yet
+            return
+        _moment(*moment)
     except Exception as e:
         warn_limited("trace moment span", e)
+
+
+def _moment(name, context, attrs, start: int, end: int) -> None:
+    (_moments or trace.get_tracer("synapse.moments")).start_span(name, context=context, attributes=attrs, start_time=start).end(end)
+
+
+def _release(held: list) -> None:
+    """The root these moments hang on is exported: now they may be."""
+    for m in held:
+        try:
+            _moment(*m)
+        except Exception as e:
+            warn_limited("trace moment span", e)
 
 
 def staff_authed() -> None:
@@ -666,7 +688,7 @@ def join_call(call_id: str, traceparent) -> None:
         warn_limited("trace join call", e)
         return
     if sc.is_valid:
-        req[0][CALL_ROOT] = (trace.set_span_in_context(trace.NonRecordingSpan(sc)), False)
+        req[0][CALL_ROOT] = (trace.set_span_in_context(trace.NonRecordingSpan(sc)), None)
         req[0][CALL_AUTHED] = call_id
 
 
@@ -689,16 +711,19 @@ class _RecordOnly(Sampler):
 class _TraceRequests:
     """Pure ASGI middleware: one SERVER span per call request. Never records headers, queries or bodies.
 
-    Call creation is a fresh root; every other call request exports only under its call's root span (see __call__). An
+    A created call is a fresh root; every other call request exports only under its call's root span (see __call__). An
     incoming traceparent is a link, and the X-Synapse-Agent header never labels a span: both are forgeable before any
     credential is checked."""
 
     def __init__(self, app, service: str, provider: TracerProvider,
                  stored_trace: Callable[[str], tuple[str, str] | None] | None = None,
-                 adopt: Callable[[str, str], None] | None = None):
+                 adopt: Callable[[str, str | None, str], bool] | None = None):
         self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
-        self.tracer.id_generator = _AdoptIds()  # random unless _ADOPT is set: an old row's first exported span becomes its root
+        self.tracer.id_generator = _AdoptIds()  # random unless _ADOPT is set: an exported copy keeps its scratch span's ids
         self.scratch = TracerProvider(sampler=_RecordOnly(), shutdown_on_exit=False).get_tracer("synapse.scratch")
+        # never exported, sampled as the real provider would: a creation request's span, whose ids the call stores before
+        # anyone knows the request makes a call
+        self.pending = TracerProvider(sampler=provider.sampler, shutdown_on_exit=False).get_tracer("synapse.pending")
         self.stored_trace, self.adopt = stored_trace, adopt
 
     @staticmethod
@@ -725,7 +750,8 @@ class _TraceRequests:
                 status = message["status"]
             await send(message)
 
-        # Call creation is the one fresh root: the call's trace starts here. Every other call request runs on an unexported
+        # A created call is the one fresh root: the call's trace starts here, and a refused creation (origin, rate limit, a line
+        # nobody serves, a failed dispatch) is not a call and exports nothing. Every other call request runs on an unexported
         # scratch span until the handler says whether the request carried a valid credential bound to this call: that one joins
         # the call's trace under its root span (CALL_ROOT) whatever its outcome (a refused 404/409/429 included). A staff
         # request that passed the staff token check exports a root linked to the call's root. An unauthenticated or wrong-call
@@ -733,67 +759,82 @@ class _TraceRequests:
         # root (an unknown or malformed id belongs to no call). Call-state finds the root from its own store (stored-trace
         # hook, off the loop: it may wait on SQLite); memory gets it from call-state's answer to its credential check
         # (join_call). The scratch span runs under the call's trace, so the handler's log lines carry the call's trace id.
-        if self.stored_trace and scope["method"] == "POST" and path == "/calls":
-            with self.tracer.start_as_current_span(
-                    f"{self.service} POST unmatched", kind=SpanKind.SERVER, context=otel_context.Context(),
-                    links=self._claimed_link(scope), attributes=attrs, record_exception=False, set_status_on_exception=False) as span:
-                scope[REQUEST_CONTEXT] = trace.set_span_in_context(span)
-                failed = False
-                try:
-                    await self.app(scope, receive, send_wrapper)
-                except Exception:
-                    failed = True
-                    raise
-                finally:
-                    try:
-                        self._finish(span, scope, status, failed)
-                    except Exception as e:
-                        warn_limited("trace call export", e)
-            return
+        creating = bool(self.stored_trace) and scope["method"] == "POST" and path == "/calls"
         call_id = m.group(1) if (m := _CALL_PATH.match(path)) else ""
         if self.stored_trace and call_id and (root := await asyncio.to_thread(_call_root, self.stored_trace, call_id)):
             scope[CALL_ROOT] = root
         started = time.time_ns()
-        with self.scratch.start_as_current_span(
+        with (self.pending if creating else self.scratch).start_as_current_span(
                 f"{self.service} {scope['method']} unmatched", kind=SpanKind.SERVER,
                 context=scope[CALL_ROOT][0] if CALL_ROOT in scope else otel_context.Context(),
                 links=self._claimed_link(scope), attributes=attrs, record_exception=False, set_status_on_exception=False) as span:
-            failed = False
-            gate = _REQUEST_CALL.set((scope, call_id))
+            failed, held = False, []
+            gate = None if creating else _REQUEST_CALL.set((scope, call_id))
+            # a created call's root, or an old row's adopted one, is exported at the request's end, if at all: moments wait for it
+            hold = None
+            if creating:
+                hold = _PENDING.set((span.get_span_context().span_id, held))
+            elif CALL_ROOT in scope and scope[CALL_ROOT][1] is not None:
+                hold = _PENDING.set((trace.get_current_span(scope[CALL_ROOT][0]).get_span_context().span_id, held))
             try:
                 await self.app(scope, receive, send_wrapper)
             except Exception:
                 failed = True
                 raise
             finally:
-                _REQUEST_CALL.reset(gate)
+                if hold is not None:
+                    _PENDING.reset(hold)
+                if gate is not None:
+                    _REQUEST_CALL.reset(gate)
                 try:
                     self._finish(span, scope, status, failed)
-                    if (real := self._export(span, scope, call_id, path, started)) is not None:
+                    real = await (self._export_created(span, started) if creating
+                                  else self._export(span, scope, call_id, path, started))
+                    if real is not None:
                         scope[REQUEST_CONTEXT] = trace.set_span_in_context(real)
-                        if scope[CALL_ROOT][1] and self.adopt:  # under the app lock: off the loop
-                            await asyncio.to_thread(self.adopt, call_id, format(real.get_span_context().span_id, "016x"))
+                        _release(held)
                 except Exception as e:
                     warn_limited("trace call export", e)
 
-    def _export(self, scratch, scope, call_id: str, path: str, started: int) -> trace.Span | None:
+    async def _export_created(self, span, started: int) -> trace.Span | None:
+        """The creation span exports, with its own ids, only when a call stored it as its root: a refusal is not a call."""
+        sc, cid = span.get_span_context(), span.attributes.get("langfuse.session.id")
+        if not isinstance(cid, str) or tuple(await asyncio.to_thread(self.stored_trace, cid) or ()) != (
+                format(sc.trace_id, "032x"), format(sc.span_id, "016x")):
+            return None
+        return self._as_root(span, sc, started)
+
+    async def _export(self, scratch, scope, call_id: str, path: str, started: int) -> trace.Span | None:
         if not call_id or (root := scope.get(CALL_ROOT)) is None:
             return None
-        context, adopt = root
+        context, keep = root
         if scope.get(CALL_AUTHED) == call_id:
-            if not adopt:
+            if keep is None:
                 return self._export_scratch(scratch, context, started)
-            # an old row: this span is the call's root, with the id its moments already hang on
+            # An old row: this span becomes the call's root, with the id its moments wait on, only once the row keeps that
+            # id. A busy lock, a failed write or another request that kept its own id first: nothing, never a second root.
             sc = trace.get_current_span(context).get_span_context()
-            token = _ADOPT.set((sc.trace_id, sc.span_id))
+            span_id = format(sc.span_id, "016x")
+            if not (self.adopt and await asyncio.to_thread(self.adopt, call_id, span_id, keep)):  # under the app lock: off the loop
+                return None
             try:
-                return self._export_scratch(scratch, otel_context.Context(), started)
-            finally:
-                _ADOPT.reset(token)
-        if path.startswith("/staff/") and scope.get(STAFF_AUTHED) == call_id and not adopt:
+                return self._as_root(scratch, sc, started)
+            except Exception:  # the row must not name a root that never left
+                if not await asyncio.to_thread(self.adopt, call_id, keep or None, span_id):
+                    log.error("call %s: the row names a root span that was not exported", call_id)
+                raise
+        if path.startswith("/staff/") and scope.get(STAFF_AUTHED) == call_id and keep is None:
             return self._export_scratch(scratch, otel_context.Context(), started,
                                         [Link(trace.get_current_span(context).get_span_context())])
         return None
+
+    def _as_root(self, scratch, sc: trace.SpanContext, started: int) -> trace.Span:
+        """Export the scratch span as a root with the ids `sc` names (its moments and the stored row already use them)."""
+        token = _ADOPT.set((sc.trace_id, sc.span_id))
+        try:
+            return self._export_scratch(scratch, otel_context.Context(), started)
+        finally:
+            _ADOPT.reset(token)
 
     def _export_scratch(self, scratch, context, started: int, extra_links: Sequence[Link] = ()) -> trace.Span:
         real = self.tracer.start_span(scratch.name, kind=SpanKind.SERVER, context=context,
@@ -823,8 +864,9 @@ class _TraceRequests:
 
 
 def trace_requests(app, service: str, provider: TracerProvider, stored_trace=None, adopt=None) -> None:
-    """stored_trace(call id) -> (trace id, root span id) and adopt(call id, span id), which records an old row's new root:
-    call-state's hooks. A service without them exports a call request only after join_call."""
+    """stored_trace(call id) -> (trace id, root span id) and adopt(call id, span id, keep) -> bool, which sets an old row's
+    root span id only if it still holds `keep`: call-state's hooks. A service without them exports a call request only
+    after join_call."""
     app.add_middleware(_TraceRequests, service=service, provider=provider, stored_trace=stored_trace, adopt=adopt)
     inner = app.router.lifespan_context
 

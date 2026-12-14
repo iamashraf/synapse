@@ -163,12 +163,126 @@ def test_an_old_row_with_no_span_makes_its_first_exported_span_the_root_and_keep
     rid = format(root.context.span_id, "016x")
     assert root.parent is None and format(root.context.trace_id, "032x") == stored["trace_id"]
     assert [s.parent.span_id for s in exp.get_finished_spans() if s.name == "guard.verdict"] == [root.context.span_id]
+    names = [s.name for s in exp.get_finished_spans()]
+    assert names.index("guard.verdict") > names.index(root.name)  # the moment waited for its root
     assert app.state.calls[cid]["trace_span"] == rid == app.state.store.trace_of(cid)[1]
     assert c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
     spans = exp.get_finished_spans()
     assert [s for s in spans if s.name.endswith("/end")][0].parent.span_id == root.context.span_id
     assert _dangling(spans) == []
     assert {format(s.context.trace_id, "032x") for s in spans} == {stored["trace_id"]}
+
+
+def _old_row(app, c, call):
+    """Make a live call look like a row stored before span ids were kept."""
+    cid = call["call_id"]
+    wk = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    assert c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=wk).status_code == 200
+    app.state.calls[cid]["trace_span"] = None
+    app.state.store.conn.execute("UPDATE calls SET trace_span=NULL WHERE id=?", (cid,))
+    return cid, wk
+
+
+def _roots(spans, trace_id):
+    return [s for s in spans if s.parent is None and format(s.context.trace_id, "032x") == trace_id]
+
+
+def test_a_refused_call_creation_exports_nothing(env):
+    """A refusal is not a call: an origin refusal, a line nobody serves and a dispatch that failed (the row is removed)
+    export no root. The created call exports exactly one, named for the call."""
+    app, c, exp, cap = env
+    assert TestClient(app, base_url=ORIGIN, headers={"Origin": "http://evil.example"}).post("/calls").status_code == 403
+    assert c.post("/calls", json={"to_number": "+15550000000"}).status_code == 503
+    real = cap.dispatch
+    cap.dispatch = lambda *a: 1 / 0
+    assert c.post("/calls").status_code == 502
+    cap.dispatch = real
+    assert exp.get_finished_spans() == ()
+    cid = c.post("/calls").json()["call_id"]
+    [root] = exp.get_finished_spans()
+    assert root.attributes["langfuse.session.id"] == cid and root.parent is None
+    assert (format(root.context.trace_id, "032x"), format(root.context.span_id, "016x")) == app.state.store.trace_of(cid)
+
+
+def test_an_old_row_adoption_that_loses_a_race_exports_nothing(env, monkeypatch):
+    """Two requests on an old row: the one that keeps its root id first is the call's only root; the other exports nothing
+    (no second root), and its moment is dropped with it."""
+    from synapse import tracing
+    app, c, exp, _ = env
+    cid, wk = _old_row(app, c, c.post("/calls").json())
+    exp.clear()
+    real, fired = tracing._call_root, []
+
+    def racing(stored, call_id):
+        root = real(stored, call_id)
+        if call_id == cid and not fired:  # the loser has read the row; the winner runs to its end before the loser goes on
+            fired.append(1)
+            assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "hi", "seq": 0}, headers=wk).status_code == 204
+        return root
+    monkeypatch.setattr(tracing, "_call_root", racing)
+    assert c.post(f"/calls/{cid}/guard_flag", json={"kind": "injection"}, headers=wk).status_code == 204
+    spans = exp.get_finished_spans()
+    tid = app.state.calls[cid]["trace_id"]
+    [root] = _roots(spans, tid)
+    assert root.name.endswith("/transcript") and [s.name for s in spans] == [root.name]  # the loser and its moment: nothing
+    assert app.state.calls[cid]["trace_span"] == format(root.context.span_id, "016x") == app.state.store.trace_of(cid)[1]
+
+
+def test_an_old_row_adoption_with_the_lock_busy_exports_nothing_and_the_next_request_adopts(env, monkeypatch):
+    import threading
+
+    from synapse.callstate import app as app_module
+    app, c, exp, _ = env
+    cid, wk = _old_row(app, c, c.post("/calls").json())
+    exp.clear()
+    monkeypatch.setattr(app_module, "LOCK_WAIT_S", 0.2)
+    held, done = threading.Event(), threading.Event()
+
+    def hold():
+        with app.state.lock:
+            held.set()
+            done.wait(10)
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(5)
+    try:
+        c.post(f"/calls/{cid}/guard_flag", json={"kind": "injection"}, headers=wk)  # authenticated, then the lock is busy
+    finally:
+        done.set()
+        t.join()
+    assert exp.get_finished_spans() == () and app.state.calls[cid]["trace_span"] is None
+    assert app.state.store.trace_of(cid)[1] is None
+    assert c.post(f"/calls/{cid}/guard_flag", json={"kind": "injection"}, headers=wk).status_code == 204
+    assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "hi", "seq": 0}, headers=wk).status_code == 204
+    spans = exp.get_finished_spans()
+    [root] = _roots(spans, app.state.calls[cid]["trace_id"])
+    assert app.state.calls[cid]["trace_span"] == format(root.context.span_id, "016x")
+    assert _dangling(spans) == [] and any(s.name == "guard.verdict" for s in spans)
+
+
+def test_an_adopting_root_export_that_raises_exports_no_moment_and_keeps_the_row(env, monkeypatch):
+    """The moment of an adopting request hangs on the root it makes: if that root cannot be exported, neither is the
+    moment, and the row does not name a root that never left."""
+    from synapse import tracing
+    app, c, exp, _ = env
+    cid, wk = _old_row(app, c, c.post("/calls").json())
+    exp.clear()
+    real = tracing._TraceRequests._export_scratch
+
+    def boom(self, *a, **kw):
+        if tracing._ADOPT.get():
+            raise RuntimeError("export")
+        return real(self, *a, **kw)
+    monkeypatch.setattr(tracing._TraceRequests, "_export_scratch", boom)
+    assert c.post(f"/calls/{cid}/guard_flag", json={"kind": "injection"}, headers=wk).status_code == 204
+    assert exp.get_finished_spans() == ()
+    assert app.state.calls[cid]["trace_span"] is None and app.state.store.trace_of(cid)[1] is None
+    monkeypatch.setattr(tracing._TraceRequests, "_export_scratch", real)
+    assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "hi", "seq": 0}, headers=wk).status_code == 204
+    spans = exp.get_finished_spans()
+    [root] = _roots(spans, app.state.calls[cid]["trace_id"])
+    assert root.name.endswith("/transcript") and _dangling(spans) == []
+    assert app.state.calls[cid]["trace_span"] == format(root.context.span_id, "016x") == app.state.store.trace_of(cid)[1]
 
 
 def test_an_ended_call_after_a_restart_still_joins_its_trace(tmp_path, monkeypatch, mem):
@@ -372,13 +486,15 @@ def test_a_tick_move_hangs_on_the_stored_root_or_exports_nothing(world, mem, tra
         assert got == []
 
 
-def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_trace(world, mem):
+def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_trace(world, mem, monkeypatch):
     """Owner rule: no dangling traces, everything points to a call or a chat. A voice call and a chat driven through the real
     call-state and memory apps: worker, keypad and staff routes, an escalation tick, a staff queue move, memory routes, an
-    unauthenticated request and unknown ids. Every span is in a stored call trace with an exported parent (or is that
-    call's root), except a staff read: a root linked to the call's stored root (D2), never a span with only a session id."""
+    unauthenticated request, unknown ids, refused call creations, and two old rows (one adoption loses a race, one root
+    export raises). Every span is in a stored call trace with an exported parent (or is that call's one root), except a
+    staff read: a root linked to the call's stored root (D2), never a span with only a session id."""
     import httpx
 
+    from synapse import tracing
     from synapse.memory.app import HttpCallState, create_app as create_memory_app
     from tests.test_call_story import drive
     app, c, tmp_path = world
@@ -398,6 +514,29 @@ def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_
         assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE"}).status_code == 200
         assert c.get(f"/calls/{cid}/state").status_code in (401, 403)
         stored[cid] = app.state.store.trace_of(cid)
+    assert TestClient(app, base_url=ORIGIN, headers={"Origin": "http://evil.example"}).post("/calls").status_code == 403
+    assert c.post("/calls", json={"to_number": "+15550000000"}).status_code == 503  # a line nobody serves
+    created = [c.post("/calls").json() for _ in range(2)]
+    first = {call["call_id"]: app.state.calls[call["call_id"]]["trace_span"] for call in created}  # exported before the row was made old
+    raced, raising = (_old_row(app, c, call) for call in created)
+    real_root, real_export, fired = tracing._call_root, tracing._TraceRequests._export_scratch, []
+
+    def racing(stored_trace, call_id):  # the loser reads the old row, then another request adopts it first
+        root = real_root(stored_trace, call_id)
+        if call_id == raced[0] and not fired:
+            fired.append(1)
+            assert c.post(f"/calls/{raced[0]}/transcript", json={"who": "caller", "text": "hi", "seq": 0}, headers=raced[1]).status_code == 204
+        return root
+    monkeypatch.setattr(tracing, "_call_root", racing)
+    assert c.post(f"/calls/{raced[0]}/guard_flag", json={"kind": "injection"}, headers=raced[1]).status_code == 204
+    monkeypatch.setattr(tracing._TraceRequests, "_export_scratch",
+                        lambda self, *a, **kw: 1 / 0 if tracing._ADOPT.get() else real_export(self, *a, **kw))
+    assert c.post(f"/calls/{raising[0]}/guard_flag", json={"kind": "injection"}, headers=raising[1]).status_code == 204
+    monkeypatch.setattr(tracing._TraceRequests, "_export_scratch", real_export)
+    monkeypatch.setattr(tracing, "_call_root", real_root)
+    assert c.post(f"/calls/{raising[0]}/transcript", json={"who": "caller", "text": "hi", "seq": 0}, headers=raising[1]).status_code == 204
+    for cid, _ in (raced, raising):
+        stored[cid] = app.state.store.trace_of(cid)
     unknown = "e" * 32
     assert c.get(f"/staff/calls/{unknown}", headers={"X-Staff-Token": "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE"}).status_code == 404
     assert memory.get(f"/calls/{unknown}/checkpoint", headers={"Authorization": "Bearer x"}).status_code == 403
@@ -407,11 +546,14 @@ def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_
     assert [s.name for s in spans for link in s.links if (link.context.trace_id, link.context.span_id) not in ids] == []
     names = {s.name for s in spans}
     assert {"memory POST /calls/{call_id}/memory", "memory GET /calls/{call_id}/checkpoint", "escalation.move"} <= names
+    for cid, (tid, root) in stored.items():  # one root per call, the one its row names: never a second one (an old row's
+        # creation span, exported before this test made the row old, is the only other)
+        assert [format(s.context.span_id, "016x") for s in _roots(spans, tid)] == [first[cid], root] if cid in first else [root]
     for s in spans:
         tid, sid = format(s.context.trace_id, "032x"), format(s.context.span_id, "016x")
         if tid in by_trace:
             cid, root = by_trace[tid]
-            assert (s.parent is None and sid == root) or (s.parent.trace_id, s.parent.span_id) in ids, s.name
+            assert (s.parent is None and sid in (root, first.get(cid))) or (s.parent.trace_id, s.parent.span_id) in ids, s.name
         else:  # D2: a staff read is its own root, linked to the call's stored root
             assert s.name.startswith("callstate GET /staff/calls/") and s.parent is None, s.name
             [link] = s.links

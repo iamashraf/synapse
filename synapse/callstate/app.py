@@ -1274,7 +1274,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.add_middleware(WorkerAuthBox)  # outside every route and the body cap
     scores = score_sink or langfuse_score_sink()  # the observer's signals, forwarded as Langfuse scores with this service's key
     if provider := tracer_provider or make_provider("callstate"):
-        trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid), adopt=lambda cid, span: adopt_trace(cid, span))
+        trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid), adopt=lambda cid, span, keep: adopt_trace(cid, span, keep))
         use_moments(provider, lambda cid: stored_trace(cid))  # escalation.move / escalation.route run here, the tick off any request
 
     @app.exception_handler(RequestValidationError)
@@ -2341,20 +2341,25 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call = calls.get(cid)
         return (call.get("trace_id"), call.get("trace_span")) if call else store.trace_of(cid)
 
-    def adopt_trace(cid, span):
-        """An old row (trace id, no root span id) had its first span exported as the call's root: keep that span's id, so
-        later spans hang on it. Best effort: a busy lock or a lost race leaves the row as it was, and the next authenticated
-        request exports another root, so nothing dangles."""
+    def adopt_trace(cid, span, keep):
+        """An old row (trace id, no root span id): its root span id becomes `span` only if it still holds `keep` ("" or None
+        for none), in row and cache. True when it did: only then does the request export that root. A busy lock (bounded
+        wait), a failed write or another request that set its own id first: False, and the request exports nothing."""
         if not lock.acquire(timeout=LOCK_WAIT_S):
-            return
+            log.warning("call %s: root span id not kept: the app lock was busy", cid)
+            return False
         try:
-            keep = (stored_trace(cid) or (None, None))[1]
+            if ((stored_trace(cid) or (None, None))[1] or "") != (keep or ""):
+                return False
             with store.tx():
-                store.set_trace_span(cid, span, keep)
-            if cid in calls and calls[cid].get("trace_span") == keep:
+                written = store.set_trace_span(cid, span, keep)
+            if cid in calls:  # a live call: the cache is what stored_trace reads, and the next save writes it to the row
                 calls[cid]["trace_span"] = span
+                return True
+            return written
         except DB_ERRORS as e:
             log.warning("call %s: root span id not kept: %s", cid, type(e).__name__)
+            return False
         finally:
             lock.release()
 
@@ -2409,6 +2414,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             flow, engine, fault = None, None, True
         keypad_token = secrets.token_urlsafe(24)
         trace_id, trace_span = trace_now()
+        set_call(cid)  # the creation span names its call: it exports only if this call is stored with its ids
         # the plain tokens live in this process's dict only; the store keeps their hashes. Until a dispatch is attempted,
         # the worker hash is of a token nobody holds
         call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,
@@ -2468,7 +2474,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if isinstance(e, HTTPException) and e.status_code == 503:  # the store, not the dispatcher: say so
                 raise HTTPException(503, "state unavailable") from None
             raise HTTPException(502, "dispatch failed") from e
-        set_call(cid)
         # worker_token stays server-side; workers get it only in dispatch metadata
         if call["channel"] == "chat":  # no room token (it carries mic rights): POST /calls/{id}/voice-leg is the only source
             return {"call_id": cid, "room": call["room"], "keypad_token": keypad_token}

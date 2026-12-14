@@ -306,26 +306,25 @@ def test_forbidden_host_is_refused_before_any_span(traced):
     assert spans(exp) == ()
 
 
-def test_origin_refusal_span_has_the_audit_reason(traced, tmp_path):
+def test_an_origin_refusal_exports_nothing_and_keeps_the_audit_reason(traced, tmp_path):
     c, exp, _ = traced
     foreign = page_client(c.app, headers={"Origin": "http://evil.example"})
     assert foreign.post("/calls").status_code == 403
     assert foreign.post("/calls").status_code == 403  # folded into the first audit row, still a refused span
     rows = [json.loads(line) for line in (tmp_path / "a.jsonl").read_text().splitlines()]
     assert [r["reason"] for r in rows] == ["origin"]
-    for s in by_route(exp, "/calls"):
-        assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "origin"
+    assert by_route(exp, "/calls") == []  # a refusal is not a call: no root that belongs to no call; the audit row keeps it
 
 
-def test_rate_limit_refusal_span_has_the_audit_reason(tmp_path, mem, monkeypatch):
+def test_a_rate_limit_refusal_exports_nothing_and_keeps_the_audit_reason(tmp_path, mem, monkeypatch):
     monkeypatch.setenv("CALL_RATE_LIMIT", "1")
     provider, exp = mem
     app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), tracer_provider=provider)
     c = page_client(app)
     assert c.post("/calls").status_code == 200 and c.post("/calls").status_code == 429
-    reason = json.loads((tmp_path / "a.jsonl").read_text().splitlines()[-1])["reason"]
-    s = by_route(exp, "/calls")[1]
-    assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == reason
+    assert json.loads((tmp_path / "a.jsonl").read_text().splitlines()[-1])["reason"] == "rate_limit"
+    [s] = by_route(exp, "/calls")  # only the created call: the refusal is not a call and exports nothing
+    assert s.attributes["synapse.outcome"] == "allowed" and s.attributes["langfuse.session.id"] in app.state.calls
 
 
 def test_closed_is_traced_like_the_other_worker_routes(traced):

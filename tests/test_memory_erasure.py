@@ -139,7 +139,7 @@ def test_tombstone_alone_refuses_a_job_older_than_the_forget(env):
     db = sqlite3.connect(data / "m.db")
     row = db.execute("SELECT * FROM jobs").fetchone()
     c.delete("/customers/C1001/memory", headers=STAFF)
-    db.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)", row)
+    db.execute(f"INSERT INTO jobs VALUES({','.join('?' * len(row))})", row)
     db.commit()
     db.close()
     assert result(c, job, [{"op": "add", "text": "Prefers chat"}]).status_code == 409

@@ -2,6 +2,7 @@
 and the customer's current facts, and posts add, update and delete operations back. The memory service re-masks, screens,
 caps and checks ownership; this side only proposes. Runs in a daemon thread of the agent worker's main process:
 never in a call's process, so no call waits on it."""
+import contextlib
 import json
 import logging
 import os
@@ -10,6 +11,7 @@ import time
 
 import httpx
 from opentelemetry import trace
+from opentelemetry.propagate import extract
 from pydantic import TypeAdapter, ValidationError
 
 from synapse import usage
@@ -65,9 +67,15 @@ def run_once(http, model, tracer=None) -> bool:
     if not job:
         return False
     tracer = tracer or trace.get_tracer(__name__)
+    # the call's root, which call-state named when the transcript was saved. None (a job saved before roots were kept):
+    # no span at all, never a trace of its own
+    tp = job.get("traceparent")
+    parent = extract({"traceparent": tp}) if isinstance(tp, str) else None
+    root = trace.get_current_span(parent).get_span_context() if parent is not None else trace.INVALID_SPAN_CONTEXT
     # ids and timings only: the prompt and the reply quote the caller, and erasure never reaches the trace store
-    with tracer.start_as_current_span("memory.extract", attributes={"synapse.call_id": job["call_id"], **call_attributes(job["call_id"], "memory"),
-                                                                     "langfuse.observation.type": "generation"}) as span:
+    with tracer.start_as_current_span("memory.extract", context=parent, attributes={
+            "synapse.call_id": job["call_id"], **call_attributes(job["call_id"], "memory"), "langfuse.observation.type": "generation"}) \
+            if root.is_valid and root.trace_flags.sampled else contextlib.nullcontext(trace.INVALID_SPAN) as span:
         t = time.monotonic()
         try:
             with usage.scoped(call_id=job["call_id"]):

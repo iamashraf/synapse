@@ -2338,19 +2338,24 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # an unsampled creation span has no trace to join: later spans would claim a sampled parent that was never exported
         return (format(ctx.trace_id, "032x"), format(ctx.span_id, "016x")) if ctx.is_valid and ctx.trace_flags.sampled else (None, None)
 
+    # ended call -> its adopted root span id, exported but not written to its row: Langfuse keeps a second export of one span
+    # id as a second observation (live check 2026-12-14), so the next request must not adopt again
+    kept_roots: dict[str, str] = {}
+
     def stored_trace(cid):
         """(trace id, creation span id) of a call, live or ended; None when unknown. Either part may be None (old rows)."""
         if call := calls.get(cid):
             return call.get("trace_id"), call.get("trace_span")
-        return store.trace_of(cid)
+        t = store.trace_of(cid)
+        return (t[0], kept_roots[cid]) if t and cid in kept_roots else t
 
     def adopt_trace(cid, span, keep, export):
         """An old row (trace id, no root span id) whose root span id still holds `keep` ("" or None for none): `export()`
         runs, then its id `span` is stored (cache, row). Returns the exported root. Under the app lock throughout, so no
         reader sees the id before the root has left, and a raised export stores nothing. A busy lock (bounded wait) or
-        another request that adopted first: None, nothing exported. A failed row write after the export: a live call's
-        cache keeps the id (its next save writes the row); an ended call's next authenticated request adopts again, and
-        `span` comes from the trace id (tracing._call_root), so that export repeats the same root id."""
+        another request that adopted first: None, nothing exported. A failed row write after the export is tried once more;
+        if that fails too, a live call's cache keeps the id (its next save writes the row) and an ended call's is kept here.
+        Only a crash or restart before the write re-exports the root (same id: tracing._call_root)."""
         if not lock.acquire(timeout=LOCK_WAIT_S):
             log.warning("call %s: root span id not kept: the app lock was busy", cid)
             return None
@@ -2359,17 +2364,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return None
             root = export()  # an enqueue on the BatchSpanProcessor (make_provider), never a network call under the app lock
             written = None
-            try:
-                with store.tx():
-                    written = store.set_trace_span(cid, span, keep)
-            except DB_ERRORS as e:
-                log.warning("call %s: root span id not written to the row: %s", cid, type(e).__name__)
+            for _ in range(2):
+                try:
+                    with store.tx():
+                        written = store.set_trace_span(cid, span, keep)
+                    break
+                except DB_ERRORS as e:
+                    log.warning("call %s: root span id not written to the row: %s", cid, type(e).__name__)
             if written is False:
                 # the check above passed under the app lock, so only another call-state process on the same database can
                 # have changed the row; call-state runs one process, so this should never happen. The row's value stands.
                 log.error("call %s: root span id not written: another writer changed the row", cid)
             elif cid in calls:
                 calls[cid]["trace_span"] = span
+            elif written is None:
+                kept_roots[cid] = span
             return root
         finally:
             lock.release()

@@ -366,29 +366,61 @@ def test_two_adoptions_of_one_old_row_make_the_same_root_id():
     assert one[1] == two[1] == ""
 
 
-def test_an_ended_call_adoption_whose_row_write_fails_re_exports_the_same_root(env, monkeypatch):
-    """An ended call is read from the store only. Its adopted root exported, then the row write failed: the next
-    authenticated request adopts again with the same root id, so the trace still has one root id, then the row keeps it."""
-    app, c, exp, _ = env
+def _ended_old_row(app, c):
+    """An ended call read from the store only, its row stored before span ids were kept."""
     call = c.post("/calls").json()
     cid, keypad = call["call_id"], {"X-Keypad-Token": call["keypad_token"]}
     assert c.post(f"/calls/{cid}/end", headers=keypad).status_code == 200
     app.state.calls.pop(cid, None)  # evicted: only the store has it
     app.state.store.conn.execute("UPDATE calls SET trace_span=NULL WHERE id=?", (cid,))
-    exp.clear()
-    real_write = type(app.state.store).set_trace_span
+    return cid, keypad
+
+
+def _failing_writes(monkeypatch, app, n):
+    """set_trace_span raises for its first n calls, then writes. Returns the call count."""
+    real_write, calls = type(app.state.store).set_trace_span, []
 
     def write(self, *a, **kw):
-        raise sqlite3.OperationalError("disk I/O error")
+        calls.append(1)
+        if len(calls) <= n:
+            raise sqlite3.OperationalError("disk I/O error")
+        return real_write(self, *a, **kw)
     monkeypatch.setattr(type(app.state.store), "set_trace_span", write)
+    return calls
+
+
+def test_an_ended_call_adoption_retries_a_failed_row_write_once(env, monkeypatch):
+    """Langfuse keeps a second export of one span id as a second observation, so a lost write must not lead to a
+    re-adoption: the write is tried once more before the request ends, and the row keeps the one exported root."""
+    app, c, exp, _ = env
+    cid, keypad = _ended_old_row(app, c)
+    exp.clear()
+    tries = _failing_writes(monkeypatch, app, 1)
     assert c.get(f"/calls/{cid}/transcript/export", headers=keypad).status_code == 200
-    assert app.state.store.trace_of(cid)[1] is None
-    monkeypatch.setattr(type(app.state.store), "set_trace_span", real_write)
+    assert len(tries) == 2
     assert c.get(f"/calls/{cid}/transcript/export", headers=keypad).status_code == 200
     spans = exp.get_finished_spans()
+    tid, rid = app.state.store.trace_of(cid)
+    assert len(spans) == 2 and _dangling(spans) == [] and len(_roots(spans, tid)) == 1
+    assert _roots(spans, tid)[0].context.span_id == int(rid, 16)
+
+
+def test_an_ended_call_adoption_whose_row_writes_fail_keeps_the_id_and_never_exports_a_second_root(env, monkeypatch):
+    """Both writes fail: call-state keeps the exported id in process, so the next request hangs on that root instead
+    of exporting it again."""
+    app, c, exp, _ = env
+    cid, keypad = _ended_old_row(app, c)
+    exp.clear()
+    tries = _failing_writes(monkeypatch, app, 2)
+    assert c.get(f"/calls/{cid}/transcript/export", headers=keypad).status_code == 200
+    assert len(tries) == 2 and app.state.store.trace_of(cid)[1] is None
+    assert c.get(f"/calls/{cid}/transcript/export", headers=keypad).status_code == 200
+    assert len(tries) == 2  # no second adoption
+    spans = exp.get_finished_spans()
     tid = app.state.store.trace_of(cid)[0]
-    assert len(spans) == 2 and _dangling(spans) == [] and len(_roots(spans, tid)) == 2
-    assert {s.context.span_id for s in spans} == {int(app.state.store.trace_of(cid)[1], 16)}
+    roots = _roots(spans, tid)
+    assert len(spans) == 2 and _dangling(spans) == [] and len(roots) == 1
+    assert [s.parent.span_id for s in spans if s.parent is not None] == [roots[0].context.span_id]
 
 
 def test_an_adoption_write_that_changes_no_row_is_an_error_and_names_nothing(env, monkeypatch, caplog):

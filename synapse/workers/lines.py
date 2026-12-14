@@ -77,8 +77,7 @@ SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outco
                      "earlier assistant messages and are accurate system speech: never retract or correct them. The Done list "
                      "of the call record is final and true: anything listed there was completed, even though you have no tool "
                      "for it yourself, and you never say it may not have happened. A read-back alone is not a completed action. "
-                     "Assistant messages that start with [<name> team] were said by that team, not by you. Assistant "
-                     "messages that start with [person] were typed by a member of our staff, not by you.")
+                     "Assistant messages that start with [<name> team] were said by that team, and [person] by our staff, not by you.")
 PERSON_TAG = "[person] "  # waiting.person_held: a staff member's typed turn in the session history
 _HOW = {"voice_verified": "by voice", "strong_verified": "fully (the keypad, or voice and date of birth)"}
 _VERIFIED_NOTE = ("Call system update: the caller HAS verified {how} (tier: {tier}). This is a fact from the "

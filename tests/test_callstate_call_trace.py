@@ -346,8 +346,8 @@ def test_escalation_moves_off_any_call_request_join_the_calls_trace_under_its_ro
     assert [(format(s.context.trace_id, "032x"), s.parent and format(s.parent.span_id, "016x")) for s in moves] == [(tid, root)] * len(moves)
 
 
-@pytest.mark.parametrize("trace_id", [None, "ab" * 16])  # no stored trace; an old row with a trace id but no root span id
-def test_a_tick_move_for_a_call_with_no_stored_root_exports_nothing(world, mem, trace_id):
+@pytest.mark.parametrize("trace_id", ["stored", None, "ab" * 16])  # kept; no stored trace; an old row with no root span id
+def test_a_tick_move_hangs_on_the_stored_root_or_exports_nothing(world, mem, trace_id):
     from synapse import tracing
     app, c, _ = world
     call = c.post("/calls").json()
@@ -358,12 +358,18 @@ def test_a_tick_move_for_a_call_with_no_stored_root_exports_nothing(world, mem, 
     assert c.post(f"/calls/{cid}/verify", json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"}, headers=keypad).status_code == 200
     assert c.put("/staff/presence", json={"state": "ready"}, headers=staff).status_code == 200
     assert c.post(f"/calls/{cid}/escalate", json={"trigger": "caller_request", "reason": "asked_for_person"}, headers=wk).status_code == 200
-    app.state.calls[cid].update(trace_id=trace_id, trace_span=None)
-    app.state.store.conn.execute("UPDATE calls SET trace_id=?, trace_span=NULL WHERE id=?", (trace_id, cid))
+    if trace_id != "stored":
+        app.state.calls[cid].update(trace_id=trace_id, trace_span=None)
+        app.state.store.conn.execute("UPDATE calls SET trace_id=?, trace_span=NULL WHERE id=?", (trace_id, cid))
     mem[1].clear()
-    assert app.state.escalation.tick()  # a move happened
+    assert app.state.escalation.tick()  # a move happened, on no request
     tracing.emit_span("escalation.tick_row_failed", {"synapse.esc.id": "x"})  # no call at all
-    assert mem[1].get_finished_spans() == ()
+    got = [(s.name, format(s.context.trace_id, "032x"), s.parent and format(s.parent.span_id, "016x")) for s in mem[1].get_finished_spans()]
+    if trace_id == "stored":
+        tid, root = app.state.store.trace_of(cid)
+        assert got and set(got) == {("escalation.move", tid, root)}
+    else:
+        assert got == []
 
 
 def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_trace(world, mem):
@@ -398,6 +404,7 @@ def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_
     spans = mem[1].get_finished_spans()
     by_trace = {tid: (cid, root) for cid, (tid, root) in stored.items()}
     ids = {(s.context.trace_id, s.context.span_id) for s in spans}
+    assert [s.name for s in spans for link in s.links if (link.context.trace_id, link.context.span_id) not in ids] == []
     names = {s.name for s in spans}
     assert {"memory POST /calls/{call_id}/memory", "memory GET /calls/{call_id}/checkpoint", "escalation.move"} <= names
     for s in spans:

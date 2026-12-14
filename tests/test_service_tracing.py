@@ -155,7 +155,18 @@ def test_memory_a_refused_or_missing_token_exports_nothing(tmp_path, mem, auth):
     provider, exp = mem
     c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
     assert c.get("/calls/abcdef01abcdef01abcdef01abcdef01/memory", headers={"Authorization": auth}).status_code == 403
+    c.post("/calls", headers={"Authorization": auth})  # only call-state starts a call's trace: no fresh root here
     assert spans(exp) == ()
+
+
+def test_an_unsampled_span_is_never_propagated(mem):
+    from opentelemetry.sdk.trace import TracerProvider
+
+    from synapse.tracing import _RecordOnly, inject_headers
+    with TracerProvider(sampler=_RecordOnly()).get_tracer("scratch").start_as_current_span("s"):
+        assert inject_headers({}) == {}  # a call request's scratch span: the receiver's link would point at nothing
+    with mem[0].get_tracer("t").start_as_current_span("s"):
+        assert "traceparent" in inject_headers({})
 
 
 MEMORY_ROUTES = [("POST", "/memory", {"kind": "summary", "text": "x"}), ("GET", "/memory", None), ("DELETE", "/memory", None),

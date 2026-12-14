@@ -562,7 +562,9 @@ def flush(provider: TracerProvider, timeout: float = 2.0) -> bool:
 
 
 def inject_headers(headers: dict[str, str]) -> dict[str, str]:
-    inject(headers)
+    # an unsampled span (a call request's scratch span) is never exported: the receiver's link to it would dangle
+    if trace.get_current_span().get_span_context().trace_flags.sampled:
+        inject(headers)
     return headers
 
 
@@ -731,7 +733,7 @@ class _TraceRequests:
         # root (an unknown or malformed id belongs to no call). Call-state finds the root from its own store (stored-trace
         # hook, off the loop: it may wait on SQLite); memory gets it from call-state's answer to its credential check
         # (join_call). The scratch span runs under the call's trace, so the handler's log lines carry the call's trace id.
-        if scope["method"] == "POST" and path == "/calls":
+        if self.stored_trace and scope["method"] == "POST" and path == "/calls":
             with self.tracer.start_as_current_span(
                     f"{self.service} POST unmatched", kind=SpanKind.SERVER, context=otel_context.Context(),
                     links=self._claimed_link(scope), attributes=attrs, record_exception=False, set_status_on_exception=False) as span:

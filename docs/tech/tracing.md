@@ -27,13 +27,13 @@ Look for: call-state and the worker both end in one masked exporter, and both ha
 
 Call-state builds a W3C `traceparent` from the stored ids and puts it in the worker's dispatch metadata (`app.py:2320`, `:2321`). The worker accepts it only when it matches the strict pattern, and it sets the sampled flag (`synapse/workers/common.py:1260`, `:1263`, `:1270`). `adopt_call_trace` then makes it the current context (`common.py:1273`).
 
-Other services pass the header on. `inject_headers` writes the current context into a request's headers (`tracing.py:564`). It is used by the console, the control client, the memory service and the worker's HTTP client (`synapse/console/callstate_client.py:137`, `synapse/control/client.py:33`, `synapse/memory/app.py:50`, `synapse/workers/common.py:101`). The console continues an incoming `traceparent` for its upstream calls (`synapse/console/calls_api.py:391`).
+Other services pass the header on. `inject_headers` writes the current context into a request's headers, unless its span is unsampled: a call request's scratch span is never exported, so a link to it would dangle (`tracing.py:564`). It is used by the console, the control client, the memory service and the worker's HTTP client (`synapse/console/callstate_client.py:137`, `synapse/control/client.py:33`, `synapse/memory/app.py:50`, `synapse/workers/common.py:101`). The console continues an incoming `traceparent` for its upstream calls (`synapse/console/calls_api.py:391`).
 
-An incoming `traceparent` is never trusted as a parent on a service route. `_TraceRequests` turns a valid header into a link (`tracing.py:703`). Only `POST /calls` is a fresh root: it starts the call's trace (`tracing.py:734`). Every other call request runs on an unexported scratch span until the handler says whether it carried a valid credential for that call (`tracing.py:777`). Every exported span belongs to a call or a chat:
+An incoming `traceparent` is never trusted as a parent on a service route. `_TraceRequests` turns a valid header into a link (`tracing.py:705`). Only call-state's `POST /calls` is a fresh root: it starts the call's trace (`tracing.py:736`). Every other call request runs on an unexported scratch span until the handler says whether it carried a valid credential for that call (`tracing.py:779`). Every exported span belongs to a call or a chat:
 
-- Call-state finds the call's root from its own store (`tracing.py:589`, `:753`). The request exports under that root once the caller or worker credential check marked it `CALL_AUTHED`.
-- Memory keeps no trace. Its credential check asks call-state's `/calls/{id}/state`, which answers with the call's `traceparent` (`app.py:3165`). `join_call` then marks the request and sets its root (`tracing.py:656`, `synapse/memory/app.py:248`).
-- A staff request that passed the staff token check exports as a root linked to the call's root (D2, `tracing.py:791`).
+- Call-state finds the call's root from its own store (`tracing.py:591`, `:755`). The request exports under that root once the caller or worker credential check marked it `CALL_AUTHED`.
+- Memory keeps no trace. Its credential check asks call-state's `/calls/{id}/state`, which answers with the call's `traceparent` (`app.py:3165`). `join_call` then marks the request and sets its root (`tracing.py:658`, `synapse/memory/app.py:248`).
+- A staff request that passed the staff token check exports as a root linked to the call's root (D2, `tracing.py:793`).
 - Any other request exports nothing: no credential, a refused one, another call's, an unknown or malformed call id.
 
 ```mermaid
@@ -48,15 +48,15 @@ flowchart TD
     D -->|no| K[staff token checked: root linked to the call; otherwise nothing exported]
 ```
 
-Look for: the stored root is only a candidate parent. The auth check decides (`tracing.py:777`).
+Look for: the stored root is only a candidate parent. The auth check decides (`tracing.py:779`).
 
-While the handler runs, the unexported span already sits under the call's trace. Log lines written inside a call route therefore carry the call's trace id. That span is only a carrier of ids: it is never the parent of an exported span. It is recorded but not sampled (`tracing.py:677`), so a metric recorded inside the route, such as an outgoing HTTP call, gets no exemplar pointing at it.
+While the handler runs, the unexported span already sits under the call's trace. Log lines written inside a call route therefore carry the call's trace id. That span is only a carrier of ids: it is never the parent of an exported span. It is recorded but not sampled (`tracing.py:679`), so a metric recorded inside the route, such as an outgoing HTTP call, gets no exemplar pointing at it.
 
-- `emit_span` inside a call route exports only once the request is authenticated for that call. That is `CALL_AUTHED` from the caller or worker credential check, or `STAFF_AUTHED` from the staff token check (`staff_auth.py`). The span then hangs on the call's root span (`tracing.py:627`).
+- `emit_span` inside a call route exports only once the request is authenticated for that call. That is `CALL_AUTHED` from the caller or worker credential check, or `STAFF_AUTHED` from the staff token check (`staff_auth.py`). The span then hangs on the call's root span (`tracing.py:629`).
 - Before that check, or for another call's id, `emit_span` exports nothing. The rule is in `emit_span` itself, so a future handler cannot break it by emitting too early. A move for another call inside a call route is dropped, not exported under the wrong trace.
-- Outside any call request, call-state's moments (the escalation tick, a staff queue route) hang on their call's stored root, looked up by call id (`tracing.py:635`). No call id or no stored root: nothing is exported.
+- Outside any call request, call-state's moments (the escalation tick, a staff queue route) hang on their call's stored root, looked up by call id (`tracing.py:637`). No call id or no stored root: nothing is exported.
 - Staff-route escalation moves join the call's trace only when the staff token check set the marker. Every `/staff/calls/{id}` route runs that check as a dependency before its handler.
-- An old row has a trace id but no valid root span id (stored before span ids were kept). The root id is made before the handler runs. The first request that exports under `CALL_AUTHED` becomes the call's root with that id, and call-state keeps the id (`tracing.py:784`, `app.py:2344`). Until then, staff requests and off-request moments for that call export nothing.
+- An old row has a trace id but no valid root span id (stored before span ids were kept). The root id is made before the handler runs. The first request that exports under `CALL_AUTHED` becomes the call's root with that id, and call-state keeps the id (`tracing.py:786`, `app.py:2344`). Until then, staff requests and off-request moments for that call export nothing.
 - Tradeoff: an unauthenticated request's log lines show the call's trace id, though nothing of that request is exported.
 
 The exported request span's context is left in the ASGI scope under `REQUEST_CONTEXT`. The operator path uses it as the exemplar of the request metric (see below).
@@ -79,7 +79,7 @@ Langfuse prices any span that has a model. Only `llm_request` keeps the model an
 
 ## Moment spans
 
-`emit_span` writes a short span for one moment, such as an escalation move, a handoff or a filler (`tracing.py:615`). It keeps only `SPAN_KEYS` with a valid shape, and never raises (`tracing.py:640`, `:646`). It needs `use_moments(provider)` called in the process, or it is a no-op (`tracing.py:580`). Call-state and the worker do (`synapse/callstate/app.py:1278`, `synapse/workers/common.py:1334`).
+`emit_span` writes a short span for one moment, such as an escalation move, a handoff or a filler (`tracing.py:617`). It keeps only `SPAN_KEYS` with a valid shape, and never raises (`tracing.py:642`, `:648`). It needs `use_moments(provider)` called in the process, or it is a no-op (`tracing.py:582`). Call-state and the worker do (`synapse/callstate/app.py:1278`, `synapse/workers/common.py:1334`).
 
 ## The operator path is built but not enabled
 
@@ -114,9 +114,9 @@ The scope in `usage.py:101` supplies `call_id`, so a call's total cost is the su
 | `make_provider` | `synapse/tracing.py:538` | Langfuse OTLP provider with the masking exporter, or `None` |
 | `CallSpanProcessor` | `synapse/tracing.py:67` | Stamp call id and agent on each span |
 | `MaskingExporter` | `synapse/tracing.py:486` | Mask every span before export |
-| `trace_requests` | `synapse/tracing.py:823` | Add the request-span middleware |
+| `trace_requests` | `synapse/tracing.py:825` | Add the request-span middleware |
 | `inject_headers` | `synapse/tracing.py:564` | Write `traceparent` into outgoing headers |
-| `emit_span` | `synapse/tracing.py:615` | One safe moment span |
+| `emit_span` | `synapse/tracing.py:617` | One safe moment span |
 | `adopt_call_trace` | `synapse/workers/common.py:1273` | Worker joins the call's trace |
 | `setup` | `synapse/otel.py:195` | Start the operator path (metrics and logs), if configured |
 | `emit` | `synapse/usage.py:175` | Send one usage event to log, sinks and ledger |

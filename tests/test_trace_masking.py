@@ -106,7 +106,7 @@ def test_other_numbers_and_words_near_ending_survive(text):
     assert mask_text(text) == text
 
 
-def test_the_cards_note_and_a_read_back_export_without_the_last_four(tmp_path, provider):
+def test_the_cards_data_and_a_read_back_export_without_the_last_four(tmp_path, provider):
     h = harness(tmp_path, start=LostCard, active="lost_card", verified=True,
                 responses=[say("which cards do I have?", "Your debit card ending one one one one is active.")])
     h.run("which cards do I have?")

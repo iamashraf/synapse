@@ -25,7 +25,7 @@ async def cards_facts(host, tier: str) -> str:
         try:
             r = await asyncio.wait_for(host.session.userdata.client.list_cards(), STATUS_WAIT)
             rows = "" if "refused" in r else lines.cards_rows(r["cards"])
-            host._cards = "Cards on record: " + rows if rows else ""
+            host._cards = lines.CARDS_FACT + rows if rows else ""
         except Exception as e:
             log.warning("call %s: could not fetch the cards: %s", host.session.userdata.call_id, type(e).__name__)
     return host._cards

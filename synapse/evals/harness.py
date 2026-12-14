@@ -17,7 +17,7 @@ from synapse.guard import quote_untrusted
 from synapse.prompts import Prompt
 from synapse.workers.caller_data import caller_data_text
 from synapse.workers.common import CALL_LOCKED, guard_turn
-from synapse.workers.lines import CARDS_LEAD, CARDS_RULE
+from synapse.workers.lines import CARDS_FACT, CARDS_LEAD, CARDS_RULE
 from synapse.workers.output import checked_reply
 from synapse.studio.load_agent import load_agent
 from synapse.studio.seed import seed_bodies
@@ -149,14 +149,16 @@ def _add(messages: list[dict], role: str, blocks: list[dict]) -> None:
         messages.append({"role": role, "content": blocks})
 
 
-def split_system_extra(text: str) -> tuple[str, str]:
+def split_system_extra(text: str, case_id: str = "?") -> tuple[str, str]:
     """(system text, data text): the runtime keeps the cards rule in the system and sends the rows as the caller data block."""
     # shortcut: authored cases carry the runtime's card text in system_extra; split on the code constants so no seed or check file changes. Upgrade to a Case field if cases start carrying recall.
     tail, system, rows = ". " + CARDS_RULE, [], ""
     for para in text.split("\n\n"):
-        if para.startswith(CARDS_LEAD) and para.endswith(tail):
+        if para.startswith(CARDS_LEAD):
+            if not para.endswith(tail):  # fail closed: rows must never stay in the system text
+                raise ScriptError(f"case {case_id}: the cards paragraph does not match the runtime's CARDS_LEAD ... CARDS_RULE text")
             system.append(CARDS_RULE)
-            rows = "Cards on record: " + para[len(CARDS_LEAD):-len(tail)]
+            rows = CARDS_FACT + para[len(CARDS_LEAD):-len(tail)]
         else:
             system.append(para)
     return "\n\n".join(system), caller_data_text([rows])
@@ -193,7 +195,7 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
 
     data = ""
     if case.system_extra:  # stands for the text the worker's code adds (verification, cards)
-        extra_system, data = split_system_extra(case.system_extra)
+        extra_system, data = split_system_extra(case.system_extra, case.id)
         system = f"{system}\n\n{extra_system}"
     results = dict(case.tool_results)
     if case.expect_tool:  # the first call of the graded turn is the expected one; it gets the case's result

@@ -268,6 +268,7 @@ def frozen_line(kind: str, last4: str) -> str:
     return f"Done. Your {_card_words(kind, last4)} is now frozen."
 
 
+CARDS_FACT = "Cards on record: "
 CARDS_LEAD = "Call system update: the caller's cards, from our records: "
 CARDS_RULE = "The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits."
 

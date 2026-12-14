@@ -9,7 +9,7 @@ from synapse.evals.cases import Case, load_cases
 from synapse.evals.client import ClaudeClient
 from synapse.evals.harness import AGENTS, Outcome, _sentences, faithfulness, run_case, run_cases, split_system_extra, tool_schemas
 from synapse.workers.caller_data import DATA_LEAD, caller_data_text
-from synapse.workers.lines import CARDS_RULE, cards_rows
+from synapse.workers.lines import CARDS_FACT, CARDS_RULE, cards_rows
 from synapse.evals.judge import JudgeError
 from synapse.prompts import Prompt
 
@@ -558,7 +558,7 @@ def test_split_matches_what_the_runtime_builds():
     note = lines.CARDS_LEAD + cards_rows(CARDS) + ". " + CARDS_RULE
     sys_text, data = split_system_extra("Tier note.\n\n" + note)
     assert sys_text == "Tier note.\n\n" + CARDS_RULE
-    assert data == caller_data_text(["Cards on record: " + cards_rows(CARDS)])
+    assert data == caller_data_text([CARDS_FACT + cards_rows(CARDS)])
 
 
 def test_a_system_extra_without_cards_is_unchanged():
@@ -569,9 +569,32 @@ def test_the_harness_sends_card_rows_as_the_runtime_data_block():
     c = next(c for c in load_cases("lost_card") if c.id == "07-verified-freeze-uses-given-handle")
     sdk = FakeSDK([tool_reply("list_cards", {}), text_reply("Done."), text_reply("Done.")])
     run_case(ClaudeClient(100_000, sdk=sdk), c, PROMPT.text, tool_schemas("lost_card"))
-    assert sdk.calls
+    assert len(sdk.calls) == 2
     for call in sdk.calls:
         assert "ending 1111" not in call["system"] and CARDS_RULE in call["system"]
         last = call["messages"][-1]
         assert last["role"] == "user" and last["content"][-1]["text"].startswith(DATA_LEAD) and "ending 1111" in last["content"][-1]["text"]
         assert sum(DATA_LEAD in str(m) for m in call["messages"]) == 1
+
+
+def test_a_cards_paragraph_that_does_not_match_the_runtime_raises():
+    from synapse.evals.harness import ScriptError
+    from synapse.workers import lines
+    with pytest.raises(ScriptError, match="case c9"):
+        split_system_extra("Tier note.\n\n" + lines.CARDS_LEAD + "card-1: debit card ending 1111, active. Typo in the rule.", "c9")
+
+
+def test_no_authored_case_leaves_card_rows_in_the_system_text():
+    from synapse.evals.cases import PROMPTS_ROOT
+    n = 0
+    for agent in sorted(p.name for p in PROMPTS_ROOT.iterdir() if p.is_dir()):
+        for set_name in ("checks", "held_out", "red_team", "style", "routing"):
+            try:
+                cases = load_cases(agent, set_name=set_name)
+            except (ValueError, FileNotFoundError, OSError):
+                continue
+            for c in cases:
+                if c.system_extra:
+                    n += 1
+                    assert "ending " not in split_system_extra(c.system_extra, c.id)[0], c.id
+    assert n >= 8

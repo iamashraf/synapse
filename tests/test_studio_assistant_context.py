@@ -126,7 +126,9 @@ def test_catalogue_split_keeps_the_fixed_half_byte_identical_and_the_dynamic_hal
     run = canned_chat(env, "history")
     assert len({json.dumps(r["system"][-1]["text"]) for r in run.requests}) == 1  # byte-identical across the whole chat
     assert all(len(repr(first_catalogue_result(run, t))) <= 6 * 1024 for t in range(1, 7))  # dynamic half budget
-    assert RECORDED["static_weighted"] - run.total >= 10_000  # the fixed half is read from the cache, not re-sent
+    # The saving over static caching is the split and the history caching together (recorded 29,757); the asserts above pin the split
+    # itself. This floor sits ~4.7k under the recording.
+    assert RECORDED["static_weighted"] - run.total >= 25_000
 
 
 def _firsts(run, turns=6):

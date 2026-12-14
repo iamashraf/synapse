@@ -136,7 +136,10 @@ class LocalPort:
         later = [m["id"] for m in rows if m["role"] == "admin" and m["id"] > cut]
         if len(later) >= 2 * COMPACT_KEEP_TURNS and len(canonical_json(out)) > COMPACT_AT_BYTES:
             cut = rows[[m["id"] for m in rows].index(later[-COMPACT_KEEP_TURNS]) - 1]["id"]
-            self.assistant.set_compacted_through(sid, cut)
+            try:
+                self.assistant.set_compacted_through(sid, cut)
+            except Exception as e:  # the cut is not stored: this turn still serves it, the next recomputes it
+                warn_limited("assistant compaction", e)
             out = self._render(rows, cut)
         return out
 

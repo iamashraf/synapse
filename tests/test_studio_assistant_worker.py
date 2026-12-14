@@ -1,5 +1,6 @@
 import ast
 import json
+import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -283,6 +284,17 @@ def test_compaction_keeps_the_first_message_and_the_last_four_turns_and_is_stick
     env.ask("again")
     h2 = env.port.history(env.session.id)
     assert env.assistant.compacted_through(env.session.id) == cut and h2[:len(h)] == h
+
+
+def test_a_failed_compaction_write_is_logged_and_the_turn_still_reads_a_history(env, monkeypatch, caplog):
+    def boom(sid, mid):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(env.assistant, "set_compacted_through", boom)
+    _turns(env, 12, attach=8_000)
+    env.ask("next")
+    h = env.port.history(env.session.id)
+    assert "next" in json.dumps(h) and worker.COMPACTED_LINE.format(n=8) in json.dumps(h)
+    assert "assistant compaction failed: OperationalError" in caplog.text
 
 
 def test_compaction_with_an_oversized_tail_does_not_slide(env):

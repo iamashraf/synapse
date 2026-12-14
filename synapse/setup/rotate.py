@@ -167,6 +167,9 @@ def _after_pki(ctx: Ctx, is_ca: bool) -> None:
               "recreate it right now, not later", file=ctx.out)
         print(f"{_overlay()} scripts/stack.sh recreate {agent}".strip(), file=ctx.out)
         print("customer needs a recreate only under the demo overlay (STACK_DEMO=1 and STACK_MTLS=1): it file-mounts the CA", file=ctx.out)
+        if os.environ.get("STACK_MTLS") == "1":  # no check shows the collector's client reloads its CA file: recreate it, telemetry on
+            print("with telemetry on (stack.sh otel), recreate otel-collector so its client trusts the new CA:", file=ctx.out)
+            print(f"STACK_OTEL=1 {_overlay()} scripts/stack.sh recreate otel-collector", file=ctx.out)
     print("if a service still serves the old certificate: " + f"{_overlay()} scripts/stack.sh recreate {names}".strip(), file=ctx.out)
     print("run `synapse doctor` (check services.certs) to confirm", file=ctx.out)
 

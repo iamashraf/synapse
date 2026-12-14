@@ -281,6 +281,11 @@ def test_leaf_and_ca_print_the_reload_window_and_the_fallback(tmp_path, monkeypa
     assert names == BASE + (["customer"] if customer else [])
     assert (("STACK_DEMO=1" in fb[0]) is demo) and (("STACK_MTLS=1" in fb[0]) is mtls)
     assert ("customer needs a recreate only under the demo overlay" in out) is (name == "ca")
+    # the collector's client CA reload is not known to work, so a CA roll recreates it with the telemetry overlay on
+    otel = [ln for ln in out.splitlines() if ln.endswith("scripts/stack.sh recreate otel-collector")]
+    assert len(otel) == (name == "ca" and mtls)
+    if otel:
+        assert otel[0].startswith("STACK_OTEL=1 ") and ("STACK_DEMO=1" in otel[0]) is demo and "STACK_MTLS=1" in otel[0]
 
 
 def test_the_fallback_services_are_exactly_the_compose_services_that_mount_pki_material():
@@ -292,8 +297,10 @@ def test_the_fallback_services_are_exactly_the_compose_services_that_mount_pki_m
         for n, svc in yaml.safe_load((REPO / "deploy" / f).read_text())["services"].items():
             every.add(n)
             # Langfuse's stores and callstate-postgres pick up new leaves through restart_langfuse.sh (the renewer's hook), not a recreate.
-            # grafana-tls reloads its leaf in place (environment *tls, 30 s), like the other proxies, and has no restart hook, so no recreate either
-            if any("/live/" in str(v) for v in svc.get("volumes", [])) and not n.startswith("langfuse-") and n not in ("callstate-postgres", "grafana-tls"):
+            # grafana-tls reloads its leaf in place (environment *tls, 30 s), like the other proxies, and has no restart hook, so no recreate either.
+            # otel-collector reloads its client leaf in place too (reload_interval: 30s, deploy/otel/collector.yaml); it is not in PY_SERVICES,
+            # since every fallback line would then name it and stack.sh's otel gate would trip; a CA roll prints its own recreate line
+            if any("/live/" in str(v) for v in svc.get("volumes", [])) and not n.startswith("langfuse-") and n not in ("callstate-postgres", "grafana-tls", "otel-collector"):
                 mounting.add(n)
     listed = set(PY_SERVICES.split()) | {CUSTOMER}
     assert mounting == listed

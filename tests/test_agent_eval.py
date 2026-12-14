@@ -521,7 +521,9 @@ def test_the_knowledge_check_runs_before_the_guardrail_checks_as_production_orde
     case = agent_eval._case(s, ["search_knowledge"])
     g = Guards("standard", lambda: [TopicCheck(["tax_advice"], "No tax advice.")], lambda t: t)
     conv = converse(ClaudeClient(10**9, Says("Fees are 5 pounds and taxable [1]."), role="voice"), case, "BASE", [], guards=g)
-    assert conv.replies == ["No tax advice."]
+    assert conv.replies == ["No tax advice."] and conv.guarded == ["reply 1 was changed by the output checks"]
+    conv = converse(ClaudeClient(10**9, Says("Fees are 5 pounds [1]."), role="voice"), case, "BASE", [], guards=g)
+    assert conv.replies == ["Fees are 5 pounds."] and conv.guarded == []  # the markers the knowledge check strips are not the guard's
 
 
 def test_when_every_passage_is_withheld_an_agent_that_can_end_the_call_lets_the_model_decide_as_production_does():

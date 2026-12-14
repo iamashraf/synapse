@@ -185,17 +185,19 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
     guarded: list[str] = []
     shown = {p["n"]: p for p in case.shown}
 
-    def say(spoken: list[str], first: list) -> str:
-        """first: the knowledge check, which goes right after the sentence cap, as in Grounding.llm_node."""
+    def say(spoken: list[str], knowledge: Callable[[], list]) -> str:
+        """knowledge() makes the knowledge check, which goes right after the sentence cap, as in Grounding.llm_node."""
         text = " ".join(spoken)
-        made = guards.checks() if guards else []
+        made, first = guards.checks() if guards else [], knowledge()
         if not (made or first):
             return text
         cap = [c for c in made if isinstance(c, MaxSentencesCheck)]
-        text, changed = checked_reply(text, [*cap, *first, *(c for c in made if c not in cap)])
+        out, changed = checked_reply(text, [*cap, *first, *(c for c in made if c not in cap)])
+        if first:  # a change the knowledge check makes alone (the markers it strips) is not the guardrail's
+            changed = out != checked_reply(text, knowledge())[0]
         if changed and guards:
             guarded.append(f"reply {len(replies) + 1} was changed by the output checks")
-        return text
+        return out
 
     data = ""
     if case.system_extra:  # stands for the text the worker's code adds (verification, cards)
@@ -283,14 +285,14 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
             uses = [b for b in blocks if b["type"] == "tool_use"]
             calls += [{"name": u["name"], "arguments": u["input"]} for u in uses]
             if not uses:
-                replies.append(say(spoken, knowledge(False)))
+                replies.append(say(spoken, lambda: knowledge(False)))
                 ended.append(False)
                 break
             refused = {u["id"] for u in uses if locked and guards and u["name"] in guards.refused}
             if any(u["name"] in case.ends_turn and u["id"] not in refused for u in uses):
                 # code speaks for the call and stops the turn; the model gets no result.
                 # The first call wins; the grader fails the case when that is not the expected call.
-                replies.append(say(spoken, knowledge(True)))
+                replies.append(say(spoken, lambda: knowledge(True)))
                 ended.append(True)
                 if len(uses) > 1:
                     notes.append(f"turn {len(replies)}: calls in one model turn: {', '.join(u['name'] for u in uses)}; "
@@ -298,7 +300,7 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
                 break
             if rounds == max_rounds:
                 if soft_cap:
-                    replies.append(say(spoken, knowledge(False)))
+                    replies.append(say(spoken, lambda: knowledge(False)))
                     ended.append(False)
                     break
                 raise ScriptError(f"more than {max_rounds} tool rounds in one turn")

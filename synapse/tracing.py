@@ -567,9 +567,9 @@ def make_provider(service: str, env: Mapping[str, str] = os.environ, roots: bool
     if not public or not secret:
         raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
     headers = exporter_headers(public, secret)
+    tls = tls_files(host, env, "LANGFUSE_HOST")
     # call-state: every span, whatever the parent or OTEL_TRACES_SAMPLER says: a call whose creation span is not sampled has
     # no trace id. Elsewhere UNDER_CALL, which OTEL_TRACES_SAMPLER cannot change either
-    tls = tls_files(host, env, "LANGFUSE_HOST")
     return _provider(service, ALWAYS_ON if roots else UNDER_CALL,
                      OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces", headers=headers, timeout=5, **tls))
 

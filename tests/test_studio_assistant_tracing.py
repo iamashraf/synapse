@@ -14,6 +14,7 @@ from synapse.studio.assistant import __main__ as assistant_main
 from synapse.studio.assistant.http import Studio
 from synapse.studio.assistant.worker import AssistantWorker
 from tests.test_studio_assistant_worker import SONNET, Model, Queue, read, say
+from tests.test_otel_metrics import exemplars, t  # noqa: F401 (fixture)
 from tests.test_studio_assistant_worker import env  # noqa: F401 (fixture)
 
 ENDPOINT = "http://otel-collector:4318"
@@ -89,6 +90,15 @@ def test_a_turn_is_one_trace_with_the_chat_id_as_session(env, traced):
     assert root.attributes["langfuse.session.id"] == env.session.id == root.attributes["gen_ai.conversation.id"]
     assert root.attributes["synapse.outcome"] == "said"
     assert {s.context.trace_id for s in spans} == {root.context.trace_id}
+
+
+def test_the_turn_metrics_name_the_turn_trace_as_their_exemplar(t, env, traced):
+    run(env, traced, Metered([read(), say()]))
+    [turn] = [s for s in traced.spans() if s.name == "assistant.turn"]
+    data = t.reader.get_metrics_data()
+    for name in ("synapse.assistant.turns", "synapse.assistant.counted_tokens", "synapse.assistant.tool_rounds"):
+        [e] = exemplars(data, name)
+        assert (e.trace_id, e.span_id) == (turn.context.trace_id, turn.context.span_id), name
 
 
 def test_a_crashed_turn_still_ends_its_span_with_the_outcome_and_no_exception_text(env, traced, monkeypatch):

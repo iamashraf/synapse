@@ -392,7 +392,7 @@ class AssistantWorker:
                     self._counted(paid[0])  # calls charged before the raise are in the ledger, so they count here too
                     self._rounds(*paid)
                 span.set_attribute("synapse.outcome", status)
-            otel.count(__name__, "synapse.assistant.turns", attrs={"synapse.assistant.status": status}, unit="{turn}")
+                otel.count(__name__, "synapse.assistant.turns", attrs={"synapse.assistant.status": status}, unit="{turn}")
             self.queue.report(job.id, status)
         return True
 

@@ -9,6 +9,7 @@ import pytest
 
 from fake_claude import FakeSDK, api_error, tool_reply
 from synapse.evals.client import BudgetExceeded, Usage
+from synapse import usage
 from synapse.policy.model import Context, Resource, Subject
 from synapse.providers.errors import ModelUnavailable
 from synapse.studio import policy_rows
@@ -678,3 +679,14 @@ def test_history_renders_a_stored_message_that_masking_made_longer_than_the_inta
     assert len(masked["text"]) > 2000
     env.assistant.add_message(env.session.id, "admin", masked)
     assert "withheld" in json.dumps(env.port.history(env.session.id)[-1])
+
+
+def test_builder_rows_carry_the_session_and_turn_through_the_timed_thread(env):
+    rows = []
+
+    def call(n):  # runs in _timed's worker thread: the row is built there, as BoundSDK builds it
+        rows.append(usage.event_of(role="builder", entry="e", model=SONNET, kind="anthropic", input=1, cache_read=0, cache_write=0, output=1))
+        return read() if n == 1 else say()
+    env.turn(Model([call]))
+    assert {(e.run_id, e.turn) for e in rows} == {(env.session.id, 1)} and len(rows) == 2
+    assert usage.current_scope().run_id is None  # the scope does not leak out of the turn

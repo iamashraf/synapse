@@ -9,6 +9,7 @@ from synapse.evals.cases import Case, load_cases
 from synapse.evals.client import ClaudeClient
 from synapse.evals.harness import AGENTS, Outcome, _sentences, faithfulness, run_case, run_cases, tool_schemas
 from synapse.evals.judge import JudgeError
+from synapse import usage
 from synapse.prompts import Prompt
 
 PROMPT = Prompt("lost_card", "v001", "You help with lost cards.")
@@ -560,3 +561,17 @@ def test_case_usage_carries_the_cache_fields_too():
     client.record("a", 1, 2, 3, 4)  # an earlier run of the same case: not part of this one
     r = run_case(client, case(id="a", behaviour="b"), PROMPT, [])
     assert (r.usage.input_tokens, r.usage.cache_read_tokens, r.usage.cache_creation_tokens) == (30, 5, 6)  # reply 10 plus the judge 20
+
+
+def test_an_eval_run_tags_its_rows_with_one_run_id():
+    seen = []
+
+    class Spy(FakeSDK):
+        def create(self, **kw):
+            seen.append(usage.current_scope().run_id)
+            return super().create(**kw)
+    sdk = Spy([text_reply("a"), text_reply("b")])
+    client = ClaudeClient(100_000, sdk=sdk)
+    run_cases(client, "lost_card", PROMPT, [case(id="c1"), case(id="c2")])
+    assert len(seen) == 2 and seen[0] == seen[1] and seen[0].startswith(PROMPT.version_id + "-")
+    assert usage.current_scope().run_id is None

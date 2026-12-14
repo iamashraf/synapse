@@ -182,7 +182,7 @@ def from_openai_reply(resp, forced: tuple[str, ...] = ()) -> Message:
         usage = SdkUsage(estimated=True)
     else:
         cached = getattr(getattr(u, "prompt_tokens_details", None), "cached_tokens", 0) or 0
-        usage = SdkUsage(u.prompt_tokens or 0, u.completion_tokens or 0, cache_read_input_tokens=cached)
+        usage = SdkUsage(max(0, (u.prompt_tokens or 0) - cached), u.completion_tokens or 0, cache_read_input_tokens=cached)
     stop = FINISH.get(choice.finish_reason if choice else None, "end_turn")
     return Message(blocks, usage, "tool_use" if forced and stop == "end_turn" else stop)
 

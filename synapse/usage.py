@@ -73,6 +73,7 @@ class UsageScope:
     service: str
     call_id: str | None = None
     run_id: str | None = None
+    turn: int | None = None
 
 
 # A process that never declares itself is SANDBOX, so a new entry point fails safe. Threads do not inherit a contextvar,
@@ -91,14 +92,14 @@ def current_scope() -> UsageScope:
     return _SCOPE.get() or _PROCESS
 
 
-def bind_scope(**changes: str | None) -> contextvars.Token:
+def bind_scope(**changes: str | int | None) -> contextvars.Token:
     """The current scope with call_id or run_id (or others) replaced, for this context and the tasks it creates after.
     A job entrypoint binds its call id once and never resets."""
     return _SCOPE.set(dataclasses.replace(current_scope(), **changes))
 
 
 @contextmanager
-def scoped(**changes: str | None) -> Iterator[None]:
+def scoped(**changes: str | int | None) -> Iterator[None]:
     token = bind_scope(**changes)
     try:
         yield
@@ -153,7 +154,7 @@ def event_of(*, role: str, entry: str, model: str, kind: str, input: int, cache_
     return UsageEvent(at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), role=role, entry=entry, model=model,
                       kind=kind, mode=s.mode, service=s.service, call_id=s.call_id, run_id=s.run_id, input=input,
                       cache_read=cache_read, cache_write=cache_write, output=output, cost_micro=cost, seconds=seconds,
-                      ttft_s=ttft_s, batch=batch, outcome=outcome, tool_use=tool_use, turn=turn, prefix_sha=prefix_sha)  # type: ignore[arg-type]
+                      ttft_s=ttft_s, batch=batch, outcome=outcome, tool_use=tool_use, turn=turn if turn is not None else s.turn, prefix_sha=prefix_sha)  # type: ignore[arg-type]
 
 
 def event_json(e: UsageEvent) -> dict:

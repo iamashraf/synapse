@@ -49,6 +49,20 @@ def run(rec, name, bad="\0"):
                                     judge=ClaudeClient(10**9, Fake(bad)))
 
 
+def test_a_scenario_run_tags_its_rows_with_one_run_id():
+    from synapse import usage
+    seen = set()
+
+    class Spy(Fake):
+        def create(self, **kw):
+            seen.add(usage.current_scope().run_id)
+            return super().create(**kw)
+    rec = agent_eval.pin_record("lost_card", seed_activeset())
+    agent_eval.run_scenarios("lost_card", rec, agent=ClaudeClient(10**9, Spy(), role="voice"), judge=ClaudeClient(10**9, Spy()))
+    assert len(seen) == 1 and next(iter(seen)).startswith("agent_eval-lost_card-")
+    assert usage.current_scope().run_id is None
+
+
 @pytest.mark.parametrize("name", sorted(seed_bodies()))
 def test_each_seed_agent_runs_every_scenario_three_times(name):
     rec = agent_eval.pin_record(name, seed_activeset())

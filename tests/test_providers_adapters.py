@@ -13,7 +13,7 @@ from fake_claude import FakeSDK, text_reply
 from fake_openai_server import BadJson, FakeOpenAI, Hang, NoUsage, Status, Text, ToolCall
 from synapse.evals.client import MODEL, ClaudeClient
 from synapse.evals.judge import JudgeError, Verdict, ask_judge
-from synapse.providers.adapters import AsyncOpenAICompatSDK, Block, OpenAICompatSDK, to_openai_request
+from synapse.providers.adapters import AsyncOpenAICompatSDK, Block, OpenAICompatSDK, from_openai_reply, to_openai_request
 from synapse.providers.config import ProvidersConfig, load_config
 from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.providers.factory import make_async_sdk, make_client, make_sdk
@@ -309,3 +309,10 @@ def test_no_environment_leaks_into_the_default_client(monkeypatch):
     monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(no_http(kw)) or SimpleNamespace(messages=object()))
     make_sdk("eval.judge", registry=Providers(load_config(), env=os.environ))
     assert "api_key" not in seen
+
+
+def test_an_openai_reply_with_cached_tokens_counts_them_once():
+    details = SimpleNamespace(cached_tokens=800)
+    resp = SimpleNamespace(choices=[], usage=SimpleNamespace(prompt_tokens=1000, completion_tokens=10, prompt_tokens_details=details))
+    u = from_openai_reply(resp).usage
+    assert (u.input_tokens, u.cache_read_input_tokens) == (200, 800)

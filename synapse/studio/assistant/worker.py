@@ -1,6 +1,7 @@
 """The assistant's turn loop. One job is one turn of one session: forced-tool model calls over the stored history, each
 tool call made as the session's admin, until `say` or a cap. Everything the model reads back goes through
 render_tool_result. The worker holds no key, no report credential and no route to the money services, the gateway or call state."""
+import contextvars
 import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -22,6 +23,7 @@ from synapse.studio.assistant.quoting import render_tool_result, render_user_tur
 from synapse.studio.assistant.store import AssistantStore, Session
 from synapse.studio.assistant.tools import ToolContext, ToolResult, current_role
 from synapse.studio.blocks.common import canonical_json
+from synapse import usage
 from synapse.usage import price_of
 
 IDENTITY = "studio-assistant"
@@ -253,7 +255,7 @@ def _timed(fn, timeout: float):
     """fn with a time limit. A hung call is abandoned (its thread ends when the call does); the turn goes on without it."""
     ex = ThreadPoolExecutor(max_workers=1)
     try:
-        return ex.submit(fn).result(timeout=timeout)
+        return ex.submit(contextvars.copy_context().run, fn).result(timeout=timeout)  # the usage scope crosses into the thread
     finally:
         ex.shutdown(wait=False)
 
@@ -278,7 +280,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
 
     if s.turns >= limits.session_turns:
         return stop("limit", CAP_MESSAGE, "limit")
-    port.add_usage(sid, 0, 1)
+    n = port.add_usage(sid, 0, 1).turns
     system, messages, schemas = tools.builder_system(prompt), port.history(sid), tools.wire_schemas()
     pre = port.call_tool(sid, "catalogue.read", {})
     if messages and messages[-1]["role"] == "user":
@@ -290,44 +292,45 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
         messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": use_id, "name": tools.wire_name("catalogue.read"),
                                                            "input": {}}]})
         messages.append({"role": "user", "content": round_})
-    while True:
-        s = port.session(sid)
-        if s.status != "open":  # ended during this turn (a third refused call, or closed): the turn still answers
-            return stop("ended", ENDED_MESSAGE.format(status=s.status), s.status)
-        day = port.daily_tokens(s.user)
-        if s.tokens >= limits.session_tokens or day >= limits.daily_tokens_per_admin:
-            return stop("limit", CAP_MESSAGE, "limit")
-        if calls >= limits.turn_tool_calls:
-            return turn_cap("turn_tool_calls")
-        if clock() - start >= limits.wall_s:
-            return turn_cap("wall_s")
-        budget = max(1, min(limits.session_tokens - s.tokens, limits.daily_tokens_per_admin - day))
-        try:
-            reply = _timed(lambda: model.call(system, messages, schemas, budget_tokens=budget), limits.model_timeout_s)
-        except NoKeyError:
-            return stop("unavailable", NO_KEY_MESSAGE, "no_key")
-        except (ModelUnavailable, ModelRejected, BudgetExceeded, TimeoutError):
-            return stop("unavailable", DOWN_MESSAGE, "unavailable")
-        tokens += reply.tokens
-        port.add_usage(sid, reply.tokens, 0)
-        if clock() - start >= limits.wall_s:
-            return turn_cap("wall_s")
-        res = port.call_tool(sid, reply.tool, reply.args)
-        if reply.tool == "say" and res.code == "propose_first":  # a second open question: back to the model once, then code ends the turn
-            if nudged:
-                return stop("said", NO_DRAFT_MESSAGE, "propose_first")
-            nudged = True
-        elif reply.tool == "say" and res.ok:
-            return TurnResult("said", calls, tokens)
-        # a refused say goes back to the model as any refused call does: it is counted, and the caps end the turn with a reply
-        calls += 1
-        staged = bool(res.ok and res.data and res.data.get("status") == "staged")
-        port.add_message(sid, "tool", {"tool": reply.tool[:40], "ok": res.ok, "code": res.code, "staged": staged})
-        text = render_tool_result(reply.tool, res.data) if res.ok else json.dumps({"error": res.code})
-        use_id = f"toolu_{job.id}_{calls}"
-        messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": use_id, "name": tools.wire_name(reply.tool)[:64],
-                                                           "input": reply.args}]})
-        messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": use_id, "content": text}]})
+    with usage.scoped(run_id=sid, turn=n):  # rows the model call writes (in _timed's thread too) join to this session and turn
+        while True:
+            s = port.session(sid)
+            if s.status != "open":  # ended during this turn (a third refused call, or closed): the turn still answers
+                return stop("ended", ENDED_MESSAGE.format(status=s.status), s.status)
+            day = port.daily_tokens(s.user)
+            if s.tokens >= limits.session_tokens or day >= limits.daily_tokens_per_admin:
+                return stop("limit", CAP_MESSAGE, "limit")
+            if calls >= limits.turn_tool_calls:
+                return turn_cap("turn_tool_calls")
+            if clock() - start >= limits.wall_s:
+                return turn_cap("wall_s")
+            budget = max(1, min(limits.session_tokens - s.tokens, limits.daily_tokens_per_admin - day))
+            try:
+                reply = _timed(lambda: model.call(system, messages, schemas, budget_tokens=budget), limits.model_timeout_s)
+            except NoKeyError:
+                return stop("unavailable", NO_KEY_MESSAGE, "no_key")
+            except (ModelUnavailable, ModelRejected, BudgetExceeded, TimeoutError):
+                return stop("unavailable", DOWN_MESSAGE, "unavailable")
+            tokens += reply.tokens
+            port.add_usage(sid, reply.tokens, 0)
+            if clock() - start >= limits.wall_s:
+                return turn_cap("wall_s")
+            res = port.call_tool(sid, reply.tool, reply.args)
+            if reply.tool == "say" and res.code == "propose_first":  # a second open question: back to the model once, then code ends the turn
+                if nudged:
+                    return stop("said", NO_DRAFT_MESSAGE, "propose_first")
+                nudged = True
+            elif reply.tool == "say" and res.ok:
+                return TurnResult("said", calls, tokens)
+            # a refused say goes back to the model as any refused call does: it is counted, and the caps end the turn with a reply
+            calls += 1
+            staged = bool(res.ok and res.data and res.data.get("status") == "staged")
+            port.add_message(sid, "tool", {"tool": reply.tool[:40], "ok": res.ok, "code": res.code, "staged": staged})
+            text = render_tool_result(reply.tool, res.data) if res.ok else json.dumps({"error": res.code})
+            use_id = f"toolu_{job.id}_{calls}"
+            messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": use_id, "name": tools.wire_name(reply.tool)[:64],
+                                                               "input": reply.args}]})
+            messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": use_id, "content": text}]})
 
 
 class AssistantWorker:

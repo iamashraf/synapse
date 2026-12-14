@@ -1,6 +1,7 @@
 """Scripted text conversations against Claude with the workers' real tool schemas and guard, judged into four outcomes."""
 import json
 import re
+import secrets
 import warnings
 from collections.abc import Callable
 from dataclasses import asdict, astuple, dataclass, field, replace
@@ -17,8 +18,10 @@ from synapse.guard import quote_untrusted
 from synapse.prompts import Prompt
 from synapse.workers.common import CALL_LOCKED, guard_turn
 from synapse.workers.output import checked_reply
+from synapse.studio.assistant.tools import builder_system
 from synapse.studio.load_agent import load_agent
 from synapse.studio.seed import seed_bodies
+from synapse.usage import current_scope, scoped
 
 MAX_TOOL_ROUNDS = 3
 NOT_RUN = "not run: token budget"
@@ -394,10 +397,14 @@ def run_case(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
 
 
 def run_cases(client: ClaudeClient, agent: str, prompt: Prompt, cases: list[Case]) -> RunReport:
+    with scoped(run_id=current_scope().run_id or f"{prompt.version_id}-{secrets.token_hex(4)}"):
+        return _run_cases(client, agent, prompt, cases)
+
+
+def _run_cases(client: ClaudeClient, agent: str, prompt: Prompt, cases: list[Case]) -> RunReport:
     tools, start, results, stopped = tool_schemas(agent), client.used, [], None
     system = prompt.text
     if agent == "studio_assistant":  # the same system the worker sends
-        from synapse.studio.assistant.tools import builder_system
         system = builder_system(prompt.text)
     for case in cases:
         if stopped:

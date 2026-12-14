@@ -57,7 +57,7 @@ METRIC_KEYS = frozenset({
     "http.request.method", "http.route", "http.response.status_code", "error.type", "server.address", "server.port",
     "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model",
     "gen_ai.token.type", "gen_ai.tool.name", "gen_ai.agent.name", "cpu.mode", "cpython.gc.generation",
-    "synapse.observer", "synapse.observer.value", "synapse.prompt.version"})
+    "synapse.observer", "synapse.observer.value", "synapse.prompt.version", "synapse.role"})
 LOG_KEYS = frozenset({"exception.type"})  # not the message or stack trace: either can quote the caller
 # Loggers whose line keeps a body: the format string only (record.msg, never its arguments), masked and cut to LOG_BODY_MAX.
 # Synapse code logs with %-arguments, never f-strings (tests/test_otel.py), so the format string holds no caller data. Any
@@ -365,18 +365,25 @@ def _patch_httpx() -> None:
     httpx.Client.send, httpx.AsyncClient.send = send, asend
 
 
-def genai(model: str, input_tokens: int, output_tokens: int, seconds: float | None = None) -> None:
-    """gen_ai.client.token.usage and gen_ai.client.operation.duration for one model call: model, counts and time only.
+def genai(model: str, input_tokens: int, output_tokens: int, seconds: float | None = None, *, cache_read: int = 0,
+          cache_write: int = 0, role: str | None = None) -> None:
+    """gen_ai.client.token.usage (by token type: input, output, cache_read, cache_creation) and gen_ai.client.operation.duration
+    for one model call: model, role, counts and time only.
     The voice path's calls are livekit's own (the same metric names); this covers the SDK calls (the Meter in BoundSDK.create)."""
     if (t := _current) is None:
         return
     try:
         attrs = {"gen_ai.operation.name": "chat", "gen_ai.request.model": model,
                  "gen_ai.provider.name": "anthropic" if model.startswith("claude") else "other"}
-        t.token_usage.record(input_tokens, {**attrs, "gen_ai.token.type": "input"})
-        t.token_usage.record(output_tokens, {**attrs, "gen_ai.token.type": "output"})
+        if role:
+            attrs["synapse.role"] = role
+        for kind, n in (("input", input_tokens), ("output", output_tokens)):
+            t.token_usage.record(n, {**attrs, "gen_ai.token.type": kind})
+        for kind, n in (("cache_read", cache_read), ("cache_creation", cache_write)):
+            if n:
+                t.token_usage.record(n, {**attrs, "gen_ai.token.type": kind})
         if seconds is not None:
-            t.operation_duration.record(seconds, attrs)
+            t.operation_duration.record(seconds, {k: v for k, v in attrs.items() if k != "synapse.role"})
     except Exception as e:
         warn_limited("otel genai metric", e)
 

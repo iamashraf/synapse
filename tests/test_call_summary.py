@@ -237,7 +237,8 @@ async def test_a_resumed_worker_builds_on_the_stored_summary(monkeypatch):
     r.turn(); await settle(r)
     assert "lost a card in Paris" in sdk.prompts[0] and "line 0" in sdk.prompts[0]
     sent = sdk.sent["messages"][0]["content"]  # the model-written summary is the call record, quoted on its own, before the lines
-    assert sent.startswith('<untrusted source="call_record">The caller lost a card in Paris and froze it.</untrusted>\n<untrusted source="call_record">')
+    assert sent.startswith('<untrusted source="call_record" name="summary of the call before these lines">The caller lost a card in Paris '
+                           'and froze it.</untrusted>\n<untrusted source="call_record">')
     assert "caller_speech" not in sent
     r.restart()
     msgs += [SimpleNamespace(role="user", text_content=f"new {i}") for i in range(HANDOFF_TURNS + 1)]

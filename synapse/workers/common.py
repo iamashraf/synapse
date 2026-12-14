@@ -1213,7 +1213,9 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
             r = await sdk.messages.create(
                 max_tokens=max_tokens, thinking={"type": "disabled"},
                 system=f"Summarise this call {ask}. Facts only. {SUMMARY_WORDING}\n\n{PREAMBLE}",
-                messages=[{"role": "user", "content": "\n".join(quote_untrusted(t, "call_record") for t in (prior, transcript) if t)}])
+                messages=[{"role": "user", "content": "\n".join(
+                    ([quote_untrusted(prior, "call_record", "summary of the call before these lines")] if prior else [])
+                    + [quote_untrusted(transcript, "call_record")])}])
         except Exception as e:  # the type only: an exception text can quote the caller
             span.set_status(Status(StatusCode.ERROR, type(e).__name__))
             raise

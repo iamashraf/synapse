@@ -1,5 +1,5 @@
-# The operators' collector. Synapse services send OTLP over HTTP; spans go to Jaeger (in memory), metrics to a
-# Prometheus scrape endpoint, logs to rotating JSON files. Langfuse is not on this path: services keep sending to it directly.
+# The operators' collector. Synapse services send OTLP over HTTP; metrics (with exemplars) go to a Prometheus scrape endpoint,
+# logs to rotating JSON files. Spans are not on this path: services send them to Langfuse directly, the one trace store.
 # The services drop every attribute off their allow-list before export (synapse/otel.py); this file adds no attribute.
 receivers:
   otlp:
@@ -15,14 +15,9 @@ processors:
   batch: {}
 
 exporters:
-  otlp_grpc/jaeger:
-    endpoint: jaeger:4317
-    tls:
-      insecure: true  # the offline network; Jaeger has no Synapse certificate
-    sending_queue: {enabled: true, queue_size: 1000}
-    retry_on_failure: {enabled: true, max_elapsed_time: 60s}
   prometheus:
     endpoint: 0.0.0.0:8889  # scraped by the operators' Prometheus; a series not updated for 5 minutes goes
+    enable_open_metrics: true  # exemplars (the trace id of a request) only travel in the OpenMetrics format
     metric_expiration: 5m
   file/logs:
     path: /logs/synapse.jsonl
@@ -36,10 +31,6 @@ service:
     logs:
       level: warn
   pipelines:
-    traces:
-      receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlp_grpc/jaeger]
     metrics:
       receivers: [otlp]
       processors: [memory_limiter, batch]

@@ -85,6 +85,7 @@ Known gaps:
 - [Module map](docs/ref-module-map.md): where each capability lives
 - [Further reading](docs/ref-further-reading.md): the ideas and tools Synapse leans on
 - [QUIC mode](docs/ref-quic-mode.md): opt-in, needs private forks, mTLS and Chrome
+- [Observability](docs/ops/observability.md): metrics, logs and Grafana on 127.0.0.1:3301 (opt-in, `stack.sh otel`)
 
 ## License
 

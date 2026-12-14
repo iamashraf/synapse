@@ -262,17 +262,17 @@ def test_fetch_honours_a_per_entry_limit_end_to_end(tmp_path, monkeypatch):
 
 
 
-def test_only_the_two_held_images_may_stay_unapproved_and_only_without_all(tmp_path):
-    """otel-collector and jaeger may wait for the owner without blocking `stack.sh up`; `--all` (stack.sh otel)
+def test_only_the_three_held_images_may_stay_unapproved_and_only_without_all(tmp_path):
+    """otel-collector, prometheus and grafana may wait for the owner without blocking `stack.sh up`; `--all` (stack.sh otel)
     refuses them. Nothing else has a bypass: not a profile key, not another name, not a [[file]] with a held name."""
     m = tmp_path / "m.toml"
-    held = '[[image]]\nname="otel-collector"\nref="x@sha256:1"\napproved=false\n[[image]]\nname="jaeger"\nref="y@sha256:2"\napproved=false\n'
+    held = '[[image]]\nname="otel-collector"\nref="x@sha256:1"\napproved=false\n[[image]]\nname="prometheus"\nref="y@sha256:2"\napproved=false\n[[image]]\nname="grafana"\nref="g@sha256:3"\napproved=false\n'
     m.write_text(held)
     assert run(m, "approved").returncode == 0
     r = run(m, "approved", "--all")
-    assert r.returncode == 1 and "otel-collector" in r.stdout and "jaeger" in r.stdout
+    assert r.returncode == 1 and "otel-collector" in r.stdout and "prometheus" in r.stdout and "grafana" in r.stdout
     for extra in ('[[image]]\nname="vllm"\nref="z@sha256:3"\nprofile="otel"\napproved=false\n',
-                  '[[file]]\nname="jaeger"\npath="f"\nsha256="0"\napproved=false\n',
+                  '[[file]]\nname="grafana"\npath="f"\nsha256="0"\napproved=false\n',
                   '[[image]]\nname="vllm"\nref="z@sha256:3"\napproved="yes"\n'):
         m.write_text(held + extra)
         assert run(m, "approved").returncode == 1, extra
@@ -284,9 +284,9 @@ def test_refs_lists_compose_digest_pins_but_not_an_unapproved_held_image(tmp_pat
     """setup.sh pulls and stack.sh up requires `refs`: a held image that waits for the owner is neither pulled nor needed."""
     compose = tmp_path / "compose.yaml"
     compose.write_text("services:\n  a:\n    image: r/a@sha256:aa\n  otel-collector:\n    image: r/c@sha256:cc\n"
-                       "  jaeger:\n    image: r/j@sha256:jj0\n  b:\n    image: localhost/b:latest\n")
+                       "  prometheus:\n    image: r/j@sha256:jj0\n  b:\n    image: localhost/b:latest\n")
     m = tmp_path / "m.toml"
-    held = '[[image]]\nname="otel-collector"\nref="r/c@sha256:cc"\napproved={a}\n[[image]]\nname="jaeger"\nref="r/j@sha256:jj0"\napproved=false\n'
+    held = '[[image]]\nname="otel-collector"\nref="r/c@sha256:cc"\napproved={a}\n[[image]]\nname="prometheus"\nref="r/j@sha256:jj0"\napproved=false\n'
     m.write_text(held.format(a="false"))
     r = subprocess.run([sys.executable, str(SCRIPT), "refs", str(compose)], env={"MANIFEST": str(m)}, capture_output=True, text=True)
     assert r.returncode == 0 and r.stdout.split() == ["r/a@sha256:aa"]

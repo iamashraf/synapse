@@ -1,4 +1,4 @@
-"""The collector and Jaeger in deploy/compose.yaml: offline, small, pinned, and nothing waits for them."""
+"""The collector, Prometheus and Grafana in deploy/compose.yaml: offline, small, pinned, and nothing waits for the collector."""
 import tomllib
 from pathlib import Path
 
@@ -7,7 +7,7 @@ import yaml
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
 BASE = yaml.safe_load((DEPLOY / "compose.yaml").read_text())
 S = BASE["services"]
-NEW = ("otel-collector", "jaeger")
+NEW = ("otel-collector", "prometheus", "grafana")
 
 
 def test_offline_only_so_no_egress():
@@ -21,6 +21,8 @@ def test_small_and_hardened():
         assert float(S[n]["cpus"]) <= 0.25 and S[n]["mem_limit"] in ("256m", "384m"), n
         assert S[n]["read_only"] and S[n]["cap_drop"] == ["ALL"] and S[n]["pull_policy"] == "never", n
         assert S[n]["environment"]["GOMEMLIMIT"].endswith("MiB"), n
+        assert S[n]["security_opt"] == ["no-new-privileges"] and S[n]["tmpfs"] == ["/tmp"], n
+        assert S[n]["healthcheck"] if n != "otel-collector" else "healthcheck" not in S[n], n  # the collector image is distroless
 
 
 def test_every_held_image_runs_only_behind_the_otel_profile():
@@ -32,7 +34,7 @@ def test_every_held_image_runs_only_behind_the_otel_profile():
     spec.loader.exec_module(vm)
     entries = tomllib.loads((DEPLOY / "manifest.toml").read_text())["image"]
     held_refs = {e["ref"] for e in entries if ("image", e["name"]) in vm.HELD}
-    assert len(held_refs) == len(vm.HELD) == 2
+    assert len(held_refs) == len(vm.HELD) == 3
     held_services = {n for n, d in S.items() if d.get("image") in held_refs}
     assert held_services == set(NEW)
     assert all(S[n]["profiles"] == ["otel"] for n in held_services)
@@ -41,17 +43,52 @@ def test_every_held_image_runs_only_behind_the_otel_profile():
     assert all(e["approved"] is False for e in entries if e["ref"] in held_refs)
 
 
-def test_only_the_scrape_endpoint_and_the_jaeger_ui_are_published_on_loopback():
+def test_only_the_scrape_endpoint_and_grafana_are_published_on_loopback():
     assert S["otel-collector"]["ports"] == ["127.0.0.1:8889:8889/tcp"]
-    assert S["jaeger"]["ports"] == ["127.0.0.1:16687:16686/tcp"]
+    assert S["grafana"]["ports"] == ["127.0.0.1:3301:3000/tcp"]
+    assert "ports" not in S["prometheus"]
+    assert "jaeger" not in S and not (DEPLOY / "otel" / "jaeger.yaml").exists()
+
+
+def test_grafana_and_prometheus_only_behind_the_otel_profile():
+    for n in ("prometheus", "grafana"):
+        assert S[n]["profiles"] == ["otel"] and S[n]["networks"] == ["offline"], n
+    assert S["grafana"]["depends_on"] == {"prometheus": {"condition": "service_healthy"}}
+    assert {"prometheus_data", "grafana_data"} <= set(BASE["volumes"])
+
+
+def test_grafana_password_is_a_secret_file_not_env():
+    env = S["grafana"]["environment"]
+    assert "GF_SECURITY_ADMIN_PASSWORD" not in env
+    assert env["GF_SECURITY_ADMIN_PASSWORD__FILE"] == "/run/secrets/grafana_admin_password"
+    assert S["grafana"]["secrets"] == ["grafana_admin_password"]
+    assert BASE["secrets"]["grafana_admin_password"] == {"file": "${SECRETS_DIR:-../.secrets}/grafana/admin_password"}
+    assert env["GF_AUTH_ANONYMOUS_ENABLED"] == "false" and env["GF_USERS_ALLOW_SIGN_UP"] == "false"
+
+
+def test_prometheus_is_not_published_and_keeps_15d_or_1gb():
+    cmd = " ".join(S["prometheus"]["command"])
+    assert "--storage.tsdb.retention.time=15d" in cmd and "--storage.tsdb.retention.size=1GB" in cmd
+    assert "--enable-feature=exemplar-storage" in cmd
+    cfg = yaml.safe_load((DEPLOY / "prometheus" / "prometheus.yml").read_text())
+    assert cfg["global"]["scrape_interval"] == "15s"
+    assert [(j["job_name"], j["static_configs"][0]["targets"]) for j in cfg["scrape_configs"]] == [("otel-collector", ["otel-collector:8889"])]
+    assert cfg["rule_files"] == ["/etc/prometheus/rules.yml"]
+    assert yaml.safe_load((DEPLOY / "prometheus" / "rules.yml").read_text()) == {"groups": []}
+
+
+def test_collector_has_no_traces_pipeline_and_exports_openmetrics():
+    cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
+    assert set(cfg["service"]["pipelines"]) == {"metrics", "logs"}
+    assert cfg["exporters"]["prometheus"]["enable_open_metrics"] is True
+    assert not [e for e in cfg["exporters"] if "jaeger" in e]
 
 
 def test_config_mounted_read_only_and_the_receivers_are_the_ones_compose_names():
     assert "./otel/collector.yaml:/etc/otelcol/config.yaml:ro" in S["otel-collector"]["volumes"]
-    assert "./otel/jaeger.yaml:/etc/jaeger/config.yaml:ro" in S["jaeger"]["volumes"]
+    assert "./prometheus:/etc/prometheus:ro" in S["prometheus"]["volumes"]
     cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
     assert cfg["receivers"]["otlp"]["protocols"] == {"http": {"endpoint": "0.0.0.0:4318"}}
-    assert cfg["exporters"]["otlp_grpc/jaeger"]["endpoint"] == "jaeger:4317"
     assert cfg["exporters"]["prometheus"]["endpoint"] == "0.0.0.0:8889"
     for p in cfg["service"]["pipelines"].values():
         assert p["processors"][0] == "memory_limiter", p
@@ -59,18 +96,32 @@ def test_config_mounted_read_only_and_the_receivers_are_the_ones_compose_names()
 
 def test_no_service_waits_for_the_collector_and_it_holds_no_secret():
     assert not any("otel-collector" in (s.get("depends_on") or {}) for s in S.values())
-    for n in NEW:
-        assert "secrets" not in S[n], n
+    assert "secrets" not in S["otel-collector"] and "secrets" not in S["prometheus"]
 
 
 def test_telemetry_is_off_by_default_and_only_the_otel_overlay_turns_it_on():
-    """No OTEL_ setting in any default file: without `stack.sh otel` no service exports, so no export errors and no
-    flush wait at a job's end. compose.otel.yaml sets the collector's address and the compose name, nothing else."""
+    """No fixed OTEL_ setting in any default file: without `stack.sh otel` no service exports, so no export errors and no
+    flush wait at a job's end. compose.otel.yaml sets the collector's address and the compose name, nothing else. compose.mcp-apps.yaml
+    names its services (which compose.otel.yaml cannot, without that overlay) and takes the address from STACK_OTEL_ENDPOINT, empty unless stack.sh otel."""
     for f in DEPLOY.glob("compose*.yaml"):
-        if f.name != "compose.otel.yaml":
+        if f.name not in ("compose.otel.yaml", "compose.mcp-apps.yaml"):
             assert "OTEL_" not in f.read_text(), f.name
     over = yaml.safe_load((DEPLOY / "compose.otel.yaml").read_text())["services"]
-    assert set(over) == {"callstate", "console", "memory", "knowledge", "agent", "studio", "observer"} and set(over) <= set(S)
+    assert set(over) == {"callstate", "console", "memory", "knowledge", "agent", "studio", "observer", "studio-assistant"}
     for name, d in over.items():
         assert set(d) == {"environment"}, name
         assert d["environment"] == {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318", "OTEL_SERVICE_NAME": name}
+
+
+def test_every_otel_overlay_service_exists_in_the_base_file():
+    """A key in compose.otel.yaml for a service only another overlay defines would break `stack.sh otel` without that overlay."""
+    over = yaml.safe_load((DEPLOY / "compose.otel.yaml").read_text())["services"]
+    assert set(over) <= set(S)
+
+
+def test_the_mcp_apps_services_take_the_collector_address_only_from_stack_otel_endpoint():
+    apps = yaml.safe_load((DEPLOY / "compose.mcp-apps.yaml").read_text())["services"]
+    for name in ("mcp", "crm", "delivery"):
+        env = apps[name]["environment"]
+        assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == "${STACK_OTEL_ENDPOINT:-}" and env["OTEL_SERVICE_NAME"] == name
+    assert not [k for k, v in apps.items() if "customer" in k]

@@ -11,7 +11,7 @@ SAFE_SUFFIXES = {".safetensors", ".onnx"}
 KINDS = ("file", "image", "packages", "build", "tool")
 # The only entries `approved` lets stay unapproved: images whose services sit behind the compose profile `otel`, which only
 # `stack.sh otel` (STACK_OTEL=1) starts, and that path runs `approved --all` first (tests/test_otel_compose.py).
-HELD = frozenset({("image", "otel-collector"), ("image", "jaeger")})
+HELD = frozenset({("image", "otel-collector"), ("image", "prometheus"), ("image", "grafana")})
 
 
 def sha256_of(path: Path) -> str:

@@ -76,7 +76,7 @@ Langfuse prices any span that has a model. Only `llm_request` keeps the model an
 
 `synapse/otel.py` sends metrics and logs over OTLP to an `otel-collector`, with a Prometheus scrape endpoint for metrics (`deploy/otel/collector.yaml`). It sends no spans: Langfuse is the only trace store, so a request has one trace id. It is off by default. `setup` returns `None` when `OTEL_EXPORTER_OTLP_ENDPOINT` is empty (`otel.py:204`). `deploy/compose.otel.yaml` sets that variable only under `STACK_OTEL=1` (`scripts/stack.sh:103`).
 
-Both images are held. `otel-collector` and `jaeger` have `approved = false` in `deploy/manifest.toml` (lines 183 to 192), and `stack.sh otel` refuses until the owner flips that (`stack.sh:600`, `:922`). Prometheus itself is not a service here. The collector only exposes a scrape endpoint (`deploy/otel/collector.yaml`).
+The three images are held. `otel-collector`, `prometheus` and `grafana` have `approved = false` in `deploy/manifest.toml`, and `stack.sh otel` refuses until the owner flips that (`stack.sh:600`, `:922`). The collector exposes a scrape endpoint (`deploy/otel/collector.yaml`) that the `prometheus` service reads.
 
 This path has its own allow-list: a metric label not in `METRIC_KEYS` or `DOMAIN_KEYS` is dropped, not masked. Logs keep only a masked, cut format string for `synapse` and `uvicorn.error` loggers. A log line carries the trace and span ids of the current Langfuse span.
 

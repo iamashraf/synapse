@@ -54,7 +54,7 @@ def _quoted(values) -> str:
 
 
 def _quoted_facts(facts: dict[str, str]) -> str:
-    return "; ".join(f"{k}: {safe_tool_result(v, 'call_record')}" for k, v in facts.items()) or "none"
+    return _quoted(f"{k}: {v}" for k, v in facts.items())  # the key too: only code writes one today, but it is not code text
 
 
 def recall_note(record: dict) -> str:

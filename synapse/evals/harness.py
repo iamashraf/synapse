@@ -180,6 +180,8 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
     data = ""
     if case.system_extra:  # stands for the text the worker's code adds (verification, cards)
         extra_system, rows = case.system_split  # checked when the case was made
+        if not extra_system:  # a model_copy keeps the split of the case it copied
+            raise ValueError(f"case {case.id}: system_extra was not checked; build the case with model_validate")
         data = caller_data_text([rows])
         system = f"{system}\n\n{extra_system}"
     results = dict(case.tool_results)

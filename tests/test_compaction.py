@@ -299,7 +299,10 @@ def test_a_request_refused_for_its_size_is_compacted_and_answered_once(tmp_path,
     h = long_call(tmp_path, monkeypatch, turns=6)
     h.compactor.budget = 10_000  # no compaction in the background: only the overflow path
     h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=5.0)
-    h.fake.overflow = h.fake._size(h.fake.requests[-1]) + 190
+    # the note rides in every request from the tier change on, so the first request (taken here) has none and the compacted
+    # retry has one: the overflow sits between that retry and the full request whatever the note's length within its budget
+    assert len(lines.SYSTEM_LINES_NOTE) <= lines.SYSTEM_LINES_NOTE_BUDGET
+    h.fake.overflow = h.fake._size(h.fake.requests[-1]) + 68 + len(lines.SYSTEM_LINES_NOTE) // 4
     monkeypatch.setattr(compaction, "TRIGGER", 0.0)  # a long history, as far as the trigger is concerned
     for _, text in list(fact_turns(20))[6:14]:
         talk(h, text)

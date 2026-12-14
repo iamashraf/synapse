@@ -196,7 +196,7 @@ class ProvidersConfig(_Strict):
         for key, bud in self.budgets.items():
             if not ENTRY_NAME.fullmatch(key):
                 raise ValueError("a budget name is letters, digits, _ and -, 1 to 40 characters")
-            if key == UNAVAILABLE_KIND:
+            if key.strip().lower() == UNAVAILABLE_KIND:
                 raise ValueError(f"a budget cannot be named {UNAVAILABLE_KIND}: the refusal metric uses it when the ledger is down")
             if bad := [r for r in bud.roles if not role_names_valid(r)]:
                 raise ValueError(f"budgets.{key} names a role that is not known: {bad[0]}")

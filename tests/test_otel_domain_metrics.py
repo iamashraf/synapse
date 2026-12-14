@@ -300,6 +300,22 @@ def test_a_moment_dropped_before_it_is_built_is_no_moment(t, mem, monkeypatch):
     assert exporter.get_finished_spans() == () and points(t, "synapse.moments") == []
 
 
+def test_stored_root_gives_a_context_only_for_two_valid_ids():
+    ctx = tracing.stored_root("a" * 32, "b" * 16)
+    sc = tracing.trace.get_current_span(ctx).get_span_context()
+    assert (format(sc.trace_id, "032x"), format(sc.span_id, "016x")) == ("a" * 32, "b" * 16)
+    for bad in (("a" * 32, ""), ("a" * 32, None), ("a" * 32, "0" * 16), ("", "b" * 16), ("0" * 32, "b" * 16), ("zz", "b" * 16)):
+        assert tracing.stored_root(*bad) == tracing.otel_context.Context()
+
+
+def test_an_old_row_with_no_span_id_gives_the_end_no_exemplar(t, call_env):
+    app, c, _, _ = call_env
+    call = c.post("/calls").json()
+    app.state.calls[call["call_id"]]["trace_span"] = ""
+    _call_ends(c, call["call_id"], call)
+    assert only(t, "synapse.call.duration").exemplars == []
+
+
 def test_an_unexported_moment_counts_once_with_no_exemplar_and_an_exported_one_has_its_trace(t, mem, monkeypatch):
     provider, _ = mem
     monkeypatch.setattr(tracing, "_moments", None)  # no provider: the global tracer's span is a no-op, nothing exported
@@ -391,3 +407,22 @@ def test_a_budget_cannot_take_the_name_the_unavailable_refusal_uses(tmp_path):
                  '[budgets.unavailable]\ncap_usd=1\n')
     with pytest.raises(ConfigError, match="unavailable"):
         load_config(p)
+
+
+@pytest.mark.parametrize("name", ["Unavailable", "UNAVAILABLE", "unavailable ", " unavailable", "unavailable\n"])
+def test_no_case_or_space_variant_of_unavailable_is_a_budget_name(tmp_path, name):
+    from synapse.providers.config import ConfigError, load_config
+    p = tmp_path / "providers.toml"
+    p.write_text('default="a"\n[providers.a]\nkind="openai-compatible"\nmodel="m"\nbase_url="http://127.0.0.1:11434/v1"\n'
+                 f'[budgets."{name.replace(chr(10), chr(92) + "n")}"]\ncap_usd=1\n')
+    with pytest.raises(ConfigError):
+        load_config(p)
+
+
+def test_a_reservation_over_two_budgets_in_enforce_counts_both_and_still_refuses_on_the_first(t, tmp_path):
+    store = UsageStore(str(tmp_path / "u.db"), lambda: 1_800_000_000.0)
+    store.ensure_budgets({"a": (10, "day"), "b": (10, "day"), "c": (1000, "day")})
+    with pytest.raises(BudgetExceeded, match="budget a "):
+        store.reserve(["a", "b", "c"], 50)
+    assert _counts(t) == {(("synapse.budget.kind", "a"),): 1, (("synapse.budget.kind", "b"),): 1}
+    assert store.status(["c"])["c"][1] == 0  # nothing reserved

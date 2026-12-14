@@ -127,6 +127,10 @@ class UsageStore:
                     row = db.execute("SELECT spent_micro, cap_micro FROM budgets WHERE key = ?", (k,)).fetchone()
                     log.warning("budget refusal key=%s spent_micro=%s cap_micro=%s est_micro=%d", k, *(row or (None, None)), est)
                     _refused(k)
+                    for rest in keys[keys.index(k) + 1:]:  # the rest that are also over count too, as in shadow and LIVE
+                        if (r := db.execute("SELECT spent_micro + reserved_micro + ? > cap_micro FROM budgets WHERE key = ?",
+                                            (est, rest)).fetchone()) and r[0]:
+                            _refused(rest)
                     raise BudgetExceeded(f"budget {k} would pass its cap" if row else f"budget {k} is not in the ledger")
             db.execute("INSERT INTO reservations VALUES (?, ?, ?, ?)", (rid, json.dumps(keys), est, self._clock()))
         return rid

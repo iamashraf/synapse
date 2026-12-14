@@ -57,7 +57,7 @@ METRIC_KEYS = frozenset({
     "http.request.method", "http.route", "http.response.status_code", "error.type", "server.address", "server.port",
     "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model",
     "gen_ai.token.type", "gen_ai.tool.name", "gen_ai.agent.name", "cpu.mode", "cpython.gc.generation",
-    "synapse.observer", "synapse.observer.value", "synapse.prompt.version", "synapse.role"})
+    "synapse.cap", "synapse.observer", "synapse.observer.value", "synapse.prompt.version", "synapse.role"})
 LOG_KEYS = frozenset({"exception.type"})  # not the message or stack trace: either can quote the caller
 # Loggers whose line keeps a body: the format string only (record.msg, never its arguments), masked and cut to LOG_BODY_MAX.
 # Synapse code logs with %-arguments, never f-strings (tests/test_otel.py), so the format string holds no caller data. Any
@@ -171,6 +171,7 @@ class Telemetry:
         self.operation_duration = meter.create_histogram("gen_ai.client.operation.duration", unit="s",
                                                          explicit_bucket_boundaries_advisory=_BUCKETS)
         self.observer_readings = meter.create_counter("synapse.observer.readings", unit="{reading}")
+        self.assistant_soft_limits = meter.create_counter("synapse.assistant.soft_limit", unit="{crossing}")
         _process_metrics(meter)
         self.logger_provider = LoggerProvider(resource=resource, shutdown_on_exit=False)
         self.logger_provider.add_log_record_processor(MaskLogs())  # first: the batch processor sees the masked record
@@ -387,6 +388,16 @@ def genai(model: str, input_tokens: int, output_tokens: int, seconds: float | No
             t.operation_duration.record(seconds, {k: v for k, v in attrs.items() if k != "synapse.role"})
     except Exception as e:
         warn_limited("otel genai metric", e)
+
+
+def assistant_soft_limit(cap: str) -> None:
+    """One builder soft limit crossed (cap names it: session_tokens or daily_tokens_per_admin). Never the session or admin."""
+    if (t := _current) is None:
+        return
+    try:
+        t.assistant_soft_limits.add(1, {"synapse.cap": cap})
+    except Exception as e:
+        warn_limited("otel soft limit metric", e)
 
 
 def observer_reading(observer: str, value: str, agent: str, prompt_version) -> None:

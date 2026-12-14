@@ -428,6 +428,11 @@ def test_budget_exceeded_ends_turn(env):
     assert r.status == "unavailable" and env.says()[-1]["code"] == "unavailable"
 
 
+def test_the_money_budget_still_reads_unavailable(env):
+    r = env.turn(Model([BudgetExceeded("x")]))
+    assert r.status == "unavailable" and env.says()[-1]["code"] == "unavailable" and env.status() == "open"
+
+
 def test_off_list_tool_three_times_ends_session(env):
     m = Model([lambda n: ModelReply("approve", {}, 10)])
     r = env.turn(m)
@@ -660,6 +665,22 @@ def test_daily_cap_is_an_env_setting():
     for bad in ("0", "-5", "lots", ""):
         with pytest.raises(ValueError):
             AssistantLimits.from_env({"ASSISTANT_DAILY_TOKENS_PER_ADMIN": bad})
+
+
+def test_soft_above_hard_stops_startup():
+    for soft, hard in (("ASSISTANT_SESSION_TOKENS_SOFT", "ASSISTANT_SESSION_TOKENS"), ("ASSISTANT_DAILY_TOKENS_PER_ADMIN_SOFT", "ASSISTANT_DAILY_TOKENS_PER_ADMIN")):
+        with pytest.raises(ValueError, match=f"{soft} must not be above {hard}"):
+            AssistantLimits.from_env({soft: "300000", hard: "250000"})
+    with pytest.raises(ValueError):
+        AssistantLimits.from_env({"ASSISTANT_SESSION_TOKENS_SOFT": "60001"})  # against the shipped default
+    assert AssistantLimits.from_env({"ASSISTANT_SESSION_TOKENS_SOFT": "60000"}).session_tokens_soft == 60_000
+
+
+def test_an_empty_soft_value_is_unset():
+    got = AssistantLimits.from_env({"ASSISTANT_SESSION_TOKENS_SOFT": "", "ASSISTANT_DAILY_TOKENS_PER_ADMIN_SOFT": ""})
+    assert got == AssistantLimits() and got.session_tokens_soft is None and got.daily_tokens_per_admin_soft is None
+    with pytest.raises(ValueError):
+        AssistantLimits.from_env({"ASSISTANT_SESSION_TOKENS_SOFT": "0"})
 
 
 def test_session_cap_is_an_env_setting():

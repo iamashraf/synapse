@@ -7,12 +7,15 @@ import json
 import subprocess
 import sys
 
-from assistant_chat_sim import (ADMIN_GAPS, EXPECTED_STATUSES, RECORDING_GAPS, SEEDED_FLOW, CacheSim, boundary_of, canned_chat,
+from dataclasses import replace
+
+from assistant_chat_sim import (UNCAPPED, ADMIN_GAPS, EXPECTED_STATUSES, RECORDING_GAPS, SEEDED_FLOW, CacheSim, boundary_of, canned_chat,
                                 first_catalogue_result, long_chat, stripped)
 from synapse.evals.client import MAX_TOKENS
 from synapse.providers.config import load_config
 from synapse.providers.registry import Providers
 from synapse.studio.assistant.limits import AssistantLimits
+from synapse.studio.assistant.worker import CAP_MESSAGE
 from test_studio_assistant_worker import env  # noqa: F401 (fixture)
 
 RECORDED = {"static_weighted": 149_605, "append_only": 119_848, "turns": 101_488, "turns_recording_gaps": 67_988}
@@ -64,13 +67,32 @@ def test_builder_history_caching_counts_the_recorded_absolute_total(env):  # noq
 def test_the_default_60k_cap_stops_the_chat_under_the_weighted_rule(env):  # noqa: F811
     """The cap still bites: the six-turn chat counts over 60k, so the default limit ends it early with a code-owned message."""
     run = canned_chat(env, "history", AssistantLimits())
-    assert len(run.per_turn) < 6 and env.says()[-1]["code"] in ("limit", "unavailable")  # unavailable: under 1,024 tokens left, the call is refused
+    assert len(run.per_turn) < 6 and env.says()[-1]["code"] == "limit"  # under 1,024 tokens left, the pre-check ends it, not the client's refusal
     assert 60_000 - MAX_TOKENS <= sum(run.per_turn) < 60_000 + 15_000  # stopped at the last call that fit, at most one call past
 
 
 def test_the_default_60k_cap_stops_the_static_chat_too(env):  # noqa: F811
     run = canned_chat(env, "static", AssistantLimits())
-    assert len(run.per_turn) < 6 and env.says()[-1]["code"] in ("limit", "unavailable")
+    assert len(run.per_turn) < 6 and env.says()[-1]["code"] == "limit"
+
+
+@pytest.fixture
+def soft_counter(monkeypatch):
+    from collections import Counter
+    from synapse import otel
+    got = Counter()
+    monkeypatch.setattr(otel, "assistant_soft_limit", lambda cap: got.update([cap]))
+    return lambda: dict(got)
+
+
+def test_a_soft_limit_is_counted_once_and_the_chat_goes_on(env, soft_counter):  # noqa: F811
+    run = canned_chat(env, "turns", replace(UNCAPPED, session_tokens_soft=20_000))
+    assert len(run.per_turn) == 6 and soft_counter() == {"session_tokens": 1}
+
+
+def test_a_cap_reached_mid_turn_says_the_cap_message(env):  # noqa: F811
+    canned_chat(env, "turns", AssistantLimits())  # the shipped 60k hard cap
+    assert env.says()[-1]["code"] == "limit" and env.says()[-1]["say"] == CAP_MESSAGE
 
 
 BUILDER_CACHING = {"providers.toml": "turns", "providers.local.toml": "static"}

@@ -3,6 +3,7 @@ tool call made as the session's admin, until `say` or a cap. Everything the mode
 render_tool_result. The worker holds no key, no report credential and no route to the money services, the gateway or call state."""
 import contextvars
 import json
+import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -23,12 +24,13 @@ from synapse.studio.assistant.quoting import render_tool_result, render_user_tur
 from synapse.studio.assistant.store import AssistantStore, Session
 from synapse.studio.assistant.tools import ToolContext, ToolResult, current_role
 from synapse.studio.blocks.common import canonical_json
-from synapse import usage
+from synapse import otel, usage
 from synapse.usage import price_of
 
 IDENTITY = "studio-assistant"
 JOB_KIND = "assistant_turn"
 ALLOWED_MODELS = ASSISTANT_MODELS
+log = logging.getLogger(__name__)
 CAP_MESSAGE = "I have reached my limit for this chat. You can keep editing by hand."
 DOWN_MESSAGE = "The assistant is unavailable right now. Nothing was changed."
 NO_DRAFT_MESSAGE = "I could not draft this yet. Tell me what you want changed, or edit it by hand."
@@ -260,6 +262,13 @@ def _timed(fn, timeout: float):
         ex.shutdown(wait=False)
 
 
+def _soft(sid: str, cap: str, before: int, after: int, soft: int | None) -> None:
+    """The first call that takes a total past its soft limit is logged and counted once; nothing else changes."""
+    if soft is not None and before < soft <= after:
+        log.warning("assistant session %s passed its soft %s limit (%d)", sid, cap, soft)
+        otel.assistant_soft_limit(cap)
+
+
 def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],
           prompt: str) -> TurnResult:
     sid, start, calls, tokens, nudged = job.session, clock(), 0, 0, False
@@ -305,6 +314,8 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             if clock() - start >= limits.wall_s:
                 return turn_cap("wall_s")
             budget = max(1, min(limits.session_tokens - s.tokens, limits.daily_tokens_per_admin - day))
+            if budget < MAX_TOKENS:  # a call cannot fit: the cap ends the chat here, not the model client's refusal (that one is the money gate's, "unavailable")
+                return stop("limit", CAP_MESSAGE, "limit")
             try:
                 reply = _timed(lambda: model.call(system, messages, schemas, budget_tokens=budget), limits.model_timeout_s)
             except NoKeyError:
@@ -312,7 +323,9 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             except (ModelUnavailable, ModelRejected, BudgetExceeded, TimeoutError):
                 return stop("unavailable", DOWN_MESSAGE, "unavailable")
             tokens += reply.tokens
-            port.add_usage(sid, reply.tokens, 0)
+            after = port.add_usage(sid, reply.tokens, 0).tokens
+            _soft(sid, "session_tokens", s.tokens, after, limits.session_tokens_soft)
+            _soft(sid, "daily_tokens_per_admin", day, day + reply.tokens, limits.daily_tokens_per_admin_soft)
             if clock() - start >= limits.wall_s:
                 return turn_cap("wall_s")
             res = port.call_tool(sid, reply.tool, reply.args)

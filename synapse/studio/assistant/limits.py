@@ -9,15 +9,24 @@ class AssistantLimits:
     session_turns: int = 40
     session_tokens: int = 60_000
     daily_tokens_per_admin: int = 200_000
+    session_tokens_soft: int | None = None  # soft: logged and counted when crossed, the chat goes on
+    daily_tokens_per_admin_soft: int | None = None
     wall_s: float = 120
     model_timeout_s: float = 60
 
     @classmethod
     def from_env(cls, env=os.environ) -> "AssistantLimits":
-        """The tunable caps: ASSISTANT_DAILY_TOKENS_PER_ADMIN (default 200,000) and ASSISTANT_SESSION_TOKENS (default 60,000). A value that is not a positive whole number stops startup."""
-        return cls(**{field: _positive(env, name) for field, name in (
-            ("daily_tokens_per_admin", "ASSISTANT_DAILY_TOKENS_PER_ADMIN"), ("session_tokens", "ASSISTANT_SESSION_TOKENS"))
-            if name in env})
+        """The tunable caps: ASSISTANT_DAILY_TOKENS_PER_ADMIN (default 200,000) and ASSISTANT_SESSION_TOKENS (default 60,000) stop the chat.
+        The same names with _SOFT (off by default, empty is unset) only log and count. A value that is not a positive whole number, or a soft above its hard cap, stops startup."""
+        got = cls(**{field: _positive(env, name) for field, name in (
+            ("daily_tokens_per_admin", "ASSISTANT_DAILY_TOKENS_PER_ADMIN"), ("session_tokens", "ASSISTANT_SESSION_TOKENS"),
+            ("daily_tokens_per_admin_soft", "ASSISTANT_DAILY_TOKENS_PER_ADMIN_SOFT"), ("session_tokens_soft", "ASSISTANT_SESSION_TOKENS_SOFT"))
+            if name in env and not (name.endswith("_SOFT") and env[name] == "")})  # an empty soft value is unset (compose's ${VAR:-})
+        for hard, soft, name in ((got.session_tokens, got.session_tokens_soft, "ASSISTANT_SESSION_TOKENS"),
+                                 (got.daily_tokens_per_admin, got.daily_tokens_per_admin_soft, "ASSISTANT_DAILY_TOKENS_PER_ADMIN")):
+            if soft is not None and soft > hard:
+                raise ValueError(f"{name}_SOFT must not be above {name}")
+        return got
 
 
 def _positive(env, name: str) -> int:

@@ -262,7 +262,8 @@ def run(args, ctx: Ctx) -> int:
             print(f"{c.name} was not rotated: nothing written, nothing restarted", file=ctx.err)
             return 1
     if c.kind == "file":
-        _write_file(root / c.location, new_value(c) + "\n")
+        # stack.sh write_secret makes the traces token with no newline, and the collector's bearertokenauth may compare the raw bytes
+        _write_file(root / c.location, new_value(c) + ("" if c.name == "otel-traces-token" else "\n"))
     elif c.kind == "env":
         for k in c.location.split(","):
             _set_env_line(ctx.paths.env_file, k, new_value(c, k))

@@ -535,3 +535,18 @@ def test_the_env_rewrite_is_synced_to_disk_before_and_after_the_rename(tmp_path,
     monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd))
     _write_file(tmp_path / ".env", "A=1\n")
     assert len(synced) == 2 and (tmp_path / ".env").read_text() == "A=1\n"
+
+
+def test_rotate_and_stack_sh_write_the_same_otel_traces_token_bytes(tmp_path, monkeypatch):
+    # the collector's bearertokenauth compares the file's bytes: a trailing newline from one writer would 401 every span
+    from synapse.setup import rotate
+    from tests.test_stack_env import run as stack_run
+    v = "ab" * 24
+    stack = tmp_path / "stack"
+    stack.mkdir()
+    (stack / ".env").write_text(f"LIVEKIT_API_KEY=APIabc\nOTEL_TRACES_TOKEN={v}\n")
+    assert stack_run(stack, fn="ensure_secret_files").returncode == 0
+    monkeypatch.setattr(rotate.secrets, "token_hex", lambda n: v)
+    ctx, paths, _, _ = world(tmp_path)
+    assert go(ctx, "otel-traces-token", "--yes") == 0, text(ctx)
+    assert (paths.root / ".secrets/otel/traces_token").read_bytes() == (stack / ".secrets/otel/traces_token").read_bytes() == v.encode()

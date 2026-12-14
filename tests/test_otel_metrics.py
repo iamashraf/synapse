@@ -403,3 +403,36 @@ def test_other_histograms_keep_their_own_or_the_default_buckets(t):
     assert _bounds(t, "x", "synapse.assistant.tool_rounds") == rounds
     otel.observe("y", "synapse.tool.duration", 0.2, unit="s", buckets=(1, 2))  # a latency name with its own buckets keeps them
     assert _bounds(t, "y", "synapse.tool.duration") == (1, 2)
+
+
+def test_client_and_genai_labels_pass_the_shapes_and_caps(t):
+    """The httpx patch and genai() record on their own instruments, not through count/observe: their labels still pass
+    metric_attrs, so 60 hosts give at most DEFAULT_CAP values plus other, and an off-shape model or role is other."""
+    import httpx
+    otel._patch_httpx()
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200))) as c:
+        for i in range(60):
+            c.get(f"http://host{i}:8801/x")
+    hosts = {p.attributes["server.address"] for p in points(t, "http.client.request.duration")}
+    assert len(hosts - {"other"}) == otel.DEFAULT_CAP and "other" in hosts
+    otel.genai("my model\nJane Doe", 1, 1, 0.5, role="Voice Role")
+    [*usage] = points(t, "gen_ai.client.token.usage")
+    assert {(p.attributes["gen_ai.request.model"], p.attributes["synapse.role"]) for p in usage} == {("other", "other")}
+    [d] = points(t, "gen_ai.client.operation.duration")
+    assert d.attributes["gen_ai.request.model"] == "other"
+
+
+def test_a_value_that_is_not_a_string_on_a_shaped_key_is_other(t):
+    assert otel.metric_attrs({"synapse.call.event": 7, "synapse.outcome": b"ok", "http.response.status_code": 200}) == {
+        "synapse.call.event": "other", "synapse.outcome": "other", "http.response.status_code": 200}
+
+
+def test_a_handoff_side_is_a_lowercase_agent_name_on_the_span_and_the_label():
+    """Agent names are lowercase (the studio's NAME_ID; livekit's class-derived ids are snake case): a capital or a space
+    is never an agent, so the span drops it and the label is other."""
+    from synapse import tracing
+    for key in ("synapse.handoff.from", "synapse.handoff.to"):
+        assert tracing._span_value_ok(key, "fraud_desk") and tracing._span_value_ok(key, "agent2")
+        assert tracing._span_value_ok(key, "none")
+        assert not tracing._span_value_ok(key, "Fraud_Desk") and not tracing._span_value_ok(key, "fraud desk")
+        assert otel.metric_attrs({key: "Fraud_Desk"}) == {key: "other"}

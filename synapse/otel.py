@@ -189,6 +189,17 @@ def _own_record(record: logging.LogRecord) -> bool:
     return record.process == os.getpid() and not record.name.startswith("opentelemetry")
 
 
+class _Shaped:
+    """A histogram recorded outside count/observe (the httpx patch, genai) whose labels still pass metric_attrs. The server
+    histogram is not one: its route is a template from code, and a cap would fold real routes into other."""
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def record(self, value, attributes=None, context=None) -> None:
+        self._inner.record(value, metric_attrs(attributes or {}), context=context)
+
+
 class Telemetry:
     """The meter and logger providers of one process and its instruments."""
 
@@ -202,11 +213,11 @@ class Telemetry:
         meter = self.meter_provider.get_meter("synapse.otel")
         self.server_duration = meter.create_histogram("http.server.request.duration", unit="s",
                                                       explicit_bucket_boundaries_advisory=_BUCKETS)
-        self.client_duration = meter.create_histogram("http.client.request.duration", unit="s",
-                                                      explicit_bucket_boundaries_advisory=_BUCKETS)
-        self.token_usage = meter.create_histogram("gen_ai.client.token.usage", unit="{token}")
-        self.operation_duration = meter.create_histogram("gen_ai.client.operation.duration", unit="s",
-                                                         explicit_bucket_boundaries_advisory=_BUCKETS)
+        self.client_duration = _Shaped(meter.create_histogram("http.client.request.duration", unit="s",
+                                                              explicit_bucket_boundaries_advisory=_BUCKETS))
+        self.token_usage = _Shaped(meter.create_histogram("gen_ai.client.token.usage", unit="{token}"))
+        self.operation_duration = _Shaped(meter.create_histogram("gen_ai.client.operation.duration", unit="s",
+                                                                 explicit_bucket_boundaries_advisory=_BUCKETS))
         _process_metrics(meter)
         self.logger_provider = LoggerProvider(resource=resource, shutdown_on_exit=False)
         self.logger_provider.add_log_record_processor(MaskLogs())  # first: the batch processor sees the masked record
@@ -443,7 +454,7 @@ def observer_reading(observer: str, value: str, agent: str, prompt_version) -> N
 
 
 def metric_attrs(attrs: Mapping) -> dict:
-    """Keys on METRIC_KEYS or DOMAIN_KEYS only. A string off its shape, or a value past its key's cap of distinct
+    """Keys on METRIC_KEYS or DOMAIN_KEYS only. A value off its shape (a string that does not match, or no string), or a value past its key's cap of distinct
     values seen in this process, becomes "other": no free text and no unbounded label."""
     out = {}
     with _metric_lock:
@@ -451,7 +462,7 @@ def metric_attrs(attrs: Mapping) -> dict:
             if k not in METRIC_KEYS and k not in DOMAIN_KEYS:
                 continue
             shape = DOMAIN_KEYS.get(k) or _METRIC_SHAPES.get(k)
-            if isinstance(v, str) and shape is not None and not shape.fullmatch(v):
+            if shape is not None and not (isinstance(v, str) and shape.fullmatch(v)):
                 v = "other"
             if v != "other":
                 seen = _seen.setdefault(k, set())

@@ -196,10 +196,11 @@ _MOMENT_LABELS = ("synapse.tool.outcome", "synapse.tool.kind", "synapse.tool.rea
 STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.", "synapse.prompt.", "synapse.context.",
                    "synapse.guard.")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+_AGENT_ID = re.compile(r"[a-z][a-z0-9_]{0,39}")  # an agent: the studio's names and livekit's snake-case class ids, or "none"
 # value shape per SPAN_KEYS key (a regex), None = a registered audit reason, a key not here takes numbers only
 _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _NAME, "synapse.esc.state": _NAME,
           "synapse.esc.mode": _NAME, "synapse.esc.routing_mode": _NAME, "synapse.esc.reason": None, "synapse.context.reason": None,
-          "synapse.esc.route_reason": None, "synapse.handoff.from": _NAME, "synapse.handoff.to": _NAME,
+          "synapse.esc.route_reason": None, "synapse.handoff.from": _AGENT_ID, "synapse.handoff.to": _AGENT_ID,
           "synapse.filler.line": re.compile(r"(?:first|step)\.\d{1,3}"), "synapse.tool.name": re.compile(r"[a-z][a-z0-9_]{0,39}"),
           "synapse.tool.outcome": re.compile(r"ok|success|refused|error|unavailable|unknown"),
           "synapse.tool.kind": re.compile(r"lookup|bank_action|session|memory|knowledge|connector|control"), "synapse.tool.reason": None, "synapse.prompt.id": re.compile(r"[a-z][a-z_]{0,31}"),

@@ -3,6 +3,7 @@
 A second path next to Langfuse (synapse/tracing.py), with a stricter bar: an attribute leaves only when its key is on an
 allow-list here, and every string it keeps is masked as Langfuse content is. Off when the endpoint is unset."""
 import copy
+import dataclasses
 import gc
 import logging
 import os
@@ -10,6 +11,7 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Mapping
 
 import httpx
 import psutil
@@ -22,7 +24,7 @@ from opentelemetry.metrics import Observation
 from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler, LogRecordProcessor
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+from opentelemetry.sdk.metrics.export import MetricExporter, PeriodicExportingMetricReader
 from opentelemetry.sdk.metrics.view import View
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
@@ -30,7 +32,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
 from synapse.errlog import warn_limited
-from synapse.tracing import mask_text, tls_files
+from synapse.tracing import _SHAPE, mask_text, tls_files
 
 # Span attributes that may leave, by exact key or prefix: methods, route templates, status codes, model names, counts,
 # timings, codes. Never a call or customer id, a room, a participant, a URL, a query or any text the caller or model wrote.
@@ -58,6 +60,24 @@ METRIC_KEYS = frozenset({
     "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model",
     "gen_ai.token.type", "gen_ai.tool.name", "gen_ai.agent.name", "cpu.mode", "cpython.gc.generation",
     "synapse.observer", "synapse.observer.value", "synapse.prompt.version"})
+# Domain label keys (count/observe), each with its value shape. The span shapes come from tracing so the two cannot drift.
+DOMAIN_KEYS = {
+    "synapse.call.event": re.compile(r"started|ended"), "synapse.outcome": _ENUM,
+    "synapse.moment": re.compile(r"[a-z][a-z0-9_.]{0,39}"),
+    **{k: _SHAPE[k] for k in ("synapse.tool.outcome", "synapse.tool.kind", "synapse.guard.verdict",
+                              "synapse.flow.node_status", "synapse.handoff.from", "synapse.handoff.to")},
+    "synapse.escalation.trigger": _ENUM, "synapse.budget.kind": _ENUM,
+    "synapse.assistant.status": re.compile(r"said|limit|unavailable|ended"),
+    "synapse.cert.identity": re.compile(r"[a-z][a-z0-9-]{0,39}"), "synapse.cert.kind": re.compile(r"server|client|ca")}
+# value shapes for METRIC_KEYS entries; a key in neither table is capped only
+_METRIC_SHAPES = {"gen_ai.tool.name": _ENUM, "gen_ai.agent.name": _ENUM,
+                  "gen_ai.request.model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}")}
+# distinct values kept per label key in this process; past it a value becomes "other"
+CAPS = {"gen_ai.tool.name": 40, "gen_ai.agent.name": 30, "synapse.handoff.from": 30, "synapse.handoff.to": 30,
+        "gen_ai.request.model": 20}
+DEFAULT_CAP = 50
+_seen: dict[str, set] = {}
+_metric_lock = threading.Lock()
 LOG_KEYS = frozenset({"exception.type"})  # not the message or stack trace: either can quote the caller
 # Loggers whose line keeps a body: the format string only (record.msg, never its arguments), masked and cut to LOG_BODY_MAX.
 # Synapse code logs with %-arguments, never f-strings (tests/test_otel.py), so the format string holds no caller data. Any
@@ -145,6 +165,33 @@ class _TemplateHandler(LoggingHandler):
         super().emit(r)
 
 
+def _plain_points(points):
+    return [dataclasses.replace(p, exemplars=[dataclasses.replace(e, filtered_attributes=None) for e in p.exemplars])
+            for p in points]
+
+
+class _PlainExemplars(MetricExporter):
+    """Sends every exemplar with no filtered_attributes. The SDK keeps the record-time attributes a View drops (a
+    call id passed to any instrument) on the exemplar, and the collector would export them as labels."""
+
+    def __init__(self, inner: MetricExporter):
+        super().__init__(preferred_temporality=inner._preferred_temporality,
+                         preferred_aggregation=inner._preferred_aggregation)
+        self._inner = inner
+
+    def export(self, metrics_data, timeout_millis: float = 10_000, **kwargs):
+        r = dataclasses.replace
+        return self._inner.export(r(metrics_data, resource_metrics=[r(rm, scope_metrics=[r(sm, metrics=[
+            r(m, data=r(m.data, data_points=_plain_points(m.data.data_points))) for m in sm.metrics])
+            for sm in rm.scope_metrics]) for rm in metrics_data.resource_metrics]), timeout_millis, **kwargs)
+
+    def force_flush(self, timeout_millis: float = 10_000) -> bool:
+        return self._inner.force_flush(timeout_millis)
+
+    def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+        self._inner.shutdown(timeout_millis, **kwargs)
+
+
 def _own_record(record: logging.LogRecord) -> bool:
     # The exporter's own warnings are never sent: a collector outage would feed itself.
     return record.process == os.getpid() and not record.name.startswith("opentelemetry")
@@ -161,7 +208,8 @@ class Telemetry:
         self.tracer_provider.add_span_processor(self.span_processor)
         self.tracer = self.tracer_provider.get_tracer("synapse.otel")
         self.meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader], shutdown_on_exit=False,
-                                            views=[View(instrument_name="*", attribute_keys=set(METRIC_KEYS))])
+                                            views=[View(instrument_name="*", attribute_keys=set(METRIC_KEYS) | set(DOMAIN_KEYS))])
+        self.instruments = {}  # (scope, name) -> instrument, for count/observe
         meter = self.meter_provider.get_meter("synapse.otel")
         self.server_duration = meter.create_histogram("http.server.request.duration", unit="s",
                                                       explicit_bucket_boundaries_advisory=_BUCKETS)
@@ -230,8 +278,9 @@ def setup(service: str, env=os.environ, *, global_meter: bool = False) -> Teleme
         resource = Resource.create({"service.name": env.get("OTEL_SERVICE_NAME") or service or "unknown_service",
                                     "service.instance.id": uuid.uuid4().hex})
         t = Telemetry(resource, OTLPSpanExporter(endpoint=f"{endpoint}/v1/traces", timeout=5, **tls),
-                      PeriodicExportingMetricReader(OTLPMetricExporter(endpoint=f"{endpoint}/v1/metrics", timeout=5, **tls),
-                                                    export_interval_millis=15000),
+                      PeriodicExportingMetricReader(
+                          _PlainExemplars(OTLPMetricExporter(endpoint=f"{endpoint}/v1/metrics", timeout=5, **tls)),
+                          export_interval_millis=15000),
                       OTLPLogExporter(endpoint=f"{endpoint}/v1/logs", timeout=5, **tls))
         if global_meter:
             metrics.set_meter_provider(t.meter_provider)
@@ -390,3 +439,57 @@ def observer_reading(observer: str, value: str, agent: str, prompt_version) -> N
                                     "gen_ai.agent.name": agent, "synapse.prompt.version": str(prompt_version or "")})
     except Exception as e:
         warn_limited("otel observer metric", e)
+
+
+def metric_attrs(attrs: Mapping) -> dict:
+    """Keys on METRIC_KEYS or DOMAIN_KEYS only. A string off its shape, or a value past its key's cap of distinct
+    values seen in this process, becomes "other": no free text and no unbounded label."""
+    out = {}
+    with _metric_lock:
+        for k, v in attrs.items():
+            if k not in METRIC_KEYS and k not in DOMAIN_KEYS:
+                continue
+            shape = DOMAIN_KEYS.get(k) or _METRIC_SHAPES.get(k)
+            if isinstance(v, str) and shape is not None and not shape.fullmatch(v):
+                v = "other"
+            if v != "other":
+                seen = _seen.setdefault(k, set())
+                if v not in seen:
+                    if len(seen) >= CAPS.get(k, DEFAULT_CAP):
+                        v = "other"
+                    else:
+                        seen.add(v)
+            out[k] = v
+    return out
+
+
+def _instrument(t: Telemetry, scope: str, name: str, make):
+    if (inst := t.instruments.get((scope, name))) is None:
+        with _metric_lock:
+            inst = t.instruments.get((scope, name)) or make(t.meter_provider.get_meter(scope))
+            t.instruments[(scope, name)] = inst
+    return inst
+
+
+def count(scope: str, name: str, value: float = 1, attrs: Mapping | None = None, *, unit: str, context=None) -> None:
+    """Adds to counter `name` of meter `scope` (the caller's __name__), with labels through metric_attrs."""
+    if (t := _current) is None:
+        return
+    try:
+        _instrument(t, scope, name, lambda m: m.create_counter(name, unit=unit)).add(
+            value, metric_attrs(attrs or {}), context=context)
+    except Exception as e:
+        warn_limited("otel count", e)
+
+
+def observe(scope: str, name: str, value: float, attrs: Mapping | None = None, *, unit: str,
+            buckets: tuple[float, ...] | None = None, context=None) -> None:
+    """Records into histogram `name` of meter `scope` (the caller's __name__), with labels through metric_attrs."""
+    if (t := _current) is None:
+        return
+    try:
+        _instrument(t, scope, name, lambda m: m.create_histogram(
+            name, unit=unit, explicit_bucket_boundaries_advisory=buckets)).record(
+            value, metric_attrs(attrs or {}), context=context)
+    except Exception as e:
+        warn_limited("otel observe", e)

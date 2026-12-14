@@ -25,7 +25,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Services report the time left on their own certificates only under mTLS (STACK_MTLS=1). Without it these panels show No data. Leaves live 24 hours and renew 8 hours before the end; the CA rolls 30 days before the end."
+        "content": "Services report the time left on their own certificates only under mTLS (STACK_MTLS=1). Without it these panels show No data. Leaves live 24 hours and renew 8 hours before the end; the CA rolls 30 days before the end. Only processes that send metrics report: the TLS proxies (grafana-server among them), the collector (otel-collector-client), tts, Langfuse and the Postgres servers have no series here. Run synapse doctor pki.leaves for those."
       }
     },
     {

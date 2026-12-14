@@ -16,19 +16,23 @@ Spans go to Langfuse only. Prometheus keeps 15 days or 1 GB of metrics in the vo
 
 ## Builder chat traces and the Langfuse key
 
-studio-assistant runs model-chosen tool calls, so it holds no Langfuse key (owner ruling 2026-12-14). It sends its `assistant.turn` spans to the collector on 4318. The collector holds the project key pair and forwards them to Langfuse. With telemetry off there are no Builder traces.
+studio-assistant runs model-chosen tool calls, so it holds no Langfuse key (owner ruling 2026-12-14). It sends its `assistant.turn` spans to the collector's traces receiver on 4319, with a bearer token. The collector holds the project key pair and forwards them to Langfuse. With telemetry off there are no Builder traces.
 
 - **Key custody.** The public key is the env value `LANGFUSE_PUBLIC_KEY`. The secret is the compose secret `langfuse_secret_key`, read from `/run/secrets/langfuse_secret_key` by the `basicauth/langfuse` extension, never an env value.
-- **Only Builder turns pass.** `filter/builder_turns` drops any span not from `studio-assistant`, any span not named `assistant.turn` or `llm_request`, and every span event. `transform/span_keys` keeps the attributes in `synapse/tracing.py` `COLLECTOR_SPAN_KEYS` and the resource's `service.name`. Both use `error_mode: propagate`, so a condition that errors fails the batch.
-- **mTLS.** Under `STACK_MTLS=1` the collector reaches `langfuse-tls` on 3443 with its own client identity, `otel-collector`. The three `LANGFUSE_TLS_*_FILE` paths are set only there. The hop into the collector (4318) stays plain on the internal offline network, as for metrics.
-- **Limit.** 4318 is unauthenticated. A container on the offline network can send spans that pass the filter, under the same names and keys. It cannot read Langfuse through this path.
+- **Token custody.** The traces token is `.secrets/otel/traces_token`: `stack.sh ensure-secrets` makes it (`SECRET_FILES`, mode 600 in a 700 folder), never prints it and never overwrites it. It is the compose secret `otel_traces_token`, mounted into `otel-collector` (the `bearertokenauth/builder` extension reads the file) and, only with telemetry on, into `studio-assistant` (`OTEL_TRACES_TOKEN_FILE`, read by `tracing.collector_provider`). No env value carries it. A set traces endpoint with no readable token stops the assistant's tracing setup.
+- **Spans enter only on 4319.** 4318 takes metrics and logs from every container on offline and has no traces pipeline, so a span posted there is refused. The traces receiver on 4319 answers 401 without the token.
+- **Rotate the token.** `synapse rotate otel-traces-token --yes` writes a new file and recreates nothing. Then recreate both holders with telemetry on, as it prints: `STACK_OTEL=1 scripts/stack.sh recreate otel-collector studio-assistant`, plus the stack's other overlays.
+- **Only Builder turns pass.** `filter/builder_turns` drops any span not from `studio-assistant`, any span not named `assistant.turn` or `llm_request`, and every span event. `transform/span_keys` keeps the attributes in `synapse/tracing.py` `COLLECTOR_SPAN_KEYS` and the resource's `service.name`. It then deletes a kept string that does not fit its shape in `COLLECTOR_SPAN_SHAPES`: the studio chat id, a model id, a turn or generation outcome, `chat`, `generation` and the zero cost. Both use `error_mode: propagate`, so a condition that errors fails the batch.
+- **mTLS.** Under `STACK_MTLS=1` the collector reaches `langfuse-tls` on 3443 with its own client identity, `otel-collector`. The three `LANGFUSE_TLS_*_FILE` paths are set only there. The span hop into the collector (4319) stays plain on the internal offline network, as for metrics.
+- **Limit.** The token holder can still send spans that pass the filter and the shapes: a forged turn, model or token count inside a real chat id. Only `studio-assistant` and the collector hold the token. Neither path reads Langfuse.
 
 
 ## Endpoints
 
 | What | Where | Notes |
 |---|---|---|
-| OTLP in | `http://otel-collector:4318` (offline network) | HTTP only; not published |
+| OTLP in | `http://otel-collector:4318` (offline network) | Metrics and logs; HTTP only; not published |
+| OTLP traces in | `http://otel-collector:4319/v1/traces` (offline network) | studio-assistant's spans only; bearer token required; HTTP only; not published |
 | Prometheus scrape | `http://otel-collector:8889/metrics` (internal networks; not published) | `job` is the service name, `instance` the process |
 | Grafana | `http://127.0.0.1:3301`, or `https://127.0.0.1:3301` under `STACK_MTLS=1` (the `grafana-tls` sidecar, identity `grafana`, server-only TLS) | User `admin`; the password is the file `.secrets/grafana/admin_password`, made by `stack.sh ensure-secrets`. Grafana reads it once, when `grafana_data` is first created. A new file changes nothing and `synapse rotate` refuses it: reset the password with `grafana cli admin reset-admin-password`, or remove the `grafana_data` volume. Prometheus is not published |
 | Logs | `results/stack/otel/synapse.jsonl` | OTLP JSON, one batch per line; 5 files of 32 MB |
@@ -86,6 +90,8 @@ Alerts show in Grafana: in the alert list (the data source has `manageAlerts: tr
 
 **No-data policy.** Only `ServiceAbsent` and `CollectorDown` fire on missing data, and `ServiceAbsent` ignores a service never seen in the last 24 hours. Every ratio rule has a traffic floor, so an idle system stays quiet. A certificate rule stays silent when its series is missing, because only mTLS runs emit it. A stopped service shows as `ServiceAbsent`.
 
+**Certificates without a series.** `synapse.cert.expiry` comes from `otel.setup`, so only a process that sends metrics reports its leaf: the services in `compose.otel.yaml` and the mcp-apps services. The other holders of a live leaf run no Synapse telemetry, so the Certificates dashboard and `CertLeafNotRenewed` cannot see them: the TLS proxies `livekit-tls`, `langfuse-tls` and `grafana-tls` (leaf `grafana-server`), `otel-collector` (leaf `otel-collector-client`, a Go binary), `tts`, Langfuse and its stores (`langfuse-*`), `callstate-postgres` and the demo `customer`. `synapse doctor pki.leaves` checks every leaf on disk, these included.
+
 **Counting across processes.** Each process pushes its own series (`instance` is its `service.instance.id`), and a livekit job process serves one call. Most worker series are born inside a window, and `increase()` drops a series' first sample, so a call's single fault would never show. Rules and panels count a window as each series' last value minus its value before the window, or its whole value when it was born in the window:
 
 ```promql
@@ -103,6 +109,16 @@ Rules look back `24h` for the baseline, so a scrape gap shorter than a day count
 - Exemplar dots show on the p95 panels and open Langfuse.
 - The collector's own metrics carry the names the platform-health panel reads: `otelcol_receiver_refused_metric_points_total`, `otelcol_receiver_refused_log_records_total`, `otelcol_exporter_send_failed_metric_points_total`, `otelcol_exporter_send_failed_log_records_total`.
 - The Builder histograms read as `synapse_assistant_tool_rounds_bucket` and `synapse_assistant_counted_tokens_bucket`, with no `{call}` or `{token}` unit suffix.
+- The collector logs at `warn`, which hides the "Everything is ready" info line: do not wait for it. Its log shows none of `failed to resolve`, `401`, `x509`, `permission denied` or `error`.
+- `otelcol-contrib validate --config=/etc/otelcol/config.yaml` passes with the plain env (empty `LANGFUSE_TLS_*`) and with the mTLS env. That proves `basicauth`, `bearertokenauth` with `filename`, `${file:}`, `${env:X:-}`, the OTTL `keep_keys`, `delete_key` and `IsMatch` statements and the filter's `"true"` span event condition parse on 0.159.0.
+- After one Builder chat, on job `otel-collector-self`: `otelcol_exporter_sent_spans{exporter="otlphttp/langfuse"}` is above 0 and `otelcol_exporter_send_failed_spans` stays 0. Langfuse shows the turn with no 401, so `${file:}` trimmed the key file's newline.
+- A span posted to 4318 is refused (no traces pipeline). One posted to 4319 with no token gets 401. One posted to 4319 with the token and a `service.name` other than `studio-assistant` is dropped by the filter, and nothing new appears in Langfuse.
+- After `synapse rotate otel-traces-token --yes`, whose file ends in a newline, and the printed recreate, the next chat's spans still arrive: `bearertokenauth` matches the token in the file.
+- Leaf reload: force `scripts/pki.py renew` and wait 60 s. `otelcol_exporter_send_failed_spans` stays 0 and the next chat's spans arrive. If they do not, add `otel-collector` to the rotate recreate list instead of its exemption in `tests/test_setup_rotate.py`.
+- `langfuse-tls` logs no refused `otel-collector` identity. The Go client offers ALPN `h2` and the proxy sets none, so expect HTTP/1.1.
+- Prometheus lists `synapse_*` series with `job` set to the service name.
+- Grafana reads `/run/secrets/grafana_admin_password` as uid 472 (the file is mode 600) and admin login works. It logs no `read-only file system`, `/api/search` returns the 6 dashboards, and its healthcheck's `wget` exists in the image.
+- Before `stack.sh otel` under mTLS, `scripts/pki.py renew` issues `grafana-server` and `otel-collector-client`, and `synapse doctor pki.leaves` is ok.
 
 ## Masking rules
 
@@ -118,7 +134,7 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 ## When something is wrong
 
 - **No data.** Check `OTEL_EXPORTER_OTLP_ENDPOINT` in the service (`podman exec <c> env | grep OTEL`) and that `otel-collector` runs. It has no health check: read `podman logs synapse-otel-collector-1`.
-- **No Builder traces in Langfuse.** Read the collector's log for the `otlphttp/langfuse` exporter. A 401 means the key pair is wrong, a TLS error means the `otel-collector-client` folder is missing or expired.
+- **No Builder traces in Langfuse.** Read the collector's log for the `otlphttp/langfuse` exporter. A 401 means the key pair is wrong, a TLS error means the `otel-collector-client` folder is missing or expired. A 401 in studio-assistant's log, from 4319, means the two holders read different tokens: recreate both with `STACK_OTEL=1`.
 - **A new attribute is missing.** It is not on the allow-list. Add the key in `synapse/otel.py` only if it can never hold text or an id, with a test in `tests/test_otel.py`.
 - **Stop it.** `podman stop synapse-grafana-1 synapse-prometheus-1 synapse-otel-collector-1`. Nothing else depends on them.
 - **Turn it off.** `scripts/stack.sh up` without `STACK_OTEL=1` recreates the services without the collector's address. Langfuse is unaffected.

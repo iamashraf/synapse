@@ -606,3 +606,27 @@ def test_texts_are_current_and_sentences_start_upper_case():
         assert "cache-stability change" not in text
     for text in texts:
         assert not re.search(r"\. [a-z]", text), text
+
+
+def test_the_leaves_no_process_reports_are_named_with_their_check():
+    """synapse.cert.expiry comes from otel.setup, so only a process that sends metrics has a series: the services compose.otel.yaml names,
+    and the mcp-apps services, which take the address themselves. Every other holder of a live leaf (a TLS proxy, the collector, tts,
+    Langfuse and its stores, the Postgres servers, the demo customer) is named in the doc and the panel, with the check that covers it."""
+    otel_on = set(yaml.safe_load((ROOT / "deploy/compose.otel.yaml").read_text())["services"])
+    otel_on |= {n for n, d in yaml.safe_load((ROOT / "deploy/compose.mcp-apps.yaml").read_text())["services"].items()
+                if "OTEL_EXPORTER_OTLP_ENDPOINT" in (d.get("environment") or {})}
+    blind = set()
+    for f in ("compose.mtls.yaml", "compose.demo-mtls.yaml"):
+        for n, d in yaml.safe_load((ROOT / "deploy" / f).read_text())["services"].items():
+            if n not in otel_on and any("/live/" in str(v) for v in d.get("volumes") or []):
+                blind.add(n)
+    assert {"grafana-tls", "otel-collector"} <= blind
+    doc = (ROOT / "docs/ops/observability.md").read_text()
+    section = doc[doc.index("**Certificates without a series.**"):]
+    section = section[:section.index("\n\n")]
+    assert "synapse doctor pki.leaves" in section
+    for n in blind:
+        assert f"`{n}`" in section or (n.startswith("langfuse-") and "`langfuse-*`" in section), n
+    [panel] = [p for p in DASH["certificates"]["panels"] if p["type"] == "text"]
+    text = panel["options"]["content"]
+    assert "grafana-server" in text and "otel-collector-client" in text and "synapse doctor pki.leaves" in text

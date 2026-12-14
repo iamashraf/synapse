@@ -42,6 +42,9 @@ async function verifiedHandoff(c) {
   const t = await c.speak('lost', c.wav.lost);
   await c.page.waitForFunction(() => window.__synapse.active.some(([, a]) => a === 'lost_card'), null, { timeout: 60000 });
   const handoffAt = await c.page.evaluate(() => window.__synapse.active.find(([, a]) => a === 'lost_card')[0]);
+  // under load the read-back's audio starts seconds after the transfer line, a gap waitQuiet alone takes for the end of the turn;
+  // words spoken before the read-back has played are not an answer to it. Its transcript line is posted once it has played.
+  await expect.poll(async () => agentText(await state(c.page), handoffAt), { timeout: 60000 }).toMatch(/I'll freeze your /);
   await waitQuiet(c.page, handoffAt);
   return { t, handoffAt };
 }

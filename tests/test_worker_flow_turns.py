@@ -371,7 +371,7 @@ def test_readback_playing_is_recorded_from_its_own_audio_until_heard(tmp_path, m
 
 
 def test_confirm_silence_returns_to_agent(tmp_path, monkeypatch):
-    monkeypatch.setattr(confirm, "WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(confirm, "VOICE_WAIT_SECONDS", 0.05)
     h = freezer(tmp_path)
     h.run("freeze my debit card")
     h.runner.run(h._settle_after_stop())

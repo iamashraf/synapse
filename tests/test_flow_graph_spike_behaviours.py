@@ -76,8 +76,8 @@ def test_yes_the_caller_continues_after_is_judged_as_a_whole(tmp_path):
 
 
 def test_silence_timer_speaks_the_lapse_line(tmp_path, monkeypatch):
-    """The confirmation's own FREEZE_NOT_CONFIRMED line after WAIT_SECONDS; the LAPSE line is for end steps."""
-    monkeypatch.setattr(confirm, "WAIT_SECONDS", 0.05)
+    """The confirmation's own FREEZE_NOT_CONFIRMED line after VOICE_WAIT_SECONDS; the LAPSE line is for end steps."""
+    monkeypatch.setattr(confirm, "VOICE_WAIT_SECONDS", 0.05)
     h = freezer(tmp_path)
     h.run("freeze my debit card")
     n = len(h.fake.requests)

@@ -211,8 +211,18 @@ def test_the_session_closing_mid_confirmation_freezes_nothing(tmp_path):
     assert h.card() == "active" and "confirm_freeze" not in h.allowed_actions()
 
 
+def test_a_voice_confirmation_waits_a_bounded_time_and_chat_keeps_longer():
+    """Silence after a spoken question is dead air: a caller gets the safe line within seconds; a typist keeps longer."""
+    async def go():
+        async def nothing():
+            return {}
+        return [ConfirmedAction("q", nothing, nothing, decide=lambda t: "unclear", ask_again="a", channel=ch)._wait for ch in ("voice", "chat")]
+    voice, chat = asyncio.run(go())
+    assert voice <= 10.0 and chat == confirm.WAIT_SECONDS > voice
+
+
 def test_silence_ends_the_confirmation_with_a_fixed_line(tmp_path, monkeypatch):
-    monkeypatch.setattr(confirm, "WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(confirm, "VOICE_WAIT_SECONDS", 0.05)
     h = freezer(tmp_path)
     h.run("freeze my debit card")
     n = len(h.llm.requests)
@@ -401,7 +411,7 @@ def test_the_callers_reply_is_in_the_history_and_the_saved_transcript_in_order(t
 
 
 def test_silence_leaves_no_caller_turn_only_the_silence_line(tmp_path, monkeypatch):
-    monkeypatch.setattr(confirm, "WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(confirm, "VOICE_WAIT_SECONDS", 0.05)
     h = freezer(tmp_path)
     h.run("freeze my debit card")
     h.runner.run(h._settle_after_stop())
@@ -504,7 +514,7 @@ def test_a_caller_who_asks_to_leave_instead_of_answering_drops_the_waiting_reque
 
 
 def test_silence_on_the_first_drops_the_waiting_request(tmp_path, monkeypatch):
-    monkeypatch.setattr(confirm, "WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(confirm, "VOICE_WAIT_SECONDS", 0.05)
     h = two_cards(tmp_path)
     h.run("freeze both")
     h.runner.run(h._settle_after_stop())

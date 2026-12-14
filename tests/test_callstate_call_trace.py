@@ -8,6 +8,7 @@ from synapse.callstate.store import Store
 from fastapi.testclient import TestClient
 
 from synapse.callstate.app import create_app
+from tests.test_call_story import world  # noqa: F401 (fixture)
 from tests.test_callstate_staff_wiring import ORIGIN, STAFF
 
 FORGED = "0af7651916cd43dd8448eb211c80319c"
@@ -117,14 +118,17 @@ def test_a_staff_read_is_labelled_console_not_caller(env):
     assert s.attributes["langfuse.observation.metadata.agent"] == "console"
 
 
-def test_a_corrupt_stored_value_or_a_failing_lookup_gives_a_fresh_root_and_the_request_succeeds(env):
+def test_a_corrupt_stored_value_or_a_failing_lookup_never_dangles_and_the_request_succeeds(env):
     app, c, exp, _ = env
     call = c.post("/calls").json()
     stored = app.state.calls[call["call_id"]]
     stored["trace_span"] = "zz"
     assert c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
     s = [s for s in exp.get_finished_spans() if s.name.endswith("/end")][0]
-    assert format(s.context.trace_id, "032x") == stored["trace_id"]  # a good trace id with a bad span: joins under a fresh span
+    # a good trace id with a bad span: this span becomes the call's root, and its id replaces the bad one
+    assert format(s.context.trace_id, "032x") == stored["trace_id"] and s.parent is None
+    stored = app.state.calls[call["call_id"]]
+    assert stored["trace_span"] == format(s.context.span_id, "016x")
     stored["trace_id"] = "nothex"
     other = c.post("/calls").json()
     app.state.store.trace_of = lambda cid: 1 / 0
@@ -133,14 +137,38 @@ def test_a_corrupt_stored_value_or_a_failing_lookup_gives_a_fresh_root_and_the_r
     assert other["call_id"]
 
 
-def test_an_old_row_with_no_span_joins_its_trace_under_a_fresh_span(env):
+def _dangling(spans):
+    ids = {(s.context.trace_id, s.context.span_id) for s in spans}
+    return [s.name for s in spans if s.parent is not None and (s.parent.trace_id, s.parent.span_id) not in ids]
+
+
+def test_an_old_row_with_no_span_makes_its_first_exported_span_the_root_and_keeps_its_id(env):
+    """A row stored before span ids were kept: no made-up parent. The first authenticated request is the call's root in the
+    stored trace; its id is kept (cache and row), so every later span hangs on it."""
     app, c, exp, _ = env
     call = c.post("/calls").json()
-    stored = app.state.calls[call["call_id"]]
+    cid, stored = call["call_id"], app.state.calls[call["call_id"]]
+    wk = {"Authorization": f"Bearer {stored['worker_token']}", "X-Caller-Sid": "PA_first"}
+    assert c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=wk).status_code == 200
+    stored = app.state.calls[cid]
     stored["trace_span"] = None
-    c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
-    s = [s for s in exp.get_finished_spans() if s.name.endswith("/end")][0]
-    assert format(s.context.trace_id, "032x") == stored["trace_id"] and s.parent is not None
+    app.state.store.conn.execute("UPDATE calls SET trace_span=NULL WHERE id=?", (cid,))
+    exp.clear()
+    c.get(f"/calls/{cid}/state")  # no credential
+    assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": STAFF}).status_code == 200  # a link would point at nothing
+    assert exp.get_finished_spans() == () and stored["trace_span"] is None
+    # the first authenticated request: its guard.verdict moment hangs on the root id made before the handler ran
+    assert c.post(f"/calls/{cid}/guard_flag", json={"kind": "injection"}, headers=wk).status_code == 204
+    root = [s for s in exp.get_finished_spans() if s.name.endswith("/guard_flag")][0]
+    rid = format(root.context.span_id, "016x")
+    assert root.parent is None and format(root.context.trace_id, "032x") == stored["trace_id"]
+    assert [s.parent.span_id for s in exp.get_finished_spans() if s.name == "guard.verdict"] == [root.context.span_id]
+    assert app.state.calls[cid]["trace_span"] == rid == app.state.store.trace_of(cid)[1]
+    assert c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    spans = exp.get_finished_spans()
+    assert [s for s in spans if s.name.endswith("/end")][0].parent.span_id == root.context.span_id
+    assert _dangling(spans) == []
+    assert {format(s.context.trace_id, "032x") for s in spans} == {stored["trace_id"]}
 
 
 def test_an_ended_call_after_a_restart_still_joins_its_trace(tmp_path, monkeypatch, mem):
@@ -304,3 +332,82 @@ def test_a_request_for_no_stored_call_exports_nothing(env, path):
         r = c.post(path, json={"kind": "injection"}, headers=headers) if path.endswith("guard_flag") else c.get(path, headers=headers)
         assert r.status_code >= 400
     assert exp.get_finished_spans() == ()
+
+
+def test_escalation_moves_off_any_call_request_join_the_calls_trace_under_its_root(world, mem):
+    """The tick runs on its own thread and the staff decline on a queue route: neither is a call request, yet every move
+    belongs to the call. It hangs on the call's stored root span, never a standalone root with only the session id."""
+    from tests.test_call_story import drive
+    app, c, tmp_path = world
+    cid = drive(app, c, tmp_path, escalate=True)
+    tid, root = app.state.store.trace_of(cid)
+    moves = [s for s in mem[1].get_finished_spans() if s.name.startswith("escalation.")]
+    assert len(moves) >= 3
+    assert [(format(s.context.trace_id, "032x"), s.parent and format(s.parent.span_id, "016x")) for s in moves] == [(tid, root)] * len(moves)
+
+
+@pytest.mark.parametrize("trace_id", [None, "ab" * 16])  # no stored trace; an old row with a trace id but no root span id
+def test_a_tick_move_for_a_call_with_no_stored_root_exports_nothing(world, mem, trace_id):
+    from synapse import tracing
+    app, c, _ = world
+    call = c.post("/calls").json()
+    cid, keypad = call["call_id"], {"X-Keypad-Token": call["keypad_token"]}
+    wk = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    staff = {"X-Staff-Token": "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE", "X-Staff-Id": "agent-0001"}
+    assert c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=wk).status_code == 200
+    assert c.post(f"/calls/{cid}/verify", json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"}, headers=keypad).status_code == 200
+    assert c.put("/staff/presence", json={"state": "ready"}, headers=staff).status_code == 200
+    assert c.post(f"/calls/{cid}/escalate", json={"trigger": "caller_request", "reason": "asked_for_person"}, headers=wk).status_code == 200
+    app.state.calls[cid].update(trace_id=trace_id, trace_span=None)
+    app.state.store.conn.execute("UPDATE calls SET trace_id=?, trace_span=NULL WHERE id=?", (trace_id, cid))
+    mem[1].clear()
+    assert app.state.escalation.tick()  # a move happened
+    tracing.emit_span("escalation.tick_row_failed", {"synapse.esc.id": "x"})  # no call at all
+    assert mem[1].get_finished_spans() == ()
+
+
+def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_trace(world, mem):
+    """Owner rule: no dangling traces, everything points to a call or a chat. A voice call and a chat driven through the real
+    call-state and memory apps: worker, keypad and staff routes, an escalation tick, a staff queue move, memory routes, an
+    unauthenticated request and unknown ids. Every span is in a stored call trace with an exported parent (or is that
+    call's root), except a staff read: a root linked to the call's stored root (D2), never a span with only a session id."""
+    import httpx
+
+    from synapse.memory.app import HttpCallState, create_app as create_memory_app
+    from tests.test_call_story import drive
+    app, c, tmp_path = world
+
+    def to_callstate(request):  # memory's real client, answered by the real call-state app
+        r = c.request(request.method, request.url.path, headers=dict(request.headers))
+        return httpx.Response(r.status_code, content=r.content, headers={"content-type": r.headers.get("content-type", "")})
+    memory = TestClient(create_memory_app(HttpCallState(url=ORIGIN, transport=httpx.MockTransport(to_callstate)),
+                                          str(tmp_path / "m.db"), tracer_provider=mem[0]))
+    stored = {}
+    for channel in ("voice", "chat"):
+        cid = drive(app, c, tmp_path, channel=channel, escalate=True)
+        wk = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}", "X-Caller-Sid": "PA_first"}
+        assert memory.post(f"/calls/{cid}/memory", json={"kind": "summary", "text": "lost card"}, headers=wk).status_code == 200
+        assert memory.get(f"/calls/{cid}/checkpoint", headers=wk).status_code == 403  # ended: an authenticated refusal
+        assert memory.get(f"/calls/{cid}/checkpoint").status_code == 403  # no credential
+        assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE"}).status_code == 200
+        assert c.get(f"/calls/{cid}/state").status_code in (401, 403)
+        stored[cid] = app.state.store.trace_of(cid)
+    unknown = "e" * 32
+    assert c.get(f"/staff/calls/{unknown}", headers={"X-Staff-Token": "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE"}).status_code == 404
+    assert memory.get(f"/calls/{unknown}/checkpoint", headers={"Authorization": "Bearer x"}).status_code == 403
+    spans = mem[1].get_finished_spans()
+    by_trace = {tid: (cid, root) for cid, (tid, root) in stored.items()}
+    ids = {(s.context.trace_id, s.context.span_id) for s in spans}
+    names = {s.name for s in spans}
+    assert {"memory POST /calls/{call_id}/memory", "memory GET /calls/{call_id}/checkpoint", "escalation.move"} <= names
+    for s in spans:
+        tid, sid = format(s.context.trace_id, "032x"), format(s.context.span_id, "016x")
+        if tid in by_trace:
+            cid, root = by_trace[tid]
+            assert (s.parent is None and sid == root) or (s.parent.trace_id, s.parent.span_id) in ids, s.name
+        else:  # D2: a staff read is its own root, linked to the call's stored root
+            assert s.name.startswith("callstate GET /staff/calls/") and s.parent is None, s.name
+            [link] = s.links
+            cid = s.attributes["langfuse.session.id"]
+            assert (format(link.context.trace_id, "032x"), format(link.context.span_id, "016x")) == stored[cid]
+        assert s.attributes.get("langfuse.session.id") == cid, s.name

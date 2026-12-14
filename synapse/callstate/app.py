@@ -1274,8 +1274,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.add_middleware(WorkerAuthBox)  # outside every route and the body cap
     scores = score_sink or langfuse_score_sink()  # the observer's signals, forwarded as Langfuse scores with this service's key
     if provider := tracer_provider or make_provider("callstate"):
-        trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid))
-        use_moments(provider)  # escalation.move / escalation.route run in this process
+        trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid), adopt=lambda cid, span: adopt_trace(cid, span))
+        use_moments(provider, lambda cid: stored_trace(cid))  # escalation.move / escalation.route run here, the tick off any request
 
     @app.exception_handler(RequestValidationError)
     def invalid(request, exc):  # fixed text: a 422 never echoes the caller's or the model's input
@@ -2341,6 +2341,23 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call = calls.get(cid)
         return (call.get("trace_id"), call.get("trace_span")) if call else store.trace_of(cid)
 
+    def adopt_trace(cid, span):
+        """An old row (trace id, no root span id) had its first span exported as the call's root: keep that span's id, so
+        later spans hang on it. Best effort: a busy lock or a lost race leaves the row as it was, and the next authenticated
+        request exports another root, so nothing dangles."""
+        if not lock.acquire(timeout=LOCK_WAIT_S):
+            return
+        try:
+            keep = (stored_trace(cid) or (None, None))[1]
+            with store.tx():
+                store.set_trace_span(cid, span, keep)
+            if cid in calls and calls[cid].get("trace_span") == keep:
+                calls[cid]["trace_span"] = span
+        except DB_ERRORS as e:
+            log.warning("call %s: root span id not kept: %s", cid, type(e).__name__)
+        finally:
+            lock.release()
+
     def caller_jwt(call):
         return (api.AccessToken(lk_key, lk_secret)
                .with_identity(f"caller-{call['id']}")
@@ -3144,6 +3161,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 out["guard_locked"] = True
             if voice_as_strong():  # memory and knowledge honour the demo switch only when this service has it on too
                 out["voice_as_strong"] = True
+            if (t := stored_trace(call_id)) and all(t):  # memory's spans for this call hang on its root (tracing.join_call)
+                out["traceparent"] = f"00-{t[0]}-{t[1]}-01"
             if call["customer_id"]:  # kept after hang-up so the summary can still be saved
                 out["customer_id"] = call["customer_id"]
                 if "forget_me" in (agent_view(call, studio) or NO_AGENTS).impls(call["record"].active):

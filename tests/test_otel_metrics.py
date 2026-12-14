@@ -165,6 +165,8 @@ def _call_app(provider, stored=None, authed=True, inside=None, emit_first=False,
             emit()
         if staff:
             tracing.staff_authed()
+        elif authed and stored is None:  # a service with no stored trace (memory): call-state named the call's root
+            tracing.join_call(call_id, f"00-{CALL_TRACE:032x}-{STORED_SPAN:016x}-01")
         elif authed:
             request.scope[tracing.CALL_AUTHED] = call_id if authed is True else authed
         if not emit_first:
@@ -199,7 +201,7 @@ def test_the_request_metric_exemplar_is_the_langfuse_trace(t, mem):
     provider, exp = mem
     assert _get_call(_call_app(provider)) == 200
     [span] = exp.get_finished_spans()
-    assert _request_exemplar(t).trace_id == span.context.trace_id
+    assert _request_exemplar(t).trace_id == span.context.trace_id == CALL_TRACE
 
 
 def test_a_joined_call_request_exemplar_is_the_call_trace(t, mem):
@@ -269,7 +271,8 @@ def test_a_moment_for_another_call_inside_an_authenticated_route_is_not_exported
     from synapse import tracing
     provider, exp = mem
     tracing.use_moments(provider)
-    token = tracing._REQUEST_CALL.set(({tracing.CALL_AUTHED: CALL_ID}, CALL_ID, otel_context.Context()))
+    scope = {tracing.CALL_AUTHED: CALL_ID, tracing.CALL_ROOT: (otel_context.Context(), False)}
+    token = tracing._REQUEST_CALL.set((scope, CALL_ID))
     try:
         tracing.emit_span("flow.node", {}, "a" * 32)
         assert _moments(exp) == []
@@ -296,8 +299,6 @@ def test_a_staff_route_without_the_staff_check_exports_nothing(t, mem):
 
 
 def test_the_staff_token_check_marks_the_request(tmp_path, monkeypatch):
-    from opentelemetry import context as otel_context
-
     from synapse import tracing
     from synapse.callstate.staff_auth import staff_auth
     f = tmp_path / "staff"
@@ -306,7 +307,7 @@ def test_the_staff_token_check_marks_the_request(tmp_path, monkeypatch):
     monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
     check = staff_auth(type("C", (), {"wall": staticmethod(lambda: 0.0), "audit": staticmethod(lambda *a: None)})())
     scope = {}
-    token = tracing._REQUEST_CALL.set((scope, CALL_ID, otel_context.Context()))
+    token = tracing._REQUEST_CALL.set((scope, CALL_ID))
     try:
         with pytest.raises(Exception):
             check("wrong")

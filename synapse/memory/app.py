@@ -28,7 +28,7 @@ from synapse.guard import mask_display, screen
 from synapse.providers.secrets import SecretFileError, secret_from_env
 from synapse.tiers import TIERS, meets_tier, min_tier, tier_ok
 from synapse.tls.clients import sync_transport
-from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
+from synapse.tracing import AGENT_HEADER, inject_headers, join_call, make_provider, set_outcome, trace_requests
 
 
 class CallStateClient(Protocol):
@@ -245,6 +245,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             detail = "bad token" if isinstance(e, TokenReplaced) else "call refused"
             set_outcome("refused", detail)
             raise HTTPException(403, detail) from e
+        join_call(call_id, st.get("traceparent"))  # call-state accepted the credential: this request joins the call's trace
         if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):
             set_outcome("refused", "caller not verified")
             raise HTTPException(403, "caller not verified")

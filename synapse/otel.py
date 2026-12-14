@@ -54,7 +54,7 @@ DOMAIN_KEYS = {
 _METRIC_SHAPES = {"gen_ai.tool.name": _ENUM, "gen_ai.agent.name": _ENUM, "synapse.observer": _ENUM,
                   "synapse.observer.value": _ENUM, "synapse.prompt.version": re.compile(r"(?:v[0-9]{3})?"),
                   "gen_ai.request.model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}"),
-                  "synapse.role": _ENUM, "synapse.cap": re.compile(r"session_tokens|daily_tokens_per_admin")}
+                  "synapse.role": _ENUM, "synapse.cap": re.compile(r"session_turns|session_tokens|daily_tokens|daily_tokens_per_admin|turn_tool_calls|wall_s")}
 # distinct values kept per label key in this process; past it a value becomes "other"
 CAPS = {"gen_ai.tool.name": 40, "gen_ai.agent.name": 30, "synapse.handoff.from": 30, "synapse.handoff.to": 30,
         "gen_ai.request.model": 20}

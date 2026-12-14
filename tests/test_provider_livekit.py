@@ -52,9 +52,18 @@ def no_http(kw):
     return {k: v for k, v in kw.items() if k != "http_client"}
 
 
+class _Llm(str):
+    """A stand-in LLM that takes the attributes the factory sets (its label and entries) and compares equal to "LLM"."""
+    _label = "fake.LLM"
+
+    @property
+    def label(self):
+        return self._label
+
+
 def capture(monkeypatch):
     seen = {"llm": [], "client": []}
-    monkeypatch.setattr(lk_anthropic, "LLM", lambda **kw: seen["llm"].append(kw) or "LLM")
+    monkeypatch.setattr(lk_anthropic, "LLM", lambda **kw: seen["llm"].append(kw) or _Llm("LLM"))
     monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen["client"].append(no_http(kw)) or types.SimpleNamespace(messages=object()))
     return seen
 
@@ -78,7 +87,7 @@ def test_caching_only_for_anthropic_kinds(monkeypatch):
     make_livekit_llm("voice", registry=reg, caching=True)
     assert "caching" not in seen["llm"][0]
     seen2 = []
-    monkeypatch.setattr(lk_openai, "LLM", lambda **kw: seen2.append(kw) or "LLM")
+    monkeypatch.setattr(lk_openai, "LLM", lambda **kw: seen2.append(kw) or _Llm("LLM"))
     make_livekit_llm("voice", registry=providers({"o": compat("http://127.0.0.1:9/v1")}), caching=True)
     assert "caching" not in seen2[0]
 
@@ -104,7 +113,7 @@ def test_role_numbers_reach_the_anthropic_client(monkeypatch):
 
 def test_openai_compat_llm_has_base_url_timeout_and_no_with_ollama(monkeypatch):
     seen = []
-    monkeypatch.setattr(lk_openai, "LLM", lambda **kw: seen.append(kw) or "LLM")
+    monkeypatch.setattr(lk_openai, "LLM", lambda **kw: seen.append(kw) or _Llm("LLM"))
     monkeypatch.setattr(lk_openai.LLM, "with_ollama", None, raising=False)
     make_livekit_llm("voice", registry=providers({"o": compat("http://127.0.0.1:9/v1", timeout_s=7.0, connect_timeout_s=1.5)}))
     kw = seen[0]

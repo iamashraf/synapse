@@ -88,35 +88,62 @@ def test_the_pattern_passes_ordinary_code(src):
     assert not direct_sdk_calls(src)
 
 
-def _llm_metrics(model_name: str | None = None):
-    return LLMMetrics(label="x", request_id="r", timestamp=0, duration=1, ttft=.1, cancelled=False, completion_tokens=7,
+def _llm_metrics(model_name: str | None = None, label: str = "x"):
+    return LLMMetrics(label=label, request_id="r", timestamp=0, duration=1, ttft=.1, cancelled=False, completion_tokens=7,
                       prompt_tokens=100, prompt_cached_tokens=0, cache_creation_tokens=0, total_tokens=107, tokens_per_second=1,
                       **({"metadata": Metadata(model_name=model_name)} if model_name else {}))
 
 
-def test_voice_rows_name_the_entry_and_the_prefix_hash(events):
+def test_voice_rows_name_the_entry_and_carry_the_prefix_hash(events):
     from synapse.providers.config import ProvidersConfig
-    from synapse.providers.factory import make_livekit_llm, voice_prefix_sha
+    from synapse.providers.factory import make_livekit_llm
     from synapse.providers.registry import Providers
     cfg = {"default": "a", "providers": {"a": {"kind": "anthropic-login", "model": "claude-haiku-5-5"},
                                          "b": {"kind": "anthropic-login", "model": "claude-sonnet-5-5"}},
            "roles": {"voice": {"provider": "a", "fallback": ["b"]}}}
     llm = make_livekit_llm("voice", registry=Providers(ProvidersConfig.model_validate(cfg), env={}))
-    assert llm.synapse_entries == {"claude-haiku-5-5": "a", "claude-sonnet-5-5": "b"}
+    label_of = {e: k for k, e in llm.synapse_entries.items()}
+    assert set(label_of) == {"a", "b"}
     ev = TurnEvidence()
     ev.attach(SimpleNamespace(llm=llm))
-    ev.prefix_sha = voice_prefix_sha("You are the front door.", ["transfer", "end_call"])
-    ev._metric(_llm_metrics("claude-sonnet-5-5"))
-    ev._metric(_llm_metrics())  # no metadata: the session model, the primary
-    assert [e.entry for e in events] == ["b", "a"] and {e.prefix_sha for e in events} == {ev.prefix_sha}
-    assert ev.prefix_sha == voice_prefix_sha("You are the front door.", ["end_call", "transfer"])  # tool order never matters
-    assert len(ev.prefix_sha) == 16 and "front door" not in ev.prefix_sha
+    ev.prefix_sha = "0123456789abcdef"
+    ev._metric(_llm_metrics("claude-sonnet-5-5", label_of["b"]))
+    ev._metric(_llm_metrics("claude-haiku-5-5", label_of["a"]))
+    ev._metric(_llm_metrics())  # a label no entry owns: no entry named
+    assert [e.entry for e in events] == ["b", "a", ""] and {e.prefix_sha for e in events} == {"0123456789abcdef"}
+
+
+def test_the_voice_prefix_hash_ignores_tool_order_and_holds_no_text():
+    from synapse.providers.factory import voice_prefix_sha
+    sha = voice_prefix_sha("You are the front door.", ["transfer", "end_call"])
+    assert sha == voice_prefix_sha("You are the front door.", ["end_call", "transfer"])
+    assert sha != voice_prefix_sha("You are the back door.", ["end_call", "transfer"])
+    assert len(sha) == 16 and "front door" not in sha
+
+
+def test_two_entries_sharing_a_model_each_name_their_own_rows(events):
+    """The primary and its fallback are one model through two entries (a login and a key): the model name cannot tell them apart."""
+    from synapse.providers.config import ProvidersConfig
+    from synapse.providers.factory import make_livekit_llm
+    from synapse.providers.registry import Providers
+    cfg = {"default": "a", "providers": {"a": {"kind": "anthropic-login", "model": "claude-haiku-5-5"},
+                                         "b": {"kind": "anthropic-login", "model": "claude-haiku-5-5"}},
+           "roles": {"voice": {"provider": "a", "fallback": ["b"]}}}
+    llm = make_livekit_llm("voice", registry=Providers(ProvidersConfig.model_validate(cfg), env={}))
+    label_of = {e: k for k, e in llm.synapse_entries.items()}
+    assert set(label_of) == {"a", "b"}
+    ev = TurnEvidence()
+    ev.attach(SimpleNamespace(llm=llm))
+    for n in ("b", "a"):
+        ev._metric(_llm_metrics("claude-haiku-5-5", label_of[n]))
+    assert [e.entry for e in events] == ["b", "a"]
+    assert [i.label for i in llm._llm_instances] == [label_of["a"], label_of["b"]]  # the label livekit puts on each event
 
 
 def _entries_llm():
     from fake_llm import FakeLLM
     llm = FakeLLM([])
-    llm.synapse_entries = {"claude-sonnet-5-5": "b"}
+    llm.synapse_entries = {"x": "b"}
     return llm
 
 
@@ -124,7 +151,7 @@ def test_a_flow_calls_step_guard_forwards_the_entries(events):
     from synapse.workers.flow_engine import StepGuardLLM
     ev = TurnEvidence()
     ev.attach(SimpleNamespace(llm=StepGuardLLM(_entries_llm(), lambda: None)))
-    ev._metric(_llm_metrics("claude-sonnet-5-5"))
+    ev._metric(_llm_metrics("claude-sonnet-5-5", "x"))
     assert [e.entry for e in events] == ["b"]
 
 
@@ -137,5 +164,6 @@ def test_an_agents_own_model_names_its_entry(events):
            "roles": {"summariser": {"provider": "b"}}}
     ev = TurnEvidence()
     agent_models(SimpleNamespace(evidence=ev), Providers(ProvidersConfig.model_validate(cfg), env={}))("summariser")
-    ev._metric(_llm_metrics("claude-sonnet-5-5"))
+    (label,) = ev.entries
+    ev._metric(_llm_metrics("claude-sonnet-5-5", label))
     assert [e.entry for e in events] == ["b"]

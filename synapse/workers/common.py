@@ -117,7 +117,7 @@ class TurnEvidence:
         self.model = MODEL
         self.fillers: set[str] = set()  # item ids whose generated text was a filler
         self.prefix_sha: str | None = None  # the current agent's cached prefix, set at agent or step enter
-        self.entries: dict[str, str] = {}  # model name -> providers entry, from the session's model
+        self.entries: dict[str, str] = {}  # LLM label -> providers entry, from the session's model
         self.reset()
 
     def answers(self, item) -> bool:
@@ -163,8 +163,7 @@ class TurnEvidence:
             self.model_cancelled += bool(ev.cancelled)
             if hasattr(ev, "prompt_tokens"):
                 before = self._cost()
-                self.ledger.record_llm_metrics("voice", ev, self.model, prefix_sha=self.prefix_sha, entry=self.entries.get(
-                    getattr(getattr(ev, "metadata", None), "model_name", None) or self.model, ""))
+                self.ledger.record_llm_metrics("voice", ev, self.model, prefix_sha=self.prefix_sha, entry=self.entries.get(ev.label, ""))
                 cr, cc = max(0, ev.prompt_cached_tokens or 0), max(0, ev.cache_creation_tokens or 0)
                 for i, n in enumerate((max(0, (ev.prompt_tokens or 0) - cr - cc), cr, cc, max(0, getattr(ev, "completion_tokens", 0) or 0))):
                     self.model_tokens[i] += n

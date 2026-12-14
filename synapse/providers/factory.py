@@ -131,8 +131,9 @@ def _prefix_sha(kw: dict) -> str | None:
     return hashlib.sha256(json.dumps([fixed, tools], sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def voice_prefix_sha(instructions: str, tool_ids: list[str]) -> str:
-    """The voice agent's cached prefix as a hash, for the usage rows: its instructions up to the caller section, and its tools."""
+def voice_prefix_sha(instructions: str, tool_ids: list[str]) -> str | None:
+    """The voice agent's cached prefix as a hash, for the usage rows: its instructions up to the caller section, and its tools.
+    None when both are empty. It covers the agent's tools, which on a flow step can be wider than the tools sent that turn."""
     return _prefix_sha({"system": instructions, "tools": sorted(tool_ids)})
 
 
@@ -477,7 +478,9 @@ def _openai_client(r: Resolved, key) -> "openai.AsyncClient":
 def _livekit_one(r: Resolved, caching: bool | str):
     """One LiveKit LLM for one entry. The SDK's own retries are off unless the role sets them: the framework retries."""
     llm = _livekit_model(r, caching)
-    llm.synapse_entries = {r.model: r.entry_name}  # the usage row names the entry of the model that answered
+    # Two entries can share a model, so the model name cannot name the entry. The event carries the LLM's label: make it unique per entry.
+    llm._label = f"{llm.label}:{r.entry_name}"
+    llm.synapse_entries = {llm.label: r.entry_name}  # label -> entry: the usage row names the entry that answered
     return llm
 
 
@@ -515,5 +518,5 @@ def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers
     others = [_resolve(reg, role, agent, n) for n in r.fallback]
     llms = [primary, *(_livekit_one(o, caching) for o in others)]
     guarded = GuardedFallback(llms, names=[r.entry_name, *r.fallback], role=r.role, attempt_timeout=r.timeout_s or 5.0, pinned=pinned)
-    guarded.synapse_entries = {m: e for x in llms for m, e in x.synapse_entries.items()}
+    guarded.synapse_entries = {k: e for x in llms for k, e in x.synapse_entries.items()}
     return guarded

@@ -106,12 +106,13 @@ def test_a_request_with_no_system_has_no_prefix_sha(events, monkeypatch):
 def test_a_step_change_changes_the_voice_prefix_sha(tmp_path):
     from fake_llm import say
     from session_harness import harness
-    from synapse.providers.factory import voice_prefix_sha
     from test_worker_flow import flows_for
     h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path), responses=[say("hi", "Hello.")])
     h.run("hi")
     agent = h.session.current_agent
     first = h.evidence.prefix_sha
+    assert first and len(first) == 16
+    from synapse.providers.factory import voice_prefix_sha
     assert first == voice_prefix_sha(agent._base_instructions, [t.id for t in agent.tools])
     h.runner.run(agent.use_step(agent._step.model_copy(update={"tools": []})))
     assert h.evidence.prefix_sha != first

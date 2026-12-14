@@ -521,7 +521,7 @@ services:
 
   # Operators' telemetry, off by default: deploy/compose.otel.yaml (STACK_OTEL=1, `stack.sh otel`) points the services
   # at it and turns this profile on, after the owner's image gate. The collector takes OTLP/HTTP on 4318 from the offline network (plain: no CA-permitted name
-  # yet) and publishes only its Prometheus scrape endpoint, on loopback. No service waits for it: while it is not
+  # yet) and publishes nothing: Prometheus scrapes it on the internal networks, and Grafana is the one way in. No service waits for it: while it is not
   # running every export fails and is dropped. The image is distroless (no shell, no probe tool), so it has no health check.
   otel-collector:
     <<: *hardened
@@ -537,8 +537,6 @@ services:
     volumes:
       - ./otel/collector.yaml:/etc/otelcol/config.yaml:ro
       - ../results/stack/otel:/logs  # the log store: rotating JSON files, at most 160 MB
-    ports:
-      - "127.0.0.1:8889:8889/tcp"  # Prometheus scrape endpoint (not 4317, 4318 or 9090: other projects on the same host may bind those)
 
   # Prometheus: scrapes the collector's endpoint (exemplars on), keeps 15 days or 1 GB. Not published; only the collector and Grafana share its metrics network.
   prometheus:

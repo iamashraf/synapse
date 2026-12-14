@@ -48,7 +48,6 @@ ALLOWED = [
     ("livekit", "port", "9981", "LiveKit media over TCP: DTLS-SRTP by protocol, loopback-published"),
     ("livekit", "port", "9982", "LiveKit media over UDP: DTLS-SRTP by protocol, loopback-published"),
     ("langfuse-tls", "command", "127.0.0.1:3001", "the TLS proxy and Next.js share one network namespace; 3001 is loopback and unpublished"),
-    ("otel-collector", "port", "8889", "the Prometheus scrape endpoint, loopback-published, allow-listed labels only"),
     ("grafana-tls", "command", "127.0.0.1:3001", "the TLS proxy and Grafana share one network namespace; 3001 is loopback and unpublished"),
 ]
 TLS_PORTS = {"callstate": "8800", "livekit": "9980", "langfuse-web": "3000", "grafana": "3301"}
@@ -58,8 +57,8 @@ TLS_PORTS = {"callstate": "8800", "livekit": "9980", "langfuse-web": "3000", "gr
 # config file (not a compose value), so the scan above cannot see it: test_the_plain_metrics_hops_are_the_ones_listed checks them.
 OFFLINE_HOPS = [
     ("grafana", "prometheus:9090", "offline network, no TLS in Prometheus; the metrics network is internal and Prometheus publishes nothing"),
-    ("prometheus", "otel-collector:8889", "offline network, same exception as the OTLP hop; the scrape carries allow-listed labels only"),
-    ("prometheus", "otel-collector:8888", "the collector's own counters on the internal metrics network, not published; no service data"),
+    ("prometheus", "otel-collector:8889", "internal offline and metrics networks, not published, same exception as the OTLP hop; allow-listed labels only"),
+    ("prometheus", "otel-collector:8888", "the collector's own counters on the internal offline and metrics networks, not published; no service data"),
 ]
 
 

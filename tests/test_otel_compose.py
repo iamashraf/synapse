@@ -46,8 +46,8 @@ def test_every_held_image_runs_only_behind_the_otel_profile():
     assert all(e["approved"] is False for e in entries if e["ref"] in held_refs)
 
 
-def test_only_the_scrape_endpoint_and_grafana_are_published_on_loopback():
-    assert S["otel-collector"]["ports"] == ["127.0.0.1:8889:8889/tcp"]
+def test_only_grafana_is_published_on_loopback():
+    assert "ports" not in S["otel-collector"]  # Prometheus scrapes it over the internal networks; Grafana is the one way in
     assert S["grafana"]["ports"] == ["127.0.0.1:3301:3000/tcp"]
     assert "ports" not in S["prometheus"]
     assert "jaeger" not in S and not (DEPLOY / "otel" / "jaeger.yaml").exists()
@@ -103,7 +103,7 @@ def test_collector_serves_its_own_metrics_for_prometheus_only():
     cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
     assert cfg["service"]["telemetry"]["metrics"]["readers"] == [
         {"pull": {"exporter": {"prometheus": {"host": "0.0.0.0", "port": 8888}}}}]
-    assert S["otel-collector"]["ports"] == ["127.0.0.1:8889:8889/tcp"]  # 8888 stays on the metrics network
+    assert "ports" not in S["otel-collector"]  # 8888 and 8889 stay on the internal networks
     assert not [e for e in cfg["exporters"] if "jaeger" in e]
 
 

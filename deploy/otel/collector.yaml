@@ -32,7 +32,7 @@ service:
   telemetry:
     logs:
       level: warn
-    metrics:  # the collector's own counters (refused and failed points) for Prometheus, on the metrics network only
+    metrics:  # the collector's own counters (refused and failed points) for Prometheus; like 8889, on the internal offline and metrics networks, not published
       readers:
         - pull:
             exporter:

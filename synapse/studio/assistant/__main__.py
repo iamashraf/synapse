@@ -9,7 +9,7 @@ import time
 
 import httpx
 
-from synapse import otel
+from synapse import otel, tracing, usage
 from synapse.logsetup import configure_logging
 from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.render import render
@@ -34,6 +34,23 @@ def build_studio(env=os.environ) -> Studio:
     if path := env.get("STUDIO_SERVICE_TOKEN_FILE"):
         headers["Authorization"] = "Bearer " + read_secret_file(path, entry="studio-service-token").reveal()
     return Studio(httpx.Client(base_url=url, headers=headers, timeout=TIMEOUT, transport=sync_transport(url)))
+
+
+def setup_tracing(env=os.environ):
+    """Builder chat turns in Langfuse, through the operators' collector, which holds the Langfuse key: this process holds none.
+    Off (None) unless OTEL_EXPORTER_OTLP_ENDPOINT is set (`stack.sh otel`)."""
+    provider = tracing.collector_provider("studio-assistant", "assistant.turn", env)
+    if provider is None:
+        return None
+    try:
+        from synapse.providers.config import load_config
+        from synapse.providers.registry import Providers, free_models
+        tracing.use_free_models(free_models(Providers(load_config())))
+    except Exception as e:  # tracing never stops the worker: a local model's cost then shows blank in Langfuse
+        log.warning("free model prices not read: %s", type(e).__name__)
+    tracing.use_moments(provider)
+    usage.add_sink(tracing.generation_sink)
+    return provider
 
 
 def run(worker: AssistantWorker, stop: threading.Event, *, evals=lambda: False, tick_s: float = TICK_S, backoff_s: float = BACKOFF_S) -> None:
@@ -71,7 +88,8 @@ def run_evals(work, stop: threading.Event, workers: int, *, tick_s: float = TICK
 
 def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
     configure_logging()
-    otel.setup("studio-assistant", env)  # metrics only; no spans (see otel.setup)
+    otel.setup("studio-assistant", env)
+    provider = setup_tracing(env)
     stop = stop or threading.Event()
     if threading.current_thread() is threading.main_thread():
         for sig in (signal.SIGTERM, signal.SIGINT):
@@ -82,12 +100,15 @@ def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
     model = build_model(env)
     if hasattr(model, "timeout_s"):
         model.timeout_s = max(1.0, limits.model_timeout_s - 1)  # ends just before the worker's own wait gives up
-    worker = AssistantWorker(HttpQueue(studio), port, model, prompt=_prompt(), limits=limits, clock=time.monotonic)
+    worker = AssistantWorker(HttpQueue(studio), port, model, prompt=_prompt(), limits=limits, clock=time.monotonic,
+                             tracer=provider.get_tracer("synapse.studio.assistant") if provider else None)
     log.info("studio-assistant: started (credential: %s)", model.credential_kind)
     n = eval_workers(env)
     log.info("studio-assistant: %d eval worker(s)", n)
     run_evals(lambda: agent_eval.work_once(studio), stop, n)  # httpx.Client is thread-safe
     run(worker, stop, evals=lambda: improve.work_once(studio))
+    if provider:
+        tracing.flush(provider)
     return 0
 
 

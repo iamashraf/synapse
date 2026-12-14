@@ -1,9 +1,11 @@
 """The worker's side of the studio service: the queue and the port over HTTP. It holds a bearer token (a file path from the
-environment, read at start) or a client certificate; it never holds a key to anything else."""
+environment, read at start) or a client certificate; it never holds a key to anything else, Langfuse's included (its spans go
+to the operators' collector, which holds that key)."""
 from urllib.parse import quote
 
 import httpx
 
+from synapse import tracing
 from synapse.studio.assistant import tools
 from synapse.studio.assistant.store import Session
 from synapse.studio.assistant.tools import ToolResult
@@ -20,7 +22,7 @@ class Studio:
         self._c = client
 
     def post(self, path: str, body: dict):
-        r = self._c.post(BASE + path, json=body)
+        r = self._c.post(BASE + path, json=body, headers=tracing.inject_headers({}))
         r.raise_for_status()
         try:
             return r.json()

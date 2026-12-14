@@ -11,6 +11,8 @@ from fractions import Fraction
 from math import ceil
 from typing import Any, Protocol
 
+from opentelemetry import trace
+
 from synapse.audit.chain import AuditUnavailable
 from synapse.errlog import warn_limited
 from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, Usage
@@ -359,10 +361,11 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
 
 class AssistantWorker:
     def __init__(self, queue: JobQueue, port: Port, model: ForcedModel, *, prompt: str, limits: AssistantLimits,
-                 clock: Callable[[], float]):
+                 clock: Callable[[], float], tracer: trace.Tracer | None = None):
         if not model_allowed(getattr(model, "kind", None), model.model):
             raise ValueError("the assistant runs on Sonnet 5.5, Haiku 5.5 or the builder role's own non-Claude entry")
         self.queue, self.port, self.model, self.prompt, self.limits, self.clock = queue, port, model, prompt, limits, clock
+        self.tracer = tracer or trace.NoOpTracer()
 
     def run_once(self) -> bool:
         self.port.heartbeat()
@@ -373,18 +376,22 @@ class AssistantWorker:
             self.queue.report(job.id, "done")  # a proposal is already staged; running the turn again would stage a second
         else:
             paid = [0, 0]
-            try:
-                result = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock, prompt=self.prompt, paid=paid)
-                status = result.status
-                self._counted(result.tokens)
-                self._rounds(result.tokens, result.tool_calls)
-                if result.cap:
-                    otel.count(__name__, "synapse.assistant.cap_hits", attrs={"synapse.cap": result.cap}, unit="{hit}")
-            except Exception as e:  # run_turn already told the admin; reporting ends the job, so the turn is not retried and paid twice
-                warn_limited("assistant turn", e)
-                status = "unavailable"
-                self._counted(paid[0])  # calls charged before the raise are in the ledger, so they count here too
-                self._rounds(*paid)
+            # the Builder chat's trace in Langfuse: the chat id is its session; no exception text goes on the span
+            with self.tracer.start_as_current_span("assistant.turn", attributes={"langfuse.session.id": job.session, "gen_ai.conversation.id": job.session},
+                                                   record_exception=False, set_status_on_exception=False) as span:
+                try:
+                    result = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock, prompt=self.prompt, paid=paid)
+                    status = result.status
+                    self._counted(result.tokens)
+                    self._rounds(result.tokens, result.tool_calls)
+                    if result.cap:
+                        otel.count(__name__, "synapse.assistant.cap_hits", attrs={"synapse.cap": result.cap}, unit="{hit}")
+                except Exception as e:  # run_turn already told the admin; reporting ends the job, so the turn is not retried and paid twice
+                    warn_limited("assistant turn", e)
+                    status = "unavailable"
+                    self._counted(paid[0])  # calls charged before the raise are in the ledger, so they count here too
+                    self._rounds(*paid)
+                span.set_attribute("synapse.outcome", status)
             otel.count(__name__, "synapse.assistant.turns", attrs={"synapse.assistant.status": status}, unit="{turn}")
             self.queue.report(job.id, status)
         return True

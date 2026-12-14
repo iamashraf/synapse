@@ -37,6 +37,7 @@ from synapse.guard.masks import mask_all
 
 if TYPE_CHECKING:
     from synapse.studio.blocks.tool import OpSpec
+    from synapse.usage import UsageEvent
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
@@ -568,13 +569,47 @@ def make_provider(service: str, env: Mapping[str, str] = os.environ, roots: bool
     headers = exporter_headers(public, secret)
     # call-state: every span, whatever the parent or OTEL_TRACES_SAMPLER says: a call whose creation span is not sampled has
     # no trace id. Elsewhere UNDER_CALL, which OTEL_TRACES_SAMPLER cannot change either
-    provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False,
-                              sampler=ALWAYS_ON if roots else UNDER_CALL)
     tls = tls_files(host, env, "LANGFUSE_HOST")
-    exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces", headers=headers, timeout=5, **tls)
+    return _provider(service, ALWAYS_ON if roots else UNDER_CALL,
+                     OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces", headers=headers, timeout=5, **tls))
+
+
+# The only span attributes the collector forwards to Langfuse (deploy/otel/collector.yaml, transform/span_keys; tests/test_otel_compose.py
+# fails when the two lists differ): a Builder turn's and its generations', ids and counts only
+COLLECTOR_SPAN_KEYS = frozenset({
+    "langfuse.session.id", "gen_ai.conversation.id", "synapse.outcome", "langfuse.observation.type", "gen_ai.operation.name",
+    "gen_ai.request.model", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens",
+    "gen_ai.usage.cache_write.input_tokens", "langfuse.observation.cost_details"})
+
+
+def collector_provider(service: str, root: str, env: Mapping[str, str] = os.environ) -> TracerProvider | None:
+    """Spans to the operators' collector (OTEL_EXPORTER_OTLP_ENDPOINT, TLS as for its metrics), which alone holds the Langfuse
+    key and forwards only what deploy/otel/collector.yaml lets through. Only a span named `root` may start a trace: any other
+    span with no parent (a moment, an eval's span) is dropped, so every trace this process exports is one of those roots."""
+    endpoint = env.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").rstrip("/")
+    if not endpoint:
+        return None
+    tls = tls_files(endpoint, env, "OTEL_EXPORTER_OTLP_ENDPOINT")
+    return _provider(service, ParentBased(_OnlyRoot(root)), OTLPSpanExporter(endpoint=f"{endpoint}/v1/traces", timeout=5, **tls))
+
+
+def _provider(service: str, sampler: Sampler, exporter: SpanExporter) -> TracerProvider:
+    provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False, sampler=sampler)
     provider.add_span_processor(BatchSpanProcessor(
         MaskingExporter(exporter), max_queue_size=2048, max_export_batch_size=256, schedule_delay_millis=1000))
     return provider
+
+
+class _OnlyRoot(Sampler):
+    def __init__(self, name: str):
+        self._name = name
+
+    def should_sample(self, parent_context, trace_id, name, kind=None, attributes=None, links=None, trace_state=None):
+        return (ALWAYS_ON if name == self._name else ALWAYS_OFF).should_sample(
+            parent_context, trace_id, name, kind, attributes, links, trace_state)
+
+    def get_description(self) -> str:
+        return f"OnlyRoot({self._name})"
 
 
 def flush(provider: TracerProvider, timeout: float = 2.0) -> bool:
@@ -688,6 +723,25 @@ def emit_span(name: str, attrs: Mapping, call_id: str = "", start: float | None 
         _moment(*moment)
     except Exception as e:
         warn_limited("trace moment span", e)
+
+
+def generation_sink(e: "UsageEvent") -> None:
+    """A usage sink (usage.add_sink): a model call made inside a recording span (a Builder turn) becomes an ended generation
+    span under it, on the use_moments tracer. Model and token counts only, never a message, prompt or tool argument. Outside
+    such a span nothing: the same process runs evals with no turn. Never raises."""
+    try:
+        if not trace.get_current_span().is_recording():
+            return
+        end = time.time_ns()  # usage.emit runs right after the call; e.at keeps whole seconds, so the span could start before its turn
+        tracer = _moments or trace.get_tracer("synapse.moments")
+        span = tracer.start_span("llm_request", start_time=end - int((e.seconds or 0) * 1e9), attributes={
+            "langfuse.observation.type": "generation", "gen_ai.operation.name": "chat", "gen_ai.request.model": e.model,
+            "gen_ai.usage.input_tokens": e.input, "gen_ai.usage.output_tokens": e.output,
+            "gen_ai.usage.cache_read.input_tokens": e.cache_read, "gen_ai.usage.cache_write.input_tokens": e.cache_write,
+            "synapse.outcome": e.outcome})
+        span.end(end)
+    except Exception as err:
+        warn_limited("trace generation span", err)
 
 
 def _moment(name, context, attrs, start: int, end: int) -> None:

@@ -146,6 +146,7 @@ def test_a_crash_before_any_paid_call_observes_no_rounds(t, env):
 def test_main_sets_up_metrics_for_the_service(monkeypatch):
     calls = []
     monkeypatch.setattr(otel, "setup", lambda *a, **k: calls.append((a, k)))
+    monkeypatch.setattr(assistant_main, "setup_tracing", lambda env: None)  # tests/test_studio_assistant_tracing.py covers it
     stop = threading.Event()
     stop.set()
     env = {"STUDIO_URL": "http://studio:8804", "OTEL_EXPORTER_OTLP_ENDPOINT": "http://c:4318"}

@@ -33,7 +33,7 @@ from synapse.studio.blocks.common import version_sha
 from synapse.studio.blocks.sensitivity import SensitivityDef
 from synapse.studio.bundle import _MODELS
 from synapse.studio.ops import Actor, Studio
-from synapse.workers import lines
+from synapse.evals.cases import team_names
 
 PLATFORM_ROOT = Path(__file__).resolve().parents[2] / "seed" / "platform"
 SEED_ROOT = Path(__file__).resolve().parents[2] / "seed" / "sample-bank" / "studio"
@@ -198,11 +198,17 @@ def _evaluate(studio: Studio, actor: Actor, clients) -> None:
 
 
 def _waves(agents: dict[str, dict]) -> list[dict[str, dict]]:
-    """The agents whose scenarios hold a teams menu come after the rest: the draft check and the gate rebuild that menu from
-    the active agents only. shortcut: one level (a teams agent named in another's menu waits a wave), enough for front_door."""
-    teams = {n for n, b in agents.items() if any(lines.TEAMS_HEAD in (t.get("system_extra") or "")
-                                                 for t in [*b.get("scenarios", []), *b.get("red_team", [])])}
-    return [w for w in ({n: b for n, b in agents.items() if n not in teams}, {n: b for n, b in agents.items() if n in teams}) if w]
+    """The agents in release waves: one goes in the first wave after every agent of this set that its scenarios' teams rows
+    name, since the draft check and the gate rebuild a teams menu from the active agents only. A name outside the set is
+    taken as live already. Agents still waiting (a cycle) go last, and the draft check refuses them."""
+    needs = {n: {t for x in [*b.get("scenarios", []), *b.get("red_team", [])] for t in team_names(x.get("system_extra") or "")}
+             & set(agents) for n, b in agents.items()}
+    waves, done = [], set()
+    while left := [n for n in agents if n not in done]:
+        wave = [n for n in left if needs[n] <= done] or left
+        waves.append({n: agents[n] for n in wave})
+        done.update(wave)
+    return waves
 
 
 def seed(studio: Studio, root: Path = SEED_ROOT, actor: Actor = SEED_ACTOR, clients=None,
@@ -254,7 +260,7 @@ def seed_batch(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Actor 
                workers: int | None = None, force: bool = False) -> dict[str, str | None]:
     """The objects of seed_overlay in phases, so the model evals overlap: (a) tools, guardrails, policies and templates live;
     (b) every agent's gate queued without waiting; (c) all gates waited on together, an errored eval queued once more;
-    (d) the agents that passed live; (b) to (d) run again for the agents with a teams menu (_waves). Then flows, bindings and drafts. A failure is collected and never stops the rest: a flow
+    (d) the agents that passed live; (b) to (d) run once per wave of _waves (teams rows name agents of an earlier wave). Then flows, bindings and drafts. A failure is collected and never stops the rest: a flow
     or binding that needs a failed object is skipped. It raises at the end listing each failure. A rerun resumes: what is live
     or passed is skipped, a failed candidate is gated again. `workers == 1` keeps the serial order of seed_overlay."""
     if workers == 1:

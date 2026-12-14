@@ -1,6 +1,6 @@
 # Observability runbook: OpenTelemetry endpoints and masking
 
-With telemetry on, every Synapse service sends metrics and logs to `otel-collector`. It is off by default. This path is for operators and on-call tools. Spans go to Langfuse only, the one trace store, with its own masking.
+With telemetry on, every Synapse service sends metrics and logs to `otel-collector`. It is off by default. This path is for operators and on-call tools. Spans go to Langfuse only, the one trace store, with its own masking. The collector forwards one kind of span there: studio-assistant's Builder chat turns.
 
 ## Start it: the owner's approval first
 
@@ -13,6 +13,16 @@ With telemetry on, every Synapse service sends metrics and logs to `otel-collect
 5. Keep `STACK_OTEL=1` on later `up` and `recreate` calls. Without it the services are recreated with telemetry off.
 
 Spans go to Langfuse only. Prometheus keeps 15 days or 1 GB of metrics in the volume `prometheus_data`.
+
+## Builder chat traces and the Langfuse key
+
+studio-assistant runs model-chosen tool calls, so it holds no Langfuse key (owner ruling 2026-12-14). It sends its `assistant.turn` spans to the collector on 4318. The collector holds the project key pair and forwards them to Langfuse. With telemetry off there are no Builder traces.
+
+- **Key custody.** The public key is the env value `LANGFUSE_PUBLIC_KEY`. The secret is the compose secret `langfuse_secret_key`, read from `/run/secrets/langfuse_secret_key` by the `basicauth/langfuse` extension, never an env value.
+- **Only Builder turns pass.** `filter/builder_turns` drops any span not from `studio-assistant`, any span not named `assistant.turn` or `llm_request`, and every span event. `transform/span_keys` keeps the attributes in `synapse/tracing.py` `COLLECTOR_SPAN_KEYS` and the resource's `service.name`. Both use `error_mode: propagate`, so a condition that errors fails the batch.
+- **mTLS.** Under `STACK_MTLS=1` the collector reaches `langfuse-tls` on 3443 with its own client identity, `otel-collector`. The three `LANGFUSE_TLS_*_FILE` paths are set only there. The hop into the collector (4318) stays plain on the internal offline network, as for metrics.
+- **Limit.** 4318 is unauthenticated. A container on the offline network can send spans that pass the filter, under the same names and keys. It cannot read Langfuse through this path.
+
 
 ## Endpoints
 
@@ -38,7 +48,7 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 - `synapse.assistant.turns`: Builder assistant turns by `synapse.assistant.status` (`said`, `limit`, `unavailable`, `ended`). One count per claimed turn at `run_once`. A turn that raises counts as `unavailable`.
 - `synapse.assistant.counted_tokens`: histogram of the tokens one turn counted against the caps (`counted_tokens`, see `docs/tech/build.md`). No labels. A turn that made no model call adds no sample. A turn that raises after a paid call records what it had charged.
 - `synapse.assistant.tool_rounds`: histogram of the tool calls one turn made (`TurnResult.tool_calls`; buckets 0 to 16). No labels. A said turn with no tool call records 0. A turn that made no model call, or was refused before it ran, adds no sample. A turn that raises after a paid call records the rounds it made so far.
-- `synapse.assistant.cap_hits`: a turn ended by a cap, by `synapse.cap`, which is the `AssistantLimits` field name (`session_turns`, `session_tokens`, `daily_tokens_per_admin`, `turn_tool_calls`, `wall_s`). The hard cap and `synapse.assistant.soft_limit` use the same names, so the two are told apart by metric name. The exemplar is the `assistant.turn` trace once that span exists, and none without a span.
+- `synapse.assistant.cap_hits`: a turn ended by a cap, by `synapse.cap`, which is the `AssistantLimits` field name (`session_turns`, `session_tokens`, `daily_tokens_per_admin`, `turn_tool_calls`, `wall_s`). The hard cap and `synapse.assistant.soft_limit` use the same names, so the two are told apart by metric name. The exemplar of every `synapse.assistant.*` turn metric is the `assistant.turn` span, and none when tracing is off.
 - `synapse.assistant.soft_limit`: the first call that takes a session or daily total past its soft limit, by `synapse.cap` (`session_tokens`, `daily_tokens_per_admin`).
 
 Logs follow the root logger's level. The agent logs INFO. Services that set no level send WARNING and up, plus uvicorn's error lines. A log line's `trace_id` is the current Langfuse span's. On a call-state call route it is the call's trace, even for a request that was not authenticated. Such a request exports no span at all. A refused `POST /calls` (no call was made), and a request for an id that belongs to no call, have no trace Langfuse will receive: their lines say `-`.
@@ -108,6 +118,7 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 ## When something is wrong
 
 - **No data.** Check `OTEL_EXPORTER_OTLP_ENDPOINT` in the service (`podman exec <c> env | grep OTEL`) and that `otel-collector` runs. It has no health check: read `podman logs synapse-otel-collector-1`.
+- **No Builder traces in Langfuse.** Read the collector's log for the `otlphttp/langfuse` exporter. A 401 means the key pair is wrong, a TLS error means the `otel-collector-client` folder is missing or expired.
 - **A new attribute is missing.** It is not on the allow-list. Add the key in `synapse/otel.py` only if it can never hold text or an id, with a test in `tests/test_otel.py`.
 - **Stop it.** `podman stop synapse-grafana-1 synapse-prometheus-1 synapse-otel-collector-1`. Nothing else depends on them.
 - **Turn it off.** `scripts/stack.sh up` without `STACK_OTEL=1` recreates the services without the collector's address. Langfuse is unaffected.

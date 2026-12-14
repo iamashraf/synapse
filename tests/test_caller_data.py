@@ -5,8 +5,9 @@ import json
 import pytest
 from fake_llm import call, say
 from livekit.agents import llm
+from fake_openai_server import FakeOpenAI, Text, ToolCall
 from provider_request import sent_body
-from session_harness import LostCard, harness, lost_card_harness
+from session_harness import LostCard, harness, lost_card_harness, openai_providers
 from test_provider_first_token import FakeAnthropic
 
 from synapse.workers import lines
@@ -80,17 +81,20 @@ def test_the_cards_rule_stays_in_system_and_the_rows_move(fake, tmp_path):
 
 
 def test_recall_arriving_leaves_the_system_and_the_history_mark_unchanged(fake, tmp_path):
-    h = lost_card_harness(tmp_path, responses=[say("one", "A."), say("two", "B.")])
+    h = lost_card_harness(tmp_path, responses=[say("one", "A."), say("two", "B."), say("three", "C.")])
     h.run("one")
+    h.run("two")
     first = sent_body(fake, tmp_path, h.llm.requests[-1])
     _plant(h, ["Fact: " + PLANT])
-    h.run("two")
+    h.run("three")
     second = sent_body(fake, tmp_path, h.llm.requests[-1])
     assert second["system"] == first["system"]
     marks = lambda b: [(i, j) for i, m in enumerate(b["messages"]) for j, blk in enumerate(m["content"]) if "cache_control" in blk]
-    mark = marks(second)
+    mark, before = marks(second), marks(first)
     assert len(mark) == 1 and second["messages"][mark[0][0]]["role"] == "assistant"
-    assert "PLANTED-SEVEN" not in json.dumps(second["messages"][: mark[0][0] + 1])
+    assert "PLANTED-SEVEN" not in json.dumps(second["messages"][: mark[0][0] + 1]) and "PLANTED-SEVEN" in json.dumps(second["messages"])
+    bare = lambda ms: json.dumps(ms).replace(', "cache_control": {"type": "ephemeral"}', "")
+    assert bare(first["messages"][: before[0][0] + 1]) == bare(second["messages"][: before[0][0] + 1])  # the cached prefix is byte-identical
 
 
 def test_the_data_block_is_after_the_history_mark(fake, tmp_path):
@@ -218,3 +222,22 @@ def test_the_data_block_is_never_stored_and_survives_compaction(tmp_path, monkey
     last = h.llm.requests[-1]
     assert is_caller_data(last.items[-1]) and "PLANTED-SEVEN" in last.items[-1].text_content
     assert agent._turn_unanswered() == unanswered
+
+
+def _openai_request(tmp_path, script):
+    """The last request a fake OpenAI-compatible server received for a lost-card call whose record holds the planted fact."""
+    with FakeOpenAI(script) as srv:
+        h = lost_card_harness(tmp_path, providers=openai_providers(srv, tmp_path))
+        _plant(h, ["Fact: " + PLANT])
+        h.run("hello")
+        return srv.requests[-1]
+
+
+@pytest.mark.parametrize("script", [[Text("Hi.")], [ToolCall("list_cards", "{}"), Text("Done.")]], ids=["user_turn", "tool_reply"])
+def test_an_openai_compatible_voice_entry_gets_the_data_as_the_last_user_message(tmp_path, script):
+    body = _openai_request(tmp_path, script)
+    msgs = body["messages"]
+    assert [m["role"] for m in msgs if "PLANTED-SEVEN" in json.dumps(m)] == ["user"]
+    assert msgs[-1]["role"] == "user" and json.dumps(msgs[-1]).count("PLANTED-SEVEN") == 1 and DATA_LEAD in json.dumps(msgs[-1])
+    assert CARDS_RULE in json.dumps([m for m in msgs if m["role"] == "system"])
+    assert "cache_control" not in json.dumps(body)

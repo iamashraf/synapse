@@ -591,7 +591,7 @@ def test_no_authored_case_leaves_card_rows_in_the_system_text():
         for set_name in ("checks", "held_out", "red_team", "style", "routing"):
             try:
                 cases = load_cases(agent, set_name=set_name)
-            except (ValueError, FileNotFoundError, OSError):
+            except FileNotFoundError:
                 continue
             for c in cases:
                 if c.system_extra:

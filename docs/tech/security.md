@@ -110,6 +110,7 @@ Two layers sit above transport. Both default to deny.
 | Guard floor | The loosest setting any studio profile may have | `synapse/guard/floor.py:37` `compute_sha` | [3-prompt-releases.md](../3-prompt-releases.md) |
 | Screen levels | `standard` or `strict` input screen | `synapse/guard/levels.py:11` `screen_at` | [3-human-in-the-loop.md](../3-human-in-the-loop.md) |
 | Untrusted text | Outside text is quoted and screened before a model reads it | `synapse/guard/__init__.py:24` `quote_untrusted` | not covered |
+| Caller data placement | Recall, card rows and handoff record values reach the voice model as one quoted user data block per request, never in the system prompt | `synapse/workers/caller_data.py` | `tests/test_caller_data.py` |
 
 `authorize` runs deny rules first, then allow rules with their conditions. No match gives rule `P29`, "default deny". An error gives `P-ERR` and a refusal, never a raise (`synapse/policy/engine.py:15`, `:66` to `:94`). The decision carries a hash of the rules and the code they run (`synapse/policy/rules.py:162`). A studio release also pins the guard floor hash, so a bundle built on another floor is stale (`synapse/studio/bundle.py:497`, see [release-signing.md](release-signing.md)).
 

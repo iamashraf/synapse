@@ -20,7 +20,7 @@ def list_card_rows(h) -> int:
     return sum(r["action"] == "list_cards" for r in h.audit())
 
 
-def test_the_instructions_after_verification_hold_each_card_and_no_bank_id(tmp_path):
+def test_the_cards_after_verification_reach_the_model_as_rows_and_no_bank_id(tmp_path):
     h = lost_card_harness(tmp_path, responses=[say("hello", "Hi.")])
     h.run("hello")
     text, data = system_text(h.llm.requests[-1]), data_text(h.llm.requests[-1])

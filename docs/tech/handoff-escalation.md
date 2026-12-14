@@ -47,7 +47,7 @@ The worker waits for the old agent's speech to finish before it asks, up to 30 s
 
 ### What the next agent receives
 
-`handoff_context` builds a short history: the last 6 spoken turns, with tool calls and instructions removed (`synapse/workers/handoff.py:66`). Lines said by another agent carry a `[<agent> team]` tag. `handoff_note` adds one system message with the reason, tier, facts, done, pending and summary. Each value is quoted as data or withheld (`:85`).
+`handoff_context` builds a short history: the last 6 spoken turns, with tool calls and instructions removed (`synapse/workers/handoff.py:66`). Lines said by another agent carry a `[<agent> team]` tag. `handoff_note` adds one system message with the reason, tier and code notes. The facts, done, pending and summary go in the caller data block of each request, each value quoted as data or withheld.
 
 The new agent runs `_join` when it enters (`synapse/workers/base.py:816`, `:927`). If the commit is refused it asks once more, as the previous agent, before it gives up.
 

@@ -177,14 +177,14 @@ def test_tool_result_truncated_with_marker_not_silently():
     assert not quoting.render_tool_result("blocks.read", {"blocks": []}).endswith(quoting.TRUNCATED)
 
 
-@pytest.mark.parametrize("pad", range(0, 60, 7))
-def test_a_truncated_result_never_leaves_the_marker_inside_a_quote(pad):
-    """Wherever the 12 KiB cut lands, the marker is system text: every quote before it is closed."""
-    big = {"blocks": [{"name": "x" * pad}, *({"purpose": "p" * 300 + f" {i}"} for i in range(60))]}
-    out = quoting.render_tool_result("blocks.read", big)
-    body = out.removesuffix(quoting.TRUNCATED)
-    assert out.endswith(quoting.TRUNCATED) and len(body.encode()) <= quoting.MAX_RESULT_BYTES
-    assert body.count("<untrusted") == body.count("</untrusted>")
+def test_a_truncated_result_never_leaves_the_marker_inside_a_quote():
+    """Wherever the 12 KiB cut lands (every offset of one repeating block), the marker is system text: no tag is left open or half written."""
+    for pad in range(420):
+        big = {"blocks": [{"name": "x" * pad}, *({"purpose": "p" * 300 + f" {i}"} for i in range(60))]}
+        out = quoting.render_tool_result("blocks.read", big)
+        body = out.removesuffix(quoting.TRUNCATED)
+        assert out.endswith(quoting.TRUNCATED) and len(body.encode()) <= quoting.MAX_RESULT_BYTES
+        assert body.count("<untrusted") == body.count("</untrusted>") and "<" not in body[body.rfind("</untrusted>") + 12:], pad
 
 
 def test_typed_text_is_the_only_unquoted_user_content():

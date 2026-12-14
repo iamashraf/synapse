@@ -123,9 +123,9 @@ flowchart LR
 
 `_screen_turn` runs before the model sees each caller turn (`synapse/workers/base.py:674`). It syncs the pinned policy, then `guard_turn` screens the raw text at the agent's level, `standard` or `strict` (`synapse/workers/common.py:951`, `synapse/guard/levels.py:11`). Clean text is masked with `mask_display`. A flagged turn is wrapped by `quote_untrusted` (`synapse/guard/__init__.py:24`, `:426`).
 
-The system prompt holds the agent's instructions and code notes only. Caller data (recall, cards, the handoff record) follows the newest message as a quoted data block.
-
 A flag is reported to call-state with `guard_flag` before the model can call a tool (`synapse/workers/base.py:718`, `synapse/workers/common.py:489`). Call-state sets `guard_locked` for the rest of the call. An injection-class flag also raises an escalation once per call (`synapse/callstate/app.py:3215`, `:3244`). The lock is also a fact the policy reads (`:835`), and the memory service refuses recall on a locked call (`:3133`). Which rules read the lock was not traced. The floor profile is standard screen, state-changing gate and 3 reply sentences (`synapse/guard/floor.py:34`).
+
+The system prompt holds the agent's instructions and code notes only. Caller data (recall, cards, the handoff record) follows the newest message as a quoted data block.
 
 The reply is held to a sentence end. `SentenceBuffer` splits it, and each sentence passes the check list before speech (`synapse/workers/output.py:19`, `:143`). `MaskCheck` masks numbers and `TeamNames` swaps internal team ids for titles (`:60`, `:71`, `synapse/workers/base.py:450`). Fixed lines said by code skip these checks.
 

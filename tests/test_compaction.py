@@ -130,7 +130,7 @@ def test_sixty_turns_stay_bounded_and_the_early_fact_survives(tmp_path, monkeypa
     assert h.evidence.ledger.counters["compactions"] >= 3
     sizes = [m._size(r) for r in m.requests]
     assert max(sizes[30:]) < h.compactor._floor + 2 * BUDGET  # never near the hard stop
-    assert len(m.requests[-1].items) < 30 and max(len(spoken(r)) for r in m.requests[-8:]) <= 4 * compaction.TAIL_TURNS  # whatever the swap phase
+    assert len(m.requests[-1].items) < 30 and max(len(spoken(r)) for r in m.requests[-8:]) <= 16  # observed 15 at TAIL_TURNS 4, 17 at 8: a literal, so a larger tail fails; whatever the swap phase
     last = m.requests[-1]
     assert "moved to Leeds" in "\n".join(i.text_content or "" for i in last.items if i.type == "message")
     assert "Hello, I moved to Leeds" not in [i.text_content for i in spoken(last)]  # from the summary, not the words
@@ -385,7 +385,7 @@ def test_general_help_with_passages_on_every_turn_stays_bounded(tmp_path, monkey
     assert all(any(i.id.startswith(compaction.BLOCK_ID) for i in r.items) for r in h.fake.requests)  # a passage in every request
     last = h.fake.requests[-1]
     first = next(i for i in last.items if i.type == "message" and i.role in ("user", "assistant") and not i.id.startswith(compaction.BLOCK_ID))
-    assert first.role == "user" and max(len(spoken(r)) for r in h.fake.requests[-8:]) <= 4 * compaction.TAIL_TURNS + 2
+    assert first.role == "user" and max(len(spoken(r)) for r in h.fake.requests[-8:]) <= 18  # observed 18; the swap phase, not the tail, sets it here
 
 
 def test_trimmed_keeps_whole_turns_tool_pairs_and_the_instructions():

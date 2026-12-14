@@ -224,20 +224,36 @@ def test_the_data_block_is_never_stored_and_survives_compaction(tmp_path, monkey
     assert agent._turn_unanswered() == unanswered
 
 
-def _openai_request(tmp_path, script):
-    """The last request a fake OpenAI-compatible server received for a lost-card call whose record holds the planted fact."""
+def _openai_request(tmp_path, script, path="user_turn"):
+    """The last request a fake OpenAI-compatible server received for a call whose record holds the planted fact."""
     with FakeOpenAI(script) as srv:
-        h = lost_card_harness(tmp_path, providers=openai_providers(srv, tmp_path))
+        provs = openai_providers(srv, tmp_path)
+        if path == "after_join":
+            h = harness(tmp_path, verified=True, providers=provs)
+        else:
+            h = lost_card_harness(tmp_path, providers=provs)
         _plant(h, ["Fact: " + PLANT])
-        h.run("hello")
+        h.run("go" if path == "after_join" else "hello")
         return srv.requests[-1]
 
 
-@pytest.mark.parametrize("script", [[Text("Hi.")], [ToolCall("list_cards", "{}"), Text("Done.")]], ids=["user_turn", "tool_reply"])
-def test_an_openai_compatible_voice_entry_gets_the_data_as_the_last_user_message(tmp_path, script):
-    body = _openai_request(tmp_path, script)
+SCRIPTS = {
+    "user_turn": [Text("Hi.")],
+    "tool_reply": [ToolCall("list_cards", "{}"), Text("Done.")],
+    "after_join": [ToolCall("transfer", json.dumps({"target": "lost_card"})), Text(lines.CONTINUE)],
+}
+
+
+@pytest.mark.parametrize("path", list(SCRIPTS))
+def test_an_openai_compatible_voice_entry_gets_the_data_as_the_last_user_message(tmp_path, path):
+    body = _openai_request(tmp_path, SCRIPTS[path], path)
     msgs = body["messages"]
     assert [m["role"] for m in msgs if "PLANTED-SEVEN" in json.dumps(m)] == ["user"]
+    assert not [m for m in msgs if m["role"] in ("developer", "system") and (DATA_LEAD in json.dumps(m) or "PLANTED-SEVEN" in json.dumps(m) or "ending 1111" in json.dumps(m))]
     assert msgs[-1]["role"] == "user" and json.dumps(msgs[-1]).count("PLANTED-SEVEN") == 1 and DATA_LEAD in json.dumps(msgs[-1])
     assert CARDS_RULE in json.dumps([m for m in msgs if m["role"] == "system"])
     assert "cache_control" not in json.dumps(body)
+    if path == "tool_reply":
+        assert msgs[-2]["role"] == "tool"  # the data follows the tool reply: this request is the tool-reply one
+    if path == "user_turn":
+        assert "ending 1111" in json.dumps(msgs[-1]) and sum(DATA_LEAD in json.dumps(m) for m in msgs) == 1  # card rows and recall share one block

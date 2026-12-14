@@ -5,11 +5,13 @@ import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from fractions import Fraction
+from math import ceil
 from typing import Any, Protocol
 
 from synapse.audit.chain import AuditUnavailable
 from synapse.errlog import warn_limited
-from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient
+from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, Usage
 from synapse.policy.model import Subject
 from synapse.providers.capabilities import ASSISTANT_MODELS
 from synapse.providers.errors import ModelRejected, ModelUnavailable
@@ -19,6 +21,7 @@ from synapse.studio.assistant.intake import stored
 from synapse.studio.assistant.quoting import render_tool_result, render_user_turn, system_preamble
 from synapse.studio.assistant.store import AssistantStore, Session
 from synapse.studio.assistant.tools import ToolContext, ToolResult, current_role
+from synapse.usage import price_of
 
 IDENTITY = "studio-assistant"
 JOB_KIND = "assistant_turn"
@@ -297,6 +300,21 @@ class AssistantWorker:
         return True
 
 
+def counted_tokens(u: Usage, model: str) -> int:
+    """What a call counts against the session cap: input + output + cache reads and writes weighted by the model's price
+    ratios, rounded up once. No cache tokens: no price lookup. No price row or a free input: reads 1/10, writes 5/4."""
+    if not (u.cache_read_tokens or u.cache_creation_tokens):
+        return u.input_tokens + u.output_tokens
+    w_read, w_write = Fraction(1, 10), Fraction(5, 4)
+    try:
+        p = price_of(model)
+        if p.input:
+            w_read, w_write = Fraction(str(p.cache_read)) / Fraction(str(p.input)), Fraction(str(p.cache_write)) / Fraction(str(p.input))
+    except KeyError:
+        pass
+    return u.input_tokens + u.output_tokens + ceil(w_read * u.cache_read_tokens + w_write * u.cache_creation_tokens)
+
+
 class ClaudeForced:
     """The forced-tool call over ClaudeClient (the role `builder`, any provider kind). Tool names go out with `_` for `.`."""
 
@@ -323,5 +341,4 @@ class ClaudeForced:
         block = next((b for b in r.content if b.type == "tool_use"), None)
         if block is None or not isinstance(block.input, dict):  # an emulated forced reply that was not valid JSON has input None
             raise ModelRejected("no tool call")
-        u = client.usage["assistant"]  # the cap counts fresh input and output; a re-sent, cached prompt is not spend against it
-        return ModelReply(tools.from_wire(block.name), dict(block.input), u.input_tokens + u.output_tokens)
+        return ModelReply(tools.from_wire(block.name), dict(block.input), counted_tokens(client.usage["assistant"], client.model))

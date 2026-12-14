@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from fake_claude import FakeSDK, api_error, tool_reply
-from synapse.evals.client import BudgetExceeded
+from synapse.evals.client import BudgetExceeded, Usage
 from synapse.policy.model import Context, Resource, Subject
 from synapse.providers.errors import ModelUnavailable
 from synapse.studio import policy_rows
@@ -17,7 +17,7 @@ from synapse.studio.assistant import tools, worker
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.worker import (CAP_MESSAGE, DOWN_MESSAGE, NO_DRAFT_MESSAGE, NO_KEY_MESSAGE, NoKeyError, ALLOWED_MODELS, AssistantLimits, AssistantWorker, ClaudeForced,
-                                             Job, LocalPort, ModelReply, run_turn)
+                                             Job, counted_tokens, LocalPort, ModelReply, run_turn)
 from synapse.studio.audit import StudioAudit
 from synapse.studio.ops import Studio
 from synapse.studio.store import KINDS, Store
@@ -402,12 +402,25 @@ def test_claude_forced_sends_any_tool_choice_and_maps_wire_names():
         ClaudeForced(sdk=_sdk_with(api_error())).call("s", [], [], budget_tokens=10_000)
 
 
-def test_the_cap_counts_uncached_input_and_output_not_cached_tokens():
-    r = tool_reply("say", {"text": "hi"}, 50, 10)
-    r.usage.cache_read_input_tokens, r.usage.cache_creation_input_tokens = 5000, 3000
+@pytest.mark.parametrize("inp,out,read,write,want", [
+    (5194, 119, 0, 2551, 8502),     # row 645: 5194 + 119 + ceil(2551 x 1.25)
+    (9786, 71, 2551, 0, 10113),     # row 666: 9786 + 71 + ceil(2551 x 0.1)
+    (50, 10, 5000, 3000, 4310),     # the old test's numbers under the new rule
+])
+def test_the_cap_counts_input_output_and_weighted_cache_tokens(inp, out, read, write, want):
+    r = tool_reply("say", {"text": "hi"}, inp, out)
+    r.usage.cache_read_input_tokens, r.usage.cache_creation_input_tokens = read, write
     sdk = FakeSDK([r])
-    sdk.resolved = SimpleNamespace(model=SONNET)
-    assert ClaudeForced(sdk=sdk).call("s", [{"role": "user", "content": "hi"}], tools.wire_schemas(), budget_tokens=100_000).tokens == 60
+    sdk.resolved = SimpleNamespace(model="claude-haiku-5-5")
+    assert ClaudeForced(sdk=sdk).call("s", [{"role": "user", "content": "hi"}], tools.wire_schemas(), budget_tokens=100_000).tokens == want
+
+
+def test_an_unpriced_entry_without_cache_fields_counts_input_and_output():
+    assert counted_tokens(Usage(input_tokens=700, output_tokens=30), "local-qwen") == 730
+
+
+def test_an_unpriced_entry_with_cache_fields_uses_the_fixed_weights():
+    assert counted_tokens(Usage(100, 10, 1000, 100), "local-qwen") == 100 + 10 + 100 + 125
 
 
 def test_a_crashed_turn_is_reported_unavailable_not_left_to_be_retried_and_paid_twice(env):

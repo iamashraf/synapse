@@ -229,8 +229,8 @@ def _seed_drafts(env) -> None:
     env.store.create_draft("flow", SEEDED_FLOW, example_data(), actor="adm-0101")
 
 
-def canned_chat(env, caching: str) -> ChatRun:
-    """Six turns through worker.run_turn on the real validators, accepting every staged proposal after each turn."""
+def canned_chat(env, caching: str, limits: AssistantLimits = UNCAPPED) -> ChatRun:
+    """Six turns through worker.run_turn on the real validators, accepting every staged proposal after each turn. With `limits` it stops at a cap."""
     from test_studio_assistant_worker import _real_validators
     _real_validators(env)
     _seed_drafts(env)
@@ -243,10 +243,12 @@ def canned_chat(env, caching: str) -> ChatRun:
         guard = env.store.get_draft("guardrail", GUARD_NAME)
         mid = env.assistant.add_message(env.session.id, "admin", {"text": text, "attachments": []})
         r = worker.run_turn(Job(f"j{mid}", env.session.id, mid), model=sim_model(sim, script({GUARD_NAME: guard.rev if guard else 0}), caching),
-                            port=env.port, limits=UNCAPPED, clock=env.clock, prompt=_prompt())
-        assert r.status == "said", (r, env.says()[-1], len(per_turn))
+                            port=env.port, limits=limits, clock=env.clock, prompt=_prompt())
         per_turn.append(tokens() - before)
         calls.append(len(sim.requests) - seen)
+        if limits is not UNCAPPED and r.status != "said":  # a cap test: the chat ends where the cap stops it ("limit", or "unavailable" when the call budget runs out)
+            break
+        assert r.status == "said", (r, env.says()[-1], len(per_turn))
         for p in env.staging.proposals(subject, env.session.id):
             if p["status"] == "staged" and p["id"] not in known:
                 d = env.store.get_draft(p["kind"], p["name"])

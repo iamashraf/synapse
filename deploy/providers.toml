@@ -78,5 +78,7 @@ retries = 2
 [roles.voice]
 caching = "history"
 
+# builder: the newest message is a tool result or the admin's typed request, so "history" is safe. The session cap counts
+# cache reads at 0.1 and writes at 1.25 of an input token (the price table), so it still tracks spend.
 [roles.builder]
-caching = "static"
+caching = "history"

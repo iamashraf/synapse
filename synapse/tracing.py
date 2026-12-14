@@ -887,6 +887,33 @@ class _TraceRequests:
                 span.set_attribute("synapse.refusal_reason", f"http {status}")
 
 
+def adopt_live_roots(provider: TracerProvider, service: str, live: Mapping[str, float | None], stored_trace, adopt) -> None:
+    """Call-state's start: each live call (call id -> its start, epoch seconds) whose row has a trace id but no root span id
+    (stored before span ids were kept) gets its root now, so a worker redispatched for it carries a traceparent. The same
+    derived id and adopt hook as a request (_call_root, adopt): a later request finds the id kept. Bounded by the live calls."""
+    tracer = provider.get_tracer("synapse.service")
+    tracer.id_generator = _AdoptIds()
+    for cid, started in live.items():
+        if (root := _call_root(stored_trace, cid)) is None or root[1] is None:
+            continue
+        sc = trace.get_current_span(root[0]).get_span_context()
+
+        def export(cid=cid, sc=sc, started=started) -> trace.Span:
+            token = _ADOPT.set((sc.trace_id, sc.span_id))
+            try:
+                span = tracer.start_span(f"{service} adopted call root", kind=SpanKind.SERVER, context=otel_context.Context(),
+                                         attributes={k: v for k, v in call_attributes(cid, "").items() if k != AGENT_KEY},
+                                         start_time=int(started * 1e9) if started else None)
+            finally:
+                _ADOPT.reset(token)
+            span.end()
+            return span
+        try:  # never stops the start: the call's next authenticated request adopts instead
+            adopt(cid, format(sc.span_id, "016x"), root[1], export)
+        except Exception as e:
+            warn_limited("trace adopt at start", e)
+
+
 def trace_requests(app, service: str, provider: TracerProvider, stored_trace=None, adopt=None) -> None:
     """stored_trace(call id) -> (trace id, root span id) and adopt(call id, span id, keep, export) -> the exported root or
     None, which, only if an old row still holds `keep`, runs `export` and then stores the span id: call-state's hooks. A

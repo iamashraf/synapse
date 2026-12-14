@@ -412,6 +412,33 @@ def test_an_adoption_write_that_changes_no_row_is_an_error_and_names_nothing(env
     assert app.state.calls[live]["trace_span"] is None
 
 
+def test_a_live_old_row_gets_its_root_at_start_so_a_redispatch_carries_a_traceparent(env, mem, tmp_path):
+    """A row stored before span ids were kept and still live across a deploy: the restart adopts its root (the derived id,
+    starting when the call did), so a redispatched worker hangs its spans on it. An ended old row and a kept root are untouched."""
+    from synapse import tracing
+    app, c, exp, cap = env
+    live, ended, kept = (c.post("/calls").json() for _ in range(3))
+    _old_row(app, c, live)
+    assert c.post(f"/calls/{ended['call_id']}/end", headers={"X-Keypad-Token": ended["keypad_token"]}).status_code == 200
+    app.state.store.conn.execute("UPDATE calls SET trace_span=NULL WHERE id=?", (ended["call_id"],))  # an ended old row
+    kept_ids = app.state.store.trace_of(kept["call_id"])
+    exp.clear()
+    app2 = create_app(dispatcher=cap, audit_path=str(tmp_path / "audit.jsonl"), tracer_provider=mem[0])  # a restart
+    lid = live["call_id"]
+    tid = app2.state.store.trace_of(lid)[0]
+    want = tracing.trace.get_current_span(tracing._call_root(lambda _: (tid, None), lid)[0]).get_span_context().span_id
+    [root] = exp.get_finished_spans()
+    assert root.parent is None and (root.context.trace_id, root.context.span_id) == (int(tid, 16), want)
+    assert root.attributes["langfuse.session.id"] == lid
+    assert root.start_time == int(app2.state.calls[lid]["created_at"] * 1e9)
+    assert app2.state.calls[lid]["trace_span"] == format(want, "016x") == app2.state.store.trace_of(lid)[1]
+    assert app2.state.store.trace_of(ended["call_id"])[1] is None
+    assert app2.state.store.trace_of(kept["call_id"]) == kept_ids
+    cap.metas.clear()
+    assert app2.state.watcher.redispatch(lid, True)
+    assert cap.metas[-1]["traceparent"] == f"00-{tid}-{format(want, '016x')}-01"
+
+
 def test_an_ended_call_after_a_restart_still_joins_its_trace(tmp_path, monkeypatch, mem):
     provider, exp = mem
     f = tmp_path / "staff"
@@ -721,3 +748,11 @@ def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_
             cid = s.attributes["langfuse.session.id"]
             assert (format(link.context.trace_id, "032x"), format(link.context.span_id, "016x")) == stored[cid]
         assert s.attributes.get("langfuse.session.id") == cid, s.name
+
+
+def test_a_start_adoption_that_raises_never_stops_the_start(mem):
+    from synapse import tracing
+
+    def boom(*a):
+        raise RuntimeError("export failed")
+    tracing.adopt_live_roots(mem[0], "callstate", {"c1": None}, lambda _: ("a" * 32, None), boom)  # logged, not raised

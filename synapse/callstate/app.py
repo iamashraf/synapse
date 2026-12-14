@@ -109,7 +109,7 @@ from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
 from synapse.entry_agent import FRONT_DOOR
 from synapse.tiers import voice_as_strong, admitted_by_flag, meets_tier, tier_ok
-from synapse.tracing import AGENT_HEADER, CALL_AUTHED, emit_span, make_provider, root_handed_out, set_call, set_outcome, trace_requests, use_moments
+from synapse.tracing import AGENT_HEADER, CALL_AUTHED, adopt_live_roots, emit_span, make_provider, root_handed_out, set_call, set_outcome, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")
 LOCK_WAIT_S = 10.0  # lock-design D6: the longest a request waits for the app lock at mutate entry and the gates
@@ -4487,6 +4487,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock, starts=service.starts, caller_gone_grace=CALLER_GONE_S,
                                      person=person_on, hand_over=hand_over, chat_open=chat_open, reap=reap)
+    if provider:  # before the watcher's first tick: a call live across a deploy has its root before any redispatch
+        adopt_live_roots(provider, "callstate", {cid: c.get("created_at") for cid, c in calls.items()}, stored_trace, adopt_trace)
 
 
     sdk = os.environ.get("SDK_DIST")

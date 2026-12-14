@@ -134,11 +134,15 @@ scripts/backup.sh
 
 It exits 1 when it lists anything. Fix each line before the deploy, or know what it costs. It exits 2 when the database is missing, and 3 when the database schema is newer than the code, so it scanned nothing.
 
-It scans live versions and every older agent version. A line for an older version ends in `(rollback source)`: a rollback from it is refused until it is fixed.
+It scans live versions and every agent version that is not active. Such a line ends in its state:
+
+- `(rollback source)`: a retired version, once active. A rollback from it is refused until it is fixed.
+- `(candidate)`: a pending version. Its activation is refused.
+- `(rejected)`: a version that never went live. A rollback from it is refused too.
 
 | Line | After the deploy | Fix |
 |---|---|---|
-| `agent <name> <version>: scenarios ...` or `red_team ...` | The agent still serves calls. Its next eval, red team rerun or rollback fails closed. | Edit that `system_extra` to the worker's own text, then gate the agent. |
+| `agent <name> <version>: scenarios ...` or `red_team ...` | The agent still serves calls. Its next eval, red team rerun or rollback fails closed. A `(candidate)` line: its activation fails. | Edit that `system_extra` to the worker's own text, then gate the agent. |
 | `agent <name> <version>: title title_menu_...` | The agent has no routing, so its title is its menu. It still serves calls; its next version is refused. | Give the agent a `routing.menu`, or change the title. |
 | `tool <name> <version>: param pattern flagged ...` | The next bundle build drops the tool and each agent after `granted by`. | Change the pattern. |
 

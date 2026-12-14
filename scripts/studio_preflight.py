@@ -8,8 +8,9 @@ Exit 2: usage or no database; exit 3: the database schema is newer than this cod
 It lists:
   - agents whose scenario or red team system_extra the gate now refuses (evals.cases.split_system_extra, with the live
     agents' menus), or whose title serves as the menu and fails the menu checks: the live version's next eval, red team
-    rerun or new version fails closed until it is edited. Older versions are listed too, marked "(rollback source)":
-    a rollback from one is refused the same way;
+    rerun or new version fails closed until it is edited. Versions that are not active are listed too: a retired one
+    (once active) is marked "(rollback source)", as a rollback from it is refused the same way; any other is marked by
+    its state, "(candidate)" (its activation is refused) or "(rejected)";
   - live tools with a param pattern the screen flags: the next bundle build drops each one, and the agents that grant it.
 """
 import os
@@ -28,8 +29,6 @@ from synapse.studio.blocks.tool import ToolDef, spec_of  # noqa: E402
 from synapse.studio.service import studio_db  # noqa: E402
 from synapse.studio.store import Store, StoreError  # noqa: E402
 
-ROLLBACK = " (rollback source)"
-
 
 def _parsed(v, found: list[str], label: str = ""):
     try:
@@ -40,13 +39,17 @@ def _parsed(v, found: list[str], label: str = ""):
 
 
 def _older_agents(store: Store, found: list[str]) -> list[tuple[str, str, AgentDef]]:
-    """Every agent version that is not active: rollback_candidate can start from any of them."""
+    """Every agent version that is not active, labelled by state: rollback_candidate can start from any of them, and only a
+    retired one was once active."""
     out = []
     for name in (n for k, n in store.objects() if k == "agent"):
         after = None
         while True:
             page = store.list_versions("agent", name, after=after, limit=200)
-            out += [(name, v.version + ROLLBACK, a) for v in page.items if v.state != "active" and (a := _parsed(v, found, ROLLBACK))]
+            for v in page.items:
+                label = " (rollback source)" if v.state == "retired" else f" ({v.state})"
+                if v.state != "active" and (a := _parsed(v, found, label)):
+                    out.append((name, v.version + label, a))
             if (after := page.next) is None:
                 break
     return out

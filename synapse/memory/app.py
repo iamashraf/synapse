@@ -227,7 +227,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     _store = []
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
-    if provider := tracer_provider or make_provider("memory"):
+    if provider := tracer_provider or make_provider("memory", roots=False):
         trace_requests(app, "memory", provider)
 
     def store():

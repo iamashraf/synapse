@@ -896,7 +896,7 @@ def main() -> None:
     fixed_audio.choose_directory()
     threading.Thread(target=fixed_audio.warm_retrying, args=(os.environ.get("TTS_URL", ""),), daemon=True, name="fixed-audio-warm").start()
     from synapse.memory import extract
-    provider = make_provider("synapse-worker-main")
+    provider = make_provider("synapse-worker-main", roots=False)
     extract.start(tracer=provider.get_tracer("synapse.memory") if provider else None)
     cli.run_app(server)
 

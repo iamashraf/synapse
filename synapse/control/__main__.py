@@ -77,7 +77,7 @@ async def main() -> None:
     usage.declare_process(usage.ExecMode.LIVE, "control")
     otel.setup("observer")
     try:
-        provider = make_provider("observer")
+        provider = make_provider("observer", roots=False)
     except Exception as e:  # tracing is optional: the service runs without it
         log.error("tracing not set up: %s", type(e).__name__)
         provider = None

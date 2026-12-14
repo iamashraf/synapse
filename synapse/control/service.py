@@ -161,7 +161,8 @@ def _is_fixed(text: str) -> bool:
 
 def carrier_of(event: dict) -> dict[str, str]:
     """The call's stored root span, which the feed names: observer spans hang on it, in the call's trace. No valid trace
-    id or root span id (an old row not adopted yet): {}, never a made-up parent that was never exported."""
+    id or root span id (an old row not adopted yet): {}, never a made-up parent that was never exported; the observer's
+    provider (tracing.UNDER_CALL) then exports nothing for that line."""
     t, s = event.get("trace_id"), event.get("trace_span")
     if not (isinstance(t, str) and _TRACE_ID.fullmatch(t) and int(t, 16)
             and isinstance(s, str) and _SPAN_ID.fullmatch(s) and int(s, 16)):

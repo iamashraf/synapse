@@ -27,7 +27,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
-from opentelemetry.sdk.trace.sampling import ALWAYS_ON, Decision, Sampler, SamplingResult
+from opentelemetry.sdk.trace.sampling import ALWAYS_OFF, ALWAYS_ON, Decision, ParentBased, Sampler, SamplingResult
 from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
 from synapse.guard import patterns
@@ -543,7 +543,13 @@ def tls_files(url: str, env: Mapping[str, str], name: str) -> dict[str, str]:
             "client_key_file": f"{folder}/tls.key"}
 
 
-def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerProvider | None:
+# a span with no sampled parent is dropped: in a process that owns no call root, a span outside a call's trace (livekit's
+# job_entrypoint, a worker job with no traceparent, an observer line with no stored root) would be a session-only trace
+UNDER_CALL = ParentBased(ALWAYS_OFF)
+
+
+def make_provider(service: str, env: Mapping[str, str] = os.environ, roots: bool = True) -> TracerProvider | None:
+    """roots=False: every process but call-state, which alone starts a call's trace; there a span exports only under it."""
     host = env.get("LANGFUSE_HOST", "")
     if not host:
         return None
@@ -552,8 +558,10 @@ def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerPr
     if not public or not secret:
         raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
     headers = exporter_headers(public, secret)
-    # every span, whatever the parent or OTEL_TRACES_SAMPLER says: a call whose creation span is not sampled has no trace id
-    provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False, sampler=ALWAYS_ON)
+    # call-state: every span, whatever the parent or OTEL_TRACES_SAMPLER says: a call whose creation span is not sampled has
+    # no trace id. Elsewhere UNDER_CALL, which OTEL_TRACES_SAMPLER cannot change either
+    provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False,
+                              sampler=ALWAYS_ON if roots else UNDER_CALL)
     tls = tls_files(host, env, "LANGFUSE_HOST")
     exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces", headers=headers, timeout=5, **tls)
     provider.add_span_processor(BatchSpanProcessor(

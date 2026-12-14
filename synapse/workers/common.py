@@ -1272,7 +1272,8 @@ def parse_traceparent(ctx) -> str | None:
 
 def adopt_call_trace(ctx) -> None:
     """Make the call's trace the current context. Call it at the start of the entrypoint and of the shutdown callback.
-    Never detached: each job runs in its own process. Idempotent per context."""
+    Never detached: each job runs in its own process. Idempotent per context. No traceparent: the job's spans have no
+    sampled parent, and the worker's provider (tracing.UNDER_CALL) exports none of them."""
     tp = parse_traceparent(ctx)
     if tp and format(trace.get_current_span().get_span_context().trace_id, "032x") != tp[3:35]:
         otel_context.attach(propagate.extract({"traceparent": tp}))
@@ -1319,7 +1320,7 @@ def job_pins(proc, agent: str) -> dict[str, str]:
 
 def setup_tracing(proc) -> None:
     otel.setup("agent", global_meter=True)
-    provider = make_provider("synapse-worker")
+    provider = make_provider("synapse-worker", roots=False)
     if provider is None:
         return
     provider.add_span_processor(CallSpanProcessor(lambda: job_call(get_job_context(required=False)), lambda agent: job_pins(proc, agent)))

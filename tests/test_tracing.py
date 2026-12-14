@@ -207,3 +207,33 @@ def test_memory_main_refuses_a_plain_credential_under_strict(monkeypatch):
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-y")
     with pytest.raises(ValueError, match="LANGFUSE_SECRET_KEY"):
         main()
+
+
+def test_a_process_that_owns_no_call_root_never_starts_a_trace():
+    """Only call-state starts a call's trace. The worker, the observer and memory export a span only under a sampled
+    parent (the call's root): livekit's job_entrypoint, a worker with no traceparent and an observer line with no stored
+    root (carrier {}) export nothing, never a session-only trace."""
+    import inspect
+
+    from opentelemetry.propagate import extract
+
+    from synapse import tracing
+    from synapse.control import __main__ as control_main
+    from synapse.memory import app as memory_app
+    from synapse.workers import agent, common
+    assert make_provider("svc", env=KEYS).sampler is not tracing.UNDER_CALL  # call-state makes the roots
+    assert make_provider("svc", env=KEYS, roots=False).sampler is tracing.UNDER_CALL
+    for fn, service in ((common.setup_tracing, "synapse-worker"), (agent.main, "synapse-worker-main"),
+                        (control_main.main, "observer"), (memory_app.create_app, "memory")):
+        assert f'make_provider("{service}", roots=False)' in inspect.getsource(fn), service
+    mem, provider = InMemorySpanExporter(), TracerProvider(sampler=tracing.UNDER_CALL)
+    provider.add_span_processor(SimpleSpanProcessor(mem))
+    t = provider.get_tracer("t")
+    with t.start_as_current_span("job_entrypoint"):
+        t.start_span("room_disconnect").end()
+    t.start_span("observer.guard", context=extract({})).end()
+    t.start_span("unsampled", context=extract({"traceparent": f"00-{'b' * 32}-{'c' * 16}-00"})).end()
+    assert mem.get_finished_spans() == ()
+    with t.start_as_current_span("observer.quality", context=extract({"traceparent": f"00-{'b' * 32}-{'c' * 16}-01"})):
+        t.start_span("child").end()
+    assert [s.name for s in mem.get_finished_spans()] == ["child", "observer.quality"]

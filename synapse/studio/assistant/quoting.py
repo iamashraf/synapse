@@ -62,7 +62,10 @@ def render_tool_result(tool: str, data: Any) -> str:
     raw = text.encode()
     if len(raw) <= MAX_RESULT_BYTES:
         return text
-    return raw[:MAX_RESULT_BYTES].decode(errors="ignore") + TRUNCATED
+    cut = raw[:MAX_RESULT_BYTES].decode(errors="ignore")
+    if (start := cut.rfind("<untrusted")) > cut.rfind("</untrusted>"):  # cut before a quote it would leave open; quoted text has no raw <
+        cut = cut[:start]
+    return cut + TRUNCATED
 
 
 def system_preamble(prompt: str) -> str:

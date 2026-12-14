@@ -14,7 +14,8 @@ from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn_held, held_scr
 from synapse.workers.human import turn_hook
 
 log = logging.getLogger(__name__)
-WAIT_SECONDS = 20.0
+WAIT_SECONDS = 20.0  # chat: the reply is typed
+VOICE_WAIT_SECONDS = 8.0  # voice: longer silence after a spoken question is dead air on the line
 # Quiet needed before the reply is judged: a confirmed action is a bank action, so a short pause before "but not that one" must not commit "yes" alone.
 ANSWER_MIN_DELAY = 1.0
 ANSWER_MAX_DELAY = 1.5
@@ -42,7 +43,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
                                         **({} if channel == "chat" else {"endpointing": {"min_delay": ANSWER_MIN_DELAY, "max_delay": ANSWER_MAX_DELAY}})})
         self._readback, self._confirm, self._act, self._decide, self._ask_again = readback, confirm, act, decide, ask_again
         self._on_playing = on_playing
-        self._wait = WAIT_SECONDS if wait is None else wait
+        self._wait = wait if wait is not None else WAIT_SECONDS if channel == "chat" else VOICE_WAIT_SECONDS
         self._heard_from: float | None = None  # wall clock when the read-back finished playing; None until then
         self._watch: asyncio.Task | None = None
         self._answered = False  # one answer at a time

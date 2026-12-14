@@ -10,10 +10,13 @@ S = BASE["services"]
 NEW = ("otel-collector", "prometheus", "grafana")
 
 
-def test_offline_only_so_no_egress():
-    for n in NEW:
-        assert S[n]["networks"] == ["offline"], n
-    assert BASE["networks"]["offline"] == {"internal": True}
+def test_no_egress_and_the_metrics_network_is_narrow():
+    """Only the collector joins offline (apps send it spans there); Prometheus and Grafana sit on the internal metrics network."""
+    assert S["otel-collector"]["networks"] == ["offline", "metrics"]
+    for n in ("prometheus", "grafana"):
+        assert S[n]["networks"] == ["metrics"], n
+    assert BASE["networks"]["offline"] == {"internal": True} and BASE["networks"]["metrics"] == {"internal": True}
+    assert sorted(n for n, d in S.items() if "metrics" in d.get("networks", [])) == sorted(NEW)
 
 
 def test_small_and_hardened():
@@ -52,7 +55,7 @@ def test_only_the_scrape_endpoint_and_grafana_are_published_on_loopback():
 
 def test_grafana_and_prometheus_only_behind_the_otel_profile():
     for n in ("prometheus", "grafana"):
-        assert S[n]["profiles"] == ["otel"] and S[n]["networks"] == ["offline"], n
+        assert S[n]["profiles"] == ["otel"] and S[n]["networks"] == ["metrics"], n
     assert S["grafana"]["depends_on"] == {"prometheus": {"condition": "service_healthy"}}
     assert {"prometheus_data", "grafana_data"} <= set(BASE["volumes"])
 
@@ -64,6 +67,14 @@ def test_grafana_password_is_a_secret_file_not_env():
     assert S["grafana"]["secrets"] == ["grafana_admin_password"]
     assert BASE["secrets"]["grafana_admin_password"] == {"file": "${SECRETS_DIR:-../.secrets}/grafana/admin_password"}
     assert env["GF_AUTH_ANONYMOUS_ENABLED"] == "false" and env["GF_USERS_ALLOW_SIGN_UP"] == "false"
+
+
+def test_grafana_phones_nobody_and_logs_to_the_console_only():
+    env = S["grafana"]["environment"]
+    for k in ("GF_ANALYTICS_REPORTING_ENABLED", "GF_ANALYTICS_CHECK_FOR_UPDATES", "GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES",
+              "GF_PLUGINS_PREINSTALL_DISABLED", "GF_NEWS_NEWS_FEED_ENABLED", "GF_SNAPSHOTS_EXTERNAL_ENABLED"):
+        assert env[k] == ("true" if k == "GF_PLUGINS_PREINSTALL_DISABLED" else "false"), k
+    assert env["GF_LOG_MODE"] == "console"  # the root is read-only: the default file handler cannot open /var/log/grafana
 
 
 def test_prometheus_is_not_published_and_keeps_15d_or_1gb():

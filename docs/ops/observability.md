@@ -12,7 +12,7 @@ With telemetry on, every Synapse service sends metrics and logs to `otel-collect
 4. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: it layers the overlay and profile, starts the three services and recreates the app services with the collector's address. It refuses while any entry is unapproved (`verify_manifest.py approved --all`). So does any other compose call naming them, and a caller's `COMPOSE_PROFILES` is ignored.
 5. Keep `STACK_OTEL=1` on later `up` and `recreate` calls. Without it the services are recreated with telemetry off.
 
-Jaeger is gone: spans go to Langfuse only. Prometheus keeps 15 days or 1 GB of metrics in the volume `prometheus_data`.
+Spans go to Langfuse only. Prometheus keeps 15 days or 1 GB of metrics in the volume `prometheus_data`.
 
 ## Endpoints
 
@@ -20,10 +20,10 @@ Jaeger is gone: spans go to Langfuse only. Prometheus keeps 15 days or 1 GB of m
 |---|---|---|
 | OTLP in | `http://otel-collector:4318` (offline network) | HTTP only; not published |
 | Prometheus scrape | `http://127.0.0.1:8889/metrics` | `job` is the service name, `instance` the process |
-| Grafana | `http://127.0.0.1:3301` | User `admin`; the password is the file `.secrets/grafana/admin_password`, made by `stack.sh ensure-secrets`. Prometheus is not published |
+| Grafana | `http://127.0.0.1:3301` | User `admin`; the password is the file `.secrets/grafana/admin_password`, made by `stack.sh ensure-secrets`. Grafana reads it once, when `grafana_data` is first created. A new file changes nothing and `synapse rotate` refuses it: reset the password with `grafana cli admin reset-admin-password`, or remove the `grafana_data` volume. Prometheus is not published |
 | Logs | `results/stack/otel/synapse.jsonl` | OTLP JSON, one batch per line; 5 files of 32 MB |
 
-Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowledge`, `studio`, `observer`. `tts` and Whisper (`stt`) run outside the app image and show up as the agent's client calls (`server.address` `tts` or `host.containers.internal`).
+Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowledge`, `studio`, `studio-assistant`, `observer`, `mcp`, `crm`, `delivery`. `tts` and Whisper (`stt`) run outside the app image and show up as the agent's client calls (`server.address` `tts` or `host.containers.internal`).
 
 ## Signals
 

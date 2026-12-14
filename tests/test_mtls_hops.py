@@ -49,7 +49,7 @@ ALLOWED = [
     ("livekit", "port", "9982", "LiveKit media over UDP: DTLS-SRTP by protocol, loopback-published"),
     ("langfuse-tls", "command", "127.0.0.1:3001", "the TLS proxy and Next.js share one network namespace; 3001 is loopback and unpublished"),
     ("otel-collector", "port", "8889", "the Prometheus scrape endpoint, loopback-published, allow-listed labels only"),
-    ("grafana", "env", "127.0.0.1:3000", "the base of the Open trace link the browser follows to Langfuse on loopback; no service calls it"),
+    ("grafana", "env", "http://127.0.0.1:3000", "the base of the Open trace link the browser follows to Langfuse on loopback; no service calls it"),
     ("grafana", "port", "3000", "the dashboards, loopback-published on 3301; plain until the grafana-tls sidecar (compose.mtls.yaml) fronts it"),
 ]
 TLS_PORTS = {"callstate": "8800", "livekit": "9980", "langfuse-web": "3000"}

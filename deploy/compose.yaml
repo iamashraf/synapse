@@ -522,7 +522,7 @@ services:
     cpus: 0.25
     mem_limit: 256m
     image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib@sha256:1f2c54a30e713fac6b3ae77a1ec84010c2007e29ced8ec666214fc2f6739c1cc
-    networks: [offline]
+    networks: [offline, metrics]  # offline: apps send OTLP here; metrics: Prometheus scrapes it
     user: "1000:1000"  # the log folder is a host bind mount, which shows as uid 1000 (the virtiofs note above)
     command: ["--config=/etc/otelcol/config.yaml"]
     environment:
@@ -533,14 +533,14 @@ services:
     ports:
       - "127.0.0.1:8889:8889/tcp"  # Prometheus scrape endpoint (not 4317, 4318 or 9090: other projects on the same host may bind those)
 
-  # Prometheus: scrapes the collector's endpoint (exemplars on), keeps 15 days or 1 GB. Not published; Grafana reads it on offline.
+  # Prometheus: scrapes the collector's endpoint (exemplars on), keeps 15 days or 1 GB. Not published; only the collector and Grafana share its metrics network.
   prometheus:
     <<: *hardened
     profiles: [otel]
     cpus: 0.25
     mem_limit: 384m
     image: docker.io/prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
-    networks: [offline]
+    networks: [metrics]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -567,11 +567,12 @@ services:
     cpus: 0.25
     mem_limit: 256m
     image: docker.io/grafana/grafana@sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7
-    networks: [offline]
+    networks: [metrics]
     secrets: [grafana_admin_password]
     environment:
       GOMEMLIMIT: 200MiB
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_LOG_MODE: console  # the root is read-only: the default file handler cannot open /var/log/grafana
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
@@ -855,6 +856,9 @@ networks:
   offline:
     internal: true
   egress: {}
+  # the collector, Prometheus and Grafana (profile otel), nothing else: no app service can read the metrics store
+  metrics:
+    internal: true
   # the four Langfuse stores, langfuse-web and langfuse-worker, and nothing else: no Synapse service can reach a store
   lfdata:
     internal: true

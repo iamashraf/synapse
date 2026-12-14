@@ -60,7 +60,7 @@ STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate staff-token --yes
 | Roll-safe, no service to recreate | `test-reset-token`, `viewer-password` | Writes a new value. `test-reset-token` takes effect at the next `up --test`. `viewer-password` needs `scripts/stack.sh up` to re-seed the login. Neither restarts Langfuse |
 | Roll-safe, certificates | `ca`, `leaf` | Re-issues certificates. See below |
 | Add-only | `audit-callstate`, `audit-studio` | Adds a key id. Old ids stay, so old records still verify |
-| Refused (exit 3) | `dob-pepper`, `langfuse-salt`, `langfuse-encryption-key`, `langfuse-store-passwords`, `langfuse-admin-password`, `langfuse-project-keys` | Nothing. A new value makes stored data unreadable |
+| Refused (exit 3) | `dob-pepper`, `langfuse-salt`, `langfuse-encryption-key`, `langfuse-store-passwords`, `langfuse-admin-password`, `langfuse-project-keys`, `grafana-admin-password` | Nothing. A new value makes stored data unreadable |
 | Refused (exit 3) | `ant-login`, `console-users` | Nothing. They are managed outside this tool |
 
 The refusal text names the safe path.

@@ -384,7 +384,7 @@ def genai(model: str, input_tokens: int, output_tokens: int, seconds: float | No
         for kind, n in (("cache_read", cache_read), ("cache_creation", cache_write)):
             if n:
                 t.token_usage.record(n, {**attrs, "gen_ai.token.type": kind})
-        if seconds is not None:  # no synapse.role here: the duration metric keeps livekit's voice attributes, so a role would split its series from the voice points
+        if seconds is not None:  # no synapse.role: the duration series keeps the GenAI semconv attributes it had (role is for the token series, where cost is read by role)
             t.operation_duration.record(seconds, {k: v for k, v in attrs.items() if k != "synapse.role"})
     except Exception as e:
         warn_limited("otel genai metric", e)

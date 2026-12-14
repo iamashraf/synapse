@@ -28,7 +28,7 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 - `http.server.request.duration`: method, route template, status, `error.type`.
 - `http.client.request.duration`: method, `server.address`, `server.port`, status, `error.type`.
 - `process.cpu.time`, `process.memory.usage`, `process.thread.count`, `cpython.gc.collections`.
-- `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`: model, operation, provider, token type (`input`, `output`, `cache_read`, `cache_creation`) and `synapse.role` (SDK calls only, not livekit's voice points). `input` is the total input. `cache_read` and `cache_creation` are subsets of it, so a dashboard must not add them to `input`.
+- `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`: model, operation, provider, token type (`input`, `output`, `cache_read`, `cache_creation`; token metric only) and `synapse.role` (token metric only, SDK calls only, not livekit's voice points; the duration keeps the semconv attributes it had). `input` is the total input. `cache_read` and `cache_creation` are subsets of it, so a dashboard must not add them to `input`.
 - `lk.agents.*`: livekit's turn latency and usage counters (agent only).
 
 Logs follow the root logger's level. The agent logs INFO. Services that set no level send WARNING and up, plus uvicorn's error lines. On call-state and memory call routes a log line's `trace_id` is the Langfuse request span's, which is not in Jaeger.

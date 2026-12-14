@@ -169,9 +169,12 @@ def test_turns_strips_the_marks_a_caller_set_and_marks_one_block_once():
     assert marked(sent("turns", messages=msgs)["messages"]) == [(2, 0)]
 
 
-def test_voice_may_not_use_turns():
+def test_only_the_builder_may_use_turns():
     r = _registry("turns")
-    assert r.resolved_problem("voice", r.resolve("voice")) == 'role voice: caching = "turns" would put the caller\'s newest line in the provider cache'
+    assert r.resolved_problem("voice", r.resolve("voice")) == 'role voice: caching = "turns" is for the builder role only: it would put the caller\'s newest line in the provider cache'
+    for role in ("observer", "summariser"):
+        r = _registry("turns", role=role)
+        assert "builder role only" in r.resolved_problem(role, r.resolve(role)), role
     r = _registry("turns", role="voice.front_door")
     assert "newest line" in r.resolved_problem("voice.front_door", r.resolve("voice.front_door"))
     r = _registry("history")

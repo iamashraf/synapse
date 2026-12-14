@@ -249,8 +249,8 @@ class Providers:
             return f"{who} does not accept thinking = \"disabled\", which the role sets"
         if r.caching in ("history", "turns") and caps.caching != "ephemeral":
             return f"{who} does not support caching = \"{r.caching}\", which the role sets"
-        if r.caching == "turns" and role.split(".")[0] == "voice":
-            return f"role {role}: caching = \"turns\" would put the caller's newest line in the provider cache"
+        if r.caching == "turns" and role != "builder":
+            return f"role {role}: caching = \"turns\" is for the builder role only: it would put the caller's newest line in the provider cache"
         return None
 
     def _foreign_base_url_in_env(self) -> bool:

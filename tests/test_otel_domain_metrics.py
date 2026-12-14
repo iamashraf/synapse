@@ -153,10 +153,18 @@ def test_the_observer_reading_label_is_bounded(t):
     assert {p.attributes["synapse.prompt.version"] for p in got} == {"v001", ""}
 
 
-def test_role_and_cap_are_domain_keys_with_their_shapes():
+def test_role_and_cap_are_metric_keys_with_their_shapes():
+    assert {"synapse.cap", "synapse.role"} <= otel.METRIC_KEYS and not {"synapse.cap", "synapse.role"} & set(otel.DOMAIN_KEYS)
     assert otel.metric_attrs({"synapse.cap": "session_tokens", "synapse.role": "builder"}) == {
         "synapse.cap": "session_tokens", "synapse.role": "builder"}
     assert otel.metric_attrs({"synapse.cap": "alice@bank"}) == {"synapse.cap": "other"}
+
+
+def test_a_soft_limit_crossing_counts_through_the_cap_shape(t):
+    otel.assistant_soft_limit("session_tokens")
+    otel.assistant_soft_limit("alice@bank")
+    assert sorted((p.attributes["synapse.cap"], p.value) for p in points(t, "synapse.assistant.soft_limit")) == [
+        ("other", 1), ("session_tokens", 1)]
 
 
 # --- fix round: review of ae51b201 ---

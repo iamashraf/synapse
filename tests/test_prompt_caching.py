@@ -30,7 +30,8 @@ def _sent(role, **kw):
 def test_every_role_marks_the_fixed_prefix_on_anthropic(role):
     out = _sent(role, system="s", tools=[{"name": "a"}, {"name": "b"}], messages=[{"role": "user", "content": "q"}])
     assert "cache_control" in json.dumps(out["system"]) and "cache_control" in json.dumps(out["tools"])
-    assert "cache_control" not in json.dumps(out["messages"])
+    turns = Providers(load_config(), env={}).resolve(role).caching == "turns"  # the builder also marks the admin's newest message and the end
+    assert ("cache_control" in json.dumps(out["messages"])) == turns
 
 
 def test_the_cached_prefix_is_byte_identical_whatever_the_caller_values(tmp_path):

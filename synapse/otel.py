@@ -40,7 +40,7 @@ METRIC_KEYS = frozenset({
     "http.request.method", "http.route", "http.response.status_code", "error.type", "server.address", "server.port",
     "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model",
     "gen_ai.token.type", "gen_ai.tool.name", "gen_ai.agent.name", "cpu.mode", "cpython.gc.generation",
-    "synapse.observer", "synapse.observer.value", "synapse.prompt.version"})
+    "synapse.cap", "synapse.observer", "synapse.observer.value", "synapse.prompt.version", "synapse.role"})
 # Domain label keys (count/observe), each with its value shape. The span shapes come from tracing so the two cannot drift.
 DOMAIN_KEYS = {
     "synapse.call.event": re.compile(r"started|ended"), "synapse.outcome": _ENUM,
@@ -49,12 +49,12 @@ DOMAIN_KEYS = {
                               "synapse.flow.node_status", "synapse.handoff.from", "synapse.handoff.to")},
     "synapse.escalation.trigger": _ENUM, "synapse.budget.kind": ENTRY_NAME,  # a budget name, as the config validates it
     "synapse.assistant.status": re.compile(r"said|limit|unavailable|ended"),
-    "synapse.cert.identity": re.compile(r"[a-z][a-z0-9-]{0,39}"), "synapse.cert.kind": re.compile(r"server|client|ca"),
-    "synapse.role": _ENUM, "synapse.cap": re.compile(r"session_tokens|daily_tokens_per_admin")}
+    "synapse.cert.identity": re.compile(r"[a-z][a-z0-9-]{0,39}"), "synapse.cert.kind": re.compile(r"server|client|ca")}
 # value shapes for METRIC_KEYS entries; a key in neither table is capped only
 _METRIC_SHAPES = {"gen_ai.tool.name": _ENUM, "gen_ai.agent.name": _ENUM, "synapse.observer": _ENUM,
                   "synapse.observer.value": _ENUM, "synapse.prompt.version": re.compile(r"(?:v[0-9]{3})?"),
-                  "gen_ai.request.model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}")}
+                  "gen_ai.request.model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}"),
+                  "synapse.role": _ENUM, "synapse.cap": re.compile(r"session_tokens|daily_tokens_per_admin")}
 # distinct values kept per label key in this process; past it a value becomes "other"
 CAPS = {"gen_ai.tool.name": 40, "gen_ai.agent.name": 30, "synapse.handoff.from": 30, "synapse.handoff.to": 30,
         "gen_ai.request.model": 20}
@@ -368,20 +368,35 @@ def _patch_httpx() -> None:
     httpx.Client.send, httpx.AsyncClient.send = send, asend
 
 
-def genai(model: str, input_tokens: int, output_tokens: int, seconds: float | None = None) -> None:
-    """gen_ai.client.token.usage and gen_ai.client.operation.duration for one model call: model, counts and time only.
+def genai(model: str, input_tokens: int, output_tokens: int, seconds: float | None = None, *, cache_read: int = 0,
+          cache_write: int = 0, role: str | None = None) -> None:
+    """gen_ai.client.token.usage (token types input, output, and cache_read and cache_creation, which are subsets of input)
+    and gen_ai.client.operation.duration for one model call: model, counts and time only, and role on the token series only. input_tokens is the total input,
+    as livekit's voice points report it.
     The voice path's calls are livekit's own (the same metric names); this covers the SDK calls (the Meter in BoundSDK.create)."""
     if (t := _current) is None:
         return
     try:
         attrs = {"gen_ai.operation.name": "chat", "gen_ai.request.model": model,
                  "gen_ai.provider.name": "anthropic" if model.startswith("claude") else "other"}
-        t.token_usage.record(input_tokens, {**attrs, "gen_ai.token.type": "input"})
-        t.token_usage.record(output_tokens, {**attrs, "gen_ai.token.type": "output"})
+        if role:
+            attrs["synapse.role"] = role
+        for kind, n in (("input", input_tokens), ("output", output_tokens)):
+            t.token_usage.record(n, {**attrs, "gen_ai.token.type": kind})
+        for kind, n in (("cache_read", cache_read), ("cache_creation", cache_write)):
+            if n:
+                t.token_usage.record(n, {**attrs, "gen_ai.token.type": kind})
         if seconds is not None:
-            t.operation_duration.record(seconds, attrs)
+            # no synapse.role: the duration series keeps the GenAI semconv attributes it had.
+            # Role is on the token series, where cost is read by role.
+            t.operation_duration.record(seconds, {k: v for k, v in attrs.items() if k != "synapse.role"})
     except Exception as e:
         warn_limited("otel genai metric", e)
+
+
+def assistant_soft_limit(cap: str) -> None:
+    """One builder soft limit crossed (cap names it: session_tokens or daily_tokens_per_admin). Never the session or admin."""
+    count(__name__, "synapse.assistant.soft_limit", attrs={"synapse.cap": cap}, unit="{crossing}")
 
 
 def observer_reading(observer: str, value: str, agent: str, prompt_version) -> None:

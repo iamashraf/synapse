@@ -33,8 +33,9 @@ class FakeSDK:
         return self._next(kw)
 
 
-def _usage(inp, out):
-    return SimpleNamespace(input_tokens=inp, output_tokens=out)
+def _usage(inp, out, read=0, write=0):
+    cache = {"cache_read_input_tokens": read, "cache_creation_input_tokens": write} if read or write else {}
+    return SimpleNamespace(input_tokens=inp, output_tokens=out, **cache)
 
 
 def text_reply(text, inp=100, out=20):

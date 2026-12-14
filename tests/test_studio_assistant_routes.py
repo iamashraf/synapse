@@ -224,7 +224,7 @@ def test_tool_route_only_for_studio_assistant_identity(env):
     assert env.call("POST", "/tools/catalogue.read", None, peer="staff-gateway", json=body).status_code in (401, 403)
     assert env.call("POST", "/tools/catalogue.read", ALICE, peer="staff-gateway", json=body).status_code in (401, 403)
     r = env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json=body)
-    assert r.status_code == 200 and r.json()["ok"] is True and "impls" in r.json()["data"]
+    assert r.status_code == 200 and r.json()["ok"] is True and "floor" in r.json()["data"]
     off = env.call("POST", "/tools/approve", None, peer="studio-assistant", json=body).json()
     assert off == {"ok": False, "data": None, "code": "off_list"}
 

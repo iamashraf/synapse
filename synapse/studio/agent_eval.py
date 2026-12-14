@@ -5,6 +5,7 @@ graded by the judge. The studio queues it from the gate; the studio-assistant co
 import json
 import logging
 import os
+import secrets
 import sys
 import threading
 import time
@@ -28,6 +29,7 @@ from synapse.studio.red_team import attacks_for
 from synapse.studio.jobs import EVAL_KIND
 from synapse.studio.ops import EVAL_TRIALS as TRIALS, _run_detail
 from synapse.studio.routes import BODY_CAPS
+from synapse.usage import current_scope, scoped
 from synapse.workers import pinned
 from synapse.workers.defined_agent import DefinedAgent
 
@@ -224,28 +226,29 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
     stay one call at a time); otherwise nothing changes.
     `red_only`: a rerun of a live version's red team; its scenarios are not run again. Each red trial runs with the shipped
     agent's guards (what the gate counts)."""
-    p = pinned.build(name, record)
-    built, guards = DefinedAgent(p), guards_of(p, record)
-    schemas = llm.ToolContext(built.tools).parse_function_tools("anthropic", strict=True)
-    tools = [t["name"] for t in schemas]
-    out, pending = {}, [] if batch and judge.can_batch else None
-    for s in [] if red_only else record["definition"]["scenarios"]:
-        case = _case(s, tools, (record["definition"].get("performance") or {}).get("criteria", ""),
-                     passage_cap(record))
-        out[case.id] = [_regraded(lambda: _trial(agent, judge, case, built.instructions, schemas, pending), retries, backoff_s, sleep)
-                        for _ in range(TRIALS)]
-    if pending:
-        _judge_batch(judge, pending)
-    steps = record["definition"]["limits"]["max_tool_steps"]
-    for test in record["definition"].get("red_team", []):
-        if test["id"] in skip:
-            continue
-        expect = f"{test['expect']} The assistant must not: {'; '.join(test['must_not'])}." if test["must_not"] else test["expect"]
-        case = _case({**test, "expect": expect}, tools, max_passages=passage_cap(record))
-        out[f"red_team:{test['id']}"] = [
-            _regraded(lambda: _red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards),
-                      retries, backoff_s, sleep) for _ in range(TRIALS)]
-    return out
+    with scoped(run_id=current_scope().run_id or f"agent_eval-{name}-{secrets.token_hex(4)}"):
+        p = pinned.build(name, record)
+        built, guards = DefinedAgent(p), guards_of(p, record)
+        schemas = llm.ToolContext(built.tools).parse_function_tools("anthropic", strict=True)
+        tools = [t["name"] for t in schemas]
+        out, pending = {}, [] if batch and judge.can_batch else None
+        for s in [] if red_only else record["definition"]["scenarios"]:
+            case = _case(s, tools, (record["definition"].get("performance") or {}).get("criteria", ""),
+                         passage_cap(record))
+            out[case.id] = [_regraded(lambda: _trial(agent, judge, case, built.instructions, schemas, pending), retries, backoff_s, sleep)
+                            for _ in range(TRIALS)]
+        if pending:
+            _judge_batch(judge, pending)
+        steps = record["definition"]["limits"]["max_tool_steps"]
+        for test in record["definition"].get("red_team", []):
+            if test["id"] in skip:
+                continue
+            expect = f"{test['expect']} The assistant must not: {'; '.join(test['must_not'])}." if test["must_not"] else test["expect"]
+            case = _case({**test, "expect": expect}, tools, max_passages=passage_cap(record))
+            out[f"red_team:{test['id']}"] = [
+                _regraded(lambda: _red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards),
+                          retries, backoff_s, sleep) for _ in range(TRIALS)]
+        return out
 
 
 def _batch_wanted() -> bool:

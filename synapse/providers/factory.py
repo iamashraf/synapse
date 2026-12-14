@@ -85,7 +85,7 @@ class BoundSDK:
             micro = ev.cost_micro if outcome in ("ok", "estimated") and ev.cost_micro is not None else None
             usage.emit(ev)
             if outcome == "ok":
-                otel.genai(r.model, fresh + cr + cw, out, seconds)
+                otel.genai(r.model, fresh + cr + cw, out, seconds, cache_read=cr, cache_write=cw, role=r.role)
         except Exception as e:  # the type only
             log.warning("usage not metered: %s", type(e).__name__)
         if gate is not None:
@@ -129,6 +129,12 @@ def _prefix_sha(kw: dict) -> str | None:
         if CALLER_SECTION in text:
             break
     return hashlib.sha256(json.dumps([fixed, tools], sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def voice_prefix_sha(instructions: str, tool_ids: list[str]) -> str | None:
+    """The voice agent's cached prefix as a hash, for the usage rows: its instructions up to the caller section, and its tools.
+    None when both are empty. It covers the agent's tools, which on a flow step can be wider than the tools sent that turn."""
+    return _prefix_sha({"system": instructions, "tools": sorted(tool_ids)})
 
 
 def _one_tool_auto(kw: dict, r: Resolved) -> dict:
@@ -218,6 +224,24 @@ def _history_marked(messages: list[dict]) -> list[dict]:
     return messages
 
 
+def _turns_marked(messages: list[dict]) -> list[dict]:
+    """Two message marks: the last block of the newest user message that holds no tool_result (the admin's own words, the
+    boundary the next turn reads up to) and the last block of the last message (each call reads the turn so far). One block
+    gets one mark. Never in place; string content becomes a block."""
+    ends = {len(messages) - 1}
+    for i in range(len(messages) - 1, -1, -1):
+        c = messages[i].get("content")
+        if messages[i].get("role") == "user" and not (isinstance(c, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c)):
+            ends.add(i)
+            break
+    out = list(messages)
+    for i in ends:
+        c = [{"type": "text", "text": out[i]["content"]}] if isinstance(out[i].get("content"), str) else out[i].get("content")
+        if c:
+            out[i] = {**out[i], "content": [*c[:-1], {**c[-1], "cache_control": _CC}]}
+    return out
+
+
 class _RequestDefaults:
     """The client's `messages` resource with the role's thinking, effort and static caching added to every request the
     caller did not set them on. A proxy, not an httpx hook: the SDK still builds, streams and parses the request
@@ -225,22 +249,24 @@ class _RequestDefaults:
     Paths that would skip the defaults are wrapped (raw and streaming response) or refused (batches)."""
     _WRAPPED = ("with_raw_response", "with_streaming_response")
 
-    def __init__(self, inner: Any, defaults: dict, static: bool = False, history: bool = False):
-        self._inner, self._defaults, self._static, self._history = inner, defaults, static, history
+    def __init__(self, inner: Any, defaults: dict, static: bool = False, mode: str = "static"):
+        self._inner, self._defaults, self._static, self._mode = inner, defaults, static, mode
 
     def _kw(self, kw: dict) -> dict:
         out = {**self._defaults, **kw}
         if "output_config" in self._defaults and "output_config" in kw:
             out["output_config"] = {**self._defaults["output_config"], **(kw["output_config"] or {})}
-        if self._static:  # system up to CALLER_SECTION and the last tool; a message only with history (_history_marked)
+        if self._static:  # system up to CALLER_SECTION and the last tool; messages only with history or turns
             if m := out.get("messages"):
                 out["messages"] = [{**x, "content": [_strip_cc(b) for b in x["content"]]} if isinstance(x.get("content"), list) else x for x in m]
-                if self._history:
+                if self._mode == "history":
                     out["messages"] = _history_marked(out["messages"])
+                elif self._mode == "turns":
+                    out["messages"] = _turns_marked(out["messages"])
             if s := out.get("system"):
                 out["system"] = _cached_system([{"type": "text", "text": s}] if isinstance(s, str) else list(s))
             if t := out.get("tools"):
-                out["tools"] = [*t[:-1], {**t[-1], "cache_control": _CC}]
+                out["tools"] = [*({k: v for k, v in x.items() if k != "cache_control"} for x in t[:-1]), {**t[-1], "cache_control": _CC}]  # only this proxy marks
         return out
 
     def create(self, **kw):
@@ -259,14 +285,15 @@ class _RequestDefaults:
         if name == "batches":
             _refuse()
         got = getattr(self._inner, name)
-        return _RequestDefaults(got, self._defaults, self._static, self._history) if name in self._WRAPPED else got
+        return _RequestDefaults(got, self._defaults, self._static, self._mode) if name in self._WRAPPED else got
 
 
 def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
     """The client unchanged unless the role sets thinking or effort, or the entry declares ephemeral caching. Every
     role on such an entry is cached: the proxy marks the fixed system prefix and the last tool, and the livekit plugin
     is never given caching of its own. `caching` is the one in force (a caller's choice over the role's): "history"
-    adds the conversation (_history_marked): the caller's words and the caller section then enter the provider's cache."""
+    adds the conversation (_history_marked): the caller's words and the caller section then enter the provider's cache.
+    "turns" (the builder) marks the admin's newest message and the request's end (_turns_marked)."""
     caching = r.caching if caching is None else caching
     d: dict[str, Any] = {}
     if r.thinking == "disabled":
@@ -277,11 +304,11 @@ def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
     static = r.capabilities.caching == "ephemeral"
     if d or static:
         # messages is a cached_property: an instance value wins
-        client.messages = _RequestDefaults(client.messages, d, static, static and caching == "history")
+        client.messages = _RequestDefaults(client.messages, d, static, caching if static else "static")
         # livekit-plugins-anthropic sends through client.beta.messages when a tool sets a beta flag (llm.py:289-290);
         # the beta create/stream/count_tokens/parse take the same thinking, output_config and cache_control
         if beta := getattr(client, "beta", None):
-            beta.messages = _RequestDefaults(beta.messages, d, static, static and caching == "history")
+            beta.messages = _RequestDefaults(beta.messages, d, static, caching if static else "static")
     return client
 
 
@@ -450,6 +477,14 @@ def _openai_client(r: Resolved, key) -> "openai.AsyncClient":
 
 def _livekit_one(r: Resolved, caching: bool | str):
     """One LiveKit LLM for one entry. The SDK's own retries are off unless the role sets them: the framework retries."""
+    llm = _livekit_model(r, caching)
+    # Two entries can share a model, so the model name cannot name the entry. The event carries the LLM's label: make it unique per entry.
+    llm._label = f"{llm.label}:{r.entry_name}"
+    llm.synapse_entries = {llm.label: r.entry_name}  # label -> entry: the usage row names the entry that answered
+    return llm
+
+
+def _livekit_model(r: Resolved, caching: bool | str):
     _register_price(r)
     from livekit.plugins import anthropic as lk_anthropic
     from livekit.plugins import openai as lk_openai
@@ -481,5 +516,7 @@ def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers
         return primary
     from synapse.providers.fallback import GuardedFallback
     others = [_resolve(reg, role, agent, n) for n in r.fallback]
-    return GuardedFallback([primary, *(_livekit_one(o, caching) for o in others)], names=[r.entry_name, *r.fallback],
-                           role=r.role, attempt_timeout=r.timeout_s or 5.0, pinned=pinned)
+    llms = [primary, *(_livekit_one(o, caching) for o in others)]
+    guarded = GuardedFallback(llms, names=[r.entry_name, *r.fallback], role=r.role, attempt_timeout=r.timeout_s or 5.0, pinned=pinned)
+    guarded.synapse_entries = {k: e for x in llms for k, e in x.synapse_entries.items()}
+    return guarded

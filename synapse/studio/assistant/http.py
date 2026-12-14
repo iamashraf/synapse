@@ -61,6 +61,9 @@ class HttpPort:
     def history(self, sid):
         return self._op("history", sid)
 
+    def state_note(self, sid):
+        return self._op("state_note", sid)
+
     def call_tool(self, sid, name, args):
         r = self._s.post(f"/assistant/tools/{quote(tools.wire_name(name)[:64], safe="")}", {"session": sid, "args": args})
         return ToolResult(r["ok"], r["data"], r["code"])

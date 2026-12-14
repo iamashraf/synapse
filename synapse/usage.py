@@ -74,6 +74,7 @@ class UsageScope:
     service: str
     call_id: str | None = None
     run_id: str | None = None
+    turn: int | None = None
 
 
 # A process that never declares itself is SANDBOX, so a new entry point fails safe. Threads do not inherit a contextvar,
@@ -92,14 +93,14 @@ def current_scope() -> UsageScope:
     return _SCOPE.get() or _PROCESS
 
 
-def bind_scope(**changes: str | None) -> contextvars.Token:
+def bind_scope(**changes: str | int | None) -> contextvars.Token:
     """The current scope with call_id or run_id (or others) replaced, for this context and the tasks it creates after.
     A job entrypoint binds its call id once and never resets."""
     return _SCOPE.set(dataclasses.replace(current_scope(), **changes))
 
 
 @contextmanager
-def scoped(**changes: str | None) -> Iterator[None]:
+def scoped(**changes: str | int | None) -> Iterator[None]:
     token = bind_scope(**changes)
     try:
         yield
@@ -154,7 +155,7 @@ def event_of(*, role: str, entry: str, model: str, kind: str, input: int, cache_
     return UsageEvent(at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), role=role, entry=entry, model=model,
                       kind=kind, mode=s.mode, service=s.service, call_id=s.call_id, run_id=s.run_id, input=input,
                       cache_read=cache_read, cache_write=cache_write, output=output, cost_micro=cost, seconds=seconds,
-                      ttft_s=ttft_s, batch=batch, outcome=outcome, tool_use=tool_use, turn=turn, prefix_sha=prefix_sha)  # type: ignore[arg-type]
+                      ttft_s=ttft_s, batch=batch, outcome=outcome, tool_use=tool_use, turn=turn if turn is not None else s.turn, prefix_sha=prefix_sha)  # type: ignore[arg-type]
 
 
 def event_json(e: UsageEvent) -> dict:
@@ -238,7 +239,7 @@ class UsageLedger:
         m.update(input=input, cache_read=cache_read, cache_creation=cache_creation, output=output)
 
     def record_llm_metrics(self, agent: str, m: LLMMetrics, model: str = MODEL, *, role: str | None = None,
-                           run_id: str | None = None) -> None:
+                           run_id: str | None = None, entry: str = "", prefix_sha: str | None = None) -> None:
         """The livekit path's one adapter: the ledger row and the UsageEvent (with ttft). `role` is the provider role
         (default: the ledger label); `run_id` replaces a case id used as a label."""
         fresh = max(0, _n(m.prompt_tokens) - _n(m.prompt_cached_tokens) - _n(m.cache_creation_tokens))
@@ -246,9 +247,9 @@ class UsageLedger:
         self.record(agent, input=fresh, cache_read=m.prompt_cached_tokens, cache_creation=m.cache_creation_tokens,
                     output=m.completion_tokens, model=model, cancelled=bool(m.cancelled))
         with scoped(**({"run_id": run_id} if run_id else {})):
-            emit(event_of(role=role or agent, entry="", model=model, kind="livekit", input=fresh,
+            emit(event_of(role=role or agent, entry=entry, model=model, kind="livekit", input=fresh,
                           cache_read=_n(m.prompt_cached_tokens), cache_write=_n(m.cache_creation_tokens),
-                          output=_n(m.completion_tokens), seconds=getattr(m, "duration", None), ttft_s=ttft if (ttft := getattr(m, "ttft", -1)) >= 0 else None))
+                          output=_n(m.completion_tokens), seconds=getattr(m, "duration", None), ttft_s=ttft if (ttft := getattr(m, "ttft", -1)) >= 0 else None, prefix_sha=prefix_sha))
 
     def record_sdk(self, agent: str, usage: Any, model: str = MODEL) -> None:
         g = lambda k: getattr(usage, k, 0) or 0  # noqa: E731

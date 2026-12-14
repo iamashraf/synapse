@@ -82,5 +82,6 @@ def test_a_url_with_an_empty_user_and_a_password_is_found(tmp_path):
 def test_a_numeric_token_cap_is_not_a_secret_but_a_real_token_is(tmp_path):
     f = tmp_path / "compose.yaml"
     f.write_text(yaml.safe_dump({"services": {"s": {"environment": {
-        "ASSISTANT_DAILY_TOKENS_PER_ADMIN": "2000000", "ASSISTANT_SESSION_TOKENS": "200000", "API_TOKEN": "abc123"}}}}))
+        "ASSISTANT_DAILY_TOKENS_PER_ADMIN": "2000000", "ASSISTANT_SESSION_TOKENS": "200000",
+        "ASSISTANT_DAILY_TOKENS_PER_ADMIN_SOFT": "100000", "ASSISTANT_SESSION_TOKENS_SOFT": "20000", "API_TOKEN": "abc123"}}}}))
     assert {n for _, _, n, _ in inline_secrets([f])} == {"API_TOKEN"}

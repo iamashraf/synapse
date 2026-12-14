@@ -471,6 +471,9 @@ services:
       STUDIO_BUNDLE_KEY_DIR: /run/studio-bundle-keys  # its own MAC ring, never the audit key: the reader holds this one
       ASSISTANT_DAILY_TOKENS_PER_ADMIN: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN:-200000}  # the caps the route shows; studio-assistant enforces them
       ASSISTANT_SESSION_TOKENS: ${ASSISTANT_SESSION_TOKENS:-60000}
+      # soft limits: logged and counted when crossed; the chat goes on. Empty is off.
+      ASSISTANT_SESSION_TOKENS_SOFT: ${ASSISTANT_SESSION_TOKENS_SOFT:-}
+      ASSISTANT_DAILY_TOKENS_PER_ADMIN_SOFT: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN_SOFT:-}
     secrets: [studio_gateway_token]
     volumes:
       - studio-data:/data
@@ -506,6 +509,9 @@ services:
       <<: *usage-ledger
       ASSISTANT_DAILY_TOKENS_PER_ADMIN: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN:-200000}  # per admin per UTC day; the demo stack raises it
       ASSISTANT_SESSION_TOKENS: ${ASSISTANT_SESSION_TOKENS:-60000}  # per chat; the demo stack raises it
+      # soft limits: logged and counted when crossed; the chat goes on. Empty is off.
+      ASSISTANT_SESSION_TOKENS_SOFT: ${ASSISTANT_SESSION_TOKENS_SOFT:-}
+      ASSISTANT_DAILY_TOKENS_PER_ADMIN_SOFT: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN_SOFT:-}
       STUDIO_EVAL_WORKERS: ${STUDIO_EVAL_WORKERS:-4}  # 1..16 model evals at once, each on its own gate; 1 is serial
     volumes:
       - ../.secrets/studio/token:/run/studio/token:ro

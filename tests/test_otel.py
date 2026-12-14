@@ -156,9 +156,18 @@ def test_genai_metrics_carry_model_counts_and_time_only(t, monkeypatch):
     sdk.messages.create(max_tokens=5, messages=[])
     base = {"gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model, "gen_ai.provider.name": "anthropic"}
     got = {p.attributes["gen_ai.token.type"]: (p.sum, dict(p.attributes)) for p in points(t, "gen_ai.client.token.usage")}
-    assert got == {"input": (15, {**base, "gen_ai.token.type": "input"}), "output": (7, {**base, "gen_ai.token.type": "output"})}
+    role = {"synapse.role": "summariser"}
+    assert got == {"input": (15, {**base, **role, "gen_ai.token.type": "input"}), "output": (7, {**base, **role, "gen_ai.token.type": "output"}),
+                   "cache_read": (5, {**base, **role, "gen_ai.token.type": "cache_read"})}
     (d,) = points(t, "gen_ai.client.operation.duration")
     assert dict(d.attributes) == base and d.sum >= 0
+
+
+def test_the_token_metric_splits_cache_types_and_names_the_role(t):
+    otel.genai("claude-haiku-5-5", 130, 5, 0.1, cache_read=100, cache_write=20, role="builder")  # input is the total; the cache types are subsets
+    got = {(p.attributes["gen_ai.token.type"], p.attributes["synapse.role"]): p.sum
+           for p in points(t, "gen_ai.client.token.usage")}
+    assert got == {("input", "builder"): 130, ("output", "builder"): 5, ("cache_read", "builder"): 100, ("cache_creation", "builder"): 20}
 
 
 def _logger(t, name="synapse.test"):

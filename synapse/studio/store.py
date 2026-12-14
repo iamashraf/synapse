@@ -117,7 +117,7 @@ def _script(name: str) -> Callable[[sqlite3.Connection], None]:
     return lambda db: db.executescript(Path(__file__).with_name(name).read_text())
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_script(f) for f in ("schema.sql", *(f"schema_v{n}.sql" for n in range(2, 14)))]
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_script(f) for f in ("schema.sql", *(f"schema_v{n}.sql" for n in range(2, 15)))]
 
 
 def max_attempts() -> int:

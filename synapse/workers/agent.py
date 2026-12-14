@@ -23,7 +23,7 @@ from synapse.entry_agent import FRONT_DOOR
 from synapse.guard import cue_state, names_cue, unquote
 from synapse.envcfg import env_setting
 from synapse.callstate.store import END_REASONS
-from synapse.providers.factory import make_livekit_llm
+from synapse.providers.factory import make_livekit_llm, voice_prefix_sha
 from synapse.providers.secrets import check_secret_env, secret_from_env
 from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
@@ -168,6 +168,7 @@ def switch_to_voice(session, deps: CallDeps, raw) -> None:
     agent = getattr(session, "current_agent", None)  # the written-chat note leaves its prompt at the next turn's rebuild
     if (base := getattr(agent, "_base_instructions", None)) is not None:
         agent._base_instructions = base.replace("\n\n" + lines.CHAT.PROMPT_NOTE, "")
+        deps.evidence.prefix_sha = voice_prefix_sha(agent._base_instructions, [t.id for t in agent.tools])
     session.input.set_audio_enabled(True)
     session.output.set_audio_enabled(True)
 

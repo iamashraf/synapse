@@ -37,6 +37,11 @@ def test_an_event_holds_counts_and_ids_only():
     assert marker not in repr(make(input=reply.usage.input_tokens, output=reply.usage.output_tokens))
 
 
+def test_an_explicit_turn_beats_the_scopes_turn():
+    with u.scoped(turn=3):
+        assert make().turn == 3 and make(turn=5).turn == 5
+
+
 def test_default_scope_is_sandbox_so_an_undeclared_process_fails_safe():
     assert u.current_scope().mode is u.ExecMode.SANDBOX
 

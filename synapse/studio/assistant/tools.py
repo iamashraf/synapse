@@ -19,7 +19,7 @@ from synapse.guard import floor
 from synapse.guard.profile import OFFERED_ESCALATIONS
 from synapse.policy.model import Context, Resource, Subject
 from synapse.studio import catalogue, policy_rows
-from synapse.studio.assistant.quoting import TRUNCATED, render_tool_result, unquote_definition
+from synapse.studio.assistant.quoting import TRUNCATED, render_tool_result, system_preamble, unquote_definition
 from synapse.studio.assistant.store import AssistantStore, Session
 from synapse.studio.blocks import flow as flow_block
 from synapse.studio.blocks.common import NAME, VERSION, Strict
@@ -84,8 +84,9 @@ ACTION_OF: Mapping[str, str | None] = {
 
 
 _DOC = {
-    "catalogue.read": ("Read the tools, limits and guardrail floor you may build with, the names of every block, and the flow "
-                       "agents, lines, step types and an example flow. It is read for you at the start of each turn."),
+    "catalogue.read": ("Read the guardrail floor, the names of every block, and the flow agents, agent tools and lines you may "
+                       "build with. It is read for you at the start of each turn. The tool kinds, step types and example "
+                       "bodies are in the Building reference."),
     "blocks.read": "Read the active blocks of one kind and your own drafts.",
     "flows.read": "Read a flow's body, in the shape draft.propose takes, with its check issues.",
     "draft.propose": "Stage one complete body for the admin to accept. It writes nothing.",
@@ -211,17 +212,26 @@ def _need(ctx: ToolContext, name: str, attrs: Mapping[str, Any] | None = None) -
         raise _Denied
 
 
-def _catalogue(ctx: ToolContext, a: _Empty) -> dict:
+def _static_reference() -> str:
+    """The half of the catalogue that code fixes, as text for the second system block. Code constants only: nothing read from the
+    store goes in, so it is byte-identical on every request and the provider's cache can hold it."""
     impls = [{"id": i.id, "kind": i.kind, "title": i.title, "call_actions": sorted(i.call_actions),
               "policy_rows": list(i.policy_rows), "min_tier": i.min_tier, "max_calls": i.max_calls,
               "companions": sorted(i.companions), "confirm": i.confirm, "state_changing": i.state_changing,
               "params": sorted(i.params)} for i in catalogue.IMPLS]  # never factory or frozen block names
-    return {"impls": impls, "planned": sorted(catalogue.PLANNED), "sha": catalogue.CATALOGUE_SHA,
+    obj = {"impls": impls, "planned": sorted(catalogue.PLANNED), "sha": catalogue.CATALOGUE_SHA, "guardrail_example": GUARDRAIL_EXAMPLE,
+           "flow": {"example": FLOW_EXAMPLE, "example_v2": FLOW_EXAMPLE_V2, "step_types": STEP_TYPES, "note": FLOW_NOTE}}
+    return (f"\n\n## Building reference\nFixed by code, catalogue {catalogue.CATALOGUE_SHA}. The tools you may build with, the step types "
+            "and example bodies.\n" + json.dumps(obj, separators=(",", ":")))
+
+
+def _catalogue(ctx: ToolContext, a: _Empty) -> dict:
+    return {"sha": catalogue.CATALOGUE_SHA,
             "floor": {"screen": floor.FLOOR.screen, "verdict_gate": floor.FLOOR.verdict_gate,
                       "max_reply_sentences": floor.FLOOR_MAX_SENTENCES, "mask_library": sorted(floor.MASK_LIBRARY),
                       "always_on_masks": sorted(floor.FLOOR_MASKS), "topics": sorted(floor.TOPICS),
                       "refusals": sorted(floor.REFUSALS), "escalations": sorted(OFFERED_ESCALATIONS)},
-            "flow": _flow_context(ctx), "guardrail_example": GUARDRAIL_EXAMPLE, "blocks": _index(ctx)}
+            "flow": _flow_context(ctx), "blocks": _index(ctx)}
 
 
 # A guardrail body the model can copy: its fields are not the floor's keys above (extra_masks, not mask_library), and every list takes ids from them.
@@ -237,8 +247,8 @@ FLOW_EXAMPLE = {"schema": 1, "flow": "example_line", "description": "", "start":
              "on": {"timeout": "bye", "max_turns": "bye", "handoff_human": "person"}},
     "person": {"type": "escalate", "queue": "general"},
     "bye": {"type": "end"}}}
-FLOW_NOTE = ("Any name in agents can go in an agent step as is; it needs no agent block. An agent step's handoff_human edge to "
-             "an escalate step hands the caller to a person. A handoff to another agent is the event handoff_ plus that agent's id from agents "
+FLOW_NOTE = ("Any name in catalogue_read's flow.agents can go in an agent step as is; it needs no agent block. An agent step's handoff_human edge to "
+             "an escalate step hands the caller to a person. A handoff to another agent is the event handoff_ plus that agent's id from catalogue_read's flow.agents "
              "(never a step name), and it leads to an agent step that runs that agent. An agent step's max_turns counts the caller's turns on that step; when the count is "
              "reached the flow follows the step's max_turns edge, so \"hand over after N turns\" is max_turns N with that edge pointing at an escalate step. "
              "example_v2 is schema 2: state declares typed keys (bool, int, str, enum; reducer last, add or latch); a step's set "
@@ -274,6 +284,14 @@ def _step_types() -> dict:
 STEP_TYPES = _step_types()
 
 
+STATIC_REFERENCE = _static_reference()
+
+
+def builder_system(prompt: str) -> list[dict]:
+    """The builder's system: the prompt with the guard's preamble, then the fixed reference. The proxy marks the last block."""
+    return [{"type": "text", "text": system_preamble(prompt)}, {"type": "text", "text": STATIC_REFERENCE}]
+
+
 def _index(ctx: ToolContext) -> dict:
     """Every kind's block names (active version, or the session admin's own draft rev); no bodies, so it stays small."""
     out: dict[str, list] = {k: [] for k in KINDS}
@@ -293,8 +311,7 @@ def _session_set(ctx: ToolContext):
 def _flow_context(ctx: ToolContext) -> dict:
     fc = _session_set(ctx).to_flow_catalogue()
     agents = set(fc.agents)
-    return {"agents": sorted(agents), "agent_tools": {t.name: sorted(t.agents) for t in fc.tools},
-            "lines": sorted(fc.line_ids), "example": FLOW_EXAMPLE, "example_v2": FLOW_EXAMPLE_V2, "step_types": STEP_TYPES, "note": FLOW_NOTE}
+    return {"agents": sorted(agents), "agent_tools": {t.name: sorted(t.agents) for t in fc.tools}, "lines": sorted(fc.line_ids)}
 
 
 def _blocks(ctx: ToolContext, a: _BlocksRead) -> dict:
@@ -338,7 +355,12 @@ def _propose(ctx: ToolContext, a: _Propose) -> dict:
     if ctx.stager is None:
         raise StoreError("state", "stager")
     out = ctx.stager.propose(ctx, a.kind, a.name, a.base_rev, unquote_definition(a.body))
-    return out if isinstance(out, dict) else out.as_dict()
+    out = out if isinstance(out, dict) else out.as_dict()
+    diff = out.get("diff")
+    if not diff:
+        return out
+    # The model wrote the values itself: it gets the changed paths and ops back, and every issue whole. The console reads the table, not this.
+    return {**out, "diff": {**diff, "changes": [{k: c.get(k) for k in ("id", "path", "op")} for c in diff["changes"]]}}
 
 
 def _gate(ctx: ToolContext, a: _Draft) -> dict:

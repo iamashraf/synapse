@@ -109,6 +109,24 @@ class AssistantStore:
         items = tuple({"id": r[0], "role": r[1], "payload": json.loads(r[2]), "at": r[3]} for r in rows[:limit])
         return Page(items, str(items[-1]["id"]) if len(rows) > limit else None)
 
+    def chat_messages(self, sid: str) -> list[dict]:
+        """Every admin and assistant row of the session, in id order, as id, role, payload. Tool rows never: the 40-turn cap bounds it."""
+        with self._s._lock:
+            rows = self._s._db.execute("SELECT id, role, payload FROM assistant_messages WHERE session=? AND role IN ('admin', 'assistant') "
+                                       "ORDER BY id", (sid,)).fetchall()
+        return [{"id": r[0], "role": r[1], "payload": json.loads(r[2])} for r in rows]
+
+    def compacted_through(self, sid: str) -> int:
+        """The id of the last message the sticky compaction left out of the history; 0 when none."""
+        with self._s._lock:
+            r = self._s._db.execute("SELECT compacted_through FROM assistant_sessions WHERE id=?", (sid,)).fetchone()
+        return r[0] if r else 0
+
+    def set_compacted_through(self, sid: str, mid: int) -> None:
+        """Only forward: a lapsed job that computes a smaller cut cannot move it back."""
+        with self._s._lock:
+            self._s._db.execute("UPDATE assistant_sessions SET compacted_through=? WHERE id=? AND compacted_through<?", (mid, sid, mid))
+
     def question_open(self, sid: str) -> bool:
         """The last assistant message asked the admin a question and no proposal was staged after it."""
         with self._s._lock:

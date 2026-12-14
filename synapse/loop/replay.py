@@ -114,15 +114,15 @@ def _refusals(audit: list[dict]) -> list[str]:
 
 def _metered(factory: Callable[[], llm.LLM], ledger: UsageLedger, ttft: list[float]) -> Callable[[], llm.LLM]:
     """The variant's model, with each request's cost (cache split kept) and first-token time recorded."""
-    def on_metrics(m) -> None:
+    def on_metrics(m, entries) -> None:
         if isinstance(m, LLMMetrics):
-            ledger.record_llm_metrics(_LEDGER_LABEL, m, model="unknown", role="voice")
+            ledger.record_llm_metrics(_LEDGER_LABEL, m, model="unknown", role="voice", entry=entries.get(m.label, ""), prefix_sha=None)  # the model is built before any agent: no prefix to hash
             if m.ttft >= 0:  # -1: the request produced no output; never counted as instant
                 ttft.append(m.ttft)
 
     def make() -> llm.LLM:
         model = factory()
-        model.on("metrics_collected", on_metrics)
+        model.on("metrics_collected", lambda m: on_metrics(m, getattr(model, "synapse_entries", {})))
         return model
     return make
 

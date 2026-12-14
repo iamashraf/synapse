@@ -9,6 +9,7 @@ from synapse.evals.cases import Case, load_cases
 from synapse.evals.client import ClaudeClient
 from synapse.evals.harness import AGENTS, Outcome, _sentences, faithfulness, run_case, run_cases, tool_schemas
 from synapse.evals.judge import JudgeError
+from synapse import usage
 from synapse.prompts import Prompt
 
 PROMPT = Prompt("lost_card", "v001", "You help with lost cards.")
@@ -36,6 +37,20 @@ def test_scripted_tool_result_is_fed_back():
     assert sent[-1] == {"role": "user", "content": [{"type": "tool_result", "tool_use_id": sent[-2]["content"][0]["id"],
                                                      "content": "Refused: state is unverified."}]}
     assert sdk.calls[0]["tools"] == tool_schemas("lost_card") and sdk.calls[0]["system"] == PROMPT.text
+
+
+def test_harness_sends_the_workers_system():
+    from synapse.studio.assistant.tools import builder_system
+    sdk = FakeSDK([text_reply("ok")])
+    run_cases(ClaudeClient(100_000, sdk=sdk), "studio_assistant", Prompt("studio_assistant", "v005", "P"), [case(turns=["hi"])])
+    assert sdk.calls[0]["system"] == builder_system("P")
+
+
+def test_extra_system_text_is_one_more_block_after_a_block_system():
+    from synapse.studio.assistant.tools import builder_system
+    sdk = FakeSDK([text_reply("ok")])
+    run_case(ClaudeClient(100_000, sdk=sdk), case(turns=["hi"], system_extra="X"), builder_system("P"), [])
+    assert sdk.calls[0]["system"] == [*builder_system("P"), {"type": "text", "text": "X"}]
 
 
 def test_text_spoken_before_a_tool_call_is_part_of_the_reply():
@@ -546,3 +561,17 @@ def test_case_usage_carries_the_cache_fields_too():
     client.record("a", 1, 2, 3, 4)  # an earlier run of the same case: not part of this one
     r = run_case(client, case(id="a", behaviour="b"), PROMPT, [])
     assert (r.usage.input_tokens, r.usage.cache_read_tokens, r.usage.cache_creation_tokens) == (30, 5, 6)  # reply 10 plus the judge 20
+
+
+def test_an_eval_run_tags_its_rows_with_one_run_id():
+    seen = []
+
+    class Spy(FakeSDK):
+        def create(self, **kw):
+            seen.append(usage.current_scope().run_id)
+            return super().create(**kw)
+    sdk = Spy([text_reply("a"), text_reply("b")])
+    client = ClaudeClient(100_000, sdk=sdk)
+    run_cases(client, "lost_card", PROMPT, [case(id="c1"), case(id="c2")])
+    assert len(seen) == 2 and seen[0] == seen[1] and seen[0].startswith(PROMPT.version_id + "-")
+    assert usage.current_scope().run_id is None

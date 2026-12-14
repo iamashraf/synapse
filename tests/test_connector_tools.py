@@ -1130,3 +1130,14 @@ def test_one_offer_reads_the_export_once_and_a_lookup_writes_no_row(tmp_path, mo
     monkeypatch.setattr(rt, "_read", lambda: reads.append(1) or orig())
     assert len(rt.tools("c1")) == 1 and len(reads) == 1
     assert rt.lookup("lookup_crm", "c1")[0] is not None and audit_rows(tmp_path) == []
+
+
+def test_a_connector_tool_change_mid_agent_changes_the_prefix_hash(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary")
+    h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"), responses=[say("one", "ok"), say("two", "ok")])
+    h.run("one")
+    before = h.evidence.prefix_sha
+    assert before and put_canary(env, calls=[h.call_id]).status_code == 200
+    h.run("two")
+    assert "lookup_crm" in h.llm.tools[-1] and h.evidence.prefix_sha != before

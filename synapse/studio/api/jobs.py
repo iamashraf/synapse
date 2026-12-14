@@ -177,7 +177,7 @@ def proposal(call):
 
 
 # op -> (positional parameter names). Session ops carry the session id first and need a running job for it.
-_OPS = {"session": 1, "history": 1, "add_message": 3, "add_usage": 3, "daily_tokens": 1, "set_status": 2, "staged_since": 2,
+_OPS = {"session": 1, "history": 1, "state_note": 1, "add_message": 3, "add_usage": 3, "daily_tokens": 1, "set_status": 2, "staged_since": 2,
         "answered_since": 2, "heartbeat": 0}
 _NO_JOB = {"daily_tokens", "heartbeat"}
 

@@ -70,3 +70,7 @@ def test_registry_loads_with_the_new_agent_seed_pending():
     agents = json.loads((PROMPTS_ROOT / "registry.json").read_text())["agents"]
     assert DIR.is_dir() and "studio_assistant" not in agents
     assert "record-seed" in Path(states.__file__).read_text()
+
+
+def test_v005_is_served_and_names_the_building_reference():
+    assert PROMPT_VERSION == "v005.md" and "building reference" in render(RAW).lower()

@@ -44,20 +44,24 @@ retries = 0  # the caller owns the policy; a guard verdict must not wait on a ba
 caching = "static"
 thinking = "disabled"
 
+# The system prompt is under the 512-token minimum, so static marking caches nothing and costs nothing.
 [roles.summariser]
 timeout_s = 3.5
 retries = 1
 
-[roles."memory.extract"]  # the post-call fact extractor in the agent worker's main process
+# The post-call fact extractor in the agent worker's main process. Its system prompt is under the 512-token minimum, so static
+# marking caches nothing and costs nothing.
+[roles."memory.extract"]
 timeout_s = 20.0
 retries = 1
 
 [roles."eval.judge"]
 provider = "claude-judge"
-caching = "static"  # the harness repeats one agent prefix across cases; the judge repeats its tool
+caching = "static"  # the harness's agent prefix repeats across cases and is cached; the judge's own prefix (one tool) is under the minimum and is not
 timeout_s = 30.0
 retries = 2
 
+# Declared, but no code calls this role today.
 [roles.simcaller]
 timeout_s = 30.0
 retries = 2
@@ -78,5 +82,7 @@ retries = 2
 [roles.voice]
 caching = "history"
 
+# builder, "turns": the boundary is the admin's newest message, so the next turn reads the chat so far; the tail mark lets each
+# call read the turn so far. The session cap counts cache reads at 0.1 and writes at 1.25 of an input token (the price table).
 [roles.builder]
-caching = "static"
+caching = "turns"

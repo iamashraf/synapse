@@ -5,9 +5,11 @@ The model sees and returns the prompt fields only. The studio builds the candida
 guardrail and the frozen safety text (added by the composer) cannot be changed from here."""
 import json
 import logging
+import re
+from typing import Any
 
 from synapse.guard import PREAMBLE, quote_untrusted
-from synapse.studio.assistant.quoting import render_tool_result, unquote_definition
+from synapse.studio.assistant.quoting import render_tool_result
 
 log = logging.getLogger("synapse.loop")
 KIND = "agent_proposal"  # the studio's queue of console requests (proposal_requests)
@@ -31,16 +33,31 @@ Findings:
 {findings}"""
 
 
+_TAG = re.compile(r'<untrusted source="studio_definition">|</untrusted>')
+
+
+def _unquote(value: Any) -> Any:
+    """The reply's words as the admin wrote them. Prompt text cannot hold < or >, so every tag and escape in it came from the
+    quote: the tags go wherever they stand (words added around a copied quote are kept), then &lt;, &gt; and last &amp; are
+    undone, so an admin's literal &amp; (shown as &amp;amp;) comes back as written. A tag fragment left over is still refused
+    by the studio's text check."""
+    if isinstance(value, dict):
+        return {k: _unquote(v) for k, v in value.items()}
+    if isinstance(value, str):
+        return _TAG.sub("", value).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    return value
+
+
 def rewrite(client, definition: dict, findings: list[str]) -> tuple[dict, str]:
     """(new prompt fields, reason). Raises ValueError when the reply is not that object; the studio checks the content."""
     text = ASK.format(purpose=quote_untrusted(definition["purpose"], "studio_definition"),
-                      prompt=render_tool_result("prompt", definition["prompt"]),  # each value quoted, as unquote_definition undoes
+                      prompt=render_tool_result("prompt", definition["prompt"]),  # each value quoted, as _unquote undoes
                       findings=quote_untrusted("\n".join(findings)[:MAX_FINDINGS_CHARS], "tool_result"))
     for attempt in (1, 2):  # one retry: a model reply of the wrong shape is a bad draw, not a failure of the request
         r = client.create("reflection", max_tokens=MAX_TOKENS, system=SYSTEM, messages=[{"role": "user", "content": text}])
         out = next((b.text for b in r.content if b.type == "text"), "")
         try:
-            got = unquote_definition(json.loads(out[out.find("{"):out.rfind("}") + 1]))  # a value copied with its quote keeps the words
+            got = _unquote(json.loads(out[out.find("{"):out.rfind("}") + 1]))
         except ValueError:
             got = None
         if isinstance(got, dict) and any(k in got for k in _FIELDS) and all(isinstance(got[k], t) for k, t in _FIELDS.items() if k in got):

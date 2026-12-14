@@ -76,6 +76,9 @@ def test_tool_input_schema_becomes_parameters_without_strict():
     assert tool == {"type": "function", "function": {"name": "record_verdict", "description": "Record.",
                                                      "parameters": Verdict.model_json_schema()}}
     assert "strict" not in json.dumps(tool)
+    with FakeOpenAI() as srv:  # an Anthropic strict tool (the builder's say) reaches a local entry without the flag
+        sdk_for(srv).messages.create(max_tokens=50, messages=HELLO, tools=[{**VERDICT, "strict": True}])
+    assert "strict" not in json.dumps(srv.requests[0]["tools"])
 
 
 def test_tool_result_blocks_become_tool_messages():

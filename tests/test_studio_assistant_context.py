@@ -18,7 +18,7 @@ from synapse.studio.assistant.limits import AssistantLimits
 from synapse.studio.assistant.worker import CAP_MESSAGE
 from test_studio_assistant_worker import env  # noqa: F401 (fixture)
 
-RECORDED = {"static_weighted": 149_605, "append_only": 119_848, "turns": 101_488, "turns_recording_gaps": 67_988}
+RECORDED = {"static_weighted": 153_679, "append_only": 119_848, "turns": 101_488, "turns_recording_gaps": 67_988}
 # Absolute totals under the weighted rule: static caching; the history caching with the catalogue split, the append-only history and
 # the state note; "turns" cleared at each turn start (the within-turn recording) and "turns" with the cache kept between turns by
 # RECORDING_GAPS. Regression pins, never gates.

@@ -559,6 +559,7 @@ def test_claude_forced_sends_any_tool_choice_and_maps_wire_names():
     assert (r.tool, r.tokens) == ("draft.propose", 60)
     assert sdk.calls[0]["tool_choice"] == {"type": "any"} and sdk.calls[0]["model"] == SONNET
     assert all("." not in t["name"] for t in sdk.calls[0]["tools"])
+    assert [t["name"] for t in sdk.calls[0]["tools"] if t.get("strict")] == ["say"]  # the API holds say's flag to a boolean
     bad = ClaudeForced(sdk=SimpleNamespace(resolved=SimpleNamespace(model="claude-opus-5"), messages=None))
     with pytest.raises(ValueError):
         bad.call("s", [], [], budget_tokens=1)

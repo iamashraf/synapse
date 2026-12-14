@@ -106,9 +106,23 @@ def from_wire(name: str) -> str:
     return next((n for n in TOOL_NAMES if wire_name(n) == name), name)
 
 
+# Strict tool use (the API makes the input match): say only, as its flag must be a boolean. Asked to put a question in a say, the
+# model also sent the question text as the flag, which _Say refuses as misuse, and the third misuse ends the chat.
+STRICT = frozenset({"say"})
+
+
+def _strict(schema: dict) -> dict:
+    """The schema strict tool use accepts: every property required, no length, default or title (the model class still checks
+    them when the call runs)."""
+    props = {k: {kk: vv for kk, vv in v.items() if kk not in ("maxLength", "minLength", "default", "title")}
+             for k, v in schema["properties"].items()}
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
 def wire_schemas() -> list[dict]:
     """The offered tool list in the API's form, for the model call and for the eval harness."""
-    return [{"name": wire_name(n), "description": _DOC[n], "input_schema": SCHEMAS[n]} for n in TOOL_NAMES]
+    return [{"name": wire_name(n), "description": _DOC[n], "input_schema": SCHEMAS[n]} if n not in STRICT
+            else {"name": wire_name(n), "description": _DOC[n], "input_schema": _strict(SCHEMAS[n]), "strict": True} for n in TOOL_NAMES]
 
 
 class Stager(Protocol):

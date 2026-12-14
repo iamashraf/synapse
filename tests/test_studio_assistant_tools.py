@@ -349,3 +349,18 @@ def test_a_proposal_result_stays_under_1_kib(real):  # noqa: F811
     ctx, out = _propose_agent(real)
     assert len(out.data["diff"]["changes"]) >= 14
     assert len(render_tool_result("draft.propose", out.data)) <= 1024
+
+
+def test_say_is_strict_with_every_field_required_and_the_model_class_still_checks_the_rest():
+    """Asked for a question, the model sent the question text as say's boolean flag: refused as misuse, and the third misuse
+    ends the chat. Strict tool use makes the API send a boolean; text length is still _Say's check."""
+    from synapse.studio.assistant.tools import _MODELS
+    say = next(t for t in tools.wire_schemas() if t["name"] == "say")
+    assert say["strict"] is True and say["input_schema"] == {
+        "type": "object", "properties": {"text": {"type": "string"}, "question": {"type": "boolean"}},
+        "required": ["text", "question"], "additionalProperties": False}
+    assert set(say["input_schema"]["properties"]) == set(_MODELS["say"].model_fields)
+    assert [t["name"] for t in tools.wire_schemas() if t.get("strict")] == ["say"]  # draft_propose's free body cannot be strict
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        _MODELS["say"].model_validate({"text": "x" * 1201, "question": False})

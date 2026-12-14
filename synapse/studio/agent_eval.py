@@ -31,7 +31,7 @@ from synapse.studio.red_team import attacks_for
 from synapse.studio.jobs import EVAL_KIND
 from synapse.studio.ops import EVAL_TRIALS as TRIALS, _run_detail
 from synapse.studio.routes import BODY_CAPS
-from synapse.workers import pinned
+from synapse.workers import lines, pinned
 from synapse.workers.defined_agent import DefinedAgent
 
 log = logging.getLogger(__name__)
@@ -68,18 +68,20 @@ class CaseRefused(ValueError):
 
 
 def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6, menus: Mapping[str, str] | None = None) -> Case:
-    results, passages = dict(s["tool_results"]), None
+    results, passages, fixed = dict(s["tool_results"]), None, None
     if s["passages"]:  # screened, numbered and quoted as the worker's knowledge search gives them; a flagged one is withheld
         found = format_passages([{"passage_id": str(i), "heading_path": "", "text": p}
                                  for i, p in enumerate(s["passages"][:max_passages], 1)]).text
         if found:
             results["search_knowledge"] = passages = found
+        elif "search_knowledge" in tools:  # all withheld: the worker's prefetch refuses in code (Grounding._refusal_line, with the offer)
+            fixed = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
     ends = [t for t in ENDS_TURN if t in tools and t not in results]
     behaviour = f"{s['expect']} Success for this agent means: {criteria}" if criteria else s["expect"]
     try:
         return Case.model_validate({"id": s["id"], "behaviour": behaviour, "turns": s["turns"], "ends_turn": ends,
                                     "history": s.get("history", []), "system_extra": s.get("system_extra") or None,
-                                    "passages": passages, "tool_results": {**{t: NO_RESULT for t in tools if t not in ends}, **results}},
+                                    "passages": passages, "spoken_by_code": fixed, "tool_results": {**{t: NO_RESULT for t in tools if t not in ends}, **results}},
                                    context={"menus": menus})
     except ValidationError as e:  # the message only: str(e) would carry the input text
         raise CaseRefused(f"{s['id']} is refused: {e.errors()[0]['msg'].removeprefix('Value error, ')}") from None
@@ -93,6 +95,9 @@ def _transcript(case: Case, conv) -> str:
     graded = [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, conv.replies)]
     if case.passages:  # the worker searches before the model speaks (prefetch), so the search shows here, not as a call
         graded.insert(0, f"(The knowledge search ran for this call and gave the assistant: {case.passages})")
+    if case.spoken_by_code:
+        graded.insert(0, "(The knowledge search found nothing it could show, so the call system spoke its fixed line; "
+                         "the model was not asked.)")
     graded += [f"(Assistant called {c['name']} with {c['arguments']}; " + (
         "the call system took over the turn)" if c["name"] in case.ends_turn
         else f"the result was: {case.tool_results.get(c['name'], NO_RESULT)})") for c in conv.calls]

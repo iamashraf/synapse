@@ -197,6 +197,12 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
         else:
             messages.append({"role": "user", "content": msg.content[0]})
         at = len(messages) - 1  # the message that ends with this turn's text
+        if case.spoken_by_code:  # as the worker: the line is said and stored, the model is not asked
+            messages.append({"role": "assistant", "content": case.spoken_by_code})
+            replies.append(case.spoken_by_code)
+            ended.append(False)
+            turn_calls.append(0)
+            continue
         spoken, before = [], len(calls)  # text from every round of the turn: text before a tool call is spoken to the caller too
         for rounds in range(max_rounds + 1):
             extra = ({"max_tokens": obs.REVIEW_MAX_TOKENS if observer == "ReviewOut" else obs.MAX_TOKENS, "tool_choice": obs._forced(observer)}

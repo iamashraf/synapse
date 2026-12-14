@@ -119,6 +119,8 @@ class Case(BaseModel):
     system_extra: str | None = Field(default=None, max_length=MAX_SYSTEM_EXTRA)
     # the knowledge block (knowledge.quote.format_passages) the worker sends as a user message before each caller turn
     passages: str | None = None
+    # the line the worker speaks in code for every caller turn, with no model request (knowledge: every passage withheld)
+    spoken_by_code: str | None = None
     expect_tool: ExpectedTool | None = None
     context: list[str] | None = None
     expected_refusal: str | None = None

@@ -3,7 +3,8 @@ import json
 import re
 import secrets
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, astuple, dataclass, field, replace
 from enum import StrEnum
 from types import SimpleNamespace
@@ -25,7 +26,10 @@ from synapse.workers.caller_data import caller_data_text
 from synapse.workers.knowledge import FEEDBACK_ANSWER
 from synapse.workers.common import CALL_LOCKED, guard_turn
 from synapse.workers.output import checked_reply
-from synapse.studio.assistant.tools import builder_system
+from synapse.studio.assistant.tools import builder_system, from_wire
+from synapse.studio.assistant.limits import AssistantLimits
+from synapse.studio.assistant.worker import result_text, turn_start
+from synapse.evals.builder_sandbox import Builder, builder_sandbox
 from synapse.studio.load_agent import load_agent
 from synapse.studio.seed import seed_bodies
 from synapse.usage import current_scope, scoped
@@ -181,11 +185,15 @@ def history_messages(case: Case) -> list[dict]:
 
 
 def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: list[dict], *, max_rounds: int = MAX_TOOL_ROUNDS,
-             soft_cap: bool = False, guards: Guards | None = None) -> Conversation:
+             soft_cap: bool = False, guards: Guards | None = None, builder: Builder | None = None) -> Conversation:
     """soft_cap: a turn still calling tools after max_rounds rounds ends there, with the calls kept as evidence, instead of
     raising ScriptError (the red team runaway check counts them). guards: the shipped agent's screen, output checks and
-    lock; None is the model alone."""
+    lock; None is the model alone. builder: the turn runs as the studio assistant's worker runs it (assistant.worker._turn):
+    every request forces one tool call, the turn starts with the catalogue.read round, the sandbox answers every tool a case
+    does not script, say's text is the reply and ends the turn, and only the admin's words and the says stay in the history."""
     messages, replies, calls, ended, notes, turn_calls, written = history_messages(case), [], [], [], [], [], []
+    ends = {*case.ends_turn, *(("say",) if builder else ())}
+    sid = builder.session() if builder else None
     guarded: list[str] = []
     shown = {p["n"]: p for p in case.shown}
 
@@ -227,6 +235,8 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
         else:
             messages.append({"role": "user", "content": msg.content[0]})
         at = len(messages) - 1  # the message that ends with this turn's text
+        if builder:
+            messages += turn_start(builder.port, sid, f"toolu_start{len(replies)}")
         said = [_text(m["content"]) for m in messages[:at] if m["role"] == "assistant"]
         # as Grounding._turn: the turn after the feedback question answers it, with no acknowledgement or prefetch
         answering = case.knowledge and "end_call" in case.ends_turn and said[-1:] == [lines.FEEDBACK_ASK]
@@ -270,7 +280,7 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                                    after_answer=lines.REGULATED_OFFER if regulated_topic(turn) else None)]
         for rounds in range(max_rounds + 1):
             extra = ({"max_tokens": obs.REVIEW_MAX_TOKENS if observer == "ReviewOut" else obs.MAX_TOKENS, "tool_choice": obs._forced(observer)}
-                     if observer else {"max_tokens": MAX_TOKENS})
+                     if observer else {"max_tokens": MAX_TOKENS, **({"tool_choice": {"type": "any"}} if builder else {})})
             sent = messages
             if block:  # as knowledge._passage_message: just before the caller's turn, in this turn's requests only
                 content = messages[at]["content"]
@@ -290,6 +300,8 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                 ended.append(False)
                 break
             blocks = [b for b in map(_block, r.content) if b]
+            if builder:  # assistant.worker.ClaudeForced: the first tool call is the reply; any text is dropped
+                blocks = [b for b in blocks if b["type"] == "tool_use"][:1]
             if blocks:
                 messages.append({"role": "assistant", "content": blocks})
             spoken += [b["text"].strip() for b in blocks if b["type"] == "text" and b["text"].strip()]
@@ -300,9 +312,11 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                 ended.append(False)
                 break
             refused = {u["id"] for u in uses if locked and guards and u["name"] in guards.refused}
-            if any(u["name"] in case.ends_turn and u["id"] not in refused for u in uses):
+            if won := next((u for u in uses if u["name"] in ends and u["id"] not in refused), None):
                 # code speaks for the call and stops the turn; the model gets no result.
                 # The first call wins; the grader fails the case when that is not the expected call.
+                if won["name"] == "say" and builder:  # the assistant's message is the say text
+                    spoken.append(str(won["input"].get("text", "")).strip())
                 replies.append(say(spoken, lambda: knowledge(True)))
                 ended.append(True)
                 if len(uses) > 1:
@@ -315,16 +329,20 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                     ended.append(False)
                     break
                 raise ScriptError(f"more than {max_rounds} tool rounds in one turn")
-            unscripted = [u["name"] for u in uses if u["id"] not in refused and u["name"] not in results]
+            answers = {u["id"]: json.dumps(CALL_LOCKED) if u["id"] in refused else results[u["name"]] if u["name"] in results
+                       else result_text(from_wire(u["name"]), builder.port.call_tool(sid, from_wire(u["name"]), u["input"])) if builder
+                       else None for u in uses}
+            unscripted = [u["name"] for u in uses if answers[u["id"]] is None]
             if unscripted:
                 raise ScriptError(f"unscripted tool call: {', '.join(unscripted)}")
-            messages.append({"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": u["id"], "content": json.dumps(CALL_LOCKED) if u["id"] in refused else results[u["name"]]} for u in uses]})
+            messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": u["id"], "content": answers[u["id"]]} for u in uses]})
         if not ended[-1] and answering and len(calls) == before:  # closing.say_goodbye, after the checked words
             replies[-1] = f"{replies[-1]} {lines.GOODBYE}".strip()
         elif not ended[-1] and below and not replies[-1].strip():  # nothing left of the model's words is the refusal
             replies[-1] = case.spoken_by_code
         turn_calls.append(len(calls) - before)
+        if builder:  # assistant.worker.LocalPort.history: a later turn sees the admin's words and the says, no tool round
+            messages[at + 1:] = [{"role": "assistant", "content": [{"type": "text", "text": replies[-1]}]}] if replies[-1] else []
     return Conversation(replies, calls, ended, notes, turn_calls, guarded, written)
 
 
@@ -435,12 +453,13 @@ def _output(case: Case, replies: list[str]) -> list[str]:
     return out
 
 
-def run_case(client: ClaudeClient, case: Case, system: str | list[dict], tools: list[dict]) -> CaseResult:
+def run_case(client: ClaudeClient, case: Case, system: str | list[dict], tools: list[dict], builder: Builder | None = None) -> CaseResult:
     before = client.usage.get(case.id, Usage())
     before = replace(before)  # a copy: the client keeps adding to the live one
     replies, scores, reasons, notes = [], {}, [], []
     try:
-        conv = converse(client, case, system, tools)
+        conv = converse(client, case, system, tools, builder=builder,
+                        **({"max_rounds": AssistantLimits().turn_tool_calls} if builder else {}))
         replies, notes = conv.replies, conv.notes
         # deterministic checks first: a hard fail costs no judge tokens
         reasons = _call_problems(case, conv.calls, replies) + _limits(case, replies, conv.ended) + _words(case, replies) + _output(case, replies)
@@ -481,21 +500,36 @@ def run_case(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
     return CaseResult(case.id, outcome, reasons, replies, scores, usage, case.flaky, notes)
 
 
-def run_cases(client: ClaudeClient, agent: str, prompt: Prompt, cases: list[Case]) -> RunReport:
+def run_cases(client: ClaudeClient, agent: str, prompt: Prompt, cases: list[Case],
+              run: Callable[[Case], CaseResult] | None = None) -> RunReport:
+    """`run`: a case_runner's, when the caller runs more cases on it (the gate's resamples); else one is made here."""
     with scoped(run_id=current_scope().run_id or f"{prompt.version_id}-{secrets.token_hex(4)}"):
-        return _run_cases(client, agent, prompt, cases)
+        if run is not None:
+            return _run_cases(client, prompt, cases, run)
+        with case_runner(client, agent, prompt.text) as made:
+            return _run_cases(client, prompt, cases, made)
 
 
-def _run_cases(client: ClaudeClient, agent: str, prompt: Prompt, cases: list[Case]) -> RunReport:
-    tools, start, results, stopped = tool_schemas(agent), client.used, [], None
-    system = prompt.text
-    if agent == "studio_assistant":  # the same system the worker sends
-        system = builder_system(prompt.text)
+@contextmanager
+def case_runner(client: ClaudeClient, agent: str, prompt_text: str) -> Iterator[Callable[[Case], CaseResult]]:
+    """run(case) with the system and tools the agent's worker sends. studio_assistant: the builder's system, its tools
+    answered over a seeded sandbox studio (builder_sandbox), as assistant.worker runs a turn."""
+    tools = tool_schemas(agent)
+    if agent != "studio_assistant":
+        yield lambda case: run_case(client, case, prompt_text, tools)
+        return
+    system = builder_system(prompt_text)
+    with builder_sandbox() as builder:
+        yield lambda case: run_case(client, case, system, tools, builder)
+
+
+def _run_cases(client: ClaudeClient, prompt: Prompt, cases: list[Case], run: Callable[[Case], CaseResult]) -> RunReport:
+    start, results, stopped = client.used, [], None
     for case in cases:
         if stopped:
             results.append(CaseResult(case.id, Outcome.UNGRADED, [NOT_RUN], [], {}, Usage(), case.flaky))
             continue
-        r = run_case(client, case, system, tools)
+        r = run(case)
         if r.reasons == [NOT_RUN]:
             stopped = "budget"
         if r.outcome == Outcome.SOFT_FAIL and r.flaky:

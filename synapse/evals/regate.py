@@ -29,18 +29,18 @@ class SplitClient(ClaudeClient):
     """The subject answers the conversation; the forced-tool calls the judge makes (ask_judge) go to the judge's SDK.
     Both are billed to one budget."""
 
-    def __init__(self, budget_tokens: int, subject_sdk, judge_sdk):
-        super().__init__(budget_tokens, sdk=subject_sdk)
+    def __init__(self, budget_tokens: int, subject_sdk, judge_sdk, *, role: str = "voice"):
+        super().__init__(budget_tokens, sdk=subject_sdk, role=role)
         self._judge = judge_sdk
 
     def _label(self, judge: bool) -> str:
-        return "eval.judge" if judge else "voice"
+        return "eval.judge" if judge else self.role
 
     def _target(self, judge: bool):
         return self._judge if judge else self._sdk
 
 
-def build_client(registry: Providers, entry: str, budget_tokens: int, *, judge_sdk=None) -> SplitClient:
+def build_client(registry: Providers, entry: str, budget_tokens: int, *, judge_sdk=None, role: str = "voice") -> SplitClient:
     if entry not in registry.cfg.providers:
         raise Refused(f"entry {entry} is not in providers")
     judge_entry = registry.resolve("eval.judge").entry_name
@@ -48,11 +48,11 @@ def build_client(registry: Providers, entry: str, budget_tokens: int, *, judge_s
     if judge_entry == entry or (j.model, j.base_url) == (sub.model, sub.base_url):  # a model does not grade itself
         raise Refused(f"eval.judge is entry {judge_entry} and the subject is entry {entry}: the same model on the same "
                       f"endpoint would grade itself; set [roles.\"eval.judge\"] to another entry")
-    for role, name in (("eval.judge", judge_entry), ("voice", entry)):  # the judge forces tools, the subject is a voice model
-        if problem := registry._entry_problem(role, name, egress=None):
+    for r, name in (("eval.judge", judge_entry), (role, entry)):  # the judge forces tools; the subject runs as its role does
+        if problem := registry._entry_problem(r, name, egress=None):
             raise Refused(problem)
-    return SplitClient(budget_tokens, make_sdk("voice", registry=registry, entry=entry),
-                       judge_sdk if judge_sdk is not None else make_sdk("eval.judge", registry=registry))
+    return SplitClient(budget_tokens, make_sdk(role, registry=registry, entry=entry),
+                       judge_sdk if judge_sdk is not None else make_sdk("eval.judge", registry=registry), role=role)
 
 
 def graded_client(agent: str | None, budget_tokens: int) -> SplitClient:
@@ -65,6 +65,8 @@ def graded_client(agent: str | None, budget_tokens: int) -> SplitClient:
         from synapse.providers.roles import OBSERVERS as BINDABLE
         return make_client("observer", budget_tokens=budget_tokens, agent=agent if agent in BINDABLE else None)
     reg = Providers(load_config())
+    if agent == "studio_assistant":  # not a voice agent: the subject is the builder role, as the assistant's worker calls it
+        return build_client(reg, reg.resolve("builder").entry_name, budget_tokens, role="builder")
     return build_client(reg, subject_for(agent, reg.cfg) if agent else reg.resolve("voice").entry_name, budget_tokens)
 
 

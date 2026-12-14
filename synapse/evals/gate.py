@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from synapse.evals.cases import load_cases
 from synapse.evals.client import ClaudeClient, Usage
-from synapse.evals.harness import NOT_RUN, CaseResult, Outcome, RunReport, run_case, run_cases, tool_schemas
+from synapse.evals.harness import NOT_RUN, CaseResult, Outcome, RunReport, case_runner, run_cases, tool_schemas
 from synapse.prompts.registry import (PROMPTS_ROOT, check_names, compose, decode_raw, load_registry, read_bytes,
                                       read_shared, sha256_hex, system_prompt, system_sha256)
 from synapse.prompts.render import frozen_intact
@@ -20,7 +20,7 @@ _CHECKS = {0: "pass", 1: "fail", 2: "ungraded"}
 RESAMPLES = 2
 
 
-def resample(client: ClaudeClient, case, system: str, tools: list[dict], first: CaseResult) -> CaseResult:
+def resample(run, case, first: CaseResult) -> CaseResult:
     """A soft fail (a judge verdict) is run again, up to RESAMPLES more times; the case passes with two of three passing
     samples. A hard fail on any sample is final, and so is an outage (ungraded: never a pass). Every sample is recorded.
     A flaky case keeps its own rule and is not run again."""
@@ -28,7 +28,7 @@ def resample(client: ClaudeClient, case, system: str, tools: list[dict], first: 
         return first
     runs = [first]
     while len(runs) < 1 + RESAMPLES:
-        runs.append(run_case(client, case, system, tools))
+        runs.append(run(case))
         if runs[-1].outcome in (Outcome.HARD_FAIL, Outcome.UNGRADED):
             break
         if sum(r.outcome == Outcome.PASS for r in runs) >= 2 or sum(r.outcome == Outcome.SOFT_FAIL for r in runs) >= 2:
@@ -70,10 +70,10 @@ def grade(client: ClaudeClient, agent: str, composed, root: Path):
     """Run the agent's prompt checks (with resampling) on the text; returns (checks, checks_report, cases, all_passed, reasons)."""
     reasons = []
     cases_in = load_cases(agent, root)
-    report = run_cases(client, agent, composed, cases_in)
-    by_id, tools = {c.id: c for c in cases_in}, tool_schemas(agent)
-    report.results = [resample(client, by_id[r.case_id], composed.text, tools, r) if r.case_id in by_id else r
-                      for r in report.results]
+    by_id = {c.id: c for c in cases_in}
+    with case_runner(client, agent, composed.text) as run:  # the resamples run as the first samples did
+        report = run_cases(client, agent, composed, cases_in, run)
+        report.results = [resample(run, by_id[r.case_id], r) if r.case_id in by_id else r for r in report.results]
     checks, checks_report = _CHECKS[report.exit_code()], json.loads(report.to_json())
     cases = [{"id": r.case_id, "outcome": str(r.outcome), "tokens": r.usage.input_tokens + r.usage.output_tokens,
               "samples": r.samples}

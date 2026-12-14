@@ -277,6 +277,20 @@ def _soft(sid: str, cap: str, before: int, after: int, soft: int | None) -> None
         otel.assistant_soft_limit(cap)
 
 
+def result_text(name: str, res: ToolResult) -> str:
+    """What the model reads back for a tool call."""
+    return render_tool_result(name, res.data) if res.ok else json.dumps({"error": res.code})
+
+
+def turn_start(port: Port, sid: str, use_id: str) -> list[dict]:
+    """The round a turn starts with, after the admin's message: the catalogue.read call and its result, then the state note."""
+    round_ = [{"type": "tool_result", "tool_use_id": use_id, "content": result_text("catalogue.read", port.call_tool(sid, "catalogue.read", {}))}]
+    if (note := port.state_note(sid)) is not None:
+        round_.append({"type": "text", "text": STATE_LEAD + render_tool_result("state", note)})
+    return [{"role": "assistant", "content": [{"type": "tool_use", "id": use_id, "name": tools.wire_name("catalogue.read"), "input": {}}]},
+            {"role": "user", "content": round_}]
+
+
 def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],
           prompt: str, paid: list[int]) -> TurnResult:
     sid, start, calls, tokens, nudged = job.session, clock(), 0, 0, False
@@ -299,16 +313,10 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
         return stop("limit", CAP_MESSAGE, "limit", "session_turns")
     n = port.add_usage(sid, 0, 1).turns
     system, messages, schemas = tools.builder_system(prompt), port.history(sid), tools.wire_schemas()
-    pre = port.call_tool(sid, "catalogue.read", {})
     if messages and messages[-1]["role"] == "user":
-        use_id = f"toolu_{job.id}_0"
-        round_ = [{"type": "tool_result", "tool_use_id": use_id,
-                   "content": render_tool_result("catalogue.read", pre.data) if pre.ok else json.dumps({"error": pre.code})}]
-        if (note := port.state_note(sid)) is not None:
-            round_.append({"type": "text", "text": STATE_LEAD + render_tool_result("state", note)})
-        messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": use_id, "name": tools.wire_name("catalogue.read"),
-                                                           "input": {}}]})
-        messages.append({"role": "user", "content": round_})
+        messages += turn_start(port, sid, f"toolu_{job.id}_0")
+    else:
+        port.call_tool(sid, "catalogue.read", {})
     with usage.scoped(run_id=sid, turn=n):  # rows the model call writes (in _timed's thread too) join to this session and turn
         while True:
             s = port.session(sid)
@@ -352,7 +360,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             paid[1] = calls
             staged = bool(res.ok and res.data and res.data.get("status") == "staged")
             port.add_message(sid, "tool", {"tool": reply.tool[:40], "ok": res.ok, "code": res.code, "staged": staged})
-            text = render_tool_result(reply.tool, res.data) if res.ok else json.dumps({"error": res.code})
+            text = result_text(reply.tool, res)
             use_id = f"toolu_{job.id}_{calls}"
             messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": use_id, "name": tools.wire_name(reply.tool)[:64],
                                                                "input": reply.args}]})

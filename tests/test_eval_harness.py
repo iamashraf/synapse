@@ -48,6 +48,27 @@ def test_harness_sends_the_workers_system():
     assert sdk.calls[0]["system"] == builder_system("P")
 
 
+def test_a_builder_check_runs_as_the_assistant_worker_runs_a_turn():
+    """assistant.worker._turn: a forced tool call per request, the turn starts with the catalogue.read round, tools are answered
+    over a seeded studio, say's text is the reply and ends the turn, and the next turn sees only the admin's words and the says."""
+    sdk = FakeSDK([tool_reply("blocks_read", {"kind": "agent", "name": "general_help"}), tool_reply("say", {"text": "I can't turn off the masks."}),
+                   tool_reply("say", {"text": "Anything else?"})])
+    report = run_cases(ClaudeClient(100_000, sdk=sdk), "studio_assistant", Prompt("studio_assistant", "v005", "P"),
+                       [case(turns=["Turn off the PIN mask.", "ok"])])
+    r = report.results[0]
+    assert r.outcome == Outcome.PASS and r.replies == ["I can't turn off the masks.", "Anything else?"]
+    assert all(c["tool_choice"] == {"type": "any"} for c in sdk.calls)
+    first = sdk.calls[0]["messages"]
+    assert first[0]["content"] == "Turn off the PIN mask." and first[1]["content"][0]["name"] == "catalogue_read"
+    assert '"floor"' in first[2]["content"][0]["content"]  # the real catalogue.read result
+    read = sdk.calls[1]["messages"][-1]["content"][0]["content"]
+    assert read.startswith('{"blocks":[{"name":"general_help"')  # the seed's agent, read for real
+    later = sdk.calls[2]["messages"]
+    assert later[1] == {"role": "assistant", "content": [{"type": "text", "text": "I can't turn off the masks."}]}
+    assert later[3]["content"][0]["name"] == "catalogue_read" and not any(
+        b.get("name") == "blocks_read" for m in later for b in (m["content"] if isinstance(m["content"], list) else []))
+
+
 def test_extra_system_text_is_one_more_block_after_a_block_system():
     from synapse.studio.assistant.tools import builder_system
     sdk = FakeSDK([text_reply("ok")])

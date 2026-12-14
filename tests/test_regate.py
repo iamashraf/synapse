@@ -190,3 +190,9 @@ def test_an_observer_is_graded_on_the_observer_role_not_split_to_the_judge():
     c = rg.graded_client("quality", 1000)
     assert not isinstance(c, rg.SplitClient) and c.model == rg.make_sdk("observer").resolved.model
     assert isinstance(rg.graded_client("lost_card", 1000), rg.SplitClient)
+
+
+def test_the_studio_assistant_is_graded_on_the_builder_role_with_the_judge_split_off():
+    c = rg.graded_client("studio_assistant", 1000)
+    assert isinstance(c, rg.SplitClient) and c.role == "builder" and c._label(False) == "builder" and c._label(True) == "eval.judge"
+    assert c.resolved.role == "builder" and c._judge.resolved.role == "eval.judge"

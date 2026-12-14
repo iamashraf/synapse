@@ -57,7 +57,7 @@ STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate staff-token --yes
 | Kind | Classes | With `--yes` |
 |---|---|---|
 | Roll-safe (can rotate while the stack runs) | `staff-token`, `knowledge-read`, `knowledge-write`, `studio-gateway`, `studio-token`, `livekit`, `nextauth`, `redis-auth` | Writes a new value and recreates the services that read it. Missing secrets the recreate needs are created first and listed as `created: ...` |
-| Roll-safe, no service to recreate | `test-reset-token`, `viewer-password` | Writes a new value. `test-reset-token` takes effect at the next `up --test`. `viewer-password` needs `scripts/stack.sh up` to re-seed the login. Neither restarts Langfuse |
+| Roll-safe, no service to recreate | `test-reset-token`, `viewer-password`, `otel-traces-token` | Writes a new value. `test-reset-token` takes effect at the next `up --test`. `viewer-password` needs `scripts/stack.sh up` to re-seed the login. None restarts Langfuse. `otel-traces-token` (the collector's traces receiver token, `.secrets/otel/traces_token`) needs both holders recreated with telemetry on: run the printed `STACK_OTEL=1 ... scripts/stack.sh recreate otel-collector studio-assistant` |
 | Roll-safe, certificates | `ca`, `leaf` | Re-issues certificates. See below |
 | Add-only | `audit-callstate`, `audit-studio` | Adds a key id. Old ids stay, so old records still verify |
 | Refused (exit 3) | `dob-pepper`, `langfuse-salt`, `langfuse-encryption-key`, `langfuse-store-passwords`, `langfuse-admin-password`, `langfuse-project-keys`, `grafana-admin-password` | Nothing. A new value makes stored data unreadable |
@@ -107,7 +107,7 @@ STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate ca --yes
 scripts/synapse trust-ca --yes
 ```
 
-Right after the switch, recreate the agent (and `customer` under demo plus mTLS) with the printed `scripts/stack.sh recreate agent` line. From the switch on, `livekit-tls` serves a leaf from the new CA within 30 seconds. An agent started earlier trusts only the old CA, so waiting breaks calls.
+Right after the switch, recreate the agent (and `customer` under demo plus mTLS) with the printed `scripts/stack.sh recreate agent` line. From the switch on, `livekit-tls` serves a leaf from the new CA within 30 seconds. An agent started earlier trusts only the old CA, so waiting breaks calls. Under mTLS with telemetry on, also run the printed `STACK_OTEL=1 ... scripts/stack.sh recreate otel-collector` line: no check shows the collector's client reloads its CA file.
 
 ## Seed and users
 

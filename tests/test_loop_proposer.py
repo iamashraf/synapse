@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from synapse.guard import PREAMBLE
+
 from synapse.evals.client import BudgetExceeded
 from synapse.evals.harness import Outcome
 from synapse.loop import proposer as P
@@ -130,6 +132,8 @@ def test_adjusted_score_table(args, want):
 def test_reflective_record_has_failures():
     r = P.reflective_record(sc("t1"), res("t1", 0.0, ["card CARD-1001-B not frozen"]))
     assert "t1" in r["Inputs"] and "hello" in r["Generated Outputs"] and "CARD-1001-B" in r["Feedback"]
+    # what the sim and the grader wrote is quoted as data: the reflection rewrites a system prompt from it
+    assert r["Generated Outputs"].startswith('<untrusted source="call_record">') and r["Feedback"].startswith('<untrusted source="tool_result">')
     assert P.reflective_record(sc("t1"), res("t1", 1.0))["Feedback"] == "all expectations held"
 
 
@@ -147,4 +151,5 @@ def test_reflection_lm_one_call_with_note():
             return SimpleNamespace(content=[SimpleNamespace(type="text", text="new prompt")])
     assert P.reflection_lm(C())("improve this") == "new prompt"
     assert seen["case_id"] == "reflection" and seen["max_tokens"] == P.GEPA_REFLECTION_MAX_TOKENS
-    assert "character for character" in seen["messages"][0]["content"]
+    assert "character for character" in seen["system"] and seen["system"].endswith(PREAMBLE)
+    assert seen["messages"] == [{"role": "user", "content": "improve this"}]

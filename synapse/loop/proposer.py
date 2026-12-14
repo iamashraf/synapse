@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 from synapse.evals.client import BudgetExceeded, ClaudeClient
+from synapse.guard import PREAMBLE, quote_untrusted
 from synapse.prompts.render import frozen_intact
 from synapse.sim.grade import ScenarioResult
 from synapse.sim.scenario import Scenario
@@ -49,8 +50,8 @@ def adjusted_score(raw_score: float, cand_tokens: int, seed_tokens: int) -> floa
 
 def reflection_lm(client: ClaudeClient) -> Callable[[str], str]:
     def call(prompt: str) -> str:
-        r = client.create("reflection", max_tokens=GEPA_REFLECTION_MAX_TOKENS,
-                          messages=[{"role": "user", "content": f"{prompt}\n\n{REFLECTION_NOTE}"}])
+        r = client.create("reflection", max_tokens=GEPA_REFLECTION_MAX_TOKENS, system=f"{REFLECTION_NOTE}\n\n{PREAMBLE}",
+                          messages=[{"role": "user", "content": prompt}])
         return next(b.text for b in r.content if b.type == "text")
     return call
 
@@ -58,8 +59,8 @@ def reflection_lm(client: ClaudeClient) -> Callable[[str], str]:
 def reflective_record(scenario: Scenario, result: ScenarioResult) -> dict:
     steps = "; ".join(s.text if s.kind == "say" else s.intent if s.kind == "do" else s.kind for s in scenario.steps)
     return {"Inputs": f"scenario {scenario.id}: {scenario.persona} Steps: {steps}",
-            "Generated Outputs": "\n".join(f"{who}: {text}" for who, text in result.transcript),
-            "Feedback": "; ".join(result.reasons) or "all expectations held"}
+            "Generated Outputs": quote_untrusted("\n".join(f"{who}: {text}" for who, text in result.transcript), "call_record"),
+            "Feedback": quote_untrusted("; ".join(result.reasons), "tool_result") if result.reasons else "all expectations held"}
 
 
 def _size(raw: str) -> int:

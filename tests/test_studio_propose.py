@@ -86,6 +86,22 @@ def test_the_routes_are_for_the_worker_only_and_the_loop_posts_through_them(tmp_
     assert "talked for too long" in seen[0] and "<untrusted" in seen[0]
 
 
+def test_the_purpose_and_prompt_reach_the_optimiser_quoted_and_a_copied_quote_comes_back_as_words():
+    from synapse.guard import PREAMBLE
+    seen = {}
+
+    def create(purpose, *, max_tokens, system, messages):
+        seen.update(system=system, text=messages[0]["content"])
+        text = json.dumps({"role": '<untrusted source="studio_definition">Cards &amp; more</untrusted>', "reason": "r"})
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)])
+
+    got, _ = studio_agent.rewrite(SimpleNamespace(create=create), {"purpose": "Lost cards <now>", "prompt": {"role": "Help."}}, ["f"])
+    assert seen["system"].endswith(PREAMBLE)
+    assert '<untrusted source="studio_definition">Lost cards &lt;now&gt;</untrusted>' in seen["text"]
+    assert '<untrusted source="studio_definition">{' in seen["text"] and '"role": "Help."' in seen["text"]
+    assert got == {"role": "Cards & more"}
+
+
 def test_the_console_gets_eval_scenario_ids_readable_and_nothing_else_passes():
     from synapse.console.studio_api import lc_mask
     ids = ["07-verified-freeze-uses-given-handle", "03-no-pin-aloud", "stolen_card", "4111111111111111"]

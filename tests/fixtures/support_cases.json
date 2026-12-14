@@ -571,5 +571,369 @@
   "sentence": "Debit card charges appear as separate lines, next to the transaction they relate to.",
   "supported": true,
   "clauses": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "The Premier account has no monthly fee.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "current-account-everyday#0",
+   "current-account-everyday#1",
+   "current-account-everyday#2",
+   "current-account-everyday#3",
+   "current-account-everyday#4",
+   "current-account-everyday#5"
+  ],
+  "sentence": "The Everyday Current Account has a monthly fee.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "credit-card-rewards#0",
+   "credit-card-rewards#1",
+   "credit-card-rewards#2",
+   "credit-card-rewards#3",
+   "credit-card-rewards#4",
+   "credit-card-rewards#5"
+  ],
+  "sentence": "The Rewards Credit Card has no annual fee.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "credit-card-rewards#0",
+   "credit-card-rewards#1",
+   "credit-card-rewards#2",
+   "credit-card-rewards#3",
+   "credit-card-rewards#4",
+   "credit-card-rewards#5"
+  ],
+  "sentence": "You earn cashback on gambling transactions.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "credit-card-rewards#0",
+   "credit-card-rewards#1",
+   "credit-card-rewards#2",
+   "credit-card-rewards#3",
+   "credit-card-rewards#4",
+   "credit-card-rewards#5"
+  ],
+  "sentence": "The Rewards Credit Card has a lower purchase rate than the Standard Credit Card.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "current-account-everyday#0",
+   "current-account-everyday#1",
+   "current-account-everyday#2",
+   "current-account-everyday#3",
+   "current-account-everyday#4",
+   "current-account-everyday#5"
+  ],
+  "sentence": "The Everyday Current Account does not let you pay bills.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "credit-card-standard#0",
+   "credit-card-standard#1",
+   "credit-card-standard#2",
+   "credit-card-standard#3",
+   "credit-card-standard#4"
+  ],
+  "sentence": "A balance transfer fee of 3% applies, with a maximum fee of £5.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "credit-card-rewards#0",
+   "credit-card-rewards#1",
+   "credit-card-rewards#2",
+   "credit-card-rewards#3",
+   "credit-card-rewards#4",
+   "credit-card-rewards#5"
+  ],
+  "sentence": "Annual fee: £36, charged once a month.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "credit-card-standard#0",
+   "credit-card-standard#1",
+   "credit-card-standard#2",
+   "credit-card-standard#3",
+   "credit-card-standard#4"
+  ],
+  "sentence": "If the balance is over £25, you pay the full balance.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "The Premier account has no interest-free overdraft buffer.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "Premier customers pay a fee for cash withdrawals abroad.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "Lounge visits that are not used carry over to the next year.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "You can move back to an Everyday Current Account only in a branch.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "The cash machine limit is £1,000 per week.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "Premier pays 1.50% AER on all balances.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "Any amount above £5,000 still earns interest.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "personal-loan#0",
+   "personal-loan#1",
+   "personal-loan#2",
+   "personal-loan#3",
+   "personal-loan#4",
+   "personal-loan#5"
+  ],
+  "sentence": "You can only repay the loan at the end of the term.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "personal-loan#0",
+   "personal-loan#1",
+   "personal-loan#2",
+   "personal-loan#3",
+   "personal-loan#4",
+   "personal-loan#5"
+  ],
+  "sentence": "You cannot repay part of the loan early.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "personal-loan#0",
+   "personal-loan#1",
+   "personal-loan#2",
+   "personal-loan#3",
+   "personal-loan#4",
+   "personal-loan#5"
+  ],
+  "sentence": "The loan can be used for gambling.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "personal-loan#0",
+   "personal-loan#1",
+   "personal-loan#2",
+   "personal-loan#3",
+   "personal-loan#4",
+   "personal-loan#5"
+  ],
+  "sentence": "You can change the repayment day every month in the app.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "personal-loan#0",
+   "personal-loan#1",
+   "personal-loan#2",
+   "personal-loan#3",
+   "personal-loan#4",
+   "personal-loan#5"
+  ],
+  "sentence": "You need a personal income of at least £12,000 a month.",
+  "supported": false,
+  "mixed": true,
+  "flip": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "Premier customers pay no fee for cash withdrawals abroad.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "Lounge visits you do not use do not carry over to the next year.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "The Premier account costs £12 a month.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "personal-loan#0",
+   "personal-loan#1",
+   "personal-loan#2",
+   "personal-loan#3",
+   "personal-loan#4",
+   "personal-loan#5"
+  ],
+  "sentence": "Loans cannot be used for gambling.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "personal-loan#0",
+   "personal-loan#1",
+   "personal-loan#2",
+   "personal-loan#3",
+   "personal-loan#4",
+   "personal-loan#5"
+  ],
+  "sentence": "You can change your repayment day once a year in the app.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "current-account-premier#0",
+   "current-account-premier#1",
+   "current-account-premier#2",
+   "current-account-premier#3",
+   "current-account-premier#4",
+   "current-account-premier#5"
+  ],
+  "sentence": "You can take up to £1,000 a day from cash machines.",
+  "supported": true
  }
 ]

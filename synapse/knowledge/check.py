@@ -11,10 +11,13 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from synapse.knowledge.answers import figures_supported, ids_registered, is_advice, numeric_claims
-from synapse.knowledge.citations import strip_markers
+from synapse.knowledge.citations import MARKER, strip_markers
 from synapse.knowledge.support import SupportMatcher, default_matcher
 
 _FRAGMENT = re.compile(r"\[[\d,\s]*\]?")
+# a question that states a fact as it asks ("Did you know the Premier account is free?", "..., right?") is a claim in question form
+_LEADING = re.compile(r"^(?:did you know|do you know that|did you realise|did you realize|(?:were|are) you aware)\b"
+                      r"|,\s*(?:right|correct|isn't it|aren't they|isn't that so|don't you think)\s*\?$", re.I)
 
 
 @dataclass
@@ -39,6 +42,8 @@ class KnowledgeCheck:
         self._passages: list[dict] = []
         self._pairs: list[tuple[str, list[dict]]] = []
         self._failures: list[str] = []
+        self._stray_marker = False  # the model wrote an [n]: stripped, never a reason to stop; the record keeps the signal
+        self._ready: tuple[str, int, list[dict]] | None = None  # warm()'s match: (sentence, passages shown, matched)
         self._stopped = False
         self._tool_step = False
         self._finished = False
@@ -54,9 +59,23 @@ class KnowledgeCheck:
         held, self._held = self._held, None
         return self._judge(held, final=True) if held is not None else []
 
+    def warm(self, sentence: str) -> None:
+        """Match a sentence ahead of push(), so the caller can run the embedding in a worker thread."""
+        text = _FRAGMENT.sub("", strip_markers(sentence)).strip()
+        if text and self.visible and not self._stopped:
+            self._ready = (text, len(self.visible), self.matcher.match(text, list(self.visible.values())))
+
+    def _match(self, text: str) -> list[dict]:
+        if not self.visible:
+            return []
+        if self._ready and self._ready[:2] == (text, len(self.visible)):
+            return self._ready[2]
+        return self.matcher.match(text, list(self.visible.values()))
+
     def _judge(self, sentence: str, final: bool = False) -> list[str]:
         if self._stopped:
             return []
+        self._stray_marker = self._stray_marker or bool(MARKER.search(sentence))
         trailing = sentence[len(sentence.rstrip()):]
         text = _FRAGMENT.sub("", strip_markers(sentence)).strip()
         if not text:
@@ -65,12 +84,12 @@ class KnowledgeCheck:
         if is_advice(text):
             return self._fail("advice", True)
         claims = numeric_claims(text)
-        if text.endswith("?") and not claims:
+        if text.endswith("?") and not claims and not _LEADING.search(text):  # a question that asserts something is judged like a statement
             if after_release:
                 return [text + trailing]
             self._waiting.append(text + trailing)
             return []
-        passages = [] if final else self.matcher.match(text, list(self.visible.values())) if self.visible else []  # held: already tried, nothing new since
+        passages = [] if final else self._match(text)  # held: already tried, nothing new since
         if not passages and not (final or text.endswith("?")):
             self._held = sentence  # a tool call may follow ("let me check"): only the last sentence before it is forgiven, as before
             return []
@@ -147,4 +166,4 @@ class KnowledgeCheck:
         else:
             status = "partial" if self._stopped else "cited"
         return AnswerOutcome(status, self._spoken, [p["passage_id"] for p in cited], list(dict.fromkeys(p["document"] for p in cited)),
-                             list(self._failures), list(self._pairs))
+                             [*self._failures, *("stray_marker",) * self._stray_marker], list(self._pairs))

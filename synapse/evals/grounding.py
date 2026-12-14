@@ -4,6 +4,9 @@ No model is called here: the grade is the worker's own KnowledgeCheck run over t
 reply would have been shown (screened and numbered from 1, as format_passages does; superseded editions dropped for a current
 question, as the worker does). Cost of this module on its own: zero requests.
 
+The grade is circular as a measure of the matcher: the same SupportMatcher that decides what the caller hears also grades the reply,
+so a sentence it wrongly supports grades grounded. Only the Claude judge in evals/answers.py is an independent check of a reply.
+
 Statuses of a Grade:
   grounded            every sentence is supported by a shown passage (found by code: the model writes no markers) and every figure
                       is in the passages that support it. A reply the check releases after dropping an unsupported sentence (an

@@ -1,5 +1,6 @@
 """The output check: the model's reply is held to a sentence end, each sentence passes an ordered list of checks, and only
 then is it released to speech. Fixed lines said by code never come through here."""
+import asyncio
 import logging
 import re
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
@@ -98,6 +99,17 @@ def _push(checks: list[SentenceCheck], start: int, text: str) -> list[str]:
     return pieces
 
 
+async def _warm(checks: list[SentenceCheck], text: str) -> None:
+    """A check that defines warm(text) does its slow part (the knowledge check's embedding) in a worker thread, so the event loop
+    keeps serving audio; push() then finds the result ready. A failure here is not a check failure: push() does the work itself."""
+    for check in checks:
+        if hook := getattr(check, "warm", None):
+            try:
+                await asyncio.to_thread(hook, text)
+            except Exception as e:
+                log.warning("output check warm-up failed: %s", type(e).__name__)
+
+
 def _finish(checks: list[SentenceCheck]) -> list[str]:
     out = []
     for i, check in enumerate(checks):
@@ -153,6 +165,7 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
         async for item in it:
             if isinstance(item, FlushSentinel):
                 if last := buf.flush():
+                    await _warm(checks, last)
                     for out in _push(checks, 0, last):
                         yield out
                 yield item
@@ -160,12 +173,14 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
             text = item if isinstance(item, str) else (item.delta.content if item.delta else None)
             if text:
                 for s in buf.feed(text):
+                    await _warm(checks, s)
                     for out in _push(checks, 0, s):
                         yield out
             if isinstance(item, str):
                 continue
             if (item.delta and item.delta.tool_calls) or item.usage:
                 if last := buf.flush():
+                    await _warm(checks, last)
                     for out in _push(checks, 0, last):
                         yield out
                 d = item.delta
@@ -175,6 +190,7 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
                 yield llm.ChatChunk(id=item.id, usage=item.usage, delta=d and llm.ChoiceDelta(
                     role=d.role, content=None, tool_calls=d.tool_calls, extra=d.extra))
         if last := buf.flush():
+            await _warm(checks, last)
             for out in _push(checks, 0, last):
                 yield out
         for out in _finish(checks):

@@ -1508,6 +1508,16 @@ def log_eot_predictions() -> None:
     AgentActivity.on_eot_prediction = on_eot_prediction
 
 
+def _warm_support_matcher() -> None:
+    """The knowledge check's embedder (one bge copy per job process): loaded here, not on a caller's first sentence. If it cannot
+    load, the check fails closed on every sentence and the answer is the refusal, so say so now."""
+    from synapse.knowledge.support import default_matcher
+    try:
+        default_matcher().warm_up()
+    except Exception as e:  # the type only
+        log.warning("knowledge support matcher could not warm up: %s", type(e).__name__)
+
+
 def prewarm(proc):
     from livekit import local_inference
     from livekit.plugins import anthropic, openai, silero  # noqa: F401  # build_session imports them per call, 461 ms on the loop
@@ -1525,6 +1535,7 @@ def prewarm(proc):
 
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=vad_min_silence())
     proc.userdata["embedder"] = load_voice_embedder()
+    _warm_support_matcher()
     local_inference.init_eot()
     log_eot_predictions()
     setup_tracing(proc)

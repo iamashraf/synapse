@@ -741,8 +741,8 @@ class Grounding:
         cache, cache_key = self._cache
         self._cache = (None, None)
         source, self._cache_source = self._cache_source, None
-        if supported:  # per released sentence, the passages code matched it to (ids only): the citation the model no longer writes
-            line["supported_by"] = list(supported)
+        if supported:  # per released sentence, the passage ids the matcher paired with it: a similarity match for the trace, not a verified citation
+            line["matched_passages"] = list(supported)
         if cache:
             line["cache"] = cache
         if escalation:

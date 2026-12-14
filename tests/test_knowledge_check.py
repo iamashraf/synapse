@@ -67,6 +67,21 @@ def test_a_stray_marker_is_removed_and_ignored():
     assert spoken == "A SWIFT payment costs £15. Debit card use abroad costs 2.75%." and o.cited == ["fees-international-payments#2", "fees-cards#3"]
 
 
+def test_a_stray_marker_is_recorded_as_a_failure_kind_and_never_stops_or_drops_the_reply():
+    spoken, o = run("A SWIFT payment costs £15 [7]. Debit card use abroad costs 2.75%.")
+    assert spoken == "A SWIFT payment costs £15. Debit card use abroad costs 2.75%." and o.status == "cited"
+    assert o.failures == ["stray_marker"]
+    assert run("A SWIFT payment costs £15.")[1].failures == []
+
+
+def test_a_marker_on_a_reply_with_nothing_released_does_not_turn_a_tool_step_into_a_refusal():
+    c = kc()
+    c.push("Let me check [1]. ")
+    c.tool_call()
+    c.finish()
+    assert c.outcome.status == "tool_step" and c.outcome.failures == ["stray_marker"]
+
+
 def test_nothing_shown_is_the_refusal_whatever_the_model_writes():
     spoken, o = run("A SWIFT payment costs £15 [1].", visible={})
     assert spoken == "REFUSAL" and o.status == "replaced" and o.cited == [] and o.documents == []
@@ -102,7 +117,7 @@ def test_uncited_sentence_without_figures_is_dropped_silently():
 def test_an_uncited_opener_without_figures_is_dropped_and_the_cited_answer_still_spoken(opener):
     spoken, o = run(f"{opener} A SWIFT payment costs £15 [1].")
     assert spoken.startswith("A SWIFT payment costs £15.") and opener not in spoken and o.status == "cited"
-    assert o.failures == ["uncited"]
+    assert o.failures == ["uncited", "stray_marker"]
 
 
 def test_an_unsupported_opener_with_a_figure_still_refuses_the_reply():
@@ -127,7 +142,7 @@ def test_figures_may_come_from_the_union_of_the_passages_that_support_it():
 
 def test_advice_gets_disclosure():
     spoken, o = run("I'd recommend a SWIFT payment [1].")
-    assert spoken == "ADVICE" and o.failures == ["advice"]
+    assert spoken == "ADVICE" and o.failures == ["advice", "stray_marker"]
 
 
 def test_advice_after_an_answer_stops_with_disclosure():
@@ -183,6 +198,23 @@ def test_questions_wait_for_a_cited_sentence_and_are_dropped_without_one():
     assert run("Anything else? A SWIFT payment costs £15 [1].")[0].startswith("Anything else? A SWIFT payment costs £15.")
     spoken, o = run("Anything else?")
     assert spoken == "REFUSAL" and o.status == "replaced"
+
+
+def test_a_question_that_asserts_a_fact_is_judged_like_a_statement_and_a_plain_question_still_passes():
+    assert run("Did you know a SWIFT payment is free? A SWIFT payment costs £15.")[0] == "A SWIFT payment costs £15."
+    assert run("Did you know a SWIFT payment costs £15?")[0] == "Did you know a SWIFT payment costs £15?"
+    assert run("A SWIFT payment costs £15, right?")[0] == "A SWIFT payment costs £15, right?"
+    assert run("Debit card use abroad is free, right? A SWIFT payment costs £15.")[0] == "A SWIFT payment costs £15."
+    assert run("A SWIFT payment costs £15. Which account do you mean?")[0] == "A SWIFT payment costs £15. Which account do you mean?"
+    assert run("Which account do you mean?")[0] == "REFUSAL"  # unchanged: a lone question is no answer
+
+
+def test_warm_does_the_match_ahead_and_push_uses_it():
+    calls = []
+    real = check_mod.default_matcher().match
+    c = kc(matcher=types.SimpleNamespace(match=lambda t, ps: calls.append(t) or real(t, ps)))
+    c.warm("A SWIFT payment costs £15.")
+    assert c.push("A SWIFT payment costs £15.") == ["A SWIFT payment costs £15."] and calls == ["A SWIFT payment costs £15."]
 
 
 def test_a_marker_inside_passage_text_is_no_citation():

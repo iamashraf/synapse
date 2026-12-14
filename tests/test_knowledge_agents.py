@@ -216,7 +216,7 @@ def test_an_unmarked_answer_a_shown_passage_supports_is_spoken_and_the_record_na
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15.")])
     h.run(Q)
     assert h.assistant_texts()[-1] == "A SWIFT payment costs £15."
-    assert h.knowledge_log()[-1]["status"] == "cited" and h.knowledge_log()[-1]["supported_by"] == ["fees-international-payments#2"]
+    assert h.knowledge_log()[-1]["status"] == "cited" and h.knowledge_log()[-1]["matched_passages"] == ["fees-international-payments#2"]
 
 
 def test_service_settings_reach_the_model_call_and_the_citation_check(tmp_path, placement):

@@ -163,7 +163,7 @@ class TurnEvidence:
             self.model_cancelled += bool(ev.cancelled)
             if hasattr(ev, "prompt_tokens"):
                 before = self._cost()
-                self.ledger.record_llm_metrics("voice", ev, self.model, prefix_sha=self.prefix_sha, entry=self.entries.get(ev.label, ""))
+                self.ledger.record_llm_metrics("voice", ev, self.model, prefix_sha=self.prefix_sha, entry=self.entries.get(getattr(ev, "label", ""), ""))
                 cr, cc = max(0, ev.prompt_cached_tokens or 0), max(0, ev.cache_creation_tokens or 0)
                 for i, n in enumerate((max(0, (ev.prompt_tokens or 0) - cr - cc), cr, cc, max(0, getattr(ev, "completion_tokens", 0) or 0))):
                     self.model_tokens[i] += n

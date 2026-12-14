@@ -38,7 +38,7 @@ def build_studio(env=os.environ) -> Studio:
 
 def setup_tracing(env=os.environ):
     """Builder chat turns in Langfuse, through the operators' collector, which holds the Langfuse key: this process holds none.
-    Off (None) unless OTEL_EXPORTER_OTLP_ENDPOINT is set (`stack.sh otel`)."""
+    Off (None) unless OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is set (`stack.sh otel`)."""
     provider = tracing.collector_provider("studio-assistant", "assistant.turn", env)
     if provider is None:
         return None

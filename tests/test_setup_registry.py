@@ -54,7 +54,7 @@ def test_every_consumer_is_a_compose_service():
 
 def test_file_locations_match_compose_secrets():
     files = [c for c in REGISTRY if c.kind == "file" and c.name not in ("dob-pepper", "viewer-password")]
-    assert len(files) == 20
+    assert len(files) == 21
     for c in files:
         rest = c.location.removeprefix(".secrets/")
         assert f"../{c.location}" in COMPOSE or f"${{SECRETS_DIR:-../.secrets}}/{rest}" in COMPOSE, c.name
@@ -63,7 +63,7 @@ def test_file_locations_match_compose_secrets():
 def test_registry_file_rows_match_stack_sh_secret_files():
     pairs = re.search(r'^SECRET_FILES="([^"]*)"', STACK, re.M).group(1).split()
     in_stack = {f".secrets/{p.split('=', 1)[1]}" for p in pairs}
-    in_registry = {c.location for c in REGISTRY if c.kind == "file" and c.location.startswith((".secrets/langfuse/", ".secrets/livekit/", ".secrets/callstate/", ".secrets/memory/", ".secrets/grafana/"))}
+    in_registry = {c.location for c in REGISTRY if c.kind == "file" and c.location.startswith((".secrets/langfuse/", ".secrets/livekit/", ".secrets/callstate/", ".secrets/memory/", ".secrets/grafana/", ".secrets/otel/"))}
     assert in_registry == in_stack
 
 

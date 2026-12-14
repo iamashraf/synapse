@@ -1,7 +1,8 @@
 # The operators' collector. Synapse services send OTLP over HTTP; metrics (with exemplars) go to a Prometheus scrape endpoint,
 # logs to rotating JSON files. Spans: the services send theirs to Langfuse directly, except studio-assistant, which holds no
 # Langfuse key (owner ruling 2026-12-14): its Builder chat spans come here and the traces pipeline forwards them, with the key
-# this collector alone holds, and nothing else.
+# this collector alone holds, and nothing else. Spans enter only on 4319, with the bearer token only studio-assistant and this
+# collector hold (owner ruling 2026-12-14): 4318, open to every container on offline, takes metrics and logs and no spans.
 # The services drop every attribute off their allow-list before export (synapse/otel.py, synapse/tracing.py); this file adds
 # none and drops any off the same lists (transform/metric_labels, transform/span_keys).
 extensions:
@@ -10,12 +11,21 @@ extensions:
     client_auth:
       username: ${env:LANGFUSE_PUBLIC_KEY}
       password: ${file:/run/secrets/langfuse_secret_key}
+  # The traces receiver's token: the compose secret file otel_traces_token (scripts/stack.sh makes it, mode 600), re-read when it changes.
+  bearertokenauth/builder:
+    filename: /run/secrets/otel_traces_token
 
 receivers:
-  otlp:
+  otlp:  # metrics and logs only: no traces pipeline names it, so a span sent here is refused
     protocols:
       http:
         endpoint: 0.0.0.0:4318
+  otlp/builder_traces:  # studio-assistant's Builder chat spans; a request without the bearer token gets 401
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4319
+        auth:
+          authenticator: bearertokenauth/builder
 
 processors:
   memory_limiter:  # under mem_limit (256m) and GOMEMLIMIT (160MiB): refuse data before the container is killed
@@ -40,8 +50,8 @@ processors:
             "synapse.handoff.to", "synapse.moment", "synapse.observer", "synapse.observer.value", "synapse.outcome",
             "synapse.prompt.version", "synapse.role", "synapse.tool.kind", "synapse.tool.outcome", "synapse.tool.reason"
             ])
-  # Builder chat turns only. 4318 is open to every container on the offline network, so a span is dropped unless studio-assistant
-  # sent it and it is a turn or one of its generations (the worker exports nothing else: a span outside a turn is never sampled).
+  # Builder chat turns only. Defence in depth behind 4319's token: a span is dropped unless it names studio-assistant and it is a
+  # turn or one of its generations (the worker exports nothing else: a span outside a turn is never sampled).
   # Span events go too: the assistant's spans carry none. propagate: a condition that errors fails the batch, never lets it through.
   filter/builder_turns:
     error_mode: propagate
@@ -99,7 +109,7 @@ exporters:
       max_backups: 4
 
 service:
-  extensions: [basicauth/langfuse]
+  extensions: [basicauth/langfuse, bearertokenauth/builder]
   telemetry:
     logs:
       level: warn
@@ -120,6 +130,6 @@ service:
       processors: [memory_limiter, batch]
       exporters: [file/logs]
     traces:
-      receivers: [otlp]
+      receivers: [otlp/builder_traces]
       processors: [memory_limiter, filter/builder_turns, transform/span_keys, batch]
       exporters: [otlphttp/langfuse]

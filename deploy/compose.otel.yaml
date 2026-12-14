@@ -12,4 +12,11 @@ services:
   agent: {environment: {<<: *otel, OTEL_SERVICE_NAME: agent}}
   studio: {environment: {<<: *otel, OTEL_SERVICE_NAME: studio}}
   observer: {environment: {<<: *otel, OTEL_SERVICE_NAME: observer}}
-  studio-assistant: {environment: {<<: *otel, OTEL_SERVICE_NAME: studio-assistant}}
+  # its Builder chat spans go to the collector's traces receiver, which requires the bearer token (a compose secret file, never env)
+  studio-assistant:
+    environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: studio-assistant
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4319/v1/traces  # plain on offline, as 4318
+      OTEL_TRACES_TOKEN_FILE: /run/secrets/otel_traces_token
+    secrets: [otel_traces_token]

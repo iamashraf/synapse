@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal
 from synapse.errlog import warn_limited
 from synapse.ids import HEX32 as _CALL_ID_RE
 from synapse.logtrace import UNEXPORTED
-from synapse.providers.secrets import secret_from_env
+from synapse.providers.secrets import read_secret_file, secret_from_env
 from synapse.tls.clients import _check
 from livekit.agents.telemetry.pii import is_pii_attribute
 from opentelemetry import context as otel_context
@@ -583,14 +583,20 @@ COLLECTOR_SPAN_KEYS = frozenset({
 
 
 def collector_provider(service: str, root: str, env: Mapping[str, str] = os.environ) -> TracerProvider | None:
-    """Spans to the operators' collector (OTEL_EXPORTER_OTLP_ENDPOINT, TLS as for its metrics), which alone holds the Langfuse
-    key and forwards only what deploy/otel/collector.yaml lets through. Only a span named `root` may start a trace: any other
-    span with no parent (a moment, an eval's span) is dropped, so every trace this process exports is one of those roots."""
-    endpoint = env.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").rstrip("/")
+    """Spans to the operators' collector, which alone holds the Langfuse key and forwards only what deploy/otel/collector.yaml
+    lets through. OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is its token-gated traces receiver (the full URL), and the bearer token
+    is the file OTEL_TRACES_TOKEN_FILE names: a set endpoint with no readable token is an error. Only a span named `root` may
+    start a trace: any other span with no parent (a moment, an eval's span) is dropped, so every trace this process exports
+    is one of those roots."""
+    endpoint = env.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
     if not endpoint:
         return None
-    tls = tls_files(endpoint, env, "OTEL_EXPORTER_OTLP_ENDPOINT")
-    return _provider(service, ParentBased(_OnlyRoot(root)), OTLPSpanExporter(endpoint=f"{endpoint}/v1/traces", timeout=5, **tls))
+    path = env.get("OTEL_TRACES_TOKEN_FILE", "")
+    if not path:
+        raise ValueError("OTEL_TRACES_TOKEN_FILE is required with OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+    headers = {"Authorization": "Bearer " + read_secret_file(path, entry="otel-traces-token").reveal()}
+    tls = tls_files(endpoint, env, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+    return _provider(service, ParentBased(_OnlyRoot(root)), OTLPSpanExporter(endpoint=endpoint, headers=headers, timeout=5, **tls))
 
 
 def _provider(service: str, sampler: Sampler, exporter: SpanExporter) -> TracerProvider:

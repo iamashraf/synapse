@@ -69,6 +69,9 @@ REGISTRY: tuple[SecretClass, ...] = (
         "grafana-admin-password cannot be generated again: Grafana reads it only when grafana_data is first initialised, "
         "so a new file locks the admin out. Put the original back from a copy, or set the new one in the running Grafana with "
         "`grafana cli admin reset-admin-password`. If the data may be lost, remove the grafana_data volume; the next otel start applies the file.")),
+    # the bearer token studio-assistant sends its Builder spans with; otel-collector's traces receiver (4319) requires it. No
+    # consumers: a recreate without STACK_OTEL=1 would drop the telemetry overlay, so rotate prints the recreate to run
+    SecretClass("otel-traces-token", "file", ".secrets/otel/traces_token", "roll-safe", (), 24),
     SecretClass("ant-login", "external", "ant_dir", "external"),
     SecretClass("console-users", "external", "", "external"),
 )

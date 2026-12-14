@@ -521,10 +521,11 @@ services:
       - ${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}:/run/studio/anthropic_key:ro  # /dev/null is refused as a key: no key, no model calls
 
   # Operators' telemetry, off by default: deploy/compose.otel.yaml (STACK_OTEL=1, `stack.sh otel`) points the services
-  # at it and turns this profile on, after the owner's image gate. The collector takes OTLP/HTTP on 4318 from the offline network (plain: no CA-permitted name
-  # yet) and publishes nothing: Prometheus scrapes it on the internal networks, and Grafana is the one way in. No service waits for it: while it is not
-  # running every export fails and is dropped. The image is distroless (no shell, no probe tool), so it has no health check.
+  # at it and turns this profile on, after the owner's image gate. The collector takes OTLP/HTTP metrics and logs on 4318 from the offline network (plain: no
+  # CA-permitted name yet) and publishes nothing: Prometheus scrapes it on the internal networks, and Grafana is the one way in. No service waits for it: while it
+  # is not running every export fails and is dropped. The image is distroless (no shell, no probe tool), so it has no health check.
   # It holds the Langfuse key pair (the secret as a file) to forward studio-assistant's Builder chat spans, and only those (deploy/otel/collector.yaml).
+  # Spans enter only on 4319, which requires the bearer token otel_traces_token: 4318 has no traces pipeline.
   otel-collector:
     <<: *hardened
     profiles: [otel]  # `stack.sh otel` starts it once the owner approves its image (deploy/manifest.toml); `up` never does
@@ -538,7 +539,7 @@ services:
       GOMEMLIMIT: 160MiB
       LANGFUSE_HOST: http://langfuse-web:3000
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
-    secrets: [langfuse_secret_key]
+    secrets: [langfuse_secret_key, otel_traces_token]
     volumes:
       - ./otel/collector.yaml:/etc/otelcol/config.yaml:ro
       - ../results/stack/otel:/logs  # the log store: rotating JSON files, at most 160 MB
@@ -842,6 +843,10 @@ secrets:
   # made by scripts/stack.sh ensure-secrets (SECRET_FILES); mounted into grafana only (profile otel)
   grafana_admin_password:
     file: ${SECRETS_DIR:-../.secrets}/grafana/admin_password
+  # made by scripts/stack.sh ensure-secrets (SECRET_FILES): the bearer token of the collector's traces receiver (4319); mounted into
+  # otel-collector here and into studio-assistant by compose.otel.yaml, nowhere else
+  otel_traces_token:
+    file: ${SECRETS_DIR:-../.secrets}/otel/traces_token
 
 volumes:
   flows:  # the runtime copy of the call flows (versions, registry, lines, audit chain): the console writes it; the tracked flows/ is only its seed

@@ -18,6 +18,7 @@ from tests.test_otel_metrics import exemplars, t  # noqa: F401 (fixture)
 from tests.test_studio_assistant_worker import env  # noqa: F401 (fixture)
 
 ENDPOINT = "http://otel-collector:4318"
+TRACES = "http://otel-collector:4319/v1/traces"  # the collector's token-gated traces receiver
 ADMIN_TEXT = "build me a card agent for Zebulon Quarrington"
 PROMPT = "SYSTEM-PROMPT-SENTINEL"
 REPLY_TEXT = "Here is the Quarrington plan."
@@ -48,8 +49,15 @@ class Traced:
         return [s for x in Sink.made for s in x.spans]
 
 
+def traces_env(tmp_path, token="tok-1\n"):
+    f = tmp_path / "otel_traces_token"
+    f.write_text(token)
+    f.chmod(0o600)
+    return {"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": TRACES, "OTEL_TRACES_TOKEN_FILE": str(f)}
+
+
 @pytest.fixture
-def traced(monkeypatch):
+def traced(monkeypatch, tmp_path):
     """The process's tracing as main sets it up, with every global it touches restored after the test."""
     Sink.made = []
     monkeypatch.setattr(tracing, "OTLPSpanExporter", Sink)
@@ -58,7 +66,7 @@ def traced(monkeypatch):
     monkeypatch.setattr(tracing, "_FREE_MODELS", frozenset())
     monkeypatch.setattr(usage, "_SINKS", [])
     monkeypatch.setattr(usage, "_store_sink", lambda e: None)
-    provider = assistant_main.setup_tracing({"OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT})
+    provider = assistant_main.setup_tracing({"OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT, **traces_env(tmp_path)})
     assert provider is not None
     return Traced(provider)
 
@@ -181,16 +189,30 @@ def test_the_assistant_sends_traceparent_to_the_studio(traced):
     assert seen[1].split("-")[1] == format(turn.get_span_context().trace_id, "032x")
 
 
-def test_the_assistant_exports_to_the_collector_and_never_holds_the_langfuse_key(monkeypatch):
-    """The collector forwards the spans to Langfuse with the key it alone holds: the worker sends to the OTLP endpoint, with no
-    Authorization header, and the Langfuse settings alone turn nothing on."""
+def test_the_assistant_exports_to_the_collector_and_never_holds_the_langfuse_key(monkeypatch, tmp_path):
+    """The collector forwards the spans to Langfuse with the key it alone holds. The worker sends them to the token-gated
+    traces receiver (4319) with the bearer token from its file, never to the metrics and logs hop (4318), which takes no spans.
+    The Langfuse settings alone turn nothing on."""
     Sink.made = []
     monkeypatch.setattr(tracing, "OTLPSpanExporter", Sink)
     lf = {"LANGFUSE_HOST": "http://langfuse-web:3000", "LANGFUSE_PUBLIC_KEY": "pk-lf-x", "LANGFUSE_SECRET_KEY": "sk-lf-x"}
     assert tracing.collector_provider("studio-assistant", "assistant.turn", lf) is None
-    assert tracing.collector_provider("studio-assistant", "assistant.turn", {**lf, "OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT + "/"})
+    assert tracing.collector_provider("studio-assistant", "assistant.turn", {**lf, "OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT}) is None
+    assert Sink.made == []
+    assert tracing.collector_provider("studio-assistant", "assistant.turn", {**lf, "OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT, **traces_env(tmp_path)})
     [s] = Sink.made
-    assert s.kw == {"endpoint": ENDPOINT + "/v1/traces", "timeout": 5}
+    assert s.kw == {"endpoint": TRACES, "headers": {"Authorization": "Bearer tok-1"}, "timeout": 5}  # the file's newline trimmed
+
+
+@pytest.mark.parametrize("token", [None, "", "\n"])
+def test_a_traces_endpoint_without_a_token_file_stops_the_setup(monkeypatch, tmp_path, token):
+    """Fail closed: the receiver refuses a span with no token, so a missing or empty token file is a configuration error, not a quiet loss."""
+    Sink.made = []
+    monkeypatch.setattr(tracing, "OTLPSpanExporter", Sink)
+    env = {"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": TRACES} if token is None else traces_env(tmp_path, token)
+    with pytest.raises(ValueError):
+        tracing.collector_provider("studio-assistant", "assistant.turn", env)
+    assert Sink.made == []
 
 
 class Provider:
@@ -215,4 +237,5 @@ def test_main_without_the_collector_traces_nothing(monkeypatch):
     monkeypatch.setattr(usage, "_SINKS", [])
     monkeypatch.setattr(tracing, "_moments", None)
     assert assistant_main.setup_tracing({}) is None and usage._SINKS == [] and tracing._moments is None
+    assert assistant_main.setup_tracing({"OTEL_EXPORTER_OTLP_ENDPOINT": ENDPOINT}) is None and usage._SINKS == []
 

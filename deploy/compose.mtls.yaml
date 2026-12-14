@@ -247,7 +247,7 @@ services:
       start_period: 10s
 
   # The collector (profile otel) forwards studio-assistant's Builder chat spans to langfuse-tls's mTLS listener with its own client
-  # certificate (deploy/otel/collector.yaml reads the three files; it reloads them every 30 s). The hop into it (4318) stays plain: tests/test_mtls_hops.py OFFLINE_HOPS.
+  # certificate (deploy/otel/collector.yaml reads the three files; it reloads them every 30 s). The span hop into it (4319, token-gated) stays plain: tests/test_mtls_hops.py OFFLINE_HOPS.
   otel-collector:
     environment:
       <<: *trace-tls

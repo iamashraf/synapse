@@ -452,7 +452,8 @@ def test_rotate_with_nothing_initialised_is_rc_1_and_says_to_run_init(tmp_path, 
     assert "run synapse init" in ctx.err.getvalue() and "Traceback" not in text(ctx) and runner.calls == []
 
 
-@pytest.mark.parametrize("name,note", [("test-reset-token", "next `scripts/stack.sh up --test`"), ("viewer-password", "run scripts/stack.sh up to re-seed")])
+@pytest.mark.parametrize("name,note", [("test-reset-token", "next `scripts/stack.sh up --test`"), ("viewer-password", "run scripts/stack.sh up to re-seed"),
+                                       ("otel-traces-token", "STACK_OTEL=1 scripts/stack.sh recreate otel-collector studio-assistant")])
 def test_classes_without_consumers_recreate_nothing(tmp_path, name, note):
     ctx, _, runner, values = world(tmp_path)
     assert go(ctx, name, "--yes") == 0, text(ctx)

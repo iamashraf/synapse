@@ -59,8 +59,9 @@ OFFLINE_HOPS = [
     ("grafana", "prometheus:9090", "offline network, no TLS in Prometheus; the metrics network is internal and Prometheus publishes nothing"),
     ("prometheus", "otel-collector:8889", "internal offline and metrics networks, not published, same exception as the OTLP hop; allow-listed labels only"),
     ("prometheus", "otel-collector:8888", "the collector's own counters on the internal offline and metrics networks, not published; no service data"),
-    ("studio-assistant", "otel-collector:4318", "the OTLP hop every service uses (compose.otel.yaml), internal offline network, not published; "
-     "Builder chat spans carry ids and counts only, and the collector, not the assistant, holds the Langfuse key"),
+    ("studio-assistant", "otel-collector:4319", "the collector's traces receiver (compose.otel.yaml), internal offline network, not published; "
+     "it requires the bearer token only the assistant and the collector mount, Builder chat spans carry ids and counts only, "
+     "and the collector, not the assistant, holds the Langfuse key"),
 ]
 
 
@@ -109,8 +110,8 @@ def test_the_plain_metrics_hops_are_the_ones_listed():
 
 def test_builder_spans_ride_the_plain_otlp_hop_and_the_collector_reaches_langfuse_over_mtls():
     otel = yaml.safe_load((DEPLOY / "compose.otel.yaml").read_text())["services"]
-    assert otel["studio-assistant"]["environment"]["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://" + next(
-        t for s, t, _ in OFFLINE_HOPS if s == "studio-assistant")
+    assert otel["studio-assistant"]["environment"]["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] == "http://" + next(
+        t for s, t, _ in OFFLINE_HOPS if s == "studio-assistant") + "/v1/traces"
     c = merged()["otel-collector"]
     env = c["environment"]
     assert env["LANGFUSE_HOST"] == "https://langfuse-web:3443"

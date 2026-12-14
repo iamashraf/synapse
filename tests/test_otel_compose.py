@@ -94,10 +94,10 @@ def test_prometheus_is_not_published_and_keeps_15d_or_1gb():
 
 def test_collector_exports_openmetrics_and_forwards_only_builder_turns_to_langfuse():
     """Builder chat traces only: studio-assistant sends its spans here with no key, and the collector, which alone holds the
-    Langfuse key, forwards the assistant.turn family and nothing else (4318 is open to every container on offline)."""
+    Langfuse key, forwards the assistant.turn family and nothing else (the filter is defence in depth behind 4319's token)."""
     cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
     assert set(cfg["service"]["pipelines"]) == {"metrics", "logs", "traces"}
-    assert cfg["service"]["pipelines"]["traces"] == {"receivers": ["otlp"], "exporters": ["otlphttp/langfuse"],
+    assert cfg["service"]["pipelines"]["traces"] == {"receivers": ["otlp/builder_traces"], "exporters": ["otlphttp/langfuse"],
                                                      "processors": ["memory_limiter", "filter/builder_turns", "transform/span_keys", "batch"]}
     f = cfg["processors"]["filter/builder_turns"]
     assert f["error_mode"] == "propagate"  # an erroring condition fails the batch, never lets it through
@@ -113,7 +113,7 @@ def test_collector_exports_openmetrics_and_forwards_only_builder_turns_to_langfu
     # TLS files only under STACK_MTLS=1 (compose.mtls.yaml sets them); empty in the plain stack, where no certificate exists
     assert e["tls"] == {"ca_file": "${env:LANGFUSE_TLS_CA_FILE:-}", "cert_file": "${env:LANGFUSE_TLS_CERT_FILE:-}",
                         "key_file": "${env:LANGFUSE_TLS_KEY_FILE:-}", "reload_interval": "30s"}
-    assert cfg["service"]["extensions"] == ["basicauth/langfuse"]
+    assert cfg["service"]["extensions"] == ["basicauth/langfuse", "bearertokenauth/builder"]
     assert cfg["exporters"]["prometheus"]["enable_open_metrics"] is True
     # the SDK exports every 15 s: a series dropped one minute after its last export ends a dead process's series fast
     assert cfg["exporters"]["prometheus"]["metric_expiration"] == "1m"
@@ -137,15 +137,49 @@ def test_config_mounted_read_only_and_the_receivers_are_the_ones_compose_names()
         assert p["processors"][0] == "memory_limiter", p
 
 
-def test_no_service_waits_for_the_collector_and_it_holds_only_the_langfuse_key_as_a_file():
+def test_no_service_waits_for_the_collector_and_it_holds_its_secrets_as_files():
     assert not any("otel-collector" in (s.get("depends_on") or {}) for s in S.values())
-    assert S["otel-collector"]["secrets"] == ["langfuse_secret_key"] and "secrets" not in S["prometheus"]
+    assert S["otel-collector"]["secrets"] == ["langfuse_secret_key", "otel_traces_token"] and "secrets" not in S["prometheus"]
     env = S["otel-collector"]["environment"]
     assert set(env) == {"GOMEMLIMIT", "LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY"}  # the secret is never an env value
     assert env["LANGFUSE_HOST"] == "http://langfuse-web:3000" and env["LANGFUSE_PUBLIC_KEY"].startswith("${LANGFUSE_PUBLIC_KEY:?")
     cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
     assert cfg["extensions"]["basicauth/langfuse"] == {"client_auth": {
         "username": "${env:LANGFUSE_PUBLIC_KEY}", "password": "${file:/run/secrets/langfuse_secret_key}"}}
+
+
+def test_spans_enter_only_through_the_token_gated_receiver():
+    """4318 takes metrics and logs from every container on offline and has no traces pipeline, so a keyless container's span is
+    refused there. Spans enter only on 4319, which requires the bearer token that only the collector and studio-assistant mount."""
+    cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
+    assert set(cfg["receivers"]) == {"otlp", "otlp/builder_traces"}
+    assert cfg["receivers"]["otlp"]["protocols"] == {"http": {"endpoint": "0.0.0.0:4318"}}
+    assert cfg["receivers"]["otlp/builder_traces"]["protocols"] == {
+        "http": {"endpoint": "0.0.0.0:4319", "auth": {"authenticator": "bearertokenauth/builder"}}}
+    # the token is the compose secret file, never an inline value; the extension re-reads the file when it changes
+    assert cfg["extensions"]["bearertokenauth/builder"] == {"filename": "/run/secrets/otel_traces_token"}
+    for name, pipe in cfg["service"]["pipelines"].items():
+        if name.split("/")[0] == "traces":
+            assert pipe["receivers"] == ["otlp/builder_traces"], name
+        else:
+            assert pipe["receivers"] == ["otlp"], name
+
+
+def test_only_the_collector_and_the_assistant_hold_the_traces_token():
+    """The token is a mode-600 file stack.sh makes (SECRET_FILES), mounted as a compose secret into the collector (base file) and
+    into studio-assistant only with telemetry on (compose.otel.yaml), and read from the file: no env value carries it."""
+    assert BASE["secrets"]["otel_traces_token"] == {"file": "${SECRETS_DIR:-../.secrets}/otel/traces_token"}
+    holders = set()
+    for name, doc in _compose_files().items():
+        for svc, d in (doc.get("services") or {}).items():
+            if [x for x in d.get("secrets") or [] if "traces_token" in str(x)] or [v for v in d.get("volumes") or [] if "traces_token" in str(v)]:
+                holders.add(svc)
+            assert not [k for k, v in (d.get("environment") or {}).items() if "TRACES_TOKEN" in k and not k.endswith("_FILE")], (name, svc)
+    assert holders == {"otel-collector", "studio-assistant"}
+    a = yaml.safe_load((DEPLOY / "compose.otel.yaml").read_text())["services"]["studio-assistant"]
+    assert a["secrets"] == ["otel_traces_token"]
+    assert a["environment"]["OTEL_TRACES_TOKEN_FILE"] == "/run/secrets/otel_traces_token"
+    assert a["environment"]["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] == "http://otel-collector:4319/v1/traces"
 
 
 def _compose_files():
@@ -193,8 +227,14 @@ def test_telemetry_is_off_by_default_and_only_the_otel_overlay_turns_it_on():
     over = yaml.safe_load((DEPLOY / "compose.otel.yaml").read_text())["services"]
     assert set(over) == {"callstate", "console", "memory", "knowledge", "agent", "studio", "observer", "studio-assistant"}
     for name, d in over.items():
+        plain = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318", "OTEL_SERVICE_NAME": name}
+        if name == "studio-assistant":  # its spans go to the token-gated receiver (test_only_the_collector_and_the_assistant_hold_the_traces_token)
+            assert set(d) == {"environment", "secrets"}
+            assert d["environment"] == {**plain, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://otel-collector:4319/v1/traces",
+                                        "OTEL_TRACES_TOKEN_FILE": "/run/secrets/otel_traces_token"}
+            continue
         assert set(d) == {"environment"}, name
-        assert d["environment"] == {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318", "OTEL_SERVICE_NAME": name}
+        assert d["environment"] == plain
 
 
 def test_every_otel_overlay_service_exists_in_the_base_file():

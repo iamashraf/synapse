@@ -74,7 +74,7 @@ def _mine(call, sid: str):
 
 def _view(s) -> dict:
     return {"id": s.id, "status": s.status, "turns": s.turns, "tokens": s.tokens, "created_at": s.created_at,
-            "last_at": s.last_at, "limits": asdict(LIMITS)}
+            "last_at": s.last_at, "limits": {k: v for k, v in asdict(LIMITS).items() if not k.endswith("_soft")}}  # the soft limits only observe; the capture shape stays
 
 
 def _age(call):

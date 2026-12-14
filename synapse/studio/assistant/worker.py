@@ -313,7 +313,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
                 return turn_cap("turn_tool_calls")
             if clock() - start >= limits.wall_s:
                 return turn_cap("wall_s")
-            budget = max(1, min(limits.session_tokens - s.tokens, limits.daily_tokens_per_admin - day))
+            budget = min(limits.session_tokens - s.tokens, limits.daily_tokens_per_admin - day)  # at least 1 here: the check above returned otherwise
             if budget < MAX_TOKENS:  # a call cannot fit: the cap ends the chat here, not the model client's refusal (that one is the money gate's, "unavailable")
                 return stop("limit", CAP_MESSAGE, "limit")
             try:
@@ -325,6 +325,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             tokens += reply.tokens
             after = port.add_usage(sid, reply.tokens, 0).tokens
             _soft(sid, "session_tokens", s.tokens, after, limits.session_tokens_soft)
+            # day is read before the call: two chats of one admin at once can count a crossing twice or miss it (observe-only, accepted)
             _soft(sid, "daily_tokens_per_admin", day, day + reply.tokens, limits.daily_tokens_per_admin_soft)
             if clock() - start >= limits.wall_s:
                 return turn_cap("wall_s")

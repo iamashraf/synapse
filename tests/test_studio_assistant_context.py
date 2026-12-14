@@ -90,6 +90,11 @@ def test_a_soft_limit_is_counted_once_and_the_chat_goes_on(env, soft_counter):  
     assert len(run.per_turn) == 6 and soft_counter() == {"session_tokens": 1}
 
 
+def test_the_daily_soft_limit_is_counted_once_and_the_chat_goes_on(env, soft_counter):  # noqa: F811
+    run = canned_chat(env, "turns", replace(UNCAPPED, daily_tokens_per_admin_soft=20_000))
+    assert len(run.per_turn) == 6 and soft_counter() == {"daily_tokens_per_admin": 1}
+
+
 def test_a_cap_reached_mid_turn_says_the_cap_message(env):  # noqa: F811
     canned_chat(env, "turns", AssistantLimits())  # the shipped 60k hard cap
     assert env.says()[-1]["code"] == "limit" and env.says()[-1]["say"] == CAP_MESSAGE

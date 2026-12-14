@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from fake_claude import FakeSDK, api_error, tool_reply
-from synapse.evals.client import BudgetExceeded, Usage
+from synapse.evals.client import MAX_TOKENS, BudgetExceeded, Usage
 from synapse import usage
 from synapse.policy.model import Context, Resource, Subject
 from synapse.providers.errors import ModelUnavailable
@@ -135,7 +135,7 @@ def test_tool_results_are_rendered_never_raw(env, monkeypatch):
     assert seen == ["catalogue.read", "catalogue.read"]
 
 
-@pytest.mark.parametrize("cap", ["turns", "session_tokens", "mid_turn_tokens", "daily"])
+@pytest.mark.parametrize("cap", ["turns", "session_tokens", "mid_turn_tokens", "daily", "session_edge", "daily_edge"])
 def test_loop_stops_at_each_cap(env, cap):
     other = env.assistant.create_session("adm-0101", "admin")
     if cap == "turns":
@@ -144,6 +144,10 @@ def test_loop_stops_at_each_cap(env, cap):
         env.assistant.add_usage(env.session.id, 60_000, turns=0)
     elif cap == "daily":
         env.assistant.add_usage(other.id, 200_000, turns=0)
+    elif cap == "session_edge":  # under the caps but a call (MAX_TOKENS) no longer fits: the pre-check ends the chat, not the client's refusal
+        env.assistant.add_usage(env.session.id, 60_000 - MAX_TOKENS + 1, turns=0)
+    elif cap == "daily_edge":
+        env.assistant.add_usage(other.id, 200_000 - MAX_TOKENS + 1, turns=0)
     m = Model([lambda n: read(61_000) if cap == "mid_turn_tokens" else read()])
     r = env.turn(m)
     assert r.status == "limit" and env.says()[-1] == {"say": CAP_MESSAGE, "code": "limit"} and env.status() == "limit"
@@ -425,12 +429,7 @@ def test_no_key_ends_turn_with_the_not_set_up_message_and_code(env):
 
 def test_budget_exceeded_ends_turn(env):
     r = env.turn(Model([BudgetExceeded("x")]))
-    assert r.status == "unavailable" and env.says()[-1]["code"] == "unavailable"
-
-
-def test_the_money_budget_still_reads_unavailable(env):
-    r = env.turn(Model([BudgetExceeded("x")]))
-    assert r.status == "unavailable" and env.says()[-1]["code"] == "unavailable" and env.status() == "open"
+    assert r.status == "unavailable" and env.says()[-1]["code"] == "unavailable" and env.status() == "open"  # the money gate is not the session cap
 
 
 def test_off_list_tool_three_times_ends_session(env):

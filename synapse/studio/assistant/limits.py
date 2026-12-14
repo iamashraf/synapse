@@ -9,7 +9,7 @@ class AssistantLimits:
     session_turns: int = 40
     session_tokens: int = 60_000
     daily_tokens_per_admin: int = 200_000
-    session_tokens_soft: int | None = None  # soft: logged and counted when crossed, the chat goes on
+    session_tokens_soft: int | None = None  # soft: logged and counted when crossed, the chat goes on; within MAX_TOKENS of its hard cap it may never fire (the stop comes first), so "no crossing" is not "under the limit"
     daily_tokens_per_admin_soft: int | None = None
     wall_s: float = 120
     model_timeout_s: float = 60

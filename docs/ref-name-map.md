@@ -1,0 +1,80 @@
+# Name map
+
+The folder move renames loggers, scopes and service names by this table. The `new` column equals `old` until the move fills it.
+`scripts/name_map.py --write` regenerates the tables. `tests/test_name_map.py` fails when a name in the code is missing here.
+
+Loggers named `__name__` follow their module and are not listed.
+
+## Loggers
+
+| kind | old | new | where |
+|---|---|---|---|
+| logger | `httpx` | `httpx` | synapse/console/customers_api.py, synapse/console/sim_api.py, synapse/customer/__main__.py |
+| logger | `synapse.audit` | `synapse.audit` | synapse/audit/chain.py, synapse/audit/reasons.py |
+| logger | `synapse.callstate` | `synapse.callstate` | synapse/callstate/app.py, synapse/callstate/graphexec.py, synapse/callstate/graphhost.py, synapse/callstate/pgconn.py, synapse/callstate/store.py, synapse/callstate/voiceprints.py |
+| logger | `synapse.callstate.scores` | `synapse.callstate.scores` | synapse/callstate/scores.py |
+| logger | `synapse.console` | `synapse.console` | synapse/console/__main__.py, synapse/console/adopt.py, synapse/console/agent_api.py, synapse/console/answers_api.py, synapse/console/audit_api.py, synapse/console/auth.py, synapse/console/bootstrap.py, synapse/console/calls_api.py, synapse/console/callstate_client.py, synapse/console/customers_api.py, synapse/console/documents_api.py, synapse/console/erasure_api.py, synapse/console/errors.py, synapse/console/events.py, synapse/console/explain_api.py, synapse/console/flows_api.py, synapse/console/health_api.py, synapse/console/masking.py, synapse/console/monitor_api.py, synapse/console/performance.py, synapse/console/prompts_api.py, synapse/console/reviews_api.py, synapse/console/seed.py, synapse/console/seedfile_cleanup.py, synapse/console/sim_api.py, synapse/console/studio_api.py, synapse/console/target_alerts.py, synapse/console/transcribe_api.py, synapse/console/upstream.py, synapse/console/worker_alerts.py |
+| logger | `synapse.control.client` | `synapse.control.client` | synapse/control/client.py |
+| logger | `synapse.control.engine` | `synapse.control.engine` | synapse/control/engine.py |
+| logger | `synapse.control.service` | `synapse.control.service` | synapse/control/service.py |
+| logger | `synapse.customer` | `synapse.customer` | synapse/customer/app.py |
+| logger | `synapse.egress` | `synapse.egress` | synapse/egress/proxy.py |
+| logger | `synapse.escalation` | `synapse.escalation` | synapse/escalation/engine.py |
+| logger | `synapse.knowledge` | `synapse.knowledge` | synapse/knowledge/answerlog.py, synapse/knowledge/app.py, synapse/knowledge/docstore.py, synapse/knowledge/vectorcache.py |
+| logger | `synapse.loop` | `synapse.loop` | synapse/studio/improve.py |
+| logger | `synapse.memory` | `synapse.memory` | synapse/memory/__main__.py, synapse/memory/app.py |
+| logger | `synapse.observer` | `synapse.observer` | synapse/control/__main__.py |
+| logger | `synapse.policy` | `synapse.policy` | synapse/policy/engine.py, synapse/policy/service.py |
+| logger | `synapse.providers` | `synapse.providers` | synapse/providers/factory.py |
+| logger | `synapse.studio` | `synapse.studio` | synapse/studio/audit.py, synapse/studio/seed.py |
+| logger | `synapse.studio.assistant` | `synapse.studio.assistant` | synapse/studio/assistant/__main__.py, synapse/studio/assistant/model.py |
+| logger | `synapse.tls` | `synapse.tls` | synapse/tls/asgi.py, synapse/tls/client.py |
+| logger | `synapse.tls.proxy` | `synapse.tls.proxy` | synapse/tls/proxy.py |
+| logger | `synapse.usage` | `synapse.usage` | synapse/usage.py |
+| logger | `synapse.usage_store` | `synapse.usage_store` | synapse/usage_store.py |
+| logger | `synapse.workers.chat` | `synapse.workers.chat` | synapse/workers/chat_inbound.py |
+| logger | `synapse.workers.chat_verify` | `synapse.workers.chat_verify` | synapse/workers/chat_verify.py |
+| logger | `uvicorn.access` | `uvicorn.access` | synapse/serving.py |
+
+## Tracer scopes
+
+| kind | old | new | where |
+|---|---|---|---|
+| tracer scope | `synapse.memory` | `synapse.memory` | synapse/workers/agent.py |
+| tracer scope | `synapse.moments` | `synapse.moments` | synapse/tracing.py |
+| tracer scope | `synapse.observer` | `synapse.observer` | synapse/control/__main__.py |
+| tracer scope | `synapse.scratch` | `synapse.scratch` | synapse/tracing.py |
+| tracer scope | `synapse.service` | `synapse.service` | synapse/tracing.py |
+
+## Meter scopes
+
+| kind | old | new | where |
+|---|---|---|---|
+| meter scope | `synapse.otel` | `synapse.otel` | synapse/otel.py |
+
+## Langfuse services
+
+| kind | old | new | where |
+|---|---|---|---|
+| langfuse service | `callstate` | `callstate` | synapse/callstate/app.py |
+| langfuse service | `memory` | `memory` | synapse/memory/app.py |
+| langfuse service | `observer` | `observer` | synapse/control/__main__.py |
+| langfuse service | `synapse-worker` | `synapse-worker` | synapse/workers/common.py |
+| langfuse service | `synapse-worker-main` | `synapse-worker-main` | synapse/workers/agent.py |
+
+## OTel services
+
+| kind | old | new | where |
+|---|---|---|---|
+| otel service | `agent` | `agent` | deploy/compose.otel.yaml |
+| otel service | `callstate` | `callstate` | deploy/compose.otel.yaml |
+| otel service | `console` | `console` | deploy/compose.otel.yaml |
+| otel service | `knowledge` | `knowledge` | deploy/compose.otel.yaml |
+| otel service | `memory` | `memory` | deploy/compose.otel.yaml |
+| otel service | `observer` | `observer` | deploy/compose.otel.yaml |
+| otel service | `studio` | `studio` | deploy/compose.otel.yaml |
+
+## Langfuse saved views
+
+| kind | old | new | where |
+|---|---|---|---|

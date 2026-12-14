@@ -80,6 +80,7 @@ class TurnResult:
     status: str  # said, limit, unavailable, ended
     tool_calls: int
     tokens: int
+    cap: str | None = None  # the limit that ended the turn: session_turns, session_tokens, daily_tokens_per_admin, turn_tool_calls or wall_s
 
 
 class ForcedModel(Protocol):
@@ -245,9 +246,10 @@ class LocalPort:
 
 
 def run_turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],
-             prompt: str) -> TurnResult:
+             prompt: str, paid: list[int] | None = None) -> TurnResult:
+    """`paid` follows [tokens charged, tool calls made], so a caller can still read them when the turn raises."""
     try:
-        return _turn(job, model=model, port=port, limits=limits, clock=clock, prompt=prompt)
+        return _turn(job, model=model, port=port, limits=limits, clock=clock, prompt=prompt, paid=paid if paid is not None else [0, 0])
     except BaseException:  # a crash still answers, so the session is not left with a turn pending for ever
         try:
             if not port.answered_since(job.session, job.message_id):
@@ -274,25 +276,25 @@ def _soft(sid: str, cap: str, before: int, after: int, soft: int | None) -> None
 
 
 def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],
-          prompt: str) -> TurnResult:
+          prompt: str, paid: list[int]) -> TurnResult:
     sid, start, calls, tokens, nudged = job.session, clock(), 0, 0, False
     s = port.session(sid)
     if s is None or s.status != "open":
         return TurnResult("ended", 0, 0)
 
-    def stop(status: str, text: str, code: str) -> TurnResult:
+    def stop(status: str, text: str, code: str, cap: str | None = None) -> TurnResult:
         port.add_message(sid, "assistant", {"say": text, "code": code})  # the words are code's, never the model's
         if status == "limit":
             port.set_status(sid, "limit")
-        return TurnResult(status, calls, tokens)
+        return TurnResult(status, calls, tokens, cap)
 
     def turn_cap(cap: str) -> TurnResult:
         value = getattr(limits, cap)
         port.add_message(sid, "assistant", {"say": TURN_CAP_MESSAGES[cap].format(value=f"{value:g}"), "code": cap, "value": value})
-        return TurnResult("limit", calls, tokens)
+        return TurnResult("limit", calls, tokens, cap)
 
     if s.turns >= limits.session_turns:
-        return stop("limit", CAP_MESSAGE, "limit")
+        return stop("limit", CAP_MESSAGE, "limit", "session_turns")
     n = port.add_usage(sid, 0, 1).turns
     system, messages, schemas = tools.builder_system(prompt), port.history(sid), tools.wire_schemas()
     pre = port.call_tool(sid, "catalogue.read", {})
@@ -312,7 +314,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
                 return stop("ended", ENDED_MESSAGE.format(status=s.status), s.status)
             day = port.daily_tokens(s.user)
             if s.tokens >= limits.session_tokens or day >= limits.daily_tokens_per_admin:
-                return stop("limit", CAP_MESSAGE, "limit")
+                return stop("limit", CAP_MESSAGE, "limit", "session_tokens" if s.tokens >= limits.session_tokens else "daily_tokens_per_admin")
             if calls >= limits.turn_tool_calls:
                 return turn_cap("turn_tool_calls")
             if clock() - start >= limits.wall_s:
@@ -320,7 +322,8 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             budget = min(limits.session_tokens - s.tokens, limits.daily_tokens_per_admin - day)  # at least 1 here: the check above returned otherwise
             # shortcut: reserves MAX_TOKENS only. The call that fits may count more (a cache miss writes at 1.25), so the hard cap is passed by at most one call. A worst-case reserve is a compaction miss: 64 KiB at ~2.5 bytes a token is ~26k, written at 1.25 is ~33k, plus MAX_TOKENS is ~34k of 60k, and it would end chats that warm calls (~4k) still fit; pinned by test_the_hard_cap_is_passed_by_at_most_one_call_and_no_call_follows
             if budget < MAX_TOKENS:  # a call cannot fit: the cap ends the chat here, not the model client's refusal (that one is the money gate's, "unavailable")
-                return stop("limit", CAP_MESSAGE, "limit")
+                return stop("limit", CAP_MESSAGE, "limit",
+                            "session_tokens" if limits.session_tokens - s.tokens <= limits.daily_tokens_per_admin - day else "daily_tokens_per_admin")
             try:
                 reply = _timed(lambda: model.call(system, messages, schemas, budget_tokens=budget), limits.model_timeout_s)
             except NoKeyError:
@@ -328,6 +331,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             except (ModelUnavailable, ModelRejected, BudgetExceeded, TimeoutError):
                 return stop("unavailable", DOWN_MESSAGE, "unavailable")
             tokens += reply.tokens
+            paid[0] = tokens
             after = port.add_usage(sid, reply.tokens, 0).tokens
             _soft(sid, "session_tokens", s.tokens, after, limits.session_tokens_soft)
             # day is read before the call: two chats of one admin at once can count a crossing twice or miss it (observe-only, accepted)
@@ -343,6 +347,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
                 return TurnResult("said", calls, tokens)
             # a refused say goes back to the model as any refused call does: it is counted, and the caps end the turn with a reply
             calls += 1
+            paid[1] = calls
             staged = bool(res.ok and res.data and res.data.get("status") == "staged")
             port.add_message(sid, "tool", {"tool": reply.tool[:40], "ok": res.ok, "code": res.code, "staged": staged})
             text = render_tool_result(reply.tool, res.data) if res.ok else json.dumps({"error": res.code})
@@ -367,14 +372,35 @@ class AssistantWorker:
         if job.attempt > 1 and self.port.staged_since(job.session, job.message_id):
             self.queue.report(job.id, "done")  # a proposal is already staged; running the turn again would stage a second
         else:
+            paid = [0, 0]
             try:
-                status = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock,
-                                  prompt=self.prompt).status
+                result = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock, prompt=self.prompt, paid=paid)
+                status = result.status
+                self._counted(result.tokens)
+                self._rounds(result.tokens, result.tool_calls)
+                if result.cap:
+                    otel.count(__name__, "synapse.assistant.cap_hits", attrs={"synapse.cap": result.cap}, unit="{hit}")
             except Exception as e:  # run_turn already told the admin; reporting ends the job, so the turn is not retried and paid twice
                 warn_limited("assistant turn", e)
                 status = "unavailable"
+                self._counted(paid[0])  # calls charged before the raise are in the ledger, so they count here too
+                self._rounds(*paid)
+            otel.count(__name__, "synapse.assistant.turns", attrs={"synapse.assistant.status": status}, unit="{turn}")
             self.queue.report(job.id, status)
         return True
+
+    @staticmethod
+    def _rounds(tokens: int, calls: int) -> None:
+        """A turn that made no model call ran no rounds (a refusal before the turn too): no sample."""
+        if tokens > 0:
+            otel.observe(__name__, "synapse.assistant.tool_rounds", calls, unit="{call}", buckets=(0, 1, 2, 3, 4, 6, 8, 12, 16))
+
+    @staticmethod
+    def _counted(tokens: int) -> None:
+        """A turn that made no model call spent nothing: no sample, so the lowest bucket is not a pile of zeros."""
+        if tokens > 0:
+            otel.observe(__name__, "synapse.assistant.counted_tokens", tokens, unit="{token}",
+                         buckets=(1000, 2500, 5000, 10000, 20000, 40000, 80000, 160000))
 
 
 def counted_tokens(u: Usage, model: str) -> int:

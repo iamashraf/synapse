@@ -48,30 +48,46 @@ Dashboards and rules are files (`deploy/grafana/`, `deploy/prometheus/`). The UI
 
 | Dashboard | Shows |
 |---|---|
-| `synapse-platform-health` | Services reporting, request rate, 5xx share and p95 by service and route, upstream client errors, memory, threads, CPU |
-| `synapse-calls-and-flows` | Calls started and ended by outcome, call duration, livekit turn latency, moments by name, flow node status, handoffs, tool rate, errors and p95 |
-| `synapse-builder-assistant` | Builder turns by status, counted tokens per turn, cache read share, cap hits, soft limits, model latency. Its own file, so the assistant metric names reconcile in one place |
-| `synapse-guardrails-and-humans` | Guard verdicts, refused tools, escalations by trigger, call faults, observer readings |
+| `synapse-platform-health` | Firing alerts, processes reporting, request rate, 5xx share and p95 by service and route, upstream client errors, memory, threads, CPU, points the collector refused or failed to export |
+| `synapse-calls-and-flows` | Calls started and ended by outcome, call duration, livekit turn latency, moments by name, flow node status, handoffs, tool count, failures and p95 |
+| `synapse-builder-assistant` | Builder turns by status, counted tokens per turn, cache read share, cap hits, soft limits, model latency, tool rounds per turn. Its own file, so the assistant metric names reconcile in one place |
+| `synapse-guardrails-and-humans` | Guard verdicts, refused tools by reason, escalations by trigger, call faults, observer readings |
 | `synapse-cost` | Cost by role and model, budget refusals by kind, tokens by type and role |
 | `synapse-certificates` | Time left per identity: CA red under 7 days and orange under 30, server and client red under 8 hours |
 
-Alerts show in Grafana. Nothing is sent: there is no notifier.
+Alerts show in Grafana: in the alert list (the data source has `manageAlerts: true`, read-only because Prometheus has no ruler API) and in the platform-health "Firing alerts" table. Nothing is sent: there is no notifier.
 
 | Alert | Fires when |
 |---|---|
-| `ServiceAbsent` | A service that reported in the last hour sends no metrics for 2 minutes |
+| `ServiceAbsent` | A service that reported in the last 24 hours has sent no metrics for about 2 minutes, while the collector is scraped. Its series expire 1 minute after the last export, then the rule waits 1 minute. Stopping a service on purpose keeps the alert until the service is back or 24 hours pass |
 | `CollectorDown` | Prometheus cannot scrape the collector for 2 minutes |
 | `HttpServerErrorShare` | 5xx above 5% of a service's requests for 5 minutes (at least 20 requests) |
-| `ToolErrorShare` | Tool errors above 10% for 10 minutes (at least 10 calls) |
+| `ToolErrorShare` | Tool failures (`error`, `unavailable`, `unknown`) above 10% for 10 minutes (at least 10 calls) |
 | `CallFaults` | Any call fault in 15 minutes |
 | `AssistantCapHits` | Any Builder cap hit in 1 hour (`rules.assistant.yml`) |
 | `BuilderCacheReadShareLow` | Builder cache read share under 20% over 1 hour, with traffic (`rules.assistant.yml`) |
-| `CertCaExpiring`, `CertCaExpiringSoon` | CA under 30 days (warning), under 7 days (critical) |
+| `CertCaExpiring`, `CertCaExpiringSoon` | CA under 30 days (warning), under 7 days (critical, and the warning stops). One alert for the CA, not one per service |
 | `CertLeafNotRenewed` | A server or client certificate under 8 hours left: the renewer missed. A leaf lives 24 hours, so a days rule would always fire |
 
-**No-data policy.** Only `ServiceAbsent` and `CollectorDown` fire on missing data, and `ServiceAbsent` ignores a service never seen in the last hour. Every ratio rule has a traffic floor, so an idle system stays quiet. A certificate rule stays silent when its series is missing, because only mTLS runs emit it. A stopped service shows as `ServiceAbsent`. `increase()` can miss the first count of a new series.
+**No-data policy.** Only `ServiceAbsent` and `CollectorDown` fire on missing data, and `ServiceAbsent` ignores a service never seen in the last 24 hours. Every ratio rule has a traffic floor, so an idle system stays quiet. A certificate rule stays silent when its series is missing, because only mTLS runs emit it. A stopped service shows as `ServiceAbsent`.
 
-`promtool` is not required: `tests/test_grafana_provisioning.py` evaluates the certificate thresholds and checks every series and label in a dashboard or rule against the code. It runs `promtool check rules` too when the tool is installed. The cost and Builder panels for token types read No data until the cache-stability change adds the split series.
+**Counting across processes.** Each process pushes its own series (`instance` is its `service.instance.id`), and a livekit job process serves one call. Most worker series are born inside a window, and `increase()` drops a series' first sample, so a call's single fault would never show. Rules and panels count a window as each series' last value minus its value before the window, or its whole value when it was born in the window:
+
+```promql
+last_over_time(x[w]) - last_over_time(x[10m] offset w) or last_over_time(x[w])
+```
+
+Rules look back `24h` for the baseline, so a scrape gap shorter than a day counts nothing twice. Panels look back `10m`, which is cheaper at every step: after a gap longer than 10 minutes a panel shows one spike of each series' whole count. `http_server_*` and `process_*` keep `rate()`: they come from long-lived processes. No panel groups by `instance`.
+
+**Latency buckets.** livekit's turn and model latencies and `synapse.tool.duration` bring no buckets, so `synapse/otel.py` gives them its latency buckets, 5 ms to 10 s (`LATENCY_HISTOGRAMS`). A slower call reads as 10 s.
+
+`promtool` is not required: `tests/test_grafana_provisioning.py` models the counting form and the certificate rules, and checks every series, label and label value in a dashboard or rule against the code. It runs `promtool check rules` too when the tool is installed.
+
+**Check on the live stack (Task 13).** These cannot be seen from the files:
+- Prometheus rules appear in Grafana's alert list, read-only.
+- Exemplar dots show on the p95 panels and open Langfuse.
+- The collector's own metrics carry the names the platform-health panel reads: `otelcol_receiver_refused_metric_points_total`, `otelcol_receiver_refused_log_records_total`, `otelcol_exporter_send_failed_metric_points_total`, `otelcol_exporter_send_failed_log_records_total`.
+- After obs-asst merges, `synapse_assistant_tool_rounds_bucket` exists with no `{call}` unit suffix.
 
 ## Masking rules
 

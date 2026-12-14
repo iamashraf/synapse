@@ -80,3 +80,27 @@ def test_the_image_loops_pull_the_otel_images_only_under_stack_otel(tmp_path, sc
     seen = log.read_text()
     assert "langfuse/langfuse@sha256" in seen
     assert all((n in seen) == (otel == "1") for n in ("opentelemetry-collector", "prom/prometheus", "grafana/grafana"))
+
+
+@pytest.mark.parametrize("healthy, mcp", [(True, "1"), (True, "0"), (False, "1")])
+def test_stack_otel_on_a_healthy_stack_recreates_the_otel_services_and_their_clients(tmp_path, healthy, mcp):
+    """`up` on a healthy stack only says "stack already up", so `otel` there recreates the three and every running service the
+    collector's address reaches; a stack that is not up goes through `up`. Containers that do not exist are left out."""
+    fn = TEXT[TEXT.index("otel() {"):TEXT.index("\n}\n", TEXT.index("otel() {")) + 3]
+    b = tmp_path / "bin"
+    b.mkdir()
+    (b / "podman").write_text('#!/bin/sh\ncase "$*" in *synapse-studio-assistant-1*|*synapse-crm-1*) exit 1 ;; esac\nexit 0\n')
+    (b / "podman").chmod(0o755)
+    stubs = (f'report() {{ return {0 if healthy else 1}; }}\nrecreate() {{ echo "recreate $*"; }}\nup() {{ echo "up $*"; }}\n'
+             f'compose() {{ echo "compose $*"; }}\nROOT="{REPO}"\nOUT="{tmp_path}"\nP=synapse\n')
+    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "STACK_MCP": mcp, "STACK_MTLS": "1"}
+    r = subprocess.run(["sh", "-c", f"{stubs}{fn}\notel\n"], capture_output=True, text=True, timeout=30, env=env)
+    assert r.returncode == 0, r.stderr
+    if not healthy:
+        assert r.stdout.strip() == "up"
+        return
+    started, recreated = r.stdout.splitlines()
+    # created when missing, never recreated: recreate refuses grafana while grafana-tls (its netns sidecar) is layered
+    assert started == "compose up -d --no-deps --no-recreate --wait otel-collector prometheus grafana grafana-tls"
+    want = ["callstate", "console", "memory", "knowledge", "agent", "studio", "observer"] + (["delivery", "mcp"] if mcp == "1" else [])
+    assert recreated.split() == ["recreate", *want]

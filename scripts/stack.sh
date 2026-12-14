@@ -913,7 +913,21 @@ studio() {
 otel() {
   export STACK_OTEL=1
   mkdir -p "$OUT/otel"
-  up "$@"
+  # a healthy stack stops `up` at "stack already up", which starts nothing: there, start the otel services that are missing (never
+  # recreating one: grafana-tls shares grafana's network namespace) and recreate each running service the collector's address reaches
+  # (every compose.otel.yaml service, and the mcp-apps services that read STACK_OTEL_ENDPOINT)
+  if [ $# -eq 0 ] && report >/dev/null 2>&1; then
+    compose up -d --no-deps --no-recreate --wait otel-collector prometheus grafana $([ "${STACK_MTLS:-0}" = 1 ] && echo grafana-tls) \
+      || { echo "otel: compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
+    targets=""
+    for s in $(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):.*$/\1/p' "$ROOT/deploy/compose.otel.yaml") \
+      $([ "${STACK_MCP:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && awk '/^  [a-z][a-z-]*:/ { s = $1; sub(":", "", s) } /STACK_OTEL_ENDPOINT/ { print s }' "$ROOT/deploy/compose.mcp-apps.yaml" | sort -u); do
+      command podman container exists "$P-$s-1" && targets="$targets $s"
+    done
+    recreate $targets
+  else
+    up "$@"
+  fi
 }
 
 # Call-state's Postgres (profile callstate-pg, deploy/compose.yaml): start it beside a running stack, then create or re-sync its role

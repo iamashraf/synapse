@@ -83,15 +83,27 @@ def test_prometheus_is_not_published_and_keeps_15d_or_1gb():
     assert "--enable-feature=exemplar-storage" in cmd
     cfg = yaml.safe_load((DEPLOY / "prometheus" / "prometheus.yml").read_text())
     assert cfg["global"]["scrape_interval"] == "15s"
-    assert [(j["job_name"], j["static_configs"][0]["targets"]) for j in cfg["scrape_configs"]] == [("otel-collector", ["otel-collector:8889"])]
-    assert cfg["rule_files"] == ["/etc/prometheus/rules.yml"]
-    assert yaml.safe_load((DEPLOY / "prometheus" / "rules.yml").read_text()) == {"groups": []}
+    assert [(j["job_name"], j["static_configs"][0]["targets"]) for j in cfg["scrape_configs"]] == [
+        ("otel-collector", ["otel-collector:8889"]), ("otel-collector-self", ["otel-collector:8888"])]
+    assert "honor_labels" not in cfg["scrape_configs"][1]  # the collector's own metrics keep the scrape's job and instance
+    assert cfg["rule_files"] == ["/etc/prometheus/rules.yml", "/etc/prometheus/rules.assistant.yml"]
+    for f in ("rules.yml", "rules.assistant.yml"):  # filled by the dashboards task; tests/test_grafana_provisioning.py checks them
+        assert yaml.safe_load((DEPLOY / "prometheus" / f).read_text())["groups"]
 
 
 def test_collector_has_no_traces_pipeline_and_exports_openmetrics():
     cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
     assert set(cfg["service"]["pipelines"]) == {"metrics", "logs"}
     assert cfg["exporters"]["prometheus"]["enable_open_metrics"] is True
+    # the SDK exports every 15 s: a series dropped one minute after its last export ends a dead process's series fast
+    assert cfg["exporters"]["prometheus"]["metric_expiration"] == "1m"
+
+
+def test_collector_serves_its_own_metrics_for_prometheus_only():
+    cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
+    assert cfg["service"]["telemetry"]["metrics"]["readers"] == [
+        {"pull": {"exporter": {"prometheus": {"host": "0.0.0.0", "port": 8888}}}}]
+    assert S["otel-collector"]["ports"] == ["127.0.0.1:8889:8889/tcp"]  # 8888 stays on the metrics network
     assert not [e for e in cfg["exporters"] if "jaeger" in e]
 
 

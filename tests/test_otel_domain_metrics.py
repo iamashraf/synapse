@@ -434,3 +434,14 @@ def test_a_reservation_over_two_budgets_in_enforce_counts_both_and_still_refuses
         store.reserve(["a", "b", "c"], 50)
     assert _counts(t) == {(("synapse.budget.kind", "a"),): 1, (("synapse.budget.kind", "b"),): 1}
     assert store.status(["c"])["c"][1] == 0  # nothing reserved
+
+
+def test_a_refused_moment_counts_its_reason(t, mem, monkeypatch):
+    """A flow step's refusal has no latency, so only the moment counts it; its reason is a bounded label."""
+    provider, _ = mem
+    monkeypatch.setattr(tracing, "_moments", provider.get_tracer("synapse.moments"))
+    tracing.emit_span("tool.refused", {"synapse.tool.name": "x", "synapse.tool.outcome": "refused",
+                                       "synapse.tool.reason": "tool_not_in_step"})
+    assert dict(only(t, "synapse.moments").attributes) == {
+        "synapse.moment": "tool.refused", "synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_not_in_step"}
+    assert otel.DOMAIN_KEYS["synapse.tool.reason"].fullmatch("tool_bad_params")

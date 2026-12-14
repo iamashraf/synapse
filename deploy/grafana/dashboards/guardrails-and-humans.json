@@ -1,0 +1,216 @@
+{
+  "uid": "synapse-guardrails-and-humans",
+  "title": "Synapse: Guardrails and humans",
+  "editable": false,
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": [
+    "synapse"
+  ],
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Guard verdicts per interval by verdict (all moments)",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "description": "All guard.verdict moments. An exemplar dot appears only where the moment's span was exported to Langfuse.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_guard_verdict) (last_over_time(synapse_moments_total{synapse_moment=\"guard.verdict\"}[$__interval]) - last_over_time(synapse_moments_total{synapse_moment=\"guard.verdict\"}[10m] offset $__interval) or last_over_time(synapse_moments_total{synapse_moment=\"guard.verdict\"}[$__interval]))",
+          "legendFormat": "{{synapse_guard_verdict}}",
+          "exemplar": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Refused tool calls per interval by reason (all moments)",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "description": "All refused tool.call and tool.refused moments, a flow step's refusals included. An exemplar dot appears only where the moment's span was exported to Langfuse.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_tool_reason) (last_over_time(synapse_moments_total{synapse_moment=~\"tool.call|tool.refused\",synapse_tool_outcome=\"refused\"}[$__interval]) - last_over_time(synapse_moments_total{synapse_moment=~\"tool.call|tool.refused\",synapse_tool_outcome=\"refused\"}[10m] offset $__interval) or last_over_time(synapse_moments_total{synapse_moment=~\"tool.call|tool.refused\",synapse_tool_outcome=\"refused\"}[$__interval]))",
+          "legendFormat": "{{synapse_tool_reason}}",
+          "exemplar": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Escalations to a person per interval by trigger",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "description": "New escalations, including a supervisor taking a call from the AI. A move of an open escalation is not counted.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_escalation_trigger) (last_over_time(synapse_escalation_to_human_total[$__interval]) - last_over_time(synapse_escalation_to_human_total[10m] offset $__interval) or last_over_time(synapse_escalation_to_human_total[$__interval]))",
+          "legendFormat": "{{synapse_escalation_trigger}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Call faults per interval (errors that transfer to a person)",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "description": "A fault never ends a call: the call goes to a human. A call's single fault counts, though it starts its series.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(last_over_time(synapse_call_faults_total[$__interval]) - last_over_time(synapse_call_faults_total[10m] offset $__interval) or last_over_time(synapse_call_faults_total[$__interval]))",
+          "legendFormat": "faults"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Observer readings per interval by observer and value",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_observer, synapse_observer_value) (last_over_time(synapse_observer_readings_total[$__interval]) - last_over_time(synapse_observer_readings_total[10m] offset $__interval) or last_over_time(synapse_observer_readings_total[$__interval]))",
+          "legendFormat": "{{synapse_observer}} {{synapse_observer_value}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Observer readings per interval by agent",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Agent names past the label cap, or off the name shape, show as other.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (gen_ai_agent_name) (last_over_time(synapse_observer_readings_total[$__interval]) - last_over_time(synapse_observer_readings_total[10m] offset $__interval) or last_over_time(synapse_observer_readings_total[$__interval]))",
+          "legendFormat": "{{gen_ai_agent_name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}

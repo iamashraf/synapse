@@ -55,10 +55,11 @@ TLS_PORTS = {"callstate": "8800", "livekit": "9980", "langfuse-web": "3000", "gr
 
 
 # Hops that stay plain because they sit on an internal network with no outbound route and no published port. Each is named in a
-# config file (not a compose value), so the scan above cannot see it: test_the_plain_metrics_hops_are_the_two_listed checks them.
+# config file (not a compose value), so the scan above cannot see it: test_the_plain_metrics_hops_are_the_ones_listed checks them.
 OFFLINE_HOPS = [
     ("grafana", "prometheus:9090", "offline network, no TLS in Prometheus; the metrics network is internal and Prometheus publishes nothing"),
     ("prometheus", "otel-collector:8889", "offline network, same exception as the OTLP hop; the scrape carries allow-listed labels only"),
+    ("prometheus", "otel-collector:8888", "the collector's own counters on the internal metrics network, not published; no service data"),
 ]
 
 
@@ -93,10 +94,10 @@ def test_no_plain_url_in_the_merged_stack_outside_the_allow_list():
     assert not bad, bad
 
 
-def test_the_plain_metrics_hops_are_the_two_listed():
+def test_the_plain_metrics_hops_are_the_ones_listed():
     scrape = yaml.safe_load((DEPLOY / "prometheus" / "prometheus.yml").read_text())["scrape_configs"]
     targets = {t for c in scrape for sc in c["static_configs"] for t in sc["targets"]}
-    assert targets == {"otel-collector:8889"} == {t for s, t, _ in OFFLINE_HOPS if s == "prometheus"}
+    assert targets == {"otel-collector:8889", "otel-collector:8888"} == {t for s, t, _ in OFFLINE_HOPS if s == "prometheus"}
     assert all(len(why.split()) >= 5 for *_, why in OFFLINE_HOPS)
     base = yaml.safe_load((DEPLOY / "compose.yaml").read_text())
     assert base["networks"]["metrics"]["internal"] is True

@@ -1,0 +1,352 @@
+{
+  "uid": "synapse-calls-and-flows",
+  "title": "Synapse: Calls and flows",
+  "editable": false,
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": [
+    "synapse"
+  ],
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Calls started and ended by outcome (count per interval)",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Counted by callstate when a call is stored and dispatched (started) and when it ends (ended, with the end reason as outcome). Exemplar dots open the request's trace in Langfuse. A route with no exported Langfuse span has none.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_call_event, synapse_outcome) (last_over_time(synapse_call_events_total[$__interval]) - last_over_time(synapse_call_events_total[10m] offset $__interval) or last_over_time(synapse_call_events_total[$__interval]))",
+          "legendFormat": "{{synapse_call_event}} {{synapse_outcome}}",
+          "exemplar": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Call duration p50 and p95",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Ended calls only, over a rolling 1 hour window. Exemplar dots open the call's trace in Langfuse.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (last_over_time(synapse_call_duration_seconds_bucket[1h]) - last_over_time(synapse_call_duration_seconds_bucket[10m] offset 1h) or last_over_time(synapse_call_duration_seconds_bucket[1h])))",
+          "legendFormat": "p50",
+          "exemplar": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (last_over_time(synapse_call_duration_seconds_bucket[1h]) - last_over_time(synapse_call_duration_seconds_bucket[10m] offset 1h) or last_over_time(synapse_call_duration_seconds_bucket[1h])))",
+          "legendFormat": "p95",
+          "exemplar": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Turn latency p95 (livekit)",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[$__interval]) - last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[10m] offset $__interval) or last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[$__interval])))",
+          "legendFormat": "end to end"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (last_over_time(lk_agents_turn_llm_ttft_seconds_bucket[$__interval]) - last_over_time(lk_agents_turn_llm_ttft_seconds_bucket[10m] offset $__interval) or last_over_time(lk_agents_turn_llm_ttft_seconds_bucket[$__interval])))",
+          "legendFormat": "model first token"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (last_over_time(lk_agents_turn_tts_ttfb_seconds_bucket[$__interval]) - last_over_time(lk_agents_turn_tts_ttfb_seconds_bucket[10m] offset $__interval) or last_over_time(lk_agents_turn_tts_ttfb_seconds_bucket[$__interval])))",
+          "legendFormat": "speech first byte"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "interval": "1m",
+      "description": "livekit's histograms take the latency buckets, 5 ms to 10 s (LATENCY_HISTOGRAMS in synapse/otel.py). Counted per step (at least 1 minute)."
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Moments per interval by name (all moments)",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Counts all moments, exported or not. An exemplar dot appears only where the moment's span was exported to Langfuse.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_moment) (last_over_time(synapse_moments_total[$__interval]) - last_over_time(synapse_moments_total[10m] offset $__interval) or last_over_time(synapse_moments_total[$__interval]))",
+          "legendFormat": "{{synapse_moment}}",
+          "exemplar": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Flow node runs per interval by status (all moments)",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "description": "All flow.node moments by node status. An exemplar dot appears only where the moment's span was exported to Langfuse.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_flow_node_status) (last_over_time(synapse_moments_total{synapse_moment=\"flow.node\"}[$__interval]) - last_over_time(synapse_moments_total{synapse_moment=\"flow.node\"}[10m] offset $__interval) or last_over_time(synapse_moments_total{synapse_moment=\"flow.node\"}[$__interval]))",
+          "legendFormat": "{{synapse_flow_node_status}}",
+          "exemplar": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Handoffs between agents per interval (all moments)",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "description": "All handoff moments; names past the label cap show as other. An exemplar dot appears only where the moment's span was exported to Langfuse.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_handoff_from, synapse_handoff_to) (last_over_time(synapse_moments_total{synapse_moment=\"handoff\"}[$__interval]) - last_over_time(synapse_moments_total{synapse_moment=\"handoff\"}[10m] offset $__interval) or last_over_time(synapse_moments_total{synapse_moment=\"handoff\"}[$__interval]))",
+          "legendFormat": "{{synapse_handoff_from}} to {{synapse_handoff_to}}",
+          "exemplar": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Tool calls per interval by outcome",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Tool calls that carried a measured latency (every tool.call moment). Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_tool_outcome) (last_over_time(synapse_tool_duration_seconds_count[$__interval]) - last_over_time(synapse_tool_duration_seconds_count[10m] offset $__interval) or last_over_time(synapse_tool_duration_seconds_count[$__interval]))",
+          "legendFormat": "{{synapse_tool_outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Tool p95 latency by tool",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, gen_ai_tool_name) (last_over_time(synapse_tool_duration_seconds_bucket[$__interval]) - last_over_time(synapse_tool_duration_seconds_bucket[10m] offset $__interval) or last_over_time(synapse_tool_duration_seconds_bucket[$__interval])))",
+          "legendFormat": "{{gen_ai_tool_name}}",
+          "exemplar": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "interval": "1m",
+      "description": "Latency buckets 5 ms to 10 s: a slower tool reads as 10 s. Counted per step (at least 1 minute)."
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Tool error share by tool",
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (gen_ai_tool_name) (last_over_time(synapse_tool_duration_seconds_count{synapse_tool_outcome=~\"error|unavailable|unknown\"}[$__interval]) - last_over_time(synapse_tool_duration_seconds_count{synapse_tool_outcome=~\"error|unavailable|unknown\"}[10m] offset $__interval) or last_over_time(synapse_tool_duration_seconds_count{synapse_tool_outcome=~\"error|unavailable|unknown\"}[$__interval])) / sum by (gen_ai_tool_name) (last_over_time(synapse_tool_duration_seconds_count[$__interval]) - last_over_time(synapse_tool_duration_seconds_count[10m] offset $__interval) or last_over_time(synapse_tool_duration_seconds_count[$__interval]))",
+          "legendFormat": "{{gen_ai_tool_name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "interval": "1m",
+      "description": "Failures are the outcomes error, unavailable and unknown. Counted per step (at least 1 minute)."
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}

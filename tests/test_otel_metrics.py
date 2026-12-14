@@ -369,3 +369,32 @@ def test_a_client_metric_inside_a_call_creation_never_points_at_an_unexported_sp
     assert asyncio.run(go()) == (200 if made else 502)
     assert len(exp.get_finished_spans()) == (1 if made else 0)
     assert exemplars(t.reader.get_metrics_data(), "http.client.request.duration") == []
+
+
+def _bounds(tel, scope_name, name):
+    data = tel.reader.get_metrics_data()
+    found = [p.explicit_bounds for rm in data.resource_metrics for sm in rm.scope_metrics for m in sm.metrics
+             if m.name == name and sm.scope.name == scope_name for p in m.data.data_points]
+    assert len(found) == 1, found  # one stream: no second View matched the instrument
+    return tuple(found[0])
+
+
+def test_latency_histograms_without_buckets_take_the_latency_buckets(t):
+    """livekit's turn and model latencies and the tool latency bring no buckets: the SDK default starts at 5 s, so a p95
+    under 5 s would interpolate inside [0, 5]. livekit's and Synapse's model latency share a name: one bucket set."""
+    lk = t.meter_provider.get_meter("livekit-agents")
+    for name in ("lk.agents.turn.e2e_latency", "lk.agents.turn.llm_ttft", "lk.agents.turn.tts_ttfb",
+                 "gen_ai.client.operation.duration"):
+        lk.create_histogram(name, unit="s").record(0.3)
+        assert _bounds(t, "livekit-agents", name) == otel._BUCKETS, name
+    otel.genai("m", 1, 1, 0.3)
+    assert _bounds(t, "synapse.otel", "gen_ai.client.operation.duration") == otel._BUCKETS
+    otel.observe("synapse.tracing", "synapse.tool.duration", 0.2, unit="s")
+    assert _bounds(t, "synapse.tracing", "synapse.tool.duration") == otel._BUCKETS
+
+
+def test_other_histograms_keep_their_own_or_the_default_buckets(t):
+    otel.observe("synapse.callstate.app", "synapse.call.duration", 90, unit="s")  # calls run for minutes
+    assert _bounds(t, "synapse.callstate.app", "synapse.call.duration")[:3] == (0.0, 5.0, 10.0)
+    otel.observe("x", "synapse.assistant.counted_tokens", 900, unit="{token}", buckets=(100, 1000))
+    assert _bounds(t, "x", "synapse.assistant.counted_tokens") == (100, 1000)

@@ -1,1 +1,89 @@
-groups: []
+# Local alerts: shown in Grafana, no notifier (nothing is sent anywhere). The Builder alerts are in rules.assistant.yml.
+#
+# No-data policy:
+# - ServiceAbsent and CollectorDown are the only rules that fire on missing data. ServiceAbsent covers only a service that
+#   reported within the last 24 hours, so a service that was never started (the optional ones) stays quiet.
+# - Every ratio rule needs a traffic floor, so an idle system raises nothing.
+# - A certificate rule is silent when its series is missing: only mTLS runs emit it. A stopped service shows as ServiceAbsent.
+#
+# Counting: every pushed series is one process's (instance = its service.instance.id) and never resets, and a livekit job
+# process serves one call, so most worker series are born inside a window. increase() drops a series' first sample, so a
+# fault counted once per call would never show. A count over window w is therefore, per series,
+#   last_over_time(x[w]) - last_over_time(x[24h] offset w) or last_over_time(x[w])
+# its last value minus its value before the window, or its whole value when it was born in the window. The 24 hour
+# baseline bridges any scrape gap shorter than a day. The dashboards use the same form with a 10 minute baseline (cheaper
+# at every step): after a gap longer than 10 minutes a panel shows each series' whole count once. http_server_* keeps
+# rate(): only long-lived services serve HTTP.
+# tests/test_grafana_provisioning.py models these series and checks every rule and panel uses the form.
+groups:
+  - name: synapse-platform
+    rules:
+      - alert: CollectorDown
+        expr: up{job="otel-collector"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Prometheus cannot scrape the collector, so every dashboard goes stale
+      # process_memory_usage_bytes is the heartbeat: one series per process, exported every 15 s. A stopped service's
+      # series expire a minute after its last export (collector metric_expiration), so this fires about 2 minutes after
+      # the stop. Quiet while the collector is not scraped: CollectorDown says that. 24 hours: a shorter lookback would
+      # resolve the alert while the service is still down.
+      - alert: ServiceAbsent
+        expr: >-
+          group by (job) (last_over_time(process_memory_usage_bytes[24h]))
+          unless group by (job) (process_memory_usage_bytes)
+          and on () up{job="otel-collector"} == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.job }} reported in the last 24 hours and has sent no metrics for about 2 minutes"
+      - alert: HttpServerErrorShare
+        expr: >-
+          sum by (job) (increase(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+          / sum by (job) (increase(http_server_request_duration_seconds_count[5m])) > 0.05
+          and sum by (job) (increase(http_server_request_duration_seconds_count[5m])) >= 20
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.job }}: more than 5% of requests answered 5xx over 5 minutes"
+      - alert: ToolErrorShare
+        expr: >-
+          sum(last_over_time(synapse_tool_duration_seconds_count{synapse_tool_outcome=~"error|unavailable|unknown"}[10m]) - last_over_time(synapse_tool_duration_seconds_count{synapse_tool_outcome=~"error|unavailable|unknown"}[24h] offset 10m) or last_over_time(synapse_tool_duration_seconds_count{synapse_tool_outcome=~"error|unavailable|unknown"}[10m]))
+          / sum(last_over_time(synapse_tool_duration_seconds_count[10m]) - last_over_time(synapse_tool_duration_seconds_count[24h] offset 10m) or last_over_time(synapse_tool_duration_seconds_count[10m])) > 0.1
+          and sum(last_over_time(synapse_tool_duration_seconds_count[10m]) - last_over_time(synapse_tool_duration_seconds_count[24h] offset 10m) or last_over_time(synapse_tool_duration_seconds_count[10m])) >= 10
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: More than 10% of tool calls failed (error, unavailable or unknown) over 10 minutes
+      - alert: CallFaults
+        expr: sum(last_over_time(synapse_call_faults_total[15m]) - last_over_time(synapse_call_faults_total[24h] offset 15m) or last_over_time(synapse_call_faults_total[15m])) > 0
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: A call fault sent a call to a person in the last 15 minutes
+  # Windows come from synapse/pki/spec.py: CA_ROLL_BEFORE is 30 days, LEAF_RENEW_BEFORE is 8 hours. A leaf lives 24 hours, so
+  # a rule in days would always fire for it. The numbers are seconds, so tests/test_grafana_provisioning.py can evaluate them.
+  - name: synapse-certificates
+    rules:
+      # Every identity reports the same CA, so the CA rules take min(): one alert, not one per service. Under 7 days
+      # only the critical one fires.
+      - alert: CertCaExpiring
+        expr: >-
+          min(synapse_cert_expiry_seconds{synapse_cert_kind="ca"}) < 2592000
+          and min(synapse_cert_expiry_seconds{synapse_cert_kind="ca"}) >= 604800
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "The CA ends in under 30 days: roll it"
+      - alert: CertCaExpiringSoon
+        expr: min(synapse_cert_expiry_seconds{synapse_cert_kind="ca"}) < 604800
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "The CA ends in under 7 days"
+      - alert: CertLeafNotRenewed
+        expr: synapse_cert_expiry_seconds{synapse_cert_kind=~"server|client"} < 28800
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.synapse_cert_identity }} {{ $labels.synapse_cert_kind }} certificate has under 8 hours left: the renewer missed"

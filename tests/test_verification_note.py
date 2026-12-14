@@ -85,8 +85,10 @@ def test_after_a_hand_back_the_front_door_answers_the_question_left_unanswered(t
     assert len(h.llm.requests) == 2
     h.run("what now")
     assert len(h.llm.requests) == 3
-    seen = [i.text_content for i in h.llm.requests[-1].items if i.type == "message"]
-    assert any(t.startswith("Handoff note") and "Done: " in t and "debit card ending 1111 frozen" in t and SYSTEM_LINES_NOTE in t for t in seen)
+    items = [i for i in h.llm.requests[-1].items if i.type == "message"]
+    assert any((i.text_content or "").startswith("Handoff note") and SYSTEM_LINES_NOTE in i.text_content
+               and "Done: " in i.extra["caller_data"] and "debit card ending 1111 frozen" in i.extra["caller_data"] for i in items)
+    assert "debit card ending 1111 frozen" in items[-1].text_content and items[-1].role == "user"
 
 
 def test_a_handoff_to_a_specialist_still_gets_a_model_reply(tmp_path):

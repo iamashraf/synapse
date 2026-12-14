@@ -797,7 +797,8 @@ class SynapseAgent(Agent):
                 turn_ctx.items[idx] = self._chat_ctx.get_by_id(INSTRUCTIONS_ID)
 
     def _caller_data_now(self, chat_ctx) -> str:
-        return caller_data_text(self._caller_parts)
+        handoff = next((i.extra["caller_data"] for i in reversed(chat_ctx.items) if i.type == "message" and i.extra.get("caller_data")), "")
+        return caller_data_text([handoff, *self._caller_parts])
 
     def _rules(self, tier: str) -> str:
         """Code constants for the instructions, from the abilities' rules hooks (run after the facts they depend on)."""

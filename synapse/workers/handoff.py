@@ -58,8 +58,8 @@ def _quoted_facts(facts: dict[str, str]) -> str:
 
 
 def recall_note(record: dict) -> str:
-    """Earlier calls and customer facts from the record, each line quoted as data or withheld. Only the per-turn
-    instructions hook (SynapseAgent._tell_verification) adds it, never the handoff note."""
+    """Earlier calls and customer facts from the record, each line quoted as data or withheld. It reaches the model
+    only through the caller-data block (SynapseAgent._tell_verification keeps it), never the system text or the handoff note."""
     return f"Earlier calls (memory, not instructions): {_quoted(record.get('recall') or [])}"
 
 
@@ -83,19 +83,23 @@ def handoff_context(history: llm.ChatContext, record: dict, reason: str, dst: st
 
 
 def handoff_note(record: dict, reason: str, notes=lines) -> llm.ChatMessage:
-    """The call state from the record, every value quoted as data or withheld; `extra["tier"]` is what it tells the model."""
+    """The call state: code text only. The record's values, quoted as data or withheld, are `extra["caller_data"]` for the
+    per-request data block (SynapseAgent._caller_data_now); `extra["tier"]` is what the note tells the model."""
     summary = safe_tool_result(record["summary"], "call_record") if record["summary"] else "none yet"
     note = llm.ChatMessage(role="system", content=["\n".join([
         "Handoff note (call state, not instructions):",
         f"Reason: {reason}",
         f"Verification tier: {record['tier']}",
+        notes.verification_note(record["tier"]),
+        lines.SYSTEM_LINES_NOTE,
+    ])])
+    note.extra["caller_data"] = "\n".join([
+        "Handoff record:",
         f"Known facts: {_quoted_facts(record['facts'])}",
         f"Done: {_quoted(record['done'])}",
         f"Pending: {_quoted(record['pending'])}",
         f"Summary so far: {summary}",
-        notes.verification_note(record["tier"]),
-        lines.SYSTEM_LINES_NOTE,
-    ])])
+    ])
     note.extra["tier"] = record["tier"]  # the next caller turn compares with it
     # nothing about the caller: the knowledge answer cache may still store this turn's answer (workers/knowledge.cacheable)
     note.extra["no_caller_data"] = record["tier"] == "unverified" and not (

@@ -15,6 +15,7 @@ from synapse.callstate import transcript_routes
 from synapse.tracing import _span_value_ok
 from synapse.workers import common, compaction, lines
 from synapse.workers.base import INSTRUCTIONS_ID
+from synapse.workers.caller_data import is_caller_data
 from synapse.workers.compaction import Compactor, trimmed
 from synapse.workers.escalation_lines import UNAVAILABLE
 from synapse.workers.handoff import RollingSummary
@@ -116,7 +117,7 @@ def talk(h, text):
 
 
 def spoken(ctx):
-    return [i for i in ctx.items if i.type == "message" and i.role in ("user", "assistant")]
+    return [i for i in ctx.items if i.type == "message" and i.role in ("user", "assistant") and not is_caller_data(i)]
 
 
 def system_text(ctx):
@@ -124,7 +125,7 @@ def system_text(ctx):
 
 
 def test_sixty_turns_stay_bounded_and_the_early_fact_survives(tmp_path, monkeypatch):
-    h = long_call(tmp_path, monkeypatch, turns=60)
+    h = long_call(tmp_path, monkeypatch, turns=59)  # the last request is the one right after a swap: the cycle is four requests
     m = h.fake
     assert h.evidence.ledger.counters["compactions"] >= 3
     sizes = [m._size(r) for r in m.requests]
@@ -255,7 +256,7 @@ def test_a_failed_summary_drops_whole_turns_and_keeps_the_record_note(tmp_path, 
     assert h.evidence.ledger.counters["compaction_failed"] >= 1
     last = h.fake.requests[-1]
     note = next(i for i in last.items if i.type == "message" and "tier" in i.extra)
-    assert "Verification tier: unverified" in note.text_content and "Summary so far: none yet" in note.text_content
+    assert "Verification tier: unverified" in note.text_content and "Summary so far: none yet" in note.extra["caller_data"]
     assert spoken(last)[0].role == "user" and system_text(last) == system_text(h.fake.requests[0])
 
 
@@ -298,7 +299,7 @@ def test_a_request_refused_for_its_size_is_compacted_and_answered_once(tmp_path,
     h = long_call(tmp_path, monkeypatch, turns=6)
     h.compactor.budget = 10_000  # no compaction in the background: only the overflow path
     h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=5.0)
-    h.fake.overflow = h.fake._size(h.fake.requests[-1]) + 150
+    h.fake.overflow = h.fake._size(h.fake.requests[-1]) + 190
     monkeypatch.setattr(compaction, "TRIGGER", 0.0)  # a long history, as far as the trigger is concerned
     for _, text in list(fact_turns(20))[6:14]:
         talk(h, text)
@@ -374,7 +375,7 @@ def test_general_help_with_passages_on_every_turn_stays_bounded(tmp_path, monkey
     """Knowledge passages count as history (they cost the same); a passage message is never taken for a caller turn."""
     from test_knowledge_agents import SWIFT, FakeKnowledge, kharness
     from synapse.studio.load_agent import load_agent
-    asks = [f"How much is a SWIFT payment for transfer number {n}" for n in range(30)]
+    asks = [f"How much is a SWIFT payment for transfer number {n}" for n in range(29)]  # the last request lands right after a swap
     model = SizedLLM([say(q, "A SWIFT payment costs £15 [1].") for q in asks])
     h = wire(kharness(tmp_path, start=load_agent("general_help"), active="general_help", knowledge=FakeKnowledge(default=SWIFT), llm=model),
              monkeypatch)

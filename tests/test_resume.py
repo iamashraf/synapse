@@ -174,7 +174,7 @@ def test_resumed_agent_knows_the_verified_tier_and_the_cards(tmp_path):
     h = resumed_harness(tmp_path, [say(RESUME_CONTINUE, "ok")])
     agent = h.session.current_agent
     assert "HAS verified" in agent.instructions and lines.CARDS_RULE in agent.instructions
-    assert "debit card ending 1111" in agent._caller_data_now(None) and "debit card ending 1111" not in agent.instructions
+    assert "debit card ending 1111" in agent._caller_data_now(agent.chat_ctx) and "debit card ending 1111" not in agent.instructions
 
 
 def test_resume_picks_the_active_agent():
@@ -184,7 +184,7 @@ def test_resume_picks_the_active_agent():
 
 def test_resume_context_has_done_pending_and_no_turns():
     note = resumed_agent(RECORD).chat_ctx.items
-    text = " ".join(i.text_content for i in note)
+    text = " ".join(i.text_content + i.extra.get("caller_data", "") for i in note)
     assert "froze debit card ending 1111" in text and "freeze credit card ending 2222" in text and RESUME_REASON in text
     assert [i for i in note if i.type != "message" or i.role != "system"] == []
 

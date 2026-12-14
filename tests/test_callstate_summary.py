@@ -15,7 +15,7 @@ def put(c, call, text, headers=None):
 
 
 def note(rec) -> str:
-    return handoff_context(llm.ChatContext.empty(), rec, "test").items[-1].text_content
+    return handoff_context(llm.ChatContext.empty(), rec, "test").items[-1].extra["caller_data"]
 
 
 def test_handoff_note_carries_the_summary_written_through_the_route(env):

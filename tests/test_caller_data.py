@@ -116,3 +116,69 @@ def test_cards_note_is_the_rows_and_the_rule():
     cards = [{"card": "card-1", "kind": "debit", "last4": "1111", "status": "active"}, {"card": "x", "kind": "debit", "last4": "1", "status": "?"}]
     assert cards_rows(cards) == "card-1: debit card ending 1111, active"
     assert cards_note(cards) == lines.CARDS_LEAD + cards_rows(cards) + ". " + CARDS_RULE and cards_note([]) == ""
+
+
+RECORD = {"tier": "unverified", "facts": {"intent": "lost card PLANTED-NINE"}, "done": ["froze card PLANTED-DONE"],
+          "pending": ["order card PLANTED-PEND"], "summary": "The caller said PLANTED-SUM"}
+PLANTS = ("PLANTED-NINE", "PLANTED-DONE", "PLANTED-PEND", "PLANTED-SUM")
+
+
+def test_a_handoff_note_holds_no_record_value():
+    from synapse.workers.handoff import handoff_note
+    note = handoff_note(RECORD, "why")
+    assert not any(p in note.text_content for p in PLANTS) and note.extra["tier"] == "unverified"
+    assert note.extra["no_caller_data"] is False
+    data = note.extra["caller_data"]
+    assert all(data.count(p) == 1 for p in PLANTS) and data.count('<untrusted source="call_record">') == 4
+
+
+def test_the_first_request_after_a_handoff_carries_the_record_as_data(fake, tmp_path):
+    h = harness(tmp_path, verified=True, responses=[call("go", "transfer", target="lost_card"), say(lines.CONTINUE, "ok")])
+    h.app.state.calls[h.call_id]["record"].done.append("froze card PLANTED-DONE")
+    h.run("go")
+    body = sent_body(fake, tmp_path, h.llm.requests[-1])
+    assert "PLANTED-DONE" not in json.dumps(body["system"])
+    assert "<instructions>" not in json.dumps(body["messages"]) or "PLANTED-DONE" not in json.dumps(body["messages"]).split("<instructions>")[1]
+    last = _last_user_text(body)
+    assert last.count("PLANTED-DONE") == 1 and DATA_LEAD in last and last.count(DATA_LEAD) == 1
+
+
+def test_the_handoff_record_and_recall_share_one_block(fake, tmp_path):
+    h = harness(tmp_path, verified=True, responses=[call("go", "transfer", target="lost_card"), say(lines.CONTINUE, "ok")])
+    _plant(h, ["Fact: " + PLANT])
+    h.app.state.calls[h.call_id]["record"].done.append("froze card PLANTED-DONE")
+    h.run("go")
+    last = _last_user_text(sent_body(fake, tmp_path, h.llm.requests[-1]))
+    assert last.count(DATA_LEAD) == 1 and last.count("PLANTED-DONE") == 1 and last.count("PLANTED-SEVEN") == 1
+
+
+def test_a_slot_turn_request_is_the_same_with_and_without_caller_data():
+    from synapse.guard.slots import Slot
+    from synapse.workers.common import guard_turn, slot_request_ctx
+    slot = Slot("order_ref", ("order number",), "ORD-", (4, 4), "orders_lookup", "order_ref")
+    ctx = llm.ChatContext()
+    ctx.add_message(role="assistant", content="What is your order number?")
+    m = llm.ChatMessage(role="user", content=["ORD-4821"])
+    ctx.items.append(m)
+    guard_turn(m, "c1", slots=(slot,), agent_line="What is your order number?", policy_version="v002")
+    plain = slot_request_ctx(ctx, {"order_ref"})
+    with_data = with_caller_data(plain, caller_data_text(["x"]))
+    assert with_data.items[:-1] == plain.items and is_caller_data(with_data.items[-1])
+    assert [i.text_content for i in with_data.items if i.role == "user"][0] == "ORD-4821"
+
+
+def test_the_data_block_is_never_stored_and_survives_compaction(tmp_path, monkeypatch):
+    from test_compaction import fact_turns, long_call, talk
+    h = long_call(tmp_path, monkeypatch, verified=True)
+    _plant(h, ["Fact: " + PLANT])
+    for _, text in list(fact_turns(30)):
+        talk(h, text)
+    assert h.evidence.ledger.counters["compactions"] >= 1
+    agent = h.session.current_agent
+    assert not any(is_caller_data(i) for i in agent._chat_ctx.items) and not any(is_caller_data(i) for i in h.session.history.items)
+    assert not any(DATA_LEAD in p for p in h.summariser.prompts)
+    assert "PLANTED-SEVEN" not in json.dumps([p for p in h.summariser.prompts])
+    unanswered = agent._turn_unanswered()
+    last = h.llm.requests[-1]
+    assert is_caller_data(last.items[-1]) and "PLANTED-SEVEN" in last.items[-1].text_content
+    assert agent._turn_unanswered() == unanswered

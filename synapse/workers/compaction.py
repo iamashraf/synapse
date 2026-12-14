@@ -16,6 +16,7 @@ from synapse.envcfg import env_setting
 from synapse.tracing import emit_span
 from synapse.workers.base import INSTRUCTIONS_ID, RECORD_WAIT, SynapseAgent
 from synapse.workers.common import WITHHELD, audit_rows, safe_tool_result, scrub_ctx
+from synapse.workers.caller_data import is_caller_data
 from synapse.workers.handoff import RollingSummary, handoff_note
 from synapse.workers.human import hand_to_person
 from synapse.workers.knowledge import BLOCK_ID
@@ -51,7 +52,7 @@ def trimmed(ctx: llm.ChatContext, note: llm.ChatMessage, turns: int = TAIL_TURNS
     the note after the instructions. Returns it and the spoken lines dropped. A shorter context is kept whole."""
     out = scrub_ctx(ctx).copy()
     starts = [n for n, i in enumerate(out.items)
-              if i.type == "message" and i.role == "user" and not i.id.startswith(BLOCK_ID)]
+              if i.type == "message" and i.role == "user" and not i.id.startswith(BLOCK_ID) and not is_caller_data(i)]
     spoken = sum(1 for i in out.items if i.type == "message" and i.role in ("user", "assistant"))
     if len(starts) > turns:
         out.truncate(max_items=len(out.items) - starts[-turns])

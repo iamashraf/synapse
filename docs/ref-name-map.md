@@ -64,13 +64,21 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 
 | kind | old | new | where |
 |---|---|---|---|
+| meter scope | `synapse.callstate.app` | `synapse.callstate.app` | synapse/callstate/app.py |
+| meter scope | `synapse.escalation.engine` | `synapse.escalation.engine` | synapse/escalation/engine.py |
 | meter scope | `synapse.otel` | `synapse.otel` | synapse/otel.py |
+| meter scope | `synapse.tracing` | `synapse.tracing` | synapse/tracing.py |
+| meter scope | `synapse.usage` | `synapse.usage` | synapse/usage.py |
+| meter scope | `synapse.usage_store` | `synapse.usage_store` | synapse/usage_store.py |
+| meter scope | `synapse.workers.human` | `synapse.workers.human` | synapse/workers/human.py |
 
 ## Langfuse services
 
 | kind | old | new | where |
 |---|---|---|---|
 | langfuse service | `callstate` | `callstate` | synapse/callstate/app.py |
+| langfuse service | `knowledge` | `knowledge` | synapse/knowledge/app.py |
+| langfuse service | `mcp` | `mcp` | synapse/mcpserver/app.py |
 | langfuse service | `memory` | `memory` | synapse/memory/app.py |
 | langfuse service | `observer` | `observer` | synapse/control/__main__.py |
 | langfuse service | `synapse-worker` | `synapse-worker` | synapse/workers/common.py |

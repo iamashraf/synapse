@@ -140,6 +140,20 @@ def test_cert_expiry_reports_seconds_left_per_kind(t, tmp_path):
     assert {dict(k)["synapse.cert.identity"] for k in series(t, "synapse.cert.expiry")} == {"memory"}
     env["TLS_CLIENT_DIR"] = str(tmp_path / "gone")  # a missing folder gives no point for it
     assert {dict(k)["synapse.cert.kind"] for k in series(t, "synapse.cert.expiry")} == {"server", "ca"}
+    for k in series(t, "synapse.cert.expiry"):
+        assert all(otel.DOMAIN_KEYS[name].fullmatch(v) for name, v in k), k
+
+
+def test_the_cert_labels_keep_their_shapes(t):
+    """The gauge's labels come from code today; the shapes keep a stray value (a renamed kind, a path, a SPIFFE id) off Prometheus."""
+    for kind in ("server", "client", "ca"):
+        assert otel.metric_attrs({"synapse.cert.kind": kind}) == {"synapse.cert.kind": kind}
+    for kind in ("leaf", "CA", "ca ", "", "server|client"):
+        assert otel.metric_attrs({"synapse.cert.kind": kind}) == {"synapse.cert.kind": "other"}, kind
+    for ident in ("memory", "otel-collector", "a" + "b" * 39):
+        assert otel.metric_attrs({"synapse.cert.identity": ident}) == {"synapse.cert.identity": ident}
+    for ident in ("Memory", "otel_collector", "a" * 41, "1x", "spiffe://synapse/memory", ""):
+        assert otel.metric_attrs({"synapse.cert.identity": ident}) == {"synapse.cert.identity": "other"}, ident
 
 
 def test_the_observer_reading_label_is_bounded(t):

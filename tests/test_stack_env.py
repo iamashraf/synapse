@@ -58,7 +58,8 @@ def test_a_piece_1_env_gains_the_langfuse_ids_and_every_secret_file_and_keeps_it
     assert stat.S_IMODE(env.stat().st_mode) == 0o600 and stat.S_IMODE(sec(tmp_path, "langfuse/salt").stat().st_mode) == 0o600
     assert stat.S_IMODE(sec(tmp_path, "langfuse").stat().st_mode) == 0o700
     files = [p.read_text() for p in (tmp_path / ".secrets").rglob("*") if p.is_file()]
-    assert len(files) == 16 and not [v for v in files if v in r.stdout + r.stderr]
+    assert stat.S_IMODE(sec(tmp_path, "grafana/admin_password").stat().st_mode) == 0o600
+    assert len(files) == 17 and not [v for v in files if v in r.stdout + r.stderr]
     before = {p: p.read_bytes() for p in (tmp_path / ".secrets").rglob("*") if p.is_file()}
     env_before = env.read_text()
     assert run(tmp_path).returncode == 0 and env.read_text() == env_before

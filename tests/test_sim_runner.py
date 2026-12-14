@@ -76,8 +76,10 @@ def test_run_call_freezes_card_through_the_real_service(tmp_path):
 
 def test_the_turn_hook_runs_so_the_model_is_told_the_caller_is_verified_and_the_cards(tmp_path):
     _, fake = run(tmp_path, scenario(FREEZE[:2]), freezer())
-    system = fake.requests[0].get_by_id("lk.agent_task.instructions").text_content
-    assert "Call system update" in system and "ending 1111" in system and "ending 2222" in system
+    request = fake.requests[0]
+    system, data = request.get_by_id("lk.agent_task.instructions").text_content, request.items[-1].text_content
+    assert "Call system update" in system and "ending 1111" not in system
+    assert is_caller_data(request.items[-1]) and "ending 1111" in data and "ending 2222" in data
 
 
 def test_unverified_freeze_changes_nothing(tmp_path):

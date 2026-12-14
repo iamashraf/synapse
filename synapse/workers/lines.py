@@ -290,11 +290,6 @@ def cards_rows(cards: list[dict]) -> str:
     return "; ".join(shown)
 
 
-def cards_note(cards: list[dict]) -> str:
-    rows = cards_rows(cards)
-    return f"{CARDS_LEAD}{rows}. {CARDS_RULE}" if rows else ""
-
-
 def knowledge_refusal() -> str:
     """The line for a question the bank's information does not answer."""
     return "Sorry, I do not have that in our documents."

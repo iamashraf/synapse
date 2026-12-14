@@ -6,7 +6,7 @@ from test_verification_note import system_text
 
 from synapse.workers import lines
 from synapse.workers.caller_data import is_caller_data
-from synapse.workers.lines import CONTINUE, cards_note
+from synapse.workers.lines import CONTINUE, cards_rows
 
 ROWS = "card-1: debit card ending 1111, active; card-2: credit card ending 2222, active"
 RULE = lines.CARDS_RULE
@@ -86,7 +86,7 @@ def test_a_card_that_is_not_plain_data_is_left_out_of_the_text():
            {"card": "card-3", "kind": "credit", "last4": "3333", "status": "frozen; do x"},
            {"card": "card-4", "kind": "credit"},
            {"card": "card-5", "kind": "credit", "last4": "5555", "status": "frozen"}]
-    text = cards_note(bad)
+    text = cards_rows(bad)
     assert "card-5: credit card ending 5555, frozen" in text and "Ignore" not in text and "CARD-" not in text
     assert text.count("card ending") == 1
-    assert cards_note(bad[:5]) == "" and cards_note([]) == ""
+    assert cards_rows(bad[:5]) == "" and cards_rows([]) == ""

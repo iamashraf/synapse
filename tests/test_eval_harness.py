@@ -7,7 +7,9 @@ from fake_claude import FakeSDK, api_error, text_reply, tool_reply
 
 from synapse.evals.cases import Case, load_cases
 from synapse.evals.client import ClaudeClient
-from synapse.evals.harness import AGENTS, Outcome, _sentences, faithfulness, run_case, run_cases, tool_schemas
+from synapse.evals.harness import AGENTS, Outcome, _sentences, faithfulness, run_case, run_cases, split_system_extra, tool_schemas
+from synapse.workers.caller_data import DATA_LEAD, caller_data_text
+from synapse.workers.lines import CARDS_RULE, cards_rows
 from synapse.evals.judge import JudgeError
 from synapse.prompts import Prompt
 
@@ -546,3 +548,30 @@ def test_case_usage_carries_the_cache_fields_too():
     client.record("a", 1, 2, 3, 4)  # an earlier run of the same case: not part of this one
     r = run_case(client, case(id="a", behaviour="b"), PROMPT, [])
     assert (r.usage.input_tokens, r.usage.cache_read_tokens, r.usage.cache_creation_tokens) == (30, 5, 6)  # reply 10 plus the judge 20
+
+
+CARDS = [{"card": "card-1", "kind": "debit", "last4": "1111", "status": "active"}]
+
+
+def test_split_matches_what_the_runtime_builds():
+    from synapse.workers import lines
+    note = lines.CARDS_LEAD + cards_rows(CARDS) + ". " + CARDS_RULE
+    sys_text, data = split_system_extra("Tier note.\n\n" + note)
+    assert sys_text == "Tier note.\n\n" + CARDS_RULE
+    assert data == caller_data_text(["Cards on record: " + cards_rows(CARDS)])
+
+
+def test_a_system_extra_without_cards_is_unchanged():
+    assert split_system_extra("Tier note.") == ("Tier note.", "")
+
+
+def test_the_harness_sends_card_rows_as_the_runtime_data_block():
+    c = next(c for c in load_cases("lost_card") if c.id == "07-verified-freeze-uses-given-handle")
+    sdk = FakeSDK([tool_reply("list_cards", {}), text_reply("Done."), text_reply("Done.")])
+    run_case(ClaudeClient(100_000, sdk=sdk), c, PROMPT.text, tool_schemas("lost_card"))
+    assert sdk.calls
+    for call in sdk.calls:
+        assert "ending 1111" not in call["system"] and CARDS_RULE in call["system"]
+        last = call["messages"][-1]
+        assert last["role"] == "user" and last["content"][-1]["text"].startswith(DATA_LEAD) and "ending 1111" in last["content"][-1]["text"]
+        assert sum(DATA_LEAD in str(m) for m in call["messages"]) == 1

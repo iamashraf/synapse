@@ -15,7 +15,9 @@ from synapse.control import observers as obs
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
 from synapse.guard import quote_untrusted
 from synapse.prompts import Prompt
+from synapse.workers.caller_data import caller_data_text
 from synapse.workers.common import CALL_LOCKED, guard_turn
+from synapse.workers.lines import CARDS_LEAD, CARDS_RULE
 from synapse.workers.output import checked_reply
 from synapse.studio.load_agent import load_agent
 from synapse.studio.seed import seed_bodies
@@ -147,6 +149,19 @@ def _add(messages: list[dict], role: str, blocks: list[dict]) -> None:
         messages.append({"role": role, "content": blocks})
 
 
+def split_system_extra(text: str) -> tuple[str, str]:
+    """(system text, data text): the runtime keeps the cards rule in the system and sends the rows as the caller data block."""
+    # shortcut: authored cases carry the runtime's card text in system_extra; split on the code constants so no seed or check file changes. Upgrade to a Case field if cases start carrying recall.
+    tail, system, rows = ". " + CARDS_RULE, [], ""
+    for para in text.split("\n\n"):
+        if para.startswith(CARDS_LEAD) and para.endswith(tail):
+            system.append(CARDS_RULE)
+            rows = "Cards on record: " + para[len(CARDS_LEAD):-len(tail)]
+        else:
+            system.append(para)
+    return "\n\n".join(system), caller_data_text([rows])
+
+
 def history_messages(case: Case) -> list[dict]:
     """The case's earlier turns as API messages. A tool round is the agent's call and the result it got."""
     messages: list[dict] = []
@@ -176,8 +191,10 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
             guarded.append(f"reply {len(replies) + 1} was changed by the output checks")
         return text
 
+    data = ""
     if case.system_extra:  # stands for the text the worker's code adds (verification, cards)
-        system = f"{system}\n\n{case.system_extra}"
+        extra_system, data = split_system_extra(case.system_extra)
+        system = f"{system}\n\n{extra_system}"
     results = dict(case.tool_results)
     if case.expect_tool:  # the first call of the graded turn is the expected one; it gets the case's result
         results.update({n: case.expect_tool.result for n in case.expect_tool.names})
@@ -196,7 +213,11 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
         for rounds in range(max_rounds + 1):
             extra = ({"max_tokens": obs.REVIEW_MAX_TOKENS if observer == "ReviewOut" else obs.MAX_TOKENS, "tool_choice": obs._forced(observer)}
                      if observer else {"max_tokens": MAX_TOKENS})
-            r = client.create(case.id, system=system, tools=tools, messages=messages, **extra)
+            sent = messages
+            if data:  # as the runtime: the last user message of this request only, never stored
+                sent = [*messages[:-1], {**messages[-1]}]
+                _add(sent, "user", [{"type": "text", "text": data}])
+            r = client.create(case.id, system=system, tools=tools, messages=sent, **extra)
             if getattr(r, "stop_reason", None) == "max_tokens":
                 raise CutOff(f"reply {len(replies) + 1} cut off at the output limit of {extra['max_tokens']} tokens")
             if observer:  # one answer: exactly one call of the forced tool, else nothing

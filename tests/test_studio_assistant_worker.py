@@ -20,7 +20,7 @@ from synapse.studio.assistant.quoting import render_tool_result
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.worker import (CAP_MESSAGE, DOWN_MESSAGE, NO_DRAFT_MESSAGE, NO_KEY_MESSAGE, NoKeyError, ALLOWED_MODELS, AssistantLimits, AssistantWorker, ClaudeForced,
-                                             Job, counted_tokens, LocalPort, ModelReply, run_turn)
+                                             COMPACT_AT_BYTES, Job, counted_tokens, LocalPort, ModelReply, run_turn)
 from synapse.studio.audit import StudioAudit
 from synapse.studio.ops import Studio
 from synapse.studio.store import KINDS, Store
@@ -165,14 +165,19 @@ def test_a_spent_chat_ends_as_limit_even_when_a_turn_cap_trips_in_the_same_check
 
 
 def test_the_hard_cap_is_passed_by_at_most_one_call_and_no_call_follows(env):
-    """Accepted design: the pre-check reserves MAX_TOKENS only, so the one call that fits may count far more (a cache miss writes at 1.25).
-    The overshoot is bounded by that call, and the chat ends right after it."""
-    env.assistant.add_usage(env.session.id, 60_000 - MAX_TOKENS - 1, turns=0)
-    m = Model([read(30_000), read(30_000)])
+    """Accepted design: the pre-check reserves MAX_TOKENS only, so the one call that fits may count far more. Worst case is a cache
+    miss on a compacted 64 KiB history: about 26k tokens (2.5 bytes each) written at 1.25. The overshoot is exactly that call's
+    measured cost, and the chat ends right after it."""
+    miss = counted_tokens(Usage(cache_creation_tokens=COMPACT_AT_BYTES * 10 // 25, output_tokens=MAX_TOKENS), SONNET)
+    assert 33_000 < miss < 35_000
+    before = 60_000 - MAX_TOKENS - 1
+    env.assistant.add_usage(env.session.id, before, turns=0)
+    m = Model([read(miss), read(miss)])
     r = env.turn(m)
     used = env.assistant.get_session(env.session.id, user="adm-0101").tokens
     assert len(m.inputs) == 1 and r.status == "limit" and env.status() == "limit"
-    assert 60_000 < used <= 60_000 + 30_000
+    assert used == before + miss
+    assert used - 60_000 < miss
 
 
 @pytest.mark.parametrize("cap", ["turn_tool_calls", "wall_s"])

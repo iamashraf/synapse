@@ -63,7 +63,7 @@ Each turn then adds one `catalogue.read` round. After its result comes a state n
 
 Past `COMPACT_AT_BYTES` (64 KiB) with at least `2 * COMPACT_KEEP_TURNS` admin turns after the last cut, the middle of the chat is left out once. The first message and the newest `COMPACT_KEEP_TURNS` (4) turns stay whole, and `COMPACTED_LINE` says how many turns went. The cut only moves forward (`set_compacted_through`).
 
-The caps count each call by `counted_tokens`: input + output + cache reads and writes weighted by the model's price ratios. The hard caps (`session_tokens`, `daily_tokens_per_admin`) end the chat. The `_SOFT` caps only log and count once per crossing (`assistant_soft_limit`). The pre-check reserves only the output limit (`MAX_TOKENS`), so a chat can pass a hard cap by at most the one call that fit.
+The caps count each call by `counted_tokens`: input + output + cache reads and writes weighted by the model's price ratios. The hard caps (`session_tokens`, `daily_tokens_per_admin`) end the chat. The `_SOFT` caps only log and count once per crossing (`assistant_soft_limit`). The pre-check reserves only the output limit (`MAX_TOKENS`), so a chat can pass a hard cap by at most the one call that fit. The worst such call is a cache miss after compaction: 64 KiB is about 26k tokens at 2.5 bytes each, counted at 1.25 for the write (about 33k), plus `MAX_TOKENS` of output, about 34k. A reserve that large would end chats at about 26k of 60k that warm calls (3 to 5k) still fit.
 
 ### Tools
 

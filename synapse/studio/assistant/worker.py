@@ -318,7 +318,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             if clock() - start >= limits.wall_s:
                 return turn_cap("wall_s")
             budget = min(limits.session_tokens - s.tokens, limits.daily_tokens_per_admin - day)  # at least 1 here: the check above returned otherwise
-            # shortcut: reserves MAX_TOKENS only. The call that fits may count more (a cache miss writes at 1.25), so the hard cap is passed by at most one call. A worst-case reserve (~20k of 60k) would end chats that warm calls (~4k) still fit; pinned by test_the_hard_cap_is_passed_by_at_most_one_call_and_no_call_follows
+            # shortcut: reserves MAX_TOKENS only. The call that fits may count more (a cache miss writes at 1.25), so the hard cap is passed by at most one call. A worst-case reserve is a compaction miss: 64 KiB at ~2.5 bytes a token is ~26k, written at 1.25 is ~33k, plus MAX_TOKENS is ~34k of 60k, and it would end chats that warm calls (~4k) still fit; pinned by test_the_hard_cap_is_passed_by_at_most_one_call_and_no_call_follows
             if budget < MAX_TOKENS:  # a call cannot fit: the cap ends the chat here, not the model client's refusal (that one is the money gate's, "unavailable")
                 return stop("limit", CAP_MESSAGE, "limit")
             try:

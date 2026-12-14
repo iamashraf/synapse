@@ -119,8 +119,9 @@ def test_turn_runs_tools_then_say_and_stores_messages(env):
     roles = [x["role"] for x in env.assistant.messages(env.session.id).items]
     assert roles == ["admin", "tool", "assistant"]
     sys_, msgs, names = m.inputs[1]
-    assert "PROMPT" in sys_ and "untrusted" in sys_ and "draft_propose" in names and "catalogue_read" in names
-    assert msgs[-1]["content"][0]["type"] == "tool_result" and "impls" in msgs[-1]["content"][0]["content"]
+    assert "untrusted" in sys_[0]["text"] and sys_ == tools.builder_system("PROMPT")
+    assert "draft_propose" in names and "catalogue_read" in names
+    assert msgs[-1]["content"][0]["type"] == "tool_result" and "floor" in msgs[-1]["content"][0]["content"]
     assert env.assistant.get_session(env.session.id, user="adm-0101").tokens == 200
 
 
@@ -173,14 +174,14 @@ def test_history_is_the_newest_messages_once_a_chat_passes_a_page(env):
 
 
 def test_a_create_request_stages_a_valid_flow_from_the_preloaded_context(env):
-    """The catalogue (block index, flow agents and an example) is
-    read for the model before its first call, so a flow is proposed on the first call, against the real validators."""
+    """The catalogue (block index, flow agents) is read for the model before its first call, and the example is in the
+    system, so a flow is proposed on the first call, against the real validators."""
     _real_validators(env)
 
     def propose(n):
         result = json.loads(m.inputs[0][1][-1]["content"][0]["content"])
         flow = result.get("result", result)["flow"]
-        body = json.loads(json.dumps(flow["example"]))
+        body = json.loads(json.dumps(tools.FLOW_EXAMPLE))
         for step in body["steps"].values():
             if step["type"] == "agent":
                 step["agent"] = flow["agents"][0]

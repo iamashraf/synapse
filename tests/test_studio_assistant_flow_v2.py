@@ -101,8 +101,7 @@ def test_flows_read_names_each_issue_with_its_path(env):
 
 
 def test_the_catalogue_shows_a_schema2_example_that_passes_the_draft_check(env):
-    flow = call_tool(env.ctx(), "catalogue.read", {}).data["flow"]
-    ex = flow["example_v2"]
+    ex = tools.FLOW_EXAMPLE_V2
     assert ex["schema"] == 2 and ex["state"] and any(s.get("set") or s.get("when") for s in ex["steps"].values())
     assert service.make_draft_checks(env.store)["flow"](json.loads(json.dumps(ex)), seeded_activeset()) == []
     p = env.staging.propose(env.ctx(), "flow", ex["flow"], None, ex)

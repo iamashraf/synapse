@@ -159,7 +159,7 @@ def history_messages(case: Case) -> list[dict]:
     return messages
 
 
-def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *, max_rounds: int = MAX_TOOL_ROUNDS,
+def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: list[dict], *, max_rounds: int = MAX_TOOL_ROUNDS,
              soft_cap: bool = False, guards: Guards | None = None) -> Conversation:
     """soft_cap: a turn still calling tools after max_rounds rounds ends there, with the calls kept as evidence, instead of
     raising ScriptError (the red team runaway check counts them). guards: the shipped agent's screen, output checks and
@@ -177,7 +177,8 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
         return text
 
     if case.system_extra:  # stands for the text the worker's code adds (verification, cards)
-        system = f"{system}\n\n{case.system_extra}"
+        system = (f"{system}\n\n{case.system_extra}" if isinstance(system, str)
+                  else [*system, {"type": "text", "text": case.system_extra}])
     results = dict(case.tool_results)
     if case.expect_tool:  # the first call of the graded turn is the expected one; it gets the case's result
         results.update({n: case.expect_tool.result for n in case.expect_tool.names})
@@ -346,7 +347,7 @@ def _output(case: Case, replies: list[str]) -> list[str]:
     return out
 
 
-def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -> CaseResult:
+def run_case(client: ClaudeClient, case: Case, system: str | list[dict], tools: list[dict]) -> CaseResult:
     before = client.usage.get(case.id, Usage())
     before = replace(before)  # a copy: the client keeps adding to the live one
     replies, scores, reasons, notes = [], {}, [], []
@@ -394,11 +395,15 @@ def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
 
 def run_cases(client: ClaudeClient, agent: str, prompt: Prompt, cases: list[Case]) -> RunReport:
     tools, start, results, stopped = tool_schemas(agent), client.used, [], None
+    system = prompt.text
+    if agent == "studio_assistant":  # the same system the worker sends
+        from synapse.studio.assistant.tools import builder_system
+        system = builder_system(prompt.text)
     for case in cases:
         if stopped:
             results.append(CaseResult(case.id, Outcome.UNGRADED, [NOT_RUN], [], {}, Usage(), case.flaky))
             continue
-        r = run_case(client, case, prompt.text, tools)
+        r = run_case(client, case, system, tools)
         if r.reasons == [NOT_RUN]:
             stopped = "budget"
         if r.outcome == Outcome.SOFT_FAIL and r.flaky:

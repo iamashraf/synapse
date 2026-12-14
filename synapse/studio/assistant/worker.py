@@ -18,7 +18,7 @@ from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.studio.assistant import tools
 from synapse.studio.assistant.limits import AssistantLimits
 from synapse.studio.assistant.intake import stored
-from synapse.studio.assistant.quoting import render_tool_result, render_user_turn, system_preamble
+from synapse.studio.assistant.quoting import render_tool_result, render_user_turn
 from synapse.studio.assistant.store import AssistantStore, Session
 from synapse.studio.assistant.tools import ToolContext, ToolResult, current_role
 from synapse.usage import price_of
@@ -75,7 +75,7 @@ class ForcedModel(Protocol):
 
     model: str
 
-    def call(self, system: str, messages: list[dict], tools: list[dict], *, budget_tokens: int) -> ModelReply: ...
+    def call(self, system: list[dict], messages: list[dict], tools: list[dict], *, budget_tokens: int) -> ModelReply: ...
 
 
 class JobQueue(Protocol):
@@ -227,7 +227,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
     if s.turns >= limits.session_turns:
         return stop("limit", CAP_MESSAGE, "limit")
     port.add_usage(sid, 0, 1)
-    system, messages, schemas = system_preamble(prompt), port.history(sid), tools.wire_schemas()
+    system, messages, schemas = tools.builder_system(prompt), port.history(sid), tools.wire_schemas()
     pre = port.call_tool(sid, "catalogue.read", {})
     if pre.ok and messages and messages[-1]["role"] == "user":
         use_id = f"toolu_{job.id}_0"

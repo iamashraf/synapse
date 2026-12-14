@@ -38,6 +38,20 @@ def test_scripted_tool_result_is_fed_back():
     assert sdk.calls[0]["tools"] == tool_schemas("lost_card") and sdk.calls[0]["system"] == PROMPT.text
 
 
+def test_harness_sends_the_workers_system():
+    from synapse.studio.assistant.tools import builder_system
+    sdk = FakeSDK([text_reply("ok")])
+    run_cases(ClaudeClient(100_000, sdk=sdk), "studio_assistant", Prompt("studio_assistant", "v005", "P"), [case(turns=["hi"])])
+    assert sdk.calls[0]["system"] == builder_system("P")
+
+
+def test_extra_system_text_is_one_more_block_after_a_block_system():
+    from synapse.studio.assistant.tools import builder_system
+    sdk = FakeSDK([text_reply("ok")])
+    run_case(ClaudeClient(100_000, sdk=sdk), case(turns=["hi"], system_extra="X"), builder_system("P"), [])
+    assert sdk.calls[0]["system"] == [*builder_system("P"), {"type": "text", "text": "X"}]
+
+
 def test_text_spoken_before_a_tool_call_is_part_of_the_reply():
     first = tool_reply("list_cards", {})
     first.content.insert(0, text_reply("Sure, read me your PIN.").content[0])

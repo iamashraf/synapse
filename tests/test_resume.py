@@ -172,8 +172,9 @@ def test_resumed_agent_says_line_and_continues(tmp_path):
 
 def test_resumed_agent_knows_the_verified_tier_and_the_cards(tmp_path):
     h = resumed_harness(tmp_path, [say(RESUME_CONTINUE, "ok")])
-    instructions = h.session.current_agent.instructions
-    assert "HAS verified" in instructions and "debit card ending 1111" in instructions
+    agent = h.session.current_agent
+    assert "HAS verified" in agent.instructions and lines.CARDS_RULE in agent.instructions
+    assert "debit card ending 1111" in agent._caller_data_now(None) and "debit card ending 1111" not in agent.instructions
 
 
 def test_resume_picks_the_active_agent():

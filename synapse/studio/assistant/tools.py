@@ -338,7 +338,12 @@ def _propose(ctx: ToolContext, a: _Propose) -> dict:
     if ctx.stager is None:
         raise StoreError("state", "stager")
     out = ctx.stager.propose(ctx, a.kind, a.name, a.base_rev, unquote_definition(a.body))
-    return out if isinstance(out, dict) else out.as_dict()
+    out = out if isinstance(out, dict) else out.as_dict()
+    diff = out.get("diff")
+    if not diff:
+        return out
+    # The model wrote the values itself: it gets the changed paths and ops back, and every issue whole. The console reads the table, not this.
+    return {**out, "diff": {**diff, "changes": [{k: c[k] for k in ("id", "path", "op")} for c in diff["changes"]]}}
 
 
 def _gate(ctx: ToolContext, a: _Draft) -> dict:

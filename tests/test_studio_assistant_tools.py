@@ -293,3 +293,34 @@ def test_a_writing_tool_has_an_attempt_row_before_it_runs_and_no_row_means_no_ch
     before = len(env.assistant.messages(ctx.session.id).items)
     assert call_tool(ctx, "say", {"text": "again"}).code == "unavailable"
     assert len(env.assistant.messages(ctx.session.id).items) == before
+
+
+from test_studio_assistant_staging import AGENT, BODY, TOOL, accepted, real  # noqa: E402,F401 (fixture)
+from synapse.studio.assistant.quoting import render_tool_result  # noqa: E402
+
+
+def _propose_agent(real):  # noqa: F811
+    ctx = real.ctx()
+    accepted(real, ctx, "tool", "freeze_extra", TOOL)  # the agent grants it
+    return ctx, call_tool(ctx, "draft.propose", {"kind": "agent", "name": "draft_agent", "body": AGENT})
+
+
+def test_propose_result_names_changed_paths_without_values(real):  # noqa: F811
+    _, out = _propose_agent(real)
+    assert out.ok and out.data["status"] == "staged"
+    assert all(set(c) == {"id", "path", "op"} for c in out.data["diff"]["changes"])
+    assert '"before"' not in json.dumps(out.data) and '"after"' not in json.dumps(out.data)
+    assert set(out.data) == {"id", "kind", "name", "base_rev", "status", "risk", "risk_raising", "issues", "draft_deps", "diff"}
+
+
+def test_an_invalid_proposal_keeps_every_issue(real):  # noqa: F811
+    ctx = real.ctx()
+    out = call_tool(ctx, "draft.propose", {"kind": "agent", "name": "card_agent", "body": BODY})
+    stored = real.staging.proposals(ctx.subject, ctx.session.id)[-1]["issues"]
+    assert out.data["status"] == "invalid" and len(stored) >= 2 and out.data["issues"] == stored
+
+
+def test_a_proposal_result_stays_under_1_kib(real):  # noqa: F811
+    ctx, out = _propose_agent(real)
+    assert len(out.data["diff"]["changes"]) >= 14
+    assert len(render_tool_result("draft.propose", out.data)) <= 1024

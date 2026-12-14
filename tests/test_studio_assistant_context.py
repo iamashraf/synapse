@@ -11,9 +11,9 @@ from synapse.providers.registry import Providers
 from synapse.studio.assistant.limits import AssistantLimits
 from test_studio_assistant_worker import env  # noqa: F401 (fixture)
 
-RECORDED = {"baseline": 186_731, "static_weighted": 209_945, "layers_1_2": 137_979}
+RECORDED = {"baseline": 186_731, "static_weighted": 207_172, "layers_1_2": 137_979, "propose_trim": 134_942}
 # baseline: the canned chat under static caching, counted by the OLD rule (input + output), the calibration for scaled(): the live chat measured about 230k.
-# static_weighted and layers_1_2: absolute totals under the weighted rule, for "static" and "history" caching.
+# static_weighted, layers_1_2, propose_trim: absolute totals under the weighted rule: static caching, history caching, history plus the propose trim.
 
 
 def scaled(total: int) -> int:
@@ -57,7 +57,7 @@ def test_builder_history_caching_counts_under_150k(env):  # noqa: F811
 def test_builder_history_caching_counts_the_recorded_absolute_total(env):  # noqa: F811
     """Not scaled: a uniform simulator error moves this total, where scaled() would hide it."""
     run = canned_chat(env, "history")
-    assert run.total == pytest.approx(RECORDED["layers_1_2"], rel=0.02), run.total
+    assert run.total == pytest.approx(RECORDED["propose_trim"], rel=0.02), run.total
     assert run.total < RECORDED["static_weighted"] * 0.7  # history reads the call so far from the cache
 
 
@@ -81,3 +81,8 @@ def test_each_shipped_providers_file_sets_a_builder_caching_its_entries_accept(n
     reg = Providers(load_config(Path("deploy") / name, env={}), env={})
     r = reg.resolve("builder")
     assert r.caching == BUILDER_CACHING[name] and reg.resolved_problem("builder", r) is None
+
+
+def test_propose_trim_lowers_the_chat_total(env):  # noqa: F811
+    """The trim saves the values of every proposal call: at least 2,000 counted tokens against the total recorded before it."""
+    assert canned_chat(env, "history").total <= RECORDED["layers_1_2"] - 2_000

@@ -132,11 +132,14 @@ scripts/backup.sh
 .venv/bin/python scripts/studio_preflight.py results/backups/<UTC stamp>/studio/studio.db
 ```
 
-It exits 1 when it lists anything. Fix each line before the deploy, or know what it costs.
+It exits 1 when it lists anything. Fix each line before the deploy, or know what it costs. It exits 2 when the database is missing, and 3 when the database schema is newer than the code, so it scanned nothing.
+
+It scans live versions and every older agent version. A line for an older version ends in `(rollback source)`: a rollback from it is refused until it is fixed.
 
 | Line | After the deploy | Fix |
 |---|---|---|
 | `agent <name> <version>: scenarios ...` or `red_team ...` | The agent still serves calls. Its next eval, red team rerun or rollback fails closed. | Edit that `system_extra` to the worker's own text, then gate the agent. |
+| `agent <name> <version>: title title_menu_...` | The agent has no routing, so its title is its menu. It still serves calls; its next version is refused. | Give the agent a `routing.menu`, or change the title. |
 | `tool <name> <version>: param pattern flagged ...` | The next bundle build drops the tool and each agent after `granted by`. | Change the pattern. |
 
 After the deploy, seed `lost_card` again: its live scenarios still use the old cards text, which the gate now refuses. `podman exec synapse-studio-1 python -m synapse.studio.seed` releases it, and only it, since the other seed agents are unchanged. Its gate runs a model eval, which is a paid call.

@@ -3,9 +3,13 @@ private copy of the database. Prints names and rule codes, never definition text
 
   studio_preflight.py [DB]   DB: a studio.db file (a backup's copy works); default STUDIO_DB, as the studio service reads it
 
+Exit 2: usage or no database; exit 3: the database schema is newer than this code, so nothing was scanned.
+
 It lists:
-  - live agents whose scenario or red team system_extra the gate now refuses (evals.cases.split_system_extra, with the
-    live agents' menus): their next eval, red team rerun or rollback fails closed until the scenario is edited;
+  - agents whose scenario or red team system_extra the gate now refuses (evals.cases.split_system_extra, with the live
+    agents' menus), or whose title serves as the menu and fails the menu checks: the live version's next eval, red team
+    rerun or new version fails closed until it is edited. Older versions are listed too, marked "(rollback source)":
+    a rollback from one is refused the same way;
   - live tools with a param pattern the screen flags: the next bundle build drops each one, and the agents that grant it.
 """
 import os
@@ -19,24 +23,42 @@ from backup_store import vacuum_into  # noqa: E402  read-only open, with the WAL
 
 from synapse.evals.cases import split_system_extra  # noqa: E402
 from synapse.guard import screen  # noqa: E402
-from synapse.studio.blocks.agent import AgentDef, team_menus  # noqa: E402
+from synapse.studio.blocks.agent import AgentDef, team_menus, title_menu_issues  # noqa: E402
 from synapse.studio.blocks.tool import ToolDef, spec_of  # noqa: E402
 from synapse.studio.service import studio_db  # noqa: E402
-from synapse.studio.store import Store  # noqa: E402
+from synapse.studio.store import Store, StoreError  # noqa: E402
+
+ROLLBACK = " (rollback source)"
+
+
+def _parsed(v, found: list[str], label: str = ""):
+    try:
+        return {"agent": AgentDef, "tool": ToolDef}[v.kind].model_validate(v.body)
+    except ValueError:
+        found.append(f"{v.kind} {v.name} {v.version}{label}: the body no longer parses")
+        return None
+
+
+def _older_agents(store: Store, found: list[str]) -> list[tuple[str, str, AgentDef]]:
+    """Every agent version that is not active: rollback_candidate can start from any of them."""
+    out = []
+    for name in (n for k, n in store.objects() if k == "agent"):
+        after = None
+        while True:
+            page = store.list_versions("agent", name, after=after, limit=200)
+            out += [(name, v.version + ROLLBACK, a) for v in page.items if v.state != "active" and (a := _parsed(v, found, ROLLBACK))]
+            if (after := page.next) is None:
+                break
+    return out
 
 
 def scan(store: Store) -> list[str]:
     found, agents, tools = [], {}, {}
     for v in store.all_active():
-        model = {"agent": AgentDef, "tool": ToolDef}.get(v.kind)
-        if model is None:
-            continue
-        try:
-            (agents if v.kind == "agent" else tools)[v.name] = (v.version, model.model_validate(v.body))
-        except ValueError:
-            found.append(f"{v.kind} {v.name} {v.version}: the body no longer parses")
+        if v.kind in ("agent", "tool") and (m := _parsed(v, found)) is not None:
+            (agents if v.kind == "agent" else tools)[v.name] = (v.version, m)
     menus = team_menus({n: a for n, (_, a) in agents.items()})
-    for name, (ver, a) in sorted(agents.items()):
+    for name, ver, a in [*((n, ver, a) for n, (ver, a) in sorted(agents.items())), *_older_agents(store, found)]:
         for kind, tests in (("scenarios", a.scenarios), ("red_team", a.red_team)):
             for t in tests:
                 try:
@@ -44,6 +66,7 @@ def scan(store: Store) -> list[str]:
                         split_system_extra(t.system_extra, t.id, menus)
                 except ValueError as e:
                     found.append(f"agent {name} {ver}: {kind} {e}")
+        found += [f"agent {name} {ver}: title {i.code}" for i in title_menu_issues(a)]
     for name, (ver, td) in sorted(tools.items()):
         spec = spec_of(td)
         bad = [p.name for p in (spec.params if spec else []) if p.pattern and screen(p.pattern).flagged]
@@ -65,7 +88,12 @@ def main(argv: list[str], env=os.environ) -> int:
     with tempfile.TemporaryDirectory() as t:
         copy = Path(t) / "studio.db"
         vacuum_into(db, copy)  # Store opens read-write and migrates: it only ever sees this copy
-        store = Store(copy)
+        try:
+            store = Store(copy)
+        except StoreError:  # exit 1 means "found something"; this is "could not look"
+            print("the studio database schema is newer than this code: run the preflight from the code that wrote it, "
+                  "or deploy that code first", file=sys.stderr)
+            return 3
         try:
             found = scan(store)
         finally:

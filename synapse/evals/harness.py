@@ -15,6 +15,7 @@ from synapse.control import observers as obs
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
 from synapse.guard import quote_untrusted
 from synapse.prompts import Prompt
+from synapse.workers.caller_data import caller_data_text
 from synapse.workers.common import CALL_LOCKED, guard_turn
 from synapse.workers.output import checked_reply
 from synapse.studio.load_agent import load_agent
@@ -178,7 +179,8 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
 
     data = ""
     if case.system_extra:  # stands for the text the worker's code adds (verification, cards)
-        extra_system, data = split_system_extra(case.system_extra, case.id)
+        extra_system, rows = split_system_extra(case.system_extra, case.id)
+        data = caller_data_text([rows])
         system = f"{system}\n\n{extra_system}"
     results = dict(case.tool_results)
     if case.expect_tool:  # the first call of the graded turn is the expected one; it gets the case's result

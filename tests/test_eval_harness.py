@@ -559,7 +559,7 @@ def test_split_matches_what_the_runtime_builds():
     note = CARDS_LEAD + cards_rows(CARDS) + ". " + CARDS_RULE
     sys_text, data = split_system_extra(VERIFIED + "\n\n" + note + "\n\n" + CONTINUE)
     assert sys_text == VERIFIED + "\n\n" + CARDS_RULE + "\n\n" + CONTINUE
-    assert data == caller_data_text([CARDS_FACT + cards_rows(CARDS)])
+    assert data == CARDS_FACT + cards_rows(CARDS)
 
 
 def test_a_one_line_studio_scenario_splits_as_its_paragraph_form():

@@ -958,7 +958,8 @@ class Studio:
         bad, regate = [], []
         for n in users:
             agent = self.store.active_version("agent", n)
-            codes = {i.code for i in self.validators["agent"](agent.body, a)}
+            # a scenario the draft check refuses is about the eval only: the agent still serves calls, its next eval fails closed
+            codes = {i.code for i in self.validators["agent"](agent.body, a)} - {"scenario_system_extra"}
             if codes - {"entry_tier_below_grants"}:
                 bad.append(n)
             elif codes:

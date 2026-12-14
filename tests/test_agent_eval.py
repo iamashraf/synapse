@@ -394,6 +394,15 @@ def test_scenario_text_that_the_worker_code_never_adds_is_refused_at_the_draft_a
     assert [(i.code, i.path) for i in issues] == [("scenario_system_extra", "scenarios[1].system_extra")]
 
 
+def test_a_live_agent_whose_scenario_the_draft_check_now_refuses_is_not_broken_by_a_dependency_change():
+    """The scenario check is about the eval only: a live agent keeps serving calls, and its next eval fails closed."""
+    from synapse.studio.blocks.common import BlockIssue
+    s = Studio.__new__(Studio)
+    s.store = SimpleNamespace(active_version=lambda kind, name: SimpleNamespace(body={}))
+    s.validators = {"agent": lambda body, a: [BlockIssue("scenario_system_extra", "scenarios[0].system_extra", "m")]}
+    assert s._agents_it_breaks(["lost_card"], None) == ([], [])
+
+
 def test_the_seed_scenarios_send_only_runtime_text_in_the_system():
     rec = agent_eval.pin_record("lost_card", seed_activeset())
     sdk = Recording()

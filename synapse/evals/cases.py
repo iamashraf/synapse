@@ -9,7 +9,6 @@ from synapse import tiers
 from synapse.flow.model import NAME_ID
 from synapse.prompts.registry import PROMPTS_ROOT, check_names
 from synapse.workers import lines
-from synapse.workers.caller_data import caller_data_text
 
 MAX_CASE_BYTES = 16_384
 MAX_TEXT = 1_000
@@ -28,7 +27,7 @@ _SEP = re.compile(r"\n\n| ")
 
 
 def split_system_extra(text: str, case_id: str = "?") -> tuple[str, str]:
-    """(system text, caller data text) of a case's system_extra, as the runtime places them: the cards rule stays in the
+    """(system text, card rows) of a case's system_extra, as the runtime places them: the cards rule stays in the
     system and the rows go in the caller data block. The pieces are joined by a blank line (a check file) or a space (a studio
     scenario is one line). Any other text raises ValueError: the gate would grade it in the system, where production never puts it."""
     system, rows, i = [], "", 0
@@ -45,7 +44,7 @@ def split_system_extra(text: str, case_id: str = "?") -> tuple[str, str]:
         else:
             raise ValueError(f"case {case_id}: system_extra at character {i} is not text the worker's code adds")
         if i == len(text):
-            return "\n\n".join(system), caller_data_text([rows])
+            return "\n\n".join(system), rows
         if not (m := _SEP.match(text, i)) or m.end() == len(text):
             raise ValueError(f"case {case_id}: system_extra at character {i} is not text the worker's code adds")
         i = m.end()

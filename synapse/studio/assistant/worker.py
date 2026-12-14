@@ -376,6 +376,9 @@ class AssistantWorker:
                 result = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock, prompt=self.prompt, paid=paid)
                 status = result.status
                 self._counted(result.tokens)
+                if result.tokens > 0:  # a turn that made no call ran no rounds (a refusal before the turn too): no sample
+                    otel.observe(__name__, "synapse.assistant.tool_rounds", result.tool_calls, unit="{call}",
+                                 buckets=(0, 1, 2, 3, 4, 6, 8, 12, 16))
                 if result.cap:
                     otel.count(__name__, "synapse.assistant.cap_hits", attrs={"synapse.cap": result.cap}, unit="{hit}")
             except Exception as e:  # run_turn already told the admin; reporting ends the job, so the turn is not retried and paid twice

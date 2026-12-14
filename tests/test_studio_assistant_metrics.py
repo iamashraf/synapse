@@ -92,6 +92,42 @@ def test_a_turn_without_a_model_call_records_no_token_sample(t, env):
     assert points(t, "synapse.assistant.counted_tokens") == []
 
 
+def rounds(t):
+    return [(p.count, p.sum) for p in points(t, "synapse.assistant.tool_rounds")]
+
+
+def test_a_turn_observes_its_tool_rounds_once(t, env):
+    run(env, Model([read(), read(), say()]))
+    assert rounds(t) == [(1, 2)]
+    [p] = points(t, "synapse.assistant.tool_rounds")
+    assert tuple(p.explicit_bounds) == (0, 1, 2, 3, 4, 6, 8, 12, 16) and p.attributes == {}
+
+
+def test_a_turn_that_says_at_once_observes_zero_rounds(t, env):
+    run(env, Model([say()]))
+    assert rounds(t) == [(1, 0)]
+
+
+def test_a_cap_ended_turn_observes_the_rounds_it_made(t, env):
+    run(env, Model([read(), read()]), replace(env.limits, turn_tool_calls=1))
+    assert rounds(t) == [(1, 1)]
+
+
+@pytest.mark.parametrize("setup", ["turns", "ended"])
+def test_a_refusal_before_any_turn_observes_nothing(t, env, setup):
+    if setup == "turns":
+        env.assistant.add_usage(env.session.id, 0, turns=40)
+    else:
+        env.assistant.set_status(env.session.id, "ended")
+    run(env, Model([say()]))
+    assert rounds(t) == []
+
+
+def test_a_crashed_turn_observes_no_rounds(t, env):
+    run(env, Model([RuntimeError("boom")]))
+    assert rounds(t) == []
+
+
 def test_main_sets_up_metrics_for_the_service(monkeypatch):
     calls = []
     monkeypatch.setattr(otel, "setup", lambda *a, **k: calls.append((a, k)))
@@ -108,7 +144,7 @@ def test_a_model_outage_is_unavailable_and_no_cap(t, env):
     assert points(t, "synapse.assistant.cap_hits") == []
 
 
-NAMES = ("synapse.assistant.turns", "synapse.assistant.counted_tokens", "synapse.assistant.cap_hits")
+NAMES = ("synapse.assistant.turns", "synapse.assistant.counted_tokens", "synapse.assistant.cap_hits", "synapse.assistant.tool_rounds")
 
 
 def test_a_turn_without_a_span_has_no_exemplar(t, env):

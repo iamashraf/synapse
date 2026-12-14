@@ -109,7 +109,9 @@ def test_the_worker_sends_its_spans_to_langfuse_only(sink, monkeypatch, tmp_path
     setup_tracing(proc)
     provider = proc.userdata["tracer_provider"]
     try:
-        with provider.get_tracer("lk").start_as_current_span("agent_turn") as span:
+        from opentelemetry.propagate import extract
+        # under the call's root, as a real job is (adopt_call_trace): the worker exports nothing outside a call's trace
+        with provider.get_tracer("lk").start_as_current_span("agent_turn", context=extract({"traceparent": f"00-{'a' * 32}-{'b' * 16}-01"})) as span:
             span.set_attributes({"lk.agent_name": "front_door", "lk.user_transcript": "my pin is 4821"})
         assert tracing.flush(provider, 10) and otel.flush(10)
         assert "/v1/traces" not in got

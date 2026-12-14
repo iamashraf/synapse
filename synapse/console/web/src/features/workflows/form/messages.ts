@@ -69,7 +69,7 @@ export const formMessages = {
     backend: 'Built-in, or a call to another system.',
     connectors: 'Offered only when the flow step lists them too.',
     model_role: 'Which configured model answers for this specialist.',
-    'scenarios.system_extra': 'What the worker adds to the prompt in this test, such as the verification result.',
+    'scenarios.system_extra': 'The call system notes in this test, word for word, such as the verification note. Any other text is refused.',
     red_team: 'Each test attacks this agent\'s prompt in a sandbox with planted results. No real tool runs.',
     'red_team.severity': 'A high or critical test that is breached blocks the gate. Some kinds cannot go lower.',
     'red_team.turns': 'One line per turn, up to 6. Use invented values only.',

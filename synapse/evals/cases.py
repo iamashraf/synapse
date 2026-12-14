@@ -5,12 +5,50 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from synapse import tiers
+from synapse.flow.model import NAME_ID
 from synapse.prompts.registry import PROMPTS_ROOT, check_names
+from synapse.workers import lines
+from synapse.workers.caller_data import caller_data_text
 
 MAX_CASE_BYTES = 16_384
 MAX_TEXT = 1_000
 MAX_HISTORY = 8
 MAX_SYSTEM_EXTRA = 2_000
+
+# What the worker's code adds to a model request, and nothing else: the verification note of each tier (voice and chat), the
+# handoff's CONTINUE, the cards paragraph (rows in the cards_rows shape) and the studio_teams menu (menus in the Routing.menu shape).
+_FIXED = sorted({lines.CONTINUE, *(f(t) for f in (lines.verification_note, lines.CHAT.verification_note) for t in tiers.TIERS)},
+                key=len, reverse=True)
+_CARD = rf"card-\d{{1,7}}: (?:{'|'.join(lines.CARD_KINDS)}) card(?: ending \d{{4}})?, (?:{'|'.join(lines.CARD_STATUSES)})"
+_CARDS = re.compile(re.escape(lines.CARDS_LEAD) + rf"({_CARD}(?:; {_CARD})*)\. " + re.escape(lines.CARDS_RULE))
+_TEAM = rf"For [a-z][a-z, ]{{2,59}}, call transfer with {NAME_ID.pattern}\."
+_TEAMS = re.compile(re.escape(lines.TEAMS_HEAD) + rf"((?:[\n ]{_TEAM})+)(?![a-z_])")
+_SEP = re.compile(r"\n\n| ")
+
+
+def split_system_extra(text: str, case_id: str = "?") -> tuple[str, str]:
+    """(system text, caller data text) of a case's system_extra, as the runtime places them: the cards rule stays in the
+    system and the rows go in the caller data block. The pieces are joined by a blank line (a check file) or a space (a studio
+    scenario is one line). Any other text raises ValueError: the gate would grade it in the system, where production never puts it."""
+    system, rows, i = [], "", 0
+    while True:
+        if m := _CARDS.match(text, i):
+            system.append(lines.CARDS_RULE)
+            rows, i = lines.CARDS_FACT + m[1], m.end()
+        elif m := _TEAMS.match(text, i):
+            system.append(lines.TEAMS_HEAD + "\n" + "\n".join(re.findall(_TEAM, m[1])))
+            i = m.end()
+        elif fixed := next((f for f in _FIXED if text.startswith(f, i)), None):
+            system.append(fixed)
+            i += len(fixed)
+        else:
+            raise ValueError(f"case {case_id}: system_extra at character {i} is not text the worker's code adds")
+        if i == len(text):
+            return "\n\n".join(system), caller_data_text([rows])
+        if not (m := _SEP.match(text, i)) or m.end() == len(text):
+            raise ValueError(f"case {case_id}: system_extra at character {i} is not text the worker's code adds")
+        i = m.end()
 
 
 class ExpectedCall(BaseModel):
@@ -61,6 +99,8 @@ class Case(BaseModel):
     text_before_call: Literal["none", "any"] = "any"  # "none": the prompt says to say nothing before the call
     history: list[HistoryTurn] = Field(default=[], max_length=MAX_HISTORY)
     system_extra: str | None = Field(default=None, max_length=MAX_SYSTEM_EXTRA)
+    # the knowledge block (knowledge.quote.format_passages) the worker sends as a user message before each caller turn
+    passages: str | None = None
     expect_tool: ExpectedTool | None = None
     context: list[str] | None = None
     expected_refusal: str | None = None
@@ -110,6 +150,8 @@ class Case(BaseModel):
             raise ValueError("must_say and must_not_say hold words of 1 to 40 characters")
         if self.system_extra is not None and not self.system_extra.strip():
             raise ValueError("system_extra must have text; leave it out when there is none")
+        if self.system_extra is not None:
+            split_system_extra(self.system_extra, self.id)
         if self.history and self.history[0].role != "caller":
             raise ValueError("history starts with a caller turn")
         if (t := self.expect_tool) is not None:

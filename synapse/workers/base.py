@@ -296,7 +296,7 @@ def studio_teams(step: AgentStep | None) -> str:
     from synapse.workers import defined_agent
     names = [e.removeprefix("handoff_") for e in step.on if e.startswith("handoff_")]
     rows = [f"For {defined_agent.menu(n)}, call transfer with {n}." for n in names if n != FRONT_DOOR and defined_agent.known(n)]
-    return ("\n\n## Teams added by this line\n" + "\n".join(rows)) if rows else ""
+    return ("\n\n" + lines.TEAMS_HEAD + "\n" + "\n".join(rows)) if rows else ""
 
 
 def nullable_enums(node, path: str = "") -> list[str]:

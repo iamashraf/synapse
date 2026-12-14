@@ -270,6 +270,7 @@ def frozen_line(kind: str, last4: str) -> str:
 
 CARDS_FACT = "Cards on record: "
 CARDS_LEAD = "Call system update: the caller's cards, from our records: "
+TEAMS_HEAD = "## Teams added by this line"  # workers/base.studio_teams: the menu of the teams a flow step hands off to
 CARDS_RULE = "The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits."
 
 

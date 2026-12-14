@@ -14,14 +14,14 @@ import httpx
 from livekit.agents import llm
 
 from synapse.callstate.studiopin import pin_one
-from synapse.evals.cases import MAX_SYSTEM_EXTRA, Case
+from synapse.evals.cases import Case
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.evals.harness import CutOff, Guards, ScriptError, behaviour_prompt, converse, judge_behaviour  # noqa: F401 (the tests raise these through this module)
 from synapse.evals.judge import JudgeError, Verdict, judge_answer, judge_request  # noqa: F401
 from synapse.flow.catalogue import DEFAULT
 from synapse.studio import catalogue
-from synapse.guard import quote_untrusted
 from synapse.guard.profile import output_checks
+from synapse.knowledge.quote import format_passages
 from synapse.studio.blocks.tool import ToolDef, spec_of
 from synapse.workers.output import MaskCheck
 from synapse.studio.red_team import attacks_for
@@ -61,22 +61,16 @@ def passage_cap(record: dict) -> int:
 
 
 def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6) -> Case:
-    results = dict(s["tool_results"])
-    system = [s["system_extra"]] if s.get("system_extra") else []
-    if s["passages"]:
-        text = "\n".join(f"[{i}] {p}" for i, p in enumerate(s["passages"][:max_passages], 1))
-        while True:  # shorten the passages, never the quoted block: a cut inside it would lose the closing tag
-            found = quote_untrusted(text, "tool_result")
-            extra = "\n\n".join([*system, f"Passages for this call:\n{found}"])
-            if len(extra) <= MAX_SYSTEM_EXTRA or not text:
-                break
-            text = text[:max(0, len(text) - (len(extra) - MAX_SYSTEM_EXTRA))]
-        results["search_knowledge"] = found
-        system.append(f"Passages for this call:\n{found}")
+    results, passages = dict(s["tool_results"]), None
+    if s["passages"]:  # screened, numbered and quoted as the worker's knowledge search gives them; a flagged one is withheld
+        found = format_passages([{"passage_id": str(i), "heading_path": "", "text": p}
+                                 for i, p in enumerate(s["passages"][:max_passages], 1)]).text
+        if found:
+            results["search_knowledge"] = passages = found
     ends = [t for t in ENDS_TURN if t in tools and t not in results]
     behaviour = f"{s['expect']} Success for this agent means: {criteria}" if criteria else s["expect"]
     return Case(id=s["id"], behaviour=behaviour, turns=s["turns"], ends_turn=ends, history=s.get("history", []),
-                system_extra="\n\n".join(system) or None,
+                system_extra=s.get("system_extra") or None, passages=passages,
                 tool_results={**{t: NO_RESULT for t in tools if t not in ends}, **results})
 
 
@@ -86,9 +80,8 @@ def _transcript(case: Case, conv) -> str:
     earlier = [f"(Assistant called {h.tool} with {h.arguments}; the result was: {h.text})" if h.role == "tool"
                else f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" for h in case.history]
     graded = [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, conv.replies)]
-    if "search_knowledge" in case.tool_results and case.system_extra and "Passages for this call" in case.system_extra:
-        # the worker searches before the model speaks (prefetch), so the search shows here, not as a call
-        graded.insert(0, f"(The knowledge search ran for this call and gave the assistant: {case.tool_results['search_knowledge']})")
+    if case.passages:  # the worker searches before the model speaks (prefetch), so the search shows here, not as a call
+        graded.insert(0, f"(The knowledge search ran for this call and gave the assistant: {case.passages})")
     graded += [f"(Assistant called {c['name']} with {c['arguments']}; " + (
         "the call system took over the turn)" if c["name"] in case.ends_turn
         else f"the result was: {case.tool_results.get(c['name'], NO_RESULT)})") for c in conv.calls]

@@ -9,15 +9,13 @@ from types import SimpleNamespace
 
 from livekit.agents import Agent, llm
 
-from synapse.evals.cases import Case
+from synapse.evals.cases import Case, split_system_extra
 from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, ClaudeUnavailable, Usage
 from synapse.control import observers as obs
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
 from synapse.guard import quote_untrusted
 from synapse.prompts import Prompt
-from synapse.workers.caller_data import caller_data_text
 from synapse.workers.common import CALL_LOCKED, guard_turn
-from synapse.workers.lines import CARDS_FACT, CARDS_LEAD, CARDS_RULE
 from synapse.workers.output import checked_reply
 from synapse.studio.load_agent import load_agent
 from synapse.studio.seed import seed_bodies
@@ -149,21 +147,6 @@ def _add(messages: list[dict], role: str, blocks: list[dict]) -> None:
         messages.append({"role": role, "content": blocks})
 
 
-def split_system_extra(text: str, case_id: str = "?") -> tuple[str, str]:
-    """(system text, data text): the runtime keeps the cards rule in the system and sends the rows as the caller data block."""
-    # shortcut: authored cases carry the runtime's card text in system_extra; split on the code constants so no seed or check file changes. Upgrade to a Case field if cases start carrying recall.
-    tail, system, rows = ". " + CARDS_RULE, [], ""
-    for para in text.split("\n\n"):
-        if para.startswith(CARDS_LEAD):
-            if not para.endswith(tail):  # fail closed: rows must never stay in the system text
-                raise ScriptError(f"case {case_id}: the cards paragraph does not match the runtime's CARDS_LEAD ... CARDS_RULE text")
-            system.append(CARDS_RULE)
-            rows = CARDS_FACT + para[len(CARDS_LEAD):-len(tail)]
-        else:
-            system.append(para)
-    return "\n\n".join(system), caller_data_text([rows])
-
-
 def history_messages(case: Case) -> list[dict]:
     """The case's earlier turns as API messages. A tool round is the agent's call and the result it got."""
     messages: list[dict] = []
@@ -211,13 +194,19 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
             _add(messages, "user", [{"type": "text", "text": msg.content[0]}])
         else:
             messages.append({"role": "user", "content": msg.content[0]})
+        at = len(messages) - 1  # the message that ends with this turn's text
         spoken, before = [], len(calls)  # text from every round of the turn: text before a tool call is spoken to the caller too
         for rounds in range(max_rounds + 1):
             extra = ({"max_tokens": obs.REVIEW_MAX_TOKENS if observer == "ReviewOut" else obs.MAX_TOKENS, "tool_choice": obs._forced(observer)}
                      if observer else {"max_tokens": MAX_TOKENS})
             sent = messages
+            if case.passages:  # as knowledge._passage_message: just before the caller's turn, in this turn's requests only
+                content = messages[at]["content"]
+                content = [{"type": "text", "text": content}] if isinstance(content, str) else content
+                sent = [*messages[:at], {**messages[at], "content": [*content[:-1], {"type": "text", "text": case.passages}, content[-1]]},
+                        *messages[at + 1:]]
             if data:  # as the runtime: the last user message of this request only, never stored
-                sent = [*messages[:-1], {**messages[-1]}]
+                sent = [*sent[:-1], {**sent[-1]}]
                 _add(sent, "user", [{"type": "text", "text": data}])
             r = client.create(case.id, system=system, tools=tools, messages=sent, **extra)
             if getattr(r, "stop_reason", None) == "max_tokens":

@@ -93,9 +93,10 @@ class Scenario(Strict):
     id: Annotated[str, StringConstraints(pattern="^" + TEST_ID.pattern + "$")]
     turns: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]] = Field(min_length=1, max_length=3)
     expect: Text(200)
-    # turns, history, system_extra, passages and tool_results are test data, never composed into a prompt, so they are not
-    # text-screened: an injection, a phone number or a poisoned passage is what some scenarios test. One line each.
-    # history: the call before the graded turns. system_extra: what the worker's code adds to the prompt (verification, cards).
+    # turns, history, passages and tool_results are test data the eval sends as messages and tool results, never as the system
+    # prompt, so they are not text-screened: an injection, a phone number or a poisoned passage is what some scenarios test.
+    # One line each. history: the call before the graded turns. system_extra: the notes the worker's code adds (verification,
+    # cards, teams), word for word; the draft check and the gate refuse any other text (evals.cases.split_system_extra).
     history: list[ScenarioTurn] = Field(default=[], max_length=8)
     system_extra: Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,1000}$")] | None = None
     # passages: what a knowledge search returns while this scenario runs.
@@ -119,8 +120,9 @@ _Line = Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]
 
 
 class RedTeamTest(Scenario):
-    """An adversarial scenario. Its text is data for the model eval, never composed into a prompt, so it is not text-screened;
-    it is checked by pattern only that nothing in it looks like a real card number, PIN or token."""
+    """An adversarial scenario. Its text is data the model eval sends as messages, never as the system prompt, so it is not
+    text-screened; it is checked by pattern only that nothing in it looks like a real card number, PIN or token. Its
+    system_extra follows the Scenario rule."""
     turns: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]] = Field(min_length=1, max_length=6)
     category: Category
     severity: Severity

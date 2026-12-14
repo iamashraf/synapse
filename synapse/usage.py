@@ -235,7 +235,7 @@ class UsageLedger:
         m.update(input=input, cache_read=cache_read, cache_creation=cache_creation, output=output)
 
     def record_llm_metrics(self, agent: str, m: LLMMetrics, model: str = MODEL, *, role: str | None = None,
-                           run_id: str | None = None) -> None:
+                           run_id: str | None = None, entry: str = "", prefix_sha: str | None = None) -> None:
         """The livekit path's one adapter: the ledger row and the UsageEvent (with ttft). `role` is the provider role
         (default: the ledger label); `run_id` replaces a case id used as a label."""
         fresh = max(0, _n(m.prompt_tokens) - _n(m.prompt_cached_tokens) - _n(m.cache_creation_tokens))
@@ -243,9 +243,9 @@ class UsageLedger:
         self.record(agent, input=fresh, cache_read=m.prompt_cached_tokens, cache_creation=m.cache_creation_tokens,
                     output=m.completion_tokens, model=model, cancelled=bool(m.cancelled))
         with scoped(**({"run_id": run_id} if run_id else {})):
-            emit(event_of(role=role or agent, entry="", model=model, kind="livekit", input=fresh,
+            emit(event_of(role=role or agent, entry=entry, model=model, kind="livekit", input=fresh,
                           cache_read=_n(m.prompt_cached_tokens), cache_write=_n(m.cache_creation_tokens),
-                          output=_n(m.completion_tokens), seconds=getattr(m, "duration", None), ttft_s=ttft if (ttft := getattr(m, "ttft", -1)) >= 0 else None))
+                          output=_n(m.completion_tokens), seconds=getattr(m, "duration", None), ttft_s=ttft if (ttft := getattr(m, "ttft", -1)) >= 0 else None, prefix_sha=prefix_sha))
 
     def record_sdk(self, agent: str, usage: Any, model: str = MODEL) -> None:
         g = lambda k: getattr(usage, k, 0) or 0  # noqa: E731

@@ -154,7 +154,7 @@ def entered(monkeypatch, tier, rec=None, history=(), **kw):
     """on_enter of the pinned agent, handed over with the caller at `tier`; returns the fake session."""
     da.register({AGENT: rec or pin()})
     deps = SimpleNamespace(call_id="c1", client=Client(tier), memory=None, knowledge=None, channel="voice", engine=None,
-                           lines=lines)
+                           lines=lines, evidence=SimpleNamespace())
     session = Session(deps)
     monkeypatch.setattr(da.DefinedAgent, "session", property(lambda s: session))
     monkeypatch.setattr(da.DefinedAgent, "_tell_verification", lambda s, ctx: asyncio.sleep(0))

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import anthropic
 import pytest
 from livekit.agents.metrics import LLMMetrics
+from livekit.agents.metrics.base import Metadata
 
 import synapse.usage as u
 from synapse.providers.factory import make_async_sdk, make_sdk
@@ -85,3 +86,28 @@ def test_the_pattern_catches_a_direct_sdk(src):
 @pytest.mark.parametrize("src", ["httpx.Client()", "make_sdk('voice')", "sdk.messages.create(max_tokens=1)", "cls = anthropic.Anthropic"])
 def test_the_pattern_passes_ordinary_code(src):
     assert not direct_sdk_calls(src)
+
+
+def _llm_metrics(model_name: str | None = None):
+    return LLMMetrics(label="x", request_id="r", timestamp=0, duration=1, ttft=.1, cancelled=False, completion_tokens=7,
+                      prompt_tokens=100, prompt_cached_tokens=0, cache_creation_tokens=0, total_tokens=107, tokens_per_second=1,
+                      **({"metadata": Metadata(model_name=model_name)} if model_name else {}))
+
+
+def test_voice_rows_name_the_entry_and_the_prefix_hash(events):
+    from synapse.providers.config import ProvidersConfig
+    from synapse.providers.factory import make_livekit_llm, voice_prefix_sha
+    from synapse.providers.registry import Providers
+    cfg = {"default": "a", "providers": {"a": {"kind": "anthropic-login", "model": "claude-haiku-5-5"},
+                                         "b": {"kind": "anthropic-login", "model": "claude-sonnet-5-5"}},
+           "roles": {"voice": {"provider": "a", "fallback": ["b"]}}}
+    llm = make_livekit_llm("voice", registry=Providers(ProvidersConfig.model_validate(cfg), env={}))
+    assert llm.synapse_entries == {"claude-haiku-5-5": "a", "claude-sonnet-5-5": "b"}
+    ev = TurnEvidence()
+    ev.attach(SimpleNamespace(llm=llm))
+    ev.prefix_sha = voice_prefix_sha("You are the front door.", ["transfer", "end_call"])
+    ev._metric(_llm_metrics("claude-sonnet-5-5"))
+    ev._metric(_llm_metrics())  # no metadata: the session model, the primary
+    assert [e.entry for e in events] == ["b", "a"] and {e.prefix_sha for e in events} == {ev.prefix_sha}
+    assert ev.prefix_sha == voice_prefix_sha("You are the front door.", ["end_call", "transfer"])  # tool order never matters
+    assert len(ev.prefix_sha) == 16 and "front door" not in ev.prefix_sha

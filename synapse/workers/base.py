@@ -27,7 +27,7 @@ from synapse.entry_agent import FRONT_DOOR
 from synapse.errlog import task_failed, warn_limited
 from synapse.callmemory import CallMemory
 from synapse.flow.model import AgentStep
-from synapse.providers.factory import CALLER_SECTION
+from synapse.providers.factory import CALLER_SECTION, voice_prefix_sha
 from synapse.guard.levels import screen_at
 from synapse.guard import mask_display
 from synapse.interventions import COACH_NOTES, handback_note
@@ -438,6 +438,7 @@ class SynapseAgent(Agent):
         """The live agent follows the position to another step it serves: that step's tools from now on."""
         self._step = step
         await self.update_tools(self._step_tools(step))
+        self.session.userdata.evidence.prefix_sha = voice_prefix_sha(self._base_instructions, [t.id for t in self.tools])
         self._goal_note()
 
     def _goal_note(self) -> None:
@@ -899,6 +900,7 @@ class SynapseAgent(Agent):
         if deps.channel == "chat" and lines.CHAT.PROMPT_NOTE not in self._base_instructions:
             self._base_instructions += "\n\n" + lines.CHAT.PROMPT_NOTE
             await self.update_instructions(self._base_instructions)
+        deps.evidence.prefix_sha = voice_prefix_sha(self._base_instructions, [t.id for t in self.tools])
         for c in (deps.client, deps.memory, deps.knowledge):
             if c is not None:
                 c.set_agent(self.label)

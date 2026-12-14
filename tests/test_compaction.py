@@ -385,7 +385,10 @@ def test_general_help_with_passages_on_every_turn_stays_bounded(tmp_path, monkey
     assert all(any(i.id.startswith(compaction.BLOCK_ID) for i in r.items) for r in h.fake.requests)  # a passage in every request
     last = h.fake.requests[-1]
     first = next(i for i in last.items if i.type == "message" and i.role in ("user", "assistant") and not i.id.startswith(compaction.BLOCK_ID))
-    assert first.role == "user" and max(len(spoken(r)) for r in h.fake.requests[-8:]) <= 18  # observed 18; the swap phase, not the tail, sets it here
+    sizes = [len(spoken(r)) for r in h.fake.requests[-8:]]
+    assert first.role == "user"
+    assert max(sizes) <= 18  # pins the swap-phase size bound (observed 18); same at tail 4 and 8, so it cannot see the tail
+    assert min(sizes) == 10  # pins the tail: right after a swap the history is 4 tail turns plus the current one, 10 messages (18 at TAIL_TURNS=8)
 
 
 def test_trimmed_keeps_whole_turns_tool_pairs_and_the_instructions():

@@ -42,7 +42,13 @@ def builder_sandbox() -> Iterator[Builder]:
             seed.seed(studio)
             assistant = AssistantStore(store)
             staging = Staging(studio, assistant, chain, roles=roles, checks=make_draft_checks(store))
-            yield Builder(LocalPort(studio, assistant, chain, staging, roles=roles),
-                          lambda: assistant.create_session(ADMIN, "admin").id)
+            opened: list[str] = []
+
+            def session() -> str:  # the last case's chat is closed first: an admin may hold only a few open sessions
+                for sid in opened:
+                    assistant.set_status(sid, "closed")
+                opened[:] = [assistant.create_session(ADMIN, "admin").id]
+                return opened[0]
+            yield Builder(LocalPort(studio, assistant, chain, staging, roles=roles), session)
         finally:
             store.close()

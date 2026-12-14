@@ -69,6 +69,13 @@ def test_a_builder_check_runs_as_the_assistant_worker_runs_a_turn():
         b.get("name") == "blocks_read" for m in later for b in (m["content"] if isinstance(m["content"], list) else []))
 
 
+def test_every_builder_check_gets_its_own_chat_however_many_run():
+    from synapse.evals.builder_sandbox import builder_sandbox
+    with builder_sandbox() as b:
+        sids = [b.session() for _ in range(8)]
+        assert len(set(sids)) == 8 and [b.port.session(s).status for s in sids] == ["closed"] * 7 + ["open"]
+
+
 def test_extra_system_text_is_one_more_block_after_a_block_system():
     from synapse.studio.assistant.tools import builder_system
     sdk = FakeSDK([text_reply("ok")])

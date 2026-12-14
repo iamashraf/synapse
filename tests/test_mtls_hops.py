@@ -49,10 +49,17 @@ ALLOWED = [
     ("livekit", "port", "9982", "LiveKit media over UDP: DTLS-SRTP by protocol, loopback-published"),
     ("langfuse-tls", "command", "127.0.0.1:3001", "the TLS proxy and Next.js share one network namespace; 3001 is loopback and unpublished"),
     ("otel-collector", "port", "8889", "the Prometheus scrape endpoint, loopback-published, allow-listed labels only"),
-    ("grafana", "env", "http://127.0.0.1:3000", "the base of the Open trace link the browser follows to Langfuse on loopback; no service calls it"),
-    ("grafana", "port", "3000", "the dashboards, loopback-published on 3301; plain until the grafana-tls sidecar (compose.mtls.yaml) fronts it"),
+    ("grafana-tls", "command", "127.0.0.1:3001", "the TLS proxy and Grafana share one network namespace; 3001 is loopback and unpublished"),
 ]
-TLS_PORTS = {"callstate": "8800", "livekit": "9980", "langfuse-web": "3000"}
+TLS_PORTS = {"callstate": "8800", "livekit": "9980", "langfuse-web": "3000", "grafana": "3301"}
+
+
+# Hops that stay plain because they sit on an internal network with no outbound route and no published port. Each is named in a
+# config file (not a compose value), so the scan above cannot see it: test_the_plain_metrics_hops_are_the_two_listed checks them.
+OFFLINE_HOPS = [
+    ("grafana", "prometheus:9090", "offline network, no TLS in Prometheus; the metrics network is internal and Prometheus publishes nothing"),
+    ("prometheus", "otel-collector:8889", "offline network, same exception as the OTLP hop; the scrape carries allow-listed labels only"),
+]
 
 
 def violations(services: dict, allowed=ALLOWED) -> tuple[list, set]:
@@ -84,6 +91,18 @@ def violations(services: dict, allowed=ALLOWED) -> tuple[list, set]:
 def test_no_plain_url_in_the_merged_stack_outside_the_allow_list():
     bad, _ = violations(merged())
     assert not bad, bad
+
+
+def test_the_plain_metrics_hops_are_the_two_listed():
+    scrape = yaml.safe_load((DEPLOY / "prometheus" / "prometheus.yml").read_text())["scrape_configs"]
+    targets = {t for c in scrape for sc in c["static_configs"] for t in sc["targets"]}
+    assert targets == {"otel-collector:8889"} == {t for s, t, _ in OFFLINE_HOPS if s == "prometheus"}
+    assert all(len(why.split()) >= 5 for *_, why in OFFLINE_HOPS)
+    base = yaml.safe_load((DEPLOY / "compose.yaml").read_text())
+    assert base["networks"]["metrics"]["internal"] is True
+    for name in ("prometheus", "grafana"):
+        assert base["services"][name]["networks"] == ["metrics"], name
+    assert "ports" not in base["services"]["prometheus"]
 
 
 def reasons_ok(allowed):

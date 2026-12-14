@@ -383,7 +383,7 @@ def test_the_netns_parser_matches_every_compose_file():
         for name, svc in (yaml.load(f.read_text(), Loader=Loader).get("services") or {}).items():
             if str((svc or {}).get("network_mode", "")).startswith("service:"):
                 want.add((svc["network_mode"].removeprefix("service:"), name))
-    assert want == {("livekit", "livekit-tls"), ("langfuse-web", "langfuse-tls"), ("console", "console-tls")}
+    assert want == {("livekit", "livekit-tls"), ("langfuse-web", "langfuse-tls"), ("console", "console-tls"), ("grafana", "grafana-tls")}
     got = subprocess.run(["sh", "-c", f'ROOT="{REPO}"; eval "$(sed -n "/^netns_sharers()/,/^}}/p" "{STACK}")"; netns_sharers'],
                          capture_output=True, text=True, check=True).stdout
     assert {tuple(ln.split()) for ln in got.splitlines()} == want

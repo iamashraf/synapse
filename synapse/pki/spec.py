@@ -70,6 +70,9 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     # the MCP server. Last on purpose: a new top-level name is refused by a CA made before it, and renew stops at the first
     # refusal, so every identity above still renews until the CA is rotated (deploy-mcp runbook)
     _spec("mcp", ("mcp",), server=True, client=True),
+    # Grafana's TLS sidecar (profile otel). Last, after mcp, for the same reason. An IP SAN only (127.0.0.1, already permitted by the
+    # livekit and langfuse names), so a CA made before it signs it and no CA rotation is needed
+    _spec("grafana", ip=True, server=True),
 )}
 
 

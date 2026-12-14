@@ -246,6 +246,42 @@ services:
       retries: 5
       start_period: 10s
 
+  # Grafana (profile otel). Loopback 3001 is its own listener; grafana-tls serves TLS on 3000, the port the base file publishes on 3301.
+  # Server-only TLS: the browser has no client certificate. The Open trace link in an exemplar follows the page's own scheme.
+  grafana:
+    environment:
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SERVER_HTTP_PORT: "3001"
+      SYNAPSE_TRACE_URL: https://127.0.0.1:3000  # Langfuse is served over TLS by langfuse-tls
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3001/api/health"]
+
+  grafana-tls:
+    profiles: [otel]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    image: localhost/synapse-app:latest
+    network_mode: "service:grafana"
+    cpus: 0.25
+    mem_limit: 128m
+    memswap_limit: 128m
+    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server"]
+    environment: *tls
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/grafana-server:/run/synapse/tls/server:ro
+    depends_on:
+      grafana: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:3000/api/health", "--server-name", "127.0.0.1", "--no-client-cert", "--ca", "/run/synapse/tls/server/ca.crt"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   langfuse-worker:
     environment:
       <<: *langfuse-tls-env

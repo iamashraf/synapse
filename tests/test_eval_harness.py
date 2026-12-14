@@ -69,6 +69,18 @@ def test_a_builder_check_runs_as_the_assistant_worker_runs_a_turn():
         b.get("name") == "blocks_read" for m in later for b in (m["content"] if isinstance(m["content"], list) else []))
 
 
+def test_a_second_open_question_goes_back_to_the_model_once_then_code_ends_the_turn():
+    """assistant.worker._turn: a say refused with propose_first is sent back once; the second refusal ends the turn with
+    NO_DRAFT_MESSAGE."""
+    from synapse.studio.assistant.worker import NO_DRAFT_MESSAGE
+    q = lambda text: tool_reply("say", {"text": text, "question": True})
+    sdk = FakeSDK([q("What is it for?"), q("Which tools?"), q("Which line?")])
+    report = run_cases(ClaudeClient(100_000, sdk=sdk), "studio_assistant", Prompt("studio_assistant", "v006", "P"),
+                       [case(turns=["Make me an agent.", "Hmm."])])
+    assert report.results[0].replies == ["What is it for?", NO_DRAFT_MESSAGE] and len(sdk.calls) == 3
+    assert "propose_first" in sdk.calls[2]["messages"][-1]["content"][0]["content"]
+
+
 def test_every_builder_check_gets_its_own_chat_however_many_run():
     from synapse.evals.builder_sandbox import builder_sandbox
     with builder_sandbox() as b:

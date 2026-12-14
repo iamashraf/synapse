@@ -28,7 +28,7 @@ from synapse.workers.common import CALL_LOCKED, guard_turn
 from synapse.workers.output import checked_reply
 from synapse.studio.assistant.tools import builder_system, from_wire
 from synapse.studio.assistant.limits import AssistantLimits
-from synapse.studio.assistant.worker import result_text, turn_start
+from synapse.studio.assistant.worker import NO_DRAFT_MESSAGE, result_text, turn_start
 from synapse.evals.builder_sandbox import Builder, builder_sandbox
 from synapse.studio.load_agent import load_agent
 from synapse.studio.seed import seed_bodies
@@ -266,6 +266,7 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
         # below: _model_decides, the model may end the call
         block = FEEDBACK_ANSWER if answering else (NO_PASSAGES if below else case.passages) if searched else None
         spoken, before = [], len(calls)  # text from every round of the turn: text before a tool call is spoken to the caller too
+        nudged = False  # builder: a second open question was sent back to the model once (worker._turn)
 
         def knowledge(ends: bool) -> list:
             """Grounding.llm_node's KnowledgeCheck: the passages shown on a searched turn, or added by a search_knowledge call;
@@ -312,6 +313,18 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                 ended.append(False)
                 break
             refused = {u["id"] for u in uses if locked and guards and u["name"] in guards.refused}
+            if builder and uses[0]["name"] == "say":  # the say is stored as the worker stores it; a refused one goes back to the model
+                res = builder.port.call_tool(sid, "say", uses[0]["input"])
+                if not res.ok and res.code == "propose_first" and nudged:  # the second time, code ends the turn
+                    replies.append(say([NO_DRAFT_MESSAGE], lambda: []))
+                    ended.append(True)
+                    break
+                if not res.ok:
+                    if rounds == max_rounds:
+                        raise ScriptError(f"more than {max_rounds} tool rounds in one turn")
+                    nudged = nudged or res.code == "propose_first"
+                    messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": uses[0]["id"], "content": result_text("say", res)}]})
+                    continue
             if won := next((u for u in uses if u["name"] in ends and u["id"] not in refused), None):
                 # code speaks for the call and stops the turn; the model gets no result.
                 # The first call wins; the grader fails the case when that is not the expected call.

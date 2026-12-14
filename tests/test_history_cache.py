@@ -183,3 +183,26 @@ def test_turns_is_refused_without_ephemeral_caching():
     assert "does not support caching = \"turns\"" in r.resolved_problem("builder", r.resolve("builder"))
     r = _registry("turns", role="builder")
     assert r.resolved_problem("builder", r.resolve("builder")) is None
+
+
+def test_turns_strips_every_mark_the_caller_set_and_sends_exactly_four():
+    cc = {"cache_control": CC}
+    kw = {"tools": [{"name": "a", **cc}, {"name": "b", **cc}, {"name": "c"}], "system": [{"type": "text", "text": "x", **cc}, {"type": "text", "text": "y", **cc}],
+          "messages": [{"role": "user", "content": [{"type": "text", "text": "a", **cc}]}, {"role": "assistant", "content": [{"type": "text", "text": "b", **cc}]},
+                       {"role": "user", "content": [{"type": "text", "text": "c", **cc}, {"type": "text", "text": "d", **cc}]}]}
+    out = sent("turns", **kw)
+    assert [i for i, t in enumerate(out["tools"]) if "cache_control" in t] == [2]
+    assert [i for i, b in enumerate(out["system"]) if "cache_control" in b] == [1]
+    assert marked(out["messages"]) == [(2, 1)]  # one block: the newest admin message is also the last message
+    assert json.dumps(out).count("cache_control") == 3
+
+
+def test_a_retried_call_sends_the_same_marks_through_the_turns_proxy():
+    out = []
+    client = _with_role_settings(SimpleNamespace(messages=SimpleNamespace(create=lambda **k: out.append(k))), _registry("turns", role="builder").resolve("builder"))
+    msgs = [{"role": "user", "content": "ask"}, {"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "x", "input": {}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "r"}]}]
+    before = copy.deepcopy(msgs)
+    for _ in range(2):
+        client.messages.create(system="s", tools=[{"name": "a"}], messages=msgs)
+    assert out[0] == out[1] and marked(out[0]["messages"]) == [(0, 0), (2, 0)] and msgs == before

@@ -260,7 +260,7 @@ class _RequestDefaults:
             if s := out.get("system"):
                 out["system"] = _cached_system([{"type": "text", "text": s}] if isinstance(s, str) else list(s))
             if t := out.get("tools"):
-                out["tools"] = [*t[:-1], {**t[-1], "cache_control": _CC}]
+                out["tools"] = [*({k: v for k, v in x.items() if k != "cache_control"} for x in t[:-1]), {**t[-1], "cache_control": _CC}]  # only this proxy marks
         return out
 
     def create(self, **kw):

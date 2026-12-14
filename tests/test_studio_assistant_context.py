@@ -19,6 +19,10 @@ RECORDED = {"static_weighted": 149_605, "append_only": 119_848, "turns": 101_488
 # Absolute totals under the weighted rule: static caching; the history caching with the catalogue split, the append-only history and
 # the state note; "turns" cleared at each turn start (the within-turn recording) and "turns" with the cache kept between turns by
 # RECORDING_GAPS. Regression pins, never gates.
+# The two "turns" values are SIMULATOR-MODELLED, not measured. Assumptions: a read refreshes only the entry it hit and a mark past the hit
+# is written (the marks under it are not refreshed); TTL 5 minutes on every mark; a call lasts CacheSim.CALL_DURATION_S (15 s, the middle
+# of 5 to 30 s); the token estimate is 2.5 bytes per token; marks under 512 tokens are not cached; the gaps are RECORDING_GAPS. Task 11
+# replaces them with the live measurement.
 
 
 def test_every_request_has_at_most_four_breakpoints(env):  # noqa: F811
@@ -126,9 +130,13 @@ def test_a_gap_past_the_ttl_rewrites(env):  # noqa: F811
 
 
 def test_admin_gaps_read_only_when_under_the_ttl(env):  # noqa: F811
-    firsts = _firsts(canned_chat(env, "turns", gaps=ADMIN_GAPS))
-    for a, b, gap in zip(firsts, firsts[1:], ADMIN_GAPS):
-        assert (CacheSim.read_of(b) >= boundary_of(a)) == (gap < 300 - 25), gap  # 25 s: the calls of the turn before
+    run = canned_chat(env, "turns", gaps=ADMIN_GAPS)
+    firsts = _firsts(run)
+    for (a, b), gap, calls in zip(zip(firsts, firsts[1:]), ADMIN_GAPS, run.calls_per_turn):
+        # BP3 of the turn before was written by its first call and never refreshed by the later calls (they read the tail mark):
+        # it is alive at the next turn's first call when that turn's calls plus the gap fit in the TTL
+        alive = calls * CacheSim.CALL_DURATION_S + gap < CacheSim.TTL_S["5m"]
+        assert (CacheSim.read_of(b) >= boundary_of(a)) == alive, (gap, calls)
 
 
 def _mark(ttl):
@@ -243,3 +251,22 @@ def test_the_builder_request_pins_tool_choice_and_sends_no_thinking_or_effort(en
     assert all(r["tool_choice"] == {"type": "any"} and "thinking" not in r and "output_config" not in r for r in run.requests)
     r = Providers(load_config(Path("deploy/providers.toml"), env={}), env={}).resolve("builder")
     assert r.thinking == "default" and r.effort is None  # Task 11 flips the first to "disabled" if a live reply carries thinking
+
+
+def test_a_failed_catalogue_read_through_the_turns_proxy_keeps_four_marks_and_the_boundary(env):  # noqa: F811
+    from assistant_chat_sim import sim_model
+    from synapse.studio.assistant import tools, worker
+    from synapse.studio.assistant.__main__ import _prompt
+    from test_studio_assistant_worker import _accept, _ctx
+    first = {"title": "t", "description": "d"}
+    env.studio.store.create_draft("agent", "card_agent", first, actor="adm-0101")
+    _accept(env, env.staging.propose(_ctx(env), "agent", "card_agent", 1, {**first, "description": "e"}))
+    real = env.port.call_tool
+    env.port.call_tool = lambda sid, name, args: tools.ToolResult(False, code="unavailable") if name == "catalogue.read" else real(sid, name, args)
+    sim = CacheSim()
+    sim.new_turn(0)
+    worker.run_turn(env.ask(), model=sim_model(sim, [("say", {"text": "ok"})], "turns"), port=env.port, limits=env.limits, clock=env.clock, prompt=_prompt())
+    (r,) = sim.requests
+    last = r["messages"][-1]["content"]
+    assert len(CacheSim.marks_of(r)) == 4 and boundary_of(r) < CacheSim.marks_of(r)[-1]
+    assert last[0]["content"] == json.dumps({"error": "unavailable"}) and last[1]["text"].startswith(worker.STATE_LEAD)

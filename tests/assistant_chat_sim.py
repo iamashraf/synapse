@@ -69,11 +69,11 @@ def _positions(blocks: list[dict]) -> list[int]:
 
 
 class CacheSim:
-    """Prefix cache with explicit breakpoints, a clock and a TTL. Each key holds its expiry. A read refreshes the key it hit; a write
-    sets now + the mark's ttl. From each mark at most LOOKBACK earlier positions are checked, and a mark whose prefix is under
+    """Prefix cache with explicit breakpoints, a clock and a TTL. Each key holds its expiry. A read refreshes only the key it hit; a write
+    (a mark past the hit) sets that key's expiry to now + the mark's ttl. The marks under the hit are left alone. From each mark at most LOOKBACK earlier positions are checked, and a mark whose prefix is under
     MIN_TOKENS is neither written nor read. The clock moves only once a turn has used a gap (new_turn(gap_s)), so new_turn(None),
     which clears everything, keeps the within-turn recordings valid."""
-    CALL_GAP_S = 3
+    CALL_DURATION_S = 15  # a builder call takes 5 to 30 s (a forced tool reply of a few hundred tokens); the middle of that range
     LOOKBACK = 20
     MIN_TOKENS = 512
     TTL_S = {"5m": 300, "1h": 3600}
@@ -125,14 +125,15 @@ class CacheSim:
         if q >= 0:
             self.cache[keys[q]] = max(self.cache[keys[q]], self.now + self._ttl(blocks[by]))
         for m in live:
-            self.cache[keys[m]] = max(self.cache.get(keys[m], 0.0), self.now + self._ttl(blocks[m]))
+            if m > q:
+                self.cache[keys[m]] = self.now + self._ttl(blocks[m])
         read, written = sum(toks[:q + 1]), sum(toks[q + 1:last + 1])
         fresh = sum(toks[last + 1:]) if live else sum(toks)
         return SimpleNamespace(fresh=fresh, read=read, written=written, marks=marks, read_end=q, written_end=last)
 
     def classify(self, kw: dict) -> SimpleNamespace:
         if self._gapped:
-            self.now += self.CALL_GAP_S
+            self.now += self.CALL_DURATION_S
         got = self._classify_at(kw)
         self.requests.append({**copy.deepcopy(kw), "_sim": {"read_end": got.read_end, "written_end": got.written_end}})
         self.turn_of.append(self.turn)

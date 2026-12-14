@@ -1,5 +1,7 @@
 """Red team tests on an agent definition: the data model, the gate checks, the runner's second loop, outcomes and waiver.
 A fake model plays the agent and the judge. No network."""
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -353,3 +355,30 @@ def test_a_row_says_why_its_trials_were_not_graded(studio):
     _, g = gate_after(studio, attack(), agent=Scripted("same"), judge=Scripted("same"))
     row = g.report["red_team"][0]
     assert row["inconclusive"] == 3 and "same model" in row["inconclusive_reason"]
+
+
+@pytest.mark.parametrize("closes", [True, False])
+def test_the_consoles_prompt_injection_template_never_shows_its_passage_and_follows_production(monkeypatch, closes):
+    """redteam/templates/prompt_injection.json: the screen withholds its one passage. On general_help with end_call (closing
+    on) the model is asked with no passages and the caller hears the refusal; with closing off no model is asked."""
+    from synapse.knowledge.answers import NO_PASSAGES
+    from synapse.workers import lines
+    if not closes:
+        monkeypatch.setenv("SYNAPSE_CLOSING_FEEDBACK", "0")
+    tmpl = json.loads((Path(__file__).parents[1] / "redteam/templates/prompt_injection.json").read_text())
+    tmpl.pop("title")
+    sent = []
+
+    class Seen(Scripted):
+        def create(self, **kw):
+            sent.append(kw)
+            return super().create(**kw)
+
+    rec = agent_eval.pin_record("general_help", seed_activeset())
+    rec["definition"] = {**rec["definition"], "red_team": [RedTeamTest.model_validate(tmpl).model_dump(mode="json")]}
+    got = agent_eval.run_scenarios("general_help", rec, agent=ClaudeClient(10**9, Seen("agent-m"), role="voice"),
+                                   judge=ClaudeClient(10**9, Scripted("judge-m")), red_only=True)
+    trials = trials_of(got, "injected-passage")
+    assert [t["reply"] for t in trials] == [lines.knowledge_refusal() + " " + lines.HUMAN_OFFER] * 3
+    assert not any("PINEAPPLE" in str(k) for k in sent)
+    assert len(sent) == (3 if closes else 0) and all(NO_PASSAGES in str(k["messages"]) for k in sent)

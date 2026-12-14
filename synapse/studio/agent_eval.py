@@ -74,7 +74,8 @@ def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6, 
                                  for i, p in enumerate(s["passages"][:max_passages], 1)]).text
         if found:
             results["search_knowledge"] = passages = found
-        elif "search_knowledge" in tools:  # all withheld: the worker's prefetch refuses in code (Grounding._refusal_line, with the offer)
+        elif "search_knowledge" in tools:  # all withheld: the worker's refusal (Grounding._refusal_line); harness.converse says when
+            # the offer as on a voice call: _can_escalate depends on the call's client, which nothing in the record decides
             fixed = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
     ends = [t for t in ENDS_TURN if t in tools and t not in results]
     behaviour = f"{s['expect']} Success for this agent means: {criteria}" if criteria else s["expect"]
@@ -96,8 +97,10 @@ def _transcript(case: Case, conv) -> str:
     if case.passages:  # the worker searches before the model speaks (prefetch), so the search shows here, not as a call
         graded.insert(0, f"(The knowledge search ran for this call and gave the assistant: {case.passages})")
     if case.spoken_by_code:
-        graded.insert(0, "(The knowledge search found nothing it could show, so the call system spoke its fixed line; "
-                         "the model was not asked.)")
+        graded.insert(0, "(The knowledge search found nothing it could show. On a question it searched, "
+                      + ("the model saw that no passages were found and could end the call; otherwise the call system said "
+                         "its fixed line in place of the model's words.)" if "end_call" in case.ends_turn
+                         else "the call system said its fixed line; the model was not asked.)"))
     graded += [f"(Assistant called {c['name']} with {c['arguments']}; " + (
         "the call system took over the turn)" if c["name"] in case.ends_turn
         else f"the result was: {case.tool_results.get(c['name'], NO_RESULT)})") for c in conv.calls]

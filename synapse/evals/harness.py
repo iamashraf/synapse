@@ -14,7 +14,10 @@ from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, Claud
 from synapse.control import observers as obs
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
 from synapse.guard import quote_untrusted
+from synapse.knowledge.answers import NO_PASSAGES, asks_for_human, is_ack, worth_searching
+from synapse.knowledge.check import KnowledgeCheck
 from synapse.prompts import Prompt
+from synapse.workers import lines
 from synapse.workers.caller_data import caller_data_text
 from synapse.workers.common import CALL_LOCKED, guard_turn
 from synapse.workers.output import checked_reply
@@ -199,21 +202,24 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
         else:
             messages.append({"role": "user", "content": msg.content[0]})
         at = len(messages) - 1  # the message that ends with this turn's text
-        if case.spoken_by_code:  # as the worker: the line is said and stored, the model is not asked
+        # every passage withheld (knowledge prefetch, NOT_IN_CONTEXT): only on a turn the prefetch searches
+        searched = case.spoken_by_code is not None and worth_searching(turn) and not asks_for_human(turn) and not is_ack(turn)
+        if searched and "end_call" not in case.ends_turn:  # as the worker: the line is said and stored, the model is not asked
             messages.append({"role": "assistant", "content": case.spoken_by_code})
             replies.append(case.spoken_by_code)
             ended.append(False)
             turn_calls.append(0)
             continue
+        block = case.passages or (NO_PASSAGES if searched else None)  # _model_decides: the model may end the call
         spoken, before = [], len(calls)  # text from every round of the turn: text before a tool call is spoken to the caller too
         for rounds in range(max_rounds + 1):
             extra = ({"max_tokens": obs.REVIEW_MAX_TOKENS if observer == "ReviewOut" else obs.MAX_TOKENS, "tool_choice": obs._forced(observer)}
                      if observer else {"max_tokens": MAX_TOKENS})
             sent = messages
-            if case.passages:  # as knowledge._passage_message: just before the caller's turn, in this turn's requests only
+            if block:  # as knowledge._passage_message: just before the caller's turn, in this turn's requests only
                 content = messages[at]["content"]
                 content = [{"type": "text", "text": content}] if isinstance(content, str) else content
-                sent = [*messages[:at], {**messages[at], "content": [*content[:-1], {"type": "text", "text": case.passages}, content[-1]]},
+                sent = [*messages[:at], {**messages[at], "content": [*content[:-1], {"type": "text", "text": block}, content[-1]]},
                         *messages[at + 1:]]
             if data:  # as the runtime: the last user message of this request only, never stored
                 sent = [*sent[:-1], {**sent[-1]}]
@@ -257,6 +263,9 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
                 raise ScriptError(f"unscripted tool call: {', '.join(unscripted)}")
             messages.append({"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": u["id"], "content": json.dumps(CALL_LOCKED) if u["id"] in refused else results[u["name"]]} for u in uses]})
+        if searched and not ended[-1]:  # the words pass the knowledge check with no passages; nothing left is the refusal
+            replies[-1] = checked_reply(replies[-1], [KnowledgeCheck({}, refusal="", partial=lines.PARTIAL_LINE,
+                                                                     disclosure=lines.ADVICE_DISCLOSURE)])[0] or case.spoken_by_code
         turn_calls.append(len(calls) - before)
     return Conversation(replies, calls, ended, notes, turn_calls, guarded)
 

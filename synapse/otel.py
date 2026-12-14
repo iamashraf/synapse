@@ -4,6 +4,7 @@ Spans go to Langfuse only (synapse/tracing.py), so a log line, a metric exemplar
 log attribute leaves only when its key is on an allow-list here, and a log body is masked as Langfuse content is."""
 import copy
 import dataclasses
+import fnmatch
 import gc
 import logging
 import math
@@ -23,9 +24,9 @@ from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExp
 from opentelemetry.metrics import Observation
 from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler, LogRecordProcessor
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
-from opentelemetry.sdk.metrics import MeterProvider, TraceBasedExemplarFilter
+from opentelemetry.sdk.metrics import Histogram, MeterProvider, TraceBasedExemplarFilter
 from opentelemetry.sdk.metrics.export import MetricExporter, PeriodicExportingMetricReader
-from opentelemetry.sdk.metrics.view import View
+from opentelemetry.sdk.metrics.view import Aggregation, DefaultAggregation, ExplicitBucketHistogramAggregation, View
 from opentelemetry.sdk.resources import Resource
 
 from synapse.errlog import warn_limited
@@ -47,6 +48,7 @@ DOMAIN_KEYS = {
     "synapse.moment": re.compile(r"[a-z][a-z0-9_.]{0,39}"),
     **{k: _SHAPE[k] for k in ("synapse.tool.outcome", "synapse.tool.kind", "synapse.guard.verdict",
                               "synapse.flow.node_status", "synapse.handoff.from", "synapse.handoff.to")},
+    "synapse.tool.reason": _ENUM,  # a registered audit reason on the span; on a metric any bounded name, capped
     "synapse.escalation.trigger": _ENUM, "synapse.budget.kind": ENTRY_NAME,  # a budget name, as the config validates it
     "synapse.assistant.status": re.compile(r"said|limit|unavailable|ended"),
     "synapse.cert.identity": re.compile(r"[a-z][a-z0-9-]{0,39}"), "synapse.cert.kind": re.compile(r"server|client|ca")}
@@ -71,6 +73,10 @@ LOG_BODY_MAX = 160
 _METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 _QUERY = re.compile(r"\?[^\n]+")
 _BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10)
+# Latency histograms that bring no buckets of their own (livekit's, the tool latency) take _BUCKETS: the SDK default starts
+# at 5 s, so every p95 under 5 s would read about 4.75 s. A tool slower than 10 s lands in +Inf. Longer work
+# (synapse.call.duration) keeps the default.
+LATENCY_HISTOGRAMS = ("lk.agents.turn.*", "gen_ai.client.operation.duration", "synapse.tool.duration")
 
 
 def mask_log(text: str) -> str:
@@ -117,6 +123,19 @@ def _plain_points(points):
             for p in points]
 
 
+class _Buckets(Aggregation):
+    """The SDK default, except a LATENCY_HISTOGRAMS histogram with no advisory buckets takes _BUCKETS. It sits on the one
+    View: a second View matching the same instrument would export a second stream of the same name. Not a
+    DefaultAggregation subclass: the SDK skips a View's aggregation of that type."""
+
+    def _create_aggregation(self, instrument, *args, **kwargs):
+        if isinstance(instrument, Histogram) \
+                and not getattr(getattr(instrument, "_advisory", None), "explicit_bucket_boundaries", None) \
+                and any(fnmatch.fnmatchcase(instrument.name, p) for p in LATENCY_HISTOGRAMS):
+            return ExplicitBucketHistogramAggregation(_BUCKETS)._create_aggregation(instrument, *args, **kwargs)
+        return DefaultAggregation()._create_aggregation(instrument, *args, **kwargs)
+
+
 class _ExportedSpans(TraceBasedExemplarFilter):
     """A sampled span, as the SDK default, but never a creation request's span: whether it exports is known only at the
     request's end, so a measurement inside it (a dispatch call) could name a span Langfuse never gets."""
@@ -161,7 +180,8 @@ class Telemetry:
         self.resource = resource
         self.meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader], shutdown_on_exit=False,
                                             exemplar_filter=_ExportedSpans(),
-                                            views=[View(instrument_name="*", attribute_keys=set(METRIC_KEYS) | set(DOMAIN_KEYS))])
+                                            views=[View(instrument_name="*", attribute_keys=set(METRIC_KEYS) | set(DOMAIN_KEYS),
+                                                         aggregation=_Buckets())])
         self.instruments = {}  # (scope, name) -> instrument, for count/observe
         meter = self.meter_provider.get_meter("synapse.otel")
         self.server_duration = meter.create_histogram("http.server.request.duration", unit="s",

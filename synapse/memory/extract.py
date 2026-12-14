@@ -73,9 +73,13 @@ def run_once(http, model, tracer=None) -> bool:
     parent = extract({"traceparent": tp}) if isinstance(tp, str) else None
     root = trace.get_current_span(parent).get_span_context() if parent is not None else trace.INVALID_SPAN_CONTEXT
     # ids and timings only: the prompt and the reply quote the caller, and erasure never reaches the trace store
-    with tracer.start_as_current_span("memory.extract", context=parent, attributes={
-            "synapse.call_id": job["call_id"], **call_attributes(job["call_id"], "memory"), "langfuse.observation.type": "generation"}) \
-            if root.is_valid and root.trace_flags.sampled else contextlib.nullcontext(trace.INVALID_SPAN) as span:
+    attrs = {"synapse.call_id": job["call_id"], **call_attributes(job["call_id"], "memory"),
+             "langfuse.observation.type": "generation"}
+    if root.is_valid and root.trace_flags.sampled:
+        cm = tracer.start_as_current_span("memory.extract", context=parent, attributes=attrs)
+    else:
+        cm = contextlib.nullcontext(trace.INVALID_SPAN)
+    with cm as span:
         t = time.monotonic()
         try:
             with usage.scoped(call_id=job["call_id"]):

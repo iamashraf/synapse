@@ -76,7 +76,8 @@ def handoff_context(history: llm.ChatContext, record: dict, reason: str, dst: st
                        exclude_config_update=True, exclude_empty_message=True)
     spoken = [i for i in ctx.items if i.type == "message" and i.role in ("user", "assistant")][-turns:]
     spoken = [i.model_copy(update={"content": [f"[{who[i.id]} team] {i.text_content}"]})
-              if dst and i.role == "assistant" and who.get(i.id) not in (None, dst) and i.text_content else i for i in spoken]
+              if dst and i.role == "assistant" and who.get(i.id) not in (None, dst) and i.text_content
+              and not i.text_content.startswith(lines.PERSON_TAG) else i for i in spoken]
     out = without_slot_extra(llm.ChatContext(spoken))  # the receiver never asked for the raw value
     out.items.append(handoff_note(record, reason, notes))
     return out

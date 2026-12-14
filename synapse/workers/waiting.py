@@ -10,7 +10,9 @@ from typing import Awaitable, Callable
 from livekit.agents import StopResponse
 
 from synapse.errlog import task_failed
+from synapse.guard import mask_display
 
+from . import lines
 from .escalation_lines import DEAD_ENDS, escalation_line
 
 log = logging.getLogger(__name__)
@@ -233,9 +235,10 @@ def on_pump_done(on_mode: Callable[[str], None]):
 
 
 def person_held(session, text: str) -> None:
-    """A person's typed turn goes into the session's history, so the call-end summary and memory transcript keep both sides."""
+    """A person's typed turn goes into the session's history, so the call-end summary and memory transcript keep both sides.
+    A later agent gets it only through handoff_context, as an assistant line marked [person] (SYSTEM_LINES_NOTE says what that is)."""
     try:
-        session.history.add_message(role="assistant", content=f"[person] {text}")
+        session.history.add_message(role="assistant", content=lines.PERSON_TAG + mask_display(text))
     except Exception as e:
         log.warning("person turn not kept in the history: %s", type(e).__name__)
 

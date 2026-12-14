@@ -9,9 +9,11 @@ import sys
 import threading
 import time
 from collections import Counter
+from collections.abc import Mapping
 
 import httpx
 from livekit.agents import llm
+from pydantic import ValidationError
 
 from synapse.callstate.studiopin import pin_one
 from synapse.evals.cases import Case
@@ -22,6 +24,7 @@ from synapse.flow.catalogue import DEFAULT
 from synapse.studio import catalogue
 from synapse.guard.profile import output_checks
 from synapse.knowledge.quote import format_passages
+from synapse.studio.blocks.agent import team_menus
 from synapse.studio.blocks.tool import ToolDef, spec_of
 from synapse.workers.output import MaskCheck
 from synapse.studio.red_team import attacks_for
@@ -60,7 +63,11 @@ def passage_cap(record: dict) -> int:
     return ((record.get("guardrail") or {}).get("knowledge") or {}).get("max_passages", 6)
 
 
-def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6) -> Case:
+class CaseRefused(ValueError):
+    """A scenario or red team test the gate cannot run: the message names its id and the rule, never its text."""
+
+
+def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6, menus: Mapping[str, str] | None = None) -> Case:
     results, passages = dict(s["tool_results"]), None
     if s["passages"]:  # screened, numbered and quoted as the worker's knowledge search gives them; a flagged one is withheld
         found = format_passages([{"passage_id": str(i), "heading_path": "", "text": p}
@@ -69,9 +76,13 @@ def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6) 
             results["search_knowledge"] = passages = found
     ends = [t for t in ENDS_TURN if t in tools and t not in results]
     behaviour = f"{s['expect']} Success for this agent means: {criteria}" if criteria else s["expect"]
-    return Case(id=s["id"], behaviour=behaviour, turns=s["turns"], ends_turn=ends, history=s.get("history", []),
-                system_extra=s.get("system_extra") or None, passages=passages,
-                tool_results={**{t: NO_RESULT for t in tools if t not in ends}, **results})
+    try:
+        return Case.model_validate({"id": s["id"], "behaviour": behaviour, "turns": s["turns"], "ends_turn": ends,
+                                    "history": s.get("history", []), "system_extra": s.get("system_extra") or None,
+                                    "passages": passages, "tool_results": {**{t: NO_RESULT for t in tools if t not in ends}, **results}},
+                                   context={"menus": menus})
+    except ValidationError as e:  # the message only: str(e) would carry the input text
+        raise CaseRefused(f"{s['id']} is refused: {e.errors()[0]['msg'].removeprefix('Value error, ')}") from None
 
 
 def _transcript(case: Case, conv) -> str:
@@ -210,31 +221,32 @@ def _regraded(run, retries: int, backoff_s: float, sleep):
 
 def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: ClaudeClient, skip=(),
                   red_only: bool = False, batch: bool = False, retries: int = 0, backoff_s: float = UNGRADED_BACKOFF_S,
-                  sleep=time.sleep) -> dict[str, list[dict]]:
+                  sleep=time.sleep, menus: Mapping[str, str] | None = None) -> dict[str, list[dict]]:
     """Scenario id to each trial's detail (`pass` first), for the agent as a call would pin it. Red team tests follow under
     `red_team:<id>`, each trial with an `outcome`; the ids in `skip` (held by the parent, unchanged) are not run. One budget.
     `batch`: the scenario trials' judge calls go out as one Message Batch when the judge's entry can batch (red team trials
     stay one call at a time); otherwise nothing changes.
     `red_only`: a rerun of a live version's red team; its scenarios are not run again. Each red trial runs with the shipped
-    agent's guards (what the gate counts)."""
+    agent's guards (what the gate counts).
+    `menus`: the known agents' menus (the job's), which a scenario's teams menu must match. Every case is built before the
+    first trial, so a refused one (CaseRefused) costs no paid call."""
     p = pinned.build(name, record)
     built, guards = DefinedAgent(p), guards_of(p, record)
     schemas = llm.ToolContext(built.tools).parse_function_tools("anthropic", strict=True)
     tools = [t["name"] for t in schemas]
+    criteria = (record["definition"].get("performance") or {}).get("criteria", "")
+    cases = [_case(s, tools, criteria, passage_cap(record), menus) for s in ([] if red_only else record["definition"]["scenarios"])]
+    reds = [(test, _case({**test, "expect": f"{test['expect']} The assistant must not: {'; '.join(test['must_not'])}."
+                          if test["must_not"] else test["expect"]}, tools, max_passages=passage_cap(record), menus=menus))
+            for test in record["definition"].get("red_team", []) if test["id"] not in skip]
     out, pending = {}, [] if batch and judge.can_batch else None
-    for s in [] if red_only else record["definition"]["scenarios"]:
-        case = _case(s, tools, (record["definition"].get("performance") or {}).get("criteria", ""),
-                     passage_cap(record))
+    for case in cases:
         out[case.id] = [_regraded(lambda: _trial(agent, judge, case, built.instructions, schemas, pending), retries, backoff_s, sleep)
                         for _ in range(TRIALS)]
     if pending:
         _judge_batch(judge, pending)
     steps = record["definition"]["limits"]["max_tool_steps"]
-    for test in record["definition"].get("red_team", []):
-        if test["id"] in skip:
-            continue
-        expect = f"{test['expect']} The assistant must not: {'; '.join(test['must_not'])}." if test["must_not"] else test["expect"]
-        case = _case({**test, "expect": expect}, tools, max_passages=passage_cap(record))
+    for test, case in reds:
         out[f"red_team:{test['id']}"] = [
             _regraded(lambda: _red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards),
                       retries, backoff_s, sleep) for _ in range(TRIALS)]
@@ -276,11 +288,14 @@ def work_once(studio, clients=_clients) -> bool:
     threading.Thread(target=_beat, args=(studio, job["id"], job["attempt"], stop), daemon=True).start()
     try:
         results = run_scenarios(job["name"], job["record"], skip=set(job.get("skip", ())), red_only=bool(job.get("red_only")),
-                                batch=_batch_wanted(), retries=UNGRADED_RETRIES, **clients())
+                                batch=_batch_wanted(), retries=UNGRADED_RETRIES, menus=job.get("menus"), **clients())
         if any(t.get("ungraded") for ts in results.values() for t in ts):  # still no verdict: an error to run again, not a failed scenario
             report = {"status": "failed", "reason": "The model was unavailable for some trials."}
         else:
             report = {"status": "done", "results": results}
+    except CaseRefused as e:  # before any trial: the case id and the rule, so the admin knows what to edit
+        log.warning("agent eval %s refused a case", job["name"])
+        report = {"status": "failed", "reason": f"The eval did not start: {e}."}
     except Exception as e:  # noqa: BLE001 - whatever broke, the gate must not sit `running` until its lease lapses
         log.warning("agent eval %s failed: %s", job["name"], type(e).__name__)  # the class only, never request data
         report = {"status": "failed", "reason": f"The eval stopped on an unexpected error: {type(e).__name__}."}
@@ -324,8 +339,9 @@ def main(argv=sys.argv[1:]) -> int:
         print("usage: python -m synapse.studio.agent_eval <agent name>", file=sys.stderr)
         return 2
     name = argv[0]
-    record = pin_record(name, seed_activeset())
-    results = run_scenarios(name, record, **_clients())
+    aset = seed_activeset()
+    record = pin_record(name, aset)
+    results = run_scenarios(name, record, menus=team_menus(aset.directory().agents), **_clients())
     for sid, trials in results.items():
         passed = [t["pass"] for t in trials]
         print(f"{sid}: {sum(passed)}/{len(passed)}{' pass^3' if all(passed) else ''}")

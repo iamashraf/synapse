@@ -163,6 +163,16 @@ class AgentDef(Strict):
     performance: Performance | None = Field(default=None, exclude_if=lambda v: v is None)  # unset keeps an old sha
     red_team: list[RedTeamTest] = Field(default=[], max_length=10, exclude_if=lambda v: not v)  # empty keeps an old sha
 
+    @property
+    def menu(self) -> str:
+        """What the caller hears the team is for (pinned.build, studio_teams): the routing menu, else the title."""
+        return self.routing.menu if self.routing else self.title
+
+
+def team_menus(agents: Mapping[str, AgentDef]) -> dict[str, str]:
+    """name -> menu of the known agents: the only rows a scenario's teams menu may hold (evals.cases.split_system_extra)."""
+    return {n: a.menu for n, a in agents.items()}
+
 
 @dataclass(frozen=True)
 class Directory:

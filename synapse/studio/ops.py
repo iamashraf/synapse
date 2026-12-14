@@ -23,7 +23,7 @@ from synapse.studio.agent_registry import frozen_complete
 from synapse.studio.approval import ApprovalRow, Channel
 from synapse.studio.audit import StudioAudit
 from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
-from synapse.studio.blocks.agent import AgentDef
+from synapse.studio.blocks.agent import AgentDef, team_menus
 from synapse.studio.blocks.tool import impl_of, spec_of
 from synapse.studio.bundle import _MODELS
 from synapse.studio.compose import compose_studio, lint_countermand
@@ -570,8 +570,9 @@ class Studio:
             if v is None or v.state != "candidate":
                 continue
             report = self.store.get_gate("agent", name, version).report
+            aset = self.activeset()
             try:
-                record = pin_one(name, version, AgentDef.model_validate(v.body), self.activeset())
+                record = pin_one(name, version, AgentDef.model_validate(v.body), aset)
             except (PinError, KeyError, ValueError):
                 self._put_report("agent", name, version, "failed", {**report, "model_eval": "unpinnable"}, subject)
                 continue
@@ -587,7 +588,8 @@ class Studio:
 
             attempt = self._version_run("studio.gate", "agent", name, version, subject, go, "updated")
             if attempt is not None:
-                return {"name": name, "version": version, "record": record, "attempt": attempt, "skip": sorted(self._held_by_parent(v))}
+                return {"name": name, "version": version, "record": record, "attempt": attempt, "skip": sorted(self._held_by_parent(v)),
+                        "menus": team_menus(aset.directory().agents)}  # a scenario's teams menu is checked against these
         return self._claim_rerun(subject)
 
     def heartbeat_eval(self, name: str, version: str, attempt: int) -> bool:
@@ -778,8 +780,9 @@ class Studio:
             if live is None or live.version != e["version"] or not live.body.get("red_team"):
                 queue.remove(e)  # replaced or retired while it waited
                 continue
+            aset = self.activeset()
             try:
-                record = pin_one(e["name"], e["version"], AgentDef.model_validate(live.body), self.activeset())
+                record = pin_one(e["name"], e["version"], AgentDef.model_validate(live.body), aset)
             except (PinError, KeyError, ValueError):
                 with self._rerun_step(e, subject, "red team rerun failed"):
                     e.update(state="failed", at=self.clock())
@@ -787,7 +790,8 @@ class Studio:
             with self._rerun_step(e, subject, "red team rerun claimed"):
                 e.update(state="running", at=self.clock(), attempts=e.get("attempts", 0) + 1)
                 self._rerun_save(queue)
-            return {"name": e["name"], "version": e["version"], "record": record, "attempt": e["attempts"], "skip": [], "red_only": True}
+            return {"name": e["name"], "version": e["version"], "record": record, "attempt": e["attempts"], "skip": [], "red_only": True,
+                    "menus": team_menus(aset.directory().agents)}
         self._rerun_save(queue)
         return None
 

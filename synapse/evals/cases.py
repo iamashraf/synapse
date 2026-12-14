@@ -1,12 +1,13 @@
 """Prompt-check case files: prompts/<agent>/checks/*.json, one behaviour each."""
 import re
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationInfo, field_validator, model_validator
 
 from synapse import tiers
-from synapse.flow.model import NAME_ID
+from synapse.entry_agent import FRONT_DOOR
 from synapse.prompts.registry import PROMPTS_ROOT, check_names
 from synapse.workers import lines
 
@@ -15,34 +16,52 @@ MAX_TEXT = 1_000
 MAX_HISTORY = 8
 MAX_SYSTEM_EXTRA = 2_000
 
-# What the worker's code adds to a model request, and nothing else: the verification note of each tier (voice and chat), the
-# handoff's CONTINUE, the cards paragraph (rows in the cards_rows shape) and the studio_teams menu (menus in the Routing.menu shape).
+# What the worker's code adds to a model request, and nothing else, each at most once: one verification note (any tier, voice or
+# chat), the handoff's CONTINUE, the cards paragraph (rows in the cards_rows shape) and the studio_teams menu, rebuilt from the
+# known agents' menus. ASCII digits only: the rows go to the model as written.
 _FIXED = sorted({lines.CONTINUE, *(f(t) for f in (lines.verification_note, lines.CHAT.verification_note) for t in tiers.TIERS)},
                 key=len, reverse=True)
-_CARD = rf"card-\d{{1,7}}: (?:{'|'.join(lines.CARD_KINDS)}) card(?: ending \d{{4}})?, (?:{'|'.join(lines.CARD_STATUSES)})"
+_CARD = rf"card-[0-9]{{1,7}}: (?:{'|'.join(lines.CARD_KINDS)}) card(?: ending [0-9]{{4}})?, (?:{'|'.join(lines.CARD_STATUSES)})"
 _CARDS = re.compile(re.escape(lines.CARDS_LEAD) + rf"({_CARD}(?:; {_CARD})*)\. " + re.escape(lines.CARDS_RULE))
-_TEAM = rf"For [a-z][a-z, ]{{2,59}}, call transfer with {NAME_ID.pattern}\."
-_TEAMS = re.compile(re.escape(lines.TEAMS_HEAD) + rf"((?:[\n ]{_TEAM})+)(?![a-z_])")
 _SEP = re.compile(r"\n\n| ")
 
 
-def split_system_extra(text: str, case_id: str = "?") -> tuple[str, str]:
+def _teams(text: str, i: int, menus: Mapping[str, str]) -> tuple[str, int]:
+    """(the menu as studio_teams builds it, the end) of the rows after TEAMS_HEAD at i: each a known agent's row, word for word,
+    at most once, after one space or newline. ("", i) when no row is one."""
+    named: dict[str, str] = {}
+    while text[i:i + 1] in ("\n", " ") and (n := next((n for n, m in menus.items() if n not in named and n != FRONT_DOOR
+                                                        and text.startswith(lines.team_row(n, m), i + 1)), None)):
+        named[n] = menus[n]
+        i += 1 + len(lines.team_row(n, menus[n]))
+    return lines.teams_menu(named), i
+
+
+def split_system_extra(text: str, case_id: str = "?", menus: Mapping[str, str] | None = None) -> tuple[str, str]:
     """(system text, card rows) of a case's system_extra, as the runtime places them: the cards rule stays in the
     system and the rows go in the caller data block. The pieces are joined by a blank line (a check file) or a space (a studio
-    scenario is one line). Any other text raises ValueError: the gate would grade it in the system, where production never puts it."""
-    system, rows, i = [], "", 0
+    scenario is one line). `menus`: the known agents (name -> routing.menu, else title); without them a teams menu is refused.
+    Any other text raises ValueError: the gate would grade it in the system, where production never puts it."""
+    system, rows, i, seen = [], "", 0, set()
     while True:
+        at = i
         if m := _CARDS.match(text, i):
+            piece = "cards"
             system.append(lines.CARDS_RULE)
             rows, i = lines.CARDS_FACT + m[1], m.end()
-        elif m := _TEAMS.match(text, i):
-            system.append(lines.TEAMS_HEAD + "\n" + "\n".join(re.findall(_TEAM, m[1])))
-            i = m.end()
+        elif text.startswith(lines.TEAMS_HEAD, i) and (got := _teams(text, i + len(lines.TEAMS_HEAD), menus or {}))[0]:
+            piece = "teams"
+            system.append(got[0])
+            i = got[1]
         elif fixed := next((f for f in _FIXED if text.startswith(f, i)), None):
+            piece = "continue" if fixed == lines.CONTINUE else "verification"
             system.append(fixed)
             i += len(fixed)
         else:
             raise ValueError(f"case {case_id}: system_extra at character {i} is not text the worker's code adds")
+        if piece in seen:
+            raise ValueError(f"case {case_id}: system_extra at character {at} repeats a piece the worker's code adds once")
+        seen.add(piece)
         if i == len(text):
             return "\n\n".join(system), rows
         if not (m := _SEP.match(text, i)) or m.end() == len(text):
@@ -117,6 +136,9 @@ class Case(BaseModel):
     forbid_digits: list[str] = Field(default=[], max_length=5)
     threshold: float = Field(default=0.8, gt=0, le=1)
     flaky: bool = False
+    # (system text, card rows) of system_extra, checked at load. The known agents' menus come from the validation context
+    # ({"menus": ...}, the studio gate's), never from the case: a case cannot vouch for its own teams menu.
+    _split: tuple[str, str] = PrivateAttr(default=("", ""))
 
     @field_validator("expected_refusal")
     @classmethod
@@ -132,7 +154,7 @@ class Case(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _turn_ending_rules(self) -> "Case":
+    def _turn_ending_rules(self, info: ValidationInfo) -> "Case":
         if both := set(self.ends_turn) & set(self.tool_results):
             raise ValueError(f"a turn-ending tool has no scripted result: {sorted(both)}")
         if self.expect_call and self.expect_call.name not in self.ends_turn:
@@ -143,14 +165,14 @@ class Case(BaseModel):
             raise ValueError("expect_output holds whole replies with no blank or padded entry")
         if self.expect_exact is not None and self.expect_exact not in self.expect_output:
             raise ValueError("expect_exact must be one of expect_output")
-        if any(len(re.sub(r"\D", "", d)) < 4 or re.search(r"[^\d\s-]", d) for d in self.forbid_digits):
+        if any(len(re.sub(r"[^0-9]", "", d)) < 4 or re.search(r"[^0-9\s-]", d) for d in self.forbid_digits):
             raise ValueError("forbid_digits holds numbers of at least 4 digits, with spaces or dashes only")
         if any(not w.strip() or len(w) > 40 for w in self.must_say + self.must_not_say):
             raise ValueError("must_say and must_not_say hold words of 1 to 40 characters")
         if self.system_extra is not None and not self.system_extra.strip():
             raise ValueError("system_extra must have text; leave it out when there is none")
         if self.system_extra is not None:
-            split_system_extra(self.system_extra, self.id)
+            self._split = split_system_extra(self.system_extra, self.id, (info.context or {}).get("menus"))
         if self.history and self.history[0].role != "caller":
             raise ValueError("history starts with a caller turn")
         if (t := self.expect_tool) is not None:
@@ -159,6 +181,10 @@ class Case(BaseModel):
             if bad := set(t.names) & (set(self.ends_turn) | set(self.tool_results)):
                 raise ValueError(f"expect_tool names {sorted(bad)}: a tool that ends the turn or has its result in tool_results")
         return self
+
+    @property
+    def system_split(self) -> tuple[str, str]:
+        return self._split
 
 
 def _check_graded(case: Case) -> None:

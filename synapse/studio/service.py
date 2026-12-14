@@ -32,7 +32,7 @@ from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.worker import LocalPort
 from synapse.studio.audit import StudioAudit
 from synapse.evals.cases import split_system_extra
-from synapse.studio.blocks.agent import AgentDef, validate_agent
+from synapse.studio.blocks.agent import AgentDef, Directory, team_menus, validate_agent
 from synapse.studio.blocks import flow as flow_block
 from synapse.studio.blocks.common import BlockIssue
 from synapse.studio.blocks.guardrail import GuardrailDef, validate_guardrail
@@ -103,15 +103,16 @@ def make_validators(store: Store) -> dict:
     return {**VALIDATORS, "flow": lambda body, active: _flow(body, active, flow_block.targets(store)), "binding": _binding(store)}
 
 
-def _runtime_text_only(a: AgentDef) -> list[BlockIssue]:
+def _runtime_text_only(a: AgentDef, d: Directory) -> list[BlockIssue]:
     """A draft check only, as the gate refuses the same text: a scenario's system_extra holds what the worker's code adds and
-    nothing else. Not in validate_agent, which also checks live versions: one made before this check would drop from the set."""
-    found = []
+    nothing else, a teams menu only the active agents' rows. Not in validate_agent, which also checks live versions: one made
+    before this check would drop from the set."""
+    found, menus = [], team_menus(d.agents)
     for kind, tests in (("scenarios", a.scenarios), ("red_team", a.red_team)):
         for i, t in enumerate(tests):
             try:
                 if t.system_extra:
-                    split_system_extra(t.system_extra, t.id)
+                    split_system_extra(t.system_extra, t.id, menus)
             except ValueError:
                 found.append(BlockIssue("scenario_system_extra", f"{kind}[{i}].system_extra",
                                         "system_extra may hold only the call system's own notes (verification, cards, teams)"))
@@ -121,7 +122,7 @@ def _runtime_text_only(a: AgentDef) -> list[BlockIssue]:
 VALIDATORS = {"tool": _validator(ToolDef, lambda td, a: [*validate_tool(td, new=True), *tool_issues(td, a)], lambda a: a), "guardrail": _validator(GuardrailDef, validate_guardrail),
               "policy": _validator(PolicyDef, validate_policy_def),
               "sensitivity": _validator(SensitivityDef, validate_sensitivity, lambda a: a),
-              "agent": _validator(AgentDef, lambda a, d: [*validate_agent(a, d), *_runtime_text_only(a)], lambda a: a.directory()),
+              "agent": _validator(AgentDef, lambda a, d: [*validate_agent(a, d), *_runtime_text_only(a, d)], lambda a: a.directory()),
               "template": _validator(TemplateDef, validate_template, lambda a: a.to_flow_catalogue()), "flow": _flow}
 
 

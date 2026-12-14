@@ -33,6 +33,7 @@ from synapse.studio.blocks.common import version_sha
 from synapse.studio.blocks.sensitivity import SensitivityDef
 from synapse.studio.bundle import _MODELS
 from synapse.studio.ops import Actor, Studio
+from synapse.workers import lines
 
 PLATFORM_ROOT = Path(__file__).resolve().parents[2] / "seed" / "platform"
 SEED_ROOT = Path(__file__).resolve().parents[2] / "seed" / "sample-bank" / "studio"
@@ -186,7 +187,7 @@ def _evaluate(studio: Studio, actor: Actor, clients) -> None:
     while job := studio.claim_eval(subject=actor):
         try:
             results = agent_eval.run_scenarios(job["name"], job["record"], retries=agent_eval.UNGRADED_RETRIES,
-                                               **(clients or agent_eval._clients)())
+                                               menus=job["menus"], **(clients or agent_eval._clients)())
         except Exception:
             studio.finish_eval(job["name"], job["version"], None, subject=actor)
             raise
@@ -196,9 +197,18 @@ def _evaluate(studio: Studio, actor: Actor, clients) -> None:
         studio.finish_eval(job["name"], job["version"], results, subject=actor)
 
 
+def _waves(agents: dict[str, dict]) -> list[dict[str, dict]]:
+    """The agents whose scenarios hold a teams menu come after the rest: the draft check and the gate rebuild that menu from
+    the active agents only. shortcut: one level (a teams agent named in another's menu waits a wave), enough for front_door."""
+    teams = {n for n, b in agents.items() if any(lines.TEAMS_HEAD in (t.get("system_extra") or "")
+                                                 for t in [*b.get("scenarios", []), *b.get("red_team", [])])}
+    return [w for w in ({n: b for n, b in agents.items() if n not in teams}, {n: b for n, b in agents.items() if n in teams}) if w]
+
+
 def seed(studio: Studio, root: Path = SEED_ROOT, actor: Actor = SEED_ACTOR, clients=None,
          wait=None, force: bool = False) -> dict[str, str | None]:
-    return {name: release(studio, name, body, actor, clients, wait, force=force) for name, body in seed_bodies(root).items()}
+    return {name: release(studio, name, body, actor, clients, wait, force=force)
+            for wave in _waves(seed_bodies(root)) for name, body in wave.items()}
 
 
 def _drafts(studio: Studio, bodies: dict, actor: Actor, out: dict) -> None:
@@ -218,7 +228,8 @@ def seed_overlay(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Acto
     """Release every body in kind order. Keys: the name for an agent, kind/name for the rest. A failure names the object."""
     out: dict[str, str | None] = {}
     for kind in KIND_ORDER:
-        for name, raw in bodies.get(kind, {}).items():
+        raws = bodies.get(kind, {})
+        for name, raw in ({n: raws[n] for w in _waves(raws) for n in w} if kind == "agent" else raws).items():
             body = parse_body(kind, name, raw)
             if kind == "binding" and "version" not in body:  # the flow released just before
                 live = studio.store.active_version("flow", body.get("flow", ""))
@@ -243,7 +254,7 @@ def seed_batch(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Actor 
                workers: int | None = None, force: bool = False) -> dict[str, str | None]:
     """The objects of seed_overlay in phases, so the model evals overlap: (a) tools, guardrails, policies and templates live;
     (b) every agent's gate queued without waiting; (c) all gates waited on together, an errored eval queued once more;
-    (d) the agents that passed live, then flows, bindings and drafts. A failure is collected and never stops the rest: a flow
+    (d) the agents that passed live; (b) to (d) run again for the agents with a teams menu (_waves). Then flows, bindings and drafts. A failure is collected and never stops the rest: a flow
     or binding that needs a failed object is skipped. It raises at the end listing each failure. A rerun resumes: what is live
     or passed is skipped, a failed candidate is gated again. `workers == 1` keeps the serial order of seed_overlay."""
     if workers == 1:
@@ -262,32 +273,33 @@ def seed_batch(studio: Studio, bodies: dict[str, dict[str, dict]], actor: Actor 
     for kind in ("tool", "guardrail", "policy", "template"):
         for name, body in parsed[kind].items():
             attempt(kind, name, lambda: release(studio, name, body, actor, clients, wait, kind, force))
-    queued: dict[str, tuple] = {}
-    for name, body in parsed["agent"].items():
-        def stage() -> str | None:
-            if (staged := _stage(studio, name, body, actor, "agent", force)) is None:
-                return None
-            queued[name] = staged
-            return "queued"
-        attempt("agent", name, stage)
-    if queued and wait is None:  # no service runs: evaluate here
-        _evaluate(studio, actor, clients)
-    for name, (v, gate) in queued.items():
-        def settle() -> str:
-            g = gate
-            for left in range(GATE_RETRIES, -1, -1):
-                if g.status == "queued":
-                    g = wait(studio, name, v.version) if wait else studio.store.get_gate("agent", name, v.version)
-                if g.status == "passed" or left == 0 or g.report.get("model_eval") != "error":
-                    break
-                g = studio.run_gate("agent", name, v.version, subject=actor)
-                if g.status == "queued" and wait is None:
-                    _evaluate(studio, actor, clients)
-                    g = studio.store.get_gate("agent", name, v.version)
-            if g.status != "passed":
-                raise RuntimeError(f"seed {name}: the gate failed ({g.report.get('model_eval') or g.status})")
-            return _go_live(studio, name, v, actor, "agent")
-        attempt("agent", name, settle)
+    for wave in _waves(parsed["agent"]):  # (b) to (d) per wave: a teams menu is checked against the agents already live
+        queued: dict[str, tuple] = {}
+        for name, body in wave.items():
+            def stage() -> str | None:
+                if (staged := _stage(studio, name, body, actor, "agent", force)) is None:
+                    return None
+                queued[name] = staged
+                return "queued"
+            attempt("agent", name, stage)
+        if queued and wait is None:  # no service runs: evaluate here
+            _evaluate(studio, actor, clients)
+        for name, (v, gate) in queued.items():
+            def settle() -> str:
+                g = gate
+                for left in range(GATE_RETRIES, -1, -1):
+                    if g.status == "queued":
+                        g = wait(studio, name, v.version) if wait else studio.store.get_gate("agent", name, v.version)
+                    if g.status == "passed" or left == 0 or g.report.get("model_eval") != "error":
+                        break
+                    g = studio.run_gate("agent", name, v.version, subject=actor)
+                    if g.status == "queued" and wait is None:
+                        _evaluate(studio, actor, clients)
+                        g = studio.store.get_gate("agent", name, v.version)
+                if g.status != "passed":
+                    raise RuntimeError(f"seed {name}: the gate failed ({g.report.get('model_eval') or g.status})")
+                return _go_live(studio, name, v, actor, "agent")
+            attempt("agent", name, settle)
     for kind in ("flow", "binding"):
         for name, body in parsed[kind].items():
             if kind == "flow" and (bad := sorted(_flow_agents(body) & set(failed))):

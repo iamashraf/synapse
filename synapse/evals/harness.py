@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from livekit.agents import Agent, llm
 
-from synapse.evals.cases import Case, split_system_extra
+from synapse.evals.cases import Case
 from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, ClaudeUnavailable, Usage
 from synapse.control import observers as obs
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
@@ -179,7 +179,7 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict], *
 
     data = ""
     if case.system_extra:  # stands for the text the worker's code adds (verification, cards)
-        extra_system, rows = split_system_extra(case.system_extra, case.id)
+        extra_system, rows = case.system_split  # checked when the case was made
         data = caller_data_text([rows])
         system = f"{system}\n\n{extra_system}"
     results = dict(case.tool_results)

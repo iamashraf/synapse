@@ -275,6 +275,17 @@ TEAMS_HEAD = "## Teams added by this line"  # workers/base.studio_teams: the men
 CARDS_RULE = "The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits."
 
 
+def team_row(name: str, menu: str) -> str:
+    return f"For {menu}, call transfer with {name}."
+
+
+def teams_menu(menus: dict[str, str]) -> str:
+    """The Teams lines for a step's handoff targets (name -> what the team is for), in order; "" for none. The main menu is no
+    team. workers/base.studio_teams sends them; evals.cases.split_system_extra rebuilds them to check a case."""
+    rows = [team_row(n, m) for n, m in menus.items() if n != entry_agent.FRONT_DOOR]
+    return TEAMS_HEAD + "\n" + "\n".join(rows) if rows else ""
+
+
 def cards_rows(cards: list[dict]) -> str:
     """The caller's cards for the model, from call-state's list_cards answer only. Each card is checked field by field:
     a handle of the form card-N, a known kind, four digits, a known status. One that fails is left out, so bank text

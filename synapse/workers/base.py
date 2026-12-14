@@ -23,7 +23,6 @@ from livekit.agents.utils import is_given
 
 from synapse import tiers
 from synapse.envcfg import env_setting
-from synapse.entry_agent import FRONT_DOOR
 from synapse.errlog import task_failed, warn_limited
 from synapse.callmemory import CallMemory
 from synapse.flow.model import AgentStep
@@ -295,8 +294,8 @@ def studio_teams(step: AgentStep | None) -> str:
         return ""
     from synapse.workers import defined_agent
     names = [e.removeprefix("handoff_") for e in step.on if e.startswith("handoff_")]
-    rows = [f"For {defined_agent.menu(n)}, call transfer with {n}." for n in names if n != FRONT_DOOR and defined_agent.known(n)]
-    return ("\n\n" + lines.TEAMS_HEAD + "\n" + "\n".join(rows)) if rows else ""
+    menu = lines.teams_menu({n: defined_agent.menu(n) for n in names if defined_agent.known(n)})
+    return "\n\n" + menu if menu else ""
 
 
 def nullable_enums(node, path: str = "") -> list[str]:

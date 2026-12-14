@@ -50,6 +50,8 @@ REQUEST_CONTEXT = "synapse.request_context"
 CALL_ROOT = "synapse.call_root"
 # ASGI scope key: the call a request on a body-keyed route (knowledge search, an MCP tool call) joined, set by join_call
 JOINED_CALL = "synapse.joined_call"
+# ASGI scope key: the configured prefix a body-keyed request matched, the span name's route when no route object exists
+ROUTE_LABEL = "synapse.route_label"
 # (scope, call id from the path) while a call request runs: emit_span's gate
 _REQUEST_CALL: ContextVar[tuple[dict, str] | None] = ContextVar("synapse_request_call", default=None)
 _ADOPT: ContextVar[tuple[int, int] | None] = ContextVar("synapse_adopt_ids", default=None)
@@ -748,7 +750,7 @@ class _TraceRequests:
         body_keyed = next((p for p in self.paths if path == p or path.startswith(p + "/")), "")
         if scope["type"] != "http" or not (body_keyed or path == "/calls" or path.startswith("/calls/") or _CALL_PATH.match(path)):
             return await self.app(scope, receive, send)
-        scope["synapse.route_label"] = body_keyed
+        scope[ROUTE_LABEL] = body_keyed
         attrs = {AGENT_KEY: "console"} if path.startswith("/staff/") else {}
         status = 500
 
@@ -856,7 +858,7 @@ class _TraceRequests:
     def _finish(self, span, scope, status: int, failed: bool) -> None:
         if not span.is_recording():
             return
-        route = getattr(scope.get("route"), "path", None) or scope.get("synapse.route_label") or "unmatched"  # never the raw caller-controlled path
+        route = getattr(scope.get("route"), "path", None) or scope.get(ROUTE_LABEL) or "unmatched"  # never the raw caller-controlled path
         span.update_name(f"{self.service} {scope['method']} {route}")
         span.set_attributes({"http.request.method": scope["method"], "http.route": route,
                              "http.response.status_code": status})

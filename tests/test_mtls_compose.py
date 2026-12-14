@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below.
 PINNED = {
-    "deploy/compose.yaml": "217457f021123374ba7525755d6bcf882e6f7e0c8dd996219d6da33224d57c94",
+    "deploy/compose.yaml": "a166f5e5cc587c5302fb31120ebe87b7447db20c96210fc532853c72a2573747",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -376,17 +376,18 @@ def test_mtls_langfuse_redis_keeps_the_maxmemory():
     assert "--maxmemory 144mb" in " ".join(doc["services"]["langfuse-redis"]["command"])
 
 
-def test_langfuse_tls_accepts_studio_and_mcp():
+def test_langfuse_tls_accepts_knowledge_and_mcp_and_not_studio():
     """Every service that exports spans presents its own client certificate to langfuse-tls, which lists it by identity name."""
     cmd = services(OVERLAY)["langfuse-tls"]["command"]
     clients = cmd[cmd.index("--listen-mtls") + 1].rsplit(":", 1)[1].split(",")
-    assert {"studio", "mcp", "knowledge"} <= set(clients)
+    assert {"mcp", "knowledge"} <= set(clients) and "studio" not in clients
     base, mcp_apps = services(DEPLOY / "compose.yaml"), services(DEPLOY / "compose.mcp-apps.yaml")
-    for name, doc in (("studio", services(OVERLAY)), ("knowledge", services(OVERLAY)), ("mcp", mcp_apps)):
+    for name, doc in (("knowledge", services(OVERLAY)), ("mcp", mcp_apps)):
         env = doc[name]["environment"]
         assert env["LANGFUSE_HOST"] == "https://langfuse-web:3443", name  # the mTLS listener, never the plain one
         assert any(v.endswith(f"/live/{name}-client:/run/synapse/tls/client:ro") for v in doc[name]["volumes"]), name
-    for name, doc in (("studio", base), ("knowledge", base), ("mcp", mcp_apps)):
+    for name, doc in (("knowledge", base), ("mcp", mcp_apps)):
         assert "langfuse_secret_key" in doc[name]["secrets"], name
         env = doc[name]["environment"]
         assert env["LANGFUSE_SECRET_KEY_FILE"] == "/run/secrets/langfuse_secret_key" and "LANGFUSE_PUBLIC_KEY" in env, name
+    assert "LANGFUSE_HOST" not in base["studio"]["environment"] and "langfuse_secret_key" not in base["studio"]["secrets"]  # studio tracing is Task 6b's

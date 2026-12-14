@@ -163,13 +163,14 @@ def test_the_login_host_is_the_published_and_printed_host():
 
 
 def test_tracing_env_on_the_tracing_services():
-    for s in ("callstate", "memory", "agent", "knowledge", "studio"):
+    for s in ("callstate", "memory", "agent", "knowledge"):
         e = env(s)
         assert e["LANGFUSE_HOST"] == "http://langfuse-web:3000"
         assert e["LANGFUSE_PUBLIC_KEY"].startswith("${LANGFUSE_PUBLIC_KEY:?") and e["LANGFUSE_SECRET_KEY_FILE"] == "/run/secrets/langfuse_secret_key"
         assert "LANGFUSE_SECRET_KEY" not in e and "langfuse_secret_key" in svc(s)["secrets"]
         assert "offline" in svc(s)["networks"]
     assert not any(k.startswith("OTEL_") for s in services().values() for k in s.get("environment", {}))
+    assert all(not k.startswith("LANGFUSE_") for k in env("studio")) and "langfuse_secret_key" not in svc("studio")["secrets"]  # studio tracing is Task 6b's
     assert "LANGFUSE_HOST" not in env("tts")
 
 
@@ -420,7 +421,7 @@ def test_the_studio_service_is_behind_the_profile_internal_only_and_hardened():
     assert d["read_only"] is True and d["cap_drop"] == ["ALL"] and d["pull_policy"] == "never"
     assert d["command"] == ["python", "-m", "synapse.studio"] and "depends_on" not in d
     assert env("studio")["STUDIO_PORT"] == "8804" and env(A)["STUDIO_URL"] == "http://studio:8804"
-    assert not [k for k in env("studio") if SECRET_KEYS.search(k) and k != "LANGFUSE_PUBLIC_KEY"]  # the public key is an id, not a secret
+    assert not [k for k in env("studio") if SECRET_KEYS.search(k)]
     assert any(v.startswith("../.secrets/audit/studio:") and v.endswith(":ro") for v in d["volumes"])
 
 

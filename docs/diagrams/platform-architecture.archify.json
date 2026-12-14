@@ -1,0 +1,688 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Synapse architecture",
+  "output": "docs/diagrams/platform-architecture.html",
+  "quality_profile": "standard",
+  "legend": {
+   "mode": "auto",
+   "entries": {
+    "backend": {
+     "label": "Multi-agent orchestration"
+    },
+    "security": {
+     "label": "Guardrails"
+    },
+    "messagebus": {
+     "label": "Tools"
+    },
+    "frontend": {
+     "label": "Safety"
+    },
+    "database": {
+     "label": "Observability"
+    },
+    "cloud": {
+     "label": "Explainability"
+    },
+    "external": {
+     "label": "Actors, models, memory"
+    }
+   }
+  }
+ },
+ "components": [
+  {
+   "id": "staff",
+   "type": "external",
+   "label": "Staff",
+   "sublabel": "desk, supervisor, builder",
+   "pos": [
+    1080,
+    40
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "models",
+   "type": "external",
+   "label": "Models",
+   "sublabel": "one per role, Claude or Ollama",
+   "pos": [
+    560,
+    40
+   ],
+   "size": [
+    410,
+    60
+   ]
+  },
+  {
+   "id": "caller",
+   "type": "external",
+   "label": "Caller",
+   "sublabel": "voice or chat",
+   "pos": [
+    40,
+    320
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "memory",
+   "type": "external",
+   "label": "Memory, knowledge",
+   "sublabel": "recall, cited search",
+   "pos": [
+    40,
+    540
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "guardin",
+   "type": "security",
+   "label": "Guard in",
+   "sublabel": "quote, screen, mask",
+   "pos": [
+    300,
+    230
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "guardout",
+   "type": "security",
+   "label": "Guard out",
+   "sublabel": "checks each sentence",
+   "pos": [
+    300,
+    390
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "entry",
+   "type": "backend",
+   "label": "Entry agent",
+   "sublabel": "verifies, routes",
+   "pos": [
+    560,
+    230
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "spec",
+   "type": "backend",
+   "label": "Specialist agents",
+   "sublabel": "one job each",
+   "pos": [
+    560,
+    390
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "orchestrator, LangGraph",
+   "pos": [
+    820,
+    230
+   ],
+   "size": [
+    150,
+    220
+   ]
+  },
+  {
+   "id": "asst",
+   "type": "backend",
+   "label": "Builder assistant (off)",
+   "sublabel": "drafts agents by chat",
+   "pos": [
+    1080,
+    230
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "obs",
+   "type": "backend",
+   "label": "Observer agents",
+   "sublabel": "4 live, 1 after call",
+   "pos": [
+    1080,
+    390
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "bank",
+   "type": "messagebus",
+   "label": "Bank actions",
+   "sublabel": "built into call-state",
+   "pos": [
+    300,
+    540
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "conn",
+   "type": "messagebus",
+   "label": "Connector, MCP tools (off)",
+   "sublabel": "built at runtime",
+   "pos": [
+    300,
+    680
+   ],
+   "size": [
+    180,
+    60
+   ]
+  },
+  {
+   "id": "policy",
+   "type": "frontend",
+   "label": "Policy",
+   "sublabel": "default deny, tier",
+   "pos": [
+    560,
+    540
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "people",
+   "type": "frontend",
+   "label": "Staff console",
+   "sublabel": "approve, coach, take over",
+   "pos": [
+    820,
+    540
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "caps",
+   "type": "frontend",
+   "label": "Caps",
+   "sublabel": "hops, calls, spend",
+   "pos": [
+    1080,
+    540
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "trust",
+   "type": "frontend",
+   "label": "Trust base (off)",
+   "sublabel": "egress list, mTLS",
+   "pos": [
+    560,
+    680
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "gates",
+   "type": "frontend",
+   "label": "Release gates",
+   "sublabel": "evals, red team, bundle",
+   "pos": [
+    820,
+    680
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "audit",
+   "type": "database",
+   "label": "Audit, usage ledger",
+   "sublabel": "tokens and cost",
+   "pos": [
+    560,
+    840
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "trace",
+   "type": "database",
+   "label": "Langfuse",
+   "sublabel": "one trace per call",
+   "pos": [
+    820,
+    840
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "metrics",
+   "type": "database",
+   "label": "Metrics (off)",
+   "sublabel": "OTel, Prometheus, Grafana",
+   "pos": [
+    1080,
+    840
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "story",
+   "type": "cloud",
+   "label": "Call story",
+   "sublabel": "ring to after hang-up",
+   "pos": [
+    560,
+    980
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "explain",
+   "type": "cloud",
+   "label": "Explain view",
+   "sublabel": "why each turn",
+   "pos": [
+    820,
+    980
+   ],
+   "size": [
+    150,
+    60
+   ]
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "Multi-agent orchestration",
+   "wraps": [
+    "entry",
+    "spec",
+    "cs",
+    "asst",
+    "obs"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Guardrails",
+   "wraps": [
+    "guardin",
+    "guardout"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Tools",
+   "wraps": [
+    "bank",
+    "conn"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Safety",
+   "wraps": [
+    "policy",
+    "people",
+    "caps",
+    "trust",
+    "gates"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Observability",
+   "wraps": [
+    "audit",
+    "trace",
+    "metrics"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Explainability",
+   "wraps": [
+    "story",
+    "explain"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "caller-guardin",
+   "from": "caller",
+   "to": "guardin",
+   "label": "1 speaks",
+   "variant": "emphasis"
+  },
+  {
+   "id": "guardin-entry",
+   "from": "guardin",
+   "to": "entry",
+   "label": "2 quoted",
+   "variant": "emphasis"
+  },
+  {
+   "id": "entry-cs",
+   "from": "entry",
+   "to": "cs",
+   "label": "3 hand off",
+   "variant": "emphasis"
+  },
+  {
+   "id": "cs-spec",
+   "from": "cs",
+   "to": "spec",
+   "label": "4 approves",
+   "variant": "emphasis"
+  },
+  {
+   "id": "spec-policy",
+   "from": "spec",
+   "to": "policy",
+   "label": "5 tool request",
+   "variant": "emphasis",
+   "labelAt": [
+    650,
+    464
+   ]
+  },
+  {
+   "id": "policy-bank",
+   "from": "policy",
+   "to": "bank",
+   "label": "6 if allowed",
+   "variant": "emphasis"
+  },
+  {
+   "id": "policy-conn",
+   "from": "policy",
+   "to": "conn",
+   "label": "6 gate"
+  },
+  {
+   "id": "spec-guardout",
+   "from": "spec",
+   "to": "guardout",
+   "label": "7 reply",
+   "variant": "emphasis"
+  },
+  {
+   "id": "guardout-caller",
+   "from": "guardout",
+   "to": "caller",
+   "label": "8 checked",
+   "variant": "emphasis"
+  },
+  {
+   "id": "entry-models",
+   "from": "entry",
+   "to": "models",
+   "label": "model",
+   "labelAt": [
+    704,
+    304
+   ]
+  },
+  {
+   "id": "spec-models",
+   "from": "spec",
+   "to": "models",
+   "label": "model"
+  },
+  {
+   "id": "obs-models",
+   "from": "obs",
+   "to": "models",
+   "label": "model"
+  },
+  {
+   "id": "asst-models",
+   "from": "asst",
+   "to": "models",
+   "label": "model"
+  },
+  {
+   "id": "spec-memory",
+   "from": "spec",
+   "to": "memory",
+   "label": "recall"
+  },
+  {
+   "id": "obs-cs",
+   "from": "obs",
+   "to": "cs",
+   "label": "scores"
+  },
+  {
+   "id": "caps-cs",
+   "from": "caps",
+   "to": "cs",
+   "label": "limits"
+  },
+  {
+   "id": "cs-people",
+   "from": "cs",
+   "to": "people",
+   "label": "escalates",
+   "labelAt": [
+    796,
+    464
+   ]
+  },
+  {
+   "id": "people-cs",
+   "from": "people",
+   "to": "cs",
+   "label": "approves"
+  },
+  {
+   "id": "staff-people",
+   "from": "staff",
+   "to": "people",
+   "label": "password, TOTP",
+   "labelAt": [
+    972,
+    464
+   ]
+  },
+  {
+   "id": "staff-asst",
+   "from": "staff",
+   "to": "asst",
+   "label": "asks",
+   "labelAt": [
+    1162,
+    114
+   ]
+  },
+  {
+   "id": "asst-gates",
+   "from": "asst",
+   "to": "gates",
+   "label": "drafts only"
+  },
+  {
+   "id": "people-gates",
+   "from": "people",
+   "to": "gates",
+   "label": "activates",
+   "labelAt": [
+    909,
+    614
+   ]
+  },
+  {
+   "id": "gates-cs",
+   "from": "gates",
+   "to": "cs",
+   "label": "signed bundle",
+   "labelAt": [
+    796,
+    614
+   ]
+  },
+  {
+   "id": "trust-conn",
+   "from": "trust",
+   "to": "conn",
+   "label": "listed hosts"
+  },
+  {
+   "id": "cs-trace",
+   "from": "cs",
+   "to": "trace",
+   "label": "spans",
+   "variant": "dashed"
+  },
+  {
+   "id": "spec-audit",
+   "from": "spec",
+   "to": "audit",
+   "label": "audit rows",
+   "variant": "dashed"
+  },
+  {
+   "id": "asst-metrics",
+   "from": "asst",
+   "to": "metrics",
+   "label": "chat spans",
+   "variant": "dashed"
+  },
+  {
+   "id": "metrics-trace",
+   "from": "metrics",
+   "to": "trace",
+   "label": "forwards",
+   "variant": "dashed"
+  },
+  {
+   "id": "cs-explain",
+   "from": "cs",
+   "to": "explain",
+   "label": "decisions",
+   "variant": "dashed"
+  },
+  {
+   "id": "audit-story",
+   "from": "audit",
+   "to": "story",
+   "label": "read",
+   "labelAt": [
+    628,
+    914
+   ]
+  },
+  {
+   "id": "audit-explain",
+   "from": "audit",
+   "to": "explain",
+   "label": "read",
+   "labelAt": [
+    859,
+    914
+   ]
+  }
+ ],
+ "cards": [
+  {
+   "dot": "emerald",
+   "title": "One call, 1 to 8",
+   "items": [
+    "1 The caller speaks or types over LiveKit",
+    "2 Guard in quotes the words as untrusted text",
+    "3 The entry agent asks call-state for a handoff",
+    "4 call-state approves and passes a short note",
+    "5 A specialist agent asks for a tool action",
+    "6 Policy runs it only if allowed",
+    "7 The specialist replies",
+    "8 Guard out checks each sentence, then it is spoken or sent"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Off in the base stack, marked (off)",
+   "items": [
+    "Connector and MCP tools: demo overlay, STACK_MCP=1",
+    "Trust base: STACK_MTLS=1, egress proxy in overlays",
+    "Metrics: stack.sh otel",
+    "Builder assistant: profile studio-assistant"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Evidence and records",
+   "items": [
+    "Dashed lines write evidence",
+    "Spans go to Langfuse. Audit rows and the usage ledger feed the call story and the explain view",
+    "Metrics forward Builder chat spans to Langfuse"
+   ]
+  }
+ ]
+}

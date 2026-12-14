@@ -6,102 +6,33 @@ It runs real-time voice and chat agents. The sample use case is a bank contact c
 
 ## Architecture
 
-```mermaid
-flowchart TB
-  Caller(["Caller: voice or chat"])
-  Staff(["Staff: desk agent, supervisor, builder"])
-  Models["Models: one per role, Claude or Ollama"]
-  Context["Memory and knowledge: recall, cited search or refusal"]
+![Synapse architecture: callers, guardrails, agents, tools, safety, observability and explainability](docs/diagrams/platform-architecture.svg)
 
-  subgraph AG["1 Multi-agent orchestration"]
-    Entry["Entry agent: verifies, routes"]
-    Spec["Specialist agents: one job each"]
-    CS["call-state: orchestrator, LangGraph flow"]
-    Obs["Observer agents: 4 live, 1 after the call"]
-    Asst["Builder assistant: drafts agents by chat"]
-  end
-
-  subgraph GR["2 Guardrails: what a model reads and says"]
-    GIn["Guard in: quote, screen, mask, caller data in a user block"]
-    GOut["Guard out: checks each sentence"]
-  end
-
-  subgraph TL["3 Tools"]
-    Bank["Bank actions: built into call-state"]
-    Conn["Connector and MCP tools: built at runtime"]
-  end
-
-  subgraph SF["4 Safety: what is allowed to happen"]
-    Policy["Policy: default deny, tier, confirm"]
-    Caps["Caps: hops, calls, escalations, spend, Builder turns"]
-    People["Staff console: approve, coach, take over"]
-    Gates["Release gates: evals, red team, signed bundle"]
-    Trust["Trust base: egress allow-list, mTLS"]
-  end
-
-  subgraph OB["5 Observability"]
-    Trace[("Langfuse: one trace per call")]
-    Audit[("Audit chain and usage ledger")]
-    Metrics["Metrics: OTel collector, Prometheus, Grafana"]
-  end
-
-  subgraph EX["6 Explainability"]
-    Story["Call story: ring to after hang-up"]
-    Explain["Explain view: why each agent turn"]
-  end
-
-  Caller -->|"1 speaks or types over LiveKit"| GIn
-  GIn -->|"2 caller words as untrusted quotes"| Entry
-  Entry -->|"3 asks to hand off"| CS
-  CS -->|"4 approves, passes a short note"| Spec
-  Spec -->|"5 asks for a tool action"| Policy
-  Policy -->|"6 runs only if allowed"| Bank
-  Policy -->|"6 connector gate: tier, per-call cap"| Conn
-  Spec -->|"7 reply"| GOut
-  GOut -->|"8 checked speech or chat"| Caller
-
-  Entry & Spec & Obs & Asst -->|"model per role"| Models
-  Spec -->|"recall, cited search"| Context
-  Obs -->|"scores, proposes coach or flag if enabled"| CS
-  Caps -->|"hop limit, call and escalation caps, budgets"| CS
-  Caps -->|"8 tool calls a turn, token and time caps"| Asst
-  CS -->|"escalation, model fault"| People
-  Staff -->|"password and TOTP"| People
-  People -->|"approve, coach, take over"| CS
-  Staff -->|"asks by chat"| Asst
-  GIn -->|"attachments and definitions quoted"| Asst
-  Asst -->|"drafts only, no activate tool"| Gates
-  People -->|"a person activates"| Gates
-  Gates -->|"signed bundle of live versions"| CS
-  Trust -->|"listed hosts only"| Conn
-
-  Entry & Spec & CS & Obs -.->|"spans"| Trace
-  CS & Spec -.->|"audit rows, tokens and cost"| Audit
-  CS & Asst -.->|"metrics, logs, Builder chat spans"| Metrics
-  Metrics -.->|"forwards Builder chat spans"| Trace
-  CS -.->|"decision rows: handoffs, refusals, guard locks"| Explain
-  Audit -->|"checks, tool calls, decisions"| Story
-  Audit -->|"tool outcomes, cost by role"| Explain
-  Story & Explain -->|"read by staff"| People
-
-  classDef model stroke:#0969da,stroke-width:2px
-  classDef off stroke-dasharray:5 5
-  class Entry,Spec,Obs,Asst model
-  class Conn,Trust,Metrics off
-```
-
-Follow 1 to 8 for one call. Guardrails filter what a model reads and says. Safety limits what can happen. A blue border calls a model. A dashed border is off in the base stack. Dotted lines write evidence. call-state is the control plane.
+Open the [interactive version](docs/diagrams/platform-architecture.html) to hover, search and replay it. Colors show the six concerns. A label ending in (off) is off in the base stack. Dashed lines write evidence. call-state is the control plane.
 
 The agents talk. Call-state approves every handoff and sends every tool action through policy. Observer agents and staff watch the same call and can step in.
 
 ### How to read it
 
-- **1 Multi-agent orchestration:** the entry agent hands off to specialist agents, and call-state approves each handoff.
-- **2 Guardrails:** untrusted text is quoted going in, and each sentence is checked going out.
-- **3 Tools:** every tool action passes policy. Connector and MCP tools are built at runtime and are off in the base stack.
-- **4 Safety:** policy, caps, staff, release gates and the trust base decide what may happen.
-- **5 Observability:** one trace per call, an audit chain and a usage ledger. Metrics need `stack.sh otel`.
-- **6 Explainability:** the call story and the explain view read the evidence back.
+Follow one call by the numbers on the arrows:
+
+1. The caller speaks or types over LiveKit.
+2. Guard in quotes the words as untrusted text.
+3. The entry agent asks call-state for a handoff.
+4. Call-state approves and passes a short note to a specialist agent.
+5. The specialist asks for a tool action.
+6. Policy runs it only if allowed. Connector and MCP tools pass an extra gate.
+7. The specialist replies.
+8. Guard out checks each sentence before the caller hears or reads it.
+
+The six concerns, one color each:
+
+- **Multi-agent orchestration:** the entry agent hands off to specialist agents, and call-state approves each handoff.
+- **Guardrails:** untrusted text is quoted going in, and each sentence is checked going out.
+- **Tools:** every tool action passes policy. Connector and MCP tools are built at runtime and are off in the base stack.
+- **Safety:** policy, caps, staff, release gates and the trust base decide what may happen.
+- **Observability:** one trace per call, an audit chain and a usage ledger. Metrics need `stack.sh otel`.
+- **Explainability:** the call story and the explain view read the evidence back.
 
 More views: [one call, build and release, trust boundaries, signals](docs/architecture.md).
 
@@ -120,19 +51,19 @@ More views: [one call, build and release, trust boundaries, signals](docs/archit
 
 ## Five questions it answers
 
-**How do agents hand work to each other?** (group 1)
+**How do agents hand work to each other?** (orchestration)
 The model asks, code decides. An agent can request a handoff, but call-state checks the target and the hop count first, and the next agent starts from a short note instead of the whole transcript. Every agent, flow and policy is a versioned record you publish, not code you redeploy.
 
-**Who watches them?** (group 1 and 5)
+**Who watches them?** (orchestration and observability)
 Other agents. Four observers follow every live call (sentiment, guardrail, quality, supervisor) and a reviewer reads it afterwards. By default they only score. An operator can let them propose coach, flag or lock, always with evidence from that call. The demo setup enables coach and flag, and nothing enables lock.
 
-**What are they allowed to do?** (group 2, 3 and 4)
+**What are they allowed to do?** (guardrails, tools and safety)
 Only what policy allows. Tool actions are denied unless a rule permits them, caller words reach the model as untrusted quotes, and every reply is checked before it's spoken.
 
-**When does a person take over?** (group 4)
+**When does a person take over?** (safety)
 Whenever it matters. Staff can listen in, coach, approve a pending action or take the call, and a model fault hands the call to a person instead of dropping it. Even the agent that builds agents can't publish its own work.
 
-**How do you prove what happened?** (group 5 and 6)
+**How do you prove what happened?** (observability and explainability)
 Every change goes draft, publish, gate, test, live, and a gate needs 3 of 3 passing evals. 23 red-team attacks are graded on what ended up in stored state, not on what the model said. Each call is one trace across every service, and the console retells it as a short story.
 
 Along the way, callers are remembered across calls, answers come with citations or a refusal, and each role runs on Claude or a local Ollama model. To see the code behind any of it, open the [module map](docs/ref-module-map.md).

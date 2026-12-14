@@ -109,7 +109,7 @@ from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
 from synapse.entry_agent import FRONT_DOOR
 from synapse.tiers import voice_as_strong, admitted_by_flag, meets_tier, tier_ok
-from synapse.tracing import AGENT_HEADER, CALL_AUTHED, emit_span, make_provider, set_call, set_outcome, trace_requests, use_moments
+from synapse.tracing import AGENT_HEADER, CALL_AUTHED, emit_span, make_provider, root_handed_out, set_call, set_outcome, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")
 LOCK_WAIT_S = 10.0  # lock-design D6: the longest a request waits for the app lock at mutate entry and the gates
@@ -1274,7 +1274,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.add_middleware(WorkerAuthBox)  # outside every route and the body cap
     scores = score_sink or langfuse_score_sink()  # the observer's signals, forwarded as Langfuse scores with this service's key
     if provider := tracer_provider or make_provider("callstate"):
-        trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid), adopt=lambda cid, span, keep: adopt_trace(cid, span, keep))
+        trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid), adopt=lambda *a: adopt_trace(*a))
         use_moments(provider, lambda cid: stored_trace(cid))  # escalation.move / escalation.route run here, the tick off any request
 
     @app.exception_handler(RequestValidationError)
@@ -2319,6 +2319,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 m["fault"] = True
             if (t := stored_trace(cid)) and all(t):  # the worker parents its session span here: one trace per call
                 m["traceparent"] = f"00-{t[0]}-{t[1]}-01"
+                root_handed_out()
             return json.dumps(m)
 
         if create := getattr(dispatcher, "create_room", None):
@@ -2336,30 +2337,39 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # an unsampled creation span has no trace to join: later spans would claim a sampled parent that was never exported
         return (format(ctx.trace_id, "032x"), format(ctx.span_id, "016x")) if ctx.is_valid and ctx.trace_flags.sampled else (None, None)
 
+    kept_roots: dict[str, str] = {}  # ended call -> its adopted root span id, exported but not written to its row
+
     def stored_trace(cid):
         """(trace id, creation span id) of a call, live or ended; None when unknown. Either part may be None (old rows)."""
-        call = calls.get(cid)
-        return (call.get("trace_id"), call.get("trace_span")) if call else store.trace_of(cid)
+        if call := calls.get(cid):
+            return call.get("trace_id"), call.get("trace_span")
+        t = store.trace_of(cid)
+        return (t[0], kept_roots[cid]) if t and cid in kept_roots else t
 
-    def adopt_trace(cid, span, keep):
-        """An old row (trace id, no root span id): its root span id becomes `span` only if it still holds `keep` ("" or None
-        for none), in row and cache. True when it did: only then does the request export that root. A busy lock (bounded
-        wait), a failed write or another request that set its own id first: False, and the request exports nothing."""
+    def adopt_trace(cid, span, keep, export):
+        """An old row (trace id, no root span id) whose root span id still holds `keep` ("" or None for none): `export()`
+        runs, then its id `span` is stored (cache, row). Returns the exported root. Under the app lock throughout, so no
+        reader sees the id before the root has left, and a raised export stores nothing. A busy lock (bounded wait) or
+        another request that adopted first: None, nothing exported. A failed row write after the export: a live call's
+        cache keeps the id (its next save writes the row), an ended call's is kept here."""
         if not lock.acquire(timeout=LOCK_WAIT_S):
             log.warning("call %s: root span id not kept: the app lock was busy", cid)
-            return False
+            return None
         try:
             if ((stored_trace(cid) or (None, None))[1] or "") != (keep or ""):
-                return False
-            with store.tx():
-                written = store.set_trace_span(cid, span, keep)
-            if cid in calls:  # a live call: the cache is what stored_trace reads, and the next save writes it to the row
+                return None
+            root = export()
+            try:
+                with store.tx():
+                    written = store.set_trace_span(cid, span, keep)
+            except DB_ERRORS as e:
+                written = False
+                log.warning("call %s: root span id not written to the row: %s", cid, type(e).__name__)
+            if cid in calls:
                 calls[cid]["trace_span"] = span
-                return True
-            return written
-        except DB_ERRORS as e:
-            log.warning("call %s: root span id not kept: %s", cid, type(e).__name__)
-            return False
+            elif not written:
+                kept_roots[cid] = span
+            return root
         finally:
             lock.release()
 
@@ -4293,7 +4303,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:
             return observer_routes.observed(store, call_id)
 
-    ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh, snapshot=snapshot,
+    ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh, snapshot=snapshot, stored_trace=stored_trace,
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock, lock=lock, chat_left=chat_left, chat_streams=chat_streams,
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),

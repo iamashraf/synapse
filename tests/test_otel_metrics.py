@@ -336,3 +336,36 @@ def test_setup_exports_no_spans(monkeypatch):
         if tel is not None:
             tel.meter_provider.shutdown(timeout_millis=100)
             tel.logger_provider.shutdown()
+
+
+@pytest.mark.parametrize("made", [False, True])
+def test_a_client_metric_inside_a_call_creation_never_points_at_an_unexported_span(t, mem, made):
+    """A creation request's span exports only if it made a call, known at its end; an outgoing call measured inside it
+    (a dispatch that then failed, say) gets no exemplar either way, so none can name a span that never exported."""
+    from fastapi import FastAPI, Response
+
+    from synapse import tracing
+    provider, exp = mem
+    app, stored = FastAPI(), {}
+
+    @app.post("/calls")
+    def create():
+        from opentelemetry import trace
+        sc = trace.get_current_span().get_span_context()
+        tracing.set_call(CALL_ID)
+        otel._current.client_duration.record(0.1, {})  # as the httpx patch records the dispatch call here
+        if made:
+            stored[CALL_ID] = (format(sc.trace_id, "032x"), format(sc.span_id, "016x"))
+        return Response(status_code=200 if made else 502)
+
+    tracing.trace_requests(app, "callstate", provider, stored_trace=stored.get)
+    import asyncio
+
+    import httpx
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=otel.instrument(app)), base_url="http://callstate") as c:
+            return (await c.post("/calls")).status_code
+    assert asyncio.run(go()) == (200 if made else 502)
+    assert len(exp.get_finished_spans()) == (1 if made else 0)
+    assert exemplars(t.reader.get_metrics_data(), "http.client.request.duration") == []

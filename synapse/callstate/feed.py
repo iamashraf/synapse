@@ -36,6 +36,18 @@ def router(ctx: Ctx) -> APIRouter:
         except DB_ERRORS:
             raise HTTPException(503, "state unavailable") from None
 
+    def roots_of(rows) -> dict:
+        """(call id, trace id) -> the call's stored root span id, for a row of that same trace: the observer's span parent."""
+        out = {}
+        for cid in {e["call_id"] for e in rows}:
+            try:
+                t = ctx.stored_trace(cid) if ctx.stored_trace else None
+            except DB_ERRORS:
+                raise HTTPException(503, "state unavailable") from None
+            if t and t[0] and t[1]:
+                out[(cid, t[0])] = t[1]
+        return out
+
     @r.get("/staff/events")
     async def events(after: str | None = None, limit: str = "200", wait: str = "0"):
         """`wait` (0 to 10 s): with no row after `after`, answer as soon as one is written, or empty after `wait`."""
@@ -63,7 +75,9 @@ def router(ctx: Ctx) -> APIRouter:
                     rows, nxt, gap = await asyncio.to_thread(read, after_n, limit_n)
             finally:
                 ctx.store.unwatch_events(None, me)
-        items = [{"seq": e["seq"], "id": e["call_id"], "trace_id": e["trace_id"], "at": e["at"], "kind": e["kind"],
+        roots = await asyncio.to_thread(roots_of, rows)
+        items = [{"seq": e["seq"], "id": e["call_id"], "trace_id": e["trace_id"], "trace_span": roots.get((e["call_id"], e["trace_id"])),
+                  "at": e["at"], "kind": e["kind"],
                   "data": {**e["data"], "text": mask(e["data"]["text"], [auth.token] if auth.token else [])}
                   if e["kind"] in ("call.transcript", "call.transcript_update", "call.transcript_partial") else e["data"]} for e in rows]  # shortcut: masks the staff token only, not per-call tokens; they are masked on write
         return {"items": items, "next": nxt, "gap": gap}

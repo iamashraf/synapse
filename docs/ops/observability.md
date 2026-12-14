@@ -31,7 +31,7 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 - `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`: model, operation, provider, token type.
 - `lk.agents.*`: livekit's turn latency and usage counters (agent only).
 
-Logs follow the root logger's level. The agent logs INFO. Services that set no level send WARNING and up, plus uvicorn's error lines. A log line's `trace_id` is the current Langfuse span's. On a call-state call route it is the call's trace, even for a request that was not authenticated. Such a request exports no span at all. So does a refused `POST /calls` (no call was made): its lines carry a trace id that Langfuse never receives.
+Logs follow the root logger's level. The agent logs INFO. Services that set no level send WARNING and up, plus uvicorn's error lines. A log line's `trace_id` is the current Langfuse span's. On a call-state call route it is the call's trace, even for a request that was not authenticated. Such a request exports no span at all. So does a refused `POST /calls` (no call was made): its lines carry a trace id that Langfuse never receives. A metric exemplar never names such a span.
 
 The request metric's exemplar is the Langfuse request span's trace id, so an exemplar opens the same trace in Langfuse. Routes with no Langfuse request span record no exemplar.
 

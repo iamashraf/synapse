@@ -15,19 +15,19 @@ from collections.abc import Mapping
 
 import httpx
 import psutil
-from opentelemetry import metrics
+from opentelemetry import metrics, trace
 from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.metrics import Observation
 from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler, LogRecordProcessor
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
-from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics import MeterProvider, TraceBasedExemplarFilter
 from opentelemetry.sdk.metrics.export import MetricExporter, PeriodicExportingMetricReader
 from opentelemetry.sdk.metrics.view import View
 from opentelemetry.sdk.resources import Resource
 
 from synapse.errlog import warn_limited
-from synapse.tracing import REQUEST_CONTEXT, _SHAPE, mask_text, tls_files
+from synapse.tracing import PENDING_SCOPE, REQUEST_CONTEXT, _SHAPE, mask_text, tls_files
 
 _ENUM = re.compile(r"[a-z][a-z0-9_]{0,39}")
 # Metric attributes, for every instrument in the process (ours, livekit's, any library's): the rest are dropped by a view.
@@ -107,6 +107,16 @@ def _plain_points(points):
             for p in points]
 
 
+class _ExportedSpans(TraceBasedExemplarFilter):
+    """A sampled span, as the SDK default, but never a creation request's span: whether it exports is known only at the
+    request's end, so a measurement inside it (a dispatch call) could name a span Langfuse never gets."""
+
+    def should_sample(self, value, time_unix_nano, attributes, context) -> bool:
+        span = trace.get_current_span(context)
+        return super().should_sample(value, time_unix_nano, attributes, context) and \
+            getattr(getattr(span, "instrumentation_scope", None), "name", None) != PENDING_SCOPE
+
+
 class _PlainExemplars(MetricExporter):
     """Sends every exemplar with no filtered_attributes. The SDK keeps the record-time attributes a View drops (a
     call id passed to any instrument) on the exemplar, and the collector would export them as labels."""
@@ -140,6 +150,7 @@ class Telemetry:
     def __init__(self, resource: Resource, metric_reader, log_exporter):
         self.resource = resource
         self.meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader], shutdown_on_exit=False,
+                                            exemplar_filter=_ExportedSpans(),
                                             views=[View(instrument_name="*", attribute_keys=set(METRIC_KEYS) | set(DOMAIN_KEYS))])
         self.instruments = {}  # (scope, name) -> instrument, for count/observe
         meter = self.meter_provider.get_meter("synapse.otel")

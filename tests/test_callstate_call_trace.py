@@ -188,20 +188,31 @@ def _roots(spans, trace_id):
 
 
 def test_a_refused_call_creation_exports_nothing(env):
-    """A refusal is not a call: an origin refusal, a line nobody serves and a dispatch that failed (the row is removed)
-    export no root. The created call exports exactly one, named for the call."""
+    """A refusal is not a call: an origin refusal and a line nobody serves export no root. The created call exports
+    exactly one, named for the call."""
     app, c, exp, cap = env
     assert TestClient(app, base_url=ORIGIN, headers={"Origin": "http://evil.example"}).post("/calls").status_code == 403
     assert c.post("/calls", json={"to_number": "+15550000000"}).status_code == 503
-    real = cap.dispatch
-    cap.dispatch = lambda *a: 1 / 0
-    assert c.post("/calls").status_code == 502
-    cap.dispatch = real
     assert exp.get_finished_spans() == ()
     cid = c.post("/calls").json()["call_id"]
     [root] = exp.get_finished_spans()
     assert root.attributes["langfuse.session.id"] == cid and root.parent is None
     assert (format(root.context.trace_id, "032x"), format(root.context.span_id, "016x")) == app.state.store.trace_of(cid)
+
+
+def test_a_failed_dispatch_exports_the_root_its_traceparent_names(env):
+    """A dispatch that failed (a timeout, say) may still have reached a worker, which hangs its spans on the traceparent
+    it was given: the creation span exports, named for its call, though the row is removed."""
+    app, c, exp, cap = env
+
+    def fails(agent_name, room, metadata):
+        cap.metas.append(json.loads(metadata))
+        raise TimeoutError("dispatch")
+    cap.dispatch = fails
+    assert c.post("/calls").status_code == 502
+    [root] = exp.get_finished_spans()
+    assert root.parent is None and root.attributes["langfuse.session.id"] == cap.metas[0]["call_id"]
+    assert {m["traceparent"] for m in cap.metas} == {f"00-{root.context.trace_id:032x}-{root.context.span_id:016x}-01"}
 
 
 def test_an_old_row_adoption_that_loses_a_race_exports_nothing(env, monkeypatch):
@@ -283,6 +294,89 @@ def test_an_adopting_root_export_that_raises_exports_no_moment_and_keeps_the_row
     [root] = _roots(spans, app.state.calls[cid]["trace_id"])
     assert root.name.endswith("/transcript") and _dangling(spans) == []
     assert app.state.calls[cid]["trace_span"] == format(root.context.span_id, "016x") == app.state.store.trace_of(cid)[1]
+
+
+@pytest.mark.parametrize("second", ["db", "lock"])
+def test_an_adoption_root_is_stored_only_once_exported_whatever_fails_after_its_export_raises(env, monkeypatch, second):
+    """No dangling traces: no stored root id ever names a span that did not export. The adopting root export raises, then
+    every later write fails (a DB error, or the app lock held elsewhere): the row and cache never named that root, a moment
+    off any request exports nothing, and the next authenticated request makes the call's one root."""
+    import threading
+
+    from synapse import tracing
+    from synapse.callstate import app as app_module
+    app, c, exp, _ = env
+    cid, wk = _old_row(app, c, c.post("/calls").json())
+    exp.clear()
+    monkeypatch.setattr(app_module, "LOCK_WAIT_S", 0.2)
+    real_export, real_write = tracing._TraceRequests._export_scratch, type(app.state.store).set_trace_span
+    seen, failing, held, release, holders = [], [], threading.Event(), threading.Event(), []
+
+    def hold():
+        with app.state.lock:
+            held.set()
+            release.wait(10)
+
+    def boom(self, *a, **kw):
+        if not tracing._ADOPT.get():
+            return real_export(self, *a, **kw)
+        seen.append((app.state.calls[cid]["trace_span"], app.state.store.trace_of(cid)[1]))
+        failing.append(1)
+        if second == "lock":  # any step after this one finds the app lock taken
+            holders.append(threading.Thread(target=hold))
+            holders[0].start()
+            held.wait(0.5)
+        raise RuntimeError("export")
+
+    def write(self, *a, **kw):
+        if failing and second == "db":
+            raise sqlite3.OperationalError("disk I/O error")
+        return real_write(self, *a, **kw)
+    monkeypatch.setattr(tracing._TraceRequests, "_export_scratch", boom)
+    monkeypatch.setattr(type(app.state.store), "set_trace_span", write)
+    try:
+        assert c.post(f"/calls/{cid}/guard_flag", json={"kind": "injection"}, headers=wk).status_code == 204
+    finally:
+        release.set()
+        for t in holders:
+            t.join()
+    assert seen == [(None, None)]  # nothing named the root while it was being exported
+    assert exp.get_finished_spans() == ()
+    assert app.state.calls[cid]["trace_span"] is None and app.state.store.trace_of(cid)[1] is None
+    tracing.emit_span("escalation.move", {}, cid)  # off any request: the call has no root, so nothing
+    assert exp.get_finished_spans() == ()
+    failing.clear()
+    monkeypatch.setattr(tracing._TraceRequests, "_export_scratch", real_export)
+    assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "hi", "seq": 0}, headers=wk).status_code == 204
+    spans = exp.get_finished_spans()
+    [root] = _roots(spans, app.state.calls[cid]["trace_id"])
+    assert app.state.calls[cid]["trace_span"] == format(root.context.span_id, "016x") == app.state.store.trace_of(cid)[1]
+    assert _dangling(spans) == []
+
+
+def test_an_ended_call_adoption_whose_row_write_fails_still_names_its_exported_root(env, monkeypatch):
+    """An ended call is read from the store only. Its adopted root exported, then the row write failed: the process still
+    names that root, so later spans hang on it and no second root is made."""
+    app, c, exp, _ = env
+    call = c.post("/calls").json()
+    cid, keypad = call["call_id"], {"X-Keypad-Token": call["keypad_token"]}
+    assert c.post(f"/calls/{cid}/end", headers=keypad).status_code == 200
+    app.state.calls.pop(cid, None)  # evicted: only the store has it
+    app.state.store.conn.execute("UPDATE calls SET trace_span=NULL WHERE id=?", (cid,))
+    exp.clear()
+    real_write = type(app.state.store).set_trace_span
+
+    def write(self, *a, **kw):
+        raise sqlite3.OperationalError("disk I/O error")
+    monkeypatch.setattr(type(app.state.store), "set_trace_span", write)
+    assert c.get(f"/calls/{cid}/transcript/export", headers=keypad).status_code == 200
+    monkeypatch.setattr(type(app.state.store), "set_trace_span", real_write)
+    assert c.get(f"/calls/{cid}/transcript/export", headers=keypad).status_code == 200
+    spans = exp.get_finished_spans()
+    tid = app.state.store.trace_of(cid)[0]
+    [root] = _roots(spans, tid)
+    assert len(spans) == 2 and _dangling(spans) == []
+    assert [s.parent.span_id for s in spans if s.parent is not None] == [root.context.span_id]
 
 
 def test_an_ended_call_after_a_restart_still_joins_its_trace(tmp_path, monkeypatch, mem):
@@ -489,21 +583,29 @@ def test_a_tick_move_hangs_on_the_stored_root_or_exports_nothing(world, mem, tra
 def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_trace(world, mem, monkeypatch):
     """Owner rule: no dangling traces, everything points to a call or a chat. A voice call and a chat driven through the real
     call-state and memory apps: worker, keypad and staff routes, an escalation tick, a staff queue move, memory routes, an
-    unauthenticated request, unknown ids, refused call creations, and two old rows (one adoption loses a race, one root
-    export raises). Every span is in a stored call trace with an exported parent (or is that call's one root), except a
-    staff read: a root linked to the call's stored root (D2), never a span with only a session id."""
+    unauthenticated request, unknown ids, refused call creations (one after an outgoing call in its dispatch), and two
+    old rows (one adoption loses a race, one root export raises). Every span is in a stored call trace with an exported
+    parent (or is that call's one root), except a staff read: a root linked to the call's stored root (D2), never a span
+    with only a session id. Every metric exemplar names an exported span."""
     import httpx
+    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+    from opentelemetry.sdk.resources import Resource
 
-    from synapse import tracing
+    from synapse import otel, tracing
     from synapse.memory.app import HttpCallState, create_app as create_memory_app
-    from tests.test_call_story import drive
+    from tests.test_call_story import Dispatcher, drive
     app, c, tmp_path = world
+    reader = InMemoryMetricReader()
+    monkeypatch.setattr(otel, "_current", otel.Telemetry(Resource.create({}), reader, InMemoryLogRecordExporter()))
+    monkeypatch.setattr(httpx.Client, "send", httpx.Client.send)  # restored after the test: the patch below is process-wide
+    otel._patch_httpx()
 
     def to_callstate(request):  # memory's real client, answered by the real call-state app
         r = c.request(request.method, request.url.path, headers=dict(request.headers))
         return httpx.Response(r.status_code, content=r.content, headers={"content-type": r.headers.get("content-type", "")})
-    memory = TestClient(create_memory_app(HttpCallState(url=ORIGIN, transport=httpx.MockTransport(to_callstate)),
-                                          str(tmp_path / "m.db"), tracer_provider=mem[0]))
+    memory = TestClient(otel.instrument(create_memory_app(HttpCallState(url=ORIGIN, transport=httpx.MockTransport(to_callstate)),
+                                                          str(tmp_path / "m.db"), tracer_provider=mem[0])))
     stored = {}
     for channel in ("voice", "chat"):
         cid = drive(app, c, tmp_path, channel=channel, escalate=True)
@@ -516,6 +618,18 @@ def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_
         stored[cid] = app.state.store.trace_of(cid)
     assert TestClient(app, base_url=ORIGIN, headers={"Origin": "http://evil.example"}).post("/calls").status_code == 403
     assert c.post("/calls", json={"to_number": "+15550000000"}).status_code == 503  # a line nobody serves
+
+    handed = []
+
+    def dispatch_fails(self, agent_name, room, metadata):  # an outgoing call (measured inside the creation span), then
+        handed.append(json.loads(metadata))  # a failure that may still have reached a worker with this traceparent
+        httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500))).get("http://livekit/twirp")
+        raise RuntimeError("dispatch")
+    monkeypatch.setattr(Dispatcher, "dispatch", dispatch_fails)
+    assert c.post("/calls").status_code == 502
+    _, tid, sid, _ = handed[0]["traceparent"].split("-")
+    stored[handed[0]["call_id"]] = (tid, sid)  # the row is gone; its root is what a worker would hang on
+    monkeypatch.setattr(Dispatcher, "dispatch", lambda self, *a: None)
     created = [c.post("/calls").json() for _ in range(2)]
     first = {call["call_id"]: app.state.calls[call["call_id"]]["trace_span"] for call in created}  # exported before the row was made old
     raced, raising = (_old_row(app, c, call) for call in created)
@@ -544,6 +658,20 @@ def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_
     by_trace = {tid: (cid, root) for cid, (tid, root) in stored.items()}
     ids = {(s.context.trace_id, s.context.span_id) for s in spans}
     assert [s.name for s in spans for link in s.links if (link.context.trace_id, link.context.span_id) not in ids] == []
+    from synapse.control.service import jobs_from_events  # the observer's spans hang on the carrier the feed gives it
+    feed = c.get("/staff/events?after=0&limit=500", headers={"X-Staff-Token": "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE"}).json()["items"]
+    carriers = [j.carrier for j in jobs_from_events(feed) if j.carrier]
+    assert carriers
+    for carrier in carriers:
+        _, tid, sid, _ = carrier["traceparent"].split("-")
+        assert (int(tid, 16), int(sid, 16)) in ids
+    data = reader.get_metrics_data()
+    marks = [(m.name, (e.trace_id, e.span_id)) for rm in data.resource_metrics for sm in rm.scope_metrics for m in sm.metrics
+             if m.name.startswith("http.") for p in m.data.data_points for e in p.exemplars]
+    measured = {m.name for rm in data.resource_metrics for sm in rm.scope_metrics for m in sm.metrics}
+    assert {"http.server.request.duration", "http.client.request.duration"} <= measured
+    assert "http.server.request.duration" in {n for n, _ in marks}
+    assert [n for n, e in marks if e not in ids] == []
     names = {s.name for s in spans}
     assert {"memory POST /calls/{call_id}/memory", "memory GET /calls/{call_id}/checkpoint", "escalation.move"} <= names
     for cid, (tid, root) in stored.items():  # one root per call, the one its row names: never a second one (an old row's

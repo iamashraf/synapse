@@ -4,13 +4,15 @@ With telemetry on, every Synapse service sends metrics and logs to `otel-collect
 
 ## Start it: the owner's approval first
 
-`otel-collector` and `jaeger` sit behind the compose profile `otel`. The services' collector address lives in `deploy/compose.otel.yaml`. `scripts/stack.sh up` layers neither, so by default nothing exports.
+`otel-collector`, `prometheus` and `grafana` sit behind the compose profile `otel`. The services' collector address lives in `deploy/compose.otel.yaml`. `scripts/stack.sh up` layers neither, so by default nothing exports.
 
-1. The owner reviews the `[[image]]` entries `otel-collector` and `jaeger` in `deploy/manifest.toml` (source, digest, build date).
-2. The owner sets `approved = true` on both and commits. Until then `scripts/setup.sh` does not pull them and `stack.sh up` does not need them (`verify_manifest.py refs`).
-3. If the VM lacks them, `scripts/setup.sh` pulls both by digest.
-4. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: it layers the overlay and profile, starts the two services and recreates the app services with the collector's address. It refuses while either entry is unapproved (`verify_manifest.py approved --all`). So does any other compose call naming them, and a caller's `COMPOSE_PROFILES` is ignored.
+1. The owner reviews the `[[image]]` entries `otel-collector`, `prometheus` and `grafana` in `deploy/manifest.toml` (source, digest, build date).
+2. The owner sets `approved = true` on all three and commits. Until then `scripts/setup.sh` does not pull them and `stack.sh up` does not need them (`verify_manifest.py refs`).
+3. If the VM lacks them, `scripts/setup.sh` pulls them by digest.
+4. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: it layers the overlay and profile, starts the three services and recreates the app services with the collector's address. It refuses while any entry is unapproved (`verify_manifest.py approved --all`). So does any other compose call naming them, and a caller's `COMPOSE_PROFILES` is ignored.
 5. Keep `STACK_OTEL=1` on later `up` and `recreate` calls. Without it the services are recreated with telemetry off.
+
+Spans go to Langfuse only. Prometheus keeps 15 days or 1 GB of metrics in the volume `prometheus_data`.
 
 ## Endpoints
 
@@ -18,10 +20,10 @@ With telemetry on, every Synapse service sends metrics and logs to `otel-collect
 |---|---|---|
 | OTLP in | `http://otel-collector:4318` (offline network) | HTTP only; not published |
 | Prometheus scrape | `http://127.0.0.1:8889/metrics` | `job` is the service name, `instance` the process |
-| Jaeger UI and API | `http://127.0.0.1:16687` | Empty: services send no spans to the collector |
+| Grafana | `http://127.0.0.1:3301`, or `https://127.0.0.1:3301` under `STACK_MTLS=1` (the `grafana-tls` sidecar, identity `grafana`, server-only TLS) | User `admin`; the password is the file `.secrets/grafana/admin_password`, made by `stack.sh ensure-secrets`. Grafana reads it once, when `grafana_data` is first created. A new file changes nothing and `synapse rotate` refuses it: reset the password with `grafana cli admin reset-admin-password`, or remove the `grafana_data` volume. Prometheus is not published |
 | Logs | `results/stack/otel/synapse.jsonl` | OTLP JSON, one batch per line; 5 files of 32 MB |
 
-Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowledge`, `studio`, `observer`. `tts` and Whisper (`stt`) run outside the app image and show up as the agent's client calls (`server.address` `tts` or `host.containers.internal`).
+Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowledge`, `studio`, `studio-assistant`, `observer`, `mcp`, `crm`, `delivery`. `tts` and Whisper (`stt`) run outside the app image and show up as the agent's client calls (`server.address` `tts` or `host.containers.internal`).
 
 ## Signals
 
@@ -50,5 +52,5 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 
 - **No data.** Check `OTEL_EXPORTER_OTLP_ENDPOINT` in the service (`podman exec <c> env | grep OTEL`) and that `otel-collector` runs. It has no health check: read `podman logs synapse-otel-collector-1`.
 - **A new attribute is missing.** It is not on the allow-list. Add the key in `synapse/otel.py` only if it can never hold text or an id, with a test in `tests/test_otel.py`.
-- **Stop it.** `podman stop synapse-otel-collector-1 synapse-jaeger-1`. Nothing else depends on them.
+- **Stop it.** `podman stop synapse-grafana-1 synapse-prometheus-1 synapse-otel-collector-1`. Nothing else depends on them.
 - **Turn it off.** `scripts/stack.sh up` without `STACK_OTEL=1` recreates the services without the collector's address. Langfuse is unaffected.

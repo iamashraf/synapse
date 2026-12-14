@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below.
 PINNED = {
-    "deploy/compose.yaml": "cbcb022e3da2bf35b8dbfd1912cdb1206592a8c8c7491de81f552802ad19126c",
+    "deploy/compose.yaml": "26bf9b4464354bd46900b4ce34feaefaab68b9ad400189fb9a8fef17d6be7d64",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -68,7 +68,7 @@ def test_overlay_only_adds_or_overrides_and_removes_no_base_service():
     text = OVERLAY.read_text()
     assert "!reset" not in text and "!override" not in text
     base, over = services(DEPLOY / "compose.yaml"), services(OVERLAY)
-    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls", "stt-relay"}
+    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls", "stt-relay", "grafana-tls"}
 
 
 def test_stack_sh_mtls_steps_are_all_behind_the_flag():
@@ -106,7 +106,7 @@ def test_valid_flag_passes_the_check(flag, tmp_path):
 
 
 SERVERS = ("callstate", "memory", "knowledge", "tts")
-OWNER = {"livekit-tls": "livekit", "langfuse-web": "langfuse", "langfuse-worker": "langfuse", "langfuse-tls": "langfuse", "console": "console"}
+OWNER = {"livekit-tls": "livekit", "langfuse-web": "langfuse", "langfuse-worker": "langfuse", "langfuse-tls": "langfuse", "grafana-tls": "grafana", "console": "console"}
 EXTRA_OWNER = {"console": "staff-gateway"}
 
 
@@ -163,7 +163,27 @@ def test_overlay_adds_no_published_ports_and_livekit_uses_its_own_config():
 
 
 def test_overlay_only_adds_one_service_to_the_base():
-    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls", "langfuse-tls", "stt-relay"}
+    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls", "langfuse-tls", "stt-relay", "grafana-tls"}
+
+
+def test_grafana_tls_sidecar_owns_the_published_port_under_mtls():
+    over, base = services(OVERLAY), services(DEPLOY / "compose.yaml")
+    g, side = over["grafana"], over["grafana-tls"]
+    assert base["grafana"]["ports"] == ["127.0.0.1:3301:3000/tcp"] and "ports" not in g and "ports" not in side
+    assert g["environment"]["GF_SERVER_HTTP_ADDR"] == "127.0.0.1" and g["environment"]["GF_SERVER_HTTP_PORT"] == "3001"
+    # the base file's variable path (CONSOLE_TRACE_URL, which stack.sh makes https under mTLS), only the fallback scheme differs
+    assert g["environment"]["SYNAPSE_TRACE_URL"] == "${CONSOLE_TRACE_URL:-https://127.0.0.1:3000}"
+    assert services(DEPLOY / "compose.yaml")["grafana"]["environment"]["SYNAPSE_TRACE_URL"] == "${CONSOLE_TRACE_URL:-http://127.0.0.1:3000}"
+    assert g["environment"]["GF_SERVER_ROOT_URL"] == "https://127.0.0.1:3301/" and g["environment"]["GF_SECURITY_COOKIE_SECURE"] == "true"
+    assert "127.0.0.1:3001/api/health" in " ".join(g["healthcheck"]["test"])
+    assert side["profiles"] == ["otel"] and side["network_mode"] == "service:grafana" and side["image"] == "localhost/synapse-app:latest"
+    assert side["command"] == ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server"]
+    assert side["volumes"] == ["${SYNAPSE_PKI_DIR:-../.pki}/live/grafana-server:/run/synapse/tls/server:ro"]
+    t = side["healthcheck"]["test"]
+    assert t[t.index("synapse.tls.probe") + 1] == "https://127.0.0.1:3000/api/health" and t[t.index("--server-name") + 1] == "127.0.0.1" and "--no-client-cert" in t
+    assert side["depends_on"] == {"grafana": {"condition": "service_healthy"}}
+    hardened = ("read_only", "cap_drop", "security_opt", "pull_policy", "mem_limit", "memswap_limit", "cpus")
+    assert {k: side[k] for k in hardened} == {k: over["langfuse-tls"][k] for k in hardened}
 
 
 def test_no_key_material_in_the_overlay():

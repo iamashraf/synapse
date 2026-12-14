@@ -65,6 +65,10 @@ REGISTRY: tuple[SecretClass, ...] = (
     SecretClass("langfuse-admin-password", "file", ".secrets/langfuse/admin_password", "data-tied", refusal=_LF_DEFAULT),
     SecretClass("langfuse-project-secret-key", "file", ".secrets/langfuse/secret_key", "data-tied", refusal=_LF_DEFAULT),
     SecretClass("langfuse-ids", "env", "LANGFUSE_PUBLIC_KEY,LANGFUSE_MINIO_USER", "data-tied", refusal=_LF_DEFAULT),
+    SecretClass("grafana-admin-password", "file", ".secrets/grafana/admin_password", "data-tied", ("grafana",), refusal=(
+        "grafana-admin-password cannot be generated again: Grafana reads it only when grafana_data is first initialised, "
+        "so a new file locks the admin out. Put the original back from a copy, or set the new one in the running Grafana with "
+        "`grafana cli admin reset-admin-password`. If the data may be lost, remove the grafana_data volume; the next otel start applies the file.")),
     SecretClass("ant-login", "external", "ant_dir", "external"),
     SecretClass("console-users", "external", "", "external"),
 )

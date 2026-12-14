@@ -1,5 +1,5 @@
 # Operators' telemetry. OFF by default: scripts/stack.sh layers this file, and turns on the compose profile `otel`
-# (otel-collector, jaeger), only when STACK_OTEL=1, which `stack.sh otel` sets after the owner's image gate passes. It points
+# (otel-collector, prometheus, grafana), only when STACK_OTEL=1, which `stack.sh otel` sets after the owner's image gate passes. It points
 # each service at the collector and names it after its compose service; without it no service exports anything.
 x-otel: &otel
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318  # plain on offline: no CA-permitted name yet
@@ -12,3 +12,4 @@ services:
   agent: {environment: {<<: *otel, OTEL_SERVICE_NAME: agent}}
   studio: {environment: {<<: *otel, OTEL_SERVICE_NAME: studio}}
   observer: {environment: {<<: *otel, OTEL_SERVICE_NAME: observer}}
+  studio-assistant: {environment: {<<: *otel, OTEL_SERVICE_NAME: studio-assistant}}

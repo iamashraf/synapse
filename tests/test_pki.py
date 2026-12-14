@@ -52,10 +52,28 @@ def aki(cert: x509.Certificate) -> bytes:
 def test_identities_match_the_plan_table():
     assert list(IDENTITIES) == ["callstate", "memory", "knowledge", "tts", "stt", "agent", "livekit", "langfuse", "langfuse-redis",
                                 "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops", "retention", "console", "owner-cli", "studio", "studio-runner", "studio-assistant",
-                                "control", "egress", "optimiser", "e2e", "staff-gateway", "observer", "callstate-postgres", "mcp"]
+                                "control", "egress", "optimiser", "e2e", "staff-gateway", "observer", "callstate-postgres", "mcp", "grafana"]
     assert [n for n, s in IDENTITIES.items() if s.public_trust] == ["agent"]
     assert spiffe_id("agent") == "spiffe://synapse.internal/agent"
     assert not IDENTITIES["agent"].server and not IDENTITIES["stt"].client and not IDENTITIES["ops"].server
+
+
+def test_grafana_is_the_last_identity():
+    assert list(IDENTITIES)[-1] == "grafana"
+    assert IDENTITIES["grafana"].server and not IDENTITIES["grafana"].client and IDENTITIES["grafana"].dns == ()
+
+
+def test_grafana_identity_issues_under_a_ca_made_before_it(tmp_path, monkeypatch):
+    """An IP-only name needs no new CA subtree: 127.0.0.1 is already permitted, so a live CA made before grafana still signs it."""
+    from synapse.pki import local_ca
+    before = {n: s for n, s in IDENTITIES.items() if n != "grafana"}
+    monkeypatch.setattr(local_ca, "IDENTITIES", before)
+    old_ca = LocalCA.create(tmp_path / "old", NOW)
+    monkeypatch.undo()
+    c = x509.load_pem_x509_certificate(old_ca.issue(IDENTITIES["grafana"], "server", NOW).cert_pem)
+    san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert [str(a) for a in san.get_values_for_type(x509.IPAddress)] == ["127.0.0.1"]
+    assert san.get_values_for_type(x509.DNSName) == []
 
 
 def test_create_refuses_existing_ca(tmp_path):

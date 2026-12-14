@@ -1,4 +1,4 @@
-"""stack.sh and the owner's otel image gate: every compose call that could start otel-collector or jaeger runs
+"""stack.sh and the owner's otel image gate: every compose call that could start otel-collector, prometheus or grafana runs
 `verify_manifest.py approved --all` first, and a caller's COMPOSE_PROFILES never reaches compose. Fake podman, nothing runs."""
 import os
 import shutil
@@ -13,7 +13,7 @@ pytestmark = pytest.mark.usefixtures("operator_shell")  # runs the operator scri
 REPO = Path(__file__).resolve().parents[1]
 TEXT = (REPO / "scripts" / "stack.sh").read_text()
 FNS = TEXT[TEXT.index("otel_gate() {"):TEXT.index("demo_banner()")]
-HELD = '[[image]]\nname="otel-collector"\nref="x@sha256:1"\napproved={a}\n[[image]]\nname="jaeger"\nref="y@sha256:2"\napproved={a}\n'
+HELD = '[[image]]\nname="otel-collector"\nref="x@sha256:1"\napproved={a}\n[[image]]\nname="prometheus"\nref="y@sha256:2"\napproved={a}\n[[image]]\nname="grafana"\nref="g@sha256:3"\napproved={a}\n'
 
 
 def run(tmp_path, call, approved=False, env=None):
@@ -39,11 +39,11 @@ def run(tmp_path, call, approved=False, env=None):
     return r, log.read_text() if log.exists() else ""
 
 
-@pytest.mark.parametrize("call", ["compose up -d otel-collector", "compose up -d --no-deps jaeger",
+@pytest.mark.parametrize("call", ["compose up -d otel-collector", "compose up -d --no-deps prometheus", "compose up -d --no-deps grafana",
                                   "compose --profile otel up -d", "compose up -d --force-recreate otel-collector agent"])
 def test_unapproved_otel_service_never_reaches_compose(tmp_path, call):
     r, log = run(tmp_path, call)
-    assert r.returncode == 1 and "otel: telemetry needs otel-collector and jaeger approved" in r.stderr and log == ""
+    assert r.returncode == 1 and "otel: telemetry needs otel-collector, prometheus and grafana approved" in r.stderr and log == ""
 
 
 def test_a_callers_or_the_env_files_compose_profiles_never_reaches_compose(tmp_path):
@@ -60,8 +60,8 @@ def test_other_services_are_not_blocked_by_the_held_images(tmp_path):
 
 
 def test_once_approved_the_otel_services_start(tmp_path):
-    r, log = run(tmp_path, "compose --profile otel up -d --no-deps jaeger otel-collector", approved=True)
-    assert r.returncode == 0 and "--profile otel up -d --no-deps jaeger otel-collector" in log
+    r, log = run(tmp_path, "compose --profile otel up -d --no-deps grafana prometheus otel-collector", approved=True)
+    assert r.returncode == 0 and "--profile otel up -d --no-deps grafana prometheus otel-collector" in log
 
 
 def test_compose_is_the_only_way_the_script_runs_compose():
@@ -79,7 +79,7 @@ def test_stack_otel_layers_the_overlay_and_the_profile_only_after_the_gate(tmp_p
 
 @pytest.mark.parametrize("script, start", [("setup.sh", "for ref in $("), ("stack.sh", "  refs=\"$(")])
 def test_the_image_loops_skip_an_unapproved_held_image(tmp_path, script, start):
-    """setup.sh never pulls, and stack.sh up never needs, otel-collector or jaeger before the owner approves them."""
+    """setup.sh never pulls, and stack.sh up never needs, otel-collector, prometheus or grafana before the owner approves them."""
     text = (REPO / "scripts" / script).read_text()
     i = text.index(start)
     loop = text[i:text.index("done", i) + 4]
@@ -100,4 +100,4 @@ def test_the_image_loops_skip_an_unapproved_held_image(tmp_path, script, start):
     assert r.returncode == 0, r.stderr
     seen = log.read_text()
     assert "langfuse/langfuse@sha256" in seen
-    assert "opentelemetry-collector" not in seen and "jaegertracing" not in seen
+    assert "opentelemetry-collector" not in seen and "prom/prometheus" not in seen and "grafana/grafana" not in seen

@@ -25,6 +25,7 @@ ALLOWED_NAMES = frozenset({
     "NEXTAUTH_URL", "AUTH_DISABLE_SIGNUP", "CALL_TOKEN_TTL", "CALLER_ENDED_TOKEN_SECONDS", "TOKENIZERS_PARALLELISM",
     "ASSISTANT_DAILY_TOKENS_PER_ADMIN", "ASSISTANT_SESSION_TOKENS",
     "FIRST_TOKEN_DEADLINE", "HANDOFF_FIRST_TOKEN_DEADLINE",  # numeric caps and seconds, not credentials
+    "GF_AUTH_ANONYMOUS_ENABLED",  # Grafana switch ("false"), not a credential
 })
 
 log = logging.getLogger(__name__)

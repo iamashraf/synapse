@@ -522,7 +522,7 @@ services:
     cpus: 0.25
     mem_limit: 256m
     image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib@sha256:1f2c54a30e713fac6b3ae77a1ec84010c2007e29ced8ec666214fc2f6739c1cc
-    networks: [offline]
+    networks: [offline, metrics]  # offline: apps send OTLP here; metrics: Prometheus scrapes it
     user: "1000:1000"  # the log folder is a host bind mount, which shows as uid 1000 (the virtiofs note above)
     command: ["--config=/etc/otelcol/config.yaml"]
     environment:
@@ -531,31 +531,69 @@ services:
       - ./otel/collector.yaml:/etc/otelcol/config.yaml:ro
       - ../results/stack/otel:/logs  # the log store: rotating JSON files, at most 160 MB
     ports:
-      - "127.0.0.1:8889:8889/tcp"  # Prometheus scrape endpoint (not 4317, 4318, 9090 or 16686: other projects on the same host may bind those)
-    depends_on:
-      jaeger: {condition: service_healthy}
+      - "127.0.0.1:8889:8889/tcp"  # Prometheus scrape endpoint (not 4317, 4318 or 9090: other projects on the same host may bind those)
 
-  # spans from the collector only, in memory (a restart loses them; Langfuse stays the trace record). The query UI and API on loopback.
-  jaeger:
+  # Prometheus: scrapes the collector's endpoint (exemplars on), keeps 15 days or 1 GB. Not published; only the collector and Grafana share its metrics network.
+  prometheus:
     <<: *hardened
     profiles: [otel]
     cpus: 0.25
     mem_limit: 384m
-    image: quay.io/jaegertracing/jaeger@sha256:ede4864215be4cd85bd8c3129a2fea6c5713c5653c7282c429dba123014bc68b
-    networks: [offline]
-    command: ["--config=file:/etc/jaeger/config.yaml"]
+    image: docker.io/prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    networks: [metrics]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=1GB
+      - --enable-feature=exemplar-storage
     environment:
       GOMEMLIMIT: 300MiB
     volumes:
-      - ./otel/jaeger.yaml:/etc/jaeger/config.yaml:ro
-    ports:
-      - "127.0.0.1:16687:16686/tcp"
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:13133/status"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
       interval: 5s
       timeout: 3s
       retries: 5
       start_period: 10s
+
+  # Grafana: dashboards over Prometheus, provisioned from files (deploy/grafana). The admin password is a secret file made by
+  # stack.sh ensure-secrets. Loopback 3301 only (3000, 3001, 3100 and 9090 may belong to other projects on the host).
+  grafana:
+    <<: *hardened
+    profiles: [otel]
+    cpus: 0.25
+    mem_limit: 256m
+    image: docker.io/grafana/grafana@sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7
+    networks: [metrics]
+    secrets: [grafana_admin_password]
+    environment:
+      GOMEMLIMIT: 200MiB
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_LOG_MODE: console  # the root is read-only: the default file handler cannot open /var/log/grafana
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      SYNAPSE_TRACE_URL: ${CONSOLE_TRACE_URL:-http://127.0.0.1:3000}  # exemplar links open the trace in Langfuse
+    volumes:
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3301:3000/tcp"
+    depends_on:
+      prometheus: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
 
   # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
   # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.
@@ -789,6 +827,9 @@ secrets:
     file: ${SECRETS_DIR:-../.secrets}/callstate/pg_password
   callstate_pg_admin_password:
     file: ${SECRETS_DIR:-../.secrets}/callstate/pg_admin_password
+  # made by scripts/stack.sh ensure-secrets (SECRET_FILES); mounted into grafana only (profile otel)
+  grafana_admin_password:
+    file: ${SECRETS_DIR:-../.secrets}/grafana/admin_password
 
 volumes:
   flows:  # the runtime copy of the call flows (versions, registry, lines, audit chain): the console writes it; the tracked flows/ is only its seed
@@ -807,12 +848,17 @@ volumes:
   langfuse_clickhouse_logs:
   langfuse_minio_data:
   langfuse_redis_data:
+  prometheus_data:  # the operators' metrics, 15 days or 1 GB (profile otel)
+  grafana_data:  # Grafana's own database (profile otel); dashboards come from files
 
 networks:
   # no outbound route; loopback-published ports still work on it under rootless Podman
   offline:
     internal: true
   egress: {}
+  # the collector, Prometheus and Grafana (profile otel), nothing else: no app service can read the metrics store
+  metrics:
+    internal: true
   # the four Langfuse stores, langfuse-web and langfuse-worker, and nothing else: no Synapse service can reach a store
   lfdata:
     internal: true

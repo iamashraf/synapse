@@ -29,6 +29,7 @@ from opentelemetry.sdk.metrics.view import View
 from opentelemetry.sdk.resources import Resource
 
 from synapse.errlog import warn_limited
+from synapse.providers.config import ENTRY_NAME
 from synapse.tls.certdates import validity
 from synapse.tracing import REQUEST_CONTEXT, _SHAPE, mask_text, tls_files
 
@@ -45,7 +46,7 @@ DOMAIN_KEYS = {
     "synapse.moment": re.compile(r"[a-z][a-z0-9_.]{0,39}"),
     **{k: _SHAPE[k] for k in ("synapse.tool.outcome", "synapse.tool.kind", "synapse.guard.verdict",
                               "synapse.flow.node_status", "synapse.handoff.from", "synapse.handoff.to")},
-    "synapse.escalation.trigger": _ENUM, "synapse.budget.kind": _ENUM,
+    "synapse.escalation.trigger": _ENUM, "synapse.budget.kind": ENTRY_NAME,  # a budget name, as the config validates it
     "synapse.assistant.status": re.compile(r"said|limit|unavailable|ended"),
     "synapse.cert.identity": re.compile(r"[a-z][a-z0-9-]{0,39}"), "synapse.cert.kind": re.compile(r"server|client|ca"),
     "synapse.role": _ENUM, "synapse.cap": re.compile(r"session_tokens|daily_tokens_per_admin")}
@@ -195,7 +196,8 @@ def _process_metrics(meter) -> None:
 def _cert_expiry(meter, service: str, env: Mapping) -> None:
     """synapse.cert.expiry: seconds left on the leaf (tls.crt, kind client or server) and the CA (ca.crt) of the
     TLS_CLIENT_DIR and TLS_SERVER_DIR folders, read on each collection. An absent or unreadable file gives no point;
-    the CA of two folders gives the nearer end."""
+    the CA of two folders gives the nearer end. A bundle is read at its first certificate only (during a CA roll, a
+    two-CA ca.crt reports whichever comes first)."""
     def read(_):
         left: dict[str, float] = {}
         for var, leaf in (("TLS_CLIENT_DIR", "client"), ("TLS_SERVER_DIR", "server")):
@@ -404,12 +406,13 @@ def _instrument(t: Telemetry, scope: str, name: str, make):
     return inst
 
 
-def count(scope: str, name: str, value: float = 1, attrs: Mapping | None = None, *, unit: str, context=None) -> None:
+def count(scope: str, name: str, value: float = 1, attrs: Mapping | None = None, *, unit: str, context=None,
+          description: str = "") -> None:
     """Adds to counter `name` of meter `scope` (the caller's __name__), with labels through metric_attrs."""
     if (t := _current) is None:
         return
     try:
-        _instrument(t, scope, name, lambda m: m.create_counter(name, unit=unit)).add(
+        _instrument(t, scope, name, lambda m: m.create_counter(name, unit=unit, description=description)).add(
             value, metric_attrs(attrs or {}), context=context)
     except Exception as e:
         warn_limited("otel count", e)

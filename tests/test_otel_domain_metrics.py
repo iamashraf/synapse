@@ -37,14 +37,16 @@ def test_cost_counts_micro_usd_by_role_and_model(t):
     assert t.instruments[(usage.__name__, "synapse.cost")]  # the meter scope is the caller's module
 
 
-def test_a_budget_refusal_counts_the_kind_never_the_key(t, tmp_path):
+def test_a_budget_refusal_counts_the_budget_name_and_a_stray_key_becomes_other(t, tmp_path):
     store = UsageStore(str(tmp_path / "u.db"), lambda: 1_800_000_000.0)
-    store.ensure_budgets({"daily_admin:alice@bank": (10, "day"), "cap": (10, "lifetime")})
+    store.ensure_budgets({"daily-admin": (10, "day"), "cap": (10, "lifetime"), "alice@bank": (10, "day")})
     with pytest.raises(BudgetExceeded):
-        store.reserve(["daily_admin:alice@bank"], 50)
+        store.reserve(["daily-admin"], 50)
     store.reserve(["cap"], 50, enforce=False)  # shadow: would refuse, sends
+    with pytest.raises(BudgetExceeded):
+        store.reserve(["alice@bank"], 50)  # not a config name: never a label
     got = series(t, "synapse.budget.refusals")
-    assert set(got) == {(("synapse.budget.kind", "daily_admin"),),
+    assert set(got) == {(("synapse.budget.kind", "daily-admin"),), (("synapse.budget.kind", "other"),),
                         (("synapse.budget.kind", "cap"), ("synapse.outcome", "shadow"))}
     assert all(p.value == 1 for p in got.values()) and "alice" not in str(got)
 
@@ -155,3 +157,160 @@ def test_role_and_cap_are_domain_keys_with_their_shapes():
     assert otel.metric_attrs({"synapse.cap": "session_tokens", "synapse.role": "builder"}) == {
         "synapse.cap": "session_tokens", "synapse.role": "builder"}
     assert otel.metric_attrs({"synapse.cap": "alice@bank"}) == {"synapse.cap": "other"}
+
+
+# --- fix round: review of ae51b201 ---
+
+def _events(t):
+    return {k: p.value for k, p in series(t, "synapse.call.events").items()}
+
+
+def test_a_rolled_back_end_counts_once_when_the_retry_commits(t, call_env, monkeypatch):
+    app, c, _, _ = call_env
+    call = c.post("/calls").json()
+    store, real = app.state.store, app.state.store.save_call
+    boom = {"on": True}
+
+    def flaky(*a, **k):
+        if boom["on"]:
+            raise store_error()
+        return real(*a, **k)
+
+    def store_error():
+        import sqlite3
+        import psycopg
+        return sqlite3.OperationalError("gone") if store.backend == "sqlite" else psycopg.OperationalError("gone")
+    monkeypatch.setattr(store, "save_call", flaky)
+    assert _call_ends(c, call["call_id"], call).status_code == 503
+    boom["on"] = False
+    assert _call_ends(c, call["call_id"], call).status_code == 200
+    assert _events(t)[(("synapse.call.event", "ended"), ("synapse.outcome", "hangup"))] == 1
+    assert only(t, "synapse.call.duration").count == 1
+
+
+def test_a_failed_dispatch_counts_no_start_and_leaves_no_exemplar(t, call_env):
+    app, c, _, cap = call_env
+
+    def boom(*a):
+        raise RuntimeError("down")
+    cap.dispatch = boom
+    assert c.post("/calls").status_code == 502
+    assert _events(t) == {}
+    assert all(not p.exemplars for p in points(t, "synapse.call.events"))
+
+
+class _Bud:
+    def __init__(self, mode=None):
+        self.mode, self.cap_usd, self.period = mode, 0.0001, "lifetime"
+
+    def matches(self, mode, role, cloud):
+        return self.mode in (None, mode)
+
+
+def _req(model="claude-haiku-5-5"):
+    return SimpleNamespace(role="observer", model=model, data_leaves_machine=True)
+
+
+@pytest.mark.parametrize("enforce,outcome", [("on", None), ("shadow", "shadow")])
+def test_a_live_refusal_counts_its_budget_name(t, tmp_path, monkeypatch, enforce, outcome):
+    from synapse.usage_store import Ledger
+    monkeypatch.setattr(usage, "_PROCESS", usage.UsageScope(usage.ExecMode.LIVE, "control"))
+    led = Ledger(str(tmp_path / "l.db"), {"Live-Obs": _Bud("live")}, enforce)
+    led.gate(_req(), {"max_tokens": 10, "messages": []}).settle(500)
+    led.flush()
+    led.refresh_live()
+    if enforce == "on":
+        with pytest.raises(BudgetExceeded):
+            led.gate(_req(), {"max_tokens": 10})
+    else:
+        led.gate(_req(), {"max_tokens": 10})
+    want = (("synapse.budget.kind", "Live-Obs"),) + ((("synapse.outcome", outcome),) if outcome else ())
+    assert {k: p.value for k, p in series(t, "synapse.budget.refusals").items()} == {want: 1}
+
+
+def test_an_unpriced_model_refusal_counts_once_per_budget(t, tmp_path):
+    from synapse.usage_store import Ledger
+    led = Ledger(str(tmp_path / "l.db"), {"a": _Bud(), "b": _Bud()}, "on")
+    with pytest.raises(BudgetExceeded):
+        led.gate(_req("no-such-model"), {"max_tokens": 10})
+    assert {k: p.value for k, p in series(t, "synapse.budget.refusals").items()} == {
+        (("synapse.budget.kind", "a"),): 1, (("synapse.budget.kind", "b"),): 1}
+
+
+def test_a_moment_label_outside_the_moment_list_is_dropped(t, mem, monkeypatch):
+    provider, _ = mem
+    monkeypatch.setattr(tracing, "_moments", provider.get_tracer("synapse.moments"))
+    attrs = {"synapse.tool.outcome": "ok"}
+    span = provider.get_tracer("x").start_span("s")
+    tracing._count_moment("tool.call", attrs | {"gen_ai.agent.name": "front_door", "gen_ai.tool.name": "x"}, span)
+    assert dict(only(t, "synapse.moments").attributes) == {"synapse.moment": "tool.call", "synapse.tool.outcome": "ok"}
+
+
+def test_an_escalation_rolled_back_after_its_commit_counts_nothing(t, tmp_path):
+    e = Env(tmp_path / "e.db", hooks=Hooks())
+    e.sign_in("u1", "not_ready", "break")
+    real = e.eng._queue_event
+
+    def boom(qid):
+        raise RuntimeError("after the put")
+    e.eng._queue_event = boom
+    with pytest.raises(RuntimeError):
+        e.trigger()
+    e.eng._queue_event = real
+    assert points(t, "synapse.escalation.to_human") == []
+
+
+def test_a_supervisor_takeover_from_the_ai_counts_as_an_escalation(t, tmp_path):
+    e = Env(tmp_path / "e.db", hooks=Hooks())
+    e.sign_in("sup", "ready")
+    e.eng.take_over(CALL, "sup", ai=("front_door", "voice", {}))
+    got = {k: p.value for k, p in series(t, "synapse.escalation.to_human").items()}
+    assert got == {(("synapse.escalation.trigger", "supervisor_flag"),): 1}
+
+
+def test_the_cert_ca_gauge_reports_the_nearer_end(t, tmp_path):
+    now = datetime.now(timezone.utc)
+    near, far = LocalCA.create(tmp_path / "ca1", now), LocalCA.create(tmp_path / "ca2", now + timedelta(days=30))
+    assert near.not_after != far.not_after
+    for name, ca in (("srv", far), ("cli", near)):  # last-wins would pick the near CA, so order both ways
+        d = tmp_path / name
+        d.mkdir()
+        (d / "ca.crt").write_bytes(ca.issue(IDENTITIES["memory"], "server", now).ca_pem)
+    env = {"TLS_SERVER_DIR": str(tmp_path / "srv"), "TLS_CLIENT_DIR": str(tmp_path / "cli")}
+    otel._cert_expiry(t.meter_provider.get_meter("test"), "memory", env)
+    [p] = points(t, "synapse.cert.expiry")
+    assert p.value == pytest.approx(near.not_after.timestamp() - now.timestamp(), abs=5)
+    env["TLS_SERVER_DIR"], env["TLS_CLIENT_DIR"] = env["TLS_CLIENT_DIR"], env["TLS_SERVER_DIR"]  # the other order
+    [p] = points(t, "synapse.cert.expiry")
+    assert p.value == pytest.approx(near.not_after.timestamp() - now.timestamp(), abs=5)
+
+
+def test_the_budget_kind_shape_is_the_configs_budget_name_shape():
+    from synapse.providers.config import ENTRY_NAME
+    assert otel.DOMAIN_KEYS["synapse.budget.kind"] is ENTRY_NAME
+    assert otel.metric_attrs({"synapse.budget.kind": "Daily-Cap_2"}) == {"synapse.budget.kind": "Daily-Cap_2"}
+    assert otel.metric_attrs({"synapse.budget.kind": "a:b@c"}) == {"synapse.budget.kind": "other"}
+
+
+def test_a_moment_without_an_exported_root_counts_nothing(t, mem, monkeypatch):
+    provider, exporter = mem
+    monkeypatch.setattr(tracing, "_moments", provider.get_tracer("synapse.moments"))
+    monkeypatch.setattr(tracing, "_stored", lambda _: None)  # a call with no stored root: no span, so no count
+    tracing.emit_span("tool.call", {"synapse.tool.outcome": "ok"}, call_id="c" * 32)
+    assert exporter.get_finished_spans() == () and points(t, "synapse.moments") == []
+
+
+def test_stored_root_gives_a_context_only_for_two_valid_ids():
+    ctx = tracing.stored_root("a" * 32, "b" * 16)
+    sc = tracing.trace.get_current_span(ctx).get_span_context()
+    assert (format(sc.trace_id, "032x"), format(sc.span_id, "016x")) == ("a" * 32, "b" * 16)
+    for bad in (("a" * 32, ""), ("a" * 32, None), ("a" * 32, "0" * 16), ("", "b" * 16), ("0" * 32, "b" * 16), ("zz", "b" * 16)):
+        assert tracing.stored_root(*bad) == tracing.otel_context.Context()
+
+
+def test_an_old_row_with_no_span_id_gives_the_end_no_exemplar(t, call_env):
+    app, c, _, _ = call_env
+    call = c.post("/calls").json()
+    app.state.calls[call["call_id"]]["trace_span"] = ""
+    _call_ends(c, call["call_id"], call)
+    assert only(t, "synapse.call.duration").exemplars == []

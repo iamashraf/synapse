@@ -236,10 +236,12 @@ class Ledger:
         try:
             est = estimate(kw, r.model)
         except KeyError:
+            for k in keys:  # every budget that covers it refuses it
+                _refused(k, None if enforce else "shadow")
             return self._refuse(keys, BudgetExceeded("unpriced model"), enforce)
         if mode is usage.ExecMode.LIVE:
             try:
-                self._check_live(keys)
+                self._check_live(keys, enforce)
             except BudgetExceeded as e:
                 self._refuse(keys, e, enforce)
             return Gate(self, keys, None, est)
@@ -258,12 +260,14 @@ class Ledger:
             raise err
         _shadow_log(keys, err)
 
-    def _check_live(self, keys: list[str]) -> None:
+    def _check_live(self, keys: list[str], enforce: bool) -> None:
         self._ensure_thread()
         if self._live_at == 0.0:  # the first LIVE request reads once; the thread keeps it fresh after that
             self.refresh_live()
         for k in keys:
-            if (over := self._live.get(k)) is None:
+            if (over := self._live.get(k)) is None or over:
+                _refused(k, None if enforce else "shadow")
+            if over is None:
                 raise StoreUnreadable("the usage ledger status is unknown")
             if over:
                 raise BudgetExceeded(f"budget {k} is at its cap")
@@ -338,8 +342,8 @@ _shown: dict[str, float] = {}
 
 
 def _refused(key: str, outcome: str | None = None) -> None:
-    """One refusal, by the kind of budget (the part before the colon), never the key: a key can hold an admin id."""
-    attrs = {"synapse.budget.kind": key.split(":", 1)[0], **({"synapse.outcome": outcome} if outcome else {})}
+    """One refusal, by the budget's name from the config (letters, digits, _ and -): the name is the kind, never free text."""
+    attrs = {"synapse.budget.kind": key, **({"synapse.outcome": outcome} if outcome else {})}
     otel.count(__name__, "synapse.budget.refusals", attrs=attrs, unit="{refusal}")
 
 

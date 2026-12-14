@@ -404,7 +404,10 @@ class EscalationEngine:
                        snapshot=snap, max_wait_at=None, last_directive_at=None,
                        media_lost_since=None if kind == "chat" else now)
         m = machine.step(None, machine.TakeOver(user), None, machine.StepCtx(now, True, True, snap))
-        return self._commit(op, e, machine.TakeOver(user), m, now)
+        moved = self._commit(op, e, machine.TakeOver(user), m, now)
+        op.post.append(lambda: otel.count(__name__, "synapse.escalation.to_human", attrs={"synapse.escalation.trigger": "supervisor_flag"},
+                                          unit="{escalation}"))  # a person takes the call from the AI: it is handed to a human
+        return moved
 
     def transfer(self, user, eid, qid) -> Moved:
         """The owner moves their live escalation to queue `qid`: the row closes (R19) and a new one for the same call queues

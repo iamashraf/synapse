@@ -594,6 +594,16 @@ def use_moments(provider: TracerProvider | None, stored_trace=None) -> None:
     _stored = stored_trace
 
 
+def stored_root(trace_id: str | None, span_id: str | None) -> otel_context.Context:
+    """The context of a stored root span, for a metric exemplar. The empty context (no exemplar, never the ambient span)
+    unless both ids are valid: a row stored before span ids were kept has no root span that was exported."""
+    if not (trace_id and span_id and _TRACE_ID_RE.fullmatch(trace_id) and _SPAN_ID_RE.fullmatch(span_id)
+            and int(trace_id, 16) and int(span_id, 16)):
+        return otel_context.Context()
+    sc = trace.SpanContext(int(trace_id, 16), int(span_id, 16), is_remote=True, trace_flags=trace.TraceFlags(1))
+    return trace.set_span_in_context(trace.NonRecordingSpan(sc))
+
+
 def _call_root(stored_trace, call_id: str) -> tuple[otel_context.Context, str | None] | None:
     """(context of the call's stored root span, keep), or None when the call has no stored trace. keep is None unless the
     row kept a trace id but no valid root span id (stored before span ids were kept): then it is that stored value ("" for
@@ -672,7 +682,8 @@ def _count_moment(name: str, attrs: Mapping, span) -> None:
     from synapse import otel
     ctx = trace.set_span_in_context(span)
     labels = {"synapse.moment": name, **{k: attrs[k] for k in _MOMENT_LABELS if k in attrs}}
-    otel.count(__name__, "synapse.moments", attrs=labels, unit="{moment}", context=ctx)
+    otel.count(__name__, "synapse.moments", attrs=labels, unit="{moment}", context=ctx,
+               description="Moment spans exported to Langfuse. A moment with no exported root (no stored call trace) is not counted.")
     if name == "tool.call" and isinstance(lat := attrs.get("synapse.tool.latency_s"), (int, float)):
         otel.observe(__name__, "synapse.tool.duration", lat, {"gen_ai.tool.name": attrs.get("synapse.tool.name"),
                                                              "synapse.tool.outcome": attrs.get("synapse.tool.outcome")},

@@ -30,6 +30,9 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 - `process.cpu.time`, `process.memory.usage`, `process.thread.count`, `cpython.gc.collections`.
 - `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`: model, operation, provider, token type.
 - `lk.agents.*`: livekit's turn latency and usage counters (agent only).
+- `synapse.moments`: moment spans that were exported, by moment name and a few enum labels. A moment dropped because its call has no exported root is not counted, so every count has a span in Langfuse (and every exemplar opens it). With Langfuse off it counts nothing.
+- `synapse.budget.refusals`: by the budget's config name (`synapse.budget.kind`), and `shadow` as outcome when the budget only logs.
+- `synapse.escalation.to_human`: new escalations to a person by trigger, including a supervisor taking a call from the AI (`supervisor_flag`). A move of an open escalation is not counted.
 
 Logs follow the root logger's level. The agent logs INFO. Services that set no level send WARNING and up, plus uvicorn's error lines. A log line's `trace_id` is the current Langfuse span's. On a call-state call route it is the call's trace, even for a request that was not authenticated. Such a request exports no span at all. So does a refused `POST /calls` (no call was made): its lines carry a trace id that Langfuse never receives.
 

@@ -485,32 +485,6 @@ def test_rotate_of_a_console_secret_goes_through_the_sidecar_handling(tmp_path, 
         assert done == [] and f.read_text() == "old-value-NOT-A-SECRET\n"
 
 
-def test_recreate_and_precheck_of_an_otel_service_need_the_owners_gate(tmp_path):
-    """otel-collector, prometheus and grafana never start (or pass a precheck) while their manifest entries are unapproved."""
-    root, env, log = make_root(tmp_path)
-    shutil.copy(REPO / "scripts" / "verify_manifest.py", root / "scripts")
-    m = tmp_path / "m.toml"
-    m.write_text('[[image]]\nname="otel-collector"\nref="x@sha256:1"\napproved=false\n[[image]]\nname="prometheus"\nref="y@sha256:2"\napproved=false\n[[image]]\nname="grafana"\nref="g@sha256:3"\napproved=false\n')
-    for args in (("precheck", "otel-collector"), ("recreate", "grafana"), ("recreate", "prometheus"), ("recreate", "callstate", "otel-collector")):
-        r = run(root, env, *args, MANIFEST=str(m))
-        assert r.returncode == 1 and "otel: telemetry needs otel-collector, prometheus and grafana approved" in r.stderr, (args, r.stderr)
-    r = run(root, env, "precheck", "callstate", MANIFEST=str(m), STACK_OTEL="1")
-    assert r.returncode == 1 and "otel: telemetry needs otel-collector, prometheus and grafana approved" in r.stderr
-    assert "up -d" not in (log.read_text() if log.exists() else "")
-
-
-def test_stack_otel_up_and_recreate_refuse_before_any_other_step(tmp_path):
-    """STACK_OTEL=1 with the images unapproved: refused first, so no Whisper, no VM start, no secret and no podman call."""
-    root, env, log = make_root(tmp_path)
-    shutil.copy(REPO / "scripts" / "verify_manifest.py", root / "scripts")
-    m = tmp_path / "m.toml"
-    m.write_text('[[image]]\nname="otel-collector"\nref="x@sha256:1"\napproved=false\n[[image]]\nname="prometheus"\nref="y@sha256:2"\napproved=false\n[[image]]\nname="grafana"\nref="g@sha256:3"\napproved=false\n')
-    for args in (("up",), ("recreate", "agent"), ("otel",)):
-        r = run(root, env, *args, MANIFEST=str(m), STACK_OTEL="1")
-        assert r.returncode == 1 and r.stderr.startswith("otel: telemetry needs"), (args, r.stderr)
-    assert not log.exists() and not (root / ".env").exists() and not (root / "results").exists()
-
-
 def test_status_lists_the_stt_relay_under_stack_mtls_only(tmp_path):
     root, env, _ = make_root(tmp_path)
     with_mtls = run(root, env, "status", STACK_MTLS="1").stdout

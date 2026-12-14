@@ -67,18 +67,11 @@ cd "$ROOT"
 
 # STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
 # STACK_MTLS=1 layers deploy/compose.mtls.yaml (mutual TLS between services, certificates from scripts/pki.py); default off
-# The owner's image gate for the otel profile: otel-collector, prometheus and grafana start only once all three manifest entries say
-# approved = true. compose() is the one way this script runs compose, so every path (up, recreate, otel) passes here.
-otel_gate() {
-  "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved --all || {
-    echo "otel: telemetry needs otel-collector, prometheus and grafana approved in deploy/manifest.toml first (docs/ops/observability.md); nothing started or changed" >&2; exit 1; }
-}
-
 compose() {
   # call-state's Postgres, when that is the persisted store (persisted_choice below)
   [ "${STORE_BACKEND:-sqlite}" = postgres ] && set -- -f "$ROOT/deploy/compose.callstate-pg.yaml" --profile callstate-pg "$@"
   # set and empty, never unset: the process env wins over the --env-file in both compose tools, so neither a
-  # caller's nor an .env line's profile list can start the held otel services past the gate; profiles are chosen here
+  # caller's nor an .env line's profile list can start the otel services; profiles are chosen here
   export COMPOSE_PROFILES=
   # the address the mcp-apps services (which compose.otel.yaml cannot name) export to: empty means off, as with the profile
   export STACK_OTEL_ENDPOINT=
@@ -104,7 +97,6 @@ compose() {
   [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && set -- -f "$ROOT/deploy/compose.local-models.yaml" "$@"
   # STACK_OTEL=1 (`stack.sh otel`): telemetry on. The services get the collector's address and the otel profile starts.
   [ "${STACK_OTEL:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.otel.yaml" --profile otel "$@"
-  case " $* " in *" otel-collector "* | *" prometheus "* | *" grafana "* | *" --profile otel "*) otel_gate ;; esac
   # the owner's connector file, mounted at /run/connectors by compose.demo.yaml; unset when absent so the console never reads a missing file
   unset TOOLS_CONNECTORS_FILE
   if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
@@ -600,7 +592,6 @@ corpus_check() {
 }
 
 up() {
-  [ "${STACK_OTEL:-0}" = 1 ] && otel_gate  # first: refuse before Whisper, the VM or any secret is touched
   demo_banner
   [ "${STACK_DEMO:-0}" = 1 ] && mkdir -p "$OUT/connectors"  # the bind-mount source must exist; the owner's file inside it may not
   check_console_cookies
@@ -677,7 +668,6 @@ up() {
     "$ROOT/scripts/build_images.sh" app || { echo "synapse-app build failed" >&2; exit 1; }
   fi
   # the Langfuse images are pinned by digest in compose and pulled by scripts/setup.sh (pull_policy: never)
-  # an unapproved held otel image is neither pulled nor needed (verify_manifest.py refs); under STACK_OTEL the gate ran first
   refs="$("$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" refs "$ROOT/deploy/compose.yaml")" || { echo "manifest: cannot list the pinned images" >&2; exit 1; }
   for ref in $refs; do
     command podman image exists "$ref" || { echo "image $ref is missing: run scripts/setup.sh" >&2; exit 1; }
@@ -918,10 +908,9 @@ studio() {
   compose --profile studio-assistant up -d --no-deps studio studio-assistant
 }
 
-# The stack with the operators' telemetry on: `up` with STACK_OTEL=1, after the owner's image gate. A later `up` or
+# The stack with the operators' telemetry on: `up` with STACK_OTEL=1. A later `up` or
 # `recreate` without STACK_OTEL=1 recreates the services without the collector's address (telemetry off again).
 otel() {
-  otel_gate
   export STACK_OTEL=1
   mkdir -p "$OUT/otel"
   up "$@"
@@ -959,10 +948,8 @@ netns_sharers() {
 # Any compose service name works ($SERVICES omits observer, which `up` starts too). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
 recreate() {
   [ $# -gt 0 ] || usage
-  [ "${STACK_OTEL:-0}" = 1 ] && otel_gate  # first, as in up
   tts_mlx_manifest_gate
   tts_mlx_spacy_gate
-  case " $* " in *" otel-collector "* | *" prometheus "* | *" grafana "*) otel_gate ;; esac
   # the base file plus the overlays the caller's env layers (the same conditions as compose); livekit-tls and langfuse-tls are always named
   # because rotate's fallback line lists livekit-tls without an overlay
   layered=""

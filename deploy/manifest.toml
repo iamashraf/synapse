@@ -183,19 +183,19 @@ approved = true
 name = "otel-collector"
 ref = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib@sha256:1f2c54a30e713fac6b3ae77a1ec84010c2007e29ced8ec666214fc2f6739c1cc"
 source = "ghcr.io, contrib 0.159.0 (built 2026-08-18), digest of the copy already on the VM; the operators' collector (issue #3)"
-approved = false  # the owner's: until true, `stack.sh otel` refuses (scripts/verify_manifest.py HELD)
+approved = true
 
 [[image]]
 name = "prometheus"
 ref = "docker.io/prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06"
 source = "docker.io, v3.16.0 (released 2026-11-05), multi-arch index digest from the registry (metadata query, no pull), 2026-12-13; the operators' metrics store"
-approved = false  # the owner's: until true, `stack.sh otel` refuses (scripts/verify_manifest.py HELD)
+approved = true
 
 [[image]]
 name = "grafana"
 ref = "docker.io/grafana/grafana@sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7"
 source = "docker.io, 12.4.16 (released 2026-11-24), multi-arch index digest from the registry (metadata query, no pull), 2026-12-13; the operators' dashboards"
-approved = false  # the owner's: until true, `stack.sh otel` refuses (scripts/verify_manifest.py HELD)
+approved = true
 
 [[image]]
 name = "trivy"

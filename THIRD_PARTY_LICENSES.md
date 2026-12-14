@@ -21,7 +21,7 @@ Copyleft, custom, attribution and unverified items. Items marked "image" matter 
 |---|---|---|
 | Redis image 8.10 (Langfuse store) | RSALv2 OR SSPL-1.0 OR AGPL-3.0-only (tri-licence since Redis 8) | Not OSI-permissive. Used unmodified as a separate container, so the source repo is unaffected. Publishing an image brings AGPL or SSPL duties. Redis 7.2 and older are BSD-3-Clause. |
 | MinIO image (chainguard, Langfuse blob store) | AGPL-3.0 (upstream repo; Chainguard build not checked separately) | Network copyleft. Same position as Redis: separate container, fine for source, a duty if you ship the image. |
-| Grafana image (`grafana/grafana`, otel profile, held until approved) | AGPL-3.0-only | Network copyleft. Same position as Redis and MinIO: separate container, run unmodified, fine for source, a duty if you ship the image. |
+| Grafana image (`grafana/grafana`, otel profile) | AGPL-3.0-only | Network copyleft. Same position as Redis and MinIO: separate container, run unmodified, fine for source, a duty if you ship the image. |
 | `phonemizer-fork` 3.3.1 / 3.3.2 | GPL-3.0-or-later | Imported by `kokoro-onnx` and `misaki` in the TTS image and the host Whisper server. GPL covers the TTS image as a combined work if you distribute it. Does not touch the app image. |
 | eSpeak NG (`libespeak-ng1`, `espeak-ng-data` in the TTS image; also bundled in the `espeakng-loader` wheel) | GPL-3.0 (upstream repo) | Same TTS-image question as `phonemizer-fork`. The `espeakng-loader` wheel itself is MIT but ships the GPL library. |
 | `psycopg`, `psycopg-binary`, `psycopg-pool` | LGPL-3.0-only | In the app image. Used as an unmodified library, which LGPL allows. Anyone who ships the image must allow replacing it and pass on the LGPL text. |

@@ -56,7 +56,6 @@ Add this entry under "transports" > "docker" in ~/.config/containers/policy.json
 MSG
   exit 1
 fi
-# not an image the owner has not approved yet (verify_manifest.py HELD): `stack.sh otel` needs those, after the approval
 for ref in $("$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" refs "$ROOT/deploy/compose.yaml"); do
   command podman pull "$ref"
 done

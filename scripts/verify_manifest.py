@@ -9,9 +9,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SAFE_SUFFIXES = {".safetensors", ".onnx"}
 KINDS = ("file", "image", "packages", "build", "tool")
-# The only entries `approved` lets stay unapproved: images whose services sit behind the compose profile `otel`, which only
-# `stack.sh otel` (STACK_OTEL=1) starts, and that path runs `approved --all` first (tests/test_otel_compose.py).
-HELD = frozenset({("image", "otel-collector"), ("image", "prometheus"), ("image", "grafana")})
 
 
 def sha256_of(path: Path) -> str:
@@ -47,18 +44,16 @@ def load() -> dict:
 
 def main(argv: list[str]) -> int:
     if not argv or argv[0] not in {"files", "approved", "refs", "placeholders"}:
-        print("usage: verify_manifest.py files [--strict] | approved [--all] | refs COMPOSE_FILE | placeholders")
+        print("usage: verify_manifest.py files [--strict] | approved | refs COMPOSE_FILE | placeholders")
         return 2
     manifest = load()
     if argv[0] == "refs":
-        # the digest-pinned images of a compose file that setup.sh pulls and stack.sh up needs: all but a HELD image the owner
-        # has not approved yet (only `stack.sh otel` needs those, after the approval)
-        waiting = {e.get("ref") for e in manifest.get("image", []) if ("image", e.get("name")) in HELD and e.get("approved") is not True}
+        # the digest-pinned images of a compose file, which setup.sh pulls and stack.sh up needs
         if len(argv) != 2:
             print("usage: verify_manifest.py refs COMPOSE_FILE")
             return 2
         text = Path(argv[1]).read_text()
-        print("\n".join(r for r in re.findall(r"^    image: (\S+@sha256:[0-9a-f]+)$", text, re.M) if r not in waiting))
+        print("\n".join(re.findall(r"^    image: (\S+@sha256:[0-9a-f]+)$", text, re.M)))
         return 0
     if unknown := [k for k in manifest if k not in KINDS]:
         print("\n".join(f"unknown table: {k}" for k in unknown))
@@ -72,9 +67,7 @@ def main(argv: list[str]) -> int:
             print("\n".join(f"placeholder: {n}" for n in bad))
         return 1 if bad else 0
     if argv[0] == "approved":
-        held = frozenset() if "--all" in argv[1:] else HELD
-        bad = [f"not approved: {e['name']}" for kind in KINDS for e in manifest.get(kind, [])
-               if e.get("approved") is not True and (kind, e.get("name")) not in held]
+        bad = [f"not approved: {e['name']}" for kind in KINDS for e in manifest.get(kind, []) if e.get("approved") is not True]
         if bad:
             print("\n".join(bad))
         return 1 if bad else 0

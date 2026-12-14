@@ -10,7 +10,7 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 TEXT = (REPO / "scripts" / "stack.sh").read_text()
-FNS = TEXT[TEXT.index("otel_gate() {"):TEXT.index("demo_banner()")]
+FNS = TEXT[TEXT.index("compose() {"):TEXT.index("demo_banner()")]
 OVERLAY = REPO / "deploy" / "compose.tts-mlx.yaml"
 MODEL = "mlx-community/Kokoro-82M-bf16"
 

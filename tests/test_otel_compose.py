@@ -28,22 +28,17 @@ def test_small_and_hardened():
         assert S[n]["healthcheck"] if n != "otel-collector" else "healthcheck" not in S[n], n  # the collector image is distroless
 
 
-def test_every_held_image_runs_only_behind_the_otel_profile():
-    """verify_manifest.HELD may stay unapproved only because its services are provably off for `stack.sh up`: every service
-    of a held image carries exactly profiles [otel], and no other service carries the otel profile."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("vm", DEPLOY.parent / "scripts" / "verify_manifest.py")
-    vm = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(vm)
-    entries = tomllib.loads((DEPLOY / "manifest.toml").read_text())["image"]
-    held_refs = {e["ref"] for e in entries if ("image", e["name"]) in vm.HELD}
-    assert len(held_refs) == len(vm.HELD) == 3
-    held_services = {n for n, d in S.items() if d.get("image") in held_refs}
-    assert held_services == set(NEW)
-    assert all(S[n]["profiles"] == ["otel"] for n in held_services)
-    assert {n for n, d in S.items() if "otel" in (d.get("profiles") or [])} == held_services
-    assert all("@sha256:" in S[n]["image"] for n in held_services)
-    assert all(e["approved"] is False for e in entries if e["ref"] in held_refs)
+def test_every_otel_image_runs_only_behind_the_otel_profile():
+    """Telemetry stays opt-in: every service of the three otel images carries exactly profiles [otel], no other service carries
+    it, and all three images are approved and digest-pinned like any other."""
+    entries = [e for e in tomllib.loads((DEPLOY / "manifest.toml").read_text())["image"] if e["name"] in NEW]
+    assert len(entries) == 3 and all(e["approved"] is True for e in entries)
+    refs = {e["ref"] for e in entries}
+    services = {n for n, d in S.items() if d.get("image") in refs}
+    assert services == set(NEW)
+    assert all(S[n]["profiles"] == ["otel"] for n in services)
+    assert {n for n, d in S.items() if "otel" in (d.get("profiles") or [])} == services
+    assert all("@sha256:" in S[n]["image"] for n in services)
 
 
 def test_only_grafana_is_published_on_loopback():
@@ -280,13 +275,13 @@ def test_the_mcp_apps_services_take_the_collector_address_only_from_stack_otel_e
     assert not [k for k, v in apps.items() if "customer" in k]
 
 
-def test_a_held_image_licence_row_carries_the_manifest_version():
+def test_an_otel_image_licence_row_carries_the_manifest_version():
     """THIRD_PARTY_LICENSES.md names the same version the manifest source line records, not a pointer to the manifest."""
     import re
     rows = [[c.strip() for c in ln.strip("|\n").split("|")] for ln in (DEPLOY.parent / "THIRD_PARTY_LICENSES.md").read_text().splitlines() if ln.startswith("| ")]
-    held = [i for i in tomllib.loads((DEPLOY / "manifest.toml").read_text())["image"] if i.get("approved") is False]
-    assert held
-    for i in held:
+    images = [i for i in tomllib.loads((DEPLOY / "manifest.toml").read_text())["image"] if i["name"] in NEW]
+    assert len(images) == 3
+    for i in images:
         version = re.search(r"\bv?\d+\.\d+\.\d+\b", i["source"])
         leaf = i["ref"].split("@")[0].rsplit("/", 1)[-1]
         row = [r for r in rows if r[0].rsplit("/", 1)[-1] == leaf]

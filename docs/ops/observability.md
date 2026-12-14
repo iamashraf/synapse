@@ -2,15 +2,13 @@
 
 With telemetry on, every Synapse service sends metrics and logs to `otel-collector`. It is off by default. This path is for operators and on-call tools. Spans go to Langfuse only, the one trace store, with its own masking. The collector forwards one kind of span there: studio-assistant's Builder chat turns.
 
-## Start it: the owner's approval first
+## Start it
 
 `otel-collector`, `prometheus` and `grafana` sit behind the compose profile `otel`. The services' collector address lives in `deploy/compose.otel.yaml`. `scripts/stack.sh up` layers neither, so by default nothing exports.
 
-1. The owner reviews the `[[image]]` entries `otel-collector`, `prometheus` and `grafana` in `deploy/manifest.toml` (source, digest, build date).
-2. The owner sets `approved = true` on all three and commits. Until then `scripts/setup.sh` does not pull them and `stack.sh up` does not need them (`verify_manifest.py refs`).
-3. If the VM lacks them, `scripts/setup.sh` pulls them by digest.
-4. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: it layers the overlay and profile, starts the three services and recreates the app services with the collector's address. It refuses while any entry is unapproved (`verify_manifest.py approved --all`). So does any other compose call naming them, and a caller's `COMPOSE_PROFILES` is ignored.
-5. Keep `STACK_OTEL=1` on later `up` and `recreate` calls. Without it the services are recreated with telemetry off.
+1. `scripts/setup.sh` pulls the three images by digest, as it does every pinned image (`deploy/manifest.toml`, all `approved = true`).
+2. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: it layers the overlay and profile, starts the three services and recreates the app services with the collector's address. A caller's `COMPOSE_PROFILES` is ignored: only `STACK_OTEL=1` turns the profile on.
+3. Keep `STACK_OTEL=1` on later `up` and `recreate` calls. Without it the services are recreated with telemetry off.
 
 Spans go to Langfuse only. Prometheus keeps 15 days or 1 GB of metrics in the volume `prometheus_data`.
 

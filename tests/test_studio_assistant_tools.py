@@ -10,13 +10,14 @@ from synapse.studio import policy_rows
 from synapse.studio.activeset import builtin_activeset
 from synapse.studio.assistant import tools
 from synapse.studio.assistant.store import AssistantStore
-from synapse.studio.assistant.quoting import system_preamble
+from synapse.studio.assistant.quoting import render_tool_result, system_preamble
 from synapse.studio.assistant.tools import (ACTION_OF, SCHEMAS, STATIC_REFERENCE, TOOL_NAMES, ToolContext, builder_system, call_tool,
                                             effective_allowed)
 from synapse.studio.audit import StudioAudit
 from synapse.studio.ops import Studio
 from synapse.studio.store import KINDS, Store
 from seeded import CATALOGUE
+from test_studio_assistant_staging import AGENT, BODY, TOOL, accepted, real  # noqa: F401 (fixture)
 
 NOW = 10_000.0
 FLAGS = ("confirm", "accept", "approved", "risk", "session", "user")
@@ -251,6 +252,12 @@ def test_tool_error_returns_code_not_exception_text(env):
     assert call_tool(env.ctx(), "catalogue.read", {}).code == "unavailable"
 
 
+def test_a_stager_change_without_an_op_does_not_break_the_result(env):
+    env.stager.propose = lambda *a: {"id": "p1", "status": "staged", "diff": {"changes": [{"id": "c1", "path": "x"}]}}
+    r = call_tool(env.ctx(), "draft.propose", {"kind": "agent", "name": "a", "body": {}})
+    assert r.ok and r.data["diff"]["changes"] == [{"id": "c1", "path": "x", "op": None}]
+
+
 def test_name_rule_is_told_to_the_model():
     """A name with a digit (bd12_hours_x) is refused as off_list by every store call, so the model must be told the rule up front."""
     for tool in ("draft.propose", "blocks.read", "flows.read"):
@@ -315,8 +322,6 @@ def test_a_writing_tool_has_an_attempt_row_before_it_runs_and_no_row_means_no_ch
     assert len(env.assistant.messages(ctx.session.id).items) == before
 
 
-from test_studio_assistant_staging import AGENT, BODY, TOOL, accepted, real  # noqa: E402,F401 (fixture)
-from synapse.studio.assistant.quoting import render_tool_result  # noqa: E402
 
 
 def _propose_agent(real):  # noqa: F811

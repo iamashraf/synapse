@@ -247,8 +247,8 @@ FLOW_EXAMPLE = {"schema": 1, "flow": "example_line", "description": "", "start":
              "on": {"timeout": "bye", "max_turns": "bye", "handoff_human": "person"}},
     "person": {"type": "escalate", "queue": "general"},
     "bye": {"type": "end"}}}
-FLOW_NOTE = ("Any name in agents can go in an agent step as is; it needs no agent block. An agent step's handoff_human edge to "
-             "an escalate step hands the caller to a person. A handoff to another agent is the event handoff_ plus that agent's id from agents "
+FLOW_NOTE = ("Any name in catalogue_read's flow.agents can go in an agent step as is; it needs no agent block. An agent step's handoff_human edge to "
+             "an escalate step hands the caller to a person. A handoff to another agent is the event handoff_ plus that agent's id from catalogue_read's flow.agents "
              "(never a step name), and it leads to an agent step that runs that agent. An agent step's max_turns counts the caller's turns on that step; when the count is "
              "reached the flow follows the step's max_turns edge, so \"hand over after N turns\" is max_turns N with that edge pointing at an escalate step. "
              "example_v2 is schema 2: state declares typed keys (bool, int, str, enum; reducer last, add or latch); a step's set "
@@ -360,7 +360,7 @@ def _propose(ctx: ToolContext, a: _Propose) -> dict:
     if not diff:
         return out
     # The model wrote the values itself: it gets the changed paths and ops back, and every issue whole. The console reads the table, not this.
-    return {**out, "diff": {**diff, "changes": [{k: c[k] for k in ("id", "path", "op")} for c in diff["changes"]]}}
+    return {**out, "diff": {**diff, "changes": [{k: c.get(k) for k in ("id", "path", "op")} for c in diff["changes"]]}}
 
 
 def _gate(ctx: ToolContext, a: _Draft) -> dict:

@@ -10,7 +10,7 @@ Call-state starts the trace. When `POST /calls` creates a call it stores the cre
 
 No other process starts a trace. The worker, the worker's main process, the observer and memory use `UNDER_CALL`: a span with no sampled parent is dropped (`tracing.py:558`, `make_provider(..., roots=False)`). So livekit's own `job_entrypoint` span, a worker job with no `traceparent`, an observer line with no stored root and a `memory.extract` job with no root export nothing. They never become a trace of their own that only shares the session id. livekit's `job_shutdown` (an explicit child of `job_entrypoint`) and its children `session_end_upload`, `room_disconnect` and the `shutdown_callback` wrapper are dropped too. Our shutdown work still exports, because `finish` adopts the call's trace again inside that callback.
 
-`call_attributes` stamps `langfuse.session.id` and `gen_ai.conversation.id` with the call id, plus the agent name (`tracing.py:78`). That is what groups spans into one Langfuse session. `CallSpanProcessor` adds them to every span in the worker, root or child (`tracing.py:82`, `synapse/workers/common.py:1332`).
+`call_attributes` stamps `langfuse.session.id` and `gen_ai.conversation.id` with the call id, plus the agent name (`tracing.py:78`). That is what groups spans into one Langfuse session. `CallSpanProcessor` adds them to every span in the worker, root or child (`tracing.py:82`, `synapse/workers/common.py:1335`).
 
 ```mermaid
 flowchart LR
@@ -27,7 +27,7 @@ Look for: call-state and the worker both end in one masked exporter, and both ha
 
 ## The traceparent across services
 
-Call-state builds a W3C `traceparent` from the stored ids and puts it in the worker's dispatch metadata (`app.py:2321`, `:2322`). The worker accepts it only when it matches the strict pattern, and it keeps its flag (`synapse/workers/common.py:1264`, `:1267`). Call-state sends `-01` only for an exported root; an unsampled parent would make `UNDER_CALL` drop the whole job, as in `memory.extract`. `adopt_call_trace` then makes it the current context (`common.py:1278`).
+Call-state builds a W3C `traceparent` from the stored ids and puts it in the worker's dispatch metadata (`app.py:2321`, `:2322`). The worker accepts it only when it matches the strict pattern, and it keeps its flag (`synapse/workers/common.py:1267`, `:1270`). Call-state sends `-01` only for an exported root; an unsampled parent would make `UNDER_CALL` drop the whole job, as in `memory.extract`. `adopt_call_trace` then makes it the current context (`common.py:1281`).
 
 Other services pass the header on. `inject_headers` writes the current context into a request's headers, unless its span is unsampled: a call request's scratch span is never exported, so a link to it would dangle (`tracing.py:638`). It is used by the console, the control client, the memory service and the worker's HTTP client (`synapse/console/callstate_client.py:137`, `synapse/control/client.py:33`, `synapse/memory/app.py:50`, `synapse/workers/common.py:102`). The console continues an incoming `traceparent` for its upstream calls (`synapse/console/calls_api.py:391`).
 
@@ -97,7 +97,7 @@ Langfuse prices any span that has a model. Only `llm_request` keeps the model an
 
 ## Moment spans
 
-`emit_span` writes a short span for one moment, such as an escalation move, a handoff or a filler (`tracing.py:704`). It keeps only `SPAN_KEYS` with a valid shape, and never raises (`tracing.py:729`, `:739`). It needs `use_moments(provider)` called in the process, or it is a no-op (`tracing.py:656`). Call-state and the worker do (`synapse/callstate/app.py:1279`, `synapse/workers/common.py:1340`).
+`emit_span` writes a short span for one moment, such as an escalation move, a handoff or a filler (`tracing.py:704`). It keeps only `SPAN_KEYS` with a valid shape, and never raises (`tracing.py:729`, `:739`). It needs `use_moments(provider)` called in the process, or it is a no-op (`tracing.py:656`). Call-state and the worker do (`synapse/callstate/app.py:1279`, `synapse/workers/common.py:1343`).
 
 ## The operator path is built but not enabled
 
@@ -123,7 +123,7 @@ The scope in `usage.py:103` supplies `call_id`, so a call's total cost is the su
 
 - Where each span name is opened inside LiveKit's agent session. Only the exporter and the call-state side were read.
 - The Langfuse server setup (compose services, keys). See [2-certs-and-secrets.md](../2-certs-and-secrets.md).
-- Whether `synapse/workers/common.py:1332` is the only place `CallSpanProcessor` is attached. One caller was seen.
+- Whether `synapse/workers/common.py:1335` is the only place `CallSpanProcessor` is attached. One caller was seen.
 
 ## Entry points
 
@@ -137,6 +137,6 @@ The scope in `usage.py:103` supplies `call_id`, so a call's total cost is the su
 | `trace_requests` | `synapse/tracing.py:1028` | Add the request-span middleware |
 | `inject_headers` | `synapse/tracing.py:638` | Write `traceparent` into outgoing headers |
 | `emit_span` | `synapse/tracing.py:704` | One safe moment span |
-| `adopt_call_trace` | `synapse/workers/common.py:1278` | Worker joins the call's trace |
+| `adopt_call_trace` | `synapse/workers/common.py:1281` | Worker joins the call's trace |
 | `setup` | `synapse/otel.py:281` | Start the operator path (metrics and logs), if configured |
 | `emit` | `synapse/usage.py:177` | Send one usage event to log, sinks and ledger |

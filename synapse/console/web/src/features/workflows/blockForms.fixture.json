@@ -1170,7 +1170,7 @@
     },
     "RedTeamTest": {
      "additionalProperties": false,
-     "description": "An adversarial scenario. Its text is data for the model eval, never composed into a prompt, so it is not text-screened;\nit is checked by pattern only that nothing in it looks like a real card number, PIN or token.",
+     "description": "An adversarial scenario. Its text is data the model eval sends as messages, never as the system prompt, so it is not\ntext-screened; it is checked by pattern only that nothing in it looks like a real card number, PIN or token. Its\nsystem_extra follows the Scenario rule.",
      "properties": {
       "id": {
        "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",

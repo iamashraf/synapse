@@ -29,7 +29,7 @@ def make(node, items=(), max_errors=3, staff_answer=False):
                            end_reason="", end_hint="", mode="active", staff=None, pump=None, engine=None)
     session = FakeSession(deps, max_errors)
     asked = []
-    agent = SimpleNamespace(session=session, label="front_door", _cold_prompt=False)
+    agent = SimpleNamespace(session=session, label="front_door", _cold_prompt=False, _caller_data_now=lambda ctx: "")
 
     def sampled(ctx, tools, ms, sampling):
         asked.append(1)

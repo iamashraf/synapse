@@ -62,7 +62,12 @@ def render_tool_result(tool: str, data: Any) -> str:
     raw = text.encode()
     if len(raw) <= MAX_RESULT_BYTES:
         return text
-    return raw[:MAX_RESULT_BYTES].decode(errors="ignore") + TRUNCATED
+    cut = raw[:MAX_RESULT_BYTES].decode(errors="ignore")
+    end = cut.rfind("</untrusted>")
+    closed = 0 if end < 0 else end + len("</untrusted>")
+    if (lt := cut.find("<", closed)) >= 0:  # quoted text has no raw <: this is a tag the cut left open or half written
+        cut = cut[:lt]
+    return cut + TRUNCATED
 
 
 def system_preamble(prompt: str) -> str:

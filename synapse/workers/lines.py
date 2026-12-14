@@ -77,7 +77,10 @@ SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outco
                      "earlier assistant messages and are accurate system speech: never retract or correct them. The Done list "
                      "of the call record is final and true: anything listed there was completed, even though you have no tool "
                      "for it yourself, and you never say it may not have happened. A read-back alone is not a completed action. "
-                     "Assistant messages that start with [<name> team] were said by that team, not by you.")
+                     "Assistant messages that start with [<name> team] were said by that team, and [person] by our staff, not by you.")
+SYSTEM_LINES_NOTE_BUDGET = 600  # characters: the note rides in every request after a tier change and in every handoff note; test_compaction enforces it
+PERSON_TAG = "[person] "  # waiting.person_held: a staff member's typed turn in the session history
+PERSON_MARK = "person"  # the history item's extra key that marks that turn; handoff_context trusts the mark, never the tag text
 _HOW = {"voice_verified": "by voice", "strong_verified": "fully (the keypad, or voice and date of birth)"}
 _VERIFIED_NOTE = ("Call system update: the caller HAS verified {how} (tier: {tier}). This is a fact from the "
                   "call system and overrides anything said earlier in this call about verification: do not say the caller is "
@@ -268,10 +271,27 @@ def frozen_line(kind: str, last4: str) -> str:
     return f"Done. Your {_card_words(kind, last4)} is now frozen."
 
 
-def cards_note(cards: list[dict]) -> str:
+CARDS_FACT = "Cards on record: "
+CARDS_LEAD = "Call system update: the caller's cards, from our records: "
+TEAMS_HEAD = "## Teams added by this line"  # workers/base.studio_teams: the menu of the teams a flow step hands off to
+CARDS_RULE = "The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits."
+
+
+def team_row(name: str, menu: str) -> str:
+    return f"For {menu}, call transfer with {name}."
+
+
+def teams_menu(menus: dict[str, str]) -> str:
+    """The Teams lines for a step's handoff targets (name -> what the team is for), in order; "" for none. The main menu is no
+    team. workers/base.studio_teams sends them; evals.cases.split_system_extra rebuilds them to check a case."""
+    rows = [team_row(n, m) for n, m in menus.items() if n != entry_agent.FRONT_DOOR]
+    return TEAMS_HEAD + "\n" + "\n".join(rows) if rows else ""
+
+
+def cards_rows(cards: list[dict]) -> str:
     """The caller's cards for the model, from call-state's list_cards answer only. Each card is checked field by field:
     a handle of the form card-N, a known kind, four digits, a known status. One that fails is left out, so bank text
-    never reaches the model's instructions. Empty when no card passes."""
+    never reaches the model. Empty when no card passes."""
     shown = []
     for c in cards:
         try:
@@ -283,10 +303,7 @@ def cards_note(cards: list[dict]) -> str:
             continue
         if ok:
             shown.append(f"{handle}: {kind} card{'' if last4 == MASKED else ' ending ' + last4}, {status}")
-    if not shown:
-        return ""
-    return ("Call system update: the caller's cards, from our records: " + "; ".join(shown) + ". The handle is for tools only: "
-            "pass it to request_freeze and never say it. Name a card by its type and last four digits.")
+    return "; ".join(shown)
 
 
 def knowledge_refusal() -> str:

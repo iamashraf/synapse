@@ -214,7 +214,7 @@ def _strip_cc(b: Any) -> Any:
 def _history_marked(messages: list[dict]) -> list[dict]:
     """The last block of the last assistant message marked: the newest part of the history the next request sends
     unchanged. The caller's newest line (and a note for this request only) comes after it. A cache entry is invalidated
-    once by anything that changes what comes before it: the caller section (a tier change, recall arriving), the step's
+    once by anything that changes what comes before it: the caller section (a tier change), the step's
     tools, and a context compaction, which rewrites the history (the next request writes the cache again)."""
     for i in range(len(messages) - 1, -1, -1):
         m = messages[i]

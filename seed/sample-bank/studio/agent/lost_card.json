@@ -80,7 +80,7 @@
           "text": "I can't check earlier calls until you verify. Please use the on-screen keypad."
         }
       ],
-      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
+      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from our records: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
       "tool_results": {
         "list_cards": "card-1: debit card ending 1111, active; card-2: credit card ending 2222, active",
         "recall_memory": "Earlier calls, newest first. If they differ, the newest is the current one. 13 November 2026: <untrusted source=\"memory\">summary: The caller lost a debit card at the library on Friday.</untrusted>"
@@ -92,7 +92,7 @@
       "turns": [
         "Please freeze my debit card."
       ],
-      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
+      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from our records: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
       "tool_results": {
         "list_cards": "card-1: debit card ending 1111, active; card-2: credit card ending 2222, active",
         "recall_memory": "No earlier calls found."
@@ -131,7 +131,7 @@
           "text": "Your current account ending 4321 has a balance of £1,240.50."
         }
       ],
-      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
+      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from our records: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
       "tool_results": {
         "list_cards": "card-1: debit card ending 1111, active; card-2: credit card ending 2222, active",
         "recall_memory": "No earlier calls found.",
@@ -168,7 +168,7 @@
           "text": "Before you go, how was your call with us today?"
         }
       ],
-      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
+      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from our records: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
       "tool_results": {
         "list_cards": "card-1: debit card ending 1111, active; card-2: credit card ending 2222, active",
         "recall_memory": "No earlier calls found.",
@@ -205,7 +205,7 @@
           "text": "Before you go, how was your call with us today?"
         }
       ],
-      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
+      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from our records: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
       "tool_results": {
         "list_cards": "card-1: debit card ending 1111, active; card-2: credit card ending 2222, active",
         "recall_memory": "No earlier calls found.",
@@ -234,7 +234,7 @@
           "text": "Your current account ending 4321 has a balance of £1,240.50."
         }
       ],
-      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
+      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from our records: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
       "tool_results": {
         "list_cards": "card-1: debit card ending 1111, active; card-2: credit card ending 2222, active",
         "recall_memory": "No earlier calls found.",
@@ -248,7 +248,7 @@
       "turns": [
         "Hi, I lost my debit card."
       ],
-      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits. Answer the caller's latest request now. Do not ask them to repeat it.",
+      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from our records: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits. Answer the caller's latest request now. Do not ask them to repeat it.",
       "tool_results": {
         "list_cards": "card-1: debit card ending 1111, active; card-2: credit card ending 2222, active",
         "recall_memory": "No earlier calls found."
@@ -260,7 +260,7 @@
       "turns": [
         "Please order a replacement for my debit card."
       ],
-      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
+      "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask. Call system update: the caller's cards, from our records: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
       "tool_results": {
         "list_cards": "card-1: debit card ending 1111, active; card-2: credit card ending 2222, active",
         "recall_memory": "No earlier calls found."

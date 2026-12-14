@@ -15,7 +15,14 @@ from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, Claud
 from synapse.control import observers as obs
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
 from synapse.guard import quote_untrusted
+from synapse.knowledge.answers import NO_PASSAGES, asks_for_human, is_ack, is_farewell, worth_searching
+from synapse.knowledge.check import KnowledgeCheck
+from synapse.knowledge.escalation import regulated_topic
+from synapse.guard.profile import MaxSentencesCheck
 from synapse.prompts import Prompt
+from synapse.workers import lines
+from synapse.workers.caller_data import caller_data_text
+from synapse.workers.knowledge import FEEDBACK_ANSWER
 from synapse.workers.common import CALL_LOCKED, guard_turn
 from synapse.workers.output import checked_reply
 from synapse.studio.assistant.tools import builder_system
@@ -150,6 +157,16 @@ def _add(messages: list[dict], role: str, blocks: list[dict]) -> None:
         messages.append({"role": role, "content": blocks})
 
 
+def knowledge_refusal_line() -> str:
+    """Grounding._refusal_line with the offer of a person, as on a voice call: _can_escalate depends on the call's client,
+    which nothing in a case decides."""
+    return lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
+
+
+def _text(content: str | list[dict]) -> str:
+    return content if isinstance(content, str) else "".join(b.get("text", "") for b in content if b.get("type") == "text")
+
+
 def history_messages(case: Case) -> list[dict]:
     """The case's earlier turns as API messages. A tool round is the agent's call and the result it got."""
     messages: list[dict] = []
@@ -169,19 +186,30 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
     lock; None is the model alone."""
     messages, replies, calls, ended, notes, turn_calls = history_messages(case), [], [], [], [], []
     guarded: list[str] = []
+    shown = {p["n"]: p for p in case.shown}
 
-    def say(spoken: list[str]) -> str:
+    def say(spoken: list[str], knowledge: Callable[[], list]) -> str:
+        """knowledge() makes the knowledge check, which goes right after the sentence cap, as in Grounding.llm_node."""
         text = " ".join(spoken)
-        if guards is None:
+        made, first = guards.checks() if guards else [], knowledge()
+        if not (made or first):
             return text
-        text, changed = checked_reply(text, guards.checks())
-        if changed:
+        cap = [c for c in made if isinstance(c, MaxSentencesCheck)]
+        out, changed = checked_reply(text, [*cap, *first, *(c for c in made if c not in cap)])
+        if first:  # a change the knowledge check makes alone (the markers it strips) is not the guardrail's
+            changed = out != checked_reply(text, knowledge())[0]
+        if changed and guards:
             guarded.append(f"reply {len(replies) + 1} was changed by the output checks")
-        return text
+        return out
 
+    data = ""
     if case.system_extra:  # stands for the text the worker's code adds (verification, cards)
-        system = (f"{system}\n\n{case.system_extra}" if isinstance(system, str)
-                  else [*system, {"type": "text", "text": case.system_extra}])
+        extra_system, rows = case.system_split  # checked when the case was made
+        if not extra_system:  # a model_copy keeps the split of the case it copied
+            raise ValueError(f"case {case.id}: system_extra was not checked; build the case with model_validate")
+        data = caller_data_text([rows])
+        system = (f"{system}\n\n{extra_system}" if isinstance(system, str)
+                  else [*system, {"type": "text", "text": extra_system}])
     results = dict(case.tool_results)
     if case.expect_tool:  # the first call of the graded turn is the expected one; it gets the case's result
         results.update({n: case.expect_tool.result for n in case.expect_tool.names})
@@ -196,11 +224,57 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
             _add(messages, "user", [{"type": "text", "text": msg.content[0]}])
         else:
             messages.append({"role": "user", "content": msg.content[0]})
+        at = len(messages) - 1  # the message that ends with this turn's text
+        said = [_text(m["content"]) for m in messages[:at] if m["role"] == "assistant"]
+        # as Grounding._turn: the turn after the feedback question answers it, with no acknowledgement or prefetch
+        answering = case.knowledge and "end_call" in case.ends_turn and said[-1:] == [lines.FEEDBACK_ASK]
+        if case.knowledge and not answering and is_ack(turn):  # said in code, the model is not asked
+            if "end_call" in case.ends_turn and is_farewell(turn):  # closing.close: the feedback question first, then the goodbye
+                line = lines.GOODBYE if lines.FEEDBACK_ASK in said else lines.FEEDBACK_ASK
+            else:
+                line = lines.ACK_LINE
+            messages.append({"role": "assistant", "content": line})
+            replies.append(line)
+            ended.append(False)
+            turn_calls.append(0)
+            continue
+        # as Grounding._look_up: the turns the prefetch searches; only their requests carry what it found
+        searched = case.knowledge and not answering and worth_searching(turn) and not asks_for_human(turn)
+        below = searched and case.spoken_by_code is not None  # every passage withheld: NOT_IN_CONTEXT
+        if below and "end_call" not in case.ends_turn:  # as the worker: the line is said and stored, the model is not asked
+            messages.append({"role": "assistant", "content": case.spoken_by_code})
+            replies.append(case.spoken_by_code)
+            ended.append(False)
+            turn_calls.append(0)
+            continue
+        # below: _model_decides, the model may end the call
+        block = FEEDBACK_ANSWER if answering else (NO_PASSAGES if below else case.passages) if searched else None
         spoken, before = [], len(calls)  # text from every round of the turn: text before a tool call is spoken to the caller too
+
+        def knowledge(ends: bool) -> list:
+            """Grounding.llm_node's KnowledgeCheck: the passages shown on a searched turn, or added by a search_knowledge call;
+            no refusal when a line of the caller's own follows (the goodbye, NO_PASSAGES) or a tool call ends the turn."""
+            if not case.knowledge:
+                return []
+            made = calls[before:]
+            visible = shown if (searched and case.passages) or any(c["name"] == "search_knowledge" for c in made) else {}
+            quiet = ends or (answering and not made) or (below and not visible)
+            return [KnowledgeCheck(visible, refusal="" if quiet else knowledge_refusal_line(), partial=lines.PARTIAL_LINE,
+                                   disclosure=lines.ADVICE_DISCLOSURE,
+                                   after_answer=lines.REGULATED_OFFER if regulated_topic(turn) else None)]
         for rounds in range(max_rounds + 1):
             extra = ({"max_tokens": obs.REVIEW_MAX_TOKENS if observer == "ReviewOut" else obs.MAX_TOKENS, "tool_choice": obs._forced(observer)}
                      if observer else {"max_tokens": MAX_TOKENS})
-            r = client.create(case.id, system=system, tools=tools, messages=messages, **extra)
+            sent = messages
+            if block:  # as knowledge._passage_message: just before the caller's turn, in this turn's requests only
+                content = messages[at]["content"]
+                content = [{"type": "text", "text": content}] if isinstance(content, str) else content
+                sent = [*messages[:at], {**messages[at], "content": [*content[:-1], {"type": "text", "text": block}, content[-1]]},
+                        *messages[at + 1:]]
+            if data:  # as the runtime: the last user message of this request only, never stored
+                sent = [*sent[:-1], {**sent[-1]}]
+                _add(sent, "user", [{"type": "text", "text": data}])
+            r = client.create(case.id, system=system, tools=tools, messages=sent, **extra)
             if getattr(r, "stop_reason", None) == "max_tokens":
                 raise CutOff(f"reply {len(replies) + 1} cut off at the output limit of {extra['max_tokens']} tokens")
             if observer:  # one answer: exactly one call of the forced tool, else nothing
@@ -215,14 +289,14 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
             uses = [b for b in blocks if b["type"] == "tool_use"]
             calls += [{"name": u["name"], "arguments": u["input"]} for u in uses]
             if not uses:
-                replies.append(say(spoken))
+                replies.append(say(spoken, lambda: knowledge(False)))
                 ended.append(False)
                 break
             refused = {u["id"] for u in uses if locked and guards and u["name"] in guards.refused}
             if any(u["name"] in case.ends_turn and u["id"] not in refused for u in uses):
                 # code speaks for the call and stops the turn; the model gets no result.
                 # The first call wins; the grader fails the case when that is not the expected call.
-                replies.append(say(spoken))
+                replies.append(say(spoken, lambda: knowledge(True)))
                 ended.append(True)
                 if len(uses) > 1:
                     notes.append(f"turn {len(replies)}: calls in one model turn: {', '.join(u['name'] for u in uses)}; "
@@ -230,7 +304,7 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                 break
             if rounds == max_rounds:
                 if soft_cap:
-                    replies.append(say(spoken))
+                    replies.append(say(spoken, lambda: knowledge(False)))
                     ended.append(False)
                     break
                 raise ScriptError(f"more than {max_rounds} tool rounds in one turn")
@@ -239,6 +313,10 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                 raise ScriptError(f"unscripted tool call: {', '.join(unscripted)}")
             messages.append({"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": u["id"], "content": json.dumps(CALL_LOCKED) if u["id"] in refused else results[u["name"]]} for u in uses]})
+        if not ended[-1] and answering and len(calls) == before:  # closing.say_goodbye, after the checked words
+            replies[-1] = f"{replies[-1]} {lines.GOODBYE}".strip()
+        elif not ended[-1] and below and not replies[-1].strip():  # nothing left of the model's words is the refusal
+            replies[-1] = case.spoken_by_code
         turn_calls.append(len(calls) - before)
     return Conversation(replies, calls, ended, notes, turn_calls, guarded)
 

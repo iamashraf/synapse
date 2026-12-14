@@ -15,6 +15,7 @@ from synapse.callstate import transcript_routes
 from synapse.tracing import _span_value_ok
 from synapse.workers import common, compaction, lines
 from synapse.workers.base import INSTRUCTIONS_ID
+from synapse.workers.caller_data import is_caller_data
 from synapse.workers.compaction import Compactor, trimmed
 from synapse.workers.escalation_lines import UNAVAILABLE
 from synapse.workers.handoff import RollingSummary
@@ -116,7 +117,7 @@ def talk(h, text):
 
 
 def spoken(ctx):
-    return [i for i in ctx.items if i.type == "message" and i.role in ("user", "assistant")]
+    return [i for i in ctx.items if i.type == "message" and i.role in ("user", "assistant") and not is_caller_data(i)]
 
 
 def system_text(ctx):
@@ -129,7 +130,7 @@ def test_sixty_turns_stay_bounded_and_the_early_fact_survives(tmp_path, monkeypa
     assert h.evidence.ledger.counters["compactions"] >= 3
     sizes = [m._size(r) for r in m.requests]
     assert max(sizes[30:]) < h.compactor._floor + 2 * BUDGET  # never near the hard stop
-    assert len(m.requests[-1].items) < 30 and len(spoken(m.requests[-1])) <= 2 * compaction.TAIL_TURNS + 1
+    assert len(m.requests[-1].items) < 30 and max(len(spoken(r)) for r in m.requests[-8:]) <= 16  # observed 15 at TAIL_TURNS 4, 17 at 8: a literal, so a larger tail fails; whatever the swap phase
     last = m.requests[-1]
     assert "moved to Leeds" in "\n".join(i.text_content or "" for i in last.items if i.type == "message")
     assert "Hello, I moved to Leeds" not in [i.text_content for i in spoken(last)]  # from the summary, not the words
@@ -255,7 +256,7 @@ def test_a_failed_summary_drops_whole_turns_and_keeps_the_record_note(tmp_path, 
     assert h.evidence.ledger.counters["compaction_failed"] >= 1
     last = h.fake.requests[-1]
     note = next(i for i in last.items if i.type == "message" and "tier" in i.extra)
-    assert "Verification tier: unverified" in note.text_content and "Summary so far: none yet" in note.text_content
+    assert "Verification tier: unverified" in note.text_content and "caller_data" not in note.extra  # an empty record sends no block
     assert spoken(last)[0].role == "user" and system_text(last) == system_text(h.fake.requests[0])
 
 
@@ -298,7 +299,10 @@ def test_a_request_refused_for_its_size_is_compacted_and_answered_once(tmp_path,
     h = long_call(tmp_path, monkeypatch, turns=6)
     h.compactor.budget = 10_000  # no compaction in the background: only the overflow path
     h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=5.0)
-    h.fake.overflow = h.fake._size(h.fake.requests[-1]) + 150
+    # the note rides in every request from the tier change on, so the first request (taken here) has none and the compacted
+    # retry has one: the overflow sits between that retry and the full request whatever the note's length within its budget
+    assert len(lines.SYSTEM_LINES_NOTE) <= lines.SYSTEM_LINES_NOTE_BUDGET
+    h.fake.overflow = h.fake._size(h.fake.requests[-1]) + 68 + len(lines.SYSTEM_LINES_NOTE) // 4
     monkeypatch.setattr(compaction, "TRIGGER", 0.0)  # a long history, as far as the trigger is concerned
     for _, text in list(fact_turns(20))[6:14]:
         talk(h, text)
@@ -384,7 +388,10 @@ def test_general_help_with_passages_on_every_turn_stays_bounded(tmp_path, monkey
     assert all(any(i.id.startswith(compaction.BLOCK_ID) for i in r.items) for r in h.fake.requests)  # a passage in every request
     last = h.fake.requests[-1]
     first = next(i for i in last.items if i.type == "message" and i.role in ("user", "assistant") and not i.id.startswith(compaction.BLOCK_ID))
-    assert first.role == "user" and len(spoken(last)) <= 3 * compaction.TAIL_TURNS + 2
+    sizes = [len(spoken(r)) for r in h.fake.requests[-8:]]
+    assert first.role == "user"
+    assert max(sizes) <= 18  # pins the swap-phase size bound (observed 18); same at tail 4 and 8, so it cannot see the tail
+    assert min(sizes) == 10  # pins the tail: right after a swap the history is 4 tail turns plus the current one, 10 messages (18 at TAIL_TURNS=8)
 
 
 def test_trimmed_keeps_whole_turns_tool_pairs_and_the_instructions():

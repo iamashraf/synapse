@@ -272,3 +272,36 @@ def test_the_in_process_eval_retries_a_rate_limit_and_reports_an_error_so_the_ga
                         clients=down)
     g = studio.store.get_gate("agent", "ov_agent", "v001")
     assert g.report["model_eval"] == "error" and "unavailable" in g.report["model_eval_reason"]
+
+
+def chain_bodies() -> dict:
+    """Two levels of teams rows: ov_agent_c names ov_agent_b, which names ov_agent. The dict lists them top first."""
+    from synapse.workers.lines import TEAMS_HEAD
+    b = bodies()
+
+    def naming(body: dict, name: str, title: str, team: str) -> dict:
+        s = body["scenarios"][0]
+        return {**body, "name": name, "title": title, "routing": None,
+                "scenarios": [*body["scenarios"], {**s, "id": "teams", "system_extra": f"{TEAMS_HEAD} For a desk, call transfer with {team}."}]}
+    agents = {"ov_agent_c": naming(agent_body(), "ov_agent_c", "Third desk", "ov_agent_b"),
+              "ov_agent_b": naming(b["agent"]["ov_agent_b"], "ov_agent_b", "Second", "ov_agent"),
+              "ov_agent": b["agent"]["ov_agent"]}
+    return {**{k: b[k] for k in ("tool", "guardrail")}, "agent": agents}
+
+
+def test_the_waves_follow_the_names_in_the_teams_rows():
+    agents = chain_bodies()["agent"]
+    assert [list(w) for w in seed._waves(agents)] == [["ov_agent"], ["ov_agent_b"], ["ov_agent_c"]]
+    loop = {**agents, "ov_agent": {**agents["ov_agent_c"], "name": "ov_agent", "scenarios": agents["ov_agent_b"]["scenarios"]}}
+    loop["ov_agent"]["scenarios"][-1] = {**loop["ov_agent"]["scenarios"][-1],
+                                         "system_extra": loop["ov_agent"]["scenarios"][-1]["system_extra"].replace("ov_agent.", "ov_agent_c.")}
+    assert [sorted(w) for w in seed._waves(loop)] == [["ov_agent", "ov_agent_b", "ov_agent_c"]]  # a cycle: last, the gate refuses it
+
+
+@pytest.mark.parametrize("workers", [1, None])
+def test_a_two_level_teams_overlay_goes_live_bottom_up(studio, workers):
+    studio.agent_eval = True
+    out = seed.seed_batch(studio, chain_bodies(), wait=waiter(studio), workers=workers)
+    assert {k: out[k] for k in ("ov_agent", "ov_agent_b", "ov_agent_c")} == dict.fromkeys(("ov_agent", "ov_agent_b", "ov_agent_c"), "v001")
+    live = [k for k in activated(studio) if k.startswith("block:ov_agent")]
+    assert live == ["block:ov_agent", "block:ov_agent_b", "block:ov_agent_c"]

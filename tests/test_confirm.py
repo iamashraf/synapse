@@ -758,7 +758,7 @@ def test_a_card_that_is_already_frozen_gets_a_fixed_line_and_no_read_back(tmp_pa
 
 
 def test_after_an_unknown_freeze_outcome_the_cards_are_fetched_again_for_the_next_turn(tmp_path):
-    from test_card_facts import system_text
+    from test_card_facts import data_text
     h = lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1"), say("next", "Ok.")])
     slow_freeze(h, True)
     real = h.deps.client.list_cards
@@ -771,7 +771,7 @@ def test_after_an_unknown_freeze_outcome_the_cards_are_fetched_again_for_the_nex
     assert lines.FREEZE_UNKNOWN in h.assistant_texts()
     h.deps.client.list_cards = real
     h.run("next")
-    assert "card-1: debit card ending 1111, frozen" in system_text(h.llm.requests[-1])
+    assert "card-1: debit card ending 1111, frozen" in data_text(h.llm.requests[-1])  # the rows ride in the data block
 
 
 def test_the_status_read_is_bounded(tmp_path, monkeypatch):

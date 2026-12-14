@@ -9,6 +9,7 @@ from session_harness import harness, lost_card_harness
 import test_chat_e2e
 from livekit.agents import llm
 from synapse.guard import cue_state
+from synapse.workers.caller_data import is_caller_data
 from synapse.workers.common import guard_turn
 
 SECRETS = {
@@ -30,7 +31,7 @@ def request_text(h) -> str:
 
 
 def last_user(h) -> str:
-    return [i for i in h.llm.requests[-1].items if i.type == "message" and i.role == "user"][-1].text_content
+    return [i for i in h.llm.requests[-1].items if i.type == "message" and i.role == "user" and not is_caller_data(i)][-1].text_content
 
 
 def history_users(h) -> list[str]:

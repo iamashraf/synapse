@@ -26,11 +26,11 @@ PRODUCTION = {
 
 
 def verified_text() -> str:
-    """What the worker's code puts in the instructions of a verified caller (the verification fact, then the cards)."""
+    """The authored text of a verified caller: the verification fact, then the cards. The harness splits it into system and data."""
     from synapse.workers import lines
-    return lines.verification_note("strong_verified") + "\n\n" + lines.cards_note([
+    return lines.verification_note("strong_verified") + "\n\n" + lines.CARDS_LEAD + lines.cards_rows([
         {"card": "card-1", "kind": "debit", "last4": "1111", "status": "active"},
-        {"card": "card-2", "kind": "credit", "last4": "2222", "status": "active"}])
+        {"card": "card-2", "kind": "credit", "last4": "2222", "status": "active"}]) + ". " + lines.CARDS_RULE
 
 
 def test_the_situation_checks_use_the_text_the_code_builds():

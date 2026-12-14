@@ -8,6 +8,7 @@ from fake_llm import call, say
 from session_harness import Down, harness, lost_card_harness
 
 from synapse.workers import base, lines
+from synapse.workers.caller_data import is_caller_data
 from synapse.workers.common import safe_tool_result, save_call_memory
 from synapse.workers.lines import BACK_AT_MENU, CONTINUE, SYSTEM_LINES_NOTE, verification_note
 
@@ -84,8 +85,10 @@ def test_after_a_hand_back_the_front_door_answers_the_question_left_unanswered(t
     assert len(h.llm.requests) == 2
     h.run("what now")
     assert len(h.llm.requests) == 3
-    seen = [i.text_content for i in h.llm.requests[-1].items if i.type == "message"]
-    assert any(t.startswith("Handoff note") and "Done: " in t and "debit card ending 1111 frozen" in t and SYSTEM_LINES_NOTE in t for t in seen)
+    items = [i for i in h.llm.requests[-1].items if i.type == "message"]
+    assert any((i.text_content or "").startswith("Handoff note") and SYSTEM_LINES_NOTE in i.text_content
+               and "Done: " in i.extra["caller_data"] and "debit card ending 1111 frozen" in i.extra["caller_data"] for i in items)
+    assert "debit card ending 1111 frozen" in items[-1].text_content and items[-1].role == "user"
 
 
 def test_a_handoff_to_a_specialist_still_gets_a_model_reply(tmp_path):
@@ -182,7 +185,7 @@ def test_the_request_after_a_tool_result_still_carries_the_fact_in_its_system_te
     h.run("one")
     h.verify()
     h.run(ask)
-    assert h.llm.requests[-1].items[-1].type == "function_call_output"
+    assert h.llm.requests[-1].items[-2].type == "function_call_output" and is_caller_data(h.llm.requests[-1].items[-1])  # the data block follows it
     assert verification_note("strong_verified") in system_text(h.llm.requests[-1])
     assert verification_note("strong_verified") in system_text(h.llm.requests[-2])
 

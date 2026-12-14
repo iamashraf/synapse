@@ -123,6 +123,33 @@ Exit codes are 0 ok, 1 failed, 2 refused, 3 drift (`core.py:11`). Each construct
 
 The list is in build order (`synapse/seeding/registry.py:4`). `all` runs them in that order and stops at the first failure or refusal (`synapse/seeding/__main__.py:42`). `--pack` picks `platform`, `sample-bank` or `slate:<name>` from `seed/` (`__main__.py:14`, `core.py:15`).
 
+## Before a deploy
+
+Run `scripts/studio_preflight.py` before you deploy code that changes the studio's checks. It reads a copy of the studio store and lists the live agents and tools that code would refuse. It writes nothing and uses no network.
+
+```sh
+scripts/backup.sh
+.venv/bin/python scripts/studio_preflight.py results/backups/<UTC stamp>/studio/studio.db
+```
+
+It exits 1 when it lists anything. Fix each line before the deploy, or know what it costs. It exits 2 when the database is missing, and 3 when the database schema is newer than the code, so it scanned nothing.
+
+It scans live versions and every agent version that is not active. Such a line ends in its state:
+
+- `(rollback source)`: a retired version, once active. A rollback from it is refused until it is fixed.
+- `(candidate)`: a pending version. Its activation is refused.
+- `(rejected)`: a version that never went live. A rollback from it is refused too.
+
+| Line | After the deploy | Fix |
+|---|---|---|
+| `agent <name> <version>: scenarios ...` or `red_team ...` | The agent still serves calls. Its next eval, red team rerun or rollback fails closed. A `(candidate)` line: its activation fails. | Edit that `system_extra` to the worker's own text, then gate the agent. |
+| `agent <name> <version>: title title_menu_...` | The agent has no routing, so its title is its menu. It still serves calls; its next version is refused. | Give the agent a `routing.menu`, or change the title. |
+| `tool <name> <version>: param pattern flagged ...` | The next bundle build drops the tool and each agent after `granted by`. | Change the pattern. |
+
+After the deploy, seed `lost_card` again: its live scenarios still use the old cards text, which the gate now refuses. `podman exec synapse-studio-1 python -m synapse.studio.seed` releases it, and only it, since the other seed agents are unchanged. Its gate runs a model eval, which is a paid call.
+
+Then run an eval of the live `general_help` and `products_loans` (paid, part of the ~$1). Their bodies are unchanged, so seeding never re-gates them, but the harness now grades them differently: seeds 06 to 08 take the answering path, and an uncited reply becomes the refusal. Their next edit, rerun or rollback runs under the new harness. The preflight checks text, not outcomes.
+
 ## Not covered
 
 - The body of each construct's plan and apply, beyond its registry entry.

@@ -129,7 +129,7 @@ def test_masked_card_readback_says_no_digits_and_does_not_raise():
     assert lines.order_readback("debit", "****") == "I'll order a replacement for your debit card. Shall I go ahead?"
     assert lines.frozen_line("debit", "****") == "Done. Your debit card is now frozen."
     assert lines.order_done("debit", "****") == "Done. A replacement for your debit card is on its way."
-    assert "card-1: debit card, active" in lines.cards_note([{"card": "card-1", "kind": "debit", "last4": "****", "status": "active"}])
+    assert "card-1: debit card, active" in lines.cards_rows([{"card": "card-1", "kind": "debit", "last4": "****", "status": "active"}])
     for bad in ("***", "12*4", "****1", ""):
         with pytest.raises(ValueError):
             lines.readback("debit", bad)

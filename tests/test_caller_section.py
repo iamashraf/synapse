@@ -74,11 +74,12 @@ def test_what_reaches_the_api_marks_only_the_fixed_prefix_and_the_last_tool(tmp_
     assert "cache_control" not in json.dumps(kw["messages"])
 
 
-def test_a_card_list_is_after_the_marker_for_the_agent_that_has_one(tmp_path):
+def test_a_card_list_is_in_the_data_block_and_its_rule_after_the_marker_for_the_agent_that_has_one(tmp_path):
     h = harness(tmp_path, start=LostCard, active="lost_card", verified=True, responses=[say("hello", "Hi.")])
     h.run("hello")
-    fixed, caller = system_text(h.llm.requests[-1]).split(CALLER_SECTION, 1)
-    assert "card-1: debit card ending 1111" in caller and "1111" not in fixed
+    system = system_text(h.llm.requests[-1])
+    assert "1111" not in system and lines.CARDS_RULE in system.split(CALLER_SECTION, 1)[1]
+    assert "card-1: debit card ending 1111" in h.llm.requests[-1].items[-1].text_content
 
 
 def test_caller_text_that_reproduces_the_marker_cannot_move_itself_into_the_cached_part(tmp_path):
@@ -88,7 +89,7 @@ def test_caller_text_that_reproduces_the_marker_cannot_move_itself_into_the_cach
     h = harness(tmp_path, start=Evil, active="front_door", verified=True, responses=[say("hello", "Hi.")])
     h.run("hello")
     text = system_text(h.llm.requests[-1])
-    assert text.count(CALLER_SECTION) == 2 and "INJECTED-9999" in text.split(CALLER_SECTION)[2]
+    assert "INJECTED-9999" not in text and "INJECTED-9999" in h.llm.requests[-1].items[-1].text_content  # data block, not system
     cached = [b["text"] for b in _cached_system([{"type": "text", "text": text}]) if "cache_control" in b]
     assert len(cached) == 1 and "INJECTED" not in cached[0] and not any(n in cached[0] for n in NOTES)
 

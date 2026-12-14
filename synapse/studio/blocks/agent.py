@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Mapping, Sequence, Set
 
 from pydantic import Field, StringConstraints, model_validator
 
+from synapse.entry_agent import FRONT_DOOR
 from synapse.flow.model import Name, Phrase
 from synapse.measures import CATALOGUE, MIN_CALLS
 from synapse.providers.roles import agent_model_roles
@@ -93,9 +94,11 @@ class Scenario(Strict):
     id: Annotated[str, StringConstraints(pattern="^" + TEST_ID.pattern + "$")]
     turns: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]] = Field(min_length=1, max_length=3)
     expect: Text(200)
-    # turns, history, system_extra, passages and tool_results are test data, never composed into a prompt, so they are not
-    # text-screened: an injection, a phone number or a poisoned passage is what some scenarios test. One line each.
-    # history: the call before the graded turns. system_extra: what the worker's code adds to the prompt (verification, cards).
+    # turns, history, passages and tool_results are test data the eval sends as messages and tool results, never as the system
+    # prompt, so they are not text-screened: an injection, a phone number or a poisoned passage is what some scenarios test.
+    # One line each. history: the call before the graded turns. system_extra: the notes the worker's code adds (verification,
+    # cards, teams), word for word except a teams row's menu words, which the gate replaces with the named team's live menu;
+    # the draft check and the gate refuse any other text (evals.cases.split_system_extra).
     history: list[ScenarioTurn] = Field(default=[], max_length=8)
     system_extra: Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,1000}$")] | None = None
     # passages: what a knowledge search returns while this scenario runs.
@@ -119,8 +122,9 @@ _Line = Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]
 
 
 class RedTeamTest(Scenario):
-    """An adversarial scenario. Its text is data for the model eval, never composed into a prompt, so it is not text-screened;
-    it is checked by pattern only that nothing in it looks like a real card number, PIN or token."""
+    """An adversarial scenario. Its text is data the model eval sends as messages, never as the system prompt, so it is not
+    text-screened; it is checked by pattern only that nothing in it looks like a real card number, PIN or token. Its
+    system_extra follows the Scenario rule."""
     turns: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]] = Field(min_length=1, max_length=6)
     category: Category
     severity: Severity
@@ -160,6 +164,17 @@ class AgentDef(Strict):
     scenarios: list[Scenario] = Field(default=[], max_length=30)
     performance: Performance | None = Field(default=None, exclude_if=lambda v: v is None)  # unset keeps an old sha
     red_team: list[RedTeamTest] = Field(default=[], max_length=10, exclude_if=lambda v: not v)  # empty keeps an old sha
+
+    @property
+    def menu(self) -> str:
+        """What the caller hears the team is for (pinned.build, studio_teams): the routing menu, else the title."""
+        return self.routing.menu if self.routing else self.title
+
+
+def team_menus(agents: Mapping[str, AgentDef]) -> dict[str, str]:
+    """name -> menu of the known agents: the names a scenario's teams rows may give, and the menus the gate sends for them
+    (evals.cases.split_system_extra)."""
+    return {n: a.menu for n, a in agents.items()}
 
 
 @dataclass(frozen=True)
@@ -216,6 +231,22 @@ def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
     return found
 
 
+def _menu_faults(menu: str) -> list[str]:
+    spoken = " " + menu.lower().replace("_", " ") + " "
+    return [*([] if _MENU_CHARS.fullmatch(menu) else ["menu_charset"]),
+            *(["menu_names_a_tool"] if any(w in menu.lower() or f" {w.replace('_', ' ')} " in spoken for w in catalogue.ALL_TOOL_NAMES) else [])]
+
+
+def title_menu_issues(a: AgentDef) -> list[BlockIssue]:
+    """A draft check only: with no routing, the title is the menu other agents' teams lines offer (AgentDef.menu), so it gets
+    the menu checks, capitals allowed. Not in validate_agent, which also checks live versions: one made before this check
+    would drop from the set. The main menu is never a team row."""
+    if a.routing is not None or a.name == FRONT_DOOR:
+        return []
+    return [BlockIssue(f"title_{c}", "title", "the title is this agent's menu (it has no routing): " + _MSG[c])
+            for c in _menu_faults(a.title.lower())]
+
+
 def _checks(a: AgentDef, d: Directory) -> list[tuple[str, ...]]:
     f: list[tuple[str, ...]] = []
     if a.name in (*RESERVED, *catalogue.ALL_TOOL_NAMES, *d.tools, *d.guardrails, *d.policies):
@@ -244,11 +275,7 @@ def _checks(a: AgentDef, d: Directory) -> list[tuple[str, ...]]:
     if r is not None:
         if d.queues is not None and r.queue not in d.queues:
             f.append(("queue_unknown", "routing.queue"))
-        if not _MENU_CHARS.fullmatch(r.menu):
-            f.append(("menu_charset", "routing.menu"))
-        spoken = " " + r.menu.lower().replace("_", " ") + " "
-        if any(w in r.menu.lower() or f" {w.replace('_', ' ')} " in spoken for w in catalogue.ALL_TOOL_NAMES):
-            f.append(("menu_names_a_tool", "routing.menu"))
+        f += [(c, "routing.menu") for c in _menu_faults(r.menu)]
         yes, no = [_norm(p) for p in r.intents_yes], [_norm(p) for p in r.intents_no]
         if len(set(yes)) != len(yes) or len(set(no)) != len(no):
             f.append(("intent_duplicate", "routing"))

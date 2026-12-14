@@ -85,6 +85,15 @@ sequenceDiagram
 
 An agent with scenarios that passes these checks is left `queued`. A worker claims it, runs the scenarios on a model, and `finish_eval` decides (`synapse/studio/ops.py:564`, `:610`). The gate status values are `queued`, `running`, `failed` and `passed` (`synapse/studio/ops.py:33`).
 
+### Limits of the gate
+
+The model eval runs the agent's scenarios and red team tests with the shipped guards, but it is not a call. Four differences:
+
+- It grades the model's words only. A call also says the advice disclosure in code before an advice answer, and a person offer after a low-confidence search. A scenario that expects either line can fail in the gate and pass in a call.
+- It runs the knowledge and output checks once over a turn's words. A call runs them once per model round. Text spoken before a tool call is kept in the gate when a later search in the turn makes its citation valid. A call drops it.
+- A knowledge scenario with no passages is graded as an unsearched turn: no passages, and an uncited claim becomes the refusal. A call would search the real store.
+- A red team trial's mask keeps the numbers of the test's passages, treating them all as public. A call keeps only those of the public passages a reply cites.
+
 ### Promote to test, canary, live
 
 `promote_test` needs the candidate state, the same sha, an intact body and a fresh gate. It then sets the test pointer (`synapse/studio/ops.py:861`). `promote_canary` splits a share of real calls to an agent candidate and repeats the live checks when the share is above zero (`synapse/studio/ops.py:876`).

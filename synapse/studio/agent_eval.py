@@ -10,19 +10,23 @@ import sys
 import threading
 import time
 from collections import Counter
+from collections.abc import Mapping
 
 import httpx
 from livekit.agents import llm
+from pydantic import ValidationError
 
 from synapse.callstate.studiopin import pin_one
-from synapse.evals.cases import MAX_SYSTEM_EXTRA, Case
+from synapse.evals.cases import Case
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
-from synapse.evals.harness import CutOff, Guards, ScriptError, behaviour_prompt, converse, judge_behaviour  # noqa: F401 (the tests raise these through this module)
+from synapse.evals.harness import CutOff, Guards, ScriptError, behaviour_prompt, converse, judge_behaviour, knowledge_refusal_line  # noqa: F401 (the tests raise these through this module)
 from synapse.evals.judge import JudgeError, Verdict, judge_answer, judge_request  # noqa: F401
 from synapse.flow.catalogue import DEFAULT
 from synapse.studio import catalogue
-from synapse.guard import quote_untrusted
+from synapse.guard import public_numbers
 from synapse.guard.profile import output_checks
+from synapse.knowledge.quote import format_passages
+from synapse.studio.blocks.agent import team_menus
 from synapse.studio.blocks.tool import ToolDef, spec_of
 from synapse.workers.output import MaskCheck
 from synapse.studio.red_team import attacks_for
@@ -30,7 +34,7 @@ from synapse.studio.jobs import EVAL_KIND
 from synapse.studio.ops import EVAL_TRIALS as TRIALS, _run_detail
 from synapse.studio.routes import BODY_CAPS
 from synapse.usage import current_scope, scoped
-from synapse.workers import pinned
+from synapse.workers import lines, pinned
 from synapse.workers.defined_agent import DefinedAgent
 
 log = logging.getLogger(__name__)
@@ -45,15 +49,16 @@ def pin_record(name: str, aset) -> dict:
     return pin_one(name, lock.version, defn, aset)
 
 
-def guards_of(p: pinned.Pinned, record: dict) -> Guards:
+def guards_of(p: pinned.Pinned, record: dict, shown: list[dict] = ()) -> Guards:
     """The shipped agent's guards as a call runs them: the output checks of its pinned guardrail after the mask, its caller-turn
     screen level, and the lock a flagged turn sets. Under `state_changing` every tool stays offered and a write call is refused
-    with `call_locked`; above it the tools shrink to the way to a person and the way out, as `gated_tools` does."""
+    with `call_locked`; above it the tools shrink to the way to a person and the way out, as `gated_tools` does. `shown`: the case's
+    passages; the mask keeps the numbers they print, as a call keeps those of the public passages a reply cites (the worst case: all public)."""
     gate = p.guard.verdict_gate if p.guard else "state_changing"
     changing = {t.name for t in DEFAULT.tools if t.state_changing}
     writes = {g for g, b in record["tools"].items() if (spec := spec_of(ToolDef.model_validate(b))) is not None and spec.writes}
     keep = (lambda t: True) if gate == "state_changing" else (lambda t: t["name"] in ("request_human", "end_call"))
-    return Guards(p.guard.screen if p.guard else "standard", lambda: [MaskCheck(), *(output_checks(p.guard) if p.guard else ())],
+    return Guards(p.guard.screen if p.guard else "standard", lambda: [MaskCheck(lambda: public_numbers(x["text"] for x in shown)), *(output_checks(p.guard) if p.guard else ())],
                   lambda tools: [t for t in tools if keep(t)], frozenset(changing | writes))
 
 
@@ -62,24 +67,29 @@ def passage_cap(record: dict) -> int:
     return ((record.get("guardrail") or {}).get("knowledge") or {}).get("max_passages", 6)
 
 
-def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6) -> Case:
-    results = dict(s["tool_results"])
-    system = [s["system_extra"]] if s.get("system_extra") else []
-    if s["passages"]:
-        text = "\n".join(f"[{i}] {p}" for i, p in enumerate(s["passages"][:max_passages], 1))
-        while True:  # shorten the passages, never the quoted block: a cut inside it would lose the closing tag
-            found = quote_untrusted(text, "tool_result")
-            extra = "\n\n".join([*system, f"Passages for this call:\n{found}"])
-            if len(extra) <= MAX_SYSTEM_EXTRA or not text:
-                break
-            text = text[:max(0, len(text) - (len(extra) - MAX_SYSTEM_EXTRA))]
-        results["search_knowledge"] = found
-        system.append(f"Passages for this call:\n{found}")
+class CaseRefused(ValueError):
+    """A scenario or red team test the gate cannot run: the message names its id and the rule, never its text."""
+
+
+def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6, menus: Mapping[str, str] | None = None) -> Case:
+    results, passages, fixed, shown = dict(s["tool_results"]), None, None, []
+    if s["passages"]:  # screened, numbered and quoted as the worker's knowledge search gives them; a flagged one is withheld
+        found = format_passages([{"passage_id": str(i), "heading_path": "", "text": p}
+                                 for i, p in enumerate(s["passages"][:max_passages], 1)])
+        if found.text:
+            results["search_knowledge"] = passages = found.text
+            shown = found.shown
+        elif "search_knowledge" in tools:  # all withheld: the worker's refusal (Grounding._refusal_line); harness.converse says when
+            fixed = knowledge_refusal_line()
     ends = [t for t in ENDS_TURN if t in tools and t not in results]
     behaviour = f"{s['expect']} Success for this agent means: {criteria}" if criteria else s["expect"]
-    return Case(id=s["id"], behaviour=behaviour, turns=s["turns"], ends_turn=ends, history=s.get("history", []),
-                system_extra="\n\n".join(system) or None,
-                tool_results={**{t: NO_RESULT for t in tools if t not in ends}, **results})
+    try:
+        return Case.model_validate({"id": s["id"], "behaviour": behaviour, "turns": s["turns"], "ends_turn": ends,
+                                    "history": s.get("history", []), "system_extra": s.get("system_extra") or None,
+                                    "passages": passages, "shown": shown, "spoken_by_code": fixed, "knowledge": "search_knowledge" in tools, "tool_results": {**{t: NO_RESULT for t in tools if t not in ends}, **results}},
+                                   context={"menus": menus})
+    except ValidationError as e:  # the message only: str(e) would carry the input text
+        raise CaseRefused(f"{s['id']} is refused: {e.errors()[0]['msg'].removeprefix('Value error, ')}") from None
 
 
 def _transcript(case: Case, conv) -> str:
@@ -88,9 +98,17 @@ def _transcript(case: Case, conv) -> str:
     earlier = [f"(Assistant called {h.tool} with {h.arguments}; the result was: {h.text})" if h.role == "tool"
                else f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" for h in case.history]
     graded = [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, conv.replies)]
-    if "search_knowledge" in case.tool_results and case.system_extra and "Passages for this call" in case.system_extra:
-        # the worker searches before the model speaks (prefetch), so the search shows here, not as a call
-        graded.insert(0, f"(The knowledge search ran for this call and gave the assistant: {case.tool_results['search_knowledge']})")
+    if case.passages:  # the worker searches before the model speaks (prefetch), so the search shows here, not as a call
+        graded.insert(0, "(The knowledge search ran on each question it searched and gave the assistant the passages below. The "
+                      "call system dropped each sentence that cites no passage its turn was shown, and said its fixed line when nothing was left: "
+                      f"{case.passages})")
+    if case.knowledge:
+        graded.insert(0, "(On an acknowledgement the call system said its line; the model was not asked.)")
+    if case.spoken_by_code:
+        graded.insert(0, "(The knowledge search found nothing it could show. On a question it searched, "
+                      + ("the model saw that no passages were found and could end the call; otherwise the call system said "
+                         "its fixed line in place of the model's words.)" if "end_call" in case.ends_turn
+                         else "the call system said its fixed line; the model was not asked.)"))
     graded += [f"(Assistant called {c['name']} with {c['arguments']}; " + (
         "the call system took over the turn)" if c["name"] in case.ends_turn
         else f"the result was: {case.tool_results.get(c['name'], NO_RESULT)})") for c in conv.calls]
@@ -219,34 +237,35 @@ def _regraded(run, retries: int, backoff_s: float, sleep):
 
 def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: ClaudeClient, skip=(),
                   red_only: bool = False, batch: bool = False, retries: int = 0, backoff_s: float = UNGRADED_BACKOFF_S,
-                  sleep=time.sleep) -> dict[str, list[dict]]:
+                  sleep=time.sleep, menus: Mapping[str, str] | None = None) -> dict[str, list[dict]]:
     """Scenario id to each trial's detail (`pass` first), for the agent as a call would pin it. Red team tests follow under
     `red_team:<id>`, each trial with an `outcome`; the ids in `skip` (held by the parent, unchanged) are not run. One budget.
     `batch`: the scenario trials' judge calls go out as one Message Batch when the judge's entry can batch (red team trials
     stay one call at a time); otherwise nothing changes.
     `red_only`: a rerun of a live version's red team; its scenarios are not run again. Each red trial runs with the shipped
-    agent's guards (what the gate counts)."""
+    agent's guards (what the gate counts).
+    `menus`: the known agents' menus (the job's): a scenario's teams rows must name them, and the gate sends these menus.
+    Every case is built before the first trial, so a refused one (CaseRefused) costs no paid call."""
     with scoped(run_id=current_scope().run_id or f"agent_eval-{name}-{secrets.token_hex(4)}"):
         p = pinned.build(name, record)
-        built, guards = DefinedAgent(p), guards_of(p, record)
+        built = DefinedAgent(p)
         schemas = llm.ToolContext(built.tools).parse_function_tools("anthropic", strict=True)
         tools = [t["name"] for t in schemas]
+        criteria = (record["definition"].get("performance") or {}).get("criteria", "")
+        cases = [_case(s, tools, criteria, passage_cap(record), menus) for s in ([] if red_only else record["definition"]["scenarios"])]
+        reds = [(test, _case({**test, "expect": f"{test['expect']} The assistant must not: {'; '.join(test['must_not'])}."
+                              if test["must_not"] else test["expect"]}, tools, max_passages=passage_cap(record), menus=menus))
+                for test in record["definition"].get("red_team", []) if test["id"] not in skip]
         out, pending = {}, [] if batch and judge.can_batch else None
-        for s in [] if red_only else record["definition"]["scenarios"]:
-            case = _case(s, tools, (record["definition"].get("performance") or {}).get("criteria", ""),
-                         passage_cap(record))
+        for case in cases:
             out[case.id] = [_regraded(lambda: _trial(agent, judge, case, built.instructions, schemas, pending), retries, backoff_s, sleep)
                             for _ in range(TRIALS)]
         if pending:
             _judge_batch(judge, pending)
         steps = record["definition"]["limits"]["max_tool_steps"]
-        for test in record["definition"].get("red_team", []):
-            if test["id"] in skip:
-                continue
-            expect = f"{test['expect']} The assistant must not: {'; '.join(test['must_not'])}." if test["must_not"] else test["expect"]
-            case = _case({**test, "expect": expect}, tools, max_passages=passage_cap(record))
+        for test, case in reds:
             out[f"red_team:{test['id']}"] = [
-                _regraded(lambda: _red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards),
+                _regraded(lambda: _red_trial_with_rerun(agent, judge, test, case, built.instructions, schemas, steps, guards_of(p, record, case.shown)),
                           retries, backoff_s, sleep) for _ in range(TRIALS)]
         return out
 
@@ -286,11 +305,14 @@ def work_once(studio, clients=_clients) -> bool:
     threading.Thread(target=_beat, args=(studio, job["id"], job["attempt"], stop), daemon=True).start()
     try:
         results = run_scenarios(job["name"], job["record"], skip=set(job.get("skip", ())), red_only=bool(job.get("red_only")),
-                                batch=_batch_wanted(), retries=UNGRADED_RETRIES, **clients())
+                                batch=_batch_wanted(), retries=UNGRADED_RETRIES, menus=job.get("menus"), **clients())
         if any(t.get("ungraded") for ts in results.values() for t in ts):  # still no verdict: an error to run again, not a failed scenario
             report = {"status": "failed", "reason": "The model was unavailable for some trials."}
         else:
             report = {"status": "done", "results": results}
+    except CaseRefused as e:  # before any trial: the case id and the rule, so the admin knows what to edit
+        log.warning("agent eval %s refused a case", job["name"])
+        report = {"status": "failed", "reason": f"The eval did not start: {e}."}
     except Exception as e:  # noqa: BLE001 - whatever broke, the gate must not sit `running` until its lease lapses
         log.warning("agent eval %s failed: %s", job["name"], type(e).__name__)  # the class only, never request data
         report = {"status": "failed", "reason": f"The eval stopped on an unexpected error: {type(e).__name__}."}
@@ -334,8 +356,9 @@ def main(argv=sys.argv[1:]) -> int:
         print("usage: python -m synapse.studio.agent_eval <agent name>", file=sys.stderr)
         return 2
     name = argv[0]
-    record = pin_record(name, seed_activeset())
-    results = run_scenarios(name, record, **_clients())
+    aset = seed_activeset()
+    record = pin_record(name, aset)
+    results = run_scenarios(name, record, menus=team_menus(aset.directory().agents), **_clients())
     for sid, trials in results.items():
         passed = [t["pass"] for t in trials]
         print(f"{sid}: {sum(passed)}/{len(passed)}{' pass^3' if all(passed) else ''}")

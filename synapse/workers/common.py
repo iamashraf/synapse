@@ -17,7 +17,7 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, quote_untrusted, screen
+from synapse.guard import PREAMBLE, PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, quote_untrusted, screen
 from synapse.guard.levels import screen_at
 from synapse.guard.slots import decide
 from synapse.errlog import warn_limited
@@ -1202,9 +1202,10 @@ SUMMARY_WORDING = (
 
 
 async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger | None = None, ask: str = SUMMARY_ASK,
-                    max_tokens: int = 200) -> str | None:
+                    max_tokens: int = 200, prior: str = "") -> str | None:
     """A summary (`ask` says how long) over a masked transcript from the summariser role, masked again; None when the
-    reply has no text. Raises on any failure: the caller decides what a missing summary means."""
+    reply has no text. `prior`: the summary of the call before the transcript (model-written). Both are the call record:
+    quoted as data, never system text. Raises on any failure: the caller decides what a missing summary means."""
     require_ok(session, "summariser")  # the start-up check refused this role: no model request
     sdk = make_async_sdk("summariser")
     with tracer.start_as_current_span("summarise", attributes={
@@ -1214,8 +1215,10 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
         try:
             r = await sdk.messages.create(
                 max_tokens=max_tokens, thinking={"type": "disabled"},
-                system=f"Summarise this call {ask}. Facts only. {SUMMARY_WORDING}",
-                messages=[{"role": "user", "content": quote_untrusted(transcript, "caller_speech")}])
+                system=f"Summarise this call {ask}. Facts only. {SUMMARY_WORDING}\n\n{PREAMBLE}",
+                messages=[{"role": "user", "content": "\n".join(
+                    ([quote_untrusted(prior, "call_record", "summary of the call before these lines")] if prior else [])
+                    + [quote_untrusted(transcript, "call_record")])}])
         except Exception as e:  # the type only: an exception text can quote the caller
             span.set_status(Status(StatusCode.ERROR, type(e).__name__))
             raise

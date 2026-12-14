@@ -23,7 +23,6 @@ from livekit.agents.utils import is_given
 
 from synapse import tiers
 from synapse.envcfg import env_setting
-from synapse.entry_agent import FRONT_DOOR
 from synapse.errlog import task_failed, warn_limited
 from synapse.callmemory import CallMemory
 from synapse.flow.model import AgentStep
@@ -38,6 +37,7 @@ from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, end as end_assistant, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, agent_line_before, audit_rows, guard_turn,
                                     keep_held_turn, load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx)
+from synapse.workers.caller_data import caller_data_text, with_caller_data
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff, turn_hook
 from synapse.workers.pinned import live_view
@@ -294,8 +294,8 @@ def studio_teams(step: AgentStep | None) -> str:
         return ""
     from synapse.workers import defined_agent
     names = [e.removeprefix("handoff_") for e in step.on if e.startswith("handoff_")]
-    rows = [f"For {defined_agent.menu(n)}, call transfer with {n}." for n in names if n != FRONT_DOOR and defined_agent.known(n)]
-    return ("\n\n## Teams added by this line\n" + "\n".join(rows)) if rows else ""
+    menu = lines.teams_menu({n: defined_agent.menu(n) for n in names if defined_agent.known(n)})
+    return "\n\n" + menu if menu else ""
 
 
 def nullable_enums(node, path: str = "") -> list[str]:
@@ -376,6 +376,7 @@ class SynapseAgent(Agent):
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
         self._edge_line = edge_line
         self._cold_prompt = True
+        self._caller_parts: list[str] = []  # facts and recall: sent as the caller-data block, never in the instructions
         self._humans = humans
         self._resumed = resumed
         self._claim: str | None = None  # "transfer", "action", "human" or "end": what this turn has started
@@ -567,7 +568,8 @@ class SynapseAgent(Agent):
         log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
                  system is not None and "Call system update" in (system.text_content or ""))  # a boolean, never text
         # the model's text goes through the output check; the fixed lines yielded below do not
-        node = self._sampled_node(chat_ctx, tools, model_settings, sampling) if sampling else Agent.default.llm_node(self, chat_ctx, tools, model_settings)
+        sent = with_caller_data(chat_ctx, self._caller_data_now(chat_ctx))  # innermost: no reader above ever sees it; compaction keeps chat_ctx
+        node = self._sampled_node(sent, tools, model_settings, sampling) if sampling else Agent.default.llm_node(self, sent, tools, model_settings)
         it = checked_text(node, checks, failures.filtered_reply, lambda: self._fault_line(deps)).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
         told = False
@@ -780,21 +782,31 @@ class SynapseAgent(Agent):
                                    extra={"tier": tier})
             turn_ctx.items.append(note)
             self._chat_ctx.items.append(note)
-        # the same fact goes into the instructions: the request that makes the spoken answer after a tool call carries only those
+        # the verification note goes into the instructions too; the caller data is added per request in _model_stream, and the
+        # tool-reply request in livekit 1.8.11 runs llm_node as well, so it gets the data. The code-only facts stay in the instructions.
         if tier == "unverified" and self.instructions == self._base_instructions:
             return
         facts = await self._facts(tier)
         recall = recall_note(record) if record.get("recall") else ""  # the one place recall reaches the model
-        # caller data goes after CALLER_SECTION: the cached text before it is shared by every call
-        text = self._base_instructions + CALLER_SECTION + "\n\n".join(filter(None, (deps.lines.verification_note(tier), facts, recall)))
+        self._caller_parts = [facts, recall]
+        # code text only goes after CALLER_SECTION: the cached text before it is shared by every call
+        text = self._base_instructions + CALLER_SECTION + "\n\n".join(filter(None, (deps.lines.verification_note(tier), self._rules(tier))))
         if self.instructions != text:
             await self.update_instructions(text)
             idx = turn_ctx.index_by_id(INSTRUCTIONS_ID)
             if idx is not None:
                 turn_ctx.items[idx] = self._chat_ctx.get_by_id(INSTRUCTIONS_ID)
 
+    def _caller_data_now(self, chat_ctx) -> str:
+        handoff = next((i.extra["caller_data"] for i in reversed(chat_ctx.items) if i.type == "message" and i.extra.get("caller_data")), "")
+        return caller_data_text([handoff, *self._caller_parts])
+
+    def _rules(self, tier: str) -> str:
+        """Code constants for the instructions, from the abilities' rules hooks (run after the facts they depend on)."""
+        return "\n\n".join(filter(None, [hook(tier) for hook in self._hooks.get("rules", ())]))
+
     async def _facts(self, tier: str) -> str:
-        """More text for the instructions after the verification note, built by code from the services' answers."""
+        """Data from the services' answers for the caller-data block: untrusted, never put in the instructions."""
         return "\n\n".join(filter(None, [await hook(tier) for hook in self._hooks.get("facts", ())]))
 
     @staticmethod

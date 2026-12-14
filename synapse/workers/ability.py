@@ -8,7 +8,8 @@ from livekit.agents.llm import FunctionTool
 
 from synapse.studio import catalogue
 
-HOOKS = frozenset({"facts", "turn_start", "before_turn", "llm_node", "on_enter", "on_exit"})
+# facts: async, returns data for the caller-data block (untrusted); each hook quotes or checks its own text. rules: sync, returns code constants only, for the system text.
+HOOKS = frozenset({"facts", "rules", "turn_start", "before_turn", "llm_node", "on_enter", "on_exit"})
 
 
 @dataclass(frozen=True)

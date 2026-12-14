@@ -7,6 +7,7 @@ from typing import Annotated, Literal, Mapping, Sequence
 from pydantic import Field, StringConstraints, model_serializer, model_validator
 
 from synapse.flow.model import Name
+from synapse.guard import screen
 from synapse import tiers
 from synapse.studio import catalogue
 from synapse.studio.blocks.common import NAME, BlockIssue, Strict, Text, Tier, tier_at_least
@@ -325,7 +326,7 @@ def _bad_param(p: Param) -> bool:
         re.compile(p.pattern)
     except re.error:
         return True
-    if unsafe_pattern(p.pattern):
+    if unsafe_pattern(p.pattern) or screen(p.pattern).flagged:  # the pattern is sent in the tool schema the model reads
         return True
     if (p.pattern and p.type != "string") or (p.type != "integer" and (p.minimum, p.maximum) != (None, None)):
         return True  # a pattern is for strings, a range for integers

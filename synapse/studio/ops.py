@@ -23,7 +23,7 @@ from synapse.studio.agent_registry import frozen_complete
 from synapse.studio.approval import ApprovalRow, Channel
 from synapse.studio.audit import StudioAudit
 from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
-from synapse.studio.blocks.agent import AgentDef
+from synapse.studio.blocks.agent import AgentDef, team_menus
 from synapse.studio.blocks.tool import impl_of, spec_of
 from synapse.studio.bundle import _MODELS
 from synapse.studio.compose import compose_studio, lint_countermand
@@ -39,6 +39,7 @@ HISTORY_CAP = 20  # runs kept per version
 _CODE = re.compile(r"[a-z][a-z_]{0,39}")
 _SLOT = {"tool": "tools", "guardrail": "guardrails", "policy": "policies"}
 _RULE = "P-SYS"  # the API layer owns the per-route rule ids
+DRAFT_ONLY = frozenset({"scenario_system_extra", "title_menu_charset", "title_menu_names_a_tool"})  # service.VALIDATORS["agent"]
 _REASON = {"hash": "stale hash", "gate_failed": "gate failed", "gate_stale": "stale hash", "revalidate": "validation failed",
            "invalid": "validation failed", "lock_stale": "stale hash",
            "not_in_test": "not in test", "shared_impact_unseen": "impact not seen", "draft_unsaved": "draft has unsaved changes"}
@@ -570,8 +571,9 @@ class Studio:
             if v is None or v.state != "candidate":
                 continue
             report = self.store.get_gate("agent", name, version).report
+            aset = self.activeset()
             try:
-                record = pin_one(name, version, AgentDef.model_validate(v.body), self.activeset())
+                record = pin_one(name, version, AgentDef.model_validate(v.body), aset)
             except (PinError, KeyError, ValueError):
                 self._put_report("agent", name, version, "failed", {**report, "model_eval": "unpinnable"}, subject)
                 continue
@@ -587,7 +589,8 @@ class Studio:
 
             attempt = self._version_run("studio.gate", "agent", name, version, subject, go, "updated")
             if attempt is not None:
-                return {"name": name, "version": version, "record": record, "attempt": attempt, "skip": sorted(self._held_by_parent(v))}
+                return {"name": name, "version": version, "record": record, "attempt": attempt, "skip": sorted(self._held_by_parent(v)),
+                        "menus": team_menus(aset.directory().agents)}  # a scenario's teams menu is checked against these
         return self._claim_rerun(subject)
 
     def heartbeat_eval(self, name: str, version: str, attempt: int) -> bool:
@@ -778,8 +781,9 @@ class Studio:
             if live is None or live.version != e["version"] or not live.body.get("red_team"):
                 queue.remove(e)  # replaced or retired while it waited
                 continue
+            aset = self.activeset()
             try:
-                record = pin_one(e["name"], e["version"], AgentDef.model_validate(live.body), self.activeset())
+                record = pin_one(e["name"], e["version"], AgentDef.model_validate(live.body), aset)
             except (PinError, KeyError, ValueError):
                 with self._rerun_step(e, subject, "red team rerun failed"):
                     e.update(state="failed", at=self.clock())
@@ -787,7 +791,8 @@ class Studio:
             with self._rerun_step(e, subject, "red team rerun claimed"):
                 e.update(state="running", at=self.clock(), attempts=e.get("attempts", 0) + 1)
                 self._rerun_save(queue)
-            return {"name": e["name"], "version": e["version"], "record": record, "attempt": e["attempts"], "skip": [], "red_only": True}
+            return {"name": e["name"], "version": e["version"], "record": record, "attempt": e["attempts"], "skip": [], "red_only": True,
+                    "menus": team_menus(aset.directory().agents)}
         self._rerun_save(queue)
         return None
 
@@ -958,7 +963,8 @@ class Studio:
         bad, regate = [], []
         for n in users:
             agent = self.store.active_version("agent", n)
-            codes = {i.code for i in self.validators["agent"](agent.body, a)}
+            # draft-only checks (a scenario's system_extra, a title serving as the menu): the agent still serves calls
+            codes = {i.code for i in self.validators["agent"](agent.body, a)} - DRAFT_ONLY
             if codes - {"entry_tier_below_grants"}:
                 bad.append(n)
             elif codes:

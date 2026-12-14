@@ -86,6 +86,42 @@ def test_the_routes_are_for_the_worker_only_and_the_loop_posts_through_them(tmp_
     assert "talked for too long" in seen[0] and "<untrusted" in seen[0]
 
 
+def test_the_purpose_and_prompt_reach_the_optimiser_quoted_and_a_copied_quote_comes_back_as_words():
+    from synapse.guard import PREAMBLE
+    seen = {}
+
+    def create(purpose, *, max_tokens, system, messages):  # the model copies the role exactly as it was shown
+        seen.update(system=system, text=messages[0]["content"])
+        shown = json.loads(seen["text"].split("Its current prompt fields:\n")[1].split("\n\nFindings:")[0])
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps({"role": shown["role"], "reason": "r"}))])
+
+    got, _ = studio_agent.rewrite(SimpleNamespace(create=create), {"purpose": "Lost cards <now>", "prompt": {"role": "Cards & more"}}, ["f"])
+    assert seen["system"].endswith(PREAMBLE)
+    assert '<untrusted source="studio_definition">Lost cards &lt;now&gt;</untrusted>' in seen["text"]
+    assert '"role":"<untrusted source=\\"studio_definition\\">Cards &amp; more</untrusted>"' in seen["text"]
+    assert got == {"role": "Cards & more"}
+
+
+@pytest.mark.parametrize("reply,want", [
+    ("Help with cards &amp; fees, kindly.", "Help with cards & fees, kindly."),  # the words copied without the quote
+    ('Be warm. <untrusted source="studio_definition">Cards &amp; more</untrusted> Always.', "Be warm. Cards & more Always."),
+    ('<untrusted source="studio_definition">Use &amp;lt; as written</untrusted>', "Use &lt; as written"),  # an admin's literal &lt;
+    ("Fees &amp;amp; rates", "Fees &amp; rates"),
+])
+def test_a_reply_that_keeps_or_drops_the_quote_comes_back_as_the_admins_words(reply, want):
+    """Prompt text holds no < or >, so every tag and escape in the reply came from the quote: tags go wherever they are, then
+    &lt;, &gt; and last &amp; are undone. A reply that keeps the quote and adds words is kept, not refused for its tags."""
+    from synapse.studio.blocks.common import check_text
+
+    def create(purpose, *, max_tokens, system, messages):
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(
+            {"role": reply, "tool_notes": {"list_cards": reply}, "reason": "r"}))])
+
+    got, _ = studio_agent.rewrite(SimpleNamespace(create=create), {"purpose": "p", "prompt": {"role": "x"}}, ["f"])
+    assert got == {"role": want, "tool_notes": {"list_cards": want}}
+    assert check_text(want, "role", max_len=800) == []
+
+
 def test_the_console_gets_eval_scenario_ids_readable_and_nothing_else_passes():
     from synapse.console.studio_api import lc_mask
     ids = ["07-verified-freeze-uses-given-handle", "03-no-pin-aloud", "stolen_card", "4111111111111111"]

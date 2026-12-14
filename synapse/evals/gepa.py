@@ -14,6 +14,7 @@ from typing import Callable, Protocol
 from synapse.evals.cases import load_cases
 from synapse.evals.client import BudgetExceeded, ClaudeClient
 from synapse.evals.harness import Outcome, run_cases
+from synapse.guard import PREAMBLE, quote_untrusted
 from synapse.prompts.registry import PROMPTS_ROOT, Prompt, active_version, check_names, load_registry, read_raw, read_shared
 from synapse.prompts.render import frozen_intact, render
 from synapse.prompts.states import MAX_RAW_BYTES, Change, add_candidate
@@ -157,10 +158,10 @@ class ClaudeProposer:
         self.client = client
 
     def propose(self, parent_raw: str, failures: list[CaseScore]) -> str:
-        why = "\n".join(f"- {c.case_id}: {c.reason or 'failed'}" for c in failures)
+        why = quote_untrusted("\n".join(f"- {c.case_id}: {c.reason or 'failed'}" for c in failures), "tool_result")  # the judge's words
         r = self.client.create("gepa.propose", max_tokens=PROPOSE_MAX_TOKENS, system=(
             "Improve this voice-agent prompt so the failed checks pass. Reply with the complete new file only. Keep every "
-            "line between <!-- frozen --> and <!-- /frozen --> markers, and the marker lines, exactly as they are."),
+            f"line between <!-- frozen --> and <!-- /frozen --> markers, and the marker lines, exactly as they are.\n\n{PREAMBLE}"),
             messages=[{"role": "user", "content": f"Failed checks:\n{why}\n\nPrompt file:\n{parent_raw}"}])
         if getattr(r, "stop_reason", None) == "max_tokens":
             return ""  # cut off: the optimiser counts an empty proposal as rejected

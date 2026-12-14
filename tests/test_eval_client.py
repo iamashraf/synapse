@@ -8,7 +8,7 @@ import anthropic
 import pytest
 
 from synapse.evals.client import MODEL, BudgetExceeded, ClaudeClient, ClaudeUnavailable
-from synapse.evals.judge import ClaimVerdicts, JudgeError, Verdict, ask_judge
+from synapse.evals.judge import JUDGE_MAX_TOKENS, ClaimVerdicts, JudgeError, Verdict, ask_judge
 from fake_claude import FakeSDK, api_error, count_reply, status_error, text_reply, tool_reply
 
 REPO = Path(__file__).resolve().parents[1]
@@ -92,7 +92,7 @@ def test_judge_forces_its_tool():
     sdk = FakeSDK([tool_reply("record_verdict", {"verdict": "pass", "reason": "ok"})])
     assert ask_judge(ClaudeClient(10_000, sdk=sdk), "x", "record_verdict", Verdict, "p").verdict == "pass"
     assert sdk.calls[0]["tool_choice"] == {"type": "tool", "name": "record_verdict"}
-    assert sdk.calls[0]["max_tokens"] == 512 and sdk.calls[0]["model"] == MODEL
+    assert sdk.calls[0]["max_tokens"] == JUDGE_MAX_TOKENS >= 4096 and sdk.calls[0]["model"] == MODEL  # room for thinking
     assert sdk.calls[0]["tools"][0]["input_schema"] == Verdict.model_json_schema()
 
 

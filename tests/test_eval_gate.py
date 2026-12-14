@@ -11,6 +11,7 @@ from synapse.evals.cases import load_cases
 from synapse.evals.client import ClaudeClient
 from synapse.evals.gate import gate, run_prompt_checks
 from synapse.evals.harness import Outcome, tool_schemas
+from synapse.evals.judge import JUDGE_MAX_TOKENS
 from synapse.guard import screen
 from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_raw, read_shared, system_prompt,
                                       system_sha256)
@@ -158,7 +159,7 @@ def test_gate_keeps_the_candidate_result_when_the_budget_ends_in_the_parent_run(
     with_candidate(reg)
     one = ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg)))
     run_prompt_checks(one, "lost_card", "v002", root=reg)
-    tight = ClaudeClient(one.used + 1500, sdk=FakeSDK(gate_replies(reg)))
+    tight = ClaudeClient(one.used + 1500 + JUDGE_MAX_TOKENS - 512, sdk=FakeSDK(gate_replies(reg)))  # the candidate fits, the parent does not
     report = gate(tight, "lost_card", "v002", held_out=True, red_team=True, root=reg)
     assert report.checks == "pass" and report.parent_checks == "ungraded" and report.parent_cases == []
     assert any("parent comparison not run" in r for r in report.reasons)

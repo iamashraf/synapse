@@ -16,10 +16,14 @@ from synapse.providers.registry import Providers
 CC = {"type": "ephemeral"}
 
 
-def _resolved(caching, caps=None):
+def _registry(caching, caps=None, role="voice"):
     cfg = {"default": "c", "providers": {"c": {"kind": "anthropic-login", "model": "claude-haiku-5-5", "capabilities": caps or {}}},
-           "roles": {"voice": {"caching": caching}}}
-    return Providers(ProvidersConfig.model_validate(cfg), env={}).resolve("voice")
+           "roles": {role: {"caching": caching}}}
+    return Providers(ProvidersConfig.model_validate(cfg), env={})
+
+
+def _resolved(caching, caps=None):
+    return _registry(caching, caps).resolve("voice")
 
 
 def sent(caching="history", caps=None, **kw):
@@ -139,7 +143,7 @@ def test_the_old_boolean_caching_is_refused():
             RoleBinding(caching=old)
 
 
-@pytest.mark.parametrize("caching,caps,shown", [("static", {}, "caching static"), ("history", {}, "caching history"),
+@pytest.mark.parametrize("caching,caps,shown", [("static", {}, "caching static"), ("history", {}, "caching history"), ("turns", {}, "caching turns"),
                                                 ("history", {"caching": "none"}, "caching none"), ("static", {"caching": "automatic"}, "caching none")])
 def test_status_shows_the_caching_that_takes_effect(caching, caps, shown):
     cfg = {"default": "c", "providers": {"c": {"kind": "openai-compatible", "model": "m", "base_url": "http://127.0.0.1:9/v1",
@@ -147,3 +151,35 @@ def test_status_shows_the_caching_that_takes_effect(caching, caps, shown):
            "roles": {"voice": {"caching": caching}}}
     row = next(r for r in Providers(ProvidersConfig.model_validate(cfg), env={}).public_status() if r["role"] == "voice")
     assert shown in row["settings"]
+
+
+def test_turns_marks_the_newest_admin_message_and_the_tail():
+    msgs = [{"role": "user", "content": "a"}, {"role": "assistant", "content": [{"type": "text", "text": "s"}]},
+            {"role": "user", "content": "b"}, {"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "x", "input": {}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "r"}, {"type": "text", "text": "note"}]}]
+    before = copy.deepcopy(msgs)
+    out = sent("turns", system="s", tools=[{"name": "a"}], messages=msgs)
+    assert marked(out["messages"]) == [(2, 0), (4, 1)]
+    assert out["messages"][2]["content"] == [{"type": "text", "text": "b", "cache_control": CC}] and msgs == before
+
+
+def test_turns_strips_the_marks_a_caller_set_and_marks_one_block_once():
+    msgs = [{"role": "user", "content": [{"type": "text", "text": "a", "cache_control": CC}, {"type": "text", "text": "b", "cache_control": CC}]},
+            {"role": "assistant", "content": [{"type": "text", "text": "s", "cache_control": CC}]}, {"role": "user", "content": "c"}]
+    assert marked(sent("turns", messages=msgs)["messages"]) == [(2, 0)]
+
+
+def test_voice_may_not_use_turns():
+    r = _registry("turns")
+    assert r.resolved_problem("voice", r.resolve("voice")) == 'role voice: caching = "turns" would put the caller\'s newest line in the provider cache'
+    r = _registry("turns", role="voice.front_door")
+    assert "newest line" in r.resolved_problem("voice.front_door", r.resolve("voice.front_door"))
+    r = _registry("history")
+    assert r.resolved_problem("voice", r.resolve("voice")) is None
+
+
+def test_turns_is_refused_without_ephemeral_caching():
+    r = _registry("turns", {"caching": "none"}, role="builder")
+    assert "does not support caching = \"turns\"" in r.resolved_problem("builder", r.resolve("builder"))
+    r = _registry("turns", role="builder")
+    assert r.resolved_problem("builder", r.resolve("builder")) is None

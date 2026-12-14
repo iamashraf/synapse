@@ -4,17 +4,21 @@ from pathlib import Path
 import pytest
 
 import json
+import subprocess
+import sys
 
-from assistant_chat_sim import EXPECTED_STATUSES, CacheSim, canned_chat, first_catalogue_result
+from assistant_chat_sim import (ADMIN_GAPS, EXPECTED_STATUSES, RECORDING_GAPS, SEEDED_FLOW, CacheSim, boundary_of, canned_chat,
+                                first_catalogue_result, long_chat, stripped)
 from synapse.evals.client import MAX_TOKENS
 from synapse.providers.config import load_config
 from synapse.providers.registry import Providers
 from synapse.studio.assistant.limits import AssistantLimits
 from test_studio_assistant_worker import env  # noqa: F401 (fixture)
 
-RECORDED = {"static_weighted": 149_605, "append_only": 119_848}
-# Absolute totals under the weighted rule: static caching, and the history caching with the catalogue split, the append-only history
-# and the state note. Regression pins, never gates.
+RECORDED = {"static_weighted": 149_605, "append_only": 119_848, "turns": 101_488, "turns_recording_gaps": 67_988}
+# Absolute totals under the weighted rule: static caching; the history caching with the catalogue split, the append-only history and
+# the state note; "turns" cleared at each turn start (the within-turn recording) and "turns" with the cache kept between turns by
+# RECORDING_GAPS. Regression pins, never gates.
 
 
 def test_every_request_has_at_most_four_breakpoints(env):  # noqa: F811
@@ -65,7 +69,7 @@ def test_the_default_60k_cap_stops_the_static_chat_too(env):  # noqa: F811
     assert len(run.per_turn) < 6 and env.says()[-1]["code"] in ("limit", "unavailable")
 
 
-BUILDER_CACHING = {"providers.toml": "history", "providers.local.toml": "static"}  # Task 6 changes the first to "tail"
+BUILDER_CACHING = {"providers.toml": "turns", "providers.local.toml": "static"}
 
 
 @pytest.mark.parametrize("name", BUILDER_CACHING)
@@ -92,3 +96,150 @@ def test_catalogue_split_keeps_the_fixed_half_byte_identical_and_the_dynamic_hal
     assert len({json.dumps(r["system"][-1]["text"]) for r in run.requests}) == 1  # byte-identical across the whole chat
     assert all(len(repr(first_catalogue_result(run, t))) <= 6 * 1024 for t in range(1, 7))  # dynamic half budget
     assert RECORDED["static_weighted"] - run.total >= 10_000  # the fixed half is read from the cache, not re-sent
+
+
+def _firsts(run, turns=6):
+    return [run.requests[run.turn_of.index(t)] for t in range(1, turns + 1)]
+
+
+def test_every_turns_request_has_four_marks_in_ttl_order(env):  # noqa: F811
+    run = canned_chat(env, "turns", gaps=RECORDING_GAPS)  # the simulator refuses a 1h mark after a 5m one
+    assert all(len(CacheSim.marks_of(r)) == 4 for r in run.requests)
+
+
+def test_the_stable_prefix_reappears_byte_identical_next_turn(env):  # noqa: F811
+    firsts = _firsts(canned_chat(env, "turns", gaps=RECORDING_GAPS))
+    for a, b in zip(firsts, firsts[1:]):
+        assert stripped(a, boundary_of(a)) == stripped(b, boundary_of(a))
+
+
+def test_a_turn_under_the_ttl_reads_the_previous_boundary(env):  # noqa: F811
+    firsts = _firsts(canned_chat(env, "turns", gaps=RECORDING_GAPS))
+    assert all(CacheSim.read_of(b) >= boundary_of(a) for a, b in zip(firsts, firsts[1:]))
+
+
+def test_a_gap_past_the_ttl_rewrites(env):  # noqa: F811
+    firsts = _firsts(canned_chat(env, "turns", gaps=[400] * 5))
+    for a, b in zip(firsts, firsts[1:]):
+        assert CacheSim.read_of(b) <= CacheSim.marks_of(b)[1] < boundary_of(a)  # at most the tools and system
+        assert CacheSim.written_end_of(b) == CacheSim.marks_of(b)[-1]
+
+
+def test_admin_gaps_read_only_when_under_the_ttl(env):  # noqa: F811
+    firsts = _firsts(canned_chat(env, "turns", gaps=ADMIN_GAPS))
+    for a, b, gap in zip(firsts, firsts[1:], ADMIN_GAPS):
+        assert (CacheSim.read_of(b) >= boundary_of(a)) == (gap < 300 - 25), gap  # 25 s: the calls of the turn before
+
+
+def _mark(ttl):
+    return {"type": "ephemeral", **({} if ttl == "5m" else {"ttl": ttl})}
+
+
+def _req(ttls):
+    """Tools, system and one message, each over the 512 token minimum and marked with the given ttl."""
+    return {"tools": [{"name": "t", "description": "d" * 2000, "cache_control": _mark(ttls[0])}],
+            "system": [{"type": "text", "text": "s" * 2000, "cache_control": _mark(ttls[1])}],
+            "messages": [{"role": "user", "content": [{"type": "text", "text": "m" * 2000, "cache_control": _mark(ttls[2])}]}]}
+
+
+def test_a_one_hour_mark_survives_a_fifteen_minute_gap_in_the_simulator():
+    for ttl, read_end in (("1h", 2), ("5m", -1)):
+        sim = CacheSim()
+        sim.new_turn(0)
+        sim.classify(_req([ttl] * 3))
+        sim.new_turn(900)
+        assert sim.classify(_req([ttl] * 3)).read_end == read_end
+
+
+def test_a_one_hour_mark_after_a_five_minute_mark_is_refused():
+    with pytest.raises(ValueError, match="1h mark after a 5m mark"):
+        CacheSim().classify(_req(["5m", "1h", "1h"]))
+
+
+def test_a_mark_under_the_minimum_is_neither_written_nor_read():
+    sim = CacheSim()
+    small = {"system": [{"type": "text", "text": "tiny", "cache_control": {"type": "ephemeral"}}], "messages": [{"role": "user", "content": "x"}]}
+    assert sim.classify(small).written == 0 and sim.classify(small).read == 0 and not sim.cache
+
+
+def test_a_read_looks_back_at_most_twenty_positions():
+    system = [{"type": "text", "text": "s" * 3000}]
+    sim = CacheSim()
+    sim.classify({"system": [{**system[0], "cache_control": {"type": "ephemeral"}}], "messages": [{"role": "user", "content": "x"}]})
+
+    def after(n):  # n blocks after the system block, the last one marked
+        blocks = [{"type": "text", "text": f"b{i}"} for i in range(n - 1)] + [{"type": "text", "text": "m", "cache_control": {"type": "ephemeral"}}]
+        return {"system": system, "messages": [{"role": "user", "content": blocks}]}
+    assert sim.classify(after(20)).read_end == 0 and sim.classify(after(22)).read_end == -1
+
+
+def test_nothing_turn_local_sits_before_the_boundary(env):  # noqa: F811
+    from synapse.studio.assistant.worker import STATE_LEAD
+    for r in canned_chat(env, "turns", gaps=RECORDING_GAPS).requests:
+        head = stripped(r, boundary_of(r))
+        assert "toolu_" not in head and STATE_LEAD not in head and '"floor"' not in head
+
+
+_RENDER = """
+import sys, tempfile, pathlib, hashlib
+sys.path.insert(0, "tests")
+from test_studio_assistant_worker import Env
+from synapse.studio.assistant.worker import canonical_json
+e = Env(pathlib.Path(tempfile.mkdtemp()))
+for i in range(4):
+    e.assistant.add_message(e.session.id, "admin", {"text": f"ask {i}", "attachments": [{"name": "a.txt", "text": "one two three " * 50}]})
+    e.assistant.add_message(e.session.id, "assistant", {"say": f"done {i}"})
+print(hashlib.sha256(canonical_json(e.port.history(e.session.id))).hexdigest())
+"""
+
+
+def test_history_bytes_are_deterministic(env):  # noqa: F811
+    for i in range(3):
+        env.assistant.add_message(env.session.id, "admin", {"text": f"ask {i}", "attachments": [{"name": "a.txt", "text": "x y z " * 40}]})
+        env.assistant.add_message(env.session.id, "assistant", {"say": f"done {i}"})
+    assert json.dumps(env.port.history(env.session.id)) == json.dumps(env.port.history(env.session.id))
+    ran = [subprocess.run([sys.executable, "-c", _RENDER], capture_output=True, text=True, timeout=120, env={**__import__("os").environ, "PYTHONHASHSEED": seed,
+           "PYTHONPATH": "."}, check=True).stdout for seed in ("1", "2")]
+    assert ran[0] == ran[1] and len(ran[0].strip()) == 64
+
+
+def test_compaction_rewrites_once(env):  # noqa: F811
+    run = long_chat(env, "turns", 11, 8000, RECORDING_GAPS)  # the second compaction needs 8 more turns
+    firsts = _firsts(run, 11)
+    assert sum(CacheSim.read_of(b) < boundary_of(a) for a, b in zip(firsts, firsts[1:])) == 1
+
+
+def test_an_eight_call_turn_reads_each_prefix_and_never_passes_four_marks(env):  # noqa: F811
+    from assistant_chat_sim import _seed_drafts, sim_model
+    from synapse.studio.assistant import worker
+    from synapse.studio.assistant.__main__ import _prompt
+    from test_studio_assistant_worker import _real_validators
+    _real_validators(env)
+    _seed_drafts(env)
+    names = ["front_door", "general_help", "products_loans"]
+    replies = [("blocks.read", {"kind": "agent", "name": names[i % 3]}) for i in range(7)] + [("say", {"text": "Done."})]
+    sim = CacheSim()
+    sim.new_turn(0)
+    mid = env.assistant.add_message(env.session.id, "admin", {"text": "Read the agents.", "attachments": []})
+    r = worker.run_turn(worker.Job("j1", env.session.id, mid), model=sim_model(sim, replies, "turns"), port=env.port,
+                        limits=env.limits.__class__(session_tokens=10**7, daily_tokens_per_admin=10**7), clock=env.clock, prompt=_prompt())
+    assert r.status == "said" and len(sim.requests) == 8
+    assert all(len(CacheSim.marks_of(q)) <= 4 for q in sim.requests)
+    for a, b in zip(sim.requests, sim.requests[1:]):
+        assert CacheSim.read_of(b) == CacheSim.written_end_of(a)
+
+
+def test_turns_counts_the_recorded_total(env):  # noqa: F811
+    assert canned_chat(env, "turns").total == pytest.approx(RECORDED["turns"], rel=0.02)
+
+
+def test_turns_with_the_recording_gaps_counts_the_recorded_total(env):  # noqa: F811
+    run = canned_chat(env, "turns", gaps=RECORDING_GAPS)
+    assert run.total == pytest.approx(RECORDED["turns_recording_gaps"], rel=0.02), run.total
+
+
+def test_the_builder_request_pins_tool_choice_and_sends_no_thinking_or_effort(env):  # noqa: F811
+    run = canned_chat(env, "turns")
+    assert all(r["tool_choice"] == {"type": "any"} and "thinking" not in r and "output_config" not in r for r in run.requests)
+    r = Providers(load_config(Path("deploy/providers.toml"), env={}), env={}).resolve("builder")
+    assert r.thinking == "default" and r.effort is None  # Task 11 flips the first to "disabled" if a live reply carries thinking

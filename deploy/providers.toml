@@ -78,7 +78,7 @@ retries = 2
 [roles.voice]
 caching = "history"
 
-# builder: the newest message is a tool result or the admin's typed request, so "history" is safe. The session cap counts
-# cache reads at 0.1 and writes at 1.25 of an input token (the price table), so it still tracks spend.
+# builder, "turns": the boundary is the admin's newest message, so the next turn reads the chat so far; the tail mark lets each
+# call read the turn so far. The session cap counts cache reads at 0.1 and writes at 1.25 of an input token (the price table).
 [roles.builder]
-caching = "history"
+caching = "turns"

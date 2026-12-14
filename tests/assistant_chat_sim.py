@@ -1,6 +1,6 @@
 """A cache simulator behind the real _RequestDefaults proxy, and a canned six-turn build chat run through worker.run_turn.
 What it measures is what the assistant sends: how many tokens a request writes to, reads from and re-sends outside the
-provider's prompt cache, and what the session cap counts for that. Within-turn hits only: the cache is cleared at each turn start."""
+provider's prompt cache, and what the session cap counts for that. Within-turn hits unless a chat is given gaps: then the cache lives on between turns, by its TTL."""
 import copy
 import hashlib
 import json
@@ -59,18 +59,38 @@ def _unrole(block: dict) -> dict:
     return {k: v for k, v in block.items() if k != "_role"}
 
 
-class CacheSim:
-    """Prefix cache with explicit breakpoints. Shortcut: no 20-block lookback limit and no 512-token minimum; a builder round adds
-    2 blocks per call, so upgrade if a test ever spans more than 20 blocks between marks."""
+def _positions(blocks: list[dict]) -> list[int]:
+    """The lookback position of each block: a run of tool_use blocks, or of tool_result blocks, is one position."""
+    pos: list[int] = []
+    for i, b in enumerate(blocks):
+        run = i and b.get("type") in ("tool_use", "tool_result") and b.get("type") == blocks[i - 1].get("type")
+        pos.append(pos[-1] if run else (pos[-1] + 1 if pos else 0))
+    return pos
 
-    def __init__(self):
-        self.cache: set[str] = set()
+
+class CacheSim:
+    """Prefix cache with explicit breakpoints, a clock and a TTL. Each key holds its expiry. A read refreshes the key it hit; a write
+    sets now + the mark's ttl. From each mark at most LOOKBACK earlier positions are checked, and a mark whose prefix is under
+    MIN_TOKENS is neither written nor read. The clock moves only once a turn has used a gap (new_turn(gap_s)), so new_turn(None),
+    which clears everything, keeps the within-turn recordings valid."""
+    CALL_GAP_S = 3
+    LOOKBACK = 20
+    MIN_TOKENS = 512
+    TTL_S = {"5m": 300, "1h": 3600}
+
+    def __init__(self, clock: bool = True):
+        self.cache: dict[str, float] = {}
+        self.clock, self.now, self._gapped = clock, 0.0, False
         self.requests: list[dict] = []
         self.turn = 0
         self.turn_of: list[int] = []
 
-    def new_turn(self) -> None:
-        self.cache.clear()
+    def new_turn(self, gap_s: float | None = None) -> None:
+        if gap_s is None or not self.clock:
+            self.cache.clear()
+        else:
+            self.now += gap_s
+            self._gapped = True
         self.turn += 1
 
     @staticmethod
@@ -85,20 +105,34 @@ class CacheSim:
             keys.append(h.copy().hexdigest())
         return keys
 
+    def _ttl(self, block: dict) -> float:
+        return self.TTL_S[block["cache_control"].get("ttl", "5m")]
+
     def _classify_at(self, kw: dict) -> SimpleNamespace:
         blocks = _flatten(kw)
         toks = [block_tokens(_unrole(b)) for b in blocks]
         marks = self.marks_of(kw)
-        keys = self._keys(blocks)
-        last = marks[-1] if marks else -1
-        q = max((p for p in range(last + 1) if keys[p] in self.cache), default=-1)
-        read = sum(toks[:q + 1])
-        written = sum(toks[q + 1:last + 1])
-        fresh = sum(toks[last + 1:]) if marks else sum(toks)
-        self.cache.update(keys[m] for m in marks)
+        if any(self._ttl(blocks[m]) > self._ttl(blocks[n]) for n, m in zip(marks, marks[1:])):
+            raise ValueError("1h mark after a 5m mark")
+        keys, pos = self._keys(blocks), _positions(blocks)
+        live = [m for m in marks if sum(toks[:m + 1]) >= self.MIN_TOKENS]
+        last = live[-1] if live else -1
+        q, by = -1, None
+        for m in live:
+            hit = next((p for p in range(m, -1, -1) if pos[m] - pos[p] <= self.LOOKBACK and self.cache.get(keys[p], 0.0) > self.now), -1)
+            if hit > q:
+                q, by = hit, m
+        if q >= 0:
+            self.cache[keys[q]] = max(self.cache[keys[q]], self.now + self._ttl(blocks[by]))
+        for m in live:
+            self.cache[keys[m]] = max(self.cache.get(keys[m], 0.0), self.now + self._ttl(blocks[m]))
+        read, written = sum(toks[:q + 1]), sum(toks[q + 1:last + 1])
+        fresh = sum(toks[last + 1:]) if live else sum(toks)
         return SimpleNamespace(fresh=fresh, read=read, written=written, marks=marks, read_end=q, written_end=last)
 
     def classify(self, kw: dict) -> SimpleNamespace:
+        if self._gapped:
+            self.now += self.CALL_GAP_S
         got = self._classify_at(kw)
         self.requests.append({**copy.deepcopy(kw), "_sim": {"read_end": got.read_end, "written_end": got.written_end}})
         self.turn_of.append(self.turn)
@@ -229,16 +263,26 @@ def _seed_drafts(env) -> None:
     env.store.create_draft("flow", SEEDED_FLOW, example_data(), actor="adm-0101")
 
 
-def canned_chat(env, caching: str, limits: AssistantLimits = UNCAPPED) -> ChatRun:
-    """Six turns through worker.run_turn on the real validators, accepting every staged proposal after each turn. With `limits` it stops at a cap."""
+RECORDING_GAPS = [20, 45, 90, 120, 60]  # seconds between turns of the recorded takes, under the 5 minute TTL
+ADMIN_GAPS = [180, 420, 900, 240, 1500]  # an admin who reads, thinks and types: some gaps pass the TTL
+
+
+def _gap(gaps: list[float] | None, t: int) -> float | None:
+    """The gap before turn t (0-based): None clears the cache; with gaps the first turn starts the clock at 0."""
+    return None if gaps is None else 0 if t == 0 else gaps[(t - 1) % len(gaps)]
+
+
+def canned_chat(env, caching: str, limits: AssistantLimits = UNCAPPED, gaps: list[float] | None = None) -> ChatRun:
+    """Six turns through worker.run_turn on the real validators, accepting every staged proposal after each turn. With `limits` it stops at a cap.
+    With `gaps` the cache keeps its entries between turns and the clock moves by the gap; without, it is cleared at each turn start."""
     from test_studio_assistant_worker import _real_validators
     _real_validators(env)
     _seed_drafts(env)
     sim, subject = CacheSim(), Subject("staff-gateway", "internal", user="adm-0101", role="admin")
     per_turn, calls, statuses, known = [], [], [], set()
     tokens = lambda: env.assistant.get_session(env.session.id, user="adm-0101").tokens  # noqa: E731
-    for text, script in SCRIPT:
-        sim.new_turn()
+    for t, (text, script) in enumerate(SCRIPT):
+        sim.new_turn(_gap(gaps, t))
         before, seen = tokens(), len(sim.requests)
         guard = env.store.get_draft("guardrail", GUARD_NAME)
         mid = env.assistant.add_message(env.session.id, "admin", {"text": text, "attachments": []})
@@ -264,3 +308,47 @@ def first_catalogue_result(run: ChatRun, turn: int) -> dict:
     kw = run.requests[run.turn_of.index(turn)]
     got = unquote_definition(json.loads(kw["messages"][-1]["content"][0]["content"]))
     return got.get("result", got)
+
+
+def _message_end(kw: dict, wanted) -> int:
+    """The flat position of the last block of the newest message whose role and content `wanted` accepts."""
+    at = len(kw.get("tools") or []) + len(kw.get("system") or [])
+    end = -1
+    for m in kw["messages"]:
+        n = 1 if isinstance(m["content"], str) else len(m["content"])
+        if wanted(m):
+            end = at + n - 1
+        at += n
+    return end
+
+
+def boundary_of(kw: dict) -> int:
+    """BP3: the mark on the newest user message that holds no tool_result."""
+    no_result = lambda m: m["role"] == "user" and (isinstance(m["content"], str) or all(b.get("type") != "tool_result" for b in m["content"]))  # noqa: E731
+    end = _message_end(kw, no_result)
+    assert end in CacheSim.marks_of(kw), "the newest admin message is not marked"
+    return end
+
+
+def stripped(kw: dict, end: int) -> str:
+    """The request up to block `end` as canonical JSON, marks removed: what the provider hashes for a prefix."""
+    return _canon([_strip(b) for b in _flatten(kw)[:end + 1]])
+
+
+def long_chat(env, caching: str, turns: int, admin_bytes: int, gaps: list[float] | None) -> ChatRun:
+    """`turns` turns of one say each, every admin message carrying about `admin_bytes` of attachments (3 at most, 8000 characters each)."""
+    from test_studio_assistant_worker import _real_validators
+    _real_validators(env)
+    sim, per_turn, calls = CacheSim(), [], []
+    for t in range(turns):
+        sim.new_turn(_gap(gaps, t))
+        before, seen = env.assistant.get_session(env.session.id, user="adm-0101").tokens, len(sim.requests)
+        sizes = [min(8000, admin_bytes - 8000 * i) for i in range(min(3, math.ceil(admin_bytes / 8000)))]
+        files = [{"name": f"notes{i}.txt", "text": (f"turn {t} notes {i}. " * 1000)[:n]} for i, n in enumerate(sizes)]
+        mid = env.assistant.add_message(env.session.id, "admin", {"text": f"Note {t}.", "attachments": files})
+        r = worker.run_turn(Job(f"j{mid}", env.session.id, mid), model=sim_model(sim, [_say(f"Noted {t}.")], caching),
+                            port=env.port, limits=UNCAPPED, clock=env.clock, prompt=_prompt())
+        assert r.status == "said", r
+        per_turn.append(env.assistant.get_session(env.session.id, user="adm-0101").tokens - before)
+        calls.append(len(sim.requests) - seen)
+    return ChatRun(sum(per_turn), sim.requests, sim.turn_of, per_turn, calls, [])

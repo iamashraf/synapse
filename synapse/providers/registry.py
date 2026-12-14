@@ -247,8 +247,10 @@ class Providers:
             return f"{who} is not an Anthropic entry, so the role's thinking and effort settings cannot apply"
         if r.thinking == "disabled" and not caps.thinking_disable:
             return f"{who} does not accept thinking = \"disabled\", which the role sets"
-        if r.caching == "history" and caps.caching != "ephemeral":
-            return f"{who} does not support caching = \"history\", which the role sets"
+        if r.caching in ("history", "turns") and caps.caching != "ephemeral":
+            return f"{who} does not support caching = \"{r.caching}\", which the role sets"
+        if r.caching == "turns" and role.split(".")[0] == "voice":
+            return f"role {role}: caching = \"turns\" would put the caller's newest line in the provider cache"
         return None
 
     def _foreign_base_url_in_env(self) -> bool:

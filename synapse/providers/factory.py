@@ -218,6 +218,24 @@ def _history_marked(messages: list[dict]) -> list[dict]:
     return messages
 
 
+def _turns_marked(messages: list[dict]) -> list[dict]:
+    """Two message marks: the last block of the newest user message that holds no tool_result (the admin's own words, the
+    boundary the next turn reads up to) and the last block of the last message (each call reads the turn so far). One block
+    gets one mark. Never in place; string content becomes a block."""
+    ends = {len(messages) - 1}
+    for i in range(len(messages) - 1, -1, -1):
+        c = messages[i].get("content")
+        if messages[i].get("role") == "user" and not (isinstance(c, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c)):
+            ends.add(i)
+            break
+    out = list(messages)
+    for i in ends:
+        c = [{"type": "text", "text": out[i]["content"]}] if isinstance(out[i].get("content"), str) else out[i].get("content")
+        if c:
+            out[i] = {**out[i], "content": [*c[:-1], {**c[-1], "cache_control": _CC}]}
+    return out
+
+
 class _RequestDefaults:
     """The client's `messages` resource with the role's thinking, effort and static caching added to every request the
     caller did not set them on. A proxy, not an httpx hook: the SDK still builds, streams and parses the request
@@ -225,18 +243,20 @@ class _RequestDefaults:
     Paths that would skip the defaults are wrapped (raw and streaming response) or refused (batches)."""
     _WRAPPED = ("with_raw_response", "with_streaming_response")
 
-    def __init__(self, inner: Any, defaults: dict, static: bool = False, history: bool = False):
-        self._inner, self._defaults, self._static, self._history = inner, defaults, static, history
+    def __init__(self, inner: Any, defaults: dict, static: bool = False, mode: str = "static"):
+        self._inner, self._defaults, self._static, self._mode = inner, defaults, static, mode
 
     def _kw(self, kw: dict) -> dict:
         out = {**self._defaults, **kw}
         if "output_config" in self._defaults and "output_config" in kw:
             out["output_config"] = {**self._defaults["output_config"], **(kw["output_config"] or {})}
-        if self._static:  # system up to CALLER_SECTION and the last tool; a message only with history (_history_marked)
+        if self._static:  # system up to CALLER_SECTION and the last tool; messages only with history or turns
             if m := out.get("messages"):
                 out["messages"] = [{**x, "content": [_strip_cc(b) for b in x["content"]]} if isinstance(x.get("content"), list) else x for x in m]
-                if self._history:
+                if self._mode == "history":
                     out["messages"] = _history_marked(out["messages"])
+                elif self._mode == "turns":
+                    out["messages"] = _turns_marked(out["messages"])
             if s := out.get("system"):
                 out["system"] = _cached_system([{"type": "text", "text": s}] if isinstance(s, str) else list(s))
             if t := out.get("tools"):
@@ -259,14 +279,15 @@ class _RequestDefaults:
         if name == "batches":
             _refuse()
         got = getattr(self._inner, name)
-        return _RequestDefaults(got, self._defaults, self._static, self._history) if name in self._WRAPPED else got
+        return _RequestDefaults(got, self._defaults, self._static, self._mode) if name in self._WRAPPED else got
 
 
 def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
     """The client unchanged unless the role sets thinking or effort, or the entry declares ephemeral caching. Every
     role on such an entry is cached: the proxy marks the fixed system prefix and the last tool, and the livekit plugin
     is never given caching of its own. `caching` is the one in force (a caller's choice over the role's): "history"
-    adds the conversation (_history_marked): the caller's words and the caller section then enter the provider's cache."""
+    adds the conversation (_history_marked): the caller's words and the caller section then enter the provider's cache.
+    "turns" (the builder) marks the admin's newest message and the request's end (_turns_marked)."""
     caching = r.caching if caching is None else caching
     d: dict[str, Any] = {}
     if r.thinking == "disabled":
@@ -277,11 +298,11 @@ def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
     static = r.capabilities.caching == "ephemeral"
     if d or static:
         # messages is a cached_property: an instance value wins
-        client.messages = _RequestDefaults(client.messages, d, static, static and caching == "history")
+        client.messages = _RequestDefaults(client.messages, d, static, caching if static else "static")
         # livekit-plugins-anthropic sends through client.beta.messages when a tool sets a beta flag (llm.py:289-290);
         # the beta create/stream/count_tokens/parse take the same thinking, output_config and cache_control
         if beta := getattr(client, "beta", None):
-            beta.messages = _RequestDefaults(beta.messages, d, static, static and caching == "history")
+            beta.messages = _RequestDefaults(beta.messages, d, static, caching if static else "static")
     return client
 
 

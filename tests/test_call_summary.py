@@ -136,7 +136,7 @@ async def test_a_failure_leaves_the_summary_empty_and_the_handoff_working(monkey
     r.turn(); await settle(r)
     assert client.saved == []
     rec = {"tier": "unverified", "facts": {}, "done": [], "pending": [], "summary": ""}
-    assert "Summary so far: none yet" in handoff_context(llm.ChatContext.empty(), rec, "r").items[-1].extra["caller_data"]
+    assert "Summary so far: none yet" in handoff_context(llm.ChatContext.empty(), {**rec, "done": ["x"]}, "r").items[-1].extra["caller_data"]
 
 
 @sync

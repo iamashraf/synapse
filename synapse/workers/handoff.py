@@ -93,13 +93,14 @@ def handoff_note(record: dict, reason: str, notes=lines) -> llm.ChatMessage:
         notes.verification_note(record["tier"]),
         lines.SYSTEM_LINES_NOTE,
     ])])
-    note.extra["caller_data"] = "\n".join([
-        "Handoff record:",
-        f"Known facts: {_quoted_facts(record['facts'])}",
-        f"Done: {_quoted(record['done'])}",
-        f"Pending: {_quoted(record['pending'])}",
-        f"Summary so far: {summary}",
-    ])
+    if record["facts"] or record["done"] or record["pending"] or record["summary"]:  # an empty record sends no block
+        note.extra["caller_data"] = "\n".join([
+            "Handoff record:",
+            f"Known facts: {_quoted_facts(record['facts'])}",
+            f"Done: {_quoted(record['done'])}",
+            f"Pending: {_quoted(record['pending'])}",
+            f"Summary so far: {summary}",
+        ])
     note.extra["tier"] = record["tier"]  # the next caller turn compares with it
     # nothing about the caller: the knowledge answer cache may still store this turn's answer (workers/knowledge.cacheable)
     note.extra["no_caller_data"] = record["tier"] == "unverified" and not (

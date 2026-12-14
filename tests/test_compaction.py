@@ -125,12 +125,12 @@ def system_text(ctx):
 
 
 def test_sixty_turns_stay_bounded_and_the_early_fact_survives(tmp_path, monkeypatch):
-    h = long_call(tmp_path, monkeypatch, turns=59)  # the last request is the one right after a swap: the cycle is four requests
+    h = long_call(tmp_path, monkeypatch, turns=60)
     m = h.fake
     assert h.evidence.ledger.counters["compactions"] >= 3
     sizes = [m._size(r) for r in m.requests]
     assert max(sizes[30:]) < h.compactor._floor + 2 * BUDGET  # never near the hard stop
-    assert len(m.requests[-1].items) < 30 and len(spoken(m.requests[-1])) <= 2 * compaction.TAIL_TURNS + 1
+    assert len(m.requests[-1].items) < 30 and max(len(spoken(r)) for r in m.requests[-8:]) <= 4 * compaction.TAIL_TURNS  # whatever the swap phase
     last = m.requests[-1]
     assert "moved to Leeds" in "\n".join(i.text_content or "" for i in last.items if i.type == "message")
     assert "Hello, I moved to Leeds" not in [i.text_content for i in spoken(last)]  # from the summary, not the words
@@ -256,7 +256,7 @@ def test_a_failed_summary_drops_whole_turns_and_keeps_the_record_note(tmp_path, 
     assert h.evidence.ledger.counters["compaction_failed"] >= 1
     last = h.fake.requests[-1]
     note = next(i for i in last.items if i.type == "message" and "tier" in i.extra)
-    assert "Verification tier: unverified" in note.text_content and "Summary so far: none yet" in note.extra["caller_data"]
+    assert "Verification tier: unverified" in note.text_content and "caller_data" not in note.extra  # an empty record sends no block
     assert spoken(last)[0].role == "user" and system_text(last) == system_text(h.fake.requests[0])
 
 
@@ -375,7 +375,7 @@ def test_general_help_with_passages_on_every_turn_stays_bounded(tmp_path, monkey
     """Knowledge passages count as history (they cost the same); a passage message is never taken for a caller turn."""
     from test_knowledge_agents import SWIFT, FakeKnowledge, kharness
     from synapse.studio.load_agent import load_agent
-    asks = [f"How much is a SWIFT payment for transfer number {n}" for n in range(29)]  # the last request lands right after a swap
+    asks = [f"How much is a SWIFT payment for transfer number {n}" for n in range(30)]
     model = SizedLLM([say(q, "A SWIFT payment costs £15 [1].") for q in asks])
     h = wire(kharness(tmp_path, start=load_agent("general_help"), active="general_help", knowledge=FakeKnowledge(default=SWIFT), llm=model),
              monkeypatch)
@@ -385,7 +385,7 @@ def test_general_help_with_passages_on_every_turn_stays_bounded(tmp_path, monkey
     assert all(any(i.id.startswith(compaction.BLOCK_ID) for i in r.items) for r in h.fake.requests)  # a passage in every request
     last = h.fake.requests[-1]
     first = next(i for i in last.items if i.type == "message" and i.role in ("user", "assistant") and not i.id.startswith(compaction.BLOCK_ID))
-    assert first.role == "user" and len(spoken(last)) <= 3 * compaction.TAIL_TURNS + 2
+    assert first.role == "user" and max(len(spoken(r)) for r in h.fake.requests[-8:]) <= 4 * compaction.TAIL_TURNS + 2
 
 
 def test_trimmed_keeps_whole_turns_tool_pairs_and_the_instructions():

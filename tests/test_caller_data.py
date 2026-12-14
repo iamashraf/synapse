@@ -138,9 +138,46 @@ def test_the_first_request_after_a_handoff_carries_the_record_as_data(fake, tmp_
     h.run("go")
     body = sent_body(fake, tmp_path, h.llm.requests[-1])
     assert "PLANTED-DONE" not in json.dumps(body["system"])
-    assert "<instructions>" not in json.dumps(body["messages"]) or "PLANTED-DONE" not in json.dumps(body["messages"]).split("<instructions>")[1]
-    last = _last_user_text(body)
-    assert last.count("PLANTED-DONE") == 1 and DATA_LEAD in last and last.count(DATA_LEAD) == 1
+    only_in_the_data_block(body, "PLANTED-DONE")
+    assert DATA_LEAD in _last_user_text(body) and _last_user_text(body).count(DATA_LEAD) == 1
+
+
+def only_in_the_data_block(body, value):
+    """The value is in no system-side text (the system field, every <instructions> span) and once in the last user message."""
+    import re
+    assert value not in json.dumps(body["system"])
+    spans = re.findall(r"<instructions>.*?</instructions>", json.dumps(body["messages"]))
+    assert spans and not any(value in s for s in spans)
+    assert _last_user_text(body).count(value) == 1 and json.dumps(body["messages"]).count(value) == 1
+
+
+def handed_off(tmp_path, *more):
+    h = harness(tmp_path, verified=True, responses=[call("go", "transfer", target="lost_card"), say(lines.CONTINUE, "ok"), *more])
+    h.app.state.calls[h.call_id]["record"].done.append("froze card PLANTED-DONE")
+    h.run("go")
+    return h
+
+
+def test_the_caller_turn_after_a_handoff_carries_the_record_as_data(fake, tmp_path):
+    h = handed_off(tmp_path, say("hi", "Hello."))
+    h.run("hi")
+    only_in_the_data_block(sent_body(fake, tmp_path, h.llm.requests[-1]), "PLANTED-DONE")
+
+
+def test_the_tool_reply_after_a_handoff_carries_the_record_as_data(fake, tmp_path):
+    h = handed_off(tmp_path, call("cards", "list_cards"), say("x", "Done."))
+    h.run("cards")
+    assert h.llm.requests[-1].items[-2].type == "function_call_output"
+    body = sent_body(fake, tmp_path, h.llm.requests[-1])
+    only_in_the_data_block(body, "PLANTED-DONE")
+    assert body["messages"][-1]["content"][-1]["text"].startswith(DATA_LEAD)
+
+
+def test_an_empty_record_sends_no_handoff_block():
+    from synapse.workers.handoff import handoff_note
+    note = handoff_note({**RECORD, "facts": {}, "done": [], "pending": [], "summary": ""}, "why")
+    assert "caller_data" not in note.extra and note.extra["no_caller_data"] is True
+    assert with_caller_data(llm.ChatContext.empty(), caller_data_text([""])).items == []
 
 
 def test_the_handoff_record_and_recall_share_one_block(fake, tmp_path):

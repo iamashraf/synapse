@@ -15,13 +15,13 @@ def put(c, call, text, headers=None):
 
 
 def note(rec) -> str:
-    return handoff_context(llm.ChatContext.empty(), rec, "test").items[-1].extra["caller_data"]
+    return handoff_context(llm.ChatContext.empty(), rec, "test").items[-1].extra.get("caller_data", "")
 
 
 def test_handoff_note_carries_the_summary_written_through_the_route(env):
     c, _, _ = env
     call = mk(c)
-    assert "Summary so far: none yet" in note(record(c, call))
+    assert note(record(c, call)) == ""  # an empty record sends no block
     assert put(c, call, "The caller lost their debit card on a train.").status_code == 204
     assert "lost their debit card on a train" in note(record(c, call))
 

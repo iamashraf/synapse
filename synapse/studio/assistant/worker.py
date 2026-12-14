@@ -54,9 +54,10 @@ COMPACT_AT_BYTES = 64 * 1024
 COMPACT_KEEP_TURNS = 4
 NOTE_MAX_BYTES = 4 * 1024
 NOTE_REPLACED = 3
-COMPACTED_LINE = "{n} earlier turns of this chat were left out to keep it short. The state note lists the proposals of this chat."
-STATE_LEAD = ("Proposals in this chat so far, written by code from the proposal table, with the values each accepted save replaced "
-              "(for an undo; compare with blocks_read, a save may have been partial): ")
+COMPACTED_LINE = ("{n} earlier turns of this chat were left out to keep it short. If this chat has proposals, a state note lists them "
+                  "(the oldest may be left out).")
+STATE_LEAD = (f"Proposals in this chat so far, written by code from the proposal table. The newest {NOTE_REPLACED} accepted saves carry the values "
+              "they replaced (for an undo; compare with blocks_read, a save may have been partial): ")
 
 
 @dataclass(frozen=True)

@@ -52,10 +52,10 @@ def test_the_simulator_reads_what_an_earlier_request_of_the_turn_wrote_and_clear
     assert CacheSim.read_of(run.requests[run.turn_of.index(2)]) == -1
 
 
-def test_builder_history_caching_counts_under_150k(env):  # noqa: F811
+def test_builder_history_caching_counts_no_more_than_the_recording(env):  # noqa: F811
     run = canned_chat(env, "history")
     assert all(len(CacheSim.marks_of(r)) == 3 for r in run.requests)
-    assert run.total <= 150_000, run.total  # modelled ~140k, absolute
+    assert run.total <= RECORDED["append_only"] * 1.02, run.total  # the recorded absolute total plus the 2% the pin below allows: a regression that counts more fails here too
 
 
 def test_builder_history_caching_counts_the_recorded_absolute_total(env):  # noqa: F811

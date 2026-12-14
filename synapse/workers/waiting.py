@@ -238,7 +238,7 @@ def person_held(session, text: str) -> None:
     """A person's typed turn goes into the session's history, so the call-end summary and memory transcript keep both sides.
     A later agent gets it only through handoff_context, as an assistant line marked [person] (SYSTEM_LINES_NOTE says what that is)."""
     try:
-        session.history.add_message(role="assistant", content=lines.PERSON_TAG + mask_display(text))
+        session.history.add_message(role="assistant", content=lines.PERSON_TAG + mask_display(text), extra={lines.PERSON_MARK: True})
     except Exception as e:
         log.warning("person turn not kept in the history: %s", type(e).__name__)
 

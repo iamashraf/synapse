@@ -79,6 +79,7 @@ SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outco
                      "for it yourself, and you never say it may not have happened. A read-back alone is not a completed action. "
                      "Assistant messages that start with [<name> team] were said by that team, and [person] by our staff, not by you.")
 PERSON_TAG = "[person] "  # waiting.person_held: a staff member's typed turn in the session history
+PERSON_MARK = "person"  # the history item's extra key that marks that turn; handoff_context trusts the mark, never the tag text
 _HOW = {"voice_verified": "by voice", "strong_verified": "fully (the keypad, or voice and date of birth)"}
 _VERIFIED_NOTE = ("Call system update: the caller HAS verified {how} (tier: {tier}). This is a fact from the "
                   "call system and overrides anything said earlier in this call about verification: do not say the caller is "

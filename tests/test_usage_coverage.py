@@ -111,3 +111,31 @@ def test_voice_rows_name_the_entry_and_the_prefix_hash(events):
     assert [e.entry for e in events] == ["b", "a"] and {e.prefix_sha for e in events} == {ev.prefix_sha}
     assert ev.prefix_sha == voice_prefix_sha("You are the front door.", ["end_call", "transfer"])  # tool order never matters
     assert len(ev.prefix_sha) == 16 and "front door" not in ev.prefix_sha
+
+
+def _entries_llm():
+    from fake_llm import FakeLLM
+    llm = FakeLLM([])
+    llm.synapse_entries = {"claude-sonnet-5-5": "b"}
+    return llm
+
+
+def test_a_flow_calls_step_guard_forwards_the_entries(events):
+    from synapse.workers.flow_engine import StepGuardLLM
+    ev = TurnEvidence()
+    ev.attach(SimpleNamespace(llm=StepGuardLLM(_entries_llm(), lambda: None)))
+    ev._metric(_llm_metrics("claude-sonnet-5-5"))
+    assert [e.entry for e in events] == ["b"]
+
+
+def test_an_agents_own_model_names_its_entry(events):
+    from synapse.providers.config import ProvidersConfig
+    from synapse.providers.registry import Providers
+    from synapse.workers.providers_wiring import agent_models
+    cfg = {"default": "a", "providers": {"a": {"kind": "anthropic-login", "model": "claude-haiku-5-5"},
+                                         "b": {"kind": "anthropic-login", "model": "claude-sonnet-5-5"}},
+           "roles": {"summariser": {"provider": "b"}}}
+    ev = TurnEvidence()
+    agent_models(SimpleNamespace(evidence=ev), Providers(ProvidersConfig.model_validate(cfg), env={}))("summariser")
+    ev._metric(_llm_metrics("claude-sonnet-5-5"))
+    assert [e.entry for e in events] == ["b"]

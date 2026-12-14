@@ -160,6 +160,10 @@ class StepGuardLLM(llm.LLM):
     def provider(self) -> str:
         return self._inner.provider
 
+    @property
+    def synapse_entries(self) -> dict[str, str]:
+        return getattr(self._inner, "synapse_entries", {})
+
     def chat(self, *, chat_ctx, tools=None, conn_options=DEFAULT_API_CONNECT_OPTIONS, parallel_tool_calls=NOT_GIVEN,
              tool_choice=NOT_GIVEN, extra_kwargs=NOT_GIVEN) -> llm.LLMStream:
         view = self._view()

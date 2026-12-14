@@ -148,12 +148,12 @@ class TurnEvidence:
             part = getattr(session, name, None)
             if name == "llm" and part is not None:
                 self.model = getattr(part, "model", MODEL)
-                self.entries.update(getattr(part, "synapse_entries", {}))
             self.listen(part)
 
     def listen(self, part) -> None:
         """Count one model's or voice's requests: the session's, or an agent's own."""
         if part is not None and hasattr(part, "on"):
+            self.entries.update(getattr(part, "synapse_entries", {}))
             part.on("metrics_collected", self._metric)
 
     def _metric(self, ev) -> None:

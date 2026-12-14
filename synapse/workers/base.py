@@ -431,6 +431,7 @@ class SynapseAgent(Agent):
         if [t.id for t in want] == [t.id for t in self.tools]:
             return
         await self.update_tools(want)
+        self.session.userdata.evidence.prefix_sha = voice_prefix_sha(self._base_instructions, [t.id for t in self.tools])
         if turn_ctx is not None:
             turn_ctx.items[:] = turn_ctx.copy(tools=self.tools).items
 

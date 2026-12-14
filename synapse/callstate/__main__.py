@@ -1,9 +1,9 @@
-import logging
 import os
 import sys
 from pathlib import Path
 
 from synapse.envcfg import env_setting
+from synapse.logsetup import configure_logging
 from synapse.providers.secrets import SecretFileError, check_secret_env, read_secret_file
 from synapse.serving import serve
 from synapse.tls import switch
@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int | None:
               " | demo-counts [--db STATE_DB] | bank-count [--db STATE_DB]"
               " | copy-to-postgres --from SQLITE_FILE]", file=sys.stderr)
         return 2
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
     check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     own_audit_dir()
     listeners = build_listeners()

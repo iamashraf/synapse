@@ -23,6 +23,7 @@ from synapse.guard.slots import decide
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
+from synapse.logsetup import stamp_trace_ids
 from synapse.usage import ExecMode, UsageLedger, declare_process
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
@@ -1321,6 +1322,7 @@ def job_pins(proc, agent: str) -> dict[str, str]:
 
 def setup_tracing(proc) -> None:
     otel.setup("agent", global_meter=True)
+    stamp_trace_ids()
     provider = make_provider("synapse-worker", roots=False)
     if provider is None:
         return

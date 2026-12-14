@@ -756,3 +756,58 @@ def test_a_start_adoption_that_raises_never_stops_the_start(mem):
     def boom(*a):
         raise RuntimeError("export failed")
     tracing.adopt_live_roots(mem[0], "callstate", {"c1": None}, lambda _: ("a" * 32, None), boom)  # logged, not raised
+
+
+def _log_trace_ids(stored, method, path, set_call=False):
+    """Trace id a log line gets inside the middleware, for a handler that logs once (and maybe names its call)."""
+    import logging
+    from opentelemetry.sdk.trace import TracerProvider
+    from synapse import tracing
+    from synapse.logsetup import TraceIds
+    seen = []
+
+    class H(logging.Handler):
+        def emit(self, r):
+            seen.append(r.trace_id)
+    h, log = H(), logging.getLogger("probe")
+    h.addFilter(TraceIds())
+    log.addHandler(h)
+    log.setLevel(logging.INFO)
+
+    async def inner(scope, receive, send):
+        log.info("before")
+        if set_call:
+            tracing.set_call("c" * 32)
+            log.info("after")
+        await send({"type": "http.response.start", "status": 403, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    async def run():
+        async def receive():
+            return {"type": "http.request"}
+
+        async def send(m):
+            pass
+        await tracing._TraceRequests(inner, "t", TracerProvider(), stored_trace=stored)(
+            {"type": "http", "method": method, "path": path, "headers": []}, receive, send)
+    try:
+        import asyncio
+        asyncio.run(run())
+    finally:
+        log.removeHandler(h)
+    return seen
+
+
+def test_a_refused_creation_logs_a_dash_until_the_call_is_named():
+    assert _log_trace_ids(lambda c: None, "POST", "/calls") == ["-"]
+    before, after = _log_trace_ids(lambda c: None, "POST", "/calls", set_call=True)
+    assert before == "-" and len(after) == 32
+
+
+def test_an_unauthenticated_request_for_an_unknown_call_logs_a_dash():
+    assert _log_trace_ids(lambda c: None, "GET", f"/calls/{'a' * 32}/x") == ["-"]
+
+
+def test_a_call_request_logs_the_stored_trace_id():
+    tid = "0af7651916cd43dd8448eb211c80319c"
+    assert _log_trace_ids(lambda c: (tid, "b7ad6b7169203331"), "GET", f"/calls/{'a' * 32}/x") == [tid]

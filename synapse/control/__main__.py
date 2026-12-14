@@ -17,6 +17,7 @@ from synapse.control.engine import Engine
 from synapse.control.observers import ObserverModel, observer_prompts
 from synapse.control.service import Coverage, ObserverService, feed_client, poll
 from synapse.interventions import allowed_kinds
+from synapse.logsetup import configure_logging
 from synapse.providers.secrets import read_secret_file
 from synapse.tls.clients import async_transport
 from synapse.tracing import make_provider
@@ -73,7 +74,7 @@ def build_model(role: str, agent: str | None, prompts: dict, registry=None) -> O
 
 
 async def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
     usage.declare_process(usage.ExecMode.LIVE, "control")
     otel.setup("observer")
     try:

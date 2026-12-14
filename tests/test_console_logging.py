@@ -31,7 +31,7 @@ def test_configure_logging_makes_hub_emit_visible_as_one_json_line(tmp_path, cle
     clean_logger.debug("a debug line that must not appear")
     lines = [json.loads(x) for x in buf.getvalue().splitlines() if x.strip()]
     emits = [x for x in lines if x.get("event") == "hub_emit" and x["call_id"] == CALL]
-    assert emits and all(set(x) == {"event", "kind", "call_id", "event_id"} for x in emits)
+    assert emits and all(set(x) == {"trace", "event", "kind", "call_id", "event_id"} for x in emits)
     assert len(emits) == len({x["event_id"] for x in emits})
     assert "debug line" not in buf.getvalue() and "4821" not in buf.getvalue()
 

@@ -1,7 +1,6 @@
 """A sample third-party MCP server for the demo: read tools over fixed data (an exchange rate, a branch's opening hours, a
 customer's loan, an order and its refund quote) and one write, `refund`, which changes nothing and refuses an order over
 REFUND_LIMIT. It holds no secret and reaches nothing; the MCP server calls it as the upstream `sample` (MCP_UPSTREAMS)."""
-import logging
 import os
 from contextlib import asynccontextmanager
 
@@ -12,6 +11,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
+from synapse.logsetup import configure_logging
 from synapse.serving import serve
 
 RATES = {"EUR": "1.0850", "GBP": "1.2710", "JPY": "0.0067", "CHF": "1.1320"}  # USD per unit, fixed
@@ -80,6 +80,6 @@ def create_app() -> Starlette:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
     # loopback by default; the container sets MCP_SAMPLE_HOST and joins only the internal `apps` network
     serve(create_app(), host=os.environ.get("MCP_SAMPLE_HOST", "127.0.0.1"), port=int(os.environ.get("MCP_SAMPLE_PORT", "8823")))

@@ -172,6 +172,10 @@ def test_role_and_cap_are_metric_keys_with_their_shapes():
     assert otel.metric_attrs({"synapse.cap": "session_tokens", "synapse.role": "builder"}) == {
         "synapse.cap": "session_tokens", "synapse.role": "builder"}
     assert otel.metric_attrs({"synapse.cap": "alice@bank"}) == {"synapse.cap": "other"}
+    # the observer's and the judge's roles keep their names (cost by role), free text does not
+    assert otel.metric_attrs({"synapse.role": "observer.quality"}) == {"synapse.role": "observer.quality"}
+    assert otel.metric_attrs({"synapse.role": "eval.judge"}) == {"synapse.role": "eval.judge"}
+    assert otel.metric_attrs({"synapse.role": "Alice Smith"}) == {"synapse.role": "other"}
 
 
 def test_a_soft_limit_crossing_counts_through_the_cap_shape(t):

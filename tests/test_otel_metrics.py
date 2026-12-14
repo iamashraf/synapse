@@ -213,6 +213,9 @@ def test_an_unauthenticated_call_request_exports_nothing_into_the_call_trace(t, 
     assert inside == [CALL_TRACE]  # the log line's trace id is the call's: see docs/tech/tracing.md
     [request] = [s for s in exp.get_finished_spans() if s.name != "flow.node"]
     assert request.context.trace_id != CALL_TRACE
+    # the tradeoff: a span the handler emits joins the call trace before auth is known (callstate emits after auth only)
+    [moment] = [s for s in exp.get_finished_spans() if s.name == "flow.node"]
+    assert moment.context.trace_id == CALL_TRACE
     assert _request_exemplar(t).trace_id == request.context.trace_id
 
 
@@ -222,7 +225,7 @@ def test_setup_exports_no_spans(monkeypatch):
     from opentelemetry import trace
     monkeypatch.setattr(otel, "_current", None)
     monkeypatch.setattr(otel.metrics, "set_meter_provider", lambda p: None)  # the global meter is set once per process
-    before, handlers = trace.get_tracer_provider(), list(logging.getLogger().handlers)
+    before, handlers, tel = trace.get_tracer_provider(), list(logging.getLogger().handlers), None
     try:
         tel = otel.setup("agent", env={"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9"}, global_meter=True)
         assert trace.get_tracer_provider() is before
@@ -230,5 +233,6 @@ def test_setup_exports_no_spans(monkeypatch):
         assert not hasattr(otel, "export_spans")
     finally:
         logging.getLogger().handlers = handlers
-        tel.meter_provider.shutdown(timeout_millis=100)
-        tel.logger_provider.shutdown()
+        if tel is not None:
+            tel.meter_provider.shutdown(timeout_millis=100)
+            tel.logger_provider.shutdown()

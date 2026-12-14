@@ -47,7 +47,8 @@ While the handler runs, the unexported span already sits under the call's trace.
 
 - An authenticated request exports its span into the call's trace, as before.
 - An unauthenticated request still exports nothing into the call's trace. Its request span is a fresh root.
-- Tradeoff: that request's log lines show the call's trace id, though no span of it is in that trace.
+- Tradeoff: that request's log lines show the call's trace id, though its request span is not in that trace. A span the handler emits before auth is known would also land in the call's trace. Call-state emits moment spans only after the credential check.
+- A moment span's parent is the unexported span, so in Langfuse it hangs off a parent id that is not in the trace.
 
 The exported request span's context is left in the ASGI scope under `REQUEST_CONTEXT`. The operator path uses it as the exemplar of the request metric (see below).
 

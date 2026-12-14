@@ -30,23 +30,18 @@ def router(ctx: Ctx) -> APIRouter:
     r = APIRouter(dependencies=[Depends(auth)])
 
     def read(after_n, limit_n):
+        """(rows, next, gap, roots): roots maps (call id, trace id) to the call's stored root span id, for a row of that
+        same trace: the observer's span parent. stored_trace probes the store for an ended call, so it runs under the lock too."""
         try:
             with ctx.lock:  # one shared connection: the console and the observer poll this at once from threadpool threads
-                return ctx.store.events_after(after_n, limit_n)
+                rows, nxt, gap = ctx.store.events_after(after_n, limit_n)
+                roots = {}
+                for cid in {e["call_id"] for e in rows}:
+                    if (t := ctx.stored_trace(cid) if ctx.stored_trace else None) and t[0] and t[1]:
+                        roots[(cid, t[0])] = t[1]
+                return rows, nxt, gap, roots
         except DB_ERRORS:
             raise HTTPException(503, "state unavailable") from None
-
-    def roots_of(rows) -> dict:
-        """(call id, trace id) -> the call's stored root span id, for a row of that same trace: the observer's span parent."""
-        out = {}
-        for cid in {e["call_id"] for e in rows}:
-            try:
-                t = ctx.stored_trace(cid) if ctx.stored_trace else None
-            except DB_ERRORS:
-                raise HTTPException(503, "state unavailable") from None
-            if t and t[0] and t[1]:
-                out[(cid, t[0])] = t[1]
-        return out
 
     @r.get("/staff/events")
     async def events(after: str | None = None, limit: str = "200", wait: str = "0"):
@@ -60,22 +55,21 @@ def router(ctx: Ctx) -> APIRouter:
                 except DB_ERRORS:
                     raise HTTPException(503, "state unavailable") from None
             return {"items": [], "next": await asyncio.to_thread(last), "gap": False}
-        rows, nxt, gap = await asyncio.to_thread(read, after_n, limit_n)
+        rows, nxt, gap, roots = await asyncio.to_thread(read, after_n, limit_n)
         if not rows and wait_n:
             ev = asyncio.Event()
             me = (asyncio.get_running_loop(), ev)
             ctx.store.watch_events(None, me)  # registered before the re-read: a row written in between is not missed
             try:
-                rows, nxt, gap = await asyncio.to_thread(read, after_n, limit_n)
+                rows, nxt, gap, roots = await asyncio.to_thread(read, after_n, limit_n)
                 if not rows:
                     try:
                         await asyncio.wait_for(ev.wait(), wait_n)
                     except asyncio.TimeoutError:
                         pass
-                    rows, nxt, gap = await asyncio.to_thread(read, after_n, limit_n)
+                    rows, nxt, gap, roots = await asyncio.to_thread(read, after_n, limit_n)
             finally:
                 ctx.store.unwatch_events(None, me)
-        roots = await asyncio.to_thread(roots_of, rows)
         items = [{"seq": e["seq"], "id": e["call_id"], "trace_id": e["trace_id"], "trace_span": roots.get((e["call_id"], e["trace_id"])),
                   "at": e["at"], "kind": e["kind"],
                   "data": {**e["data"], "text": mask(e["data"]["text"], [auth.token] if auth.token else [])}

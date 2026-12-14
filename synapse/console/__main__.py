@@ -12,6 +12,7 @@ from pathlib import Path
 from synapse import serving
 from synapse.knowledge.settings import sampling_offered
 from synapse.providers.secrets import check_secret_env
+from synapse.logsetup import TraceIds
 from .answers_api import AnswersConfig
 from .documents_api import DocumentsConfig
 from .app import create_app, public_hosts
@@ -179,14 +180,26 @@ def studio_client(env=os.environ):
     return httpx.AsyncClient(base_url=url, transport=transport, headers=headers, timeout=httpx.Timeout(10.0, connect=2.0))
 
 
+class _JsonTrace(logging.Formatter):
+    """The records are already JSON lines: the trace id goes in as the first key. Any other message stays as it is."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        msg = record.getMessage()
+        if not msg.startswith("{"):
+            return msg
+        rest = msg[1:]
+        return '{"trace":"%s"%s%s' % (record.trace_id, "" if rest.startswith("}") else ",", rest)
+
+
 def configure_logging(stream=None) -> None:
     """INFO for synapse.console, one JSON line per record on stderr. The records are already JSON (ids only, no
-    caller text), so the format is the bare message, as the other services print it. Safe to call twice."""
+    caller text), with the trace id added. Safe to call twice."""
     log = logging.getLogger("synapse.console")
     log.setLevel(logging.INFO)
     if not any(getattr(h, "_console", False) for h in log.handlers):
         h = logging.StreamHandler(stream or sys.stderr)
-        h.setFormatter(logging.Formatter("%(message)s"))
+        h.setFormatter(_JsonTrace())
+        h.addFilter(TraceIds())
         h._console = True
         log.addHandler(h)
 

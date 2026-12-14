@@ -33,6 +33,8 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 
 Logs follow the root logger's level. The agent logs INFO. Services that set no level send WARNING and up, plus uvicorn's error lines. A log line's `trace_id` is the current Langfuse span's. On a call-state call route it is the call's trace, even for a request that was not authenticated. Such a request exports no span at all. So does a refused `POST /calls` (no call was made): its lines carry a trace id that Langfuse never receives.
 
+Container logs carry the same id. Every service calls `configure_logging()` (`synapse/logsetup.py`), which prints `trace=<id>` on each line, or `trace=-` outside a span. The console keeps JSON lines and adds a `"trace"` key. The agent worker keeps livekit's handler and adds the id to it. The `tts` image copies only `synapse/tls`, `synapse/pki` and `entry_agent.py`, so `deploy/tts/server.py` keeps its own `basicConfig` and its lines carry no trace id. The TLS sidecars use the same module on purpose: they have a 128 MB limit and cannot import `synapse.tracing`.
+
 The request metric's exemplar is the Langfuse request span's trace id, so an exemplar opens the same trace in Langfuse. Routes with no Langfuse request span record no exemplar.
 
 ## Masking rules

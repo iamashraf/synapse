@@ -11,6 +11,7 @@ import signal
 
 from opentelemetry import trace
 
+from synapse.logsetup import configure_logging
 from synapse import otel, usage
 from synapse.control.client import CallStateControl
 from synapse.control.engine import Engine
@@ -73,7 +74,7 @@ def build_model(role: str, agent: str | None, prompts: dict, registry=None) -> O
 
 
 async def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
     usage.declare_process(usage.ExecMode.LIVE, "control")
     otel.setup("observer")
     try:

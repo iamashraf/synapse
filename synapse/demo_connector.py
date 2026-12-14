@@ -5,7 +5,7 @@
 may resolve to a private address (compose-internal). Every other allowed host still needs a public address. The allow-list is unchanged."""
 import asyncio
 import json
-import logging
+from synapse.logsetup import configure_logging
 import os
 import socket
 import sys
@@ -105,7 +105,7 @@ async def egress(env=os.environ) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    configure_logging()
     if sys.argv[1:] == ["mock"]:
         ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
     elif sys.argv[1:] == ["egress"]:

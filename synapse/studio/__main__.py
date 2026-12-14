@@ -1,4 +1,4 @@
-import logging
+from synapse.logsetup import configure_logging
 import os
 import threading
 
@@ -25,7 +25,7 @@ def build_listeners(env=os.environ) -> list[Listener]:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
     check_secret_env()
     app = build_service(port=PORT)
     if app.state.publisher is not None:

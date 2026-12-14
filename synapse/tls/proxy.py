@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from synapse.logsetup import configure_logging
 from synapse.tls.asgi import Listener, ServerTls, reload_interval
 from synapse.tls.identity import peer_identity
 
@@ -204,7 +205,7 @@ def main(argv: list[str] | None = None) -> None:
     a = p.parse_args(argv)
     if not (a.listen or a.listen_mtls):
         p.error("at least one --listen or --listen-mtls is required")
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+    configure_logging()
     asyncio.run(run_proxy(parse_listeners(a.listen, a.listen_mtls), _host_port(a.upstream)))
 
 

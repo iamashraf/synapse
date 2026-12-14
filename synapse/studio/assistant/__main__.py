@@ -9,6 +9,7 @@ import time
 
 import httpx
 
+from synapse.logsetup import configure_logging
 from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.render import render
 from synapse.studio import agent_eval, improve
@@ -68,7 +69,7 @@ def run_evals(work, stop: threading.Event, workers: int, *, tick_s: float = TICK
 
 
 def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
     stop = stop or threading.Event()
     if threading.current_thread() is threading.main_thread():
         for sig in (signal.SIGTERM, signal.SIGINT):

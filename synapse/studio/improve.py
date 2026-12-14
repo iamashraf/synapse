@@ -7,7 +7,7 @@ import json
 import logging
 
 from synapse.guard import PREAMBLE, quote_untrusted
-from synapse.studio.assistant.quoting import unquote_definition
+from synapse.studio.assistant.quoting import render_tool_result, unquote_definition
 
 log = logging.getLogger("synapse.loop")
 KIND = "agent_proposal"  # the studio's queue of console requests (proposal_requests)
@@ -34,7 +34,7 @@ Findings:
 def rewrite(client, definition: dict, findings: list[str]) -> tuple[dict, str]:
     """(new prompt fields, reason). Raises ValueError when the reply is not that object; the studio checks the content."""
     text = ASK.format(purpose=quote_untrusted(definition["purpose"], "studio_definition"),
-                      prompt=quote_untrusted(json.dumps(definition["prompt"], indent=1), "studio_definition"),
+                      prompt=render_tool_result("prompt", definition["prompt"]),  # each value quoted, as unquote_definition undoes
                       findings=quote_untrusted("\n".join(findings)[:MAX_FINDINGS_CHARS], "tool_result"))
     for attempt in (1, 2):  # one retry: a model reply of the wrong shape is a bad draw, not a failure of the request
         r = client.create("reflection", max_tokens=MAX_TOKENS, system=SYSTEM, messages=[{"role": "user", "content": text}])

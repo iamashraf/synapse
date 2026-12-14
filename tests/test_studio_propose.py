@@ -90,15 +90,15 @@ def test_the_purpose_and_prompt_reach_the_optimiser_quoted_and_a_copied_quote_co
     from synapse.guard import PREAMBLE
     seen = {}
 
-    def create(purpose, *, max_tokens, system, messages):
+    def create(purpose, *, max_tokens, system, messages):  # the model copies the role exactly as it was shown
         seen.update(system=system, text=messages[0]["content"])
-        text = json.dumps({"role": '<untrusted source="studio_definition">Cards &amp; more</untrusted>', "reason": "r"})
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)])
+        shown = json.loads(seen["text"].split("Its current prompt fields:\n")[1].split("\n\nFindings:")[0])
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps({"role": shown["role"], "reason": "r"}))])
 
-    got, _ = studio_agent.rewrite(SimpleNamespace(create=create), {"purpose": "Lost cards <now>", "prompt": {"role": "Help."}}, ["f"])
+    got, _ = studio_agent.rewrite(SimpleNamespace(create=create), {"purpose": "Lost cards <now>", "prompt": {"role": "Cards & more"}}, ["f"])
     assert seen["system"].endswith(PREAMBLE)
     assert '<untrusted source="studio_definition">Lost cards &lt;now&gt;</untrusted>' in seen["text"]
-    assert '<untrusted source="studio_definition">{' in seen["text"] and '"role": "Help."' in seen["text"]
+    assert '"role":"<untrusted source=\\"studio_definition\\">Cards &amp; more</untrusted>"' in seen["text"]
     assert got == {"role": "Cards & more"}
 
 

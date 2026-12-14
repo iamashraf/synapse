@@ -187,6 +187,8 @@ SPAN_KEYS = frozenset({
     "synapse.flow.lg_step", "synapse.flow.agent", "synapse.flow.model", "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason",
     "synapse.guard.verdict", "synapse.guard.check", "synapse.guard.slot.class", "synapse.guard.slot.tool", "synapse.guard.slot.param",
     "synapse.guard.slot.decision", "synapse.guard.slot.digits", "synapse.guard.slot.policy_version"})
+_MOMENT_LABELS = ("synapse.tool.outcome", "synapse.tool.kind", "synapse.guard.verdict", "synapse.flow.node_status",
+                  "synapse.handoff.from", "synapse.handoff.to")
 STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.", "synapse.prompt.", "synapse.context.",
                    "synapse.guard.")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
@@ -605,6 +607,16 @@ def use_moments(provider: TracerProvider | None, stored_trace=None) -> None:
     _stored = stored_trace
 
 
+def stored_root(trace_id: str | None, span_id: str | None) -> otel_context.Context:
+    """The context of a stored root span, for a metric exemplar. The empty context (no exemplar, never the ambient span)
+    unless both ids are valid: a row stored before span ids were kept has no root span that was exported."""
+    if not (trace_id and span_id and _TRACE_ID_RE.fullmatch(trace_id) and _SPAN_ID_RE.fullmatch(span_id)
+            and int(trace_id, 16) and int(span_id, 16)):
+        return otel_context.Context()
+    sc = trace.SpanContext(int(trace_id, 16), int(span_id, 16), is_remote=True, trace_flags=trace.TraceFlags(1))
+    return trace.set_span_in_context(trace.NonRecordingSpan(sc))
+
+
 def _call_root(stored_trace, call_id: str) -> tuple[otel_context.Context, str | None] | None:
     """(context of the call's stored root span, keep), or None when the call has no stored trace. keep is None unless the
     row kept a trace id but no valid root span id (stored before span ids were kept): then it is that stored value ("" for
@@ -674,7 +686,24 @@ def emit_span(name: str, attrs: Mapping, call_id: str = "", start: float | None 
 
 
 def _moment(name, context, attrs, start: int, end: int) -> None:
-    (_moments or trace.get_tracer("synapse.moments")).start_span(name, context=context, attributes=attrs, start_time=start).end(end)
+    span = (_moments or trace.get_tracer("synapse.moments")).start_span(name, context=context, attributes=attrs, start_time=start)
+    span.end(end)
+    _count_moment(name, attrs, span)
+
+
+def _count_moment(name: str, attrs: Mapping, span) -> None:
+    """synapse.moments for every moment, and synapse.tool.duration for a tool call. The exemplar is the span's own trace;
+    a span that was not exported is a no-op with no valid context, so it is counted with no exemplar and none dangles.
+    Imported here: otel imports this module. Nothing when telemetry is off."""
+    from synapse import otel
+    ctx = trace.set_span_in_context(span)
+    labels = {"synapse.moment": name, **{k: attrs[k] for k in _MOMENT_LABELS if k in attrs}}
+    otel.count(__name__, "synapse.moments", attrs=labels, unit="{moment}", context=ctx,
+               description="Moments, one per moment span built. The exemplar opens the span in Langfuse and is set only when the span was exported.")
+    if name == "tool.call" and isinstance(lat := attrs.get("synapse.tool.latency_s"), (int, float)):
+        otel.observe(__name__, "synapse.tool.duration", lat, {"gen_ai.tool.name": attrs.get("synapse.tool.name"),
+                                                             "synapse.tool.outcome": attrs.get("synapse.tool.outcome")},
+                     unit="s", context=ctx)
 
 
 def _release(held: list) -> None:

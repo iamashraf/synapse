@@ -123,6 +123,24 @@ Exit codes are 0 ok, 1 failed, 2 refused, 3 drift (`core.py:11`). Each construct
 
 The list is in build order (`synapse/seeding/registry.py:4`). `all` runs them in that order and stops at the first failure or refusal (`synapse/seeding/__main__.py:42`). `--pack` picks `platform`, `sample-bank` or `slate:<name>` from `seed/` (`__main__.py:14`, `core.py:15`).
 
+## Before a deploy
+
+Run `scripts/studio_preflight.py` before you deploy code that changes the studio's checks. It reads a copy of the studio store and lists the live agents and tools that code would refuse. It writes nothing and uses no network.
+
+```sh
+scripts/backup.sh
+.venv/bin/python scripts/studio_preflight.py results/backups/<UTC stamp>/studio/studio.db
+```
+
+It exits 1 when it lists anything. Fix each line before the deploy, or know what it costs.
+
+| Line | After the deploy | Fix |
+|---|---|---|
+| `agent <name> <version>: scenarios ...` or `red_team ...` | The agent still serves calls. Its next eval, red team rerun or rollback fails closed. | Edit that `system_extra` to the worker's own text, then gate the agent. |
+| `tool <name> <version>: param pattern flagged ...` | The next bundle build drops the tool and each agent after `granted by`. | Change the pattern. |
+
+After the deploy, seed `lost_card` again: its live scenarios still use the old cards text, which the gate now refuses. `podman exec synapse-studio-1 python -m synapse.studio.seed` releases it, and only it, since the other seed agents are unchanged. Its gate runs a model eval, which is a paid call.
+
 ## Not covered
 
 - The body of each construct's plan and apply, beyond its registry entry.

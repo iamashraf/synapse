@@ -23,6 +23,7 @@ An index of what is here, by group. Each file's header says how to run it. `COMP
 - `preflight`, `scratch_reset`: check the machine before `up`; wipe all app state to a first run (both are subcommands of `scripts/synapse`).
 - `enrol_caller`, `smoke_call`: enrol the test callers (wraps `scripts/seed`); one silent test call (wraps `e2e/smoke-call.mjs`).
 - `studio_reset.sh`, `replay.py`: reset the studio; replay a recorded call against a candidate.
+- `studio_preflight.py`: before a deploy, list the live agents and tools this code would refuse (`docs/tech/startup-seeding.md`).
 
 ## Tests and checks
 

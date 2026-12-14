@@ -330,8 +330,7 @@ def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None,
     s = ledger.summary(framework=framework)
     payload = {"event": s["event"], "call_id": call_id, "service": service,
                "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **{k: v for k, v in s.items() if k != "event"}}
-    line = json.dumps(payload)
-    log.info(line)
+    log.info(line := json.dumps(payload))
     if path := os.environ.get("USAGE_SUMMARY_FILE"):
         try:
             # one writer at a time across processes: two rotating at once lose a generation or a line

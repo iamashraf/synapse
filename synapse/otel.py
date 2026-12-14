@@ -6,6 +6,7 @@ import copy
 import dataclasses
 import fnmatch
 import gc
+import json
 import logging
 import math
 import os
@@ -65,7 +66,8 @@ _seen: dict[str, set] = {}
 _metric_lock = threading.Lock()
 LOG_KEYS = frozenset({"exception.type"})  # not the message or stack trace: either can quote the caller
 # Loggers whose line keeps a body: the format string only (record.msg, never its arguments), masked and cut to LOG_BODY_MAX.
-# Synapse code logs with %-arguments, never f-strings (tests/test_otel.py), so the format string holds no caller data. Any
+# Synapse code logs a literal with %-arguments or a json.dumps event line, whose body is its event name only (tests/test_otel.py),
+# so the body holds no caller data. Any
 # other logger (livekit, httpx, a library) sends its level, logger name and ids with no body.
 LOG_BODY_LOGGERS = ("synapse", "uvicorn.error")
 LOG_BODY_MAX = 160
@@ -107,6 +109,20 @@ class MaskLogs(LogRecordProcessor):
         return True
 
 
+def _template(record: logging.LogRecord) -> str:
+    """The format string. A line built whole as json.dumps of an event is data, not a format string: its event name only.
+    A message that is not a string (an exception, an object) has none."""
+    if not isinstance(msg := record.msg, str):
+        return ""
+    if record.args or not msg.startswith(("{", "[")):
+        return msg
+    try:
+        event = json.loads(msg).get("event")
+    except (ValueError, AttributeError):
+        return ""
+    return event if isinstance(event, str) and _ENUM.fullmatch(event) else ""
+
+
 class _TemplateHandler(LoggingHandler):
     """Hands the SDK a copy of the record whose message is its format string (known loggers) or empty (any other), so a
     formatted argument never becomes the body. The other handlers see the record unchanged."""
@@ -114,7 +130,7 @@ class _TemplateHandler(LoggingHandler):
     def emit(self, record: logging.LogRecord) -> None:
         r = copy.copy(record)
         known = record.name == LOG_BODY_LOGGERS[1] or record.name.split(".")[0] == LOG_BODY_LOGGERS[0]
-        r.msg, r.args = (str(record.msg) if known else ""), None
+        r.msg, r.args = (_template(record) if known else ""), None
         super().emit(r)
 
 

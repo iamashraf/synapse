@@ -101,9 +101,9 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 | Signal | Kept | Dropped |
 |---|---|---|
 | Metric | `METRIC_KEYS` and `DOMAIN_KEYS` labels; an exemplar keeps its trace and span ids only | Every other label, on every instrument (livekit's `room_id` and `job_id` too) |
-| Log | Level, logger name, trace and span ids, `exception.type`. For `synapse.*` and `uvicorn.error` only: the format string (never its arguments) through `mask_text`, cut at a `?` and at 160 characters | Every other logger's body, formatted arguments, `extra` fields, code paths, exception message and stack trace |
+| Log | Level, logger name, trace and span ids, `exception.type`. For `synapse.*` and `uvicorn.error` only: the format string (never its arguments), or the event name of a `json.dumps` event line, through `mask_text`, cut at a `?` and at 160 characters | Every other logger's body, formatted arguments, `extra` fields, code paths, exception message and stack trace |
 
-`mask_text` withholds PINs, card numbers, keypad runs, secrets and customer ids. Names and free words stay out by structure: only format strings leave, and Synapse code never logs an f-string (`tests/test_otel.py`).
+`mask_text` withholds PINs, card numbers, keypad runs, secrets and customer ids. Names and free words stay out by structure: only format strings and event names leave, and Synapse code logs a string literal or a `json.dumps` line only (`tests/test_otel.py`).
 
 ## When something is wrong
 

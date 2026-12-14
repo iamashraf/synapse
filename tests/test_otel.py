@@ -270,6 +270,35 @@ def test_a_known_body_is_masked_cut_at_the_query_and_short(t):
     assert otel.mask_log("GET /x?q=a b c\nnext line") == "GET /x?[query withheld]\nnext line"
 
 
+def test_a_json_event_line_keeps_its_event_name_only(t):
+    """A line built whole (json.dumps, no arguments) is data, not a format string: names, ids and free text stay out."""
+    import json
+    lg = _logger(t, "synapse.console.seed")
+    lg.info(json.dumps({"event": "seed_user", "name": "alice.smith", "state": "created"}))
+    lg.warning(json.dumps({"event": "Bad Event", "said": "Jane Doe"}))
+    lg.warning(json.dumps(["Jane Doe"]))
+    lg.warning(ValueError("caller said Jane Doe"))
+    assert [r.log_record.body for r in finished_logs(t)] == ["seed_user", None, None, None]
+
+
+def test_synapse_logs_a_literal_or_a_json_event_only():
+    """The log body is the format string (_TemplateHandler): one built from data (an f-string, +, % or .format) would put
+    it in the body. A json.dumps line keeps only its event name."""
+    import ast
+    from pathlib import Path
+    levels = {"debug", "info", "warning", "warn", "error", "exception", "critical"}
+    hits = []
+    for p in Path(otel.__file__).parent.rglob("*.py"):
+        for n in ast.walk(ast.parse(p.read_text())):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in levels \
+                    and "log" in ast.unparse(n.func.value).lower() and n.args:
+                a = n.args[0].value if isinstance(n.args[0], ast.NamedExpr) else n.args[0]
+                if not (isinstance(a, ast.Constant) and isinstance(a.value, str)
+                        or isinstance(a, ast.Call) and ast.unparse(a.func) == "json.dumps"):
+                    hits.append(f"{p}:{n.lineno}")
+    assert hits == []
+
+
 def test_synapse_code_never_logs_an_f_string():
     """The format string is the log body (_TemplateHandler): an f-string would put the caller's data into it."""
     import re

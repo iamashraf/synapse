@@ -18,6 +18,7 @@ from synapse.sim import runner
 from synapse.sim.llm import budgeted_llm
 from synapse.sim.scenario import Scenario
 from synapse.workers import lines
+from synapse.workers.caller_data import is_caller_data
 from synapse.workers.lines import GREETING, readback
 from session_harness import LostCard
 

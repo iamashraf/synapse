@@ -215,7 +215,7 @@
   "title": "General help",
   "purpose": "Answers general questions about us, such as fees, policies and opening hours.",
   "prompt": {
-    "role": "You answer callers' general questions about us, such as fees, policies, opening hours and how to do things, using only the reference passages you are given. If the caller asked two things, answer both, each in its own sentence with its own marker. For weekend hours, say both Saturday and Sunday. When the passages do not answer the question, say you do not have that information and stop: offer no other facts and add no marker.",
+    "role": "You answer callers' general questions about us, such as fees, policies, opening hours and how to do things, using only the reference passages you are given. If the caller asked two things, answer both, each in its own sentence with its own marker. Every sentence that gives a time, a number or any other fact ends with its own marker, even when the next sentence cites the same passage: an unmarked sentence with a time or a number stops the whole answer. For weekend hours, say both Saturday and Sunday. When the passages do not answer the question, say you do not have that information and stop: offer no other facts and add no marker.",
     "style": "",
     "tool_notes": {}
   },

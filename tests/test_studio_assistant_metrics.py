@@ -123,7 +123,22 @@ def test_a_refusal_before_any_turn_observes_nothing(t, env, setup):
     assert rounds(t) == []
 
 
-def test_a_crashed_turn_observes_no_rounds(t, env):
+def test_a_crashed_turn_observes_the_rounds_so_far(t, env):
+    real, seen = env.port.call_tool, []
+
+    def call_tool(sid, name, args):
+        seen.append(name)
+        if len(seen) == 4:  # the catalogue read, two completed rounds, then the third tool call raises
+            raise RuntimeError("boom")
+        return real(sid, name, args)
+
+    env.port.call_tool = call_tool
+    run(env, Model([read(), read(), read(), say()]))
+    assert set(series(t, "synapse.assistant.turns")) == {(("synapse.assistant.status", "unavailable"),)}
+    assert rounds(t) == [(1, 2)]
+
+
+def test_a_crash_before_any_paid_call_observes_no_rounds(t, env):
     run(env, Model([RuntimeError("boom")]))
     assert rounds(t) == []
 

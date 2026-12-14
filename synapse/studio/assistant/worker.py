@@ -247,9 +247,9 @@ class LocalPort:
 
 def run_turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],
              prompt: str, paid: list[int] | None = None) -> TurnResult:
-    """`paid[0]` follows the tokens the turn has charged, so a caller can still read them when the turn raises."""
+    """`paid` follows [tokens charged, tool calls made], so a caller can still read them when the turn raises."""
     try:
-        return _turn(job, model=model, port=port, limits=limits, clock=clock, prompt=prompt, paid=paid if paid is not None else [0])
+        return _turn(job, model=model, port=port, limits=limits, clock=clock, prompt=prompt, paid=paid if paid is not None else [0, 0])
     except BaseException:  # a crash still answers, so the session is not left with a turn pending for ever
         try:
             if not port.answered_since(job.session, job.message_id):
@@ -347,6 +347,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
                 return TurnResult("said", calls, tokens)
             # a refused say goes back to the model as any refused call does: it is counted, and the caps end the turn with a reply
             calls += 1
+            paid[1] = calls
             staged = bool(res.ok and res.data and res.data.get("status") == "staged")
             port.add_message(sid, "tool", {"tool": reply.tool[:40], "ok": res.ok, "code": res.code, "staged": staged})
             text = render_tool_result(reply.tool, res.data) if res.ok else json.dumps({"error": res.code})
@@ -371,23 +372,28 @@ class AssistantWorker:
         if job.attempt > 1 and self.port.staged_since(job.session, job.message_id):
             self.queue.report(job.id, "done")  # a proposal is already staged; running the turn again would stage a second
         else:
-            paid = [0]
+            paid = [0, 0]
             try:
                 result = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock, prompt=self.prompt, paid=paid)
                 status = result.status
                 self._counted(result.tokens)
-                if result.tokens > 0:  # a turn that made no call ran no rounds (a refusal before the turn too): no sample
-                    otel.observe(__name__, "synapse.assistant.tool_rounds", result.tool_calls, unit="{call}",
-                                 buckets=(0, 1, 2, 3, 4, 6, 8, 12, 16))
+                self._rounds(result.tokens, result.tool_calls)
                 if result.cap:
                     otel.count(__name__, "synapse.assistant.cap_hits", attrs={"synapse.cap": result.cap}, unit="{hit}")
             except Exception as e:  # run_turn already told the admin; reporting ends the job, so the turn is not retried and paid twice
                 warn_limited("assistant turn", e)
                 status = "unavailable"
                 self._counted(paid[0])  # calls charged before the raise are in the ledger, so they count here too
+                self._rounds(*paid)
             otel.count(__name__, "synapse.assistant.turns", attrs={"synapse.assistant.status": status}, unit="{turn}")
             self.queue.report(job.id, status)
         return True
+
+    @staticmethod
+    def _rounds(tokens: int, calls: int) -> None:
+        """A turn that made no model call ran no rounds (a refusal before the turn too): no sample."""
+        if tokens > 0:
+            otel.observe(__name__, "synapse.assistant.tool_rounds", calls, unit="{call}", buckets=(0, 1, 2, 3, 4, 6, 8, 12, 16))
 
     @staticmethod
     def _counted(tokens: int) -> None:

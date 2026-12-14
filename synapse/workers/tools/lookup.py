@@ -1,4 +1,4 @@
-"""The caller's cards: the list_cards tool and the cards text in the instructions."""
+"""The caller's cards: the list_cards tool, the card rows for the caller-data block and the cards rule for the instructions."""
 import asyncio
 import functools
 import logging
@@ -16,7 +16,7 @@ STATUS_WAIT = 3.0
 
 
 async def cards_facts(host, tier: str) -> str:
-    """The caller's cards, once per verification. A failed fetch leaves the text empty and is not retried."""
+    """The caller's card rows, once per verification. A failed fetch leaves the text empty and is not retried."""
     if tier == "unverified":
         host._cards = None
         return ""
@@ -24,10 +24,16 @@ async def cards_facts(host, tier: str) -> str:
         host._cards = ""
         try:
             r = await asyncio.wait_for(host.session.userdata.client.list_cards(), STATUS_WAIT)
-            host._cards = "" if "refused" in r else lines.cards_note(r["cards"])
+            rows = "" if "refused" in r else lines.cards_rows(r["cards"])
+            host._cards = "Cards on record: " + rows if rows else ""
         except Exception as e:
             log.warning("call %s: could not fetch the cards: %s", host.session.userdata.call_id, type(e).__name__)
     return host._cards
+
+
+def cards_rules(host, tier: str) -> str:
+    """The rule for the rows, code text for the instructions; only while there are rows."""
+    return lines.CARDS_RULE if host._cards else ""
 
 
 async def refresh_cards(host) -> None:
@@ -54,5 +60,5 @@ async def list_cards(host, context: RunContext[CallDeps]) -> str:
 
 
 def make_list_cards(host) -> Made:
-    host._cards = None  # the cards text for the instructions; None until fetched for this verification
-    return Made(list_cards.__get__(host, type(host)), {"facts": functools.partial(cards_facts, host)})
+    host._cards = None  # the card rows for the caller-data block; None until fetched for this verification
+    return Made(list_cards.__get__(host, type(host)), {"facts": functools.partial(cards_facts, host), "rules": functools.partial(cards_rules, host)})

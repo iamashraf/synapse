@@ -15,6 +15,8 @@ from typing import Any
 from livekit.agents.llm import LLM, ChatChunk, ChatContext, ChoiceDelta, CompletionUsage, FunctionToolCall, LLMStream, Tool, ToolChoice
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN, APIConnectOptions, NotGivenOr
 
+from synapse.workers.caller_data import is_caller_data
+
 _ids = count(1)
 
 
@@ -94,8 +96,9 @@ class FakeLLMStream(LLMStream):
             role="assistant", content=delta, tool_calls=tool_calls or [])))
 
     def _key(self) -> str:
-        assert self.chat_ctx.items
-        item = self.chat_ctx.items[-1]
+        items = [i for i in self.chat_ctx.items if not is_caller_data(i)]  # the data block is not what the caller said
+        assert items
+        item = items[-1]
         if item.type == "message" and item.role in ("user", "system") and (text := item.text_content):
             return text
         if item.type == "function_call_output":

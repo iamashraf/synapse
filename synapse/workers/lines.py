@@ -268,10 +268,14 @@ def frozen_line(kind: str, last4: str) -> str:
     return f"Done. Your {_card_words(kind, last4)} is now frozen."
 
 
-def cards_note(cards: list[dict]) -> str:
+CARDS_LEAD = "Call system update: the caller's cards, from our records: "
+CARDS_RULE = "The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits."
+
+
+def cards_rows(cards: list[dict]) -> str:
     """The caller's cards for the model, from call-state's list_cards answer only. Each card is checked field by field:
     a handle of the form card-N, a known kind, four digits, a known status. One that fails is left out, so bank text
-    never reaches the model's instructions. Empty when no card passes."""
+    never reaches the model. Empty when no card passes."""
     shown = []
     for c in cards:
         try:
@@ -283,10 +287,12 @@ def cards_note(cards: list[dict]) -> str:
             continue
         if ok:
             shown.append(f"{handle}: {kind} card{'' if last4 == MASKED else ' ending ' + last4}, {status}")
-    if not shown:
-        return ""
-    return ("Call system update: the caller's cards, from our records: " + "; ".join(shown) + ". The handle is for tools only: "
-            "pass it to request_freeze and never say it. Name a card by its type and last four digits.")
+    return "; ".join(shown)
+
+
+def cards_note(cards: list[dict]) -> str:
+    rows = cards_rows(cards)
+    return f"{CARDS_LEAD}{rows}. {CARDS_RULE}" if rows else ""
 
 
 def knowledge_refusal() -> str:

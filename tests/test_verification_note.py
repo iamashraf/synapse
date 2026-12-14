@@ -8,6 +8,7 @@ from fake_llm import call, say
 from session_harness import Down, harness, lost_card_harness
 
 from synapse.workers import base, lines
+from synapse.workers.caller_data import is_caller_data
 from synapse.workers.common import safe_tool_result, save_call_memory
 from synapse.workers.lines import BACK_AT_MENU, CONTINUE, SYSTEM_LINES_NOTE, verification_note
 
@@ -182,7 +183,7 @@ def test_the_request_after_a_tool_result_still_carries_the_fact_in_its_system_te
     h.run("one")
     h.verify()
     h.run(ask)
-    assert h.llm.requests[-1].items[-1].type == "function_call_output"
+    assert h.llm.requests[-1].items[-2].type == "function_call_output" and is_caller_data(h.llm.requests[-1].items[-1])  # the data block follows it
     assert verification_note("strong_verified") in system_text(h.llm.requests[-1])
     assert verification_note("strong_verified") in system_text(h.llm.requests[-2])
 

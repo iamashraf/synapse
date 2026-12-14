@@ -111,7 +111,8 @@ def test_an_agent_that_grants_list_cards_gets_the_card_facts(monkeypatch):
         async def list_cards(self):
             return {"cards": cards}
     monkeypatch.setattr(da.DefinedAgent, "session", property(lambda s: SimpleNamespace(userdata=SimpleNamespace(client=Client(), call_id="c1"))))
-    assert asyncio.run(agent._facts("strong_verified")) == lines.cards_note(cards)
+    assert asyncio.run(agent._facts("strong_verified")) == "Cards on record: " + lines.cards_rows(cards)
+    assert agent._rules("strong_verified") == lines.CARDS_RULE
 
 
 # -- entry by transfer: on_enter joins, then the pin's entry tier and the edge line decide what the caller hears

@@ -917,6 +917,13 @@ otel() {
   # recreating one: grafana-tls shares grafana's network namespace) and recreate each running service the collector's address reaches
   # (every compose.otel.yaml service, and the mcp-apps services that read STACK_OTEL_ENDPOINT)
   if [ $# -eq 0 ] && report >/dev/null 2>&1; then
+    # the gates `up` runs before it starts an image: owner approval, and the pinned images present (compose must never pull one)
+    [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
+    "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved || { echo "manifest: unapproved entries" >&2; exit 1; }
+    refs="$("$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" refs "$ROOT/deploy/compose.yaml")" || { echo "manifest: cannot list the pinned images" >&2; exit 1; }
+    for ref in $refs; do
+      command podman image exists "$ref" || { echo "image $ref is missing: run STACK_OTEL=1 scripts/setup.sh" >&2; exit 1; }
+    done
     compose up -d --no-deps --no-recreate --wait otel-collector prometheus grafana $([ "${STACK_MTLS:-0}" = 1 ] && echo grafana-tls) \
       || { echo "otel: compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
     targets=""

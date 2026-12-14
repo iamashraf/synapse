@@ -362,6 +362,7 @@ services:
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.knowledge"]
     environment:
+      <<: *tracing
       KNOWLEDGE_HOST: 0.0.0.0
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       KNOWLEDGE_PORT: "8802"
@@ -374,7 +375,7 @@ services:
       ORT_DISABLE_TELEMETRY: "1"
       HF_HUB_OFFLINE: "1"
       TOKENIZERS_PARALLELISM: "false"
-    secrets: [knowledge_read_token, knowledge_write_token]
+    secrets: [knowledge_read_token, knowledge_write_token, langfuse_secret_key]
     volumes:
       - ${KNOWLEDGE_CORPUS_DIR:-../results/stack/knowledge/docs}:/app/knowledge/docs:ro  # the corpus, outside the image: scripts/seed knowledge fills it
       - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro
@@ -453,6 +454,7 @@ services:
     networks: [offline]
     command: ["python", "-m", "synapse.studio"]
     environment:
+      <<: *tracing
       FLOW_EXEC: ${FLOW_EXEC-graph}  # the publish gate reads it, as call-state does
       STUDIO_HOST: 0.0.0.0
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
@@ -470,7 +472,7 @@ services:
       STUDIO_BUNDLE_KEY_DIR: /run/studio-bundle-keys  # its own MAC ring, never the audit key: the reader holds this one
       ASSISTANT_DAILY_TOKENS_PER_ADMIN: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN:-200000}  # the caps the route shows; studio-assistant enforces them
       ASSISTANT_SESSION_TOKENS: ${ASSISTANT_SESSION_TOKENS:-60000}
-    secrets: [studio_gateway_token]
+    secrets: [studio_gateway_token, langfuse_secret_key]
     volumes:
       - studio-data:/data
       - studio-audit:/audit

@@ -2,7 +2,7 @@
 #   STACK_MTLS=1 scripts/stack.sh up      (certificates come from the local CA: scripts/pki.py, .pki/live/<name>-<role>/)
 # Each service mounts only its own certificate folders, read-only. Whisper (a host process) is started by stack.sh as an mTLS server
 # (synapse.tls.serve_stt). Langfuse: langfuse-tls fronts the page (3000, server TLS) and OTLP (3443, mTLS for agent, callstate, memory,
-# knowledge, observer); its four stores take TLS on lfdata (decision 0074's design, spiked there). Plain by design: the console's own listener
+# knowledge, observer, studio, mcp); its four stores take TLS on lfdata (decision 0074's design, spiked there). Plain by design: the console's own listener
 # (8900) and LiveKit media ports; tests/test_mtls_hops.py lists every plain endpoint with its reason (with the local model profile,
 # also the one Ollama hop through model-relay: Ollama has no TLS). SYNAPSE_REQUIRE_TLS stays unset.
 # The paths below honour SYNAPSE_PKI_DIR (default ../.pki, relative to this file).
@@ -111,7 +111,7 @@ services:
 
   knowledge:
     environment:
-      <<: *tls
+      <<: [*tls, *trace-tls]
       CALLSTATE_URL: https://callstate:8803
       TLS_SERVER_DIR: /run/synapse/tls/server
       TLS_CLIENT_DIR: /run/synapse/tls/client
@@ -166,7 +166,7 @@ services:
   # studio-assistant); the client folder is for its own health probe, since the listener demands a client certificate.
   studio:
     environment:
-      <<: *tls
+      <<: [*tls, *trace-tls]
       TLS_SERVER_DIR: /run/synapse/tls/server
       TLS_CLIENT_DIR: /run/synapse/tls/client
     volumes:
@@ -233,7 +233,7 @@ services:
     cpus: 0.25
     mem_limit: 128m  # 45 MB seen live
     memswap_limit: 128m
-    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server", "--listen-mtls", "0.0.0.0:3443:/run/synapse/tls/server:agent,callstate,memory,knowledge,observer"]
+    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server", "--listen-mtls", "0.0.0.0:3443:/run/synapse/tls/server:agent,callstate,memory,knowledge,observer,studio,mcp"]
     environment: *tls
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-server:/run/synapse/tls/server:ro

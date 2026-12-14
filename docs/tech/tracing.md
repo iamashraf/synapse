@@ -33,6 +33,10 @@ An incoming `traceparent` is never trusted as a parent on a service route. `_Tra
 
 - Call-state finds the call's root from its own store (`tracing.py:595`, `:765`). The request exports under that root once the caller or worker credential check marked it `CALL_AUTHED`.
 - Memory keeps no trace. Its credential check asks call-state's `/calls/{id}/state`, which answers with the call's `traceparent` (`app.py:3170`). `join_call` then marks the request and sets its root (`tracing.py:680`, `synapse/memory/app.py:248`).
+- Knowledge, the MCP server and the studio trace routes that carry no call id in the path (`trace_requests(..., paths=...)`). Knowledge traces `/search`, MCP traces `/mcp`, the studio traces `/assistant/sessions`. Such a request exports only after its handler calls `join_call`, which takes the call id and the root from call-state's answer. Knowledge joins on call-state's `/state` answer. MCP joins on the `traceparent` in call-state's `tool-check` grant. A refused credential, an unknown call or a refused tool check exports nothing, so a search or a tool hop never exists apart from a call.
+- A relayed bank action (`relay` in `mcpserver/app.py`) asks no tool check, so the MCP server joins nothing for it. Call-state's own span records that action under the call.
+- The studio has no route that joins a trace yet: a Builder chat route will join the chat's stored trace the same way, and until then every studio request exports nothing.
+- CRM and delivery are mock backends with no PKI identity and open no Langfuse spans. The MCP span covers the tool hop, and MCP already forwards `traceparent` to them.
 - A staff request that passed the staff token check exports as a root linked to the call's root (D2, `tracing.py:826`).
 - Any other request exports nothing: no credential, a refused one, another call's, an unknown or malformed call id.
 

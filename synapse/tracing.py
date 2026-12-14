@@ -48,6 +48,8 @@ REQUEST_CONTEXT = "synapse.request_context"
 # then it is the value the row held ("" for none), the id in the context was made for this request, and the request span
 # becomes that root only once the row takes its id (_TraceRequests._export)
 CALL_ROOT = "synapse.call_root"
+# ASGI scope key: the call a request on a body-keyed route (knowledge search, an MCP tool call) joined, set by join_call
+JOINED_CALL = "synapse.joined_call"
 # (scope, call id from the path) while a call request runs: emit_span's gate
 _REQUEST_CALL: ContextVar[tuple[dict, str] | None] = ContextVar("synapse_request_call", default=None)
 _ADOPT: ContextVar[tuple[int, int] | None] = ContextVar("synapse_adopt_ids", default=None)
@@ -678,9 +680,12 @@ def staff_authed() -> None:
 
 
 def join_call(call_id: str, traceparent) -> None:
-    """A service with no stored trace of its own (memory): call-state accepted this request's credential for `call_id` and
-    named the call's root span. From here the request and its spans export under that root. Anything else: nothing exports."""
-    if (req := _REQUEST_CALL.get()) is None or req[1] != call_id or not isinstance(traceparent, str):
+    """A service with no stored trace of its own (memory, knowledge, mcp): call-state accepted this request's credential for
+    `call_id` and named the call's root span. From here the request and its spans export under that root. Anything else:
+    nothing exports. A route with the call id in its path must name that call; a body-keyed route (see trace_requests)
+    takes the call id from here, once."""
+    if (req := _REQUEST_CALL.get()) is None or req[1] not in ("", call_id) or not isinstance(traceparent, str) \
+            or not _CALL_ID_RE.fullmatch(call_id) or JOINED_CALL in req[0]:
         return
     try:
         sc = trace.get_current_span(extract({"traceparent": traceparent})).get_span_context()
@@ -689,7 +694,7 @@ def join_call(call_id: str, traceparent) -> None:
         return
     if sc.is_valid:
         req[0][CALL_ROOT] = (trace.set_span_in_context(trace.NonRecordingSpan(sc)), None)
-        req[0][CALL_AUTHED] = call_id
+        req[0][CALL_AUTHED] = req[0][JOINED_CALL] = call_id
 
 
 def set_call(call_id: str) -> None:
@@ -717,8 +722,9 @@ class _TraceRequests:
 
     def __init__(self, app, service: str, provider: TracerProvider,
                  stored_trace: Callable[[str], tuple[str, str] | None] | None = None,
-                 adopt: Callable[[str, str | None, str], bool] | None = None):
+                 adopt: Callable[[str, str | None, str], bool] | None = None, paths: Sequence[str] = ()):
         self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
+        self.paths = tuple(paths)
         self.tracer.id_generator = _AdoptIds()  # random unless _ADOPT is set: an exported copy keeps its scratch span's ids
         self.scratch = TracerProvider(sampler=_RecordOnly(), shutdown_on_exit=False).get_tracer("synapse.scratch")
         # never exported, sampled as the real provider would: a creation request's span, whose ids the call stores before
@@ -739,8 +745,10 @@ class _TraceRequests:
 
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
-        if scope["type"] != "http" or not (path == "/calls" or path.startswith("/calls/") or _CALL_PATH.match(path)):
+        body_keyed = next((p for p in self.paths if path == p or path.startswith(p + "/")), "")
+        if scope["type"] != "http" or not (body_keyed or path == "/calls" or path.startswith("/calls/") or _CALL_PATH.match(path)):
             return await self.app(scope, receive, send)
+        scope["synapse.route_label"] = body_keyed
         attrs = {AGENT_KEY: "console"} if path.startswith("/staff/") else {}
         status = 500
 
@@ -787,6 +795,7 @@ class _TraceRequests:
                 if gate is not None:
                     _REQUEST_CALL.reset(gate)
                 try:
+                    call_id = call_id or scope.get(JOINED_CALL, "")  # a body-keyed route names its call only once call-state vouched for it
                     self._finish(span, scope, status, failed)
                     real = await (self._export_created(span, started) if creating
                                   else self._export(span, scope, call_id, path, started))
@@ -847,11 +856,11 @@ class _TraceRequests:
     def _finish(self, span, scope, status: int, failed: bool) -> None:
         if not span.is_recording():
             return
-        route = getattr(scope.get("route"), "path", "unmatched")  # never the raw caller-controlled path
+        route = getattr(scope.get("route"), "path", None) or scope.get("synapse.route_label") or "unmatched"  # never the raw caller-controlled path
         span.update_name(f"{self.service} {scope['method']} {route}")
         span.set_attributes({"http.request.method": scope["method"], "http.route": route,
                              "http.response.status_code": status})
-        call_id = scope.get("path_params", {}).get("call_id")
+        call_id = scope.get("path_params", {}).get("call_id") or scope.get(JOINED_CALL)
         if isinstance(call_id, str) and _CALL_ID_RE.fullmatch(call_id):
             span.set_attributes({k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY})
         if failed or status >= 500:
@@ -863,11 +872,12 @@ class _TraceRequests:
                 span.set_attribute("synapse.refusal_reason", f"http {status}")
 
 
-def trace_requests(app, service: str, provider: TracerProvider, stored_trace=None, adopt=None) -> None:
+def trace_requests(app, service: str, provider: TracerProvider, stored_trace=None, adopt=None, paths: Sequence[str] = ()) -> None:
     """stored_trace(call id) -> (trace id, root span id) and adopt(call id, span id, keep) -> bool, which sets an old row's
     root span id only if it still holds `keep`: call-state's hooks. A service without them exports a call request only
-    after join_call."""
-    app.add_middleware(_TraceRequests, service=service, provider=provider, stored_trace=stored_trace, adopt=adopt)
+    after join_call. `paths`: route prefixes that carry no call id in the path (a search body, an MCP tool call) and are traced
+    too: such a request exports only once its handler has called join_call, so an unjoined one exports nothing."""
+    app.add_middleware(_TraceRequests, service=service, provider=provider, stored_trace=stored_trace, adopt=adopt, paths=paths)
     inner = app.router.lifespan_context
 
     @asynccontextmanager

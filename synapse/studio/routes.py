@@ -25,6 +25,7 @@ from synapse.studio.api.errors import ApiError, api_error_for_status, error_resp
 from synapse.studio.api.idem import Idempotency
 from synapse.studio.api.page import PageParams, page_params
 from synapse.studio.api.staff import StaffContext
+from synapse.tracing import make_provider, trace_requests, use_moments
 
 BASE = "/internal/studio/v1"
 BODY_CAPS = {"small": 8 * 1024, "layout": 16 * 1024, "document": 64 * 1024,
@@ -313,7 +314,7 @@ class _RequestId:
 
 def build_app(studio, staff: StaffContext, *, decider: Decider, routes: tuple[Route, ...] = ROUTES,
               handlers: Mapping[str, Callable[[Call], Any]] | None = None, ports: Mapping[int, str] | None = None,
-              assistant: Any = None) -> FastAPI:
+              assistant: Any = None, tracer_provider=None) -> FastAPI:
     """Docs off; strict identity; every route decided and audited; check_routes refuses a route with no spec."""
     handlers = HANDLERS if handlers is None else handlers
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -344,6 +345,10 @@ def build_app(studio, staff: StaffContext, *, decider: Decider, routes: tuple[Ro
     app.add_middleware(DecisionGuard, starlette_app=app, routes=specs, decider=decider)
     app.add_middleware(_StudioGate, starlette_app=app, routes=specs, ports=dict(ports or {8443: "internal"}))
     app.add_middleware(_RequestId)
+    if provider := tracer_provider or make_provider("studio"):
+        # a Builder chat is the only studio request that belongs to a trace: it exports once its route joins the chat's trace
+        trace_requests(app, "studio", provider, paths=(BASE + "/assistant/sessions",))
+        use_moments(provider)
     return app
 
 

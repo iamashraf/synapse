@@ -627,3 +627,136 @@ def test_the_scratch_provider_records_whatever_sampler_the_environment_sets(monk
     mw = _TraceRequests(lambda *a: None, "callstate", TracerProvider())
     with mw.scratch.start_as_current_span("x") as span:
         assert span.is_recording()
+
+
+# --- knowledge, mcp and studio: a request exports only inside a call's or a chat's stored trace
+
+HOSTILE_TP = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+HOSTILE_TRACE = "0af7651916cd43dd8448eb211c80319c"
+KNOW_CALL = "abcdef01abcdef01abcdef01abcdef01"
+
+
+@pytest.fixture
+def knowledge(tmp_path, mem, monkeypatch):
+    from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
+    from synapse.knowledge import search
+    from synapse.knowledge.app import create_app as create_knowledge
+    from synapse.knowledge.index import Index
+    from synapse.knowledge.passages import load_corpus
+
+    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs 15 pounds and arrives in two days.")
+    monkeypatch.setattr(search, "METHOD", "fused")
+    monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
+    drop_floor_for_fake_scores(monkeypatch)
+    index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
+    app = create_knowledge(index=index, callstate=FakeCallState(), tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20)
+    return TestClient(app), mem[1]
+
+
+def search_for(client, call=KNOW_CALL, token="tok-a", **headers):
+    return client.post("/search", json={"call_id": call, "query": "swift payment", "tier": "unverified"},
+                       headers={"Authorization": f"Bearer {token}", **headers})
+
+
+def test_studio_knowledge_and_mcp_open_a_server_span_when_langfuse_is_set(knowledge, mem):
+    client, exp = knowledge
+    assert search_for(client).status_code == 200
+    [s] = spans(exp)
+    assert s.name == "knowledge POST /search" and in_call_trace(s)
+    assert s.attributes["langfuse.session.id"] == KNOW_CALL and s.attributes["http.response.status_code"] == 200
+    assert not any(a in s.attributes for a in ("http.url", "url.full", "http.request.body", "http.request.header.authorization"))
+
+
+def _studio(tmp_path, monkeypatch, provider, handlers=None):
+    from synapse.studio import routes as R
+    from synapse.studio.api.staff import TestStaff
+    from test_studio_api_foundation import Peer
+    from tests.test_studio_assistant_routes import ALICE, BASE, Env
+
+    env = Env(tmp_path, monkeypatch)
+    app = R.build_app(env.studio, TestStaff(), decider=R.studio_decider(env.chain), routes=R.ROUTES,
+                      handlers={**R.HANDLERS, **(handlers or {})}, ports={80: "internal"}, assistant=env.svc, tracer_provider=provider)
+    http = TestClient(Peer(app), raise_server_exceptions=False)
+    headers = {"x-peer": "staff-gateway", "x-test-staff": ALICE, "traceparent": HOSTILE_TP}
+    sid = http.post(BASE + "/sessions", headers=headers).json()["id"]
+    return app, http, headers, f"{BASE}/sessions/{sid}"
+
+
+def test_the_three_services_trace_only_with_a_langfuse_host(tmp_path, monkeypatch):
+    from synapse.mcpserver.app import Runner, create_app as create_mcp
+
+    traced = lambda app: any(m.cls is _TraceRequests for m in app.user_middleware)
+    (tmp_path / "a").mkdir(), (tmp_path / "b").mkdir()
+    monkeypatch.delenv("LANGFUSE_HOST", raising=False)
+    assert not traced(create_mcp(Runner(None, {}, None))) and not traced(_studio(tmp_path / "a", monkeypatch, None)[0])
+    monkeypatch.setenv("LANGFUSE_HOST", "http://langfuse.invalid:3000")
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk")
+    assert traced(create_mcp(Runner(None, {}, None))) and traced(_studio(tmp_path / "b", monkeypatch, None)[0])
+
+
+def test_a_search_with_no_valid_credential_or_no_call_exports_nothing(knowledge):
+    client, exp = knowledge
+    assert search_for(client, token="wrong").status_code == 403
+    assert search_for(client, call="e" * 32).status_code == 403  # a call nobody knows
+    assert client.post("/search", json={"call_id": KNOW_CALL, "query": "x"}).status_code in (401, 403)  # no bearer at all
+    assert client.get("/healthz").status_code == 200
+    assert spans(exp) == ()
+
+
+def test_an_incoming_traceparent_is_a_link_never_a_parent_on_knowledge(knowledge):
+    client, exp = knowledge
+    assert search_for(client, traceparent=HOSTILE_TP).status_code == 200
+    [s] = spans(exp)
+    assert in_call_trace(s) and format(s.context.trace_id, "032x") != HOSTILE_TRACE
+    assert [format(link.context.trace_id, "032x") for link in s.links] == [HOSTILE_TRACE]
+
+
+def test_an_incoming_traceparent_is_a_link_never_a_parent_on_studio(tmp_path, mem, monkeypatch):
+    """A Builder chat route that joins a stored trace exports under its root, with the claimed traceparent only as a link.
+    One that joins nothing, and every other studio route, exports nothing."""
+    from synapse.studio import routes as R
+    from synapse.tracing import join_call
+
+    real = R.HANDLERS["assistant_session_get"]
+
+    def joined(call):
+        join_call(KNOW_CALL, f"00-{CALL_TRACE}-{CALL_ROOT}-01")
+        return real(call)
+    app, http, headers, session = _studio(tmp_path, monkeypatch, mem[0], {"assistant_session_get": joined})
+    assert http.get(session.rsplit("/sessions/", 1)[0] + "/status", headers=headers).status_code < 500
+    assert http.get(session + "/messages", headers=headers).status_code < 500  # a chat route that joined nothing
+    assert spans(mem[1]) == ()
+    assert http.get(session, headers=headers).status_code == 200
+    [s] = spans(mem[1])
+    assert s.name == "studio GET /internal/studio/v1/assistant/sessions/{sid}" and in_call_trace(s)
+    assert [format(link.context.trace_id, "032x") for link in s.links] == [HOSTILE_TRACE]
+
+
+from tests.test_mcp_server import env as mcp_env  # noqa: E402,F401 (fixture: the real call-state, MCP server and demo apps)
+
+
+@pytest.fixture
+def mcp_traced(mem, monkeypatch):
+    """Call-state and the MCP server both export into one in-memory exporter; set before the env fixture builds them."""
+    monkeypatch.setattr("synapse.callstate.app.make_provider", lambda service: mem[0])
+    monkeypatch.setattr("synapse.mcpserver.app.make_provider", lambda service: mem[0])
+    return mem[1]
+
+
+def test_an_mcp_tool_hop_exports_under_its_calls_root_and_only_once_granted(mcp_traced, mcp_env):
+    from tests.test_mcp_server import PROFILE
+
+    env = mcp_env
+
+    exp = mcp_traced
+    cid = env.h.call_id
+    assert env.run(PROFILE["name"], {"version": "v001", "args": {}})["ok"] is True
+    tid, root = env.h.app.state.store.trace_of(cid)
+    [hop] = [s for s in spans(exp) if s.name == "mcp POST /mcp"]
+    assert (format(hop.context.trace_id, "032x"), format(hop.parent.span_id, "016x")) == (tid, root)
+    assert hop.attributes["langfuse.session.id"] == cid
+    before = len(spans(exp))
+    assert env.run(PROFILE["name"], {"version": "v001", "args": {}}, call_id="e" * 32)["ok"] is False  # no such call: nothing joins
+    assert env.run("not_a_tool", {"version": "v001", "args": {}})["ok"] is False  # a tool the call does not hold
+    assert [s.name for s in spans(exp)[before:] if s.name.startswith("mcp ")] == []

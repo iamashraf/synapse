@@ -105,9 +105,28 @@ def test_non_ascii_digits_are_refused(bad):
     assert parse_traceparent(ctx_with(meta(bad))) is None
 
 
-def test_flags_are_forced_to_sampled():
-    assert parse_traceparent(ctx_with(meta(f"00-{TRACE}-{SPAN}-00"))) == TP
-    assert parse_traceparent(ctx_with(meta(f"00-{TRACE}-{SPAN}-ff"))) == TP
+def test_an_unsampled_parent_stays_unsampled_and_the_job_exports_nothing():
+    """The parent's flag stands, as in memory.extract: a -00 root was never exported, so UNDER_CALL drops the job's spans
+    instead of hanging them on a root Langfuse never got."""
+    import contextvars
+
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from synapse.tracing import UNDER_CALL
+    unsampled = f"00-{TRACE}-{SPAN}-00"
+    assert parse_traceparent(ctx_with(meta(unsampled))) == unsampled
+    exp, provider = InMemorySpanExporter(), TracerProvider(sampler=UNDER_CALL)
+    provider.add_span_processor(SimpleSpanProcessor(exp))
+
+    def run(tp):
+        adopt_call_trace(ctx_with(meta(tp)))
+        provider.get_tracer("t").start_span("session").end()
+    contextvars.copy_context().run(run, unsampled)
+    assert exp.get_finished_spans() == ()
+    contextvars.copy_context().run(run, TP)
+    assert [format(s.context.trace_id, "032x") for s in exp.get_finished_spans()] == [TRACE]
 
 
 def test_second_adopt_in_another_context_is_legitimate_and_repeat_is_a_no_op(mem):

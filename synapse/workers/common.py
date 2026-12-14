@@ -1261,13 +1261,14 @@ _TRACEPARENT = re.compile(r"00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-
 
 
 def parse_traceparent(ctx) -> str | None:
-    """The call's W3C traceparent from the job metadata, only when well formed; else None. Never raises, never reads the token."""
+    """The call's W3C traceparent from the job metadata, only when well formed; else None. Its flag stands: an unsampled
+    root was never exported, and UNDER_CALL then drops the job's spans. Never raises, never reads the token."""
     try:
         tp = json.loads(ctx.job.metadata).get("traceparent")
     except (ValueError, TypeError, AttributeError):
         return None
 
-    return tp[:-2] + "01" if isinstance(tp, str) and _TRACEPARENT.fullmatch(tp) else None
+    return tp if isinstance(tp, str) and _TRACEPARENT.fullmatch(tp) else None
 
 
 def adopt_call_trace(ctx) -> None:

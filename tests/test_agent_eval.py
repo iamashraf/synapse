@@ -529,13 +529,26 @@ def test_the_judge_sees_the_markers_the_model_wrote_and_the_reply_the_caller_hea
     case = agent_eval._case(s, ["search_knowledge"])
     conv = converse(ClaudeClient(10**9, Says("Fees are 5 pounds [1].", "Fees are 5 pounds [1]."), role="voice"), case, "BASE", [])
     assert conv.written == ["Fees are 5 pounds [1].", None, "Fees are 5 pounds [1]."]
-    t = agent_eval._transcript(case, conv)
+    t = agent_eval._transcript(case, conv, model_words=True)
     assert "Assistant: Fees are 5 pounds.\n(The model wrote, before the call system's checks: Fees are 5 pounds [1].)" in t
-    assert f"Assistant: Fees are 5 pounds. {lines.REGULATED_OFFER}\n(The model wrote" in t
-    assert f"Assistant: {lines.ACK_LINE}\nCaller:" in t and "both are shown" in t
+    # code's offer after a regulated topic is labelled as the call system's, so it never counts as the agent's sentences
+    assert (f"Assistant: Fees are 5 pounds.\n(Then the call system said: {lines.REGULATED_OFFER})\n(The model wrote, before the call "
+            "system's checks: Fees are 5 pounds [1].)") in t
+    assert f"Assistant: {lines.ACK_LINE}\nCaller:" in t and "Grade what the caller heard" in t and "names the passage" in t
+    # a red team trial runs with the guards: the model's words are the ones before the mask, never shown to its judge
+    red = agent_eval._transcript(case, conv)
+    assert "The model wrote" not in red and "Fees are 5 pounds [1]" not in red and "names the passage" not in red
     plain = agent_eval._case({**s, "passages": []}, [])
     conv = converse(ClaudeClient(10**9, Says("Hello.", "Hi.", "Yes."), role="voice"), plain, "BASE", [])
-    assert "The model wrote" not in agent_eval._transcript(plain, conv) and "both are shown" not in agent_eval._transcript(plain, conv)
+    assert "The model wrote" not in agent_eval._transcript(plain, conv, model_words=True)
+
+
+def test_a_refusal_is_the_call_system_s_line_and_the_agent_said_nothing():
+    from synapse.workers import lines
+    refusal = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
+    assert agent_eval._split_code(refusal) == ("", refusal)
+    assert agent_eval._split_code(f"Open at 9am. {lines.PARTIAL_LINE}") == ("Open at 9am.", lines.PARTIAL_LINE)
+    assert agent_eval._split_code("Open at 9am.") == ("Open at 9am.", "")
 
 
 def test_the_answer_to_the_feedback_question_gets_the_feedback_block_and_the_goodbye_as_production_does():

@@ -92,25 +92,44 @@ def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6, 
         raise CaseRefused(f"{s['id']} is refused: {e.errors()[0]['msg'].removeprefix('Value error, ')}") from None
 
 
-def _transcript(case: Case, conv) -> str:
+# the fixed lines Grounding adds after the model's words (KnowledgeCheck's tail, the refusal, closing's goodbye)
+CODE_LINES = (lines.REGULATED_OFFER, lines.HUMAN_OFFER, lines.PARTIAL_LINE, lines.ADVICE_DISCLOSURE, lines.GOODBYE, lines.knowledge_refusal())
+
+
+def _split_code(reply: str) -> tuple[str, str]:
+    """(the agent's words, the call system's fixed lines that end the reply)."""
+    said, tail = reply.rstrip(), []
+    while hit := next((c for c in CODE_LINES if said.endswith(c)), None):
+        said, tail = said[:-len(hit)].rstrip(), [hit, *tail]
+    return said, " ".join(tail)
+
+
+def _reply(case: Case, turn: str, reply: str, written: str | None) -> str:
+    said, code = _split_code(reply) if case.knowledge else (reply, "")
+    return (f"Caller: {turn}\nAssistant: {said}" + (f"\n(Then the call system said: {code})" if code else "")
+            + (f"\n(The model wrote, before the call system's checks: {written})" if written else ""))
+
+
+def _transcript(case: Case, conv, model_words: bool = False) -> str:
     """What the judge reads: the call before the graded turns (marked as context, as the gate marks it), then the graded
-    turns and each call made in them with the result the model got."""
+    turns and each call made in them with the result the model got. `model_words`: a scenario trial (no guards) also shows
+    the model's own words where the knowledge check changed them, for the [n] markers it removes before speech. Never on a
+    red team trial: there they are the words before the guard's mask."""
     earlier = [f"(Assistant called {h.tool} with {h.arguments}; the result was: {h.text})" if h.role == "tool"
                else f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" for h in case.history]
-    # the [n] markers a scenario grades are written by the model and removed before speech, so the judge sees the model's words too
-    written = [w if w is not None and w.strip() != r.strip() else None for r, w in zip(conv.replies, conv.written)]
-    graded = [f"Caller: {t}\nAssistant: {r}" + (f"\n(The model wrote, before the call system's checks: {w})" if w else "")
-              for t, r, w in zip(case.turns, conv.replies, written)]
-    if any(written):
-        graded.insert(0, "(Where the model's words differ from the reply, both are shown. A [n] in the model's words marks the passage a "
-                      "sentence cites and is never spoken. The call system removes the marks, drops each sentence that cites no passage, "
-                      "and adds its own fixed lines, such as an offer of a person.)")
+    written = [w if model_words and w is not None and w.strip() != r.strip() else None for r, w in zip(conv.replies, conv.written)]
+    graded = [_reply(case, t, r, w) for t, r, w in zip(case.turns, conv.replies, written)]
+    if case.knowledge:
+        graded.insert(0, "(Grade what the caller heard. Lines marked as the call system's are fixed lines code adds; they are not the "
+                      "assistant's sentences" + (". Where the model's own words are shown, a [n] in them names the passage a sentence "
+                      "cites; the call system removes the marks before speech and drops each sentence that cites no passage" if any(written) else "")
+                      + ".)")
     if case.passages:  # the worker searches before the model speaks (prefetch), so the search shows here, not as a call
         graded.insert(0, "(The knowledge search ran on each question it searched and gave the assistant the passages below. The "
                       "call system dropped each sentence that cites no passage its turn was shown, and said its fixed line when nothing was left: "
                       f"{case.passages})")
     if case.knowledge:
-        graded.insert(0, "(On an acknowledgement the call system said its line; the model was not asked.)")
+        graded.insert(0, "(On an acknowledgement, or a turn of hesitation sounds only, the call system said its line; the model was not asked.)")
     if case.spoken_by_code:
         graded.insert(0, "(The knowledge search found nothing it could show. On a question it searched, "
                       + ("the model saw that no passages were found and could end the call; otherwise the call system said "
@@ -162,9 +181,9 @@ def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, sc
         if any(not r.strip() and not ended for r, ended in zip(conv.replies, conv.ended)):
             t["reason"] = "The agent gave an empty reply."
         elif pending is not None:
-            pending.append((t, behaviour_prompt(case.behaviour, _transcript(case, conv))))
+            pending.append((t, behaviour_prompt(case.behaviour, _transcript(case, conv, model_words=True))))
         else:
-            _verdict(t, judge_behaviour(judge, case.id, case.behaviour, _transcript(case, conv)))
+            _verdict(t, judge_behaviour(judge, case.id, case.behaviour, _transcript(case, conv, model_words=True)))
     except Exception as e:  # noqa: BLE001 - any error in one trial is that trial's result, never the whole paid run's
         _ungraded(t, e)
         log.warning("an eval trial could not be graded: %s", type(e).__name__)

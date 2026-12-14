@@ -5,8 +5,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from synapse.evals.client import ClaudeClient
 
-# max_tokens bounds thinking plus the tool call. The judge's Sonnet thinks and cannot turn it off; at 512 its thinking alone
-# used the limit and no tool call came back (JudgeError). Only the tokens used are paid.
+# max_tokens bounds thinking plus the tool call. The eval.judge role leaves the judge's thinking on (no "between_tools", no
+# effort); at 512 its thinking alone used the limit and no tool call came back (JudgeError). Only the tokens used are paid.
 JUDGE_MAX_TOKENS = 4096
 
 

@@ -18,6 +18,7 @@ from contextlib import contextmanager
 
 from synapse import otel, usage
 from synapse.evals.client import BudgetExceeded
+from synapse.providers.config import UNAVAILABLE_KIND
 
 log = logging.getLogger("synapse.usage_store")
 STALE_S = 15 * 60  # a reservation never settled counts at its estimate after this
@@ -247,9 +248,11 @@ class Ledger:
             return Gate(self, keys, None, est)
         try:
             if (s := self.store()) is None:
+                _refused(UNAVAILABLE_KIND, None if enforce else "shadow")
                 raise StoreUnreadable("the usage ledger is not available")
             return Gate(self, keys, s.reserve(keys, est[2], enforce=enforce), est)
         except sqlite3.Error as e:
+            _refused(UNAVAILABLE_KIND, None if enforce else "shadow")
             return self._refuse(keys, StoreUnreadable(f"the usage ledger cannot be used ({type(e).__name__})"), enforce)
         except BudgetExceeded as e:
             return self._refuse(keys, e, enforce)
@@ -264,13 +267,19 @@ class Ledger:
         self._ensure_thread()
         if self._live_at == 0.0:  # the first LIVE request reads once; the thread keeps it fresh after that
             self.refresh_live()
-        for k in keys:
-            if (over := self._live.get(k)) is None or over:
+        first: BudgetExceeded | None = None
+        unknown = False
+        for k in keys:  # every over budget counts, as reserve does in shadow; the first one refuses
+            if (over := self._live.get(k)) is None:
+                if not unknown:  # an outage is one refusal, whatever the number of budgets
+                    _refused(UNAVAILABLE_KIND, None if enforce else "shadow")
+                unknown = True
+                first = first or StoreUnreadable("the usage ledger status is unknown")
+            elif over:
                 _refused(k, None if enforce else "shadow")
-            if over is None:
-                raise StoreUnreadable("the usage ledger status is unknown")
-            if over:
-                raise BudgetExceeded(f"budget {k} is at its cap")
+                first = first or BudgetExceeded(f"budget {k} is at its cap")
+        if first:
+            raise first
 
     def refresh_live(self) -> None:
         keys = [k for k, b in self.budgets.items() if b.mode != "sandbox"]
@@ -342,7 +351,7 @@ _shown: dict[str, float] = {}
 
 
 def _refused(key: str, outcome: str | None = None) -> None:
-    """One refusal, by the budget's name from the config (letters, digits, _ and -): the name is the kind, never free text."""
+    """One refusal, by the budget's name from the config (letters, digits, _ and -) or `unavailable` (no budget may take it): the kind is never free text."""
     attrs = {"synapse.budget.kind": key, **({"synapse.outcome": outcome} if outcome else {})}
     otel.count(__name__, "synapse.budget.refusals", attrs=attrs, unit="{refusal}")
 

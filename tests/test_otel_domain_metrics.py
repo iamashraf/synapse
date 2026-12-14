@@ -292,25 +292,102 @@ def test_the_budget_kind_shape_is_the_configs_budget_name_shape():
     assert otel.metric_attrs({"synapse.budget.kind": "a:b@c"}) == {"synapse.budget.kind": "other"}
 
 
-def test_a_moment_without_an_exported_root_counts_nothing(t, mem, monkeypatch):
+def test_a_moment_dropped_before_it_is_built_is_no_moment(t, mem, monkeypatch):
     provider, exporter = mem
     monkeypatch.setattr(tracing, "_moments", provider.get_tracer("synapse.moments"))
-    monkeypatch.setattr(tracing, "_stored", lambda _: None)  # a call with no stored root: no span, so no count
+    monkeypatch.setattr(tracing, "_stored", lambda _: None)  # a call with no stored root: emit_span returns before any span exists
     tracing.emit_span("tool.call", {"synapse.tool.outcome": "ok"}, call_id="c" * 32)
     assert exporter.get_finished_spans() == () and points(t, "synapse.moments") == []
 
 
-def test_stored_root_gives_a_context_only_for_two_valid_ids():
-    ctx = tracing.stored_root("a" * 32, "b" * 16)
-    sc = tracing.trace.get_current_span(ctx).get_span_context()
-    assert (format(sc.trace_id, "032x"), format(sc.span_id, "016x")) == ("a" * 32, "b" * 16)
-    for bad in (("a" * 32, ""), ("a" * 32, None), ("a" * 32, "0" * 16), ("", "b" * 16), ("0" * 32, "b" * 16), ("zz", "b" * 16)):
-        assert tracing.stored_root(*bad) == tracing.otel_context.Context()
+def test_an_unexported_moment_counts_once_with_no_exemplar_and_an_exported_one_has_its_trace(t, mem, monkeypatch):
+    provider, _ = mem
+    monkeypatch.setattr(tracing, "_moments", None)  # no provider: the global tracer's span is a no-op, nothing exported
+    tracing.emit_span("tool.call", {"synapse.tool.outcome": "error", "synapse.tool.latency_s": 0.1}, call_id="c" * 32)
+    monkeypatch.setattr(tracing, "_moments", provider.get_tracer("synapse.moments"))
+    tracing.emit_span("tool.call", {"synapse.tool.outcome": "ok", "synapse.tool.latency_s": 0.1}, call_id="c" * 32)
+    got = {dict(p.attributes)["synapse.tool.outcome"]: p for p in points(t, "synapse.moments")}
+    assert {k: p.value for k, p in got.items()} == {"ok": 1, "error": 1} and not got["error"].exemplars and got["ok"].exemplars
+    assert sum(p.count for p in points(t, "synapse.tool.duration")) == 2  # the tool time counts for both
 
 
-def test_an_old_row_with_no_span_id_gives_the_end_no_exemplar(t, call_env):
-    app, c, _, _ = call_env
-    call = c.post("/calls").json()
-    app.state.calls[call["call_id"]]["trace_span"] = ""
-    _call_ends(c, call["call_id"], call)
-    assert only(t, "synapse.call.duration").exemplars == []
+def test_a_takeover_from_the_ai_rolled_back_after_its_commit_counts_nothing(t, tmp_path):
+    e = Env(tmp_path / "e.db", hooks=Hooks())
+    e.sign_in("sup", "ready")
+
+    def boom(qid):
+        raise RuntimeError("after the put")
+    e.eng._queue_event = boom
+    with pytest.raises(RuntimeError):
+        e.eng.take_over(CALL, "sup", ai=("front_door", "voice", {}))
+    assert points(t, "synapse.escalation.to_human") == []
+
+
+def _counts(t):
+    return {k: p.value for k, p in series(t, "synapse.budget.refusals").items()}
+
+
+@pytest.mark.parametrize("enforce,outcome", [("on", None), ("shadow", "shadow")])
+def test_an_unusable_ledger_counts_one_unavailable_refusal(t, tmp_path, enforce, outcome):
+    from synapse.usage_store import Ledger, StoreUnreadable
+    want = {(("synapse.budget.kind", "unavailable"),) + ((("synapse.outcome", outcome),) if outcome else ()): 1}
+    led = Ledger(None, {"a": _Bud(), "b": _Bud()}, enforce)  # no path: no store
+    if enforce == "on":
+        with pytest.raises(StoreUnreadable):
+            led.gate(_req(), {"max_tokens": 10})
+    else:
+        led.gate(_req(), {"max_tokens": 10})
+    assert _counts(t) == want
+
+
+def test_a_ledger_that_raises_sqlite_counts_one_unavailable_refusal(t, tmp_path, monkeypatch):
+    import sqlite3
+    from synapse.usage_store import Ledger, StoreUnreadable, UsageStore
+    led = Ledger(str(tmp_path / "l.db"), {"a": _Bud()}, "on")
+
+    def boom(*a, **k):
+        raise sqlite3.OperationalError("locked")
+    monkeypatch.setattr(UsageStore, "reserve", boom)
+    with pytest.raises(StoreUnreadable):
+        led.gate(_req(), {"max_tokens": 10})
+    assert _counts(t) == {(("synapse.budget.kind", "unavailable"),): 1}
+
+
+@pytest.mark.parametrize("enforce,outcome", [("on", None), ("shadow", "shadow")])
+def test_live_with_unknown_status_counts_unavailable_once_not_a_budget_name(t, tmp_path, monkeypatch, enforce, outcome):
+    from synapse.usage_store import Ledger, StoreUnreadable
+    monkeypatch.setattr(usage, "_PROCESS", usage.UsageScope(usage.ExecMode.LIVE, "control"))
+    led = Ledger(str(tmp_path / "l.db"), {"a": _Bud("live"), "b": _Bud("live")}, enforce)
+    led._ensure_thread()
+    led._live, led._live_at = {"a": None, "b": None}, 1.0
+    if enforce == "on":
+        with pytest.raises(StoreUnreadable):
+            led.gate(_req(), {"max_tokens": 10})
+    else:
+        led.gate(_req(), {"max_tokens": 10})
+    assert _counts(t) == {(("synapse.budget.kind", "unavailable"),) + ((("synapse.outcome", outcome),) if outcome else ()): 1}
+
+
+@pytest.mark.parametrize("enforce,outcome", [("on", None), ("shadow", "shadow")])
+def test_overlapping_live_budgets_each_count_one_refusal_of_one_request(t, tmp_path, monkeypatch, enforce, outcome):
+    from synapse.usage_store import Ledger
+    monkeypatch.setattr(usage, "_PROCESS", usage.UsageScope(usage.ExecMode.LIVE, "control"))
+    led = Ledger(str(tmp_path / "l.db"), {"a": _Bud("live"), "b": _Bud("live"), "c": _Bud("live")}, enforce)
+    led._ensure_thread()
+    led._live, led._live_at = {"a": True, "b": True, "c": False}, 1.0
+    if enforce == "on":
+        with pytest.raises(BudgetExceeded):
+            led.gate(_req(), {"max_tokens": 10})
+    else:
+        led.gate(_req(), {"max_tokens": 10})
+    extra = (("synapse.outcome", outcome),) if outcome else ()
+    assert _counts(t) == {(("synapse.budget.kind", "a"),) + extra: 1, (("synapse.budget.kind", "b"),) + extra: 1}
+
+
+def test_a_budget_cannot_take_the_name_the_unavailable_refusal_uses(tmp_path):
+    from synapse.providers.config import ConfigError, load_config
+    p = tmp_path / "providers.toml"
+    p.write_text('default="a"\n[providers.a]\nkind="openai-compatible"\nmodel="m"\nbase_url="http://127.0.0.1:11434/v1"\n'
+                 '[budgets.unavailable]\ncap_usd=1\n')
+    with pytest.raises(ConfigError, match="unavailable"):
+        load_config(p)

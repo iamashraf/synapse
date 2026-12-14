@@ -677,13 +677,14 @@ def _moment(name, context, attrs, start: int, end: int) -> None:
 
 
 def _count_moment(name: str, attrs: Mapping, span) -> None:
-    """synapse.moments for every moment span, and synapse.tool.duration for a tool call, on the span's own trace.
+    """synapse.moments for every moment, and synapse.tool.duration for a tool call. The exemplar is the span's own trace;
+    a span that was not exported is a no-op with no valid context, so it is counted with no exemplar and none dangles.
     Imported here: otel imports this module. Nothing when telemetry is off."""
     from synapse import otel
     ctx = trace.set_span_in_context(span)
     labels = {"synapse.moment": name, **{k: attrs[k] for k in _MOMENT_LABELS if k in attrs}}
     otel.count(__name__, "synapse.moments", attrs=labels, unit="{moment}", context=ctx,
-               description="Moment spans exported to Langfuse. A moment with no exported root (no stored call trace) is not counted.")
+               description="Moments, one per moment span built. The exemplar opens the span in Langfuse and is set only when the span was exported.")
     if name == "tool.call" and isinstance(lat := attrs.get("synapse.tool.latency_s"), (int, float)):
         otel.observe(__name__, "synapse.tool.duration", lat, {"gen_ai.tool.name": attrs.get("synapse.tool.name"),
                                                              "synapse.tool.outcome": attrs.get("synapse.tool.outcome")},

@@ -61,7 +61,9 @@ async def spoken(tts, text: str) -> None:
 
 
 def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
-    constants = {v for k, v in vars(lines).items() if k.isupper() and not k.startswith("_") and isinstance(v, str)} - {lines.CONTINUE, lines.RESUME_CONTINUE, lines.SYSTEM_LINES_NOTE, lines.TTS_DOWN_TEXT, lines.ID_PLACEHOLDER, lines.MASKED, lines.KEYPAD_HINT}
+    constants = {v for k, v in vars(lines).items() if k.isupper() and not k.startswith("_") and isinstance(v, str)} - {lines.CONTINUE, lines.RESUME_CONTINUE, lines.SYSTEM_LINES_NOTE, lines.TTS_DOWN_TEXT, lines.ID_PLACEHOLDER, lines.MASKED, lines.KEYPAD_HINT,
+                                                                                                 # model-facing note text and history marks, never spoken
+                                                                                                 lines.PERSON_TAG, lines.PERSON_MARK, lines.CARDS_FACT, lines.CARDS_LEAD, lines.TEAMS_HEAD, lines.CARDS_RULE}
     constants |= set(lines.FILLER)
     assert constants <= set(lines.fixed_lines())
     assert lines.transfer_line("front_door") in lines.fixed_lines()

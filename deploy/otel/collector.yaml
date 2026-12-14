@@ -16,9 +16,11 @@ processors:
 
 exporters:
   prometheus:
-    endpoint: 0.0.0.0:8889  # scraped by the operators' Prometheus; a series not updated for 5 minutes goes
+    endpoint: 0.0.0.0:8889  # scraped by the operators' Prometheus
     enable_open_metrics: true  # exemplars (the trace id of a request) only travel in the OpenMetrics format
-    metric_expiration: 5m
+    # a series not updated for 1 minute goes (services export every 15 s): a stopped service leaves within a minute,
+    # so ServiceAbsent fires about 2 minutes after the stop
+    metric_expiration: 1m
   file/logs:
     path: /logs/synapse.jsonl
     format: json
@@ -30,6 +32,13 @@ service:
   telemetry:
     logs:
       level: warn
+    metrics:  # the collector's own counters (refused and failed points) for Prometheus, on the metrics network only
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
   pipelines:
     metrics:
       receivers: [otlp]

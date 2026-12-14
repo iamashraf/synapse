@@ -8,3 +8,6 @@ scrape_configs:
     honor_labels: true  # keep the job and instance the collector sets from the service name; the scrape's own job would hide them
     static_configs:
       - targets: ["otel-collector:8889"]
+  - job_name: otel-collector-self  # the collector's own metrics (otelcol_*): its job and instance are the scrape's
+    static_configs:
+      - targets: ["otel-collector:8888"]

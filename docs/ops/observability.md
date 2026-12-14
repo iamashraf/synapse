@@ -105,7 +105,7 @@ Rules look back `24h` for the baseline, so a scrape gap shorter than a day count
 **Check on the live stack (Task 13).** These cannot be seen from the files:
 - Prometheus rules appear in Grafana's alert list, read-only.
 - Exemplar dots show on the p95 panels and open Langfuse.
-- The collector's own metrics carry the names the platform-health panel reads: `otelcol_receiver_refused_metric_points_total`, `otelcol_receiver_refused_log_records_total`, `otelcol_exporter_send_failed_metric_points_total`, `otelcol_exporter_send_failed_log_records_total`.
+- The collector's own metrics carry the names the platform-health panel reads: `otelcol_receiver_refused_metric_points`, `otelcol_receiver_refused_log_records`, `otelcol_exporter_send_failed_metric_points`, `otelcol_exporter_send_failed_log_records`.
 - The Builder histograms read as `synapse_assistant_tool_rounds_bucket` and `synapse_assistant_counted_tokens_bucket`, with no `{call}` or `{token}` unit suffix.
 - The collector logs at `warn`, which hides the "Everything is ready" info line: do not wait for it. Its log shows none of `failed to resolve`, `401`, `x509`, `permission denied` or `error`.
 - `otelcol-contrib validate --config=/etc/otelcol/config.yaml` passes with the plain env (empty `LANGFUSE_TLS_*`) and with the mTLS env. That proves `basicauth`, `bearertokenauth` with `filename`, `${file:}`, `${env:X:-}`, the OTTL `keep_keys`, `delete_key` and `IsMatch` statements and the filter's `"true"` span event condition parse on 0.159.0.

@@ -28,9 +28,9 @@ LIVEKIT_SERIES = {
     "lk_agents_turn_tts_ttfb": "lk.agents.turn.tts_ttfb",
 }
 SCRAPE = {"up", "scrape_samples_scraped", "scrape_duration_seconds", "ALERTS"}  # made by Prometheus itself
-# The collector's own counters (job otel-collector-self). Names as collector 0.159 should emit them: not seen live yet (Task 13).
-COLLECTOR_SELF = {"otelcol_receiver_refused_metric_points_total", "otelcol_receiver_refused_log_records_total",
-                  "otelcol_exporter_send_failed_metric_points_total", "otelcol_exporter_send_failed_log_records_total"}
+# The collector's own counters (job otel-collector-self), as 0.159 serves them on 8888: no _total suffix (seen live, Task 13).
+COLLECTOR_SELF = {"otelcol_receiver_refused_metric_points", "otelcol_receiver_refused_log_records",
+                  "otelcol_exporter_send_failed_metric_points", "otelcol_exporter_send_failed_log_records"}
 COLLECTOR_LABELS = {"receiver", "exporter"}  # on otelcol_* only
 ALERT_LABELS = {"alertname", "alertstate", "severity"}  # on ALERTS only
 KEYWORDS = {"and", "or", "unless", "by", "without", "on", "ignoring", "group_left", "group_right", "bool", "offset"}
@@ -594,8 +594,8 @@ def test_upstream_errors_count_a_5xx_once():
 
 def test_collector_refusals_and_tool_rounds_have_panels():
     exprs = " ".join(t["expr"] for _, _, t in targets())
-    assert "otelcol_receiver_refused_metric_points_total" in exprs
-    assert "otelcol_exporter_send_failed_metric_points_total" in exprs
+    assert "otelcol_receiver_refused_metric_points" in exprs
+    assert "otelcol_exporter_send_failed_metric_points" in exprs
     assert "synapse_assistant_tool_rounds_bucket" in " ".join(t["expr"] for s, _, t in targets() if s == "builder-assistant")
 
 

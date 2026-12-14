@@ -25,4 +25,4 @@ class DownEmbedder:
 
 def bag_matcher():
     from synapse.knowledge.support import SupportMatcher
-    return SupportMatcher(BagEmbedder(), min_cosine=0.5, min_overlap=0.5)
+    return SupportMatcher(BagEmbedder(), min_cosine=0.5, min_overlap=0.5, min_tail_cosine=0.3)

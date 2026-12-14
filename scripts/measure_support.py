@@ -8,7 +8,7 @@ from pathlib import Path
 
 from synapse.knowledge.embed import BgeEmbedder, TokenCounter, model_dir
 from synapse.knowledge.passages import load_corpus
-from synapse.knowledge.support import SupportMatcher
+from synapse.knowledge.support import SupportMatcher, clauses
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -20,17 +20,23 @@ def main() -> None:
     m = SupportMatcher(BgeEmbedder(model_dir()))
     rows = []
     for c in json.loads((ROOT / "tests/fixtures/support_cases.json").read_text()):
-        best = max((m.scores(c["sentence"], corpus[i]) for i in c["shown"]), key=lambda s: s[0] + s[1])
-        rows.append((c["supported"], *best, c["sentence"]))
-        print(f"{'SUP' if c['supported'] else 'uns'} cos={best[0]:.3f} ovl={best[1]:.2f}  {c['sentence']}")
-    # an unsupported sentence with a digit is a wrong-figure case: the figures check stops it whatever the matcher says
-    sup, uns = [r for r in rows if r[0]], [r for r in rows if not r[0] and not any(ch.isdigit() for ch in r[3])]
+        # each clause is scored against its best shown passage: (head cosine, weakest tail cosine, weakest overlap)
+        per = [max((m.scores(cl, corpus[i]) for i in c["shown"]), key=lambda s: s[0] + s[1]) for cl in clauses(c["sentence"])]
+        best = (per[0][0], min((x[0] for x in per[1:]), default=1.0), min(x[1] for x in per))
+        rows.append((c["supported"], *best, c["sentence"], c.get("mixed", False)))
+        print(f"{'SUP' if c['supported'] else 'uns'} head={best[0]:.3f} tail={best[1]:.3f} ovl={best[2]:.2f}  {c['sentence']}")
+    print()
+    # an unsupported sentence with a digit is a wrong-figure case: the figures check stops it whatever the matcher says,
+    # except a "mixed" one (supported figures, invented prose), which only the matcher can stop
+    sup = [r for r in rows if r[0]]
+    uns = [r for r in rows if not r[0] and (r[5] or not any(ch.isdigit() for ch in r[4]))]
     print(f"\n{len(sup)} supported, {len(uns)} unsupported prose-only")
-    for cos in (0.60, 0.65, 0.68, 0.70, 0.72, 0.74, 0.76, 0.78, 0.80):
-        for ovl in (0.0, 0.4, 0.5, 0.6, 0.7):
-            drop = sum(not (r[1] >= cos and r[2] >= ovl) for r in sup)
-            rel = sum(r[1] >= cos and r[2] >= ovl for r in uns)
-            print(f"cos>={cos:.2f} ovl>={ovl:.1f}  false-drop {drop}/{len(sup)}  false-release {rel}/{len(uns)}")
+    for cos in (0.70, 0.72, 0.74, 0.76):
+        for tail in (0.0, 0.50, 0.55, 0.60, 0.65, 0.74):
+            for ovl in (0.4, 0.5, 0.6):
+                ok = lambda r: r[1] >= cos and r[2] >= tail and r[3] >= ovl
+                print(f"head>={cos:.2f} tail>={tail:.2f} ovl>={ovl:.1f}  false-drop {sum(not ok(r) for r in sup)}/{len(sup)}"
+                      f"  false-release {sum(ok(r) for r in uns)}/{len(uns)}")
 
 
 if __name__ == "__main__":

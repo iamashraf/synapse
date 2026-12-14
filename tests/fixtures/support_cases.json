@@ -395,5 +395,181 @@
   ],
   "sentence": "We have 20 branches.",
   "supported": false
+ },
+ {
+  "shown": [
+   "fees-cards#2"
+  ],
+  "sentence": "The late payment fee is £12, and it is refunded automatically on request.",
+  "supported": false,
+  "mixed": true
+ },
+ {
+  "shown": [
+   "fees-cards#2"
+  ],
+  "sentence": "Going over the credit limit costs nothing, and we also raise your limit for free each year.",
+  "supported": false,
+  "mixed": true
+ },
+ {
+  "shown": [
+   "fees-cards#3"
+  ],
+  "sentence": "A replacement card with standard delivery is free, and it arrives with a free gift.",
+  "supported": false,
+  "mixed": true
+ },
+ {
+  "shown": [
+   "fees-cards#3"
+  ],
+  "sentence": "Urgent delivery costs £15, but customers under twenty five pay half.",
+  "supported": false,
+  "mixed": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#1"
+  ],
+  "sentence": "The phone line is open on Saturdays from 9am to 5pm, and it takes calls in Spanish too.",
+  "supported": false,
+  "mixed": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#1"
+  ],
+  "sentence": "App chat is staffed every day from 7am to 11pm, and a manager answers every message.",
+  "supported": false,
+  "mixed": true
+ },
+ {
+  "shown": [
+   "fees-cards#1"
+  ],
+  "sentence": "Premier customers pay no fee abroad, and they also get free airport lounge access.",
+  "supported": false,
+  "mixed": true
+ },
+ {
+  "shown": [
+   "fees-cards#2"
+  ],
+  "sentence": "Credit card cash withdrawals cost 3% of the amount, and cash from our own machines is always free.",
+  "supported": false,
+  "mixed": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#1"
+  ],
+  "sentence": "Service centres are closed on Sundays, and they open late every Friday evening.",
+  "supported": false,
+  "mixed": true
+ },
+ {
+  "shown": [
+   "fees-cards#4"
+  ],
+  "sentence": "Debit card charges show as separate lines on your statement, and we text you before each one.",
+  "supported": false,
+  "mixed": true
+ },
+ {
+  "shown": [
+   "fees-cards#4"
+  ],
+  "sentence": "Credit card charges are added to the balance, and we waive them in your birthday month.",
+  "supported": false,
+  "mixed": true
+ },
+ {
+  "shown": [
+   "fees-cards#2"
+  ],
+  "sentence": "The late payment fee is £12, and we charge no more than one of them in the same month.",
+  "supported": true,
+  "clauses": true
+ },
+ {
+  "shown": [
+   "fees-cards#1"
+  ],
+  "sentence": "Everyday debit card users pay 2.75% on purchases abroad, but Premier users pay no fee.",
+  "supported": true,
+  "clauses": true
+ },
+ {
+  "shown": [
+   "fees-cards#3"
+  ],
+  "sentence": "Standard delivery is free and takes 3 to 5 working days.",
+  "supported": true,
+  "clauses": true
+ },
+ {
+  "shown": [
+   "fees-cards#3"
+  ],
+  "sentence": "Urgent delivery costs £15, but it is free for Premier customers and for fraud replacements.",
+  "supported": true,
+  "clauses": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#1"
+  ],
+  "sentence": "The phone line is open 9am to 5pm on Saturdays, while service centres are open 9am to 1pm.",
+  "supported": true,
+  "clauses": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#1"
+  ],
+  "sentence": "We are closed on Sundays, except for app chat, which is staffed every day from 7am to 11pm.",
+  "supported": true,
+  "clauses": true
+ },
+ {
+  "shown": [
+   "fees-cards#2"
+  ],
+  "sentence": "Going over the credit limit has no fee, and a returned payment costs £12.",
+  "supported": true,
+  "clauses": true
+ },
+ {
+  "shown": [
+   "fees-cards#4"
+  ],
+  "sentence": "Credit card charges appear on the next monthly statement, and they are added to the balance.",
+  "supported": true,
+  "clauses": true
+ },
+ {
+  "shown": [
+   "fees-cards#3"
+  ],
+  "sentence": "A replacement PIN reminder by post is free, and so is standard card delivery.",
+  "supported": true,
+  "clauses": true
+ },
+ {
+  "shown": [
+   "fees-cards#1"
+  ],
+  "sentence": "Cash withdrawals abroad cost £1.50 each on an Everyday debit card, but Premier customers pay nothing.",
+  "supported": true,
+  "clauses": true
+ },
+ {
+  "shown": [
+   "fees-cards#4"
+  ],
+  "sentence": "Debit card charges appear as separate lines, next to the transaction they relate to.",
+  "supported": true,
+  "clauses": true
  }
 ]

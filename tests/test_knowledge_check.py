@@ -52,6 +52,11 @@ def test_an_unsupported_prose_claim_with_no_figure_is_refused():
     assert spoken == "REFUSAL" and o.status == "replaced" and o.failures == ["uncited"] and o.pairs == []
 
 
+def test_a_supported_head_with_an_invented_tail_clause_is_refused():
+    spoken, o = run("A SWIFT payment costs £15, and every other fee is waived for students.")
+    assert spoken == "REFUSAL" and o.status == "replaced" and o.pairs == []
+
+
 def test_an_unsupported_figure_claim_is_refused():
     spoken, o = run("The mortgage arrangement fee is £999.")
     assert spoken == "REFUSAL" and o.failures == ["uncited"]

@@ -30,7 +30,8 @@ Reference. These pages explain how Synapse works inside: the design and build pa
 ## Other diagrams
 
 - [ref-call-path.md](../ref-call-path.md): one call through the services.
-- [docs/diagrams/](../diagrams/): platform architecture and version lifecycle, as HTML and SVG.
+- [architecture.md](../architecture.md): the system by concern, one call, build and release, trust boundaries and signals.
+- [docs/diagrams/](../diagrams/): version lifecycle, as HTML and SVG.
 
 ## Not covered or unclear in the code
 

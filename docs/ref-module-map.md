@@ -23,19 +23,6 @@ config        synapse/envcfg.py deploy/providers.toml deploy/manifest.toml
 deploy        deploy/ scripts/stack.sh
 ```
 
-## One call, by folder
-
-```mermaid
-flowchart LR
-  A["Call arrives: synapse/workers"] --> B["Flow engine takes next step: synapse/flow, synapse/control"]
-  B --> C["Specialist agent runs: synapse/prompts, synapse/providers"]
-  C --> D["Memory and search: synapse/memory, synapse/knowledge"]
-  C --> E["Tool call passes permissions: synapse/policy, synapse/tools"]
-  E --> F["Guard checks each sentence: synapse/guard"]
-  F --> G["Checkpoint and trace written: synapse/callstate, synapse/tracing.py"]
-  G --> H["Handoff or escalation to a person: synapse/escalation"]
-```
-
 ## Why not one folder per concern
 
 - Agents, flows, policies and guardrails are versioned studio data, not code folders.
@@ -61,4 +48,4 @@ flowchart LR
 | Security | `synapse/pki/`, `synapse/tls/`, `synapse/egress/` | Local CA, mTLS identities, allow-list egress proxy | [certs and secrets](2-certs-and-secrets.md) |
 | Setup CLI | `synapse/setup/`, `scripts/synapse` | init, doctor, rotate, trust-ca | [certs and secrets](2-certs-and-secrets.md) |
 | Backup | `scripts/backup.sh` | Backup of the stores, nightly once you load the launchd job, with restore | [backup and restore](ops/backup-restore.md) |
-| Observability | `synapse/tracing.py`, `synapse/otel.py` | Langfuse over OTLP; collector built, not enabled | [observability](ops/observability.md) |
+| Observability | `synapse/tracing.py`, `synapse/otel.py` | Langfuse over OTLP; metrics through the OTel collector, Prometheus and Grafana, started by `STACK_OTEL=1 scripts/stack.sh otel` | [observability](ops/observability.md) |

@@ -2,723 +2,686 @@
  "schema_version": 1,
  "diagram_type": "architecture",
  "meta": {
-  "title": "Synapse: a multi-agent system",
-  "subtitle": "Agents that hand off, agents that watch, people who decide. The bank is sample data.",
+  "title": "Synapse architecture",
   "output": "docs/diagrams/platform-architecture.html",
-  "quality_profile": "showcase",
-  "repository": {
-   "url": "https://github.com/iamashraf/synapse.git",
-   "provider": "github",
-   "link_mode": "local-only",
-   "revision": "d9606099f0fc31e2f8081309dbdc59f99f5c1323"
+  "quality_profile": "standard",
+  "legend": {
+   "mode": "auto",
+   "entries": {
+    "backend": {
+     "label": "Multi-agent orchestration"
+    },
+    "security": {
+     "label": "Guardrails"
+    },
+    "messagebus": {
+     "label": "Tools"
+    },
+    "frontend": {
+     "label": "Safety"
+    },
+    "database": {
+     "label": "Observability"
+    },
+    "cloud": {
+     "label": "Explainability"
+    },
+    "external": {
+     "label": "Actors, models, memory"
+    }
+   }
   }
  },
  "components": [
   {
-   "id": "people",
-   "type": "external",
-   "label": "Callers and customers",
-   "sublabel": "voice or chat",
-   "pos": [
-    250,
-    40
-   ],
-   "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/web/index.html",
-     "line": 1,
-     "end_line": 4
-    }
-   ]
-  },
-  {
    "id": "staff",
    "type": "external",
    "label": "Staff",
-   "sublabel": "supervisors, desk agents, builders",
+   "sublabel": "desk, supervisor, builder",
    "pos": [
-    690,
+    1080,
     40
    ],
    "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/console/users.py",
-     "line": 16,
-     "end_line": 17
-    }
+    150,
+    60
    ]
   },
   {
-   "id": "channels",
-   "type": "cloud",
-   "label": "Voice + chat channels",
-   "sublabel": "LiveKit rooms, Whisper, Kokoro",
+   "id": "models",
+   "type": "external",
+   "label": "Models",
+   "sublabel": "one per role, Claude or Ollama",
    "pos": [
-    30,
-    180
+    560,
+    40
    ],
    "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "deploy/compose.yaml",
-     "line": 122,
-     "end_line": 137
-    },
-    {
-     "path": "deploy/compose.yaml",
-     "line": 145,
-     "end_line": 160
-    }
+    410,
+    60
    ]
   },
   {
-   "id": "guard",
+   "id": "caller",
+   "type": "external",
+   "label": "Caller",
+   "sublabel": "voice or chat",
+   "pos": [
+    40,
+    320
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "memory",
+   "type": "external",
+   "label": "Memory, knowledge",
+   "sublabel": "recall, cited search",
+   "pos": [
+    40,
+    540
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "guardin",
    "type": "security",
-   "label": "Guard",
-   "sublabel": "quote input, mask, check each sentence",
+   "label": "Guard in",
+   "sublabel": "quote, screen, mask",
    "pos": [
-    250,
-    180
+    300,
+    230
    ],
    "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/guard/__init__.py",
-     "line": 16,
-     "end_line": 25
-    }
-   ],
-   "tag": "every turn"
-  },
-  {
-   "id": "policy",
-   "type": "security",
-   "label": "Policy",
-   "sublabel": "checks every tool action",
-   "pos": [
-    470,
-    180
-   ],
-   "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/policy/engine.py",
-     "line": 85,
-     "end_line": 93
-    }
-   ],
-   "tag": "default deny"
-  },
-  {
-   "id": "console",
-   "type": "frontend",
-   "label": "Staff console + desk",
-   "sublabel": "approve, coach, listen in, take over",
-   "pos": [
-    690,
-    180
-   ],
-   "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/interventions.py",
-     "line": 1,
-     "end_line": 2
-    },
-    {
-     "path": "synapse/workers/review_hold.py",
-     "line": 1,
-     "end_line": 5
-    },
-    {
-     "path": "synapse/escalation/engine.py",
-     "line": 1,
-     "end_line": 4
-    }
+    150,
+    60
    ]
   },
   {
-   "id": "builder",
-   "type": "backend",
-   "label": "Builder agent",
-   "sublabel": "drafts agents and flows by chat",
+   "id": "guardout",
+   "type": "security",
+   "label": "Guard out",
+   "sublabel": "checks each sentence",
    "pos": [
-    950,
-    180
+    300,
+    390
    ],
    "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/studio/assistant/tools.py",
-     "line": 80,
-     "end_line": 96
-    },
-    {
-     "path": "synapse/studio/assistant/staging.py",
-     "line": 1,
-     "end_line": 3
-    }
-   ],
-   "tag": "no activate tool"
-  },
-  {
-   "id": "loop",
-   "type": "backend",
-   "label": "Improvement loop",
-   "sublabel": "proposes prompts, stops at candidate",
-   "pos": [
-    1170,
-    180
-   ],
-   "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/loop/__init__.py",
-     "line": 1,
-     "end_line": 1
-    }
-   ],
-   "tag": "a person promotes"
+    150,
+    60
+   ]
   },
   {
    "id": "entry",
    "type": "backend",
    "label": "Entry agent",
-   "sublabel": "verifies the caller, routes",
+   "sublabel": "verifies, routes",
    "pos": [
-    30,
-    330
+    560,
+    230
    ],
    "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/entry_agent.py",
-     "line": 1,
-     "end_line": 5
-    }
-   ],
-   "tag": "studio record"
-  },
-  {
-   "id": "specialists",
-   "type": "backend",
-   "label": "Specialist agents",
-   "sublabel": "one job each, defined as data",
-   "pos": [
-    250,
-    330
-   ],
-   "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/workers/defined_agent.py",
-     "line": 1,
-     "end_line": 1
-    },
-    {
-     "path": "synapse/workers/handoff.py",
-     "line": 1,
-     "end_line": 5
-    }
+    150,
+    60
    ]
   },
   {
-   "id": "orch",
+   "id": "spec",
    "type": "backend",
-   "label": "Orchestrator: call-state",
-   "sublabel": "flow position, approves handoffs",
+   "label": "Specialist agents",
+   "sublabel": "one job each",
    "pos": [
-    470,
-    330
+    560,
+    390
    ],
    "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/callstate/flowstate.py",
-     "line": 1,
-     "end_line": 11
-    },
-    {
-     "path": "synapse/callstate/app.py",
-     "line": 1109,
-     "end_line": 1110
-    }
-   ],
-   "tag": "decides every move"
+    150,
+    60
+   ]
   },
   {
-   "id": "observers",
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "orchestrator, LangGraph",
+   "pos": [
+    820,
+    230
+   ],
+   "size": [
+    150,
+    220
+   ]
+  },
+  {
+   "id": "asst",
+   "type": "backend",
+   "label": "Builder assistant (off)",
+   "sublabel": "drafts agents by chat",
+   "pos": [
+    1080,
+    230
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "obs",
    "type": "backend",
    "label": "Observer agents",
-   "sublabel": "five roles, off the reply path",
+   "sublabel": "4 live, 1 after call",
    "pos": [
-    690,
-    330
+    1080,
+    390
    ],
    "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/control/observers.py",
-     "line": 1,
-     "end_line": 1
-    },
-    {
-     "path": "synapse/control/observers.py",
-     "line": 19,
-     "end_line": 20
-    }
-   ],
-   "tag": "propose coach, flag, lock"
+    150,
+    60
+   ]
   },
   {
-   "id": "studio",
-   "type": "backend",
-   "label": "Studio",
-   "sublabel": "versioned agents, tools, policies, flows",
+   "id": "bank",
+   "type": "messagebus",
+   "label": "Bank actions",
+   "sublabel": "built into call-state",
    "pos": [
-    950,
-    330
+    300,
+    540
    ],
    "size": [
-    172,
-    64
+    150,
+    60
+   ]
+  },
+  {
+   "id": "conn",
+   "type": "messagebus",
+   "label": "Connector, MCP tools (off)",
+   "sublabel": "built at runtime",
+   "pos": [
+    300,
+    680
    ],
-   "sources": [
-    {
-     "path": "synapse/studio/lifecycle.py",
-     "line": 11,
-     "end_line": 18
-    },
-    {
-     "path": "synapse/studio/bundle.py",
-     "line": 1,
-     "end_line": 5
-    }
+   "size": [
+    180,
+    60
+   ]
+  },
+  {
+   "id": "policy",
+   "type": "frontend",
+   "label": "Policy",
+   "sublabel": "default deny, tier",
+   "pos": [
+    560,
+    540
    ],
-   "tag": "signed bundle"
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "people",
+   "type": "frontend",
+   "label": "Staff console",
+   "sublabel": "approve, coach, take over",
+   "pos": [
+    820,
+    540
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "caps",
+   "type": "frontend",
+   "label": "Caps",
+   "sublabel": "hops, calls, spend",
+   "pos": [
+    1080,
+    540
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "trust",
+   "type": "frontend",
+   "label": "Trust base (off)",
+   "sublabel": "egress list, mTLS",
+   "pos": [
+    560,
+    680
+   ],
+   "size": [
+    150,
+    60
+   ]
   },
   {
    "id": "gates",
-   "type": "security",
-   "label": "Eval + red-team gates",
-   "sublabel": "23 attacks, graded on stored state",
+   "type": "frontend",
+   "label": "Release gates",
+   "sublabel": "evals, red team, bundle",
    "pos": [
-    1170,
-    330
+    820,
+    680
    ],
    "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/evals/gate.py",
-     "line": 1,
-     "end_line": 2
-    },
-    {
-     "path": "synapse/studio/agent_eval.py",
-     "line": 1,
-     "end_line": 3
-    }
-   ],
-   "tag": "3 of 3 runs"
-  },
-  {
-   "id": "memory",
-   "type": "database",
-   "label": "Memory",
-   "sublabel": "per caller, retention, erasure",
-   "pos": [
-    30,
-    480
-   ],
-   "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/memory/mem0_store.py",
-     "line": 1,
-     "end_line": 13
-    }
+    150,
+    60
    ]
   },
   {
-   "id": "knowledge",
+   "id": "audit",
    "type": "database",
-   "label": "Knowledge / RAG",
-   "sublabel": "hybrid search, refuses without a source",
+   "label": "Audit, usage ledger",
+   "sublabel": "tokens and cost",
    "pos": [
-    250,
-    480
+    560,
+    840
    ],
    "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/knowledge/search.py",
-     "line": 9,
-     "end_line": 15
-    },
-    {
-     "path": "synapse/knowledge/citations.py",
-     "line": 1,
-     "end_line": 8
-    }
-   ],
-   "tag": "citations"
-  },
-  {
-   "id": "mcp",
-   "type": "security",
-   "label": "MCP gateway",
-   "sublabel": "only path to apps; writes need a yes",
-   "pos": [
-    470,
-    480
-   ],
-   "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/mcpserver/app.py",
-     "line": 1,
-     "end_line": 4
-    },
-    {
-     "path": "synapse/workers/mcp_tools.py",
-     "line": 1,
-     "end_line": 6
-    }
+    150,
+    60
    ]
   },
   {
-   "id": "models",
-   "type": "cloud",
-   "label": "Model providers",
-   "sublabel": "Claude or Ollama per role",
+   "id": "trace",
+   "type": "database",
+   "label": "Langfuse",
+   "sublabel": "one trace per call",
    "pos": [
-    690,
-    480
+    820,
+    840
    ],
    "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/providers/roles.py",
-     "line": 28,
-     "end_line": 38
-    },
-    {
-     "path": "deploy/providers.toml",
-     "line": 1,
-     "end_line": 6
-    }
-   ],
-   "tag": "providers.toml"
+    150,
+    60
+   ]
   },
   {
-   "id": "tracing",
-   "type": "cloud",
-   "label": "Langfuse + call story",
-   "sublabel": "one session per call, explain API",
+   "id": "metrics",
+   "type": "database",
+   "label": "Metrics (off)",
+   "sublabel": "OTel, Prometheus, Grafana",
    "pos": [
-    950,
-    480
+    1080,
+    840
    ],
    "size": [
-    172,
-    64
-   ],
-   "sources": [
-    {
-     "path": "synapse/tracing.py",
-     "line": 528,
-     "end_line": 539
-    },
-    {
-     "path": "synapse/callstate/story.py",
-     "line": 1,
-     "end_line": 2
-    },
-    {
-     "path": "synapse/console/explain_api.py",
-     "line": 1,
-     "end_line": 3
-    }
-   ],
-   "tag": "OTLP"
+    150,
+    60
+   ]
   },
   {
-   "id": "apps",
-   "type": "external",
-   "label": "Sample domain apps",
-   "sublabel": "bank CRM and card delivery, seeded",
+   "id": "story",
+   "type": "cloud",
+   "label": "Call story",
+   "sublabel": "ring to after hang-up",
    "pos": [
-    470,
-    630
+    560,
+    980
    ],
    "size": [
-    172,
-    64
+    150,
+    60
+   ]
+  },
+  {
+   "id": "explain",
+   "type": "cloud",
+   "label": "Explain view",
+   "sublabel": "why each turn",
+   "pos": [
+    820,
+    980
    ],
-   "sources": [
-    {
-     "path": "synapse/crm/app.py",
-     "line": 1,
-     "end_line": 1
-    },
-    {
-     "path": "synapse/delivery/app.py",
-     "line": 1,
-     "end_line": 1
-    }
-   ],
-   "tag": "swappable"
+   "size": [
+    150,
+    60
+   ]
   }
  ],
  "boundaries": [
   {
    "kind": "region",
-   "label": "Agent team, one conversation",
+   "label": "Multi-agent orchestration",
    "wraps": [
     "entry",
-    "specialists"
+    "spec",
+    "cs",
+    "asst",
+    "obs"
    ]
   },
   {
    "kind": "region",
-   "label": "Watching and stepping in",
+   "label": "Guardrails",
    "wraps": [
-    "console",
-    "observers"
+    "guardin",
+    "guardout"
    ]
   },
   {
    "kind": "region",
-   "label": "Build and release",
+   "label": "Tools",
    "wraps": [
-    "builder",
-    "loop",
-    "studio",
+    "bank",
+    "conn"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Safety",
+   "wraps": [
+    "policy",
+    "people",
+    "caps",
+    "trust",
     "gates"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Observability",
+   "wraps": [
+    "audit",
+    "trace",
+    "metrics"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Explainability",
+   "wraps": [
+    "story",
+    "explain"
    ]
   }
  ],
  "connections": [
   {
-   "id": "c1",
-   "from": "people",
-   "to": "channels",
-   "label": "voice / chat"
-  },
-  {
-   "id": "c2",
-   "from": "channels",
-   "to": "entry",
-   "label": "session"
-  },
-  {
-   "id": "c3",
-   "from": "entry",
-   "to": "specialists",
-   "fromSide": "right",
-   "toSide": "left",
-   "label": "handoff",
+   "id": "caller-guardin",
+   "from": "caller",
+   "to": "guardin",
+   "label": "1 speaks",
    "variant": "emphasis"
   },
   {
-   "id": "c4",
-   "from": "specialists",
-   "to": "orch",
-   "fromSide": "right",
-   "toSide": "left",
-   "variant": "default"
+   "id": "guardin-entry",
+   "from": "guardin",
+   "to": "entry",
+   "label": "2 quoted",
+   "variant": "emphasis"
   },
   {
-   "id": "c5",
-   "from": "orch",
-   "to": "policy",
-   "fromSide": "top",
-   "toSide": "bottom",
-   "label": "authorize",
-   "variant": "security"
-  },
-  {
-   "id": "c6",
-   "from": "specialists",
-   "to": "guard",
-   "variant": "security"
-  },
-  {
-   "id": "c7",
+   "id": "entry-cs",
    "from": "entry",
+   "to": "cs",
+   "label": "3 hand off",
+   "variant": "emphasis"
+  },
+  {
+   "id": "cs-spec",
+   "from": "cs",
+   "to": "spec",
+   "label": "4 approves",
+   "variant": "emphasis"
+  },
+  {
+   "id": "spec-policy",
+   "from": "spec",
+   "to": "policy",
+   "label": "5 tool request",
+   "variant": "emphasis",
+   "labelAt": [
+    650,
+    464
+   ]
+  },
+  {
+   "id": "policy-bank",
+   "from": "policy",
+   "to": "bank",
+   "label": "6 if allowed",
+   "variant": "emphasis"
+  },
+  {
+   "id": "policy-conn",
+   "from": "policy",
+   "to": "conn",
+   "label": "6 gate"
+  },
+  {
+   "id": "spec-guardout",
+   "from": "spec",
+   "to": "guardout",
+   "label": "7 reply",
+   "variant": "emphasis"
+  },
+  {
+   "id": "guardout-caller",
+   "from": "guardout",
+   "to": "caller",
+   "label": "8 checked",
+   "variant": "emphasis"
+  },
+  {
+   "id": "entry-models",
+   "from": "entry",
+   "to": "models",
+   "label": "model",
+   "labelAt": [
+    704,
+    304
+   ]
+  },
+  {
+   "id": "spec-models",
+   "from": "spec",
+   "to": "models",
+   "label": "model"
+  },
+  {
+   "id": "obs-models",
+   "from": "obs",
+   "to": "models",
+   "label": "model"
+  },
+  {
+   "id": "asst-models",
+   "from": "asst",
+   "to": "models",
+   "label": "model"
+  },
+  {
+   "id": "spec-memory",
+   "from": "spec",
    "to": "memory",
    "label": "recall"
   },
   {
-   "id": "c8",
-   "from": "specialists",
-   "to": "knowledge",
-   "label": "search, cite"
+   "id": "obs-cs",
+   "from": "obs",
+   "to": "cs",
+   "label": "scores"
   },
   {
-   "id": "c9",
-   "from": "specialists",
-   "to": "mcp",
-   "fromSide": "bottom",
-   "toSide": "left",
-   "label": "tool calls",
-   "variant": "default"
+   "id": "caps-cs",
+   "from": "caps",
+   "to": "cs",
+   "label": "limits"
   },
   {
-   "id": "c10",
-   "from": "mcp",
-   "to": "apps",
-   "label": "only route in"
-  },
-  {
-   "id": "c11",
-   "from": "observers",
-   "to": "orch",
-   "fromSide": "left",
-   "toSide": "right",
-   "variant": "default"
-  },
-  {
-   "id": "c12",
-   "from": "staff",
-   "to": "console",
-   "label": "sign in + TOTP"
-  },
-  {
-   "id": "c13",
-   "from": "console",
-   "to": "orch",
-   "fromSide": "left",
-   "toSide": "top",
-   "label": "approve, take over",
-   "variant": "default",
+   "id": "cs-people",
+   "from": "cs",
+   "to": "people",
+   "label": "escalates",
    "labelAt": [
-    723,
-    263
+    796,
+    464
    ]
   },
   {
-   "id": "c14",
-   "from": "observers",
-   "to": "models",
-   "label": "per role"
+   "id": "people-cs",
+   "from": "people",
+   "to": "cs",
+   "label": "approves"
   },
   {
-   "id": "c15",
-   "from": "observers",
-   "to": "tracing",
-   "fromSide": "bottom",
-   "toSide": "top",
+   "id": "staff-people",
+   "from": "staff",
+   "to": "people",
+   "label": "password, TOTP",
+   "labelAt": [
+    972,
+    464
+   ]
+  },
+  {
+   "id": "staff-asst",
+   "from": "staff",
+   "to": "asst",
+   "label": "asks",
+   "labelAt": [
+    1162,
+    114
+   ]
+  },
+  {
+   "id": "asst-gates",
+   "from": "asst",
+   "to": "gates",
+   "label": "drafts only"
+  },
+  {
+   "id": "people-gates",
+   "from": "people",
+   "to": "gates",
+   "label": "activates",
+   "labelAt": [
+    909,
+    614
+   ]
+  },
+  {
+   "id": "gates-cs",
+   "from": "gates",
+   "to": "cs",
+   "label": "signed bundle",
+   "labelAt": [
+    796,
+    614
+   ]
+  },
+  {
+   "id": "trust-conn",
+   "from": "trust",
+   "to": "conn",
+   "label": "listed hosts"
+  },
+  {
+   "id": "cs-trace",
+   "from": "cs",
+   "to": "trace",
    "label": "spans",
    "variant": "dashed"
   },
   {
-   "id": "c16",
-   "from": "builder",
-   "to": "studio",
-   "label": "draft only",
+   "id": "spec-audit",
+   "from": "spec",
+   "to": "audit",
+   "label": "audit rows",
    "variant": "dashed"
   },
   {
-   "id": "c17",
-   "from": "loop",
-   "to": "gates",
-   "label": "grade candidate"
+   "id": "asst-metrics",
+   "from": "asst",
+   "to": "metrics",
+   "label": "chat spans",
+   "variant": "dashed"
   },
   {
-   "id": "c18",
-   "from": "studio",
-   "to": "gates",
-   "label": "gate each version"
+   "id": "metrics-trace",
+   "from": "metrics",
+   "to": "trace",
+   "label": "forwards",
+   "variant": "dashed"
+  },
+  {
+   "id": "cs-explain",
+   "from": "cs",
+   "to": "explain",
+   "label": "decisions",
+   "variant": "dashed"
+  },
+  {
+   "id": "audit-story",
+   "from": "audit",
+   "to": "story",
+   "label": "read",
+   "labelAt": [
+    628,
+    914
+   ]
+  },
+  {
+   "id": "audit-explain",
+   "from": "audit",
+   "to": "explain",
+   "label": "read",
+   "labelAt": [
+    859,
+    914
+   ]
   }
  ],
  "cards": [
   {
    "dot": "emerald",
-   "title": "Agents working together",
+   "title": "One call, 1 to 8",
    "items": [
-    "The entry agent verifies and routes; each specialist owns one job",
-    "The model asks for a handoff; call-state checks the target and hop limit",
-    "The next agent starts from a short state note, not the full history"
+    "1 The caller speaks or types over LiveKit",
+    "2 Guard in quotes the words as untrusted text",
+    "3 The entry agent asks call-state for a handoff",
+    "4 call-state approves and passes a short note",
+    "5 A specialist agent asks for a tool action",
+    "6 Policy runs it only if allowed",
+    "7 The specialist replies",
+    "8 Guard out checks each sentence, then it is spoken or sent"
    ]
   },
   {
    "dot": "amber",
-   "title": "Agents watching agents",
+   "title": "Off in the base stack, marked (off)",
    "items": [
-    "Five observer agents (sentiment, guardrail, quality, supervisor, reviewer) read each call off the reply path",
-    "They can only propose coach, flag or lock, each backed by a signal from the call",
-    "A person can approve, coach, listen in or take over from the desk"
+    "Connector and MCP tools: demo overlay, STACK_MCP=1",
+    "Trust base: STACK_MTLS=1, egress proxy in overlays",
+    "Metrics: stack.sh otel",
+    "Builder assistant: profile studio-assistant"
    ]
   },
   {
    "dot": "cyan",
-   "title": "Build and release",
+   "title": "Evidence and records",
    "items": [
-    "Agents, tools, policies and flows are versioned records; each call pins a signed bundle",
-    "The builder agent and improvement loop only draft; a person promotes",
-    "Each version passes evals (3 of 3) and red-team gates before it goes live"
-   ]
-  },
-  {
-   "dot": "slate",
-   "title": "The sample domain",
-   "items": [
-    "The bank is seed data: a CRM and a card delivery app behind the MCP gateway",
-    "Swap the apps, agents and flows to run a different domain"
+    "Dashed lines write evidence",
+    "Spans go to Langfuse. Audit rows and the usage ledger feed the call story and the explain view",
+    "Metrics forward Builder chat spans to Langfuse"
    ]
   }
  ]

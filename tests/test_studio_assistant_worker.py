@@ -155,6 +155,26 @@ def test_loop_stops_at_each_cap(env, cap):
     assert len(m.inputs) == {"mid_turn_tokens": 1}.get(cap, 0)
 
 
+@pytest.mark.parametrize("turn_cap", ["turn_tool_calls", "wall_s"])
+def test_a_spent_chat_ends_as_limit_even_when_a_turn_cap_trips_in_the_same_check(env, turn_cap):
+    """The hard-cap check sits before the turn and wall caps: a chat out of tokens is closed (code limit), not just told to ask smaller."""
+    env.assistant.add_usage(env.session.id, 60_000, turns=0)
+    m = Model([read()])
+    r = env.turn(m, limits=replace(env.limits, **{turn_cap: 0}))
+    assert r.status == "limit" and env.says()[-1] == {"say": CAP_MESSAGE, "code": "limit"} and env.status() == "limit"
+
+
+def test_the_hard_cap_is_passed_by_at_most_one_call_and_no_call_follows(env):
+    """Accepted design: the pre-check reserves MAX_TOKENS only, so the one call that fits may count far more (a cache miss writes at 1.25).
+    The overshoot is bounded by that call, and the chat ends right after it."""
+    env.assistant.add_usage(env.session.id, 60_000 - MAX_TOKENS - 1, turns=0)
+    m = Model([read(30_000), read(30_000)])
+    r = env.turn(m)
+    used = env.assistant.get_session(env.session.id, user="adm-0101").tokens
+    assert len(m.inputs) == 1 and r.status == "limit" and env.status() == "limit"
+    assert 60_000 < used <= 60_000 + 30_000
+
+
 @pytest.mark.parametrize("cap", ["turn_tool_calls", "wall_s"])
 def test_a_turn_cap_names_the_limit_and_its_value_and_leaves_the_chat_open(env, cap):
     """A per-turn cap ends only the turn: the admin is told which limit stopped it and can ask again, smaller."""

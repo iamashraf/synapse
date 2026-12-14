@@ -2,10 +2,10 @@
 EGRESS_HTTP_ROUTES and EGRESS_PORT."""
 
 import asyncio
-from synapse.logsetup import configure_logging
 import os
 
 from synapse.egress.proxy import Policy, serve
+from synapse.logsetup import configure_logging
 
 if __name__ == "__main__":
     configure_logging()

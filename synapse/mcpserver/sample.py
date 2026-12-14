@@ -1,7 +1,6 @@
 """A sample third-party MCP server for the demo: read tools over fixed data (an exchange rate, a branch's opening hours, a
 customer's loan, an order and its refund quote) and one write, `refund`, which changes nothing and refuses an order over
 REFUND_LIMIT. It holds no secret and reaches nothing; the MCP server calls it as the upstream `sample` (MCP_UPSTREAMS)."""
-from synapse.logsetup import configure_logging
 import os
 from contextlib import asynccontextmanager
 
@@ -12,6 +11,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
+from synapse.logsetup import configure_logging
 from synapse.serving import serve
 
 RATES = {"EUR": "1.0850", "GBP": "1.2710", "JPY": "0.0067", "CHF": "1.1320"}  # USD per unit, fixed

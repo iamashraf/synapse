@@ -1,8 +1,8 @@
-from synapse.logsetup import configure_logging
 import os
 
 import httpx
 
+from synapse.logsetup import configure_logging
 from synapse.mcpserver.app import Runner, create_app
 from synapse.providers.secrets import check_secret_env
 from synapse.serving import serve

@@ -1,6 +1,6 @@
-from synapse.logsetup import configure_logging
 import os
 
+from synapse.logsetup import configure_logging
 from synapse.providers.secrets import check_secret_env
 from synapse.serving import serve
 from synapse.delivery.app import create_app

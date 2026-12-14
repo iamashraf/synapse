@@ -1,7 +1,7 @@
-from synapse.logsetup import configure_logging
 import os
 import threading
 
+from synapse.logsetup import configure_logging
 from synapse.serving import serve
 from synapse.providers.secrets import check_secret_env
 from synapse.studio import seed

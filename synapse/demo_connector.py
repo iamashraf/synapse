@@ -5,7 +5,6 @@
 may resolve to a private address (compose-internal). Every other allowed host still needs a public address. The allow-list is unchanged."""
 import asyncio
 import json
-from synapse.logsetup import configure_logging
 import os
 import socket
 import sys
@@ -14,6 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from synapse.egress.proxy import Policy, open_servers, resolve_public
+from synapse.logsetup import configure_logging
 
 HOST, PORT = "demo-crm", 8080
 BODY = json.dumps({"branch": "Demo Branch", "hours": "Mon-Fri 09:00-17:00", "phone": "0000 000 000", "demo": True}).encode()

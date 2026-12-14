@@ -11,13 +11,13 @@ import signal
 
 from opentelemetry import trace
 
-from synapse.logsetup import configure_logging
 from synapse import otel, usage
 from synapse.control.client import CallStateControl
 from synapse.control.engine import Engine
 from synapse.control.observers import ObserverModel, observer_prompts
 from synapse.control.service import Coverage, ObserverService, feed_client, poll
 from synapse.interventions import allowed_kinds
+from synapse.logsetup import configure_logging
 from synapse.providers.secrets import read_secret_file
 from synapse.tls.clients import async_transport
 from synapse.tracing import make_provider

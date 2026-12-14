@@ -1,7 +1,7 @@
-from synapse.logsetup import configure_logging
 import os
 
 from synapse.knowledge import search
+from synapse.logsetup import configure_logging
 from synapse.providers.secrets import check_secret_env
 from synapse.knowledge.app import create_app
 from synapse.serving import serve

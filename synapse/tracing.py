@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Literal
 
 from synapse.errlog import warn_limited
 from synapse.ids import HEX32 as _CALL_ID_RE
+from synapse.logsetup import UNEXPORTED
 from synapse.providers.secrets import secret_from_env
 from synapse.tls.clients import _check
 from livekit.agents.telemetry.pii import is_pii_attribute
@@ -693,6 +694,8 @@ def join_call(call_id: str, traceparent) -> None:
 
 
 def set_call(call_id: str) -> None:
+    if (u := UNEXPORTED.get()) is not None:
+        u[0] = False  # the creation span now names a call: it exports if the call is stored
     span = trace.get_current_span()
     agent = (getattr(span, "attributes", None) or {}).get(AGENT_KEY, "caller")
     span.set_attributes(call_attributes(call_id, agent))
@@ -770,6 +773,8 @@ class _TraceRequests:
                 links=self._claimed_link(scope), attributes=attrs, record_exception=False, set_status_on_exception=False) as span:
             failed, held = False, []
             gate = None if creating else _REQUEST_CALL.set((scope, call_id))
+            # a creation not yet naming a call, or a request under no call's trace: its ids are random, nothing exports them
+            unexported = UNEXPORTED.set([True]) if creating or CALL_ROOT not in scope else None
             # a created call's root, or an old row's adopted one, is exported at the request's end, if at all: moments wait for it
             hold = None
             if creating:
@@ -786,6 +791,8 @@ class _TraceRequests:
                     _PENDING.reset(hold)
                 if gate is not None:
                     _REQUEST_CALL.reset(gate)
+                if unexported is not None:
+                    UNEXPORTED.reset(unexported)
                 try:
                     self._finish(span, scope, status, failed)
                     real = await (self._export_created(span, started) if creating

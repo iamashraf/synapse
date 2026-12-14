@@ -1,9 +1,9 @@
-from synapse.logsetup import configure_logging
 import os
 import sys
 from pathlib import Path
 
 from synapse.envcfg import env_setting
+from synapse.logsetup import configure_logging
 from synapse.providers.secrets import SecretFileError, check_secret_env, read_secret_file
 from synapse.serving import serve
 from synapse.tls import switch

@@ -11,8 +11,8 @@ from pathlib import Path
 
 from synapse import serving
 from synapse.knowledge.settings import sampling_offered
+from synapse.logsetup import TRACE_IDS
 from synapse.providers.secrets import check_secret_env
-from synapse.logsetup import TraceIds
 from .answers_api import AnswersConfig
 from .documents_api import DocumentsConfig
 from .app import create_app, public_hosts
@@ -181,14 +181,18 @@ def studio_client(env=os.environ):
 
 
 class _JsonTrace(logging.Formatter):
-    """The records are already JSON lines: the trace id goes in as the first key. Any other message stays as it is."""
+    """The records are already JSON objects: the trace id goes in as the first key, replacing any of the record's own.
+    Any other message stays as it is."""
 
     def format(self, record: logging.LogRecord) -> str:
         msg = record.getMessage()
-        if not msg.startswith("{"):
+        try:
+            body = json.loads(msg)
+        except ValueError:
             return msg
-        rest = msg[1:]
-        return '{"trace":"%s"%s%s' % (record.trace_id, "" if rest.startswith("}") else ",", rest)
+        if not isinstance(body, dict):
+            return msg
+        return json.dumps({"trace": record.trace_id, **{k: v for k, v in body.items() if k != "trace"}})
 
 
 def configure_logging(stream=None) -> None:
@@ -199,7 +203,7 @@ def configure_logging(stream=None) -> None:
     if not any(getattr(h, "_console", False) for h in log.handlers):
         h = logging.StreamHandler(stream or sys.stderr)
         h.setFormatter(_JsonTrace())
-        h.addFilter(TraceIds())
+        h.addFilter(TRACE_IDS)
         h._console = True
         log.addHandler(h)
 

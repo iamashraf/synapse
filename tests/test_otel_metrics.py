@@ -398,3 +398,8 @@ def test_other_histograms_keep_their_own_or_the_default_buckets(t):
     assert _bounds(t, "synapse.callstate.app", "synapse.call.duration")[:3] == (0.0, 5.0, 10.0)
     otel.observe("x", "synapse.assistant.counted_tokens", 900, unit="{token}", buckets=(100, 1000))
     assert _bounds(t, "x", "synapse.assistant.counted_tokens") == (100, 1000)
+    rounds = (0, 1, 2, 3, 4, 6, 8, 12, 16)  # the assistant worker's
+    otel.observe("x", "synapse.assistant.tool_rounds", 2, unit="{call}", buckets=rounds)
+    assert _bounds(t, "x", "synapse.assistant.tool_rounds") == rounds
+    otel.observe("y", "synapse.tool.duration", 0.2, unit="s", buckets=(1, 2))  # a latency name with its own buckets keeps them
+    assert _bounds(t, "y", "synapse.tool.duration") == (1, 2)

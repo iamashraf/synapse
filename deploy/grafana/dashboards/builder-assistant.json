@@ -25,7 +25,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Turns, counted tokens, cap hits and tool rounds come from the assistant metrics change (Task 8): until it merges those panels show No data. Model latency below covers every model call, not only the Builder's: the duration metric carries no role."
+        "content": "Turns, counted tokens, cap hits and tool rounds come from the Builder assistant worker. Model latency below covers every model call, not only the Builder's: the duration metric carries no role."
       }
     },
     {

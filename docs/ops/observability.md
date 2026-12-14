@@ -55,7 +55,7 @@ Dashboards and rules are files (`deploy/grafana/`, `deploy/prometheus/`). The UI
 |---|---|
 | `synapse-platform-health` | Firing alerts, processes reporting, request rate, 5xx share and p95 by service and route, upstream client errors, memory, threads, CPU, points the collector refused or failed to export |
 | `synapse-calls-and-flows` | Calls started and ended by outcome, call duration, livekit turn latency, moments by name, flow node status, handoffs, tool count, failures and p95 |
-| `synapse-builder-assistant` | Builder turns by status, counted tokens per turn, cache read share, cap hits, soft limits, model latency, tool rounds per turn. Its own file, so the assistant metric names reconcile in one place |
+| `synapse-builder-assistant` | Builder turns by status, counted tokens per turn, cache read share, cap hits, soft limits, model latency, tool rounds per turn. Its alerts sit in their own file, `rules.assistant.yml` |
 | `synapse-guardrails-and-humans` | Guard verdicts, refused tools by reason, escalations by trigger, call faults, observer readings |
 | `synapse-cost` | Cost by role and model, budget refusals by kind, tokens by type and role |
 | `synapse-certificates` | Time left per identity: CA red under 7 days and orange under 30, server and client red under 8 hours |
@@ -84,7 +84,7 @@ last_over_time(x[w]) - last_over_time(x[10m] offset w) or last_over_time(x[w])
 
 Rules look back `24h` for the baseline, so a scrape gap shorter than a day counts nothing twice. Panels look back `10m`, which is cheaper at every step: after a gap longer than 10 minutes a panel shows one spike of each series' whole count. `http_server_*` and `process_*` keep `rate()`: they come from long-lived processes. No panel groups by `instance`.
 
-**Latency buckets.** livekit's turn and model latencies and `synapse.tool.duration` bring no buckets, so `synapse/otel.py` gives them its latency buckets, 5 ms to 10 s (`LATENCY_HISTOGRAMS`). A slower call reads as 10 s.
+**Latency buckets.** livekit's turn and model latencies and `synapse.tool.duration` bring no buckets, so `synapse/otel.py` gives them its latency buckets, 5 ms to 10 s (`LATENCY_HISTOGRAMS`). A slower call reads as 10 s. A histogram that brings its own buckets keeps them: the HTTP durations and the Builder's tool rounds and counted tokens.
 
 `promtool` is not required: `tests/test_grafana_provisioning.py` models the counting form and the certificate rules, and checks every series, label and label value in a dashboard or rule against the code. It runs `promtool check rules` too when the tool is installed.
 
@@ -92,7 +92,7 @@ Rules look back `24h` for the baseline, so a scrape gap shorter than a day count
 - Prometheus rules appear in Grafana's alert list, read-only.
 - Exemplar dots show on the p95 panels and open Langfuse.
 - The collector's own metrics carry the names the platform-health panel reads: `otelcol_receiver_refused_metric_points_total`, `otelcol_receiver_refused_log_records_total`, `otelcol_exporter_send_failed_metric_points_total`, `otelcol_exporter_send_failed_log_records_total`.
-- After obs-asst merges, `synapse_assistant_tool_rounds_bucket` exists with no `{call}` unit suffix.
+- The Builder histograms read as `synapse_assistant_tool_rounds_bucket` and `synapse_assistant_counted_tokens_bucket`, with no `{call}` or `{token}` unit suffix.
 
 ## Masking rules
 

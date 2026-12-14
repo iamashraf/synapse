@@ -19,8 +19,7 @@ GRAFANA = ROOT / "deploy" / "grafana"
 PROM = ROOT / "deploy" / "prometheus"
 DASH = {p.stem: json.loads(p.read_text()) for p in sorted((GRAFANA / "dashboards").glob("*.json"))}
 STEMS = {"platform-health", "calls-and-flows", "builder-assistant", "guardrails-and-humans", "cost", "certificates"}
-RULE_FILES = ("rules.yml", "rules.assistant.yml")  # the Builder alerts sit apart so Task 8's names reconcile in one file
-ASSISTANT_ONLY_FILES = ("builder-assistant.json", "rules.assistant.yml")
+RULE_FILES = ("rules.yml", "rules.assistant.yml")  # the Builder alerts sit apart, as the Builder dashboard does
 
 # livekit-agents' own histograms in seconds (otel_metrics.py), without the _seconds suffix: each name is checked against the installed source below
 LIVEKIT_SERIES = {
@@ -28,10 +27,6 @@ LIVEKIT_SERIES = {
     "lk_agents_turn_llm_ttft": "lk.agents.turn.llm_ttft",
     "lk_agents_turn_tts_ttfb": "lk.agents.turn.tts_ttfb",
 }
-# Task 8 (branch obs-asst) fixes these names in the plan; the code is not on this branch yet. tool_rounds is obs-asst
-# f097ac29's histogram (no labels), observed only for a turn that counted tokens.
-PENDING_TASK8 = {"synapse_assistant_turns_total", "synapse_assistant_cap_hits_total", "synapse_assistant_counted_tokens",
-                 "synapse_assistant_tool_rounds"}
 SCRAPE = {"up", "scrape_samples_scraped", "scrape_duration_seconds", "ALERTS"}  # made by Prometheus itself
 # The collector's own counters (job otel-collector-self). Names as collector 0.159 should emit them: not seen live yet (Task 13).
 COLLECTOR_SELF = {"otelcol_receiver_refused_metric_points_total", "otelcol_receiver_refused_log_records_total",
@@ -113,18 +108,42 @@ def test_six_dashboards_load_as_json_with_stable_uids_and_prom_datasource():
 def test_every_promql_metric_name_is_a_known_series():
     known = series_from_code() | {b + "_seconds" + s for b in LIVEKIT_SERIES for s in ("_bucket", "_sum", "_count")} | SCRAPE \
         | COLLECTOR_SELF
-    pending = {p + s for p in PENDING_TASK8 for s in ("", "_bucket", "_sum", "_count")}
     for f, title, expr in all_exprs():
         names, _ = parse(expr)
         assert names, (f, title)
         for n in names:
-            assert n in known or (n in pending and f in ASSISTANT_ONLY_FILES), f"{f}: {title}: dangling series {n}"
+            assert n in known, f"{f}: {title}: dangling series {n}"
 
 
-def test_pending_names_leave_once_the_code_emits_them():
-    """When obs-asst merges, its names come from the code scan: the allowance must then go."""
-    pending = {p + s for p in PENDING_TASK8 for s in ("", "_bucket", "_sum", "_count")}
-    assert not pending & series_from_code()
+def assistant_labels() -> dict[str, set[str]]:
+    """Prometheus name of each synapse.assistant.* series -> the label keys its call site passes (a literal attrs dict)."""
+    out = {}
+    for f in (ROOT / "synapse").rglob("*.py"):
+        for m in re.finditer(r'\b(count|observe)\(\s*__name__,\s*"(synapse\.assistant\.[a-z_.]+)"([^\n]*)', f.read_text()):
+            attrs = re.search(r"attrs=\{([^}]*)\}", m.group(3))
+            keys = {k.replace(".", "_") for k in re.findall(r'"([a-z][a-z0-9_.]*)"\s*:', attrs.group(1))} if attrs else set()
+            base = m.group(2).replace(".", "_")
+            for s in ("_total",) if m.group(1) == "count" else ("_bucket", "_sum", "_count"):
+                out[base + s] = keys
+    return out
+
+
+def test_assistant_queries_use_the_registered_names_and_labels():
+    """The Builder series are the ones the assistant worker and otel.py emit, grouped only by the labels they carry."""
+    code = assistant_labels()
+    assert set(code) == {n for n in series_from_code() if n.startswith("synapse_assistant_")}
+    assert code["synapse_assistant_turns_total"] == {"synapse_assistant_status"}
+    assert code["synapse_assistant_cap_hits_total"] == code["synapse_assistant_soft_limit_total"] == {"synapse_cap"}
+    assert code["synapse_assistant_tool_rounds_bucket"] == code["synapse_assistant_counted_tokens_bucket"] == set()
+    used = set()
+    for f, title, expr in all_exprs():
+        names, labels = parse(expr)
+        mine = {n for n in names if n.startswith("synapse_assistant_")}
+        used |= mine
+        if mine and mine == names:
+            assert labels - {"le"} <= set().union(*(code[n] for n in mine)), (f, title, labels)
+    assert used == {"synapse_assistant_turns_total", "synapse_assistant_counted_tokens_bucket", "synapse_assistant_cap_hits_total",
+                    "synapse_assistant_soft_limit_total", "synapse_assistant_tool_rounds_bucket"}
 
 
 def test_the_code_scan_finds_the_series_the_dashboards_lean_on():

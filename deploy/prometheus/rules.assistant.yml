@@ -1,5 +1,5 @@
-# Builder assistant alerts, apart from rules.yml so the metric names reconcile with the assistant metrics change (Task 8) in one
-# file. The no-data policy and the counting form are the ones in rules.yml: both rules are silent without traffic. A cache
+# Builder assistant alerts, apart from rules.yml as the Builder dashboard is apart from the others. The no-data policy and
+# the counting form are the ones in rules.yml: both rules are silent without traffic. A cache
 # read series exists only after a hit (otel.genai records it only when non-zero), so zero hits reads as 0, not as nothing.
 groups:
   - name: synapse-assistant

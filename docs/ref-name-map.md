@@ -67,6 +67,7 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | meter scope | `synapse.callstate.app` | `synapse.callstate.app` | synapse/callstate/app.py |
 | meter scope | `synapse.escalation.engine` | `synapse.escalation.engine` | synapse/escalation/engine.py |
 | meter scope | `synapse.otel` | `synapse.otel` | synapse/otel.py |
+| meter scope | `synapse.studio.assistant.worker` | `synapse.studio.assistant.worker` | synapse/studio/assistant/worker.py |
 | meter scope | `synapse.tracing` | `synapse.tracing` | synapse/tracing.py |
 | meter scope | `synapse.usage` | `synapse.usage` | synapse/usage.py |
 | meter scope | `synapse.usage_store` | `synapse.usage_store` | synapse/usage_store.py |

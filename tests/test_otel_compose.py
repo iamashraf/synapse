@@ -210,11 +210,41 @@ def test_the_collector_forwards_exactly_the_span_keys_the_assistant_exports():
     cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
     span, resource = cfg["processors"]["transform/span_keys"]["trace_statements"]
     assert span["context"] == "span" and resource == {"context": "resource", "statements": ['keep_keys(attributes, ["service.name"])']}
-    [stmt] = span["statements"]
+    stmt = span["statements"][0]
     stmt = stmt.replace("[ ", "[").replace(" ]", "]")
     assert stmt.startswith("keep_keys(attributes, [") and stmt.endswith("])"), stmt
     kept = [k.strip().strip('"') for k in stmt[len("keep_keys(attributes, ["):-2].split(",")]
     assert len(kept) == len(set(kept)) and set(kept) == COLLECTOR_SPAN_KEYS, sorted(set(kept) ^ COLLECTOR_SPAN_KEYS)
+
+
+def test_the_collector_deletes_a_kept_string_whose_value_does_not_fit_its_shape():
+    """A token holder could still send any string under a kept key, so each kept string key has one shape (tracing.COLLECTOR_SPAN_SHAPES)
+    and the collector deletes the key when the value does not fit: no free text, forged cost or odd model reaches Langfuse.
+    The token counts are numbers and need none."""
+    import json
+    import re
+    import typing
+    from synapse.console.studio_api import SID
+    from synapse.otel import DOMAIN_KEYS
+    from synapse.providers.config import MODEL_ID
+    from synapse.tracing import COLLECTOR_SPAN_KEYS, COLLECTOR_SPAN_SHAPES, ZERO_COST
+    from synapse.usage import UsageEvent
+    cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
+    _keep, *guards = cfg["processors"]["transform/span_keys"]["trace_statements"][0]["statements"]
+    # IsMatch is unanchored in Go; Go's $ matches only at the very end, so a trailing newline does not fit
+    assert guards == [f'delete_key(attributes, "{k}") where attributes["{k}"] != nil and not IsMatch(attributes["{k}"], '
+                      f'{json.dumps("^(?:" + p + ")$")})' for k, p in sorted(COLLECTOR_SPAN_SHAPES.items())]
+    assert set(COLLECTOR_SPAN_SHAPES) == {k for k in COLLECTOR_SPAN_KEYS if not k.startswith("gen_ai.usage.")}
+    shape = {k: re.compile(p) for k, p in COLLECTOR_SPAN_SHAPES.items()}
+    assert shape["langfuse.session.id"].pattern == shape["gen_ai.conversation.id"].pattern == SID.pattern  # the studio chat id
+    assert shape["gen_ai.request.model"].pattern == MODEL_ID.pattern
+    turn = set(DOMAIN_KEYS["synapse.assistant.status"].pattern.split("|"))
+    assert set(shape["synapse.outcome"].pattern.split("|")) == turn | set(typing.get_args(UsageEvent.__annotations__["outcome"]))
+    assert shape["langfuse.observation.cost_details"].fullmatch(ZERO_COST)
+    assert not shape["langfuse.observation.cost_details"].fullmatch('{"input": 9, "output": 0, "total": 9}')
+    assert shape["gen_ai.operation.name"].pattern == "chat" and shape["langfuse.observation.type"].pattern == "generation"
+    for p in COLLECTOR_SPAN_SHAPES.values():  # RE2 (Go) takes no escaped space and no lookaround: keep the shapes plain
+        assert "\\ " not in p and "(?=" not in p and "(?!" not in p and "(?<" not in p, p
 
 
 def test_telemetry_is_off_by_default_and_only_the_otel_overlay_turns_it_on():

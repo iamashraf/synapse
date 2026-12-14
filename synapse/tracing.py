@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Literal
 from synapse.errlog import warn_limited
 from synapse.ids import HEX32 as _CALL_ID_RE
 from synapse.logtrace import UNEXPORTED
+from synapse.providers.config import MODEL_ID
 from synapse.providers.secrets import read_secret_file, secret_from_env
 from synapse.tls.clients import _check
 from livekit.agents.telemetry.pii import is_pii_attribute
@@ -580,6 +581,14 @@ COLLECTOR_SPAN_KEYS = frozenset({
     "langfuse.session.id", "gen_ai.conversation.id", "synapse.outcome", "langfuse.observation.type", "gen_ai.operation.name",
     "gen_ai.request.model", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens",
     "gen_ai.usage.cache_write.input_tokens", "langfuse.observation.cost_details"})
+# The one value shape (a regex) of each string key above: the collector deletes a key whose value does not fit (deploy/otel/collector.yaml,
+# transform/span_keys; tests/test_otel_compose.py fails when the two differ), so a token holder cannot forward free text, a cost or a model
+# name the code never sends. The session is the studio chat id; the outcome is a turn's status or a generation's.
+COLLECTOR_SPAN_SHAPES = {
+    "langfuse.session.id": r"s[0-9a-f]{16}", "gen_ai.conversation.id": r"s[0-9a-f]{16}",
+    "gen_ai.request.model": MODEL_ID.pattern, "synapse.outcome": "said|limit|unavailable|ended|ok|error|estimated",
+    "gen_ai.operation.name": "chat", "langfuse.observation.type": "generation",
+    "langfuse.observation.cost_details": r'\{"input": 0, "output": 0, "total": 0\}'}
 
 
 def collector_provider(service: str, root: str, env: Mapping[str, str] = os.environ) -> TracerProvider | None:

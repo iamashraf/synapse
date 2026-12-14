@@ -40,6 +40,15 @@ class Sink(SpanExporter):
         pass
 
 
+def fits_the_collector(spans):
+    """Every string the collector forwards fits its shape there (deploy/otel/collector.yaml deletes one that does not)."""
+    import re
+    for s in spans:
+        for k, p in tracing.COLLECTOR_SPAN_SHAPES.items():
+            if k in s.attributes:
+                assert re.fullmatch(p, s.attributes[k]), (s.name, k, s.attributes[k])
+
+
 class Traced:
     def __init__(self, provider):
         self.provider = provider
@@ -98,6 +107,7 @@ def test_a_turn_is_one_trace_with_the_chat_id_as_session(env, traced):
     assert root.attributes["langfuse.session.id"] == env.session.id == root.attributes["gen_ai.conversation.id"]
     assert root.attributes["synapse.outcome"] == "said"
     assert {s.context.trace_id for s in spans} == {root.context.trace_id}
+    fits_the_collector(spans)
 
 
 def test_the_turn_metrics_name_the_turn_trace_as_their_exemplar(t, env, traced):
@@ -136,6 +146,7 @@ def test_the_generation_span_is_a_child_of_the_turn_and_has_no_text(env, traced)
         assert turn.start_time <= g.start_time and g.end_time <= turn.end_time
         assert set(g.attributes) <= tracing.COLLECTOR_SPAN_KEYS
     assert set(turn.attributes) <= tracing.COLLECTOR_SPAN_KEYS
+    fits_the_collector(spans)
     for s in spans:
         for v in s.attributes.values():
             assert not any(w in str(v) for w in ("Zebulon", "Quarrington", "SENTINEL")), (s.name, v)
@@ -146,6 +157,7 @@ def test_a_local_model_generation_shows_zero_cost(env, traced, monkeypatch):
     run(env, traced, Metered([say()]))
     [g] = [s for s in traced.spans() if s.name == "llm_request"]
     assert g.attributes["langfuse.observation.cost_details"] == tracing.ZERO_COST
+    fits_the_collector([g])
 
 
 def _eval_call():

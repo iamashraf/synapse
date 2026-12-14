@@ -9,6 +9,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.responses import Response
+from fastapi.testclient import TestClient
 from opentelemetry import trace
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -186,6 +187,63 @@ def test_a_known_loggers_line_keeps_its_format_string_only_with_the_span_ids(t):
     assert dict(r.log_record.attributes) == {"exception.type": "ValueError"}
     ctx = span.get_span_context()
     assert (r.log_record.trace_id, r.log_record.span_id) == (ctx.trace_id, ctx.span_id)
+
+
+TID, SID = "ab" * 16, "cd" * 8
+
+
+def _ids(t):
+    return [(r.log_record.trace_id, r.log_record.span_id, int(r.log_record.trace_flags) & 1) for r in finished_logs(t)]
+
+
+def test_a_line_under_a_span_under_call_drops_names_no_trace_and_one_under_the_call_root_does(t):
+    """A span UNDER_CALL drops (livekit's job_entrypoint, a job with no traceparent) is valid but unsampled: its ids never
+    reach Langfuse, so the log record carries none. Under the call's extracted root, the record names the call's trace."""
+    from opentelemetry.propagate import extract
+
+    from synapse.tracing import UNDER_CALL
+    lg, tracer = _logger(t), TracerProvider(sampler=UNDER_CALL).get_tracer("t")
+    with tracer.start_as_current_span("job_entrypoint") as dropped:
+        assert dropped.get_span_context().is_valid
+        lg.warning("job start")
+    with tracer.start_as_current_span("turn", context=extract({"traceparent": f"00-{TID}-{SID}-01"})) as span:
+        lg.warning("in the call")
+    assert _ids(t) == [(0, 0, 0), (int(TID, 16), span.get_span_context().span_id, 1)]
+
+
+def _middleware_app(t, mem, stored):
+    """A call-state shaped app: its routes log, so each record shows which ids a call request's lines carry."""
+    from synapse.tracing import set_call, trace_requests
+    app, lg = FastAPI(), _logger(t)
+
+    @app.post("/calls")
+    def create():
+        lg.warning("before the call is named")
+        set_call("e" * 32)
+        lg.warning("after the call is named")
+        return {}
+
+    @app.get("/calls/{call_id}/state")
+    def state(call_id: str):
+        lg.warning("state read")
+        return {}
+
+    trace_requests(app, "callstate", mem[0], stored_trace=lambda cid: stored.get(cid))
+    return TestClient(app)
+
+
+def test_a_call_request_line_names_the_call_trace_only_under_a_known_call(t, mem):
+    """A request for a known call runs on an unsampled scratch span under the call's root: its lines carry the call's
+    trace. An unknown call's request (anyone may send one) has a random trace nothing exports: no ids. A creation carries
+    its ids only once it names its call."""
+    c = _middleware_app(t, mem, {CALL: (TID, SID)})
+    assert c.get(f"/calls/{CALL}/state").status_code == 200
+    assert c.get(f"/calls/{'f' * 32}/state").status_code == 200  # no credential, no stored call
+    assert c.post("/calls").status_code == 200
+    (known, unknown, before, after) = _ids(t)
+    assert known[0] == int(TID, 16) and known[1] != 0
+    assert unknown == before == (0, 0, 0)
+    assert after[0] != 0 and after[2] == 1
 
 
 def test_any_other_loggers_line_has_no_body(t):

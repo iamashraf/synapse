@@ -27,6 +27,7 @@ from opentelemetry.sdk.metrics.view import View
 from opentelemetry.sdk.resources import Resource
 
 from synapse.errlog import warn_limited
+from synapse.logtrace import UNEXPORTED, exported_trace
 from synapse.tracing import PENDING_SCOPE, REQUEST_CONTEXT, _SHAPE, mask_text, tls_files
 
 _ENUM = re.compile(r"[a-z][a-z0-9_]{0,39}")
@@ -77,6 +78,9 @@ class MaskLogs(LogRecordProcessor):
 
     def on_emit(self, log_record) -> None:
         r = log_record.log_record
+        # a span nothing exports (one UNDER_CALL drops, an unknown call's request): no ids, never a trace Langfuse lacks
+        if not exported_trace(trace.get_current_span(r.context).get_span_context(), UNEXPORTED.get()):
+            r.trace_id, r.span_id, r.trace_flags = 0, 0, trace.TraceFlags(0)
         try:
             r.body = mask_log(str(r.body))[:LOG_BODY_MAX] if r.body else None
             r.attributes = {k: v for k, v in (r.attributes or {}).items() if k in LOG_KEYS}

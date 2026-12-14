@@ -23,7 +23,7 @@ from synapse.tls.clients import sync_transport
 
 log = logging.getLogger("synapse.studio.assistant")
 TICK_S, BACKOFF_S = 1.0, 5.0
-PROMPT_VERSION = "v005.md"
+PROMPT_VERSION = "v006.md"
 
 
 def build_studio(env=os.environ) -> Studio:

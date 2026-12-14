@@ -73,5 +73,8 @@ def test_registry_loads_with_the_new_agent_seed_pending():
     assert "record-seed" in Path(states.__file__).read_text()
 
 
-def test_v005_is_served_and_names_the_building_reference():
-    assert PROMPT_VERSION == "v005.md" and "building reference" in render(RAW).lower()
+def test_v006_is_served_names_the_building_reference_and_bounds_each_message():
+    """v006 is v005 with the message length stated: v005's says ran to 4 to 6 sentences against the checks' limits."""
+    body = render(RAW).lower()
+    assert PROMPT_VERSION == "v006.md" and "building reference" in body and "at most three sentences and 60 words" in body
+    assert "that one question, with at most one short sentence before it" in body and "first say that you cannot" in body

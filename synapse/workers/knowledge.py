@@ -51,8 +51,8 @@ RECORD_TIMEOUT = 2.0
 NO_CHECK = {"citation": "not_run", "figures": "not_run", "advice": "not_run", "currency": "not_run"}
 PASSAGE_KEYS = ("passage_id", "document", "heading_path", "effective_date", "superseded_by", "text")
 BLOCK_ID = "knowledge-block:"  # id prefix of the passage message this agent adds to a reply's context
-FEEDBACK_ANSWER = ("The caller is answering your question about how the call was. Unless they ask a new question, do not search and "
-                   "do not repeat an earlier answer: call end_call.")
+FEEDBACK_ANSWER = ("The caller is answering your question about how the call was. If that is all they say, do not search and do not "
+                   "repeat an earlier answer: call end_call. If they ask a new question, answer it and do not call end_call.")
 NOT_IN_CONTEXT, UNAVAILABLE = "not_in_context", "unavailable"
 
 

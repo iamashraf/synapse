@@ -316,6 +316,19 @@ def test_stored_root_gives_a_context_only_for_two_valid_ids():
         assert tracing.stored_root(*bad) == tracing.otel_context.Context()
 
 
+def test_stored_root_never_falls_back_to_the_ambient_span(t, mem):
+    """An old row's end inside a sampled request span records its duration with no exemplar: the ambient span is the finishing
+    request's, not the call's trace."""
+    provider, _ = mem
+    with provider.get_tracer("t").start_as_current_span("request") as ambient:
+        assert ambient.get_span_context().trace_flags.sampled
+        for bad in (("a" * 32, ""), ("a" * 32, None), ("", "b" * 16)):
+            assert tracing.trace.get_current_span(tracing.stored_root(*bad)) is tracing.trace.INVALID_SPAN
+        otel.observe(__name__, "synapse.call.duration", 1.0, {"synapse.outcome": "hangup"}, unit="s",
+                     context=tracing.stored_root("a" * 32, ""))
+    assert only(t, "synapse.call.duration").count == 1 and only(t, "synapse.call.duration").exemplars == []
+
+
 def test_an_old_row_with_no_span_id_gives_the_end_no_exemplar(t, call_env):
     app, c, _, _ = call_env
     call = c.post("/calls").json()

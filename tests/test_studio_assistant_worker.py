@@ -675,7 +675,7 @@ def test_closing_message_only_when_the_turn_gave_no_answer(env):
     assert env.says() == [{"say": "the answer"}]
 
 
-def test_a_hung_model_call_ends_the_turn_with_the_closing_message(env):
+def test_a_hung_model_call_ends_the_turn_with_the_closing_message(env, clock_bound):
     import threading
     import time
     release = threading.Event()
@@ -690,7 +690,8 @@ def test_a_hung_model_call_ends_the_turn_with_the_closing_message(env):
     t0 = time.monotonic()
     r = env.turn(Hung(), limits=AssistantLimits(model_timeout_s=0.2))
     release.set()
-    assert r.status == "unavailable" and time.monotonic() - t0 < 5
+    assert r.status == "unavailable"
+    assert not clock_bound or time.monotonic() - t0 < 5
     assert env.says() == [{"say": DOWN_MESSAGE, "code": "unavailable"}] and not env.assistant.has_pending_turn(env.session.id)
     assert AssistantLimits().model_timeout_s == 60
 

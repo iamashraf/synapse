@@ -8,13 +8,13 @@ import time
 import pytest
 
 
-def test_connect_outside_loopback_fails_fast_with_the_address():
+def test_connect_outside_loopback_fails_fast_with_the_address(clock_bound):
     s = socket.socket()
     s.settimeout(5)
     t = time.monotonic()
     with pytest.raises(AssertionError, match=r"192\.0\.2\.1.*pytest\.mark\.network"):
         s.connect(("192.0.2.1", 9))
-    assert time.monotonic() - t < 0.5
+    assert not clock_bound or time.monotonic() - t < 0.5
     s.close()
 
 

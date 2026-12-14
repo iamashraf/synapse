@@ -2,6 +2,7 @@
 import ast
 import re
 from pathlib import Path
+from scan_roots import python_files
 
 ROOT = Path(__file__).resolve().parent.parent
 FORBIDDEN = {"Anthropic", "AsyncAnthropic", "OpenAI", "AsyncOpenAI"}
@@ -9,7 +10,7 @@ FORBIDDEN = {"Anthropic", "AsyncAnthropic", "OpenAI", "AsyncOpenAI"}
 
 def _sources(*dirs):
     for d in dirs:
-        for p in sorted((ROOT / d).rglob("*.py")):
+        for p in python_files(d):
             if "providers" not in p.relative_to(ROOT).parts[:2]:
                 yield p
 

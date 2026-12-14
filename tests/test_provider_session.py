@@ -49,10 +49,7 @@ def test_provider_500_raises_the_session_error_event_and_the_call_stays(tmp_path
         h = harness(tmp_path, providers=openai_providers(srv, tmp_path, secret_file=str(key)))
         errors = []
         h.session.on("error", errors.append)
-        try:
-            h.run("hello")
-        except Exception:
-            pass
+        h.run("hello")
         assert h.session.current_agent is not None and h.session._started
     assert errors and errors[0].error.type == "llm_error" and srv.requests[0].authorization == "Bearer SENTINEL-KEY"
     assert "SENTINEL-KEY" not in caplog.text and "SENTINEL-KEY" not in str(errors[0])

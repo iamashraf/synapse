@@ -1,8 +1,11 @@
-# manual only: run from the Actions tab or locally; not enabled on push
+# runs on push and pull request, and by hand from the Actions tab
 # Checks that need no secrets, models, Podman or network beyond package downloads: the setup-doc command check and
 # the smoke test tier. macOS because the project targets macOS (Apple Silicon); the shell scripts use BSD tools.
 name: ci
 on:
+  push:
+    branches: [main]  # a pull request runs it once, not a second time for its branch
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,4 +27,50 @@ jobs:
       - name: setup docs name only commands that exist
         run: scripts/check_docs_commands.sh
       - name: smoke tier (no model files)
-        run: scripts/test_fast.sh -m "not claude and not network and not timing and not slow and not needs_models"
+        run: scripts/test_fast.sh
+  postgres:
+    # The shipped store is Postgres and the graph engine needs it: the tests that skip without a server run here.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      UV_PYTHON_DOWNLOADS: never
+      CALLSTATE_PG_HOST: 127.0.0.1
+      CALLSTATE_PG_PORT: "5432"
+      CALLSTATE_PG_DBNAME: callstate
+      CALLSTATE_PG_USER: callstate
+      CALLSTATE_PG_PASSWORD_FILE: ${{ github.workspace }}/pg-password
+      PGPASSWORD: adminpw
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: adminpw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.5"  # pyproject.toml required-version
+      - run: uv sync --locked --group pki --group langgraph
+      - name: create the call-state role and database
+        run: |
+          printf 'ci-callstate-pw' > pg-password
+          # fsync off for this throwaway server only: with it on, checkpoints pass the 15 s client deadline (docs/4-testing.md)
+          psql -h 127.0.0.1 -U postgres -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()"
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE callstate LOGIN CONNECTION LIMIT 30 PASSWORD 'ci-callstate-pw'" \
+            -c "CREATE DATABASE callstate OWNER callstate TEMPLATE template0 ENCODING 'UTF8'"
+      - name: tests that skip without Postgres
+        run: scripts/run_tests.py pg --jobs 4 --no-rerun
+      - name: wall-clock bounds that need Postgres (alone, after the parallel run)
+        env:
+          STORE_BACKENDS: postgres
+        run: >-
+          .venv/bin/python -m pytest -q -p no:cacheprovider
+          -m "not claude and not network and not timing and load_sensitive"
+          tests/test_callstate_graph_saver.py tests/test_callstate_pg_primitives.py

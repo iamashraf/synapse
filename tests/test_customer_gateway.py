@@ -14,6 +14,7 @@ from synapse.console.routes_table import ROUTES as CONSOLE_ROUTES  # the TEST ma
 from synapse.customer.app import COOKIE, CSP, create_app, csp_for
 from synapse.customer.routes_table import LINES, OWN, PROXIED, ROUTES
 from synapse.customer.session import IDLE
+from scan_roots import CUSTOMER, package_files
 
 ORIGIN = "https://help.localhost:8901"
 H = {"Origin": ORIGIN, "X-Synapse-Customer": "1", "Content-Type": "application/json"}
@@ -423,8 +424,7 @@ def test_logs_carry_no_secrets(env, caplog):
 def test_oversize_body_is_refused_and_the_app_imports_nothing_from_the_console(env):
     """M31: no body cap; M32: staff code in the customer package."""
     assert env.c.post("/customer/session", content=b'{"line":"main","channel":"chat","x":"' + b"a" * 5000 + b'"}', headers=H).status_code == 413
-    import pathlib
-    src = "".join(f.read_text() for f in pathlib.Path("synapse/customer").glob("*.py"))
+    src = "".join(f.read_text() for f in package_files(CUSTOMER))
     assert "synapse.console" not in src and "/staff" not in src and "X-Staff" not in src
 
 
@@ -556,10 +556,9 @@ def test_a_stream_the_client_never_starts_releases_its_slot(env):
 
     async def go():
         resp = await endpoint(Request(scope))
-        try:
+        with pytest.raises(ExceptionGroup) as raised:  # the send error comes back wrapped by the task group
             await resp(scope, None, send)
-        except Exception:  # the send error comes back wrapped by the task group
-            pass
+        assert raised.group_contains(OSError, match="client gone")
     asyncio.run(go())
     assert next(iter(env.app.state.sessions.by_id.values())).streams == 0
 

@@ -112,7 +112,7 @@ def tree(tmp_path):
 def code_of(root, keys):
     with pytest.raises(ApiError) as e:
         _chain_rows(root, keys, RES)
-    assert e.value.status_code == 503 if hasattr(e.value, "status_code") else True
+    assert e.value.status == 503
     return e.value.details["code"]
 
 

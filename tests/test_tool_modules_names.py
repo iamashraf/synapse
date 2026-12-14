@@ -33,6 +33,10 @@ def _defined(tree: ast.Module) -> set[str]:
     return out
 
 
+def test_the_scan_finds_the_tool_modules():
+    assert len(MODULES) >= 40, "the module-level listing found too few tool modules: a folder moved"
+
+
 @pytest.mark.parametrize("path", MODULES, ids=lambda p: str(p.relative_to(ROOT)))
 def test_no_undefined_global(path):
     src = path.read_text()

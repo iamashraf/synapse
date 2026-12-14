@@ -1,11 +1,129 @@
 #!/bin/sh
 # Pre-merge smoke: the config, openapi, guard, policy, studio, prompt and console route/schema tests, in one process.
+# The files are listed by name on purpose: a name glob drops a renamed file without a word (tests/test_fast_script.py checks each exists).
 # Runs in about 5 minutes or less. It is not a substitute for `scripts/run_tests.py full`. Extra pytest args pass through.
 cd "$(dirname "$0")/.." || exit 1
 PY=.venv/bin/python
 [ -x "$PY" ] || PY=python3
-# slow tests stay out, as in the fast tier; the default marks in pytest.ini still leave out claude, network and timing
-exec "$PY" -m pytest -q -p no:cacheprovider -m "not claude and not network and not timing and not slow" \
-  tests/test_*guard*.py tests/test_*policy*.py tests/test_*studio*.py tests/test_*prompt*.py \
-  tests/test_*registry*.py tests/test_*settings*.py tests/test_*schema*.py tests/test_*flowdoc*.py tests/test_*config*.py \
-  tests/test_console_cli.py tests/test_console_route_matrix.py "$@"
+# slow, load_sensitive and needs_models tests stay out (no model files here). The script owns the one -m: pytest keeps only the last,
+# so a caller passes no -m of its own (test_fast_script.py collects what CI passes).
+exec "$PY" -m pytest -q -p no:cacheprovider -m "not claude and not network and not timing and not slow and not load_sensitive and not needs_models" \
+  tests/test_agent_registry.py \
+  tests/test_agent_settings.py \
+  tests/test_agent_voice_settings.py \
+  tests/test_callstate_policy.py \
+  tests/test_callstate_prompt_usage.py \
+  tests/test_callstate_r3_studio_index.py \
+  tests/test_console_cli.py \
+  tests/test_console_prompts.py \
+  tests/test_console_route_matrix.py \
+  tests/test_console_studio.py \
+  tests/test_console_studio_feeds.py \
+  tests/test_console_studio_flow_workspace.py \
+  tests/test_console_studio_identity.py \
+  tests/test_console_studio_lifecycle.py \
+  tests/test_console_studio_lines.py \
+  tests/test_escalation_policy.py \
+  tests/test_escalation_settings.py \
+  tests/test_flow_validate_policy.py \
+  tests/test_flowdoc_v2.py \
+  tests/test_guard.py \
+  tests/test_guard_all_turns.py \
+  tests/test_guard_cue_state.py \
+  tests/test_guard_floor.py \
+  tests/test_guard_levels.py \
+  tests/test_guard_lock.py \
+  tests/test_guard_lock_handoff.py \
+  tests/test_guard_mask_digits.py \
+  tests/test_guard_mask_durations.py \
+  tests/test_guard_mask_gaps.py \
+  tests/test_guard_mask_years.py \
+  tests/test_guard_policy_held_turns.py \
+  tests/test_guard_public_numbers.py \
+  tests/test_guard_screen.py \
+  tests/test_guard_slot_turn.py \
+  tests/test_guard_slots.py \
+  tests/test_guard_speech.py \
+  tests/test_guard_split_runs.py \
+  tests/test_guard_taken_turn.py \
+  tests/test_guard_topics_noise.py \
+  tests/test_knowledge_chunk_settings.py \
+  tests/test_langgraph_guards.py \
+  tests/test_livekit_config.py \
+  tests/test_llm_timeout_config.py \
+  tests/test_network_guard.py \
+  tests/test_policy_engine.py \
+  tests/test_policy_golden.py \
+  tests/test_policy_hash.py \
+  tests/test_policy_rules.py \
+  tests/test_policy_service.py \
+  tests/test_prompt_caching.py \
+  tests/test_prompt_checks_live.py \
+  tests/test_prompt_states.py \
+  tests/test_prompts.py \
+  tests/test_providers_config.py \
+  tests/test_providers_registry.py \
+  tests/test_public_studio_tools.py \
+  tests/test_red_team_guards.py \
+  tests/test_registry_recovery.py \
+  tests/test_setup_registry.py \
+  tests/test_stack_studio.py \
+  tests/test_strict_tool_schema.py \
+  tests/test_studio_activeset.py \
+  tests/test_studio_agent.py \
+  tests/test_studio_agents_wiring.py \
+  tests/test_studio_ant_login.py \
+  tests/test_studio_api_foundation.py \
+  tests/test_studio_api_lifecycle.py \
+  tests/test_studio_assistant_attacks.py \
+  tests/test_studio_assistant_flow_v2.py \
+  tests/test_studio_assistant_intake.py \
+  tests/test_studio_assistant_overlay.py \
+  tests/test_studio_assistant_prompt.py \
+  tests/test_studio_assistant_routes.py \
+  tests/test_studio_assistant_staging.py \
+  tests/test_studio_assistant_store.py \
+  tests/test_studio_assistant_tools.py \
+  tests/test_studio_assistant_worker.py \
+  tests/test_studio_audit.py \
+  tests/test_studio_builder_to_line.py \
+  tests/test_studio_bundle.py \
+  tests/test_studio_canary.py \
+  tests/test_studio_catalogue.py \
+  tests/test_studio_common.py \
+  tests/test_studio_compose.py \
+  tests/test_studio_eval_lease.py \
+  tests/test_studio_feeds.py \
+  tests/test_studio_forms.py \
+  tests/test_studio_golden_lost_card.py \
+  tests/test_studio_guard_policy_wiring.py \
+  tests/test_studio_guardrail.py \
+  tests/test_studio_lifecycle.py \
+  tests/test_studio_ops.py \
+  tests/test_studio_ops_dependency_refusal.py \
+  tests/test_studio_packs.py \
+  tests/test_studio_permissions.py \
+  tests/test_studio_policy.py \
+  tests/test_studio_propose.py \
+  tests/test_studio_propose_request.py \
+  tests/test_studio_rerun_audit.py \
+  tests/test_studio_reset_script.py \
+  tests/test_studio_seed.py \
+  tests/test_studio_seed_handoff.py \
+  tests/test_studio_seed_overlay.py \
+  tests/test_studio_seed_parallel.py \
+  tests/test_studio_seed_sensitivity.py \
+  tests/test_studio_sensitivity.py \
+  tests/test_studio_service.py \
+  tests/test_studio_store.py \
+  tests/test_studio_switches.py \
+  tests/test_studio_template.py \
+  tests/test_studio_tls.py \
+  tests/test_studio_tool.py \
+  tests/test_studio_tool_console.py \
+  tests/test_studio_tool_http.py \
+  tests/test_studio_tool_sensitivity.py \
+  tests/test_studio_validators.py \
+  tests/test_studio_wiring.py \
+  tests/test_system_prompt.py \
+  tests/test_tool_registry_pins.py "$@"

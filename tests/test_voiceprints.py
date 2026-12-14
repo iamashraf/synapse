@@ -256,7 +256,7 @@ def test_a_store_built_before_its_file_exists_reads_and_erases_the_file_later(fi
     assert vp.has("C1001") and vp.delete("C1001") and not VoicePrints.load(seed, key).has("C1001")
 
 
-def test_a_held_store_lock_times_out_and_changes_nothing(files, monkeypatch):
+def test_a_held_store_lock_times_out_and_changes_nothing(files, monkeypatch, clock_bound):
     import fcntl
     import time
     seed, key = files
@@ -272,7 +272,7 @@ def test_a_held_store_lock_times_out_and_changes_nothing(files, monkeypatch):
             vp.delete("C1001")
         with pytest.raises(TimeoutError):
             vp.enrol("C1002", [unit(1)])
-        assert time.monotonic() - t0 < 3
+        assert not clock_bound or time.monotonic() - t0 < 3
     finally:
         os.close(fd)
     assert seed.read_bytes() == before and vp.has("C1001")
@@ -286,3 +286,12 @@ def test_save_syncs_the_folder_after_the_rename(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", lambda a, b: (events.append(("replace",)), real_replace(a, b))[1])
     VoicePrints({"C1001": unit(0)}).save(seed, KEY)
     assert events.index(("replace",)) < events.index(("fsync", True, tmp_path.stat().st_ino))
+
+
+def test_seal_uses_a_new_nonce_each_time_and_binds_the_header():
+    from synapse.callstate.seal import MAGIC, NONCE, open_sealed, seal
+    a, b = seal(b"same", KEY), seal(b"same", KEY)
+    assert a[:len(MAGIC)] == MAGIC and a[len(MAGIC):len(MAGIC) + NONCE] != b[len(MAGIC):len(MAGIC) + NONCE]
+    assert open_sealed(a, KEY) == open_sealed(b, KEY) == b"same"
+    with pytest.raises(ValueError):
+        open_sealed(a[:len(MAGIC) + 1] + bytes([a[len(MAGIC) + 1] ^ 1]) + a[len(MAGIC) + 2:], KEY)  # one nonce byte changed

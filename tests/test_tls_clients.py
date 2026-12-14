@@ -16,6 +16,7 @@ from synapse.tls import clients
 from synapse.tls.asgi import Listener
 from synapse.tls.client import AsyncRotatingTransport, RotatingTransport
 from tests.tlsutil import NOW, LiveServer, make_pki
+from scan_roots import SYNAPSE, scan
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICY = {"GET /calls/{call_id}/state": frozenset({"agent", "memory"})}
@@ -303,7 +304,7 @@ def test_warm_uses_the_rotating_transport_for_https(with_client_dir, monkeypatch
 # hop 19: Anthropic, always explicit trust
 
 def test_every_anthropic_client_has_explicit_trust():
-    for p in (ROOT / "synapse").rglob("*.py"):
+    for p in scan(SYNAPSE, "*.py", 400):
         for m in re.finditer(r"AsyncAnthropic\((.*?)\)\s*[,.)\n]", p.read_text(), re.S):
             assert "http_client=" in m.group(1), p
 

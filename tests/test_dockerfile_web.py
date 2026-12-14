@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import pytest
+from scan_roots import SYNAPSE, scan
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = "synapse/console/web"
@@ -98,7 +99,7 @@ def test_the_image_ships_only_the_seed_data_read_at_run_time():
     for name in SEED_NOT_IN_IMAGE + ["../slates"]:
         rule = f"seed/sample-bank/{name}" if name != "../slates" else "seed/slates"
         assert rule in lines and lines.index(rule) > lines.index("!seed"), rule
-    for path in (ROOT / "synapse").rglob("*.py"):
+    for path in scan(SYNAPSE, "*.py", 400):
         if "seeding" in path.parts or "web" in path.parts:
             continue
         text = path.read_text()

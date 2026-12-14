@@ -6,7 +6,6 @@ import json
 import re
 import secrets
 import time
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +13,7 @@ from fastapi.testclient import TestClient
 from synapse.callstate.app import create_app
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.callstate.store import Store
+from scan_roots import SYNAPSE, scan
 
 
 class FakeDispatcher:
@@ -418,7 +418,7 @@ def test_short_livekit_secret_rejected(tmp_path, monkeypatch):
 
 
 def test_no_default_credentials_in_source():
-    src = "".join(p.read_text() for p in (Path(__file__).parent.parent / "synapse").rglob("*.py"))
+    src = "".join(p.read_text() for p in scan(SYNAPSE, "*.py", 400))
     assert "devkey" not in src
 
 

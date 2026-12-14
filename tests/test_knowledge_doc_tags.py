@@ -5,6 +5,7 @@ from test_knowledge_documents import GOOD, b64, build
 import seeded
 from synapse.knowledge import docstore
 from synapse.knowledge.docstore import DocStore
+from scan_roots import SAMPLE_BANK_DOCS, scan
 
 Q = "outbound wire forty two pounds"
 PRODUCTS_LOANS_TAGS = tuple(seeded.activeset().agents["products_loans"][1].knowledge_tags)
@@ -71,9 +72,8 @@ def test_every_product_document_is_inside_the_products_and_loans_tags():
     """Its prompt answers accounts, savings, cards, loans and mortgages: a product document outside its tags can never be cited
     (the current account and Premier documents carry only "accounts")."""
     import re
-    from pathlib import Path
     from synapse.evals.answers import PRODUCT_PREFIXES
-    docs = Path(__file__).resolve().parent.parent / "seed" / "sample-bank" / "knowledge" / "docs"
-    outside = [p.stem for p in docs.glob("*.md") if p.stem.startswith(PRODUCT_PREFIXES)
+    docs = SAMPLE_BANK_DOCS
+    outside = [p.stem for p in scan(docs, "*.md", 30, recursive=False) if p.stem.startswith(PRODUCT_PREFIXES)
                and not set(re.search(r"^tags: (.*)$", p.read_text(), re.M).group(1).split(", ")) & set(PRODUCTS_LOANS_TAGS)]
     assert outside == []

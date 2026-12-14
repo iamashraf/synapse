@@ -57,6 +57,12 @@ def test_a_pin_cue_line_withholds_the_timeout_beside_it():
     assert "4821" not in out and "1800" not in out
 
 
+def test_many_timeouts_on_one_line_are_kept():
+    line = "after 1800 seconds, " * 5
+    assert mask_display(line, durations=True) == line
+
+
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
 def test_many_timeouts_on_one_long_line_stay_linear():
     import time
     line = "after 1800 seconds, " * 5000

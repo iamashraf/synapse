@@ -281,9 +281,9 @@ def test_text_over_the_char_cap_is_refused(env, monkeypatch):
     (b"\x1b\x1b\x1b", "corrupt"), (b"%PDF-1.4 not really", "corrupt"), (b"PK\x03\x04junk", "corrupt")])
 def test_odd_bytes_md(env, payload, reason):
     name = "pdf-ish.pdf" if payload.startswith(b"%PDF") else "z.md"
-    r = env.up(name=name, content=payload.decode("latin-1") if False else payload) if isinstance(payload, str) else env("POST", "/documents", json_body={"filename": name, "content_b64": b64(payload), "audience": "public"})
+    r = env("POST", "/documents", json_body={"filename": name, "content_b64": b64(payload), "audience": "public"})
     assert r.status_code == 422 and r.json() == {"detail": reason}
-    assert not list(env.drafts.glob("*.md")) if env.drafts.exists() else True
+    assert not list(env.drafts.glob("*.md"))  # a refused upload leaves no draft; glob of a missing folder is empty too
 
 
 def test_invalid_base64_is_refused(env):
@@ -391,7 +391,6 @@ def _prod_app(tmp_path, monkeypatch):
 
 
 @pytest.mark.needs_models
-@pytest.mark.needs_models
 def test_the_startup_index_loads_the_approved_folder_and_never_the_drafts(tmp_path, monkeypatch):
     (tmp_path / "data" / "drafts").mkdir(parents=True)
     (tmp_path / "data" / "approved").mkdir(parents=True)
@@ -405,7 +404,6 @@ def test_the_startup_index_loads_the_approved_folder_and_never_the_drafts(tmp_pa
     assert client.get("/healthz").json()["passages"] == 2
 
 
-@pytest.mark.needs_models
 @pytest.mark.needs_models
 def test_end_to_end_with_the_real_wiring_a_new_upload_stays_out_until_approved(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient

@@ -19,6 +19,7 @@ pkill -f 'alarm 300'
 | changed | `scripts/run_tests.py changed` | Test files that import or name what your branch changed | While you work |
 | fast | `scripts/run_tests.py fast` | Every default test except `slow` | Before you hand work over |
 | full | `scripts/run_tests.py full` | Every default test, `slow` included | Once, before a merge |
+| pg | `scripts/run_tests.py pg` | Only the files that skip without Postgres, on a throwaway server | After a store or graph change; CI runs it |
 | load | `scripts/run_tests.py load` | Only `load_sensitive` tests, in one process | Before a merge, with nothing else running |
 | smoke | `scripts/test_fast.sh` | Config, guard, policy, studio, prompt, registry, schema, flow document and console route tests, one process (about 8,200 tests, under 3 minutes) | Before a merge, to catch a stale `openapi.json` or contract break early. Not a replacement for `full` |
 
@@ -32,7 +33,30 @@ In a git worktree, link the main checkout's `.venv` and `models` into the worktr
 2. Each shard is its own pytest process. A shard past `--timeout` (default 900 s) is stopped and the run fails.
 3. Each failed test reruns alone. It is labelled "flaky" if it passes, "failed" if it fails again. Both fail the run.
 
-The summary and every shard's output are kept in `results/test-runs/<tier>-<time>/`. When the split has drifted, run `scripts/run_tests.py full --save-durations` and commit `tests/durations.json`. No other run touches it.
+The summary and every shard's output are kept in `results/test-runs/<tier>-<time>/`.
+
+The summary lists passed, skipped and xfailed counts apart, and skips grouped by reason. Each run also writes `outcomes.json`: the outcome and skip reason of every test id.
+
+To check that a change keeps the suite whole, run `scripts/run_tests.py full --compare results/test-runs/<before-run>`. It compares test by test and fails on:
+
+- a test that passed and now fails, skips or is killed;
+- an xfail that became a skip, or a skip whose reason changed;
+- any other change of outcome, except to a pass;
+- a test that is gone, unless `--allow-removed <id>` names it (an exact id or a glob). A test split by `clock_bound` is not gone: `name` is compared with `name[functional]`, and `name[p]` with `name[functional-p]`.
+
+A new test is listed and does not fail the run, nor does a test that now passes. The baseline is read before the run starts, so a wrong path fails at once. A run of main's runner wrote no `outcomes.json`: its `shard*.jsonl` logs are read instead. Those log an xfail as a skip and hold no skip reason, so against them a skip may turn into an xfail and reasons are not compared.
+
+The first compare against main needs one allowance. Tests moved whole to `load_sensitive` are deselected in `fast` and `full` on purpose, so they read as removed. Allow exactly the moved ids, the ones with no `[bounded]` in the id:
+
+```
+.venv/bin/python -m pytest --collect-only -q -m load_sensitive | grep :: | grep -v '\[bounded\]' > moved.txt
+args=(); while read -r id; do args+=(--allow-removed "$id"); done < moved.txt
+scripts/run_tests.py full --compare results/test-runs/<main-run> "${args[@]}"
+```
+
+Each id is matched exactly, brackets included. Any other removed id still fails the run.
+
+When the split has drifted, run `scripts/run_tests.py full --save-durations` and commit `tests/durations.json`. No other run touches it.
 
 ## How the changed tier picks tests
 
@@ -67,25 +91,29 @@ A command-line `-m` replaces the one in `pytest.ini`. Keep `not claude and not n
 
 Mark a test `load_sensitive` only when it is a wall-clock or throughput bound: it boots a process and waits against a deadline, or reads a stream for a fixed window. A race is a bug: fix it with a condition or an injected clock (see `Harness.settle` in `tests/session_harness.py`), never with this marker, a longer timeout or a skip.
 
-`fast`, `changed` and `full` leave these tests out. Run `load` with nothing else running:
+`fast`, `changed` and `full` leave these tests out. A test that asserts a time bound takes the `clock_bound` fixture (`tests/conftest.py`) and writes the bound as `assert not clock_bound or took < 2`. It then runs twice: the `functional` run asserts everything but the clock in every tier, and the `bounded` run is `load_sensitive`. `tests/test_wall_clock_asserts_are_marked.py` fails on an unguarded bound. A test with no assert but the clock, or one that races a deadline, carries the mark itself. Run `load` with nothing else running:
 
 ```sh
 scripts/test_slot.sh .venv/bin/python scripts/run_tests.py load
 ```
 
-`tests/test_run_tests.py` checks that `load` and no other tier collects each marked test.
+`tests/test_run_tests.py` checks that `load` and no other tier collects each marked test. CI runs `load` every Monday and on demand (`.github/workflows/load.yml`, on an otherwise idle runner), so these tests run somewhere without a person remembering. Run it by hand before a release as well.
+
+The load tier has no Postgres server, so the bounded runs in the files that need one (`test_callstate_graph_saver.py`, `test_callstate_pg_primitives.py`) run in `ci.yml`'s `postgres` job instead, in a step of their own after the parallel run. `tests/test_run_tests.py` fails if a bounded Postgres test is in no such step. `test_callstate_pg_faults.py` pauses and restarts its server, so it runs in no CI job, bounded or functional: run it by hand (see "Running on Postgres").
 
 ## Skips and deselected tests
 
-A default run skips about 114 tests, each for an external reason:
+A default run skips about 113 tests, each for an external reason:
 
 | Reason | Count (approx.) | How to run them |
 |--------|-----------------|-----------------|
 | Postgres only (graph engine, saver, constraints, locks, copy, primitives) | about 70 | See "Running on Postgres" |
-| `models/` missing | 3 | `scripts/fetch_models.py` |
+| `models/` missing (memory calibration only) | 3 | `scripts/fetch_models.py` |
 | `gepa` not installed | 1 | `uv sync --locked --group optimiser` |
 | Speech venv or weights, owner call file, console build, WER hyp files | 1 each | Local files named in the skip reason |
 | `sqlite_only` | a few | Run on SQLite (the default) |
+
+Other tests, marked `needs_models`, do not skip without `models/`: they fail (26 when this was measured), so a missing model is never a silent pass. `fast` and `full` check once at the start that every file `scripts/fetch_models.py` downloads is in `models/`. When one is missing they print `models missing: run scripts/fetch_models.py` and list the failures that need it as one group apart from the real failures. They exit nonzero when that group is not empty, so a run that selects no `needs_models` test passes without `models/`; a bare `fast` selects 23 of them and fails. Only a `FileNotFoundError` that names a `models/` file joins the group: any other failure of a `needs_models` test is listed as a real failure. So `full` cannot pass on a checkout without models (it selects all 26) and a new failure is not hidden among the 26. Run `scripts/fetch_models.py` once to download the files.
 
 The 22 deselected tests carry `claude` (21, live Claude calls) or `timing` (1). No tier and no CI runs them. Run `-m claude` after you change observer, guard or prompt code.
 
@@ -112,6 +140,7 @@ export CALLSTATE_PG_HOST=127.0.0.1 CALLSTATE_PG_PORT=55432 CALLSTATE_PG_DBNAME=c
   CALLSTATE_PG_PASSWORD_FILE=$PWD/results/pgtest/pw STORE_BACKENDS=postgres
 .venv/bin/python -m pytest tests/test_callstate_pg*.py tests/test_callstate_graph_*.py   # the Postgres-only files
 CALLSTATE_PG_TEST_CONTAINER=synapse-pgtest-$USER .venv/bin/python -m pytest tests/test_callstate_pg_faults.py   # pause and restart tests
+scripts/run_tests.py pg                         # only the files that skip without Postgres
 scripts/run_tests.py full --jobs 6 --no-rerun   # the whole suite on Postgres
 ```
 
@@ -124,6 +153,12 @@ scripts/run_tests.py full --jobs 6 --no-rerun   # the whole suite on Postgres
 - Remove the server when done: `podman rm -f synapse-pgtest-$USER`.
 
 8 strict `xfail` marks record gaps in the code. Each fails the run if it starts to pass: remove the mark when the gap closes.
+
+## Scan tests
+
+A test that reads source files names its folder through a constant in `tests/scan_roots.py` and reads the files with `scan(root, pattern, floor)`. A missing folder or fewer files than the floor fails the test. After a folder move, change the path in `scan_roots.py` only.
+
+`tests/test_scan_canary.py` (slow) runs every test that lists a repo folder with those listings emptied. A test that still passes checks nothing, and fails the canary. `pytest.ini` sets `empty_parameter_set_mark = fail_at_collect`, so a parametrize over files that finds none fails collection instead of skipping. The canary runs with `-o empty_parameter_set_mark=skip`, so such a file still collects and its other tests run; any collect error fails the canary.
 
 ## Slow tests
 

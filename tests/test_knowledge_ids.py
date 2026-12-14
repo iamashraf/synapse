@@ -37,6 +37,7 @@ def test_missing_metadata_fails_closed(passages):
     assert not ids_registered("source FAKE-SRC-5520 [1]", passages)
 
 
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
 def test_long_input_is_bounded():
     t = time.perf_counter()
     for s in ("A" * 200_000, "A-" * 100_000, "source " * 50_000, "A" * 100_000 + "-"):
@@ -93,6 +94,7 @@ def test_lookalike_of_a_registered_id_is_the_same_id():
     assert ids_registered("Ref CARD\u2013FEES\u2013AB12 [1]", [P]) and ids_registered("Ref CARD FEES AB12 [1]", [P])
 
 
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
 def test_normalisation_stays_bounded():
     t = time.perf_counter()
     for s in ("A " * 100_000, "AB " * 50_000 + "1", "-" * 200_000, "\u2013".join(["AB"] * 50_000)):

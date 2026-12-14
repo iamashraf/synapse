@@ -125,6 +125,11 @@ def test_cost_short_numbers_in_a_list_are_withheld(text, expected):
     assert mask_display(text) == expected
 
 
+def test_hostile_separators_still_mask_the_digit():
+    assert "4" not in mask_display("my pin is " + "4;;" * 5 + "x")
+
+
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
 def test_hostile_separators_stay_linear():
     import time
     for text in ("4" + ";" * 100_000 + "x", "4;;" * 50_000, "4 :" * 50_000 + "x", "[number withheld];" * 20_000 + "4",

@@ -97,11 +97,15 @@ def test_truncated_reply_is_hard_fail():
     assert r.outcome == Outcome.HARD_FAIL and "output limit" in " ".join(r.reasons) and len(sdk.calls) == 1
 
 
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
 def test_sentence_count_is_linear_on_long_punctuation():
     for text in ("." * 20_000, "a" + "!?" * 10_000 + "x", ". " * 10_000):
         start = time.perf_counter()
         _sentences(text)
         assert time.perf_counter() - start < 0.1, text[:10]
+
+
+def test_sentence_count_counts_the_sentences():
     assert _sentences("One. Two!! Three?") == 3 and _sentences("No end") == 1 and _sentences("...") == 0
 
 

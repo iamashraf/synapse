@@ -4,9 +4,10 @@ from pathlib import Path
 
 from synapse.guard import screen
 from synapse.knowledge.passages import document_paths
+from scan_roots import SAMPLE_BANK_DOCS, scan
 
 ROOT = Path(__file__).resolve().parent.parent / "knowledge"
-DOCS = ROOT.parent / "seed" / "sample-bank" / "knowledge" / "docs"
+DOCS = SAMPLE_BANK_DOCS
 QUESTIONS = ROOT / "eval" / "questions.jsonl"
 UNANSWERABLE = {"near_miss", "out_of_scope"}
 
@@ -81,7 +82,7 @@ def test_superseded_documents_name_a_current_one():
 
 
 def test_fee_documents_have_tables():
-    for d in DOCS.glob("fees-*.md"):
+    for d in scan(DOCS, "fees-*.md", 5, recursive=False):
         assert re.search(r"^\|.*\|\n\|[\s:|-]+\|$", body(d), re.M), d.name
 
 

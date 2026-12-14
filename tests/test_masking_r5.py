@@ -73,11 +73,11 @@ def test_confirm_passes_the_call_id_to_guard_turn(monkeypatch):
     monkeypatch.setattr(type(task), "session", property(lambda self: sess), raising=False)
     task._watch, task._heard = None, []
     msg = SimpleNamespace(text_content="my pin is coming", content=[])
-    try:
-        import asyncio
+    import asyncio
+    task._decide, task._finish = lambda text: "no", lambda outcome: None  # the steps after the guard call, built here
+    monkeypatch.setattr(confirm, "keep_held_turn", lambda *a: None)
+    with pytest.raises(confirm.StopResponse):  # the handler always ends by stopping the framework's own reply
         asyncio.run(task._handle_answer(msg))
-    except Exception:
-        pass
     assert seen and seen[0] == "c9"
 
 
@@ -89,8 +89,5 @@ def test_chat_inbound_passes_the_call_id_to_mask_display(monkeypatch):
     monkeypatch.setattr(chat_inbound, "mask_display", lambda t, call_id=None, **kw: seen.append(call_id) or t)
     sess = SimpleNamespace(userdata=SimpleNamespace(call_id="c9"), on=lambda *a: None, off=lambda *a: None)
     r = chat_inbound.ChatReader(SimpleNamespace(typed_ids=set()), sess, lambda w, t: True)
-    try:
-        asyncio.run(r.handle({"id": 1, "text": "hi"}))
-    except Exception:
-        pass
+    asyncio.run(r.handle({"id": 1, "text": "hi"}))
     assert seen and seen[0] == "c9"

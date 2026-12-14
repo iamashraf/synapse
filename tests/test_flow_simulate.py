@@ -80,7 +80,7 @@ def test_walk_flags_missing_required_event_once_per_step():
     assert [(i.code, i.step) for i in result.issues] == [("step_events_wrong", "freeze_confirm")]
 
 
-def test_walk_cost_is_polynomial():
+def test_walk_cost_is_polynomial(clock_bound):
     d = {"schema": 1, "flow": "big", "start": "m0", "steps": {"bye": {"type": "end"}}}
     for i in range(39):
         nxt = f"m{i + 1}" if i < 38 else "bye"
@@ -92,7 +92,8 @@ def test_walk_cost_is_polynomial():
     assert len(doc.steps) == 40
     t0 = time.perf_counter()
     result = walk(doc, DEFAULT)
-    assert time.perf_counter() - t0 < 2 and result.issues == [] and result.edges_covered == result.edges == 39 * 4
+    assert not clock_bound or time.perf_counter() - t0 < 2
+    assert result.issues == [] and result.edges_covered == result.edges == 39 * 4
 
 
 def small_flow():

@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from synapse.providers.secrets import ALLOWED_NAMES, SECRET_NAME
+from scan_roots import SYNAPSE, scan
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]+")
@@ -39,7 +40,7 @@ def offenders(path: Path) -> list[str]:
 
 
 def test_no_credential_is_read_around_the_reader():
-    bad = [o for p in sorted((ROOT / "synapse").rglob("*.py")) if p != READER for o in offenders(p)]
+    bad = [o for p in scan(SYNAPSE, "*.py", 400) if p != READER for o in offenders(p)]
     assert bad == []
 
 
@@ -77,7 +78,7 @@ def literals(path: Path) -> list[str]:
 
 
 def test_no_credential_name_literal_outside_the_reader():
-    assert [o for p in sorted((ROOT / "synapse").rglob("*.py")) if p != READER for o in literals(p)] == []
+    assert [o for p in scan(SYNAPSE, "*.py", 400) if p != READER for o in literals(p)] == []
 
 
 def test_the_literal_guard_catches_indirection(tmp_path):

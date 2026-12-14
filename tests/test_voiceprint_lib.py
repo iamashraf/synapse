@@ -11,8 +11,9 @@ from synapse.voiceprint.audio import add_noise, cosine, make_template, opus_roun
 from synapse.voiceprint.embedder import MODEL_SHA256, Embedder, load_embedder
 from synapse.voiceprint.features import fbank, to_16k_mono, trim_silence
 from tests.voiceprint_fakes import FakeEmbedder, unit
+from scan_roots import VOICEPRINT, package_files
 
-PKG = Path("synapse/voiceprint")
+PKG = VOICEPRINT
 
 
 def harmonic(f0: float, seconds: float, sr: int = 16000) -> np.ndarray:
@@ -26,7 +27,6 @@ def emb():
     return Embedder()
 
 
-@pytest.mark.needs_models
 @pytest.mark.needs_models
 def test_embedding_shape_norm_and_determinism(emb):
     x = harmonic(f0=140, seconds=3)
@@ -50,7 +50,6 @@ def test_embedder_refuses_non_onnx_suffix(tmp_path):
 
 
 @pytest.mark.needs_models
-@pytest.mark.needs_models
 def test_embedder_loads_the_verified_bytes_not_the_path(monkeypatch):
     seen = []
     real = embedder.ort.InferenceSession
@@ -59,7 +58,6 @@ def test_embedder_loads_the_verified_bytes_not_the_path(monkeypatch):
     assert isinstance(seen[0], bytes)
 
 
-@pytest.mark.needs_models
 @pytest.mark.needs_models
 def test_embedder_refuses_wrong_output_size(monkeypatch):
     monkeypatch.setattr(embedder, "EMBEDDING_DIM", 128)
@@ -84,13 +82,11 @@ def test_load_embedder_logs_no_exception_text_or_path(tmp_path, monkeypatch, cap
 
 
 @pytest.mark.needs_models
-@pytest.mark.needs_models
 def test_short_or_silent_probe_returns_none(emb):
     assert emb.embed_utterance(harmonic(140, 0.5), 16000) is None
     assert emb.embed_utterance(np.zeros(48000, np.float32), 16000) is None
 
 
-@pytest.mark.needs_models
 @pytest.mark.needs_models
 def test_probe_is_embedded_capped_and_never_written_or_logged(emb, tmp_path, monkeypatch, caplog):
     caplog.set_level(logging.DEBUG)
@@ -148,13 +144,13 @@ def test_add_noise_hits_the_snr():
 
 
 def test_no_pickle_anywhere_in_the_package():
-    src = "".join(p.read_text() for p in PKG.glob("*.py"))
+    src = "".join(p.read_text() for p in package_files(PKG))
     assert "pickle" not in src and "np.load" not in src and "allow_pickle" not in src
 
 
 def test_package_never_logs_audio_or_embeddings():
     import re
-    src = "".join(p.read_text() for p in PKG.glob("*.py"))
+    src = "".join(p.read_text() for p in package_files(PKG))
     assert re.findall(r"\blog\.\w+\([^)]*\)", src) == ['log.warning("voiceprint model unavailable: %s", why)']
     assert "print(" not in src
 

@@ -414,13 +414,13 @@ def test_proxy_refusal_is_not_ignored(tmp_path, monkeypatch):  # mutant: CONNECT
     monkeypatch.setenv("TOOLS_EGRESS_PROXY", f"127.0.0.1:{srv.sockets[0].getsockname()[1]}")
     out = run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {}))
     assert out == lines.TOOL_UNAVAILABLE and audit_rows(tmp_path)[-1]["outcome"] == "error"
-def test_slow_connector_times_out(tmp_path, monkeypatch):  # mutant: no wait_for
+def test_slow_connector_times_out(tmp_path, monkeypatch, clock_bound):  # mutant: no wait_for
     w, env = setup(tmp_path, monkeypatch, percent=100, timeout=0.5)
     move(env, "approve", "canary", "activate")
     w.delay = 3
     t = time.monotonic()
     assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {})) == lines.TOOL_UNAVAILABLE
-    assert time.monotonic() - t < 2
+    assert not clock_bound or time.monotonic() - t < 2
 
 
 def test_endless_reply_is_cut_off_at_the_cap(tmp_path, monkeypatch):  # mutant: stream cap dropped

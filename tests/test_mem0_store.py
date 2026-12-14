@@ -15,6 +15,8 @@ import pytest
 
 from synapse.memory import mem0_store
 from synapse.memory.mem0_store import DIMS, BgeAdapter, Mem0Store, NoLLM, SeamError
+from scan_roots import SYNAPSE
+from scan_roots import scan as scan_files
 
 ROOT = Path(__file__).resolve().parents[1]
 CANARY = "zanzibarquokka"
@@ -305,7 +307,7 @@ def test_no_fact_text_or_customer_id_in_any_log(store, caplog):
 def test_only_mem0_store_imports_mem0():
     import ast
     bad = []
-    for p in sorted((ROOT / "synapse").rglob("*.py")):
+    for p in scan_files(SYNAPSE, "*.py", 400):
         for n in ast.walk(ast.parse(p.read_text())):
             names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module or ""] if isinstance(n, ast.ImportFrom) else []
             if any(x == "mem0" or x.startswith("mem0.") for x in names) and p.name != "mem0_store.py":

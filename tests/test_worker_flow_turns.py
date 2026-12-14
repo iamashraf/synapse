@@ -100,13 +100,14 @@ def test_committed_text_of_interrupted_item_recorded_for_decision_record(tmp_pat
     assert spoken_entries(h)[-1]["chars"] == committed  # the report is the committed length, whatever it is
 
 
-def test_deliver_does_not_wait_when_no_item_outstanding(clock):
+def test_deliver_does_not_wait_when_no_item_outstanding(clock, clock_bound):
     async def go():
         e, c = engine(events=[d("bye", seq=1)])
         await e.start()
         started = time.monotonic()
         await e.deliver("timeout")
-        assert time.monotonic() - started < 0.5 and c.calls[-1][0:2] == ("event", "timeout")
+        assert c.calls[-1][0:2] == ("event", "timeout")
+        assert not clock_bound or time.monotonic() - started < 0.5
         await e.aclose()
     asyncio.run(go())
 
@@ -115,7 +116,7 @@ def speaking(e, on=True):
     e.agent_state(SimpleNamespace(new_state="speaking" if on else "listening"))
 
 
-def test_deliver_waits_at_most_one_second_for_outstanding_report(clock, monkeypatch):
+def test_deliver_waits_at_most_one_second_for_outstanding_report(clock, monkeypatch, clock_bound):
     assert flow_direct.SPOKEN_WAIT == 1.0
     monkeypatch.setattr(flow_direct, "SPOKEN_WAIT", 0.2)  # the bound, shortened to keep the test quick
 
@@ -125,10 +126,12 @@ def test_deliver_waits_at_most_one_second_for_outstanding_report(clock, monkeypa
         speaking(e)  # a reply started and is never reported
         started = time.monotonic()
         await e.deliver("timeout")
-        assert 0.19 <= time.monotonic() - started < 0.6 and [x[0] for x in c.calls if x[0] != "get_flow"][-1] == "event"
+        assert time.monotonic() - started >= 0.19 and [x[0] for x in c.calls if x[0] != "get_flow"][-1] == "event"
+        assert not clock_bound or time.monotonic() - started < 0.6
         started = time.monotonic()  # the wait gave up: nothing is outstanding any longer, so the next delivery does not wait
         await e.deliver("timeout")
-        assert time.monotonic() - started < 0.1
+        assert [x[0:2] for x in c.calls if x[0] == "event"] == [("event", "timeout")] * 2
+        assert not clock_bound or time.monotonic() - started < 0.1
         await e.aclose()
     asyncio.run(go())
 

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "e2e" / "lib" / "add-user.py"
 PASSWORD = "fake-password-for-the-test"
@@ -36,7 +37,8 @@ def test_a_command_that_fails_reports_its_exit_code(tmp_path):
     assert run(env)[0].stdout.strip() == "exit=3"
 
 
-def test_a_command_that_never_prompts_is_killed_at_the_time_limit(tmp_path):
+def test_a_command_that_never_prompts_is_killed_at_the_time_limit(tmp_path, clock_bound):
     env = fake_podman(tmp_path, "import time\ntime.sleep(60)\n")
     r, took = run(env)
-    assert r.stdout.strip() == "exit=-9" and took < 15
+    assert r.stdout.strip() == "exit=-9"
+    assert not clock_bound or took < 15

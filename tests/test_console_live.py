@@ -6,7 +6,8 @@ import threading
 import time
 
 from console_fixtures import CALL, CALL2, calls_env
-from test_console_events import first_pass_done, parse, poll, sse
+from console_fixtures import first_pass_done
+from test_console_events import parse, poll, sse
 
 LIVE = f"/api/calls/{CALL}/live"
 

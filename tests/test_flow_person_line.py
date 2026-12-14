@@ -11,6 +11,7 @@ from synapse.workers.base import SynapseAgent  # noqa: F401  (import check: the 
 from seed_agents import FrontDoor
 from tests.test_staff_escalation import World
 from seeded import CATALOGUE
+from scan_roots import DEPLOY, scan
 
 PATH = "flows/person_line/v001.yaml"
 
@@ -260,7 +261,7 @@ def test_escalation_humans_is_set_only_by_the_demo_overlay():
     assert flag("deploy/compose.yaml") == {}
     assert flag("deploy/compose.demo.yaml") == {"callstate": "1", "agent": "1"}
     assert "ESCALATION_HUMANS" not in (root / "scripts/stack.sh").read_text()
-    assert not any("ESCALATION_HUMANS" in p.read_text() for p in (root / "deploy").glob("*") if p.is_file() and p.name != "compose.demo.yaml")
+    assert not any("ESCALATION_HUMANS" in p.read_text() for p in scan(DEPLOY, "*", 30, recursive=False) if p.is_file() and p.name != "compose.demo.yaml")
 
 
 # ---- a chat-kind escalation: live at accept, hand-back, call end, wrap-up ----

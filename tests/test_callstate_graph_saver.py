@@ -233,7 +233,7 @@ def test_durability_exit_and_sync_both_hold_and_are_timed(graph_store):
     print(f"\nB2.0 move p50 ms: exit {out['exit']:.2f} sync {out['sync']:.2f}")
 
 
-def test_a_frozen_statement_inside_the_run_is_cut_by_the_client_deadline(graph_store, monkeypatch):
+def test_a_frozen_statement_inside_the_run_is_cut_by_the_client_deadline(graph_store, monkeypatch, clock_bound):
     monkeypatch.setattr(pgconn, "DEADLINE_S", 1.0)
     g, d = graph()
     binder = graphexec.PgBinder(graph_store.conn)
@@ -248,7 +248,7 @@ def test_a_frozen_statement_inside_the_run_is_cut_by_the_client_deadline(graph_s
         with binder.deadline():
             from synapse.workers.flow_graph import initial_state
             gh.start(g, binder, "c1", initial_state(d), gh.RunCtx("c1", slow, d))
-    assert time.perf_counter() - t0 < 20  # cut at the 1 s deadline, far short of the sleep, whatever the machine's load
+    assert not clock_bound or time.perf_counter() - t0 < 20  # cut at the 1 s deadline, far short of the sleep, whatever the machine's load
     assert not graph_store.conn.in_transaction
     graph_store.conn.execute("SELECT 1")  # the next statement reconnects: the lock is free
     with open_db() as c:  # the server learns of the cut socket only when the sleep ends; end it so teardown can drop the schema

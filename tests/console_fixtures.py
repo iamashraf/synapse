@@ -1,5 +1,8 @@
 """A console app over temp flow and prompt roots, three signed-in users and a recording audit writer."""
 import json
+import threading
+from contextlib import contextmanager
+from unittest import mock
 
 import httpx
 from fastapi.testclient import TestClient
@@ -10,6 +13,7 @@ from seeded import studio_catalogue
 from synapse.console.app import create_app
 from synapse.console.audit import REASONS
 from synapse.console.callstate_client import CallStateDown
+from synapse.console import calls_api
 from synapse.console.calls_api import CallsConfig
 from synapse.tracing import inject_headers
 from synapse.console.flows_api import AdoptResult, FlowsConfig
@@ -282,3 +286,19 @@ def staff_env(tmp_path, cs, token_file, status=None, secret=SECRET, **kw):
     env = Env(tmp_path, calls=CallsConfig(client=client, poll_interval=0.02, ping_interval=0.1, tick=0.05, **kw))
     env.cs, env.client = cs, client
     return env
+
+
+@contextmanager
+def first_pass_done(passes=2):
+    """Yields an Event set when a stream's loop starts its `passes`-th pass. The second pass starts after the first has
+    drained and sent everything queued at the start (a stream rechecks the session before each pass), so ending it
+    then loses no frame. Passes come one per tick when idle, so `passes` also bounds the time from below."""
+    seen, done, real = [], threading.Event(), calls_api.signed_in
+
+    def counted(*a):
+        seen.append(1)
+        if len(seen) >= passes:
+            done.set()
+        return real(*a)
+    with mock.patch.object(calls_api, "signed_in", counted):
+        yield done

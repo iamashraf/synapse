@@ -207,7 +207,6 @@ def test_labels_resolve_with_model_tokens(real_index):
 
 
 @pytest.mark.needs_models
-@pytest.mark.needs_models
 def test_settings_come_from_the_tuning_split(real_index):
     t = [x for x in load_questions() if x["split"] == "tuning"]
     assert choose_method(compare(real_index, t)) == (search.METHOD, search.QUERY_INSTRUCTION_ON)
@@ -215,7 +214,6 @@ def test_settings_come_from_the_tuning_split(real_index):
     assert (signal, threshold) == (search.GATE_SIGNAL, pytest.approx(search.GATE_THRESHOLD))
 
 
-@pytest.mark.needs_models
 @pytest.mark.needs_models
 def test_shipped_gate_is_lowest_false_answer_within_the_ceiling(real_index):
     t = [x for x in load_questions() if x["split"] == "tuning"]
@@ -276,13 +274,11 @@ def test_recorded_heldout_counts_add_up():
 
 
 @pytest.mark.needs_models
-@pytest.mark.needs_models
 def test_search_refuses_with_no_passages(real_index):
     r = search.search(real_index, "what film is showing at the cinema tonight", "unverified")
     assert r.status == "not_in_context" and r.passages == []
 
 
-@pytest.mark.needs_models
 @pytest.mark.needs_models
 def test_nothing_searchable_is_refused(real_index):
     for text in ("?!", "what is the", "💳"):
@@ -290,7 +286,6 @@ def test_nothing_searchable_is_refused(real_index):
         assert r.status == "not_in_context" and r.passages == [], text
 
 
-@pytest.mark.needs_models
 @pytest.mark.needs_models
 def test_search_returns_at_most_top_k(real_index):
     r = search.search(real_index, "how much does a SWIFT payment cost", "unverified")

@@ -443,10 +443,31 @@ def pytest_runtest_logstart(nodeid, location):
     _test_log(id=nodeid, when="start")
 
 
+def _models_missing(message: str) -> bool:
+    """The error that ended the test is a missing file under models/ (absolute, or relative to the repo)."""
+    return message.startswith("FileNotFoundError") and "models/" in message
+
+
 def pytest_runtest_logreport(report):
-    _test_log(id=report.nodeid, when=report.when, outcome=report.outcome, s=round(report.duration, 3))
+    row = dict(id=report.nodeid, when=report.when, outcome=report.outcome, s=round(report.duration, 3))
+    if hasattr(report, "wasxfail"):  # pytest reports an expected failure as skipped and an unexpected pass as passed
+        row["xfail"] = True
+    elif report.skipped:
+        row["reason"] = str(report.longrepr[2] if isinstance(report.longrepr, tuple) else report.longrepr).removeprefix("Skipped: ")
+    crash = getattr(getattr(report, "longrepr", None), "reprcrash", None)
+    if report.failed and "needs_models" in report.keywords and crash and _models_missing(crash.message):
+        row["models_cause"] = True  # scripts/run_tests.py names these apart when models/ is missing; any other failure stays a failure
+    _test_log(**row)
 
 
 def pytest_collectreport(report):
     if report.failed:
         _test_log(id=report.nodeid, when="collect", outcome="failed", s=0)
+
+
+@pytest.fixture(params=[pytest.param(False, id="functional"), pytest.param(True, id="bounded", marks=pytest.mark.load_sensitive)])
+def clock_bound(request):
+    """A test that asserts a wall-clock bound runs twice: `functional` asserts everything but the clock, in every tier; `bounded` also
+    asserts the bound and is load_sensitive, so only `scripts/run_tests.py load` runs it. Write the bound as `assert not clock_bound or took < 2`
+    (tests/test_wall_clock_asserts_are_marked.py finds a bound written any other way)."""
+    return request.param

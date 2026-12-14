@@ -158,14 +158,17 @@ def parse_frames(raw: str) -> list[dict]:
 
 
 def sse(world, client, path="/api/events", headers=None, after=0.5):
-    """Read a whole stream. It stays open until the session ends, so the session is ended `after` seconds in.
+    """Read a whole stream. It stays open until the session ends, so the session is ended once the stream has run
+    `after / 0.05` passes (the console tick): a count of events, not a wall-clock time, so load cannot cut it short.
     Returns the frames; the raw chunks go to `world.bodies` for the secret scan."""
-    t = threading.Timer(after, lambda: world.gw.state.ctx.sessions.destroy_user(client.me["user"]["id"]))
-    t.start()
-    try:
-        r = client.get(path, headers=headers or {})  # Rec.request records the whole body
-    finally:
-        t.join()
+    from console_fixtures import first_pass_done
+    with first_pass_done(max(2, round(after / 0.05))) as done:
+        t = threading.Thread(target=lambda: (done.wait(30), world.gw.state.ctx.sessions.destroy_user(client.me["user"]["id"])))
+        t.start()
+        try:
+            r = client.get(path, headers=headers or {})  # Rec.request records the whole body
+        finally:
+            t.join()
     assert r.status_code == 200, r.text
     return parse_frames(r.text)
 

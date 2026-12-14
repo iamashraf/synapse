@@ -1,5 +1,6 @@
 import random
 
+import pytest
 from synapse import guard
 from synapse.guard import levels, masks
 
@@ -70,7 +71,6 @@ def test_masks_leave_dates_and_amounts():
 
 
 def test_a_spoken_email_is_masked_by_the_whole_library_only():
-    import time
     from synapse.guard.floor import FLOOR_SHA256, compute_sha
     assert compute_sha() == FLOOR_SHA256 and "email_spoken" not in masks.PATTERNS  # not a choosable id: the floor's sha is unchanged
     assert masks.mask_all("it is anna.demo at example.com ok") == "it is [withheld] ok"
@@ -78,7 +78,17 @@ def test_a_spoken_email_is_masked_by_the_whole_library_only():
     for kept in ("at 5 pm in the office", "meet me at the station dot com", "the rate at 1.0850 today"):
         assert masks.mask_all(kept) == kept
     assert masks.mask_all("look at example.com for details") == "[withheld] for details"  # reads as local at domain: masked on purpose
+
+
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
+def test_the_spoken_email_masks_are_linear_on_long_input():
+    import time
     t = time.perf_counter()
     for big in ("a at " + "b dot " * 1700, "a " * 5000, "a at " + "b." * 5000, "a" * 10000):
         masks.mask_all(big)
     assert time.perf_counter() - t < 1
+
+
+def test_mask_all_hides_a_spoken_email_and_leaves_a_plain_at():
+    assert masks.mask_all("write to sam dot jones at example dot com please") == "write to [withheld] please"
+    assert masks.mask_all("meet me at the station at 5 pm") == "meet me at the station at 5 pm"

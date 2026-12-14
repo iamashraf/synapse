@@ -16,6 +16,7 @@ from synapse.studio.seed import PLATFORM_ROOT, SEED_ROOT
 from synapse.studio.store import Store
 from synapse.workers import pinned as worker_pins
 from test_studio_wiring import Wired, pinned, start
+from scan_roots import scan
 
 SEEDS = {"front_door", "lost_card", "products_loans", "general_help"}
 
@@ -25,9 +26,9 @@ def summary(cat):
 
 
 def test_the_fixture_is_a_copy_of_the_seed():
-    mine = {p.relative_to(SEED): p.read_bytes() for p in SEED.rglob("*.json")}
-    seed = {p.relative_to(SEED_ROOT): p.read_bytes() for p in SEED_ROOT.rglob("*.json")}
-    seed |= {p.relative_to(PLATFORM_ROOT): p.read_bytes() for p in PLATFORM_ROOT.rglob("*.json")}
+    mine = {p.relative_to(SEED): p.read_bytes() for p in scan(SEED, "*.json", 7)}
+    seed = {p.relative_to(SEED_ROOT): p.read_bytes() for p in scan(SEED_ROOT, "*.json", 4)}
+    seed |= {p.relative_to(PLATFORM_ROOT): p.read_bytes() for p in scan(PLATFORM_ROOT, "*.json", 3)}
     assert mine == seed
 
 

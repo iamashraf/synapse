@@ -132,10 +132,7 @@ def test_all_public_tool_is_shown_to_tracing_and_a_mixed_one_is_not():
     allp = mk([{"name": "rate", "type": "string", "data_class": "public"}])
     mixed = ToolDef.model_validate({**allp.model_dump(), "name": "fx_mix", "impl": "fx_mix", "mcp": {**allp.model_dump()["mcp"], "result": [
         {"name": "rate", "type": "string", "data_class": "public"}, {"name": "b", "type": "string", "data_class": "personal"}]}})
-    try:
-        make_tools(type("H", (), {})(), (("fx_rate", 1, allp), ("fx_mix", 1, mixed)))
-    except Exception:
-        pass
+    make_tools(type("H", (), {})(), (("fx_rate", 1, allp), ("fx_mix", 1, mixed)))
     assert tracing.public_tool("fx_rate") and not tracing.public_tool("fx_mix")
     tracing.set_studio_tools({})
 

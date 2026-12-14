@@ -1,11 +1,10 @@
 """The collector, Prometheus and Grafana in deploy/compose.yaml: offline, small, pinned, and nothing waits for the collector."""
 import sys
 import tomllib
-from pathlib import Path
 
 import yaml
+from scan_roots import DEPLOY, scan
 
-DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
 BASE = yaml.safe_load((DEPLOY / "compose.yaml").read_text())
 S = BASE["services"]
 NEW = ("otel-collector", "prometheus", "grafana")
@@ -251,7 +250,7 @@ def test_telemetry_is_off_by_default_and_only_the_otel_overlay_turns_it_on():
     """No fixed OTEL_ setting in any default file: without `stack.sh otel` no service exports, so no export errors and no
     flush wait at a job's end. compose.otel.yaml sets the collector's address and the compose name, nothing else. compose.mcp-apps.yaml
     names its services (which compose.otel.yaml cannot, without that overlay) and takes the address from STACK_OTEL_ENDPOINT, empty unless stack.sh otel."""
-    for f in DEPLOY.glob("compose*.yaml"):
+    for f in scan(DEPLOY, "compose*.yaml", 10, recursive=False):
         if f.name not in ("compose.otel.yaml", "compose.mcp-apps.yaml"):
             assert "OTEL_" not in f.read_text(), f.name
     over = yaml.safe_load((DEPLOY / "compose.otel.yaml").read_text())["services"]

@@ -61,7 +61,7 @@ def test_idle_in_transaction_kill_frees_the_xact_lock():
         idle.close(), other.close()
 
 
-def test_transaction_timeout_caps_a_busy_transaction():
+def test_transaction_timeout_caps_a_busy_transaction(clock_bound):
     import psycopg
     conn = pgconn.connect(limits={"transaction_timeout": "1s", "idle_in_transaction_session_timeout": "0"})
     try:
@@ -70,7 +70,7 @@ def test_transaction_timeout_caps_a_busy_transaction():
         with pytest.raises(psycopg.errors.TransactionTimeout) as e:
             conn.execute("SELECT pg_sleep(3)")
         print(f"\nB1.0 transaction_timeout=1s around pg_sleep(3): {type(e.value).__mro__[1].__name__}.{type(e.value).__name__} sqlstate={e.value.sqlstate} after {time.monotonic() - t0:.2f}s closed={conn.closed}")
-        assert time.monotonic() - t0 < 2.5
+        assert not clock_bound or time.monotonic() - t0 < 2.5
     finally:
         conn.close()
 

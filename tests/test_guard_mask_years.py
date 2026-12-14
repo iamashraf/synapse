@@ -48,6 +48,12 @@ def test_a_live_cue_on_a_call_still_withholds_it(monkeypatch):
     assert "2025" not in mask_display("the 2025 edition", "c1", years=True)
 
 
+def test_many_years_on_one_line_are_kept():
+    line = "the 2025 edition, " * 5
+    assert mask_display(line, years=True) == line
+
+
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
 def test_many_years_on_one_long_line_stay_linear():
     import time
     line = "the 2025 edition, " * 5000

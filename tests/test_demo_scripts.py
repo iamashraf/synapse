@@ -317,13 +317,12 @@ def test_reseed_runs_the_recreate_through_stack_sh_only():
 # --- the stale-image guard still blocks a recreate of call-state ---
 
 @pytest.mark.slow  # runs scripts/stack.sh, which hashes the whole source tree
-@pytest.mark.load_sensitive  # the hash of that tree has to finish inside the 60 s subprocess timeout
-def test_stack_recreate_of_callstate_on_a_stale_image_is_refused_before_compose(tmp_path):
+def test_stack_recreate_of_callstate_on_a_stale_image_is_refused_before_compose(tmp_path, clock_bound):
     b = tmp_path / "bin"
     b.mkdir()
     log = tmp_path / "podman.log"
     fake(b, "podman", f'echo "$*" >> "{log}"; case "$*" in "image inspect"*) echo old-label ;; esac; exit 0\n')
-    r = subprocess.run(["sh", str(ROOT / "scripts" / "stack.sh"), "recreate", "callstate"], capture_output=True, text=True, timeout=60,
+    r = subprocess.run(["sh", str(ROOT / "scripts" / "stack.sh"), "recreate", "callstate"], capture_output=True, text=True, timeout=60 if clock_bound else None,  # the hash of the tree must finish in 60 s
                        env={**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "STACK_DEMO": "1", "STACK_MTLS": "0"})
     assert r.returncode == 1 and "stale synapse-app image" in r.stderr
     assert [c for c in log.read_text().splitlines() if "compose" in c] == []

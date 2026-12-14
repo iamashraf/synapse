@@ -405,11 +405,12 @@ def test_read_back_posts_entered_for_the_confirm_step(tmp_path):
     assert READBACK in h.assistant_texts() and flow_now(h)["effects_done"] is True
 
 
-def test_turn_post_is_off_the_reply_path(tmp_path):
+def test_turn_post_is_off_the_reply_path(tmp_path, clock_bound):
     h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path), delay={"flow_turn": 3.0}, responses=[say("hello", "Hi there.")])
     started = time.monotonic()
     h.run("hello")
-    assert time.monotonic() - started < 2.0 and "Hi there." in h.assistant_texts()  # the slow post did not hold the reply
+    assert "Hi there." in h.assistant_texts()
+    assert not clock_bound or time.monotonic() - started < 2.0  # the slow post did not hold the reply
 
 
 def test_the_turn_is_counted_in_call_state(tmp_path):

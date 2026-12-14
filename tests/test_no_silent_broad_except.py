@@ -7,6 +7,7 @@ and a discarded asyncio.gather(return_exceptions=True) or create_task(...) are t
 import ast
 import re
 from pathlib import Path
+from scan_roots import python_files
 
 ROOT = Path(__file__).resolve().parent.parent
 BROAD = {"Exception", "BaseException", None}
@@ -75,6 +76,7 @@ def _scan(*dirs: str) -> list[str]:
 
 
 def test_no_silent_broad_handler_in_synapse_or_scripts():
+    python_files("synapse", "scripts")  # the floors: _scan itself takes any root
     assert _scan("synapse", "scripts") == []
 
 

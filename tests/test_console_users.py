@@ -225,7 +225,7 @@ def test_cli_a_failed_unlock_or_create_exits_3_with_the_type_only(clienv, monkey
     assert err.count("RuntimeError") == 2 and "secret detail" not in err and "Traceback" not in err
 
 
-def test_throttle_reads_do_not_queue_behind_a_writer(clienv):
+def test_throttle_reads_do_not_queue_behind_a_writer(clienv, clock_bound):
     """A lockout check is a read: it must not wait for the one SQLite write lock that every write holds."""
     import time
     from synapse.console.store import init, tx
@@ -236,4 +236,4 @@ def test_throttle_reads_do_not_queue_behind_a_writer(clienv):
     with tx(path):  # another request's write, mid-transaction
         t0 = time.monotonic()
         assert t.retry_after("1", "anon") == 0 and t.device_bucket(1, "") == "anon" and t.device_bucket(1, "tok") == "anon"
-        assert time.monotonic() - t0 < 1
+        assert not clock_bound or time.monotonic() - t0 < 1

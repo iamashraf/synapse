@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 
 import pytest
+from scan_roots import python_files, web_files
 
 ROOT = Path(__file__).resolve().parents[1]
 PY_ROOTS = ("synapse", "scripts", "deploy")
@@ -304,10 +305,10 @@ def _shipped_web(p: Path) -> bool:
 def scan_repo() -> list[tuple[str, str, str, int]]:
     found = []
     for root in PY_ROOTS:
-        for f in sorted((ROOT / root).rglob("*.py")):
+        for f in python_files(root):
             found += scan_python(f.read_text(encoding="utf-8"), f.relative_to(ROOT).as_posix())
     for root in WEB_ROOTS:
-        for f in sorted(p for ext in ("*.ts", "*.tsx", "*.js", "*.jsx") for p in (ROOT / root).rglob(ext)):
+        for f in web_files(root):
             if _shipped_web(f):
                 found += scan_web(f.read_text(encoding="utf-8"), f.relative_to(ROOT).as_posix())
     return found

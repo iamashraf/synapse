@@ -1,6 +1,7 @@
 """A module that builds an Anthropic client itself must check ANTHROPIC_BASE_URL first: the SDK reads it on its own."""
 import ast
 from pathlib import Path
+from scan_roots import python_files
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILDERS = {"Anthropic", "AsyncAnthropic", "LLM"}
@@ -17,7 +18,7 @@ def _called(tree):
 def test_every_module_that_builds_an_anthropic_client_checks_the_environment():
     bad = []
     for d in ("synapse", "scripts"):
-        for p in sorted((ROOT / d).rglob("*.py")):
+        for p in python_files(d):
             if "synapse/providers" in p.as_posix():
                 continue
             names = list(_called(ast.parse(p.read_text())))

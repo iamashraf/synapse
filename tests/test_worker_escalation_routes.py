@@ -66,7 +66,7 @@ def test_a_person_handoff_without_an_attachment_carries_a_coarse_tier_and_a_plai
     assert stored == {"summary": "The caller asked for a person. A card was frozen on this call.", "verification": "verified: keypad"}
 
 
-def test_long_poll_early_and_timeout(w):
+def test_long_poll_early_and_timeout(w, clock_bound):
     cid, h = call_of(w)
     t = time.monotonic()
     assert w.c.get(f"/calls/{cid}/directives", params={"wait": 1}, headers=h).json() == {"directives": [], "mode": "active"}
@@ -74,10 +74,11 @@ def test_long_poll_early_and_timeout(w):
     threading.Timer(0.5, lambda: w.app.state.escalation.trigger(cid, "front_door", "caller_request", "asked_for_person")).start()
     t = time.monotonic()
     d = w.c.get(f"/calls/{cid}/directives", params={"wait": 10}, headers=h).json()
-    assert d["directives"] and time.monotonic() - t < 3
+    assert d["directives"]
+    assert not clock_bound or time.monotonic() - t < 3
 
 
-def test_long_poll_wakes_on_hand_back_mode_change(w):
+def test_long_poll_wakes_on_hand_back_mode_change(w, clock_bound):
     """R12 HandBack emits no directive; the poll must still return when the call's mode differs from the worker's known one."""
     cid, h = call_of(w)
     eid = esc(w, cid, h).json()["eid"]
@@ -90,7 +91,8 @@ def test_long_poll_wakes_on_hand_back_mode_change(w):
     threading.Timer(0.5, lambda: eng.hand_back(cid)).start()
     t = time.monotonic()
     d = w.c.get(f"/calls/{cid}/directives", params={"after": last, "wait": 10, "mode": "passive"}, headers=h).json()
-    assert d["mode"] == "active" and time.monotonic() - t < 3
+    assert d["mode"] == "active"
+    assert not clock_bound or time.monotonic() - t < 3
 
 
 def test_cancel_returns_to_active(w):

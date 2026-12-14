@@ -226,11 +226,8 @@ def room_text_writers(options):
 
     async def go():
         s = AgentSession(llm=__import__("fake_llm").FakeLLM())
-        try:
-            await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=Room(),
-                                           room_options=replace(options, audio_output=False), **SESSION_START), 5)
-        except Exception:
-            pass
+        await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=Room(),
+                                       room_options=replace(options, audio_output=False), **SESSION_START), 5)
         rio = s._room_io
         rio._on_user_input_transcribed(SimpleNamespace(transcript="my pin is 4 7 1 9", is_final=True))
         writers = [rio._user_tr_output, rio._agent_tr_output, rio._user_transcript_ch, s.output.transcription]
@@ -280,10 +277,7 @@ def start_real_room_io(options, **kw):
         room = rtc.Room()
         s = AgentSession(llm=__import__("fake_llm").FakeLLM())
         opts = replace(options, text_output=False, audio_output=False)
-        try:
-            await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=room, room_options=opts, **kw), 5)
-        except Exception:
-            pass
+        await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=room, room_options=opts, **kw), 5)
         handlers = (set(room._text_stream_handlers), set(room._byte_stream_handlers))
         await s.aclose()
         return handlers, s
@@ -303,10 +297,7 @@ def test_a_second_participant_is_not_linked_as_the_caller():
         room = rtc.Room()
         s = AgentSession(llm=__import__("fake_llm").FakeLLM())
         opts = replace(room_options("x"), text_output=False, audio_output=False)
-        try:
-            await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=room, room_options=opts, **SESSION_START), 5)
-        except Exception:
-            pass
+        await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=room, room_options=opts, **SESSION_START), 5)
         rio = s._room_io
         std = rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD
         rio._on_participant_connected(SimpleNamespace(identity="intruder", kind=std, attributes={}))
@@ -325,10 +316,7 @@ def test_the_caller_leaving_closes_a_voice_session_but_not_once_a_chat_was_added
         room = rtc.Room()
         s = AgentSession(llm=__import__("fake_llm").FakeLLM())
         opts = replace(room_options("x", "voice"), text_output=False, audio_output=False)
-        try:
-            await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=room, room_options=opts, **SESSION_START), 5)
-        except Exception:
-            pass
+        await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=room, room_options=opts, **SESSION_START), 5)
         closed = []
         s.on("close", closed.append)
         caller = SimpleNamespace(identity="caller-x", sid="PA_x", kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD, attributes={},

@@ -14,6 +14,7 @@ import synapse.usage as u
 from synapse.providers.factory import make_async_sdk, make_sdk
 from synapse.providers.roles import ROLES
 from synapse.workers.common import TurnEvidence
+from scan_roots import python_files
 
 ROOT = Path(__file__).resolve().parents[1]
 REPLY = SimpleNamespace(content=[], usage=SimpleNamespace(input_tokens=1, output_tokens=1))
@@ -69,7 +70,7 @@ def direct_sdk_calls(src: str) -> list[int]:
 
 def test_no_model_sdk_is_built_outside_the_provider_layer():
     bad = []
-    for p in sorted((ROOT / "synapse").rglob("*.py")) + sorted((ROOT / "scripts").rglob("*.py")) + sorted((ROOT / "deploy").rglob("*.py")):
+    for p in python_files("synapse", "scripts", "deploy"):
         rel = p.relative_to(ROOT).as_posix()
         if not rel.startswith(EXEMPT):
             bad += [f"{rel}:{n}" for n in direct_sdk_calls(p.read_text(encoding="utf-8"))]

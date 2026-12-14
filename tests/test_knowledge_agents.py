@@ -822,10 +822,7 @@ def test_a_yes_that_began_before_the_offer_ended_is_dropped(tmp_path):
 @pytest.mark.parametrize("said", ["okay thank you", "yes freeze the card", "yes but how much is it", "yes freeze the card please", "thanks", "ok"])
 def test_only_a_plain_yes_escalates(tmp_path, said):
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, responses=[say(said, "Noted.")]); h.run(U)
-    try:
-        h.run(said)
-    except Exception:
-        pass
+    h.run(said)
     assert h.escalations() == []
 
 

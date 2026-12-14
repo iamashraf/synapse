@@ -7,6 +7,7 @@ import uvicorn
 from fastapi import FastAPI, Request
 
 from synapse.serving import server_config
+from scan_roots import SYNAPSE, scan
 
 
 def test_forwarded_header_does_not_change_the_peer_address_under_uvicorn():
@@ -111,8 +112,6 @@ def test_access_log_masks_customer_ids_in_the_path():
 
 def test_every_service_builds_its_server_through_server_config():
     """The console's and call-state's access logs get the same filter: no service builds a uvicorn server another way."""
-    from pathlib import Path
-    root = Path(__file__).resolve().parent.parent / "synapse"
-    direct = [str(p) for p in root.rglob("*.py") if p.name != "serving.py"
+    direct = [str(p) for p in scan(SYNAPSE, "*.py", 400) if p.name != "serving.py"
               and ("uvicorn.run(" in p.read_text() or "uvicorn.Config(" in p.read_text())]
     assert direct == []

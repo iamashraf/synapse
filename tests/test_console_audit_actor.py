@@ -1,10 +1,9 @@
 """One actor key for every console audit write: the staff id, never the numeric user id."""
 import ast
-from pathlib import Path
 
 from test_console_reviews import env  # noqa: F401  (fixture)
+from scan_roots import CONSOLE, scan
 
-CONSOLE = Path(__file__).resolve().parents[1] / "synapse" / "console"
 
 
 def _actor_args(tree):
@@ -22,7 +21,7 @@ def _actor_args(tree):
 
 
 def test_no_console_audit_write_names_the_actor_by_numeric_user_id():
-    bad = [f"{p.name}:{n.lineno} {ast.unparse(a)}" for p in sorted(CONSOLE.glob("*.py"))
+    bad = [f"{p.name}:{n.lineno} {ast.unparse(a)}" for p in scan(CONSOLE, "*.py", 40, recursive=False)
            for n, a in _actor_args(ast.parse(p.read_text())) if ast.unparse(a).endswith(".id") or ast.unparse(a) in ("uid", "str(uid)")]
     assert not bad, bad
 
@@ -78,7 +77,7 @@ ALLOWED_NAME_READS = {  # a login name is read only to sign in, to manage users,
 def test_no_console_code_reads_a_login_name_outside_sign_in_user_management_and_the_display_helper():
     """The staff id is the key. A login name is half a credential pair, so only `names.visible` turns an id into a name."""
     bad = []
-    for p in sorted(CONSOLE.glob("*.py")):
+    for p in scan(CONSOLE, "*.py", 40, recursive=False):
         if p.name in ALLOWED_NAME_READS:
             continue
         for n in ast.walk(ast.parse(p.read_text())):

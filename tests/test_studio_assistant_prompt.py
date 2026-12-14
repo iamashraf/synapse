@@ -9,6 +9,7 @@ from synapse.prompts import PROMPTS_ROOT, states
 from synapse.prompts.render import frozen_sections, render
 from synapse.studio.assistant import tools
 from synapse.studio.assistant.__main__ import PROMPT_VERSION, _prompt
+from scan_roots import scan
 
 DIR = PROMPTS_ROOT / "studio_assistant"
 RAW = (DIR / PROMPT_VERSION).read_text()
@@ -62,7 +63,7 @@ def test_prompt_names_only_tools_on_the_list():
 
 def test_prompt_passes_the_screen():
     assert not screen(render(RAW)).flagged
-    for p in (DIR / "checks").glob("*.json"):
+    for p in scan(DIR / "checks", "*.json", 5, recursive=False):
         assert not screen(" ".join(json.loads(p.read_text())["behaviour"].split())).flagged, p.name
 
 

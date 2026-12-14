@@ -14,6 +14,7 @@ from synapse.callmemory import CallMemory
 from synapse.memory.app import create_app as memory_app
 from synapse.policy.calls import action_refusal
 from synapse.tiers import MIN_TIER, tier_ok
+from scan_roots import scan
 
 STRICT = {a: (True, True) for a in ("get_balance", "list_transactions", "open_dispute", "request_dispute", "confirm_dispute", "request_order_card", "confirm_order_card",
                                     "order_card", "memory.recall", "card.last4", "handoff", "verify")}
@@ -126,6 +127,6 @@ def test_the_spoken_line_after_a_voice_match(monkeypatch, on):
 
 def test_no_check_outside_the_table_asks_for_strong_verified_by_hand():
     root = Path(tiers.__file__).parent
-    bad = [f"{p.relative_to(root)}:{i}" for p in root.rglob("*.py") if p.name != "tiers.py"
+    bad = [f"{p.relative_to(root)}:{i}" for p in scan(root, "*.py", 400) if p.name != "tiers.py"
            for i, line in enumerate(p.read_text().splitlines(), 1) if re.search(r'meets_tier\([^)]*"strong_verified"', line)]
     assert bad == []

@@ -4,9 +4,10 @@ import time
 
 from flow_registry_fixtures import EXAMPLE_V2, add, publish
 from test_callstate_flow_admin import H, hold_lock, make
+import pytest
 
 
-def test_a_call_after_a_change_does_not_wait_and_the_set_is_adopted_in_the_background(tmp_path, monkeypatch):
+def test_a_call_after_a_change_does_not_wait_and_the_set_is_adopted_in_the_background(tmp_path, monkeypatch, clock_bound):
     from synapse.callstate import flowsnap
     app, c, root, prompts = make(tmp_path, monkeypatch)
     add(root, prompts, EXAMPLE_V2)
@@ -16,7 +17,8 @@ def test_a_call_after_a_change_does_not_wait_and_the_set_is_adopted_in_the_backg
     try:
         os.utime(root / "registry.json", None)
         t0 = time.monotonic()
-        assert c.post("/calls").status_code == 200 and time.monotonic() - t0 < 2
+        assert c.post("/calls").status_code == 200
+        assert not clock_bound or time.monotonic() - t0 < 2
     finally:
         release.set()
         t.join()

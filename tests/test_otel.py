@@ -18,6 +18,7 @@ from opentelemetry.sdk.trace import TracerProvider
 
 from synapse import otel
 from synapse.providers.factory import make_sdk
+from scan_roots import scan
 
 CALL = "a" * 32
 
@@ -305,7 +306,7 @@ def test_synapse_code_never_logs_an_f_string():
     from pathlib import Path
     call = re.compile(r"\b(?:log|logger|_log|LOG|logging)\.(?:debug|info|warning|error|exception|critical)\(\s*f[\"']")
     root = Path(otel.__file__).parent
-    hits = [f"{p}:{n}" for p in root.rglob("*.py") for n, line in enumerate(p.read_text().splitlines(), 1) if call.search(line)]
+    hits = [f"{p}:{n}" for p in scan(root, "*.py", 400) for n, line in enumerate(p.read_text().splitlines(), 1) if call.search(line)]
     assert hits == []
 
 

@@ -30,11 +30,15 @@ case "$1" in
 esac
 ''')
     (b / "podman").chmod(0o755)
-    return data, pub, {**os.environ, "PATH": f"{b}:{os.environ['PATH']}"}
+    (tmp_path / "root" / "scripts").mkdir(parents=True)  # a copy of the script finds its seed folders here: an overlay written for a test never lands in the repo, where a parallel scan of seed/ would see it
+    (tmp_path / "root" / "scripts" / SCRIPT.name).write_text(SCRIPT.read_text())
+    (tmp_path / "root" / "seed" / "slates").mkdir(parents=True)
+    (tmp_path / "root" / "seed" / "sample-bank").symlink_to(ROOT / "seed" / "sample-bank")
+    return data, pub, {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "TEST_ROOT": str(tmp_path / "root")}
 
 
 def run(env, *args):
-    return subprocess.run(["sh", str(SCRIPT), *args], capture_output=True, text=True, timeout=60, env=env, cwd=ROOT)
+    return subprocess.run(["sh", f"{env['TEST_ROOT']}/scripts/{SCRIPT.name}", *args], capture_output=True, text=True, timeout=60, env=env, cwd=ROOT)
 
 
 def calls(tmp_path):
@@ -79,7 +83,7 @@ def test_yes_base_deletes_exactly_the_list_and_orders_the_calls(tmp_path):
 
 def test_overlay_is_assembled_in_kind_order_and_callstate_starts_last(tmp_path):
     _, _, env = setup(tmp_path)
-    demo = ROOT / "seed" / "slates" / "zz_reset_test"
+    demo = Path(env["TEST_ROOT"]) / "seed" / "slates" / "zz_reset_test"
     try:
         for kind, name, body in (("flow", "f1", {"z": 3}), ("agent", "a1", {"x": 1}), ("tool", "t1", {"y": 2}), ("other", "o", {})):
             (demo / kind).mkdir(parents=True, exist_ok=True)
@@ -98,7 +102,7 @@ def test_overlay_is_assembled_in_kind_order_and_callstate_starts_last(tmp_path):
 
 def test_draft_files_go_under_drafts_and_the_dry_run_lists_base(tmp_path):
     _, _, env = setup(tmp_path)
-    demo = ROOT / "seed" / "slates" / "zz_reset_test"
+    demo = Path(env["TEST_ROOT"]) / "seed" / "slates" / "zz_reset_test"
     try:
         (demo / "agent").mkdir(parents=True)
         (demo / "agent" / "d1.draft.json").write_text(json.dumps({"x": 1}))
@@ -148,7 +152,7 @@ def test_second_run_is_idempotent_and_never_destructive(tmp_path):
 
 def test_a_name_in_two_seed_folders_is_refused_and_nothing_is_sent(tmp_path):
     _, _, env = setup(tmp_path)
-    demo = ROOT / "seed" / "slates" / "zz_reset_test"
+    demo = Path(env["TEST_ROOT"]) / "seed" / "slates" / "zz_reset_test"
     try:
         (demo / "agent").mkdir(parents=True)
         (demo / "agent" / "front_door.json").write_text("{}")

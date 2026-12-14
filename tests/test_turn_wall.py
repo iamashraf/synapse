@@ -2,6 +2,7 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
 from synapse.workers import base, lines
 from synapse.workers.base import SynapseAgent
 from synapse.workers.common import LlmFailures
@@ -46,7 +47,7 @@ async def run(agent, ctx):
     return [c async for c in SynapseAgent._model_stream(agent, ctx, [], None, [], sampling={"t": 1})]
 
 
-def test_slow_drip_is_cut_at_the_wall(monkeypatch):
+def test_slow_drip_is_cut_at_the_wall(monkeypatch, clock_bound):
     monkeypatch.setattr(base, "TURN_WALL_S", 0.6)  # 60 s scaled 1:100; the drip is one token per 0.2 s (20 s)
     monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.5)
     rows = []
@@ -64,7 +65,9 @@ def test_slow_drip_is_cut_at_the_wall(monkeypatch):
         out = await run(agent, ctx)
         return out, asyncio.get_running_loop().time() - t
     out, took = asyncio.run(go())
-    assert 0.5 < took < 1.0 and 1 <= len(out) <= 4 and deps.failures.streak == 1
+    assert took > 0.5 and deps.failures.streak == 1
+    assert len(out) == 1 and "trouble" in out[0]  # the half sentence is held back: the caller hears one apology line, not silence
+    assert not clock_bound or took < 1.0
     assert rows == [[("turn.model", "error", "turn_wall")]]
 
 

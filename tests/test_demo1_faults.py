@@ -44,13 +44,13 @@ def _events(tap, n):
     return [f for f in frames if "event" in f]
 
 
-def test_calls_list_answers_503_dependency_down_when_callstate_is_down(tmp_path, monkeypatch):
+def test_calls_list_answers_503_dependency_down_when_callstate_is_down(tmp_path, monkeypatch, clock_bound):
     def boom(*a, **k):
         raise ConnectionError("call-state down")
     w = _world(tmp_path, monkeypatch=monkeypatch, transport=boom)
     t0 = time.monotonic()
     r = w.session().get("/api/calls")
-    assert time.monotonic() - t0 < 5
+    assert not clock_bound or time.monotonic() - t0 < 5
     _assert_error(r, 503, "dependency_down")
 
 

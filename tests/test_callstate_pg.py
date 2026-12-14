@@ -11,8 +11,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from check_compose_secrets import _Loader  # noqa: E402  safe YAML plus compose's !override tag
+from scan_roots import DEPLOY, scan
 
-DEPLOY = ROOT / "deploy"
 BASE, MTLS, PG = DEPLOY / "compose.yaml", DEPLOY / "compose.mtls.yaml", DEPLOY / "compose.callstate-pg.yaml"
 CONF = DEPLOY / "callstate-postgres.conf"
 HBA, HBA_TLS = DEPLOY / "callstate-pg_hba.conf", DEPLOY / "callstate-pg_hba.mtls.conf"
@@ -57,7 +57,7 @@ def test_service_is_not_published_and_sits_on_its_own_internal_network_only():
     assert d["networks"]["csdb"] == {"internal": True}
     for name, other in d["services"].items():  # in the base file nothing else joins csdb; call-state joins only with compose.callstate-pg.yaml
         assert name == SVC or "csdb" not in (other.get("networks") or []), name
-    for path in DEPLOY.glob("compose*.yaml"):
+    for path in scan(DEPLOY, "compose*.yaml", 10, recursive=False):
         for name, other in (doc(path).get("services") or {}).items():
             assert name in (SVC, "callstate") or "csdb" not in (other.get("networks") or []), (path.name, name)
     assert "csdb" in doc(PG)["services"]["callstate"]["networks"]

@@ -4,14 +4,12 @@ import json
 import logging
 import threading
 import time
-from contextlib import contextmanager
-from unittest import mock
 
 import pytest
 
-from console_fixtures import CALL, PLANTED, TRACE, calls_env
+from console_fixtures import CALL, PLANTED, TRACE, calls_env, first_pass_done
 from test_console_masking import SPOKEN, leaked
-from synapse.console import calls_api, events
+from synapse.console import events
 from synapse.console.errors import ApiError
 
 NAME = "lost_card_line"
@@ -25,9 +23,16 @@ def kinds(env):
     return [e.kind for e in env.app.state.hub.ring]
 
 
+TICK = 0.05  # CallsConfig.tick in console_fixtures: one stream pass per tick when idle
+
+
 def sse(env, c, path="/api/events", after=0.4, kill=None, **kw):
-    """Read a whole stream. It stays open until the session ends, so end it `after` seconds in."""
-    kill = kill or (lambda: env.app.state.ctx.sessions.destroy_user(c.id))
+    """Read a whole stream. It stays open until the session ends. Without `kill` it ends once the stream has run
+    `after / TICK` passes (a count of events, not a wall-clock time: under load the passes come later and nothing is cut short).
+    With `kill` it ends when `kill` runs, `after` seconds in."""
+    if kill is None:
+        with first_pass_done(max(2, round(after / TICK))) as done:
+            return sse(env, c, path, after=0, kill=lambda: (done.wait(30), env.app.state.ctx.sessions.destroy_user(c.id)), **kw)
     t = threading.Timer(after, kill)
     t.start()
     try:
@@ -35,22 +40,6 @@ def sse(env, c, path="/api/events", after=0.4, kill=None, **kw):
     finally:
         t.cancel()
         t.join()
-
-
-@contextmanager
-def first_pass_done(passes=2):
-    """Yields an Event set when a stream's loop starts its `passes`-th pass. The second pass starts after the first has
-    drained and sent everything queued at the start (a stream rechecks the session before each pass), so ending it
-    then loses no frame. Passes come one per tick when idle, so `passes` also bounds the time from below."""
-    seen, done, real = [], threading.Event(), calls_api.signed_in
-
-    def counted(*a):
-        seen.append(1)
-        if len(seen) >= passes:
-            done.set()
-        return real(*a)
-    with mock.patch.object(calls_api, "signed_in", counted):
-        yield done
 
 
 def parse(text):
@@ -298,11 +287,12 @@ def test_an_id_older_than_the_ring_gets_one_reset(tmp_path):
     assert [g["event"] for g in got] == ["reset"]
 
 
-def test_a_replay_larger_than_the_queue_resets_and_closes(tmp_path):
+def test_a_replay_larger_than_the_queue_resets_and_closes(tmp_path, clock_bound):
     env = seeded(tmp_path, queue_size=2)
     t0 = time.time()
     r = env.sup.get("/api/events?last_event_id=0")
-    assert [g["event"] for g in parse(r.text)] == ["reset"] and time.time() - t0 < 1.5
+    assert [g["event"] for g in parse(r.text)] == ["reset"]
+    assert not clock_bound or time.time() - t0 < 1.5
 
 
 def test_a_fourth_stream_is_429(tmp_path):
@@ -317,7 +307,7 @@ def test_a_fourth_stream_is_429(tmp_path):
     assert sse(env, env.sup, after=0.2).status_code == 200
 
 
-def test_the_stream_ends_within_a_second_of_logout_disable_or_expiry(tmp_path):
+def test_the_stream_ends_within_a_second_of_logout_disable_or_expiry(tmp_path, clock_bound):
     env = calls_env(tmp_path)
     ctx = env.app.state.ctx
     for how in ("destroy", "disable", "expire"):
@@ -334,7 +324,7 @@ def test_the_stream_ends_within_a_second_of_logout_disable_or_expiry(tmp_path):
             else:
                 env.clock.t += 20 * 60
         sse(env, c, after=0.3, kill=kill)
-        assert time.time() - hit["t"] < 1.0, how
+        assert not clock_bound or time.time() - hit["t"] < 1.0, how
 
 
 def test_an_agent_stream_carries_nothing_but_the_reset_rule(tmp_path):

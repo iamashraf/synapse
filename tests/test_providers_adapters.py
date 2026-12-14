@@ -169,12 +169,12 @@ def test_connection_refused_is_unavailable():
         OpenAICompatSDK(resolved("http://127.0.0.1:9/v1", retries=0, timeout_s=2.0)).messages.create(max_tokens=5, messages=HELLO)
 
 
-def test_timeout_when_server_hangs_is_unavailable_within_the_entry_timeout():
+def test_timeout_when_server_hangs_is_unavailable_within_the_entry_timeout(clock_bound):
     with FakeOpenAI([Hang()]) as srv:
         start = time.monotonic()
         with pytest.raises(ModelUnavailable):
             sdk_for(srv, timeout_s=0.5).messages.create(max_tokens=5, messages=HELLO)
-    assert time.monotonic() - start < 2.0
+    assert not clock_bound or time.monotonic() - start < 2.0
 
 
 def test_retries_are_bounded_and_counted():

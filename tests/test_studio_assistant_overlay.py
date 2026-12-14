@@ -1,6 +1,8 @@
+from dataclasses import replace
+
 import pytest
 
-from synapse.studio.activeset import builtin_activeset
+from synapse.studio.activeset import Locked, builtin_activeset
 from synapse.studio.assistant.overlay import draft_names, overlay_activeset, promote_order
 from synapse.studio.blocks.common import dump, version_sha
 from synapse.studio.blocks.tool import builtin_tooldefs
@@ -70,3 +72,15 @@ def test_every_kind_overlays_a_valid_draft_and_skips_an_invalid_one(kind):
 def test_promote_order_ranks_tool_before_agent_before_flow():
     items = [("flow", "f"), ("agent", "b"), ("tool", "z"), ("agent", "a"), ("guardrail", "g"), ("mystery", "m"), ("tool", "y")]
     assert promote_order(items) == [("tool", "y"), ("tool", "z"), ("guardrail", "g"), ("agent", "a"), ("agent", "b"), ("flow", "f"), ("mystery", "m")]
+
+
+@pytest.mark.parametrize("kind", ATTR)
+def test_every_kind_shadows_a_live_object_of_the_same_name_and_leaves_the_base_alone(kind):
+    valid = VALID[kind]
+    name = valid["name"]
+    live_def = overlay_activeset(BASE, {(kind, name): valid})
+    live_def = getattr(live_def, ATTR[kind])[name][1]
+    live = replace(BASE, **{ATTR[kind]: {**getattr(BASE, ATTR[kind]), name: (Locked(name, "v001", "a" * 64), live_def)}})
+    ov = getattr(overlay_activeset(live, {(kind, name): valid}), ATTR[kind])
+    assert ov[name][0].version == "draft" and ov[name][0].name == name
+    assert getattr(live, ATTR[kind])[name][0].version == "v001"

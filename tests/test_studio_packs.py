@@ -109,6 +109,7 @@ def test_pack_run_makes_no_network_or_model_call():
     subprocess.run([sys.executable, "-c", code], check=True)
 
 
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
 def test_pack_runs_in_under_two_seconds():
     t = time.perf_counter()
     run_packs(guardrail())

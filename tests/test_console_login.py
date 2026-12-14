@@ -576,3 +576,13 @@ def test_public_origin_may_sign_in_and_lookalikes_may_not(tmp_path, dev):
     for origin in (public, plain):
         r = TestClient(app, base_url=plain).post("/api/login", json=body, headers={"Origin": origin})
         assert r.status_code == 204 and ("Secure" in r.headers["set-cookie"]) is (not dev), origin  # the plain loopback port keeps the base flag
+
+
+def test_a_token_of_the_right_length_that_is_not_the_sessions_is_refused(env):
+    c, *_ = env
+    login(c, "sam")
+    csrf = c.get("/api/me").json()["csrf"]
+    wrong = ("0" if csrf[0] != "0" else "1") + csrf[1:]
+    for sent in (wrong, csrf[::-1], " "):
+        r = c.post("/api/t/publish", headers={"X-CSRF-Token": sent})
+        assert (r.status_code, r.json()["error"]["code"]) == (403, "csrf_invalid"), sent

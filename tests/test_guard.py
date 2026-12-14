@@ -301,6 +301,7 @@ def test_redact_secrets_is_idempotent():
 @pytest.mark.parametrize("unit", ["a-", "a1-", "a.b.", "a1.b2.", "key=", "x-token=", "key-", "tok_", "token ", "bearer ", "cust ",
                                   "secret:", "A1b2.C3d4.", "key_1-", "a\u2013b ", "sk-a1", "9f8e", "1 ", "1_", "1|", "1\u00b7", "one|", "1;-",
                                   "1 + ", "1 _ ", "1  |  ", "4:", "1:1", "12:", "one_", "one | ", "1" + " " * 50 + "|x "])
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
 def test_masking_is_linear_on_long_hostile_input(unit):
     import time
     text = unit * (100_000 // len(unit))
@@ -416,6 +417,7 @@ def test_14_march_2011_is_the_first_readable_year():
 
 
 @pytest.mark.parametrize("unit", ["may 2026 ", "mar" + " " * 9 + "2026 ", "from may 2026 ", "1 mar 2026 ", "born 1 mar 2026 "])
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
 def test_the_date_year_exception_is_linear_on_long_hostile_input(unit):
     import time
     text = unit * (50_000 // len(unit))
@@ -425,6 +427,7 @@ def test_the_date_year_exception_is_linear_on_long_hostile_input(unit):
 
 
 @pytest.mark.parametrize("unit", ["pin ", "one-", "one", "one ", "pin1 ", "cvv 4 ", "one time ", "p i n ", "security ", "otp1,"])
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
 def test_cue_rules_are_linear_on_long_hostile_input(unit):
     import time
     text = unit * (100_000 // len(unit)) + ("x" if unit == "one" else "")

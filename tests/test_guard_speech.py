@@ -1,9 +1,9 @@
 """Speakable masking, the shared patterns, ISO dates."""
-from pathlib import Path
 
 import pytest
 
 from synapse.guard import mask_output, mask_speech
+from scan_roots import SYNAPSE, scan
 
 
 @pytest.mark.parametrize("text,spoken", [
@@ -38,6 +38,6 @@ def test_seven_digit_words_are_not_a_number():
 
 
 def test_patterns_defined_once():
-    for f in Path("synapse").rglob("*.py"):
+    for f in scan(SYNAPSE, "*.py", 400):
         if f.name != "patterns.py":
             assert "(?:[ -]?\\d){7,18}" not in f.read_text(), f

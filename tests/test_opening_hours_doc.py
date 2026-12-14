@@ -19,7 +19,6 @@ def test_every_passage_with_saturday_hours_says_sunday_too():
 
 
 @pytest.mark.needs_models
-@pytest.mark.needs_models
 def test_a_weekend_question_ranks_the_weekend_passage_first():
     embedder = BgeEmbedder(DEFAULT_DIR)
     index = Index.build(load_corpus(DOCS, embedder.count_tokens), embedder)

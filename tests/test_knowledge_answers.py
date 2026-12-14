@@ -10,6 +10,7 @@ from synapse.knowledge.answers import (NO_PASSAGES, SEARCH_DOWN, Sources, asks_a
 from synapse.workers import lines
 from synapse.workers.lines import knowledge_refusal
 from test_knowledge_corpus import DOCS
+from scan_roots import scan
 
 CARDS = dict(document="Card fees", effective_date="2026-01-01", superseded_by=None)
 OLD = dict(document="Card fees (2025 edition, superseded)", effective_date="2025-01-01", superseded_by="fees-cards")
@@ -64,7 +65,7 @@ def test_numbers_stop_at_99():
 
 
 def test_no_advice_pattern_matches_the_corpus():
-    for d in DOCS.glob("*.md"):
+    for d in scan(DOCS, "*.md", 30, recursive=False):
         for sentence in re.split(r"(?<=[.!?])\s+|\n", d.read_text()):
             assert not is_advice(sentence), (d.name, sentence)
 

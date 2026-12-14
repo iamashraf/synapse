@@ -1,9 +1,8 @@
 """No async console code writes an audit row on the event loop: the write fsyncs under a lock that worker threads hold too,
 so a direct call stalls every stream and request. Async code goes through auth.audit_off or asyncio.to_thread."""
 import ast
-from pathlib import Path
+from scan_roots import CONSOLE, scan
 
-CONSOLE = Path(__file__).resolve().parents[1] / "synapse" / "console"
 
 
 def own_calls(fn):
@@ -29,7 +28,7 @@ def writes(call):
 
 def test_no_async_console_code_writes_an_audit_row_on_the_loop():
     found = []
-    for path in sorted(CONSOLE.glob("*.py")):
+    for path in scan(CONSOLE, "*.py", 40, recursive=False):
         tree = ast.parse(path.read_text())
         defs = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
         writers = {d.name for d in defs if any(writes(c) for c in own_calls(d))}

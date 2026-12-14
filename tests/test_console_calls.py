@@ -348,8 +348,7 @@ def test_a_100k_hostile_transcript_line_is_masked_and_capped(tmp_path):
     assert env.sup.get("/api/calls?state=all").status_code == 200
 
 
-@pytest.mark.load_sensitive  # asserts a 2 s wall-clock bound: it runs alone in `run_tests.py load`
-def test_a_100k_hostile_transcript_line_is_bounded_in_time_and_masked_or_capped(tmp_path):
+def test_a_100k_hostile_transcript_line_is_bounded_in_time_and_masked_or_capped(tmp_path, clock_bound):
     import time
     hostile = HOSTILE
     env = calls_env(tmp_path)
@@ -358,7 +357,7 @@ def test_a_100k_hostile_transcript_line_is_bounded_in_time_and_masked_or_capped(
     t0 = time.time()
     r = env.sup.get(f"/api/calls/{CALL}")
     elapsed = time.time() - t0
-    assert elapsed < 2.0, elapsed
+    assert not clock_bound or elapsed < 2.0, elapsed
     assert r.status_code == 200, r.text[:200]
     text = r.json()["transcript"][0]["text"]
     assert len(text) <= 2000 and "tok_live" not in text and "7788" not in text and "4 8 2 1" not in text

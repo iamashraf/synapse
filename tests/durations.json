@@ -378,6 +378,7 @@
 "tests/test_reviews.py": 11.6,
 "tests/test_routing_mode_route.py": 34.4,
 "tests/test_run_tests.py": 29.7,
+"tests/test_scan_canary.py": 250.0,
 "tests/test_scan_images.py": 0.4,
 "tests/test_secret_env_wrapper.py": 0.2,
 "tests/test_secret_from_env.py": 0.1,

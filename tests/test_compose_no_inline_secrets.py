@@ -10,8 +10,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from check_compose_secrets import _Loader, inline_secrets  # noqa: E402
+from scan_roots import DEPLOY, SCRIPTS, scan
 
-COMPOSE = sorted((ROOT / "deploy").glob("compose*.yaml"))
+COMPOSE = scan(DEPLOY, "compose*.yaml", 10, recursive=False)
 STACK = (ROOT / "scripts/stack.sh").read_text()
 
 
@@ -59,7 +60,7 @@ def test_build_context_and_git_never_carry_secrets():
 
 
 def test_a_backup_script_must_leave_secrets_out():
-    for p in (ROOT / "scripts").glob("*backup*"):
+    for p in scan(SCRIPTS, "*backup*", 2, recursive=False):
         assert ".secrets" in p.read_text(), f"{p.name} must exclude .secrets or encrypt it (decision 0110)"
 
 

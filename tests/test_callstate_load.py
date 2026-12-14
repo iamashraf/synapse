@@ -30,8 +30,7 @@ class Peak(InMemoryCallLimiter):
 
 
 @pytest.mark.slow
-@pytest.mark.load_sensitive  # 200 calls must finish inside a 60 s wall-clock wait
-def test_200_parallel_calls_hold_the_cap_and_lose_no_audit_row(tmp_path):
+def test_200_parallel_calls_hold_the_cap_and_lose_no_audit_row(tmp_path, clock_bound):
     audit = tmp_path / "audit.jsonl"
     limiter = Peak(100000, 60.0, CAP, 1800.0, 100, CALLS, 600.0)
     app = create_app(dispatcher=Dispatcher(), audit_path=str(audit), state_db=str(tmp_path / "state.db"), limiter=limiter)
@@ -61,8 +60,8 @@ def test_200_parallel_calls_hold_the_cap_and_lose_no_audit_row(tmp_path):
     async def run():
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN,
-                                         headers={"Origin": ORIGIN}, timeout=30) as c:
-                return await asyncio.wait_for(asyncio.gather(*(one(c, i) for i in range(CALLS))), 60)
+                                         headers={"Origin": ORIGIN}, timeout=30 if clock_bound else None) as c:  # the bounded run must finish inside 60 s; the functional run waits as long as it takes
+                return await asyncio.wait_for(asyncio.gather(*(one(c, i) for i in range(CALLS))), 60 if clock_bound else None)
 
     admitted = asyncio.run(run())
     assert not [s for s in statuses if s >= 500]
@@ -75,4 +74,4 @@ def test_200_parallel_calls_hold_the_cap_and_lose_no_audit_row(tmp_path):
         assert app.state.calls[cid]["state"] == "ended"
         assert len(app.state.store.inbound_after(cid, 0)) == 2
     lat = sorted(latencies)
-    assert lat[int(len(lat) * 0.95)] < 5.0  # loose: the threadpool and one SQLite lock serialize, but nothing stalls
+    assert not clock_bound or lat[int(len(lat) * 0.95)] < 5.0  # loose: the threadpool and one SQLite lock serialize, but nothing stalls

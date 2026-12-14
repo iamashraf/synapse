@@ -582,9 +582,6 @@ def test_a_freeze_on_its_way_when_the_caller_hangs_up_is_refused_and_nothing_cha
         assert r.status_code == 200
         return await plain(*a, **kw)
     h.deps.client.freeze_card = hung_up_meanwhile
-    try:
-        h.run("Yes please")
-    except Exception:
-        pass  # the session may already be closing: what matters is the bank
+    h.run("Yes please")
     assert h.card() == "active" and "freeze_card" not in h.allowed_actions()
     assert h.app.state.calls[h.call_id]["ended_reason"] == "hangup"

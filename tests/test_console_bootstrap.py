@@ -68,7 +68,6 @@ def test_nothing_is_created_when_the_file_cannot_be_used(tmp_path, caplog, how):
     app = app_for(tmp_path, f)
     assert app.state.ctx.users.raw("SELECT COUNT(*) FROM users")[0][0] == 0
     assert "bootstrap_unavailable" in caplog.text
-    assert app.get if False else True
 
 
 def test_conflict_with_an_existing_superuser_name_of_another_role(tmp_path, caplog):

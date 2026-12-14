@@ -106,6 +106,28 @@ def test_summary_flags_over_budget():
     assert u.summary()["budget_usd"] == usage_mod.CALL_COST_BUDGET_USD
 
 
+def ledger_costing(usd: float) -> UsageLedger:
+    u = UsageLedger()
+    u.record("a", input=round(usd * 1_000_000 / P.input))
+    return u
+
+
+def test_the_call_budget_boundary_at_just_under_and_just_over(monkeypatch):
+    """A call is over budget only past the budget: at it and under it is not, one token past it is."""
+    monkeypatch.setattr(usage_mod, "CALL_COST_BUDGET_USD", 0.05)  # the default, whatever the environment says
+    at = ledger_costing(0.05)
+    assert at.over_budget(budget=at.cost_usd()) is False and at.over_budget(budget=at.cost_usd() - 1e-9) is True
+    for cost, over in ((0.049, False), (0.051, True), (0.06, True), (0.09, True)):
+        u = ledger_costing(cost)
+        assert u.over_budget() is over and u.summary()["exceeded"] is over, cost
+
+
+def test_an_unpriced_call_is_flagged_by_the_summary_but_not_handed_to_a_person():
+    u = UsageLedger()
+    u.record("a", model="no-such-model", input=10_000_000)
+    assert u.over_budget() is False and u.summary()["exceeded"] is True
+
+
 def test_summary_line_has_no_text(caplog):
     u = UsageLedger()
     u.record("a", input=10, output=2)

@@ -415,34 +415,37 @@ def waiting_deps(monkeypatch, client, channel="chat+voice", wait=3.0):
     return d, steps, published
 
 
-def test_the_wait_polls_at_most_about_once_a_second(monkeypatch):
+def test_the_wait_polls_at_most_about_once_a_second(monkeypatch, clock_bound):
     client = NotJoined()
     d, steps, _ = waiting_deps(monkeypatch, client, wait=3.0)
     t0 = time.monotonic()
     assert asyncio.run(verify_mod.run_verification(d, "strong")) == verify_mod._NOT_VERIFIED_VOICE
     took = time.monotonic() - t0
-    assert 2.5 < took < 5 and steps == []
+    assert took > 2.5 and steps == []
+    assert not clock_bound or took < 5
     assert client.reads <= 3 + 5
 
 
 @pytest.mark.parametrize("status,detail", [(500, "boom"), (409, "reverify-other"), (403, "refused")])
-def test_any_other_refusal_ends_the_wait_at_once(monkeypatch, status, detail):
+def test_any_other_refusal_ends_the_wait_at_once(monkeypatch, status, detail, clock_bound):
     client = NotJoined(status, detail)
     d, steps, _ = waiting_deps(monkeypatch, client, wait=3.0)
     t0 = time.monotonic()
     asyncio.run(verify_mod.run_verification(d, "strong"))
-    assert time.monotonic() - t0 < 1 and client.reads <= 2
+    assert client.reads <= 2
+    assert not clock_bound or time.monotonic() - t0 < 1
 
 
-def test_a_voice_call_never_waits_for_a_join(monkeypatch):
+def test_a_voice_call_never_waits_for_a_join(monkeypatch, clock_bound):
     client = NotJoined()
     d, _, _ = waiting_deps(monkeypatch, client, channel="voice", wait=3.0)
     t0 = time.monotonic()
     asyncio.run(verify_mod.run_verification(d, "strong"))
-    assert time.monotonic() - t0 < 1
+    assert client.reads == 1  # one read, refused, and no wait for a join
+    assert not clock_bound or time.monotonic() - t0 < 1
 
 
-def test_the_wait_ends_with_the_call_and_publishes_nothing(monkeypatch):
+def test_the_wait_ends_with_the_call_and_publishes_nothing(monkeypatch, clock_bound):
     client = NotJoined()
     d, steps, published = waiting_deps(monkeypatch, client, wait=30.0)
 
@@ -454,7 +457,8 @@ def test_the_wait_ends_with_the_call_and_publishes_nothing(monkeypatch):
         await asyncio.wait_for(task, 2)
         return client.reads - reads, time.monotonic() - t
     extra, took = asyncio.run(go())
-    assert took < 0.5 and extra <= 2
+    assert extra <= 2
+    assert not clock_bound or took < 0.5
     assert steps == [] and published == []
 
 

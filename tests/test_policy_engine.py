@@ -155,3 +155,13 @@ def test_star_identity_never_matches_browser():
     assert not d.allow
     assert run(SUBJ_AGENT, "health.read").allow
     assert not run(replace(SUBJ_AGENT, identity=None), "health.read").allow
+
+
+def test_a_deny_rule_decides_for_the_subject_it_names_and_only_that_one():
+    rows = (Rule("D", frozenset({"x.y"}), roles=frozenset({"agent"}), effect="deny"),
+            Rule("A", frozenset({"x.y"})))  # the allow row matches everyone and comes after the deny
+    act = {"x.y": ActionSpec(False)}
+    denied = authorize(AGENT_STAFF, "x.y", RES, CTX, rules=rows, actions=act)
+    assert (denied.allow, denied.rule_id, denied.reason) == (False, "D", "denied by rule")
+    assert authorize(SUP_TEAM_A, "x.y", RES, CTX, rules=rows, actions=act).allow is True
+    assert authorize(AGENT_STAFF, "x.y", RES, CTX, rules=rows[:1], actions=act).rule_id == "D"  # alone, it still names itself

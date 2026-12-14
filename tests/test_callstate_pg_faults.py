@@ -116,7 +116,7 @@ def test_a_handler_past_the_idle_limit_is_killed_and_frees_the_lock(tmp_path, mo
     assert c.post(f"/calls/{cid}/caller_joined", headers=w, json={"sid": "PA_1"}).status_code == 200
 
 
-def test_a_statement_past_the_client_deadline_is_cut_and_frees_the_lock(monkeypatch):
+def test_a_statement_past_the_client_deadline_is_cut_and_frees_the_lock(monkeypatch, clock_bound):
     """The server still answers but too late (or never: frozen behind a proxy that ACKs). Before the deadline existed the
     caller waited for the server; now the socket is cut at the client's bound and the lock is free."""
     monkeypatch.setattr(pgconn, "DEADLINE_S", 1.0)
@@ -128,7 +128,7 @@ def test_a_statement_past_the_client_deadline_is_cut_and_frees_the_lock(monkeypa
     with pytest.raises(pgconn.psycopg.OperationalError):
         conn.execute("SELECT pg_sleep(8)")
     took = time.monotonic() - t0
-    assert took < 3, took
+    assert not clock_bound or took < 3, took
     assert not lock._is_owned() and conn.execute("SELECT 2").fetchone() == (2,)  # a new connection
     conn.close()
 
@@ -150,7 +150,7 @@ def wait_ready(seconds=60):
 
 
 @pytest.mark.skipif(not CONTAINER, reason="needs CALLSTATE_PG_TEST_CONTAINER (the throwaway server)")
-def test_a_black_holed_server_fails_within_the_socket_bound_and_recovers(tmp_path):
+def test_a_black_holed_server_fails_within_the_socket_bound_and_recovers(tmp_path, clock_bound):
     app = create_app(dispatcher=Disp(), audit_path=str(tmp_path / "a.jsonl"), watch=False)
     c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
     cid, w = chat_call(app, c)
@@ -169,7 +169,8 @@ def test_a_black_holed_server_fails_within_the_socket_bound_and_recovers(tmp_pat
         podman("unpause")
     print(f"\nblack-holed: {got}")
     # the client deadline (15 s) cuts the socket, then one reconnect is bounded by connect_timeout (3 s)
-    assert got.get("status") == 503 and got["took"] < 25, got
+    assert got.get("status") == 503, got
+    assert not clock_bound or got["took"] < 25, got
     assert not app.state.lock._is_owned()
     for _ in range(3):  # the singleton probe may meet the dead socket once first
         if c.get("/healthz").status_code == 200:

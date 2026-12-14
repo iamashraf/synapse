@@ -7,9 +7,10 @@ import sys
 from pathlib import Path
 
 import yaml
+from scan_roots import WORKERS, scan
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKER = ROOT / "synapse" / "workers"
+WORKER = WORKERS
 CALLSTATE = ROOT / "synapse" / "callstate"
 
 
@@ -24,7 +25,7 @@ def test_the_worker_process_never_loads_the_control_service():
 
 
 def test_no_worker_module_names_the_control_service_or_its_routes():
-    for path in WORKER.rglob("*.py"):
+    for path in scan(WORKER, "*.py", 40):
         text = path.read_text()
         tree = ast.parse(text)
         mods = [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)] + \

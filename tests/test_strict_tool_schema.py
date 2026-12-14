@@ -2,7 +2,6 @@
 
 A parameter with a default makes strict mode emit a nullable enum (`enum [a, b, null]`, `type [string, null]`), which
 Anthropic rejects with a 400. Built offline with the same call the anthropic plugin makes."""
-import glob
 import json
 
 import yaml
@@ -12,6 +11,7 @@ from synapse.studio.load_agent import load_agent
 from synapse.workers.base import SynapseAgent, assert_strict_schemas, nullable_enums
 from seed_agents import FrontDoor
 from synapse.workers.human import make_request_human_tool
+from scan_roots import FLOWS, scan
 
 
 def all_tools() -> list:
@@ -39,7 +39,7 @@ def test_no_tool_has_a_nullable_or_mismatched_enum_in_strict_mode():
 
 def test_every_tool_a_flow_step_names_is_covered_by_the_check():
     have = {t.id for t in all_tools()}
-    named = {t for f in glob.glob("flows/*/*.yaml") for s in (yaml.safe_load(open(f)).get("steps") or {}).values() for t in s.get("tools") or []}
+    named = {t for f in [str(p) for p in scan(FLOWS, "*/*.yaml", 20, recursive=False)] for s in (yaml.safe_load(open(f)).get("steps") or {}).values() for t in s.get("tools") or []}
     assert named - have <= {"open_dispute"}, named - have
 
 

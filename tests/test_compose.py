@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from scan_roots import DEPLOY, scan
 
 ROOT = Path(__file__).resolve().parents[1]
 LF = ["langfuse-web", "langfuse-worker", "langfuse-postgres", "langfuse-clickhouse", "langfuse-redis", "langfuse-minio"]
@@ -594,7 +595,7 @@ def test_agent_cpus_default_two_per_replica_and_env_tunable():
     class Loader(yaml.SafeLoader):
         pass
     Loader.add_multi_constructor("!", lambda loader, tag, node: None)
-    overlays = [(f.name, yaml.load(f.read_text(), Loader)) for f in (ROOT / "deploy").glob("compose.*.yaml")]
+    overlays = [(f.name, yaml.load(f.read_text(), Loader)) for f in scan(DEPLOY, "compose.*.yaml", 10, recursive=False)]
     assert not [n for n, d in overlays if "cpus" in ((d.get("services") or {}).get("agent") or {})]
 
 

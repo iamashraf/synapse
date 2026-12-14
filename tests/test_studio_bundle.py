@@ -726,7 +726,7 @@ def test_an_unreadable_manifest_is_current_missing_and_keeps_the_kill_record(env
     assert e.code == "current_missing" and e.kill is True
 
 
-def test_reconcile_waits_for_the_publisher_lock_only_as_long_as_the_caller_allows(env):
+def test_reconcile_waits_for_the_publisher_lock_only_as_long_as_the_caller_allows(env, clock_bound):
     import fcntl
     env.write()
     (env.root / "KILL").unlink()
@@ -734,7 +734,7 @@ def test_reconcile_waits_for_the_publisher_lock_only_as_long_as_the_caller_allow
         fcntl.flock(f, fcntl.LOCK_EX)
         t = time.monotonic()
         assert code(lambda: reconcile(env.store, env.root, env.keys, now=NOW, lock_timeout=0.1)) == "publish_locked"
-    assert time.monotonic() - t < 5
+    assert not clock_bound or time.monotonic() - t < 5
 
 
 def test_a_publish_removes_stale_tmp_and_old_bundle_leftovers(env):

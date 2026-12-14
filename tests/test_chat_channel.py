@@ -563,7 +563,7 @@ def _ending_chat_job(monkeypatch, hold_post=False):
     return ctx
 
 
-def test_chat_job_posts_its_last_answer_then_ends_within_seconds_of_the_call_ending(monkeypatch):
+def test_chat_job_posts_its_last_answer_then_ends_within_seconds_of_the_call_ending(monkeypatch, clock_bound):
     """A chat call has no participant to leave the room, so LiveKit would close it only at its empty_timeout (minutes):
     the worker ends its own job when call-state says the call ended, and posts the last answer record first."""
     from synapse.workers import agent
@@ -579,7 +579,8 @@ def test_chat_job_posts_its_last_answer_then_ends_within_seconds_of_the_call_end
         ctx.ended.set()
         while ctx.shutdown_reason is None and time.monotonic() - t < 3:
             await asyncio.sleep(0.01)
-        assert ctx.shutdown_reason == "call ended" and time.monotonic() - t < 1
+        assert ctx.shutdown_reason == "call ended"
+        assert not clock_bound or time.monotonic() - t < 1
         await run_shutdown(ctx)
     asyncio.run(go())
     i = ctx.events.index("answer record")

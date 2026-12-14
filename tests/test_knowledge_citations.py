@@ -28,6 +28,7 @@ def test_longest_marker_is_three_numbers_with_padding():
 
 
 @pytest.mark.parametrize("s", ADVERSARIAL)
+@pytest.mark.load_sensitive  # asserts a wall-clock bound
 def test_long_adversarial_input_is_linear(s):
     start = time.perf_counter()
     strip_markers(s)

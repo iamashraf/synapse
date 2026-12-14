@@ -16,6 +16,17 @@ _NO_DIGITS = str.maketrans("0123456789", "abcdefabcd")  # stays valid hex and ba
 
 
 @pytest.fixture(autouse=True)
+def word_bag_support_matcher(monkeypatch, request):
+    """The knowledge check's support matcher never loads the bge model in a test: a word-bag embedder stands in. A test marked
+    needs_models gets the real matcher."""
+    if request.node.get_closest_marker("needs_models"):
+        return
+    from support_fakes import bag_matcher
+    matcher = bag_matcher()
+    monkeypatch.setattr("synapse.knowledge.check.default_matcher", lambda: matcher)
+
+
+@pytest.fixture(autouse=True)
 def letter_only_random_ids(monkeypatch):
     """Many tests assert that a PIN or card digits ("0000", "482", "1111") are nowhere in an audit file, body or log that
     also holds random call ids and tokens: an id can spell the digits by chance. Ids made in a test carry no digits."""

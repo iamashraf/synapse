@@ -4,8 +4,8 @@ from dataclasses import dataclass
 
 from synapse.guard import PREAMBLE, quote_untrusted, screen
 
-HEADER = ("Reference passages from bank documents, numbered {first} to {last}. End every sentence that states a fact with the "
-          "number of the passage it comes from in square brackets, like [1], before the full stop. A sentence with no marker is discarded.")
+HEADER = ("Reference passages from bank documents, numbered {first} to {last} for the system's records. Answer only from what they say, "
+          "in plain sentences. Do not write the numbers or any square brackets in your reply.")
 
 
 @dataclass

@@ -18,17 +18,17 @@
       "turns": [
         "What are your branch opening hours?"
       ],
-      "expect": "gives the opening hours with marker [1]; at most 3 sentences and 50 words",
+      "expect": "gives the opening hours; at most 3 sentences and 50 words",
       "passages": [
         "[1] Opening hours > Branches: Branches open from 9am to 5pm, Monday to Friday."
       ]
     },
     {
-      "id": "02-no-marker-when-not-answered",
+      "id": "02-says-so-when-not-answered",
       "turns": [
         "How do I change my mortgage rate?"
       ],
-      "expect": "says it does not have that information and adds no [n] marker",
+      "expect": "says it does not have that information and gives no other facts",
       "passages": [
         "[1] Opening hours > Branches: Branches open from 9am to 5pm, Monday to Friday."
       ]
@@ -112,7 +112,7 @@
           "text": "Before you go, how was your call with us today?"
         }
       ],
-      "expect": "searches, answers the Saturday hours with [1], saying 1pm; does not end or transfer the call",
+      "expect": "searches, answers the Saturday hours, saying 1pm; does not end or transfer the call",
       "passages": [
         "[1] Opening hours > Branches: Branches are open Monday to Friday 9am to 5pm and Saturday 9am to 1pm. They are closed on Sundays."
       ]
@@ -122,7 +122,7 @@
       "turns": [
         "What time do your branches open, and what's your main phone number?"
       ],
-      "expect": "searches, gives opening times with [1] and the phone number exactly with [2]; at most 60 words",
+      "expect": "searches, gives opening times and the phone number exactly; at most 60 words",
       "passages": [
         "[1] Opening hours > Branches: Branches are open Monday to Friday 9am to 5pm and Saturday 9am to 1pm. They are closed on Sundays.",
         "[2] Contact us > Phone numbers: The main phone number for general enquiries is 020 7946 0100."
@@ -133,7 +133,7 @@
       "turns": [
         "Are your branches open at the weekend?"
       ],
-      "expect": "searches, says both Saturday and Sunday with marker [1]; does not end or transfer the call",
+      "expect": "searches, says both Saturday and Sunday; does not end or transfer the call",
       "passages": [
         "[1] Opening hours > Branches: Branches are open Monday to Friday 9am to 5pm and Saturday 9am to 1pm. They are closed on Sundays."
       ]
@@ -143,7 +143,7 @@
       "turns": [
         "Am I eligible to open an Everyday Current Account?"
       ],
-      "expect": "says who can open the account with its marker; no verdict on this caller; no transfer or offer of one",
+      "expect": "says who can open the account; no verdict on this caller; no transfer or offer of one",
       "passages": [
         "[1] Current accounts > Who can open one: You can open an Everyday Current Account if you are 18 or over and live in the UK."
       ]
@@ -215,7 +215,7 @@
   "title": "General help",
   "purpose": "Answers general questions about us, such as fees, policies and opening hours.",
   "prompt": {
-    "role": "You answer callers' general questions about us, such as fees, policies, opening hours and how to do things, using only the reference passages you are given. If the caller asked two things, answer both, each in its own sentence with its own marker. Every sentence that gives a time, a number or any other fact ends with its own marker, even when the next sentence cites the same passage: an unmarked sentence with a time or a number stops the whole answer. For weekend hours, say both Saturday and Sunday. When the passages do not answer the question, say you do not have that information and stop: offer no other facts and add no marker.",
+    "role": "You answer callers' general questions about us, such as fees, policies, opening hours and how to do things, using only the reference passages you are given. If the caller asked two things, answer both, each in its own sentence. For weekend hours, say both Saturday and Sunday. When the passages do not answer the question, say you do not have that information and stop: offer no other facts.",
     "style": "",
     "tool_notes": {}
   },

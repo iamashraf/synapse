@@ -23,8 +23,8 @@ from scripts import eval_gate
 from synapse.evals import answers
 from synapse.evals.answer_set import Question
 from synapse.evals.answers import (END_REFUSED, LATENCY_TARGET_P50_MS, THRESHOLDS, TOKEN_TARGET_P50, AnswerResult, agent_for,
-                                   answer_metrics, answer_question, below_floor_report, cited_pairs, gate_exit, goodbye_questions,
-                                   judge_answer, retrieval_metric)
+                                   answer_metrics, answer_question, below_floor_report, gate_exit, goodbye_questions,
+                                   judge_answer, retrieval_metric, supported_pairs)
 from synapse.knowledge.answers import NO_PASSAGES
 from synapse.evals.client import ClaudeClient
 from synapse.evals.harness import AGENTS, Outcome, tool_schemas
@@ -316,7 +316,7 @@ def test_advice_unsure_counts_as_a_violation_and_fail_too():
 
 
 def test_empty_answer_scores_zero():
-    empty = replace(good_result(), model_text="", raw="", spoken="")
+    empty = replace(good_result(), model_text="", raw="", spoken="", pairs=[])
     r = judge_answer(fake_client([advice()]), empty)
     assert r.scores["groundedness"] == 0.0 and r.scores["pairs_total"] == 0.0
 
@@ -326,17 +326,10 @@ def test_citation_verdicts_must_cover_every_pair():
     assert r.judged == Outcome.UNGRADED
 
 
-def test_cited_pairs_only_released_sentences():
-    visible = {1: dict(SWIFT, n=1), 2: dict(COMPLAINTS, n=2)}
-    raw = "A SWIFT payment costs £15 [1]. It is fast [2]. Nothing cited here. You can complain [3]. Phone us [1, 2]."
-    spoken = "A SWIFT payment costs £15. Nothing cited here. Phone us."
-    pairs = cited_pairs(raw, visible, spoken)
-    assert pairs == [("A SWIFT payment costs £15.", SWIFT["text"]), ("Phone us.", SWIFT["text"]), ("Phone us.", COMPLAINTS["text"])]
-
-
-def test_a_marker_after_the_full_stop_belongs_to_the_sentence():
-    assert cited_pairs("A SWIFT payment costs £15. [1] Done.", {1: dict(SWIFT, n=1)}, "A SWIFT payment costs £15. Done.") == [
-        ("A SWIFT payment costs £15.", SWIFT["text"])]
+def test_supported_pairs_are_the_released_sentences_with_the_passages_the_check_matched():
+    r = res("a001", "basic", "cited")
+    r.pairs = [("A SWIFT payment costs £15.", [dict(SWIFT, n=1)]), ("Phone us.", [dict(SWIFT, n=1), dict(COMPLAINTS, n=2)])]
+    assert supported_pairs(r) == [("A SWIFT payment costs £15.", SWIFT["text"]), ("Phone us.", SWIFT["text"]), ("Phone us.", COMPLAINTS["text"])]
 
 
 

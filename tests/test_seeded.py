@@ -102,9 +102,9 @@ def test_a_seeded_knowledge_agent_keeps_the_answer_rules(name):
     from synapse.studio.compose import compose_studio
     a = activeset()
     text = compose_studio(a.agents[name][1], {k: td for k, (_, td) in a.tools.items()}).raw
-    for rule in ("When the caller asks whether they qualify or are eligible, explain who can apply from the passages, with "
-                 "markers. Eligibility questions are part of your role.",
+    for rule in ("When the caller asks whether they qualify or are eligible, explain who can apply from the passages. "
+                 "Eligibility questions are part of your role.",
                  "For lost or stolen cards, call transfer at once. For another team's task, call transfer only after the "
                  "caller agrees to be transferred.",
-                 "Every sentence that states a fact ends with the number of the passage it comes from in square brackets"):
+                 "State only what the passages say, in plain sentences, with no passage numbers and no square brackets"):
         assert rule in text, rule

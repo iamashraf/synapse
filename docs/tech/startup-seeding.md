@@ -147,7 +147,7 @@ It scans live versions and every agent version that is not active. Such a line e
 
 After the deploy, seed `lost_card` again: its live scenarios still use the old cards text, which the gate now refuses. `podman exec synapse-studio-1 python -m synapse.studio.seed` releases it, and only it, since the other seed agents are unchanged. Its gate runs a model eval, which is a paid call.
 
-Then run an eval of the live `general_help` and `products_loans` (paid, part of the ~$1). Their bodies are unchanged, so seeding never re-gates them, but the harness now grades them differently: seeds 06 to 08 take the answering path, and an uncited reply becomes the refusal. Their next edit, rerun or rollback runs under the new harness. The preflight checks text, not outcomes.
+Then run an eval of the live `general_help` and `products_loans` (paid, part of the ~$1). Their bodies are unchanged, so seeding never re-gates them, but the harness now grades them differently: seeds 06 to 08 take the answering path, and a reply no shown passage supports becomes the refusal. Their next edit, rerun or rollback runs under the new harness. The preflight checks text, not outcomes.
 
 ## Not covered
 

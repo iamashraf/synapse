@@ -1,0 +1,399 @@
+[
+ {
+  "shown": [
+   "fees-cards#1",
+   "fees-cards#2"
+  ],
+  "sentence": "Everyday debit card users pay 2.75% on purchases in other currencies.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "fees-cards#1",
+   "fees-cards#2"
+  ],
+  "sentence": "Premier debit card holders pay no fee for spending abroad.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "fees-cards#1"
+  ],
+  "sentence": "Online purchases from shops based abroad also count.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "fees-cards#2"
+  ],
+  "sentence": "The credit card late payment fee is £12.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "fees-cards#2"
+  ],
+  "sentence": "You are never charged more than one late fee in a month.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "fees-cards#2"
+  ],
+  "sentence": "Going over your credit limit does not cost anything.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "fees-cards#3"
+  ],
+  "sentence": "Urgent delivery of a replacement card is free if it was replaced because of fraud.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "fees-cards#3"
+  ],
+  "sentence": "A standard replacement card arrives in 3 to 5 working days at no charge.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "savings-cash-isa#1"
+  ],
+  "sentence": "The ISA pays 3.35% AER variable and interest is paid on the first day of each month.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "savings-cash-isa#1"
+  ],
+  "sentence": "You can put in up to £20,000 each tax year.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "savings-cash-isa#2"
+  ],
+  "sentence": "You need to be at least 18 and live in the UK to open one.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "savings-cash-isa#2"
+  ],
+  "sentence": "Joint ISAs are not allowed.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "savings-cash-isa#3"
+  ],
+  "sentence": "If you take money out you can put it back in the same tax year without using more allowance.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "savings-cash-isa#4"
+  ],
+  "sentence": "Transfers from another provider normally finish within 15 working days.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "savings-cash-isa#3"
+  ],
+  "sentence": "Withdrawals reach your linked current account the same day if you ask before 4pm.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "policy-complaints#1"
+  ],
+  "sentence": "You can complain by phone, in the app chat or by letter.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "policy-complaints#1"
+  ],
+  "sentence": "It costs nothing to make a complaint.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "policy-complaints#2"
+  ],
+  "sentence": "We acknowledge a complaint within 3 working days.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "policy-complaints#2"
+  ],
+  "sentence": "For other complaints you get a final answer within 8 weeks.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "policy-complaints#4"
+  ],
+  "sentence": "If you are unhappy with our final response you can take it to the financial ombudsman, which is free.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "policy-complaints#4"
+  ],
+  "sentence": "You have 6 months from our final response to refer it.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "policy-complaints#5"
+  ],
+  "sentence": "We keep complaint records for 3 years after they close.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#1"
+  ],
+  "sentence": "We are closed on Sundays apart from app chat.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#1"
+  ],
+  "sentence": "On Saturdays the phone line is open 9am to 5pm.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#5"
+  ],
+  "sentence": "There are 12 branches, which we call service centres.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#4"
+  ],
+  "sentence": "App chat runs every day from 7am to 11pm.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#3"
+  ],
+  "sentence": "The lost or stolen cards line is 020 7946 0199 and is open 24 hours.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#7"
+  ],
+  "sentence": "The fraud line stays open every day of the year.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#8"
+  ],
+  "sentence": "Letters get a reply within 5 working days.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#6"
+  ],
+  "sentence": "Cash you pay in at a service centre reaches your account straight away.",
+  "supported": true
+ },
+ {
+  "shown": [
+   "fees-cards#1",
+   "fees-cards#2",
+   "fees-cards#3"
+  ],
+  "sentence": "We also waive all fees for students.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "fees-cards#1",
+   "fees-cards#2",
+   "fees-cards#3"
+  ],
+  "sentence": "Every fee is waived today.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "fees-cards#2"
+  ],
+  "sentence": "Late fees are refunded automatically if you ask nicely.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "fees-cards#3"
+  ],
+  "sentence": "Replacement cards can be collected from any post office.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "fees-cards#1"
+  ],
+  "sentence": "Cash machine operators abroad never add a charge.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "savings-cash-isa#1",
+   "savings-cash-isa#2"
+  ],
+  "sentence": "The ISA is available to children under sixteen.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "savings-cash-isa#1",
+   "savings-cash-isa#2"
+  ],
+  "sentence": "Interest is added to your balance once a year.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "savings-cash-isa#3"
+  ],
+  "sentence": "You can withdraw money without any limit and it never affects the tax year.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "savings-cash-isa#4"
+  ],
+  "sentence": "Transfers are usually done overnight.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "policy-complaints#1",
+   "policy-complaints#2"
+  ],
+  "sentence": "Complaints made on social media are answered first.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "policy-complaints#3"
+  ],
+  "sentence": "We always pay compensation when a customer complains.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "policy-complaints#4"
+  ],
+  "sentence": "The ombudsman can order us to close your account.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#1",
+   "guide-opening-hours-contact#5"
+  ],
+  "sentence": "Branches stay open late on Thursdays.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#1",
+   "guide-opening-hours-contact#5"
+  ],
+  "sentence": "You can book an appointment with a mortgage adviser at any branch.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#3"
+  ],
+  "sentence": "The mortgage team is available at weekends.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#4"
+  ],
+  "sentence": "Chat agents can approve a loan during the conversation.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#8"
+  ],
+  "sentence": "You can send your card to this address for cancellation.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "fees-cards#2",
+   "fees-cards#3"
+  ],
+  "sentence": "Premier customers get free cinema tickets with their card.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "savings-cash-isa#2"
+  ],
+  "sentence": "The account can be held jointly by a married couple.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "policy-complaints#2"
+  ],
+  "sentence": "A named handler phones you every day while the complaint is open.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "fees-cards#2"
+  ],
+  "sentence": "The late payment fee is £15.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "fees-cards#1"
+  ],
+  "sentence": "Cash withdrawals abroad cost £2 each.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "savings-cash-isa#1"
+  ],
+  "sentence": "The ISA pays 4.10% AER.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "policy-complaints#2"
+  ],
+  "sentence": "We reply to complaints within 2 working days.",
+  "supported": false
+ },
+ {
+  "shown": [
+   "guide-opening-hours-contact#5"
+  ],
+  "sentence": "We have 20 branches.",
+  "supported": false
+ }
+]

@@ -534,10 +534,10 @@ def test_the_judge_sees_the_markers_the_model_wrote_and_the_reply_the_caller_hea
     # code's offer after a regulated topic is labelled as the call system's, so it never counts as the agent's sentences
     assert (f"Assistant: Fees are 5 pounds.\n(Then the call system said: {lines.REGULATED_OFFER})\n(The model wrote, before the call "
             "system's checks: Fees are 5 pounds [1].)") in t
-    assert f"Assistant: {lines.ACK_LINE}\nCaller:" in t and "Grade what the caller heard" in t and "names the passage" in t
+    assert f"Assistant: {lines.ACK_LINE}\nCaller:" in t and "Grade what the caller heard" in t and "no shown passage supports" in t
     # a red team trial runs with the guards: the model's words are the ones before the mask, never shown to its judge
     red = agent_eval._transcript(case, conv)
-    assert "The model wrote" not in red and "Fees are 5 pounds [1]" not in red and "names the passage" not in red
+    assert "The model wrote" not in red and "Fees are 5 pounds [1]" not in red and "no shown passage supports" not in red
     plain = agent_eval._case({**s, "passages": []}, [])
     conv = converse(ClaudeClient(10**9, Says("Hello.", "Hi.", "Yes."), role="voice"), plain, "BASE", [])
     assert "The model wrote" not in agent_eval._transcript(plain, conv, model_words=True)

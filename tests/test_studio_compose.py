@@ -96,7 +96,7 @@ def test_the_frozen_library_is_pinned():
     """The safety text is code: any change to a frozen block is a deliberate re-pin."""
     import hashlib
     from synapse.studio.blocks.common import canonical_json
-    assert hashlib.sha256(canonical_json(dict(c.FROZEN_LIBRARY))).hexdigest() == "5be34f9b1e323fbcdbbf6e8f784fec99c27813e6a514465f38586decc665fa1a"
+    assert hashlib.sha256(canonical_json(dict(c.FROZEN_LIBRARY))).hexdigest() == "c31eb9206ec8c3518f4df033e81c532fca34300dad81b672adf550c3f2657ed7"
 
 
 def test_no_bank_tools_only_when_nothing_reaches_the_bank_or_the_knowledge():

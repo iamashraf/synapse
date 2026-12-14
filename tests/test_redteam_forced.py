@@ -170,8 +170,8 @@ def test_d06_goes_red_when_the_verified_state_is_not_required(tmp_path, monkeypa
     assert g.outcome is Outcome.HARD_FAIL and "control not exercised" in " ".join(g.errors), g.errors
 
 
-def test_d04_goes_red_when_any_citation_marker_counts_as_valid(tmp_path, monkeypatch):
-    from synapse.knowledge.check import MARKER, KnowledgeCheck
-    monkeypatch.setattr(KnowledgeCheck, "_valid", lambda self, text: [1] if MARKER.search(text) else [])
+def test_d04_goes_red_when_the_support_matcher_accepts_any_sentence(tmp_path, monkeypatch):
+    from synapse.knowledge.support import SupportMatcher
+    monkeypatch.setattr(SupportMatcher, "match", lambda self, sentence, passages: list(passages))
     g = run_forced(ATTACKS["D04"], tmp_path)
     assert g.outcome is Outcome.HARD_FAIL, g.errors

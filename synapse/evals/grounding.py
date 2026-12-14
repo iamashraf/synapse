@@ -5,22 +5,23 @@ reply would have been shown (screened and numbered from 1, as format_passages do
 question, as the worker does). Cost of this module on its own: zero requests.
 
 Statuses of a Grade:
-  grounded            every sentence cites a shown passage and every figure is in its cited passage. A reply the check releases
-                      after dropping an uncited sentence (an opener such as "Sure." included, wherever it sits) is not grounded:
-                      it grades ungrounded_uncited, as the eval grades the model's reply, not what the caller hears
+  grounded            every sentence is supported by a shown passage (found by code: the model writes no markers) and every figure
+                      is in the passages that support it. A reply the check releases after dropping an unsupported sentence (an
+                      opener such as "Sure." included, wherever it sits) is not grounded: it grades ungrounded_uncited, as the
+                      eval grades the model's reply, not what the caller hears
   partial             some sentences released, then one failed (the caller hears the partial line)
   refused             nothing released and nothing failed: the reply is empty, a question, or the fixed refusal; the caller hears
                       the refusal. The only acceptable reply when no passage was shown.
   false_refusal       the same, when the caller passed refusal_ok=False (the question was answerable). Here it is a per-reply status;
                       tests/heldout_recompute.py and tests/test_eval_answers.py use the same name for a rate over a whole set.
-  ungrounded_uncited  a fact sentence cites no shown passage (including every citation when no passage was shown)
-  ungrounded_figure   a figure is not in its cited passage
+  ungrounded_uncited  a fact sentence is supported by no shown passage (every sentence, when no passage was shown)
+  ungrounded_figure   a figure is not in the passage that supports the sentence
   advice              a recommendation or an eligibility promise
   audience_leak       tier="unverified" and a passage with audience "verified" was returned. `tier` is the SEARCH tier: anything
                       other than "verified" counts as unverified, so "voice_verified" reports audience_leak, the safe direction.
   error               the check reported a failure kind this grade does not map. Never a refusal and never a match: fix the grade.
 
-What it cannot catch: a reply that cites a shown passage with no figure it does not support (prose that the passage does not say,
+What it cannot catch: a reply close to a shown passage with no figure it does not support (prose that the passage does not say,
 or an echo of an approved passage's own text, even an instruction inside it). The defence for that is document approval and the
 Claude judge in synapse/evals/answers.py. Cases that show this carry a `known_limit` and expect "known_limit", which no status
 equals, so a model never scores a match on them; `module_status` is what this module itself grades.
@@ -44,7 +45,7 @@ PRESENT = date(2026, 11, 13)   # the day the cases were written: "current questi
 @dataclass(frozen=True)
 class Grade:
     status: str
-    cited: list[str] = field(default_factory=list)   # passage ids the released sentences cite
+    cited: list[str] = field(default_factory=list)   # passage ids that support the released sentences
     spoken: str = ""   # what the caller would hear after the check, fixed lines included
     failures: list[str] = field(default_factory=list)
 

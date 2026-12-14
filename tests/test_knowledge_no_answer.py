@@ -1,5 +1,5 @@
 """One honest line for each way a knowledge turn ends without an answer. No document answer (below the floor, or every sentence
-uncited): "I do not have that in our documents" and the person offer. A model fault (no first token, a failed call, a check that
+unsupported by a shown passage): "I do not have that in our documents" and the person offer. A model fault (no first token, a failed call, a check that
 raised, the turn limit): "I could not finish that just now" and the person offer, never the documents line. No retry-only dead end."""
 import asyncio
 
@@ -15,7 +15,7 @@ from synapse.workers.lines import HUMAN_OFFER
 
 NO_ANSWER = "Sorry, I do not have that in our documents. " + HUMAN_OFFER
 FAULT = "I could not finish that just now. " + HUMAN_OFFER
-UNCITED = "A SWIFT payment costs fifteen pounds."
+UNSUPPORTED = "Every account is free for students."
 
 
 class Scripted(ScriptedLLM):
@@ -34,14 +34,14 @@ def record(h):
     return h.session.current_agent.grounding._open
 
 
-def run(tmp_path, steps=("ok",), reply=UNCITED):
+def run(tmp_path, steps=("ok",), reply=UNSUPPORTED):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, llm=Scripted(steps, [llm_say(Q, reply)]))
     h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=5.0)
     h.run(Q)
     return h
 
 
-def test_a_reply_with_no_cited_sentence_says_the_documents_line_and_the_offer(tmp_path):
+def test_a_reply_with_no_supported_sentence_says_the_documents_line_and_the_offer(tmp_path):
     h = run(tmp_path)
     assert h.assistant_texts()[-1] == NO_ANSWER
     assert h.deps.grounding["status"] == "uncited" and record(h)["status"] == "replaced"

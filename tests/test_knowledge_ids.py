@@ -72,6 +72,7 @@ def test_grounding_maps_source_to_uncited():
     assert grade_case(case, case["reply"]).status == "ungrounded_uncited"
 
 
+@pytest.mark.needs_models  # the authored replies run the real support matcher
 def test_no_new_refusals_over_the_authored_answers_and_real_corpus():
     """Zero false positives: every grounded authored reply and every sentence of every real passage (cited to itself) passes."""
     bad = [c["id"] for c in load_cases() if c["expect"] == "grounded" and grade_case(c, c["reply"]).status != "grounded"]

@@ -56,8 +56,9 @@ def test_stack_otel_layers_the_overlay_and_the_profile_only_under_the_flag(tmp_p
 
 
 @pytest.mark.parametrize("script, start", [("setup.sh", "for ref in $("), ("stack.sh", "  refs=\"$(")])
-def test_the_image_loops_pull_the_otel_images_like_any_other(tmp_path, script, start):
-    """setup.sh pulls, and stack.sh up requires, otel-collector, prometheus and grafana as it does every digest-pinned image."""
+@pytest.mark.parametrize("otel", ["0", "1"])
+def test_the_image_loops_pull_the_otel_images_only_under_stack_otel(tmp_path, script, start, otel):
+    """Telemetry is opt-in: setup.sh pulls, and stack.sh up requires, otel-collector, prometheus and grafana only under STACK_OTEL=1."""
     text = (REPO / "scripts" / script).read_text()
     i = text.index(start)
     loop = text[i:text.index("done", i) + 4]
@@ -73,9 +74,9 @@ def test_the_image_loops_pull_the_otel_images_like_any_other(tmp_path, script, s
     log = tmp_path / "podman.log"
     (b / "podman").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 0\n')
     (b / "podman").chmod(0o755)
-    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "MANIFEST": str(REPO / "deploy" / "manifest.toml")}
+    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "MANIFEST": str(REPO / "deploy" / "manifest.toml"), "STACK_OTEL": otel}
     r = subprocess.run(["sh", "-c", f'ROOT="{root}"\n{loop}\n'], capture_output=True, text=True, timeout=30, env=env)
     assert r.returncode == 0, r.stderr
     seen = log.read_text()
     assert "langfuse/langfuse@sha256" in seen
-    assert "opentelemetry-collector" in seen and "prom/prometheus" in seen and "grafana/grafana" in seen
+    assert all((n in seen) == (otel == "1") for n in ("opentelemetry-collector", "prom/prometheus", "grafana/grafana"))

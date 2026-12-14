@@ -6,7 +6,7 @@ With telemetry on, every Synapse service sends metrics and logs to `otel-collect
 
 `otel-collector`, `prometheus` and `grafana` sit behind the compose profile `otel`. The services' collector address lives in `deploy/compose.otel.yaml`. `scripts/stack.sh up` layers neither, so by default nothing exports.
 
-1. `scripts/setup.sh` pulls the three images by digest, as it does every pinned image (`deploy/manifest.toml`, all `approved = true`).
+1. `STACK_OTEL=1 scripts/setup.sh` pulls the three images by digest (`deploy/manifest.toml`, all `approved = true`). Without `STACK_OTEL=1`, `setup.sh` and `stack.sh up` neither pull nor require them (`verify_manifest.py refs`); `approved` and `files` always check all three.
 2. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: it layers the overlay and profile, starts the three services and recreates the app services with the collector's address. A caller's `COMPOSE_PROFILES` is ignored: only `STACK_OTEL=1` turns the profile on.
 3. Keep `STACK_OTEL=1` on later `up` and `recreate` calls. Without it the services are recreated with telemetry off.
 

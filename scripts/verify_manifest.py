@@ -53,7 +53,13 @@ def main(argv: list[str]) -> int:
             print("usage: verify_manifest.py refs COMPOSE_FILE")
             return 2
         text = Path(argv[1]).read_text()
-        print("\n".join(re.findall(r"^    image: (\S+@sha256:[0-9a-f]+)$", text, re.M)))
+        # telemetry is opt-in: a service carrying only the `otel` profile needs its image only under STACK_OTEL=1
+        images = []
+        for block in re.split(r"^  (?=\S[^\n]*:\s*$)", text, flags=re.M)[1:]:
+            ref = re.search(r"^    image: (\S+@sha256:[0-9a-f]+)$", block, re.M)
+            if ref and not (os.environ.get("STACK_OTEL") != "1" and re.search(r"^    profiles: \[otel\]", block, re.M)):
+                images.append(ref.group(1))
+        print("\n".join(images))
         return 0
     if unknown := [k for k in manifest if k not in KINDS]:
         print("\n".join(f"unknown table: {k}" for k in unknown))

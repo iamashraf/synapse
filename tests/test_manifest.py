@@ -274,15 +274,21 @@ def test_approved_has_no_bypass_for_any_entry(tmp_path):
     assert run(m, "approved").returncode == 0
 
 
-def test_refs_lists_every_compose_digest_pin_approved_or_not(tmp_path):
-    """setup.sh pulls and stack.sh up requires `refs`: no image is skipped, the otel ones included."""
+def test_refs_skips_otel_profile_images_unless_stack_otel(tmp_path):
+    """setup.sh pulls and stack.sh up requires `refs`: telemetry is opt-in, so an image whose service carries only the otel profile
+    is listed only under STACK_OTEL=1. The manifest's approved state does not change the list."""
     compose = tmp_path / "compose.yaml"
-    compose.write_text("services:\n  a:\n    image: r/a@sha256:aa\n  otel-collector:\n    image: r/c@sha256:cc\n"
-                       "  prometheus:\n    image: r/b@sha256:bb0\n  b:\n    image: localhost/b:latest\n")
+    compose.write_text("services:\n  a:\n    image: r/a@sha256:aa\n  otel-collector:\n    image: r/c@sha256:cc\n    profiles: [otel]  # opt-in\n"
+                       "  prometheus:\n    profiles: [otel]\n    image: r/b@sha256:bb0\n  b:\n    image: localhost/b:latest\n"
+                       "  p:\n    image: r/d@sha256:dd\n    profiles: [studio-assistant]\n")
     m = tmp_path / "m.toml"
-    m.write_text('[[image]]\nname="otel-collector"\nref="r/c@sha256:cc"\napproved=false\n[[image]]\nname="prometheus"\nref="r/b@sha256:bb0"\napproved=false\n')
-    r = subprocess.run([sys.executable, str(SCRIPT), "refs", str(compose)], env={"MANIFEST": str(m)}, capture_output=True, text=True)
-    assert r.returncode == 0 and r.stdout.split() == ["r/a@sha256:aa", "r/c@sha256:cc", "r/b@sha256:bb0"]
+    m.write_text('[[image]]\nname="a"\nref="r/a@sha256:aa"\napproved=true\n')
+    def refs(**env):
+        r = subprocess.run([sys.executable, str(SCRIPT), "refs", str(compose)], env={"MANIFEST": str(m), **env}, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.split()
+    assert refs() == ["r/a@sha256:aa", "r/d@sha256:dd"] and refs(STACK_OTEL="0") == refs()
+    assert refs(STACK_OTEL="1") == ["r/a@sha256:aa", "r/c@sha256:cc", "r/b@sha256:bb0", "r/d@sha256:dd"]
 
 
 def test_placeholders_flags_zero_hashes_and_unknown_revisions_even_when_optional(tmp_path):

@@ -35,19 +35,19 @@ flowchart TD
 
 Look for: the secrets are made before the health branch, so a running stack still gets its checks.
 
-The order inside `up` (`stack.sh:590` to `:734`):
+The order inside `up` (`stack.sh:594` to `:735`):
 
-1. `corpus_check` stops the run when the knowledge folder has no `.md` file. Run `scripts/seed knowledge` before `up` (`:587`, `:595`).
-2. `mtls_prepare` runs `scripts/pki.py` init, renew and check, then starts a renewer that restarts Langfuse on renewal (`:599`, `:161`).
-3. `init_check` runs `python -m synapse.setup doctor --brief` and only warns, unless `SYNAPSE_REQUIRE_INIT=1` (`:600`, `:175`).
-4. `ensure_env` creates `.env` with the LiveKit key id, then adds Langfuse ids (`:607`, `:350`). `ensure_secret_files` writes missing secret files at mode 600 and never overwrites (`:394`).
-5. Several `ensure_*` calls make the audit key, staff token, studio secrets, knowledge tokens and flows lock (`:609` to `:614`).
-6. `--test` sets `SYNAPSE_TEST_POSTURE=1` for this run only. A plain `up` clears it (`:619`).
-7. `app_image_stale` refuses to recreate call-state onto a newer image than the workers, and builds the app image if its source label is old (`:626`, `:663`).
-8. `seed_flows_volume` copies `flows/` into a new `flows` volume once (`:580`, `:675`).
-9. `python -m synapse.providers check --stack` and `verify_manifest.py` stop the run on a bad egress host, key mount or unapproved entry (`:678`, `:680`).
-10. Whisper starts natively on port 8711, under the mTLS server when `STACK_MTLS=1` (`:686`, `:690`).
-11. `compose up -d --wait`, then `report` and `ready` (`:729`, `:730`, `:733`).
+1. `corpus_check` stops the run when the knowledge folder has no `.md` file. Run `scripts/seed knowledge` before `up` (`:590`, `:598`).
+2. `mtls_prepare` runs `scripts/pki.py` init, renew and check, then starts a renewer that restarts Langfuse on renewal (`:601`, `:156`).
+3. `init_check` runs `python -m synapse.setup doctor --brief` and only warns, unless `SYNAPSE_REQUIRE_INIT=1` (`:603`, `:170`).
+4. `ensure_env` creates `.env` with the LiveKit key id, then adds Langfuse ids (`:610`, `:345`). `ensure_secret_files` writes missing secret files at mode 600 and never overwrites (`:389`, `:370`).
+5. Several `ensure_*` calls make the audit key, staff token, studio secrets, knowledge tokens and flows lock (`:612` to `:619`).
+6. `--test` sets `SYNAPSE_TEST_POSTURE=1` for this run only. A plain `up` clears it (`:622`).
+7. `app_image_stale` refuses to recreate call-state onto a newer image than the workers, and builds the app image if its source label is old (`:509`, `:666`).
+8. `seed_flows_volume` copies `flows/` into a new `flows` volume once (`:575`, `:677`).
+9. `python -m synapse.providers check --stack` and `verify_manifest.py` stop the run on a bad egress host, key mount or unapproved entry (`:680`, `:682`).
+10. Whisper starts natively on port 8711, under the mTLS server when `STACK_MTLS=1` (`:685`, `:693`).
+11. `compose up -d --wait`, then `report` and `ready` (`:731`, `:732`, `:735`).
 
 A partly-up stack is completed with `--no-recreate`, never torn down (`:644`, `:737`). `down` never removes volumes and refuses `-v` (`:774`). `report` lists each service and fails unless it reads `running healthy` (`:279`).
 

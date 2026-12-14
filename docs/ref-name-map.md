@@ -59,6 +59,7 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | tracer scope | `synapse.pending` | `synapse.pending` | synapse/tracing.py |
 | tracer scope | `synapse.scratch` | `synapse.scratch` | synapse/tracing.py |
 | tracer scope | `synapse.service` | `synapse.service` | synapse/tracing.py |
+| tracer scope | `synapse.studio.assistant` | `synapse.studio.assistant` | synapse/studio/assistant/__main__.py |
 
 ## Meter scopes
 
@@ -82,6 +83,7 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | langfuse service | `mcp` | `mcp` | synapse/mcpserver/app.py |
 | langfuse service | `memory` | `memory` | synapse/memory/app.py |
 | langfuse service | `observer` | `observer` | synapse/control/__main__.py |
+| langfuse service | `studio-assistant` | `studio-assistant` | synapse/studio/assistant/__main__.py |
 | langfuse service | `synapse-worker` | `synapse-worker` | synapse/workers/common.py |
 | langfuse service | `synapse-worker-main` | `synapse-worker-main` | synapse/workers/agent.py |
 

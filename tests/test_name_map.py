@@ -26,6 +26,7 @@ def test_collect_finds_known_names():
     assert "synapse.moments" in found["tracer scope"]
     assert "synapse.otel" in found["meter scope"]
     assert "synapse-worker-main" in found["langfuse service"]
+    assert "studio-assistant" in found["langfuse service"]  # through the collector (tracing.collector_provider)
     assert "callstate" in found["otel service"]
 
 

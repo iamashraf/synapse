@@ -76,7 +76,8 @@ def _sites(root: Path) -> dict[str, dict[str, set[str]]]:
     def add(kind: str, name: str, path: Path) -> None:
         found[kind].setdefault(name, set()).add(path.relative_to(root).as_posix())
 
-    callee = {"getLogger": "logger", "bridge_logger": "logger", "get_tracer": "tracer scope", "get_meter": "meter scope", "make_provider": "langfuse service"}
+    callee = {"getLogger": "logger", "bridge_logger": "logger", "get_tracer": "tracer scope", "get_meter": "meter scope", "make_provider": "langfuse service",
+              "collector_provider": "langfuse service"}
     for path in sorted((root / "synapse").rglob("*.py")):
         tree = ast.parse(path.read_text(), str(path))
         module = ".".join(path.relative_to(root).with_suffix("").parts).removesuffix(".__init__")

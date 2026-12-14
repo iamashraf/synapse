@@ -42,30 +42,40 @@ sequenceDiagram
 
 ### Intake
 
-A message passes `parse_message`, then `intake` (`synapse/studio/api/assistant.py:105`, `synapse/studio/assistant/intake.py:69`). A secret in the text, such as a long digit run, a PIN cue, a JWT or a key block, blocks the whole message with `secret_in_message` before anything is stored. What passes is masked, and text that only looks like an injection is flagged, not blocked.
+A message passes `parse_message`, then `intake` (`message_post` in `synapse/studio/api/assistant.py`, `intake` in `synapse/studio/assistant/intake.py`). A secret in the text, such as a long digit run, a PIN cue, a JWT or a key block, blocks the whole message with `secret_in_message` before anything is stored. What passes is masked, and text that only looks like an injection is flagged, not blocked.
 
 ### The turn loop
 
-`run_turn` runs one admin message as a loop of forced tool calls (`synapse/studio/assistant/worker.py:184`, `:206`). Before the loop it reads the catalogue for the model (`synapse/studio/assistant/worker.py:228`). Each pass checks four caps, calls the model with a timeout, then runs the tool the model chose (`synapse/studio/assistant/worker.py:242`, `:248`, `:257`).
+`run_turn` runs one admin message as a loop of forced tool calls (`run_turn` and `_turn` in `synapse/studio/assistant/worker.py`). Before the loop it reads the catalogue for the model (the `catalogue.read` round in `_turn`). Each pass checks four caps, calls the model with a timeout, then runs the tool the model chose (the loop in `_turn`).
 
 - Session turn cap, session token cap, daily token cap per admin.
 - Tool calls per turn and wall-clock seconds per turn. A turn cap ends the turn but leaves the chat open.
-- A crash still answers with a fixed message, so no turn stays pending (`synapse/studio/assistant/worker.py:184`).
-- A retried job that already staged a proposal is not run again (`synapse/studio/assistant/worker.py:287`).
+- A crash still answers with a fixed message, so no turn stays pending (`run_turn`).
+- A retried job that already staged a proposal is not run again (`AssistantWorker.run_once`).
 
-The turn ends when the model calls `say`. A second open question before any proposal is refused with `propose_first`, and code ends the turn after one nudge (`synapse/studio/assistant/worker.py:258`).
+The turn ends when the model calls `say`. A second open question before any proposal is refused with `propose_first`, and code ends the turn after one nudge (`_turn`).
+
+### History, state note, compaction and limits
+
+The model reads the chat as an append-only history. `LocalPort.history` sends every admin message (re-rendered, attachments quoted) and every `say` reply as stored. The tool rounds of earlier turns are left out, so each turn adds to the end and the cached prefix stays the same.
+
+Each turn then adds one `catalogue.read` round. After its result comes a state note when the chat has proposals (`STATE_LEAD`, `state_note`). Code writes the note from the proposal table, never from model text. The newest `NOTE_REPLACED` (3) accepted saves carry the values they replaced, for an undo. Over `NOTE_MAX_BYTES` (4 KiB) the oldest entries are left out whole.
+
+Past `COMPACT_AT_BYTES` (64 KiB) with at least `2 * COMPACT_KEEP_TURNS` admin turns after the last cut, the middle of the chat is left out once. The first message and the newest `COMPACT_KEEP_TURNS` (4) turns stay whole, and `COMPACTED_LINE` says how many turns went. The cut only moves forward (`set_compacted_through`).
+
+The caps count each call by `counted_tokens`: input + output + cache reads and writes weighted by the model's price ratios. The hard caps (`session_tokens`, `daily_tokens_per_admin`) end the chat. The `_SOFT` caps only log and count once per crossing (`assistant_soft_limit`). The pre-check reserves only the output limit (`MAX_TOKENS`), so a chat can pass a hard cap by at most the one call that fit.
 
 ### Tools
 
-The list is fixed: `catalogue.read`, `blocks.read`, `flows.read`, `draft.propose`, `gate.request`, `results.read`, `say` (`synapse/studio/assistant/tools.py:78`). An argument model is strict, so an extra key such as `confirm` is refused and counted. The third misuse (an unknown tool or bad arguments) ends the session (`synapse/studio/assistant/tools.py:29`, `:373`). Rights are the tool being on the list and the admin's own permission, read at call time (`synapse/studio/assistant/tools.py:390`).
+The list is fixed: `catalogue.read`, `blocks.read`, `flows.read`, `draft.propose`, `gate.request`, `results.read`, `say` (`TOOL_NAMES` in `synapse/studio/assistant/tools.py`). An argument model is strict, so an extra key such as `confirm` is refused and counted. The third misuse (an unknown tool or bad arguments) ends the session (`MAX_MISUSE` in `synapse/studio/assistant/tools.py`). Rights are the tool being on the list and the admin's own permission, read at call time (`effective_allowed` in `synapse/studio/assistant/tools.py`).
 
-Only `draft.propose` and `gate.request` stage anything (`synapse/studio/assistant/tools.py:180`). Both check permission inside, with the resource's facts (`synapse/studio/assistant/tools.py:370`).
+Only `draft.propose` and `gate.request` stage anything (`Staging.propose` and `Staging.stage_gate_request`). Both check permission inside, with the resource's facts (`_need` in `synapse/studio/assistant/tools.py`).
 
 ### Staging
 
-`propose` validates the full body, diffs it against the draft or active version, and stores a proposal as `staged`, or `invalid` when the validator objects (`synapse/studio/assistant/staging.py:132`). Three invalid rounds on one block stop further proposals (`MAX_FIX_ROUNDS`, `synapse/studio/assistant/staging.py:25`). A proposal expires after four hours (`synapse/studio/assistant/staging.py:26`). Risk comes from `lifecycle.risk_of` over the bodies, never from the model's words.
+`propose` validates the full body, diffs it against the draft or active version, and stores a proposal as `staged`, or `invalid` when the validator objects (`Staging.propose` in `synapse/studio/assistant/staging.py`). Three invalid rounds on one block stop further proposals (`MAX_FIX_ROUNDS`). A proposal expires after four hours (`PROPOSAL_TTL`). Risk comes from `lifecycle.risk_of` over the bodies, never from the model's words.
 
-`accept` is admin-only and rechecks everything: session open, row not expired, revision and hash unchanged, body valid. It claims the proposal with a conditional update before it writes the draft (`synapse/studio/assistant/staging.py:236`). `gate.request` only stages a request. The admin's confirm calls `ops.submit` as the admin (`synapse/studio/assistant/staging.py:172`, `:312`). The gate, approval and activation then follow [design.md](design.md).
+`accept` is admin-only and rechecks everything: session open, row not expired, revision and hash unchanged, body valid. It claims the proposal with a conditional update before it writes the draft (`Staging.accept`). `gate.request` only stages a request. The admin's confirm calls `ops.submit` as the admin (`Staging.confirm_gate_request`). The gate, approval and activation then follow [design.md](design.md).
 
 ## Prompt releases
 

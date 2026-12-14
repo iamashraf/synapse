@@ -85,7 +85,7 @@ class BoundSDK:
             micro = ev.cost_micro if outcome in ("ok", "estimated") and ev.cost_micro is not None else None
             usage.emit(ev)
             if outcome == "ok":
-                otel.genai(r.model, fresh, out, seconds, cache_read=cr, cache_write=cw, role=r.role)
+                otel.genai(r.model, fresh + cr + cw, out, seconds, cache_read=cr, cache_write=cw, role=r.role)
         except Exception as e:  # the type only
             log.warning("usage not metered: %s", type(e).__name__)
         if gate is not None:

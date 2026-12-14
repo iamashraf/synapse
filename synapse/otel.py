@@ -367,8 +367,9 @@ def _patch_httpx() -> None:
 
 def genai(model: str, input_tokens: int, output_tokens: int, seconds: float | None = None, *, cache_read: int = 0,
           cache_write: int = 0, role: str | None = None) -> None:
-    """gen_ai.client.token.usage (by token type: input, output, cache_read, cache_creation) and gen_ai.client.operation.duration
-    for one model call: model, role, counts and time only.
+    """gen_ai.client.token.usage (token types input, output, and cache_read and cache_creation, which are subsets of input)
+    and gen_ai.client.operation.duration for one model call: model, role, counts and time only. input_tokens is the total input,
+    as livekit's voice points report it.
     The voice path's calls are livekit's own (the same metric names); this covers the SDK calls (the Meter in BoundSDK.create)."""
     if (t := _current) is None:
         return

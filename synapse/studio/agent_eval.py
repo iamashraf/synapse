@@ -233,8 +233,8 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
     stay one call at a time); otherwise nothing changes.
     `red_only`: a rerun of a live version's red team; its scenarios are not run again. Each red trial runs with the shipped
     agent's guards (what the gate counts).
-    `menus`: the known agents' menus (the job's), which a scenario's teams menu must match. Every case is built before the
-    first trial, so a refused one (CaseRefused) costs no paid call."""
+    `menus`: the known agents' menus (the job's): a scenario's teams rows must name them, and the gate sends these menus.
+    Every case is built before the first trial, so a refused one (CaseRefused) costs no paid call."""
     p = pinned.build(name, record)
     built, guards = DefinedAgent(p), guards_of(p, record)
     schemas = llm.ToolContext(built.tools).parse_function_tools("anthropic", strict=True)

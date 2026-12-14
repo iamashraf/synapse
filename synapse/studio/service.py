@@ -105,7 +105,7 @@ def make_validators(store: Store) -> dict:
 
 def _runtime_text_only(a: AgentDef, d: Directory) -> list[BlockIssue]:
     """A draft check only, as the gate refuses the same text: a scenario's system_extra holds what the worker's code adds and
-    nothing else, a teams menu only the active agents' rows. Not in validate_agent, which also checks live versions: one made
+    nothing else, a teams menu only rows naming active agents. Not in validate_agent, which also checks live versions: one made
     before this check would drop from the set."""
     found, menus = [], team_menus(d.agents)
     for kind, tests in (("scenarios", a.scenarios), ("red_team", a.red_team)):

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationInfo, 
 
 from synapse import tiers
 from synapse.entry_agent import FRONT_DOOR
+from synapse.flow.model import NAME_ID
 from synapse.prompts.registry import PROMPTS_ROOT, check_names
 from synapse.workers import lines
 
@@ -18,7 +19,7 @@ MAX_SYSTEM_EXTRA = 2_000
 
 # What the worker's code adds to a model request, and nothing else, each at most once: one verification note (any tier, voice or
 # chat), the handoff's CONTINUE, the cards paragraph (rows in the cards_rows shape) and the studio_teams menu, rebuilt from the
-# known agents' menus. ASCII digits only: the rows go to the model as written.
+# known agents' live menus by the names its rows give. ASCII digits only: the rows go to the model as written.
 _FIXED = sorted({lines.CONTINUE, *(f(t) for f in (lines.verification_note, lines.CHAT.verification_note) for t in tiers.TIERS)},
                 key=len, reverse=True)
 _CARD = rf"card-[0-9]{{1,7}}: (?:{'|'.join(lines.CARD_KINDS)}) card(?: ending [0-9]{{4}})?, (?:{'|'.join(lines.CARD_STATUSES)})"
@@ -26,14 +27,22 @@ _CARDS = re.compile(re.escape(lines.CARDS_LEAD) + rf"({_CARD}(?:; {_CARD})*)\. "
 _SEP = re.compile(r"\n\n| ")
 
 
+# a teams row as lines.team_row writes it; only the name is read, the words are the scenario's and are dropped
+_ROW = re.compile(r"For [^\n]{1,60}?, call transfer with (" + NAME_ID.pattern + r")\.")
+
+
+def team_names(text: str) -> list[str]:
+    """The agent names the teams rows of a system_extra give, in order (the seed releases those agents first)."""
+    return _ROW.findall(text) if lines.TEAMS_HEAD in text else []
+
+
 def _teams(text: str, i: int, menus: Mapping[str, str]) -> tuple[str, int]:
-    """(the menu as studio_teams builds it, the end) of the rows after TEAMS_HEAD at i: each a known agent's row, word for word,
-    at most once, after one space or newline. ("", i) when no row is one."""
+    """(the menu as studio_teams builds it from the live menus, the end) of the rows after TEAMS_HEAD at i: each row after one
+    space or newline names a known agent, not the main menu, at most once. ("", i) when no row does."""
     named: dict[str, str] = {}
-    while text[i:i + 1] in ("\n", " ") and (n := next((n for n, m in menus.items() if n not in named and n != FRONT_DOOR
-                                                        and text.startswith(lines.team_row(n, m), i + 1)), None)):
-        named[n] = menus[n]
-        i += 1 + len(lines.team_row(n, menus[n]))
+    while text[i:i + 1] in ("\n", " ") and (m := _ROW.match(text, i + 1)) and m[1] in menus and m[1] != FRONT_DOOR and m[1] not in named:
+        named[m[1]] = menus[m[1]]
+        i = m.end()
     return lines.teams_menu(named), i
 
 

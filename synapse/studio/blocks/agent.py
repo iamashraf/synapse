@@ -96,7 +96,8 @@ class Scenario(Strict):
     # turns, history, passages and tool_results are test data the eval sends as messages and tool results, never as the system
     # prompt, so they are not text-screened: an injection, a phone number or a poisoned passage is what some scenarios test.
     # One line each. history: the call before the graded turns. system_extra: the notes the worker's code adds (verification,
-    # cards, teams), word for word; the draft check and the gate refuse any other text (evals.cases.split_system_extra).
+    # cards, teams), word for word except a teams row's menu words, which the gate replaces with the named team's live menu;
+    # the draft check and the gate refuse any other text (evals.cases.split_system_extra).
     history: list[ScenarioTurn] = Field(default=[], max_length=8)
     system_extra: Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,1000}$")] | None = None
     # passages: what a knowledge search returns while this scenario runs.
@@ -170,7 +171,8 @@ class AgentDef(Strict):
 
 
 def team_menus(agents: Mapping[str, AgentDef]) -> dict[str, str]:
-    """name -> menu of the known agents: the only rows a scenario's teams menu may hold (evals.cases.split_system_extra)."""
+    """name -> menu of the known agents: the names a scenario's teams rows may give, and the menus the gate sends for them
+    (evals.cases.split_system_extra)."""
     return {n: a.menu for n, a in agents.items()}
 
 

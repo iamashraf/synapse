@@ -28,7 +28,7 @@ from synapse.workers.common import CALL_LOCKED, guard_turn
 from synapse.workers.output import checked_reply
 from synapse.studio.assistant.tools import builder_system, from_wire
 from synapse.studio.assistant.limits import AssistantLimits
-from synapse.studio.assistant.worker import NO_DRAFT_MESSAGE, result_text, turn_start
+from synapse.studio.assistant.worker import ENDED_MESSAGE, NO_DRAFT_MESSAGE, result_text, turn_start
 from synapse.evals.builder_sandbox import Builder, builder_sandbox
 from synapse.studio.load_agent import load_agent
 from synapse.studio.seed import seed_bodies
@@ -280,6 +280,10 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                                    disclosure=lines.ADVICE_DISCLOSURE,
                                    after_answer=lines.REGULATED_OFFER if regulated_topic(turn) else None)]
         for rounds in range(max_rounds + 1):
+            if builder and (s := builder.port.session(sid)).status != "open":  # worker._turn: an ended chat answers in code
+                replies.append(say([ENDED_MESSAGE.format(status=s.status)], lambda: []))
+                ended.append(True)
+                break
             extra = ({"max_tokens": obs.REVIEW_MAX_TOKENS if observer == "ReviewOut" else obs.MAX_TOKENS, "tool_choice": obs._forced(observer)}
                      if observer else {"max_tokens": MAX_TOKENS, **({"tool_choice": {"type": "any"}} if builder else {})})
             sent = messages

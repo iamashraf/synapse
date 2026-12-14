@@ -81,6 +81,15 @@ def test_a_second_open_question_goes_back_to_the_model_once_then_code_ends_the_t
     assert "propose_first" in sdk.calls[2]["messages"][-1]["content"][0]["content"]
 
 
+def test_a_chat_the_misuse_count_ended_answers_in_code_as_the_worker_does():
+    """A say whose question flag is a string is refused as misuse; the third misuse ends the chat and the worker says ENDED_MESSAGE."""
+    from synapse.studio.assistant.worker import ENDED_MESSAGE
+    bad = lambda: tool_reply("say", {"text": "Want that?", "question": "Want that?"})
+    sdk = FakeSDK([bad(), bad(), bad()])
+    report = run_cases(ClaudeClient(100_000, sdk=sdk), "studio_assistant", Prompt("studio_assistant", "v006", "P"), [case(turns=["hi"])])
+    assert report.results[0].replies == [ENDED_MESSAGE.format(status="ended_misuse")] and len(sdk.calls) == 3
+
+
 def test_every_builder_check_gets_its_own_chat_however_many_run():
     from synapse.evals.builder_sandbox import builder_sandbox
     with builder_sandbox() as b:

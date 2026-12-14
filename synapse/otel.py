@@ -1,7 +1,7 @@
-"""OpenTelemetry for operators: spans, metrics and logs to the collector at OTEL_EXPORTER_OTLP_ENDPOINT.
+"""OpenTelemetry for operators: metrics and logs to the collector at OTEL_EXPORTER_OTLP_ENDPOINT. Off when the endpoint is unset.
 
-A second path next to Langfuse (synapse/tracing.py), with a stricter bar: an attribute leaves only when its key is on an
-allow-list here, and every string it keeps is masked as Langfuse content is. Off when the endpoint is unset."""
+Spans go to Langfuse only (synapse/tracing.py), so a log line, a metric exemplar and Langfuse share one trace id. A label or
+log attribute leaves only when its key is on an allow-list here, and a log body is masked as Langfuse content is."""
 import copy
 import dataclasses
 import gc
@@ -15,11 +15,9 @@ from collections.abc import Mapping
 
 import httpx
 import psutil
-from opentelemetry import metrics, trace
-from opentelemetry import context as otel_context
+from opentelemetry import metrics
 from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.metrics import Observation
 from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler, LogRecordProcessor
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
@@ -27,32 +25,10 @@ from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricExporter, PeriodicExportingMetricReader
 from opentelemetry.sdk.metrics.view import View
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
-from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
 from synapse.errlog import warn_limited
-from synapse.tracing import _SHAPE, mask_text, tls_files
+from synapse.tracing import REQUEST_CONTEXT, _SHAPE, mask_text, tls_files
 
-# Span attributes that may leave, by exact key or prefix: methods, route templates, status codes, model names, counts,
-# timings, codes. Never a call or customer id, a room, a participant, a URL, a query or any text the caller or model wrote.
-SPAN_KEYS = frozenset({
-    "http.request.method", "http.route", "http.response.status_code", "error.type", "exception.type",
-    "server.address", "server.port", "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.system",
-    "gen_ai.request.model", "gen_ai.response.model", "gen_ai.agent.name", "gen_ai.tool.name",
-    "gen_ai.response.time_to_first_chunk", "lk.agent_name", "lk.generation_count", "lk.e2e_latency", "lk.response.ttft",
-    "lk.retry_count", "lk.interrupted", "synapse.outcome", "synapse.refusal_reason", "synapse.llm_fallback",
-    "synapse.flow", "synapse.flow.engine", "synapse.flow.step", "synapse.flow.event", "synapse.tool.name", "synapse.tool.outcome",
-    "synapse.tool.latency_s", "synapse.tool.kind", "synapse.tool.reason", "synapse.tool.attempts", "synapse.handoff.from", "synapse.handoff.to",
-    # one graph node run in call-state (graphhost.NodeRecord.span_attributes): ids, codes and timings, never the state delta
-    "synapse.flow.node", "synapse.flow.node_status", "synapse.flow.node_ms", "synapse.flow.lg_step", "synapse.flow.agent",
-    "synapse.flow.model", "synapse.prompt.id", "synapse.prompt.version", "synapse.prompt.sha"})
-SPAN_PREFIXES = ("gen_ai.usage.", "synapse.turn.")
-# keys matched by prefix take numbers only, except the turn's role, from livekit's closed set. Tool names: a short lower-case code.
-TURN_ROLES = frozenset({"user", "assistant", "system", "developer"})
-ENUM_KEYS = frozenset({"gen_ai.tool.name", "synapse.tool.name"})
-HASH_KEYS = frozenset({"synapse.prompt.sha"})  # the prompt file's sha256: the join to the approved registry version
-_HASH = re.compile(r"[0-9a-f]{64}")
 _ENUM = re.compile(r"[a-z][a-z0-9_]{0,39}")
 # Metric attributes, for every instrument in the process (ours, livekit's, any library's): the rest are dropped by a view.
 METRIC_KEYS = frozenset({
@@ -84,49 +60,10 @@ LOG_KEYS = frozenset({"exception.type"})  # not the message or stack trace: eith
 # other logger (livekit, httpx, a library) sends its level, logger name and ids with no body.
 LOG_BODY_LOGGERS = ("synapse", "uvicorn.error")
 LOG_BODY_MAX = 160
-MAX_TEXT = 256
 
 _METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
-_QUIET = frozenset({"/healthz", "/api/health", "/"})
 _QUERY = re.compile(r"\?[^\n]+")
 _BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10)
-
-
-def _allowed(key: str, value) -> bool:
-    if not (key in SPAN_KEYS or key.startswith(SPAN_PREFIXES)):
-        return False
-    if key == "synapse.turn.role":
-        return value in TURN_ROLES
-    if key.startswith(SPAN_PREFIXES):
-        return isinstance(value, int | float)
-    if key in ENUM_KEYS:
-        return isinstance(value, str) and bool(_ENUM.fullmatch(value))
-    if key in HASH_KEYS:  # a hash, exported as written (the masker would take it for a token): exactly 64 hex or nothing
-        return isinstance(value, str) and bool(_HASH.fullmatch(value))
-    return not isinstance(value, str) or len(value) <= MAX_TEXT
-
-
-class AllowListExporter(SpanExporter):
-    """Drops every attribute off the allow-list, every event (an exception event carries its message), the status text
-    and link attributes, masks the name and every string it keeps (mask_text, as Langfuse content is masked) and stamps this path's resource."""
-
-    def __init__(self, inner: SpanExporter, resource: Resource):
-        self._inner, self._resource = inner, resource
-
-    def export(self, spans):
-        return self._inner.export([ReadableSpan(
-            name=mask_text(s.name, bare=False), context=s.context, parent=s.parent, resource=self._resource, kind=s.kind,
-            links=tuple(Link(link.context) for link in s.links),  # the linked span only, never a link's attributes
-            attributes={k: mask_text(v, bare=False) if isinstance(v, str) and k not in HASH_KEYS else v
-                        for k, v in (s.attributes or {}).items() if _allowed(k, v)},
-            status=Status(s.status.status_code), start_time=s.start_time, end_time=s.end_time,
-            instrumentation_scope=s.instrumentation_scope) for s in spans])
-
-    def shutdown(self):
-        self._inner.shutdown()
-
-    def force_flush(self, timeout_millis: int = 30000) -> bool:
-        return self._inner.force_flush(timeout_millis)
 
 
 def mask_log(text: str) -> str:
@@ -198,15 +135,10 @@ def _own_record(record: logging.LogRecord) -> bool:
 
 
 class Telemetry:
-    """The three providers of one process and its instruments."""
+    """The meter and logger providers of one process and its instruments."""
 
-    def __init__(self, resource: Resource, span_exporter: SpanExporter, metric_reader, log_exporter):
+    def __init__(self, resource: Resource, metric_reader, log_exporter):
         self.resource = resource
-        self.span_processor = BatchSpanProcessor(AllowListExporter(span_exporter, resource),
-                                                 max_queue_size=2048, max_export_batch_size=256, schedule_delay_millis=1000)
-        self.tracer_provider = TracerProvider(resource=resource, shutdown_on_exit=False)
-        self.tracer_provider.add_span_processor(self.span_processor)
-        self.tracer = self.tracer_provider.get_tracer("synapse.otel")
         self.meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader], shutdown_on_exit=False,
                                             views=[View(instrument_name="*", attribute_keys=set(METRIC_KEYS) | set(DOMAIN_KEYS))])
         self.instruments = {}  # (scope, name) -> instrument, for count/observe
@@ -233,7 +165,6 @@ class Telemetry:
     def flush(self, timeout: float = 2.0) -> bool:
         """Bounded like tracing.flush: a collector that is down must not hold a job's exit."""
         def run():
-            self.tracer_provider.force_flush()
             self.meter_provider.force_flush()
             self.logger_provider.force_flush()
         t = threading.Thread(target=run, daemon=True)
@@ -266,7 +197,8 @@ def setup(service: str, env=os.environ, *, global_meter: bool = False) -> Teleme
     presents TLS_CLIENT_DIR's certificate; plain http is refused under SYNAPSE_REQUIRE_TLS=1.
 
     No global provider is set unless `global_meter` (the agent worker, for livekit's own metrics): FastAPI records
-    its own request metrics, spans and exception logs on any global provider, which would double ours and carry the path."""
+    its own request metrics, spans and exception logs on any global provider, which would double ours and carry the path.
+    No span exporter: Langfuse is the only trace store."""
     global _current
     endpoint = env.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").rstrip("/")
     if not endpoint:
@@ -277,8 +209,7 @@ def setup(service: str, env=os.environ, *, global_meter: bool = False) -> Teleme
         tls = tls_files(endpoint, env, "OTEL_EXPORTER_OTLP_ENDPOINT")
         resource = Resource.create({"service.name": env.get("OTEL_SERVICE_NAME") or service or "unknown_service",
                                     "service.instance.id": uuid.uuid4().hex})
-        t = Telemetry(resource, OTLPSpanExporter(endpoint=f"{endpoint}/v1/traces", timeout=5, **tls),
-                      PeriodicExportingMetricReader(
+        t = Telemetry(resource, PeriodicExportingMetricReader(
                           _PlainExemplars(OTLPMetricExporter(endpoint=f"{endpoint}/v1/metrics", timeout=5, **tls)),
                           export_interval_millis=15000),
                       OTLPLogExporter(endpoint=f"{endpoint}/v1/logs", timeout=5, **tls))
@@ -297,18 +228,12 @@ def bridge_logger(name: str) -> None:
         lg.addHandler(_current.handler)
 
 
-def export_spans(provider: TracerProvider) -> None:
-    """Also send `provider`'s spans (the worker's Langfuse provider, which livekit writes to) through this path's filter."""
-    if _current is not None:
-        provider.add_span_processor(_current.span_processor)
-
-
 def flush(timeout: float = 2.0) -> bool:
     return _current.flush(timeout) if _current is not None else True
 
 
 def instrument(app):
-    """The ASGI app with request timing and a SERVER span per request; the app itself when telemetry is off."""
+    """The ASGI app with request timing; the app itself when telemetry is off."""
     return _Requests(app, _current) if _current is not None else app
 
 
@@ -317,8 +242,8 @@ def _method(m: str) -> str:
 
 
 class _Requests:
-    """Pure ASGI. Labels: method, route template (never the raw path, which carries ids), status. Every span is a fresh
-    root: an incoming traceparent is not trusted (as in tracing._TraceRequests)."""
+    """Pure ASGI. Labels: method, route template (never the raw path, which carries ids), status. Opens no span: the
+    exemplar is the Langfuse request span that tracing._TraceRequests left in scope[REQUEST_CONTEXT], if any."""
 
     def __init__(self, app, t: Telemetry):
         self.app, self.t = app, t
@@ -335,9 +260,6 @@ class _Requests:
                 status = message["status"]
             await send(message)
 
-        span = None if scope.get("path") in _QUIET else self.t.tracer.start_span(
-            method, kind=SpanKind.SERVER, context=otel_context.Context())
-        token = otel_context.attach(trace.set_span_in_context(span)) if span else None
         started = time.perf_counter()
         try:
             await self.app(scope, receive, send_wrapper)
@@ -350,17 +272,9 @@ class _Requests:
                 attrs = {"http.request.method": method, "http.route": route, "http.response.status_code": status}
                 if error or status >= 500:
                     attrs["error.type"] = error or str(status)
-                self.t.server_duration.record(time.perf_counter() - started, attrs)
-                if span:
-                    span.update_name(f"{method} {route}")
-                    span.set_attributes(attrs)
-                    if "error.type" in attrs:
-                        span.set_status(Status(StatusCode.ERROR))
+                self.t.server_duration.record(time.perf_counter() - started, attrs, context=scope.get(REQUEST_CONTEXT))
             except Exception as e:
                 warn_limited("otel server metric", e)
-            if span:
-                span.end()
-                otel_context.detach(token)
 
 
 def _client_attrs(request: httpx.Request, status: int | None, error: str | None) -> dict:

@@ -1,6 +1,6 @@
 # Observability runbook: OpenTelemetry endpoints and masking
 
-With telemetry on, every Synapse service sends spans, metrics and logs to `otel-collector`. It is off by default. This path is for operators and on-call tools. Langfuse keeps its own path and masking.
+With telemetry on, every Synapse service sends metrics and logs to `otel-collector`. It is off by default. This path is for operators and on-call tools. Spans go to Langfuse only, the one trace store, with its own masking.
 
 ## Start it: the owner's approval first
 
@@ -18,7 +18,7 @@ With telemetry on, every Synapse service sends spans, metrics and logs to `otel-
 |---|---|---|
 | OTLP in | `http://otel-collector:4318` (offline network) | HTTP only; not published |
 | Prometheus scrape | `http://127.0.0.1:8889/metrics` | `job` is the service name, `instance` the process |
-| Jaeger UI and API | `http://127.0.0.1:16687` | In memory, 5000 traces |
+| Jaeger UI and API | `http://127.0.0.1:16687` | Empty: services send no spans to the collector |
 | Logs | `results/stack/otel/synapse.jsonl` | OTLP JSON, one batch per line; 5 files of 32 MB |
 
 Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowledge`, `studio`, `observer`. `tts` and Whisper (`stt`) run outside the app image and show up as the agent's client calls (`server.address` `tts` or `host.containers.internal`).
@@ -31,7 +31,9 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 - `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`: model, operation, provider, token type.
 - `lk.agents.*`: livekit's turn latency and usage counters (agent only).
 
-Logs follow the root logger's level. The agent logs INFO. Services that set no level send WARNING and up, plus uvicorn's error lines. On call-state and memory call routes a log line's `trace_id` is the Langfuse request span's, which is not in Jaeger.
+Logs follow the root logger's level. The agent logs INFO. Services that set no level send WARNING and up, plus uvicorn's error lines. A log line's `trace_id` is the current Langfuse span's. On a call-state call route it is the call's trace, even for a request that was not authenticated (that request exports no span into the call's trace).
+
+The request metric's exemplar is the Langfuse request span's trace id, so an exemplar opens the same trace in Langfuse. Routes with no Langfuse request span record no exemplar.
 
 ## Masking rules
 
@@ -39,8 +41,7 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 
 | Signal | Kept | Dropped |
 |---|---|---|
-| Span | `SPAN_KEYS`, `gen_ai.usage.*`, `synapse.turn.*`, every string through `mask_text` | Call, customer, room and participant ids; URLs; prompts and transcripts; events; status text |
-| Metric | `METRIC_KEYS` labels | Every other label, on every instrument (livekit's `room_id` and `job_id` too) |
+| Metric | `METRIC_KEYS` and `DOMAIN_KEYS` labels; an exemplar keeps its trace and span ids only | Every other label, on every instrument (livekit's `room_id` and `job_id` too) |
 | Log | Level, logger name, trace and span ids, `exception.type`. For `synapse.*` and `uvicorn.error` only: the format string (never its arguments) through `mask_text`, cut at a `?` and at 160 characters | Every other logger's body, formatted arguments, `extra` fields, code paths, exception message and stack trace |
 
 `mask_text` withholds PINs, card numbers, keypad runs, secrets and customer ids. Names and free words stay out by structure: only format strings leave, and Synapse code never logs an f-string (`tests/test_otel.py`).

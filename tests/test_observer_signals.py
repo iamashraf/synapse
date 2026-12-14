@@ -138,11 +138,10 @@ def test_the_observer_feed_client_header_is_accepted_by_the_real_feed(tmp_path, 
 def test_a_reading_counts_once_by_observer_value_agent_and_version_never_by_call(world, monkeypatch):
     from opentelemetry.sdk.metrics.export import InMemoryMetricReader
     from opentelemetry.sdk.resources import Resource
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
     from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
     from synapse import otel
     reader = InMemoryMetricReader()
-    monkeypatch.setattr(otel, "_current", otel.Telemetry(Resource.create({"service.name": "callstate"}), InMemorySpanExporter(), reader,
+    monkeypatch.setattr(otel, "_current", otel.Telemetry(Resource.create({"service.name": "callstate"}), reader,
                                                           InMemoryLogRecordExporter()))
     _, cid, obs, _ = world
     sig(obs, cid, "sentiment", "angry", turn=1)

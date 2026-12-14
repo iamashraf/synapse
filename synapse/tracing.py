@@ -39,6 +39,8 @@ AGENT_HEADER = "X-Synapse-Agent"
 _CALL_PATH = re.compile(r"/(?:staff/)?calls/([0-9a-f]{32})(?:/|$)")
 _TRACE_ID_RE, _SPAN_ID_RE = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{16}")
 CALL_AUTHED = "synapse.call_authed"
+# ASGI scope key: the context of the request span this process exported, for otel._Requests' metric exemplar
+REQUEST_CONTEXT = "synapse.request_context"
 
 # Transcript-bearing keys that is_pii_attribute() does not cover: exception text can quote what the model or a caller said.
 CONTENT_KEYS = frozenset({"exception.message", "exception.stacktrace"})
@@ -652,13 +654,15 @@ class _TraceRequests:
         stored = trace.get_current_span(parent).get_span_context().is_valid
         # a stored-trace span is kept off the export path until the handler says whether the request carried a valid credential
         # bound to this call: that one joins the call's trace whatever its outcome (a refused 404/409/429 included); an
-        # unauthenticated or wrong-call request came from anyone who knows the call id and gets a fresh root.
+        # unauthenticated or wrong-call request came from anyone who knows the call id and gets a fresh root. The scratch span
+        # still runs under the call's trace, so the handler's log lines and moment spans carry the call's trace id.
         tracer = self.scratch if stored else self.tracer
         started = time.time_ns()
         with tracer.start_as_current_span(
-                f"{self.service} {scope['method']} unmatched", kind=SpanKind.SERVER,
-                context=otel_context.Context() if stored else parent, links=self._claimed_link(scope),
-                attributes=attrs, record_exception=False, set_status_on_exception=False) as span:
+                f"{self.service} {scope['method']} unmatched", kind=SpanKind.SERVER, context=parent,
+                links=self._claimed_link(scope), attributes=attrs, record_exception=False, set_status_on_exception=False) as span:
+            if not stored:
+                scope[REQUEST_CONTEXT] = trace.set_span_in_context(span)
             failed = False
             try:
                 await self.app(scope, receive, send_wrapper)
@@ -671,7 +675,8 @@ class _TraceRequests:
                     if stored:
                         joined = scope.get(CALL_AUTHED) == _CALL_PATH.match(path).group(1)
                         link = [] if joined or not path.startswith("/staff/") else self._call_link(parent)
-                        self._export_scratch(span, parent if joined else otel_context.Context(), started, link)
+                        real = self._export_scratch(span, parent if joined else otel_context.Context(), started, link)
+                        scope[REQUEST_CONTEXT] = trace.set_span_in_context(real)
                 except Exception as e:
                     warn_limited("trace call export", e)
 
@@ -679,12 +684,13 @@ class _TraceRequests:
     def _call_link(parent: otel_context.Context) -> list[Link]:
         return [Link(trace.get_current_span(parent).get_span_context())]
 
-    def _export_scratch(self, scratch, context, started: int, extra_links: Sequence[Link] = ()) -> None:
+    def _export_scratch(self, scratch, context, started: int, extra_links: Sequence[Link] = ()) -> trace.Span:
         real = self.tracer.start_span(scratch.name, kind=SpanKind.SERVER, context=context,
                                       links=[*scratch.links, *extra_links],
                                       attributes=dict(scratch.attributes), start_time=started)
         real.set_status(scratch.status)
         real.end()
+        return real
 
     def _finish(self, span, scope, status: int, failed: bool) -> None:
         if not span.is_recording():

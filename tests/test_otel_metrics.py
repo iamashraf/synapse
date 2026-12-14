@@ -5,7 +5,6 @@ from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader, MetricExporter, MetricExportResult
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from synapse import otel
 
@@ -14,12 +13,11 @@ from synapse import otel
 def t(monkeypatch):
     reader = InMemoryMetricReader()
     tel = otel.Telemetry(Resource.create({"service.name": "memory", "service.instance.id": "i1"}),
-                         InMemorySpanExporter(), reader, InMemoryLogRecordExporter())
+                         reader, InMemoryLogRecordExporter())
     tel.reader = reader
     monkeypatch.setattr(otel, "_current", tel)
     monkeypatch.setattr(otel, "_seen", {})  # distinct values seen are per process: each test starts empty
     yield tel
-    tel.tracer_provider.shutdown()
     tel.logger_provider.shutdown()
 
 
@@ -138,3 +136,99 @@ def test_instruments_are_cached_by_scope_and_name(t):
     [p] = points(t, "synapse.y")
     assert p.count == 2 and list(p.explicit_bounds) == [1.0, 2.0]
     assert set(t.instruments) == {("t", "synapse.y")}
+
+
+# ---- one span set per request: the request metric's exemplar is the Langfuse trace
+
+CALL_ID = "b" * 32
+CALL_TRACE = int("c" * 32, 16)
+
+
+def _call_app(provider, stored=None, authed=True, inside=None):
+    from fastapi import FastAPI, Request
+
+    from synapse import tracing
+    app = FastAPI()
+
+    @app.get("/calls/{call_id}/state")
+    def state(call_id: str, request: Request):
+        if authed:
+            request.scope[tracing.CALL_AUTHED] = call_id
+        if inside is not None:
+            from opentelemetry import trace
+            inside.append(trace.get_current_span().get_span_context().trace_id)
+            tracing.emit_span("flow.node", {}, call_id)
+        return {}
+
+    tracing.trace_requests(app, "callstate", provider,
+                           stored_trace=(lambda cid: (f"{CALL_TRACE:032x}", "d" * 16)) if stored else None)
+    tracing.use_moments(provider)
+    return otel.instrument(app)
+
+
+def _get_call(app):
+    import asyncio
+
+    import httpx
+
+    async def go():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://callstate") as c:
+            return (await c.get(f"/calls/{CALL_ID}/state")).status_code
+    return asyncio.run(go())
+
+
+def _request_exemplar(t):
+    [e] = exemplars(t.reader.get_metrics_data(), "http.server.request.duration")
+    return e
+
+
+def test_the_request_metric_exemplar_is_the_langfuse_trace(t, mem):
+    provider, exp = mem
+    assert _get_call(_call_app(provider)) == 200
+    [span] = exp.get_finished_spans()
+    assert _request_exemplar(t).trace_id == span.context.trace_id
+
+
+def test_a_joined_call_request_exemplar_is_the_call_trace(t, mem):
+    provider, exp = mem
+    assert _get_call(_call_app(provider, stored=True)) == 200
+    [span] = exp.get_finished_spans()
+    assert span.context.trace_id == CALL_TRACE == _request_exemplar(t).trace_id
+
+
+def test_work_inside_a_call_route_sees_the_call_trace(t, mem):
+    provider, exp = mem
+    inside = []
+    assert _get_call(_call_app(provider, stored=True, inside=inside)) == 200
+    assert inside == [CALL_TRACE]
+    [moment] = [s for s in exp.get_finished_spans() if s.name == "flow.node"]
+    assert moment.context.trace_id == CALL_TRACE
+
+
+def test_an_unauthenticated_call_request_exports_nothing_into_the_call_trace(t, mem):
+    provider, exp = mem
+    inside = []
+    assert _get_call(_call_app(provider, stored=True, authed=False, inside=inside)) == 200
+    assert inside == [CALL_TRACE]  # the log line's trace id is the call's: see docs/tech/tracing.md
+    [request] = [s for s in exp.get_finished_spans() if s.name != "flow.node"]
+    assert request.context.trace_id != CALL_TRACE
+    assert _request_exemplar(t).trace_id == request.context.trace_id
+
+
+def test_setup_exports_no_spans(monkeypatch):
+    import logging
+
+    from opentelemetry import trace
+    monkeypatch.setattr(otel, "_current", None)
+    monkeypatch.setattr(otel.metrics, "set_meter_provider", lambda p: None)  # the global meter is set once per process
+    before, handlers = trace.get_tracer_provider(), list(logging.getLogger().handlers)
+    try:
+        tel = otel.setup("agent", env={"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9"}, global_meter=True)
+        assert trace.get_tracer_provider() is before
+        assert not hasattr(tel, "tracer_provider") and not hasattr(tel, "span_processor") and not hasattr(tel, "tracer")
+        assert not hasattr(otel, "export_spans")
+    finally:
+        logging.getLogger().handlers = handlers
+        tel.meter_provider.shutdown(timeout_millis=100)
+        tel.logger_provider.shutdown()

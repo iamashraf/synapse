@@ -1,4 +1,4 @@
-"""The operators' OpenTelemetry path: what may leave, and the request, client, log and GenAI signals."""
+"""The operators' OpenTelemetry path: what may leave, and the request, client, log and GenAI signals. No spans."""
 import asyncio
 import logging
 import os
@@ -14,8 +14,6 @@ from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import StatusCode
 
 from synapse import otel
 from synapse.providers.factory import make_sdk
@@ -25,21 +23,15 @@ CALL = "a" * 32
 
 @pytest.fixture
 def t(monkeypatch):
-    spans, reader, logs = InMemorySpanExporter(), InMemoryMetricReader(), InMemoryLogRecordExporter()
-    tel = otel.Telemetry(Resource.create({"service.name": "memory", "service.instance.id": "i1"}), spans, reader, logs)
-    tel.spans, tel.reader, tel.logs, tel.loggers = spans, reader, logs, []
+    reader, logs = InMemoryMetricReader(), InMemoryLogRecordExporter()
+    tel = otel.Telemetry(Resource.create({"service.name": "memory", "service.instance.id": "i1"}), reader, logs)
+    tel.reader, tel.logs, tel.loggers = reader, logs, []
     monkeypatch.setattr(otel, "_current", tel)
     yield tel
     for lg, handlers, propagate, level in reversed(tel.loggers):  # _logger's changes: loggers outlive the test
         lg.handlers, lg.propagate = handlers, propagate
         lg.setLevel(level)  # not `lg.level =`: setLevel also drops the isEnabledFor cache
-    tel.tracer_provider.shutdown()
     tel.logger_provider.shutdown()
-
-
-def exported(tel):
-    tel.tracer_provider.force_flush()
-    return tel.spans.get_finished_spans()
 
 
 def points(tel, name):
@@ -56,58 +48,6 @@ def test_instrument_is_the_app_itself_when_off(monkeypatch):
     monkeypatch.setattr(otel, "_current", None)
     app = object()
     assert otel.instrument(app) is app
-
-
-def test_only_allow_listed_attributes_leave_and_no_event_or_status_text(t):
-    with t.tracer.start_as_current_span("llm_node") as span:
-        span.set_attributes({"gen_ai.request.model": "claude-haiku-5-5", "gen_ai.usage.input_tokens": 12,
-                             "langfuse.session.id": CALL, "gen_ai.conversation.id": CALL, "lk.room_name": "room-x",
-                             "lk.participant_identity": "caller-7", "gen_ai.prompt": "my pin is 4821",
-                             "synapse.customer_id": "C12345678", "http.route": "x" * 300})
-        span.add_event("exception", {"exception.message": "pin 4821"})
-        span.set_status(trace.Status(StatusCode.ERROR, "caller said 4821"))
-    (s,) = exported(t)
-    assert dict(s.attributes) == {"gen_ai.request.model": "claude-haiku-5-5", "gen_ai.usage.input_tokens": 12}
-    assert s.events == () and s.status.status_code == StatusCode.ERROR and not s.status.description
-
-
-def test_span_name_is_masked_and_a_link_keeps_its_context_only(t):
-    other = trace.SpanContext(int("ab" * 16, 16), int("cd" * 8, 16), is_remote=True)
-    with t.tracer.start_as_current_span("verify pin 4821", links=[trace.Link(other, {"lk.user_transcript": "hello"})]):
-        pass
-    (s,) = exported(t)
-    assert "4821" not in s.name
-    (link,) = s.links
-    assert link.context.trace_id == other.trace_id and not link.attributes
-
-
-def test_prefix_and_tool_keys_take_numbers_or_short_codes_only(t):
-    with t.tracer.start_as_current_span("x") as span:
-        span.set_attributes({"synapse.turn.ms": 120, "synapse.turn.role": "assistant", "gen_ai.tool.name": "freeze_card",
-                             "synapse.turn.text": "my name is Alice Smith", "gen_ai.usage.note": "C1234 said hi",
-                             "gen_ai.tool.name.x": "Alice", "synapse.turn.list": ["a", "b"], "synapse.turn.word": "alice",
-                             "synapse.turn.role.x": "user", "gen_ai.usage.kind": "input", "synapse.turn.llm_errors": ["503"]})
-    (s,) = exported(t)
-    assert dict(s.attributes) == {"synapse.turn.ms": 120, "synapse.turn.role": "assistant", "gen_ai.tool.name": "freeze_card"}
-    with t.tracer.start_as_current_span("y") as span:
-        span.set_attribute("synapse.turn.role", "alice")
-    assert dict(exported(t)[-1].attributes) == {}
-
-
-def test_allowed_text_is_still_masked(t):
-    with t.tracer.start_as_current_span("x") as span:
-        span.set_attribute("synapse.refusal_reason", "pin 4821")
-    (s,) = exported(t)
-    assert "4821" not in s.attributes["synapse.refusal_reason"]
-
-
-def test_another_providers_spans_leave_under_this_resource_through_the_same_filter(t):
-    worker = TracerProvider(resource=Resource.create({"service.name": "synapse-worker"}))
-    otel.export_spans(worker)
-    with worker.get_tracer("lk").start_as_current_span("agent_turn") as span:
-        span.set_attributes({"lk.agent_name": "front_door", "lk.user_transcript": "my card is 4111"})
-    (s,) = exported(t)
-    assert s.resource.attributes["service.name"] == "memory" and dict(s.attributes) == {"lk.agent_name": "front_door"}
 
 
 def _app():
@@ -145,24 +85,20 @@ def test_server_duration_labels_the_route_template_never_the_path(t):
     assert dict(p.attributes) == {"http.request.method": "GET", "http.route": "/customers/{customer_id}/memory",
                                   "http.response.status_code": 200}
     assert tuple(p.explicit_bounds) == otel._BUCKETS
-    (s,) = exported(t)
-    assert s.name == "GET /customers/{customer_id}/memory" and s.kind == trace.SpanKind.SERVER
-    assert s.status.status_code == StatusCode.UNSET
 
 
 @pytest.mark.parametrize("path, error", [("/fail", "503"), ("/boom", "RuntimeError")])
-def test_a_5xx_or_an_exception_is_an_error_span_with_its_type_only(t, path, error):
+def test_a_5xx_or_an_exception_records_its_error_type_only(t, path, error):
     assert _get(t, path) in (500, 503)
-    (s,) = exported(t)
-    assert s.status.status_code == StatusCode.ERROR and s.attributes["error.type"] == error
-    assert not s.status.description and s.events == ()
     (p,) = points(t, "http.server.request.duration")
     assert p.attributes["error.type"] == error
 
 
-def test_health_probes_are_timed_but_never_a_span(t):
+def test_a_request_outside_any_span_has_no_exemplar(t):
+    """With no Langfuse request span in scope (health probes, non-call routes) the record has no trace to point at."""
     _get(t, "/healthz")
-    assert exported(t) == () and points(t, "http.server.request.duration")
+    (p,) = points(t, "http.server.request.duration")
+    assert p.exemplars == []
 
 
 def test_client_duration_has_method_host_port_status_and_never_the_url(t):
@@ -239,7 +175,7 @@ def finished_logs(t):
 
 def test_a_known_loggers_line_keeps_its_format_string_only_with_the_span_ids(t):
     lg = _logger(t)
-    with t.tracer.start_as_current_span("req") as span:
+    with TracerProvider().get_tracer("t").start_as_current_span("req") as span:
         try:
             raise ValueError("caller said 4821")
         except ValueError:

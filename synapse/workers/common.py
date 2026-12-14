@@ -1329,7 +1329,6 @@ def setup_tracing(proc) -> None:
         use_free_models(free_models(Providers(load_config())))
     except Exception as e:  # tracing never stops a worker: the local voice cost then shows blank in Langfuse
         log.warning("free model prices not read: %s", type(e).__name__)
-    otel.export_spans(provider)
     set_tracer_provider(provider, allow_pii=True)
     use_moments(provider)
     proc.userdata["tracer_provider"] = provider

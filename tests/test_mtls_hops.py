@@ -59,6 +59,8 @@ OFFLINE_HOPS = [
     ("grafana", "prometheus:9090", "offline network, no TLS in Prometheus; the metrics network is internal and Prometheus publishes nothing"),
     ("prometheus", "otel-collector:8889", "internal offline and metrics networks, not published, same exception as the OTLP hop; allow-listed labels only"),
     ("prometheus", "otel-collector:8888", "the collector's own counters on the internal offline and metrics networks, not published; no service data"),
+    ("studio-assistant", "otel-collector:4318", "the OTLP hop every service uses (compose.otel.yaml), internal offline network, not published; "
+     "Builder chat spans carry ids and counts only, and the collector, not the assistant, holds the Langfuse key"),
 ]
 
 
@@ -105,6 +107,20 @@ def test_the_plain_metrics_hops_are_the_ones_listed():
     assert "ports" not in base["services"]["prometheus"]
 
 
+def test_builder_spans_ride_the_plain_otlp_hop_and_the_collector_reaches_langfuse_over_mtls():
+    otel = yaml.safe_load((DEPLOY / "compose.otel.yaml").read_text())["services"]
+    assert otel["studio-assistant"]["environment"]["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://" + next(
+        t for s, t, _ in OFFLINE_HOPS if s == "studio-assistant")
+    c = merged()["otel-collector"]
+    env = c["environment"]
+    assert env["LANGFUSE_HOST"] == "https://langfuse-web:3443"
+    assert {k: env[k] for k in ("LANGFUSE_TLS_CA_FILE", "LANGFUSE_TLS_CERT_FILE", "LANGFUSE_TLS_KEY_FILE")} == {
+        "LANGFUSE_TLS_CA_FILE": "/run/synapse/tls/client/ca.crt", "LANGFUSE_TLS_CERT_FILE": "/run/synapse/tls/client/tls.crt",
+        "LANGFUSE_TLS_KEY_FILE": "/run/synapse/tls/client/tls.key"}
+    over = yaml.safe_load((DEPLOY / "compose.mtls.yaml").read_text())["services"]["otel-collector"]
+    assert over["volumes"] == ["${SYNAPSE_PKI_DIR:-../.pki}/live/otel-collector-client:/run/synapse/tls/client:ro"]
+
+
 def reasons_ok(allowed):
     return all(len(why.split()) >= 5 for *_, why in allowed)
 
@@ -128,6 +144,7 @@ def test_the_scan_flags_the_plain_default_stack():
     ("agent", "LANGFUSE_HOST", "http://langfuse-web:3000"),
     ("agent", "STT_URL", "http://host.containers.internal:8711/v1"),
     ("memory", "LANGFUSE_HOST", "http://langfuse-web:3000"),
+    ("otel-collector", "LANGFUSE_HOST", "http://langfuse-web:3000"),
     ("langfuse-web", "CLICKHOUSE_URL", "http://langfuse-clickhouse:8123"),
     ("langfuse-worker", "LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT", "http://langfuse-minio:9000"),
 ])
@@ -173,10 +190,10 @@ def test_langfuse_stores_are_tls_only():
     assert s["langfuse-clickhouse"]["environment"]["CLICKHOUSE_DB"] == ""
 
 
-def test_langfuse_otlp_listener_requires_a_client_certificate_for_the_six_callers():
+def test_langfuse_otlp_listener_requires_a_client_certificate_for_the_seven_callers():
     s = merged()
     cmd = s["langfuse-tls"]["command"]
-    assert cmd[cmd.index("--listen-mtls") + 1].endswith(":agent,callstate,memory,knowledge,observer,mcp")
+    assert cmd[cmd.index("--listen-mtls") + 1].endswith(":agent,callstate,memory,knowledge,observer,mcp,otel-collector")
     assert s["langfuse-tls"]["network_mode"] == "service:langfuse-web"
     for name in ("agent", "callstate", "memory", "observer", "knowledge"):
         assert s[name]["environment"]["LANGFUSE_HOST"] == "https://langfuse-web:3443" and s[name]["environment"]["TLS_CLIENT_DIR"]

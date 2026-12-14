@@ -1,4 +1,5 @@
 """The collector, Prometheus and Grafana in deploy/compose.yaml: offline, small, pinned, and nothing waits for the collector."""
+import sys
 import tomllib
 from pathlib import Path
 
@@ -91,9 +92,28 @@ def test_prometheus_is_not_published_and_keeps_15d_or_1gb():
         assert yaml.safe_load((DEPLOY / "prometheus" / f).read_text())["groups"]
 
 
-def test_collector_has_no_traces_pipeline_and_exports_openmetrics():
+def test_collector_exports_openmetrics_and_forwards_only_builder_turns_to_langfuse():
+    """Builder chat traces only: studio-assistant sends its spans here with no key, and the collector, which alone holds the
+    Langfuse key, forwards the assistant.turn family and nothing else (4318 is open to every container on offline)."""
     cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
-    assert set(cfg["service"]["pipelines"]) == {"metrics", "logs"}
+    assert set(cfg["service"]["pipelines"]) == {"metrics", "logs", "traces"}
+    assert cfg["service"]["pipelines"]["traces"] == {"receivers": ["otlp"], "exporters": ["otlphttp/langfuse"],
+                                                     "processors": ["memory_limiter", "filter/builder_turns", "transform/span_keys", "batch"]}
+    f = cfg["processors"]["filter/builder_turns"]
+    assert f["error_mode"] == "propagate"  # an erroring condition fails the batch, never lets it through
+    assert f["traces"] == {"span": ['resource.attributes["service.name"] != "studio-assistant"',
+                                    'name != "assistant.turn" and name != "llm_request"'],
+                           "spanevent": ["true"]}
+    assert cfg["processors"]["transform/span_keys"]["error_mode"] == "propagate"
+    e = cfg["exporters"]["otlphttp/langfuse"]
+    assert e["traces_endpoint"] == "${env:LANGFUSE_HOST}/api/public/otel/v1/traces" and set(e) <= {
+        "traces_endpoint", "auth", "headers", "compression", "timeout", "tls"}
+    assert e["auth"] == {"authenticator": "basicauth/langfuse"} and e["headers"] == {"x-langfuse-ingestion-version": "4"}
+    assert e["compression"] == "none"
+    # TLS files only under STACK_MTLS=1 (compose.mtls.yaml sets them); empty in the plain stack, where no certificate exists
+    assert e["tls"] == {"ca_file": "${env:LANGFUSE_TLS_CA_FILE:-}", "cert_file": "${env:LANGFUSE_TLS_CERT_FILE:-}",
+                        "key_file": "${env:LANGFUSE_TLS_KEY_FILE:-}", "reload_interval": "30s"}
+    assert cfg["service"]["extensions"] == ["basicauth/langfuse"]
     assert cfg["exporters"]["prometheus"]["enable_open_metrics"] is True
     # the SDK exports every 15 s: a series dropped one minute after its last export ends a dead process's series fast
     assert cfg["exporters"]["prometheus"]["metric_expiration"] == "1m"
@@ -117,9 +137,50 @@ def test_config_mounted_read_only_and_the_receivers_are_the_ones_compose_names()
         assert p["processors"][0] == "memory_limiter", p
 
 
-def test_no_service_waits_for_the_collector_and_it_holds_no_secret():
+def test_no_service_waits_for_the_collector_and_it_holds_only_the_langfuse_key_as_a_file():
     assert not any("otel-collector" in (s.get("depends_on") or {}) for s in S.values())
-    assert "secrets" not in S["otel-collector"] and "secrets" not in S["prometheus"]
+    assert S["otel-collector"]["secrets"] == ["langfuse_secret_key"] and "secrets" not in S["prometheus"]
+    env = S["otel-collector"]["environment"]
+    assert set(env) == {"GOMEMLIMIT", "LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY"}  # the secret is never an env value
+    assert env["LANGFUSE_HOST"] == "http://langfuse-web:3000" and env["LANGFUSE_PUBLIC_KEY"].startswith("${LANGFUSE_PUBLIC_KEY:?")
+    cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
+    assert cfg["extensions"]["basicauth/langfuse"] == {"client_auth": {
+        "username": "${env:LANGFUSE_PUBLIC_KEY}", "password": "${file:/run/secrets/langfuse_secret_key}"}}
+
+
+def _compose_files():
+    sys.path.insert(0, str(DEPLOY.parent / "scripts"))
+    from check_compose_secrets import _Loader  # safe YAML plus compose's !override tag
+    return {f.name: yaml.load(f.read_text(), Loader=_Loader) or {} for f in DEPLOY.glob("compose*.yaml")}
+
+
+def test_the_assistant_holds_no_langfuse_key_in_any_compose_file():
+    """Owner ruling 2026-12-14: the process that runs model-chosen tool calls holds no Langfuse key; its spans go to the collector."""
+    seen = 0
+    for name, doc in _compose_files().items():
+        a = (doc.get("services") or {}).get("studio-assistant")
+        if a is None:
+            continue
+        seen += 1
+        assert not [k for k in (a.get("environment") or {}) if k.startswith("LANGFUSE_")], name
+        assert not [x for x in (a.get("secrets") or []) if "langfuse" in str(x)], name
+        assert not [v for v in a.get("volumes") or [] if "langfuse" in str(v)], name
+    assert seen >= 3  # base, otel and mtls
+    mtls = _compose_files()["compose.mtls.yaml"]["services"]["langfuse-tls"]["command"]
+    assert "studio-assistant" not in mtls[mtls.index("--listen-mtls") + 1].rsplit(":", 1)[1].split(",")
+
+
+def test_the_collector_forwards_exactly_the_span_keys_the_assistant_exports():
+    """The allow-list for span attributes is the code's (tracing.COLLECTOR_SPAN_KEYS); the resource keeps service.name only."""
+    from synapse.tracing import COLLECTOR_SPAN_KEYS
+    cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
+    span, resource = cfg["processors"]["transform/span_keys"]["trace_statements"]
+    assert span["context"] == "span" and resource == {"context": "resource", "statements": ['keep_keys(attributes, ["service.name"])']}
+    [stmt] = span["statements"]
+    stmt = stmt.replace("[ ", "[").replace(" ]", "]")
+    assert stmt.startswith("keep_keys(attributes, [") and stmt.endswith("])"), stmt
+    kept = [k.strip().strip('"') for k in stmt[len("keep_keys(attributes, ["):-2].split(",")]
+    assert len(kept) == len(set(kept)) and set(kept) == COLLECTOR_SPAN_KEYS, sorted(set(kept) ^ COLLECTOR_SPAN_KEYS)
 
 
 def test_telemetry_is_off_by_default_and_only_the_otel_overlay_turns_it_on():

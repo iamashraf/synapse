@@ -74,7 +74,8 @@ x-secrets: &livekit-secrets
 # No userns_mode: on the libkrun VM, virtiofs shows host bind mounts as owned by the container's uid 1000, so it can
 # write results/stack and ~/.config/anthropic as is. keep-id is not needed and would map uid 1000 to the VM user.
 # Tracing: spans go to Langfuse over the offline network. Tracing is off when LANGFUSE_HOST is unset; no service waits for Langfuse.
-# Each traced service holds the project's Langfuse key pair, which the public API also accepts for reads.
+# Each traced service holds the project's Langfuse key pair, which the public API also accepts for reads. studio-assistant holds
+# none: it runs model-chosen tool calls, so its Builder chat spans go to otel-collector, which holds the pair for them (profile otel).
 x-tracing: &tracing
   LANGFUSE_HOST: http://langfuse-web:3000
   LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
@@ -523,6 +524,7 @@ services:
   # at it and turns this profile on, after the owner's image gate. The collector takes OTLP/HTTP on 4318 from the offline network (plain: no CA-permitted name
   # yet) and publishes nothing: Prometheus scrapes it on the internal networks, and Grafana is the one way in. No service waits for it: while it is not
   # running every export fails and is dropped. The image is distroless (no shell, no probe tool), so it has no health check.
+  # It holds the Langfuse key pair (the secret as a file) to forward studio-assistant's Builder chat spans, and only those (deploy/otel/collector.yaml).
   otel-collector:
     <<: *hardened
     profiles: [otel]  # `stack.sh otel` starts it once the owner approves its image (deploy/manifest.toml); `up` never does
@@ -534,6 +536,9 @@ services:
     command: ["--config=/etc/otelcol/config.yaml"]
     environment:
       GOMEMLIMIT: 160MiB
+      LANGFUSE_HOST: http://langfuse-web:3000
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
+    secrets: [langfuse_secret_key]
     volumes:
       - ./otel/collector.yaml:/etc/otelcol/config.yaml:ro
       - ../results/stack/otel:/logs  # the log store: rotating JSON files, at most 160 MB

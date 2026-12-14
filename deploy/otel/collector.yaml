@@ -1,7 +1,16 @@
 # The operators' collector. Synapse services send OTLP over HTTP; metrics (with exemplars) go to a Prometheus scrape endpoint,
-# logs to rotating JSON files. Spans are not on this path: services send them to Langfuse directly, the one trace store.
-# The services drop every attribute off their allow-list before export (synapse/otel.py); this file adds no attribute and,
-# for metrics, drops any off the same list (transform/metric_labels).
+# logs to rotating JSON files. Spans: the services send theirs to Langfuse directly, except studio-assistant, which holds no
+# Langfuse key (owner ruling 2026-12-14): its Builder chat spans come here and the traces pipeline forwards them, with the key
+# this collector alone holds, and nothing else.
+# The services drop every attribute off their allow-list before export (synapse/otel.py, synapse/tracing.py); this file adds
+# none and drops any off the same lists (transform/metric_labels, transform/span_keys).
+extensions:
+  # The Langfuse project key pair. The secret is the compose secret file (deploy/compose.yaml), never an env value.
+  basicauth/langfuse:
+    client_auth:
+      username: ${env:LANGFUSE_PUBLIC_KEY}
+      password: ${file:/run/secrets/langfuse_secret_key}
+
 receivers:
   otlp:
     protocols:
@@ -31,6 +40,33 @@ processors:
             "synapse.handoff.to", "synapse.moment", "synapse.observer", "synapse.observer.value", "synapse.outcome",
             "synapse.prompt.version", "synapse.role", "synapse.tool.kind", "synapse.tool.outcome", "synapse.tool.reason"
             ])
+  # Builder chat turns only. 4318 is open to every container on the offline network, so a span is dropped unless studio-assistant
+  # sent it and it is a turn or one of its generations (the worker exports nothing else: a span outside a turn is never sampled).
+  # Span events go too: the assistant's spans carry none. propagate: a condition that errors fails the batch, never lets it through.
+  filter/builder_turns:
+    error_mode: propagate
+    traces:
+      span:
+        - resource.attributes["service.name"] != "studio-assistant"
+        - name != "assistant.turn" and name != "llm_request"
+      spanevent:
+        - "true"
+  # The span attributes synapse/tracing.py COLLECTOR_SPAN_KEYS allows (tests/test_otel_compose.py fails when the two lists differ):
+  # ids, the model and token counts, never text. The resource keeps service.name only.
+  transform/span_keys:
+    error_mode: propagate
+    trace_statements:
+      - context: span
+        statements:
+          - >-
+            keep_keys(attributes, [
+            "gen_ai.conversation.id", "gen_ai.operation.name", "gen_ai.request.model", "gen_ai.usage.cache_read.input_tokens",
+            "gen_ai.usage.cache_write.input_tokens", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
+            "langfuse.observation.cost_details", "langfuse.observation.type", "langfuse.session.id", "synapse.outcome"
+            ])
+      - context: resource
+        statements:
+          - keep_keys(attributes, ["service.name"])
   batch: {}
 
 exporters:
@@ -40,6 +76,21 @@ exporters:
     # a series not updated for 1 minute goes (services export every 15 s): a stopped service leaves within a minute,
     # so ServiceAbsent fires about 2 minutes after the stop
     metric_expiration: 1m
+  # Langfuse's OTLP endpoint: plain on the offline network, or langfuse-tls's mTLS listener under STACK_MTLS=1, where
+  # compose.mtls.yaml names the collector's client certificate (the three files stay empty in the plain stack).
+  otlphttp/langfuse:
+    traces_endpoint: ${env:LANGFUSE_HOST}/api/public/otel/v1/traces
+    auth:
+      authenticator: basicauth/langfuse
+    headers:
+      x-langfuse-ingestion-version: "4"  # as synapse/tracing.py exporter_headers sends it
+    compression: none
+    timeout: 5s
+    tls:
+      ca_file: ${env:LANGFUSE_TLS_CA_FILE:-}
+      cert_file: ${env:LANGFUSE_TLS_CERT_FILE:-}
+      key_file: ${env:LANGFUSE_TLS_KEY_FILE:-}
+      reload_interval: 30s  # a renewed certificate is picked up, as TLS_RELOAD_SECONDS does for the services
   file/logs:
     path: /logs/synapse.jsonl
     format: json
@@ -48,6 +99,7 @@ exporters:
       max_backups: 4
 
 service:
+  extensions: [basicauth/langfuse]
   telemetry:
     logs:
       level: warn
@@ -67,3 +119,7 @@ service:
       receivers: [otlp]
       processors: [memory_limiter, batch]
       exporters: [file/logs]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/builder_turns, transform/span_keys, batch]
+      exporters: [otlphttp/langfuse]

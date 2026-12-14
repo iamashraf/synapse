@@ -73,6 +73,9 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     # Grafana's TLS sidecar (profile otel). Last, after mcp, for the same reason. No DNS name, only the IP SAN 127.0.0.1 (already permitted by the
     # livekit and langfuse names) and the SPIFFE URI, so a CA made before it signs it and no CA rotation is needed
     _spec("grafana", ip=True, server=True),
+    # the operators' collector (profile otel): its client certificate toward langfuse-tls, to forward the Builder chat spans. Client only,
+    # no DNS or IP name (the SPIFFE URI only), so a CA made before it signs it too
+    _spec("otel-collector", client=True),
 )}
 
 

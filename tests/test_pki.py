@@ -52,28 +52,33 @@ def aki(cert: x509.Certificate) -> bytes:
 def test_identities_match_the_plan_table():
     assert list(IDENTITIES) == ["callstate", "memory", "knowledge", "tts", "stt", "agent", "livekit", "langfuse", "langfuse-redis",
                                 "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops", "retention", "console", "owner-cli", "studio", "studio-runner", "studio-assistant",
-                                "control", "egress", "optimiser", "e2e", "staff-gateway", "observer", "callstate-postgres", "mcp", "grafana"]
+                                "control", "egress", "optimiser", "e2e", "staff-gateway", "observer", "callstate-postgres", "mcp", "grafana", "otel-collector"]
     assert [n for n, s in IDENTITIES.items() if s.public_trust] == ["agent"]
     assert spiffe_id("agent") == "spiffe://synapse.internal/agent"
     assert not IDENTITIES["agent"].server and not IDENTITIES["stt"].client and not IDENTITIES["ops"].server
 
 
-def test_grafana_is_the_last_identity():
-    assert list(IDENTITIES)[-1] == "grafana"
+def test_grafana_and_the_collector_are_the_last_identities():
+    assert list(IDENTITIES)[-2:] == ["grafana", "otel-collector"]
     assert IDENTITIES["grafana"].server and not IDENTITIES["grafana"].client and IDENTITIES["grafana"].dns == ()
+    c = IDENTITIES["otel-collector"]  # its client certificate toward langfuse-tls, for the Builder spans it forwards
+    assert c.client and not c.server and c.dns == () and c.ip == ()
 
 
-def test_grafana_identity_issues_under_a_ca_made_before_it(tmp_path, monkeypatch):
-    """An IP-only name needs no new CA subtree: 127.0.0.1 is already permitted, so a live CA made before grafana still signs it."""
+@pytest.mark.parametrize("name,role", [("grafana", "server"), ("otel-collector", "client")])
+def test_a_late_identity_issues_under_a_ca_made_before_it(tmp_path, monkeypatch, name, role):
+    """No new CA subtree: grafana's 127.0.0.1 is already permitted and the collector has no DNS or IP name, so a live CA made
+    before either still signs it (no CA rotation)."""
     from synapse.pki import local_ca
-    before = {n: s for n, s in IDENTITIES.items() if n != "grafana"}
+    before = {n: s for n, s in IDENTITIES.items() if n not in ("grafana", "otel-collector")}
     monkeypatch.setattr(local_ca, "IDENTITIES", before)
     old_ca = LocalCA.create(tmp_path / "old", NOW)
     monkeypatch.undo()
-    c = x509.load_pem_x509_certificate(old_ca.issue(IDENTITIES["grafana"], "server", NOW).cert_pem)
+    c = x509.load_pem_x509_certificate(old_ca.issue(IDENTITIES[name], role, NOW).cert_pem)
     san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-    assert [str(a) for a in san.get_values_for_type(x509.IPAddress)] == ["127.0.0.1"]
+    assert [str(a) for a in san.get_values_for_type(x509.IPAddress)] == (["127.0.0.1"] if name == "grafana" else [])
     assert san.get_values_for_type(x509.DNSName) == []
+    assert san.get_values_for_type(x509.UniformResourceIdentifier) == [spiffe_id(name)]
 
 
 def test_create_refuses_existing_ca(tmp_path):

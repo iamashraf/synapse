@@ -2,7 +2,7 @@
 #   STACK_MTLS=1 scripts/stack.sh up      (certificates come from the local CA: scripts/pki.py, .pki/live/<name>-<role>/)
 # Each service mounts only its own certificate folders, read-only. Whisper (a host process) is started by stack.sh as an mTLS server
 # (synapse.tls.serve_stt). Langfuse: langfuse-tls fronts the page (3000, server TLS) and OTLP (3443, mTLS for agent, callstate, memory,
-# knowledge, observer, mcp); its four stores take TLS on lfdata (decision 0074's design, spiked there). Plain by design: the console's own listener
+# knowledge, observer, mcp, otel-collector); its four stores take TLS on lfdata (decision 0074's design, spiked there). Plain by design: the console's own listener
 # (8900) and LiveKit media ports; tests/test_mtls_hops.py lists every plain endpoint with its reason (with the local model profile,
 # also the one Ollama hop through model-relay: Ollama has no TLS). SYNAPSE_REQUIRE_TLS stays unset.
 # The paths below honour SYNAPSE_PKI_DIR (default ../.pki, relative to this file).
@@ -233,7 +233,7 @@ services:
     cpus: 0.25
     mem_limit: 128m  # 45 MB seen live
     memswap_limit: 128m
-    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server", "--listen-mtls", "0.0.0.0:3443:/run/synapse/tls/server:agent,callstate,memory,knowledge,observer,mcp"]
+    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server", "--listen-mtls", "0.0.0.0:3443:/run/synapse/tls/server:agent,callstate,memory,knowledge,observer,mcp,otel-collector"]
     environment: *tls
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-server:/run/synapse/tls/server:ro
@@ -245,6 +245,17 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  # The collector (profile otel) forwards studio-assistant's Builder chat spans to langfuse-tls's mTLS listener with its own client
+  # certificate (deploy/otel/collector.yaml reads the three files; it reloads them every 30 s). The hop into it (4318) stays plain: tests/test_mtls_hops.py OFFLINE_HOPS.
+  otel-collector:
+    environment:
+      <<: *trace-tls
+      LANGFUSE_TLS_CA_FILE: /run/synapse/tls/client/ca.crt
+      LANGFUSE_TLS_CERT_FILE: /run/synapse/tls/client/tls.crt
+      LANGFUSE_TLS_KEY_FILE: /run/synapse/tls/client/tls.key
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/otel-collector-client:/run/synapse/tls/client:ro
 
   # Grafana (profile otel). Loopback 3001 is its own listener; grafana-tls serves TLS on 3000, the port the base file publishes on 3301.
   # Server-only TLS: the browser has no client certificate. The exemplar Open trace link takes CONSOLE_TRACE_URL like the base file (https under STACK_MTLS=1, set by stack.sh).

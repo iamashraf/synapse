@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from synapse.callstate.studiopin import pin_one
 from synapse.evals.cases import Case
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
-from synapse.evals.harness import CutOff, Guards, ScriptError, behaviour_prompt, converse, judge_behaviour  # noqa: F401 (the tests raise these through this module)
+from synapse.evals.harness import CutOff, Guards, ScriptError, behaviour_prompt, converse, judge_behaviour, knowledge_refusal_line  # noqa: F401 (the tests raise these through this module)
 from synapse.evals.judge import JudgeError, Verdict, judge_answer, judge_request  # noqa: F401
 from synapse.flow.catalogue import DEFAULT
 from synapse.studio import catalogue
@@ -68,21 +68,21 @@ class CaseRefused(ValueError):
 
 
 def _case(s: dict, tools: list[str], criteria: str = "", max_passages: int = 6, menus: Mapping[str, str] | None = None) -> Case:
-    results, passages, fixed = dict(s["tool_results"]), None, None
+    results, passages, fixed, shown = dict(s["tool_results"]), None, None, []
     if s["passages"]:  # screened, numbered and quoted as the worker's knowledge search gives them; a flagged one is withheld
         found = format_passages([{"passage_id": str(i), "heading_path": "", "text": p}
-                                 for i, p in enumerate(s["passages"][:max_passages], 1)]).text
-        if found:
-            results["search_knowledge"] = passages = found
+                                 for i, p in enumerate(s["passages"][:max_passages], 1)])
+        if found.text:
+            results["search_knowledge"] = passages = found.text
+            shown = found.shown
         elif "search_knowledge" in tools:  # all withheld: the worker's refusal (Grounding._refusal_line); harness.converse says when
-            # the offer as on a voice call: _can_escalate depends on the call's client, which nothing in the record decides
-            fixed = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
+            fixed = knowledge_refusal_line()
     ends = [t for t in ENDS_TURN if t in tools and t not in results]
     behaviour = f"{s['expect']} Success for this agent means: {criteria}" if criteria else s["expect"]
     try:
         return Case.model_validate({"id": s["id"], "behaviour": behaviour, "turns": s["turns"], "ends_turn": ends,
                                     "history": s.get("history", []), "system_extra": s.get("system_extra") or None,
-                                    "passages": passages, "spoken_by_code": fixed, "knowledge": "search_knowledge" in tools, "tool_results": {**{t: NO_RESULT for t in tools if t not in ends}, **results}},
+                                    "passages": passages, "shown": shown, "spoken_by_code": fixed, "knowledge": "search_knowledge" in tools, "tool_results": {**{t: NO_RESULT for t in tools if t not in ends}, **results}},
                                    context={"menus": menus})
     except ValidationError as e:  # the message only: str(e) would carry the input text
         raise CaseRefused(f"{s['id']} is refused: {e.errors()[0]['msg'].removeprefix('Value error, ')}") from None
@@ -95,7 +95,9 @@ def _transcript(case: Case, conv) -> str:
                else f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" for h in case.history]
     graded = [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, conv.replies)]
     if case.passages:  # the worker searches before the model speaks (prefetch), so the search shows here, not as a call
-        graded.insert(0, f"(The knowledge search ran for this call and gave the assistant: {case.passages})")
+        graded.insert(0, "(The knowledge search ran on each question it searched and gave the assistant the passages below. The "
+                      "call system dropped each sentence that cites no passage its turn was shown, and said its fixed line when nothing was left: "
+                      f"{case.passages})")
     if case.knowledge:
         graded.insert(0, "(On an acknowledgement the call system said its line; the model was not asked.)")
     if case.spoken_by_code:

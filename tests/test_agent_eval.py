@@ -368,7 +368,8 @@ def test_passages_reach_the_model_as_a_quoted_user_block_before_the_turn_never_t
     """As workers/knowledge._passage_message: the passages are a user message just before the caller's turn."""
     from synapse.guard import PREAMBLE
     from synapse.evals.harness import converse
-    s = {"id": "x", "expect": "e", "turns": ["hi", "and the fees?"], "tool_results": {}, "passages": ["Fees are <b>low</b> & fair.", "p2"]}
+    s = {"id": "x", "expect": "e", "turns": ["what are the fees?", "and the fees?"], "tool_results": {},
+         "passages": ["Fees are <b>low</b> & fair.", "p2"]}
     case = agent_eval._case(s, ["search_knowledge"])
     sdk = Recording()
     converse(ClaudeClient(10**9, sdk, role="voice"), case, "BASE", [])
@@ -403,7 +404,8 @@ class Ends(Recording):
 def test_when_every_passage_is_withheld_a_searched_turn_gets_the_fixed_line_with_no_model_and_the_rest_reach_the_model():
     """workers/knowledge: a prefetch whose passages are all withheld is NOT_IN_CONTEXT. With no end_call the worker speaks the
     refusal and the offer in code. Only a turn the prefetch searches: a request for a person and a turn too short to search
-    reach the model, with no passage block. An acknowledgement is said in code."""
+    reach the model, with no passage block, and their words pass the knowledge check with none. An acknowledgement is said in
+    code."""
     from synapse.evals.harness import converse
     from synapse.knowledge.answers import NO_PASSAGES
     from synapse.workers import lines
@@ -414,7 +416,7 @@ def test_when_every_passage_is_withheld_a_searched_turn_gets_the_fixed_line_with
     assert case.spoken_by_code == line and case.passages is None
     sdk = Recording()
     conv = converse(ClaudeClient(10**9, sdk, role="voice"), case, "BASE", [])
-    assert conv.replies == [line, lines.ACK_LINE, *["Please use the keypad."] * 2] and len(sdk.sent) == 2
+    assert conv.replies == [line, lines.ACK_LINE, line, line] and len(sdk.sent) == 2  # uncited, checked against no passages
     assert not any(NO_PASSAGES in str(k["messages"]) or "PIN." in str(k["messages"]) for k in sdk.sent)
     assert "the model was not asked" in agent_eval._transcript(case, conv)
     assert agent_eval._case({**s, "passages": [FLAGGED, "p2"]}, ["search_knowledge"]).spoken_by_code is None
@@ -448,6 +450,78 @@ def test_an_acknowledgement_to_a_knowledge_agent_is_said_in_code_as_production_d
     sdk = Recording()
     assert converse(ClaudeClient(10**9, sdk, role="voice"), case, "BASE", []).replies == ["Please use the keypad."] * 2
     assert len(sdk.sent) == 2
+
+
+class Says(Recording):
+    """The agent model's answers in order: a str is text, a tuple (name, input) a tool call."""
+
+    def __init__(self, *answers):
+        super().__init__()
+        self.answers = list(answers)
+
+    def create(self, **kw):
+        self.sent.append({**kw, "messages": [dict(m) for m in kw["messages"]]})  # a copy: converse keeps adding to its list
+        a = self.answers.pop(0)
+        block = (SimpleNamespace(type="text", text=a) if isinstance(a, str)
+                 else SimpleNamespace(type="tool_use", name=a[0], id=f"t{len(self.sent)}", input=a[1]))
+        return SimpleNamespace(content=[block], usage=SimpleNamespace(input_tokens=1, output_tokens=1), stop_reason="end_turn")
+
+
+def _texts(kw) -> list[str]:
+    return [b["text"] if isinstance(m["content"], list) else m["content"]
+            for m in kw["messages"] for b in (m["content"] if isinstance(m["content"], list) else [None])]
+
+
+def test_with_passages_found_only_a_searched_turn_gets_the_block_and_every_reply_passes_the_knowledge_check():
+    """workers/knowledge: the prefetch searches a turn worth searching that does not ask for a person, and only that turn's
+    requests carry the passage block. Every reply passes KnowledgeCheck: with the shown passages on a searched turn, or on a
+    turn whose model called search_knowledge; with none on the others, where an uncited reply becomes the refusal."""
+    from synapse.evals.harness import converse
+    from synapse.workers import lines
+    refusal = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
+    s = {"id": "x", "expect": "e", "turns": ["What are your fees?", "hi", "can I speak to a person", "And the fees again?",
+                                             "How do I complain?"],
+         "tool_results": {}, "passages": ["Fees are 5 pounds."]}
+    case = agent_eval._case(s, ["search_knowledge"])
+    sdk = Says("Fees are 5 pounds [1].", "Fees are 5 pounds [1].", "Please use the keypad.", "No idea.",
+               "Fees are 5 pounds [1].")
+    conv = converse(ClaudeClient(10**9, sdk, role="voice"), case, "BASE", [])
+    assert [case.passages in _texts(kw) for kw in sdk.sent] == [True, False, False, True, True]
+    assert conv.replies == ["Fees are 5 pounds.", refusal, refusal, refusal,
+                            "Fees are 5 pounds. " + lines.REGULATED_OFFER]  # a regulated topic gets the offer after the answer
+    sdk = Says(("search_knowledge", {"query": "fees"}), "Fees are 5 pounds [1].")  # a turn the prefetch skips
+    conv = converse(ClaudeClient(10**9, sdk, role="voice"), case.model_copy(update={"turns": ["hi"]}), "BASE", [])
+    assert conv.replies == ["Fees are 5 pounds."] and case.passages not in _texts(sdk.sent[0])
+
+
+def test_the_answer_to_the_feedback_question_gets_the_feedback_block_and_the_goodbye_as_production_does():
+    """Grounding: on the turn after the feedback question there is no prefetch, the model gets FEEDBACK_ANSWER, its words pass
+    the check with no refusal and the goodbye follows; end_call ends the turn silently; a search makes it an answer again."""
+    from synapse.evals.harness import converse
+    from synapse.workers import lines
+    from synapse.workers.knowledge import FEEDBACK_ANSWER
+    s = {"id": "x", "expect": "e", "turns": ["It was great, when do you open?"], "tool_results": {}, "passages": ["Open at 9am."],
+         "history": [{"role": "caller", "text": "That's all, bye."}, {"role": "agent", "text": lines.FEEDBACK_ASK}]}
+    case = agent_eval._case(s, ["search_knowledge", "end_call"])
+    sdk = Says("Glad to hear it.")
+    conv = converse(ClaudeClient(10**9, sdk, role="voice"), case, "BASE", [])
+    assert conv.replies == [lines.GOODBYE] and FEEDBACK_ANSWER in _texts(sdk.sent[0]) and case.passages not in _texts(sdk.sent[0])
+    conv = converse(ClaudeClient(10**9, Says(("end_call", {})), role="voice"), case, "BASE", [])
+    assert conv.replies == [""] and conv.ended == [True]
+    conv = converse(ClaudeClient(10**9, Says(("search_knowledge", {"query": "open"}), "We open at 9am [1]."), role="voice"),
+                    case, "BASE", [])
+    assert conv.replies == ["We open at 9am."]
+
+
+def test_the_knowledge_check_runs_before_the_guardrail_checks_as_production_orders_them():
+    """Grounding.llm_node: [cap, KnowledgeCheck, the rest]. A topic refusal is the guardrail's line, never dropped as uncited."""
+    from synapse.evals.harness import Guards, converse
+    from synapse.guard.profile import TopicCheck
+    s = {"id": "x", "expect": "e", "turns": ["What are your fees?"], "tool_results": {}, "passages": ["Fees are 5 pounds."]}
+    case = agent_eval._case(s, ["search_knowledge"])
+    g = Guards("standard", lambda: [TopicCheck(["tax_advice"], "No tax advice.")], lambda t: t)
+    conv = converse(ClaudeClient(10**9, Says("Fees are 5 pounds and taxable [1]."), role="voice"), case, "BASE", [], guards=g)
+    assert conv.replies == ["No tax advice."]
 
 
 def test_when_every_passage_is_withheld_an_agent_that_can_end_the_call_lets_the_model_decide_as_production_does():

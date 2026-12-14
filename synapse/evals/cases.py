@@ -132,6 +132,7 @@ class Case(BaseModel):
     spoken_by_code: str | None = None
     # the agent holds search_knowledge, so the worker grounds each turn (workers/knowledge.Grounding): evals.harness.converse
     knowledge: bool = False
+    shown: list[dict] = []  # the passages behind `passages` (format_passages(...).shown): what the knowledge check may cite
     expect_tool: ExpectedTool | None = None
     context: list[str] | None = None
     expected_refusal: str | None = None

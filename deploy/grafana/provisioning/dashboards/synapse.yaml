@@ -1,0 +1,10 @@
+# The six dashboards are files: no edits or deletes from the UI.
+apiVersion: 1
+providers:
+  - name: synapse
+    type: file
+    allowUiUpdates: false
+    disableDeletion: true
+    foldersFromFilesStructure: false
+    options:
+      path: /var/lib/grafana/dashboards

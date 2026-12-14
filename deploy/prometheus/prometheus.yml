@@ -1,8 +1,10 @@
-# The operators' Prometheus: scrapes the collector's endpoint (OpenMetrics, so exemplars arrive). Alert rules: rules.yml.
+# The operators' Prometheus: scrapes the collector's endpoint (OpenMetrics, so exemplars arrive). Alert rules: rules.yml and
+# rules.assistant.yml. No notifier: alerts show in Grafana only.
 global:
   scrape_interval: 15s
-rule_files: [/etc/prometheus/rules.yml]
+rule_files: [/etc/prometheus/rules.yml, /etc/prometheus/rules.assistant.yml]
 scrape_configs:
   - job_name: otel-collector
+    honor_labels: true  # keep the job and instance the collector sets from the service name; the scrape's own job would hide them
     static_configs:
       - targets: ["otel-collector:8889"]

@@ -42,6 +42,37 @@ Container logs carry the same id. Every service calls `configure_logging()` (`sy
 
 The request metric's exemplar is the Langfuse request span's trace id, so an exemplar opens the same trace in Langfuse. Routes with no Langfuse request span record no exemplar.
 
+## Dashboards and alerts
+
+Dashboards and rules are files (`deploy/grafana/`, `deploy/prometheus/`). The UI cannot edit or delete them. An exemplar dot on a panel opens that trace in Langfuse by trace id. Moments are all counted, but an exemplar exists only where the span was exported.
+
+| Dashboard | Shows |
+|---|---|
+| `synapse-platform-health` | Services reporting, request rate, 5xx share and p95 by service and route, upstream client errors, memory, threads, CPU |
+| `synapse-calls-and-flows` | Calls started and ended by outcome, call duration, livekit turn latency, moments by name, flow node status, handoffs, tool rate, errors and p95 |
+| `synapse-builder-assistant` | Builder turns by status, counted tokens per turn, cache read share, cap hits, soft limits, model latency. Its own file, so the assistant metric names reconcile in one place |
+| `synapse-guardrails-and-humans` | Guard verdicts, refused tools, escalations by trigger, call faults, observer readings |
+| `synapse-cost` | Cost by role and model, budget refusals by kind, tokens by type and role |
+| `synapse-certificates` | Time left per identity: CA red under 7 days and orange under 30, server and client red under 8 hours |
+
+Alerts show in Grafana. Nothing is sent: there is no notifier.
+
+| Alert | Fires when |
+|---|---|
+| `ServiceAbsent` | A service that reported in the last hour sends no metrics for 2 minutes |
+| `CollectorDown` | Prometheus cannot scrape the collector for 2 minutes |
+| `HttpServerErrorShare` | 5xx above 5% of a service's requests for 5 minutes (at least 20 requests) |
+| `ToolErrorShare` | Tool errors above 10% for 10 minutes (at least 10 calls) |
+| `CallFaults` | Any call fault in 15 minutes |
+| `AssistantCapHits` | Any Builder cap hit in 1 hour (`rules.assistant.yml`) |
+| `BuilderCacheReadShareLow` | Builder cache read share under 20% over 1 hour, with traffic (`rules.assistant.yml`) |
+| `CertCaExpiring`, `CertCaExpiringSoon` | CA under 30 days (warning), under 7 days (critical) |
+| `CertLeafNotRenewed` | A server or client certificate under 8 hours left: the renewer missed. A leaf lives 24 hours, so a days rule would always fire |
+
+**No-data policy.** Only `ServiceAbsent` and `CollectorDown` fire on missing data, and `ServiceAbsent` ignores a service never seen in the last hour. Every ratio rule has a traffic floor, so an idle system stays quiet. A certificate rule stays silent when its series is missing, because only mTLS runs emit it. A stopped service shows as `ServiceAbsent`. `increase()` can miss the first count of a new series.
+
+`promtool` is not required: `tests/test_grafana_provisioning.py` evaluates the certificate thresholds and checks every series and label in a dashboard or rule against the code. It runs `promtool check rules` too when the tool is installed. The cost and Builder panels for token types read No data until the cache-stability change adds the split series.
+
 ## Masking rules
 
 Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed is dropped, not masked.

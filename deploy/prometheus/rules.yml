@@ -1,1 +1,71 @@
-groups: []
+# Local alerts: shown in Grafana, no notifier (nothing is sent anywhere). The Builder alerts are in rules.assistant.yml.
+#
+# No-data policy:
+# - ServiceAbsent and CollectorDown are the only rules that fire on missing data. ServiceAbsent covers only a service that
+#   reported within the last hour, so a service that was never started (the optional ones) stays quiet.
+# - Every ratio rule needs a traffic floor, so an idle system raises nothing.
+# - A certificate rule is silent when its series is missing: only mTLS runs emit it. A stopped service shows as ServiceAbsent.
+# Known limit: increase() misses the first count of a series that starts inside the window.
+groups:
+  - name: synapse-platform
+    rules:
+      - alert: CollectorDown
+        expr: up{job="otel-collector"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Prometheus cannot scrape the collector, so every dashboard goes stale
+      - alert: ServiceAbsent
+        expr: >-
+          group by (job) (last_over_time(process_cpu_time_seconds_total[1h]))
+          unless group by (job) (process_cpu_time_seconds_total)
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.job }} reported in the last hour and has sent no metrics for 2 minutes"
+      - alert: HttpServerErrorShare
+        expr: >-
+          sum by (job) (increase(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+          / sum by (job) (increase(http_server_request_duration_seconds_count[5m])) > 0.05
+          and sum by (job) (increase(http_server_request_duration_seconds_count[5m])) >= 20
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.job }}: more than 5% of requests answered 5xx over 5 minutes"
+      - alert: ToolErrorShare
+        expr: >-
+          sum(increase(synapse_tool_duration_seconds_count{synapse_tool_outcome="error"}[10m]))
+          / sum(increase(synapse_tool_duration_seconds_count[10m])) > 0.1
+          and sum(increase(synapse_tool_duration_seconds_count[10m])) >= 10
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: More than 10% of tool calls ended in error over 10 minutes
+      - alert: CallFaults
+        expr: increase(synapse_call_faults_total[15m]) > 0
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: A call fault sent a call to a person in the last 15 minutes
+  # Windows come from synapse/pki/spec.py: CA_ROLL_BEFORE is 30 days, LEAF_RENEW_BEFORE is 8 hours. A leaf lives 24 hours, so
+  # a rule in days would always fire for it. The numbers are seconds, so tests/test_grafana_provisioning.py can evaluate them.
+  - name: synapse-certificates
+    rules:
+      - alert: CertCaExpiring
+        expr: synapse_cert_expiry_seconds{synapse_cert_kind="ca"} < 2592000
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "The CA seen by {{ $labels.synapse_cert_identity }} ends in under 30 days: roll it"
+      - alert: CertCaExpiringSoon
+        expr: synapse_cert_expiry_seconds{synapse_cert_kind="ca"} < 604800
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "The CA seen by {{ $labels.synapse_cert_identity }} ends in under 7 days"
+      - alert: CertLeafNotRenewed
+        expr: synapse_cert_expiry_seconds{synapse_cert_kind=~"server|client"} < 28800
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.synapse_cert_identity }} {{ $labels.synapse_cert_kind }} certificate has under 8 hours left: the renewer missed"

@@ -1,0 +1,20 @@
+# Builder assistant alerts, apart from rules.yml so the metric names reconcile with the assistant metrics change (Task 8) in one
+# file. The no-data policy is the one in rules.yml: both rules are silent without traffic.
+groups:
+  - name: synapse-assistant
+    rules:
+      - alert: AssistantCapHits
+        expr: increase(synapse_assistant_cap_hits_total[1h]) > 0
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: "A Builder turn hit the {{ $labels.synapse_cap }} cap in the last hour"
+      - alert: BuilderCacheReadShareLow
+        expr: >-
+          sum(increase(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="cache_read"}[1h]))
+          / sum(increase(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="input"}[1h])) < 0.2
+          and sum(increase(gen_ai_client_token_usage_sum{synapse_role="builder",gen_ai_token_type="input"}[1h])) > 0
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: Under 20% of Builder input tokens were served from the cache over the last hour

@@ -84,8 +84,9 @@ def test_prometheus_is_not_published_and_keeps_15d_or_1gb():
     cfg = yaml.safe_load((DEPLOY / "prometheus" / "prometheus.yml").read_text())
     assert cfg["global"]["scrape_interval"] == "15s"
     assert [(j["job_name"], j["static_configs"][0]["targets"]) for j in cfg["scrape_configs"]] == [("otel-collector", ["otel-collector:8889"])]
-    assert cfg["rule_files"] == ["/etc/prometheus/rules.yml"]
-    assert yaml.safe_load((DEPLOY / "prometheus" / "rules.yml").read_text()) == {"groups": []}
+    assert cfg["rule_files"] == ["/etc/prometheus/rules.yml", "/etc/prometheus/rules.assistant.yml"]
+    for f in ("rules.yml", "rules.assistant.yml"):  # filled by the dashboards task; tests/test_grafana_provisioning.py checks them
+        assert yaml.safe_load((DEPLOY / "prometheus" / f).read_text())["groups"]
 
 
 def test_collector_has_no_traces_pipeline_and_exports_openmetrics():

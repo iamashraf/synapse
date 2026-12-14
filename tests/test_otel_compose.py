@@ -91,7 +91,7 @@ def test_collector_exports_openmetrics_and_forwards_only_builder_turns_to_langfu
     Langfuse key, forwards the assistant.turn family and nothing else (the filter is defence in depth behind 4319's token)."""
     cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
     assert set(cfg["service"]["pipelines"]) == {"metrics", "logs", "traces"}
-    assert cfg["service"]["pipelines"]["traces"] == {"receivers": ["otlp/builder_traces"], "exporters": ["otlphttp/langfuse"],
+    assert cfg["service"]["pipelines"]["traces"] == {"receivers": ["otlp/builder_traces"], "exporters": ["otlp_http/langfuse"],
                                                      "processors": ["memory_limiter", "filter/builder_turns", "transform/span_keys", "batch"]}
     f = cfg["processors"]["filter/builder_turns"]
     assert f["error_mode"] == "propagate"  # an erroring condition fails the batch, never lets it through
@@ -99,7 +99,7 @@ def test_collector_exports_openmetrics_and_forwards_only_builder_turns_to_langfu
                                     'name != "assistant.turn" and name != "llm_request"'],
                            "spanevent": ["true"]}
     assert cfg["processors"]["transform/span_keys"]["error_mode"] == "propagate"
-    e = cfg["exporters"]["otlphttp/langfuse"]
+    e = cfg["exporters"]["otlp_http/langfuse"]
     assert e["traces_endpoint"] == "${env:LANGFUSE_HOST}/api/public/otel/v1/traces" and set(e) <= {
         "traces_endpoint", "auth", "headers", "compression", "timeout", "tls"}
     assert e["auth"] == {"authenticator": "basicauth/langfuse"} and e["headers"] == {"x-langfuse-ingestion-version": "4"}

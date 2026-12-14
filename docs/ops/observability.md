@@ -109,7 +109,7 @@ Rules look back `24h` for the baseline, so a scrape gap shorter than a day count
 - The Builder histograms read as `synapse_assistant_tool_rounds_bucket` and `synapse_assistant_counted_tokens_bucket`, with no `{call}` or `{token}` unit suffix.
 - The collector logs at `warn`, which hides the "Everything is ready" info line: do not wait for it. Its log shows none of `failed to resolve`, `401`, `x509`, `permission denied` or `error`.
 - `otelcol-contrib validate --config=/etc/otelcol/config.yaml` passes with the plain env (empty `LANGFUSE_TLS_*`) and with the mTLS env. That proves `basicauth`, `bearertokenauth` with `filename`, `${file:}`, `${env:X:-}`, the OTTL `keep_keys`, `delete_key` and `IsMatch` statements and the filter's `"true"` span event condition parse on 0.159.0.
-- After one Builder chat, on job `otel-collector-self`: `otelcol_exporter_sent_spans{exporter="otlphttp/langfuse"}` is above 0 and `otelcol_exporter_send_failed_spans` stays 0. Langfuse shows the turn with no 401, so `${file:}` trimmed the key file's newline.
+- After one Builder chat, on job `otel-collector-self`: `otelcol_exporter_sent_spans{exporter="otlp_http/langfuse"}` is above 0 and `otelcol_exporter_send_failed_spans` stays 0. Langfuse shows the turn with no 401, so `${file:}` trimmed the key file's newline.
 - A span posted to 4318 is refused (no traces pipeline). One posted to 4319 with no token gets 401. One posted to 4319 with the token and a `service.name` other than `studio-assistant` is dropped by the filter, and nothing new appears in Langfuse.
 - After `synapse rotate otel-traces-token --yes`, whose file has no trailing newline (as `stack.sh` writes it), and the printed recreate, the next chat's spans still arrive: `bearertokenauth` matches the token in the file.
 - Leaf reload: force `scripts/pki.py renew` and wait 60 s. `otelcol_exporter_send_failed_spans` stays 0 and the next chat's spans arrive. If they do not, add `otel-collector` to the rotate recreate list instead of its exemption in `tests/test_setup_rotate.py`.
@@ -132,7 +132,7 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 ## When something is wrong
 
 - **No data.** Check `OTEL_EXPORTER_OTLP_ENDPOINT` in the service (`podman exec <c> env | grep OTEL`) and that `otel-collector` runs. It has no health check: read `podman logs synapse-otel-collector-1`.
-- **No Builder traces in Langfuse.** Read the collector's log for the `otlphttp/langfuse` exporter. A 401 means the key pair is wrong, a TLS error means the `otel-collector-client` folder is missing or expired. A 401 in studio-assistant's log, from 4319, means the two holders read different tokens: recreate both with `STACK_OTEL=1`.
+- **No Builder traces in Langfuse.** Read the collector's log for the `otlp_http/langfuse` exporter. A 401 means the key pair is wrong, a TLS error means the `otel-collector-client` folder is missing or expired. A 401 in studio-assistant's log, from 4319, means the two holders read different tokens: recreate both with `STACK_OTEL=1`.
 - **A new attribute is missing.** It is not on the allow-list. Add the key in `synapse/otel.py` only if it can never hold text or an id, with a test in `tests/test_otel.py`.
 - **Stop it.** `podman stop synapse-grafana-1 synapse-prometheus-1 synapse-otel-collector-1`. Nothing else depends on them.
 - **Turn it off.** `scripts/stack.sh up` without `STACK_OTEL=1` recreates the services without the collector's address. Langfuse is unaffected.

@@ -96,7 +96,7 @@ exporters:
     metric_expiration: 1m
   # Langfuse's OTLP endpoint: plain on the offline network, or langfuse-tls's mTLS listener under STACK_MTLS=1, where
   # compose.mtls.yaml names the collector's client certificate (the three files stay empty in the plain stack).
-  otlphttp/langfuse:
+  otlp_http/langfuse:
     traces_endpoint: ${env:LANGFUSE_HOST}/api/public/otel/v1/traces
     auth:
       authenticator: basicauth/langfuse
@@ -140,4 +140,4 @@ service:
     traces:
       receivers: [otlp/builder_traces]
       processors: [memory_limiter, filter/builder_turns, transform/span_keys, batch]
-      exporters: [otlphttp/langfuse]
+      exporters: [otlp_http/langfuse]

@@ -27,7 +27,7 @@ from synapse.audit.verify import chain_dirs, segments, verify_dir
 from synapse.egress.proxy import parse_connect
 from synapse.flow.catalogue import RESERVED
 from synapse.flow.model import NAME_ID
-from synapse.guard import mask_display
+from synapse.guard import mask_display, screen
 from synapse.tiers import TIERS
 from synapse.studio import catalogue
 from synapse.studio.blocks.common import check_text
@@ -95,6 +95,8 @@ def _param(name: str, v) -> Param:
         re.compile(p.pattern)
     except re.error as e:
         raise ValueError(f"param {name}: bad pattern") from e
+    if screen(p.pattern).flagged:  # the pattern is sent in the tool schema the model reads
+        raise ValueError(f"param {name}: the pattern reads like instructions")
     if p.type not in _TYPES or not (_number(p.minimum) and _number(p.maximum)) or (p.type == "string" and (p.minimum, p.maximum) != (None, None)):
         raise ValueError(f"param {name}: type is string, number or integer; bounds are finite numbers, on number or integer only")
     if None not in (p.minimum, p.maximum) and p.minimum > p.maximum:

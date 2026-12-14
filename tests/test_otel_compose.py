@@ -136,3 +136,17 @@ def test_the_mcp_apps_services_take_the_collector_address_only_from_stack_otel_e
         env = apps[name]["environment"]
         assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == "${STACK_OTEL_ENDPOINT:-}" and env["OTEL_SERVICE_NAME"] == name
     assert not [k for k, v in apps.items() if "customer" in k]
+
+
+def test_a_held_image_licence_row_carries_the_manifest_version():
+    """THIRD_PARTY_LICENSES.md names the same version the manifest source line records, not a pointer to the manifest."""
+    import re
+    rows = [[c.strip() for c in ln.strip("|\n").split("|")] for ln in (DEPLOY.parent / "THIRD_PARTY_LICENSES.md").read_text().splitlines() if ln.startswith("| ")]
+    held = [i for i in tomllib.loads((DEPLOY / "manifest.toml").read_text())["image"] if i.get("approved") is False]
+    assert held
+    for i in held:
+        version = re.search(r"\bv?\d+\.\d+\.\d+\b", i["source"])
+        leaf = i["ref"].split("@")[0].rsplit("/", 1)[-1]
+        row = [r for r in rows if r[0].rsplit("/", 1)[-1] == leaf]
+        assert version and len(row) == 1, i["name"]
+        assert row[0][1] == version.group(0), f"{i['name']}: licence row says {row[0][1]!r}, manifest says {version.group(0)!r}"

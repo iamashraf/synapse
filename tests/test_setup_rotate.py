@@ -291,8 +291,9 @@ def test_the_fallback_services_are_exactly_the_compose_services_that_mount_pki_m
     for f in ("compose.mtls.yaml", "compose.demo-mtls.yaml"):
         for n, svc in yaml.safe_load((REPO / "deploy" / f).read_text())["services"].items():
             every.add(n)
-            # Langfuse's stores and callstate-postgres pick up new leaves through restart_langfuse.sh (the renewer's hook), not a recreate
-            if any("/live/" in str(v) for v in svc.get("volumes", [])) and not n.startswith("langfuse-") and n != "callstate-postgres":
+            # Langfuse's stores and callstate-postgres pick up new leaves through restart_langfuse.sh (the renewer's hook), not a recreate.
+            # grafana-tls reloads its leaf in place (environment *tls, 30 s), like the other proxies, and has no restart hook, so no recreate either
+            if any("/live/" in str(v) for v in svc.get("volumes", [])) and not n.startswith("langfuse-") and n not in ("callstate-postgres", "grafana-tls"):
                 mounting.add(n)
     listed = set(PY_SERVICES.split()) | {CUSTOMER}
     assert mounting == listed

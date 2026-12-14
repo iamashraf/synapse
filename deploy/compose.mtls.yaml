@@ -247,12 +247,14 @@ services:
       start_period: 10s
 
   # Grafana (profile otel). Loopback 3001 is its own listener; grafana-tls serves TLS on 3000, the port the base file publishes on 3301.
-  # Server-only TLS: the browser has no client certificate. The Open trace link in an exemplar follows the page's own scheme.
+  # Server-only TLS: the browser has no client certificate. The exemplar Open trace link takes CONSOLE_TRACE_URL like the base file (https under STACK_MTLS=1, set by stack.sh).
   grafana:
     environment:
       GF_SERVER_HTTP_ADDR: 127.0.0.1
       GF_SERVER_HTTP_PORT: "3001"
-      SYNAPSE_TRACE_URL: https://127.0.0.1:3000  # Langfuse is served over TLS by langfuse-tls
+      GF_SERVER_ROOT_URL: https://127.0.0.1:3301/  # absolute links Grafana builds must name the TLS port the browser uses
+      GF_SECURITY_COOKIE_SECURE: "true"
+      SYNAPSE_TRACE_URL: ${CONSOLE_TRACE_URL:-https://127.0.0.1:3000}  # Langfuse is served over TLS by langfuse-tls
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3001/api/health"]
 

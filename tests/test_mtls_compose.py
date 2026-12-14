@@ -171,7 +171,10 @@ def test_grafana_tls_sidecar_owns_the_published_port_under_mtls():
     g, side = over["grafana"], over["grafana-tls"]
     assert base["grafana"]["ports"] == ["127.0.0.1:3301:3000/tcp"] and "ports" not in g and "ports" not in side
     assert g["environment"]["GF_SERVER_HTTP_ADDR"] == "127.0.0.1" and g["environment"]["GF_SERVER_HTTP_PORT"] == "3001"
-    assert g["environment"]["SYNAPSE_TRACE_URL"] == "https://127.0.0.1:3000"
+    # the base file's variable path (CONSOLE_TRACE_URL, which stack.sh makes https under mTLS), only the fallback scheme differs
+    assert g["environment"]["SYNAPSE_TRACE_URL"] == "${CONSOLE_TRACE_URL:-https://127.0.0.1:3000}"
+    assert services(DEPLOY / "compose.yaml")["grafana"]["environment"]["SYNAPSE_TRACE_URL"] == "${CONSOLE_TRACE_URL:-http://127.0.0.1:3000}"
+    assert g["environment"]["GF_SERVER_ROOT_URL"] == "https://127.0.0.1:3301/" and g["environment"]["GF_SECURITY_COOKIE_SECURE"] == "true"
     assert "127.0.0.1:3001/api/health" in " ".join(g["healthcheck"]["test"])
     assert side["profiles"] == ["otel"] and side["network_mode"] == "service:grafana" and side["image"] == "localhost/synapse-app:latest"
     assert side["command"] == ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server"]

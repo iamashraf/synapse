@@ -376,8 +376,8 @@ Versions are the tag recorded in `deploy/manifest.toml` or the compose file; eve
 | cgr.dev/chainguard/postgres | PostgreSQL 18.7 | PostgreSQL | https://github.com/postgres/postgres |
 | cgr.dev/chainguard/minio | tag latest on 2026-11-13, MinIO release not recorded | AGPL-3.0-only (upstream) | https://github.com/minio/minio |
 | otel/opentelemetry-collector-contrib | 0.159.0 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-collector-contrib |
-| prom/prometheus | pinned by digest in deploy/manifest.toml (held) | Apache-2.0 | https://github.com/prometheus/prometheus |
-| grafana/grafana | pinned by digest in deploy/manifest.toml (held) | AGPL-3.0-only | https://github.com/grafana/grafana |
+| prom/prometheus | v3.16.0 | Apache-2.0 | https://github.com/prometheus/prometheus |
+| grafana/grafana | 12.4.16 | AGPL-3.0-only | https://github.com/grafana/grafana |
 | golang (build stage of the LiveKit image) | 1.27.3-alpine3.24 | BSD-3-Clause | https://github.com/golang/go |
 | alpine (runtime of the LiveKit image) | 3.24.3 | MIT for the Alpine build scripts; installed packages carry their own licences, not scanned | https://alpinelinux.org |
 | python (app, TTS images, models stage) | 3.14-slim-trixie | PSF-2.0 for CPython; Debian packages carry their own licences, not scanned | https://github.com/python/cpython |

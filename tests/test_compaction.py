@@ -378,7 +378,7 @@ def test_general_help_with_passages_on_every_turn_stays_bounded(tmp_path, monkey
     """Knowledge passages count as history (they cost the same); a passage message is never taken for a caller turn."""
     from test_knowledge_agents import SWIFT, FakeKnowledge, kharness
     from synapse.studio.load_agent import load_agent
-    asks = [f"How much is a SWIFT payment for transfer number {n}" for n in range(30)]
+    asks = [f"How much is a SWIFT payment for transfer number {n}" for n in range(45)]
     model = SizedLLM([say(q, "A SWIFT payment costs £15 [1].") for q in asks])
     h = wire(kharness(tmp_path, start=load_agent("general_help"), active="general_help", knowledge=FakeKnowledge(default=SWIFT), llm=model),
              monkeypatch)
@@ -390,7 +390,7 @@ def test_general_help_with_passages_on_every_turn_stays_bounded(tmp_path, monkey
     first = next(i for i in last.items if i.type == "message" and i.role in ("user", "assistant") and not i.id.startswith(compaction.BLOCK_ID))
     sizes = [len(spoken(r)) for r in h.fake.requests[-8:]]
     assert first.role == "user"
-    assert max(sizes) <= 18  # pins the swap-phase size bound (observed 18); same at tail 4 and 8, so it cannot see the tail
+    assert max(sizes) <= 32  # pins the swap-phase size bound (observed 32: the shorter cite_passages block leaves more of the budget to history; 18 before); same at tail 4 and 8, so it cannot see the tail
     assert min(sizes) == 10  # pins the tail: right after a swap the history is 4 tail turns plus the current one, 10 messages (18 at TAIL_TURNS=8)
 
 

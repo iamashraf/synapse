@@ -21,7 +21,10 @@ def word_bag_support_matcher(monkeypatch, request):
     needs_models gets the real matcher."""
     if request.node.get_closest_marker("needs_models"):
         return
-    from support_fakes import bag_matcher
+    try:
+        from support_fakes import bag_matcher
+    except ImportError:  # this conftest copied into a bare directory (test_network_guard): no knowledge check there
+        return
     matcher = bag_matcher()
     monkeypatch.setattr("synapse.knowledge.check.default_matcher", lambda: matcher)
 

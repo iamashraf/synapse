@@ -10,7 +10,10 @@ datasources:
     isDefault: true
     editable: false
     jsonData:
-      manageAlerts: false
+      # Grafana's alert list shows a Prometheus data source's rules only when this is on. Prometheus has no ruler API, so
+      # the rules stay the files in deploy/prometheus, read-only in the UI. The platform-health "Firing alerts" table does
+      # not depend on it.
+      manageAlerts: true
       exemplarTraceIdDestinations:
         - name: trace_id
           url: "${SYNAPSE_TRACE_URL}/project/synapse/traces/$${__value.raw}"

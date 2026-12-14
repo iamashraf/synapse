@@ -25,7 +25,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Turns, counted tokens and cap hits come from the assistant metrics change (Task 8). The split series `gen_ai_token_type` appear after the cache-stability change lands; until then these panels show No data. Model latency below covers every model call, not only the Builder's: the duration metric carries no role."
+        "content": "Turns, counted tokens, cap hits and tool rounds come from the assistant metrics change (Task 8): until it merges those panels show No data. Model latency below covers every model call, not only the Builder's: the duration metric carries no role."
       }
     },
     {
@@ -50,7 +50,7 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (synapse_assistant_status) (increase(synapse_assistant_turns_total[$__rate_interval]))",
+          "expr": "sum by (synapse_assistant_status) (last_over_time(synapse_assistant_turns_total[$__interval]) - last_over_time(synapse_assistant_turns_total[10m] offset $__interval) or last_over_time(synapse_assistant_turns_total[$__interval]))",
           "legendFormat": "{{synapse_assistant_status}}",
           "exemplar": true
         }
@@ -58,7 +58,8 @@
       "fieldConfig": {
         "defaults": {},
         "overrides": []
-      }
+      },
+      "interval": "1m"
     },
     {
       "id": 3,
@@ -70,7 +71,7 @@
         "w": 12,
         "h": 8
       },
-      "description": "The context size the cap rules count for each Builder turn. Not per chat: a per-chat view needs a session id, which is never a label.",
+      "description": "The context size the cap rules count for each Builder turn, over a rolling hour. Per turn only: a per-chat view needs the chat's session id as a label, which is unbounded and personal. A chat's total is in Langfuse.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom"
@@ -82,7 +83,7 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(synapse_assistant_counted_tokens_bucket[1h])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (last_over_time(synapse_assistant_counted_tokens_bucket[1h]) - last_over_time(synapse_assistant_counted_tokens_bucket[10m] offset 1h) or last_over_time(synapse_assistant_counted_tokens_bucket[1h])))",
           "legendFormat": "p50"
         },
         {
@@ -91,7 +92,7 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(synapse_assistant_counted_tokens_bucket[1h])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (last_over_time(synapse_assistant_counted_tokens_bucket[1h]) - last_over_time(synapse_assistant_counted_tokens_bucket[10m] offset 1h) or last_over_time(synapse_assistant_counted_tokens_bucket[1h])))",
           "legendFormat": "p95"
         }
       ],
@@ -110,7 +111,7 @@
         "w": 12,
         "h": 8
       },
-      "description": "Cache read tokens are a subset of input tokens. The split series `gen_ai_token_type` appear after the cache-stability change lands; until then these panels show No data.",
+      "description": "Cache read tokens are a subset of input tokens. No cache hit at all reads 0: the cache read series exists only after a hit.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom"
@@ -122,7 +123,7 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum(increase(gen_ai_client_token_usage_sum{synapse_role=\"builder\",gen_ai_token_type=\"cache_read\"}[1h])) / sum(increase(gen_ai_client_token_usage_sum{synapse_role=\"builder\",gen_ai_token_type=\"input\"}[1h]))",
+          "expr": "(sum(last_over_time(gen_ai_client_token_usage_sum{synapse_role=\"builder\",gen_ai_token_type=\"cache_read\"}[1h]) - last_over_time(gen_ai_client_token_usage_sum{synapse_role=\"builder\",gen_ai_token_type=\"cache_read\"}[10m] offset 1h) or last_over_time(gen_ai_client_token_usage_sum{synapse_role=\"builder\",gen_ai_token_type=\"cache_read\"}[1h])) or vector(0)) / sum(last_over_time(gen_ai_client_token_usage_sum{synapse_role=\"builder\",gen_ai_token_type=\"input\"}[1h]) - last_over_time(gen_ai_client_token_usage_sum{synapse_role=\"builder\",gen_ai_token_type=\"input\"}[10m] offset 1h) or last_over_time(gen_ai_client_token_usage_sum{synapse_role=\"builder\",gen_ai_token_type=\"input\"}[1h]))",
           "legendFormat": "cache read share"
         }
       ],
@@ -143,7 +144,7 @@
         "w": 12,
         "h": 8
       },
-      "description": "Cache read and cache creation are subsets of input; do not add them. The split series `gen_ai_token_type` appear after the cache-stability change lands; until then these panels show No data.",
+      "description": "Cache read and cache creation are subsets of input; do not add them. Counted per step (at least 1 minute).",
       "datasource": {
         "type": "prometheus",
         "uid": "prom"
@@ -155,14 +156,15 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (gen_ai_token_type) (increase(gen_ai_client_token_usage_sum{synapse_role=\"builder\"}[$__rate_interval]))",
+          "expr": "sum by (gen_ai_token_type) (last_over_time(gen_ai_client_token_usage_sum{synapse_role=\"builder\"}[$__interval]) - last_over_time(gen_ai_client_token_usage_sum{synapse_role=\"builder\"}[10m] offset $__interval) or last_over_time(gen_ai_client_token_usage_sum{synapse_role=\"builder\"}[$__interval]))",
           "legendFormat": "{{gen_ai_token_type}}"
         }
       ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
-      }
+      },
+      "interval": "1m"
     },
     {
       "id": 6,
@@ -185,14 +187,15 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (synapse_cap) (increase(synapse_assistant_cap_hits_total[$__rate_interval]))",
+          "expr": "sum by (synapse_cap) (last_over_time(synapse_assistant_cap_hits_total[$__interval]) - last_over_time(synapse_assistant_cap_hits_total[10m] offset $__interval) or last_over_time(synapse_assistant_cap_hits_total[$__interval]))",
           "legendFormat": "{{synapse_cap}}"
         }
       ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
-      }
+      },
+      "interval": "1m"
     },
     {
       "id": 7,
@@ -215,14 +218,15 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (synapse_cap) (increase(synapse_assistant_soft_limit_total[$__rate_interval]))",
+          "expr": "sum by (synapse_cap) (last_over_time(synapse_assistant_soft_limit_total[$__interval]) - last_over_time(synapse_assistant_soft_limit_total[10m] offset $__interval) or last_over_time(synapse_assistant_soft_limit_total[$__interval]))",
           "legendFormat": "{{synapse_cap}}"
         }
       ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
-      }
+      },
+      "interval": "1m"
     },
     {
       "id": 8,
@@ -245,7 +249,7 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, gen_ai_request_model) (rate(gen_ai_client_operation_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le, gen_ai_request_model) (last_over_time(gen_ai_client_operation_duration_seconds_bucket[$__interval]) - last_over_time(gen_ai_client_operation_duration_seconds_bucket[10m] offset $__interval) or last_over_time(gen_ai_client_operation_duration_seconds_bucket[$__interval])))",
           "legendFormat": "{{gen_ai_request_model}}"
         }
       ],
@@ -253,6 +257,48 @@
         "defaults": {
           "unit": "s"
         },
+        "overrides": []
+      },
+      "interval": "1m",
+      "description": "livekit's and Synapse's series share the name and the latency buckets, so they add up. Counted per step (at least 1 minute)."
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Tool rounds per turn p50 and p95",
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Tool calls one Builder turn made, over a rolling hour. Recorded only for a turn that counted tokens.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (last_over_time(synapse_assistant_tool_rounds_bucket[1h]) - last_over_time(synapse_assistant_tool_rounds_bucket[10m] offset 1h) or last_over_time(synapse_assistant_tool_rounds_bucket[1h])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (last_over_time(synapse_assistant_tool_rounds_bucket[1h]) - last_over_time(synapse_assistant_tool_rounds_bucket[10m] offset 1h) or last_over_time(synapse_assistant_tool_rounds_bucket[1h])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
         "overrides": []
       }
     }

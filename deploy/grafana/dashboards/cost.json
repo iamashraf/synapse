@@ -25,12 +25,12 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Cost series are micro-USD counted at the usage ledger; a local model records zero cost and still shows. The split series `gen_ai_token_type` appear after the cache-stability change lands; until then these panels show No data."
+        "content": "Cost series are micro-USD counted at the usage ledger; a local model records zero cost and still shows."
       }
     },
     {
       "id": 2,
-      "type": "timeseries",
+      "type": "bargauge",
       "title": "Cost by role (USD, selected range)",
       "gridPos": {
         "x": 0,
@@ -50,8 +50,9 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (synapse_role) (increase(synapse_cost_total[$__range])) / 1e6",
-          "legendFormat": "{{synapse_role}}"
+          "expr": "sum by (synapse_role) (last_over_time(synapse_cost_total[$__range]) - last_over_time(synapse_cost_total[10m] offset $__range) or last_over_time(synapse_cost_total[$__range])) / 1e6",
+          "legendFormat": "{{synapse_role}}",
+          "instant": true
         }
       ],
       "fieldConfig": {
@@ -59,11 +60,22 @@
           "unit": "currencyUSD"
         },
         "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
       }
     },
     {
       "id": 3,
-      "type": "timeseries",
+      "type": "bargauge",
       "title": "Cost by model (USD, selected range)",
       "gridPos": {
         "x": 12,
@@ -82,8 +94,9 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (gen_ai_request_model) (increase(synapse_cost_total[$__range])) / 1e6",
-          "legendFormat": "{{gen_ai_request_model}}"
+          "expr": "sum by (gen_ai_request_model) (last_over_time(synapse_cost_total[$__range]) - last_over_time(synapse_cost_total[10m] offset $__range) or last_over_time(synapse_cost_total[$__range])) / 1e6",
+          "legendFormat": "{{gen_ai_request_model}}",
+          "instant": true
         }
       ],
       "fieldConfig": {
@@ -91,12 +104,23 @@
           "unit": "currencyUSD"
         },
         "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
       }
     },
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Cost per hour by role (USD)",
+      "title": "Cost per hour by role (USD, rolling hour)",
       "gridPos": {
         "x": 0,
         "y": 16,
@@ -114,7 +138,7 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (synapse_role) (increase(synapse_cost_total[1h])) / 1e6",
+          "expr": "sum by (synapse_role) (last_over_time(synapse_cost_total[1h]) - last_over_time(synapse_cost_total[10m] offset 1h) or last_over_time(synapse_cost_total[1h])) / 1e6",
           "legendFormat": "{{synapse_role}}"
         }
       ],
@@ -147,26 +171,27 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (synapse_budget_kind, synapse_outcome) (increase(synapse_budget_refusals_total[$__rate_interval]))",
+          "expr": "sum by (synapse_budget_kind, synapse_outcome) (last_over_time(synapse_budget_refusals_total[$__interval]) - last_over_time(synapse_budget_refusals_total[10m] offset $__interval) or last_over_time(synapse_budget_refusals_total[$__interval]))",
           "legendFormat": "{{synapse_budget_kind}} {{synapse_outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
-      }
+      },
+      "interval": "1m"
     },
     {
       "id": 6,
-      "type": "timeseries",
-      "title": "Tokens by type",
+      "type": "bargauge",
+      "title": "Tokens by type (selected range)",
       "gridPos": {
         "x": 0,
         "y": 24,
         "w": 12,
         "h": 8
       },
-      "description": "Cache read and cache creation are subsets of input; do not add them. The split series `gen_ai_token_type` appear after the cache-stability change lands; until then these panels show No data.",
+      "description": "Cache read and cache creation are subsets of input; do not add them.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom"
@@ -178,26 +203,38 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (gen_ai_token_type) (increase(gen_ai_client_token_usage_sum[$__range]))",
-          "legendFormat": "{{gen_ai_token_type}}"
+          "expr": "sum by (gen_ai_token_type) (last_over_time(gen_ai_client_token_usage_sum[$__range]) - last_over_time(gen_ai_client_token_usage_sum[10m] offset $__range) or last_over_time(gen_ai_client_token_usage_sum[$__range]))",
+          "legendFormat": "{{gen_ai_token_type}}",
+          "instant": true
         }
       ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
       }
     },
     {
       "id": 7,
-      "type": "timeseries",
-      "title": "Tokens by role",
+      "type": "bargauge",
+      "title": "Tokens by role (selected range)",
       "gridPos": {
         "x": 12,
         "y": 24,
         "w": 12,
         "h": 8
       },
-      "description": "SDK calls only: livekit's voice points carry no role.",
+      "description": "Input and output only: cache tokens are part of input. SDK calls only: livekit's voice points carry no role.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom"
@@ -209,13 +246,25 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (synapse_role) (increase(gen_ai_client_token_usage_sum[$__range]))",
-          "legendFormat": "{{synapse_role}}"
+          "expr": "sum by (synapse_role) (last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=~\"input|output\"}[$__range]) - last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=~\"input|output\"}[10m] offset $__range) or last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=~\"input|output\"}[$__range]))",
+          "legendFormat": "{{synapse_role}}",
+          "instant": true
         }
       ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
       }
     }
   ],

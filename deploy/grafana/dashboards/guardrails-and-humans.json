@@ -23,7 +23,7 @@
         "w": 12,
         "h": 8
       },
-      "description": "All guard.verdict moments. an exemplar dot appears only where the moment's span was exported to Langfuse.",
+      "description": "All guard.verdict moments. An exemplar dot appears only where the moment's span was exported to Langfuse.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom"
@@ -35,7 +35,7 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (synapse_guard_verdict) (increase(synapse_moments_total{synapse_moment=\"guard.verdict\"}[$__rate_interval]))",
+          "expr": "sum by (synapse_guard_verdict) (last_over_time(synapse_moments_total{synapse_moment=\"guard.verdict\"}[$__interval]) - last_over_time(synapse_moments_total{synapse_moment=\"guard.verdict\"}[10m] offset $__interval) or last_over_time(synapse_moments_total{synapse_moment=\"guard.verdict\"}[$__interval]))",
           "legendFormat": "{{synapse_guard_verdict}}",
           "exemplar": true
         }
@@ -43,19 +43,20 @@
       "fieldConfig": {
         "defaults": {},
         "overrides": []
-      }
+      },
+      "interval": "1m"
     },
     {
       "id": 2,
       "type": "timeseries",
-      "title": "Refused tool calls per interval by tool",
+      "title": "Refused tool calls per interval by reason (all moments)",
       "gridPos": {
         "x": 12,
         "y": 0,
         "w": 12,
         "h": 8
       },
-      "description": "Tool calls whose outcome was refused. The refusal reason is a span attribute in Langfuse, not a metric label.",
+      "description": "All refused tool.call and tool.refused moments, a flow step's refusals included. An exemplar dot appears only where the moment's span was exported to Langfuse.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom"
@@ -67,14 +68,16 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (gen_ai_tool_name) (increase(synapse_tool_duration_seconds_count{synapse_tool_outcome=\"refused\"}[$__rate_interval]))",
-          "legendFormat": "{{gen_ai_tool_name}}"
+          "expr": "sum by (synapse_tool_reason) (last_over_time(synapse_moments_total{synapse_moment=~\"tool.call|tool.refused\",synapse_tool_outcome=\"refused\"}[$__interval]) - last_over_time(synapse_moments_total{synapse_moment=~\"tool.call|tool.refused\",synapse_tool_outcome=\"refused\"}[10m] offset $__interval) or last_over_time(synapse_moments_total{synapse_moment=~\"tool.call|tool.refused\",synapse_tool_outcome=\"refused\"}[$__interval]))",
+          "legendFormat": "{{synapse_tool_reason}}",
+          "exemplar": true
         }
       ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
-      }
+      },
+      "interval": "1m"
     },
     {
       "id": 3,
@@ -98,14 +101,15 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (synapse_escalation_trigger) (increase(synapse_escalation_to_human_total[$__rate_interval]))",
+          "expr": "sum by (synapse_escalation_trigger) (last_over_time(synapse_escalation_to_human_total[$__interval]) - last_over_time(synapse_escalation_to_human_total[10m] offset $__interval) or last_over_time(synapse_escalation_to_human_total[$__interval]))",
           "legendFormat": "{{synapse_escalation_trigger}}"
         }
       ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
-      }
+      },
+      "interval": "1m"
     },
     {
       "id": 4,
@@ -117,7 +121,7 @@
         "w": 12,
         "h": 8
       },
-      "description": "A fault never ends a call: the call goes to a human. A new series starting at its first count can miss that first count.",
+      "description": "A fault never ends a call: the call goes to a human. A call's single fault counts, though it starts its series.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom"
@@ -129,14 +133,15 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum(increase(synapse_call_faults_total[$__rate_interval]))",
+          "expr": "sum(last_over_time(synapse_call_faults_total[$__interval]) - last_over_time(synapse_call_faults_total[10m] offset $__interval) or last_over_time(synapse_call_faults_total[$__interval]))",
           "legendFormat": "faults"
         }
       ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
-      }
+      },
+      "interval": "1m"
     },
     {
       "id": 5,
@@ -159,14 +164,15 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (synapse_observer, synapse_observer_value) (increase(synapse_observer_readings_total[$__rate_interval]))",
+          "expr": "sum by (synapse_observer, synapse_observer_value) (last_over_time(synapse_observer_readings_total[$__interval]) - last_over_time(synapse_observer_readings_total[10m] offset $__interval) or last_over_time(synapse_observer_readings_total[$__interval]))",
           "legendFormat": "{{synapse_observer}} {{synapse_observer_value}}"
         }
       ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
-      }
+      },
+      "interval": "1m"
     },
     {
       "id": 6,
@@ -190,14 +196,15 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "sum by (gen_ai_agent_name) (increase(synapse_observer_readings_total[$__rate_interval]))",
+          "expr": "sum by (gen_ai_agent_name) (last_over_time(synapse_observer_readings_total[$__interval]) - last_over_time(synapse_observer_readings_total[10m] offset $__interval) or last_over_time(synapse_observer_readings_total[$__interval]))",
           "legendFormat": "{{gen_ai_agent_name}}"
         }
       ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
-      }
+      },
+      "interval": "1m"
     }
   ],
   "templating": {

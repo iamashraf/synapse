@@ -20,7 +20,7 @@ from synapse.policy.model import Subject
 from synapse.providers.capabilities import ASSISTANT_MODELS
 from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.studio.assistant import tools
-from synapse.studio.assistant.limits import AssistantLimits
+from synapse.studio.assistant.limits import SAY_MAX_SENTENCES, SAY_QUESTION_MAX_SENTENCES, AssistantLimits, cap_say
 from synapse.studio.assistant.intake import stored
 from synapse.studio.assistant.quoting import render_tool_result, render_user_turn
 from synapse.studio.assistant.store import AssistantStore, Session
@@ -348,7 +348,14 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             _soft(sid, "daily_tokens_per_admin", day, day + reply.tokens, limits.daily_tokens_per_admin_soft)
             if clock() - start >= limits.wall_s:
                 return turn_cap("wall_s")
-            res = port.call_tool(sid, reply.tool, reply.args)
+            args = reply.args
+            if reply.tool == "say" and isinstance(args.get("text"), str):
+                asks = args.get("question") is True
+                text, cut = cap_say(args["text"], SAY_QUESTION_MAX_SENTENCES if asks else SAY_MAX_SENTENCES, asks)
+                if cut:  # the prompt asks for the limit; this holds it whatever the model sends
+                    args = {**args, "text": text}
+                    otel.count(__name__, "synapse.assistant.say_trimmed", unit="{say}")
+            res = port.call_tool(sid, reply.tool, args)
             if reply.tool == "say" and res.code == "propose_first":  # a second open question: back to the model once, then code ends the turn
                 if nudged:
                     return stop("said", NO_DRAFT_MESSAGE, "propose_first")
@@ -363,7 +370,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             text = result_text(reply.tool, res)
             use_id = f"toolu_{job.id}_{calls}"
             messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": use_id, "name": tools.wire_name(reply.tool)[:64],
-                                                               "input": reply.args}]})
+                                                               "input": args}]})
             messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": use_id, "content": text}]})
 
 

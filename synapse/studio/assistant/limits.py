@@ -1,6 +1,33 @@
 """The assistant's caps. Kept apart so the studio's routes can show them without importing the worker (and its model client)."""
 import os
+import re
 from dataclasses import dataclass
+
+SAY_MAX_SENTENCES = 3  # the prompt says "at most three sentences" and the eval checks hold to 3; tests/test_studio_assistant_say_cap.py keeps the three in step
+SAY_QUESTION_MAX_SENTENCES = 2  # a say that asks: one short sentence before its one question
+_STOP = re.compile(r"[.!?]+(?=\s|$)")
+_ABBREVIATIONS = frozenset({"mr", "mrs", "ms", "dr", "st", "vs", "e.g", "i.e"})  # shortcut: a short list; any other abbreviation before a space splits, as the eval's own counter does for all of them
+
+
+def _sentences(text: str) -> list[str]:
+    out, start = [], 0
+    for m in _STOP.finditer(text):
+        word = re.search(r"[\w.]+$", text[start:m.start()])
+        if not (m.group() == "." and word and word.group().lower() in _ABBREVIATIONS):
+            out.append(text[start:m.end()].strip())
+            start = m.end()
+    return out + ([text[start:].strip()] if text[start:].strip() else [])
+
+
+def cap_say(text: str, limit: int, keep_question: bool = False) -> tuple[str, bool]:
+    """The say cut to `limit` sentences, at a sentence end, and whether it was cut. A say that asks keeps its last question
+    (the flow waits on it) and the sentences before it fill the rest of the limit."""
+    parts = _sentences(text)
+    if len(parts) <= limit:
+        return text, False
+    ask = max((i for i, s in enumerate(parts) if s.endswith("?")), default=None) if keep_question else None
+    kept = parts[:limit - 1] + [parts[ask]] if ask is not None and ask >= limit else parts[:limit]
+    return " ".join(kept), True
 
 
 @dataclass(frozen=True)

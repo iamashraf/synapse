@@ -266,7 +266,8 @@ service_line() {
   c="synapse-$1"
   st="$(command podman inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$c" 2>/dev/null)" \
     || { echo "absent - -"; return 0; }
-  ports="$(command podman port "$c" 2>/dev/null | sed 's/ -> /=/' | paste -sd, -)"
+  # inspect, not `podman port`: port can hang forever on a loaded machine while inspect answers
+  ports="$(command podman inspect --format '{{range $p, $bs := .NetworkSettings.Ports}}{{range $bs}}{{$p}}={{.HostIp}}:{{.HostPort}}{{"\n"}}{{end}}{{end}}' "$c" 2>/dev/null | sed '/^$/d' | paste -sd, -)"
   echo "$st ${ports:--}"
 }
 

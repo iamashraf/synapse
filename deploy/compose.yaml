@@ -405,8 +405,10 @@ services:
       - ../results/providers:/app/results/providers:ro
       - fixed_audio:/data/fixed-audio
       - usage:/var/lib/usage
+      - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro  # the knowledge support check; as knowledge has it
     environment:
       <<: [*worker-env, *usage-ledger]
+      KNOWLEDGE_MODEL_DIR: /app/models/bge-small-en-v1.5
       WORKER_PORT: "8821"
       FIXED_AUDIO_DIR: /data/fixed-audio  # shared by both replicas: each fixed sentence is synthesised once
       TTS_MODEL_REV: ${TTS_MODEL_REV:-1}  # the cache is per revision: bump it when the Kokoro model or voices file changes

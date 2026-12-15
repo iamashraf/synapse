@@ -782,6 +782,13 @@ def test_agent_mounts_the_voiceprint_model_read_only_and_points_the_env_at_it():
     assert not [v for n, s in demo_doc()["services"].items() if n != "agent" for v in s.get("volumes", []) if "wespeaker" in str(v)]
 
 
+def test_agent_mounts_the_bge_model_for_the_knowledge_support_check():
+    """Without the model the support matcher fails closed and every sentence of every grounded answer is dropped."""
+    a = svc("agent")
+    assert env("agent")["KNOWLEDGE_MODEL_DIR"] == "/app/models/bge-small-en-v1.5"
+    assert "../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro" in a["volumes"]
+
+
 def test_callstate_knows_the_memory_service():
     assert env("callstate")["MEMORY_URL"] == "http://memory:8801"
 

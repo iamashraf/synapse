@@ -66,6 +66,16 @@ def test_a_drifted_queue_is_found_and_put_back(console):
     assert console("escalation", "--check") == 0
 
 
+def test_the_demo_default_queue_the_app_adds_is_neither_drift_nor_deleted(console):
+    from synapse.escalation.store import default_queue
+    store = console.world.app.state.escalation.store
+    with store.tx():
+        store.ensure_queue(default_queue("default", "Default"))
+    assert console("escalation") == 0
+    assert list(stored(console)) == ["cards", "default", "disputes", "general"]
+    assert console("escalation", "--check") == 0 and console("escalation") == 0 and "default" in stored(console)
+
+
 def test_the_routing_mode_is_set_from_the_data(console, tmp_path):
     pack = console.root / "seed" / "sample-bank"
     (console.root / "seed" / "sample-bank").unlink()

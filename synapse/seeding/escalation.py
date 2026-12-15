@@ -4,6 +4,7 @@ import json
 from .core import Construct, Ctx, Item
 
 DOC = ("queues", "queue_map", "skill_fallback_s")
+APP_QUEUE = "default"
 
 
 def _wanted(ctx: Ctx) -> dict:
@@ -22,6 +23,8 @@ def plan(ctx: Ctx) -> list[Item]:
     api = ctx.console()
     doc = {k: want[k] for k in DOC}
     live = api.call("GET", "/api/routing")
+    # callstate adds the demo's "default" queue at every start (a transfer needs somewhere to go): the pack neither lists nor removes it
+    doc["queues"] = [*doc["queues"], *(q for q in live["queues"] if q["qid"] == APP_QUEUE and all(w["qid"] != APP_QUEUE for w in doc["queues"]))]
     items = [Item("routing/queues", "unchanged" if _norm(live) == _norm(doc) else "update" if live["queues"] else "create",
                   f"{len(doc['queues'])} queues", ("doc", doc))]
     if "routing_mode" in want:

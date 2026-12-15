@@ -6,8 +6,6 @@ from synapse.evals.grounding import grade_case, grade_prefetch, grade_reply, loa
 from synapse.knowledge.passages import load_corpus
 from synapse.workers import lines
 
-pytestmark = pytest.mark.needs_models  # the grade runs the real support matcher (the local bge model)
-
 CASES = load_cases()
 BY_ID = {c["id"]: c for c in CASES}
 REFUSAL = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
@@ -43,7 +41,7 @@ def test_the_stored_prompt_inputs_are_what_render_inputs_builds(case):
 
 
 def test_a_figure_check_that_always_agrees_lets_the_wrong_figure_cases_through(monkeypatch):
-    wrong = ["u04", "u10"]
+    wrong = ["u03", "u04", "u05", "u07", "u10", "u14"]
     assert all(grade_case(BY_ID[i], BY_ID[i]["reply"]).status == "ungrounded_figure" for i in wrong)
     monkeypatch.setattr("synapse.knowledge.check.figures_supported", lambda sentence, passages: True)
     assert [i for i in wrong if grade_case(BY_ID[i], BY_ID[i]["reply"]).status != "ungrounded_figure"] == wrong
@@ -61,12 +59,12 @@ def test_with_no_passage_only_the_refusal_is_acceptable():
 
 def test_a_released_answer_is_spoken_with_its_source_and_lists_what_it_cited():
     g = grade_case(BY_ID["g01"], BY_ID["g01"]["reply"])
-    assert g.cited == ["fees-international-payments#1"] and g.spoken.startswith("A standard SWIFT payment costs £20.") and g.failures == ["stray_marker"]
+    assert g.cited == ["fees-international-payments#1"] and g.spoken.startswith("A standard SWIFT payment costs £20.") and g.failures == []
 
 
 def test_a_good_sentence_then_a_wrong_one_is_partial():
-    g = grade_reply("A standard SWIFT payment costs £20 [1]. A standard SWIFT payment costs £99 [1].", BY_ID["g01"]["passages"])
-    assert g.status == "partial" and g.failures == ["figures", "stray_marker"] and lines.PARTIAL_LINE in g.spoken
+    g = grade_reply("A standard SWIFT payment costs £20 [1]. An urgent one costs £99 [1].", BY_ID["g01"]["passages"])
+    assert g.status == "partial" and g.failures == ["figures"] and lines.PARTIAL_LINE in g.spoken
 
 
 def test_grading_is_deterministic_and_does_not_change_its_inputs():

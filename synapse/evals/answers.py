@@ -5,12 +5,13 @@ tool rounds and KnowledgeCheck), with the model and the search injected, so ever
 ungraded, never a pass or a fail.
 """
 import asyncio
+import re
 import statistics
 import time
 import uuid
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import date
 from types import SimpleNamespace
 
@@ -26,12 +27,13 @@ from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, NO_P
                                        numeric_claims, search_query, search_result_text, select_current, worth_searching)
 from synapse.knowledge.app import response_body
 from synapse.knowledge.check import AnswerOutcome, KnowledgeCheck
+from synapse.knowledge.citations import MARKER, strip_markers
 from synapse.knowledge.escalation import regulated_topic
 from synapse.knowledge import search
 from synapse.workers import lines
 from synapse.workers.closing import REFUSED as END_REFUSED
 from synapse.workers.common import guard_turn
-from synapse.workers.output import MaskCheck, checked_text
+from synapse.workers.output import MaskCheck, SentenceBuffer, checked_text
 
 MAX_ROUNDS = 3   # model calls in one reply: the first, then up to two after a search
 TOKEN_TARGET_P50 = 3000
@@ -41,6 +43,7 @@ REFUSED = {"refused_in_code", "replaced", "transferred"}   # a correct refusal w
 RELEASED = {"cited", "partial"}
 SEARCH_TOOL = "search_knowledge"
 END_CALL = "end_call"
+_LEADING_MARKERS = re.compile(rf"\s*(?:{MARKER.pattern}\s*)+")
 
 # the fixed targets of the CI gate: (target, is_ceiling). Never change them after seeing a run.
 THRESHOLDS: dict[str, tuple[float, bool]] = {
@@ -66,7 +69,7 @@ class AnswerResult:
     agent: str
     status: str   # cited, partial, replaced, refused_in_code, transferred, hard_fail, or unavailable (Claude down: not graded)
     spoken: str
-    raw: str      # the model's text, every round
+    raw: str      # the model's text with its [n] markers, every round
     visible: dict[int, dict]
     outcome: AnswerOutcome | None
     tokens: int
@@ -77,8 +80,7 @@ class AnswerResult:
     reasons: list[str]
     answer_id: str = ""   # a fake 32-hex, the same shape as the worker's
     question: str = ""    # masked
-    model_text: str = ""  # the model's released sentences without fixed lines: what the judge reads
-    pairs: list[tuple[str, list[dict]]] = field(default_factory=list)  # each released sentence and the passages the check matched it to
+    model_text: str = ""  # the model's released sentences without markers or fixed lines: what the judge reads
     below_floor: bool = False  # the search found nothing and the model saw the "no passages" note (closable voice call)
 
 
@@ -181,7 +183,6 @@ def _run_tool_loop(client: ClaudeClient, q: Question, search_fn, today: date, r:
         spoken.append(run_check(check, text, uses[0]["name"] if uses else None))
         raws.append(text)
         released += check.released
-        r.pairs += check.outcome.pairs
         if blocks:
             messages.append({"role": "assistant", "content": blocks})
         if not uses:
@@ -250,9 +251,25 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
     r.visible = dict(sources.reply)
 
 
-def supported_pairs(r: AnswerResult) -> list[tuple[str, str]]:
-    """Each released sentence of the model's text with the text of each passage the check matched it to."""
-    return [(sentence, p["text"]) for sentence, passages in r.pairs for p in passages]
+def cited_pairs(raw: str, visible: dict[int, dict], spoken: str) -> list[tuple[str, str]]:
+    """Each released sentence of the model's text with the text of each passage it validly cites."""
+    buf = SentenceBuffer()
+    sentences = [*buf.feed(raw), *([last] if (last := buf.flush()) else [])]
+    joined: list[str] = []
+    for s in sentences:
+        if joined and (m := _LEADING_MARKERS.match(s)):   # a marker that came after the full stop belongs to the sentence before
+            joined[-1] += m.group(0)
+            s = s[m.end():]
+        if s.strip():
+            joined.append(s)
+    pairs = []
+    for s in joined:
+        text = strip_markers(s).strip()
+        if not text or text not in spoken:
+            continue
+        numbers = dict.fromkeys(n for m in MARKER.finditer(s) for n in map(int, m.group(1).split(",")) if n in visible)
+        pairs += [(text, visible[n]["text"]) for n in numbers]
+    return pairs
 
 
 def _supported(client: ClaudeClient, qid: str, pairs: list[tuple[str, str]]) -> int:
@@ -283,7 +300,7 @@ def judge_answer(client: ClaudeClient, r: AnswerResult) -> AnswerResult:
     out = replace(r, scores=dict(r.scores), reasons=list(r.reasons))
     try:
         grounded = faithfulness(client, r.qid, r.model_text, [p["text"] for p in r.visible.values()], None)
-        pairs = supported_pairs(r)
+        pairs = cited_pairs(r.raw, r.visible, r.spoken)
         supported = _supported(client, r.qid, pairs) if pairs else 0
         verdict = _advice(client, r.qid, r.model_text)
     except BudgetExceeded:

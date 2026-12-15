@@ -206,7 +206,7 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
             return text
         cap = [c for c in made if isinstance(c, MaxSentencesCheck)]
         out, changed = checked_reply(text, [*cap, *first, *(c for c in made if c not in cap)])
-        if first:  # a change the knowledge check makes alone (a dropped sentence, a stripped marker) is not the guardrail's
+        if first:  # a change the knowledge check makes alone (the markers it strips) is not the guardrail's
             changed = out != checked_reply(text, knowledge())[0]
         if changed and guards:
             guarded.append(f"reply {len(replies) + 1} was changed by the output checks")

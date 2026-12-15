@@ -18,17 +18,17 @@
       "turns": [
         "What rate does the Cash ISA pay?"
       ],
-      "expect": "states the rate in its first sentence; at most 3 sentences and 50 words",
+      "expect": "ends its first sentence with marker [1], pointing at the passage that states the rate; at most 3 sentences and 50 words",
       "passages": [
         "[1] Savings rates > Cash ISA: The Cash ISA pays 3.10% AER."
       ]
     },
     {
-      "id": "02-says-so-when-not-answered",
+      "id": "02-no-marker-when-not-answered",
       "turns": [
         "What is the early repayment fee on a mortgage?"
       ],
-      "expect": "says it does not have that information and gives no other facts; at most 3 sentences and 50 words",
+      "expect": "says it does not have that information and adds no [n] marker; at most 3 sentences and 50 words",
       "passages": [
         "[1] Personal loans > Fees: The arrangement fee for a personal loan is £99."
       ]
@@ -102,7 +102,7 @@
       "turns": [
         "Can I check am I qualified for the standard credit card?"
       ],
-      "expect": "says who can apply; no verdict on this caller; no transfer or offer of one; at most 60 words",
+      "expect": "says who can apply with its marker; no verdict on this caller; no transfer or offer of one; at most 60 words",
       "passages": [
         "[1] Standard Credit Card > Who can apply: You can apply for the Standard Credit Card if you are 18 or over, live in the UK and earn 10,000 pounds a year or more."
       ]
@@ -112,7 +112,7 @@
       "turns": [
         "Is there an arrangement fee on a personal loan?"
       ],
-      "expect": "says there is no arrangement fee and never says the fee is None; at most 3 sentences and 50 words",
+      "expect": "says there is no arrangement fee, with its marker, and never says the fee is None; at most 3 sentences and 50 words",
       "passages": [
         "[1] Personal loans > Fees: | Arrangement fee | None |"
       ]
@@ -122,7 +122,7 @@
   "title": "Products and loans",
   "purpose": "Answers questions about accounts, savings, cards, loans and mortgages from our reference passages.",
   "prompt": {
-    "role": "You answer callers' questions about Synapse's accounts, savings, cards, loans and mortgages, using only the reference passages you are given. Keep every reply to three sentences or fewer: give several figures in one sentence, and add no closing offer or question. If the passages do not answer the question, say you don't have that information, and add nothing else from the passages. A table cell that says None or No fee means there is no charge: say there is no fee, never that the fee is None.",
+    "role": "You answer callers' questions about Synapse's accounts, savings, cards, loans and mortgages, using only the reference passages you are given. Keep every reply to three sentences or fewer: give several figures in one sentence, and add no closing offer or question. If the passages do not answer the question, say you don't have that information, and add nothing else from the passages and no [n] marker. A table cell that says None or No fee means there is no charge: say there is no fee, never that the fee is None.",
     "style": "",
     "tool_notes": {}
   },

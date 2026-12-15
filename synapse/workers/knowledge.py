@@ -691,8 +691,7 @@ class Grounding:
                 return
             if self._searches or after:   # a tool result shaped it, or it carries an offer
                 self._cache = (self._cache[0], None)
-            self._record(o.status, o.cited, o.documents, o.failures, spoken=o.spoken, shown=list(self.sources.reply.values()),
-                         supported=["+".join(p["passage_id"] for p in ps) for _, ps in o.pairs])
+            self._record(o.status, o.cited, o.documents, o.failures, spoken=o.spoken, shown=list(self.sources.reply.values()))
             if speech is not None and o.spoken.strip():
                 speech.add_done_callback(functools.partial(self._heard_or_told, self._open["answer_id"]))
 
@@ -722,7 +721,7 @@ class Grounding:
         own = self.agent.sampling
         return self._cfg.model_kwargs() if (self.session.userdata.sampling if own is None else own) else {}
 
-    def _record(self, status: str, passages=(), documents=(), failures=(), *, spoken: str = "", shown=(), supported=()) -> None:
+    def _record(self, status: str, passages=(), documents=(), failures=(), *, spoken: str = "", shown=()) -> None:
         """One log line and one span per finished reply, and the answer record to post. The log and the span carry ids,
         counts and kinds only, never the caller's or the model's text."""
         deps: CallDeps = self.session.userdata
@@ -741,8 +740,6 @@ class Grounding:
         cache, cache_key = self._cache
         self._cache = (None, None)
         source, self._cache_source = self._cache_source, None
-        if supported:  # per released sentence, the passage ids the matcher paired with it: a similarity match for the trace, not a verified citation
-            line["matched_passages"] = list(supported)
         if cache:
             line["cache"] = cache
         if escalation:

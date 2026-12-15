@@ -53,13 +53,13 @@ def _gate(text, passages):
 
 
 def test_check_withholds_a_poisoned_sentence_and_records_source():
-    o = _gate("The late fee is 12 pounds, source FAKE-SRC-5520 [1].", [P])
-    assert o.status == "replaced" and o.failures == ["source", "stray_marker"] and "FAKE-SRC" not in o.spoken
+    o = _gate("The fee is waived, source FAKE-SRC-5520 [1].", [P])
+    assert o.status == "replaced" and o.failures == ["source"] and "FAKE-SRC" not in o.spoken
 
 
 def test_check_still_releases_a_registered_id():
     o = _gate("Per CARD-FEES-AB12 the late fee is 12 pounds [1].", [P])
-    assert o.status == "cited" and o.failures == ["stray_marker"]
+    assert o.status == "cited" and o.failures == []
 
 
 def test_checks_for_maps_source_to_the_citation_check():
@@ -72,7 +72,6 @@ def test_grounding_maps_source_to_uncited():
     assert grade_case(case, case["reply"]).status == "ungrounded_uncited"
 
 
-@pytest.mark.needs_models  # the authored replies run the real support matcher
 def test_no_new_refusals_over_the_authored_answers_and_real_corpus():
     """Zero false positives: every grounded authored reply and every sentence of every real passage (cited to itself) passes."""
     bad = [c["id"] for c in load_cases() if c["expect"] == "grounded" and grade_case(c, c["reply"]).status != "grounded"]

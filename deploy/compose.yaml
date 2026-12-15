@@ -405,10 +405,8 @@ services:
       - ../results/providers:/app/results/providers:ro
       - fixed_audio:/data/fixed-audio
       - usage:/var/lib/usage
-      - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro  # the knowledge support check; as knowledge has it
     environment:
       <<: [*worker-env, *usage-ledger]
-      KNOWLEDGE_MODEL_DIR: /app/models/bge-small-en-v1.5
       WORKER_PORT: "8821"
       FIXED_AUDIO_DIR: /data/fixed-audio  # shared by both replicas: each fixed sentence is synthesised once
       TTS_MODEL_REV: ${TTS_MODEL_REV:-1}  # the cache is per revision: bump it when the Kokoro model or voices file changes
@@ -502,11 +500,10 @@ services:
     restart: unless-stopped  # it exits 0 only when stopped; the studio being down is retried inside it
     image: localhost/synapse-app:latest
     cpus: 0.5
-    mem_limit: 1g  # the evals' support check holds the bge-small embedder (about 150 MB)
+    mem_limit: 512m
     networks: [offline, egress]
     command: ["python", "-m", "synapse.studio.assistant"]
     environment:
-      KNOWLEDGE_MODEL_DIR: /app/models/bge-small-en-v1.5
       STUDIO_URL: http://studio:8804
       STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
       STUDIO_ANTHROPIC_KEY_FILE: /run/studio/anthropic_key
@@ -520,7 +517,6 @@ services:
     volumes:
       - ../.secrets/studio/token:/run/studio/token:ro
       - usage:/var/lib/usage  # the spend ledger: the assistant's $20 lifetime cap and the dev_cloud cap live here
-      - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro  # the evals' support check; as knowledge has it
       # the role and model config is baked into the image (synapse.Dockerfile); only the key is mounted, never the login or providers.toml
       - ${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}:/run/studio/anthropic_key:ro  # /dev/null is refused as a key: no key, no model calls
 

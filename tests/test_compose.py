@@ -412,7 +412,7 @@ def test_only_the_worker_mounts_the_claude_login_and_the_assistant_mounts_only_i
 def test_the_assistant_mounts_no_providers_toml_and_no_anthropic_config_dir():
     vols = [str(v) for v in svc(A)["volumes"]]
     assert not [v for v in vols if "providers.toml" in v or ".config/anthropic" in v or "/deploy" in v], vols
-    assert sorted(v.rsplit(":", 2)[1] for v in vols) == ["/app/models/bge-small-en-v1.5", "/run/studio/anthropic_key", "/run/studio/token", "/var/lib/usage"]  # the support-check model, the key, the studio token and the usage ledger
+    assert sorted(v.rsplit(":", 2)[1] for v in vols) == ["/run/studio/anthropic_key", "/run/studio/token", "/var/lib/usage"]  # the key, the studio token and the usage ledger
     assert all(v.endswith(":ro") for v in vols if v != "usage:/var/lib/usage")  # the ledger is the one writable volume
 
 
@@ -780,13 +780,6 @@ def test_agent_mounts_the_voiceprint_model_read_only_and_points_the_env_at_it():
     path = a["environment"]["VOICEPRINT_MODEL"]
     assert f"../models/wespeaker-resnet34-lm.onnx:{path}:ro" in a["volumes"]
     assert not [v for n, s in demo_doc()["services"].items() if n != "agent" for v in s.get("volumes", []) if "wespeaker" in str(v)]
-
-
-def test_agent_mounts_the_bge_model_for_the_knowledge_support_check():
-    """Without the model the support matcher fails closed and every sentence of every grounded answer is dropped."""
-    a = svc("agent")
-    assert env("agent")["KNOWLEDGE_MODEL_DIR"] == "/app/models/bge-small-en-v1.5"
-    assert "../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro" in a["volumes"]
 
 
 def test_callstate_knows_the_memory_service():

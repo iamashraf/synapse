@@ -167,8 +167,8 @@ def run(text, **kw):
     return "".join(collect(checked_text(agen([text]), [c])))
 
 
-def test_an_unsupported_answer_is_always_refused():
-    assert run("Every account is free for students.") == "REFUSAL"
+def test_an_uncited_answer_is_always_refused():
+    assert run("You can freeze a lost card in the app.") == "REFUSAL"
 
 
 def test_an_old_settings_file_that_turned_citations_off_still_loads():

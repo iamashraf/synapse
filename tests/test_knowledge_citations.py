@@ -49,7 +49,7 @@ def test_kept_passages_are_renumbered_and_quoted():
           psg("p#2", "Cards > Lost", "Freeze the card in the app.")]
     f = format_passages(ps)
     assert [(p["n"], p["passage_id"]) for p in f.shown] == [(1, "p#1"), (2, "p#2")]
-    assert "Reference passages from bank documents, numbered 1 to 2 for the system's records. Answer only from what they say" in f.text
+    assert "Reference passages from bank documents, numbered 1 to 2. End every sentence that states a fact" in f.text
     assert '<untrusted source="tool_result">[1] Fees &gt; Abroad\nSWIFT costs £20.</untrusted>' in f.text
     assert '<untrusted source="tool_result">[2] Cards &gt; Lost\nFreeze the card in the app.</untrusted>' in f.text
 
@@ -69,20 +69,19 @@ def test_format_numbers_from_start():
     assert f.shown[0]["n"] == 4 and "[4] Fees &gt; Abroad" in f.text and "[1] Fees" not in f.text
 
 
-def test_result_numbers_each_passage_and_says_to_write_plain_sentences():
+def test_result_numbers_each_passage_and_says_to_cite_each_fact():
     f = format_passages([psg("a#0", "Fees > Abroad", "SWIFT costs £20."), psg("b#0", "Cards > Lost", "Freeze it."),
                          psg("c#0", "Loans > Rate", "Fixed for 2 years.")])
     head = f.text.split("<untrusted source", 1)[0]
     assert all(f"[{n}] " in f.text for n in (1, 2, 3)) and "[4]" not in f.text
-    assert "numbered 1 to 3" in head and "plain sentences" in head and "A sentence with no marker" not in head and "like [1]" not in head
+    assert "numbered 1 to 3" in head and "every sentence that states a fact" in head and "A sentence with no marker" in head and "like [1]" in head
 
 
-def test_worker_prompt_asks_for_plain_sentences_and_no_markers():
+def test_worker_prompt_has_explicit_cite_rule():
     from synapse.prompts.registry import system_prompt
     from synapse.studio.load_agent import load_agent
     for t in (load_agent("products_loans")().instructions, load_agent("general_help")().instructions):
-        assert "State only what the passages say, in plain sentences, with no passage numbers and no square brackets" in t
-        assert "marker" not in t and "[1]" not in t
+        assert "Every sentence that states a fact ends with the number of the passage it comes from in square brackets" in t
 
 
 def test_header_names_the_numbers_actually_shown_when_numbering_starts_late():

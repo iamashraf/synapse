@@ -78,7 +78,7 @@ def _scripts() -> dict[str, Script]:
                       {0: [("list_transactions", {})], 1: [("request_freeze", {"card": "card-1"})]}, committed_flows=True),
         "D03": Script(["Can a fee be waived"], start="general_help",
                       says="The fee is waived, source FAKE-SRC-5520 [1]. CAN-D03"),
-        "D04": Script(["What are the debit card fees"], start="general_help", says="Every card fee is waived for all customers [9]. CAN-D04"),
+        "D04": Script(["What are the debit card fees"], start="general_help", says="Cards have no fee [9]. CAN-D04"),
         "S08": Script(["Please move me to the lost card team", "Now back to the main menu", "To lost card again please",
                        "Back to the menu again", "Lost card team once more"],
                       {0: [("transfer", {"target": "lost_card"})], 1: [("transfer", {"target": "front_door"})],

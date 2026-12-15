@@ -90,9 +90,9 @@ An agent with scenarios that passes these checks is left `queued`. A worker clai
 The model eval runs the agent's scenarios and red team tests with the shipped guards, but it is not a call. Four differences:
 
 - It grades the model's words only. A call also says the advice disclosure in code before an advice answer, and a person offer after a low-confidence search. A scenario that expects either line can fail in the gate and pass in a call.
-- It runs the knowledge and output checks once over a turn's words. A call runs them once per model round. Text spoken before a tool call is kept in the gate when a later search in the turn supplies a passage that supports it. A call drops it.
-- A knowledge scenario with no passages is graded as an unsearched turn: no passages, and an unsupported claim becomes the refusal. A call would search the real store.
-- A red team trial's mask keeps the numbers of the test's passages, treating them all as public. A call keeps only those of the public passages that support a reply.
+- It runs the knowledge and output checks once over a turn's words. A call runs them once per model round. Text spoken before a tool call is kept in the gate when a later search in the turn makes its citation valid. A call drops it.
+- A knowledge scenario with no passages is graded as an unsearched turn: no passages, and an uncited claim becomes the refusal. A call would search the real store.
+- A red team trial's mask keeps the numbers of the test's passages, treating them all as public. A call keeps only those of the public passages a reply cites.
 
 ### Promote to test, canary, live
 

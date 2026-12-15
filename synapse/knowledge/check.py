@@ -1,9 +1,7 @@
 """The knowledge sentence check: a plug-in for the voice worker's output check (synapse/workers/output.py).
 
-It judges only the model's sentences against the passages the caller's reply was shown. The model writes plain text:
-code finds the passage that supports each sentence (synapse/knowledge/support.py), and the figure and id checks run
-against that passage. A stray [n] the model still writes is removed and ignored. Passage text is never an instruction
-here, and nothing in a passage can release a sentence.
+It judges only the model's sentences against the passages the caller's reply was shown. Passage text is never an
+instruction here: a [n] inside passage text is not a citation, and nothing in a passage can release a sentence.
 """
 import re
 from collections.abc import Mapping
@@ -12,12 +10,10 @@ from typing import Literal
 
 from synapse.knowledge.answers import figures_supported, ids_registered, is_advice, numeric_claims
 from synapse.knowledge.citations import MARKER, strip_markers
-from synapse.knowledge.support import SupportMatcher, default_matcher
 
+_PARTIAL_TAIL = re.compile(r"\[[\d,\s]{0,12}$")
+_LEADING_MARKERS = re.compile(rf"\s*(?:{MARKER.pattern}\s*)+")
 _FRAGMENT = re.compile(r"\[[\d,\s]*\]?")
-# a question that states a fact as it asks ("Did you know the Premier account is free?", "..., right?") is a claim in question form
-_LEADING = re.compile(r"^(?:did you know|do you know that|did you realise|did you realize|(?:were|are) you aware)\b"
-                      r"|,\s*(?:right|correct|isn't it|aren't they|isn't that so|don't you think)\s*\?$", re.I)
 
 
 @dataclass
@@ -27,56 +23,56 @@ class AnswerOutcome:
     cited: list[str] = field(default_factory=list)
     documents: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
-    pairs: list[tuple[str, list[dict]]] = field(default_factory=list)  # each released sentence and the passages that support it
 
 
 class KnowledgeCheck:
     def __init__(self, visible: Mapping[int, dict], *, refusal: str, partial: str, disclosure: str,
-                 after_answer: str | None = None, matcher: SupportMatcher | None = None) -> None:
+                 after_answer: str | None = None) -> None:
         self.visible = visible  # read at check time, never copied or changed: tools add passages during the reply
         self.refusal, self.partial, self.disclosure, self.after_answer = refusal, partial, disclosure, after_answer
-        self.matcher = matcher or default_matcher()
-        self._held: str | None = None  # the last sentence no passage supports: dropped if a tool call follows, judged at the next one
+        self._held: str | None = None  # a sentence with no valid marker yet: one may follow the full stop
         self._waiting: list[str] = []  # questions seen before any answer text
         self._released: list[str] = []
         self._passages: list[dict] = []
-        self._pairs: list[tuple[str, list[dict]]] = []
         self._failures: list[str] = []
-        self._stray_marker = False  # the model wrote an [n]: stripped, never a reason to stop; the record keeps the signal
-        self._ready: tuple[str, int, list[dict]] | None = None  # warm()'s match: (sentence, passages shown, matched)
         self._stopped = False
         self._tool_step = False
         self._finished = False
         self._spoken = ""
 
+    def _valid(self, text: str) -> list[int]:
+        return [n for m in MARKER.finditer(text) for n in map(int, m.group(1).split(",")) if n in self.visible]
+
     def push(self, sentence: str) -> list[str]:
-        out = self._judge_held()
-        out += self._judge(sentence)
+        out = self._push(sentence)
         self._spoken += "".join(out)
         return out
 
-    def _judge_held(self) -> list[str]:
-        held, self._held = self._held, None
-        return self._judge(held, final=True) if held is not None else []
-
-    def warm(self, sentence: str) -> None:
-        """Match a sentence ahead of push(), so the caller can run the embedding in a worker thread."""
-        text = _FRAGMENT.sub("", strip_markers(sentence)).strip()
-        if text and self.visible and not self._stopped:
-            self._ready = (text, len(self.visible), self.matcher.match(text, list(self.visible.values())))
-
-    def _match(self, text: str) -> list[dict]:
-        if not self.visible:
-            return []
-        if self._ready and self._ready[:2] == (text, len(self.visible)):
-            return self._ready[2]
-        return self.matcher.match(text, list(self.visible.values()))
-
-    def _judge(self, sentence: str, final: bool = False) -> list[str]:
+    def _push(self, sentence: str) -> list[str]:
         if self._stopped:
             return []
-        self._stray_marker = self._stray_marker or bool(MARKER.search(sentence))
+        out: list[str] = []
+        if self._held is not None:
+            held, self._held = self._held, None
+            if _PARTIAL_TAIL.search(held):
+                sentence = held + sentence  # a marker cut in two: join it before judging anything
+            elif m := _LEADING_MARKERS.match(sentence):
+                out += self._judge(held.rstrip() + m.group(0).rstrip() + held[len(held.rstrip()):])
+                sentence = sentence[m.end():]
+            else:
+                out += self._judge(held)
+        if not sentence.strip() or self._stopped:
+            return out
+        if _PARTIAL_TAIL.search(sentence) or not (self._valid(sentence) or sentence.rstrip().endswith("?")):
+            self._held = sentence
+            return out
+        return out + self._judge(sentence)
+
+    def _judge(self, sentence: str) -> list[str]:
+        if self._stopped:
+            return []
         trailing = sentence[len(sentence.rstrip()):]
+        passages = [self.visible[n] for n in dict.fromkeys(self._valid(sentence))]
         text = _FRAGMENT.sub("", strip_markers(sentence)).strip()
         if not text:
             return []
@@ -84,17 +80,13 @@ class KnowledgeCheck:
         if is_advice(text):
             return self._fail("advice", True)
         claims = numeric_claims(text)
-        if text.endswith("?") and not claims and not _LEADING.search(text):  # a question that asserts something is judged like a statement
+        if text.endswith("?") and not claims:
             if after_release:
                 return [text + trailing]
             self._waiting.append(text + trailing)
             return []
-        passages = [] if final else self._match(text)  # held: already tried, nothing new since
-        if not passages and not (final or text.endswith("?")):
-            self._held = sentence  # a tool call may follow ("let me check"): only the last sentence before it is forgiven, as before
-            return []
         if not passages:
-            # dropped, never spoken; only a figure stops the reply. An answer with no supported sentence still ends in the refusal (finish)
+            # dropped, never spoken; only a figure stops the reply. An answer with no cited sentence still ends in the refusal (finish)
             return self._fail("uncited", bool(claims))
         if not figures_supported(text, [p["text"] for p in passages]):
             return self._fail("figures", True)
@@ -104,7 +96,6 @@ class KnowledgeCheck:
         self._waiting = []
         self._released += out
         self._passages += passages
-        self._pairs.append((text, passages))
         return out
 
     def _fail(self, kind: str, stops: bool) -> list[str]:
@@ -127,7 +118,10 @@ class KnowledgeCheck:
         if self._finished:
             return []
         self._finished = True
-        out = self._judge_held()
+        out: list[str] = []
+        if self._held is not None:
+            held, self._held = self._held, None
+            out += self._judge(held)
         if not self._released:
             if self._tool_step and not self._failures:
                 return out
@@ -166,4 +160,4 @@ class KnowledgeCheck:
         else:
             status = "partial" if self._stopped else "cited"
         return AnswerOutcome(status, self._spoken, [p["passage_id"] for p in cited], list(dict.fromkeys(p["document"] for p in cited)),
-                             [*self._failures, *("stray_marker",) * self._stray_marker], list(self._pairs))
+                             list(self._failures))

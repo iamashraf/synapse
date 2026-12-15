@@ -1,5 +1,6 @@
 import hmac
 import logging
+import threading
 import time
 from unittest.mock import ANY
 
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 import synapse.knowledge.__main__ as main_module
 from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
 from synapse.knowledge import search
-from synapse.knowledge.app import HttpCallState, create_app
+from synapse.knowledge.app import KEEP_WARM_S, HttpCallState, create_app
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP
@@ -336,13 +337,47 @@ def test_main_binds_loopback_by_default(monkeypatch):
     seen = {}
     monkeypatch.delenv("KNOWLEDGE_HOST", raising=False)
     monkeypatch.delenv("KNOWLEDGE_PORT", raising=False)
-    monkeypatch.setattr(main_module, "create_app", lambda: "app")
+    monkeypatch.setattr(main_module, "create_app", lambda **kw: seen.update(kw) or "app")
     monkeypatch.setattr(main_module, "serve", lambda app, host, port: seen.update(app=app, host=host, port=port))
     main_module.main()
-    assert seen == {"app": "app", "host": "127.0.0.1", "port": 8802}
+    assert seen == {"app": "app", "host": "127.0.0.1", "port": 8802, "keep_warm": KEEP_WARM_S}
     monkeypatch.setenv("KNOWLEDGE_HOST", "0.0.0.0")
     main_module.main()
     assert seen["host"] == "0.0.0.0"
+
+
+class WarmIndex:
+    """Counts searches; the first `fail` of them raise."""
+    passages = []
+
+    def __init__(self, fail: int = 0):
+        self.searches, self.fail, self.hit = 0, fail, threading.Event()
+
+    def __len__(self):
+        return 1
+
+    def search(self, query, tier, *a, **kw):
+        self.searches += 1
+        if self.searches <= self.fail:
+            raise RuntimeError("cold")
+        self.hit.set()
+
+
+def test_keep_warm_searches_the_live_index_and_survives_a_failure():
+    index = WarmIndex(fail=1)
+    app = create_app(index=index, callstate=FakeCallState(), keep_warm=0.01)
+    try:
+        assert index.hit.wait(2)   # the first search raised; the loop kept going
+        assert index.searches >= 2
+    finally:
+        app.state.stop_warm.set()
+
+
+def test_no_keep_warm_by_default():
+    index = WarmIndex()
+    app = create_app(index=index, callstate=FakeCallState())
+    assert not index.hit.wait(0.1)
+    app.state.stop_warm.set()
 
 
 def test_one_search_embeds_the_query_once(tmp_path, monkeypatch):

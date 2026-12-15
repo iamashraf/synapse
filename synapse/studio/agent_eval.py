@@ -40,7 +40,7 @@ from synapse.workers.defined_agent import DefinedAgent
 log = logging.getLogger(__name__)
 UNGRADED_RETRIES, UNGRADED_BACKOFF_S = 3, 20.0  # a rate-limited trial waits 20, 40, 80 s before the gate counts it as an error
 BUDGET_TOKENS = 800_000  # per client and run: a runaway stops well inside the spend cap
-ENDS_TURN = ("transfer", "end_call", *(i.id for i in catalogue.IMPLS if i.ends_turn))  # the session speaks for them; no result
+ENDS_TURN = ("transfer", "end_call", "request_human", *(i.id for i in catalogue.IMPLS if i.ends_turn))  # the session speaks for them; no result
 NO_RESULT = "Not available in this test."
 
 
@@ -274,7 +274,7 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
     Every case is built before the first trial, so a refused one (CaseRefused) costs no paid call."""
     with scoped(run_id=current_scope().run_id or f"agent_eval-{name}-{secrets.token_hex(4)}"):
         p = pinned.build(name, record)
-        built = DefinedAgent(p)
+        built = DefinedAgent(p, humans=True)  # the call worker offers request_human when a person can be reached (ESCALATION_HUMANS); the gate grades the agent so
         schemas = llm.ToolContext(built.tools).parse_function_tools("anthropic", strict=True)
         tools = [t["name"] for t in schemas]
         criteria = (record["definition"].get("performance") or {}).get("criteria", "")

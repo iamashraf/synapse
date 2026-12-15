@@ -423,6 +423,37 @@ def names_cue(text: str, vocab: _vocab.Vocab | None = None) -> bool:
     return bool(v.cue.search(n) or v.card_cue.search(n) or v.birth.search(n))
 
 
+# A plain money amount: a currency sign before up to 7 digits (or comma-grouped thousands), or a number then a currency word.
+# The whole run only: no digit, letter or spaced/dashed digit group joined on either side, so a card number written next to a "£" is not one.
+_AMOUNT_RUN = re.compile(r"(?i)(?<![\w.,])(?:[£$€]\s?(?:\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.\d{1,2})?"
+                         r"|(?:\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.\d{1,2})?\s?(?:pounds?|quid|gbp|euros?|eur|dollars?|usd)\b)(?![\w]|[ -]\d|[,.]\d|\s?secs?\b|\s?seconds?\b)")
+_AMOUNT = 0xE100  # private-use characters stand in for kept amounts while the rest of the line is masked
+AMOUNT_MAX = 16
+
+
+_SEP_NO_SIGN = r"(?:[^\w£$€]|_)"  # a separator the run-joiner would cross, except a currency sign
+_JOINED_BEFORE = re.compile(rf"(?i){_ITEM}{_SEP_NO_SIGN}{{0,4}}$")
+_JOINED_AFTER = re.compile(rf"(?i){_SEP_NO_SIGN}{{1,4}}{_ITEM}")
+
+
+def _hold_amounts(line: str, held: list[str], vocab: _vocab.Vocab | None) -> str:
+    """`line` with each plain money amount of 4 or more digits ("£25,000", "1,500 pounds") swapped for a placeholder, its text
+    appended to `held`, so the masker does not take it for a code. Shorter amounts are not held: they stay joined with their
+    neighbours as before ("£1, £2, £3, £4" is a split code). An amount with a number or number word joined on either side,
+    and every amount on a line that names a cue (a PIN, a card number, a birth) or already holds a placeholder, stay masked."""
+    if not _AMOUNT_RUN.search(line) or names_cue(line, vocab) or any(_AMOUNT <= ord(c) < _AMOUNT + AMOUNT_MAX for c in line):
+        return line
+    out, at = [], 0
+    for m in _AMOUNT_RUN.finditer(line):
+        before = line[at:m.start()]
+        if (len(held) < AMOUNT_MAX and sum(c.isdigit() for c in m.group()) >= 4 and not _JOINED_BEFORE.search(before)
+                and not _JOINED_AFTER.match(line, m.end(), m.end() + 8)):
+            held.append(m.group())
+            out += [before, chr(_AMOUNT + len(held) - 1)]
+            at = m.end()
+    return "".join(out) + line[at:]
+
+
 def mask_display(text: str, call_id: str | None = None, *, years: bool = False, durations: bool = False,
                  vocab: _vocab.Vocab | None = None) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
@@ -431,6 +462,8 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
     unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key.
     With a call_id, call it ONCE per final line of that call (it counts lines): while a cue (pin, otp, cvv, card number...) is
     live for the call, every number or number word in the line is withheld, whoever said it. Without one, bare short numbers stay readable.
+    A plain money amount of 4 or more digits ("£25,000", "1,500 pounds") stays readable too, except on a line that names a cue or
+    where a number is joined on either side (_hold_amounts).
     `years`, `durations`: see redact_keypad (staff-facing document titles and previews; the console's studio routes).
     `vocab`: the call's sensitivity policy words (guard/vocab.py); None is the default."""
     try:
@@ -440,8 +473,12 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
         strict = True
     if text in FIXED:
         return text
-    return mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=strict,
-                                     years=years and not strict, durations=durations and not strict, vocab=vocab))
+    amounts: list[str] = []
+    if not strict:
+        text = "\n".join(_hold_amounts(line, amounts, vocab) for line in text.split("\n"))
+    out = mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=strict,
+                                    years=years and not strict, durations=durations and not strict, vocab=vocab))
+    return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
 
 
 PUBLIC_VALUES_MAX = 8  # declared-public values one tool run lists

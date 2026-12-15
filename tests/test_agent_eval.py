@@ -783,3 +783,19 @@ def test_a_guardrail_max_passages_caps_the_passages_a_scenario_gives_the_agent()
 def test_main_without_an_agent_name_prints_usage_and_exits_2(capsys):
     assert agent_eval.main([]) == 2
     assert "usage" in capsys.readouterr().err
+
+
+def test_the_gate_offers_request_human_and_a_call_to_it_takes_over_the_turn():
+    """A caller who asks for a person gets one (escalation_refusal): the gate's agent has the tool a call worker gives it."""
+    seen = set()
+
+    class Spy(Fake):
+        def create(self, **kw):
+            seen.update(t["name"] for t in kw.get("tools") or ())
+            return super().create(**kw)
+    rec = agent_eval.pin_record("general_help", seed_activeset())
+    agent_eval.run_scenarios("general_help", rec, agent=ClaudeClient(10**9, Spy(), role="voice"), judge=ClaudeClient(10**9, Fake()))
+    assert "request_human" in seen
+    case = agent_eval._case({"id": "x", "expect": "e", "turns": ["I want to speak to a real person"], "tool_results": {}, "passages": []},
+                            ["request_human", "search_knowledge"])
+    assert case.ends_turn == ["request_human"] and "request_human" not in case.tool_results

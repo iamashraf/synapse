@@ -26,7 +26,7 @@ def test_a_timeout_in_seconds_stays_readable(text):
     "my PIN is 1800 seconds", "pin 1800 seconds", "cvv 1800 seconds", "the code is 1800 seconds", "code 1800 seconds",
     "card ending 1800 seconds", "card 1800 seconds", "account 1800 seconds", "ending 1800 seconds", "last four 1800 seconds",
     "ref 1800 seconds", "born 1800 seconds", "customer 1800 seconds",
-    "2500 pounds", "£1800 seconds", "$1800 seconds", "#1800 seconds", "1800 pounds", "1800 minutes", "1800 min",
+    "£1800 seconds", "$1800 seconds", "#1800 seconds", "1800 minutes", "1800 min",
     "1800 minimum", "1800 secondary", "1800--second", "1800s", "1800 s", "1800 secondsx", "1800 seconds_",
     "x1800 seconds", "1800\nseconds", "1800  seconds", "C1800 seconds",
     "one eight zero zero seconds",

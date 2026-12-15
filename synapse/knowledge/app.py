@@ -49,6 +49,9 @@ MAX_REVIEW_BODY = 8192   # a 500-character note sent JSON-escaped is up to 12 by
 MAX_DOC_BODY = MAX_UPLOAD * 4 // 3 + 4096   # a base64 upload and its JSON frame
 RETRY_AFTER_S = 5.0   # the rebuild retry after an edition's double fault runs on its own this long after, not only on a console read
 PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older than 90 days
+# idle pages (model weights, vectors) are swapped out by an overcommitted host, so a call's first search took 8-10 s
+KEEP_WARM_S = 30.0
+WARM_QUERY = "opening hours"
 MAX_TOKEN = 256
 MIN_READ_TOKEN = 32
 LIST_CAP = 100   # the most rows one GET /answers returns
@@ -379,8 +382,10 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
                count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None,
                settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None, write_token: str | None = None,
                docstore: DocStore | None = None, rebuild: Callable[[], Index] | None = None,
-               for_profile: Callable[[tuple], KnowledgeBackend] | None = None, tracer_provider=None) -> FastAPI:
-    """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words."""
+               for_profile: Callable[[tuple], KnowledgeBackend] | None = None, tracer_provider=None,
+               keep_warm: float | None = None) -> FastAPI:
+    """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words.
+    `keep_warm`: seconds between background searches that keep the live index's pages resident (app.state.stop_warm ends them)."""
     docstore = docstore or DocStore(*_dirs())
     docstore.recover()   # before the startup index: an edition a crash left half done is finished, so its old document never loads
     if index is None:
@@ -453,6 +458,17 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
                   body.spoken, body.cited, body.answer_id, body.question)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.stop_warm = stop_warm = threading.Event()
+
+    def warm() -> None:
+        while not stop_warm.wait(keep_warm):
+            try:
+                index.search(WARM_QUERY, "unverified")   # the live index at each tick, so a rebuilt one is warmed too
+            except Exception as e:
+                log.warning("keep-warm search failed: %s", type(e).__name__)
+
+    if keep_warm:
+        threading.Thread(target=warm, name="knowledge-keep-warm", daemon=True).start()
     app.add_middleware(RouteBodyLimit)
     app.add_middleware(ReadGate, token=read_token_from_env() if read_token is None else read_token)
     app.add_middleware(WriteGate, token=write_token_from_env() if write_token is None else write_token)

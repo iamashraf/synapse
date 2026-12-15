@@ -3,7 +3,7 @@ import os
 from synapse.knowledge import search
 from synapse.logsetup import configure_logging
 from synapse.providers.secrets import check_secret_env
-from synapse.knowledge.app import create_app
+from synapse.knowledge.app import KEEP_WARM_S, create_app
 from synapse.serving import serve
 from synapse.tls import policies, switch
 from synapse.tls.asgi import Listener
@@ -27,7 +27,7 @@ def main() -> None:
     if value := os.environ.get("KNOWLEDGE_GATE_THRESHOLD"):
         search.configure_threshold(float(value))   # below the hard floor stops startup
     listeners = build_listeners()
-    app = create_app()
+    app = create_app(keep_warm=KEEP_WARM_S)
     if listeners:
         serve_tls(app, listeners, policies.KNOWLEDGE)
     else:

@@ -182,7 +182,7 @@ def test_grafana_tls_sidecar_owns_the_published_port_under_mtls():
     t = side["healthcheck"]["test"]
     assert t[t.index("synapse.tls.probe") + 1] == "https://127.0.0.1:3000/api/health" and t[t.index("--server-name") + 1] == "127.0.0.1" and "--no-client-cert" in t
     assert side["depends_on"] == {"grafana": {"condition": "service_healthy"}}
-    hardened = ("read_only", "cap_drop", "security_opt", "pull_policy", "mem_limit", "memswap_limit", "cpus")
+    hardened = ("read_only", "cap_drop", "security_opt", "pull_policy", "cpus")
     assert {k: side[k] for k in hardened} == {k: over["langfuse-tls"][k] for k in hardened}
 
 

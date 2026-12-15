@@ -231,8 +231,8 @@ services:
     image: localhost/synapse-app:latest
     network_mode: "service:langfuse-web"
     cpus: 0.25
-    mem_limit: 128m  # 45 MB seen live
-    memswap_limit: 128m
+    mem_limit: 256m  # 128m was OOMKilled 100+ times under OTLP bursts (up to 256 open TLS connections with 64 KB buffers each way)
+    memswap_limit: 256m
     command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server", "--listen-mtls", "0.0.0.0:3443:/run/synapse/tls/server:agent,callstate,memory,knowledge,observer,mcp,otel-collector"]
     environment: *tls
     volumes:

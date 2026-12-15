@@ -771,8 +771,8 @@ def test_voice_path_has_no_swap_where_no_oom_is_recorded(tmp_path, demo, mtls):
 
 def test_tls_sidecars_have_small_limits_without_swap():
     over = yaml.safe_load((ROOT / "deploy" / "compose.mtls.yaml").read_text())["services"]
-    for n in ("livekit-tls", "langfuse-tls"):
-        assert (over[n]["mem_limit"], over[n]["memswap_limit"], over[n]["cpus"]) == ("128m", "128m", 0.25), n
+    for n, mem in (("livekit-tls", "128m"), ("langfuse-tls", "256m")):  # langfuse-tls was OOMKilled at 128m
+        assert (over[n]["mem_limit"], over[n]["memswap_limit"], over[n]["cpus"]) == (mem, mem, 0.25), n
 
 
 def test_agent_mounts_the_voiceprint_model_read_only_and_points_the_env_at_it():

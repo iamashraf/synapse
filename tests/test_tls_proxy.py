@@ -303,3 +303,16 @@ def test_parse_listeners():
     got = parse_listeners(["0.0.0.0:9980:/run/synapse/tls/server"], ["0.0.0.0:3443:/run/synapse/tls/server:agent,callstate"])
     assert got == [ProxyListener("0.0.0.0", 9980, Path("/run/synapse/tls/server"), False),
                    ProxyListener("0.0.0.0", 3443, Path("/run/synapse/tls/server"), True, frozenset({"agent", "callstate"}))]
+
+
+def test_a_reader_that_holds_a_timeout_error_ends_the_pipe_instead_of_spinning():
+    """An SSL shutdown timeout is stored on the reader as a TimeoutError; read() re-raises it on every call, so it must not count as idleness."""
+    async def run() -> bool:
+        reader = asyncio.StreamReader()
+        reader.set_exception(TimeoutError("SSL shutdown timed out"))
+        closed = []
+        dst = type("W", (), {"close": lambda self: closed.append(1)})()
+        await asyncio.wait_for(proxy._pipe(reader, dst, proxy._Activity(300.0)), 2)
+        return bool(closed)
+
+    assert asyncio.run(run())

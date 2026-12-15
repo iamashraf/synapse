@@ -59,7 +59,9 @@ async def _pipe(src: asyncio.StreamReader, dst: asyncio.StreamWriter, act: _Acti
                 try:
                     data = await asyncio.wait_for(src.read(65536), act.idle)
                 except asyncio.TimeoutError:
-                    if time.monotonic() - act.last < act.idle:
+                    # A TimeoutError the reader itself holds (a TLS shutdown timeout) is not our idle timeout: read() re-raises it at once,
+                    # so looping on it spins forever and every pass chains one more exception, until the container is OOMKilled.
+                    if src.exception() is None and time.monotonic() - act.last < act.idle:
                         continue  # the other direction moved: this one is only quiet
                     return dst.close()
                 act.last = time.monotonic()

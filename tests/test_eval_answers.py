@@ -72,7 +72,7 @@ def fake_client(replies, budget=1_000_000) -> ClaudeClient:
 def test_answer_question_runs_the_worker_check():
     r = answer_question(fake_client([text_reply("A SWIFT payment costs £12 [1].")]), Q_SWIFT, SEARCH, TODAY)
     assert r.status == "replaced" and r.spoken.startswith(lines.knowledge_refusal())
-    assert r.outcome.failures == ["figures"] and r.spoken.endswith(lines.HUMAN_OFFER) and r.judged == Outcome.PASS
+    assert r.outcome.failures == ["figures", "stray_marker"] and r.spoken.endswith(lines.HUMAN_OFFER) and r.judged == Outcome.PASS
 
 
 def test_a_cited_answer_says_no_citation_and_counts_tokens():

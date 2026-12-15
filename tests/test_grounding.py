@@ -61,12 +61,12 @@ def test_with_no_passage_only_the_refusal_is_acceptable():
 
 def test_a_released_answer_is_spoken_with_its_source_and_lists_what_it_cited():
     g = grade_case(BY_ID["g01"], BY_ID["g01"]["reply"])
-    assert g.cited == ["fees-international-payments#1"] and g.spoken.startswith("A standard SWIFT payment costs £20.") and g.failures == []
+    assert g.cited == ["fees-international-payments#1"] and g.spoken.startswith("A standard SWIFT payment costs £20.") and g.failures == ["stray_marker"]
 
 
 def test_a_good_sentence_then_a_wrong_one_is_partial():
     g = grade_reply("A standard SWIFT payment costs £20 [1]. A standard SWIFT payment costs £99 [1].", BY_ID["g01"]["passages"])
-    assert g.status == "partial" and g.failures == ["figures"] and lines.PARTIAL_LINE in g.spoken
+    assert g.status == "partial" and g.failures == ["figures", "stray_marker"] and lines.PARTIAL_LINE in g.spoken
 
 
 def test_grading_is_deterministic_and_does_not_change_its_inputs():

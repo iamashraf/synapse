@@ -22,7 +22,7 @@ from synapse.guard.patterns import NUMBER
 from synapse.mcpserver.client import structured
 from synapse.studio.blocks.tool import ToolDef, args_schema, check_args, read_back, spec_of
 from synapse.tls.clients import async_transport
-from synapse.tracing import set_studio_tools
+from synapse.tracing import emit_span, set_studio_tools
 from synapse.workers.common import RESULT_MAX, WITHHELD, answer, safe_tool_result
 from synapse.workers.connector_tools import BAD_PARAMS, GATE_REASONS, REFUSED
 
@@ -302,15 +302,17 @@ async def run_read(host, context: RunContext, name: str, version: str, args: dic
     _unavailable(context, name, str(out.get("outcome")))
 
 
-async def run_write(host, context: RunContext, name: str, version: str, td: ToolDef, args: dict) -> str:
+async def run_write(host, context: RunContext, name: str, version: str, td: ToolDef, args: dict, span: dict) -> str:
+    """span["outcome"]: how a write that ends in StopResponse ended, for its tool.call moment."""
     deps = context.userdata
     if not host._claim_turn("action"):
+        span["outcome"] = "refused"
         raise StopResponse()
     async with deps.freeze_lock:  # one confirmation at a time per call, shared with the bank actions: call-state keeps one pending write
-        return await _write(context, name, version, td, args)
+        return await _write(context, name, version, td, args, span)
 
 
-async def _write(context: RunContext, name: str, version: str, td: ToolDef, args: dict) -> str:
+async def _write(context: RunContext, name: str, version: str, td: ToolDef, args: dict, span: dict) -> str:
     from synapse.workers.confirm import ConfirmedAction
     from synapse.workers.tools.account import bank_down
     from synapse.workers.tools.freeze import held_by_person
@@ -319,8 +321,10 @@ async def _write(context: RunContext, name: str, version: str, td: ToolDef, args
     try:
         r = await client.tool_write(name, version, args)
     except Exception as e:
+        span["outcome"] = "unavailable"
         bank_down(context, e)
     if held_by_person(r):
+        span["outcome"] = "refused"
         raise StopResponse()
     if "refused" in r:
         return _refused({"outcome": "refused", "reason": r["refused"]}) if r["refused"] != "bad arguments" else BAD_PARAMS
@@ -337,9 +341,11 @@ async def _write(context: RunContext, name: str, version: str, td: ToolDef, args
                                         decide=lambda text: answer(text, "", ""), ask_again=ln.CHANGE_ASK_AGAIN, channel=deps.channel)
     except Exception as e:
         log.warning("call %s: write confirmation failed: %s", deps.call_id, type(e).__name__)
+        span["outcome"] = "error"
         context.session.say(ln.CHANGE_FAILED)
         raise StopResponse()
     result = outcome.result
+    span["outcome"] = "refused"  # not confirmed, or a person holds the call: nothing ran
     if result is None and getattr(deps, "fault", None) is not None:  # a person is taking the call: nothing is said over them
         raise StopResponse()
     if result is None:
@@ -348,11 +354,14 @@ async def _write(context: RunContext, name: str, version: str, td: ToolDef, args
     if held_by_person(result):
         raise StopResponse()
     if result.get("ok"):
+        span["outcome"] = "ok"
         # said by code, like every other end of a write: the model, asked to word it, called the change "already saved"
         context.session.say(ln.CHANGE_DONE)
         raise StopResponse()
     if result.get("outcome") == "unknown":
+        span["outcome"] = "unknown"
         await _to_person(context, ln.CHANGE_UNKNOWN)
+    span["outcome"] = "error"
     context.session.say(ln.CHANGE_FAILED)  # refused, confirm refused, the app said no, or never sent: nothing changed
     raise StopResponse()
 
@@ -374,14 +383,27 @@ def _runner(host, name, version, td):
         if (args := check_args(spec, raw_arguments)) is None:
             context.userdata.client.refused_soon("input_over_limit")  # no call-state call ran: this is its only audit row
             return BAD_PARAMS
-        started, out = time.perf_counter(), None
+        started, out, span = time.perf_counter(), None, {"outcome": "ok"}
         try:
             out = await (run_read(host, context, name, version, args, td) if not spec.writes
-                         else run_write(host, context, name, version, td, args))
+                         else run_write(host, context, name, version, td, args, span))
+            if out == BAD_PARAMS or out.startswith("Refused:"):
+                span["outcome"] = "refused"
             return out
+        except StopResponse:  # a read stops only on its fixed unavailable line; a write set how it ended
+            if not spec.writes:
+                span["outcome"] = "unavailable"
+            raise
+        except BaseException:
+            span["outcome"] = "error"
+            raise
         finally:  # the turn's evidence: a result shows only the fields the pinned version declares public (shown, public)
+            seconds = time.perf_counter() - started
             if (evidence := getattr(context.userdata, "evidence", None)) is not None:
-                evidence.tool(name, time.perf_counter() - started, args=args, result=out,
+                evidence.tool(name, seconds, args=args, result=out,
                               shown=explained(out, spec) if spec.public_fields else None,
                               public=public_values(out, spec))
+            # the tool.call moment: its span in the trace, and the tool panels' synapse.moments and synapse.tool.duration
+            emit_span("tool.call", {"synapse.tool.name": name, "synapse.tool.kind": "connector", "synapse.tool.outcome": span["outcome"],
+                                    "synapse.tool.latency_s": round(seconds, 3)}, getattr(context.userdata, "call_id", ""))
     return run

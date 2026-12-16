@@ -232,6 +232,31 @@ def test_a_write_the_app_refused_says_nothing_changed(mcp, monkeypatch):
     assert ctx.said == [lines.CHANGE_FAILED]
 
 
+@pytest.mark.parametrize("tool, answer_, confirmed, outcome", [
+    ("delivery_track", {"ok": True, "result": {"status": "in transit"}}, None, "ok"),
+    ("delivery_track", {"ok": False, "outcome": "refused", "reason": "tier too low"}, None, "refused"),
+    ("delivery_track", {"ok": False, "outcome": "failed", "status": 500}, None, "unavailable"),
+    ("delivery_change_address", {"ok": True, "result": {}}, True, "ok"),
+    ("delivery_change_address", {"ok": True, "result": {}}, False, "refused"),
+    ("delivery_change_address", {"ok": False, "outcome": "failed", "status": 409}, True, "error"),
+])
+def test_every_studio_tool_run_is_a_tool_call_moment(mcp, monkeypatch, tool, answer_, confirmed, outcome):
+    """The moment feeds the tool panels (synapse.tool.duration) and the trace's tool.call span, as for built-in and
+    connector tools; a studio tool once ran with neither."""
+    async def decide(task):
+        return ActionOutcome(True, await task.act(), True) if confirmed else ActionOutcome(False, None, True)
+    confirmed_as(monkeypatch, decide)
+    mcp(answer_)
+    spans = []
+    monkeypatch.setattr(mcp_tools, "emit_span", lambda name, attrs, call_id="": spans.append((name, attrs, call_id)))
+    with contextlib.suppress(StopResponse):
+        run(tool, Ctx(), {"address": "1 New Street"} if confirmed is not None else {})
+    [(name, attrs, call_id)] = spans
+    assert (name, call_id, attrs["synapse.tool.name"], attrs["synapse.tool.kind"], attrs["synapse.tool.outcome"]) == (
+        "tool.call", "c1", tool, "connector", outcome)
+    assert isinstance(attrs["synapse.tool.latency_s"], float)
+
+
 def test_a_write_call_state_refuses_is_never_read_back(mcp, monkeypatch):
     fake = confirmed_as(monkeypatch, None)
     out = run("delivery_change_address", Ctx(write={"refused": "tier too low"}), {"address": "1 New Street"})

@@ -217,3 +217,15 @@ def test_no_configured_voice_attempt_timeout_cuts_under_the_deadline():
     entries = {cfg.default} | {n for b in voice.values() for n in ([b.provider] if b.provider else []) + b.fallback}
     set_ = [b.timeout_s for b in voice.values()] + [cfg.providers[n].timeout_s for n in entries] + [role_def("voice").timeout_s]
     assert all(t is None or t >= DEADLINE + 0.5 for t in set_), set_
+
+
+def test_a_turn_at_an_escalate_step_asks_no_model_and_says_no_trouble_line(tmp_path):
+    """Chat 152ba17e: the caller's yes moved the flow to its escalate step while the turn's reply started. The model was
+    refused there (FlowRefused) and the caller read MODEL_TROUBLE under the person banner. The step's realiser speaks."""
+    from types import SimpleNamespace
+    from synapse.workers.flow_engine import FlowRefused
+    h = scripted(tmp_path, [FlowRefused("not_an_agent_step")])
+    h.deps.engine = SimpleNamespace(view=SimpleNamespace(type="escalate", flow="orders"), turn_completed=lambda text: False)
+    h.run("Yes please, connect me to a person.")
+    assert h.llm.requests == [] and lines.MODEL_TROUBLE not in " ".join(spoken(h))
+    assert h.deps.failures.streak == 0 and not h.closed

@@ -2495,6 +2495,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(503, "state unavailable") from None
             raise HTTPException(502, "dispatch failed") from e
         otel.count(__name__, "synapse.call.events", attrs={"synapse.call.event": "started"}, unit="{call}")  # the call stored and dispatched
+        emit_node_spans(cid, host)  # the start step's node runs, as every later move's
         # worker_token stays server-side; workers get it only in dispatch metadata
         if call["channel"] == "chat":  # no room token (it carries mic rights): POST /calls/{id}/voice-leg is the only source
             return {"call_id": cid, "room": call["room"], "keypad_token": keypad_token}

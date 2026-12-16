@@ -368,6 +368,20 @@ def test_an_agent_steps_rows_and_spans_carry_the_prompt_pin_and_the_reported_mod
     c.get(url(call, "/flow"), headers=bad)  # an over-long label is dropped, never stored
 
 
+def test_the_start_steps_node_runs_are_flow_node_moments_like_every_later_moves(env, monkeypatch):
+    """A call that ends at its start step (a one-question chat) still counts its node runs: the creation once wrote the
+    delta rows but never the flow.node spans, so Grafana's flow node panel read zero for that call."""
+    from synapse.callstate import app as app_mod
+    spans = []
+    monkeypatch.setattr(app_mod, "emit_span", lambda name, attrs, call_id="": spans.append((name, attrs, call_id)))
+    boot, _, _ = env
+    c = boot()
+    call = new(c)
+    ran = [(r["node"], r["status"]) for r in deltas(call["call_id"]) if r["node"] != "__init__"]
+    assert ran and [(a["synapse.flow.node"], a["synapse.flow.node_status"]) for n, a, cid in spans
+                    if n == "flow.node" and cid == call["call_id"]] == ran
+
+
 def test_an_agent_nodes_cost_is_the_model_spend_since_the_last_move_and_unknown_without_a_report(env):
     """The worker reports the call's model spend so far (X-Synapse-Cost, USD; 0 on a local model, priced free). The first
     agent row of a move takes what was spent since the previous report; a move with no report keeps cost unknown."""

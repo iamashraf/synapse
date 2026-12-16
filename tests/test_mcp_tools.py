@@ -328,6 +328,7 @@ def test_a_result_over_its_limit_tells_the_model_to_offer_a_person_and_withholds
         ctx.session.current_agent.tools = []
     out = asyncio.run(mcp_tools.run_read(HOST, ctx, "refund_quote", "v001", {}, QUOTE))
     assert (mcp_tools.OVER_LIMIT_OFFER in out) is noted  # offered only where the agent has request_human; at the limit, no note
+    assert getattr(ctx.userdata, "offer_due", False) is noted  # code says the offer after the reply, never the model
     assert ("60" not in out) if amount == 60 else ("[number withheld]" not in out)
     spec = spec_of(QUOTE)  # Explain and the turn evidence still read the result under the note
     assert mcp_tools.public_values(out, spec) == ["quoted"] and '"status": "quoted"' in mcp_tools.explained(out, spec)

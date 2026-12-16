@@ -280,7 +280,8 @@ def enter_escalate_step(ctx, call_id: str, consent: bool = False) -> None:
         if (part := c.get("flow")) is None:
             return
         on = flowstate.step_of(part).on
-        event = (flowstate.OVER_LIMIT if consent and flowstate.offer(part) is not None and flowstate.OVER_LIMIT in on
+        o = flowstate.offer(part)
+        event = (flowstate.OVER_LIMIT if consent and o is not None and o.get("over_limit", True) and flowstate.OVER_LIMIT in on
                  else "handoff_human" if "handoff_human" in on else None)
         part.pop("offer", None)  # a person is coming, whatever queued them: the offer is spent (a hand-back never asks again)
         if event is None:

@@ -120,7 +120,7 @@ class MachineClient:
     async def flow_entered(self, step):
         return {}
 
-    async def flow_spoken(self, step, interrupted, chars):
+    async def flow_spoken(self, step, interrupted, chars, offered=False):
         return {}
 
     async def flow_hold(self, reason):

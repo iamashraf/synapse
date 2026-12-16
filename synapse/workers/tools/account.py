@@ -7,7 +7,7 @@ from livekit.agents import RunContext, StopResponse, function_tool
 from synapse.workers import lines
 from synapse.workers.ability import Made
 from synapse.workers.base import CallDeps, timed_tool
-from synapse.workers.common import safe_tool_result
+from synapse.workers.common import safe_tool_result, say_with_offer
 
 log = logging.getLogger(__name__)
 
@@ -17,9 +17,7 @@ def bank_down(context: RunContext[CallDeps], error: BaseException | None = None)
     and the model adds nothing."""
     log.warning("call %s: bank_down code=bank_unreachable error=%s", getattr(context.userdata, "call_id", "?"),
                 type(error).__name__ if error else "-")
-    ln = context.userdata.lines
-    offer = any(getattr(t, "id", None) == "request_human" for t in getattr(getattr(context.session, "current_agent", None), "tools", ()))
-    context.session.say(f"{ln.BANK_DOWN} {ln.HUMAN_OFFER}" if offer else ln.BANK_DOWN)
+    say_with_offer(context, context.userdata.lines.BANK_DOWN)
     raise StopResponse()
 
 

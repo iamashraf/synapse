@@ -112,6 +112,8 @@ class CallDeps:
     fault_tries: int = 0  # a hand-back clears `fault`, not this
     fault_hold: bool = False  # the job is starting: a fault's handoff waits for staff and the pump
     unstaffed: bool = False  # an escalation found nobody free: no code offers a person again on this call
+    offer_due: bool = False  # a tool result over its limit: the reply after it ends with HUMAN_OFFER, said by code, never capped
+    offer_said: bool = False  # code said HUMAN_OFFER: the flow is told the caller was offered a person once it has played
     gave_up: Any = None
     lost_chat_line: Any = None
     lines: Any = field(init=False)
@@ -493,11 +495,19 @@ class SynapseAgent(Agent):
             stream = node[0](chat_ctx, tools, model_settings)
         else:
             stream = self._model_stream(chat_ctx, tools, model_settings, self.reply_checks())
+        called = False
         try:
             async for chunk in stream:
+                called = called or bool(isinstance(chunk, llm.ChatChunk) and chunk.delta and chunk.delta.tool_calls)
                 yield chunk
         finally:
             await stream.aclose()
+        deps = self.session.userdata
+        if getattr(deps, "offer_due", False) and not called:  # a round that calls a tool leaves the offer to the next
+            deps.offer_due = False
+            if getattr(deps, "fault", None) is None and getattr(deps, "mode", "active") == "active":  # nobody queued yet
+                deps.offer_said = True
+                yield f" {deps.lines.HUMAN_OFFER}"  # after the checks: the reply sentence cap never drops it
 
     async def _sampled_node(self, chat_ctx, tools, model_settings, sampling: dict):
         """Agent.default.llm_node with temperature or top_p added to the request."""

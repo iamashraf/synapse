@@ -54,8 +54,10 @@ def event(w, cid, h, name="timeout", away=False):
     return w.c.post(f"/calls/{cid}/flow/event", headers=h, json={"event": name, "from_step": v["step"], "seq": v["seq"], "away": away})
 
 
-def offer_said(w, cid, h):
-    assert w.c.post(f"/calls/{cid}/flow/spoken", headers=h, json={"step": "front", "interrupted": False, "chars": 40}).status_code == 200
+def offer_said(w, cid, h, offered=True):
+    """A reply on the front step; `offered`: the caller heard the offer of a person code says at its end."""
+    body = {"step": "front", "interrupted": False, "chars": 40, "offered": offered}
+    assert w.c.post(f"/calls/{cid}/flow/spoken", headers=h, json=body).status_code == 200
 
 
 def turn(w, cid, h):
@@ -166,3 +168,66 @@ def test_the_held_timeout_is_audited_as_an_unanswered_offer(world):
     over_limit(world, cid)
     event(world, cid, h)
     assert ("flow", "refused", "offer of a person unanswered") in [(r.get("action"), r.get("outcome"), r.get("reason")) for r in world.rows()]
+
+
+def test_a_reply_that_lost_the_offer_never_marks_it_heard_so_a_turn_is_no_answer(world):
+    """Calls 946318d2, cc793cb6: the reply sentence cap dropped the offer. A turn after a reply without it answers nothing:
+    silence still asks again, then queues a person."""
+    cid, h = call_with_over_limit(world)
+    over_limit(world, cid)
+    offer_said(world, cid, h, offered=False)
+    turn(world, cid, h)
+    assert flowstate.offer_open(part_of(world, cid)) and not flowstate.offer(part_of(world, cid))["spoken"]
+    r = event(world, cid, h)
+    assert (r.status_code, r.json()["detail"]) == (409, "offer_pending")
+
+
+def test_a_tool_faults_offer_heard_opens_one_and_silence_asks_again_then_queues(world):
+    """Call 28ace04b: the tool-unavailable line with the offer of a person, then silence. Heard, it opens an offer: the
+    timeout is held, the offer said again keeps its count, and the next lapse queues a person, never the end."""
+    cid, h = call_with_over_limit(world, both=True)
+    offer_said(world, cid, h)
+    o = flowstate.offer(part_of(world, cid))
+    assert o is not None and o["spoken"] and not o["over_limit"]
+    world.clock.t += 1801
+    assert flow(world, cid, h)["step"] == "front"
+    r = event(world, cid, h)
+    assert (r.status_code, r.json()["detail"]) == (409, "offer_pending")
+    offer_said(world, cid, h)  # the worker said it again: no new count
+    r = event(world, cid, h, away=True)
+    assert (r.status_code, r.json()["detail"]) == (409, "offer_lapsed")
+    r = world.c.post(f"/calls/{cid}/escalate", headers=h, json={"trigger": "flow_step", "reason": "flow"})
+    assert r.status_code == 200 and r.json()["mode"] == "waiting"
+    assert part_of(world, cid)["trace"][-1]["event"] == "handoff_human"  # not over_limit: no result crossed a limit
+
+
+def test_a_no_to_a_tool_faults_offer_never_queues(world):
+    cid, h = call_with_over_limit(world, both=True)
+    offer_said(world, cid, h)
+    turn(world, cid, h)  # "no thanks"
+    world.clock.t += 1801
+    assert flow(world, cid, h)["step"] == "bye" and world.app.state.escalation.store.open_escalation_of(cid) is None
+
+
+def test_a_tool_faults_yes_takes_handoff_human_not_over_limit(world):
+    cid, h = call_with_over_limit(world, both=True)
+    offer_said(world, cid, h)
+    turn(world, cid, h)
+    assert ask(world, cid, h).status_code == 200
+    assert part_of(world, cid)["trace"][-1]["event"] == "handoff_human"
+
+
+@pytest.mark.parametrize("cap", [1, 5])
+def test_the_offer_after_an_over_limit_result_is_said_by_code_after_the_reply_and_never_capped(tmp_path, cap):
+    """Calls 946318d2, cc793cb6: the reply sentence cap dropped the model's own offer. Code says it after the checks."""
+    from fake_llm import say
+    from session_harness import harness
+    from synapse.guard.profile import MaxSentencesCheck
+    from synapse.workers import lines
+    h = harness(tmp_path, responses=[say("hello", "I found your order. It shows a damaged mug.")])
+    h.session.current_agent.make_checks = lambda: [MaxSentencesCheck(cap)]
+    h.deps.offer_due = True
+    h.run("hello")
+    spoken = [i.text_content for i in h.session.history.items if i.type == "message" and i.role == "assistant"][-1]
+    assert spoken.endswith(lines.HUMAN_OFFER) and spoken.count(lines.HUMAN_OFFER) == 1 and ("damaged" in spoken) is (cap > 1)
+    assert not h.deps.offer_due and h.deps.offer_said  # once only; the flow hears of it when it has played

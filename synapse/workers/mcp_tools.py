@@ -23,7 +23,7 @@ from synapse.mcpserver.client import structured
 from synapse.studio.blocks.tool import ToolDef, args_schema, check_args, read_back, spec_of
 from synapse.tls.clients import async_transport
 from synapse.tracing import emit_span, set_studio_tools
-from synapse.workers.common import RESULT_MAX, WITHHELD, answer, safe_tool_result
+from synapse.workers.common import RESULT_MAX, WITHHELD, answer, person_tool, safe_tool_result, say_with_offer
 from synapse.workers.connector_tools import BAD_PARAMS, GATE_REASONS, REFUSED
 
 log = logging.getLogger(__name__)
@@ -34,9 +34,9 @@ CLOCK = re.compile(r"(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])"
 KEPT = re.compile(f"({TIMESTAMP.pattern}|{CLOCK.pattern})")
 NO_RECORD = "The system has no record of this for the caller. Do not retry; tell the caller."
 # after a result over its limit (call-state holds the offer and takes the flow's over_limit edge only on the yes)
-OVER_LIMIT_OFFER = ("A value in this result is over the limit you may handle, so it is withheld: never guess or state it. Offer to "
-                    "connect the caller to a member of our team, and call request_human only if they say yes. If they say no, "
-                    "keep helping them without that value.")
+OVER_LIMIT_OFFER = ("A value in this result is over the limit you may handle, so it is withheld: never guess or state it. After "
+                    "your reply the caller is asked whether they want a member of our team, so do not ask it yourself. Call "
+                    "request_human only if they say yes. If they say no, keep helping them without that value.")
 IDLE_S = 120.0  # an unused session closes itself: a call that ends without close_call leaves nothing behind
 _TRANSPORTS: dict[str, "_Kept"] = {}  # one mTLS transport per URL and process: it reloads renewed certificates itself
 _POOL: dict[tuple[str, str], "_Session"] = {}
@@ -276,16 +276,10 @@ def _refused(out: dict) -> str | None:
     return None
 
 
-def _person_tool(context: RunContext) -> bool:
-    """The agent can hand the call to a person: it has the request_human tool."""
-    return any(getattr(t, "id", None) == "request_human" for t in getattr(context.session.current_agent, "tools", ()))
-
-
 def _unavailable(context: RunContext, tool: str, code: str) -> NoReturn:
     """The fixed line, with the offer of a person where the agent can hand the call over; the model adds nothing."""
     log.warning("call %s: tool_unavailable tool=%s reason=%s", context.userdata.call_id, tool, code)
-    ln = context.userdata.lines
-    context.session.say(f"{ln.TOOL_UNAVAILABLE} {ln.HUMAN_OFFER}" if _person_tool(context) else ln.TOOL_UNAVAILABLE)
+    say_with_offer(context, context.userdata.lines.TOOL_UNAVAILABLE)
     raise StopResponse()
 
 
@@ -310,8 +304,9 @@ async def run_read(host, context: RunContext, name: str, version: str, args: dic
         text = safe_tool_result(json.dumps(_model_view(out.get("result"), spec), ensure_ascii=False))
         if text == WITHHELD:  # the screen kept the result from the model: one audit row, never the text
             context.userdata.client.refused_soon("result_withheld")
-        elif _over(out.get("result"), spec) and _person_tool(context):
+        elif _over(out.get("result"), spec) and person_tool(context.session):
             text = f"{text}\n{OVER_LIMIT_OFFER}"
+            context.userdata.offer_due = True  # code says the offer after the reply (SynapseAgent.llm_node)
         return text
     if (text := _refused(out)) is not None:
         return text

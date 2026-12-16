@@ -717,6 +717,7 @@ class FlowEnteredBody(FlowStepBody):
 class FlowSpokenBody(FlowStepBody):
     interrupted: bool
     chars: int = Field(ge=0, le=1_000_000)  # a count; the spoken text never reaches call-state
+    offered: bool = False  # the caller heard the offer of a person that code says (flowstate.spoken)
 
 
 READS = {"list_cards", "get_balance", "list_transactions"}  # actions that return data and move no flow
@@ -3945,7 +3946,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         def change(call, part):
             if not flowstate.spoken_step_ok(part, body.step):
                 raise HTTPException(409, "not the current step")
-            flowstate.spoken(part, body.step, body.interrupted, body.chars, time.time())
+            flowstate.spoken(part, body.step, body.interrupted, body.chars, time.time(), body.offered)
         return flow_change(call_id, authorization, x_caller_sid, change)
 
     def finish(call, action, reason, detail=""):  # detail: free text for the audit row (the watcher's why)

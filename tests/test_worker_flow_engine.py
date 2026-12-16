@@ -278,7 +278,7 @@ class FakeClient:
         self.calls.append(("entered", step))
         return {}
 
-    async def flow_spoken(self, step, interrupted, chars):
+    async def flow_spoken(self, step, interrupted, chars, offered=False):
         self.calls.append(("spoken", step, interrupted, chars))
         return {}
 

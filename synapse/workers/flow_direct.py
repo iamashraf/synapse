@@ -197,6 +197,7 @@ class DirectEngine:
         self.offer_held = True
         deps = self.session.userdata
         if refused == "offer_pending":
+            deps.offer_said = True
             self.session.say(deps.lines.HUMAN_OFFER)
         elif not await hand_to_person(deps, self.session, "flow", trigger="flow_step"):
             start_fault_handoff(deps, self.session)
@@ -433,13 +434,18 @@ class DirectEngine:
             self.realiser.spawn(self.realiser.heard(heard))
 
     def spoken(self, item) -> None:
-        """What the caller heard of an assistant reply: a count, never text."""
-        step, chars, interrupted = self.view.step, len(item.text_content or ""), bool(item.interrupted)
+        """What the caller heard of an assistant reply: a count, never text, and whether it held the offer of a person code
+        said (an interrupted reply holds only what was played)."""
+        text, deps = item.text_content or "", self.session.userdata
+        step, chars, interrupted = self.view.step, len(text), bool(item.interrupted)
+        offered = getattr(deps, "offer_said", False) and deps.lines.HUMAN_OFFER in text
+        if offered:
+            deps.offer_said = False
         reported, self._outstanding = self._outstanding, None
 
         async def post():
             try:
-                await self.client.flow_spoken(step, interrupted, chars)
+                await self.client.flow_spoken(step, interrupted, chars, offered)
             finally:
                 if reported is not None:
                     reported.set()

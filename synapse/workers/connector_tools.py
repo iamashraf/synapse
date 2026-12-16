@@ -33,7 +33,7 @@ from synapse.tools.runner import Fatal, Retryable, run as run_tool
 from synapse.tools.spec import check_params, connector_spec, publish_problems, shape, text_result
 from synapse.tracing import emit_span, set_public_connector_tools
 from synapse.workers import lines
-from synapse.workers.common import safe_tool_result
+from synapse.workers.common import safe_tool_result, say_with_offer
 
 log = logging.getLogger(__name__)
 HEAD_MAX = 8192
@@ -249,9 +249,7 @@ class ConnectorRuntime:
         if context is None:
             return lines.TOOL_UNAVAILABLE
         log.warning("call %s: tool_unavailable tool=%s reason=%s", call_id, name, reason)
-        ln = context.userdata.lines
-        offer = any(t.id == "request_human" for t in getattr(context.session.current_agent, "tools", ()))
-        context.session.say(f"{ln.TOOL_UNAVAILABLE} {ln.HUMAN_OFFER}" if offer else ln.TOOL_UNAVAILABLE)
+        say_with_offer(context, context.userdata.lines.TOOL_UNAVAILABLE)
         raise StopResponse()
 
     def _report(self, name: str, req: str, outcome: str) -> None:

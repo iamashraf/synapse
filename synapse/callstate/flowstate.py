@@ -127,9 +127,10 @@ def offers_person(part: dict) -> bool:
     return any(t in doc.steps and doc.steps[t].type == "escalate" for t in targets)
 
 
-def offer_person(part: dict) -> None:
-    """A tool result crossed its limit on this step: the caller is offered a person (a new result starts a new offer)."""
-    part["offer"] = {"seq": part["pos"]["transitions"], "spoken": False, "answered": False, "lapses": 0}
+def offer_person(part: dict, over_limit: bool = True, spoken: bool = False) -> None:
+    """The caller is offered a person on this step: a tool result crossed its limit (a new result starts a new offer), or
+    the worker said the offer after a tool fault (`over_limit` False: a yes takes no over_limit edge)."""
+    part["offer"] = {"seq": part["pos"]["transitions"], "spoken": spoken, "answered": False, "lapses": 0, "over_limit": over_limit}
 
 
 def offer(part: dict | None) -> dict | None:
@@ -198,12 +199,18 @@ def spoken_step_ok(part: dict, step: str) -> bool:
     return step == part["pos"]["step"] or step == (part["last"] or {}).get("from_step")
 
 
-def spoken(part: dict, step: str, interrupted: bool, chars: int, wall: float) -> None:
-    """What the caller heard of a reply, kept under the step that spoke it: a count only, never text."""
+def spoken(part: dict, step: str, interrupted: bool, chars: int, wall: float, offered: bool = False) -> None:
+    """What the caller heard of a reply, kept under the step that spoke it: a count only, never text. `offered`: the
+    caller heard the offer of a person; from then a caller turn answers it. A reply without it never marks an offer heard.
+    An offer heard with none open (a tool fault's) opens one, so silence asks again and then queues a person."""
     entry = {"step": step, "event": "spoken", "interrupted": interrupted, "chars": chars, "at": int(wall)}
     part["trace"] = [*part["trace"], entry][-TRACE_CAP:]
-    if (o := offer(part)) is not None and step == part["pos"]["step"]:
-        o["spoken"] = True  # the reply after the result: from now a caller turn answers the offer
+    if not offered or step != part["pos"]["step"]:
+        return
+    if (o := offer(part)) is None or o["answered"]:
+        offer_person(part, over_limit=False, spoken=True)
+    else:
+        o["spoken"] = True  # an open offer keeps its lapses: the offer said again never restarts the count
 
 
 def body_of(step: Step) -> dict:

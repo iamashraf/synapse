@@ -805,8 +805,8 @@ class CallStateClient:
     async def flow_started(self, step):
         return await self._flow("POST", "flow/entered", json={"step": step, "started": True})
 
-    async def flow_spoken(self, step, interrupted, chars):
-        return await self._flow("POST", "flow/spoken", json={"step": step, "interrupted": interrupted, "chars": chars})
+    async def flow_spoken(self, step, interrupted, chars, offered=False):
+        return await self._flow("POST", "flow/spoken", json={"step": step, "interrupted": interrupted, "chars": chars, "offered": offered})
 
 
 class MemoryClient:
@@ -1243,6 +1243,21 @@ def safe_tool_result(text: str, source: str = "tool_result") -> str:
     if screen(text).flagged:
         return WITHHELD
     return quote_untrusted(text, source)
+
+
+def person_tool(session) -> bool:
+    """The current agent can hand the call to a person: it has the request_human tool."""
+    return any(getattr(t, "id", None) == "request_human" for t in getattr(getattr(session, "current_agent", None), "tools", ()))
+
+
+def say_with_offer(context, line: str) -> None:
+    """A fixed line, with HUMAN_OFFER where the agent can hand the call over. The flow hears of an offer once it is played
+    (DirectEngine.spoken), so silence after it asks again and then queues a person, never ends the call."""
+    deps = context.userdata
+    if person_tool(context.session):
+        deps.offer_said = True
+        line = f"{line} {deps.lines.HUMAN_OFFER}"
+    context.session.say(line)
 
 
 @dataclass(frozen=True)

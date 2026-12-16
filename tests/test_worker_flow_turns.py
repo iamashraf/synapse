@@ -548,7 +548,7 @@ class TurnClient(StepsClient):
         self.calls.append(("turn",))
         return self._view()
 
-    async def flow_spoken(self, step, interrupted, chars):
+    async def flow_spoken(self, step, interrupted, chars, offered=False):
         self.calls.append(("spoken", step, interrupted, chars))
         return {}
 

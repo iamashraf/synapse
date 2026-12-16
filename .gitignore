@@ -42,3 +42,10 @@ synapse/console/node_modules/
 .hypothesis/
 
 .registry.lock
+
+e2e/results/
+*.env
+*.key
+*.pem
+*.p12
+!tests/fixtures/audit_old/keys/*.key

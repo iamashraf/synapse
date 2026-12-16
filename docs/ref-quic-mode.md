@@ -2,7 +2,7 @@
 
 The default stack runs stock upstream LiveKit and the stock `livekit-client` SDK. Every call uses plain WebRTC over UDP. QUIC mode is an opt-in: the browser sends and receives media with MoQ on WebTransport, the agent workers stay on WebRTC, and LiveKit bridges the two.
 
-QUIC mode needs three forks, a Go build of LiveKit and a pinned certificate. The default setup needs none of them.
+QUIC mode needs three forks, a Go build of LiveKit and a pinned certificate. The default setup needs none of them. The forks are private, so QUIC mode is not available to readers of this repository yet.
 
 ## What you need
 

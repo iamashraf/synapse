@@ -358,7 +358,8 @@ class SynapseAgent(Agent):
         humans: add the request_human tool (a caller can ask for a person); off by default.
         model_kw: this agent's own llm, tts or turn_handling, passed to the library.
         edge_line: the line id the flow puts on the handoff edge this agent was entered by (BACK_AT_MENU)."""
-        humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off
+        # a person edge needs the tool even with the flag off: over_limit is taken on the caller's yes, which is request_human
+        humans = humans or (step is not None and ("handoff_human" in step.on or "over_limit" in step.on))
         self._base_instructions = instructions + studio_teams(step)
         self._closes = self.closes_calls and closing_enabled()
         made = [ability.factory(i)(self) for i in self.granted()]

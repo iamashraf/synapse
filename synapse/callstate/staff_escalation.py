@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from synapse.versioned import iso_z
 from synapse.ids import HEX32 as CALL_ID, STAFF_ID
 from synapse.audit.row import AuditEvent, SubjectRef, scan
-from synapse.callstate import flowstate, hitl, staff_monitor
+from synapse.callstate import flowstate, graphexec, hitl, staff_monitor
 from synapse.callstate.chat_routes import _ROLE
 from synapse.callstate.transcript import kept_numbers, mask
 from synapse.callstate.transcript_routes import Window
@@ -270,15 +270,30 @@ class _Media:
         pass
 
 
-def enter_escalate_step(ctx, call_id: str) -> None:
-    """Queued for a person: a flow step with a handoff_human edge moves to its escalate step (the one path for a request and a guard flag)."""
+CONSENT = ("caller_request", "flow_step")  # the caller's yes (request_human), or no answer to the offer twice (the worker's flow_step)
+
+
+def enter_escalate_step(ctx, call_id: str, consent: bool = False) -> None:
+    """Queued for a person: the flow moves to its escalate step (the one path for a request and a guard flag). `consent`
+    after an offer of a person (a tool result over its limit) takes the step's over_limit edge; else its handoff_human edge."""
     with ctx.mutate(call_id) as c:
-        if c.get("flow") is not None and "handoff_human" in flowstate.step_of(c["flow"]).on:
-            c["flow"]["resume"] = dict(c["flow"]["pos"])  # where the agent step comes back to when the escalation is over
-            try:
-                flowstate.enter(c["flow"], "handoff_human", ctx.clock(), ctx.wall(), lambda o, r: ctx.audit(c, "flow", o, r))
-            except FlowRefused:
-                c["flow"].pop("resume")  # audited by enter; the escalation stands and the position stays
+        if (part := c.get("flow")) is None:
+            return
+        on = flowstate.step_of(part).on
+        event = (flowstate.OVER_LIMIT if consent and flowstate.offer(part) is not None and flowstate.OVER_LIMIT in on
+                 else "handoff_human" if "handoff_human" in on else None)
+        part.pop("offer", None)  # a person is coming, whatever queued them: the offer is spent (a hand-back never asks again)
+        if event is None:
+            return
+        part["resume"] = dict(part["pos"])  # where the agent step comes back to when the escalation is over
+        try:
+            with graphexec.decided_by("escalation"):  # a graph-engine call's timeline: over_limit too is taken by the escalation here
+                flowstate.enter(part, event, ctx.clock(), ctx.wall(), lambda o, r: ctx.audit(c, "flow", o, r))
+        except FlowRefused:
+            part.pop("resume")  # audited by enter; the escalation stands and the position stays
+            return
+        if flowstate.step_of(part).type != "escalate":
+            part.pop("resume")  # a when route of over_limit chose an agent's step: there is no escalate step to come back from
 
 
 # what staff read for a call whose keypad missed three times: the class the customer is never told (attachment `keypad_misses`)
@@ -858,7 +873,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         if m.eid is None:  # the per-peer cap: no row, the fixed line, the call stays with the AI
             rec.ok = request.scope.setdefault("state", {})["act_reason"] = "escalation limit"  # the chain row too, still ok
         if m.mode == "waiting":
-            enter_escalate_step(ctx, call_id)
+            enter_escalate_step(ctx, call_id, consent=body.trigger in CONSENT)
         return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}
 
     @w.post("/calls/{call_id}/escalation/cancel")

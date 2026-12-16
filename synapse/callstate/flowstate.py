@@ -10,7 +10,7 @@ from synapse.flow import loader, machine
 from synapse.errlog import warn_limited
 from synapse.flow.machine import Position, Refused
 from synapse.flow.model import ActionStep, AgentStep, FlowDoc, Step
-from synapse.flow.validate import validate_structure
+from synapse.flow.validate import OVER_LIMIT, validate_structure
 
 TRACE_CAP = 200
 PATH_LAST = 50
@@ -118,12 +118,39 @@ def resume(part: dict, now: float, wall: float, audit: Audit) -> None:
         audit("enter", pos.step)
 
 
+def offers_person(part: dict) -> bool:
+    """The step's over_limit edge can reach an escalate step: the caller is offered a person and the edge waits for their
+    yes. An edge that reaches no person (another agent's step) is taken at once."""
+    doc = doc_of(part)
+    step = doc.steps[part["pos"]["step"]]
+    targets = [step.on.get(OVER_LIMIT), *(r.to for r in step.when.get(OVER_LIMIT, ()))]
+    return any(t in doc.steps and doc.steps[t].type == "escalate" for t in targets)
+
+
+def offer_person(part: dict) -> None:
+    """A tool result crossed its limit on this step: the caller is offered a person (a new result starts a new offer)."""
+    part["offer"] = {"seq": part["pos"]["transitions"], "spoken": False, "answered": False, "lapses": 0}
+
+
+def offer(part: dict | None) -> dict | None:
+    """The offer of a person made on the current position; one left by an earlier position is gone."""
+    o = (part or {}).get("offer")
+    return o if o is not None and o["seq"] == part["pos"]["transitions"] else None
+
+
+def offer_open(part: dict | None) -> bool:
+    """Offered, and the caller has not spoken since the offer was said: the step's timeout waits for them."""
+    o = offer(part)
+    return o is not None and not o["answered"]
+
+
 def due_event(part: dict, now: float) -> str | None:
     """The event the clock owes the position: `timeout` where the step has one, `error` for an action step that has
-    not run in its time (it has no timeout edge)."""
+    not run in its time (it has no timeout edge). An open offer of a person holds the timeout: the worker's own timeout
+    asks again, then hands the caller to a person (flow/event), so the clock never ends the call under it."""
     doc, pos = doc_of(part), position(part)
     if (event := machine.due(doc, pos, now)):
-        return event
+        return None if event == "timeout" and offer_open(part) else event
     step = doc.steps[pos.step]
     return "error" if isinstance(step, ActionStep) and "error" in step.on and now >= pos.deadline_at else None
 
@@ -147,6 +174,8 @@ def turn(part: dict, now: float, wall: float, audit: Audit) -> Position:
     """Count a caller turn; a turn past the step's limit moves on `max_turns`."""
     doc = doc_of(part)
     pos = position(part)
+    if (o := offer(part)) is not None and o["spoken"]:
+        o["answered"] = True  # a yes is the model's request_human; anything else leaves the call with the agent
     moved, over = machine.turn(doc, pos, now, agent_cap(part, doc, pos.step))
     part["pos"] = asdict(moved)
     return enter(part, over, now, wall, audit) if over else moved
@@ -173,6 +202,8 @@ def spoken(part: dict, step: str, interrupted: bool, chars: int, wall: float) ->
     """What the caller heard of a reply, kept under the step that spoke it: a count only, never text."""
     entry = {"step": step, "event": "spoken", "interrupted": interrupted, "chars": chars, "at": int(wall)}
     part["trace"] = [*part["trace"], entry][-TRACE_CAP:]
+    if (o := offer(part)) is not None and step == part["pos"]["step"]:
+        o["spoken"] = True  # the reply after the result: from now a caller turn answers the offer
 
 
 def body_of(step: Step) -> dict:

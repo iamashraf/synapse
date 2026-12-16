@@ -1,5 +1,5 @@
-"""A numeric result field may carry `route_above`: a tool result past it routes the call (flow edge `over_limit`) without the
-number ever leaving the MCP server."""
+"""A numeric result field may carry `route_above`: a tool result past it fires the flow edge `over_limit` without the number
+ever leaving the MCP server. To a person the edge is offered, and taken on the caller's yes (tests/test_over_limit_consent.py)."""
 import json
 import math
 
@@ -35,16 +35,28 @@ def arm(env, limit, monkeypatch):  # noqa: F811
     return env.h.app.state.calls[env.h.call_id], part
 
 
-def test_a_result_over_its_limit_routes_the_call_and_the_value_stays_out(env, monkeypatch):  # noqa: F811
+def test_a_result_over_its_limit_offers_a_person_and_the_value_stays_out(env, monkeypatch):  # noqa: F811
     call, part = arm(env, 1000, monkeypatch)
+    before = part["pos"]
     out = env.run("refund_amount", {"version": "v001", "args": {}})
     assert out["ok"] and "_over" not in out
     part = env.h.app.state.calls[env.h.call_id]["flow"]  # the store hands back a fresh copy after each change
-    assert part["pos"]["step"] == "person" and part["trace"][-1]["event"] == "over_limit"
+    assert part["pos"]["step"] == before["step"] and flowstate.offer(part) is not None  # the edge waits for the caller's yes
     assert env.events()[-1][1] == "over_limit"
     assert env.h.app.state.calls[env.h.call_id]["over_limit"] == 1  # the staff monitor's alert reads this count
     seen = json.dumps([env.h.audit(), part["trace"], call["flow"]["pos"]], default=str)
     assert str(AMOUNT) not in seen and "1000" not in json.dumps(env.h.audit()[-3:])
+
+
+def test_an_over_limit_edge_to_no_person_is_taken_at_once(env, monkeypatch):  # noqa: F811
+    _, part = arm(env, 1000, monkeypatch)
+    step = part["pos"]["step"]
+    part["doc"]["steps"]["senior"] = {**part["doc"]["steps"][step], "on": {"timeout": "person", "max_turns": "person"}}
+    part["doc"]["steps"][step]["on"]["over_limit"] = "senior"
+    part["sha256"] = loader.sha256(flowstate.doc_of(part))
+    env.run("refund_amount", {"version": "v001", "args": {}})
+    part = env.h.app.state.calls[env.h.call_id]["flow"]
+    assert part["pos"]["step"] == "senior" and part["trace"][-1]["event"] == "over_limit" and flowstate.offer(part) is None
 
 
 def test_under_the_limit_nothing_routes(env, monkeypatch):  # noqa: F811

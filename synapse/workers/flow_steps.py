@@ -182,11 +182,11 @@ class StepRealiser:
         end(session, "flow_end", LINES.get(view.line))
 
     async def _escalate(self, view: PositionView, session) -> None:
-        """An escalate step reached by any move but handoff_human (a `when` route, an error edge): nobody has queued the
-        caller yet, so code does and says call-state's lines. handoff_human comes after /escalate, which queued already.
+        """An escalate step reached by any move but handoff_human or over_limit (a `when` route, an error edge): nobody has
+        queued the caller yet, so code does and says call-state's lines. Those two come after /escalate, which queued already.
         Nobody can come, or call-state is down: the fault handoff, never an end."""
         deps = session.userdata
-        if view.effects_done or (view.path and view.path[-1][1] == "handoff_human") or getattr(deps, "mode", "active") != "active":
+        if view.effects_done or (view.path and view.path[-1][1] in ("handoff_human", "over_limit")) or getattr(deps, "mode", "active") != "active":
             return
         try:
             answer = await deps.client.escalate("flow_step", "flow", None)

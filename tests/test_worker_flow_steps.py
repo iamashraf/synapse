@@ -469,14 +469,16 @@ def test_an_escalate_step_reached_by_a_route_queues_the_caller_and_says_so():
     run(go)
 
 
-def test_an_escalate_step_after_handoff_human_or_while_queued_raises_nothing_more():
-    """request_human and guard flags queue through /escalate before call-state moves to the step: no second escalation."""
+@pytest.mark.parametrize("edge", ["handoff_human", "over_limit"])
+def test_an_escalate_step_after_handoff_human_or_while_queued_raises_nothing_more(edge):
+    """request_human and guard flags queue through /escalate before call-state moves to the step: no second escalation.
+    over_limit to a person is taken the same way, on the caller's yes."""
     import dataclasses
 
     async def go():
         r = person_rig(QUEUED)
         await r.start()
-        at = dataclasses.replace(r.engine.view, step="person", type="escalate", seq=1, path=(("person", "handoff_human"),))
+        at = dataclasses.replace(r.engine.view, step="person", type="escalate", seq=1, path=(("person", edge),))
         await r.engine.realiser.enter(at, r.session)
         r.session.userdata.mode = "waiting"
         await r.engine.realiser.enter(dataclasses.replace(at, path=(("person", "no"),)), r.session)

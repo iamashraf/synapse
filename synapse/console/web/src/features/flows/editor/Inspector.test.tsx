@@ -528,7 +528,7 @@ describe('Inspector connections', () => {
     const event = form.getByRole('combobox', { name: 'Event' });
     expect(await optionLabels(event)).toContain('Tool result over its limit');
     await pickLabel(event, 'Tool result over its limit');
-    expect(form.getByText(/Taken when a tool result goes over the limit/)).toBeTruthy();
+    expect(form.getByText(/For a tool result over the limit set for it/)).toBeTruthy();
     await userEvent.click(form.getByRole('button', { name: 'Add connection' }));
     expect(connect).toHaveBeenCalledWith('lost_card', expect.any(String), 'over_limit');
   });

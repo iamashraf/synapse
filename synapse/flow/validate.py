@@ -31,7 +31,9 @@ EVENTS_BY_TYPE: dict[str, frozenset[str]] = {
 # Events the type may also emit: `handoff_<agent>` and `confirm_<tool>` are what let `transfer` and a state-changing
 # tool exist in an agent step. `choice_<label>` is required, one per option.
 PREFIXES_BY_TYPE: dict[str, tuple[str, ...]] = {"collect": ("choice_",), "agent": ("handoff_", "confirm_")}
-OVER_LIMIT = "over_limit"  # an optional agent edge: call-state takes it when a tool result crossed its route_above
+# An optional agent edge for a tool result over its route_above. To an escalate step the caller is offered a person and
+# call-state takes it only on their yes (request_human) or after no answer twice; to any other step it is taken at once.
+OVER_LIMIT = "over_limit"
 TERMINAL = frozenset({"end", "escalate", "call"})
 MAX_CALL_DEPTH = 3
 # A collect label may not be any fixed event name: `unclear` is the classifier's fallback, so an option with that label

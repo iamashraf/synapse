@@ -33,6 +33,10 @@ TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(
 CLOCK = re.compile(r"(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])")
 KEPT = re.compile(f"({TIMESTAMP.pattern}|{CLOCK.pattern})")
 NO_RECORD = "The system has no record of this for the caller. Do not retry; tell the caller."
+# after a result over its limit (call-state holds the offer and takes the flow's over_limit edge only on the yes)
+OVER_LIMIT_OFFER = ("A value in this result is over the limit you may handle, so it is withheld: never guess or state it. Offer to "
+                    "connect the caller to a member of our team, and call request_human only if they say yes. If they say no, "
+                    "keep helping them without that value.")
 IDLE_S = 120.0  # an unused session closes itself: a call that ends without close_call leaves nothing behind
 _TRANSPORTS: dict[str, "_Kept"] = {}  # one mTLS transport per URL and process: it reloads renewed certificates itself
 _POOL: dict[tuple[str, str], "_Session"] = {}
@@ -217,9 +221,16 @@ def _model_view(result, spec):
     return row(result)
 
 
+def _over(result, spec) -> bool:
+    """A whole-number field of the result is above its route_above (the MCP server's own test, so the two agree)."""
+    limit = {f.name: f for f in spec.result if f.route_above is not None}
+    return any(isinstance(r, dict) and any(k in limit and limit[k].over(x) for k, x in r.items()) for r in spec.rows(result))
+
+
 def _parsed(out):
     try:
-        return json.loads(unquote(out, "tool_result") if isinstance(out, str) else out)  # run_read returns the model's quoted form
+        # run_read returns the model's quoted form, with the offer note after it on a result over its limit
+        return json.loads(unquote(out.removesuffix(f"\n{OVER_LIMIT_OFFER}"), "tool_result") if isinstance(out, str) else out)
     except (TypeError, ValueError):
         return None
 
@@ -265,12 +276,16 @@ def _refused(out: dict) -> str | None:
     return None
 
 
+def _person_tool(context: RunContext) -> bool:
+    """The agent can hand the call to a person: it has the request_human tool."""
+    return any(getattr(t, "id", None) == "request_human" for t in getattr(context.session.current_agent, "tools", ()))
+
+
 def _unavailable(context: RunContext, tool: str, code: str) -> NoReturn:
     """The fixed line, with the offer of a person where the agent can hand the call over; the model adds nothing."""
     log.warning("call %s: tool_unavailable tool=%s reason=%s", context.userdata.call_id, tool, code)
     ln = context.userdata.lines
-    offer = any(getattr(t, "id", None) == "request_human" for t in getattr(context.session.current_agent, "tools", ()))
-    context.session.say(f"{ln.TOOL_UNAVAILABLE} {ln.HUMAN_OFFER}" if offer else ln.TOOL_UNAVAILABLE)
+    context.session.say(f"{ln.TOOL_UNAVAILABLE} {ln.HUMAN_OFFER}" if _person_tool(context) else ln.TOOL_UNAVAILABLE)
     raise StopResponse()
 
 
@@ -291,9 +306,12 @@ async def run_read(host, context: RunContext, name: str, version: str, args: dic
     except Exception as e:
         _unavailable(context, name, type(e).__name__)
     if out.get("ok"):
-        text = safe_tool_result(json.dumps(_model_view(out.get("result"), spec_of(td)), ensure_ascii=False))
+        spec = spec_of(td)
+        text = safe_tool_result(json.dumps(_model_view(out.get("result"), spec), ensure_ascii=False))
         if text == WITHHELD:  # the screen kept the result from the model: one audit row, never the text
             context.userdata.client.refused_soon("result_withheld")
+        elif _over(out.get("result"), spec) and _person_tool(context):
+            text = f"{text}\n{OVER_LIMIT_OFFER}"
         return text
     if (text := _refused(out)) is not None:
         return text

@@ -49,7 +49,7 @@ export const formMessages = {
     items: 'Only when the answer holds a list: the key that holds it.',
     result: 'Only these fields reach the specialist.',
     'params.sensitivity': 'Optional. The id of an identifier class in the caller-data policy, for an input the caller says aloud, such as an order number. The caller may say it once, and only when the agent just asked for it. The input needs a pattern and a short length that fit the class. Leave empty for anything secret.',
-    'result.route_above': 'Optional, for a whole-number field. A result above this number moves the call along the flow\'s over-limit edge, and the agent never sees it. A result at or below it reaches the agent as its data class says.',
+    'result.route_above': 'Optional, for a whole-number field. A result above this number is never shown to the agent, and the flow\'s over-limit edge fires: to a person, only once the caller agrees. A result at or below it reaches the agent as its data class says.',
     'result.data_class': 'Public: safe for anyone and for the model to see. Personal: the model sees it masked (digits and names hidden), and logs and Explain withhold it. Choose one for each field.',
   } as Readonly<Record<string, string>>,
   hints: {

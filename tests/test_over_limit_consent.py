@@ -1,0 +1,168 @@
+"""Consent first: a tool result over its route_above offers the caller a person. The flow's over_limit edge to an escalate
+step is taken only on their yes (request_human), or after no answer twice; a no keeps the call with the agent."""
+import pytest
+from fastapi.testclient import TestClient
+
+from synapse.callstate import flowstate
+from synapse.flow import loader
+from tests.peer import Peer
+from tests.test_flow_person_line import ask, flows_with_person_line, new_call, step_of
+from tests.test_staff_escalation import ORIGIN, World
+
+
+class Clock:
+    t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    clock = Clock()
+    w = World(tmp_path, monkeypatch, flows_root=flows_with_person_line(tmp_path), clock=clock)
+    w.clock = clock
+    w.ready()
+    return w
+
+
+def call_with_over_limit(w, channel="voice", both=False):
+    """person_line's front step with an over_limit edge to its escalate step (and, with `both`, its handoff_human edge too)."""
+    cid, h = new_call(w, channel)
+    if channel == "voice":  # the flow routes take the caller's sid on a voice call
+        h = {**h, "X-Caller-Sid": "PA_first"}
+        assert w.c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=h).status_code == 200
+    part = w.app.state.calls[cid]["flow"]
+    on = part["doc"]["steps"]["front"]["on"]
+    on["over_limit"] = on["handoff_human"] if both else on.pop("handoff_human")
+    part["sha256"] = loader.sha256(flowstate.doc_of(part))
+    return cid, h
+
+
+def over_limit(w, cid):
+    mcp = TestClient(Peer(w.app, "mcp"), base_url=ORIGIN)
+    r = mcp.post(f"/calls/{cid}/tool-event", json={"tool": "refund_quote", "version": "v001", "outcome": "over_limit", "latency_ms": 5})
+    assert r.status_code == 204, r.text
+
+
+def flow(w, cid, h):
+    return w.c.get(f"/calls/{cid}/flow", headers=h).json()
+
+
+def event(w, cid, h, name="timeout", away=False):
+    v = flow(w, cid, h)
+    return w.c.post(f"/calls/{cid}/flow/event", headers=h, json={"event": name, "from_step": v["step"], "seq": v["seq"], "away": away})
+
+
+def offer_said(w, cid, h):
+    assert w.c.post(f"/calls/{cid}/flow/spoken", headers=h, json={"step": "front", "interrupted": False, "chars": 40}).status_code == 200
+
+
+def turn(w, cid, h):
+    assert w.c.post(f"/calls/{cid}/flow/turn", headers=h).status_code == 200
+
+
+def part_of(w, cid):
+    return w.app.state.calls[cid]["flow"]
+
+
+@pytest.mark.parametrize("channel", ["voice", "chat"])
+def test_the_result_offers_a_person_and_the_yes_takes_the_over_limit_edge(world, channel):
+    cid, h = call_with_over_limit(world, channel)
+    over_limit(world, cid)
+    assert step_of(world, cid) == "front" and flowstate.offer(part_of(world, cid)) is not None  # nobody queued yet
+    assert world.app.state.escalation.store.open_escalation_of(cid) is None
+    offer_said(world, cid, h)
+    turn(world, cid, h)  # the caller's yes: the model calls request_human
+    assert ask(world, cid, h).status_code == 200
+    part = part_of(world, cid)
+    assert part["pos"]["step"] == "human" and part["trace"][-1]["event"] == "over_limit"
+    assert part["resume"]["step"] == "front" and "offer" not in part
+    assert world.app.state.escalation.store.open_escalation_of(cid) is not None
+
+
+def test_a_no_keeps_the_call_with_the_agent_and_its_timeout_is_the_flows_own(world):
+    cid, h = call_with_over_limit(world)
+    over_limit(world, cid)
+    offer_said(world, cid, h)
+    turn(world, cid, h)  # "no thanks": no request_human
+    assert step_of(world, cid) == "front" and world.app.state.escalation.store.open_escalation_of(cid) is None
+    world.clock.t += 1801
+    assert flow(world, cid, h)["step"] == "bye"  # answered: the clock takes the step's own timeout edge, nobody is queued
+    assert world.app.state.escalation.store.open_escalation_of(cid) is None
+
+
+def test_no_answer_holds_the_timeout_asks_again_then_a_person(world):
+    cid, h = call_with_over_limit(world)
+    over_limit(world, cid)
+    offer_said(world, cid, h)
+    world.clock.t += 1801
+    assert flow(world, cid, h)["step"] == "front"  # the clock never ends the call under an open offer
+    r = event(world, cid, h)
+    assert (r.status_code, r.json()["detail"]) == (409, "offer_pending")  # the worker says the offer again
+    assert flow(world, cid, h)["deadline_in"] > 1700  # under a fresh window
+    r = event(world, cid, h, away=True)  # a voice caller still silent after it
+    assert (r.status_code, r.json()["detail"]) == (409, "offer_lapsed")
+    assert step_of(world, cid) == "front"
+    r = world.c.post(f"/calls/{cid}/escalate", headers=h, json={"trigger": "flow_step", "reason": "flow"})  # the worker queues a person
+    assert r.status_code == 200 and r.json()["mode"] == "waiting"
+    part = part_of(world, cid)
+    assert part["pos"]["step"] == "human" and part["trace"][-1]["event"] == "over_limit" and part["resume"]["step"] == "front"
+
+
+def test_a_cancel_returns_the_call_to_the_agent_step(world):
+    cid, h = call_with_over_limit(world)
+    over_limit(world, cid)
+    assert ask(world, cid, h).status_code == 200 and step_of(world, cid) == "human"
+    assert world.c.post(f"/calls/{cid}/escalation/cancel", headers=h).status_code == 200
+    v = flow(world, cid, h)
+    assert v["step"] == "front" and v["path"][-1]["event"] == "resume"  # never stranded on the escalate step
+    turn(world, cid, h)
+    assert step_of(world, cid) == "front"
+
+
+def test_a_guard_escalation_is_no_consent_and_takes_handoff_human(world):
+    cid, h = call_with_over_limit(world, both=True)
+    over_limit(world, cid)
+    r = world.c.post(f"/calls/{cid}/escalate", headers=h, json={"trigger": "ai_flag", "reason": "cannot_help"})
+    assert r.status_code == 200
+    assert part_of(world, cid)["trace"][-1]["event"] == "handoff_human"
+
+
+def test_a_request_with_no_offer_takes_handoff_human_not_over_limit(world):
+    cid, h = call_with_over_limit(world, both=True)
+    assert ask(world, cid, h).status_code == 200
+    assert part_of(world, cid)["trace"][-1]["event"] == "handoff_human"
+
+
+def test_an_offer_left_by_an_earlier_position_is_gone(world):
+    cid, h = call_with_over_limit(world, both=True)
+    over_limit(world, cid)
+    part = part_of(world, cid)
+    part["pos"]["transitions"] += 1  # the position moved since
+    assert flowstate.offer(part) is None and not flowstate.offer_open(part)
+
+
+def test_a_step_with_an_over_limit_edge_has_the_request_human_tool_even_with_the_flag_off():
+    from seed_agents import FrontDoor
+    from tests.test_flow_person_line import doc
+    step = doc().steps["front"].model_copy(update={"on": {"over_limit": "human", "timeout": "bye", "max_turns": "bye"}})
+    assert "request_human" in {t.id for t in FrontDoor(step=step, humans=False)._step_tools(step)}
+
+
+def test_a_person_queued_by_anything_spends_the_offer_so_a_hand_back_never_asks_again(world):
+    cid, h = call_with_over_limit(world)  # over_limit only: a guard escalation queues without moving the flow
+    over_limit(world, cid)
+    offer_said(world, cid, h)
+    r = world.c.post(f"/calls/{cid}/escalate", headers=h, json={"trigger": "ai_flag", "reason": "cannot_help"})
+    assert r.status_code == 200 and step_of(world, cid) == "front" and flowstate.offer(part_of(world, cid)) is None
+    assert world.c.post(f"/calls/{cid}/escalation/cancel", headers=h).status_code == 200
+    world.clock.t += 1801
+    assert flow(world, cid, h)["step"] == "bye"  # the step's own timeout, no offer held
+
+
+def test_the_held_timeout_is_audited_as_an_unanswered_offer(world):
+    cid, h = call_with_over_limit(world)
+    over_limit(world, cid)
+    event(world, cid, h)
+    assert ("flow", "refused", "offer of a person unanswered") in [(r.get("action"), r.get("outcome"), r.get("reason")) for r in world.rows()]

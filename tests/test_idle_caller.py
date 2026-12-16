@@ -184,3 +184,19 @@ def test_a_third_away_while_the_close_still_runs_does_not_start_another(monkeypa
         await asyncio.sleep(0)
     asyncio.run(go())
     assert started == [1]
+
+
+@pytest.mark.parametrize("engine", ["direct", "langgraph"])
+def test_silence_after_an_offer_of_a_person_asks_again_then_hands_over_and_never_ends(tmp_path, monkeypatch, engine):
+    """An unanswered offer (a tool result over its limit): the second away says the offer again, the third hands the caller
+    over. With no team on this harness that is the fault handoff's own line; the call stays open."""
+    from synapse.callstate import flowstate
+    monkeypatch.setenv("FLOW_ENGINE", engine)
+    h = watched(harness(tmp_path, engine=True))
+    flowstate.offer_person(h.app.state.calls[h.call_id]["flow"])
+    idle(h)
+    idle(h)
+    assert said(h)[-2:] == [lines.STILL_THERE, lines.HUMAN_OFFER] and not h.closed
+    idle(h)
+    assert lines.LAPSE not in said(h) and not h.closed and h.deps.fault is not None
+    assert h.app.state.calls[h.call_id]["flow"]["pos"]["step"] == h.engine.view.step != "bye"

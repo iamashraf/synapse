@@ -42,7 +42,7 @@ export const messages = {
     repeat_limit: 'The assistant repeated the same tool call, so the call was handed to a person.',
     loop: 'The assistant kept repeating the same tool call and nobody came, so the call was ended.',
     cost_limit: 'The call reached its cost budget, so it was handed to a person. With nobody free, the call goes on.',
-    result_over_limit: 'A tool result went over its limit. The flow took its over-limit route, or the call stayed where it was.',
+    result_over_limit: 'A tool result went over its limit. The caller was offered a person, the flow took its over-limit route, or the call stayed where it was.',
     waited_for_person: 'The caller has waited a long time for a person.',
     injection_suspected: 'The guard locked the call because it suspected an injection attempt.',
     policy_block: 'The guard locked the call because a policy blocked it.',

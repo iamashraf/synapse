@@ -566,7 +566,7 @@ export const messages = {
       eventPrefix: (prefixes: readonly string[]) => `Starts with ${prefixes.join(' or ')}`,
       eventPrefixError: (prefixes: readonly string[]) => `Must start with ${prefixes.join(' or ')} and continue.`,
       eventTaken: 'This step already has an edge for that event.',
-      overLimitHint: 'Taken when a tool result goes over the limit set for it. Optional.',
+      overLimitHint: 'For a tool result over the limit set for it. To a person step, the agent offers the caller a person and the edge is taken only if they agree. Optional.',
       tooManyEvents: (max: number) => `A step can have ${String(max)} outcomes at most. Delete one first.`,
       goesTo: 'Goes to',
       says: 'Says',

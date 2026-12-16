@@ -3775,7 +3775,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if body.outcome == "over_limit":  # memory only, as the staff monitor reads it: the alert is for a live call
                 call["over_limit"], call["over_limit_at"] = call.get("over_limit", 0) + 1, time.time()
             if body.outcome == "over_limit" and (part := call.get("flow")) is not None and "over_limit" in flowstate.step_of(part).on:
-                try:  # a result crossed its limit: take the step's own edge (to a person); no edge, nothing moves
+                if flowstate.offers_person(part):  # the caller is offered a person: the edge is taken on their yes (escalate)
+                    flowstate.offer_person(part)
+                    return Response(status_code=204)
+                try:  # an edge to no person (another agent's step) is taken now; no edge, nothing moves
                     flowstate.enter(part, "over_limit", clock(), time.time(), flow_audit(call, quiet=True))
                 except Refused:
                     pass  # audited by enter; the position stays
@@ -3876,6 +3879,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (body.from_step, body.seq) != (pos.step, pos.transitions):
                 audit(call, "flow", "refused", "stale position")
                 raise HTTPException(409, "stale position")
+            if body.event == "timeout" and flowstate.offer_open(part):
+                # no answer to the offer of a person: a fresh window and the offer once more, then the worker queues a person
+                o = flowstate.offer(part)
+                o["lapses"] += 1
+                flowstate.rearm(part, clock())
+                audit(call, "flow", "refused", "offer of a person unanswered")
+                raise HTTPException(409, "offer_pending" if o["lapses"] == 1 else "offer_lapsed")
             if body.away:  # the step's timeout edge before its deadline, and only into an end step: it ends the call, nothing else
                 step = flowstate.step_of(part)
                 to = step.on.get("timeout") if body.event == "timeout" else None

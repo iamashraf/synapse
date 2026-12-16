@@ -1,5 +1,6 @@
 """The idle caller. The first `user_state_changed` "away" gets STILL_THERE, the second LAPSE and the end of the call;
-caller speech starts the count again. Right after the feedback question the first away gets the goodbye instead.
+caller speech starts the count again. Right after the feedback question the first away gets the goodbye instead. With an
+offer of a person unanswered, the second away asks it again and the third queues the caller for a person instead.
 Expected silence says nothing: a chat, a person on the call or being waited for, keypad entry, a confirmation or
 verification step, and a fault handoff that is running or waiting."""
 import asyncio
@@ -46,10 +47,14 @@ def watch_away(session, deps, staff=None, in_room=lambda: True) -> None:
 
 
 async def _close(session, deps) -> None:
-    """A flow call ends on its step's timeout edge. Without a flow, or when call-state refuses, the worker says LAPSE and closes itself."""
+    """A flow call ends on its step's timeout edge, unless an offer of a person is unanswered (DirectEngine._unanswered).
+    Without a flow, or when call-state refuses, the worker says LAPSE and closes itself."""
     if (engine := deps.engine) is not None:
         try:
             if (await engine.deliver("timeout", away=True)).type == "end":
+                return
+            if engine.offer_held:  # asked again about a person (or queued for one): the next silence counts again
+                session.reset_away_timer()
                 return
         except Exception as e:
             log.warning("call %s: away not delivered: %s", deps.call_id, type(e).__name__)

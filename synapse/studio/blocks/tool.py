@@ -43,12 +43,12 @@ class ResultField(Strict):
     # what the platform knows about this value, not a guess from its digits. None: not chosen yet; the gate refuses it on a new
     # body, and an older body reads it as personal (masked, fail closed)
     data_class: Literal["personal", "public"] | None = None
-    # a number field only: a result above it routes the call (flow edge `over_limit`) and the model's view withholds it; a result
-    # at or below it reaches the model as its data_class says, so the agent can quote it
+    # a number field only: a result above it is withheld from the model and fires the flow edge `over_limit` (to a person, it is
+    # offered and taken on the caller's yes); a result at or below it reaches the model as its data_class says, so the agent can quote it
     route_above: float | None = None
 
     def over(self, value) -> bool:
-        """A whole-number value above route_above: the call takes the over_limit edge."""
+        """A whole-number value above route_above: the over_limit edge fires (to a person, on the caller's yes)."""
         return self.route_above is not None and type(value) is int and value > self.route_above
 
 

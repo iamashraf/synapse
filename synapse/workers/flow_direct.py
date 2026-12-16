@@ -14,7 +14,7 @@ from synapse.workers import lines
 from synapse.workers.closing import note_end, person_has_call
 from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM
 from synapse.workers.flow_steps import LINES, StepRealiser
-from synapse.workers.human import start_fault_handoff
+from synapse.workers.human import hand_to_person, start_fault_handoff
 
 log = logging.getLogger(__name__)
 sleep = asyncio.sleep
@@ -61,6 +61,7 @@ class DirectEngine:
         self._stopped = False
         self._halted = False  # stopped by halt(): the one stop resume() undoes
         self._idle = 0
+        self.offer_held = False  # the last deliver met an unanswered offer of a person: the caller was asked again or queued
         self._reports: set[asyncio.Task] = set()
         self._entered: set[Callable] = set()  # entered_after listeners still waiting for their line
 
@@ -139,6 +140,7 @@ class DirectEngine:
         """A worker event: written ahead to call-state, then realised. 409: the position moved or the event was not
         due, so it is read again and nothing is said. 403 `bad token`: this worker is stale; any other 403 is a hold. `away`: the caller stayed silent after
         STILL_THERE, so call-state takes a timeout into an end step before its deadline."""
+        self.offer_held = False
         if self._stopped:
             return self.view
         if not worker_deliverable(event):
@@ -169,6 +171,9 @@ class DirectEngine:
             case 409 if r.get("refused") == "too_many_transitions":
                 await self.hold("transition_limit")
                 return self.view
+            case 409 if r.get("refused") in ("offer_pending", "offer_lapsed"):
+                await self._unanswered(r["refused"])
+                return self.view
             case 409:
                 await self._reread()
                 return self.view
@@ -184,6 +189,19 @@ class DirectEngine:
             said = True
         await self._take(new, event, said)
         return self.view
+
+    async def _unanswered(self, refused: str) -> None:
+        """No answer to the offer of a person (a tool result over its limit): call-state held the step's timeout. The first
+        time the caller hears the offer again under a fresh window; the next, code queues a person and call-state takes the
+        over_limit edge. Nobody can be queued: the fault handoff. The call is never ended here."""
+        self.offer_held = True
+        deps = self.session.userdata
+        if refused == "offer_pending":
+            self.session.say(deps.lines.HUMAN_OFFER)
+        elif not await hand_to_person(deps, self.session, "flow", trigger="flow_step"):
+            start_fault_handoff(deps, self.session)
+            return
+        await self._reread()
 
     async def _after_report(self) -> None:
         """A reply is being spoken and not yet reported: its report goes to call-state first. At most SPOKEN_WAIT."""

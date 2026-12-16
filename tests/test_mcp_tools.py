@@ -8,7 +8,7 @@ import pytest
 from livekit.agents import StopResponse
 
 from synapse.guard import mask_display
-from synapse.studio.blocks.tool import ToolDef
+from synapse.studio.blocks.tool import ToolDef, spec_of
 from synapse.workers import confirm, human, lines, mcp_tools, pinned
 from synapse.workers import defined_agent as da
 from synapse.workers.confirm import ActionOutcome
@@ -312,3 +312,22 @@ def test_an_input_over_its_limit_and_a_withheld_result_each_report_a_refusal_row
     ctx = Ctx()
     run("delivery_track", ctx, {})
     assert ctx.reported == []
+
+
+QUOTE = ToolDef.model_validate({"name": "refund_quote", "impl": "refund_quote", "backend": "http", "title": "Refund quote", "config": {"min_tier": "unverified", "max_calls": 2},
+                                "http": {"app": "delivery", "method": "GET", "path": "/customers/{customer_id}/refund",
+                                         "result": [{"name": "amount", "type": "integer", "route_above": 50},
+                                                    {"name": "status", "type": "string", "data_class": "public"}]}})
+
+
+@pytest.mark.parametrize("amount, person, noted", [(60, True, True), (60, False, False), (50, True, False)])
+def test_a_result_over_its_limit_tells_the_model_to_offer_a_person_and_withholds_it(mcp, amount, person, noted):
+    mcp({"ok": True, "result": {"amount": amount, "status": "quoted"}})
+    ctx = Ctx()
+    if not person:
+        ctx.session.current_agent.tools = []
+    out = asyncio.run(mcp_tools.run_read(HOST, ctx, "refund_quote", "v001", {}, QUOTE))
+    assert (mcp_tools.OVER_LIMIT_OFFER in out) is noted  # offered only where the agent has request_human; at the limit, no note
+    assert ("60" not in out) if amount == 60 else ("[number withheld]" not in out)
+    spec = spec_of(QUOTE)  # Explain and the turn evidence still read the result under the note
+    assert mcp_tools.public_values(out, spec) == ["quoted"] and '"status": "quoted"' in mcp_tools.explained(out, spec)

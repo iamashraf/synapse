@@ -264,7 +264,8 @@ FLOW_EXAMPLE = {"schema": 1, "flow": "example_line", "description": "", "start":
     "bye": {"type": "end"}}}
 FLOW_NOTE = (f"Ids are lowercase: a flow id matches {FLOW_ID.pattern}, a step id {STEP_ID.pattern}. "
              "Any name in catalogue_read's flow.agents can go in an agent step as is; it needs no agent block. An agent step's handoff_human edge to "
-             "an escalate step hands the caller to a person. A handoff to another agent is the event handoff_ plus that agent's id from catalogue_read's flow.agents "
+             "an escalate step hands the caller to a person. Its optional over_limit edge is for a tool result above a field's route_above: to an "
+             "escalate step, the agent offers the caller a person and the edge is taken only if they say yes; a no keeps the call with the agent. A handoff to another agent is the event handoff_ plus that agent's id from catalogue_read's flow.agents "
              "(never a step name), and it leads to an agent step that runs that agent. An agent step's max_turns counts the caller's turns on that step; when the count is "
              "reached the flow follows the step's max_turns edge, so \"hand over after N turns\" is max_turns N with that edge pointing at an escalate step. "
              "example_v2 is schema 2: state declares typed keys (bool, int, str, enum; reducer last, add or latch); a step's set "

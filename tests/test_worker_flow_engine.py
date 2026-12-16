@@ -904,3 +904,40 @@ def test_a_hold_count_starts_again_on_a_new_step_and_a_flapping_call_still_reach
         assert e.total_holds == flow_direct.HOLD_CALL_LIMIT + 1 and e.session.userdata.fault is not None
         await e.aclose()
     asyncio.run(go())
+
+
+def test_no_answer_to_an_offer_of_a_person_asks_again_then_queues_a_person(clock):
+    """Call-state holds the step's timeout while an offer of a person is unanswered: the first lapse says the offer again
+    under a fresh window, the next queues the caller (trigger flow_step); nothing ends the call."""
+    from synapse.workers.escalation_lines import escalation_line
+
+    async def go():
+        e, c = engine(events=[{"refused": "offer_pending", "status": 409}, {"refused": "offer_lapsed", "status": 409}])
+        c.flow = d(deadline_in=7.0)
+        await e.start()
+        await tick()
+        c.flow = d(deadline_in=30.0)
+        v = await e.deliver("timeout")
+        await tick()
+        assert v.step == "front" and e.offer_held and e.session.said == [lines.HUMAN_OFFER] and clock.delays == [7.0, 30.0]
+        assert e.session.userdata.client.calls == []
+        await e.deliver("timeout")
+        assert e.offer_held and e.session.userdata.client.calls == [("flow_step", "flow")]
+        assert e.session.said == [lines.HUMAN_OFFER, escalation_line("queued")] and not e.session.shut
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_no_answer_twice_with_nobody_to_come_is_the_fault_handoff_not_an_end(clock):
+    async def go():
+        e, c = engine(events=[{"refused": "offer_lapsed", "status": 409}])
+        session = e.session
+        session.userdata.staff = None  # no team: the fault handoff says so and the call stays open
+        async def nobody(trigger, reason, attachment=None):
+            return {"eid": "e1", "state": "unstaffed", "mode": "active", "directives": [{"seq": 1, "key": "nobody"}]}
+        session.userdata.client.escalate = nobody
+        await e.start()
+        await e.deliver("timeout")
+        assert session.userdata.fault is not None and session.said[-1] == lines.FAULT_NO_TEAM and not session.shut
+        await e.aclose()
+    asyncio.run(go())

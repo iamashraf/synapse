@@ -37,6 +37,8 @@ def set_mode(deps, mode) -> None:
     deps.mode = mode
     if mode != "waiting":
         deps.waiting_told = False
+    if mode != "active":
+        deps.offer_due = False  # a person is coming: a reply after a hand-back never offers one for an old result
 
 
 def is_cancel(text: str) -> bool:

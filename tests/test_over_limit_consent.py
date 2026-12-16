@@ -231,3 +231,13 @@ def test_the_offer_after_an_over_limit_result_is_said_by_code_after_the_reply_an
     spoken = [i.text_content for i in h.session.history.items if i.type == "message" and i.role == "assistant"][-1]
     assert spoken.endswith(lines.HUMAN_OFFER) and spoken.count(lines.HUMAN_OFFER) == 1 and ("damaged" in spoken) is (cap > 1)
     assert not h.deps.offer_due and h.deps.offer_said  # once only; the flow hears of it when it has played
+
+
+def test_a_caller_queued_for_a_person_is_never_offered_one_for_an_old_result():
+    """The reply after the result called request_human: the offer waiting for the next reply is dropped, so a hand-back
+    never says it."""
+    from types import SimpleNamespace
+    from synapse.workers.waiting import set_mode
+    deps = SimpleNamespace(mode="active", waiting_told=False, offer_due=True)
+    set_mode(deps, "waiting")
+    assert not deps.offer_due

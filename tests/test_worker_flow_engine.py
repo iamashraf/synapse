@@ -279,7 +279,7 @@ class FakeClient:
         return {}
 
     async def flow_spoken(self, step, interrupted, chars, offered=False):
-        self.calls.append(("spoken", step, interrupted, chars))
+        self.calls.append(("spoken", step, interrupted, chars, offered))
         return {}
 
 
@@ -939,5 +939,22 @@ def test_no_answer_twice_with_nobody_to_come_is_the_fault_handoff_not_an_end(clo
         await e.start()
         await e.deliver("timeout")
         assert session.userdata.fault is not None and session.said[-1] == lines.FAULT_NO_TEAM and not session.shut
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_the_flow_hears_of_an_offer_of_a_person_only_once_it_was_played(clock):
+    """A reply cut off before the offer code said is no offer heard: a caller turn after it answers nothing."""
+    async def go():
+        e, c = engine()
+        await e.start()
+        deps = e.session.userdata
+        deps.offer_said = True
+        e.spoken(SimpleNamespace(text_content="I found your order. Would", interrupted=True))
+        await tick()
+        assert deps.offer_said
+        e.spoken(SimpleNamespace(text_content=f"I found your order. {lines.HUMAN_OFFER}", interrupted=False))
+        await tick()
+        assert not deps.offer_said and [x[4] for x in c.calls if x[0] == "spoken"] == [False, True]
         await e.aclose()
     asyncio.run(go())

@@ -145,7 +145,7 @@ def test_client_flow_methods_use_sibling_timeout_and_treat_409_403_as_data():
         await c.aclose()
     asyncio.run(go())
     assert seen == [("GET", "/calls/c1/flow", "", None), ("POST", "/calls/c1/flow/turn", "", None),
-                    ("POST", "/calls/c1/flow/spoken", "", {"step": "front", "interrupted": True, "chars": 12}),
+                    ("POST", "/calls/c1/flow/spoken", "", {"step": "front", "interrupted": True, "chars": 12, "offered": False}),
                     ("POST", "/calls/c1/flow/event", "", {"event": "timeout", "from_step": "front", "seq": 4}),
                     ("POST", "/calls/c1/flow/entered", "", {"step": "front"})]
 

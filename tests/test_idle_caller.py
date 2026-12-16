@@ -245,3 +245,15 @@ def test_silence_after_a_tool_faults_offer_of_a_person_asks_again_then_hands_ove
     assert said(h)[-2:] == [lines.STILL_THERE, lines.HUMAN_OFFER] and not h.closed
     idle(h)
     assert lines.LAPSE not in said(h) and not h.closed and h.deps.fault is not None
+
+
+def test_a_no_to_an_offer_still_being_transcribed_is_not_silence(tmp_path, monkeypatch):
+    """Calls A-D: the caller's "no" took 14-21 s to transcribe. Held, silence neither asks again nor queues them."""
+    from synapse.callstate import flowstate
+    monkeypatch.setenv("FLOW_ENGINE", "direct")
+    h = watched(harness(tmp_path, engine=True))
+    flowstate.offer_person(h.app.state.calls[h.call_id]["flow"], spoken=True)
+    speaks(h, transcript=False)
+    idle(h)
+    assert h.aways and lines.STILL_THERE not in said(h) and lines.HUMAN_OFFER not in said(h) and not h.closed
+    assert flowstate.offer(h.app.state.calls[h.call_id]["flow"])["lapses"] == 0  # nothing asked again, nobody queued

@@ -1,4 +1,5 @@
 import base64
+import json
 import socket
 import subprocess
 import sys
@@ -9,7 +10,7 @@ import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import SpanKind
+from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from synapse.tracing import (CallSpanProcessor, MaskingExporter, call_attributes, exporter_headers, flush,
                              inject_headers, make_provider)
@@ -136,6 +137,65 @@ def test_masking_exporter_leaves_timing_and_ids_untouched():
     provider.get_tracer("t").start_span("s", attributes=keep, kind=SpanKind.CLIENT).end()
     out = inner.get_finished_spans()[0]
     assert {k: out.attributes[k] for k in keep} == keep and out.kind == SpanKind.CLIENT
+
+
+def _exported(name, attrs, error=False):
+    inner = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    span = provider.get_tracer("t").start_span(name, attributes=attrs)
+    if error:
+        span.set_status(Status(StatusCode.ERROR, "boom"))
+    span.end()
+    return inner.get_finished_spans()[0].attributes
+
+
+@pytest.mark.parametrize("name, attrs", [
+    ("child", {}),
+    ("callstate POST /calls", {"http.request.method": "POST", "http.route": "/calls", "http.response.status_code": 201,
+                               "synapse.outcome": "allowed", "langfuse.session.id": "a" * 32}),
+    ("observer.sentiment", {"gen_ai.request.model": "m", "gen_ai.usage.input_tokens": 9, "synapse.observer.value": "calm"}),
+    ("tts_request", {"lk.pii.input_text": "your balance is ready"}),
+    ("agent_turn", {"lk.pii.response.text": "hello", "lk.pii.user_input": ""}),
+    ("list_cards", {"lk.pii.function_tool.arguments": "{}", "gen_ai.tool.name": "list_cards", "lk.pii.function_tool.output": "[]"}),
+])
+def test_every_exported_span_has_a_langfuse_input_and_output(name, attrs):
+    """Langfuse shows "undefined" for a span with neither: every span leaves with both set, non-empty."""
+    out = _exported(name, attrs)
+    for side in ("langfuse.observation.input", "langfuse.observation.output"):
+        assert out[side] not in ("", "{}", "[]"), side
+
+
+def test_span_io_splits_what_ran_from_what_came_back():
+    out = _exported("callstate POST /calls", {"http.request.method": "POST", "http.route": "/calls", "http.response.status_code": 201,
+                                              "synapse.outcome": "allowed", "langfuse.session.id": "a" * 32,
+                                              "langfuse.observation.metadata.agent": "front_door"}, error=True)
+    assert json.loads(out["langfuse.observation.input"]) == {"agent": "front_door", "http.request.method": "POST", "http.route": "/calls"}
+    assert json.loads(out["langfuse.observation.output"]) == {"http.response.status_code": 201, "synapse.outcome": "allowed", "status": "error"}
+    assert json.loads(_exported("child", {})["langfuse.observation.input"]) == {"span": "child"}
+
+
+def test_span_io_keeps_the_masked_content_side_and_never_shows_a_masked_key_in_the_summary():
+    """One side carried as content stays (masked, as Langfuse would show it); the other is the summary. A content key never
+    joins the summary, even masked."""
+    out = _exported("tts_request", {"lk.pii.input_text": "my pin is 4821", "lk.pii.participant_identity": "caller-07711",
+                                    "gen_ai.request.model": "kokoro", "lk.tts_metrics": '{"ttfb": 0.2}'})
+    assert out["langfuse.observation.input"] == out["lk.pii.input_text"] and "4821" not in out["langfuse.observation.input"]
+    assert "my pin is" in out["langfuse.observation.input"]
+    summary = json.loads(out["langfuse.observation.output"])
+    assert summary == {"gen_ai.request.model": "kokoro", "lk.tts_metrics": '{"ttfb": 0.2}', "status": "ok"}
+
+
+def test_span_io_joins_an_agent_turn_as_langfuse_does_and_withholds_a_bad_observer_value():
+    out = _exported("agent_turn", {"lk.pii.instructions": "be kind", "lk.pii.user_input": "hi"})
+    assert json.loads(out["langfuse.observation.input"]) == [{"role": "system", "content": "be kind"}, {"role": "user", "content": "hi"}]
+    out = _exported("observer.sentiment", {"synapse.observer.value": "the caller said 4821", "synapse.observer.error": "Timeout"})
+    assert json.loads(out["langfuse.observation.output"]) == {"synapse.observer.error": "Timeout", "status": "ok"}
+
+
+def test_span_io_leaves_a_span_with_both_content_sides_to_langfuse():
+    out = _exported("llm_request", {"gen_ai.input.messages": '[{"content":"hi"}]', "gen_ai.output.messages": '[{"content":"yo"}]'})
+    assert "langfuse.observation.input" not in out and "langfuse.observation.output" not in out
 
 
 _DOWN_CHILD = "from synapse.tracing import make_provider\np = make_provider('svc', env={{**{keys!r}, 'LANGFUSE_HOST': 'http://127.0.0.1:{port}'}})\n" \

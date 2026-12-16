@@ -23,7 +23,7 @@ from test_escalation_engine import CALL, Env, Hooks
 
 EXPECTED = {"handoff", "turn.cost", "tool.call", "filler", "escalation.move", "escalation.route", "flow.transition"}
 SECRET = "my pin is 4821"
-ALLOWED = tracing.SPAN_KEYS | {"langfuse.session.id", "gen_ai.conversation.id", "synapse.flow.step", "synapse.flow.event",
+ALLOWED = tracing.SPAN_KEYS | {tracing.LF_INPUT, tracing.LF_OUTPUT, "langfuse.session.id", "gen_ai.conversation.id", "synapse.flow.step", "synapse.flow.event",
                                "synapse.flow.via", "synapse.call_id", "synapse.ops", "synapse.ms", "langfuse.observation.type", tracing.AGENT_KEY}
 
 

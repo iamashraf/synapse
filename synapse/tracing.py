@@ -149,7 +149,11 @@ PLAIN_KEYS = frozenset({
     "lk.end_of_turn_delay", "lk.transcription_delay", "lk.on_user_turn_completed_delay", "lk.response.ttfb",
     "synapse.outcome", "synapse.refusal_reason", "synapse.llm_fallback", "synapse.knowledge.gate_score",
     "synapse.knowledge.tag", "synapse.knowledge.passages", "synapse.knowledge.call_id", "synapse.knowledge.agent",
-    "synapse.flow", "synapse.flow.step", "synapse.flow.event", "synapse.flow.via"})
+    "synapse.flow", "synapse.flow.step", "synapse.flow.event", "synapse.flow.via",
+    # a request's method, route template (never the raw path: _TraceRequests._finish) and status code
+    "http.request.method", "http.route", "http.response.status_code",
+    # livekit's closed labels: an agent class, a participant kind, a close reason, a tool's error flag
+    "lk.agent_label", "lk.previous_agent_label", "lk.participant_kind", "lk.close_reason", "lk.function_tool.is_error"})
 PLAIN_PREFIXES = ("gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.job.", "lk.interruption.", "lk.rpc.",
                   "lk.amd.", "lk.speech.")
 
@@ -192,7 +196,8 @@ SPAN_KEYS = frozenset({
     "synapse.flow.engine", "synapse.flow.graph", "synapse.flow.node", "synapse.flow.node_status", "synapse.flow.node_ms",
     "synapse.flow.lg_step", "synapse.flow.agent", "synapse.flow.model", "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason",
     "synapse.guard.verdict", "synapse.guard.check", "synapse.guard.slot.class", "synapse.guard.slot.tool", "synapse.guard.slot.param",
-    "synapse.guard.slot.decision", "synapse.guard.slot.digits", "synapse.guard.slot.policy_version"})
+    "synapse.guard.slot.decision", "synapse.guard.slot.digits", "synapse.guard.slot.policy_version",
+    "synapse.observer.value", "synapse.observer.error"})
 _MOMENT_LABELS = ("synapse.tool.outcome", "synapse.tool.kind", "synapse.tool.reason", "synapse.guard.verdict", "synapse.flow.node_status",
                   "synapse.handoff.from", "synapse.handoff.to")
 STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.", "synapse.prompt.", "synapse.context.",
@@ -218,7 +223,9 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           # one slot decision (guard.slots): ids and a closed decision, a count of digits, never the value
           "synapse.guard.slot.class": re.compile(r"[a-z][a-z0-9_]{0,39}"), "synapse.guard.slot.tool": re.compile(r"[a-z][a-z0-9_]{0,39}"),
           "synapse.guard.slot.param": re.compile(r"[a-z][a-z0-9_]{0,39}"),
-          "synapse.guard.slot.decision": re.compile(r"pass|blocked:[a-z_]{1,32}"), "synapse.guard.slot.policy_version": re.compile(r"v[0-9]{3}")}
+          "synapse.guard.slot.decision": re.compile(r"pass|blocked:[a-z_]{1,32}"), "synapse.guard.slot.policy_version": re.compile(r"v[0-9]{3}"),
+          # an observer's closed reading (control.engine: a label, risk, verdict, action or review score) and its error code
+          "synapse.observer.value": re.compile(r"[a-z0-9_]{1,32}"), "synapse.observer.error": _NAME}
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
                       "synapse.cost.call_usd", "synapse.tool.latency_s", "synapse.tool.attempts",
                       "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.flow.node_ms",
@@ -500,14 +507,66 @@ def use_free_models(models) -> None:
 
 _GENERATION_ONLY = ("gen_ai.usage.", "gen_ai.response.", "gen_ai.request.", "gen_ai.provider.", "gen_ai.operation.", "gen_ai.output.")
 
+# Langfuse reads a span's input and output from the first convention it finds, and langfuse.observation.input/output come
+# first: set either and it reads no other key. So both are set together: each side the content the span carries (masked by
+# _mask, read as Langfuse reads livekit's keys), else a summary of the keys exported as written. An empty value counts as none.
+LF_INPUT, LF_OUTPUT = "langfuse.observation.input", "langfuse.observation.output"
+_CONTENT_IN = ("gen_ai.input.messages", "lk.pii.input_text", "lk.pii.user_transcript", "lk.pii.chat_ctx")
+_CONTENT_OUT = ("gen_ai.output.messages", "lk.pii.function_tool.output", "lk.pii.response.text", "lk.pii.response.function_calls")
+_NONE = (None, "", "[]", "{}")
+# a string that is a result (an outcome, verdict, state or code), not what the span ran on; every number is a result
+_RESULT_KEY = re.compile(r"outcome|verdict|status|reason|state|error|value|finish|interrupted|\.to$")
+
+
+def _content(attrs: Mapping, keys: Sequence[str]):
+    return next((v for k in keys if (v := attrs.get(k)) not in _NONE), None)
+
+
+def _content_in(attrs: Mapping):
+    if (v := _content(attrs, _CONTENT_IN)) is not None:
+        return v
+    instructions, said = attrs.get("lk.pii.instructions") or None, attrs.get("lk.pii.user_input") or None
+    if instructions:  # an agent turn: its instructions and the caller's line, as Langfuse joins them
+        return json.dumps([{"role": "system", "content": instructions}] + ([{"role": "user", "content": said}] if said else []))
+    return said or _content(attrs, ("lk.pii.function_tool.arguments",))
+
+
+def _shown(k: str, v) -> bool:
+    """Exported as written by _mask: an id, code, count or label. Never a masked or withheld value."""
+    if v == WITHHELD or k.startswith("langfuse.") and k != AGENT_KEY or k == "gen_ai.conversation.id":
+        return False
+    return k in SPAN_KEYS or k.startswith("synapse.turn.") or not _is_content(k)
+
+
+def _with_io(name: str, status: Status, attrs: dict) -> dict:
+    """attrs (already masked) with Langfuse's input and output set, unless it reads both from the content keys itself."""
+    content_in, content_out = _content_in(attrs), _content(attrs, _CONTENT_OUT)
+    if content_in is not None and content_out is not None:
+        return attrs
+    ins, outs = {}, {}
+    for k, v in attrs.items():
+        if _shown(k, v):
+            result = not isinstance(v, str) or _RESULT_KEY.search(k)
+            (outs if result else ins)["agent" if k == AGENT_KEY else k] = v
+    # the side content fills leaves the whole summary to the other
+    if content_in is not None:
+        ins, outs = {}, ins | outs
+    elif content_out is not None:
+        ins, outs = ins | outs, {}
+    dump = lambda d: json.dumps(d, default=str, sort_keys=True)
+    return attrs | {LF_INPUT: content_in if content_in is not None else dump(ins or {"span": name}),
+                    LF_OUTPUT: content_out if content_out is not None else
+                    dump(outs | {"status": "error" if status.status_code is StatusCode.ERROR else "ok"})}
+
 
 class MaskingExporter(SpanExporter):
     """Last line of defence: every string attribute and event value is masked before export unless its key is on the
     short PLAIN_KEYS / PLAIN_PREFIXES allowlist (ids, counts, model names). With allow_pii=True the framework hands this
     exporter the raw transcript and prompts; this is where they are masked, so the two go together."""
 
-    def __init__(self, inner: SpanExporter):
-        self._inner = inner
+    def __init__(self, inner: SpanExporter, io: bool = True):
+        """io=False: the span's Langfuse input and output are not set here (the collector builds them, transform/span_io)."""
+        self._inner, self._io = inner, io
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         try:
@@ -519,8 +578,7 @@ class MaskingExporter(SpanExporter):
             log.error("trace export failed: %d spans dropped", len(spans))
         return result
 
-    @staticmethod
-    def _copy(s: ReadableSpan) -> ReadableSpan:
+    def _copy(self, s: ReadableSpan) -> ReadableSpan:
         call_id = next((v for k in ("langfuse.session.id", "gen_ai.conversation.id") if isinstance(v := (s.attributes or {}).get(k), str) and v), "")
         events = tuple(Event(e.name, _mask(_without_results(e.attributes), call_id), e.timestamp) for e in s.events)
         attrs = _mask(_without_results(s.attributes), call_id)
@@ -529,9 +587,10 @@ class MaskingExporter(SpanExporter):
             attrs["langfuse.observation.type"] = "span"
         elif s.name == "llm_request" and attrs.get("gen_ai.request.model") in _FREE_MODELS:
             attrs.setdefault("langfuse.observation.cost_details", ZERO_COST)
+        status = _mask_status(s.status, call_id)
         return ReadableSpan(name=s.name, context=s.context, parent=s.parent, resource=s.resource,
-                            attributes=attrs, events=events, links=s.links, kind=s.kind,
-                            status=_mask_status(s.status, call_id), start_time=s.start_time, end_time=s.end_time,
+                            attributes=_with_io(s.name, status, attrs) if self._io else attrs, events=events, links=s.links, kind=s.kind,
+                            status=status, start_time=s.start_time, end_time=s.end_time,
                             instrumentation_scope=s.instrumentation_scope)
 
     def shutdown(self) -> None:
@@ -605,13 +664,13 @@ def collector_provider(service: str, root: str, env: Mapping[str, str] = os.envi
         raise ValueError("OTEL_TRACES_TOKEN_FILE is required with OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
     headers = {"Authorization": "Bearer " + read_secret_file(path, entry="otel-traces-token").reveal()}
     tls = tls_files(endpoint, env, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
-    return _provider(service, ParentBased(_OnlyRoot(root)), OTLPSpanExporter(endpoint=endpoint, headers=headers, timeout=5, **tls))
+    return _provider(service, ParentBased(_OnlyRoot(root)), OTLPSpanExporter(endpoint=endpoint, headers=headers, timeout=5, **tls), io=False)
 
 
-def _provider(service: str, sampler: Sampler, exporter: SpanExporter) -> TracerProvider:
+def _provider(service: str, sampler: Sampler, exporter: SpanExporter, io: bool = True) -> TracerProvider:
     provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False, sampler=sampler)
     provider.add_span_processor(BatchSpanProcessor(
-        MaskingExporter(exporter), max_queue_size=2048, max_export_batch_size=256, schedule_delay_millis=1000))
+        MaskingExporter(exporter, io), max_queue_size=2048, max_export_batch_size=256, schedule_delay_millis=1000))
     return provider
 
 

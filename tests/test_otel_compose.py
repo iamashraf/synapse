@@ -92,13 +92,13 @@ def test_collector_exports_openmetrics_and_forwards_only_builder_turns_to_langfu
     cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
     assert set(cfg["service"]["pipelines"]) == {"metrics", "logs", "traces"}
     assert cfg["service"]["pipelines"]["traces"] == {"receivers": ["otlp/builder_traces"], "exporters": ["otlp_http/langfuse"],
-                                                     "processors": ["memory_limiter", "filter/builder_turns", "transform/span_keys", "batch"]}
+                                                     "processors": ["memory_limiter", "filter/builder_turns", "transform/span_keys", "transform/span_io", "batch"]}
     f = cfg["processors"]["filter/builder_turns"]
     assert f["error_mode"] == "propagate"  # an erroring condition fails the batch, never lets it through
     assert f["traces"] == {"span": ['resource.attributes["service.name"] != "studio-assistant"',
                                     'name != "assistant.turn" and name != "llm_request"'],
                            "spanevent": ["true"]}
-    assert cfg["processors"]["transform/span_keys"]["error_mode"] == "propagate"
+    assert cfg["processors"]["transform/span_keys"]["error_mode"] == cfg["processors"]["transform/span_io"]["error_mode"] == "propagate"
     e = cfg["exporters"]["otlp_http/langfuse"]
     assert e["traces_endpoint"] == "${env:LANGFUSE_HOST}/api/public/otel/v1/traces" and set(e) <= {
         "traces_endpoint", "auth", "headers", "compression", "timeout", "tls"}
@@ -209,6 +209,22 @@ def test_the_collector_forwards_exactly_the_span_keys_the_assistant_exports():
     assert stmt.startswith("keep_keys(attributes, [") and stmt.endswith("])"), stmt
     kept = [k.strip().strip('"') for k in stmt[len("keep_keys(attributes, ["):-2].split(",")]
     assert len(kept) == len(set(kept)) and set(kept) == COLLECTOR_SPAN_KEYS, sorted(set(kept) ^ COLLECTOR_SPAN_KEYS)
+
+
+def test_the_collector_builds_langfuse_input_and_output_from_kept_keys_only():
+    """Langfuse shows "undefined" for a span with no input or output: the collector sets both on every Builder span, reading only
+    keys transform/span_keys kept and checked, and a token count only when it is an integer, so no text a worker sent rides them."""
+    import re
+    from synapse.tracing import COLLECTOR_SPAN_KEYS, LF_INPUT, LF_OUTPUT
+    cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
+    [span] = cfg["processors"]["transform/span_io"]["trace_statements"]
+    assert span["context"] == "span"
+    stmts = span["statements"]
+    read = {k for st in stmts for k in re.findall(r'attributes\["([^"]+)"\]', st)} - {LF_INPUT, LF_OUTPUT}
+    assert read <= COLLECTOR_SPAN_KEYS, read - COLLECTOR_SPAN_KEYS
+    assert stmts[0].startswith(f'set(attributes["{LF_INPUT}"]') and " where " not in stmts[0]  # every span gets both
+    assert any(st.startswith(f'set(attributes["{LF_OUTPUT}"]') and " where " not in st for st in stmts)
+    assert all('IsInt(attributes["' + k + '"])' in st for st in stmts for k in read if k.startswith("gen_ai.usage.") and k in st)
 
 
 def test_the_collector_deletes_a_kept_string_whose_value_does_not_fit_its_shape():

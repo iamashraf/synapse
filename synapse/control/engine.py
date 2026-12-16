@@ -7,6 +7,7 @@ import asyncio
 import logging
 import os
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -125,8 +126,9 @@ class Engine:
         if call_id in self._ledgers:
             log_usage_summary(self._ledgers.pop(call_id), call_id, None, log, service="control")
 
-    async def _observe(self, job_call: str, carrier: dict, name: str, model: ObserverModel, coro) -> tuple[Observation, str, str]:
-        """One generation span per observer call: tokens and the agent name, never text."""
+    async def _observe(self, job_call: str, carrier: dict, name: str, model: ObserverModel, coro,
+                       read: Callable[[Any], str]) -> tuple[Observation, str, str]:
+        """One generation span per observer call: tokens, the agent name and read(answer), the closed value its signal posts. Never text."""
         span = self.tracer.start_span(f"observer.{name}", context=extract(carrier), attributes={
             **call_attributes(job_call, name), "gen_ai.agent.name": name, "langfuse.observation.type": "generation",
             "gen_ai.operation.name": "chat", "gen_ai.request.model": model.model,
@@ -141,15 +143,17 @@ class Engine:
                                  "gen_ai.usage.cache_creation_input_tokens": u.cache_creation_tokens})
             if obs.error:
                 span.set_attribute("synapse.observer.error", obs.error)
+            if obs.output is not None:
+                span.set_attribute("synapse.observer.value", read(obs.output))
             ctx = span.get_span_context()
             return obs, f"{ctx.trace_id:032x}", f"{ctx.span_id:016x}"
         finally:
             span.end()
 
-    async def _traced(self, job: TurnJob, name: str, model: ObserverModel, coro) -> Observation:
-        return (await self._observe(job.call_id, job.carrier, name, model, coro))[0]
+    async def _traced(self, job: TurnJob, name: str, model: ObserverModel, coro, read: Callable[[Any], str]) -> Observation:
+        return (await self._observe(job.call_id, job.carrier, name, model, coro, read))[0]
 
-    async def _run(self, job: TurnJob, name: str, prompt: str, call) -> tuple[Observation, str | None, str | None]:
+    async def _run(self, job: TurnJob, name: str, prompt: str, call, read: Callable[[Any], str]) -> tuple[Observation, str | None, str | None]:
         """No prompt or no model: the status says so and no model is called."""
         model = self._m(name)
         if getattr(self.cs, "forbidden", False):
@@ -158,7 +162,7 @@ class Engine:
             return Observation(prompt, error="NoPrompt"), None, None
         if model is None:
             return Observation(prompt, error="NoModel"), None, None
-        return await self._observe(job.call_id, job.carrier, prompt, model, call(model))
+        return await self._observe(job.call_id, job.carrier, prompt, model, call(model), read)
 
     async def _decided(self, job: TurnJob, ivs: list[Intervention], evidence: int | None, by: str, why: str) -> None:
         """The call story's record of one decision: a supervisor row per intervention, or one "none". why: the model's own
@@ -190,7 +194,7 @@ class Engine:
 
     async def _guard(self, job: TurnJob) -> str:
         obs, trace_id, obs_id = await self._run(job, "guard", "guardrail", lambda m: run_guard(
-            m, job.caller_text, job.untrusted, job.summary, self._timeout("guard", GUARD_TIMEOUT_S), job.public))
+            m, job.caller_text, job.untrusted, job.summary, self._timeout("guard", GUARD_TIMEOUT_S), job.public), lambda o: o.risk)
         if obs.output is None:
             await self.cs.post_verdict(job.call_id, job.turn, "error", "none", obs.error or "error")
             await self.cs.post_signal(job.call_id, job.turn, "guard", "error", obs.error or "")
@@ -205,7 +209,7 @@ class Engine:
             sup, said = self._m("supervisor"), None
             if "supervisor" in self.prompts and sup is not None:
                 decision, said = await ask_supervisor(sup, decision, self.prompts["supervisor"], self._timeout("supervisor", OBSERVER_TIMEOUT_S),
-                                                      observe=lambda call: self._traced(job, "supervisor", sup, call))
+                                                      observe=lambda call: self._traced(job, "supervisor", sup, call, lambda o: o.action))
             else:
                 decision = [Intervention("flag", reason="supervisor unavailable", signals=decision.signals)]
             if said is not None:
@@ -222,7 +226,7 @@ class Engine:
 
     async def _sentiment(self, job: TurnJob) -> str:
         obs, trace_id, obs_id = await self._run(job, "sentiment", "sentiment", lambda m: run_sentiment(
-            m, job.caller_text, job.summary, self._timeout("sentiment", OBSERVER_TIMEOUT_S)))
+            m, job.caller_text, job.summary, self._timeout("sentiment", OBSERVER_TIMEOUT_S)), lambda o: o.label)
         if obs.output is None:
             return status_of(obs)
         label, reason = obs.output.label, mask_display(obs.output.reason)[:200]
@@ -233,16 +237,16 @@ class Engine:
         return status_of(obs)
 
     async def _quality(self, job: TurnJob) -> str:
+        # every tool result withheld from the judge: "not grounded" is not a finding, it cannot be checked
+        blind = bool(job.untrusted) and all(t.rsplit(": ", 1)[-1] == "withheld" for t in job.untrusted)
+        verdict = lambda q: "ok" if q.on_policy and q.grounded and q.progressed else "unverifiable" if blind and q.on_policy and q.progressed else "weak"
         obs, trace_id, obs_id = await self._run(job, "quality", "quality", lambda m: run_quality(
-            m, job.agent_text, job.untrusted, self._timeout("quality", OBSERVER_TIMEOUT_S), job.public))
+            m, job.agent_text, job.untrusted, self._timeout("quality", OBSERVER_TIMEOUT_S), job.public), verdict)
         q: QualityOut | None = obs.output
         if q is None:
             return status_of(obs)
         reason = mask_display(q.reason)[:200]
-        # every tool result withheld from the judge: "not grounded" is not a finding, it cannot be checked
-        blind = bool(job.untrusted) and all(t.rsplit(": ", 1)[-1] == "withheld" for t in job.untrusted)
-        verdict = "ok" if q.on_policy and q.grounded and q.progressed else "unverifiable" if blind and q.on_policy and q.progressed else "weak"
-        await self.cs.post_signal(job.call_id, job.turn, "quality", verdict, reason)
+        await self.cs.post_signal(job.call_id, job.turn, "quality", verdict(q), reason)
         return status_of(obs)
 
     async def review(self, call_id: str, carrier: dict[str, str] | None = None) -> str:
@@ -263,7 +267,7 @@ class Engine:
                 return status
             model = self._m("reviewer")
             obs, trace_id, obs_id = await self._observe(call_id, job.carrier, "reviewer", model, run_review(
-                model, inp["lines"], inp.get("decisions") or [], self._timeout("reviewer", REVIEW_TIMEOUT_S)))
+                model, inp["lines"], inp.get("decisions") or [], self._timeout("reviewer", REVIEW_TIMEOUT_S)), lambda o: str(score_review(o)["quality"]))
             r: ReviewOut | None = obs.output
             status = status_of(obs)
             if r is None:

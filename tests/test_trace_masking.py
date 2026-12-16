@@ -10,7 +10,7 @@ from session_harness import harness
 
 from livekit.agents.telemetry import set_tracer_provider
 from livekit.agents.telemetry import tracer as lk_tracer
-from synapse.tracing import MaskingExporter, mask_text
+from synapse.tracing import LF_INPUT, LF_OUTPUT, MaskingExporter, mask_text
 from synapse.guard import quote_untrusted
 from session_harness import LostCard
 
@@ -158,7 +158,7 @@ def test_non_content_keys_pass_unchanged_and_the_call_id_is_not_rewritten():
     attrs = {"langfuse.session.id": CALL_ID, "gen_ai.conversation.id": CALL_ID, "langfuse.observation.metadata.agent": "lost_card",
              "gen_ai.request.model": "claude-haiku-5-5", "synapse.knowledge.passages": "fees-cards#3,fees-intl#2",
              "synapse.knowledge.call_id": CALL_ID, "synapse.turn.e2e_latency": 12345.6, "gen_ai.usage.input_tokens": 12345}
-    assert dict(export_one(attrs).attributes) == attrs
+    assert {k: v for k, v in export_one(attrs).attributes.items() if k not in (LF_INPUT, LF_OUTPUT)} == attrs
 
 
 @pytest.mark.parametrize("val", ["4821", "12345.6"])
@@ -352,7 +352,7 @@ def test_free_text_under_the_removed_synapse_prefix_is_masked(key):
 def test_listed_synapse_keys_still_export_as_written():
     attrs = {"synapse.outcome": "refused", "synapse.refusal_reason": "not_verified", "synapse.knowledge.tag": "fees",
              "synapse.knowledge.gate_score": 0.5, "synapse.llm_fallback": "a->b"}
-    assert dict(export_one(attrs).attributes) == attrs
+    assert {k: v for k, v in export_one(attrs).attributes.items() if k not in (LF_INPUT, LF_OUTPUT)} == attrs
 
 
 def test_the_eou_chat_context_attribute_is_masked():

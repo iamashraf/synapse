@@ -27,6 +27,11 @@ def spans(monkeypatch):
     return inner
 
 
+def shown(span):
+    """A span's exported attributes but Langfuse's input and output, which every span carries (tests/test_tracing.py)."""
+    return {k: v for k, v in span.attributes.items() if k not in (tracing.LF_INPUT, tracing.LF_OUTPUT)}
+
+
 def named(spans, name):
     return [s for s in spans.get_finished_spans() if s.name == name]
 
@@ -74,7 +79,7 @@ def test_no_free_text_reaches_a_span(spans):
     emit_span("x", {"synapse.esc.event": SECRET, "synapse.esc.reason": SECRET, "synapse.esc.state": "queued",
                     "synapse.esc.extra": "ok", "synapse.handoff.to": SECRET, "synapse.filler.line": SECRET})
     (s,) = named(spans, "x")
-    assert dict(s.attributes) == {"synapse.esc.state": "queued"}
+    assert shown(s) == {"synapse.esc.state": "queued"} and "4821" not in repr(s.attributes)
     assert "4821" not in repr(spans.raw.get_finished_spans()[0].attributes)
 
 
@@ -134,10 +139,10 @@ def test_legit_values_still_export_and_digits_with_a_letter_pass(spans):
     ok = {"synapse.esc.id": "a1b2c3d4e5f6", "synapse.esc.state": "queued", "synapse.filler.line": "first.2",
           "synapse.handoff.to": "lost_card", "synapse.esc.reason": "escalation queued", "synapse.filler.step": 3}
     emit_span("y", ok)
-    assert dict(named(spans, "y")[0].attributes) == ok
+    assert shown(named(spans, "y")[0]) == ok
     with trace.get_tracer("x").start_as_current_span("raw") as sp:
         sp.set_attributes({**ok, "synapse.turn.role": "user"})
-    assert dict(named(spans, "raw")[0].attributes) == {**ok, "synapse.turn.role": "user"}
+    assert shown(named(spans, "raw")[0]) == {**ok, "synapse.turn.role": "user"}
 
 
 from synapse.workers.common import TurnEvidence
@@ -175,10 +180,10 @@ def test_cost_and_latency_values_must_be_finite_non_negative_numbers(spans, bad)
 def test_tool_keys_are_shaped_and_unlisted_tool_keys_are_masked(spans):
     emit_span("t", {"synapse.tool.name": "lookup_crm", "synapse.tool.outcome": "success", "synapse.tool.latency_s": 0.2,
                     "synapse.tool.args": "C1001"})
-    assert dict(named(spans, "t")[0].attributes) == {"synapse.tool.name": "lookup_crm", "synapse.tool.outcome": "success",
+    assert shown(named(spans, "t")[0]) == {"synapse.tool.name": "lookup_crm", "synapse.tool.outcome": "success",
                                                       "synapse.tool.latency_s": 0.2}
     emit_span("t2", {"synapse.tool.name": "4111111111111111", "synapse.tool.outcome": "my pin is 4821"})
-    assert not named(spans, "t2")[0].attributes
+    assert not shown(named(spans, "t2")[0])
     with trace.get_tracer("x").start_as_current_span("raw") as sp:
         sp.set_attributes({"synapse.tool.args": "C1001", "synapse.tool.result": "4111111111111111",
                            "synapse.tool.name": "4111111111111111", "synapse.cost.note": "4821"})
@@ -194,12 +199,12 @@ def test_every_runner_outcome_keeps_its_kind_reason_and_attempts(spans, outcome,
     attrs = {"synapse.tool.name": "lookup_crm", "synapse.tool.outcome": outcome, "synapse.tool.kind": "connector",
              "synapse.tool.reason": reason, "synapse.tool.attempts": 2, "synapse.tool.latency_s": 0.1}
     emit_span("t", attrs)
-    assert dict(named(spans, "t")[0].attributes) == attrs
+    assert shown(named(spans, "t")[0]) == attrs
 
 
 def test_tool_reason_must_be_registered_and_kind_from_the_closed_set(spans):
     emit_span("t", {"synapse.tool.reason": "4111 1111 1111 1111", "synapse.tool.kind": "crm lookup", "synapse.tool.attempts": -1})
-    assert not named(spans, "t")[0].attributes
+    assert not shown(named(spans, "t")[0])
 
 
 def test_a_span_can_cover_a_given_start_and_end(spans):

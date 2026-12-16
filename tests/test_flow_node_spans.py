@@ -29,7 +29,7 @@ def test_a_node_record_exports_its_ids_status_and_numbers_only(spans):
                                  {"synapse.flow.agent": SECRET}, {"synapse.flow.delta": SECRET}])
 def test_a_wrong_shape_or_an_unlisted_flow_key_never_leaves_as_given(spans, bad):
     emit_span("flow.node", bad)
-    assert not named(spans, "flow.node")[0].attributes
+    assert not named(spans, "flow.node")[0].attributes.keys() - {tracing.LF_INPUT, tracing.LF_OUTPUT}
     with trace.get_tracer("x").start_as_current_span("raw") as sp:
         sp.set_attributes(bad)
     ((key, value),) = bad.items()

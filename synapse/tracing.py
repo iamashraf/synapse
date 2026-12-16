@@ -197,7 +197,7 @@ SPAN_KEYS = frozenset({
     "synapse.flow.lg_step", "synapse.flow.agent", "synapse.flow.model", "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason",
     "synapse.guard.verdict", "synapse.guard.check", "synapse.guard.slot.class", "synapse.guard.slot.tool", "synapse.guard.slot.param",
     "synapse.guard.slot.decision", "synapse.guard.slot.digits", "synapse.guard.slot.policy_version",
-    "synapse.observer.value", "synapse.observer.error"})
+    "synapse.observer.value", "synapse.observer.error", "synapse.knowledge.status", "synapse.knowledge.cache"})
 _MOMENT_LABELS = ("synapse.tool.outcome", "synapse.tool.kind", "synapse.tool.reason", "synapse.guard.verdict", "synapse.flow.node_status",
                   "synapse.handoff.from", "synapse.handoff.to")
 STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.", "synapse.prompt.", "synapse.context.",
@@ -225,7 +225,9 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           "synapse.guard.slot.param": re.compile(r"[a-z][a-z0-9_]{0,39}"),
           "synapse.guard.slot.decision": re.compile(r"pass|blocked:[a-z_]{1,32}"), "synapse.guard.slot.policy_version": re.compile(r"v[0-9]{3}"),
           # an observer's closed reading (control.engine: a label, risk, verdict, action or review score) and its error code
-          "synapse.observer.value": re.compile(r"[a-z0-9_]{1,32}"), "synapse.observer.error": _NAME}
+          "synapse.observer.value": re.compile(r"[a-z0-9_]{1,32}"), "synapse.observer.error": _NAME,
+          # a knowledge reply's status code and its answer-cache result (workers.knowledge._record)
+          "synapse.knowledge.status": re.compile(r"[a-z_]{1,32}"), "synapse.knowledge.cache": re.compile(r"hit|miss")}
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
                       "synapse.cost.call_usd", "synapse.tool.latency_s", "synapse.tool.attempts",
                       "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.flow.node_ms",
@@ -515,7 +517,7 @@ _CONTENT_IN = ("gen_ai.input.messages", "lk.pii.input_text", "lk.pii.user_transc
 _CONTENT_OUT = ("gen_ai.output.messages", "lk.pii.function_tool.output", "lk.pii.response.text", "lk.pii.response.function_calls")
 _NONE = (None, "", "[]", "{}")
 # a string that is a result (an outcome, verdict, state or code), not what the span ran on; every number is a result
-_RESULT_KEY = re.compile(r"outcome|verdict|status|reason|state|error|value|finish|interrupted|\.to$")
+_RESULT_KEY = re.compile(r"outcome|verdict|status|reason|state|error|value|cache|finish|interrupted|\.to$")
 
 
 def _content(attrs: Mapping, keys: Sequence[str]):
@@ -532,10 +534,11 @@ def _content_in(attrs: Mapping):
 
 
 def _shown(k: str, v) -> bool:
-    """Exported as written by _mask: an id, code, count or label. Never a masked or withheld value."""
+    """Exported as written by _mask: an id, code, count or label. Never a masked or withheld value; a number _mask let through
+    (a masked one is a string) is exported as it is whatever its key."""
     if v == WITHHELD or k.startswith("langfuse.") and k != AGENT_KEY or k == "gen_ai.conversation.id":
         return False
-    return k in SPAN_KEYS or k.startswith("synapse.turn.") or not _is_content(k)
+    return k in SPAN_KEYS or k.startswith("synapse.turn.") or not _is_content(k) or isinstance(v, int | float)
 
 
 def _with_io(name: str, status: Status, attrs: dict) -> dict:

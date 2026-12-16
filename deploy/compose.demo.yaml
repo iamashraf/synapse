@@ -211,15 +211,15 @@ services:
       start_period: 5s
   studio:
     environment:
-      ASSISTANT_DAILY_TOKENS_PER_ADMIN: "2000000"  # the caps the route shows; same values as studio-assistant
-      ASSISTANT_SESSION_TOKENS: "200000"
+      ASSISTANT_DAILY_TOKENS_PER_ADMIN: "5000000"  # the caps the route shows; same values as studio-assistant
+      ASSISTANT_SESSION_TOKENS: "350000"
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # a flow draft may list only the connector tools registered here
     volumes:
       - tools-export:/var/lib/synapse/tools-export:ro  # read-only: the export only, never the console database
   studio-assistant:
     environment:
-      ASSISTANT_DAILY_TOKENS_PER_ADMIN: "2000000"  # demo recordings drive the builder chat all day; the shipped default stays 200000
-      ASSISTANT_SESSION_TOKENS: "200000"  # a voice edit plus an undo outgrows the shipped 60000
+      ASSISTANT_DAILY_TOKENS_PER_ADMIN: "5000000"  # demo recordings drive the builder chat all day; the shipped default stays 200000
+      ASSISTANT_SESSION_TOKENS: "350000"  # measured: one six-turn build chat counts about 245k fresh tokens; this adds 40% headroom
 
 volumes:
   tools-export:

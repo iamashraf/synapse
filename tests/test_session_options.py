@@ -719,7 +719,8 @@ def test_prewarm_imports_the_plugins_a_call_would_import_at_session_start():
     import sys
     code = ("import sys; from types import SimpleNamespace; from synapse.workers import common; "
             "common.prewarm(SimpleNamespace(userdata={})); "
-            "print(all(m in sys.modules for m in ('livekit.plugins.openai', 'livekit.plugins.anthropic', 'anthropic')))")
+            "print(all(m in sys.modules for m in ('livekit.plugins.openai', 'livekit.plugins.anthropic', 'anthropic', "
+            "'synapse.workers.flow_langgraph', 'mcp.client.streamable_http')))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert out.stdout.strip().endswith("True"), out.stderr[-500:]
 

@@ -1516,6 +1516,8 @@ def prewarm(proc):
     import httpcore  # noqa: F401  # first-use imports that blocked the loop 120-580 ms on a call's first turn
     import ssl  # noqa: F401
     from synapse.workers import connector_tools  # noqa: F401  # on_enter imports it per agent: synapse.audit.*, hashing, keys
+    from synapse.workers import flow_langgraph  # noqa: F401  # make_engine imports it at call start: langgraph, 1-3 s on the loop
+    from mcp.client import streamable_http  # noqa: F401  # the first MCP tool call imports it: 2.4 s measured on a live call
 
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()

@@ -29,7 +29,7 @@ _STATE = TypeAdapter(FlowState)  # LangGraph does not check its state: call-stat
 class GraphLLM(StepGuardLLM):
     """The LangGraph engine's model path: the step guard (the step's tools, a tool outside them refused, every chunk
     forwarded, label and model from the inner model), and only an agent, action, confirm or review step gets a model (the last three with no tools: a caller who talks while call-state runs the action is answered). Any other step raises before
-    a token, so SynapseAgent.llm_node speaks MODEL_TROUBLE; an escalate step never asks (its realiser speaks). It reads the engine's cached position, never the graph."""
+    a token, so SynapseAgent.llm_node speaks MODEL_TROUBLE; an escalate step being entered never asks (its realiser speaks). It reads the engine's cached position, never the graph."""
 
     def _admit(self, view: PositionView | None) -> None:
         if view is None or view.type not in ("agent", "action", "confirm", "review"):  # the last three: no tools, as on the direct engine

@@ -545,8 +545,9 @@ class SynapseAgent(Agent):
         deps = self.session.userdata
         if getattr(deps, "fault", None) is not None:
             return
-        if getattr(getattr(getattr(deps, "engine", None), "view", None), "type", None) == "escalate":
-            return  # the flow's escalate step queues the caller and speaks call-state's lines; the model adds nothing
+        view = getattr(getattr(deps, "engine", None), "view", None)
+        if view is not None and view.type == "escalate" and not view.effects_done:
+            return  # the step is being entered: its realiser queues the caller and speaks call-state's lines; the model adds nothing
         if getattr(deps, "repeat_handed", "") != "person" and repeated_tool(chat_ctx.items) is not None:
             log.warning("call %s: one tool called %d times in a row with the same arguments", deps.call_id, REPEAT_LIMIT)
             if getattr(deps, "repeat_handed", "") == "nobody":  # asked once already and nobody came: end it

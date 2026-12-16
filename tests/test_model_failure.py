@@ -219,13 +219,27 @@ def test_no_configured_voice_attempt_timeout_cuts_under_the_deadline():
     assert all(t is None or t >= DEADLINE + 0.5 for t in set_), set_
 
 
-def test_a_turn_at_an_escalate_step_asks_no_model_and_says_no_trouble_line(tmp_path):
-    """Chat 152ba17e: the caller's yes moved the flow to its escalate step while the turn's reply started. The model was
-    refused there (FlowRefused) and the caller read MODEL_TROUBLE under the person banner. The step's realiser speaks."""
+def _at_escalate(tmp_path, effects_done):
     from types import SimpleNamespace
     from synapse.workers.flow_engine import FlowRefused
-    h = scripted(tmp_path, [FlowRefused("not_an_agent_step")])
-    h.deps.engine = SimpleNamespace(view=SimpleNamespace(type="escalate", flow="orders"), turn_completed=lambda text: False)
+    h = scripted(tmp_path, [FlowRefused("not_an_agent_step")])  # GraphLLM refuses a model at an escalate step
+    h.deps.engine = SimpleNamespace(view=SimpleNamespace(type="escalate", effects_done=effects_done, flow="orders"),
+                                    turn_completed=lambda text: False)
+    return h
+
+
+def test_the_turn_that_enters_an_escalate_step_asks_no_model_and_says_no_trouble_line(tmp_path):
+    """Chat 152ba17e: the caller's yes moved the flow to its escalate step while the turn's reply started. The model was
+    refused there (FlowRefused) and the caller read MODEL_TROUBLE under the person banner. The step's realiser speaks."""
+    h = _at_escalate(tmp_path, effects_done=False)
     h.run("Yes please, connect me to a person.")
     assert h.llm.requests == [] and lines.MODEL_TROUBLE not in " ".join(spoken(h))
     assert h.deps.failures.streak == 0 and not h.closed
+
+
+def test_a_turn_on_an_escalate_step_whose_escalation_is_over_is_never_silent(tmp_path):
+    """A cancelled escalation can leave the position on the step: the caller hears the line and the streak counts, so a
+    run of them still reaches a person."""
+    h = _at_escalate(tmp_path, effects_done=True)
+    h.run("Actually, never mind.")
+    assert spoken(h).count(lines.MODEL_TROUBLE) == 1 and h.deps.failures.streak == 1

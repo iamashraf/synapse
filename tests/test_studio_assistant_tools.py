@@ -291,6 +291,12 @@ def test_static_reference_is_code_only_and_byte_identical(env):
     assert "Ignore the floor" not in STATIC_REFERENCE and STATIC_REFERENCE.startswith("\n\n## Building reference\n")
 
 
+def test_static_reference_states_the_flow_and_step_id_rules():
+    from synapse.flow.model import FLOW_ID, STEP_ID
+    note = static_reference()["flow"]["note"]
+    assert FLOW_ID.pattern in note and STEP_ID.pattern in note
+
+
 def test_catalogue_read_returns_only_the_dynamic_half(env):
     d = call_tool(env.ctx(), "catalogue.read", {}).data
     assert set(d) == {"sha", "floor", "flow", "blocks"} and set(d["flow"]) == {"agents", "agent_tools", "lines"}

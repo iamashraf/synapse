@@ -61,9 +61,24 @@ def test_flow_naming_a_tool_outside_the_catalogue_is_refused(validators):
     assert "unknown_tool" in codes(validators["flow"](bad_flow(add_tool), ACTIVE))
 
 
-def test_flow_that_does_not_load_gets_one_fixed_code_and_no_parser_text(validators):
-    out = validators["flow"]({"schema": 1, "bogus": "SECRET-TEXT"}, ACTIVE)
-    assert codes(out) == ["flow_format"] and "SECRET-TEXT" not in repr(out)
+def test_flow_that_does_not_load_gets_the_flow_format_code_and_no_draft_text(validators):
+    out = validators["flow"]({"schema": 1, "bogus": "SECRET-TEXT", "SECRET-KEY": 1}, ACTIVE)
+    assert set(codes(out)) == {"flow_format"} and "SECRET" not in repr(out) and "bogus" not in repr(out)
+
+
+def test_flow_with_a_capitalised_step_id_names_the_id_rule_but_not_the_id(validators):
+    def cap(d):
+        d["steps"]["Greeter"] = d["steps"].pop(d["start"])
+        d["start"] = "Greeter"
+    out = validators["flow"](bad_flow(cap), ACTIVE)
+    assert codes(out) == ["flow_format", "flow_format"] and "Greeter" not in repr(out)
+    assert {i.path for i in out} == {"start", "steps"}
+    assert all("does not match [a-z][a-z0-9_]{0,23}" in i.message and len(i.message) <= 80 for i in out)
+
+
+def test_flow_with_an_unknown_step_type_does_not_quote_it(validators):
+    out = validators["flow"](bad_flow(lambda d: d["steps"][d["start"]].update(type="SECRET-TYPE")), ACTIVE)
+    assert set(codes(out)) == {"flow_format"} and "SECRET" not in repr(out)
 
 
 def test_valid_binding_passes(validators, store):

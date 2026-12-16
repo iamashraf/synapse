@@ -6,7 +6,7 @@ import pytest
 from fake_llm import call
 from session_harness import harness, lost_card_harness
 
-from livekit.agents import AgentTask
+from livekit.agents import AgentTask, UserInputTranscribedEvent
 from synapse.workers import lines
 from synapse.workers.away import watch_away
 from synapse.workers.human import StaffOnCall
@@ -40,11 +40,14 @@ def said(h):
     return [s.text for s in h.says]
 
 
-def speaks(h):
-    """The caller says something (as the VAD or the chat reader marks a user turn)."""
+def speaks(h, transcript=True):
+    """The caller says something (as the VAD or the chat reader marks a user turn); with `transcript` its final transcript
+    lands, else it is still being transcribed."""
     async def go():
         async with h.session._claim_user_turn():
             await asyncio.sleep(0)
+        if transcript:
+            h.session._user_input_transcribed(UserInputTranscribedEvent(transcript="hello", is_final=True))
     h.runner.run(go())
 
 
@@ -176,7 +179,7 @@ def test_a_third_away_while_the_close_still_runs_does_not_start_another(monkeypa
 
     async def go():
         watch_away(session, deps)
-        away = SimpleNamespace(new_state="away")
+        away = SimpleNamespace(old_state="listening", new_state="away")
         for _ in range(4):
             handlers["user_state_changed"](away)
             await asyncio.sleep(0)
@@ -200,3 +203,45 @@ def test_silence_after_an_offer_of_a_person_asks_again_then_hands_over_and_never
     idle(h)
     assert lines.LAPSE not in said(h) and not h.closed and h.deps.fault is not None
     assert h.app.state.calls[h.call_id]["flow"]["pos"]["step"] == h.engine.view.step != "bye"
+
+
+def test_no_prompt_while_the_callers_words_are_still_being_transcribed(tmp_path):
+    """Speech-to-text under load took 14-21 s: silence after the caller stopped speaking is not idle until their transcript
+    lands. A transcript that never comes holds the count for at most TRANSCRIBING_S."""
+    from synapse.workers.away import TRANSCRIBING_S
+    h = watched(harness(tmp_path))
+    speaks(h, transcript=False)
+    idle(h)
+    assert h.aways and lines.STILL_THERE not in said(h)
+    idle(h, TRANSCRIBING_S - AWAY)
+    assert said(h).count(lines.STILL_THERE) == 1 and not h.closed
+
+
+def test_a_transcript_ends_the_hold_and_silence_after_it_counts(tmp_path):
+    h = watched(harness(tmp_path))
+    speaks(h)
+    idle(h)
+    assert said(h).count(lines.STILL_THERE) == 1
+
+
+@pytest.mark.parametrize("engine", ["direct", "langgraph"])
+def test_silence_after_a_tool_faults_offer_of_a_person_asks_again_then_hands_over(tmp_path, monkeypatch, engine):
+    """Call 28ace04b: the tool-unavailable line offered a person and silence ended the call. Heard, the offer is held by
+    call-state like the over-limit one: silence asks again, then hands the caller over; the call stays open."""
+    from types import SimpleNamespace
+    from synapse.workers.common import say_with_offer
+    monkeypatch.setenv("FLOW_ENGINE", engine)
+    monkeypatch.setattr("synapse.workers.common.person_tool", lambda session: True)  # the agent has request_human
+    h = watched(harness(tmp_path, engine=True))
+    async def go():
+        say_with_offer(SimpleNamespace(userdata=h.deps, session=h.session), h.deps.lines.TOOL_UNAVAILABLE)
+        await asyncio.sleep(0.5)
+    h.runner.run(go())
+    h.settle()
+    o = h.app.state.calls[h.call_id]["flow"].get("offer")
+    assert said(h)[-1].endswith(lines.HUMAN_OFFER) and o is not None and o["spoken"] and not o["over_limit"]
+    idle(h)
+    idle(h)
+    assert said(h)[-2:] == [lines.STILL_THERE, lines.HUMAN_OFFER] and not h.closed
+    idle(h)
+    assert lines.LAPSE not in said(h) and not h.closed and h.deps.fault is not None

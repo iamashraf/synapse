@@ -81,6 +81,7 @@ retries = 2
 # as they sit in the request. A compaction rewrites the history, so the request after it writes the cache once again.
 [roles.voice]
 caching = "history"
+thinking = "disabled"  # Haiku 5.5 thinks by default: ~450 hidden tokens, ~2.5 s before the first spoken word of every turn
 
 # builder, "turns": the boundary is the admin's newest message, so the next turn reads the chat so far; the tail mark lets each
 # call read the turn so far. The session cap counts cache reads at 0.1 and writes at 1.25 of an input token (the price table).

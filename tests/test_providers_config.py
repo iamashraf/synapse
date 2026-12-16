@@ -164,3 +164,11 @@ def test_config_sha_is_the_files_digest_and_none_when_unreadable(tmp_path):
     f.write_bytes(b"x = 1\n")
     assert config_sha({"SYNAPSE_PROVIDERS_FILE": str(f)}) == hashlib.sha256(b"x = 1\n").hexdigest()
     assert config_sha({"SYNAPSE_PROVIDERS_FILE": str(tmp_path / "none.toml")}) is None
+
+
+def test_shipped_voice_role_turns_thinking_off_and_its_entry_accepts_that():
+    from synapse.providers.registry import Providers
+    reg = Providers(load_config(), env={})
+    r = reg.resolve("voice")
+    assert r.thinking == "disabled"  # default thinking spent ~450 hidden tokens before the first spoken word
+    assert reg._setting_problem("voice", r.entry_name, r, r.capabilities) is None

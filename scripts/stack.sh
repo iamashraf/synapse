@@ -6,12 +6,12 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
 case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (got '$STACK_MTLS'); nothing started" >&2; exit 1 ;; esac
-# STACK_MTLS, STACK_DEMO, STACK_MCP, STUDIO_USE_ANT_LOGIN and STACK_QUIC each change the stack's overlays or transport, so a recreate from a shell without them would silently drop it.
+# STACK_MTLS, STACK_DEMO, STACK_MCP, STACK_OTEL, STUDIO_USE_ANT_LOGIN and STACK_QUIC each change the stack's overlays or transport, so a recreate from a shell without them would silently drop it.
 # A value set in the shell is remembered ($OUT/choice.<name>) and used until it is set again; 0 drops it.
 # STACK_QUIC is off by default (stock LiveKit over WebRTC); STACK_QUIC=1 is the opt-in QUIC caller, which needs STACK_MTLS=1 and the forks (docs/ref-quic-mode.md).
 OUT="$ROOT/results/stack"
 remember_choices() {
-  for k in STACK_MTLS STACK_DEMO STACK_MCP STUDIO_USE_ANT_LOGIN STACK_QUIC; do
+  for k in STACK_MTLS STACK_DEMO STACK_MCP STACK_OTEL STUDIO_USE_ANT_LOGIN STACK_QUIC; do
     f="${STACK_CHOICE_DIR:-$OUT}/choice.$k"  # the tests point STACK_CHOICE_DIR away from the machine's own choices
     eval "v=\${$k-}"
     case "$v" in

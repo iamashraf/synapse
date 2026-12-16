@@ -201,7 +201,7 @@ describe('the schema form on the real agent schema', () => {
       render(<Harness form={mcpForm({ server: 's', tool: 't', capabilities: ['read'], params: [], result: [{ name: 'amount', type: 'integer', max_length: 100, data_class: 'personal' }] })} />);
       await user.type(screen.getByRole('spinbutton', { name: 'Send the call to a person above' }), '1000');
       expect(((latest['mcp'] as { result: { route_above: number }[] }).result[0] as { route_above: number }).route_above).toBe(1000);
-      expect(screen.getByText(/never stored, logged or shown/)).toBeTruthy();
+      expect(screen.getByText(/the agent never sees it/)).toBeTruthy();
     });
   });
 });

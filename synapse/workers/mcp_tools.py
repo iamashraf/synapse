@@ -207,10 +207,11 @@ def _masked(v):
 
 
 def _model_view(result, spec):
-    """The result as the model gets it: a field the owner declared public passes whole, a route_above field is withheld (the
-    model never learns the limit's side), every other value is masked."""
-    keep, limit = spec.public_fields, {f.name for f in spec.result if f.route_above is not None}
-    row = lambda r: {k: "[number withheld]" if k in limit else x if k in keep else _masked(x) for k, x in r.items()} if isinstance(r, dict) else _masked(r)  # noqa: E731
+    """The result as the model gets it: a field the owner declared public passes whole, a route_above field above its limit (or
+    not a whole number) is withheld, as code routes that call, every other value is masked."""
+    keep, limit = spec.public_fields, {f.name: f for f in spec.result if f.route_above is not None}
+    held = lambda k, x: k in limit and (type(x) is not int or limit[k].over(x))  # noqa: E731
+    row = lambda r: {k: "[number withheld]" if held(k, x) else x if k in keep else _masked(x) for k, x in r.items()} if isinstance(r, dict) else _masked(r)  # noqa: E731
     if (found := spec.listed(result)) is not None:
         return {**_masked({k: x for k, x in result.items() if k != spec.items}), spec.items: [row(r) for r in found]}
     return row(result)

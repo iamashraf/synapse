@@ -951,7 +951,7 @@ class SynapseAgent(Agent):
         if not self._by_handoff:
             if self._step is not None and deps.engine is not None:
                 await deps.engine.agent_entered(self)
-            else:
+            elif deps.channel != "chat":  # a chat opens with the caller's message: a greeting would land below it
                 self.session.say(lines.GREETING)
             return
         if await self._join(deps):

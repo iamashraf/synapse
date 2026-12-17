@@ -175,6 +175,17 @@ def test_a_start_agent_step_without_an_entry_line_still_greets(tmp_path):
     assert [s.text for s in h.says[n:]] == [lines.GREETING] and posts.entered == ["front"]
 
 
+def test_a_chat_is_not_greeted_and_the_step_is_still_entered(tmp_path):
+    """The caller's message opens a chat: a greeting could only land below it."""
+    h = harness(tmp_path, start=lambda **k: FrontDoor(step=DOC.steps["front"], **k))
+    h.deps.channel = "chat"
+    n = len(h.says)
+    posts = Posts()
+    h.runner.run(realiser(posts).entry(pv("front"), h.session))
+    settle(h)
+    assert h.says[n:] == [] and posts.entered == ["front"]
+
+
 def test_a_later_agent_step_without_an_entry_line_says_nothing(tmp_path):
     h = harness(tmp_path, start=lambda **k: FrontDoor(step=DOC.steps["front"], **k))
     n = len(h.says)

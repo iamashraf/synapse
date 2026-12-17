@@ -37,6 +37,7 @@ from synapse.tracing import AGENT_HEADER
 from synapse.workers import lines, pace
 from synapse.workers.escalation_lines import ESCALATION, escalation_line
 from synapse.workers.human import speak_answer
+from synapse.workers.output import CodeSaysOffer
 from synapse.workers.base import INSTRUCTIONS_ID, CallDeps, timed_tool
 from synapse.workers.closing import can_close, close, say_goodbye
 from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, audit_rows, record_dropped
@@ -660,8 +661,9 @@ class Grounding:
                                disclosure=lines.ADVICE_DISCLOSURE, after_answer=after)
         self._model_calls += 1
         made = self.agent.reply_checks()  # one set per reply: the cap and a topic refusal hold across tool rounds
-        # the sentence cap goes first, so it never drops a line the knowledge check adds (disclosure, offer, refusal)
-        cap = [c for c in made if isinstance(c, MaxSentencesCheck)]
+        # the sentence cap goes first, so it never drops a line the knowledge check adds (disclosure, offer, refusal); the
+        # model's own offer, dropped while code owes one, goes before it, so the cap never counts it
+        cap = [c for c in made if isinstance(c, (CodeSaysOffer, MaxSentencesCheck))]
         stream = self._model_stream(ctx, tools, model_settings, [*cap, check, *(c for c in made if c not in cap)], self._sampling())
         try:
             async for chunk in stream:

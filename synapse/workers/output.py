@@ -82,6 +82,24 @@ class TeamNames:
         return []
 
 
+class CodeSaysOffer:
+    """While code owes the caller the offer of a person (deps.offer_due, said after the reply by SynapseAgent.llm_node), a
+    question or an offer of a person in the model's text is dropped: the caller hears one offer, code's, however the model
+    words its reply. A prompt asks the model not to; this makes it so."""
+    _ASKS = re.compile(r"\?[\"')\s]*$")
+    _PERSON = re.compile(r"\b(connect|transfer|put you through|pass|hand)\b.*\b(team|colleague|specialist|person|someone|human|"
+                         r"agent|representative)\b", re.IGNORECASE)
+
+    def __init__(self, due: Callable[[], bool]) -> None:
+        self._due = due  # read per sentence: the result that makes the offer due comes mid-reply, in a tool round
+
+    def push(self, sentence: str) -> list[str]:
+        return [] if (self._ASKS.search(sentence) or self._PERSON.search(sentence)) and self._due() else [sentence]
+
+    def finish(self) -> list[str]:
+        return []
+
+
 class _CheckFailed(Exception):
     pass
 

@@ -41,7 +41,7 @@ from synapse.workers.caller_data import caller_data_text, with_caller_data
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff, turn_hook
 from synapse.workers.pinned import live_view
-from synapse.workers.output import MaskCheck, SentenceCheck, TeamNames, checked_text
+from synapse.workers.output import CodeSaysOffer, MaskCheck, SentenceCheck, TeamNames, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
 
@@ -458,7 +458,8 @@ class SynapseAgent(Agent):
         from synapse.workers import pinned
         titles = pinned.team_titles()
         g = getattr(self, "grounding", None)  # a knowledge agent's published numbers stay readable
-        return [MaskCheck(g.published_numbers if g else None), *([TeamNames(titles)] if titles else ())]
+        due = CodeSaysOffer(lambda: getattr(self.session.userdata, "offer_due", False))  # before the guard's sentence cap: it never counts a dropped offer
+        return [due, MaskCheck(g.published_numbers if g else None), *([TeamNames(titles)] if titles else ())]
 
     def reply_checks(self) -> list[SentenceCheck]:
         """make_checks() once per reply. The answer after a tool call is a new llm_node call under the same speech handle

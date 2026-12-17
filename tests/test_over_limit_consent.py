@@ -233,6 +233,39 @@ def test_the_offer_after_an_over_limit_result_is_said_by_code_after_the_reply_an
     assert not h.deps.offer_due and h.deps.offer_said  # once only; the flow hears of it when it has played
 
 
+@pytest.mark.parametrize("cap", [None, 1])
+def test_the_models_own_offer_after_an_over_limit_result_is_dropped_so_the_caller_hears_one(tmp_path, cap):
+    """Call ca9a07fb: told not to, the model asked anyway and code's offer followed it: two offers. Only code's is said,
+    and a sentence cap never spends itself on the dropped one."""
+    from fake_llm import say
+    from session_harness import harness
+    from synapse.guard.profile import MaxSentencesCheck
+    from synapse.workers import lines
+    from synapse.workers.base import SynapseAgent
+    h = harness(tmp_path, responses=[say("hello", "Would you like me to connect you with a member of our team? "
+                                                  "The refund is over what I can handle. Shall I do that?")])
+    agent = h.session.current_agent
+    if cap:
+        agent.make_checks = lambda: [*SynapseAgent.make_checks(agent), MaxSentencesCheck(cap)]
+    h.deps.offer_due = True
+    h.run("hello")
+    spoken = [i.text_content for i in h.session.history.items if i.type == "message" and i.role == "assistant"][-1]
+    assert spoken == f"The refund is over what I can handle.  {lines.HUMAN_OFFER}"
+    assert h.deps.offer_said
+
+
+def test_with_no_offer_due_the_models_own_offer_is_said_so_its_yes_reaches_request_human(tmp_path):
+    """The model answered from memory, no tool called: its own offer is the only one and is said as it is; a yes is its
+    request_human (handoff_human), a no queues nobody (test_a_no_to_a_tool_faults_offer_never_queues)."""
+    from fake_llm import say
+    from session_harness import harness
+    text = "I can't share that amount. Would you like me to connect you with a member of our team?"
+    h = harness(tmp_path, responses=[say("hello", text)])
+    h.run("hello")
+    spoken = [i.text_content for i in h.session.history.items if i.type == "message" and i.role == "assistant"][-1]
+    assert spoken == text and not h.deps.offer_said
+
+
 def test_a_caller_queued_for_a_person_is_never_offered_one_for_an_old_result():
     """The reply after the result called request_human: the offer waiting for the next reply is dropped, so a hand-back
     never says it."""

@@ -35,7 +35,8 @@ Projects, set in `playwright.config.mjs`:
 - `helpers`: `tests/lib.spec.mjs` only. Needs no stack and places no call: `npx playwright test tests/lib.spec.mjs`.
 - `bank-reset`: checks the stack is up (`scripts/stack.sh status`), then resets the bank. Its teardown, `bank-reset-after`, resets it again after the run.
 - `demo1`: `demo-1.spec.mjs` (a call shown live on the console wall, masked, with an end reason) and `demo-1-streaming.spec.mjs` (the transcript streams line by line to the open detail page). Needs the stack with the `console` service. Each makes a supervisor with `lib/add-user.py` and disables it at the end. Run alone: `npx playwright test --project=demo1` (with `STACK_MTLS=1` on an mTLS stack).
-- `live`: every other spec except the demo-1 ones, after `bank-reset`. `one-session.spec.mjs` resets the bank itself first, because the lost-card spec has already frozen the debit card.
+- `demo3`: `demo3.spec.mjs`, read-only API and screen checks against the running demo stack. No bank reset and no model.
+- `live`: every other spec except the demo-1 and demo3 ones, after `bank-reset`. `one-session.spec.mjs` resets the bank itself first, because the lost-card spec has already frozen the debit card.
 
 There are no retries: investigate a flaky check, do not rerun it.
 
@@ -58,38 +59,10 @@ node first-speech.mjs --compare results/first-speech/<before>.json results/first
 
 ## State
 
-- The bank is durable (SQLite in call-state's `/state` volume), so a restart keeps it. The suite resets it before and after the live specs with `POST /test/reset_bank` (header `X-Test-Reset-Token`, read from the token file by the helper, never printed). That route exists only in the test posture. The reset ends every call and writes one `bank reset` audit row. The audit file and memory are kept.
+- The bank is durable (Postgres by default, or SQLite in call-state's `/state` volume with `STORE_BACKEND=sqlite`), so a restart keeps it. The suite resets it before and after the live specs with `POST /test/reset_bank` (header `X-Test-Reset-Token`, read from the token file by the helper, never printed). That route exists only in the test posture. The reset ends every call and writes one `bank reset` audit row. The audit file and memory are kept.
 - At the start of each run the setup test deletes the memory rows of its own customer `C1002` with the host's `sqlite3` (5 s busy timeout). It checks that none remain and that other customers' row counts are unchanged. The teardown leaves the rows: the next setup clears them.
 - The memory spec picks the place and weekday least recently used in `C1002`'s rows. After the clear, the only `C1002` rows are this run's, so a reply that names the expected day and no other (`namesOnlyDay`, a hard assertion) proves it came from this run's call 1. The unverified control call says the same plain words ("Please check my earlier calls") and the service must still refuse it.
 - `scripts/scratch_reset --confirm scratch-reset` then `up` is the only full clean-up. It wipes every Synapse volume (not Langfuse).
-
-## Retired spike checks
-
-The three spike runners (`spikes/smoke`, `spikes/dispatch`, `spikes/voice`) started their own servers and were removed. This table says where each of their checks went. The last four rows are checks the suite gained that no spike had. `tests/lib.spec.mjs` fails if a `moved` row names text that is not a test title or `test.step` name in its spec, or if that spec skips a test (`test.skip`, `test.fixme`, `.skip(`).
-
-| Spike check | Status | Now checked by |
-|---|---|---|
-| S1 smoke and voice: browser connected over MoQ (quic flag, server log line "participant uses quic media", Chromium UDP to 9990 and none to 9982/9983) | deferred | Piece 13 re-adds these four assertions with the transport set to `moq`. Piece 1 publishes only the WebRTC ports. `lost-card.spec.mjs` step 1 asserts `webrtc` meanwhile |
-| S1b smoke: the runner's other MoQ assertions | deferred | Moved to piece 13 with S1, because they only hold when the transport is `moq` |
-| S2 smoke: front-door agent joined | moved | `tests/keypad.spec.mjs` :: call connected and the front-door agent joined |
-| S3 smoke: wrong PIN shows refused, call stays unverified | moved | `tests/keypad.spec.mjs` :: wrong PIN refused |
-| S4 smoke: keypad verify succeeded | moved | `tests/keypad.spec.mjs` :: right PIN verified |
-| S5 smoke: inputs cleared after each Verify click | moved | `tests/keypad.spec.mjs` :: inputs cleared |
-| S6 smoke: hang-up ended the call | moved | `tests/keypad.spec.mjs` :: hang-up ends the call |
-| S7 smoke: no PIN or token in any log or console | moved | `tests/keypad.spec.mjs` :: no PIN or token leaks |
-| S7b smoke: worker token in no log | moved | The worker token leaves call-state in dispatch metadata, to LiveKit and the workers, so no one can promise it is in no log. Piece 2's tests cover trace spans, not container logs. `secretHits` now reports any `worker_token` key with a value in the container logs, saved stack logs or audit file: `tests/keypad.spec.mjs` :: 6 no PIN or token leaks (and no worker_token value); `tests/lost-card.spec.mjs` :: 10 no PIN, token or worker_token value in logs, audit or console |
-| S8 smoke: off-loopback sockets per process | moved | Chromium's own sockets: `lost-card.spec.mjs` step 11 writes `chrome-sockets.txt`, counted and not failed. Servers: `tests/dispatch.spec.mjs` :: every published port is on loopback |
-| S9 smoke: ports free after teardown | dropped | Not a Playwright test: `STACK_CONFIRM_DESTROY=1 scripts/stack.sh down` waits until its five ports are free and fails otherwise; piece 3 Task 6 checks with `lsof` |
-| D1 dispatch: both workers register and answer on their health ports | moved | `tests/dispatch.spec.mjs` :: every service is healthy |
-| D2 dispatch Q1: `POST /calls` brings an agent into the room | moved | `tests/dispatch.spec.mjs` :: no dispatch is dropped |
-| D3 dispatch Q2: handoff to `lost_card` is joined within the service timeout (audit `handoff` to `joined` row at most `HANDOFF_TIMEOUT` plus 1 s), front door leaves | moved | The mechanism changed in piece 4: there is one agent participant and no second worker joins. The in-session handoff writes a `handoff allowed lost_card` row (the request) then a `joined allowed lost_card` row (the new agent's commit), and the join must follow within the service's handoff timeout plus 1 s. The page's agent attribute must show `front_door` then `lost_card`, and the page must see one agent participant for the whole call: `tests/lost-card.spec.mjs` :: 4 handoff to lost_card inside the session |
-| D4 repro: no dropped dispatch shortly after workers start | moved | `tests/dispatch.spec.mjs` :: no dispatch is dropped |
-| V1 voice: utterance transcribed, handoff, specialist greeted, unverified freeze refused, keypad verified, freeze allowed in order request, confirm, freeze, hang-up, memory saved, PIN not in memory, no PIN or token in logs | moved | Steps 1 to 11 of `tests/lost-card.spec.mjs` (piece 1 Task 5); bank state is read from audit rows with card ids, not from the bank. Last step: `tests/lost-card.spec.mjs` :: 10 no PIN, token or worker_token value in logs, audit or console |
-| New: refusal past the call limit, with audit reason (spikes had none) | moved | `tests/dispatch.spec.mjs` :: refusal audited with reason rate_limit |
-| New: a call create without an Origin header is refused (spikes had none) | moved | `tests/dispatch.spec.mjs` :: no Origin: refused before the rate limit |
-| New: a request with a Host that is not on the allow-list gets 403 forbidden, the allowed Host gets 200 (spikes had none) | moved | `tests/dispatch.spec.mjs` :: DNS-rebinding guard: a Host that is not on the allow-list is refused |
-| New: caller_joined audit row (spikes had none) | moved | `tests/keypad.spec.mjs` :: caller_joined |
-
 
 ## Output
 

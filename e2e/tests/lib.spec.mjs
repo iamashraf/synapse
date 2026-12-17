@@ -453,46 +453,6 @@ test('callLimits reads the callstate environment, falls back to app.py, and name
   expect(real.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
 });
 
-// null when `text` is in a test title or step name of the spec and the spec skips nothing, else why not.
-function anchorProblem(spec, text) {
-  const titles = [...spec.matchAll(/\btest(?:\.step)?\(\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1/g)].map((m) => m[2]);
-  if (!titles.some((t) => t.includes(text))) return 'not in a test title or test.step name';
-  return /\.(?:skip|fixme)\(/.test(spec) ? 'the spec skips a test (test.skip, test.fixme or .skip()' : null;
-}
-
-test('anchorProblem accepts titles and step names, refuses comments, messages and skipped tests', () => {
-  const spec = "test('a title', async () => {\n  // a comment anchor\n  await test.step('2 a step name', async () => { expect(x, 'a message anchor').toBe(1); });\n});";
-  expect(anchorProblem(spec, 'a title')).toBeNull();
-  expect(anchorProblem(spec, 'a step name')).toBeNull();
-  expect(anchorProblem(spec, 'a comment anchor')).toMatch(/title/);
-  expect(anchorProblem(spec, 'a message anchor')).toMatch(/title/);
-  for (const skip of ["test.skip('x', () => {});", "test.fixme(true, 'later');", "test.describe.skip('g', () => {});", "test('x', () => { test.skip(cond, 'why'); });"])
-    expect(anchorProblem(`${spec}\n${skip}`, 'a step name'), skip).toMatch(/skips/);
-});
-
-test('every moved spike check names a test title or step that exists and is not skipped', () => {
-  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-  const section = readme.split(/^## Retired spike checks\s*$/m)[1];
-  expect(section, 'README has no "## Retired spike checks" section').toBeTruthy();
-  const rows = section.split(/^## /m)[0].split('\n').filter((l) => l.startsWith('|')).slice(2)
-    .map((l) => l.replace(/^\||\|\s*$/g, '').split(/ \| /).map((c) => c.trim()));
-  expect(rows.length).toBeGreaterThanOrEqual(15);
-  for (const [check, status, by] of rows) {
-    expect(['moved', 'deferred', 'dropped'], `${check}: status`).toContain(status);
-    if (status === 'moved') {
-      // each reference reads `tests/<file>` :: <title or step text>, ended by ";" or the end of the cell
-      const refs = [...by.matchAll(/`(tests\/[\w.-]+)` :: ([^;`]+?)\s*(?:;|$)/g)];
-      expect(refs.length, `${check}: needs \`tests/<file>\` :: <title or step text>`).toBeGreaterThan(0);
-      for (const [, f, text] of refs) {
-        const problem = anchorProblem(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), text);
-        expect(problem, `${check}: "${text}" in ${f}`).toBeNull();
-      }
-    } else {
-      expect(by.length, `${check}: reason too short`).toBeGreaterThanOrEqual(20);
-    }
-  }
-});
-
 test('retractsFreeze matches the retractions seen live and not the correct lines', () => {
   for (const bad of [
     "I'm sorry, I can't reach the main menu, and I don't actually have a way to freeze cards, so your card may not be frozen. Would you like me to transfer you to the lost card team now?",

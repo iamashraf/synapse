@@ -275,6 +275,16 @@ def test_the_models_own_offer_after_an_over_limit_result_is_dropped_so_the_calle
     assert h.deps.offer_said
 
 
+def test_a_statement_offer_is_dropped_while_an_offer_is_due_and_the_order_facts_stay():
+    from synapse.workers.output import CodeSaysOffer, checked_reply
+    facts = ("I can't give you the refund amount for order ORD-481, because it's over the limit I'm able to quote. "
+             "ORD-481 is a damaged mug. ")
+    offer = ("I can't quote it here, but I can help with anything else on this order, or you can ask whether you'd like "
+             "a member of our team to look into it.")
+    assert checked_reply(facts + offer, [CodeSaysOffer(lambda: True)])[0] == facts
+    assert checked_reply(facts + offer, [CodeSaysOffer(lambda: False)])[0] == facts + offer
+
+
 def test_with_no_offer_due_the_models_own_offer_is_said_so_its_yes_reaches_request_human(tmp_path):
     """The model answered from memory, no tool called: its own offer is the only one and is said as it is; a yes is its
     request_human (handoff_human), a no queues nobody (test_a_no_to_a_tool_faults_offer_never_queues)."""

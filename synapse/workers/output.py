@@ -84,11 +84,11 @@ class TeamNames:
 
 class CodeSaysOffer:
     """While code owes the caller the offer of a person (deps.offer_due, said after the reply by SynapseAgent.llm_node), a
-    question or an offer of a person in the model's text is dropped: the caller hears one offer, code's, however the model
-    words its reply. A prompt asks the model not to; this makes it so."""
+    question or any sentence naming a person or the team in the model's text is dropped: the caller hears one offer,
+    code's, however the model words its reply. A prompt asks the model not to; this makes it so."""
     _ASKS = re.compile(r"\?[\"')\s]*$")
-    _PERSON = re.compile(r"\b(connect|transfer|put you through|pass|hand)\b.*\b(team|colleague|specialist|person|someone|human|"
-                         r"agent|representative)\b", re.IGNORECASE)
+    _PERSON = re.compile(r"\b(team|colleague|specialist|person|someone|somebody|human|agent|representative|advisor|"
+                         r"(member of )?staff)s?\b", re.IGNORECASE)
 
     def __init__(self, due: Callable[[], bool]) -> None:
         self._due = due  # read per sentence: the result that makes the offer due comes mid-reply, in a tool round

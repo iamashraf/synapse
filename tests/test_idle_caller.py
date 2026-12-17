@@ -7,7 +7,7 @@ from fake_llm import call
 from session_harness import harness, lost_card_harness
 
 from livekit.agents import AgentTask, UserInputTranscribedEvent
-from synapse.workers import lines
+from synapse.workers import confirm, lines
 from synapse.workers.away import watch_away
 from synapse.workers.human import StaffOnCall
 
@@ -84,7 +84,8 @@ def test_speech_between_two_silences_starts_the_count_again(tmp_path):
     assert said(h).count(lines.STILL_THERE) == 2 and lines.LAPSE not in said(h) and not h.closed
 
 
-def test_no_prompt_while_the_caller_is_asked_to_confirm(tmp_path):
+def test_no_prompt_while_the_caller_is_asked_to_confirm(tmp_path, monkeypatch):
+    monkeypatch.setattr(confirm, "VOICE_WAIT_SECONDS", AWAY * 2)  # the voice wait ends before the away, so hold it open
     h = watched(lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1")]))
     h.run("freeze my debit card").expect.contains_function_call(name="request_freeze")
     assert lines.readback("debit", "1111") in said(h)

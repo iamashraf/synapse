@@ -53,7 +53,7 @@ def test_interrupted_reply_does_not_move_position(clock):
         before = (e.view.step, e.view.seq)
         e.spoken(item("Your card", interrupted=True))
         await tick(20)
-        assert c.calls[-1] == ("spoken", "front", True, len("Your card"))
+        assert c.calls[-1] == ("spoken", "front", True, len("Your card"), False)
         assert [x for x in c.calls if x[0] == "event"] == [] and (e.view.step, e.view.seq) == before
         await e.aclose()
     asyncio.run(go())

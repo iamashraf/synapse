@@ -11,6 +11,8 @@ from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from synapse.workers.escalation_lines import ESCALATION
+
 from .ctx import Ctx
 from .staff import ended_reason, live
 from .transcript import kept_numbers, mask
@@ -20,6 +22,8 @@ EXPIRE_S = 5.0  # the stream asks for the call's lazy flow expiry (a write) this
 POLL_S = 0.5  # shortcut: the stream polls the call snapshot; a push from the transcript write when polling cost matters
 _ROLE = {"caller": "caller", "agent": "assistant", "person": "person"}
 MAX_STREAMS = 4  # open streams per call
+JOIN_HOLD_S = 5.0  # longest a person's join waits for the worker's accepted line; a worker that never says it does not hide the person
+_JOIN_LINES = frozenset({ESCALATION["accepted"], ESCALATION["taken_over"]})
 
 
 class _Released(StreamingResponse):
@@ -58,6 +62,7 @@ async def stream(ctx: Ctx, call_id: str, after: int):
 
 async def _frames(ctx: Ctx, call_id: str, after: int, sent: set, shown: dict, ev: asyncio.Event):
     state, last, expired = None, time.monotonic(), None
+    mark, held = 0, None  # transcript length while no person was live; when a join was first held back
     while True:
         ev.clear()
         due = expired is None or time.monotonic() - expired >= EXPIRE_S
@@ -77,7 +82,15 @@ async def _frames(ctx: Ctx, call_id: str, after: int, sent: set, shown: dict, ev
         ask = call.get("chat_expect")  # the secret the worker is waiting for: the page opens its form from this
         ask = ask["kind"] if ask and ctx.clock() < ask["until"] else None
         person = await asyncio.to_thread(ctx.person_state, call_id) if ctx.person_state and call["state"] != "ended" else None
-        now = ("ended" if call["state"] == "ended" else person
+        lines = call.get("transcript") or []
+        if person != "person_joined" or state is None or state[0] == "person_joined":
+            mark, held = len(lines), None
+        elif not any(l.get("who") == "agent" and l.get("text") in _JOIN_LINES for l in lines[mark:]):
+            # a chat person is live at accept (or take-over), before the worker posts its line saying so: the page shows that line first
+            held = held or time.monotonic()
+            if time.monotonic() - held < JOIN_HOLD_S:
+                person = state[0]
+        now =("ended" if call["state"] == "ended" else person
                or ("voice_leg" if channel == "chat+voice" else "ai"), channel, tier, voice, ask)
         if now != state:
             was, state = state and state[4], now

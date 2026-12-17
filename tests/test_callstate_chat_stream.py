@@ -11,6 +11,7 @@ from test_staff_escalation import World
 from synapse.callstate.app import new_events
 from synapse.callstate.transcript import view
 from synapse.console.calls_api import TranscriptEvent, TranscriptItem
+from synapse.workers.escalation_lines import ESCALATION
 
 
 def new_call(app, channel="chat"):
@@ -120,6 +121,7 @@ def test_masking_card_number_never_leaves(tmp_path):
 
 def test_live_push_state_changes_voice_leg_person_state_and_ended(tmp_path, monkeypatch):
     monkeypatch.setattr(chat_routes, "POLL_S", 0.01)
+    monkeypatch.setattr(chat_routes, "JOIN_HOLD_S", 0.0)  # no worker here says the accepted line
     app = make_app(tmp_path)
     call = new_call(app)
     cid = call["call_id"]
@@ -321,6 +323,8 @@ def test_a_real_escalation_streams_queued_then_person_joined_then_person_left(tm
         eng.tick()  # offered to ann: still queued for the customer, so no frame
         eid = eng.store.open_escalation_of(cid).eid
         assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code == 200
+        say(w.app, {"call_id": cid, "worker_token": w.app.state.calls[cid]["worker_token"]}, 1, "agent", ESCALATION["accepted"])
+        assert json.loads((await next_frame(gen))["data"])["text"] == ESCALATION["accepted"]
         assert await state() == {"state": "person_joined", "channel": "chat", "verification": "unverified"}  # no name: never the staff user
         assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h()).status_code == 200
         assert await state() == {"state": "person_left", "channel": "chat", "verification": "unverified"}
@@ -329,6 +333,47 @@ def test_a_real_escalation_streams_queued_then_person_joined_then_person_left(tm
 
     run(body())
     assert not any(n in d for d in seen for n in ('"agent-0001"', '"Ann"'))  # neither the user id nor the display name
+
+
+def test_a_person_joins_the_chat_only_after_the_accepted_line_and_never_waits_past_the_hold(tmp_path, monkeypatch):
+    """Chat ca9a07fb: the person is live at accept, before the worker posts its accepted line, so the page said
+    'A colleague has joined' before 'I'm putting you through to a colleague now'. The join now follows the line."""
+    monkeypatch.setattr(chat_routes, "POLL_S", 0.01)
+    monkeypatch.setattr(chat_routes, "JOIN_HOLD_S", 0.3)
+    w = World(tmp_path, monkeypatch)
+    w.ready("agent-0001")
+    cid, eng = _chat_escalation(w)
+    worker = {"call_id": cid, "worker_token": w.app.state.calls[cid]["worker_token"]}
+    say(w.app, worker, 1, "agent", ESCALATION["accepted"])  # an earlier escalation's line does not release this join
+
+    async def body():
+        gen = chat_routes.stream(w.app.state.ctx, cid, 0)
+        assert (await next_frame(gen))["event"] == "message"
+        assert json.loads((await next_frame(gen))["data"])["state"] == "queued"
+        eng.tick()
+        eid = eng.store.open_escalation_of(cid).eid
+        assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code == 200
+        assert eng.person_state(cid) == "person_joined"
+        first = asyncio.create_task(next_frame(gen))
+        await asyncio.sleep(0.15)
+        assert not first.done()  # live, but its line is not in the transcript yet: no join frame
+        say(w.app, worker, 2, "agent", ESCALATION["accepted"])
+        got = [await first, await next_frame(gen)]
+        assert [(f["event"], json.loads(f["data"]).get("text") or json.loads(f["data"]).get("state")) for f in got] == [
+            ("message", ESCALATION["accepted"]), ("state", "person_joined")]
+        assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h()).status_code == 200
+        assert json.loads((await next_frame(gen))["data"])["state"] == "person_left"
+        w.ready("agent-0002")  # the first person is in wrap-up
+        eng.trigger(cid, "front_door", "caller_request", "asked_for_person", kind="chat")
+        assert json.loads((await next_frame(gen))["data"])["state"] == "queued"
+        eng.tick()
+        eid = eng.store.open_escalation_of(cid).eid
+        assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("agent-0002")).status_code == 200
+        t = asyncio.get_running_loop().time()  # the worker never says the line: the join still shows, after the hold
+        assert json.loads((await next_frame(gen))["data"])["state"] == "person_joined"
+        assert asyncio.get_running_loop().time() - t >= 0.25
+
+    run(body())
 
 
 def test_a_queue_that_times_out_without_a_person_goes_back_to_ai_not_person_left(tmp_path, monkeypatch):

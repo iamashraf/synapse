@@ -273,16 +273,21 @@ class _Media:
 CONSENT = ("caller_request", "flow_step")  # the caller's yes (request_human), or no answer to the offer twice (the worker's flow_step)
 
 
+def over_limit_offer(part: dict | None) -> bool:
+    """An offer of a person made for a tool result over its limit is open and the step has the over_limit edge: a
+    consenting escalation takes that edge."""
+    o = flowstate.offer(part)
+    return o is not None and o.get("over_limit", True) and flowstate.OVER_LIMIT in flowstate.step_of(part).on
+
+
 def enter_escalate_step(ctx, call_id: str, consent: bool = False) -> None:
     """Queued for a person: the flow moves to its escalate step (the one path for a request and a guard flag). `consent`
     after an offer of a person (a tool result over its limit) takes the step's over_limit edge; else its handoff_human edge."""
     with ctx.mutate(call_id) as c:
         if (part := c.get("flow")) is None:
             return
-        on = flowstate.step_of(part).on
-        o = flowstate.offer(part)
-        event = (flowstate.OVER_LIMIT if consent and o is not None and o.get("over_limit", True) and flowstate.OVER_LIMIT in on
-                 else "handoff_human" if "handoff_human" in on else None)
+        event = (flowstate.OVER_LIMIT if consent and over_limit_offer(part)
+                 else "handoff_human" if "handoff_human" in flowstate.step_of(part).on else None)
         part.pop("offer", None)  # a person is coming, whatever queued them: the offer is spent (a hand-back never asks again)
         if event is None:
             return
@@ -864,11 +869,13 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def escalate(call_id: str, body: Escalate, request: Request, authorization: str = Header(""), _gate=ctx.gate("escalation.raise"),
                  rec: Rec = Depends(raise_logged)):
         call = ctx.worker_call(call_id, authorization)
-        m = refusing(lambda: eng.trigger(call_id, call["record"].active, body.trigger, body.reason,
+        # the caller's yes to an offer made for a tool result over its limit: the row, its metric and the Desk say over_limit, as the flow path does
+        trigger = "over_limit" if body.trigger == "caller_request" and over_limit_offer(call.get("flow")) else body.trigger
+        m = refusing(lambda: eng.trigger(call_id, call["record"].active, trigger, body.reason,
                                          attachment=body.attachment.model_dump() if body.attachment else person_note(call, body.reason),
                                          kind="chat" if call.get("channel") == "chat" else "voice",
                                          admit=(lambda: ctx.escalation_gate(call_id)) if ctx.escalation_gate else None))
-        rec.eid, rec.trigger = m.eid, body.trigger
+        rec.eid, rec.trigger = m.eid, trigger
         rec.agent = body.trigger == "ai_flag" and call["record"].active or None
         rec.queue = m.eid and getattr(eng.store.get(m.eid), "qid", None)
         if m.eid is None:  # the per-peer cap: no row, the fixed line, the call stays with the AI

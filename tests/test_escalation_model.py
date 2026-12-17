@@ -28,8 +28,8 @@ def test_a_stored_row_may_say_transfer_but_a_worker_trigger_may_not():
     ev = m.EscalationEvent(eid="e", call_id="c", qid="spec", state="queued", priority="normal", trigger="transfer",
                            queued_at=1.0)
     assert ev.trigger == "transfer"
-    assert "transfer" not in m.Trigger.__args__
-    assert set(m.RowTrigger.__args__) == {*m.Trigger.__args__, "transfer"}
+    assert "transfer" not in m.Trigger.__args__ and "over_limit" not in m.Trigger.__args__
+    assert set(m.RowTrigger.__args__) == {*m.Trigger.__args__, "transfer", "over_limit"}
     with pytest.raises(ValidationError):
         m.EscalationEvent(eid="e", call_id="c", qid="q", state="queued", priority="normal", trigger="banana", queued_at=1.0)
 

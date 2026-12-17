@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from synapse.callstate import flowstate
+from synapse.callstate.explain import read_call_explain
 from synapse.flow import loader
 from tests.peer import Peer
 from tests.test_flow_person_line import ask, flows_with_person_line, new_call, step_of
@@ -81,6 +82,26 @@ def test_the_result_offers_a_person_and_the_yes_takes_the_over_limit_edge(world,
     assert part["pos"]["step"] == "human" and part["trace"][-1]["event"] == "over_limit"
     assert part["resume"]["step"] == "front" and "offer" not in part
     assert world.app.state.escalation.store.open_escalation_of(cid) is not None
+
+
+def test_the_yes_is_recorded_as_over_limit_so_the_desk_metric_and_explain_agree_with_the_flow_path(world):
+    cid, h = call_with_over_limit(world, "chat")
+    over_limit(world, cid)
+    offer_said(world, cid, h)
+    turn(world, cid, h)
+    assert ask(world, cid, h).status_code == 200
+    e = world.app.state.escalation.store.open_escalation_of(cid)
+    assert (e.trigger, e.reason) == ("over_limit", "asked_for_person")  # why: over its limit; the caller's yes
+    raised = [r for r in world.rows() if r.get("action") == "escalation.raise"][-1]
+    assert raised["trigger"] == "over_limit"
+    item = [i for i in read_call_explain(world.audit_path, cid)["items"] if i["action"] == "escalation.raise"][-1]
+    assert (item["by"], item["by_kind"]) == ("caller", "caller")
+
+
+def test_a_request_with_no_offer_stays_caller_request(world):
+    cid, h = call_with_over_limit(world, both=True)
+    assert ask(world, cid, h).status_code == 200
+    assert world.app.state.escalation.store.open_escalation_of(cid).trigger == "caller_request"
 
 
 def test_a_no_keeps_the_call_with_the_agent_and_its_timeout_is_the_flows_own(world):

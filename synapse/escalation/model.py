@@ -9,8 +9,9 @@ Priority = Literal["normal", "high"]
 Trigger = Literal["caller_request", "ai_flag", "supervisor_flag", "hop_limit", "account_locked",
                   "knowledge_refused", "regulated_topic", "low_confidence", "flow_step", "consult_take_call",
                   "context_limit"]
-# a stored row and its event may also say "transfer"; the worker's Escalate body takes Trigger, so a worker cannot send it
-RowTrigger = Literal[Trigger, "transfer"]
+# a stored row and its event may also say "transfer", or "over_limit" (call-state's name for the caller's yes to an offer
+# made for a tool result over its limit); the worker's Escalate body takes Trigger, so a worker cannot send either
+RowTrigger = Literal[Trigger, "transfer", "over_limit"]
 Reason = Literal["asked_for_person", "complaint", "cannot_help", "hop_limit", "account_locked", "guard_flag",
                  "supervisor", "knowledge_refused", "regulated_topic", "low_confidence", "flow", "context_limit", "context_overflow", "cost_limit",
                  # the knowledge worker's regulated topics (synapse/knowledge/escalation.py REGULATED_TOPICS), sent as the reason

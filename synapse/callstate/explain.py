@@ -52,7 +52,7 @@ def actor_of(row: dict) -> tuple[str, str] | None:
         return (row["actor"], "agent") if row.get("actor") else None
     if action == "escalation.raise" and not row.get("acting_agent"):  # raised by the route: the closed trigger the worker sent names who
         t = row.get("trigger")
-        return ("caller", "caller") if t == "caller_request" else (t, "code") if t else ("escalation_limit", "code") if row.get("reason") == "escalation limit" else None
+        return ("caller", "caller") if t in ("caller_request", "over_limit") else (t, "code") if t else ("escalation_limit", "code") if row.get("reason") == "escalation limit" else None
     if action in AGENT:
         if row.get("acting_agent"):
             return row["acting_agent"], "agent"

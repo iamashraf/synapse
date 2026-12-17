@@ -145,6 +145,9 @@ function decisionActs(d: Decision): Act[] {
     const why = d.routeReason == null ? null : (m.routeReasons[d.routeReason] ?? m.routeReasons['other'] ?? null);
     return [{ ...base, kind: 'handover', pill: m.handedOver, icon: 'arrow-right', tone: 'ai', title: m.handedTitle(agentName(d.reason ?? '')), text: why === null ? m.noWhy : m.why(why) }];
   }
+  if (d.action === 'staff.escalation_accept' && d.outcome === 'ok') {
+    return [{ ...base, kind: 'handover', pill: m.handedOver, icon: 'arrow-right', tone: 'ai', title: m.titles.person, text: m.sentences.person }];
+  }
   if (d.outcome === 'refused') {
     return [{ ...base, icon: 'shield-alert', tone: 'warning', title: m.refused(plain(d.action)), text: d.reason === null ? m.noWhy : plain(d.reason) }];
   }
@@ -281,6 +284,7 @@ export function buildStory(detail: CallDetail, explain: CallExplain, liveTurns?:
     const heard = [...(turn.heard ?? []), ...(turn.people ?? []).map((p) => p.seq)];
     if (!ended && s === rest) heard.push(...unanswered);
     const handoff = [...turn.decisions, ...s.decisions].find((d) => d.action === 'handoff' && d.outcome === 'allowed');
+    const person = [...turn.decisions, ...s.decisions].some((d) => d.action === 'staff.escalation_accept' && d.outcome === 'ok');
     const mood = [...findings].reverse().find((f) => f.watcher === 'sentiment' && f.history.length > 0 && f.ran)?.code.toLowerCase() ?? null;
     const moodReason = [...findings].reverse().find((f) => f.watcher === 'sentiment')?.reason ?? '';
     const risk = findings.find((f) => f.watcher === 'guard' && (f.code === 'medium' || f.code === 'high'));
@@ -293,6 +297,7 @@ export function buildStory(detail: CallDetail, explain: CallExplain, liveTurns?:
       has('lock') ? [m.titles.lock, m.sentences.lock, 'lock', 'locked']
       : has('flag') ? [m.titles.flag, m.sentences.flag, 'flag', 'danger']
       : handoff ? [m.titles.handover(agentName(handoff.reason ?? '')), m.sentences.handover(handoff.agent == null ? null : agentName(handoff.agent), agentName(handoff.reason ?? ''), handoff.routeReason == null ? null : (m.routeReasons[handoff.routeReason] ?? m.routeReasons['other'] ?? null)), 'arrow-right', 'ai']
+      : person ? [m.titles.person, m.sentences.person, 'arrow-right', 'ai']
       : mood === 'angry' || mood === 'distressed' ? [m.titles.mood(mood), m.sentences.mood(mood, brief(moodReason)), 'activity', 'danger']
       : risk ? [m.titles.risk, m.sentences.risk(brief(risk.reason)), 'shield-alert', 'warning']
       : tools.length > 0 ? [m.titles.tool(tools.join(', ')), m.sentences.tool(who, tools.join(', ')), 'check', null]

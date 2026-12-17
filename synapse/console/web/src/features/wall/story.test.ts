@@ -120,6 +120,16 @@ describe('buildStory on an angry call', () => {
     expect(count(s, 'score')).toMatchObject({ value: '-', target: null });
   });
 
+  it('counts a person who took the call as a handover and titles its step', () => {
+    const base = JSON.parse(exHours) as { turns: { seq: number | null; decisions: object[] }[] };
+    const accept = { at: '2026-12-09T02:27:40Z', action: 'staff.escalation_accept', outcome: 'ok', reason: 'escalation offer accepted', rules: [], step: null, policy_sha256: null, by: 'agent-0002', by_kind: 'person' };
+    const turns = base.turns.map((t) => (t.seq === 3 ? { ...t, decisions: [...t.decisions, accept] } : t));
+    const s = buildStory(detail(JSON.parse(detHours)), explain({ ...base, turns }));
+    expect(s.steps[2]?.title).toBe('Handover to a person');
+    expect(s.steps[2]?.acts.map((a) => a.pill)).toContain('Handed over');
+    expect(count(s, 'handovers')).toMatchObject({ value: '2', target: s.steps[1]?.key });
+  });
+
   it('uses the last step sentence when the review did not run', () => {
     const s = angry({ review: { status: 'off' } });
     expect(s.gist).toBe('Caller hung up. Call length 1 min 58 s.');

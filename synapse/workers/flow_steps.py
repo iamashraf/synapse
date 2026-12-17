@@ -10,7 +10,7 @@ from synapse.errlog import task_failed
 from synapse.flow import classifier
 from synapse.flow.catalogue import DEFAULT as CATALOGUE
 from synapse.workers import lines, pace
-from synapse.workers.base import SynapseAgent, resolve
+from synapse.workers.base import SynapseAgent, resolve, unsaid_greeting
 from synapse.workers.closing import end
 from synapse.workers.common import guard_turn_held, held_screen, record_dropped
 from synapse.workers.human import queued_now, speak_answer, start_fault_handoff, turn_hook
@@ -176,9 +176,9 @@ class StepRealiser:
         if view.seq == 0 and text is None:  # an entry_line that is no fixed line: the greeting, never silence
             log.warning("call %s: unknown entry line for step %s", self.client.call_id, view.step)
             text = LINES["GREETING"]
-        # a chat opens with the caller's own message, so a greeting could only land below it
         if text == LINES["GREETING"] and getattr(getattr(session, "userdata", None), "channel", None) == "chat":
             text = None
+            await unsaid_greeting(session.current_agent)
         self.spawn(self.entered(view.step, session.say(text) if text else None))
 
     async def _end(self, view: PositionView, session) -> None:

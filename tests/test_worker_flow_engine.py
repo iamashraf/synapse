@@ -175,15 +175,18 @@ def test_a_start_agent_step_without_an_entry_line_still_greets(tmp_path):
     assert [s.text for s in h.says[n:]] == [lines.GREETING] and posts.entered == ["front"]
 
 
-def test_a_chat_is_not_greeted_and_the_step_is_still_entered(tmp_path):
-    """The caller's message opens a chat: a greeting could only land below it."""
+def test_a_chat_shows_no_greeting_but_the_model_has_it(tmp_path):
+    """The caller's message opens a chat: a shown greeting would land below it."""
     h = harness(tmp_path, start=lambda **k: FrontDoor(step=DOC.steps["front"], **k))
     h.deps.channel = "chat"
     n = len(h.says)
+    greetings = lambda: [m.text_content for m in h.session.current_agent.chat_ctx.items if m.type == "message"].count(lines.GREETING)
+    had = greetings()
     posts = Posts()
     h.runner.run(realiser(posts).entry(pv("front"), h.session))
     settle(h)
     assert h.says[n:] == [] and posts.entered == ["front"]
+    assert greetings() == had + 1
 
 
 def test_a_later_agent_step_without_an_entry_line_says_nothing(tmp_path):

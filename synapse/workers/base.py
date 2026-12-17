@@ -332,6 +332,14 @@ def gated_tools(tools: list, gate: str, locked: bool) -> list:
     return [t for t in tools if getattr(t, "id", None) in WAY_OUT]
 
 
+async def unsaid_greeting(agent) -> None:
+    """A chat opens with the caller's message, so a shown greeting would land below it. The model still gets the turn:
+    without it, it answers that first message by asking for what the caller just gave."""
+    history = agent.chat_ctx.copy()
+    history.add_message(role="assistant", content=lines.GREETING)
+    await agent.update_chat_ctx(history)
+
+
 class SynapseAgent(Agent):
     label: ClassVar[str] = ""
     screen_level: ClassVar[str] = "standard"  # the caller-turn screen; a studio guardrail may raise it to strict
@@ -951,8 +959,10 @@ class SynapseAgent(Agent):
         if not self._by_handoff:
             if self._step is not None and deps.engine is not None:
                 await deps.engine.agent_entered(self)
-            elif deps.channel != "chat":  # a chat opens with the caller's message: a greeting would land below it
+            elif deps.channel != "chat":
                 self.session.say(lines.GREETING)
+            else:
+                await unsaid_greeting(self)
             return
         if await self._join(deps):
             try:

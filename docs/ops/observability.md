@@ -45,6 +45,12 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 - `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`: model, operation, provider, token type (`input`, `output`, `cache_read`, `cache_creation`; token metric only) and `synapse.role` (token metric only, SDK calls only, not livekit's voice points; the duration keeps the semconv attributes it had). `input` is the total input. `cache_read` and `cache_creation` are subsets of it, so a dashboard must not add them to `input`.
 - `lk.agents.*`: livekit's turn latency and usage counters (agent only).
 - `synapse.moments`: every moment span built, by moment name and a few enum labels. A moment dropped before a span is built (its call has no stored root) is not a moment and is not counted. The exemplar opens the span in Langfuse and is set only when the span was exported, so with Langfuse off the count stays right and has no exemplar.
+- `synapse.call.events`: calls, by `synapse.call.event` (`started`, `ended`). An ended call also has `synapse.outcome`.
+- `synapse.call.duration`: seconds from call creation to end, by `synapse.outcome`.
+- `synapse.call.faults`: fault handoffs started, at most one per call. No labels.
+- `synapse.tool.duration`: tool call seconds, by `gen_ai.tool.name` and `synapse.tool.outcome`.
+- `synapse.observer.readings`: observer readings, by observer, value, agent and prompt version.
+- `synapse.cost`: model spend in micro USD, by `synapse.role` and model.
 - `synapse.budget.refusals`: one count per refused or would-refuse request and budget, by the budget's config name (`synapse.budget.kind`), with `shadow` as outcome when the budget only logs. A LIVE request counts every budget that is over its cap, so two overlapping budgets give two counts for one request. A ledger reservation (non-LIVE) counts every budget that would pass its cap, in enforce and shadow alike. A ledger that cannot be used (no store, a sqlite error, an unknown LIVE status) counts once under kind `unavailable`, which no budget may be named: it reads as an outage, not as budget exhaustion.
 - `synapse.escalation.to_human`: new escalations to a person by trigger, including a supervisor taking a call from the AI (`supervisor_flag`). A move of an open escalation is not counted.
 - `synapse.assistant.turns`: Builder assistant turns by `synapse.assistant.status` (`said`, `limit`, `unavailable`, `ended`). One count per claimed turn at `run_once`. A turn that raises counts as `unavailable`.

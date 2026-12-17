@@ -1,0 +1,172 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Flow step: call-state moves, the worker follows",
+  "output": "docs/diagrams/flow-step-follow.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "caller",
+   "type": "external",
+   "label": "Caller",
+   "sublabel": "voice or chat"
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Worker",
+   "sublabel": "flow engine and step realiser",
+   "sources": [
+    {
+     "path": "synapse/workers/flow_direct.py",
+     "line": 111,
+     "end_line": 191
+    },
+    {
+     "path": "synapse/workers/flow_steps.py",
+     "line": 97,
+     "end_line": 104
+    },
+    {
+     "path": "synapse/workers/flow_langgraph.py",
+     "line": 63,
+     "end_line": 66
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "flow routes",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3842,
+     "end_line": 3905
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3928,
+     "end_line": 3932
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "wk",
+   "to": "cs",
+   "y": 160,
+   "label": "GET flow/graph, GET flow",
+   "variant": "default",
+   "note": "at start: the pinned document and the position"
+  },
+  {
+   "id": "m2",
+   "from": "cs",
+   "to": "wk",
+   "y": 215,
+   "label": "position (exec: graph)",
+   "variant": "return",
+   "note": "the worker follows this position and builds no graph of its own"
+  },
+  {
+   "id": "m3",
+   "from": "wk",
+   "to": "caller",
+   "y": 270,
+   "label": "step realised: agent, entry line",
+   "variant": "emphasis",
+   "note": "a timer is armed at the step's deadline"
+  },
+  {
+   "id": "m4",
+   "from": "caller",
+   "to": "wk",
+   "y": 325,
+   "label": "turn",
+   "variant": "default"
+  },
+  {
+   "id": "m5",
+   "from": "wk",
+   "to": "cs",
+   "y": 353,
+   "label": "POST flow/turn",
+   "variant": "default",
+   "note": "counts the turn and restarts the timeout; past max_turns it moves"
+  },
+  {
+   "id": "m6",
+   "from": "wk",
+   "to": "cs",
+   "y": 408,
+   "label": "POST flow/event (event, step, seq)",
+   "variant": "emphasis",
+   "note": "the model's tool result, a choice, or the worker's timer"
+  },
+  {
+   "id": "m7",
+   "from": "cs",
+   "to": "wk",
+   "y": 463,
+   "label": "new position, or 409",
+   "variant": "return",
+   "note": "409: the position moved, so the worker reads it again and says nothing"
+  },
+  {
+   "id": "m8",
+   "from": "wk",
+   "to": "caller",
+   "y": 529,
+   "label": "edge line, then the next step",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m9",
+   "from": "cs",
+   "to": "wk",
+   "y": 557,
+   "label": "position in a tool reply",
+   "variant": "return",
+   "note": "call-state moved it itself: an action settled, an escalation, the clock"
+  },
+  {
+   "id": "m10",
+   "from": "wk",
+   "to": "caller",
+   "y": 612,
+   "label": "the step call-state chose",
+   "variant": "default",
+   "note": "a lower seq is ignored: the worker never moves back"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Who decides",
+   "items": [
+    "Call-state makes every move",
+    "The worker only reports events and realises the step it is given"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "An offer of a person",
+   "items": [
+    "A timeout under an open offer is a 409 offer_pending: the worker says the offer again",
+    "The next lapse queues a person"
+   ]
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 # Testing
 
-The Python suite has 24,922 default tests in 722 files (31 more are left out by marker). `scripts/run_tests.py` runs them in parallel shards, one per CPU core. Pick the smallest tier that covers your change.
+The Python suite has 25,907 default tests in 763 files (22 more are left out by marker). `scripts/run_tests.py` runs them in parallel shards, one per CPU core. Pick the smallest tier that covers your change.
 
 ## Zero flakes
 
@@ -19,9 +19,9 @@ pkill -f 'alarm 300'
 | changed | `scripts/run_tests.py changed` | Test files that import or name what your branch changed | While you work |
 | fast | `scripts/run_tests.py fast` | Every default test except `slow` | Before you hand work over |
 | full | `scripts/run_tests.py full` | Every default test, `slow` included | Once, before a merge |
-| pg | `scripts/run_tests.py pg` | Only the files that skip without Postgres, on a throwaway server | After a store or graph change; CI runs it |
+| pg | `scripts/run_tests.py pg` | Only the files that skip without Postgres, on a throwaway server | After a store or graph change |
 | load | `scripts/run_tests.py load` | Only `load_sensitive` tests, in one process | Before a merge, with nothing else running |
-| smoke | `scripts/test_fast.sh` | Config, guard, policy, studio, prompt, registry, schema, flow document and console route tests, one process (about 8,200 tests, under 3 minutes) | Before a merge, to catch a stale `openapi.json` or contract break early. Not a replacement for `full` |
+| smoke | `scripts/test_fast.sh` | Config, guard, policy, studio, prompt, registry, schema, flow document and console route tests, one process (about 8,800 tests, about 5 minutes or less) | Before a merge, to catch a stale `openapi.json` or contract break early. Not a replacement for `full` |
 
 Extra pytest arguments go after `--`: `scripts/run_tests.py fast -- -x -k voice`. A single file runs with plain pytest: `.venv/bin/python -m pytest tests/test_confirm.py`.
 
@@ -97,9 +97,9 @@ Mark a test `load_sensitive` only when it is a wall-clock or throughput bound: i
 scripts/test_slot.sh .venv/bin/python scripts/run_tests.py load
 ```
 
-`tests/test_run_tests.py` checks that `load` and no other tier collects each marked test. CI runs `load` every Monday and on demand (`.github/workflows/load.yml`, on an otherwise idle runner), so these tests run somewhere without a person remembering. Run it by hand before a release as well.
+`tests/test_run_tests.py` checks that `load` and no other tier collects each marked test. The `ci` workflow is disabled, so run tiers by hand. The `load` workflow runs `load` every Monday and on demand (`.github/workflows/load.yml`, on an otherwise idle runner), so these tests run somewhere without a person remembering. Run it by hand before a release as well.
 
-The load tier has no Postgres server, so the bounded runs in the files that need one (`test_callstate_graph_saver.py`, `test_callstate_pg_primitives.py`) run in `ci.yml`'s `postgres` job instead, in a step of their own after the parallel run. `tests/test_run_tests.py` fails if a bounded Postgres test is in no such step. `test_callstate_pg_faults.py` pauses and restarts its server, so it runs in no CI job, bounded or functional: run it by hand (see "Running on Postgres").
+The load tier has no Postgres server, so the bounded runs in the files that need one (`test_callstate_graph_saver.py`, `test_callstate_pg_primitives.py`) belong to `ci.yml`'s `postgres` job, in a step of their own after the parallel run. `tests/test_run_tests.py` fails if a bounded Postgres test is in no such step. `test_callstate_pg_faults.py` pauses and restarts its server, so it runs in no CI job, bounded or functional: run it by hand (see "Running on Postgres").
 
 ## Skips and deselected tests
 

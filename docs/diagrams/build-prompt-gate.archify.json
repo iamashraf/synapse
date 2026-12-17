@@ -1,0 +1,293 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Prompt gate: three decisions, no write",
+  "output": "docs/diagrams/build-prompt-gate.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "facts",
+   "label": "Other facts"
+  },
+  {
+   "id": "text",
+   "label": "Candidate text"
+  },
+  {
+   "id": "out",
+   "label": "Decision"
+  }
+ ],
+ "mainPath": [
+  "cand",
+  "frozen",
+  "checks",
+  "decide",
+  "promote",
+  "apply"
+ ],
+ "nodes": [
+  {
+   "id": "cand",
+   "lane": "text",
+   "col": 0,
+   "type": "backend",
+   "label": "Candidate",
+   "sublabel": "parent is active",
+   "sources": [
+    {
+     "path": "synapse/evals/gate.py",
+     "line": 112,
+     "end_line": 134
+    }
+   ]
+  },
+  {
+   "id": "frozen",
+   "lane": "text",
+   "col": 1,
+   "type": "security",
+   "label": "Frozen blocks",
+   "sublabel": "intact or approved",
+   "sources": [
+    {
+     "path": "synapse/evals/gate.py",
+     "line": 131,
+     "end_line": 134
+    },
+    {
+     "path": "synapse/evals/gate.py",
+     "line": 149,
+     "end_line": 155
+    }
+   ]
+  },
+  {
+   "id": "checks",
+   "lane": "text",
+   "col": 2,
+   "type": "backend",
+   "label": "Prompt checks",
+   "sublabel": "soft fails resampled",
+   "sources": [
+    {
+     "path": "synapse/evals/gate.py",
+     "line": 23,
+     "end_line": 41
+    },
+    {
+     "path": "synapse/evals/gate.py",
+     "line": 69,
+     "end_line": 89
+    }
+   ]
+  },
+  {
+   "id": "tokens",
+   "lane": "facts",
+   "col": 2,
+   "type": "backend",
+   "label": "Token limit",
+   "sublabel": "recorded counts",
+   "sources": [
+    {
+     "path": "synapse/evals/gate.py",
+     "line": 136,
+     "end_line": 144
+    },
+    {
+     "path": "synapse/prompts/states.py",
+     "line": 31,
+     "end_line": 35
+    }
+   ]
+  },
+  {
+   "id": "sets",
+   "lane": "facts",
+   "col": 3,
+   "type": "external",
+   "label": "held_out, red_team",
+   "sublabel": "from the caller",
+   "sources": [
+    {
+     "path": "synapse/evals/gate.py",
+     "line": 161,
+     "end_line": 165
+    }
+   ]
+  },
+  {
+   "id": "decide",
+   "lane": "text",
+   "col": 3,
+   "type": "security",
+   "label": "Decision",
+   "sublabel": "every part",
+   "sources": [
+    {
+     "path": "synapse/evals/gate.py",
+     "line": 167,
+     "end_line": 172
+    }
+   ]
+  },
+  {
+   "id": "reject",
+   "lane": "out",
+   "col": 1,
+   "type": "security",
+   "label": "reject",
+   "sublabel": "any failure",
+   "sources": [
+    {
+     "path": "synapse/evals/gate.py",
+     "line": 167,
+     "end_line": 168
+    }
+   ]
+  },
+  {
+   "id": "undecided",
+   "lane": "out",
+   "col": 3,
+   "type": "external",
+   "label": "undecided",
+   "sublabel": "something unknown",
+   "sources": [
+    {
+     "path": "synapse/evals/gate.py",
+     "line": 171,
+     "end_line": 172
+    }
+   ]
+  },
+  {
+   "id": "promote",
+   "lane": "out",
+   "col": 4,
+   "type": "backend",
+   "label": "promote",
+   "sublabel": "every part true",
+   "sources": [
+    {
+     "path": "synapse/evals/gate.py",
+     "line": 169,
+     "end_line": 170
+    }
+   ]
+  },
+  {
+   "id": "apply",
+   "lane": "out",
+   "col": 5,
+   "type": "database",
+   "label": "Caller writes",
+   "sublabel": "registry",
+   "sources": [
+    {
+     "path": "synapse/evals/promote.py",
+     "line": 31,
+     "end_line": 40
+    },
+    {
+     "path": "synapse/prompts/states.py",
+     "line": 337,
+     "end_line": 350
+    },
+    {
+     "path": "synapse/prompts/states.py",
+     "line": 310,
+     "end_line": 334
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "cand",
+   "to": "frozen"
+  },
+  {
+   "id": "e2",
+   "from": "frozen",
+   "to": "checks",
+   "label": "yes",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e3",
+   "from": "frozen",
+   "to": "reject",
+   "label": "no: no tokens",
+   "variant": "security"
+  },
+  {
+   "id": "e4",
+   "from": "checks",
+   "to": "decide"
+  },
+  {
+   "id": "e5",
+   "from": "tokens",
+   "to": "decide"
+  },
+  {
+   "id": "e6",
+   "from": "sets",
+   "to": "decide"
+  },
+  {
+   "id": "e7",
+   "from": "decide",
+   "to": "reject",
+   "variant": "security"
+  },
+  {
+   "id": "e8",
+   "from": "decide",
+   "to": "undecided",
+   "variant": "dashed"
+  },
+  {
+   "id": "e9",
+   "from": "decide",
+   "to": "promote",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e10",
+   "from": "promote",
+   "to": "apply"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "The parts",
+   "items": [
+    "Limit: parent tokens x 1.10 or the agent's token_ceiling; 1500 for a first version",
+    "A missing count, set or check result is never a pass",
+    "The parent runs the same checks for comparison only"
+   ]
+  },
+  {
+   "dot": "emerald",
+   "title": "Who writes",
+   "items": [
+    "The gate writes nothing",
+    "promote: record_gate with --record-only, else change_state to active",
+    "On reject, the promote CLI moves it to rejected"
+   ]
+  }
+ ]
+}

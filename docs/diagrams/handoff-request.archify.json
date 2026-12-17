@@ -1,0 +1,167 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Handoff: the model asks, call-state decides, the next agent commits",
+  "output": "docs/diagrams/handoff-request.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "model",
+   "type": "cloud",
+   "label": "Model",
+   "sublabel": "calls transfer"
+  },
+  {
+   "id": "wa",
+   "type": "backend",
+   "label": "Agent A",
+   "sublabel": "worker, transfer tool",
+   "sources": [
+    {
+     "path": "synapse/workers/base.py",
+     "line": 1032,
+     "end_line": 1110
+    },
+    {
+     "path": "synapse/workers/handoff.py",
+     "line": 29,
+     "end_line": 32
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "handoff and joined routes",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3351,
+     "end_line": 3385
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3388,
+     "end_line": 3417
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3318,
+     "end_line": 3323
+    }
+   ]
+  },
+  {
+   "id": "wb",
+   "type": "backend",
+   "label": "Agent B",
+   "sublabel": "next agent, _join",
+   "sources": [
+    {
+     "path": "synapse/workers/base.py",
+     "line": 853
+    },
+    {
+     "path": "synapse/workers/base.py",
+     "line": 922
+    },
+    {
+     "path": "synapse/workers/handoff.py",
+     "line": 66
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "model",
+   "to": "wa",
+   "y": 160,
+   "label": "transfer (target, reason)",
+   "variant": "emphasis",
+   "note": "worker checks first: edge in step, turn free, provider up, tier"
+  },
+  {
+   "id": "m2",
+   "from": "wa",
+   "to": "cs",
+   "y": 215,
+   "label": "GET record",
+   "variant": "default",
+   "note": "read while the goodbye plays, up to 30 s"
+  },
+  {
+   "id": "m3",
+   "from": "cs",
+   "to": "wa",
+   "y": 270,
+   "label": "record",
+   "variant": "return",
+   "note": "a missing required field sends the caller to a person"
+  },
+  {
+   "id": "m4",
+   "from": "wa",
+   "to": "cs",
+   "y": 325,
+   "label": "POST handoff (to, reason)",
+   "variant": "security",
+   "note": "policy, pending handoff, flow edge, hop limit"
+  },
+  {
+   "id": "m5",
+   "from": "cs",
+   "to": "wa",
+   "y": 380,
+   "label": "allowed: hop counted, pending_handoff set",
+   "variant": "return",
+   "note": "or refused with a reason; the hop limit also escalates"
+  },
+  {
+   "id": "m6",
+   "from": "wa",
+   "to": "wb",
+   "y": 435,
+   "label": "new agent, handoff note, short history",
+   "variant": "default",
+   "note": "the record is read again first, for the tier"
+  },
+  {
+   "id": "m7",
+   "from": "wb",
+   "to": "cs",
+   "y": 490,
+   "label": "POST joined (agent)",
+   "variant": "security",
+   "note": "an unjoined request lapses after 10 s"
+  },
+  {
+   "id": "m8",
+   "from": "cs",
+   "to": "wb",
+   "y": 545,
+   "label": "record: active agent is B, flow moves",
+   "variant": "return"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Two answers",
+   "items": [
+    "The request counts the hop and holds it pending",
+    "Only the join changes the active agent"
+   ]
+  }
+ ]
+}

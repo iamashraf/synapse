@@ -1,0 +1,264 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Chat: the first message creates the chat, agent joins, reply",
+  "output": "docs/diagrams/call-chat.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "page",
+   "type": "frontend",
+   "label": "Customer page",
+   "sublabel": "chat tab",
+   "sources": [
+    {
+     "path": "synapse/console/web/customer/src/state/useCaller.ts",
+     "line": 86,
+     "end_line": 96
+    },
+    {
+     "path": "synapse/console/web/customer/src/transport/realTransport.ts",
+     "line": 125,
+     "end_line": 139
+    }
+   ]
+  },
+  {
+   "id": "gw",
+   "type": "backend",
+   "label": "Customer gateway",
+   "sublabel": "session cookie",
+   "sources": [
+    {
+     "path": "synapse/customer/app.py",
+     "line": 171,
+     "end_line": 203
+    },
+    {
+     "path": "synapse/customer/app.py",
+     "line": 221,
+     "end_line": 260
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "chat routes",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 4183,
+     "end_line": 4255
+    },
+    {
+     "path": "synapse/callstate/chat_routes.py",
+     "line": 141
+    },
+    {
+     "path": "synapse/callstate/chat_routes.py",
+     "line": 209
+    }
+   ]
+  },
+  {
+   "id": "lk",
+   "type": "messagebus",
+   "label": "LiveKit",
+   "sublabel": "dispatch",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2327,
+     "end_line": 2332
+    }
+   ]
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Agent worker",
+   "sublabel": "ChatReader",
+   "sources": [
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 395,
+     "end_line": 397
+    },
+    {
+     "path": "synapse/workers/chat_inbound.py",
+     "line": 40,
+     "end_line": 115
+    },
+    {
+     "path": "synapse/workers/base.py",
+     "line": 335,
+     "end_line": 340
+    }
+   ]
+  },
+  {
+   "id": "model",
+   "type": "cloud",
+   "label": "Model",
+   "sublabel": "agent model"
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "page",
+   "to": "gw",
+   "y": 160,
+   "label": "POST /customer/session (chat)",
+   "variant": "emphasis",
+   "note": "sent when the caller sends the first message"
+  },
+  {
+   "id": "m2",
+   "from": "gw",
+   "to": "cs",
+   "y": 215,
+   "label": "POST /calls (channel chat)",
+   "variant": "emphasis",
+   "note": "save the call row, then dispatch; no room token"
+  },
+  {
+   "id": "m3",
+   "from": "cs",
+   "to": "lk",
+   "y": 270,
+   "label": "create room, create_dispatch",
+   "variant": "default"
+  },
+  {
+   "id": "m4",
+   "from": "cs",
+   "to": "gw",
+   "y": 298,
+   "label": "call_id, keypad token",
+   "variant": "return"
+  },
+  {
+   "id": "m5",
+   "from": "gw",
+   "to": "page",
+   "y": 326,
+   "label": "session cookie",
+   "variant": "return"
+  },
+  {
+   "id": "m6",
+   "from": "lk",
+   "to": "wk",
+   "y": 354,
+   "label": "job: call_id, channel chat",
+   "variant": "dashed",
+   "note": "the worker connects without waiting for a caller"
+  },
+  {
+   "id": "m7",
+   "from": "wk",
+   "to": "cs",
+   "y": 420,
+   "label": "GET chat/inbound (long-poll)",
+   "variant": "default",
+   "note": "the agent puts the greeting in model history only; the page shows none"
+  },
+  {
+   "id": "m8",
+   "from": "page",
+   "to": "gw",
+   "y": 475,
+   "label": "GET /customer/events",
+   "variant": "default",
+   "note": "SSE, proxied to /calls/{id}/chat/stream"
+  },
+  {
+   "id": "m9",
+   "from": "page",
+   "to": "gw",
+   "y": 530,
+   "label": "POST /customer/chat/messages",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m10",
+   "from": "gw",
+   "to": "cs",
+   "y": 558,
+   "label": "POST /calls/{id}/messages",
+   "variant": "emphasis",
+   "note": "limits, PIN and card guard; the masked row is stored; the first one marks caller_joined"
+  },
+  {
+   "id": "m11",
+   "from": "cs",
+   "to": "wk",
+   "y": 613,
+   "label": "masked message",
+   "variant": "return"
+  },
+  {
+   "id": "m12",
+   "from": "wk",
+   "to": "model",
+   "y": 641,
+   "label": "greeting + guarded message",
+   "variant": "emphasis",
+   "note": "_screen_turn screens and masks the text first"
+  },
+  {
+   "id": "m13",
+   "from": "model",
+   "to": "wk",
+   "y": 696,
+   "label": "reply text",
+   "variant": "return",
+   "note": "each sentence passes the reply checks"
+  },
+  {
+   "id": "m14",
+   "from": "wk",
+   "to": "cs",
+   "y": 740,
+   "label": "POST /transcript (agent line)",
+   "variant": "default"
+  },
+  {
+   "id": "m15",
+   "from": "cs",
+   "to": "gw",
+   "y": 768,
+   "label": "chat/stream event",
+   "variant": "return"
+  },
+  {
+   "id": "m16",
+   "from": "gw",
+   "to": "page",
+   "y": 796,
+   "label": "reply shown",
+   "variant": "return"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "No greeting on screen",
+   "items": [
+    "A shown greeting would land below the caller's first message",
+    "The model still has it in its history, so it does not ask again for what the caller gave"
+   ]
+  }
+ ]
+}

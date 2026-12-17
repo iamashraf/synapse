@@ -1,0 +1,226 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Certificate issue, renewal and CA rollover",
+  "output": "docs/diagrams/security-certs.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "ca",
+   "label": "CA"
+  },
+  {
+   "id": "leaf",
+   "label": "Leaves"
+  },
+  {
+   "id": "run",
+   "label": "Services"
+  }
+ ],
+ "mainPath": [
+  "init",
+  "next",
+  "due",
+  "issue",
+  "reload"
+ ],
+ "nodes": [
+  {
+   "id": "init",
+   "type": "security",
+   "label": "pki.py init",
+   "sublabel": "CA, 90 days",
+   "sources": [
+    {
+     "path": "synapse/pki/local_ca.py",
+     "line": 49,
+     "end_line": 60
+    },
+    {
+     "path": "synapse/pki/spec.py",
+     "line": 9,
+     "end_line": 10
+    }
+   ],
+   "lane": "ca",
+   "col": 0
+  },
+  {
+   "id": "next",
+   "type": "security",
+   "label": "Next CA",
+   "sublabel": "30 days before end",
+   "sources": [
+    {
+     "path": "scripts/pki.py",
+     "line": 71,
+     "end_line": 86
+    }
+   ],
+   "lane": "ca",
+   "col": 1
+  },
+  {
+   "id": "rotate",
+   "type": "external",
+   "label": "rotate ca",
+   "sublabel": "manual switch",
+   "sources": [
+    {
+     "path": "synapse/pki/local_ca.py",
+     "line": 111,
+     "end_line": 127
+    },
+    {
+     "path": "scripts/pki.py",
+     "line": 77,
+     "end_line": 80
+    }
+   ],
+   "lane": "ca",
+   "col": 2
+  },
+  {
+   "id": "watch",
+   "type": "backend",
+   "label": "pki.py watch",
+   "sublabel": "wakes each 60 s",
+   "sources": [
+    {
+     "path": "scripts/pki.py",
+     "line": 139,
+     "end_line": 165
+    },
+    {
+     "path": "scripts/pki.py",
+     "line": 31
+    }
+   ],
+   "lane": "run",
+   "col": 0
+  },
+  {
+   "id": "due",
+   "type": "security",
+   "label": "Leaf due?",
+   "sublabel": "four reasons",
+   "sources": [
+    {
+     "path": "scripts/pki.py",
+     "line": 90,
+     "end_line": 93
+    }
+   ],
+   "lane": "leaf",
+   "col": 2
+  },
+  {
+   "id": "issue",
+   "type": "security",
+   "label": "Issue and write",
+   "sublabel": "key, cert, ca.crt",
+   "sources": [
+    {
+     "path": "synapse/pki/local_ca.py",
+     "line": 137,
+     "end_line": 145
+    },
+    {
+     "path": "synapse/pki/store.py",
+     "line": 36,
+     "end_line": 45
+    }
+   ],
+   "lane": "leaf",
+   "col": 3
+  },
+  {
+   "id": "reload",
+   "type": "backend",
+   "label": "Services reload",
+   "sublabel": "within 30 s",
+   "sources": [
+    {
+     "path": "synapse/tls/asgi.py",
+     "line": 36,
+     "end_line": 83
+    }
+   ],
+   "lane": "run",
+   "col": 4
+  }
+ ],
+ "edges": [
+  {
+   "id": "init-next",
+   "from": "init",
+   "to": "next"
+  },
+  {
+   "id": "next-due",
+   "from": "next",
+   "to": "due",
+   "label": "bundle"
+  },
+  {
+   "id": "watch-due",
+   "from": "watch",
+   "to": "due",
+   "label": "renew"
+  },
+  {
+   "id": "rotate-due",
+   "from": "rotate",
+   "to": "due",
+   "label": "new issuer"
+  },
+  {
+   "id": "due-issue",
+   "from": "due",
+   "to": "issue",
+   "label": "yes",
+   "variant": "emphasis"
+  },
+  {
+   "id": "issue-reload",
+   "from": "issue",
+   "to": "reload"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "A leaf is due when",
+   "items": [
+    "It is missing, or within 8 h of expiry",
+    "Its issuer is not the current CA, or its ca.crt differs from the trust bundle"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Watch",
+   "items": [
+    "stack.sh runs a pass each hour, and sooner when a leaf is due",
+    "A pass that renews restarts Langfuse",
+    "Watch never switches the issuer"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Rollover",
+   "items": [
+    "A new next CA changes the trust bundle, so every leaf is reissued",
+    "The old CA stays in the bundle until it expires"
+   ]
+  }
+ ]
+}

@@ -9,7 +9,7 @@
    "url": "https://github.com/iamashraf/synapse.git",
    "provider": "github",
    "link_mode": "local-only",
-   "revision": "a28e600041068ce8f0470a3c1061d245bd347fae"
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
   },
   "subtitle": "Four states and three moves. Gate, test and canary are marks on a candidate, not states."
  },
@@ -49,8 +49,8 @@
    "sources": [
     {
      "path": "synapse/studio/ops.py",
-     "line": 292,
-     "end_line": 300
+     "line": 293,
+     "end_line": 301
     },
     {
      "path": "synapse/studio/lifecycle.py",
@@ -69,8 +69,8 @@
    "sources": [
     {
      "path": "synapse/studio/ops.py",
-     "line": 896,
-     "end_line": 925
+     "line": 901,
+     "end_line": 930
     },
     {
      "path": "synapse/studio/lifecycle.py",
@@ -88,7 +88,7 @@
    "sources": [
     {
      "path": "synapse/studio/ops.py",
-     "line": 437,
+     "line": 438,
      "end_line": 452
     },
     {
@@ -107,8 +107,8 @@
    "sources": [
     {
      "path": "synapse/studio/ops.py",
-     "line": 1076,
-     "end_line": 1090
+     "line": 1082,
+     "end_line": 1094
     },
     {
      "path": "synapse/studio/lifecycle.py",
@@ -152,10 +152,10 @@
    "dot": "cyan",
    "title": "Marks on a candidate (no state change)",
    "items": [
-    "Gate result: run_gate, bound to the sha (ops.py:453)",
-    "Test pointer: promote_test (ops.py:861)",
-    "Canary share of calls: promote_canary, agents only, optional (ops.py:876)",
-    "activate needs a passed gate and the test pointer (ops.py:262, :919)"
+    "Gate result: run_gate, bound to the sha (ops.py:454)",
+    "Test pointer: promote_test (ops.py:866)",
+    "Canary share of calls: promote_canary, agents only, optional (ops.py:881)",
+    "activate needs a passed gate and the test pointer (ops.py:261, :924)"
    ]
   },
   {
@@ -165,7 +165,7 @@
     "One admin does every move; there is no second approver",
     "activate, reject, retire need a fresh step-up (300 s)",
     "The assistant can propose and request a gate, never activate",
-    "Rollback never restores in place: it submits a new candidate (ops.py:1025)"
+    "Rollback never restores in place: it submits a new candidate (ops.py:1031)"
    ]
   },
   {
@@ -173,7 +173,7 @@
    "title": "Bundle and kill switch",
    "items": [
     "Every state change bumps desired_seq; a Publisher writes the signed bundle",
-    "Kill switch sets a flag and bumps desired_seq; no version changes state (ops.py:1106)",
+    "Kill switch sets a flag and bumps desired_seq; no version changes state (ops.py:1112)",
     "Prompts use the same four states (synapse/versioned.py)"
    ]
   }

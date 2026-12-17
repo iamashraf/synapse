@@ -1,0 +1,222 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Gate, test, live: every promote carries the sha",
+  "output": "docs/diagrams/design-gate-sequence.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "c",
+   "type": "frontend",
+   "label": "Console",
+   "sublabel": "staff actions",
+   "sources": [
+    {
+     "path": "synapse/console/studio_api.py",
+     "line": 440,
+     "end_line": 448
+    },
+    {
+     "path": "synapse/console/studio_api.py",
+     "line": 636,
+     "end_line": 641
+    }
+   ]
+  },
+  {
+   "id": "a",
+   "type": "backend",
+   "label": "Studio API",
+   "sublabel": "lifecycle routes",
+   "sources": [
+    {
+     "path": "synapse/studio/api/lifecycle.py",
+     "line": 414,
+     "end_line": 465
+    },
+    {
+     "path": "synapse/studio/api/jobs.py",
+     "line": 103,
+     "end_line": 135
+    }
+   ]
+  },
+  {
+   "id": "s",
+   "type": "backend",
+   "label": "Studio ops",
+   "sublabel": "versions, gate",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 454,
+     "end_line": 489
+    },
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 866,
+     "end_line": 930
+    }
+   ]
+  },
+  {
+   "id": "w",
+   "type": "backend",
+   "label": "Eval worker",
+   "sublabel": "runs scenarios",
+   "sources": [
+    {
+     "path": "synapse/studio/agent_eval.py",
+     "line": 325,
+     "end_line": 340
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "c",
+   "to": "a",
+   "y": 160,
+   "label": "POST publish (If-Match rev)",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m2",
+   "from": "a",
+   "to": "s",
+   "y": 188,
+   "label": "submit",
+   "variant": "default",
+   "note": "validates again; no validator means no candidate"
+  },
+  {
+   "id": "m3",
+   "from": "s",
+   "to": "c",
+   "y": 243,
+   "label": "candidate vNNN, sha256",
+   "variant": "return"
+  },
+  {
+   "id": "m4",
+   "from": "c",
+   "to": "a",
+   "y": 271,
+   "label": "POST versions/vNNN/gate",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m5",
+   "from": "a",
+   "to": "s",
+   "y": 299,
+   "label": "run_gate",
+   "variant": "security",
+   "note": "code only; report bound to sha, catalogue, floor, packs"
+  },
+  {
+   "id": "m6",
+   "from": "s",
+   "to": "c",
+   "y": 354,
+   "label": "passed, failed or queued",
+   "variant": "return"
+  },
+  {
+   "id": "m7",
+   "from": "w",
+   "to": "a",
+   "y": 382,
+   "label": "POST /jobs/claim",
+   "variant": "dashed",
+   "note": "queued only for an agent with tests, STUDIO_AGENT_EVAL=1"
+  },
+  {
+   "id": "m8",
+   "from": "a",
+   "to": "s",
+   "y": 437,
+   "label": "claim_eval",
+   "variant": "default"
+  },
+  {
+   "id": "m9",
+   "from": "w",
+   "to": "a",
+   "y": 465,
+   "label": "POST /jobs/{id}/report",
+   "variant": "dashed"
+  },
+  {
+   "id": "m10",
+   "from": "a",
+   "to": "s",
+   "y": 493,
+   "label": "finish_eval",
+   "variant": "default",
+   "note": "passed or failed"
+  },
+  {
+   "id": "m11",
+   "from": "c",
+   "to": "a",
+   "y": 537,
+   "label": "POST promote/test (If-Match sha)",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m12",
+   "from": "a",
+   "to": "s",
+   "y": 565,
+   "label": "promote_test",
+   "variant": "security",
+   "note": "fresh passed gate; sets test pointer; desired_seq +1"
+  },
+  {
+   "id": "m13",
+   "from": "c",
+   "to": "a",
+   "y": 620,
+   "label": "POST promote/live (If-Match sha)",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m14",
+   "from": "a",
+   "to": "s",
+   "y": 648,
+   "label": "activate",
+   "variant": "security",
+   "note": "in test, gate fresh, revalidated; desired_seq +1"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "What makes a report stale",
+   "items": [
+    "A change to the version sha, catalogue, floor or packs",
+    "_gate refuses it on every promote"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Only the model eval leaves the request",
+   "items": [
+    "A worker claims the queued gate and reports back",
+    "An agent live also needs its impact seen"
+   ]
+  }
+ ]
+}

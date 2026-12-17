@@ -1,0 +1,198 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "One trace per call, across services",
+  "output": "docs/diagrams/tracing-join.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  },
+  "legend": {
+   "entries": {
+    "backend": {
+     "label": "Service step"
+    },
+    "security": {
+     "label": "Masking"
+    },
+    "database": {
+     "label": "Trace store"
+    }
+   }
+  }
+ },
+ "lanes": [
+  {
+   "id": "cs",
+   "label": "call-state"
+  },
+  {
+   "id": "wk",
+   "label": "Agent worker"
+  },
+  {
+   "id": "out",
+   "label": "Export"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "root",
+   "lane": "cs",
+   "col": 0,
+   "type": "backend",
+   "label": "POST /calls",
+   "sublabel": "stores trace and span id",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2437,
+     "end_line": 2451
+    }
+   ]
+  },
+  {
+   "id": "meta",
+   "lane": "wk",
+   "col": 0,
+   "type": "backend",
+   "label": "Dispatch metadata",
+   "sublabel": "W3C traceparent",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2322,
+     "end_line": 2323
+    }
+   ]
+  },
+  {
+   "id": "reqs",
+   "lane": "cs",
+   "col": 4,
+   "type": "backend",
+   "label": "Call route spans",
+   "sublabel": "under the stored root",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 903
+    },
+    {
+     "path": "synapse/tracing.py",
+     "line": 1008,
+     "end_line": 1026
+    }
+   ]
+  },
+  {
+   "id": "adopt",
+   "lane": "wk",
+   "col": 1,
+   "type": "backend",
+   "label": "adopt_call_trace",
+   "sublabel": "strict pattern only",
+   "sources": [
+    {
+     "path": "synapse/workers/common.py",
+     "line": 1282,
+     "end_line": 1296
+    }
+   ]
+  },
+  {
+   "id": "spans",
+   "lane": "wk",
+   "col": 2,
+   "type": "backend",
+   "label": "Worker spans",
+   "sublabel": "session, turn, llm, tool",
+   "sources": [
+    {
+     "path": "synapse/workers/common.py",
+     "line": 1350
+    },
+    {
+     "path": "synapse/tracing.py",
+     "line": 82
+    }
+   ]
+  },
+  {
+   "id": "mask",
+   "lane": "out",
+   "col": 3,
+   "type": "security",
+   "label": "MaskingExporter",
+   "sublabel": "mask, set input and output",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 544,
+     "end_line": 604
+    }
+   ]
+  },
+  {
+   "id": "lf",
+   "lane": "out",
+   "col": 4,
+   "type": "database",
+   "label": "Langfuse",
+   "sublabel": "OTLP endpoint"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "root",
+   "to": "meta"
+  },
+  {
+   "id": "e2",
+   "from": "meta",
+   "to": "adopt"
+  },
+  {
+   "id": "e3",
+   "from": "adopt",
+   "to": "spans"
+  },
+  {
+   "id": "e4",
+   "from": "root",
+   "to": "reqs"
+  },
+  {
+   "id": "e5",
+   "from": "spans",
+   "to": "mask",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e6",
+   "from": "reqs",
+   "to": "mask",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e7",
+   "from": "mask",
+   "to": "lf"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "One session",
+   "items": [
+    "Call id is the Langfuse session id",
+    "Only call-state starts a call's trace"
+   ]
+  }
+ ]
+}

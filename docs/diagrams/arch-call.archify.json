@@ -1,0 +1,229 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "One call: the model asks, call-state decides",
+  "output": "docs/diagrams/arch-call.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "in",
+   "label": "People and data"
+  },
+  {
+   "id": "wk",
+   "label": "Agent worker: one LiveKit session"
+  },
+  {
+   "id": "cs",
+   "label": "call-state and services"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "caller",
+   "lane": "in",
+   "col": 0,
+   "type": "external",
+   "label": "Caller",
+   "sublabel": "voice"
+  },
+  {
+   "id": "staff",
+   "lane": "in",
+   "col": 4,
+   "type": "external",
+   "label": "Staff",
+   "sublabel": "console"
+  },
+  {
+   "id": "gin",
+   "lane": "wk",
+   "col": 0,
+   "type": "security",
+   "label": "Guard in",
+   "sublabel": "quote and mask"
+  },
+  {
+   "id": "entry",
+   "lane": "wk",
+   "col": 1,
+   "type": "backend",
+   "label": "Entry agent",
+   "sublabel": "verify, route (model)"
+  },
+  {
+   "id": "spec",
+   "lane": "wk",
+   "col": 2,
+   "type": "backend",
+   "label": "Specialist agent",
+   "sublabel": "one job (model)"
+  },
+  {
+   "id": "gout",
+   "lane": "wk",
+   "col": 3,
+   "type": "security",
+   "label": "Guard out",
+   "sublabel": "check each sentence"
+  },
+  {
+   "id": "flow",
+   "lane": "cs",
+   "col": 1,
+   "type": "backend",
+   "label": "Flow graph",
+   "sublabel": "LangGraph, hop limit 6",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 1112
+    }
+   ]
+  },
+  {
+   "id": "policy",
+   "lane": "cs",
+   "col": 2,
+   "type": "security",
+   "label": "Policy",
+   "sublabel": "deny, tier, confirm",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3363
+    }
+   ]
+  },
+  {
+   "id": "tools",
+   "lane": "cs",
+   "col": 3,
+   "type": "backend",
+   "label": "Tools",
+   "sublabel": "bank actions"
+  },
+  {
+   "id": "obs",
+   "lane": "cs",
+   "col": 0,
+   "type": "cloud",
+   "label": "Observers",
+   "sublabel": "score each turn"
+  },
+  {
+   "id": "know",
+   "lane": "in",
+   "col": 2,
+   "type": "database",
+   "label": "Memory, knowledge",
+   "sublabel": "quoted caller data"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "caller",
+   "to": "gin",
+   "label": "1 speech"
+  },
+  {
+   "id": "e2",
+   "from": "gin",
+   "to": "entry",
+   "label": "2 quote"
+  },
+  {
+   "id": "e3",
+   "from": "entry",
+   "to": "flow",
+   "label": "3 asks"
+  },
+  {
+   "id": "e4",
+   "from": "flow",
+   "to": "spec",
+   "label": "4 approves"
+  },
+  {
+   "id": "e5",
+   "from": "spec",
+   "to": "policy",
+   "label": "5 tool"
+  },
+  {
+   "id": "e6",
+   "from": "policy",
+   "to": "tools",
+   "variant": "security",
+   "label": "6 allowed"
+  },
+  {
+   "id": "e7",
+   "from": "spec",
+   "to": "gout",
+   "label": "7 reply"
+  },
+  {
+   "id": "e8",
+   "from": "gout",
+   "to": "caller",
+   "variant": "emphasis",
+   "label": "8 speech"
+  },
+  {
+   "id": "e9",
+   "from": "know",
+   "to": "spec",
+   "variant": "dashed",
+   "label": "recall"
+  },
+  {
+   "id": "e10",
+   "from": "obs",
+   "to": "flow",
+   "variant": "dashed",
+   "label": "propose"
+  },
+  {
+   "id": "e11",
+   "from": "flow",
+   "to": "staff",
+   "label": "escalation"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Models",
+   "items": [
+    "Claude or Ollama, set per role"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Observers",
+   "items": [
+    "Score only in the base stack",
+    "The demo setup lets them propose coach and flag",
+    "Nothing enables lock"
+   ]
+  },
+  {
+   "dot": "violet",
+   "title": "Staff and evidence",
+   "items": [
+    "Staff approve or take over through call-state",
+    "One trace and one audit chain per call"
+   ]
+  }
+ ]
+}

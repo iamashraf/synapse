@@ -1,0 +1,246 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Voice turn: speech to text, guard, model, tool, speech",
+  "output": "docs/diagrams/call-voice-turn.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "caller",
+   "type": "external",
+   "label": "Caller",
+   "sublabel": "microphone"
+  },
+  {
+   "id": "lk",
+   "type": "messagebus",
+   "label": "LiveKit room",
+   "sublabel": "audio tracks"
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Agent worker",
+   "sublabel": "AgentSession",
+   "sources": [
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 226,
+     "end_line": 240
+    },
+    {
+     "path": "synapse/workers/base.py",
+     "line": 682,
+     "end_line": 759
+    },
+    {
+     "path": "synapse/workers/base.py",
+     "line": 497,
+     "end_line": 519
+    }
+   ]
+  },
+  {
+   "id": "stt",
+   "type": "backend",
+   "label": "Speech to text",
+   "sublabel": "local, STT_URL",
+   "sources": [
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 226,
+     "end_line": 228
+    }
+   ]
+  },
+  {
+   "id": "model",
+   "type": "cloud",
+   "label": "Model",
+   "sublabel": "agent model",
+   "sources": [
+    {
+     "path": "synapse/workers/base.py",
+     "line": 557,
+     "end_line": 596
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "guard lock, action routes",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3271,
+     "end_line": 3310
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3429,
+     "end_line": 3486
+    }
+   ]
+  },
+  {
+   "id": "tts",
+   "type": "backend",
+   "label": "Kokoro TTS",
+   "sublabel": "local, TTS_URL",
+   "sources": [
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 236,
+     "end_line": 240
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "caller",
+   "to": "lk",
+   "y": 160,
+   "label": "speech",
+   "variant": "default"
+  },
+  {
+   "id": "m2",
+   "from": "lk",
+   "to": "wk",
+   "y": 188,
+   "label": "caller audio",
+   "variant": "default"
+  },
+  {
+   "id": "m3",
+   "from": "wk",
+   "to": "stt",
+   "y": 216,
+   "label": "audio",
+   "variant": "default"
+  },
+  {
+   "id": "m4",
+   "from": "stt",
+   "to": "wk",
+   "y": 244,
+   "label": "transcript",
+   "variant": "return",
+   "note": "_screen_turn screens the raw text, then masks it"
+  },
+  {
+   "id": "m5",
+   "from": "wk",
+   "to": "cs",
+   "y": 299,
+   "label": "guard_flag (flagged turn only)",
+   "variant": "security",
+   "note": "locks the call before any tool; the model gets the turn as quoted data"
+  },
+  {
+   "id": "m6",
+   "from": "wk",
+   "to": "model",
+   "y": 365,
+   "label": "history, masked turn, tools",
+   "variant": "emphasis",
+   "note": "caller data follows the newest message as a quoted block"
+  },
+  {
+   "id": "m7",
+   "from": "model",
+   "to": "wk",
+   "y": 431,
+   "label": "tool call",
+   "variant": "default"
+  },
+  {
+   "id": "m8",
+   "from": "wk",
+   "to": "cs",
+   "y": 459,
+   "label": "action route",
+   "variant": "security",
+   "note": "run_counted: caller sid, flow, policy decision, cap"
+  },
+  {
+   "id": "m9",
+   "from": "cs",
+   "to": "wk",
+   "y": 514,
+   "label": "result or refusal",
+   "variant": "return"
+  },
+  {
+   "id": "m10",
+   "from": "wk",
+   "to": "model",
+   "y": 542,
+   "label": "tool result",
+   "variant": "default"
+  },
+  {
+   "id": "m11",
+   "from": "model",
+   "to": "wk",
+   "y": 570,
+   "label": "reply text, streamed",
+   "variant": "return",
+   "note": "held to sentence ends; each sentence passes the reply checks"
+  },
+  {
+   "id": "m12",
+   "from": "wk",
+   "to": "tts",
+   "y": 625,
+   "label": "checked sentence",
+   "variant": "default"
+  },
+  {
+   "id": "m13",
+   "from": "tts",
+   "to": "wk",
+   "y": 653,
+   "label": "audio",
+   "variant": "return"
+  },
+  {
+   "id": "m14",
+   "from": "wk",
+   "to": "lk",
+   "y": 681,
+   "label": "agent audio",
+   "variant": "default"
+  },
+  {
+   "id": "m15",
+   "from": "lk",
+   "to": "caller",
+   "y": 709,
+   "label": "speech",
+   "variant": "return"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Guard in, check out",
+   "items": [
+    "The screen reads the raw text; only masked text is stored or sent",
+    "Fixed lines said by code skip the reply checks"
+   ]
+  }
+ ]
+}

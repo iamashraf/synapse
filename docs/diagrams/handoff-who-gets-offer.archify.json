@@ -1,0 +1,225 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Who gets the offer",
+  "output": "docs/diagrams/handoff-who-gets-offer.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "engine",
+   "label": "Engine tick"
+  },
+  {
+   "id": "m0",
+   "label": "routing_mode 0"
+  },
+  {
+   "id": "m1",
+   "label": "routing_mode 1"
+  },
+  {
+   "id": "m2",
+   "label": "routing_mode 2"
+  }
+ ],
+ "mainPath": [
+  "tick",
+  "mode",
+  "p1",
+  "filter",
+  "offer"
+ ],
+ "nodes": [
+  {
+   "id": "tick",
+   "lane": "engine",
+   "col": 0,
+   "type": "backend",
+   "label": "tick",
+   "sublabel": "queued rows, no offer",
+   "sources": [
+    {
+     "path": "synapse/escalation/engine.py",
+     "line": 646
+    },
+    {
+     "path": "synapse/escalation/engine.py",
+     "line": 684,
+     "end_line": 686
+    }
+   ]
+  },
+  {
+   "id": "mode",
+   "lane": "engine",
+   "col": 1,
+   "type": "messagebus",
+   "label": "routing_mode",
+   "sublabel": "store setting",
+   "sources": [
+    {
+     "path": "synapse/escalation/engine.py",
+     "line": 685
+    }
+   ]
+  },
+  {
+   "id": "p1",
+   "lane": "m0",
+   "col": 2,
+   "type": "backend",
+   "label": "pick_offers",
+   "sublabel": "idle longest",
+   "sources": [
+    {
+     "path": "synapse/escalation/router.py",
+     "line": 10,
+     "end_line": 21
+    }
+   ]
+  },
+  {
+   "id": "p2",
+   "lane": "m1",
+   "col": 2,
+   "type": "backend",
+   "label": "pick_routed",
+   "sublabel": "rules",
+   "sources": [
+    {
+     "path": "synapse/escalation/router.py",
+     "line": 37,
+     "end_line": 49
+    },
+    {
+     "path": "synapse/escalation/rules.py",
+     "line": 28
+    }
+   ]
+  },
+  {
+   "id": "p3",
+   "lane": "m2",
+   "col": 2,
+   "type": "backend",
+   "label": "pick_routed",
+   "sublabel": "rules, then scored",
+   "sources": [
+    {
+     "path": "synapse/escalation/router.py",
+     "line": 37
+    },
+    {
+     "path": "synapse/escalation/scored.py",
+     "line": 1
+    }
+   ]
+  },
+  {
+   "id": "filter",
+   "lane": "engine",
+   "col": 3,
+   "type": "security",
+   "label": "Eligible agents",
+   "sublabel": "ready, reachable, not declined, skill or waited",
+   "sources": [
+    {
+     "path": "synapse/escalation/presence.py",
+     "line": 25,
+     "end_line": 31
+    },
+    {
+     "path": "synapse/escalation/router.py",
+     "line": 49
+    }
+   ]
+  },
+  {
+   "id": "offer",
+   "lane": "engine",
+   "col": 5,
+   "type": "backend",
+   "label": "Offer move",
+   "sublabel": "R4"
+  },
+  {
+   "id": "wait",
+   "lane": "m2",
+   "col": 4,
+   "type": "external",
+   "label": "Stay queued",
+   "sublabel": "no agent found"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "tick",
+   "to": "mode"
+  },
+  {
+   "id": "e2",
+   "from": "mode",
+   "to": "p1",
+   "label": "0"
+  },
+  {
+   "id": "e3",
+   "from": "mode",
+   "to": "p2",
+   "label": "1"
+  },
+  {
+   "id": "e4",
+   "from": "mode",
+   "to": "p3",
+   "label": "2"
+  },
+  {
+   "id": "e5",
+   "from": "p1",
+   "to": "filter"
+  },
+  {
+   "id": "e6",
+   "from": "p2",
+   "to": "filter"
+  },
+  {
+   "id": "e7",
+   "from": "p3",
+   "to": "filter"
+  },
+  {
+   "id": "e8",
+   "from": "filter",
+   "to": "offer",
+   "label": "found"
+  },
+  {
+   "id": "e9",
+   "from": "filter",
+   "to": "wait",
+   "label": "none",
+   "role": "branch"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "One filter",
+   "items": [
+    "All three modes use the same eligibility rules",
+    "The mode only orders the survivors"
+   ]
+  }
+ ]
+}

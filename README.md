@@ -94,11 +94,11 @@ This skips steps. On a fresh machine, follow the full guide for [cloud models](d
 
 ## Status
 
-Built and tested on one machine: 25,138 Python tests, 23 attack cases, 213 web test files and a Playwright suite that places 35 calls ([testing](docs/4-testing.md)).
+Built and tested on one machine: 25,907 Python tests, 23 attack cases, 215 web test files and a Playwright suite that places 35 calls ([testing](docs/4-testing.md)).
 
 Known gaps:
 
-- Runs only on macOS with Podman on Apple Silicon. CI is a local script (`scripts/ci_local.sh`).
+- Runs only on macOS with Podman on Apple Silicon. The GitHub `ci` workflow is disabled, so run `scripts/ci_local.sh` for checks. Only the weekly `load` workflow is on.
 - No SSO, and a release doesn't need a second approver.
 - The bank tools are built into call-state rather than behind MCP.
 - Beyond the sample agents, you build agents, flows and tools [by hand](docs/3-build-by-hand.md).

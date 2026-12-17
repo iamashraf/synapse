@@ -1,0 +1,191 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "End: close, rating, memory",
+  "output": "docs/diagrams/call-end.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "model",
+   "type": "cloud",
+   "label": "Model",
+   "sublabel": "calls end_call"
+  },
+  {
+   "id": "caller",
+   "type": "external",
+   "label": "Caller",
+   "sublabel": "voice"
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Agent worker",
+   "sublabel": "closing and shutdown",
+   "sources": [
+    {
+     "path": "synapse/workers/closing.py",
+     "line": 60,
+     "end_line": 132
+    },
+    {
+     "path": "synapse/workers/base.py",
+     "line": 756,
+     "end_line": 759
+    },
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 338,
+     "end_line": 378
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "one end per call",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 4284,
+     "end_line": 4300
+    }
+   ]
+  },
+  {
+   "id": "mem",
+   "type": "database",
+   "label": "Memory service",
+   "sublabel": "transcripts and jobs",
+   "sources": [
+    {
+     "path": "synapse/memory/app.py",
+     "line": 391,
+     "end_line": 432
+    },
+    {
+     "path": "synapse/memory/app.py",
+     "line": 491,
+     "end_line": 530
+    }
+   ]
+  },
+  {
+   "id": "ext",
+   "type": "backend",
+   "label": "Extractor thread",
+   "sublabel": "worker main process",
+   "sources": [
+    {
+     "path": "synapse/memory/extract.py",
+     "line": 63,
+     "end_line": 98
+    },
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 899,
+     "end_line": 901
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "model",
+   "to": "wk",
+   "y": 160,
+   "label": "end_call",
+   "variant": "emphasis",
+   "note": "refused unless a voice call the assistant holds"
+  },
+  {
+   "id": "m2",
+   "from": "wk",
+   "to": "caller",
+   "y": 204,
+   "label": "feedback question",
+   "variant": "default"
+  },
+  {
+   "id": "m3",
+   "from": "caller",
+   "to": "wk",
+   "y": 232,
+   "label": "short answer",
+   "variant": "default",
+   "note": "a closed word map makes it a 1 to 5 rating; the text is not stored"
+  },
+  {
+   "id": "m4",
+   "from": "wk",
+   "to": "caller",
+   "y": 298,
+   "label": "goodbye, cannot be cut off",
+   "variant": "default",
+   "note": "code says it after a feedback-only answer; else the model calls end_call again"
+  },
+  {
+   "id": "m5",
+   "from": "wk",
+   "to": "cs",
+   "y": 353,
+   "label": "closed (reason)",
+   "variant": "emphasis",
+   "note": "retried; clears pending actions, deletes the room"
+  },
+  {
+   "id": "m6",
+   "from": "wk",
+   "to": "mem",
+   "y": 408,
+   "label": "save masked transcript, summary",
+   "variant": "dashed",
+   "note": "verified callers only; the save queues a job"
+  },
+  {
+   "id": "m7",
+   "from": "ext",
+   "to": "mem",
+   "y": 452,
+   "label": "POST /jobs/claim",
+   "variant": "dashed"
+  },
+  {
+   "id": "m8",
+   "from": "mem",
+   "to": "ext",
+   "y": 480,
+   "label": "transcript and current facts",
+   "variant": "return",
+   "note": "one model call over the masked transcript"
+  },
+  {
+   "id": "m9",
+   "from": "ext",
+   "to": "mem",
+   "y": 535,
+   "label": "POST /jobs/{id}/result (ops)",
+   "variant": "dashed",
+   "note": "the service re-masks, caps and checks the ops"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "emerald",
+   "title": "No call waits",
+   "items": [
+    "The extractor runs in the worker's main process, never in a call's process"
+   ]
+  }
+ ]
+}

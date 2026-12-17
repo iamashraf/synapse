@@ -1,0 +1,210 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "One move on the graph engine",
+  "output": "docs/diagrams/flow-graph-move.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Worker",
+   "sublabel": "flow engine",
+   "sources": [
+    {
+     "path": "synapse/workers/flow_direct.py",
+     "line": 138,
+     "end_line": 191
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "flow/event route",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3858,
+     "end_line": 3905
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2146,
+     "end_line": 2195
+    }
+   ]
+  },
+  {
+   "id": "m",
+   "type": "security",
+   "label": "machine",
+   "sublabel": "apply",
+   "sources": [
+    {
+     "path": "synapse/flow/machine.py",
+     "line": 47,
+     "end_line": 56
+    }
+   ]
+  },
+  {
+   "id": "gc",
+   "type": "backend",
+   "label": "GraphCache",
+   "sublabel": "LRU 64 by (flow, sha256)",
+   "sources": [
+    {
+     "path": "synapse/callstate/graphhost.py",
+     "line": 86,
+     "end_line": 138
+    }
+   ]
+  },
+  {
+   "id": "g",
+   "type": "backend",
+   "label": "Compiled graph",
+   "sublabel": "hosted shape",
+   "sources": [
+    {
+     "path": "synapse/workers/flow_graph.py",
+     "line": 172,
+     "end_line": 224
+    },
+    {
+     "path": "synapse/callstate/graphexec.py",
+     "line": 315,
+     "end_line": 342
+    }
+   ]
+  },
+  {
+   "id": "pg",
+   "type": "database",
+   "label": "Postgres",
+   "sublabel": "call row and checkpoints",
+   "sources": [
+    {
+     "path": "synapse/callstate/graphexec.py",
+     "line": 37,
+     "end_line": 46
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "wk",
+   "to": "cs",
+   "y": 160,
+   "label": "POST /calls/{id}/flow/event",
+   "variant": "emphasis",
+   "note": "event, from_step, seq; call-state takes its lock and opens one transaction"
+  },
+  {
+   "id": "m2",
+   "from": "cs",
+   "to": "m",
+   "y": 215,
+   "label": "machine.apply(event)",
+   "variant": "security",
+   "note": "a stale step or seq is a 409 first; an open offer turns a timeout into a 409"
+  },
+  {
+   "id": "m3",
+   "from": "m",
+   "to": "cs",
+   "y": 281,
+   "label": "Refused (409), or ok",
+   "variant": "return"
+  },
+  {
+   "id": "m4",
+   "from": "cs",
+   "to": "gc",
+   "y": 309,
+   "label": "get(doc, sha256)",
+   "variant": "default"
+  },
+  {
+   "id": "m5",
+   "from": "gc",
+   "to": "cs",
+   "y": 337,
+   "label": "shared graph, no saver",
+   "variant": "return",
+   "note": "one compile per key; a failed compile is not cached"
+  },
+  {
+   "id": "m6",
+   "from": "cs",
+   "to": "g",
+   "y": 403,
+   "label": "bind saver, resume with the event",
+   "variant": "default",
+   "note": "the head is rebuilt at call-state's position first when the two differ"
+  },
+  {
+   "id": "m7",
+   "from": "g",
+   "to": "pg",
+   "y": 458,
+   "label": "checkpoint at exit, same transaction",
+   "variant": "default"
+  },
+  {
+   "id": "m8",
+   "from": "g",
+   "to": "cs",
+   "y": 486,
+   "label": "node records, next wait",
+   "variant": "return"
+  },
+  {
+   "id": "m9",
+   "from": "cs",
+   "to": "pg",
+   "y": 514,
+   "label": "call row, call.delta rows, commit",
+   "variant": "emphasis",
+   "note": "a GraphFault rolls it all back and a person takes the call"
+  },
+  {
+   "id": "m10",
+   "from": "cs",
+   "to": "wk",
+   "y": 569,
+   "label": "new position",
+   "variant": "return"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "One truth",
+   "items": [
+    "Call-state's position is the truth; the graph follows it",
+    "The graph and the call row commit in one transaction"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Faults",
+   "items": [
+    "A refusal changes nothing",
+    "A graph fault never ends the call: a person takes it"
+   ]
+  }
+ ]
+}

@@ -16,48 +16,35 @@ For the first-run commands see [1-start-cloud.md](../1-start-cloud.md) and [1-st
 
 ## What `stack.sh up` does
 
-`up` refuses early and creates late. Every check that can stop the run comes before the first container starts (`scripts/stack.sh:599`).
+`up` refuses early and creates late. Every check that can stop the run comes before the first container starts (`scripts/stack.sh:595`).
 
-```mermaid
-flowchart TD
-    A[read remembered choices] --> B[otel gate, cookie check, corpus check]
-    B --> C[mTLS prepare if STACK_MTLS=1]
-    C --> D[start Podman VM if down]
-    D --> E[ensure_env then ensure_* secrets]
-    E --> F{stack already healthy}
-    F -->|yes| G[recreate callstate only, print addresses]
-    F -->|no| H[ports free, images present, manifest approved]
-    H --> I[seed flows volume, provider check]
-    I --> J[start Whisper, warm it]
-    J --> K[compose up --wait]
-    K --> L[report, Langfuse port check, ready]
-```
+![What stack.sh up does: early gates, mTLS and doctor, env and secrets, then either recreate only call-state on a healthy stack, or check ports and images, seed flows, check providers and manifest, start host speech and run compose up](../diagrams/seeding-up.svg)
 
-Look for: the secrets are made before the health branch, so a running stack still gets its checks.
+*Look for: the secrets are made before the health branch, so a running stack still gets its checks.*
 
-The order inside `up` (`stack.sh:594` to `:735`):
+The order inside `up` (`stack.sh:595` to `:736`):
 
-1. `corpus_check` stops the run when the knowledge folder has no `.md` file. Run `scripts/seed knowledge` before `up` (`:590`, `:598`).
-2. `mtls_prepare` runs `scripts/pki.py` init, renew and check, then starts a renewer that restarts Langfuse on renewal (`:601`, `:156`).
-3. `init_check` runs `python -m synapse.setup doctor --brief` and only warns, unless `SYNAPSE_REQUIRE_INIT=1` (`:603`, `:170`).
-4. `ensure_env` creates `.env` with the LiveKit key id, then adds Langfuse ids (`:610`, `:345`). `ensure_secret_files` writes missing secret files at mode 600 and never overwrites (`:389`, `:370`).
-5. Several `ensure_*` calls make the audit key, staff token, studio secrets, knowledge tokens and flows lock (`:612` to `:619`).
-6. `--test` sets `SYNAPSE_TEST_POSTURE=1` for this run only. A plain `up` clears it (`:622`).
-7. `app_image_stale` refuses to recreate call-state onto a newer image than the workers, and builds the app image if its source label is old (`:509`, `:666`).
-8. `seed_flows_volume` copies `flows/` into a new `flows` volume once (`:575`, `:677`).
-9. `python -m synapse.providers check --stack` and `verify_manifest.py` stop the run on a bad egress host, key mount or unapproved entry (`:680`, `:682`).
-10. Whisper starts natively on port 8711, under the mTLS server when `STACK_MTLS=1` (`:685`, `:693`).
-11. `compose up -d --wait`, then `report` and `ready` (`:731`, `:732`, `:735`).
+1. `corpus_check` stops the run when the knowledge folder has no `.md` file. Run `scripts/seed knowledge` before `up` (`:591`, `:599`).
+2. `mtls_prepare` runs `scripts/pki.py` init, renew and check, then starts a renewer that restarts Langfuse on renewal (`:603`, `:156`).
+3. `init_check` runs `python -m synapse.setup doctor --brief` and only warns, unless `SYNAPSE_REQUIRE_INIT=1` (`:604`, `:170`).
+4. `ensure_env` creates `.env` with the LiveKit key id, then adds Langfuse ids (`:611`, `:346`). `ensure_secret_files` writes missing secret files at mode 600 and never overwrites (`:390`, `:371`).
+5. Several `ensure_*` calls make the audit key, staff token, studio secrets, knowledge tokens and flows lock (`:613` to `:620`).
+6. `--test` sets `SYNAPSE_TEST_POSTURE=1` for this run only. A plain `up` clears it (`:623`).
+7. `app_image_stale` refuses to recreate call-state onto a newer image than the workers, and builds the app image if its source label is old (`:510`, `:666`).
+8. `seed_flows_volume` copies `flows/` into a new `flows` volume once (`:576`, `:678`).
+9. `python -m synapse.providers check --stack` and `verify_manifest.py` stop the run on a bad egress host, key mount or unapproved entry (`:681`, `:683`).
+10. Whisper starts natively on port 8711, under the mTLS server when `STACK_MTLS=1` (`:686`, `:693`).
+11. `compose up -d --wait`, then `report` and `ready` (`:732`, `:733`, `:736`).
 
-A partly-up stack is completed with `--no-recreate`, never torn down (`:644`, `:737`). `down` never removes volumes and refuses `-v` (`:774`). `report` lists each service and fails unless it reads `running healthy` (`:279`).
+A partly-up stack is completed with `--no-recreate`, never torn down (`:642`, `:731`). `down` never removes volumes and refuses `-v` (`:769`). `report` lists each service and fails unless it reads `running healthy` (`:275`).
 
 ## Compose layers
 
-`compose()` builds the file list with `set -- -f FILE "$@"`, so the last file added is the first on the command line and loses to earlier ones. Read the layering bottom to top (`stack.sh:77`).
+`compose()` builds the file list with `set -- -f FILE "$@"`, so the last file added is the first on the command line and loses to earlier ones. Read the layering bottom to top (`stack.sh:70`).
 
 | Flag | Overlay added | Needs |
 |---|---|---|
-| `STORE_BACKEND=postgres` (from `.env`) | `compose.callstate-pg.yaml` | none |
+| `STORE_BACKEND=postgres` (the default) | `compose.callstate-pg.yaml` | none |
 | `STACK_TTS_MLX=1` | `compose.tts-mlx.yaml`, plus `compose.tts-mlx-relay.yaml` on the local profile | none |
 | `SYNAPSE_MODEL_PROFILE=local` | `compose.local-models.yaml`, plus `compose.local-models-mtls.yaml` under mTLS | none |
 | `STACK_OTEL=1` | `compose.otel.yaml` and profile `otel` | owner approval of two images |
@@ -69,13 +56,13 @@ A partly-up stack is completed with `--no-recreate`, never torn down (`:644`, `:
 | `up --test` | `compose.test.yaml` | none |
 | `STUDIO_USE_ANT_LOGIN=1` with `STACK_DEMO=1` | `compose.studio-ant-login.yaml` | none |
 
-`COMPOSE_PROFILES` is forced empty so a caller's profile list cannot start the held services (`stack.sh:82`). The base is `deploy/compose.yaml`.
+`COMPOSE_PROFILES` is forced empty so a caller's profile list cannot start the held services (`stack.sh:75`). The base is `deploy/compose.yaml`.
 
 ## Flags are remembered
 
 `remember_choices` saves `STACK_MTLS`, `STACK_DEMO`, `STACK_MCP`, `STUDIO_USE_ANT_LOGIN` and `STACK_QUIC` to `results/stack/choice.<name>` on any command except `status` and `logs` (`stack.sh:13`, `:34`). It does the same for the model profile. A later `recreate` from a bare shell then keeps the overlay. A flag set to `0` drops the memory. A value that is not `0` or `1` stops the run.
 
-`STORE_BACKEND` and `FLOW_EXEC` are different. They live only in `.env`. A shell value that disagrees is refused (`stack.sh:1070`, `:1074`). `FLOW_EXEC=graph` needs `STORE_BACKEND=postgres` (`:1079`).
+`STORE_BACKEND` and `FLOW_EXEC` are different. They live only in `.env`. With no line, they mean `postgres` and `graph`. A shell value that disagrees is refused (`stack.sh:1083`, `:1090`). `FLOW_EXEC=graph` needs `STORE_BACKEND=postgres` (`:1095`).
 
 ## Reset scripts
 
@@ -88,21 +75,9 @@ Both reset scripts list first and change nothing without a confirm.
 
 `scripts/seed` runs `python -m synapse.seeding` (`scripts/seed:6`). A construct is a plan and an apply. `run` first checks that each `requires` construct passes `--check`, then plans, then applies each change, and prints one line per object (`synapse/seeding/core.py:100`).
 
-```mermaid
-flowchart TD
-    A[construct] --> B{requires pass --check}
-    B -->|no| X[refuse, exit 2]
-    B -->|yes| C{needs console}
-    C -->|yes| D[sign in, wait for /api/health]
-    C -->|no| E[plan]
-    D --> E
-    E --> F{dry-run or check}
-    F -->|yes| G[print actions, exit 3 on drift]
-    F -->|no| H[apply each create, update, remove]
-    H --> I[after hook if anything changed]
-```
+![One seed construct: check the required constructs, sign in to the console if needed, plan, then either report drift or apply each change and run the after hook](../diagrams/seeding-construct.svg)
 
-Look for: `--dry-run` and `--check` plan but never apply. They differ in what counts as drift (`core.py:12`, `:13`).
+*Look for: `--dry-run` and `--check` plan but never apply. They differ in what counts as drift (`core.py:12`, `:13`).*
 
 Exit codes are 0 ok, 1 failed, 2 refused, 3 drift (`core.py:11`). Each construct has a class: `S` written through an API or file, `C` owner config, `K` derived, `B` repo data (`core.py:43`).
 
@@ -160,11 +135,11 @@ Then run an eval of the live `general_help` and `products_loans` (paid, part of 
 
 | Symbol | File:line | What it does |
 |---|---|---|
-| `up` | `scripts/stack.sh:599` | Start or complete the stack |
-| `compose` | `scripts/stack.sh:77` | Layer overlays by flag |
+| `up` | `scripts/stack.sh:595` | Start or complete the stack |
+| `compose` | `scripts/stack.sh:70` | Layer overlays by flag |
 | `remember_choices` | `scripts/stack.sh:13` | Persist overlay flags |
-| `ensure_env` | `scripts/stack.sh:350` | Create `.env` and Langfuse ids |
-| `report` | `scripts/stack.sh:279` | Health table of every service |
+| `ensure_env` | `scripts/stack.sh:346` | Create `.env` and Langfuse ids |
+| `report` | `scripts/stack.sh:275` | Health table of every service |
 | `run` | `synapse/seeding/core.py:100` | Run one construct |
 | `REGISTRY` | `synapse/seeding/registry.py:4` | Constructs in build order |
 | `run` (scratch) | `synapse/setup/scratch.py:81` | Wipe volumes and host state |

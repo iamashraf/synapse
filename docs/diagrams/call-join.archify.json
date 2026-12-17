@@ -1,0 +1,235 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Join: call-state creates the call, the worker answers",
+  "output": "docs/diagrams/call-join.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "page",
+   "type": "frontend",
+   "label": "Customer page",
+   "sublabel": "browser",
+   "sources": [
+    {
+     "path": "synapse/console/web/customer/src/transport/realTransport.ts",
+     "line": 86,
+     "end_line": 136
+    }
+   ]
+  },
+  {
+   "id": "gw",
+   "type": "backend",
+   "label": "Customer gateway",
+   "sublabel": "session cookie",
+   "sources": [
+    {
+     "path": "synapse/customer/app.py",
+     "line": 171,
+     "end_line": 203
+    },
+    {
+     "path": "synapse/customer/app.py",
+     "line": 205,
+     "end_line": 219
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "control plane",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2274,
+     "end_line": 2307
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2309,
+     "end_line": 2332
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2402,
+     "end_line": 2504
+    }
+   ]
+  },
+  {
+   "id": "lk",
+   "type": "messagebus",
+   "label": "LiveKit",
+   "sublabel": "room and dispatch",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 355,
+     "end_line": 370
+    }
+   ]
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Agent worker",
+   "sublabel": "entrypoint",
+   "sources": [
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 283,
+     "end_line": 300
+    },
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 395,
+     "end_line": 433
+    },
+    {
+     "path": "synapse/workers/base.py",
+     "line": 959,
+     "end_line": 966
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "page",
+   "to": "gw",
+   "y": 160,
+   "label": "POST /customer/session",
+   "variant": "default"
+  },
+  {
+   "id": "m2",
+   "from": "gw",
+   "to": "cs",
+   "y": 188,
+   "label": "POST /calls (line, voice)",
+   "variant": "emphasis",
+   "note": "origin, limiter and call.create policy; pin flow and agents; save the call row first"
+  },
+  {
+   "id": "m3",
+   "from": "cs",
+   "to": "lk",
+   "y": 254,
+   "label": "create room, create_dispatch",
+   "variant": "default",
+   "note": "fresh worker token per try, its hash stored first; 3 tries"
+  },
+  {
+   "id": "m4",
+   "from": "lk",
+   "to": "wk",
+   "y": 309,
+   "label": "job: call_id, worker token",
+   "variant": "dashed"
+  },
+  {
+   "id": "m5",
+   "from": "cs",
+   "to": "gw",
+   "y": 337,
+   "label": "call_id, keypad token",
+   "variant": "return"
+  },
+  {
+   "id": "m6",
+   "from": "gw",
+   "to": "page",
+   "y": 365,
+   "label": "session cookie",
+   "variant": "return",
+   "note": "the keypad token stays in the gateway session"
+  },
+  {
+   "id": "m7",
+   "from": "page",
+   "to": "gw",
+   "y": 420,
+   "label": "POST /customer/call/token",
+   "variant": "default"
+  },
+  {
+   "id": "m8",
+   "from": "gw",
+   "to": "cs",
+   "y": 448,
+   "label": "POST /calls/{id}/token",
+   "variant": "default"
+  },
+  {
+   "id": "m9",
+   "from": "cs",
+   "to": "gw",
+   "y": 476,
+   "label": "room token (mic only)",
+   "variant": "return"
+  },
+  {
+   "id": "m10",
+   "from": "gw",
+   "to": "page",
+   "y": 504,
+   "label": "token, LiveKit URL",
+   "variant": "return"
+  },
+  {
+   "id": "m11",
+   "from": "page",
+   "to": "lk",
+   "y": 532,
+   "label": "join room, publish mic",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m12",
+   "from": "wk",
+   "to": "cs",
+   "y": 560,
+   "label": "caller_joined (sid)",
+   "variant": "default",
+   "note": "the worker waits for caller-{id}, then checks it still owns the call"
+  },
+  {
+   "id": "m13",
+   "from": "wk",
+   "to": "page",
+   "y": 626,
+   "label": "greeting (audio in the room)",
+   "variant": "return"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Tokens",
+   "items": [
+    "The worker token travels only in the dispatch metadata",
+    "The page gets a mic-only room token; the gateway keeps the keypad token"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Failure",
+   "items": [
+    "A failed dispatch deletes the row and answers 502",
+    "A line that cannot run starts with no flow and goes to a person"
+   ]
+  }
+ ]
+}

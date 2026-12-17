@@ -56,11 +56,11 @@ STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate staff-token --yes
 
 | Kind | Classes | With `--yes` |
 |---|---|---|
-| Roll-safe (can rotate while the stack runs) | `staff-token`, `knowledge-read`, `knowledge-write`, `studio-gateway`, `studio-token`, `livekit`, `nextauth`, `redis-auth` | Writes a new value and recreates the services that read it. Missing secrets the recreate needs are created first and listed as `created: ...` |
-| Roll-safe, no service to recreate | `test-reset-token`, `viewer-password`, `otel-traces-token` | Writes a new value. `test-reset-token` takes effect at the next `up --test`. `viewer-password` needs `scripts/stack.sh up` to re-seed the login. None restarts Langfuse. `otel-traces-token` (the collector's traces receiver token, `.secrets/otel/traces_token`) needs both holders recreated with telemetry on: run the printed `STACK_OTEL=1 ... scripts/stack.sh recreate otel-collector studio-assistant` |
+| Roll-safe (can rotate while the stack runs) | `staff-token`, `knowledge-read`, `knowledge-write`, `studio-gateway`, `studio-token`, `livekit`, `livekit-key-id`, `nextauth`, `redis-auth` | Writes a new value and recreates the services that read it. Missing secrets the recreate needs are created first and listed as `created: ...` |
+| Roll-safe, no service to recreate | `test-reset-token`, `callstate-pg-admin`, `viewer-password`, `otel-traces-token` | Writes a new value. `test-reset-token` takes effect at the next `up --test`. `viewer-password` needs `scripts/stack.sh up` to re-seed the login. Postgres reads `callstate-pg-admin` only at its first initialisation. None restarts Langfuse. `otel-traces-token` (the collector's traces receiver token, `.secrets/otel/traces_token`) needs both holders recreated with telemetry on: run the printed `STACK_OTEL=1 ... scripts/stack.sh recreate otel-collector studio-assistant` |
 | Roll-safe, certificates | `ca`, `leaf` | Re-issues certificates. See below |
 | Add-only | `audit-callstate`, `audit-studio` | Adds a key id. Old ids stay, so old records still verify |
-| Refused (exit 3) | `dob-pepper`, `langfuse-salt`, `langfuse-encryption-key`, `langfuse-store-passwords`, `langfuse-admin-password`, `langfuse-project-keys`, `grafana-admin-password` | Nothing. A new value makes stored data unreadable |
+| Refused (exit 3) | `dob-pepper`, `callstate-pg`, `langfuse-salt`, `langfuse-encryption-key`, `langfuse-postgres-password`, `langfuse-clickhouse-password`, `langfuse-minio-password`, `langfuse-admin-password`, `langfuse-project-secret-key`, `langfuse-ids`, `grafana-admin-password` | Nothing. A new value alone would not match what is already stored |
 | Refused (exit 3) | `ant-login`, `console-users` | Nothing. They are managed outside this tool |
 
 The refusal text names the safe path.

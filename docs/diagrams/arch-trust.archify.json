@@ -1,0 +1,275 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Trust boundaries and the control at each",
+  "output": "docs/diagrams/arch-trust.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "layout": {
+  "mode": "grid",
+  "cols": 4,
+  "cellW": 150,
+  "cellH": 64,
+  "gapX": 110,
+  "gapY": 90
+ },
+ "components": [
+  {
+   "id": "caller",
+   "type": "external",
+   "label": "Caller browser",
+   "sublabel": "untrusted",
+   "row": 0,
+   "col": 0,
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2387,
+     "end_line": 2396
+    }
+   ]
+  },
+  {
+   "id": "console",
+   "type": "security",
+   "label": "Console gateway",
+   "sublabel": "roles, step-up",
+   "row": 0,
+   "col": 2
+  },
+  {
+   "id": "staffb",
+   "type": "frontend",
+   "label": "Staff browser",
+   "sublabel": "staff",
+   "row": 0,
+   "col": 3
+  },
+  {
+   "id": "lk",
+   "type": "messagebus",
+   "label": "LiveKit",
+   "sublabel": "rooms",
+   "row": 1,
+   "col": 0
+  },
+  {
+   "id": "agent",
+   "type": "backend",
+   "label": "Agent worker",
+   "sublabel": "with guard",
+   "row": 2,
+   "col": 0
+  },
+  {
+   "id": "cs",
+   "type": "security",
+   "label": "call-state",
+   "sublabel": "with policy",
+   "row": 2,
+   "col": 1
+  },
+  {
+   "id": "studio",
+   "type": "backend",
+   "label": "Studio",
+   "sublabel": "Builder assistant",
+   "row": 2,
+   "col": 2
+  },
+  {
+   "id": "stores",
+   "type": "database",
+   "label": "Memory, knowledge",
+   "sublabel": "per caller, erasable",
+   "row": 3,
+   "col": 0
+  },
+  {
+   "id": "obs",
+   "type": "backend",
+   "label": "Observer",
+   "sublabel": "propose only",
+   "row": 3,
+   "col": 1
+  },
+  {
+   "id": "mcp",
+   "type": "backend",
+   "label": "MCP server",
+   "sublabel": "off by default",
+   "row": 3,
+   "col": 2
+  },
+  {
+   "id": "cloud",
+   "type": "cloud",
+   "label": "Claude",
+   "sublabel": "cloud models",
+   "row": 4,
+   "col": 0
+  },
+  {
+   "id": "proxy",
+   "type": "security",
+   "label": "Egress proxy",
+   "sublabel": "default deny",
+   "row": 4,
+   "col": 2
+  },
+  {
+   "id": "apps",
+   "type": "external",
+   "label": "Apps, MCP servers",
+   "sublabel": "untrusted",
+   "row": 5,
+   "col": 2
+  },
+  {
+   "id": "local",
+   "type": "cloud",
+   "label": "Ollama",
+   "sublabel": "local models",
+   "row": 5,
+   "col": 3
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "security-group",
+   "label": "Services: mTLS with STACK_MTLS=1",
+   "wraps": [
+    "lk",
+    "agent",
+    "cs",
+    "studio",
+    "stores",
+    "obs",
+    "mcp"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Staff",
+   "wraps": [
+    "console",
+    "staffb"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Untrusted",
+   "wraps": [
+    "caller"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Untrusted",
+   "wraps": [
+    "apps"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "from": "caller",
+   "to": "lk",
+   "label": "mic-only token",
+   "variant": "security"
+  },
+  {
+   "from": "lk",
+   "to": "agent",
+   "label": "quoted words"
+  },
+  {
+   "from": "staffb",
+   "to": "console",
+   "label": "password, TOTP",
+   "variant": "security"
+  },
+  {
+   "from": "console",
+   "to": "cs",
+   "label": "role check"
+  },
+  {
+   "from": "agent",
+   "to": "cs",
+   "label": "tool action"
+  },
+  {
+   "from": "studio",
+   "to": "cs",
+   "label": "bundle"
+  },
+  {
+   "from": "agent",
+   "to": "stores",
+   "label": "recall"
+  },
+  {
+   "from": "obs",
+   "to": "cs",
+   "label": "evidence"
+  },
+  {
+   "from": "agent",
+   "to": "mcp",
+   "label": "read"
+  },
+  {
+   "from": "mcp",
+   "to": "proxy",
+   "label": "listed hosts"
+  },
+  {
+   "from": "proxy",
+   "to": "apps",
+   "label": "connectors"
+  },
+  {
+   "from": "proxy",
+   "to": "local",
+   "label": "relay"
+  },
+  {
+   "from": "agent",
+   "to": "cloud",
+   "label": "egress net"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Controls",
+   "items": [
+    "call-state checks each MCP read first",
+    "An MCP write waits for the caller's yes",
+    "The studio bundle is signed"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Egress",
+   "items": [
+    "Agent, observer and Studio call Claude on the egress network, not through the proxy"
+   ]
+  },
+  {
+   "dot": "slate",
+   "title": "Off by default",
+   "items": [
+    "MCP server, egress proxy traffic and Ollama are off in the base stack"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,220 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "One voice call through the services",
+  "output": "docs/diagrams/callpath-voice.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "b",
+   "type": "frontend",
+   "label": "Browser",
+   "sublabel": "customer page"
+  },
+  {
+   "id": "gw",
+   "type": "backend",
+   "label": "Gateway",
+   "sublabel": "customer app",
+   "sources": [
+    {
+     "path": "synapse/customer/app.py",
+     "line": 171,
+     "end_line": 219
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "control plane",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2402,
+     "end_line": 2504
+    }
+   ]
+  },
+  {
+   "id": "lk",
+   "type": "messagebus",
+   "label": "LiveKit",
+   "sublabel": "room and dispatch",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 355,
+     "end_line": 370
+    }
+   ]
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Agent worker",
+   "sublabel": "speech and guard",
+   "sources": [
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 226,
+     "end_line": 240
+    },
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 395,
+     "end_line": 433
+    }
+   ]
+  },
+  {
+   "id": "m",
+   "type": "cloud",
+   "label": "Model",
+   "sublabel": "Claude or Ollama",
+   "sources": [
+    {
+     "path": "synapse/workers/base.py",
+     "line": 557,
+     "end_line": 596
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "b",
+   "to": "gw",
+   "y": 160,
+   "label": "start a session",
+   "variant": "default"
+  },
+  {
+   "id": "m2",
+   "from": "gw",
+   "to": "cs",
+   "y": 194,
+   "label": "POST /calls",
+   "variant": "emphasis",
+   "note": "pins flow and agent versions"
+  },
+  {
+   "id": "m3",
+   "from": "cs",
+   "to": "lk",
+   "y": 244,
+   "label": "create_dispatch(agent)",
+   "variant": "default"
+  },
+  {
+   "id": "m4",
+   "from": "b",
+   "to": "lk",
+   "y": 278,
+   "label": "join room",
+   "variant": "default",
+   "note": "WebRTC, or MoQ over QUIC"
+  },
+  {
+   "id": "m5",
+   "from": "lk",
+   "to": "wk",
+   "y": 328,
+   "label": "job",
+   "variant": "default"
+  },
+  {
+   "id": "m6",
+   "from": "wk",
+   "to": "cs",
+   "y": 362,
+   "label": "caller_joined event",
+   "variant": "default"
+  },
+  {
+   "id": "m7",
+   "from": "cs",
+   "to": "wk",
+   "y": 396,
+   "label": "next agent, fixed line",
+   "variant": "return"
+  },
+  {
+   "id": "m8",
+   "from": "b",
+   "to": "wk",
+   "y": 430,
+   "label": "speech",
+   "variant": "default",
+   "note": "through the room; VAD, Whisper STT"
+  },
+  {
+   "id": "m9",
+   "from": "wk",
+   "to": "m",
+   "y": 480,
+   "label": "screened, masked input",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m10",
+   "from": "m",
+   "to": "wk",
+   "y": 514,
+   "label": "reply or tool call",
+   "variant": "return"
+  },
+  {
+   "id": "m11",
+   "from": "wk",
+   "to": "cs",
+   "y": 548,
+   "label": "tool action",
+   "variant": "security",
+   "note": "policy, tier, confirm"
+  },
+  {
+   "id": "m12",
+   "from": "wk",
+   "to": "b",
+   "y": 598,
+   "label": "checked sentences",
+   "variant": "default",
+   "note": "Kokoro TTS, through the room"
+  },
+  {
+   "id": "m13",
+   "from": "wk",
+   "to": "cs",
+   "y": 648,
+   "label": "masked transcript",
+   "variant": "default"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Handoff",
+   "items": [
+    "The model asks, call-state decides, the next agent commits"
+   ]
+  },
+  {
+   "dot": "violet",
+   "title": "After hang-up",
+   "items": [
+    "Memory extract, post-call reviewer, call story"
+   ]
+  }
+ ]
+}

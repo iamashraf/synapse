@@ -1,0 +1,174 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Identity: voice first, then date of birth or keypad",
+  "output": "docs/diagrams/call-identity.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "model",
+   "type": "cloud",
+   "label": "Model",
+   "sublabel": "calls verify_caller",
+   "sources": [
+    {
+     "path": "synapse/workers/tools/verify.py",
+     "line": 49
+    }
+   ]
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Agent worker",
+   "sublabel": "run_verification",
+   "sources": [
+    {
+     "path": "synapse/workers/verify.py",
+     "line": 447,
+     "end_line": 504
+    },
+    {
+     "path": "synapse/workers/verify.py",
+     "line": 235,
+     "end_line": 289
+    },
+    {
+     "path": "synapse/workers/verify.py",
+     "line": 373
+    }
+   ]
+  },
+  {
+   "id": "emb",
+   "type": "security",
+   "label": "Voice embedder",
+   "sublabel": "WeSpeaker ONNX, in the worker",
+   "sources": [
+    {
+     "path": "synapse/voiceprint/embedder.py",
+     "line": 13,
+     "end_line": 28
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "templates and thresholds",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2630,
+     "end_line": 2670
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2671,
+     "end_line": 2700
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 2506,
+     "end_line": 2580
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "model",
+   "to": "wk",
+   "y": 160,
+   "label": "verify_caller (level)",
+   "variant": "emphasis",
+   "note": "only the steps still missing run; no embedder means keypad"
+  },
+  {
+   "id": "m2",
+   "from": "wk",
+   "to": "emb",
+   "y": 215,
+   "label": "voice clip, 8 s at most",
+   "variant": "default",
+   "note": "the caller says the customer id; audio stays in memory"
+  },
+  {
+   "id": "m3",
+   "from": "emb",
+   "to": "wk",
+   "y": 270,
+   "label": "256-float embedding",
+   "variant": "return"
+  },
+  {
+   "id": "m4",
+   "from": "wk",
+   "to": "cs",
+   "y": 298,
+   "label": "POST voice/verify (id, embedding)",
+   "variant": "security"
+  },
+  {
+   "id": "m5",
+   "from": "cs",
+   "to": "wk",
+   "y": 326,
+   "label": "voice_verified or attempts_left",
+   "variant": "return",
+   "note": "3 tries per call, 5 failures per customer per window"
+  },
+  {
+   "id": "m6",
+   "from": "wk",
+   "to": "cs",
+   "y": 381,
+   "label": "POST dob (strong level only)",
+   "variant": "security"
+  },
+  {
+   "id": "m7",
+   "from": "cs",
+   "to": "wk",
+   "y": 409,
+   "label": "strong_verified or attempts_left",
+   "variant": "return"
+  },
+  {
+   "id": "m8",
+   "from": "wk",
+   "to": "model",
+   "y": 437,
+   "label": "tier, or keypad told",
+   "variant": "return",
+   "note": "the keypad checks id, PIN and card last 4 over HTTP"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "emerald",
+   "title": "Audio stays local",
+   "items": [
+    "Audio never leaves the worker",
+    "Only the embedding goes to call-state"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Same answer",
+   "items": [
+    "A wrong probe, an unenrolled and a locked customer get the same answer and audit row"
+   ]
+  }
+ ]
+}

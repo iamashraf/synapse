@@ -8,17 +8,7 @@ The next step is a TLA+ model of two machines: escalation, and intervention with
 
 Owner: [design.md](design.md). Model checked: no.
 
-```mermaid
-stateDiagram-v2
-    [*] --> candidate: submit, propose, rollback
-    candidate --> candidate: gate, approve, promote_test, promote_canary
-    candidate --> active: activate
-    candidate --> rejected: reject
-    active --> retired: supersede, retire
-    active --> active: disable, regate
-    rejected --> [*]
-    retired --> [*]
-```
+![Lifecycle of a studio block version: a draft becomes a candidate by submit, propose or rollback; a candidate is activated or rejected; an active version ends retired](../diagrams/version-lifecycle.svg)
 
 Events: `submit`, `propose` and `rollback` start a candidate. `gate`, `approve`, `promote_test` and `promote_canary` leave it a candidate. `activate`, `reject`, `supersede` and `retire` change state. `disable` and `regate` leave an active version active.
 
@@ -45,33 +35,7 @@ Code:
 
 Owner: [handoff-escalation.md](handoff-escalation.md). Model checked: no.
 
-```mermaid
-stateDiagram-v2
-  [*] --> queued : R3 trigger, staff in hours
-  [*] --> queued : R22 trigger, hold window
-  [*] --> queued : R20 transfer in
-  [*] --> live : R21 take over from AI
-  [*] --> unstaffed : R1 nobody signed in
-  [*] --> unstaffed : R2 outside hours
-  queued --> offered : R4 offer
-  queued --> returned : R10 max wait
-  queued --> unstaffed : R23 max wait after hold
-  queued --> returned : R11 cancel
-  queued --> queued : R17 reassure
-  offered --> queued : R5 decline
-  offered --> queued : R6 ring expired
-  offered --> connecting : R7 accept
-  connecting --> live : R8 track seen
-  connecting --> queued : R9 connect timeout
-  live --> returned : R12 hand back
-  live --> returned : R13 media lost
-  live --> live : R14 take over
-  live --> closed : R19 transfer out
-  queued --> closed : R15 call ended
-  offered --> closed : R15 call ended
-  connecting --> closed : R15 call ended
-  live --> closed : R15 call ended
-```
+![Escalation state machine: from no row a trigger opens queued, a take-over opens live, and nobody signed in or outside hours gives unstaffed; queued moves to offered, connecting and live, live returns to the AI or closes, and every open state closes when the call ends](../diagrams/handoff-escalation-states.svg)
 
 Events: `Trigger` (with a reason such as R1, R2, R22), `Offer`, `Decline`, `RingExpired`, `Accept`, `TrackSeen`, `ConnectTimeout`, `MaxWait` (and `MaxWait:R23`), `Cancel`, `HandBack`, `MediaLost`, `TakeOver`, `ReassureDue`, `Transfer`, `CallEnded`.
 
@@ -96,17 +60,7 @@ Code:
 
 Owner: [build.md](build.md). Model checked: no.
 
-```mermaid
-stateDiagram-v2
-    [*] --> candidate: add_candidate
-    candidate --> candidate: record_gate
-    candidate --> active: change_state (gate re-checked)
-    candidate --> rejected: change_state
-    active --> retired: replaced by a newer active
-    active --> rejected: rollback (watch)
-    active --> retired: rollback (person)
-    retired --> active: rollback restores previous
-```
+![Prompt version states: a candidate becomes active or rejected, an active version is retired or rejected, and a retired version can be restored to active](../diagrams/build-prompt-states.svg)
 
 Events: `add_candidate`, `record_gate`, `change_state`, `rollback`.
 
@@ -122,16 +76,7 @@ Code: `add_candidate` at `synapse/prompts/states.py:234`, `record_gate` at `:338
 
 Owner: [flow-execution.md](flow-execution.md). Model checked: no. This is the engine's rule. Each flow document adds its own steps and `on` tables.
 
-```mermaid
-stateDiagram-v2
-  [*] --> AtStep: start
-  AtStep --> AtStep: turn (count, restart timeout)
-  AtStep --> AtStep: turn over max_turns, caller applies max_turns
-  AtStep --> NextStep: apply(event) taken from on table
-  AtStep --> AtStep: Refused (position unchanged)
-  NextStep --> AtStep: new deadline, turns 0
-  AtStep --> [*]: end or escalate step
-```
+![Flow position states: the call starts at a step that waits for an event, apply either refuses and leaves the position unchanged or enters the next step, which waits again or ends the call; handoff_human or over_limit moves to an escalate step, and a hand back or cancel restores the saved step](../diagrams/flow-machine-states.svg)
 
 Events: any name in a step's `on` table, plus `timeout` and `max_turns`.
 
@@ -140,6 +85,8 @@ Rules that must hold:
 - A refused move leaves the position unchanged.
 - The transition count only grows. At 200 the next move is refused (`synapse/flow/machine.py:7`, `:54-55`).
 - `timeout` moves only when due, less a grace of `TIMEOUT_GRACE_S` (`synapse/flow/machine.py:52-53`).
+- An escalate step is not final. A hand back or cancel restores the saved step (`synapse/callstate/flowstate.py:109-118`).
+- An open offer of a person holds the step timeout (`synapse/callstate/flowstate.py:148-156`).
 
 Code: `start` at `synapse/flow/machine.py:43`, `apply` at `:47`, `turn` at `:64`, `due` at `:73`, `Refused` at `:24`.
 
@@ -147,16 +94,7 @@ Code: `start` at `synapse/flow/machine.py:43`, `apply` at `:47`, `turn` at `:64`
 
 Owner: [release-signing.md](release-signing.md). Model checked: no.
 
-```mermaid
-stateDiagram-v2
-    [*] --> Unseen
-    Unseen --> Off: verified record, kill false
-    Unseen --> On: verified record, kill true
-    Off --> On: record seq not lower, kill true
-    On --> On: record missing, unverified or seq lower than watermark
-    On --> Off: verified record, newer seq, kill false
-    Off --> Off: record missing or lower seq (no answer, or kill if kill was ever seen)
-```
+![Kill state of one reader: Unseen goes to Off or Killed on the first verified record, Off goes to Killed on kill=true, Killed clears only on a newer kill=false, and after that a kill=true or a bad record kills again](../diagrams/signing-kill.svg)
 
 Events: a verified `KILL` record with `kill` true or false and a `seq`, a missing record, an unverified record, a record below the watermark.
 
@@ -172,18 +110,7 @@ Code: `read_kill` at `synapse/studio/bundle.py:164`, `_write_kill` at `:179`, `k
 
 Owner: [observers-interventions.md](observers-interventions.md). Model checked: no. Partial: the code stores no state per intervention. The diagram names outcomes, and only `Stored` is a row.
 
-```mermaid
-stateDiagram-v2
-  [*] --> Proposed: rules pick a kind
-  Proposed --> NotSent: kind not listed, or no signal seq
-  Proposed --> Posted: POST interventions
-  Posted --> Refused: 409 (ended, not allowed, evidence, caps, no person)
-  Posted --> Duplicate: same call, kind, turn (204, no change)
-  Posted --> Stored: row in hitl_interventions
-  Stored --> Told: worker adds coach note once (coach)
-  Stored --> Stale: older than 120 s, never offered (coach)
-  Stored --> Asked: person asked once (lock)
-```
+![Intervention outcomes: a proposed kind is not sent, or posted; a post is refused, a duplicate, or stored; a stored coach is told once or goes stale after 120 s, and a stored lock asks a person once](../diagrams/observers-intervention-states.svg)
 
 Events: an observer proposal, the post to call-state, the worker's next turn, a person asking.
 

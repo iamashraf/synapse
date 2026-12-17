@@ -1,0 +1,210 @@
+{
+ "schema_version": 3,
+ "diagram_type": "lifecycle",
+ "meta": {
+  "title": "What happens to a proposed intervention",
+  "output": "docs/diagrams/observers-intervention-states.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  },
+  "subtitle": "Only the stored row exists. Every other state is read from logs, audit rows or a time check."
+ },
+ "mainPath": [
+  "proposed",
+  "posted",
+  "stored",
+  "told"
+ ],
+ "states": [
+  {
+   "id": "proposed",
+   "type": "start",
+   "label": "Proposed",
+   "sublabel": "rules pick a kind",
+   "sources": [
+    {
+     "path": "synapse/control/supervisor.py",
+     "line": 44,
+     "end_line": 76
+    }
+   ]
+  },
+  {
+   "id": "posted",
+   "type": "active",
+   "label": "Posted",
+   "sublabel": "POST interventions",
+   "sources": [
+    {
+     "path": "synapse/control/client.py",
+     "line": 83,
+     "end_line": 86
+    }
+   ]
+  },
+  {
+   "id": "stored",
+   "type": "active",
+   "label": "Stored",
+   "sublabel": "row in hitl_interventions",
+   "sources": [
+    {
+     "path": "synapse/callstate/hitl.py",
+     "line": 62,
+     "end_line": 64
+    }
+   ]
+  },
+  {
+   "id": "told",
+   "type": "success",
+   "label": "Told",
+   "sublabel": "coach: note added once",
+   "sources": [
+    {
+     "path": "synapse/workers/base.py",
+     "line": 132,
+     "end_line": 140
+    }
+   ]
+  },
+  {
+   "id": "notsent",
+   "type": "neutral",
+   "label": "Not sent",
+   "sublabel": "logged once",
+   "sources": [
+    {
+     "path": "synapse/control/engine.py",
+     "line": 176,
+     "end_line": 190
+    }
+   ]
+  },
+  {
+   "id": "refused",
+   "type": "failure",
+   "label": "Refused",
+   "sublabel": "409 and an audit row",
+   "sources": [
+    {
+     "path": "synapse/callstate/intervention_routes.py",
+     "line": 115,
+     "end_line": 148
+    }
+   ]
+  },
+  {
+   "id": "duplicate",
+   "type": "neutral",
+   "label": "Duplicate",
+   "sublabel": "204, no change",
+   "sources": [
+    {
+     "path": "synapse/callstate/intervention_routes.py",
+     "line": 127
+    },
+    {
+     "path": "synapse/callstate/hitl.py",
+     "line": 67,
+     "end_line": 70
+    }
+   ]
+  },
+  {
+   "id": "stale",
+   "type": "neutral",
+   "label": "Stale",
+   "sublabel": "coach never offered",
+   "sources": [
+    {
+     "path": "synapse/callstate/hitl.py",
+     "line": 19
+    },
+    {
+     "path": "synapse/callstate/hitl.py",
+     "line": 83,
+     "end_line": 89
+    }
+   ]
+  },
+  {
+   "id": "asked",
+   "type": "success",
+   "label": "Person asked",
+   "sublabel": "lock: once per call",
+   "sources": [
+    {
+     "path": "synapse/callstate/intervention_routes.py",
+     "line": 146,
+     "end_line": 147
+    }
+   ]
+  }
+ ],
+ "transitions": [
+  {
+   "id": "t-post",
+   "from": "proposed",
+   "to": "posted",
+   "label": "kind listed, signal seq known"
+  },
+  {
+   "id": "t-store",
+   "from": "posted",
+   "to": "stored",
+   "label": "checks pass",
+   "variant": "security"
+  },
+  {
+   "id": "t-told",
+   "from": "stored",
+   "to": "told",
+   "label": "coach: next record read"
+  },
+  {
+   "id": "t-notsent",
+   "from": "proposed",
+   "to": "notsent",
+   "label": "kind not listed, or no signal seq"
+  },
+  {
+   "id": "t-refused",
+   "from": "posted",
+   "to": "refused",
+   "label": "ended, kind, evidence, caps, no person"
+  },
+  {
+   "id": "t-dup",
+   "from": "posted",
+   "to": "duplicate",
+   "label": "same call, kind, turn"
+  },
+  {
+   "id": "t-stale",
+   "from": "stored",
+   "to": "stale",
+   "label": "coach older than 120 s"
+  },
+  {
+   "id": "t-asked",
+   "from": "stored",
+   "to": "asked",
+   "label": "lock: after the lock commits"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Flag",
+   "items": [
+    "A stored flag shows on the supervisor wall",
+    "The call does not move"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,154 @@
+{
+ "schema_version": 3,
+ "diagram_type": "lifecycle",
+ "meta": {
+  "title": "Prompt version states",
+  "output": "docs/diagrams/build-prompt-states.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "mainPath": [
+  "candidate",
+  "active",
+  "retired"
+ ],
+ "states": [
+  {
+   "id": "candidate",
+   "type": "start",
+   "label": "Candidate",
+   "sublabel": "added, maybe gated",
+   "sources": [
+    {
+     "path": "synapse/prompts/states.py",
+     "line": 310,
+     "end_line": 334
+    },
+    {
+     "path": "synapse/prompts/states.py",
+     "line": 337,
+     "end_line": 350
+    }
+   ]
+  },
+  {
+   "id": "active",
+   "type": "success",
+   "label": "Active",
+   "sublabel": "one per agent",
+   "sources": [
+    {
+     "path": "synapse/prompts/states.py",
+     "line": 372,
+     "end_line": 390
+    },
+    {
+     "path": "synapse/prompts/states.py",
+     "line": 503,
+     "end_line": 537
+    }
+   ]
+  },
+  {
+   "id": "retired",
+   "type": "neutral",
+   "label": "Retired",
+   "sublabel": "can come back",
+   "sources": [
+    {
+     "path": "synapse/prompts/states.py",
+     "line": 383,
+     "end_line": 387
+    },
+    {
+     "path": "synapse/prompts/states.py",
+     "line": 524,
+     "end_line": 534
+    }
+   ]
+  },
+  {
+   "id": "rejected",
+   "type": "failure",
+   "label": "Rejected",
+   "sublabel": "no way out",
+   "sources": [
+    {
+     "path": "synapse/prompts/states.py",
+     "line": 327,
+     "end_line": 330
+    },
+    {
+     "path": "synapse/prompts/states.py",
+     "line": 533,
+     "end_line": 533
+    }
+   ]
+  }
+ ],
+ "transitions": [
+  {
+   "id": "t-candidate-active",
+   "from": "candidate",
+   "to": "active",
+   "label": "change_state"
+  },
+  {
+   "id": "t-candidate-rejected",
+   "from": "candidate",
+   "to": "rejected",
+   "label": "change_state"
+  },
+  {
+   "id": "t-active-retired",
+   "from": "active",
+   "to": "retired",
+   "label": "replaced or rollback"
+  },
+  {
+   "id": "t-active-rejected",
+   "from": "active",
+   "to": "rejected",
+   "label": "rollback or recover"
+  },
+  {
+   "id": "t-retired-active",
+   "from": "retired",
+   "to": "active",
+   "label": "restored",
+   "variant": "emphasis"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "No state change",
+   "items": [
+    "add_candidate creates the candidate",
+    "record_gate keeps a promote report on it"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Checked on the way in",
+   "items": [
+    "change_state re-checks the gate from disk",
+    "A first version uses the first-promote checks"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Going back",
+   "items": [
+    "rollback: the console picks rejected or retired; watch picks rejected",
+    "recover (CLI): only when the active version no longer matches its gate",
+    "Both restore the retired version it replaced, in one save"
+   ]
+  }
+ ]
+}

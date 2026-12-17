@@ -51,6 +51,15 @@ A voice line can bring in a person: a caller asks for one, a guard locks the cal
 - **Listen in:** open the call from `/wall/:cid` and start the monitor panel. The supervisor can whisper to the desk agent only.
 - **Take over:** use Take over on the call. Hand it back from the desk with the done, to do and mood codes.
 
+## A tool result over its limit
+
+No seeded line has this path. Build it in the studio: set `route_above` on an `integer` result field, and give the flow step an `over_limit` edge to an escalate step.
+
+- **What happens:** the value is withheld from the assistant. After its reply, the caller hears an offer of a person.
+- **Yes:** the call takes the `over_limit` edge and joins the queue.
+- **No:** nothing moves. The assistant keeps helping without the value.
+- **No answer:** when the step times out, the caller hears the offer again. After a second timeout the call is queued for a person.
+
 ## Demo A: a person approves a replacement card
 
 - **Line:** reviewed_order, +15550100011. Flow `reviewed_order_line`.

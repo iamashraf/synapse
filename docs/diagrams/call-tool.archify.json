@@ -1,0 +1,212 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Tool call: policy, tier, confirmation",
+  "output": "docs/diagrams/call-tool.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "caller",
+   "type": "external",
+   "label": "Caller",
+   "sublabel": "voice"
+  },
+  {
+   "id": "model",
+   "type": "cloud",
+   "label": "Model",
+   "sublabel": "calls request_freeze"
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Agent worker",
+   "sublabel": "freeze tool, ConfirmedAction",
+   "sources": [
+    {
+     "path": "synapse/workers/tools/freeze.py",
+     "line": 129,
+     "end_line": 230
+    },
+    {
+     "path": "synapse/workers/confirm.py",
+     "line": 34,
+     "end_line": 190
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "action routes",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3429,
+     "end_line": 3486
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3561,
+     "end_line": 3580
+    }
+   ]
+  },
+  {
+   "id": "pol",
+   "type": "security",
+   "label": "Policy engine",
+   "sublabel": "authorize",
+   "sources": [
+    {
+     "path": "synapse/policy/engine.py",
+     "line": 15
+    },
+    {
+     "path": "synapse/policy/engine.py",
+     "line": 66
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "model",
+   "to": "wk",
+   "y": 160,
+   "label": "request_freeze (card handle)",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m2",
+   "from": "wk",
+   "to": "cs",
+   "y": 188,
+   "label": "request_freeze",
+   "variant": "default",
+   "note": "run_counted: caller sid, flow expiry, held by a person"
+  },
+  {
+   "id": "m3",
+   "from": "cs",
+   "to": "pol",
+   "y": 243,
+   "label": "decide (subject, action, tier)",
+   "variant": "security",
+   "note": "the same decision runs on all three action calls"
+  },
+  {
+   "id": "m4",
+   "from": "pol",
+   "to": "cs",
+   "y": 298,
+   "label": "allow and rule id, or refusal",
+   "variant": "return",
+   "note": "deny rules first; no match is P29, an error is P-ERR"
+  },
+  {
+   "id": "m5",
+   "from": "cs",
+   "to": "wk",
+   "y": 353,
+   "label": "kind, last 4; pending freeze stored",
+   "variant": "return"
+  },
+  {
+   "id": "m6",
+   "from": "wk",
+   "to": "caller",
+   "y": 381,
+   "label": "read-back",
+   "variant": "default",
+   "note": "said by worker code, not the model"
+  },
+  {
+   "id": "m7",
+   "from": "caller",
+   "to": "wk",
+   "y": 436,
+   "label": "yes, no or unclear",
+   "variant": "default",
+   "note": "code decides on the screened words; unclear asks once more"
+  },
+  {
+   "id": "m8",
+   "from": "wk",
+   "to": "cs",
+   "y": 491,
+   "label": "confirm_freeze",
+   "variant": "security",
+   "note": "stamps the yes; P7a checks it is within 120 s"
+  },
+  {
+   "id": "m9",
+   "from": "cs",
+   "to": "wk",
+   "y": 546,
+   "label": "confirmed",
+   "variant": "return"
+  },
+  {
+   "id": "m10",
+   "from": "wk",
+   "to": "cs",
+   "y": 574,
+   "label": "freeze_card",
+   "variant": "emphasis",
+   "note": "runs only on a stamped yes"
+  },
+  {
+   "id": "m11",
+   "from": "cs",
+   "to": "wk",
+   "y": 618,
+   "label": "frozen",
+   "variant": "return"
+  },
+  {
+   "id": "m12",
+   "from": "wk",
+   "to": "caller",
+   "y": 646,
+   "label": "frozen line",
+   "variant": "default"
+  },
+  {
+   "id": "m13",
+   "from": "wk",
+   "to": "model",
+   "y": 674,
+   "label": "done, caller already told",
+   "variant": "return"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Three calls, not one",
+   "items": [
+    "The yes is heard and decided by worker code",
+    "The model has no tool for confirm_freeze"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Caps and review",
+   "items": [
+    "A tool at its per-call cap sends the call to a person",
+    "Review rules hold the yes for a staff decision"
+   ]
+  }
+ ]
+}

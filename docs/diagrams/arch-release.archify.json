@@ -1,0 +1,201 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Build and release: AI drafts, a person activates",
+  "output": "docs/diagrams/arch-release.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "au",
+   "label": "Authors"
+  },
+  {
+   "id": "st",
+   "label": "Studio"
+  },
+  {
+   "id": "run",
+   "label": "Gates and runtime"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "builder",
+   "lane": "au",
+   "col": 0,
+   "type": "external",
+   "label": "Builder",
+   "sublabel": "staff"
+  },
+  {
+   "id": "asst",
+   "lane": "au",
+   "col": 1,
+   "type": "cloud",
+   "label": "Assistant",
+   "sublabel": "drafts by chat"
+  },
+  {
+   "id": "loop",
+   "lane": "au",
+   "col": 2,
+   "type": "cloud",
+   "label": "Improve loop",
+   "sublabel": "proposes prompts"
+  },
+  {
+   "id": "draft",
+   "lane": "st",
+   "col": 1,
+   "type": "backend",
+   "label": "Draft",
+   "sublabel": "editable"
+  },
+  {
+   "id": "cand",
+   "lane": "st",
+   "col": 2,
+   "type": "backend",
+   "label": "Candidate",
+   "sublabel": "hashed version",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 293
+    },
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 341
+    }
+   ]
+  },
+  {
+   "id": "active",
+   "lane": "st",
+   "col": 4,
+   "type": "backend",
+   "label": "Active",
+   "sublabel": "live version",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 901
+    }
+   ]
+  },
+  {
+   "id": "gate",
+   "lane": "run",
+   "col": 2,
+   "type": "security",
+   "label": "Gates",
+   "sublabel": "evals 3 of 3, 23 attacks",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 34
+    }
+   ]
+  },
+  {
+   "id": "bundle",
+   "lane": "run",
+   "col": 4,
+   "type": "security",
+   "label": "Signed bundle",
+   "sublabel": "live versions"
+  },
+  {
+   "id": "cs",
+   "lane": "run",
+   "col": 5,
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "verifies, then runs"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "builder",
+   "to": "asst",
+   "label": "asks"
+  },
+  {
+   "id": "e2",
+   "from": "asst",
+   "to": "draft",
+   "label": "drafts"
+  },
+  {
+   "id": "e3",
+   "from": "builder",
+   "to": "draft",
+   "label": "edits"
+  },
+  {
+   "id": "e4",
+   "from": "draft",
+   "to": "cand",
+   "label": "submit"
+  },
+  {
+   "id": "e5",
+   "from": "loop",
+   "to": "cand",
+   "label": "propose"
+  },
+  {
+   "id": "e6",
+   "from": "cand",
+   "to": "gate",
+   "label": "gate"
+  },
+  {
+   "id": "e7",
+   "from": "cand",
+   "to": "active",
+   "variant": "emphasis",
+   "label": "a person"
+  },
+  {
+   "id": "e8",
+   "from": "active",
+   "to": "bundle",
+   "label": "publish"
+  },
+  {
+   "id": "e9",
+   "from": "bundle",
+   "to": "cs",
+   "variant": "security",
+   "label": "verify"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Only a person activates",
+   "items": [
+    "The version must be in test with a fresh passing gate",
+    "The assistant has no activate tool; the loop stops at candidate"
+   ]
+  },
+  {
+   "dot": "slate",
+   "title": "Other end states",
+   "items": [
+    "A candidate can be rejected",
+    "An active version is retired when superseded"
+   ]
+  }
+ ]
+}

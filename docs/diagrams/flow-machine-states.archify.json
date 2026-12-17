@@ -1,0 +1,214 @@
+{
+ "schema_version": 3,
+ "diagram_type": "lifecycle",
+ "meta": {
+  "title": "Flow position: one step at a time",
+  "output": "docs/diagrams/flow-machine-states.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "mainPath": [
+  "start",
+  "at",
+  "apply",
+  "next",
+  "end"
+ ],
+ "states": [
+  {
+   "id": "start",
+   "type": "start",
+   "label": "Call starts",
+   "sublabel": "machine.start: start step",
+   "sources": [
+    {
+     "path": "synapse/flow/machine.py",
+     "line": 43,
+     "end_line": 44
+    },
+    {
+     "path": "synapse/callstate/flowstate.py",
+     "line": 29,
+     "end_line": 40
+    }
+   ]
+  },
+  {
+   "id": "at",
+   "type": "waiting",
+   "label": "At a step",
+   "sublabel": "waits for an event; timeout armed",
+   "sources": [
+    {
+     "path": "synapse/flow/machine.py",
+     "line": 64,
+     "end_line": 75
+    },
+    {
+     "path": "synapse/callstate/flowstate.py",
+     "line": 148,
+     "end_line": 156
+    }
+   ]
+  },
+  {
+   "id": "apply",
+   "type": "decision",
+   "label": "apply(event)",
+   "sublabel": "on table, deadline, 200 moves",
+   "sources": [
+    {
+     "path": "synapse/flow/machine.py",
+     "line": 47,
+     "end_line": 56
+    }
+   ]
+  },
+  {
+   "id": "next",
+   "type": "active",
+   "label": "Next step entered",
+   "sublabel": "new deadline, turns 0",
+   "sources": [
+    {
+     "path": "synapse/flow/machine.py",
+     "line": 56
+    },
+    {
+     "path": "synapse/callstate/flowstate.py",
+     "line": 84,
+     "end_line": 106
+    }
+   ]
+  },
+  {
+   "id": "end",
+   "type": "success",
+   "label": "End step",
+   "sublabel": "the call ends",
+   "sources": [
+    {
+     "path": "synapse/flow/model.py",
+     "line": 143,
+     "end_line": 147
+    }
+   ]
+  },
+  {
+   "id": "refused",
+   "type": "failure",
+   "label": "Refused",
+   "sublabel": "position unchanged",
+   "sources": [
+    {
+     "path": "synapse/flow/machine.py",
+     "line": 24,
+     "end_line": 36
+    }
+   ]
+  },
+  {
+   "id": "escalate",
+   "type": "external",
+   "label": "Escalate step",
+   "sublabel": "a person; the step is saved",
+   "sources": [
+    {
+     "path": "synapse/callstate/staff_escalation.py",
+     "line": 283,
+     "end_line": 300
+    },
+    {
+     "path": "synapse/flow/model.py",
+     "line": 148,
+     "end_line": 152
+    }
+   ]
+  }
+ ],
+ "transitions": [
+  {
+   "id": "t1",
+   "from": "start",
+   "to": "at",
+   "label": "start"
+  },
+  {
+   "id": "t2",
+   "from": "at",
+   "to": "apply",
+   "label": "event"
+  },
+  {
+   "id": "t3",
+   "from": "apply",
+   "to": "next",
+   "label": "edge taken",
+   "variant": "emphasis"
+  },
+  {
+   "id": "t4",
+   "from": "next",
+   "to": "end",
+   "label": "an end step"
+  },
+  {
+   "id": "t5",
+   "from": "next",
+   "to": "at",
+   "label": "waits again"
+  },
+  {
+   "id": "t6",
+   "from": "apply",
+   "to": "refused",
+   "label": "Refused",
+   "variant": "security"
+  },
+  {
+   "id": "t7",
+   "from": "refused",
+   "to": "at",
+   "label": "same position"
+  },
+  {
+   "id": "t8",
+   "from": "at",
+   "to": "escalate",
+   "label": "handoff_human, over_limit"
+  },
+  {
+   "id": "t9",
+   "from": "escalate",
+   "to": "at",
+   "label": "hand back or cancel: saved step",
+   "variant": "emphasis"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Turns and time",
+   "items": [
+    "A caller turn counts and restarts the step's timeout",
+    "Past max_turns the caller applies the max_turns event",
+    "An open offer of a person holds the timeout",
+    "While a person has the call, the step's window waits"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Refusals",
+   "items": [
+    "unknown_step, event_not_in_step, not_due, too_many_transitions",
+    "The move count only grows, so a loop ends at 200",
+    "A resume counts as a move, so a stale event for the saved step is refused"
+   ]
+  }
+ ]
+}

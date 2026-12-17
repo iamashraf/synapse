@@ -1,0 +1,294 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Improvement loop: stops at a candidate",
+  "output": "docs/diagrams/build-improve-loop.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "run",
+   "label": "One run"
+  },
+  {
+   "id": "stop",
+   "label": "Early stop",
+   "variant": "exception"
+  },
+  {
+   "id": "out",
+   "label": "After the gate"
+  }
+ ],
+ "mainPath": [
+  "base",
+  "propose",
+  "add",
+  "score",
+  "gate",
+  "candidate"
+ ],
+ "nodes": [
+  {
+   "id": "base",
+   "lane": "run",
+   "col": 0,
+   "type": "backend",
+   "label": "Baseline",
+   "sublabel": "active: four sets",
+   "sources": [
+    {
+     "path": "synapse/loop/run.py",
+     "line": 108,
+     "end_line": 118
+    },
+    {
+     "path": "synapse/loop/run.py",
+     "line": 142,
+     "end_line": 143
+    }
+   ]
+  },
+  {
+   "id": "propose",
+   "lane": "run",
+   "col": 1,
+   "type": "cloud",
+   "label": "Proposer",
+   "sublabel": "sees tune only",
+   "sources": [
+    {
+     "path": "synapse/loop/proposer.py",
+     "line": 70,
+     "end_line": 75
+    },
+    {
+     "path": "synapse/loop/run.py",
+     "line": 186,
+     "end_line": 190
+    }
+   ]
+  },
+  {
+   "id": "add",
+   "lane": "run",
+   "col": 2,
+   "type": "database",
+   "label": "add_candidate",
+   "sublabel": "count tokens",
+   "sources": [
+    {
+     "path": "synapse/loop/run.py",
+     "line": 191,
+     "end_line": 201
+    }
+   ]
+  },
+  {
+   "id": "score",
+   "lane": "run",
+   "col": 3,
+   "type": "backend",
+   "label": "Score",
+   "sublabel": "held_out, red_team",
+   "sources": [
+    {
+     "path": "synapse/loop/run.py",
+     "line": 203,
+     "end_line": 208
+    },
+    {
+     "path": "synapse/loop/run.py",
+     "line": 45,
+     "end_line": 51
+    }
+   ]
+  },
+  {
+   "id": "gate",
+   "lane": "run",
+   "col": 4,
+   "type": "security",
+   "label": "gate",
+   "sublabel": "decides",
+   "sources": [
+    {
+     "path": "synapse/loop/run.py",
+     "line": 209,
+     "end_line": 210
+    }
+   ]
+  },
+  {
+   "id": "halt",
+   "lane": "stop",
+   "col": 0,
+   "type": "external",
+   "label": "No candidate",
+   "sublabel": "run ends",
+   "sources": [
+    {
+     "path": "synapse/loop/run.py",
+     "line": 160,
+     "end_line": 161
+    },
+    {
+     "path": "synapse/loop/run.py",
+     "line": 188,
+     "end_line": 189
+    }
+   ]
+  },
+  {
+   "id": "starved",
+   "lane": "stop",
+   "col": 2,
+   "type": "security",
+   "label": "Reject",
+   "sublabel": "budget or time",
+   "sources": [
+    {
+     "path": "synapse/loop/run.py",
+     "line": 211,
+     "end_line": 216
+    }
+   ]
+  },
+  {
+   "id": "reject",
+   "lane": "out",
+   "col": 3,
+   "type": "security",
+   "label": "rejected",
+   "sublabel": "committed",
+   "sources": [
+    {
+     "path": "synapse/loop/run.py",
+     "line": 218,
+     "end_line": 222
+    }
+   ]
+  },
+  {
+   "id": "undecided",
+   "lane": "out",
+   "col": 4,
+   "type": "external",
+   "label": "undecided",
+   "sublabel": "left as is",
+   "sources": [
+    {
+     "path": "synapse/loop/run.py",
+     "line": 223,
+     "end_line": 224
+    }
+   ]
+  },
+  {
+   "id": "candidate",
+   "lane": "out",
+   "col": 5,
+   "type": "backend",
+   "label": "candidate",
+   "sublabel": "a person decides",
+   "sources": [
+    {
+     "path": "synapse/loop/run.py",
+     "line": 225,
+     "end_line": 227
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "base",
+   "to": "propose"
+  },
+  {
+   "id": "e2",
+   "from": "propose",
+   "to": "add"
+  },
+  {
+   "id": "e3",
+   "from": "add",
+   "to": "score"
+  },
+  {
+   "id": "e4",
+   "from": "score",
+   "to": "gate",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e5",
+   "from": "base",
+   "to": "halt",
+   "label": "ungraded",
+   "variant": "dashed"
+  },
+  {
+   "id": "e6",
+   "from": "add",
+   "to": "starved",
+   "label": "stopped",
+   "variant": "security"
+  },
+  {
+   "id": "e7",
+   "from": "gate",
+   "to": "reject",
+   "variant": "security"
+  },
+  {
+   "id": "e8",
+   "from": "gate",
+   "to": "undecided",
+   "variant": "dashed"
+  },
+  {
+   "id": "e9",
+   "from": "gate",
+   "to": "candidate",
+   "variant": "emphasis"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "What feeds the gate",
+   "items": [
+    "held_out: at least active + 0.05 (capped at 1.0) and no regression",
+    "red_team: every scenario passes",
+    "An ungraded set is passed as unknown, so the gate cannot promote"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Never automatic",
+   "items": [
+    "Guard and citation prompts are refused",
+    "The loop never activates",
+    "Budget, time, no proposal or an invalid one also ends the run",
+    "Commits happen only with --commit"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "After release",
+   "items": [
+    "watch is a separate command",
+    "A score more than 0.2 below the previous version rolls back"
+   ]
+  }
+ ]
+}

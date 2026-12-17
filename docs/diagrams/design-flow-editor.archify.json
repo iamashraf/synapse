@@ -1,0 +1,238 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Flow editor: the server checks, the gate checks again",
+  "output": "docs/diagrams/design-flow-editor.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "canvas",
+   "label": "Console canvas"
+  },
+  {
+   "id": "server",
+   "label": "Server check"
+  },
+  {
+   "id": "publish",
+   "label": "Save and publish"
+  }
+ ],
+ "mainPath": [
+  "edit",
+  "wait",
+  "route",
+  "check",
+  "issues"
+ ],
+ "nodes": [
+  {
+   "id": "edit",
+   "lane": "canvas",
+   "col": 0,
+   "type": "frontend",
+   "label": "Edit graph",
+   "sublabel": "studio canvas",
+   "sources": [
+    {
+     "path": "synapse/console/web/src/features/builder/workspace/studioSource.tsx",
+     "line": 41,
+     "end_line": 47
+    }
+   ]
+  },
+  {
+   "id": "wait",
+   "lane": "canvas",
+   "col": 1,
+   "type": "frontend",
+   "label": "Wait 500 ms",
+   "sublabel": "new edit aborts",
+   "sources": [
+    {
+     "path": "synapse/console/web/src/features/flows/editor/useValidation.ts",
+     "line": 4
+    },
+    {
+     "path": "synapse/console/web/src/features/flows/editor/useValidation.ts",
+     "line": 23,
+     "end_line": 39
+    }
+   ]
+  },
+  {
+   "id": "route",
+   "lane": "server",
+   "col": 1,
+   "type": "backend",
+   "label": "POST flow-check",
+   "sublabel": "rate limited",
+   "sources": [
+    {
+     "path": "synapse/console/studio_api.py",
+     "line": 718,
+     "end_line": 726
+    }
+   ]
+  },
+  {
+   "id": "check",
+   "lane": "server",
+   "col": 2,
+   "type": "security",
+   "label": "publish_check",
+   "sublabel": "gate.check and walk",
+   "sources": [
+    {
+     "path": "synapse/console/flows_api.py",
+     "line": 482,
+     "end_line": 510
+    },
+    {
+     "path": "synapse/flow/gate.py",
+     "line": 44,
+     "end_line": 51
+    }
+   ]
+  },
+  {
+   "id": "issues",
+   "lane": "canvas",
+   "col": 2,
+   "type": "frontend",
+   "label": "Show issues",
+   "sublabel": "steps and edges",
+   "sources": [
+    {
+     "path": "synapse/console/web/src/features/flows/editor/FlowEditable.tsx",
+     "line": 149,
+     "end_line": 151
+    }
+   ]
+  },
+  {
+   "id": "save",
+   "lane": "publish",
+   "col": 3,
+   "type": "backend",
+   "label": "Save draft",
+   "sublabel": "no current errors",
+   "sources": [
+    {
+     "path": "synapse/console/web/src/features/flows/editor/FlowEditable.tsx",
+     "line": 188
+    },
+    {
+     "path": "synapse/console/web/src/features/builder/workspace/studioSource.tsx",
+     "line": 26,
+     "end_line": 39
+    }
+   ]
+  },
+  {
+   "id": "submit",
+   "lane": "publish",
+   "col": 4,
+   "type": "backend",
+   "label": "submit",
+   "sublabel": "validates again",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 293,
+     "end_line": 310
+    },
+    {
+     "path": "synapse/studio/service.py",
+     "line": 62,
+     "end_line": 68
+    }
+   ]
+  },
+  {
+   "id": "gate",
+   "lane": "publish",
+   "col": 5,
+   "type": "security",
+   "label": "run_gate",
+   "sublabel": "validate, walk, locks",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 454,
+     "end_line": 474
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "edit",
+   "to": "wait"
+  },
+  {
+   "id": "e2",
+   "from": "wait",
+   "to": "route",
+   "label": "graph"
+  },
+  {
+   "id": "e3",
+   "from": "route",
+   "to": "check"
+  },
+  {
+   "id": "e4",
+   "from": "check",
+   "to": "issues",
+   "label": "issues"
+  },
+  {
+   "id": "e8",
+   "from": "issues",
+   "to": "edit",
+   "label": "fix",
+   "variant": "dashed",
+   "fromSide": "top",
+   "toSide": "top"
+  },
+  {
+   "id": "e5",
+   "from": "issues",
+   "to": "save",
+   "label": "clean",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e6",
+   "from": "save",
+   "to": "submit"
+  },
+  {
+   "id": "e7",
+   "from": "submit",
+   "to": "gate",
+   "variant": "security"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "The canvas does not own the rules",
+   "items": [
+    "It asks the server after each pause in editing",
+    "You keep editing and the next pause checks again",
+    "submit and run_gate also refuse a graph-only flow while FLOW_EXEC is not graph; the canvas check does not"
+   ]
+  }
+ ]
+}

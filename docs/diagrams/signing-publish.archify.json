@@ -1,0 +1,171 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "From activate to a signed bundle",
+  "output": "docs/diagrams/signing-publish.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "op",
+   "type": "backend",
+   "label": "Studio ops",
+   "sublabel": "activate",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 901,
+     "end_line": 915
+    }
+   ]
+  },
+  {
+   "id": "db",
+   "type": "database",
+   "label": "Studio store",
+   "sublabel": "desired_seq",
+   "sources": [
+    {
+     "path": "synapse/studio/ops.py",
+     "line": 912
+    }
+   ]
+  },
+  {
+   "id": "pub",
+   "type": "backend",
+   "label": "Publisher",
+   "sublabel": "service.py",
+   "sources": [
+    {
+     "path": "synapse/studio/service.py",
+     "line": 171,
+     "end_line": 214
+    }
+   ]
+  },
+  {
+   "id": "disk",
+   "type": "database",
+   "label": "Bundle folder",
+   "sublabel": "published volume",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 299,
+     "end_line": 366
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "studiosnap",
+   "sources": [
+    {
+     "path": "synapse/callstate/studiosnap.py",
+     "line": 151,
+     "end_line": 229
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "op",
+   "to": "db",
+   "y": 160,
+   "label": "retire old, desired_seq + 1",
+   "variant": "emphasis",
+   "note": "after every gate passes"
+  },
+  {
+   "id": "m2",
+   "from": "op",
+   "to": "pub",
+   "y": 206,
+   "label": "on_change hook",
+   "variant": "default",
+   "note": "the publisher also runs every 5 s"
+  },
+  {
+   "id": "m3",
+   "from": "pub",
+   "to": "db",
+   "y": 272,
+   "label": "one snapshot",
+   "variant": "default",
+   "note": "under the bundle folder lock"
+  },
+  {
+   "id": "m4",
+   "from": "pub",
+   "to": "disk",
+   "y": 318,
+   "label": "write KILL",
+   "variant": "security",
+   "note": "first, so a failed bundle build keeps a kill"
+  },
+  {
+   "id": "m5",
+   "from": "pub",
+   "to": "disk",
+   "y": 384,
+   "label": "write bundle files, fsync, rename",
+   "variant": "default",
+   "note": "the reader's own checks run before the swap"
+  },
+  {
+   "id": "m6",
+   "from": "pub",
+   "to": "disk",
+   "y": 450,
+   "label": "swap CURRENT",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m7",
+   "from": "cs",
+   "to": "disk",
+   "y": 478,
+   "label": "stat CURRENT and KILL",
+   "variant": "default",
+   "note": "on the call path, at most once a second"
+  },
+  {
+   "id": "m8",
+   "from": "disk",
+   "to": "cs",
+   "y": 544,
+   "label": "changed: read_bundle",
+   "variant": "return",
+   "note": "verify, then adopt or refuse; a refusal keeps what it had, unless it says kill"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Retry",
+   "items": [
+    "A failed publish is logged and retried on the next 5 s run"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Trust",
+   "items": [
+    "Call-state never reads the studio database",
+    "It trusts only a bundle whose MAC and hashes verify"
+   ]
+  }
+ ]
+}

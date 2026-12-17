@@ -1,0 +1,277 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Which request spans call-state and its peers export",
+  "output": "docs/diagrams/tracing-export.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  },
+  "legend": {
+   "entries": {
+    "backend": {
+     "label": "Request"
+    },
+    "security": {
+     "label": "Check"
+    },
+    "database": {
+     "label": "Exported span"
+    },
+    "external": {
+     "label": "Not exported"
+    }
+   }
+  }
+ },
+ "lanes": [
+  {
+   "id": "in",
+   "label": "Request"
+  },
+  {
+   "id": "gate",
+   "label": "Gate"
+  },
+  {
+   "id": "out",
+   "label": "Export"
+  },
+  {
+   "id": "none",
+   "label": "Nothing"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "create",
+   "lane": "in",
+   "col": 0,
+   "type": "backend",
+   "label": "POST /calls",
+   "sublabel": "a fresh root",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 958,
+     "end_line": 975
+    }
+   ]
+  },
+  {
+   "id": "call",
+   "lane": "in",
+   "col": 2,
+   "type": "backend",
+   "label": "Other call route",
+   "sublabel": "unexported scratch span",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 959,
+     "end_line": 966
+    }
+   ]
+  },
+  {
+   "id": "body",
+   "lane": "in",
+   "col": 3,
+   "type": "backend",
+   "label": "Search or MCP",
+   "sublabel": "join_call, call-state vouched",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 860,
+     "end_line": 875
+    },
+    {
+     "path": "synapse/tracing.py",
+     "line": 989
+    }
+   ]
+  },
+  {
+   "id": "made",
+   "lane": "gate",
+   "col": 0,
+   "type": "security",
+   "label": "Call stored?",
+   "sublabel": "or ids sent out",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 999,
+     "end_line": 1006
+    }
+   ]
+  },
+  {
+   "id": "root",
+   "lane": "gate",
+   "col": 1,
+   "type": "security",
+   "label": "Stored root?",
+   "sublabel": "call-state store or answer",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 960,
+     "end_line": 961
+    },
+    {
+     "path": "synapse/tracing.py",
+     "line": 1009
+    }
+   ]
+  },
+  {
+   "id": "auth",
+   "lane": "gate",
+   "col": 2,
+   "type": "security",
+   "label": "Credential?",
+   "sublabel": "bound to this call",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 1012,
+     "end_line": 1026
+    }
+   ]
+  },
+  {
+   "id": "croot",
+   "lane": "out",
+   "col": 0,
+   "type": "database",
+   "label": "Call root",
+   "sublabel": "the trace starts",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 1028,
+     "end_line": 1034
+    }
+   ]
+  },
+  {
+   "id": "under",
+   "lane": "out",
+   "col": 2,
+   "type": "database",
+   "label": "Under the root",
+   "sublabel": "old row: becomes the root",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 1012,
+     "end_line": 1022
+    }
+   ]
+  },
+  {
+   "id": "staff",
+   "lane": "out",
+   "col": 3,
+   "type": "database",
+   "label": "Linked root",
+   "sublabel": "staff token passed",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 1023,
+     "end_line": 1025
+    }
+   ]
+  },
+  {
+   "id": "drop",
+   "lane": "none",
+   "col": 1,
+   "type": "external",
+   "label": "Nothing exported",
+   "sublabel": "no root or no credential",
+   "sources": [
+    {
+     "path": "synapse/tracing.py",
+     "line": 1026
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "create",
+   "to": "made"
+  },
+  {
+   "id": "e2",
+   "from": "made",
+   "to": "croot",
+   "label": "yes"
+  },
+  {
+   "id": "e3",
+   "from": "made",
+   "to": "drop",
+   "label": "no"
+  },
+  {
+   "id": "e4",
+   "from": "call",
+   "to": "root"
+  },
+  {
+   "id": "e5",
+   "from": "root",
+   "to": "auth",
+   "label": "yes"
+  },
+  {
+   "id": "e6",
+   "from": "root",
+   "to": "drop",
+   "label": "no"
+  },
+  {
+   "id": "e7",
+   "from": "body",
+   "to": "auth"
+  },
+  {
+   "id": "e8",
+   "from": "auth",
+   "to": "under",
+   "label": "caller, worker"
+  },
+  {
+   "id": "e9",
+   "from": "auth",
+   "to": "staff",
+   "label": "staff"
+  },
+  {
+   "id": "e10",
+   "from": "auth",
+   "to": "drop",
+   "label": "none"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "The stored root is only a candidate parent",
+   "items": [
+    "The credential check decides",
+    "A caller's traceparent becomes a link, never a parent"
+   ]
+  }
+ ]
+}

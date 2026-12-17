@@ -1,0 +1,249 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Turn: guard in, reply check out",
+  "output": "docs/diagrams/call-turn.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "audio",
+   "label": "Caller audio"
+  },
+  {
+   "id": "guard",
+   "label": "Guard"
+  },
+  {
+   "id": "flagged",
+   "label": "Flagged turn",
+   "variant": "exception"
+  },
+  {
+   "id": "reply",
+   "label": "Model and reply"
+  }
+ ],
+ "mainPath": [
+  "speech",
+  "stt",
+  "screen",
+  "mask",
+  "model",
+  "checks",
+  "tts"
+ ],
+ "nodes": [
+  {
+   "id": "speech",
+   "lane": "audio",
+   "col": 0,
+   "type": "external",
+   "label": "Caller speech",
+   "sublabel": "LiveKit room"
+  },
+  {
+   "id": "stt",
+   "lane": "audio",
+   "col": 1,
+   "type": "backend",
+   "label": "Speech to text",
+   "sublabel": "transcript",
+   "sources": [
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 226,
+     "end_line": 228
+    }
+   ]
+  },
+  {
+   "id": "screen",
+   "lane": "guard",
+   "col": 2,
+   "type": "security",
+   "label": "screen_at",
+   "sublabel": "raw text, standard or strict",
+   "sources": [
+    {
+     "path": "synapse/workers/base.py",
+     "line": 701,
+     "end_line": 745
+    },
+    {
+     "path": "synapse/guard/levels.py",
+     "line": 11
+    }
+   ]
+  },
+  {
+   "id": "mask",
+   "lane": "guard",
+   "col": 3,
+   "type": "security",
+   "label": "Mask and slots",
+   "sublabel": "mask_display",
+   "sources": [
+    {
+     "path": "synapse/workers/common.py",
+     "line": 955,
+     "end_line": 979
+    },
+    {
+     "path": "synapse/guard/__init__.py",
+     "line": 457
+    }
+   ]
+  },
+  {
+   "id": "lock",
+   "lane": "flagged",
+   "col": 3,
+   "type": "security",
+   "label": "Lock the call",
+   "sublabel": "guard_flag, quote_untrusted",
+   "sources": [
+    {
+     "path": "synapse/workers/base.py",
+     "line": 743,
+     "end_line": 745
+    },
+    {
+     "path": "synapse/guard/__init__.py",
+     "line": 24
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3271,
+     "end_line": 3310
+    }
+   ]
+  },
+  {
+   "id": "model",
+   "lane": "reply",
+   "col": 4,
+   "type": "cloud",
+   "label": "Model",
+   "sublabel": "masked or quoted turn",
+   "sources": [
+    {
+     "path": "synapse/workers/base.py",
+     "line": 557,
+     "end_line": 596
+    }
+   ]
+  },
+  {
+   "id": "checks",
+   "lane": "reply",
+   "col": 5,
+   "type": "security",
+   "label": "Sentence checks",
+   "sublabel": "SentenceBuffer, MaskCheck, TeamNames",
+   "sources": [
+    {
+     "path": "synapse/workers/output.py",
+     "line": 19,
+     "end_line": 101
+    },
+    {
+     "path": "synapse/workers/base.py",
+     "line": 464,
+     "end_line": 470
+    },
+    {
+     "path": "synapse/guard/profile.py",
+     "line": 82,
+     "end_line": 87
+    }
+   ]
+  },
+  {
+   "id": "tts",
+   "lane": "audio",
+   "col": 5,
+   "type": "backend",
+   "label": "Kokoro TTS",
+   "sublabel": "speech to the caller",
+   "sources": [
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 231,
+     "end_line": 240
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "speech",
+   "to": "stt"
+  },
+  {
+   "id": "e2",
+   "from": "stt",
+   "to": "screen",
+   "label": "text"
+  },
+  {
+   "id": "e3",
+   "from": "screen",
+   "to": "mask",
+   "label": "clean",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e4",
+   "from": "screen",
+   "to": "lock",
+   "label": "flagged",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "e5",
+   "from": "mask",
+   "to": "model"
+  },
+  {
+   "id": "e6",
+   "from": "lock",
+   "to": "model",
+   "label": "quoted data",
+   "variant": "security"
+  },
+  {
+   "id": "e7",
+   "from": "model",
+   "to": "checks",
+   "label": "reply"
+  },
+  {
+   "id": "e8",
+   "from": "checks",
+   "to": "tts",
+   "label": "per sentence",
+   "variant": "emphasis"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "What the model sees",
+   "items": [
+    "Only masked text is stored or sent on",
+    "A flagged turn reaches the model as quoted data, after the lock lands in call-state",
+    "Guardrail agents add mask, topic and sentence-cap checks"
+   ]
+  }
+ ]
+}

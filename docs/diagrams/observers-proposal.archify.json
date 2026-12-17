@@ -1,0 +1,177 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "From a score to a proposal",
+  "output": "docs/diagrams/observers-proposal.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "om",
+   "type": "cloud",
+   "label": "Observer model",
+   "sublabel": "one forced tool call",
+   "sources": [
+    {
+     "path": "synapse/control/observers.py",
+     "line": 111,
+     "end_line": 113
+    },
+    {
+     "path": "synapse/control/observers.py",
+     "line": 133
+    }
+   ]
+  },
+  {
+   "id": "obs",
+   "type": "backend",
+   "label": "Observer service",
+   "sublabel": "observers and rules",
+   "sources": [
+    {
+     "path": "synapse/control/service.py",
+     "line": 193,
+     "end_line": 215
+    },
+    {
+     "path": "synapse/control/engine.py",
+     "line": 179,
+     "end_line": 193
+    },
+    {
+     "path": "synapse/control/supervisor.py",
+     "line": 44,
+     "end_line": 91
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "feed, signals, interventions",
+   "sources": [
+    {
+     "path": "synapse/callstate/signals.py",
+     "line": 47
+    },
+    {
+     "path": "synapse/callstate/intervention_routes.py",
+     "line": 115,
+     "end_line": 148
+    }
+   ]
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Agent worker",
+   "sublabel": "reads the record each turn",
+   "sources": [
+    {
+     "path": "synapse/workers/base.py",
+     "line": 132,
+     "end_line": 140
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "obs",
+   "to": "cs",
+   "y": 160,
+   "label": "GET /staff/events",
+   "variant": "default",
+   "note": "masked lines; one job per final line"
+  },
+  {
+   "id": "m2",
+   "from": "obs",
+   "to": "om",
+   "y": 215,
+   "label": "judge the line",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m3",
+   "from": "om",
+   "to": "obs",
+   "y": 243,
+   "label": "GuardOut, SentimentOut or QualityOut",
+   "variant": "return",
+   "note": "no tool call: a coverage status, never an error"
+  },
+  {
+   "id": "m4",
+   "from": "obs",
+   "to": "cs",
+   "y": 298,
+   "label": "POST signals",
+   "variant": "default"
+  },
+  {
+   "id": "m5",
+   "from": "cs",
+   "to": "obs",
+   "y": 326,
+   "label": "signal seq",
+   "variant": "return",
+   "note": "decide_mood or decide_guard picks the kind"
+  },
+  {
+   "id": "m6",
+   "from": "obs",
+   "to": "cs",
+   "y": 381,
+   "label": "POST interventions (kind, turn, evidence seq)",
+   "variant": "security",
+   "note": "only listed kinds with a seq are sent"
+  },
+  {
+   "id": "m7",
+   "from": "cs",
+   "to": "obs",
+   "y": 436,
+   "label": "204, or 409 with an audit row",
+   "variant": "return",
+   "note": "checks: ended, kind, repeat, evidence, a person to ask"
+  },
+  {
+   "id": "m8",
+   "from": "wk",
+   "to": "cs",
+   "y": 491,
+   "label": "GET record",
+   "variant": "default"
+  },
+  {
+   "id": "m9",
+   "from": "cs",
+   "to": "wk",
+   "y": 519,
+   "label": "coach code, if fresh",
+   "variant": "return",
+   "note": "the worker adds the fixed note once"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Off the reply path",
+   "items": [
+    "The worker never calls the observer service",
+    "Call-state checks the evidence again"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,275 @@
+{
+ "schema_version": 3,
+ "diagram_type": "lifecycle",
+ "meta": {
+  "title": "Escalation state machine",
+  "output": "docs/diagrams/handoff-escalation-states.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  },
+  "subtitle": "One row per call. Rows R1 to R23 come from TABLE in synapse/escalation/machine.py."
+ },
+ "mainPath": [
+  "none",
+  "queued",
+  "offered",
+  "connecting",
+  "live"
+ ],
+ "states": [
+  {
+   "id": "none",
+   "type": "start",
+   "label": "No row",
+   "sublabel": "state None",
+   "sources": [
+    {
+     "path": "synapse/escalation/machine.py",
+     "line": 162,
+     "end_line": 174
+    }
+   ]
+  },
+  {
+   "id": "queued",
+   "type": "waiting",
+   "label": "queued",
+   "sublabel": "waits for a person",
+   "tag": "open",
+   "sources": [
+    {
+     "path": "synapse/escalation/model.py",
+     "line": 28,
+     "end_line": 29
+    }
+   ]
+  },
+  {
+   "id": "offered",
+   "type": "decision",
+   "label": "offered",
+   "sublabel": "one agent rings",
+   "tag": "open",
+   "sources": [
+    {
+     "path": "synapse/escalation/machine.py",
+     "line": 194,
+     "end_line": 197
+    }
+   ]
+  },
+  {
+   "id": "connecting",
+   "type": "active",
+   "label": "connecting",
+   "sublabel": "token minted",
+   "tag": "open",
+   "sources": [
+    {
+     "path": "synapse/escalation/machine.py",
+     "line": 197,
+     "end_line": 199
+    }
+   ]
+  },
+  {
+   "id": "live",
+   "type": "active",
+   "label": "live",
+   "sublabel": "person on the call",
+   "tag": "open",
+   "sources": [
+    {
+     "path": "synapse/escalation/machine.py",
+     "line": 198
+    },
+    {
+     "path": "synapse/escalation/machine.py",
+     "line": 203,
+     "end_line": 207
+    }
+   ]
+  },
+  {
+   "id": "returned",
+   "type": "neutral",
+   "label": "returned",
+   "sublabel": "back to the AI",
+   "tag": "final",
+   "sources": [
+    {
+     "path": "synapse/escalation/machine.py",
+     "line": 200,
+     "end_line": 204
+    }
+   ]
+  },
+  {
+   "id": "unstaffed",
+   "type": "failure",
+   "label": "unstaffed",
+   "sublabel": "nobody can come",
+   "tag": "final",
+   "sources": [
+    {
+     "path": "synapse/escalation/machine.py",
+     "line": 162,
+     "end_line": 170
+    },
+    {
+     "path": "synapse/escalation/machine.py",
+     "line": 200
+    }
+   ]
+  },
+  {
+   "id": "closed",
+   "type": "neutral",
+   "label": "closed",
+   "sublabel": "call ended or moved",
+   "tag": "final",
+   "sources": [
+    {
+     "path": "synapse/escalation/machine.py",
+     "line": 181,
+     "end_line": 186
+    },
+    {
+     "path": "synapse/escalation/machine.py",
+     "line": 207
+    }
+   ]
+  }
+ ],
+ "transitions": [
+  {
+   "id": "t-open",
+   "from": "none",
+   "to": "queued",
+   "label": "R3 / R22 / R20"
+  },
+  {
+   "id": "t-offer",
+   "from": "queued",
+   "to": "offered",
+   "label": "R4 offer"
+  },
+  {
+   "id": "t-accept",
+   "from": "offered",
+   "to": "connecting",
+   "label": "R7 accept",
+   "variant": "security"
+  },
+  {
+   "id": "t-track",
+   "from": "connecting",
+   "to": "live",
+   "label": "R8 track seen",
+   "variant": "emphasis"
+  },
+  {
+   "id": "t-back",
+   "from": "live",
+   "to": "returned",
+   "label": "R12 / R13"
+  },
+  {
+   "id": "t-takeover",
+   "from": "none",
+   "to": "live",
+   "label": "R21 take over from AI"
+  },
+  {
+   "id": "t-nobody",
+   "from": "none",
+   "to": "unstaffed",
+   "label": "R1 / R2"
+  },
+  {
+   "id": "t-decline",
+   "from": "offered",
+   "to": "queued",
+   "label": "R5 decline / R6 ring expired"
+  },
+  {
+   "id": "t-ctimeout",
+   "from": "connecting",
+   "to": "queued",
+   "label": "R9 connect timeout"
+  },
+  {
+   "id": "t-wait",
+   "from": "queued",
+   "to": "returned",
+   "label": "R10 / R11"
+  },
+  {
+   "id": "t-hold",
+   "from": "queued",
+   "to": "unstaffed",
+   "label": "R23 max wait after hold"
+  },
+  {
+   "id": "t-xfer",
+   "from": "live",
+   "to": "closed",
+   "label": "R19 transfer out / R15 call ended"
+  },
+  {
+   "id": "t-end-q",
+   "from": "queued",
+   "to": "closed",
+   "label": "R15 call ended",
+   "variant": "dashed"
+  },
+  {
+   "id": "t-end-o",
+   "from": "offered",
+   "to": "closed",
+   "label": "R15",
+   "variant": "dashed"
+  },
+  {
+   "id": "t-end-c",
+   "from": "connecting",
+   "to": "closed",
+   "label": "R15",
+   "variant": "dashed"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Moves that keep the state",
+   "items": [
+    "R17 reassure: queued stays queued",
+    "R14 take over: live stays live, new owner",
+    "R18 second trigger: may raise the priority",
+    "R15 on a final state: no effects"
+   ]
+  },
+  {
+   "dot": "violet",
+   "title": "Merged rows",
+   "items": [
+    "R3 trigger, R22 trigger in a hold window, R20 transfer in",
+    "R1 nobody signed in, R2 outside hours",
+    "R10 max wait, R11 cancel",
+    "R12 hand back, R13 media lost for 20 s"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Final states",
+   "items": [
+    "returned, unstaffed and closed take only CallEnded",
+    "A trigger after a return opens a new row"
+   ]
+  }
+ ]
+}

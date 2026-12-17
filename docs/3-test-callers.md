@@ -26,7 +26,9 @@ Then run from `<repo>`. The script runs steps 1 to 5 below, plus the voice steps
 DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh
 ```
 
-Backups go to `$BACKUP_DIR` (default `<repo>/results/demo-out`); set it outside the repo. They hold the erased callers' consent rows and tombstones, which are personal data. Keep only the last backup you need and delete older `state-backup-*.db` and `seed-callers-backup-*.env` files by hand (at most 7 days old). From a git worktree, also set `SECRETS_DIR=<main repo>/.secrets/demo` and `VOICE_WAV_DIR=<main repo>/results/demo-out/wav-voice`. The script then refuses to recreate call-state and prints the command to run from the main repo.
+Backups go to `$BACKUP_DIR` (default `<repo>/results/demo-out`); set it outside the repo. They hold the erased callers' consent rows and tombstones, which are personal data. Keep only the last backup you need and delete older `state-backup-*.db`, `callstate-*.dump` and `seed-callers-backup-*.env` files by hand (at most 7 days old). From a git worktree, also set `SECRETS_DIR=<main repo>/.secrets/demo` and `VOICE_WAV_DIR=<main repo>/results/demo-out/wav-voice`. The script then refuses to recreate call-state and prints the command to run from the main repo.
+
+The default store is Postgres. There the script backs up with `pg_dump` and writes to call-state's Postgres, so use the script. The hand steps below work only with `STORE_BACKEND=sqlite`.
 
 By hand, each step is a throwaway container: `podman run --rm --network none --read-only --tmpfs /tmp --user app`, with `<state volume>` at `/state`.
 

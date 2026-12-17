@@ -1,0 +1,335 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "CONNECT through the egress proxy",
+  "output": "docs/diagrams/security-egress.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "ok",
+   "label": "Allowed path"
+  },
+  {
+   "id": "no",
+   "label": "Answer and close",
+   "variant": "exception"
+  },
+  {
+   "id": "out",
+   "label": "Tunnel"
+  }
+ ],
+ "mainPath": [
+  "head",
+  "method",
+  "parse",
+  "list",
+  "resolve",
+  "connect",
+  "tunnel"
+ ],
+ "nodes": [
+  {
+   "id": "head",
+   "type": "backend",
+   "label": "Read head",
+   "sublabel": "with a timeout",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 204,
+     "end_line": 210
+    }
+   ],
+   "lane": "ok",
+   "col": 0
+  },
+  {
+   "id": "method",
+   "type": "security",
+   "label": "CONNECT?",
+   "sublabel": "method check",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 210,
+     "end_line": 216
+    }
+   ],
+   "lane": "ok",
+   "col": 1
+  },
+  {
+   "id": "parse",
+   "type": "security",
+   "label": "parse_connect",
+   "sublabel": "host and port",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 41,
+     "end_line": 62
+    }
+   ],
+   "lane": "ok",
+   "col": 2
+  },
+  {
+   "id": "list",
+   "type": "security",
+   "label": "Allow-list",
+   "sublabel": "exact host:port",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 221,
+     "end_line": 222
+    }
+   ],
+   "lane": "ok",
+   "col": 3
+  },
+  {
+   "id": "resolve",
+   "type": "security",
+   "label": "Resolve once",
+   "sublabel": "all public",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 108,
+     "end_line": 117
+    }
+   ],
+   "lane": "ok",
+   "col": 4
+  },
+  {
+   "id": "connect",
+   "type": "backend",
+   "label": "Connect",
+   "sublabel": "that address",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 227,
+     "end_line": 230
+    }
+   ],
+   "lane": "ok",
+   "col": 5
+  },
+  {
+   "id": "tunnel",
+   "type": "cloud",
+   "label": "200, tunnel",
+   "sublabel": "120 s idle, 1 h",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 235,
+     "end_line": 238
+    },
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 21,
+     "end_line": 22
+    }
+   ],
+   "lane": "out",
+   "col": 5
+  },
+  {
+   "id": "r1",
+   "type": "external",
+   "label": "408",
+   "sublabel": "header timeout",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 232,
+     "end_line": 233
+    }
+   ],
+   "lane": "no",
+   "col": 0
+  },
+  {
+   "id": "r2",
+   "type": "external",
+   "label": "405 or 400",
+   "sublabel": "healthz: 200",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 208,
+     "end_line": 212
+    }
+   ],
+   "lane": "no",
+   "col": 1
+  },
+  {
+   "id": "r3",
+   "type": "external",
+   "label": "400",
+   "sublabel": "bad target",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 214,
+     "end_line": 217
+    }
+   ],
+   "lane": "no",
+   "col": 2
+  },
+  {
+   "id": "r4",
+   "type": "external",
+   "label": "403",
+   "sublabel": "not listed",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 218,
+     "end_line": 219
+    }
+   ],
+   "lane": "no",
+   "col": 3
+  },
+  {
+   "id": "r5",
+   "type": "external",
+   "label": "403 or 502",
+   "sublabel": "private, or no DNS",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 220,
+     "end_line": 225
+    }
+   ],
+   "lane": "no",
+   "col": 4
+  },
+  {
+   "id": "r6",
+   "type": "external",
+   "label": "502",
+   "sublabel": "connect failed",
+   "sources": [
+    {
+     "path": "synapse/egress/proxy.py",
+     "line": 226,
+     "end_line": 229
+    }
+   ],
+   "lane": "no",
+   "col": 5
+  }
+ ],
+ "edges": [
+  {
+   "id": "head-method",
+   "from": "head",
+   "to": "method"
+  },
+  {
+   "id": "method-parse",
+   "from": "method",
+   "to": "parse"
+  },
+  {
+   "id": "parse-list",
+   "from": "parse",
+   "to": "list"
+  },
+  {
+   "id": "list-resolve",
+   "from": "list",
+   "to": "resolve"
+  },
+  {
+   "id": "resolve-connect",
+   "from": "resolve",
+   "to": "connect"
+  },
+  {
+   "id": "connect-tunnel",
+   "from": "connect",
+   "to": "tunnel",
+   "label": "ok",
+   "variant": "emphasis"
+  },
+  {
+   "id": "head-r1",
+   "from": "head",
+   "to": "r1",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "method-r2",
+   "from": "method",
+   "to": "r2",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "parse-r3",
+   "from": "parse",
+   "to": "r3",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "list-r4",
+   "from": "list",
+   "to": "r4",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "resolve-r5",
+   "from": "resolve",
+   "to": "r5",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "connect-r6",
+   "from": "connect",
+   "to": "r6",
+   "role": "error",
+   "variant": "security"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Resolve once",
+   "items": [
+    "The proxy connects to the address it checked",
+    "A second lookup cannot swap in a private one"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Refused targets",
+   "items": [
+    "IP literals, numeric hosts and xn-- names get 400",
+    "The log holds host, port, decision, reason and byte counts"
+   ]
+  }
+ ]
+}

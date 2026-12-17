@@ -1,0 +1,338 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "What call-state checks on read",
+  "output": "docs/diagrams/signing-read.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "check",
+   "label": "Checks, in order"
+  },
+  {
+   "id": "refuse",
+   "label": "Whole bundle refused",
+   "variant": "exception"
+  },
+  {
+   "id": "out",
+   "label": "Result"
+  }
+ ],
+ "mainPath": [
+  "cur",
+  "gen",
+  "mac",
+  "name",
+  "files",
+  "image",
+  "build"
+ ],
+ "nodes": [
+  {
+   "id": "cur",
+   "type": "database",
+   "label": "Read CURRENT",
+   "sublabel": "after KILL",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 414,
+     "end_line": 450
+    }
+   ],
+   "lane": "check",
+   "col": 0
+  },
+  {
+   "id": "gen",
+   "type": "security",
+   "label": "Generation",
+   "sublabel": "not older",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 450,
+     "end_line": 455
+    }
+   ],
+   "lane": "check",
+   "col": 1
+  },
+  {
+   "id": "mac",
+   "type": "security",
+   "label": "Manifest",
+   "sublabel": "MAC and schema",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 461,
+     "end_line": 470
+    }
+   ],
+   "lane": "check",
+   "col": 2
+  },
+  {
+   "id": "name",
+   "type": "security",
+   "label": "Sequence",
+   "sublabel": "watermark, name",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 471,
+     "end_line": 480
+    }
+   ],
+   "lane": "check",
+   "col": 3
+  },
+  {
+   "id": "files",
+   "type": "security",
+   "label": "Files",
+   "sublabel": "no extra, hashes",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 488,
+     "end_line": 496
+    }
+   ],
+   "lane": "check",
+   "col": 4
+  },
+  {
+   "id": "image",
+   "type": "security",
+   "label": "Image hashes",
+   "sublabel": "match this image",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 497,
+     "end_line": 498
+    }
+   ],
+   "lane": "check",
+   "col": 5
+  },
+  {
+   "id": "build",
+   "type": "backend",
+   "label": "Active set",
+   "sublabel": "drop bad parts",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 606,
+     "end_line": 657
+    }
+   ],
+   "lane": "out",
+   "col": 5
+  },
+  {
+   "id": "e1",
+   "type": "external",
+   "label": "current_missing",
+   "sublabel": "no pointer",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 444,
+     "end_line": 449
+    }
+   ],
+   "lane": "refuse",
+   "col": 0
+  },
+  {
+   "id": "e2",
+   "type": "external",
+   "label": "pointer_stale",
+   "sublabel": "old pointer",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 450,
+     "end_line": 452
+    }
+   ],
+   "lane": "refuse",
+   "col": 1
+  },
+  {
+   "id": "e3",
+   "type": "external",
+   "label": "manifest_mac",
+   "sublabel": "bad manifest",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 469,
+     "end_line": 470
+    }
+   ],
+   "lane": "refuse",
+   "col": 2
+  },
+  {
+   "id": "e4",
+   "type": "external",
+   "label": "stale or wrong",
+   "sublabel": "pointer_*",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 473,
+     "end_line": 479
+    }
+   ],
+   "lane": "refuse",
+   "col": 3
+  },
+  {
+   "id": "e5",
+   "type": "external",
+   "label": "extra_file",
+   "sublabel": "file_hash",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 490,
+     "end_line": 496
+    }
+   ],
+   "lane": "refuse",
+   "col": 4
+  },
+  {
+   "id": "e6",
+   "type": "external",
+   "label": "stale_image",
+   "sublabel": "other image",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 497,
+     "end_line": 498
+    }
+   ],
+   "lane": "refuse",
+   "col": 5
+  }
+ ],
+ "edges": [
+  {
+   "id": "cur-gen",
+   "from": "cur",
+   "to": "gen"
+  },
+  {
+   "id": "gen-mac",
+   "from": "gen",
+   "to": "mac"
+  },
+  {
+   "id": "mac-name",
+   "from": "mac",
+   "to": "name"
+  },
+  {
+   "id": "name-files",
+   "from": "name",
+   "to": "files"
+  },
+  {
+   "id": "files-image",
+   "from": "files",
+   "to": "image"
+  },
+  {
+   "id": "image-build",
+   "from": "image",
+   "to": "build",
+   "label": "ok",
+   "variant": "emphasis"
+  },
+  {
+   "id": "cur-e1",
+   "from": "cur",
+   "to": "e1",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "gen-e2",
+   "from": "gen",
+   "to": "e2",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "mac-e3",
+   "from": "mac",
+   "to": "e3",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "name-e4",
+   "from": "name",
+   "to": "e4",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "files-e5",
+   "from": "files",
+   "to": "e5",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "image-e6",
+   "from": "image",
+   "to": "e6",
+   "role": "error",
+   "variant": "security"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Whole bundle",
+   "items": [
+    "Call-state logs a refusal once per change and keeps what it had",
+    "A kill from KILL or a verified manifest still applies"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "One part",
+   "items": [
+    "A bad block, flow or line is dropped with a reason",
+    "The rest still serves"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Sequence codes",
+   "items": [
+    "A manifest seq below the watermark is pointer_stale",
+    "A folder name that does not match the seq is pointer_inconsistent"
+   ]
+  }
+ ]
+}

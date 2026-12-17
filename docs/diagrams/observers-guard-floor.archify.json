@@ -1,0 +1,174 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "The guard floor in the worker",
+  "output": "docs/diagrams/observers-guard-floor.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "worker",
+   "label": "Agent worker"
+  },
+  {
+   "id": "cs",
+   "label": "call-state"
+  },
+  {
+   "id": "out",
+   "label": "No person",
+   "variant": "exception"
+  }
+ ],
+ "mainPath": [
+  "turn",
+  "screen",
+  "flag",
+  "lock",
+  "decide",
+  "ask"
+ ],
+ "nodes": [
+  {
+   "id": "turn",
+   "lane": "worker",
+   "col": 0,
+   "type": "external",
+   "label": "Caller turn"
+  },
+  {
+   "id": "screen",
+   "lane": "worker",
+   "col": 1,
+   "type": "security",
+   "label": "screen_at",
+   "sublabel": "standard or strict",
+   "sources": [
+    {
+     "path": "synapse/guard/levels.py",
+     "line": 11,
+     "end_line": 21
+    },
+    {
+     "path": "synapse/guard/profile.py",
+     "line": 9,
+     "end_line": 16
+    }
+   ]
+  },
+  {
+   "id": "flag",
+   "lane": "worker",
+   "col": 2,
+   "type": "backend",
+   "label": "POST guard_flag",
+   "sublabel": "class only, never text",
+   "sources": [
+    {
+     "path": "synapse/workers/base.py",
+     "line": 717
+    },
+    {
+     "path": "synapse/workers/base.py",
+     "line": 745
+    }
+   ]
+  },
+  {
+   "id": "lock",
+   "lane": "cs",
+   "col": 3,
+   "type": "security",
+   "label": "guard_locked",
+   "sublabel": "for the rest of the call",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3300,
+     "end_line": 3303
+    }
+   ]
+  },
+  {
+   "id": "decide",
+   "lane": "cs",
+   "col": 4,
+   "type": "messagebus",
+   "label": "Escalate?",
+   "sublabel": "injection in escalate_on, or gate every_turn",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3304,
+     "end_line": 3308
+    }
+   ]
+  },
+  {
+   "id": "ask",
+   "lane": "cs",
+   "col": 5,
+   "type": "backend",
+   "label": "Ask for a person",
+   "sublabel": "once per call",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3309,
+     "end_line": 3312
+    }
+   ]
+  },
+  {
+   "id": "stay",
+   "lane": "out",
+   "col": 5,
+   "type": "external",
+   "label": "Locked",
+   "sublabel": "no escalation"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "turn",
+   "to": "screen"
+  },
+  {
+   "id": "e2",
+   "from": "screen",
+   "to": "flag",
+   "label": "flagged"
+  },
+  {
+   "id": "e3",
+   "from": "flag",
+   "to": "lock"
+  },
+  {
+   "id": "e4",
+   "from": "lock",
+   "to": "decide"
+  },
+  {
+   "id": "e5",
+   "from": "decide",
+   "to": "ask",
+   "label": "yes"
+  },
+  {
+   "id": "e6",
+   "from": "decide",
+   "to": "stay",
+   "label": "no",
+   "role": "branch"
+  }
+ ]
+}

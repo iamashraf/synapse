@@ -1,0 +1,230 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Flow gate: from document text to a published version",
+  "output": "docs/diagrams/flow-gate.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "doc",
+   "label": "Document"
+  },
+  {
+   "id": "check",
+   "label": "Checks"
+  },
+  {
+   "id": "refused",
+   "label": "Refused",
+   "variant": "exception"
+  }
+ ],
+ "mainPath": [
+  "load",
+  "validate",
+  "compile",
+  "engine",
+  "walk",
+  "publish"
+ ],
+ "nodes": [
+  {
+   "id": "load",
+   "lane": "doc",
+   "col": 0,
+   "type": "backend",
+   "label": "Loader",
+   "sublabel": "JSON or YAML; 64 KiB, depth 6, strict",
+   "sources": [
+    {
+     "path": "synapse/flow/loader.py",
+     "line": 135,
+     "end_line": 147
+    },
+    {
+     "path": "synapse/flow/model.py",
+     "line": 21,
+     "end_line": 22
+    }
+   ]
+  },
+  {
+   "id": "validate",
+   "lane": "check",
+   "col": 1,
+   "type": "security",
+   "label": "validate",
+   "sublabel": "structure, policy, calls",
+   "sources": [
+    {
+     "path": "synapse/flow/validate.py",
+     "line": 422
+    }
+   ]
+  },
+  {
+   "id": "compile",
+   "lane": "check",
+   "col": 2,
+   "type": "backend",
+   "label": "compile_check",
+   "sublabel": "both graph shapes, stub effects",
+   "sources": [
+    {
+     "path": "synapse/workers/flow_graph.py",
+     "line": 261,
+     "end_line": 270
+    },
+    {
+     "path": "synapse/flow/gate.py",
+     "line": 44,
+     "end_line": 51
+    }
+   ]
+  },
+  {
+   "id": "engine",
+   "lane": "check",
+   "col": 3,
+   "type": "security",
+   "label": "Engine switch",
+   "sublabel": "schema-2 needs FLOW_EXEC=graph",
+   "sources": [
+    {
+     "path": "synapse/flow/gate.py",
+     "line": 54,
+     "end_line": 59
+    },
+    {
+     "path": "synapse/flow/model.py",
+     "line": 178,
+     "end_line": 181
+    }
+   ]
+  },
+  {
+   "id": "walk",
+   "lane": "check",
+   "col": 4,
+   "type": "backend",
+   "label": "simulate.walk",
+   "sublabel": "every edge on the machine",
+   "sources": [
+    {
+     "path": "synapse/flow/simulate.py",
+     "line": 47
+    },
+    {
+     "path": "synapse/flow/gate.py",
+     "line": 68,
+     "end_line": 74
+    }
+   ]
+  },
+  {
+   "id": "publish",
+   "lane": "doc",
+   "col": 5,
+   "type": "database",
+   "label": "Published version",
+   "sublabel": "sha256 is the identity",
+   "sources": [
+    {
+     "path": "synapse/flow/loader.py",
+     "line": 170,
+     "end_line": 176
+    }
+   ]
+  },
+  {
+   "id": "refuse",
+   "lane": "refused",
+   "col": 3,
+   "type": "security",
+   "label": "Refused",
+   "sublabel": "named reasons",
+   "sources": [
+    {
+     "path": "synapse/flow/gate.py",
+     "line": 36,
+     "end_line": 41
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "e2",
+   "from": "load",
+   "to": "validate",
+   "label": "FlowDoc"
+  },
+  {
+   "id": "e3",
+   "from": "validate",
+   "to": "compile"
+  },
+  {
+   "id": "e4",
+   "from": "compile",
+   "to": "engine"
+  },
+  {
+   "id": "e5",
+   "from": "engine",
+   "to": "walk",
+   "label": "no issue",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e6",
+   "from": "walk",
+   "to": "publish",
+   "label": "every edge covered",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e7",
+   "from": "load",
+   "to": "refuse",
+   "label": "format error",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "e8",
+   "from": "engine",
+   "to": "refuse",
+   "label": "issues, walk skipped",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "e9",
+   "from": "walk",
+   "to": "refuse",
+   "label": "edge without a path",
+   "role": "error",
+   "variant": "security"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "What the gate refuses",
+   "items": [
+    "Nothing is coerced: unknown keys and wrong types fail at the loader",
+    "Every document is compiled in the worker shape and the call-state shape",
+    "graph_engine_off: a schema-2 document while FLOW_EXEC is not graph"
+   ]
+  }
+ ]
+}

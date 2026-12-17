@@ -29,18 +29,11 @@ Run from the repo root on a clean commit. Each step calls the model on the `clau
    ```
 
 2. Run the held-out and red-team sets. Both must pass.
-   - Observer prompts (`sentiment`, `guardrail`, `quality`, `supervisor`, `reviewer`): both lines print `True`. This does not write the registry.
+   The registry holds the observer prompts (`sentiment`, `guardrail`, `quality`, `supervisor`, `reviewer`). Both lines must print `True`. This does not write the registry. Voice agents are not in the registry, so they have no prompt gate or `regate` step. The studio's agent eval gates them.
 
-     ```sh
-     .venv/bin/python -m synapse.evals.observer_sets A v001 --budget 60000 --max-requests 12
-     ```
-
-   - Agent prompts: run the session tests, one per group, on the real model.
-
-     ```sh
-     PROMPT_UNDER_TEST=A/v001 .venv/bin/python -m pytest -m claude tests/test_session_live.py -k "A and held_out"
-     PROMPT_UNDER_TEST=A/v001 .venv/bin/python -m pytest -m claude tests/test_session_live.py -k "A and red_team"
-     ```
+   ```sh
+   .venv/bin/python -m synapse.evals.observer_sets A v001 --budget 60000 --max-requests 12
+   ```
 
 3. Promote. It runs the prompt checks, the token limit and the frozen-section check, then saves the report under `results/evals/`. Pass `fail` for a group that failed in step 2: that rejects the version.
 
@@ -50,7 +43,7 @@ Run from the repo root on a clean commit. Each step calls the model on the `clau
 
    Expect `decision: promote` and a `commit subject:` line. Any other decision changes nothing or rejects the version: read the `reason:` lines. The default budget is 60,000 tokens. Add `--record-only` to record the gate and let a person release in the console.
 4. Commit `prompts/registry.json` with the printed subject. Do not edit it by hand: `promote` re-checks every claim from disk.
-5. Rebuild the app image, since it carries `prompts/`. Recreate the agents or the observer.
+5. Rebuild the app image, since it carries `prompts/`. Recreate the observer.
 
 The registry lock (`prompts/.registry.lock`, flock) is per kernel. Run the registry-writing CLIs (`promote`, `regate`, `loop`) inside the VM like the console, or never while a console release is running.
 
@@ -58,7 +51,7 @@ A first version has no parent. The gate then checks the required frozen blocks a
 
 ### When regate is needed
 
-`promote` gates the version for the model it runs on. The startup check asks only for the models of roles that have a registry prompt (`observer.*`, `supervisor`) and their fallbacks. Run `regate` only when another model serves a role, for example a new voice entry:
+`promote` gates the version for the model it runs on. The startup check applies the prompt gate only to voice agents that have a registry prompt, and none does today. Run `regate` to record a grade for another model, for example when a new entry serves an observer:
 
 ```sh
 .venv/bin/python -m synapse.evals.regate A --provider <entry> --held-out pass --red-team pass
@@ -81,7 +74,7 @@ The button stays disabled, with the reason shown, when the stored gate no longer
 
 ## Pending rollout
 
-Agents read prompts from the app image, so a release does not reach callers by itself. The screen shows the registry's active version next to the running version. When they differ:
+The observer reads registry prompts from the app image, so a release does not reach callers by itself. The screen shows the registry's active version next to the running version. When they differ:
 
 1. Commit `prompts/registry.json`.
 2. Rebuild the app image and restart the agents (`scripts/stack.sh`).
@@ -132,4 +125,4 @@ The reviewer returns facts. `score_review` in `synapse/control/observers.py` tak
 | `declined_ok` | not done, and refusing or redirecting was right | 4 |
 | `left_undone` | not done, no good reason | 2 |
 
-The reviewer's model is the `observer.reviewer` binding in the providers file, else `observer`. `SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up` moves it to Ollama. `v006` is gated on `claude-haiku-5-5` only.
+The reviewer's model is the `observer.reviewer` binding in the providers file, else `observer`. `SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up` moves it to Ollama. The active version, `v009`, is gated on `claude-haiku-5-5` only.

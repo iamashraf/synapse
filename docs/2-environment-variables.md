@@ -1,6 +1,6 @@
 # Environment variables not set in compose
 
-These variables are read in code but are not set in `deploy/compose.yaml`. Each has a default, so a normal start needs none of them. Set one in the service's environment to change it.
+These variables are read in code but are not set in `deploy/compose.yaml`. The exceptions are `STORE_BACKEND` and `FLOW_EXEC`: compose sets them from your shell or `.env`. Each has a default, so a normal start needs none of them. Set one in the service's environment to change it.
 
 | Name | Default | Meaning |
 |---|---|---|
@@ -10,7 +10,7 @@ These variables are read in code but are not set in `deploy/compose.yaml`. Each 
 | `CALLSTATE_PG_SCHEMA` | unset | Postgres schema for call-state, as a session `search_path`. For tests and staging copies. Lower-case SQL identifier. |
 | `CALLSTATE_STRICT_TX` | off | `1` makes a write outside a transaction raise. Unset logs and counts it. Tests set it. |
 | `CHAT_RETENTION_DAYS` | `30` | Days chat messages are kept. A value below 1 or not a number falls back to 30. |
-| `CONNECTOR_MAX_CALLS` | `5` | Connector tool calls one call may make. A bad or sub-1 value gives 5. |
+| `CONNECTOR_MAX_CALLS` | `5` | Connector tool calls one call may make. A bad or sub-1 value stops call-state at start. The agent worker uses 5 instead. |
 | `CONSOLE_BOOTSTRAP_FILE` | unset | Path of the console bootstrap file, passed to the console app at start. Unset passes none. |
 | `CUSTOMER_CSP_MODE` | strict | `relaxed` drops the two trusted-types directives from the customer page CSP. Any other value stays strict. |
 | `EGRESS_PORT` | `3128` | Listen port of the egress proxy and the demo connector. |

@@ -1,0 +1,137 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Who may call which route",
+  "output": "docs/diagrams/security-route.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "c",
+   "type": "external",
+   "label": "Caller service",
+   "sublabel": "client certificate"
+  },
+  {
+   "id": "l",
+   "type": "security",
+   "label": "Listener",
+   "sublabel": "TLS 1.2 or later",
+   "sources": [
+    {
+     "path": "synapse/tls/asgi.py",
+     "line": 85,
+     "end_line": 100
+    },
+    {
+     "path": "synapse/tls/identity.py",
+     "line": 8,
+     "end_line": 12
+    }
+   ]
+  },
+  {
+   "id": "p",
+   "type": "security",
+   "label": "PolicyMiddleware",
+   "sublabel": "deny by default",
+   "sources": [
+    {
+     "path": "synapse/tls/asgi.py",
+     "line": 107,
+     "end_line": 136
+    },
+    {
+     "path": "synapse/tls/identity.py",
+     "line": 15,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "h",
+   "type": "backend",
+   "label": "Route handler",
+   "sublabel": "service code"
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "c",
+   "to": "l",
+   "y": 160,
+   "label": "TLS handshake",
+   "variant": "default"
+  },
+  {
+   "id": "m2",
+   "from": "l",
+   "to": "c",
+   "y": 188,
+   "label": "no name: close",
+   "variant": "return",
+   "note": "only on a listener that requires a certificate"
+  },
+  {
+   "id": "m3",
+   "from": "c",
+   "to": "l",
+   "y": 254,
+   "label": "HTTP request",
+   "variant": "default",
+   "note": "the listener takes the name from the one URI SAN"
+  },
+  {
+   "id": "m4",
+   "from": "l",
+   "to": "p",
+   "y": 320,
+   "label": "request with state.peer",
+   "variant": "default"
+  },
+  {
+   "id": "m5",
+   "from": "p",
+   "to": "h",
+   "y": 348,
+   "label": "listed: run the handler",
+   "variant": "emphasis",
+   "note": "allowed(METHOD route, peer), before the body is read"
+  },
+  {
+   "id": "m6",
+   "from": "p",
+   "to": "c",
+   "y": 414,
+   "label": "not listed: 403",
+   "variant": "return",
+   "note": "a websocket is closed with code 1008"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Anonymous",
+   "items": [
+    "A listener with no client certificate names its peer browser",
+    "* means any CA-issued identity, never browser"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "No match",
+   "items": [
+    "A request that matches no route gets the app's own 404 or 405",
+    "A route with no policy entry stops the service at start"
+   ]
+  }
+ ]
+}

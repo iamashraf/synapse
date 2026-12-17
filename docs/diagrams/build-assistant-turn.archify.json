@@ -1,0 +1,246 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Builder assistant: the model proposes, the admin writes",
+  "output": "docs/diagrams/build-assistant-turn.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "admin",
+   "type": "external",
+   "label": "Admin",
+   "sublabel": "console"
+  },
+  {
+   "id": "api",
+   "type": "backend",
+   "label": "Studio API",
+   "sublabel": "assistant routes",
+   "sources": [
+    {
+     "path": "synapse/studio/api/assistant.py",
+     "line": 106,
+     "end_line": 125
+    },
+    {
+     "path": "synapse/studio/api/assistant.py",
+     "line": 174,
+     "end_line": 180
+    },
+    {
+     "path": "synapse/studio/api/assistant.py",
+     "line": 199,
+     "end_line": 215
+    }
+   ]
+  },
+  {
+   "id": "tools",
+   "type": "security",
+   "label": "Tools and staging",
+   "sublabel": "inside the studio",
+   "sources": [
+    {
+     "path": "synapse/studio/assistant/tools.py",
+     "line": 427,
+     "end_line": 434
+    },
+    {
+     "path": "synapse/studio/assistant/staging.py",
+     "line": 173,
+     "end_line": 201
+    },
+    {
+     "path": "synapse/studio/assistant/staging.py",
+     "line": 281,
+     "end_line": 325
+    }
+   ]
+  },
+  {
+   "id": "worker",
+   "type": "backend",
+   "label": "Assistant worker",
+   "sublabel": "turn loop",
+   "sources": [
+    {
+     "path": "synapse/studio/assistant/worker.py",
+     "line": 321,
+     "end_line": 374
+    },
+    {
+     "path": "synapse/studio/assistant/worker.py",
+     "line": 385,
+     "end_line": 412
+    }
+   ]
+  },
+  {
+   "id": "model",
+   "type": "cloud",
+   "label": "Model",
+   "sublabel": "forced tool call",
+   "sources": [
+    {
+     "path": "synapse/studio/assistant/worker.py",
+     "line": 460,
+     "end_line": 465
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "admin",
+   "to": "api",
+   "y": 160,
+   "label": "POST message",
+   "variant": "default",
+   "note": "parse, intake (a secret blocks it all), store masked, enqueue"
+  },
+  {
+   "id": "m2",
+   "from": "worker",
+   "to": "api",
+   "y": 215,
+   "label": "claim job",
+   "variant": "default"
+  },
+  {
+   "id": "m3",
+   "from": "worker",
+   "to": "api",
+   "y": 243,
+   "label": "catalogue.read",
+   "variant": "default",
+   "note": "history first; the route checks the running job and the admin's role"
+  },
+  {
+   "id": "m4",
+   "from": "api",
+   "to": "tools",
+   "y": 309,
+   "label": "call_tool",
+   "variant": "security"
+  },
+  {
+   "id": "m5",
+   "from": "worker",
+   "to": "model",
+   "y": 337,
+   "label": "history, catalogue, tools",
+   "variant": "emphasis",
+   "note": "caps are checked before every call"
+  },
+  {
+   "id": "m6",
+   "from": "model",
+   "to": "worker",
+   "y": 392,
+   "label": "one tool and its args",
+   "variant": "return"
+  },
+  {
+   "id": "m7",
+   "from": "worker",
+   "to": "api",
+   "y": 420,
+   "label": "POST tool call",
+   "variant": "default"
+  },
+  {
+   "id": "m8",
+   "from": "api",
+   "to": "tools",
+   "y": 448,
+   "label": "policy, strict args",
+   "variant": "security",
+   "note": "only draft.propose and gate.request stage anything"
+  },
+  {
+   "id": "m9",
+   "from": "tools",
+   "to": "api",
+   "y": 503,
+   "label": "result or refusal",
+   "variant": "return"
+  },
+  {
+   "id": "m10",
+   "from": "api",
+   "to": "worker",
+   "y": 531,
+   "label": "result goes to the model",
+   "variant": "return"
+  },
+  {
+   "id": "m11",
+   "from": "admin",
+   "to": "api",
+   "y": 559,
+   "label": "GET messages and proposal",
+   "variant": "default",
+   "note": "the staged proposal carries its diff and risk"
+  },
+  {
+   "id": "m12",
+   "from": "admin",
+   "to": "api",
+   "y": 614,
+   "label": "POST accept (change ids)",
+   "variant": "emphasis",
+   "note": "a separate request: the worker cannot send it"
+  },
+  {
+   "id": "m13",
+   "from": "api",
+   "to": "tools",
+   "y": 658,
+   "label": "Staging.accept",
+   "variant": "security",
+   "note": "rechecks hash, revision, expiry and body, then writes the draft"
+  },
+  {
+   "id": "m14",
+   "from": "api",
+   "to": "admin",
+   "y": 713,
+   "label": "saved draft revision",
+   "variant": "return"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "The model never writes",
+   "items": [
+    "The admin's accept writes the draft",
+    "gate.request only stages: the admin's confirm submits"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "How a turn ends",
+   "items": [
+    "The model calls say",
+    "Or a cap, an error or a second open question ends it with code's words"
+   ]
+  }
+ ],
+ "segments": [
+  {
+   "from": 314,
+   "to": 539,
+   "label": "until say, a cap or an error"
+  }
+ ]
+}

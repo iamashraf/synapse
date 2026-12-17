@@ -1,0 +1,142 @@
+{
+ "schema_version": 3,
+ "diagram_type": "lifecycle",
+ "meta": {
+  "title": "Kill switch as one reader sees it",
+  "output": "docs/diagrams/signing-kill.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "mainPath": [
+  "unseen",
+  "off",
+  "on",
+  "cleared"
+ ],
+ "states": [
+  {
+   "id": "unseen",
+   "type": "start",
+   "label": "Unseen",
+   "sublabel": "reader just started",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 73,
+     "end_line": 85
+    }
+   ]
+  },
+  {
+   "id": "off",
+   "type": "active",
+   "label": "Off",
+   "sublabel": "never killed",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 171,
+     "end_line": 178
+    }
+   ]
+  },
+  {
+   "id": "on",
+   "type": "failure",
+   "label": "Killed",
+   "sublabel": "no studio line",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 171,
+     "end_line": 178
+    },
+    {
+     "path": "synapse/callstate/studiosnap.py",
+     "line": 209,
+     "end_line": 225
+    }
+   ]
+  },
+  {
+   "id": "cleared",
+   "type": "success",
+   "label": "Off again",
+   "sublabel": "kill was seen",
+   "sources": [
+    {
+     "path": "synapse/studio/bundle.py",
+     "line": 171,
+     "end_line": 178
+    }
+   ]
+  }
+ ],
+ "transitions": [
+  {
+   "id": "t1",
+   "from": "unseen",
+   "to": "off",
+   "label": "kill=false"
+  },
+  {
+   "id": "t2",
+   "from": "unseen",
+   "to": "on",
+   "label": "kill=true",
+   "variant": "security"
+  },
+  {
+   "id": "t3",
+   "from": "off",
+   "to": "on",
+   "label": "kill=true",
+   "variant": "security"
+  },
+  {
+   "id": "t4",
+   "from": "on",
+   "to": "cleared",
+   "label": "newer, false",
+   "variant": "emphasis"
+  },
+  {
+   "id": "t5",
+   "from": "cleared",
+   "to": "on",
+   "label": "true, or bad",
+   "variant": "security"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Bad record after a kill",
+   "items": [
+    "Missing, forged, lower seq, or a flipped value at the same seq: it reads as killed",
+    "A killed reader stays killed on such a record"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Never killed",
+   "items": [
+    "A missing or lower record gives no answer",
+    "The verified manifest then decides; a manifest with kill=true also counts as seen"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Memory only",
+   "items": [
+    "The watermark lives in the reader's memory",
+    "A restarted reader starts again at Unseen"
+   ]
+  }
+ ]
+}

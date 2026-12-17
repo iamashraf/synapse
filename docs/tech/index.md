@@ -38,7 +38,7 @@ Reference. These pages explain how Synapse works inside: the design and build pa
 Each page ends with its own list. These items cross pages.
 
 - R16 in the escalation `TABLE` is unreachable. The engine looks up open rows only.
-- `optimise` in `synapse/evals/gepa.py` has no caller.
+- `optimise` in `synapse/evals/gepa.py` is called only by that file's own CLI.
 - `graphexec.prune` has no caller.
 - No state column exists per intervention. Only the `hitl_interventions` row is stored.
 - No state machine is model checked. TLA+ specs for escalation and for intervention with handoff are the next step.

@@ -1,0 +1,249 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "How one seed construct runs",
+  "output": "docs/diagrams/seeding-construct.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "run",
+   "label": "Run"
+  },
+  {
+   "id": "stop",
+   "label": "Exit",
+   "variant": "exception"
+  }
+ ],
+ "mainPath": [
+  "req",
+  "console",
+  "plan",
+  "mode",
+  "apply",
+  "after"
+ ],
+ "nodes": [
+  {
+   "id": "req",
+   "type": "security",
+   "label": "requires",
+   "sublabel": "each passes --check",
+   "sources": [
+    {
+     "path": "synapse/seeding/core.py",
+     "line": 101,
+     "end_line": 103
+    }
+   ],
+   "lane": "run",
+   "col": 0
+  },
+  {
+   "id": "console",
+   "type": "backend",
+   "label": "Console",
+   "sublabel": "sign in, wait",
+   "sources": [
+    {
+     "path": "synapse/seeding/core.py",
+     "line": 104,
+     "end_line": 106
+    },
+    {
+     "path": "synapse/seeding/core.py",
+     "line": 75,
+     "end_line": 97
+    }
+   ],
+   "lane": "run",
+   "col": 1
+  },
+  {
+   "id": "plan",
+   "type": "backend",
+   "label": "plan",
+   "sublabel": "one item per object",
+   "sources": [
+    {
+     "path": "synapse/seeding/core.py",
+     "line": 107,
+     "end_line": 111
+    }
+   ],
+   "lane": "run",
+   "col": 2
+  },
+  {
+   "id": "mode",
+   "type": "security",
+   "label": "Read only?",
+   "sublabel": "dry-run or check",
+   "sources": [
+    {
+     "path": "synapse/seeding/core.py",
+     "line": 112,
+     "end_line": 116
+    }
+   ],
+   "lane": "run",
+   "col": 3
+  },
+  {
+   "id": "apply",
+   "type": "backend",
+   "label": "apply",
+   "sublabel": "create to remove",
+   "sources": [
+    {
+     "path": "synapse/seeding/core.py",
+     "line": 117,
+     "end_line": 127
+    }
+   ],
+   "lane": "run",
+   "col": 4
+  },
+  {
+   "id": "after",
+   "type": "backend",
+   "label": "after hook",
+   "sublabel": "if changed",
+   "sources": [
+    {
+     "path": "synapse/seeding/core.py",
+     "line": 128,
+     "end_line": 130
+    }
+   ],
+   "lane": "run",
+   "col": 5
+  },
+  {
+   "id": "x2",
+   "type": "external",
+   "label": "exit 2",
+   "sublabel": "refused",
+   "sources": [
+    {
+     "path": "synapse/seeding/core.py",
+     "line": 103
+    }
+   ],
+   "lane": "stop",
+   "col": 0
+  },
+  {
+   "id": "x1",
+   "type": "external",
+   "label": "exit 1",
+   "sublabel": "plan failed",
+   "sources": [
+    {
+     "path": "synapse/seeding/core.py",
+     "line": 109,
+     "end_line": 111
+    }
+   ],
+   "lane": "stop",
+   "col": 2
+  },
+  {
+   "id": "x3",
+   "type": "external",
+   "label": "exit 0 or 3",
+   "sublabel": "3 means drift",
+   "sources": [
+    {
+     "path": "synapse/seeding/core.py",
+     "line": 113,
+     "end_line": 116
+    }
+   ],
+   "lane": "stop",
+   "col": 3
+  }
+ ],
+ "edges": [
+  {
+   "id": "req-console",
+   "from": "req",
+   "to": "console"
+  },
+  {
+   "id": "console-plan",
+   "from": "console",
+   "to": "plan"
+  },
+  {
+   "id": "plan-mode",
+   "from": "plan",
+   "to": "mode"
+  },
+  {
+   "id": "mode-apply",
+   "from": "mode",
+   "to": "apply",
+   "label": "no",
+   "variant": "emphasis"
+  },
+  {
+   "id": "apply-after",
+   "from": "apply",
+   "to": "after"
+  },
+  {
+   "id": "req-x2",
+   "from": "req",
+   "to": "x2",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "plan-x1",
+   "from": "plan",
+   "to": "x1",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "mode-x3",
+   "from": "mode",
+   "to": "x3",
+   "label": "yes"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Console",
+   "items": [
+    "Only constructs that need the console sign in",
+    "No ready console in 60 s is exit 2"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Drift",
+   "items": [
+    "--dry-run exits 3 on create, update or remove",
+    "--check also exits 3 on skipped-foreign and invalid"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Apply",
+   "items": [
+    "A failed or invalid item makes the run exit 1 after the other items"
+   ]
+  }
+ ]
+}

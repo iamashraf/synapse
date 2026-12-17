@@ -1,0 +1,175 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Offer, accept, live, return",
+  "output": "docs/diagrams/handoff-offer-accept.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Worker",
+   "sublabel": "speaks code lines",
+   "sources": [
+    {
+     "path": "synapse/workers/human.py",
+     "line": 155
+    },
+    {
+     "path": "synapse/workers/agent.py",
+     "line": 756,
+     "end_line": 762
+    }
+   ]
+  },
+  {
+   "id": "eng",
+   "type": "backend",
+   "label": "Engine",
+   "sublabel": "call-state",
+   "sources": [
+    {
+     "path": "synapse/callstate/staff_escalation.py",
+     "line": 868,
+     "end_line": 885
+    },
+    {
+     "path": "synapse/callstate/staff_escalation.py",
+     "line": 517,
+     "end_line": 537
+    },
+    {
+     "path": "synapse/callstate/staff_escalation.py",
+     "line": 604,
+     "end_line": 626
+    }
+   ]
+  },
+  {
+   "id": "desk",
+   "type": "frontend",
+   "label": "Desk",
+   "sublabel": "the person"
+  },
+  {
+   "id": "lk",
+   "type": "cloud",
+   "label": "LiveKit room",
+   "sublabel": "media"
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "wk",
+   "to": "eng",
+   "y": 160,
+   "label": "POST escalate (trigger, reason)",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m2",
+   "from": "eng",
+   "to": "wk",
+   "y": 188,
+   "label": "queued, directive lines, mode waiting",
+   "variant": "return",
+   "note": "code speaks every line, not the model"
+  },
+  {
+   "id": "m3",
+   "from": "eng",
+   "to": "desk",
+   "y": 243,
+   "label": "offer (tick picks an agent)",
+   "variant": "default",
+   "note": "R4; the ring timer starts"
+  },
+  {
+   "id": "m4",
+   "from": "desk",
+   "to": "eng",
+   "y": 298,
+   "label": "accept",
+   "variant": "security",
+   "note": "token first, then the move (R7)"
+  },
+  {
+   "id": "m5",
+   "from": "eng",
+   "to": "desk",
+   "y": 353,
+   "label": "room token, state connecting",
+   "variant": "return"
+  },
+  {
+   "id": "m6",
+   "from": "desk",
+   "to": "lk",
+   "y": 381,
+   "label": "join room, publish audio",
+   "variant": "default"
+  },
+  {
+   "id": "m7",
+   "from": "lk",
+   "to": "wk",
+   "y": 409,
+   "label": "staff audio track appears",
+   "variant": "default"
+  },
+  {
+   "id": "m8",
+   "from": "wk",
+   "to": "eng",
+   "y": 437,
+   "label": "escalation/media: track_published",
+   "variant": "default",
+   "note": "R8: the row goes live on this report"
+  },
+  {
+   "id": "m9",
+   "from": "eng",
+   "to": "wk",
+   "y": 492,
+   "label": "live, mode passive",
+   "variant": "return"
+  },
+  {
+   "id": "m10",
+   "from": "desk",
+   "to": "eng",
+   "y": 520,
+   "label": "hand back with summary",
+   "variant": "default",
+   "note": "summary and move in one transaction (R12)"
+  },
+  {
+   "id": "m11",
+   "from": "eng",
+   "to": "wk",
+   "y": 575,
+   "label": "back to AI, mode active",
+   "variant": "return",
+   "note": "the next record read carries the summary"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "amber",
+   "title": "Chat calls",
+   "items": [
+    "A chat goes live at accept: no track to wait for",
+    "The page holds the person-joined frame up to 5 s"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,219 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Where each trace, metric, log and audit row ends up",
+  "output": "docs/diagrams/arch-signals.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  },
+  "legend": {
+   "entries": {
+    "backend": {
+     "label": "Service"
+    },
+    "messagebus": {
+     "label": "Collector"
+    },
+    "database": {
+     "label": "Store"
+    },
+    "frontend": {
+     "label": "View"
+    }
+   }
+  }
+ },
+ "lanes": [
+  {
+   "id": "src",
+   "label": "Producers"
+  },
+  {
+   "id": "mid",
+   "label": "Collector (stack.sh otel)"
+  },
+  {
+   "id": "sink",
+   "label": "Stores"
+  },
+  {
+   "id": "view",
+   "label": "Views"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "asst",
+   "lane": "src",
+   "col": 1,
+   "type": "backend",
+   "label": "Builder assistant",
+   "sublabel": "chat turns"
+  },
+  {
+   "id": "svc",
+   "lane": "src",
+   "col": 0,
+   "type": "backend",
+   "label": "Every service",
+   "sublabel": "metrics and logs"
+  },
+  {
+   "id": "calls",
+   "lane": "src",
+   "col": 2,
+   "type": "backend",
+   "label": "Calls",
+   "sublabel": "worker, call-state, observers"
+  },
+  {
+   "id": "col",
+   "lane": "mid",
+   "col": 1,
+   "type": "messagebus",
+   "label": "OTel collector",
+   "sublabel": "4318 and 4319",
+   "sources": [
+    {
+     "path": "deploy/otel/collector.yaml",
+     "line": 22,
+     "end_line": 26
+    }
+   ]
+  },
+  {
+   "id": "prom",
+   "lane": "mid",
+   "col": 0,
+   "type": "backend",
+   "label": "Prometheus",
+   "sublabel": "scrapes"
+  },
+  {
+   "id": "graf",
+   "lane": "view",
+   "col": 0,
+   "type": "frontend",
+   "label": "Grafana",
+   "sublabel": "6 dashboards"
+  },
+  {
+   "id": "trace",
+   "lane": "sink",
+   "col": 2,
+   "type": "database",
+   "label": "Langfuse",
+   "sublabel": "traces"
+  },
+  {
+   "id": "audit",
+   "lane": "sink",
+   "col": 3,
+   "type": "database",
+   "label": "Audit and ledger",
+   "sublabel": "audit chain, usage"
+  },
+  {
+   "id": "story",
+   "lane": "view",
+   "col": 3,
+   "type": "frontend",
+   "label": "Call story",
+   "sublabel": "checks, decisions"
+  },
+  {
+   "id": "explain",
+   "lane": "view",
+   "col": 4,
+   "type": "frontend",
+   "label": "Explain view",
+   "sublabel": "outcomes, cost",
+   "sources": [
+    {
+     "path": "synapse/console/explain_api.py",
+     "line": 1,
+     "end_line": 15
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "asst",
+   "to": "col",
+   "variant": "dashed",
+   "label": "spans 4319"
+  },
+  {
+   "id": "e2",
+   "from": "svc",
+   "to": "col",
+   "variant": "dashed",
+   "label": "4318"
+  },
+  {
+   "id": "e3",
+   "from": "col",
+   "to": "trace",
+   "label": "forwards"
+  },
+  {
+   "id": "e4",
+   "from": "col",
+   "to": "prom",
+   "label": "scrape"
+  },
+  {
+   "id": "e5",
+   "from": "prom",
+   "to": "graf"
+  },
+  {
+   "id": "e6",
+   "from": "graf",
+   "to": "trace",
+   "variant": "dashed",
+   "label": "exemplar"
+  },
+  {
+   "id": "e7",
+   "from": "calls",
+   "to": "trace",
+   "variant": "emphasis",
+   "label": "call spans"
+  },
+  {
+   "id": "e8",
+   "from": "calls",
+   "to": "audit",
+   "label": "rows, cost"
+  },
+  {
+   "id": "e9",
+   "from": "audit",
+   "to": "story"
+  },
+  {
+   "id": "e10",
+   "from": "audit",
+   "to": "explain"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "slate",
+   "title": "Off by default",
+   "items": [
+    "Only stack.sh otel starts the collector, Prometheus and Grafana",
+    "Call spans skip the collector",
+    "Explain does not read Langfuse"
+   ]
+  }
+ ]
+}

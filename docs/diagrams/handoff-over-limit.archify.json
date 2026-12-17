@@ -1,0 +1,273 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Over-limit result: offer, the caller's yes or no, handover",
+  "output": "docs/diagrams/handoff-over-limit.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "participants": [
+  {
+   "id": "caller",
+   "type": "external",
+   "label": "Caller"
+  },
+  {
+   "id": "model",
+   "type": "cloud",
+   "label": "Model",
+   "sublabel": "decides the yes"
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Agent worker",
+   "sublabel": "run_read, CodeSaysOffer",
+   "sources": [
+    {
+     "path": "synapse/workers/mcp_tools.py",
+     "line": 296,
+     "end_line": 310
+    },
+    {
+     "path": "synapse/workers/output.py",
+     "line": 85,
+     "end_line": 100
+    },
+    {
+     "path": "synapse/workers/base.py",
+     "line": 514,
+     "end_line": 519
+    }
+   ]
+  },
+  {
+   "id": "mcp",
+   "type": "backend",
+   "label": "MCP server",
+   "sublabel": "runs the tool",
+   "sources": [
+    {
+     "path": "synapse/mcpserver/app.py",
+     "line": 162
+    },
+    {
+     "path": "synapse/mcpserver/app.py",
+     "line": 277,
+     "end_line": 285
+    }
+   ]
+  },
+  {
+   "id": "cs",
+   "type": "backend",
+   "label": "call-state",
+   "sublabel": "flow and escalation",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 3776,
+     "end_line": 3786
+    },
+    {
+     "path": "synapse/callstate/flowstate.py",
+     "line": 202,
+     "end_line": 213
+    },
+    {
+     "path": "synapse/callstate/staff_escalation.py",
+     "line": 273,
+     "end_line": 302
+    }
+   ]
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "from": "model",
+   "to": "wk",
+   "y": 160,
+   "label": "tool call",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m2",
+   "from": "wk",
+   "to": "mcp",
+   "y": 188,
+   "label": "run the tool",
+   "variant": "default"
+  },
+  {
+   "id": "m3",
+   "from": "mcp",
+   "to": "cs",
+   "y": 216,
+   "label": "tool-event: over_limit",
+   "variant": "security",
+   "note": "the offer is recorded; the flow does not move"
+  },
+  {
+   "id": "m4",
+   "from": "mcp",
+   "to": "wk",
+   "y": 271,
+   "label": "result with a value over its limit",
+   "variant": "return"
+  },
+  {
+   "id": "m5",
+   "from": "wk",
+   "to": "model",
+   "y": 299,
+   "label": "result, value withheld, offer instruction",
+   "variant": "return",
+   "note": "offer_due: code owes the offer"
+  },
+  {
+   "id": "m6",
+   "from": "model",
+   "to": "wk",
+   "y": 354,
+   "label": "reply",
+   "variant": "default",
+   "note": "a question or a sentence naming a person is dropped"
+  },
+  {
+   "id": "m7",
+   "from": "wk",
+   "to": "caller",
+   "y": 409,
+   "label": "reply, then the offer of a person",
+   "variant": "emphasis",
+   "note": "the offer is said by code, after the reply"
+  },
+  {
+   "id": "m8",
+   "from": "wk",
+   "to": "cs",
+   "y": 464,
+   "label": "flow/spoken (offered)",
+   "variant": "default",
+   "note": "the next caller turn answers the offer"
+  },
+  {
+   "id": "m9",
+   "from": "caller",
+   "to": "wk",
+   "y": 519,
+   "label": "yes",
+   "variant": "default"
+  },
+  {
+   "id": "m10",
+   "from": "model",
+   "to": "wk",
+   "y": 547,
+   "label": "request_human",
+   "variant": "default",
+   "note": "the model hears the yes; code does not"
+  },
+  {
+   "id": "m11",
+   "from": "wk",
+   "to": "cs",
+   "y": 602,
+   "label": "POST escalate (caller_request)",
+   "variant": "security",
+   "note": "row trigger over_limit; flow takes the over_limit edge"
+  },
+  {
+   "id": "m12",
+   "from": "caller",
+   "to": "wk",
+   "y": 657,
+   "label": "no, or anything else",
+   "variant": "default",
+   "note": "the offer is answered; the call stays with the agent"
+  },
+  {
+   "id": "m13",
+   "from": "wk",
+   "to": "cs",
+   "y": 712,
+   "label": "flow/event timeout",
+   "variant": "default"
+  },
+  {
+   "id": "m14",
+   "from": "cs",
+   "to": "wk",
+   "y": 740,
+   "label": "409 offer_pending",
+   "variant": "return",
+   "note": "a fresh window; the worker says the offer again"
+  },
+  {
+   "id": "m15",
+   "from": "wk",
+   "to": "cs",
+   "y": 795,
+   "label": "flow/event timeout",
+   "variant": "default"
+  },
+  {
+   "id": "m16",
+   "from": "cs",
+   "to": "wk",
+   "y": 823,
+   "label": "409 offer_lapsed",
+   "variant": "return"
+  },
+  {
+   "id": "m17",
+   "from": "wk",
+   "to": "cs",
+   "y": 851,
+   "label": "POST escalate (flow_step)",
+   "variant": "security",
+   "note": "consent: the flow takes the over_limit edge"
+  }
+ ],
+ "segments": [
+  {
+   "from": 505,
+   "to": 642,
+   "label": "Yes"
+  },
+  {
+   "from": 643,
+   "to": 697,
+   "label": "No"
+  },
+  {
+   "from": 698,
+   "to": 891,
+   "label": "Silence twice"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Code owns the offer",
+   "items": [
+    "The model never says the offer itself",
+    "An edge to another agent's step moves at once, with no offer"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Nobody can come",
+   "items": [
+    "The fault handoff runs; the call is never ended here"
+   ]
+  }
+ ]
+}

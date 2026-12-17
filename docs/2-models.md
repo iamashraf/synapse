@@ -22,12 +22,18 @@ A new entry is checked at start-up. A role is refused if its entry lacks a neede
 
 A role binds to an entry with `[roles."<role>"] provider = "<entry>"`. It may add `fallback = [...]` and its own limits. `voice.<agent>` overrides `voice`, which overrides `default`.
 
+| Role key | Values | Meaning |
+|---|---|---|
+| `thinking` | `default`, `disabled` | Anthropic kinds only. `disabled` needs a model that accepts it |
+| `effort` | `low`, `medium`, `high` | Anthropic kinds only |
+| `caching` | `static` (default), `history`, `turns` | Where the cache marks go. `history` also marks the last assistant message. `turns` marks the admin's newest message. Needs an entry with ephemeral caching |
+
 ## Roles
 
 | Role | Sees caller speech | Needs |
 |---|---|---|
 | `voice` | yes | streaming, tools, usage |
-| `summariser` | yes | usage |
+| `summariser`, `memory.extract` | yes | usage |
 | `observer`, `supervisor` | yes | forced_tool, usage |
 | `eval.judge`, `builder` | no | forced_tool, usage |
 | `simcaller`, `optimiser` | no | usage |
@@ -210,7 +216,7 @@ Known gaps:
 ### What degrades
 
 - The studio assistant runs on the builder role's entry (`ollama-t3`), 13 GB and slow. It refuses every ask with its outage line until that entry is probed.
-- Voice prompts are gated for Haiku only. The voice agents refuse to start until each prompt is regated on `ollama-t2`. `SYNAPSE_UNGATED_AGENTS` is not passed into the agent container today.
+- Voice agents carry their own prompt and are not in `prompts/registry.json`. No start-up prompt gate or `regate` covers them, so the local profile does not refuse them.
 - Cold loads take seconds. `qwen3:1.7b` took about 3 s for its first summary, close to the 3.5 s summary timeout. Warm the models before calls.
 - Each observer resolves its own `observer.<name>` binding (`guardrail`, `sentiment`, `quality`, `reviewer`), falling back to `roles.observer` (`ollama-t2`).
 - Observers write only under `STACK_MTLS=1`, in both profiles: their identity is their client certificate. Without mTLS, call-state refuses their writes (403). After the first refusal they call no model, and each call's Explain shows them as not running.

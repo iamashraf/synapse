@@ -72,7 +72,7 @@ The kind is `sensitivity`. It says what caller data agents may see and keep, and
 
 ## Studio tools, guardrails, policies, templates
 
-- Studio tools (kind `tool`): a new tool an agent can grant, backed by `http` (the `crm` or `delivery` demo app), `sql`, `system` or `mcp`. The built-in tools (`search_knowledge`, `check_balance` and the rest) exist already and cannot be drafted (`P51`, "not a built-in edit"). An agent grants them by name.
+- Studio tools (kind `tool`): a new tool an agent can grant, backed by `http` (the `crm` or `delivery` demo app), `sql`, `system` or `mcp`. The built-in tools (`search_knowledge`, `check_balance` and the rest) exist already and cannot be drafted (`P51`, "not a built-in edit"). An agent grants them by name. An `integer` result field may set `route_above`. A whole number above it is withheld from the model and fires the flow's `over_limit` edge (see [human in the loop](3-human-in-the-loop.md)).
 - Guardrails and policies (kinds `guardrail`, `policy`): rules checked on every turn, and tool limits. The Policies page covers answer search. The rest are on Workflows.
 - Templates (kind `template`): reusable flow steps (`say_then`, `end_call`, `choice_menu`, `confirmed_action`, `lookup_then`), not prompt text. A `line` param is a fixed line id such as `GREETING`.
 
@@ -167,13 +167,9 @@ The assistant refuses a message that holds a secret, such as a PIN or a long dig
 
 ## Voice prompts
 
-A studio agent carries its own prompt, so it needs nothing here. Voice prompts are the registry agents in `prompts/`. Promote a version on the Prompts page (`/prompts`), or `POST /api/prompts/{agent}/versions/{v}/promote`. A new clone has the seed release only:
+Voice agents are studio agents. Each carries its own prompt, and the studio's agent eval gates it. `prompts/registry.json` holds only the observer prompts, so its gate and `regate` do not apply to voice agents. Promote a version on the Prompts page (`/prompts`), or `POST /api/prompts/{agent}/versions/{v}/promote`.
 
-```sh
-.venv/bin/python -m synapse.prompts.states record-seed AGENT --reason TEXT
-```
-
-On the local profile, grade each voice agent for the local model. Run the held-out and red-team sets, read the result, then record it:
+On the local profile you can record a grade for an observer prompt on the local model. Run the held-out and red-team sets, read the result, then record it:
 
 ```sh
 .venv/bin/python -m synapse.providers probe ollama-t2

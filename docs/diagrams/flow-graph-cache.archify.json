@@ -1,0 +1,190 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Where compiled flow graphs live",
+  "output": "docs/diagrams/flow-graph-cache.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "key",
+   "label": "Key"
+  },
+  {
+   "id": "cs",
+   "label": "call-state"
+  },
+  {
+   "id": "other",
+   "label": "No shared cache"
+  }
+ ],
+ "mainPath": [
+  "doc",
+  "sha",
+  "cache",
+  "bind"
+ ],
+ "nodes": [
+  {
+   "id": "doc",
+   "lane": "key",
+   "col": 0,
+   "type": "external",
+   "label": "Flow document",
+   "sublabel": "pinned per call"
+  },
+  {
+   "id": "sha",
+   "lane": "key",
+   "col": 1,
+   "type": "security",
+   "label": "sha256",
+   "sublabel": "canonical JSON",
+   "sources": [
+    {
+     "path": "synapse/flow/loader.py",
+     "line": 170,
+     "end_line": 176
+    }
+   ]
+  },
+  {
+   "id": "cache",
+   "lane": "cs",
+   "col": 2,
+   "type": "backend",
+   "label": "GraphCache",
+   "sublabel": "LRU 64, one compile per key",
+   "sources": [
+    {
+     "path": "synapse/callstate/graphhost.py",
+     "line": 86,
+     "end_line": 138
+    },
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 1332
+    }
+   ]
+  },
+  {
+   "id": "bind",
+   "lane": "cs",
+   "col": 3,
+   "type": "database",
+   "label": "Saver per move",
+   "sublabel": "Postgres, never cached",
+   "sources": [
+    {
+     "path": "synapse/callstate/graphexec.py",
+     "line": 37,
+     "end_line": 46
+    }
+   ]
+  },
+  {
+   "id": "warm",
+   "lane": "cs",
+   "col": 1,
+   "type": "backend",
+   "label": "Warm-up",
+   "sublabel": "boot and every reload",
+   "sources": [
+    {
+     "path": "synapse/callstate/app.py",
+     "line": 1515,
+     "end_line": 1574
+    }
+   ]
+  },
+  {
+   "id": "worker",
+   "lane": "other",
+   "col": 0,
+   "type": "backend",
+   "label": "Worker graph",
+   "sublabel": "only when call-state does not host",
+   "sources": [
+    {
+     "path": "synapse/workers/flow_langgraph.py",
+     "line": 63,
+     "end_line": 76
+    }
+   ]
+  },
+  {
+   "id": "build",
+   "lane": "other",
+   "col": 1,
+   "type": "backend",
+   "label": "Gate, console, studio",
+   "sublabel": "compile each check, no cache",
+   "sources": [
+    {
+     "path": "synapse/workers/flow_graph.py",
+     "line": 261,
+     "end_line": 270
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "doc",
+   "to": "sha"
+  },
+  {
+   "id": "e2",
+   "from": "sha",
+   "to": "cache",
+   "label": "(flow, sha256)",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e3",
+   "from": "cache",
+   "to": "bind",
+   "label": "shared graph"
+  },
+  {
+   "id": "e4",
+   "from": "warm",
+   "to": "cache",
+   "label": "published flows"
+  },
+  {
+   "id": "e5",
+   "from": "doc",
+   "to": "worker",
+   "label": "one per call",
+   "role": "branch"
+  },
+  {
+   "id": "e6",
+   "from": "doc",
+   "to": "build",
+   "label": "no key",
+   "role": "branch"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Why no invalidation",
+   "items": [
+    "A republish is a new key; a rollback returns to an old one",
+    "The shared graph holds no saver and no call's effect",
+    "A failed compile is not cached: each call refuses and goes to a person"
+   ]
+  }
+ ]
+}

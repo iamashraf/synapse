@@ -1,0 +1,243 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "What stack.sh up does",
+  "output": "docs/diagrams/seeding-up.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/iamashraf/synapse.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+  }
+ },
+ "lanes": [
+  {
+   "id": "pre",
+   "label": "Check and prepare"
+  },
+  {
+   "id": "done",
+   "label": "Already healthy"
+  },
+  {
+   "id": "start",
+   "label": "Full start"
+  }
+ ],
+ "mainPath": [
+  "gates",
+  "mtls",
+  "secrets",
+  "healthy"
+ ],
+ "nodes": [
+  {
+   "id": "gates",
+   "type": "security",
+   "label": "Early gates",
+   "sublabel": "cookies, corpus",
+   "sources": [
+    {
+     "path": "scripts/stack.sh",
+     "line": 595,
+     "end_line": 602
+    }
+   ],
+   "lane": "pre",
+   "col": 0
+  },
+  {
+   "id": "mtls",
+   "type": "security",
+   "label": "mTLS, doctor",
+   "sublabel": "Podman VM",
+   "sources": [
+    {
+     "path": "scripts/stack.sh",
+     "line": 603,
+     "end_line": 608
+    }
+   ],
+   "lane": "pre",
+   "col": 1
+  },
+  {
+   "id": "secrets",
+   "type": "security",
+   "label": "Env and secrets",
+   "sublabel": "ensure_*",
+   "sources": [
+    {
+     "path": "scripts/stack.sh",
+     "line": 610,
+     "end_line": 620
+    }
+   ],
+   "lane": "pre",
+   "col": 2
+  },
+  {
+   "id": "healthy",
+   "type": "backend",
+   "label": "All healthy?",
+   "sublabel": "report",
+   "sources": [
+    {
+     "path": "scripts/stack.sh",
+     "line": 627,
+     "end_line": 628
+    }
+   ],
+   "lane": "pre",
+   "col": 3
+  },
+  {
+   "id": "recreate",
+   "type": "backend",
+   "label": "Call-state only",
+   "sublabel": "then ready",
+   "sources": [
+    {
+     "path": "scripts/stack.sh",
+     "line": 628,
+     "end_line": 638
+    }
+   ],
+   "lane": "done",
+   "col": 4
+  },
+  {
+   "id": "images",
+   "type": "backend",
+   "label": "Ports, images",
+   "sublabel": "rebuild if stale",
+   "sources": [
+    {
+     "path": "scripts/stack.sh",
+     "line": 639,
+     "end_line": 675
+    }
+   ],
+   "lane": "start",
+   "col": 3
+  },
+  {
+   "id": "checks",
+   "type": "security",
+   "label": "Flows, checks",
+   "sublabel": "providers, manifest",
+   "sources": [
+    {
+     "path": "scripts/stack.sh",
+     "line": 676,
+     "end_line": 684
+    }
+   ],
+   "lane": "start",
+   "col": 2
+  },
+  {
+   "id": "speech",
+   "type": "backend",
+   "label": "Host speech",
+   "sublabel": "Whisper, warmed",
+   "sources": [
+    {
+     "path": "scripts/stack.sh",
+     "line": 686,
+     "end_line": 729
+    }
+   ],
+   "lane": "start",
+   "col": 1
+  },
+  {
+   "id": "up",
+   "type": "cloud",
+   "label": "compose up",
+   "sublabel": "health, ready",
+   "sources": [
+    {
+     "path": "scripts/stack.sh",
+     "line": 731,
+     "end_line": 736
+    }
+   ],
+   "lane": "start",
+   "col": 0
+  }
+ ],
+ "edges": [
+  {
+   "id": "gates-mtls",
+   "from": "gates",
+   "to": "mtls"
+  },
+  {
+   "id": "mtls-secrets",
+   "from": "mtls",
+   "to": "secrets"
+  },
+  {
+   "id": "secrets-healthy",
+   "from": "secrets",
+   "to": "healthy"
+  },
+  {
+   "id": "healthy-recreate",
+   "from": "healthy",
+   "to": "recreate",
+   "label": "yes"
+  },
+  {
+   "id": "healthy-images",
+   "from": "healthy",
+   "to": "images",
+   "label": "no",
+   "variant": "emphasis"
+  },
+  {
+   "id": "images-checks",
+   "from": "images",
+   "to": "checks"
+  },
+  {
+   "id": "checks-speech",
+   "from": "checks",
+   "to": "speech"
+  },
+  {
+   "id": "speech-up",
+   "from": "speech",
+   "to": "up"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Early gates",
+   "items": [
+    "Console cookies, a non-empty knowledge folder, podman, and two MLX speech checks",
+    "All run before the first container starts"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Healthy stack",
+   "items": [
+    "Refuses when the app image is older than the code",
+    "Recreates call-state only if its posture changed"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Partly up",
+   "items": [
+    "Missing services start; nothing is removed or recreated",
+    "STACK_TTS_MLX=1 also starts the MLX speech server"
+   ]
+  }
+ ]
+}

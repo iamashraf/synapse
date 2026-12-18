@@ -516,7 +516,9 @@ class Grounding:
             tasks = [t for t in (first, follow) if t]
             for t in tasks:
                 t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            for r in await asyncio.gather(*tasks, return_exceptions=True):
+                if isinstance(r, Exception):  # a search that failed on its own; a cancelled one is no fault
+                    log.warning("call %s: a knowledge search failed: %s", self.session.userdata.call_id, type(r).__name__)
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:
         """The prefetch for this question, kept so a repeat call for the same message does not search again."""

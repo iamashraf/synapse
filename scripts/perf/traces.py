@@ -74,7 +74,7 @@ def rows_from_obs(obs):
             "eot": m(u, "end_of_turn_delay"), "llm1": ttft[0] if ttft else None, "llm2": ttft[1] if len(ttft) > 1 else None,
             "tool": sum(x.get("latency") or 0 for x in tools) if tools else None, "tts_ttfb": m(a, "tts_node_ttfb"),
             "handoff_span": ho[0].get("latency") if ho else None,
-            "class": "handoff" if ho or "transfer" in names else "knowledge" if knows or "knowledge" in names else "tool" if tools else "no-tool"})
+            "class": "handoff" if ho or "transfer" in names else "knowledge" if knows or "knowledge" in names else "tool" if tools else "no_tool"})
     for r in rows:  # caller's wait until the NEW agent's first audio (hand-off turns only)
         if r["class"] == "handoff" and r["user_end"] is not None:
             later = [x for x in rows if x["t0"] > r["t0"] and x["agent"] != r["agent"] and x["first_speak"]]
@@ -100,7 +100,7 @@ def join(driver_turns, rows):
                 r["class"] = d.get("class") or x["class"]
                 r["playout"] = r["e2e_client"] - x["e2e_server"] if x.get("e2e_server") is not None else None
                 if r["playout"] is not None and r["playout"] < 0:
-                    warns.append(f"turn {d['turn']} ({d['line']}): playout {r['playout']:.2f} < 0: the caller heard audio (a filler) before the answer the server timed")
+                    warns.append(f"turn {d['turn']} ({d['line']}): playout {r['playout']:.2f} < 0: the caller heard audio (likely a filler) before the answer the server timed")
         out.append(r)
     return out, warns
 

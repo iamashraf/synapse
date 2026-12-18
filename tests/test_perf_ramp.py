@@ -35,14 +35,21 @@ def test_summarize_step_counts_failures_and_concurrency():
              {"call": 1, "t_open": 12, "t_close": 13, "connect": 0.7, "failure": "turn_hang"},
              {"call": 2, "t_open": 14, "t_close": 30, "failure": "refused_by_limit"},
              {"call": 3, "t_open": None, "t_close": 9, "failure": "aborted"}]
-    turns = [{"class": "tool", "e2e_client": 1.0, "tool": 0.2}, {"class": "tool", "e2e_client": 2.0}, {"class": "barge-in", "barge_stop": 0.4}]
+    turns = [{"class": "tool", "e2e_client": 1.0, "tool": 0.2}, {"class": "tool", "e2e_client": 2.0}, {"class": "barge_in", "barge_stop": 0.4}]
     s = core.summarize_step(calls, turns)
     assert s["calls"] == 4 and s["calls_ok"] == 1 and s["failures"] == {"turn_hang": 1, "refused_by_limit": 1, "aborted": 1}
     assert s["failure_rate"] == 0.75 and s["peak_concurrency"] == 2
     assert s["classes"]["tool"]["stages"]["e2e_client"]["p90_ms"] == 2000.0 and s["classes"]["tool"]["turns"] == 2
-    assert s["classes"]["barge-in"]["stages"] == {"barge_stop": {"p50_ms": 400.0, "p90_ms": 400.0, "p99_ms": 400.0, "max_ms": 400.0, "n": 1}}
+    assert s["classes"]["barge_in"]["stages"] == {"barge_stop": {"p50_ms": 400.0, "p90_ms": 400.0, "p99_ms": 400.0, "max_ms": 400.0, "n": 1}}
     assert s["call_stages"]["connect"]["n"] == 2 and "agent_join" not in s["call_stages"]
     assert s["concurrency"][0] == (0, 1)
+
+
+def test_admission_warnings():
+    assert core.admission_warnings(6, 0) == [] and core.admission_warnings(12, 60) == []
+    w = core.admission_warnings(10, 30)
+    assert len(w) == 1 and "about 4 of 10" in w[0] and "at least 60 s" in w[0]
+    assert len(core.admission_warnings(20, 600)) == 1 and "MAX_CONCURRENT_CALLS" in core.admission_warnings(20, 600)[0]
 
 
 def test_ledger_total_reads_the_shared_format():
@@ -86,7 +93,7 @@ def _step(label, p50, failures=None):
     return {"label": label, "n": 10, "aborted": None, "warnings": ["w1"], "generator": [{"shard": 0, "calls": 10, "lag_p99_ms": 2.0, "lag_max_ms": 9.0, "cpu_pct": 12.0}],
             "cost": {"usd": 0.3, "per_call_p90": 0.04, "projected": 1.25, "tokens_per_call": {"input": 1}, "projection": {"10": 0.5}},
             "resources": {"peaks": {"agent-1.cpu_pct": {"peak": 190.0, "at": 12.0}}},
-            "summary": {"classes": {"tool": {"turns": 4, "stages": st}}, "call_stages": {"connect": st["e2e_client"]}, "calls": 10,
+            "classes": {"tool": {"turns": 4, "stages": st}}, "summary": {"call_stages": {"connect": st["e2e_client"]}, "calls": 10,
                         "calls_ok": 9, "failures": failures or {}, "failure_rate": 0.1, "peak_concurrency": 9, "concurrency": []}}
 
 
@@ -121,15 +128,15 @@ def test_rows_from_obs_classes_and_stages():
            O("t3", "agent_turn", "2026-12-11T10:00:24Z", md={"agent": "b"}),
            O("s3", "agent_speaking", "2026-12-11T10:00:29Z", "t3")]
     r = traces.rows_from_obs(obs)
-    assert [x["class"] for x in r] == ["knowledge", "handoff", "no-tool"]
+    assert [x["class"] for x in r] == ["knowledge", "handoff", "no_tool"]
     assert (r[0]["eot"], r[0]["llm1"], r[0]["tool"], r[0]["tts_ttfb"], r[0]["e2e_server"], r[0]["user_end"]) == (0.8, 0.9, 0.7, 0.3, 3.0, r[0]["first_speak"] - 3.0)
     assert r[1]["handoff_span"] == 1.25 and r[1].get("new_agent_gap") is None  # no user_end on the hand-off turn: no gap
     b = traces._t("2026-12-11T10:00:00Z")
     t, w = traces.join([{"call": 0, "turn": 0, "line": "age", "t_stop": b + 0.5, "t_first": b + 4.5},
-                        {"call": 0, "turn": 0, "line": "yesno", "class": "barge-in", "t_stop": b + 19, "t_first": b + 23, "barge_stop": 0.3},
+                        {"call": 0, "turn": 0, "line": "yesno", "class": "barge_in", "t_stop": b + 19, "t_first": b + 23, "barge_stop": 0.3},
                         {"call": 0, "turn": 1, "line": "hours", "t_stop": b + 40, "t_first": None}], r)
     assert t[0]["class"] == "knowledge" and t[0]["playout"] == pytest.approx(1.0) and t[0]["e2e_client"] == 4.0
-    assert t[1]["class"] == "barge-in" and t[1]["handoff_span"] == 1.25  # a barge-in turn keeps its class
+    assert t[1]["class"] == "barge_in" and t[1]["handoff_span"] == 1.25  # a barge-in turn keeps its class
     assert t[2]["e2e_client"] is None and w == []
 
 

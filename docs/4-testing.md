@@ -239,16 +239,16 @@ Output goes to `results/perf/<label>/`: `step.json` (p50, p90, p99 and max per c
 | Measure | Meaning |
 |---|---|
 | connect, agent_join, greeting | gateway token to room joined, to the agent in the room, to the first agent audio |
-| e2e_client | caller's last sample to the first loud agent audio; a filler counts |
+| e2e_client | caller's last sample to the first loud agent audio; a filler counts, so a negative playout on a knowledge turn likely means one |
 | eot, llm1, llm2, tool, tts_ttfb, handoff_span, new_agent_gap | from Langfuse, matched by call id |
 | barge_stop | caller starts talking over the agent to the agent's audio stopping |
 | failures | no_token, refused_by_limit (gateway 403/429), join_failed, no_agent, no_greeting, turn_hang, dropped, aborted |
 
-A thread samples every 2 s: host swap and load, the RSS of the host Whisper and speech servers, CPU and memory per container from `podman stats`, and job processes per agent replica. Calls run in `ceil(N/25)` processes (`--procs`). Each one reports its loop lag and CPU, so a loaded generator shows.
+A thread samples every 2 s: host swap and load, the RSS of the host Whisper and speech servers, CPU and memory per container from `podman stats`, and job processes per agent replica (the idle prewarmed process counts as one). Container CPU comes from `cpu_time` deltas, 100 = one core. Calls run in `ceil(N/10)` processes (`--procs`). Each one reports its loop lag and CPU, so a loaded generator shows.
 
 Guards:
 
 - Budget: the step books its projected cost in the demo spend ledger before any call. It refuses when the ledger total plus the projection passes `--cap` (default and maximum $20). The projection is N times the measured p90 cost per call of the latest step, plus 25%.
 - Abort: host swap over `--max-swap-gb` (default 6), more than 30% failed in the last 20 finished calls (after 10 have finished), or `results/perf/STOP` exists. An abort hangs up only the step's own calls. The step refuses to start when swap is already over the line.
 
-The stack's admission limits apply to one caller address: the gateway admits 6 sessions a minute per IP, and call-state allows 3 live calls per peer and 12 in all. Agent replicas refuse jobs at 70% of their memory limit. Raise these on the stack under test before N=10, or the step measures the limits (`refused_by_limit`, `no_agent`).
+The stack's admission limits apply to one caller address: the gateway admits 6 sessions a minute per IP (a constant in `synapse/customer/session.py`), and call-state allows 3 live calls per peer and 12 in all. Agent replicas refuse jobs at 70% of their memory limit. The step prints a warning when N and `--ramp` pass them. Raise these on the stack under test before N=10, or the step measures the limits (`refused_by_limit`, `no_agent`).

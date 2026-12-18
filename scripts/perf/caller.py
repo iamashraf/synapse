@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import re
+import resource
 import subprocess
 import time
 import urllib.error
@@ -175,7 +176,7 @@ async def one_call(rtc, np, spec, to_number, pcms, t0, stop):
                     cut = next((a for a, b in zip(talk, talk[1:]) if b - a > 0.5), talk[-1] if talk else t_barge)
                     n = len(loud)
                     await wait(lambda: len(loud) > n and loud[-1] > t_stop, REPLY_S, "turn_hang")
-                    turns.append({"call": spec["call"], "turn": j, "line": "yesno", "class": "barge-in", "t_stop": t_stop,
+                    turns.append({"call": spec["call"], "turn": j, "line": "yesno", "class": "barge_in", "t_stop": t_stop,
                                   "t_first": next(x for x in loud[n:] if x > t_stop), "barge_stop": cut - t_barge})
             await asyncio.sleep(0.5)
             await settle(HANDOFF_GAP if name in HANDOFF_LINES else GAP)
@@ -219,7 +220,8 @@ async def _shard(idx, specs, to_number, wav_dir, t0, out, stop):
     lags.sort()
     out.put(("shard", {"shard": idx, "calls": len(specs), "lag_p99_ms": round(lags[int(0.99 * (len(lags) - 1))] * 1000, 1) if lags else None,
                        "lag_max_ms": round(lags[-1] * 1000, 1) if lags else None,
-                       "cpu_pct": round(100 * ((cpu.user - cpu0.user) + (cpu.system - cpu0.system)) / max(1e-9, time.time() - w0), 1)}, None))
+                       "cpu_pct": round(100 * ((cpu.user - cpu0.user) + (cpu.system - cpu0.system)) / max(1e-9, time.time() - w0), 1),
+                       "rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20, 1)}, None))  # macOS: bytes
 
 
 def shard_main(idx, specs, to_number, wav_dir, t0, out, stop):

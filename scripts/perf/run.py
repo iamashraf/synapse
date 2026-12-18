@@ -78,7 +78,7 @@ def drive(a, specs, wav_dir, guard):
     """Runs the shards, samples resources and applies the guard. Returns (calls, turns, generator, samples, aborted)."""
     ctx = mp.get_context("spawn")
     out, stop = ctx.Queue(), ctx.Event()
-    procs = a.procs or max(1, math.ceil(a.n / 25))
+    procs = shards_for(a)
     t0 = time.time() + 3  # the shards' imports finish before the first call
     sm = sampler.Sampler(a.prefix)
     sm.start()
@@ -114,6 +114,11 @@ def drive(a, specs, wav_dir, guard):
         p.join(timeout=60)
     sm.stop()
     return calls, turns, gen, sm.samples, aborted
+
+
+def shards_for(a):
+    """--procs, else 10 calls a process: the 3-call smoke used ~4.4% of a core per call on one loop, so 10 stay near half a core."""
+    return a.procs or max(1, math.ceil(a.n / 10))
 
 
 def caller_main(*args):
@@ -154,7 +159,8 @@ def analyze(d, outdir):
     for cls in ("tool", "knowledge", "handoff"):
         if not any(t.get("class") == cls for t in turns):
             warns.append(f"no turn classified {cls}: the scripted lines did not trigger it on this line/config")
-    res = {"label": d["label"], "n": d["n"], "meta": d["meta"], "aborted": d.get("aborted"), "summary": core.summarize_step(calls, turns),
+    summ = core.summarize_step(calls, turns)
+    res = {"label": d["label"], "n": d["n"], "meta": d["meta"], "aborted": d.get("aborted"), "classes": summ.pop("classes"), "summary": summ,
            "cost": cost, "generator": d["generator"], "warnings": warns,
            "resources": {"peaks": sampler.peaks(d["samples"], d["t_start"]), "samples": d["samples"]}, "calls": calls, "turns": turns}
     (outdir / "step.json").write_text(json.dumps(res, indent=1))
@@ -183,15 +189,18 @@ def step(a):
     ledger = ledger_path()
     if not ledger.exists():
         sys.exit(f"refused: spend ledger {ledger} is missing")
+    admission = core.admission_warnings(a.n, a.ramp)
+    for w in admission:
+        print(f"WARNING: {w}")
     usd, source = per_call_usd(a.call_usd)
     print(f"per-call estimate ${usd:.4f} ({source})")
     tok, projected = reserve(ledger, label, a.n, usd, a.cap)
     outdir.mkdir(parents=True, exist_ok=True)
     guard = core.Guard(a.max_swap_gb, stop_file=Path(a.stop_file))
     git = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
-    d = {"label": label, "n": a.n, "t_start": time.time(), "projected": projected,
+    d = {"label": label, "n": a.n, "t_start": time.time(), "projected": projected, "warnings": admission,
          "meta": {"git": git, "ramp_s": a.ramp, "think_s": list(think), "barge_every": a.barge_every, "seed": a.seed, "swap_start_gb": swap,
-                  "max_swap_gb": a.max_swap_gb, "procs": a.procs or max(1, math.ceil(a.n / 25)), "per_call_usd": usd, "note": a.note}}
+                  "max_swap_gb": a.max_swap_gb, "procs": shards_for(a), "per_call_usd": usd, "note": a.note}}
     measured = None
     try:
         d["calls"], d["turns"], d["generator"], d["samples"], d["aborted"] = drive(a, specs, wav_dir, guard)
@@ -213,7 +222,7 @@ def main():
     s.add_argument("--barge-every", type=int, default=10, help="every k-th call (and the first) barges in on its first turn")
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--to-number", default="+15550100001", help="dialed number of the line under test")
-    s.add_argument("--procs", type=int, help="shard processes (default ceil(N/25))")
+    s.add_argument("--procs", type=int, help="shard processes (default ceil(N/10))")
     s.add_argument("--call-usd", type=float, help="per-call cost estimate (default: measured p90 of the latest step)")
     s.add_argument("--cap", type=float, default=APPROVED_CAP_USD, help="spend cap over the whole ledger, USD")
     s.add_argument("--max-swap-gb", type=float, default=6.0, help="abort when host swap used passes this")

@@ -20,7 +20,7 @@ SCRIPTS = [  # front door first (no-tool, tool), then the hand-off, then knowled
     ["content", "verified", "yesno", "hours", "age", "lounge"],
     ["yesno", "content", "verified", "hours", "lounge", "age"],
 ]
-CLASSES = ["no-tool", "tool", "knowledge", "handoff", "barge-in"]
+CLASSES = ["no_tool", "tool", "knowledge", "handoff", "barge_in"]  # the names tests/test_turn_perf.py uses, plus barge_in
 STAGES = ["e2e_client", "eot", "llm1", "llm2", "tool", "tts_ttfb", "playout", "handoff_span", "new_agent_gap", "barge_stop"]
 CALL_STAGES = ["connect", "agent_join", "greeting"]
 FAILURES = ["no_token", "refused_by_limit", "join_failed", "no_agent", "no_greeting", "turn_hang", "dropped", "aborted"]
@@ -75,6 +75,19 @@ def summarize_step(calls, turns):
     return {"classes": classes, "call_stages": {m: s for m in CALL_STAGES if (s := summary([c.get(m) for c in calls]))},
             "calls": len(calls), "calls_ok": sum(not c.get("failure") for c in calls), "failures": {k: v for k, v in fails.items() if v},
             "failure_rate": round(sum(fails.values()) / len(calls), 3) if calls else 0.0, "peak_concurrency": peak, "concurrency": series}
+
+
+def admission_warnings(n, ramp_s, per_min=6, concurrent=12):
+    """What the stack's one-address limits will refuse: the gateway admits per_min sessions a minute per IP (a constant in
+    synapse/customer/session.py), call-state `concurrent` live calls (MAX_CONCURRENT_CALLS in compose)."""
+    w = []
+    admitted = min(n, per_min * (1 + int(ramp_s // 60)))
+    if admitted < n:
+        w.append(f"the gateway admits {per_min} sessions a minute per IP: about {n - admitted} of {n} calls will be refused_by_limit "
+                 f"unless --ramp is at least {math.ceil((n - per_min) / per_min) * 60} s or the stack's limit is raised")
+    if n > concurrent:
+        w.append(f"call-state allows {concurrent} live calls by default (MAX_CONCURRENT_CALLS): N={n} passes it unless the stack raised it")
+    return w
 
 
 # ---------- spend ----------
@@ -154,15 +167,15 @@ def step_report(res):
          "Seconds. e2e_client = caller's last sample -> first loud agent audio. playout = e2e_client - server e2e_latency. "
          "barge_stop = caller starts talking over the agent -> agent audio stops.", "",
          "## Per class and stage (p50 / p90 / p99 / max, n)", "| class | turns | stage | p50 | p90 | p99 | max | n |", "|---|---|---|---|---|---|---|---|"]
-    for cls, c in s["classes"].items():
+    for cls, c in res["classes"].items():
         for m, x in c["stages"].items():
             L.append(f"| {cls} | {c['turns']} | {m} | {_ms(x, 'p50_ms')} | {_ms(x, 'p90_ms')} | {_ms(x, 'p99_ms')} | {_ms(x, 'max_ms')} | {x['n']} |")
     L += ["", "## Per call", "| stage | p50 | p90 | p99 | max | n |", "|---|---|---|---|---|---|"]
     L += [f"| {m} | {_ms(x, 'p50_ms')} | {_ms(x, 'p90_ms')} | {_ms(x, 'p99_ms')} | {_ms(x, 'max_ms')} | {x['n']} |" for m, x in s["call_stages"].items()]
     L += ["", "## Resources (peak over the step)", "| series | peak | at s |", "|---|---|---|"]
     L += [f"| {k} | {v['peak']} | {v['at']} |" for k, v in res.get("resources", {}).get("peaks", {}).items()]
-    L += ["", "## Load generator", "| shard | calls | loop lag p99 ms | loop lag max ms | cpu % |", "|---|---|---|---|---|"]
-    L += [f"| {g['shard']} | {g['calls']} | {g['lag_p99_ms']} | {g['lag_max_ms']} | {g['cpu_pct']} |" for g in res.get("generator", [])]
+    L += ["", "## Load generator", "| shard | calls | loop lag p99 ms | loop lag max ms | cpu % | max RSS MB |", "|---|---|---|---|---|---|"]
+    L += [f"| {g['shard']} | {g['calls']} | {g['lag_p99_ms']} | {g['lag_max_ms']} | {g['cpu_pct']} | {g.get('rss_mb', '-')} |" for g in res.get("generator", [])]
     return "\n".join(L + [""] + [f"WARNING: {w}" for w in res.get("warnings", [])]) + "\n"
 
 
@@ -183,7 +196,7 @@ def compare(steps):
            "|" + "---|" * (2 + len(labels) + 2 * (len(labels) - 1))]
     for cls in CLASSES + ["all"]:
         for m in STAGES:
-            cells = [S[l]["classes"].get(cls, {}).get("stages", {}).get(m) for l in labels]
+            cells = [steps[l]["classes"].get(cls, {}).get("stages", {}).get(m) for l in labels]
             if not any(cells):
                 continue
             row = [f"{_ms(c, 'p50_ms')} / {_ms(c, 'p90_ms')} (n={c['n'] if c else 0})" for c in cells]

@@ -17,24 +17,27 @@ STATUS_WAIT = 3.0
 
 async def cards_facts(host, tier: str, wait: bool = True) -> str:
     """The caller's card rows, once per verification. A failed fetch leaves the text empty and is not retried.
-    With wait off the fetch runs in the background and a later request gets the rows."""
+    With wait off the fetch runs in the background; when it lands the caller-data block and rules are rebuilt, so a request
+    made after that, such as the tool-reply request of the same turn, carries the rows."""
     if tier == "unverified":
         host._cards = host._cards_task = None
         return ""
     if host._cards is None:
         host._cards = ""
-        host._cards_task = asyncio.create_task(_fetch_cards(host, host.session.userdata))
+        host._cards_task = asyncio.create_task(_fetch_cards(host, host.session.userdata, not wait))
         if wait:
             await host._cards_task
     return host._cards
 
 
-async def _fetch_cards(host, deps: CallDeps) -> None:
+async def _fetch_cards(host, deps: CallDeps, rebuild: bool) -> None:
     try:
         r = await asyncio.wait_for(deps.client.list_cards(), STATUS_WAIT)
         rows = "" if "refused" in r else lines.cards_rows(r["cards"])
         if host._cards_task is asyncio.current_task():  # not dropped or refreshed meanwhile
             host._cards = lines.CARDS_FACT + rows if rows else ""
+            if rebuild and host._cards:
+                await host._tell_verification(llm.ChatContext.empty())
     except Exception as e:
         log.warning("call %s: could not fetch the cards: %s", deps.call_id, type(e).__name__)
 

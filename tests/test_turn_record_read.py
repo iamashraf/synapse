@@ -90,6 +90,24 @@ def test_the_turn_does_not_wait_for_the_cards_and_gets_them_later():
     asyncio.run(run())
 
 
+def test_rows_that_land_in_the_background_rebuild_the_caller_data_and_rules_once():
+    async def run():
+        release, told = asyncio.Event(), []
+        host = cards_host(release)
+
+        async def tell(ctx):
+            told.append(1)
+        host._tell_verification = tell
+        await lookup.cards_facts(host, "verified", wait=False)
+        release.set()
+        await host._cards_task
+        assert told == [1]
+        host._cards = None  # a waiting caller rebuilds by itself: no second rebuild from the lookup
+        await lookup.cards_facts(host, "verified")
+        assert told == [1]
+    asyncio.run(run())
+
+
 def test_a_lookup_that_ends_after_the_verification_was_dropped_is_discarded():
     async def run():
         release = asyncio.Event()

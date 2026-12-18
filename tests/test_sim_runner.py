@@ -75,12 +75,12 @@ def test_run_call_freezes_card_through_the_real_service(tmp_path):
     assert GREETING not in rec.replies
 
 
-def test_the_turn_hook_runs_so_the_model_is_told_the_caller_is_verified_and_the_cards(tmp_path):
+def test_the_turn_hook_runs_so_the_model_is_told_the_caller_is_verified_and_the_cards_load_in_the_background(tmp_path):
     _, fake = run(tmp_path, scenario(FREEZE[:2]), freezer())
     request = fake.requests[0]
     system, data = request.get_by_id("lk.agent_task.instructions").text_content, request.items[-1].text_content
     assert "Call system update" in system and "ending 1111" not in system
-    assert is_caller_data(request.items[-1]) and "ending 1111" in data and "ending 2222" in data
+    assert not is_caller_data(request.items[-1]) and "ending 1111" not in data  # the turn did not wait for the cards
 
 
 def test_unverified_freeze_changes_nothing(tmp_path):

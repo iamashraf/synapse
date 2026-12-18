@@ -309,6 +309,8 @@ class Harness:
                 await self.session.current_agent.on_user_turn_completed(self.session.history.copy(), msg)
             except StopResponse:
                 return await self._settle_after_stop()
+            if (cards := getattr(self.session.current_agent, "_cards_task", None)) is not None:
+                await cards  # the fake bank answers before the model's first token, as the live one does: the rows are in this request
             return await self.session.run(user_input=msg.text_content)
         return self.runner.run(go())
 

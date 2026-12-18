@@ -186,6 +186,10 @@ def _tool_call(checks: list[SentenceCheck]) -> list[str]:
     return out
 
 
+def _transfers(item: llm.ChatChunk) -> bool:
+    return bool(item.delta and any(c.name == "transfer" for c in item.delta.tool_calls))
+
+
 def checked_reply(text: str, checks: list[SentenceCheck]) -> tuple[str, bool]:
     """One whole reply through the checks as `checked_text` does it: (what is spoken, whether a check changed or dropped any)."""
     buf, out = SentenceBuffer(), []
@@ -203,7 +207,8 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
                        checks: list[SentenceCheck], on_filtered: Callable[[], None] | None = None,
                        apology: Callable[[], str] | None = None) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
     """The reply's text through the checks, sentence by sentence. Tool-call and usage chunks and flush sentinels pass
-    through after the text held before them. A failing check drops the rest of the reply and speaks the apology once;
+    through after the text held before them; text still held at a `transfer` call is dropped (the tool forbids announcing
+    a transfer, and its wait for that speech delays the next agent). A failing check drops the rest of the reply and speaks the apology once;
     `on_filtered` is told (no argument: the failure's text never leaves); `apology` gives the line, FILTER_APOLOGY by default. An error from upstream propagates. All state
     is local to this call: replies can overlap."""
     first = next((c for c in checks if isinstance(c, FirstClause)), None)
@@ -230,8 +235,12 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
                 continue
             if (item.delta and item.delta.tool_calls) or item.usage:
                 if last := buf.flush():
-                    for out in _push(checks, 0, last):
-                        yield out
+                    released = _push(checks, 0, last)  # checked as before, so each check's state stays whole
+                    if _transfers(item):  # the transfer line is code's; the model's own words before it are not spoken
+                        log.info("output: the model's text before a transfer dropped")
+                    else:
+                        for out in released:
+                            yield out
                 d = item.delta
                 if item.delta and item.delta.tool_calls:
                     for out in _tool_call(checks):

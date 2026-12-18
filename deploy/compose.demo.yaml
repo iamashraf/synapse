@@ -84,7 +84,7 @@ services:
       VOICEPRINT_KEY_FILE: /run/demo/voiceprint-key/key  # its key, mode 600, in the read-only mount; a bad key or seal logs "voiceprint seed refused" and nobody is enrolled. SYNAPSE_VOICE_ENROL stays off
       CUSTOMER_PEER_TOKEN_FILE: /run/demo/customer_peer_token  # only a POST /calls carrying it may name a peer; unreadable = peer header ignored
       # every demo caller reaches the gateway from loopback (and Podman may rewrite the source too), so one peer is everyone: sized like MAX_CALLS_PER_CLIENT
-      MAX_CALLS_PER_PEER: "12"
+      MAX_CALLS_PER_PEER: "${MAX_CALLS_PER_PEER:-12}"
       ESCALATIONS_PER_PEER_HOUR: "60"
     volumes:
       - ../results/stack/connectors:/run/connectors:ro

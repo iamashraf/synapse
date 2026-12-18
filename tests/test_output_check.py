@@ -1,6 +1,7 @@
 """The sentence-buffered output check: what the voice agent says passes it, what code says does not."""
 import asyncio
 import logging
+import re
 import time
 
 import pytest
@@ -14,7 +15,7 @@ from synapse.workers.lines import FILTER_APOLOGY
 from session_harness import LostCard
 from synapse.guard import quote_untrusted
 from synapse.guard.profile import MaxSentencesCheck, TopicCheck
-from synapse.workers.output import MAX_HOLD_CHARS, MaskCheck, SentenceBuffer, TeamNames, checked_text
+from synapse.workers.output import MAX_HOLD_CHARS, FirstClause, MaskCheck, SentenceBuffer, TeamNames, checked_text
 
 
 async def agen(items):
@@ -162,6 +163,36 @@ def test_tool_call_passes_after_held_text():
     out = collect(checked_text(agen([text_chunk("Let me check"), tool_chunk("get_balance"), usage_chunk()]), [MaskCheck()]))
     assert describe(out) == ["text:Let me check", "tool:get_balance", "usage"]
     assert out[1].delta.content is None and out[1].id == "c1"
+
+
+ANNOUNCE = "Sure. I'll pass you to our lost card team."
+
+
+@pytest.mark.parametrize("tool, spoken", [("transfer", ["text:Sure. "]), ("list_cards", ["text:Sure. ", "text:I'll pass you to our lost card team."])])
+def test_text_still_held_at_a_transfer_call_is_dropped_and_at_any_other_tool_released(tool, spoken):
+    spy = Spy()
+    out = collect(checked_text(agen([text_chunk(ANNOUNCE), tool_chunk(tool), usage_chunk()]), [spy]))
+    assert describe(out) == [*spoken, "tool:" + tool, "usage"]
+    assert spy.seen == ["Sure. ", "I'll pass you to our lost card team."]  # the checks still see every sentence
+
+
+def test_an_answer_held_at_a_transfer_call_is_spoken():
+    out = collect(checked_text(agen([text_chunk("Your card is frozen."), tool_chunk("transfer")]), [MaskCheck()]))
+    assert describe(out) == ["text:Your card is frozen.", "tool:transfer"]
+
+
+def test_a_live_announcement_loses_its_tail_but_a_clause_head_already_released_is_spoken():
+    """From the n10 load run. The first clause goes to the voice before the sentence ends, so only the rest is dropped."""
+    live = "That's a general question, so I'll pass you to our general help team."
+    words = [text_chunk(w) for w in re.split(r"(?= )", live)]  # streamed word by word, as the model does
+    out = collect(checked_text(agen([*words, tool_chunk("transfer")]), [MaskCheck(), FirstClause(lambda: True)]))
+    assert [o for o in out if isinstance(o, str)] == ["That's a general question,"]
+
+
+def test_a_transfer_alone_passes_and_a_reply_with_no_tool_keeps_its_text():
+    assert describe(collect(checked_text(agen([tool_chunk("transfer")]), [MaskCheck()]))) == ["tool:transfer"]
+    assert describe(collect(checked_text(agen([text_chunk(ANNOUNCE), usage_chunk()]), [MaskCheck()]))) == [
+        "text:Sure. ", "text:I'll pass you to our lost card team.", "usage"]
 
 
 def test_flush_sentinel_releases_then_passes():

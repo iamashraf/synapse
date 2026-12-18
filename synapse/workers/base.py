@@ -1015,10 +1015,10 @@ class SynapseAgent(Agent):
             return lines.verify_via_front_door()
         return lines.verify_unavailable()
 
-    async def _verify_before(self, deps: CallDeps, target: str) -> bool:
+    async def _verify_before(self, deps: CallDeps, target: str, record: asyncio.Future) -> bool:
         """True for the first transfer to a team the caller's tier does not reach yet: the model is told how to verify
         and call-state's hand-off is not asked. A repeat to the same team and an unreadable record go to call-state, which
-        refuses and records it. The team's floor is the pin's."""
+        refuses and records it. The team's floor is the pin's. `record`: the transfer's own record read, shared."""
         from synapse.workers.defined_agent import entry_tier
         if target in self._verify_told:
             return False
@@ -1027,7 +1027,7 @@ class SynapseAgent(Agent):
         except KeyError:  # not a team this call knows: call-state refuses it
             return False
         try:
-            tier = (await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT))["tier"]
+            tier = (await asyncio.wait_for(asyncio.shield(record), RECORD_WAIT))["tier"]  # shield: a late read still serves the hand-off
         except Exception as e:
             log.warning("call %s: could not read the tier before a transfer: %s", deps.call_id, type(e).__name__)
             return False
@@ -1080,14 +1080,17 @@ class SynapseAgent(Agent):
                 self._claim = None
                 route("refused", "route_no_edge")
                 return no_such_agent(here)
-        if await self._verify_before(context.userdata, target):
-            self._claim = None
-            route("refused", "route_verify_first")
-            return self._verify_hint(target)
         # the record first: a handoff it cannot carry is refused before call-state counts a hop or holds a pending handoff.
-        # A read only, so it runs while the speech plays; its fields are always present in call-state's record (CallMemory)
+        # One read for the tier check and the fields, running while the speech plays; its fields are always present in
+        # call-state's record (CallMemory)
         record = asyncio.create_task(client.get_record())
-        try:  # the target joins only after this speech has played: call-state's join window starts at the request, so ask after it
+        try:
+            if await self._verify_before(context.userdata, target, record):
+                record.cancel()
+                self._claim = None
+                route("refused", "route_verify_first")
+                return self._verify_hint(target)
+            # the target joins only after this speech has played: call-state's join window starts at the request, so ask after it
             await asyncio.wait_for(context.wait_for_playout(), PLAYOUT_WAIT)
         except asyncio.CancelledError:
             record.cancel()

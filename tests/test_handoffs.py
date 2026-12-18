@@ -743,7 +743,7 @@ def test_a_lapsed_join_with_an_agent_peer_is_requested_again_as_the_old_agent_an
 
 def long_reply_then_transfer(tmp_path, monkeypatch, **kw):
     monkeypatch.setenv("HANDOFF_TIMEOUT", "0.5")
-    reply = Response("x", content="A long knowledge answer. One moment.", tool_calls=call("x", "transfer", target="lost_card").tool_calls)
+    reply = Response("x", content="A long knowledge answer.", tool_calls=call("x", "transfer", target="lost_card").tool_calls)
     return harness(tmp_path, verified=True, peer="agent", audio=1.5, responses=[reply, say(CONTINUE, "Here.")], **kw)
 
 

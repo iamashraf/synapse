@@ -17,6 +17,8 @@ _BOUNDARY = re.compile(r"[.!?]+\s+|\n\s*")
 _SPACE = re.compile(r"\s+")
 MIN_CLAUSE_CHARS = 20  # a shorter head ("So,") leaves an audible gap before the rest of its sentence
 _PIN_CUE = re.compile(r"(?i)\b(pin|passcode)\b")  # the PIN mask reads past punctuation: never cut after its cue word
+# the model announcing a transfer ("I'll pass you to our general help team"); an answer before the transfer is kept
+_ANNOUNCES = re.compile(r"(?i)\b(pass|send|put|connect|transfer|hand|tak|mov)\w*\s+(you|your call)\b")
 
 
 class Clause(str):
@@ -207,8 +209,8 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
                        checks: list[SentenceCheck], on_filtered: Callable[[], None] | None = None,
                        apology: Callable[[], str] | None = None) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
     """The reply's text through the checks, sentence by sentence. Tool-call and usage chunks and flush sentinels pass
-    through after the text held before them; text still held at a `transfer` call is dropped (the tool forbids announcing
-    a transfer, and its wait for that speech delays the next agent). A failing check drops the rest of the reply and speaks the apology once;
+    through after the text held before them; a transfer announcement still held at a `transfer` call is dropped (the tool
+    forbids announcing it, and its wait for that speech delays the next agent). A failing check drops the rest of the reply and speaks the apology once;
     `on_filtered` is told (no argument: the failure's text never leaves); `apology` gives the line, FILTER_APOLOGY by default. An error from upstream propagates. All state
     is local to this call: replies can overlap."""
     first = next((c for c in checks if isinstance(c, FirstClause)), None)
@@ -236,7 +238,7 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
             if (item.delta and item.delta.tool_calls) or item.usage:
                 if last := buf.flush():
                     released = _push(checks, 0, last)  # checked as before, so each check's state stays whole
-                    if _transfers(item):  # the transfer line is code's; the model's own words before it are not spoken
+                    if _transfers(item) and _ANNOUNCES.search(last):  # the transfer line is code's: the model's announcement is not spoken
                         log.info("output: the model's text before a transfer dropped")
                     else:
                         for out in released:

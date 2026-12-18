@@ -1,6 +1,7 @@
 """The freeze confirmation: an AgentTask run by code. The model has no tool that freezes; the caller's yes is decided by
 code from words spoken after the read-back; every outcome that is not a freeze ends in a fixed line."""
 import asyncio
+import gc
 import inspect
 from types import SimpleNamespace
 
@@ -807,6 +808,14 @@ def test_prewarm_imports_the_first_use_modules(monkeypatch):
     monkeypatch.setattr(common, "setup_tracing", lambda proc: None)
     common.prewarm(SimpleNamespace(userdata={}))
     assert all(n in sys.modules for n in ("httpcore", "ssl", "synapse.workers.connector_tools"))
+
+
+def test_prewarm_freezes_what_it_loaded_out_of_full_gc_passes(monkeypatch):
+    from synapse.workers import common
+    monkeypatch.setattr(common, "setup_tracing", lambda proc: None)
+    gc.unfreeze()
+    common.prewarm(SimpleNamespace(userdata={}))
+    assert gc.get_freeze_count() > 0
 
 
 def test_when_playing_waits_for_its_own_speech():

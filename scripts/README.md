@@ -28,6 +28,7 @@ An index of what is here, by group. Each file's header says how to run it. `COMP
 ## Tests and checks
 
 - `run_tests.py`, `test_fast.sh`, `test_slot.sh`, `race_check.sh`: the test runner, the smoke tier, the slot limit, a race hunt.
+- `perf/`: the voice load ramp, N real concurrent calls per step (`docs/4-testing.md`, Voice load ramp).
 - `preflight*.py`: the demo preflight (console, gateway and call-state on loopback).
 - `eval_gate.py`, `eval_retrieval.py`, `pin_heldout_digest.py`, `regen_grounding_fixture.py`: knowledge evals and fixtures.
 

@@ -1,5 +1,6 @@
 """Shared worker plumbing: call-state client, guarded tool results, session wiring."""
 import asyncio
+import gc
 import json
 import logging
 import math
@@ -1545,6 +1546,8 @@ def prewarm(proc):
     local_inference.init_eot()
     log_eot_predictions()
     setup_tracing(proc)
+    gc.collect()
+    gc.freeze()  # everything loaded above lives as long as the process; full GC passes over it blocked calls 150-335 ms
 
 
 RECALL_WAIT = 5.0

@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import secrets
@@ -23,6 +24,13 @@ def letter_only_random_ids(monkeypatch):
     monkeypatch.setattr(secrets, "token_hex", lambda nbytes=None: hex_(nbytes).translate(_NO_DIGITS))
     monkeypatch.setattr(secrets, "token_urlsafe", lambda nbytes=None: url(nbytes).translate(_NO_DIGITS))
     monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID(hex=u4().hex.translate(_NO_DIGITS), version=4))
+
+
+@pytest.fixture(autouse=True)
+def unfrozen_gc():
+    """prewarm ends in gc.freeze(): a test that runs it must not leave the test process's objects uncollectable."""
+    yield
+    gc.unfreeze()
 
 
 @pytest.fixture(autouse=True)

@@ -14,7 +14,7 @@ from synapse.workers.human import StaffOnCall, turn_hook
 
 
 def _break_hook(monkeypatch, exc):
-    async def boom(self, turn_ctx):
+    async def boom(self, turn_ctx, *args, **kw):
         raise exc
     monkeypatch.setattr(SynapseAgent, "_tell_verification", boom)
 

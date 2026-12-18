@@ -15,20 +15,28 @@ log = logging.getLogger(__name__)
 STATUS_WAIT = 3.0
 
 
-async def cards_facts(host, tier: str) -> str:
-    """The caller's card rows, once per verification. A failed fetch leaves the text empty and is not retried."""
+async def cards_facts(host, tier: str, wait: bool = True) -> str:
+    """The caller's card rows, once per verification. A failed fetch leaves the text empty and is not retried.
+    With wait off the fetch runs in the background and a later request gets the rows."""
     if tier == "unverified":
-        host._cards = None
+        host._cards = host._cards_task = None
         return ""
     if host._cards is None:
         host._cards = ""
-        try:
-            r = await asyncio.wait_for(host.session.userdata.client.list_cards(), STATUS_WAIT)
-            rows = "" if "refused" in r else lines.cards_rows(r["cards"])
-            host._cards = lines.CARDS_FACT + rows if rows else ""
-        except Exception as e:
-            log.warning("call %s: could not fetch the cards: %s", host.session.userdata.call_id, type(e).__name__)
+        host._cards_task = asyncio.create_task(_fetch_cards(host, host.session.userdata))
+        if wait:
+            await host._cards_task
     return host._cards
+
+
+async def _fetch_cards(host, deps: CallDeps) -> None:
+    try:
+        r = await asyncio.wait_for(deps.client.list_cards(), STATUS_WAIT)
+        rows = "" if "refused" in r else lines.cards_rows(r["cards"])
+        if host._cards_task is asyncio.current_task():  # not dropped or refreshed meanwhile
+            host._cards = lines.CARDS_FACT + rows if rows else ""
+    except Exception as e:
+        log.warning("call %s: could not fetch the cards: %s", deps.call_id, type(e).__name__)
 
 
 def cards_rules(host, tier: str) -> str:
@@ -38,7 +46,7 @@ def cards_rules(host, tier: str) -> str:
 
 async def refresh_cards(host) -> None:
     """After a freeze: the cards text again, so it shows the new status. Best effort."""
-    host._cards = None
+    host._cards = host._cards_task = None
     try:
         await host._tell_verification(llm.ChatContext.empty())
     except Exception as e:
@@ -61,4 +69,5 @@ async def list_cards(host, context: RunContext[CallDeps]) -> str:
 
 def make_list_cards(host) -> Made:
     host._cards = None  # the card rows for the caller-data block; None until fetched for this verification
+    host._cards_task = None  # held: the loop keeps only a weak reference
     return Made(list_cards.__get__(host, type(host)), {"facts": functools.partial(cards_facts, host), "rules": functools.partial(cards_rules, host)})

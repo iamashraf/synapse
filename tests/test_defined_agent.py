@@ -158,7 +158,7 @@ def entered(monkeypatch, tier, rec=None, history=(), **kw):
                            lines=lines, evidence=SimpleNamespace())
     session = Session(deps)
     monkeypatch.setattr(da.DefinedAgent, "session", property(lambda s: session))
-    monkeypatch.setattr(da.DefinedAgent, "_tell_verification", lambda s, ctx: asyncio.sleep(0))
+    monkeypatch.setattr(da.DefinedAgent, "_tell_verification", lambda s, ctx, *args, **kw: asyncio.sleep(0))
     ctx = llm.ChatContext.empty()
     for role, text in history:
         ctx.add_message(role=role, content=text)

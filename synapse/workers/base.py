@@ -686,17 +686,20 @@ class SynapseAgent(Agent):
         for hook in self._hooks.get("before_turn", ()):
             await hook(turn_ctx, new_message)
 
-    async def _sync_policy(self) -> None:
+    async def _sync_policy(self) -> dict | None:
         """Before each guard decision: the pinned caller-data policy, as call-state says it stands now. A disable or tightening
-        applies to this call at once, a loosening to new calls only, an unreadable record passes nothing (pinned.live_view)."""
+        applies to this call at once, a loosening to new calls only, an unreadable record passes nothing (pinned.live_view).
+        Returns the record it read, for the same turn's verification note."""
         if self.pinned is None or self.pinned.policy is None:
-            return
+            return None
+        record = live = None
         try:
-            live = (await asyncio.wait_for(self.session.userdata.client.get_record(), RECORD_WAIT)).get("sensitivity_live", {})
+            record = await asyncio.wait_for(self.session.userdata.client.get_record(), RECORD_WAIT)
+            live = record.get("sensitivity_live", {})
         except Exception as e:
             log.warning("call %s: could not read the live policy: %s", getattr(self.session.userdata, "call_id", "?"), type(e).__name__)
-            live = None
         self.slots, self.vocab, self.policy_version = live_view(self.pinned, live)
+        return record
 
     async def _screen_turn(self, turn_ctx, new_message) -> None:
         self._claim = None
@@ -722,7 +725,8 @@ class SynapseAgent(Agent):
             call_id = getattr(self.session.userdata, "call_id", None)
         except RuntimeError:
             call_id = None
-        await self._sync_policy()
+        noted = self._told_tier()
+        record = await self._sync_policy()
         try:
             remember_policy(self.session.userdata, self.screen_level, self.slots, self.vocab, self.policy_version)
         except RuntimeError:  # not running
@@ -744,7 +748,10 @@ class SynapseAgent(Agent):
             found = screen_at(raw, self.screen_level)
             await deps.client.guard_flag(found.kind, found.reasons)
         await self._offer_connector_tools(deps.call_id, turn_ctx)
-        await self._tell_verification(turn_ctx)
+        # read again when the shared record may be older than the tier: our own flag, a tier the keypad watcher noted
+        # meanwhile, or the connector offer, which yields to the loop
+        stale = flagged or self.connector_grants() != () or self._told_tier() != noted
+        await self._tell_verification(turn_ctx, None if stale else record, in_turn=True)
         if deps.digit_pace is not None:
             deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
         try:
@@ -784,13 +791,18 @@ class SynapseAgent(Agent):
         log.info("handback note added")
         return True
 
-    async def _tell_verification(self, turn_ctx) -> None:
+    def _told_tier(self) -> str:
+        return next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
+                    "unverified")
+
+    async def _tell_verification(self, turn_ctx, record: dict | None = None, in_turn: bool = False) -> None:
         """The model cannot see the keypad: when call-state's tier differs from what this context was last told, add one system
-        note saying what is true now, to this turn's request and to the agent's context. A failed read is logged and the turn goes on."""
+        note saying what is true now, to this turn's request and to the agent's context. A failed read is logged and the turn goes on.
+        In a caller turn the facts lookups are not waited for: what they bring is in the next turn's request."""
         deps = None
         try:
             deps = self.session.userdata
-            record = await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT)
+            record = record or await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT)
             tier = record["tier"]
         except Exception as e:  # this hook never stops the turn
             log.warning("call %s: could not read the call record: %s", getattr(deps, "call_id", "?"), type(e).__name__)
@@ -798,9 +810,7 @@ class SynapseAgent(Agent):
         start_recall(deps, record)
         coach_note(deps, turn_ctx, record.get("coach"))
         self._handback_note(turn_ctx, record.get("handback"))
-        told = next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
-                    "unverified")
-        if tier != told:
+        if tier != self._told_tier():
             note = llm.ChatMessage(role="system", content=[deps.lines.verification_note(tier), lines.SYSTEM_LINES_NOTE],
                                    extra={"tier": tier})
             turn_ctx.items.append(note)
@@ -809,7 +819,7 @@ class SynapseAgent(Agent):
         # tool-reply request in livekit 1.8.11 runs llm_node as well, so it gets the data. The code-only facts stay in the instructions.
         if tier == "unverified" and self.instructions == self._base_instructions:
             return
-        facts = await self._facts(tier)
+        facts = await self._facts(tier, wait=not in_turn)
         recall = recall_note(record) if record.get("recall") else ""  # the one place recall reaches the model
         self._caller_parts = [facts, recall]
         # code text only goes after CALLER_SECTION: the cached text before it is shared by every call
@@ -828,9 +838,9 @@ class SynapseAgent(Agent):
         """Code constants for the instructions, from the abilities' rules hooks (run after the facts they depend on)."""
         return "\n\n".join(filter(None, [hook(tier) for hook in self._hooks.get("rules", ())]))
 
-    async def _facts(self, tier: str) -> str:
+    async def _facts(self, tier: str, wait: bool = True) -> str:
         """Data from the services' answers for the caller-data block: untrusted, never put in the instructions."""
-        return "\n\n".join(filter(None, [await hook(tier) for hook in self._hooks.get("facts", ())]))
+        return "\n\n".join(filter(None, [await hook(tier, wait) for hook in self._hooks.get("facts", ())]))
 
     @staticmethod
     def checking(context: RunContext, source=None):

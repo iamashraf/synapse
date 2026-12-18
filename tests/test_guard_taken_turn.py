@@ -60,7 +60,7 @@ async def test_not_taken_flags_once_through_guard_turn(monkeypatch):
     async def gate(deps, text, notice=None, dead_end=None):
         raise StopResponse()
 
-    async def tell(self, ctx):
+    async def tell(self, ctx, *args, **kw):
         pass
     monkeypatch.setattr(base, "gate", gate)
     monkeypatch.setattr(FrontDoor, "_tell_verification", tell)

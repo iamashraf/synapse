@@ -62,7 +62,7 @@ def test_the_launcher_defaults_to_port_8713_and_the_stt_certificate_folder():
 
     from synapse.tls import serve_tts
     src = inspect.getsource(serve_tts)
-    assert 'default=8713' in src and 'TTS_HOST' in src and "mlx_audio.server import app" in src
+    assert 'default=8713' in src and 'TTS_HOST' in src and "mlx_audio.server import app" in src and "patch_speech(TTSExecutionAdapter)" in src
 
 
 def test_speech_voices_leading_zeros_and_is_trimmed_unless_streamed():

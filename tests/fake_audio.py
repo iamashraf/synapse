@@ -17,18 +17,23 @@ RATE = 24000
 
 
 class FakeTTS(tts.TTS):
-    def __init__(self, seconds: float = 0.3) -> None:
+    def __init__(self, seconds: float = 0.3, ttfb: float = 0.0) -> None:
         super().__init__(capabilities=tts.TTSCapabilities(streaming=False), sample_rate=RATE, num_channels=1)
         self.seconds = seconds
+        self.ttfb = ttfb  # seconds before the audio, as a real voice's time to first byte
         self.requests: list[str] = []
+        self.request_times: list[float] = []  # time.monotonic() of each synthesis request
 
     def synthesize(self, text, *, conn_options=DEFAULT_API_CONNECT_OPTIONS):
         self.requests.append(text)
+        self.request_times.append(time.monotonic())
         return _Chunked(tts=self, input_text=text, conn_options=conn_options)
 
 
 class _Chunked(tts.ChunkedStream):
     async def _run(self, output_emitter: tts.AudioEmitter) -> None:
+        if self._tts.ttfb:
+            await asyncio.sleep(self._tts.ttfb)
         output_emitter.initialize(request_id="fake", sample_rate=RATE, num_channels=1, mime_type="audio/pcm")
         output_emitter.push(b"\x00\x00" * int(RATE * self._tts.seconds))
         output_emitter.flush()

@@ -63,3 +63,31 @@ def test_the_launcher_defaults_to_port_8713_and_the_stt_certificate_folder():
     from synapse.tls import serve_tts
     src = inspect.getsource(serve_tts)
     assert 'default=8713' in src and 'TTS_HOST' in src and "mlx_audio.server import app" in src
+
+
+def test_speech_voices_leading_zeros_and_is_trimmed_unless_streamed():
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+
+    from synapse.tls.serve_tts import patch_speech, speak_zeros
+
+    assert speak_zeros("+1 555 010 0193, agent 007.") == "+1 555 0 1 0 0 1 9 3, agent 0 0 7."
+    assert speak_zeros("010-0193 ID-0042") == "0 1 0- 0 1 9 3 ID- 0 0 4 2"
+    same = "0.5 1.0850 9:00 09:00 $0.50 $2,450.75 100 10,000 05/06/2026 05th A007 192.168.0.01"
+    assert speak_zeros(same) == same
+
+    class Adapter:
+        def run_serial(self, request):
+            r = request.payload.request
+            self.heard = r.input
+            self._emit_audio(request, r, np.concatenate([np.zeros(1000), np.ones(100), np.zeros(1000)]), 1000)
+
+        def _emit_audio(self, request, speech_request, audio, sample_rate):
+            self.samples = len(audio)
+
+    patch_speech(Adapter)
+    for stream, samples in ((False, 50 + 100 + 200), (True, 2100)):
+        a = Adapter()
+        a.run_serial(NS(payload=NS(request=NS(input="007", stream=stream))))
+        assert (a.heard, a.samples) == ("0 0 7", samples)

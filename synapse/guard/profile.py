@@ -32,6 +32,9 @@ class MaxSentencesCheck:
     def __init__(self, n: int, report: Callable[[str], None] | None = None):
         self._left, self._report = n, report
 
+    def push_clause(self, head: str) -> list[str]:
+        return [head] if self._left > 0 else []  # counted once, when the rest of its sentence arrives
+
     def push(self, sentence: str) -> list[str]:
         if self._left <= 0:
             if self._report:  # the rule id only, once a reply
@@ -66,10 +69,18 @@ class TopicCheck:
 
     def __init__(self, blocked: Iterable[str], line: str, report: Callable[[str], None] | None = None):
         self._blocked, self.line, self.fired, self._report = tuple(blocked), line, False, report
+        self._head = ""
+
+    def push_clause(self, head: str) -> list[str]:
+        if not self._blocked or self.fired:
+            return self.push(head)
+        self._head = head  # the whole sentence is refused, so none of it is said before the rest is judged
+        return []
 
     def push(self, sentence: str) -> list[str]:
         if self.fired:
             return []
+        sentence, self._head = self._head + sentence, ""
         self.fired = topics.hit(sentence, self._blocked)
         if self.fired and self._report:
             self._report("topic_blocked")

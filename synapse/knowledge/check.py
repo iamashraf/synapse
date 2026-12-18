@@ -39,11 +39,17 @@ class KnowledgeCheck:
         self._tool_step = False
         self._finished = False
         self._spoken = ""
+        self._head = ""
 
     def _valid(self, text: str) -> list[int]:
         return [n for m in MARKER.finditer(text) for n in map(int, m.group(1).split(",")) if n in self.visible]
 
+    def push_clause(self, head: str) -> list[str]:
+        self._head = head  # a citation and its figures are judged on the whole sentence
+        return []
+
     def push(self, sentence: str) -> list[str]:
+        sentence, self._head = self._head + sentence, ""
         out = self._push(sentence)
         self._spoken += "".join(out)
         return out

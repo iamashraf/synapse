@@ -90,15 +90,23 @@ def _may_cut(head: str, rest: str) -> bool:
         bool(_PLAIN_WORD.fullmatch(rest.split()[0].rstrip(",;:.!?")))
 
 
+def clause_cut(text: str, least: int) -> int | None:
+    """The end of the earliest clause boundary that leaves a head of `least` characters or more and may be cut, or None."""
+    lead = len(text) - len(text.lstrip())
+    for m in _CLAUSE.finditer(text, lead + least):
+        k = m.start() + (1 if text[m.start()] in ",;:" else 0)
+        if _may_cut(text[lead:k], text[k:]):
+            return k
+    return None
+
+
 def first_cut(text: str, n: int) -> int | None:
     """Where to cut the first sentence of `text` so the voice starts on a short head, or None to leave it whole.
     The earliest clause boundary at or after n/2 characters wins; with none, the first word boundary at or after n.
     The head is at least n/2 characters, so a short sentence is never touched."""
     lead = len(text) - len(text.lstrip())
-    for m in _CLAUSE.finditer(text, lead + n // 2):
-        k = m.start() + (1 if text[m.start()] in ",;:" else 0)
-        if _may_cut(text[lead:k], text[k:]):
-            return k
+    if k := clause_cut(text, n // 2):
+        return k
     if m := re.search(r"\s+", text[lead + n:]):  # the first word boundary only: a later one is not tried
         k = lead + n + m.start()
         if _may_cut(text[lead:k], text[k:]):

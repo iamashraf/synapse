@@ -9,16 +9,24 @@ from livekit.agents import FlushSentinel, llm
 from synapse.guard import mask_keeping_numbers, mask_speech
 from synapse.guard.patterns import is_digit_word
 from synapse.workers import lines
+from synapse.workers.fixed_audio import clause_cut
 
 log = logging.getLogger(__name__)
 MAX_HOLD_CHARS = 400  # past this many held characters with no sentence end, release at a safe space
 _BOUNDARY = re.compile(r"[.!?]+\s+|\n\s*")
 _SPACE = re.compile(r"\s+")
+MIN_CLAUSE_CHARS = 20  # a shorter head ("So,") leaves an audible gap before the rest of its sentence
+_PIN_CUE = re.compile(r"(?i)\b(pin|passcode)\b")  # the PIN mask reads past punctuation: never cut after its cue word
+
+
+class Clause(str):
+    """A piece that is the head of a sentence, not a whole one."""
 
 
 class SentenceBuffer:
-    def __init__(self) -> None:
+    def __init__(self, clause: bool = False) -> None:
         self._buf = ""
+        self._clause = clause  # until something is released, a clause may be
 
     def feed(self, text: str) -> list[str]:
         """Add text; return the sentences now complete (punctuation and the whitespace after it kept)."""
@@ -28,9 +36,13 @@ class SentenceBuffer:
             out.append(self._buf[start:m.end()])
             start = m.end()
         self._buf = self._buf[start:]
+        if self._clause and not out and (k := clause_cut(self._buf, MIN_CLAUSE_CHARS)) and not _PIN_CUE.search(self._buf[:k]):
+            out.append(Clause(self._buf[:k]))
+            self._buf = self._buf[k:]
         while len(self._buf) > MAX_HOLD_CHARS and (cut := self._safe_cut()):
             out.append(self._buf[:cut])
             self._buf = self._buf[cut:]
+        self._clause = self._clause and not out
         return out
 
     def _safe_cut(self) -> int:
@@ -46,15 +58,35 @@ class SentenceBuffer:
 
     def flush(self) -> str | None:
         out, self._buf = self._buf, ""
+        self._clause = self._clause and not out
         return out or None
 
 
 class SentenceCheck(Protocol):
     def push(self, sentence: str) -> list[str]:
-        """What to release now: [] holds, [sentence] releases it, other text replaces it."""
+        """What to release now: [] holds, [sentence] releases it, other text replaces it. A check that judges or counts
+        whole sentences also defines push_clause(head), called instead for a sentence's head: the rest comes by push()."""
 
     def finish(self) -> list[str]:
         """Once, at the end of the reply: the last text to release."""
+
+
+class FirstClause:
+    """In a reply's checks: the first release of the reply may be a clause, so the voice starts sooner. It carries that
+    across tool rounds with the other checks; `spoken` says whether the reply is heard at all (not a text chat)."""
+
+    def __init__(self, spoken: Callable[[], bool]) -> None:
+        self._spoken, self._used = spoken, False
+
+    def open(self) -> bool:
+        return not self._used and self._spoken()
+
+    def push(self, sentence: str) -> list[str]:
+        self._used = True
+        return [sentence]
+
+    def finish(self) -> list[str]:
+        return []
 
 
 class MaskCheck:
@@ -92,8 +124,16 @@ class CodeSaysOffer:
 
     def __init__(self, due: Callable[[], bool]) -> None:
         self._due = due  # read per sentence: the result that makes the offer due comes mid-reply, in a tool round
+        self._head = ""
+
+    def push_clause(self, head: str) -> list[str]:
+        if not self._due():
+            return [head]
+        self._head = head  # judged with the rest of its sentence
+        return []
 
     def push(self, sentence: str) -> list[str]:
+        sentence, self._head = self._head + sentence, ""
         return [] if (self._ASKS.search(sentence) or self._PERSON.search(sentence)) and self._due() else [sentence]
 
     def finish(self) -> list[str]:
@@ -104,12 +144,13 @@ class _CheckFailed(Exception):
     pass
 
 
-def _push(checks: list[SentenceCheck], start: int, text: str) -> list[str]:
+def _push(checks: list[SentenceCheck], start: int, text: str, clause: bool = False) -> list[str]:
     """`text` through checks[start:], in order: what check i returns goes into check i + 1."""
     pieces = [text]
     try:
         for check in checks[start:]:
-            pieces = [out for p in pieces for out in check.push(p)]
+            push = getattr(check, "push_clause", check.push) if clause else check.push
+            pieces = [out for p in pieces for out in push(p)]
     except Exception as e:  # the type only: the message may hold the text being checked
         log.warning("output check failed: %s", type(e).__name__)
         raise _CheckFailed from None
@@ -165,7 +206,8 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
     through after the text held before them. A failing check drops the rest of the reply and speaks the apology once;
     `on_filtered` is told (no argument: the failure's text never leaves); `apology` gives the line, FILTER_APOLOGY by default. An error from upstream propagates. All state
     is local to this call: replies can overlap."""
-    buf = SentenceBuffer()
+    first = next((c for c in checks if isinstance(c, FirstClause)), None)
+    buf = SentenceBuffer(clause=first is not None and first.open())
     it = upstream.__aiter__()
     try:
         async for item in it:
@@ -178,8 +220,12 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
             text = item if isinstance(item, str) else (item.delta.content if item.delta else None)
             if text:
                 for s in buf.feed(text):
-                    for out in _push(checks, 0, s):
+                    clause = isinstance(s, Clause)
+                    released = _push(checks, 0, str(s), clause)
+                    for out in released:
                         yield out
+                    if clause and released:
+                        yield FlushSentinel()  # the voice's sentence tokenizer would hold the head until the sentence ends
             if isinstance(item, str):
                 continue
             if (item.delta and item.delta.tool_calls) or item.usage:

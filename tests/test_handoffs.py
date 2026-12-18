@@ -743,7 +743,7 @@ def test_a_lapsed_join_with_an_agent_peer_is_requested_again_as_the_old_agent_an
 
 def long_reply_then_transfer(tmp_path, monkeypatch, **kw):
     monkeypatch.setenv("HANDOFF_TIMEOUT", "0.5")
-    reply = Response("x", content="A long knowledge answer.", tool_calls=call("x", "transfer", target="lost_card").tool_calls)
+    reply = Response("x", content="A long knowledge answer. One moment.", tool_calls=call("x", "transfer", target="lost_card").tool_calls)
     return harness(tmp_path, verified=True, peer="agent", audio=1.5, responses=[reply, say(CONTINUE, "Here.")], **kw)
 
 
@@ -813,9 +813,25 @@ def test_the_record_check_runs_while_the_speech_plays_and_the_request_waits_for_
     assert "get_record" not in kinds[end:asked], kinds  # the record check already ran while the reply played
 
 
+def test_the_models_announcement_is_never_spoken_and_one_record_read_precedes_the_request(tmp_path):
+    """The tool forbids announcing a transfer, and it waits for the old agent's speech: a model sentence still held at the
+    transfer call is dropped, so the caller hears only the transfer line and the request is not held back by the speech."""
+    said = "I'll pass you to our lost card team."
+    reply = Response("x", content=said, tool_calls=call("x", "transfer", target="lost_card").tool_calls)
+    h = harness(tmp_path, verified=True, audio=0.2, responses=[reply, say(CONTINUE, "Here.")])
+    log = logged_calls(h)
+    h.run("x")
+    agree(h, "lost_card")
+    assert said not in h.assistant_texts() and not any(said in t for t in h.tts.requests)
+    assert lines.transfer_line("lost_card") in h.assistant_texts()
+    kinds = [k for k, _ in log]
+    # the turn's own read, then one in the tool: the tier check and the hand-off's fields share it
+    assert kinds[:kinds.index("request_handoff")].count("get_record") == 2, kinds
+
+
 def test_a_record_check_that_fails_during_the_speech_says_nothing_before_it_ends(tmp_path, monkeypatch):
     h = long_reply_then_transfer(tmp_path, monkeypatch)
-    log = logged_calls(h, fail_record_after=1)
+    log = logged_calls(h, fail_record_after=0)
     plain_say = h.session.say
 
     def say(text, *a, **kw):

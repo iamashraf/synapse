@@ -105,7 +105,9 @@ def test_the_verify_first_report_never_holds_the_transfer_turn():
         def refused_soon(self, code):
             soon.append(code)
     me, deps = SimpleNamespace(_verify_told=set()), SimpleNamespace(client=Client(), call_id="c1")
-    assert asyncio.run(asyncio.wait_for(SynapseAgent._verify_before(me, deps, "lost_card"), 1.0)) is True
+    async def go():
+        return await asyncio.wait_for(SynapseAgent._verify_before(me, deps, "lost_card", asyncio.ensure_future(deps.client.get_record())), 1.0)
+    assert asyncio.run(go()) is True
     assert soon == ["verify_first"]
 
 

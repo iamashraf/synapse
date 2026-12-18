@@ -35,9 +35,10 @@ AUDIO = 0.05  # seconds of fake speech per synthesis
 REPEATS, WARM = 12, 2
 REPLY = "Your card is on its way, and it should reach you by Friday."
 SLOW = {"get_record": RECORD, "list_cards": TOOL, "get_balance": TOOL}  # call-state client methods and their delay
-# A hand-off as built today, between the front door's tool call and lost_card's first request: two record reads before
-# request_handoff, one before mark_joined, one at the new agent's enter, then its cards lookup (cards_facts, awaited).
-HANDOFF_PATH = 4 * RECORD + TOOL
+# A hand-off, between the front door's tool call and lost_card's first request: one record read before request_handoff
+# (the tier check and the fields share it), one before mark_joined, one at the new agent's enter, then its cards lookup
+# (cards_facts, awaited). One more serial read on this path fails the budget.
+HANDOFF_PATH = 3 * RECORD + TOOL
 # fake delays a turn's stages wait for: before the first model request, between the requests, and up to the answer's text
 BEFORE_REQUEST = {"no_tool": RECORD, "tool": RECORD, "knowledge": RECORD + SEARCH, "handoff": RECORD}
 BETWEEN = {"tool": TOOL, "handoff": HANDOFF_PATH}

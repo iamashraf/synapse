@@ -12,17 +12,17 @@ No live call was made for it. The load ramps were blocked on the day by the swap
 | usage | the agent's usage ledger (`/var/lib/usage/usage.db`), 102 test calls 2026-12-15 to 12-17, median 71 s per call |
 | B1 | `tests/test_load_calls.py`, N=1 smoke |
 | B2 | `tests/test_load_callstate.py`, N=1 smoke, SQLite: one call, 5 turns, 155 lock holds |
-| B3 | `tests/test_load_speech.py`, concurrency 1 smoke |
+| B3 | `tests/test_load_speech.py`, concurrency 1 smoke: TTS one sentence, STT `synapse/workers/audio/tts_down.wav` (2.5 s) |
 
 ## Per component
 
 | Component | Unit of concurrency | Cost per call (tag) | Limit on this Mac | Limit at scale |
 |---|---|---|---|---|
-| Agent worker | one OS process per call; prewarm runs in each (livekit-agents `worker.py:130-134`, `job_proc_lazy_main.py:242-256`) | idle job process 575 MB RSS, 401 MB PSS, 250 MB private (live). Our code 21 ms CPU per no-tool turn (B1). VAD runs 31 inferences/s for the whole call (code) | 2 replicas x 2 GiB. The load function reports memory only; it passes 0.7 after 1 to 2 calls per replica (idle 812 MB of 2 GiB, 0.4 GB per job plus the next warm one), so 2 to 4 calls (extrapolated) | memory: 5000 x 0.4 to 1 GB is 2 to 5 TB of RAM (extrapolated) |
-| Call-state | one process, one DB connection, one RLock over every statement (`store.py:166-190`, `pgconn.py:28`); a singleton advisory lock stops a second process (`pgconn.py:384`) | 16 to 17 requests per turn: 4 speaking, 2 transcript, 8 partials (2 s of agent speech), 2 record reads, a tool action (code, replayed in B2). One open directives long-poll per call (code). Lock hold p50 0.2 ms, p90 1.7 ms, 1.5 ms of lock per request (B2) | `MAX_CONCURRENT_CALLS=12` (`compose.yaml:184-192`), 0.5 CPU | cannot scale out as written. One lock at 1.5 ms per request serves about 650 requests/s, about 330 calls at one turn per 8 s (extrapolated). 5000 calls make about 10k requests/s |
+| Agent worker | one OS process per call; prewarm runs in each (livekit-agents `worker.py:130-134`, `job_proc_lazy_main.py:242-256`) | idle job process 575 MB RSS, 250 MB private; 285 MB is shared copy-on-write with the forkserver (live). Our code 21 ms CPU per no-tool turn (B1). VAD runs 31 inferences/s for the whole call (code) | 2 replicas x 2 GiB. The load function reports memory only; it passes 0.7 after 1 to 2 calls per replica (idle 812 MB of 2 GiB, 0.4 GB per job plus the next warm one), so 2 to 4 calls (extrapolated) | memory: 5000 x 0.25 to 1 GB is 1.25 to 5 TB of RAM (extrapolated). The load function reports memory only and returns 0.0 with no cgroup memory limit, so such a host never reports full; CPU is never seen (`synapse/workers/faults.py:105-154`) |
+| Call-state | one process, one DB connection, one RLock over every statement (`store.py:166-190`, `pgconn.py:28`); a singleton advisory lock stops a second process (`pgconn.py:384`) | 16 to 17 requests per turn: 4 speaking, 2 transcript, 8 partials (2 s of agent speech), 2 record reads, a tool action (code, replayed in B2). One open directives long-poll per call (code). Lock hold p50 0.2 ms, p90 1.7 ms, 1.5 ms of lock per request (B2) | `MAX_CONCURRENT_CALLS=12` (`compose.yaml:184-192`), 0.5 CPU | cannot scale out as written. One lock at 1.5 ms per request: about 330 calls at one turn per 8 s with a full core (SQLite, extrapolated), about 160 at the compose 0.5 CPU, lower on Postgres where the lock spans a network round trip per statement (not measured). 5000 calls make about 10k requests/s |
 | LiveKit | one room per call, caller plus agent tracks | not measured | one UDP port, loopback `node_ip` (`deploy/livekit.yaml`), 1 CPU | a multi-node cluster with Redis; size by a ramp (guess) |
-| STT (Whisper, mlx_audio) | one host process; one HTTP request per caller utterance (`agent.py:223-228`) | 0.89 s for 1.83 s of audio at concurrency 1 (B3) | about 2x real time on one process; concurrency behaviour not measured | 5000 calls x 0.3 caller speech share = 1500 audio s/s (guess on the share) |
-| TTS (Kokoro) | ONNX container: one synthesis at a time (`deploy/tts/server.py:31`). MLX server: one host process | MLX: 338 ms for 3.1 s of audio, 9x real time (B3) | ONNX: one sentence at a time across all calls. MLX: about 20 calls if it serialises (extrapolated) | 5000 x 0.4 agent speech share = 2000 audio s/s (guess on the share) |
+| STT (Whisper, mlx_audio) | one host process; one HTTP request per caller utterance (`agent.py:223-228`) | 0.85 s for 2.5 s of audio at concurrency 1 (B3) | about 3x real time on one process; concurrency behaviour not measured | 5000 calls x 0.3 caller speech share = 1500 audio s/s (guess on the share) |
+| TTS (Kokoro) | ONNX container: one synthesis at a time (`deploy/tts/server.py:31`). MLX server: one host process | MLX: 0.53 s for 3.1 s of audio, 6x real time (B3) | ONNX: one sentence at a time across all calls. MLX: about 15 calls if it serialises (extrapolated) | 5000 x 0.4 agent speech share = 2000 audio s/s (guess on the share) |
 | Claude | about 4 requests per turn: voice, guard, sentiment, quality; reviewer and summary per call (usage) | $0.0015 per 71 s test call median, p90 $0.0028 (usage) | the $20 cap; observers' $2 a day cap (`providers.toml`) | see below |
 | Observer | one asyncio process, lanes drop when full (`control/service.py:23`) | 3 model requests per turn | 0.5 CPU | drops turns silently past its queue (code) |
 | Langfuse, OTel | a batch exporter per job process, 1 s delay (`tracing.py:673-677`) | about 13 spans per no-tool turn, 17 with a tool (code) | web and worker at 0.25 CPU | about 8k spans/s at 5000 calls (extrapolated) |
@@ -47,20 +47,20 @@ Assumptions (guess): one caller turn every 8 s per call, 3 min per call. That is
 
 | Item | Count | Derivation |
 |---|---|---|
-| Agent RAM | 2.0 to 5.0 TB | 5000 x 0.4 GB idle PSS (live) up to 1 GB in a call (`compose.yaml:397` comment); in-call RSS not measured |
-| Agent hosts | 40 to 80 (64 GB, 16 cores) | RAM bound at 0.7 load threshold. CPU per call is a guess of 0.05 to 0.1 core (VAD plus 21 ms a turn), 250 to 500 cores |
-| Call-state | redesign | one process and one lock serve about 330 calls (B2, extrapolated). Shard by call id, a connection pool, no singleton |
+| Agent RAM | 1.25 to 5.0 TB | 5000 x 0.25 GB private per idle job (live) up to 1 GB in a call (`compose.yaml:397` comment); in-call RSS not measured |
+| Agent hosts | 28 to 112 (64 GB, 16 cores) | RAM bound: 44.8 GB usable per host at the 0.7 load threshold. CPU per call is a guess of 0.05 to 0.1 core (VAD plus 21 ms a turn), 250 to 500 cores |
+| Call-state | redesign | one process and one lock serve about 160 to 330 calls (B2, extrapolated). Shard by call id, a connection pool, no singleton |
 | Postgres | a pooled primary per shard | no pool today (`pgconn.py:28`); `max_connections=40` |
 | LiveKit | not derivable | needs a ramp; plan for a cluster and a real UDP port range |
-| STT | 1500 audio s/s | GPU count needs a batched Whisper benchmark; the Mac process gives 2 audio s/s |
-| TTS | 2000 audio s/s | the Mac MLX process gives 9 audio s/s at concurrency 1; batched GPU numbers not measured |
+| STT | 1500 audio s/s | GPU count needs a batched Whisper benchmark; the Mac process gives 3 audio s/s |
+| TTS | 2000 audio s/s | the Mac MLX process gives 6 audio s/s at concurrency 1; batched GPU numbers not measured |
 | Claude | 150k requests/min, about 60M input tokens/min | above |
 | Spend | about $960 per hour | above |
 
 ## First bottlenecks
 
-- **This Mac:** the agent replicas. Each job process holds its own VAD, turn detector and imports (about 0.4 GB PSS idle). A 2 GiB replica reports itself full after 1 to 2 calls. Next is `MAX_CONCURRENT_CALLS=12`.
-- **At scale:** call-state. It is single-instance by design and serialises every statement on one lock and one connection. The agent fleet's RAM is the largest hardware cost.
+- **This Mac:** the agent replicas. Each job process loads its own VAD, turn detector and imports after the fork (250 MB private idle). A 2 GiB replica reports itself full after 1 to 2 calls. Next is `MAX_CONCURRENT_CALLS=12`.
+- **At scale:** call-state. It is single-instance by design and serialises every statement on one lock and one connection: about 160 calls at its compose CPU. The agent fleet's RAM is the largest hardware cost.
 
 ## Load tests
 

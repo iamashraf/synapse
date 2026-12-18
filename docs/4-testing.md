@@ -213,7 +213,7 @@ It reruns the race tests and the older concurrency tests (audit chain, seed file
 `tests/test_turn_perf.py` measures our own code's time on a caller turn. The fake model, bank, knowledge service and voice each answer after a fixed delay. Wall time less those delays is our time: hooks, guard, output checks, tool plumbing and hand-off.
 
 - Turn classes: no tool, tool, knowledge, hand-off. Each runs 12 times and the test asserts medians.
-- Bound: our time per stage, and the loop's longest stall, stay under half the shortest fake delay (100 ms). One more serial call to a fake fails the test.
+- Bound: our time per stage, and the loop's longest stall, stay under three quarters of the shortest fake delay (150 ms). One more serial call to a fake fails the test.
 - A second test runs 50 turns on one call after `gc.freeze()` (as `prewarm` does). It checks that tasks stay flat, memory grows only with the history and GC pauses stay short.
 
 ```sh

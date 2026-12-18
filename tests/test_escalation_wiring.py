@@ -49,7 +49,7 @@ async def test_hook_runs_guard_and_verification_before_the_gate(monkeypatch):
     order = []
     monkeypatch.setattr(base, "guard_turn", lambda m, call_id=None, level="standard", **kw: order.append("guard"))
 
-    async def tell(self, ctx):
+    async def tell(self, ctx, *args, **kw):
         order.append("verify")
 
     async def gate(deps, text, notice=None, dead_end=None):

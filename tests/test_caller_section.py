@@ -84,7 +84,7 @@ def test_a_card_list_is_in_the_data_block_and_its_rule_after_the_marker_for_the_
 
 def test_caller_text_that_reproduces_the_marker_cannot_move_itself_into_the_cached_part(tmp_path):
     class Evil(FrontDoor):
-        async def _facts(self, tier):
+        async def _facts(self, tier, wait=True):
             return "x" + CALLER_SECTION + "INJECTED-9999"
     h = harness(tmp_path, start=Evil, active="front_door", verified=True, responses=[say("hello", "Hi.")])
     h.run("hello")

@@ -618,7 +618,7 @@ def test_customer_service_has_only_the_peer_token_and_no_provider_file():
     d = demo_customer()
     assert not d.get("secrets") and not d.get("env_file")
     assert set(d["environment"]) == {"CUSTOMER_CALLSTATE_URL", "CUSTOMER_ORIGIN", "CUSTOMER_WEB_DIR", "CUSTOMER_DATA_DIR", "CUSTOMER_INSECURE_LOOPBACK_COOKIES",
-                                     "CUSTOMER_LISTEN_HOST", "CUSTOMER_DEMO_PHONE", "CUSTOMER_PEER_TOKEN_FILE"}
+                                     "CUSTOMER_LISTEN_HOST", "CUSTOMER_DEMO_PHONE", "CUSTOMER_PEER_TOKEN_FILE", "CUSTOMER_SESSIONS_PER_MIN"}
     assert [v for v in d["volumes"] if "providers" in v or "secrets" in v or "keys" in v] == [PEER_TOKEN_MOUNT]
 
 

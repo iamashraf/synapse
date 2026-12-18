@@ -7,7 +7,7 @@ from synapse.envcfg import env_setting
 IDLE = 15 * 60
 ABSOLUTE = 1800
 MAX_STREAMS = 2
-CREATE_PER_MIN = env_setting("GATEWAY_SESSIONS_PER_MIN", "6", int, 1)  # raise only for a load test: one address is one client
+CREATE_PER_MIN = env_setting("CUSTOMER_SESSIONS_PER_MIN", "6", int, 1)  # raise only for a load test: one address is one client
 
 
 @dataclass

@@ -152,7 +152,7 @@ services:
       CUSTOMER_INSECURE_LOOPBACK_COOKIES: "1"  # demo only: plain HTTP on loopback
       CUSTOMER_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8901
       CUSTOMER_DEMO_PHONE: "1"  # the gateway serves the demo phone; demo layer only
-      GATEWAY_SESSIONS_PER_MIN: "${GATEWAY_SESSIONS_PER_MIN:-6}"  # new sessions per address per minute; raise only for a load ramp
+      CUSTOMER_SESSIONS_PER_MIN: "${CUSTOMER_SESSIONS_PER_MIN:-6}"  # new sessions per address per minute; raise only for a load ramp
       CUSTOMER_PEER_TOKEN_FILE: /run/demo/customer_peer_token  # names the browser's address to call-state's per-peer caps; a bad file stops startup
     volumes:
       - customer_data:/data/customer

@@ -5,6 +5,7 @@ responses for one key in the order given. A reply is immediate; `request_times` 
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections import defaultdict, deque
@@ -44,9 +45,10 @@ def calls(key: str, *tool_calls: tuple[str, dict[str, Any]]) -> Response:
 
 
 class FakeLLM(LLM):
-    def __init__(self, responses: list[Response] | None = None, usage: tuple[int, int] | None = None) -> None:
+    def __init__(self, responses: list[Response] | None = None, usage: tuple[int, int] | None = None, ttft: float = 0.0) -> None:
         super().__init__()
         self.usage = usage
+        self.ttft = ttft  # seconds before the first chunk, as a real model's time to first token
         self._queues: dict[str, deque[Response]] = defaultdict(deque)
         for r in responses or []:
             self._queues[r.key].append(r)
@@ -82,6 +84,8 @@ class FakeLLMStream(LLMStream):
         self._fake = llm
 
     async def _run(self) -> None:
+        if self._fake.ttft:
+            await asyncio.sleep(self._fake.ttft)
         resp = self._fake.next_response(self._key())
         if resp is not None and resp.content:
             self._send(delta=resp.content)

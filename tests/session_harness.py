@@ -303,16 +303,18 @@ class Harness:
         it is called here first, as the framework does for speech: the guard quotes flagged text. A hook that raises
         StopResponse ends the turn there (no model step, as in the framework); the harness then waits for what that
         set going (a confirmation task finishing, its lines being said) to settle."""
-        async def go():
-            msg = llm.ChatMessage(role="user", content=[text], metrics={"end_of_turn_delay": END_OF_TURN_S})  # as a spoken turn's
-            try:
-                await self.session.current_agent.on_user_turn_completed(self.session.history.copy(), msg)
-            except StopResponse:
-                return await self._settle_after_stop()
-            if (cards := getattr(self.session.current_agent, "_cards_task", None)) is not None:
-                await cards  # the fake bank answers before the model's first token, as the live one does: the rows are in this request
-            return await self.session.run(user_input=msg.text_content)
-        return self.runner.run(go())
+        return self.runner.run(self.turn(text))
+
+    async def turn(self, text: str):
+        """`run` on the harness's loop, for a test that watches the loop while the turn runs."""
+        msg = llm.ChatMessage(role="user", content=[text], metrics={"end_of_turn_delay": END_OF_TURN_S})  # as a spoken turn's
+        try:
+            await self.session.current_agent.on_user_turn_completed(self.session.history.copy(), msg)
+        except StopResponse:
+            return await self._settle_after_stop()
+        if (cards := getattr(self.session.current_agent, "_cards_task", None)) is not None:
+            await cards  # the fake bank answers before the model's first token, as the live one does: the rows are in this request
+        return await self.session.run(user_input=msg.text_content)
 
     async def _settle_after_stop(self) -> None:
         """Wait until the turn's consequences are finished. A confirmation still waiting for the caller after the reply

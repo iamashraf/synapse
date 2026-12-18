@@ -207,3 +207,17 @@ scripts/race_check.sh 100
 ```
 
 It reruns the race tests and the older concurrency tests (audit chain, seed file, staff escalation, console SSE, TLS proxy, locks, call-state store) under one CPU burner per core (`RACE_BURNERS` to change). It stops at the first failure and prints the pytest command to reproduce it. With `pytest-randomly` it shuffles each run and prints the seed.
+
+## Turn performance
+
+`tests/test_turn_perf.py` measures our own code's time on a caller turn. The fake model, bank, knowledge service and voice each answer after a fixed delay. Wall time less those delays is our time: hooks, guard, output checks, tool plumbing and hand-off.
+
+- Turn classes: no tool, tool, knowledge, hand-off. Each runs 12 times and the test asserts medians.
+- Bound: our time per stage, and the loop's longest stall, stay under three quarters of the shortest fake delay (150 ms). One more serial call to a fake fails the test.
+- A second test runs 50 turns on one call after `gc.freeze()` (as `prewarm` does). It checks that tasks stay flat, memory grows only with the history and GC pauses stay short.
+
+```sh
+SYNAPSE_PERF_OUT=perf.json .venv/bin/python -m pytest tests/test_turn_perf.py -m timing
+```
+
+`SYNAPSE_PERF_OUT` writes p50, p90 and max per class and stage as JSON. STT, model, voice and network time need a live call.

@@ -97,22 +97,25 @@ def timed_turn(h, text: str, answer: str) -> dict:
     """One caller turn: when each stage was reached, in seconds from the caller's final text. `answer` is how the model's
     reply starts: a fixed line said before it (an acknowledgement, the transfer line) is not the answer."""
     stalls: list[float] = []
-    sent, frames, requests = len(h.tts.requests), len(h.speaker.log), len(h.fake.request_times)
 
     async def go():
         probe = asyncio.create_task(_probe(stalls))
         await asyncio.sleep(0)  # the probe is asleep before the turn starts, so a block in the first hook makes it late
-        t0 = time.monotonic()
         try:
-            await h.turn(text)
+            return await turn_stamps(h, text, answer)
         finally:
             probe.cancel()
-        return t0
-    t0 = h.runner.run(go())
+    return {**h.runner.run(go()), "loop_stall_max": max(stalls, default=0.0)}
+
+
+async def turn_stamps(h, text: str, answer: str) -> dict:
+    """`timed_turn` on the harness's loop, without the stall probe: a load test runs many of these at once."""
+    sent, frames, requests = len(h.tts.requests), len(h.speaker.log), len(h.fake.request_times)
+    t0 = time.monotonic()
+    await h.turn(text)
     heard = next(t for x, t in zip(h.tts.requests[sent:], h.tts.request_times[sent:]) if x.startswith(answer))
     return {"requests": [t - t0 for t in h.fake.request_times[requests:]], "tts_text": heard - t0,
-            "first_frame": next(t for k, t in h.speaker.log[frames:] if k == "first_frame" and t > heard) - t0,
-            "loop_stall_max": max(stalls, default=0.0)}
+            "first_frame": next(t for k, t in h.speaker.log[frames:] if k == "first_frame" and t > heard) - t0}
 
 
 def summary(values: list[float]) -> dict:

@@ -17,6 +17,7 @@ Open the file that matches what you are doing. The numbers give the order.
 | [ops/memory.md](ops/memory.md) | You work on caller memory |
 | [ops/observability.md](ops/observability.md) | You turn on traces and telemetry |
 | [ops/ca-recovery.md](ops/ca-recovery.md) | A certificate authority switch did not finish |
+| [ops/capacity.md](ops/capacity.md) | You size the stack for many concurrent calls |
 | [ref-call-path.md](ref-call-path.md) | You want the path of one call through the services |
 | [tech/index.md](tech/index.md) | You want the technical diagrams and state machines of the platform |
 | [ref-quic-mode.md](ref-quic-mode.md) | You want the opt-in QUIC caller (forks, build, certificate, limits) |

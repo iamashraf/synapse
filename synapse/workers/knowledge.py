@@ -484,10 +484,7 @@ class Grounding:
                 return UNAVAILABLE
             masked = mask_display(text)  # leaves the process: masked
             async with asyncio.timeout(PREFETCH_BUDGET):
-                body = await deps.knowledge.search(search_query(masked), tags=self.tags, cache_key=self._version_key())
-                if body["status"] == NOT_IN_CONTEXT and self._topic:  # a follow-up ("am I qualified for it") names no topic itself
-                    self._observe(body)
-                    body = await deps.knowledge.search(search_query(f"{masked} {self._topic}"), tags=self.tags)
+                body = await self._search(deps.knowledge, masked)
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
@@ -501,6 +498,25 @@ class Grounding:
         cap = getattr(getattr(self.agent, "pinned", None), "max_passages", None)  # the guardrail's cap, over the service's top_k
         formatted = self.sources.number(current[:cap] if cap else current)
         return formatted if formatted.text else NOT_IN_CONTEXT
+
+    async def _search(self, client: KnowledgeClient, masked: str) -> dict:
+        """The caller's words, and beside them the same words with the last topic (a follow-up, "am I qualified for it", names
+        none). The second reply counts only when the first is below the floor; otherwise it is cancelled, its errors with it."""
+        topic, follow = self._topic, None
+        first = asyncio.create_task(client.search(search_query(masked), tags=self.tags, cache_key=self._version_key()))
+        if topic:
+            follow = asyncio.create_task(client.search(search_query(f"{masked} {topic}"), tags=self.tags))
+        try:
+            body = await first
+            if body["status"] == NOT_IN_CONTEXT and follow:
+                self._observe(body)
+                body = await follow
+            return body
+        finally:
+            tasks = [t for t in (first, follow) if t]
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:
         """The prefetch for this question, kept so a repeat call for the same message does not search again."""

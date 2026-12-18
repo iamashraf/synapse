@@ -146,7 +146,8 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
 
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
-                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False, flows_root=None, providers=None, channel="voice", peer=None):
+                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False, flows_root=None, providers=None, channel="voice", peer=None,
+                 runner=None, app=None):
         self.peer = peer
         self.providers = providers
         self.fail_on = fail_on
@@ -154,11 +155,12 @@ class Harness:
         self.audio = audio
         self.tts = tts
         self.delay = delay
-        self.runner = asyncio.Runner(loop_factory=_SkippingLoop)
+        self.shared = runner is not None  # calls on one loop and one call-state app (a load test); the owner closes both
+        self.runner = runner or asyncio.Runner(loop_factory=_SkippingLoop)
         self.channel = channel
         self.audit_path = tmp_path / "audit.jsonl"
-        self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit,
-                              flows_root=flows_root or main_line_flows(), studio_snapshot=seeded_snapshot())
+        self.app = app or create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit,
+                                     flows_root=flows_root or main_line_flows(), studio_snapshot=seeded_snapshot())
         self.llm = llm if llm is not None or providers is not None else FakeLLM(responses)
         self.stopped = False
         self.gate = asyncio.Event() if gate_handoff else None  # created inside the loop below
@@ -282,7 +284,8 @@ class Harness:
         try:
             self.runner.run(go())
         finally:
-            self.runner.close()
+            if not self.shared:
+                self.runner.close()
 
     # --- driving the call
 
@@ -440,17 +443,19 @@ class Harness:
 
 def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
             hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None,
-            delay=None, audio=0.0, tts=None, engine=False, flows_root=None, providers=None, channel="voice", peer=None) -> Harness:
+            delay=None, audio=0.0, tts=None, engine=False, flows_root=None, providers=None, channel="voice", peer=None,
+            runner=None, app=None) -> Harness:
     """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
     moment the handoff item appears, so a run ends before the new agent's first model call. `delay` maps a call-state
     method to the seconds it takes to answer. `audio` > 0 gives the session a fake voice and speaker (tests/fake_audio.py):
     every sentence takes that many seconds to play; `tts` gives the session that voice instead (with the fake speaker).
     `peer` ("agent") presents that certificate identity to call-state, so its agent identity check runs. `providers` (a Providers, see openai_providers) runs the worker's start-up check into the call's userdata and, when no
-    `llm` is given, builds the session model from its voice role, as the worker does."""
+    `llm` is given, builds the session model from its voice role, as the worker does. `runner` and `app` put this call on
+    an existing loop and call-state app, beside other calls (tests/test_load_calls.py); the caller closes the runner."""
     return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
                    client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
                    stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts, engine=engine,
-                   flows_root=flows_root, providers=providers, channel=channel, peer=peer)
+                   flows_root=flows_root, providers=providers, channel=channel, peer=peer, runner=runner, app=app)
 
 
 def lost_card_harness(tmp_path, **kw) -> Harness:

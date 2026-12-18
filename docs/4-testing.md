@@ -221,3 +221,5 @@ SYNAPSE_PERF_OUT=perf.json .venv/bin/python -m pytest tests/test_turn_perf.py -m
 ```
 
 `SYNAPSE_PERF_OUT` writes p50, p90 and max per class and stage as JSON. STT, model, voice and network time need a live call.
+
+The load tests (`tests/test_load_calls.py`, `tests/test_load_callstate.py`, `tests/test_load_speech.py`) write the same JSON shape per step of a ramp. [ops/capacity.md](ops/capacity.md) says how to run them and what they feed.

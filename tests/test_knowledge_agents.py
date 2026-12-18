@@ -1308,11 +1308,13 @@ def test_a_follow_up_search_carries_the_last_topic(tmp_path):
     assert h.knowledge_log()[-1]["status"] == "cited"
 
 
-def test_a_follow_up_that_finds_passages_alone_is_searched_once(tmp_path):
+def test_a_follow_up_that_finds_passages_alone_answers_from_them(tmp_path):
+    """The search with the last topic is sent beside it, and its reply is not used."""
     h = kharness(tmp_path, knowledge={Q: SWIFT, Q2: CARDS}, responses=[say(Q, "A SWIFT payment costs £15 [1]."),
                                                                      say(Q2, "Card use abroad costs 2.75% [2].")])
     h.run(Q); h.run(Q2)
-    assert [c for c, _ in h.knowledge.calls] == [Q, Q2]
+    assert [c for c, _ in h.knowledge.calls] == [Q, Q2, f"{Q2} {Q}"]
+    assert h.knowledge_log()[-1]["passages"] == [CARD_NOW["passage_id"]]
 
 
 def test_a_grounding_reply_runs_the_guardrail_checks_and_keeps_the_code_lines(tmp_path, placement, monkeypatch):

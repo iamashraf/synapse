@@ -223,3 +223,34 @@ SYNAPSE_PERF_OUT=perf.json .venv/bin/python -m pytest tests/test_turn_perf.py -m
 `SYNAPSE_PERF_OUT` writes p50, p90 and max per class and stage as JSON. STT, model, voice and network time need a live call.
 
 The load tests (`tests/test_load_calls.py`, `tests/test_load_callstate.py`, `tests/test_load_speech.py`) write the same JSON shape per step of a ramp. [ops/capacity.md](ops/capacity.md) says how to run them and what they feed.
+
+## Voice load ramp
+
+`scripts/perf/` places N real voice calls at the same time through LiveKit against the live stack. Run one step per N (10, 20, 50, 100) and compare the steps to see where latency or failures climb. It costs Claude spend, so it never runs in a test tier.
+
+```sh
+DEMO_LLM_OK=1 .venv/bin/python -m scripts.perf.run step --n 10 --live --ramp 30
+.venv/bin/python -m scripts.perf.run compare n10 n20 n50
+.venv/bin/python -m scripts.perf.run analyze n10   # re-read Langfuse for a saved step, no calls
+```
+
+Each call joins as a caller on +15550100001 and plays six cached `say` WAVs with 1 to 3 s of think time. The turns cover no tool, a verification tool, the hand-off to general help and knowledge questions. Every tenth call talks over the agent's first reply (barge-in). The class of each turn comes from its Langfuse spans, not from the script.
+
+Output goes to `results/perf/<label>/`: `step.json` (p50, p90, p99 and max per class and stage, the shape `tests/test_turn_perf.py` writes), `report.md`, and `driver.json` with the raw calls.
+
+| Measure | Meaning |
+|---|---|
+| connect, agent_join, greeting | gateway token to room joined, to the agent in the room, to the first agent audio |
+| e2e_client | caller's last sample to the first loud agent audio; a filler counts, so a negative playout on a knowledge turn likely means one |
+| eot, llm1, llm2, tool, tts_ttfb, handoff_span, new_agent_gap | from Langfuse, matched by call id |
+| barge_stop | caller starts talking over the agent to the agent's audio stopping |
+| failures | no_token, refused_by_limit (gateway 403/429), join_failed, no_agent, no_greeting, turn_hang, dropped, aborted |
+
+A thread samples every 2 s: host swap and load, the RSS of the host Whisper and speech servers, CPU and memory per container from `podman stats`, and job processes per agent replica (the idle prewarmed process counts as one). Container CPU comes from `cpu_time` deltas, 100 = one core. Calls run in `ceil(N/10)` processes (`--procs`). Each one reports its loop lag and CPU, so a loaded generator shows.
+
+Guards:
+
+- Budget: the step books its projected cost in the demo spend ledger before any call. It refuses when the ledger total plus the projection passes `--cap` (default and maximum $20). The projection is N times the measured p90 cost per call of the latest step, plus 25%.
+- Abort: host swap over `--max-swap-gb` (default 6), more than 30% failed in the last 20 finished calls (after 10 have finished), or `results/perf/STOP` exists. An abort hangs up only the step's own calls. The step refuses to start when swap is already over the line.
+
+The stack's admission limits apply to one caller address: the gateway admits 6 sessions a minute per IP (a constant in `synapse/customer/session.py`), and call-state allows 3 live calls per peer and 12 in all. Agent replicas refuse jobs at 70% of their memory limit. The step prints a warning when N and `--ramp` pass them. Raise these on the stack under test before N=10, or the step measures the limits (`refused_by_limit`, `no_agent`).

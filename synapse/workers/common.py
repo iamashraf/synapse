@@ -239,13 +239,14 @@ class TurnEvidence:
         days = [d[:10] if isinstance(d := x.get("ts"), str) and _DAY.match(d) else None for x in items if isinstance(x, dict)]
         self.memory_sources += [{"kind": kind, "at": d} for d in days][:self.MAX - len(self.memory_sources)]
 
-    def turn_ended(self, message=None) -> None:
-        """The caller's turn was accepted: the first audio of its answer is timed from here. `message` is the turn's own."""
+    def turn_ended(self, message=None, agent: str = "") -> None:
+        """The caller's turn was accepted: the first audio of its answer is timed from here. `message` is the turn's own,
+        `agent` the id of the agent whose hook took it."""
         self.turn_ended_at = time.time()
         delay = (getattr(message, "metrics", None) or {}).get("end_of_turn_delay")
         self.end_of_turn = round(float(delay), 3) if isinstance(delay, int | float) else None
         if message is not None:
-            self.turns.caller(message)
+            self.turns.caller(message, agent)
 
     def take(self, item) -> dict:
         """What the assistant line `item` follows, then start again. `first_audio_s` is on the first line spoken after a turn only."""

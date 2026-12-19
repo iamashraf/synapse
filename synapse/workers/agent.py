@@ -34,7 +34,7 @@ from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.closing import person_has_call
 from synapse.workers.chat_verify import chat_verify_gate
 from synapse.workers.common import (CallStateClient, relabel_text, MemoryClient, TurnEvidence, adopt_call_trace, audit_rows, flush_job,
-                                    channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
+                                    job_pins, channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory, turn_timings, vad_min_silence, watch_finals)
 from synapse.workers.faults import (DependencyHealth, default_probes, install_fault_handlers, load_fixed_audio,
                                     tts_down_wav)
@@ -614,6 +614,7 @@ async def entrypoint(ctx: JobContext):
 
     heard = False
     evidence.turns.root = lambda: getattr(session, "_root_span_context", None)  # turn spans sit beside livekit's user_turn and agent_turn
+    evidence.turns.pins = lambda name: job_pins(ctx.proc, name)
 
     @session.on("conversation_item_added")
     def _(ev):

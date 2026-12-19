@@ -712,7 +712,7 @@ class SynapseAgent(Agent):
         self._claim = None
         taken = answering = False
         try:
-            self.session.userdata.evidence.turn_ended(new_message)
+            self.session.userdata.evidence.turn_ended(new_message, self.id)
             if (engine := getattr(self.session.userdata, "engine", None)) is not None:
                 taken = engine.turn_completed(new_message.text_content)
             if getattr(self.session.userdata, "closing", "") == "asked":

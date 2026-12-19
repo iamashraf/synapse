@@ -58,11 +58,11 @@ The turn span carries `synapse.turn.latency.*`: `e2e_server`, `eot`, `stt`, `tur
 
 `eot.ceiling_hit` is true when the turn detector scored the caller below its threshold. LiveKit then waits its maximum delay (`SPEECH_ENDPOINT_MAX`). Every key sits under `synapse.turn.` and must fit its shape in `TURN_KEYS`. No transcript, tool argument or tool result goes on these spans.
 
-Stages are plain tuples on the turn path. The spans are built when the turn closes (the next caller line or the session's end), on the loop's next pass: about 25 us a span, off the caller's path. LiveKit's own `user_turn`, `agent_turn`, `llm_request` and `tts_request` stay where LiveKit puts them; their parent cannot be changed.
+Recording a stage costs microseconds: a clock read and a tuple append. The spans are built when the turn closes (the next caller line or the session's end), on the same loop one pass later: about 0.3 ms for a turn of 16 spans. Each span keeps the agent and prompt pin of the stage it records, not the job's agent at build time. The hand-off span still counts `synapse.moments{handoff}`. LiveKit's own `user_turn`, `agent_turn`, `llm_request` and `tts_request` stay where LiveKit puts them; their parent cannot be changed.
 
 ### How to read one call
 
-Open the call's session in Langfuse and the trace under it. Read the `turn N: <class>` rows in order: the summary says what kind of turn it was and where its time went. Open a slow turn to see its waterfall: a long `eot_wait` with `ceiling_hit` means the detector held the caller; a long `turn_hook` shows which `http` call it waited on; a hand-off shows the transfer tool, the call-state hops and the old agent's speech inside `handoff`. For p50 and p90 per stage across calls, filter observations by a stage name (`eot_wait`, `llm`, `tts`, `turn_hook`, `handoff`) in Langfuse's latency views.
+Open the call's session in Langfuse and the trace under it. Read the `turn N: <class>` rows in order: the summary says what kind of turn it was and where its time went. Open a slow turn to see its waterfall: a long `eot_wait` with `ceiling_hit` means the detector held the caller; a long `turn_hook` shows which `http` call it waited on; a hand-off shows the transfer tool, the call-state hops and the old agent's speech inside `handoff`. For p50 and p90 per stage across calls, group observation latency by name (`eot_wait`, `llm`, `tts`, `turn_hook`, `handoff`). Not yet checked on the live Langfuse (events_only mode): that its latency views and a metadata filter on `synapse.turn.eot.ceiling_hit` work on these spans.
 
 ## The traceparent across services
 

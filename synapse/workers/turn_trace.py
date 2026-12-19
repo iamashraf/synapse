@@ -1,7 +1,7 @@
 """One span per caller turn, `turn N: <class>`, with a child span per stage at its real start and end, so Langfuse's
 timeline shows where each second of the turn went. Built when the turn closes (the next caller line or the session's end):
 the class and the latencies are known only then, and LiveKit's own turn spans cannot be re-parented. Stages are recorded
-as plain tuples on the turn path; spans are made only at the close. Ids, labels and numbers only, never a word of the call."""
+as plain tuples on the turn path; the spans are made one loop pass after the close. Ids, labels and numbers only, never a word of the call."""
 import asyncio
 import json
 import time
@@ -12,7 +12,7 @@ from opentelemetry import context as otel_context
 from opentelemetry import trace
 
 from synapse.errlog import warn_limited
-from synapse.tracing import AGENT_KEY, TURN_KEYS
+from synapse.tracing import AGENT_KEY, TURN_KEYS, _count_moment
 
 P = "synapse.turn."
 CONTAINERS = ("turn_hook", "handoff")  # a stage inside one of these, in time, is its child
@@ -25,11 +25,6 @@ def _num(v) -> float | None:
 
 def _ns(t: float) -> int:
     return int(t * 1e9)
-
-
-def _agent(name: str) -> dict:
-    """The agent the stage ran under; none known (before the first line): CallSpanProcessor stamps the current one."""
-    return {AGENT_KEY: name} if name else {}
 
 
 class _Turn:
@@ -49,11 +44,13 @@ class _Turn:
 
 class TurnTrace:
     """The call's turns. Turn 0 is what came before the first caller line. `root()` gives the context the turn spans hang
-    on (LiveKit's session root); the context current at construction (the call's adopted trace) stands in for none."""
+    on (LiveKit's session root); the context current at construction (the call's adopted trace) stands in for none.
+    `pins(agent)` gives an agent's prompt and flow ids (common.job_pins): the spans are made after the turn, when the job
+    may run another agent, so each span takes the pins of the agent its stage ran under."""
 
-    def __init__(self, agent: str = "", root=None):
+    def __init__(self, agent: str = "", root=None, pins=None):
         self._ctx = otel_context.get_current()
-        self.root = root
+        self.root, self.pins = root, pins
         self.agent = agent
         self._eot: tuple[float, float] | None = None
         self.turn = _Turn(0, agent)
@@ -83,11 +80,12 @@ class TurnTrace:
         self.turn.knowledge = True
         self.stage("knowledge", now - seconds, now, {"synapse.knowledge.status": status, **({"synapse.knowledge.cache": cache} if cache else {})})
 
-    def caller(self, message) -> None:
-        """The turn hook starts on a caller line: the last turn closes and this one opens."""
+    def caller(self, message, agent: str = "") -> None:
+        """The turn hook of `agent` starts on a caller line: the last turn closes and this one opens."""
         t = self.turn
         if t.hooked and not t.caller_seen and t.msg_id == getattr(message, "id", None):
             return
+        self.agent = agent or self.agent
         self._open(message, hooked=True)
 
     def message(self, item, agent: str, line: Mapping, taken: dict | None) -> None:
@@ -146,17 +144,33 @@ class TurnTrace:
         self.turn = _Turn(t.index, self.agent)
         self.turn.caller_seen = True  # nothing joins a closed turn; what comes before the next caller line waits here
         try:
-            asyncio.get_running_loop().call_soon(self._emit_safe, t)
-        except RuntimeError:  # no loop: now
-            self._emit_safe(t)
-
-    def _emit_safe(self, t: _Turn) -> None:
+            root = (self.root() if self.root else None) or self._ctx  # now: livekit clears its root once the session closes
+        except Exception as e:
+            warn_limited("turn span", e)
+            root = self._ctx
         try:
-            self._emit(t)
+            asyncio.get_running_loop().call_soon(self._emit_safe, t, root)
+        except RuntimeError:  # no loop: now
+            self._emit_safe(t, root)
+
+    def _emit_safe(self, t: _Turn, root) -> None:
+        try:
+            self._emit(t, root)
         except Exception as e:  # tracing never fails the call
             warn_limited("turn span", e)
 
-    def _emit(self, t: _Turn) -> None:
+    def _ids(self, agent: str) -> dict:
+        """The agent's own name and pins on its spans, so CallSpanProcessor stamps none of the job's current agent."""
+        if not agent:
+            return {}
+        try:
+            pins = dict(self.pins(agent)) if self.pins else {}
+        except Exception as e:
+            warn_limited("turn span pins", e)
+            pins = {}
+        return {**pins, AGENT_KEY: agent}
+
+    def _emit(self, t: _Turn, root) -> None:
         stages = list(t.stages)
         eot, hook, stt = (_num(t.caller.get(k)) for k in ("end_of_turn_delay", "on_user_turn_completed_delay", "transcription_delay"))
         if t.start is not None:
@@ -184,19 +198,20 @@ class TurnTrace:
         end = max([s[2] for s in stages] + [begin])
         attrs = {P + k: json.dumps(v) if isinstance(v, dict) else v for k, v in t.attrs.items() if k in TURN_KEYS} | {
             P + "index": t.index, P + "class": cls, P + "summary": self._summary(t, cls, latency),
-            **{P + "latency." + k: round(v, 3) for k, v in latency.items()}, **_agent(t.agent)}
+            **{P + "latency." + k: round(v, 3) for k, v in latency.items()}, **self._ids(t.agent)}
         if t.eot:
             attrs[P + "eot.ceiling_hit"] = t.eot[0] < t.eot[1]
         if t.more:
             attrs[P + "stages_more"] = t.more
-        root = (self.root() if self.root else None) or self._ctx
         span = tracer.start_span(f"turn {t.index}: {cls}", context=root, start_time=_ns(begin), attributes=attrs)
         containers: list[tuple[float, float, trace.Span]] = []
         for name, s0, s1, a, agent in sorted(stages, key=lambda s: (s[1], s[0] not in CONTAINERS)):
             parent = next((c[2] for c in reversed(containers) if c[0] <= s0 and s1 <= c[1] + 1e-6), span)
             child = tracer.start_span(name, context=trace.set_span_in_context(parent), start_time=_ns(s0),
-                                      attributes={**_agent(agent), **a})
+                                      attributes={**self._ids(agent), **a})
             child.end(_ns(s1))
+            if name == "handoff":  # synapse.moments{handoff}: one count per hand-off span, as when it was a moment
+                _count_moment(name, a, child)
             if name in CONTAINERS:
                 containers.append((s0, s1, child))
         span.end(_ns(end))

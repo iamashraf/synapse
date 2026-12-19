@@ -20,6 +20,7 @@ from synapse import tracing
 from synapse.tracing import CallSpanProcessor
 from synapse.workers.common import LlmFailures, TurnEvidence, log_eot_predictions, log_turn_metrics
 from synapse.workers.lines import CONTINUE
+from synapse.workers import turn_trace
 from synapse.workers.turn_trace import TurnTrace
 
 ANSWER, CARDS, HELLO = "I can help with that card.", "You have one card.", "Hello there."
@@ -44,6 +45,8 @@ def spans(livekit_tracer):
     from livekit.agents.telemetry import set_tracer_provider
     exp = InMemorySpanExporter()
     provider = TracerProvider()
+    # as the worker's: the job's current agent and its prompt pin go on every span that names none of its own
+    provider.add_span_processor(CallSpanProcessor(lambda: ("c1", "lost_card"), lambda agent: {"synapse.prompt.id": agent}))
     provider.add_span_processor(SimpleSpanProcessor(tracing.MaskingExporter(exp)))
     set_tracer_provider(provider, allow_pii=True)
     return exp
@@ -115,6 +118,9 @@ def test_a_hand_off_a_tool_turn_and_a_ceiling_hit_turn_each_get_one_turn_span_wi
                    after=say("", CARDS))
     h = harness(tmp_path, verified=True, audio=0.4, llm=llm)
     wire(h)
+    h.evidence.turns.pins = lambda agent: {"synapse.prompt.id": agent}
+    counted = []
+    monkeypatch.setattr(turn_trace, "_count_moment", lambda name, attrs, span: counted.append((name, attrs["synapse.handoff.to"])))
     h.run("I lost my card")
     h.run("my cards")
     predict(h, 0.2)  # below the threshold: the library waits its ceiling
@@ -132,6 +138,7 @@ def test_a_hand_off_a_tool_turn_and_a_ceiling_hit_turn_each_get_one_turn_span_wi
     assert "guard" in {g.name for g in kids(stage["turn_hook"])}  # the screen ran inside the hook
     ho = stage["handoff"]
     assert (ho.attributes["synapse.handoff.from"], ho.attributes["synapse.handoff.to"]) == ("front_door", "lost_card")
+    assert counted == [("handoff", "lost_card")]  # synapse.moments{handoff} still counts each hand-off once
     inside = {g.name: g for g in kids(ho)}
     assert {"tool transfer", "http handoff", "playout"} <= set(inside), sorted(inside)  # it starts at the tool that asked for it
     assert inside["playout"].attributes.get("synapse.turn.line") is None  # the old agent's first sentence, while the tool waited
@@ -143,6 +150,13 @@ def test_a_hand_off_a_tool_turn_and_a_ceiling_hit_turn_each_get_one_turn_span_wi
     assert a["synapse.turn.latency.eot"] == 0.42 and stage["eot_wait"].attributes["synapse.turn.eot.source"] == "silence"
     assert 0 < a["synapse.turn.latency.transfer_line_gap"] < a["synapse.turn.latency.new_agent_gap"]
     assert a["synapse.turn.latency.llm1"] >= TTFT and "front_door>lost_card" in a["synapse.turn.summary"]
+    # built after the turn, when the job runs lost_card: each stage keeps the pin of the agent it ran under
+    models = [c for c in kids(handoff_turn) if c.name == "llm"]
+    assert [m.attributes["synapse.prompt.id"] for m in models] == ["front_door", "lost_card"]
+    assert handoff_turn.attributes["synapse.prompt.id"] == "front_door"
+    # the same first token livekit put on its own llm_request span
+    (first,) = [s for s in spans.get_finished_spans() if s.name == "llm_request" and s.start_time >= handoff_turn.start_time][:1]
+    assert a["synapse.turn.latency.llm1"] == pytest.approx(first.attributes["gen_ai.response.time_to_first_chunk"], abs=1e-3)
     playouts = [c for c in kids(handoff_turn) if c.name == "playout"]
     assert [p.attributes.get("synapse.turn.line") for p in playouts] == ["transfer", None]  # then the fixed line, the new agent's answer
 
@@ -204,9 +218,10 @@ def test_the_turn_spans_hang_on_the_session_root_and_a_typed_turn_opens_its_own(
     assert t.attributes["synapse.turn.latency.llm1"] == 0.3
 
 
+@pytest.mark.timing
 def test_building_a_turn_costs_microseconds_a_span(livekit_tracer):
-    """The close runs on the loop at the next caller line. With the worker's processors (call stamps, batch export; the
-    masking runs on the export thread) one turn of 16 stages costs well under a millisecond there."""
+    """The build runs on the loop one pass after the close (the next caller line). With the worker's processors (call
+    stamps, batch export; the masking runs on the export thread) one turn of 16 stages costs well under a millisecond."""
     from livekit.agents.telemetry import set_tracer_provider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
     provider = TracerProvider()

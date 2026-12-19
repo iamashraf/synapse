@@ -154,6 +154,7 @@ def _call_app(provider, stored=None, authed=True, inside=None, emit_first=False,
 
     @app.get("/calls/{call_id}/state")
     @app.get("/staff/calls/{call_id}/state")
+    @app.post("/staff/calls/{call_id}/state")  # a staff action: a read exports no request span
     def state(call_id: str, request: Request):
         def emit():
             if inside is not None:
@@ -180,7 +181,7 @@ def _call_app(provider, stored=None, authed=True, inside=None, emit_first=False,
     return otel.instrument(app)
 
 
-def _get_call(app, prefix=""):
+def _get_call(app, prefix="", method="get"):
     import asyncio
 
     import httpx
@@ -188,7 +189,7 @@ def _get_call(app, prefix=""):
     async def go():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://callstate") as c:
-            return (await c.get(f"{prefix}/calls/{CALL_ID}/state")).status_code
+            return (await getattr(c, method)(f"{prefix}/calls/{CALL_ID}/state")).status_code
     return asyncio.run(go())
 
 
@@ -282,12 +283,17 @@ def test_a_moment_for_another_call_inside_an_authenticated_route_is_not_exported
         tracing._REQUEST_CALL.reset(token)
 
 
-def test_a_staff_checked_request_puts_its_moments_in_the_call_trace_and_its_span_stays_out(t, mem):
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_a_staff_checked_request_puts_its_moments_in_the_call_trace_and_its_span_stays_out(t, mem, method):
     provider, exp = mem
-    assert _get_call(_call_app(provider, stored=True, inside=[], staff=True), "/staff") == 200
-    [request] = [s for s in exp.get_finished_spans() if s.name != "flow.node"]
-    assert request.context.trace_id != CALL_TRACE and request.parent is None  # unchanged: a root linked to the call
-    assert [link.context.trace_id for link in request.links] == [CALL_TRACE]
+    assert _get_call(_call_app(provider, stored=True, inside=[], staff=True), "/staff", method) == 200
+    requests = [s for s in exp.get_finished_spans() if s.name != "flow.node"]
+    if method == "get":
+        assert requests == []  # a staff read: no request span, so no second trace in the call's session
+    else:
+        [request] = requests
+        assert request.context.trace_id != CALL_TRACE and request.parent is None  # a staff action: a root linked to the call
+        assert [link.context.trace_id for link in request.links] == [CALL_TRACE]
     [moment] = _moments(exp)
     assert moment.context.trace_id == CALL_TRACE and moment.parent.span_id == STORED_SPAN
 

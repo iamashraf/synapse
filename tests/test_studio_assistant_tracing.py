@@ -110,6 +110,18 @@ def test_a_turn_is_one_trace_with_the_chat_id_as_session(env, traced):
     fits_the_collector(spans)
 
 
+def test_the_turn_and_its_generations_carry_the_release_and_environment_the_collector_keeps(env, traced, monkeypatch):
+    monkeypatch.setenv("SYNAPSE_RELEASE", "f088814d1a2b")
+    monkeypatch.setenv("SYNAPSE_TRACE_ENV", "demo")
+    run(env, traced, Metered([read(), say(REPLY_TEXT)]))
+    spans = traced.spans()
+    assert {s.name for s in spans} == {"assistant.turn", "llm_request"}
+    for s in spans:
+        assert (s.attributes[tracing.RELEASE_KEY], s.attributes[tracing.ENVIRONMENT_KEY]) == ("f088814d1a2b", "demo"), s.name
+        assert set(s.attributes) <= tracing.COLLECTOR_SPAN_KEYS
+    fits_the_collector(spans)
+
+
 def test_the_turn_metrics_name_the_turn_trace_as_their_exemplar(t, env, traced):
     run(env, traced, Metered([read(), say()]))
     [turn] = [s for s in traced.spans() if s.name == "assistant.turn"]

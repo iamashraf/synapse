@@ -62,7 +62,7 @@ processors:
       spanevent:
         - "true"
   # The span attributes synapse/tracing.py COLLECTOR_SPAN_KEYS allows (tests/test_otel_compose.py fails when the two lists differ):
-  # ids, the model and token counts, never text. The resource keeps service.name only.
+  # ids, the model, token counts and the release and environment labels, never text. The resource keeps service.name only.
   transform/span_keys:
     error_mode: propagate
     trace_statements:
@@ -72,14 +72,17 @@ processors:
             keep_keys(attributes, [
             "gen_ai.conversation.id", "gen_ai.operation.name", "gen_ai.request.model", "gen_ai.usage.cache_read.input_tokens",
             "gen_ai.usage.cache_write.input_tokens", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
-            "langfuse.observation.cost_details", "langfuse.observation.type", "langfuse.session.id", "synapse.outcome"
+            "langfuse.environment", "langfuse.observation.cost_details", "langfuse.observation.type", "langfuse.release",
+            "langfuse.session.id", "synapse.outcome"
             ])
           # each kept string must fit its shape (synapse/tracing.py COLLECTOR_SPAN_SHAPES), or the key goes; a value IsMatch cannot read fails the batch
           - 'delete_key(attributes, "gen_ai.conversation.id") where attributes["gen_ai.conversation.id"] != nil and not IsMatch(attributes["gen_ai.conversation.id"], "^(?:s[0-9a-f]{16})$")'
           - 'delete_key(attributes, "gen_ai.operation.name") where attributes["gen_ai.operation.name"] != nil and not IsMatch(attributes["gen_ai.operation.name"], "^(?:chat)$")'
           - 'delete_key(attributes, "gen_ai.request.model") where attributes["gen_ai.request.model"] != nil and not IsMatch(attributes["gen_ai.request.model"], "^(?:[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99})$")'
+          - 'delete_key(attributes, "langfuse.environment") where attributes["langfuse.environment"] != nil and not IsMatch(attributes["langfuse.environment"], "^(?:stack|demo|test)$")'
           - 'delete_key(attributes, "langfuse.observation.cost_details") where attributes["langfuse.observation.cost_details"] != nil and not IsMatch(attributes["langfuse.observation.cost_details"], "^(?:\\{\"input\": 0, \"output\": 0, \"total\": 0\\})$")'
           - 'delete_key(attributes, "langfuse.observation.type") where attributes["langfuse.observation.type"] != nil and not IsMatch(attributes["langfuse.observation.type"], "^(?:generation)$")'
+          - 'delete_key(attributes, "langfuse.release") where attributes["langfuse.release"] != nil and not IsMatch(attributes["langfuse.release"], "^(?:[0-9a-f]{7,40}|unknown)$")'
           - 'delete_key(attributes, "langfuse.session.id") where attributes["langfuse.session.id"] != nil and not IsMatch(attributes["langfuse.session.id"], "^(?:s[0-9a-f]{16})$")'
           - 'delete_key(attributes, "synapse.outcome") where attributes["synapse.outcome"] != nil and not IsMatch(attributes["synapse.outcome"], "^(?:said|limit|unavailable|ended|ok|error|estimated)$")'
       - context: resource

@@ -2435,7 +2435,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             flow, engine, fault = None, None, True
         keypad_token = secrets.token_urlsafe(24)
         trace_id, trace_span = trace_now()
-        set_call(cid)  # the creation span names its call: it exports only if this call is stored with its ids
+        set_call(cid, body.channel if body else "voice")  # the creation span names its call: it exports only if this call is stored with its ids
         # the plain tokens live in this process's dict only; the store keeps their hashes. Until a dispatch is attempted,
         # the worker hash is of a token nobody holds
         call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,

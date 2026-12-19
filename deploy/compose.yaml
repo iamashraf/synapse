@@ -76,7 +76,14 @@ x-secrets: &livekit-secrets
 # Tracing: spans go to Langfuse over the offline network. Tracing is off when LANGFUSE_HOST is unset; no service waits for Langfuse.
 # Each traced service holds the project's Langfuse key pair, which the public API also accepts for reads. studio-assistant holds
 # none: it runs model-chosen tool calls, so its Builder chat spans go to otel-collector, which holds the pair for them (profile otel).
+# Langfuse's release and environment on every span (synapse/tracing.py trace_labels), set by scripts/stack.sh: the commit
+# synapse-app was built from (its image label) and stack, demo or test. Labels only, no credential.
+x-trace-labels: &trace-labels
+  SYNAPSE_RELEASE: ${SYNAPSE_RELEASE:-unknown}
+  SYNAPSE_TRACE_ENV: ${SYNAPSE_TRACE_ENV:-stack}
+
 x-tracing: &tracing
+  <<: *trace-labels
   LANGFUSE_HOST: http://langfuse-web:3000
   LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
   LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse_secret_key
@@ -510,7 +517,7 @@ services:
       STUDIO_URL: http://studio:8804
       STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
       STUDIO_ANTHROPIC_KEY_FILE: /run/studio/anthropic_key
-      <<: *usage-ledger
+      <<: [*usage-ledger, *trace-labels]
       ASSISTANT_DAILY_TOKENS_PER_ADMIN: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN:-200000}  # per admin per UTC day; the demo stack raises it
       ASSISTANT_SESSION_TOKENS: ${ASSISTANT_SESSION_TOKENS:-60000}  # per chat; the demo stack raises it
       # soft limits: logged and counted when crossed; the chat goes on. Empty is off.

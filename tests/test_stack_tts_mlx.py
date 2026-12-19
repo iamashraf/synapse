@@ -27,7 +27,8 @@ def compose_call(tmp_path, env):
     script = f'ROOT="/r"\nOUT="/r/results/stack"\nENV_FILE="/r/.env"\nmkdir -p "$OUT" 2>/dev/null\n{FNS}\ncompose up -d\n'
     r = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env=e)
     assert r.returncode == 0, r.stderr
-    url, rest = log.read_text().strip().split(" ", 1)
+    # the compose call; compose() also reads synapse-app's revision label (podman image inspect) first
+    url, rest = log.read_text().strip().splitlines()[-1].split(" ", 1)
     return url, rest.split()
 
 

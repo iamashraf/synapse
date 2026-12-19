@@ -125,7 +125,7 @@ GATED = [("POST", "caller_joined", {"sid": "PA_new"}), ("POST", "reset_verificat
          ("POST", "closed", {"reason": "closed"}), ("POST", "forget", None), ("POST", "dob", {"dob": "1990-01-01"}),
          ("POST", "flow/hold", "hold"), ("POST", "guard_flag", {"kind": "other"}), ("POST", "transcript", {"who": "caller", "text": "hi", "seq": 0}),
          ("POST", "speaking", {"who": "caller", "on": True}), ("PUT", "summary", {"text": "s"}), ("PUT", "recall", {"items": ["x"]}),
-         ("POST", "chat/inbound/ack", {"upto": 0}), ("GET", "state", None)]
+         ("POST", "chat/inbound/ack", {"upto": 0}), ("GET", "state", None), ("GET", "record", None)]
 
 
 @pytest.mark.parametrize("method,path,body", GATED, ids=[p for _, p, _ in GATED])

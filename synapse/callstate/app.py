@@ -3325,30 +3325,62 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             system(call, "call.handoff", "expired")
             call["pending_handoff"] = None
 
+    def record_writes(call, sid):
+        """A record read has something to write, so it runs as a change (mutate): a refusal to audit, a flow position the clock
+        or an escalation moves, a review to settle, a commit whose reply was lost, a row version the cache does not hold, or
+        audit rows an earlier drain left in the outbox.
+        Every test is a read; a store fault says True, and the change path answers 503 as it does for any other."""
+        cid, part, eng = call["id"], call.get("flow"), getattr(app.state, "escalation", None)
+        if cid in suspect or (call.get("channel") != "chat" and (not sid or sid != call.get("caller_sid"))):  # check_caller refuses
+            return True
+        if part is not None and (escalated_back(call) or flowstate.due_event(part, clock()) is not None
+                                 or eng is not None and ("held_since" in part or eng.mode(cid) != "active")):
+            return True  # flow_expire would move or re-arm the position
+        try:  # settle_reviews changes nothing while the call has no open review, unused approval, correction or take-over
+            return (store.ver_of(cid) != vers[cid] or hitl.open_for(bank, cid) is not None or bool(hitl.unused_for(bank, cid))
+                    or hitl.open_fix(bank, cid) is not None or hitl.open_for(bank, cid, "takeover") is not None
+                    or bool(store.outbox_rows()))
+        except DB_ERRORS:
+            return True
+
+    def record_view(call_id, call):
+        extra = ({"voice_enrolled": voiceprints.has(call["customer_id"]),
+                  "voice_optin": voiceprints.has(call["customer_id"]) and has_consent(call["customer_id"]),
+                  "voice_status": voice_status(call["customer_id"])}  # status only, never a template
+                 if voice_enrol and call["customer_id"] else {})  # only with the flag: the shape is unchanged without it
+        # a fresh coach code, only while no review holds the call: the worker adds its fixed note once (the key is absent otherwise)
+        if not hitl.open_for(bank, call_id) and (coach := hitl.latest_coach(bank, call_id, time.time())):
+            extra["coach"] = coach
+        if (hb := hitl.latest_hand_back(bank, call_id)) is not None:  # the newest hand-back: the worker adds its fixed note once
+            extra["handback"] = {"id": hb["id"], **{k: hb["args"][k] for k in ("done", "todo", "mood", "identity_checked")}}
+        if (fix := hitl.open_fix(bank, call_id)) is not None:  # a person corrected the pending card: the worker reads it back
+            extra["correction"] = {"id": fix["id"]}
+        if studio is not None and any((a.get("sensitivity") or {}).get("policy") for a in pinned_agents(call).values()):
+            studio.check_reload()  # a disable or tightening of the caller-data policy reaches this call at its next turn
+            extra["sensitivity_live"] = studio.sensitivity_live()
+        return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
+                "chat_consumed": call.get("chat_consumed", 0),
+                "directive_after": eng.directive_cursor(call_id) if (eng := getattr(app.state, "escalation", None)) is not None else 0,
+                "transcript_next_seq": (call["transcript"][-1]["seq"] + 1) if call.get("transcript") else 0}
+
     @app.get("/calls/{call_id}/record")
     def record(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.read_record")):
-        with mutate(call_id) as call:
-            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
-                check_caller(call, x_caller_sid, read=True)
-            flow_expire(call)  # a read that may write a system flow row: lazy expiry
-            extra = ({"voice_enrolled": voiceprints.has(call["customer_id"]),
-                      "voice_optin": voiceprints.has(call["customer_id"]) and has_consent(call["customer_id"]),
-                      "voice_status": voice_status(call["customer_id"])}  # status only, never a template
-                     if voice_enrol and call["customer_id"] else {})  # only with the flag: the shape is unchanged without it
-            # a fresh coach code, only while no review holds the call: the worker adds its fixed note once (the key is absent otherwise)
-            if not hitl.open_for(bank, call_id) and (coach := hitl.latest_coach(bank, call_id, time.time())):
-                extra["coach"] = coach
-            if (hb := hitl.latest_hand_back(bank, call_id)) is not None:  # the newest hand-back: the worker adds its fixed note once
-                extra["handback"] = {"id": hb["id"], **{k: hb["args"][k] for k in ("done", "todo", "mood", "identity_checked")}}
-            if (fix := hitl.open_fix(bank, call_id)) is not None:  # a person corrected the pending card: the worker reads it back
-                extra["correction"] = {"id": fix["id"]}
-            if studio is not None and any((a.get("sensitivity") or {}).get("policy") for a in pinned_agents(call).values()):
-                studio.check_reload()  # a disable or tightening of the caller-data policy reaches this call at its next turn
-                extra["sensitivity_live"] = studio.sensitivity_live()
-            return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
-                    "chat_consumed": call.get("chat_consumed", 0),
-                    "directive_after": eng.directive_cursor(call_id) if (eng := getattr(app.state, "escalation", None)) is not None else 0,
-                    "transcript_next_seq": (call["transcript"][-1]["seq"] + 1) if call.get("transcript") else 0}
+        """Read-only under the app lock while nothing is due (no transaction, no copy of the call); a change otherwise."""
+        with bounded():
+            call = get_call(call_id)
+            if not record_writes(call, x_caller_sid):
+                if (auth := (WORKER_AUTH.get() or {}).get(call_id)) is not None:
+                    still_worker(call, auth)  # as mutate does: a fenced worker reads nothing
+                try:
+                    return record_view(call_id, call)
+                except DB_ERRORS:
+                    set_outcome("refused", "state unavailable")
+                    raise HTTPException(503, "state unavailable") from None
+            with mutate(call_id) as call:
+                if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                    check_caller(call, x_caller_sid, read=True)
+                flow_expire(call)  # a read that may write a system flow row: lazy expiry
+                return record_view(call_id, call)
 
     @app.post("/calls/{call_id}/handoff")
     def handoff(call_id: str, body: HandoffBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):

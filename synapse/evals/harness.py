@@ -309,6 +309,7 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                 blocks = [b for b in blocks if b["type"] == "tool_use"][:1]
             if blocks:
                 messages.append({"role": "assistant", "content": blocks})
+            step_from = len(spoken)
             spoken += [b["text"].strip() for b in blocks if b["type"] == "text" and b["text"].strip()]
             uses = [b for b in blocks if b["type"] == "tool_use"]
             calls += [{"name": u["name"], "arguments": u["input"]} for u in uses]
@@ -334,9 +335,9 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                 # The first call wins; the grader fails the case when that is not the expected call.
                 if won["name"] == "say" and builder:  # the assistant's message is the say text
                     spoken.append(str(won["input"].get("text", "")).strip())
-                elif (said_now := [b["text"] for b in blocks if b["type"] == "text" and b["text"].strip()]) and (
-                        tail := unspoken_tail(said_now[-1], won["name"]).strip()):  # as output.checked_text: code says that line
-                    spoken[-1] = spoken[-1].removesuffix(tail).strip()
+                elif (said_now := " ".join(spoken[step_from:])) and (
+                        tail := unspoken_tail(said_now, won["name"]).strip()):  # as output.checked_text: code says that line; the step's text is one stream
+                    spoken[step_from:] = [said_now.removesuffix(tail).strip()]
                     spoken = [t for t in spoken if t]
                 replies.append(say(spoken, lambda: knowledge(True)))
                 ended.append(True)

@@ -25,10 +25,10 @@ def test_the_seed_holds_every_eval_item_with_its_passages():
     assert any("020 7946 0100" in p for p in nine.passages)
 
 
-def test_its_transfer_line_comes_from_its_routing_menu():
+def test_its_transfer_line_is_its_own_short_line():
     load_agent("general_help")
     line = lines.transfer_line("general_help")
-    assert line == "Putting you through to the team for general questions about us."
+    assert line == "Connecting you to general help."
     assert lines.line_id(line) == "transfer"
     assert lines.knowledge_refusal() == "Sorry, I do not have that in our documents."
 

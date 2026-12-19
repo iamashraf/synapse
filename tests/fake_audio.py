@@ -29,13 +29,17 @@ class FakeTTS(tts.TTS):
         self.request_times.append(time.monotonic())
         return _Chunked(tts=self, input_text=text, conn_options=conn_options)
 
+    def duration(self, text: str) -> float:
+        """Seconds of audio for `text`; a subclass may vary it by text."""
+        return self.seconds
+
 
 class _Chunked(tts.ChunkedStream):
     async def _run(self, output_emitter: tts.AudioEmitter) -> None:
         if self._tts.ttfb:
             await asyncio.sleep(self._tts.ttfb)
         output_emitter.initialize(request_id="fake", sample_rate=RATE, num_channels=1, mime_type="audio/pcm")
-        output_emitter.push(b"\x00\x00" * int(RATE * self._tts.seconds))
+        output_emitter.push(b"\x00\x00" * int(RATE * self._tts.duration(self.input_text)))
         output_emitter.flush()
 
 

@@ -337,7 +337,7 @@ def warm(base_url: str, api_key: str = "local", *, transport=None, items: dict[s
 
 def keep_transfer_lines(voice: str, base_url: str, *, transport=None) -> threading.Thread | None:
     """At a call's start, in its job process: the transfer line of each team the call is pinned to (`lines.transfer_line`,
-    whose menu is data, so it is not in the fixed set) is replayed from the warm-up directory like a fixed sentence. One
+    the definition's data, so it is not in the fixed set) is replayed from the warm-up directory like a fixed sentence. One
     not on disk yet is synthesised now, off the loop, in the call's voice; a hand-off before it lands synthesises live.
     The new agent's answer waits for this line, so its synthesis (0.2 s at the median, 1 s at p90 under 10 calls) was the
     caller's wait. Returns the thread that synthesises, or None when nothing is missing."""

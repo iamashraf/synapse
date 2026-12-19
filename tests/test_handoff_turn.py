@@ -4,6 +4,7 @@ refusal says one fixed line and no transfer line."""
 from types import SimpleNamespace
 
 import pytest
+from fake_audio import FakeTTS
 from fake_llm import Response, call, say
 from session_harness import Down, harness
 
@@ -30,7 +31,7 @@ def test_a_clean_hand_off_is_the_transfer_line_then_the_answer(tmp_path):
                                                                 say(CONTINUE, ANSWER)])
     h.run("I lost my card")
     assert h.assistant_texts() == [GREETING, transfer_line("lost_card"), ANSWER]
-    assert transfer_line("lost_card") == "Putting you through to the team for cards, balances and recent transactions."
+    assert transfer_line("lost_card") == "Connecting you to the cards team."
     assert check_no_speech_before_transfer(transcript(h)).passed
 
 
@@ -111,3 +112,47 @@ def test_with_no_lead_in_call_state_is_asked_before_any_old_agent_audio(tmp_path
     kinds = [k for k, _ in log[start:]]
     assert kinds.index("request_handoff") < kinds.index("first_frame"), kinds  # nothing of the old agent played first
     assert kinds.count("first_frame") == 2, kinds  # the transfer line, then the answer
+
+
+class LineTTS(FakeTTS):
+    """`line_s` seconds of audio for the transfer line, 0.3 s for anything else."""
+
+    def __init__(self, line_s: float) -> None:
+        super().__init__(0.3)
+        self.line_s = line_s
+
+    def duration(self, text: str) -> float:
+        return self.line_s if text == transfer_line("lost_card") else self.seconds
+
+
+def answer_after_line(tmp_path, line_s: float, ready_s: float) -> float:
+    """Seconds from the transfer line's first audio to the new agent's answer's, on the skipping clock, with every model
+    reply `ready_s` after its request."""
+    h = harness(tmp_path, verified=True, audio=0.3, tts=LineTTS(line_s),
+                responses=[call("x", "transfer", target="lost_card"), say(CONTINUE, ANSWER)])
+    h.fake.ttft = ready_s
+    loop = h.runner.get_loop()
+
+    class LoopLog(list):  # the speaker stamps time.monotonic(); the skipping clock is the loop's
+        def append(self, event):
+            super().append((event[0], loop.time()))
+    h.speaker.log = LoopLog()
+    loop.skip = True
+    try:
+        h.run("x")
+    finally:
+        loop.skip = False
+    assert heard_since(h, 1) == [transfer_line("lost_card"), ANSWER]
+    line, answer = [t for k, t in h.speaker.log if k == "first_frame"]
+    return answer - line
+
+
+@pytest.mark.parametrize("line_s, ready_s, want", [(1.2, 0.5, 1.2), (3.3, 0.5, 3.3), (1.2, 2.5, 2.5)])
+def test_the_new_agents_answer_starts_at_the_later_of_the_line_end_and_the_answer_being_ready(tmp_path, line_s, ready_s, want):
+    assert answer_after_line(tmp_path, line_s, ready_s) == pytest.approx(want, abs=0.15)
+
+
+def test_a_short_line_starts_the_answer_at_least_one_and_a_half_seconds_sooner_than_the_old_one(tmp_path):
+    """The old menu recital was 3.3 s of audio; the answer, ready in about 1 s, waited behind it (2026-12-18 step back)."""
+    old, new = answer_after_line(tmp_path / "old", 3.3, 1.0), answer_after_line(tmp_path / "new", 1.2, 1.0)
+    assert old - new >= 1.5, (old, new)

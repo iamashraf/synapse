@@ -104,15 +104,20 @@ def clause_cut(text: str, least: int) -> int | None:
 
 def first_cut(text: str, n: int) -> int | None:
     """Where to cut the first sentence of `text` so the voice starts on a short head, or None to leave it whole.
-    The earliest clause boundary at or after n/2 characters wins; with none, the first word boundary at or after n.
+    The earliest clause boundary at or after n/2 characters wins; with none, the first word boundary at or after n,
+    and when that one sits beside a figure, the nearest earlier one (down to n/2) that may be cut.
     The head is at least n/2 characters, so a short sentence is never touched."""
     lead = len(text) - len(text.lstrip())
     if k := clause_cut(text, n // 2):
         return k
-    if m := re.search(r"\s+", text[lead + n:]):  # the first word boundary only: a later one is not tried
+    if m := re.search(r"\s+", text[lead + n:]):
         k = lead + n + m.start()
         if _may_cut(text[lead:k], text[k:]):
             return k
+        for m in reversed(list(re.finditer(r"\s+", text[lead + n // 2:lead + n]))):  # the first one is refused: look back
+            k = lead + n // 2 + m.start()
+            if _may_cut(text[lead:k], text[k:]):
+                return k
     return None
 
 

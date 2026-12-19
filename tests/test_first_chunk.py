@@ -236,3 +236,24 @@ def test_chunks_joined_equal_the_original_over_random_streams():
         text = " ".join(rng.choice(words) for _ in range(rng.randint(5, 45)))
         out = run(text, n=rng.choice([20, 40, 50, 80]), pieces=rng.choice([1, 2, 3, 7, 1000]))
         assert " ".join(" ".join(out).split()) == " ".join(text.split()), text
+
+
+@pytest.mark.parametrize("text", [
+    "Our service centres are open Monday to Friday from 9am to 5pm and Saturday 9am to noon.",
+    "Our service centres are open Monday to Friday 9am to 5pm Saturday 9am to 1pm and closed on Sunday.",
+    "Our service centres are open Monday to Friday between 9am and 5pm and Saturday 9am to noon and are closed on "
+    "Sundays and public holidays throughout the year except where a branch notice says otherwise.",
+])
+def test_refused_first_boundary_falls_back_to_an_earlier_word_boundary(text):
+    k = fa.first_cut(text, 60)
+    assert k is not None and 30 <= k < 60 and text[k] == " "
+    assert not text[:k].split()[-1][0].isdigit() and not text[k:].split()[0][0].isdigit()
+
+
+def test_refused_cut_beside_figures_everywhere_still_refuses():
+    t = "Your balance is 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 dollars"
+    assert fa.first_cut(t, 60) is None
+
+
+def test_short_text_unchanged_by_the_backward_fallback():
+    assert fa.first_cut("Open Monday to Friday 9am to 5pm and Saturday 9am to noon.", 60) is None

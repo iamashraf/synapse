@@ -28,7 +28,6 @@ Read from the worker modules by `latency_budget.current()`.
 | `confirm_min_delay` | `1.0` | a bank action: a short pause before 'but not that one' must not commit a lone yes |
 | `confirm_max_delay` | `1.5` | the ceiling for a yes or no answer, below the normal one |
 | `record_wait` | `1.5` | a cap, not a wait: past it the turn goes on without the verification note |
-| `pad_poll` | `0.5` | silence after a keypad entry until VOICE_OK; one record read per poll, only while the pad is open |
 | `llm_attempt_timeout` | `8.0` | one model attempt; the first token deadline speaks before it |
 | `llm_max_retry` | `1` | one retry, sent 0.1 s after the failure by the library |
 | `first_token_deadline` | `4.5` | the caller hears a fixed line when the model is this late; it adds no wait |

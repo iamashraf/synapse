@@ -204,7 +204,7 @@ def demo_fault(deps) -> bool:
     return True
 
 
-PAD_POLL, PAD_WATCH = 0.5, 300.0  # seconds between reads of the tier while the pad is open, and the most it is watched
+PAD_POLL, PAD_WATCH = 2.0, 300.0  # seconds between reads of the tier while the pad is open, and the most it is watched
 
 
 def watch_keypad(deps: CallDeps, agent: "SynapseAgent") -> None:

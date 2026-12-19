@@ -220,12 +220,17 @@ def stt_model() -> str:
     return model
 
 
-def speech_to_text():
+def speech_to_text(vad=None):
     """The call's local speech-to-text (STT_URL). The session and a person's voice each get their own instance, so the
-    person's speech never counts in the caller's turn metrics."""
+    person's speech never counts in the caller's turn metrics. With `vad` and SPEECH_EARLY_STT=1 the utterance is sent
+    before the VAD's end of speech (early_stt)."""
     from livekit.plugins import openai
-    return openai.STT(base_url=os.environ["STT_URL"], api_key="local", model=stt_model(),
-                      client=openai_client(os.environ["STT_URL"], server_name=os.environ.get("STT_SERVER_NAME") or None))
+    stt = openai.STT(base_url=os.environ["STT_URL"], api_key="local", model=stt_model(),
+                     client=openai_client(os.environ["STT_URL"], server_name=os.environ.get("STT_SERVER_NAME") or None))
+    if vad is None or os.environ.get("SPEECH_EARLY_STT") != "1":
+        return stt
+    from synapse.workers.early_stt import EarlyStart
+    return EarlyStart(stt=stt, vad=vad)
 
 
 def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
@@ -245,7 +250,7 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     model = make_livekit_llm("voice", pinned=pinned_by(deps))
     return AgentSession(
         vad=vad,
-        stt=speech_to_text(),
+        stt=speech_to_text(vad),
         llm=model if getattr(deps, "engine", None) is None else deps.engine.llm(model),  # with a flow: only the step's tools
         tts=speech(fixed_audio.SPEED),
         turn_handling=turn_handling(),

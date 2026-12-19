@@ -239,6 +239,17 @@ def test_a_performance_only_change_reuses_the_live_eval(studio):
     assert gate_of(None, scenarios=tagged).status == "queued"
 
 
+def test_a_gate_from_another_catalogue_is_not_reused(studio):
+    clients = lambda: {"agent": ClaudeClient(10**9, Fake(), role="voice"), "judge": ClaudeClient(10**9, Fake())}
+    seed(studio, clients=clients)
+    live = studio.store.active_version("agent", "lost_card")
+    assert seed(studio, clients=clients)["lost_card"] is None  # fresh gate: left alone
+    studio.store._db.execute("UPDATE gates SET catalogue_sha256='old' WHERE kind='agent' AND name='lost_card'")
+    again = seed(studio, clients=clients)["lost_card"]  # stale gate: released again with a real eval, not a copy of the old rows
+    assert again and again != live.version
+    assert studio.store.get_gate("agent", "lost_card", again).report["model_eval"] == "passed"
+
+
 def test_success_criteria_reach_the_judge_whole():
     s = {**seed_bodies()["lost_card"]["scenarios"][0], "expect": "e" * 200}
     assert agent_eval._case(s, [], "x" * 400).behaviour.endswith("x" * 400)

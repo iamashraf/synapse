@@ -90,7 +90,9 @@ def _stage(studio: Studio, name: str, body: dict, actor: Actor, kind: str, force
     cur = store.active_version(kind, name)
     if cur is not None and cur.sha256 == version_sha(body, cur.locks):
         g = store.get_gate(kind, name, cur.version)
-        if kind != "agent" or not studio.agent_eval or not body.get("scenarios") or (g and g.report.get("model_eval") == "passed"):
+        a = studio.activeset()  # a gate from another catalogue, floor or packs is stale: released again, so the model judges the new text
+        fresh = g and (g.catalogue_sha256, g.floor_sha256, g.packs_sha256) == (a.catalogue_sha256, a.floor_sha256, a.packs_sha256)
+        if kind != "agent" or not studio.agent_eval or not body.get("scenarios") or (g and g.report.get("model_eval") == "passed" and fresh):
             return None
     if cur is not None and actor.user == SEED_ACTOR.user and cur.created_by != actor.user and not force:
         logging.getLogger("synapse.studio").warning("seed: %s/%s skipped: its active version %s was made by %s, not by the seed "

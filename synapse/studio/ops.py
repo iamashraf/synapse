@@ -496,8 +496,11 @@ class Studio:
 
         cur = self.store.active_version("agent", v.name)
         g = cur and self.store.get_gate("agent", v.name, cur.version)
+        a = self.activeset()
         if not g or g.report.get("model_eval") != "passed" or cur.locks != v.locks or behaviour(cur.body) != behaviour(v.body):
             return None
+        if (g.catalogue_sha256, g.floor_sha256, g.packs_sha256) != (a.catalogue_sha256, a.floor_sha256, a.packs_sha256):
+            return None  # judged against other frozen text: the model sees something new, so it is paid for again
         if not all(_red_held(r) for r in g.report.get("red_team", [])):
             return None  # a waiver holds for its own sha only
         return g.report.get("scenarios")

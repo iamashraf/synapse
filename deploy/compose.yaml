@@ -156,7 +156,7 @@ services:
       TTS_STREAM: ${TTS_STREAM:-}  # "1" answers pcm as chunked batches; empty is off
       ORT_DISABLE_TELEMETRY: "1"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8712/healthz', timeout=3)"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8712),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8712\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -234,7 +234,7 @@ services:
     depends_on:
       livekit: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8800/', timeout=3)"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8800),3);s.sendall(b'GET / HTTP/1.1\\r\\nHost: 127.0.0.1:8800\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -314,7 +314,7 @@ services:
     depends_on:
       callstate: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8900/api/health', timeout=3)"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8900),3);s.sendall(b'GET /api/health HTTP/1.1\\r\\nHost: 127.0.0.1:8900\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -351,7 +351,7 @@ services:
     depends_on:
       callstate: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8801/healthz', timeout=3)"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8801),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8801\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -386,7 +386,7 @@ services:
     depends_on:
       callstate: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3)"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8802),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8802\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -437,7 +437,7 @@ services:
     secrets: [livekit_api_secret, langfuse_secret_key, memory_job_token]  # the job token joins the two the worker needs
     healthcheck:
       # the worker answers 503 until it has registered with LiveKit
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/', timeout=3)"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8821),3);s.sendall(b'GET / HTTP/1.1\\r\\nHost: 127.0.0.1:8821\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -490,7 +490,7 @@ services:
       - ../results/providers:/app/results/providers:ro
       - flows:/app/flows:ro  # call targets: a studio flow's call step may name a flows/ flow (flow.store.call_targets)
     healthcheck:  # health needs the token too
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8804/healthz', headers={'Authorization': 'Bearer ' + open('/run/studio/token').read().strip()}), timeout=3)"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;t=open('/run/studio/token').read().strip();s=socket.create_connection(('127.0.0.1',8804),3);s.sendall(('GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8804\\r\\nAuthorization: Bearer '+t+'\\r\\nConnection: close\\r\\n\\r\\n').encode());sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 5s
       timeout: 5s
       retries: 5

@@ -162,10 +162,10 @@ services:
     depends_on:
       callstate: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8901/customer/lines', timeout=3)"]
-      interval: 5s
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8901),3);s.sendall(b'GET /customer/lines HTTP/1.1\\r\\nHost: 127.0.0.1:8901\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
+      interval: 15s
       timeout: 5s
-      retries: 5
+      retries: 2
       start_period: 10s
   # Local mock connector for the demo tools path (no internet): demo-crm answers fixed JSON on GET; egress is the real proxy,
   # allowed to reach exactly demo-crm:8080. The owner copies seed/sample-bank/connectors.template.json to results/stack/connectors/connectors.json.
@@ -183,7 +183,7 @@ services:
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.demo_connector", "mock"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/branch/AAA', timeout=3)"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8080),3);s.sendall(b'GET /branch/AAA HTTP/1.1\\r\\nHost: 127.0.0.1:8080\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -205,10 +205,10 @@ services:
     depends_on:
       demo-crm: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3128/healthz', timeout=3)"]
-      interval: 5s
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',3128),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:3128\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
+      interval: 15s
       timeout: 5s
-      retries: 5
+      retries: 2
       start_period: 5s
   studio:
     environment:

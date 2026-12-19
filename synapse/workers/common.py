@@ -1374,7 +1374,7 @@ VAD_MIN_SILENCE = 0.40  # seconds of silence before the detector reports the end
 
 
 def vad_min_silence() -> float:
-    """SPEECH_VAD_SILENCE (seconds, 0.2 to 0.6) or VAD_MIN_SILENCE. A bad value stops the worker at start."""
+    """SPEECH_VAD_SILENCE (seconds, 0.25 to 0.6) or VAD_MIN_SILENCE. A bad value stops the worker at start."""
     raw = os.environ.get("SPEECH_VAD_SILENCE")
     if raw is None:
         return VAD_MIN_SILENCE
@@ -1382,8 +1382,9 @@ def vad_min_silence() -> float:
         value = float(raw)
     except ValueError:
         value = float("nan")
-    if not 0.2 <= value <= 0.6:
-        raise ValueError(f"SPEECH_VAD_SILENCE must be a number from 0.2 to 0.6, not {raw!r}")
+    # 0.25: the audio turn detector refuses a shorter VAD silence when the session starts (audio_recognition.py)
+    if not 0.25 <= value <= 0.6:
+        raise ValueError(f"SPEECH_VAD_SILENCE must be a number from 0.25 to 0.6, not {raw!r}")
     return value
 
 TURN_METRIC_KEYS = ("transcription_delay", "end_of_turn_delay", "on_user_turn_completed_delay", "llm_node_ttft",

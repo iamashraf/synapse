@@ -249,6 +249,15 @@ Output goes to `results/perf/<label>/`: `step.json` (p50, p90, p99 and max per c
 
 A thread samples every 2 s: host swap and load, the RSS of the host Whisper and speech servers, CPU and memory per container from `podman stats`, and job processes per agent replica (the idle prewarmed process counts as one). Container CPU comes from `cpu_time` deltas, 100 = one core. Calls run in `ceil(N/10)` processes (`--procs`). Each one reports its loop lag and CPU, so a loaded generator shows.
 
+Comparing arms of one setting:
+
+- `step --arm KEY=VAL` (repeatable) records the arm's stack env in `step.json`, next to every `SPEECH_*` of the run's own process. The stack's env is not read.
+- The report splits every stage into held turns (eot at or above 0.9 x the ceiling, `SPEECH_ENDPOINT_MAX` default 2.5, or the turn's own `eot.ceiling_hit`) and fast turns, and prints the held share per class.
+- `compare --base A [--base B] --arm C` gives arm minus pooled base p50 on fast turns with a bootstrap 95% band (2000 resamples, seed 0).
+- Two bases add an A/A check. A result is "within A/A noise" when its band includes 0 or it is smaller than the A/A difference.
+- `--assume KEY=VAL` fills env for old runs that recorded none.
+- Read an arm on the stage it changes. Do not use class p50 `e2e_client` as the decision metric.
+
 Guards:
 
 - Budget: the step books its projected cost in the demo spend ledger before any call. It refuses when the ledger total plus the projection passes `--cap` (default and maximum $20). The projection is N times the measured p90 cost per call of the latest step, plus 25%.

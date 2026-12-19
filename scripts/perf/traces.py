@@ -42,7 +42,7 @@ def rows_from_turns(obs):
     for t in sorted((x for x in obs if attr(x, "class") is not None and x["name"].startswith("turn ")), key=lambda x: x["startTime"]):
         lat = lambda k: _num(attr(t, "latency." + k))
         ts, e2e, has_user = _t(t["startTime"]), lat("e2e_server"), attr(t, "class") != "opening"
-        rows.append({"agent": (t.get("metadata") or {}).get("agent"), "t0": ts, "has_user": has_user,
+        rows.append({"agent": (t.get("metadata") or {}).get("agent"), "t0": ts, "has_user": has_user, "ceiling_hit": attr(t, "eot.ceiling_hit"),
                      "first_speak": ts + e2e if has_user and e2e is not None else None, "e2e_server": e2e,
                      "user_end": ts if has_user else None, "class": attr(t, "class"),
                      **{k: lat(k) for k in ("eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "transfer_line_gap", "new_agent_gap")}})
@@ -121,7 +121,7 @@ def join(driver_turns, rows):
             else:
                 used.add(v)
                 x = voice[v]
-                r.update({k: x.get(k) for k in ("agent", "eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "transfer_line_gap", "new_agent_gap", "e2e_server")})
+                r.update({k: x.get(k) for k in ("agent", "ceiling_hit", "eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "transfer_line_gap", "new_agent_gap", "e2e_server")})
                 r["class"] = d.get("class") or x["class"]
                 r["playout"] = r["e2e_client"] - x["e2e_server"] if x.get("e2e_server") is not None else None
                 if r["playout"] is not None and r["playout"] < 0:

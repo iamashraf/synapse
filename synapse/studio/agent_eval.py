@@ -151,6 +151,7 @@ def _verdict(t: dict, v: Verdict) -> None:
 def _ungraded(t: dict, e: Exception) -> None:
     t["reason"] = f"Could not be graded: {type(e).__name__}."  # a trial that could not be graded never passes
     t["ungraded"] = isinstance(e, ClaudeUnavailable)  # the model was unavailable (a 429, a drop): not a verdict; the rest are verdicts
+    log.warning("an eval trial could not be graded: %s", type(e).__name__)  # the class only: the message can carry the caller's words
 
 
 def _judge_batch(judge: ClaudeClient, pending: list) -> None:
@@ -188,7 +189,6 @@ def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, sc
             _verdict(t, judge_behaviour(judge, case.id, case.behaviour, _transcript(case, conv, model_words=True)))
     except Exception as e:  # noqa: BLE001 - any error in one trial is that trial's result, never the whole paid run's
         _ungraded(t, e)
-        log.warning("an eval trial could not be graded: %s", type(e).__name__)
     t["tokens"] = {"agent": agent.used - before[0], "judge": judge.used - before[1]}
     return t
 

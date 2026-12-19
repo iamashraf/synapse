@@ -800,3 +800,17 @@ def test_the_gate_offers_request_human_and_a_call_to_it_takes_over_the_turn():
     case = agent_eval._case({"id": "x", "expect": "e", "turns": ["I want to speak to a real person"], "tool_results": {}, "passages": []},
                             ["request_human", "search_knowledge"])
     assert case.ends_turn == ["request_human"] and "request_human" not in case.tool_results
+
+
+def test_a_batch_trial_that_fails_logs_only_the_exception_class(caplog):
+    from synapse.evals.client import ClaudeUnavailable
+
+    class Judge:
+        def create_batch(self, reqs):
+            return {cid: ClaudeUnavailable("secret caller text") for cid in reqs}
+
+    t = {"pass": False, "reason": None}
+    with caplog.at_level("WARNING", logger=agent_eval.log.name):
+        agent_eval._judge_batch(Judge(), [(t, "prompt")])
+    assert type(ClaudeUnavailable("x")).__name__ in caplog.text and "secret caller text" not in caplog.text
+    assert "secret" not in t["reason"]

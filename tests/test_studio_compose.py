@@ -96,7 +96,7 @@ def test_the_frozen_library_is_pinned():
     """The safety text is code: any change to a frozen block is a deliberate re-pin."""
     import hashlib
     from synapse.studio.blocks.common import canonical_json
-    assert hashlib.sha256(canonical_json(dict(c.FROZEN_LIBRARY))).hexdigest() == "e11b8a975f255f8d81142c323b4791b79a8aa2b282e0cb0ee0544a19d10432a1"
+    assert hashlib.sha256(canonical_json(dict(c.FROZEN_LIBRARY))).hexdigest() == "148bc0b9dc51ca4445ff72217e18b0378f4d4acbd87558539d12121d32b214b3"
 
 
 def test_no_bank_tools_only_when_nothing_reaches_the_bank_or_the_knowledge():
@@ -145,3 +145,13 @@ def test_every_seed_agent_says_nothing_about_a_transfer_that_goes_through():
         text = c.compose_studio(a, {g: aset.tools[g][1] for g in a.grants}).text
         assert "When it goes through, the system tells the caller, so say nothing about it." in text, name
         assert "After a transfer" not in text and "what is happening" not in text, name
+
+
+def test_the_no_answer_rule_comes_before_the_give_a_fact_rule():
+    """"Give one fact from the passages first" ahead of the no-answer rule made the model cite an off-topic passage
+    (a branch-hours fact for a mortgage question) in about a third of trials; the no-answer rule now leads."""
+    block = c.FROZEN_LIBRARY["cite_passages"]
+    no_answer = block.index("If no passage answers what the caller asked")
+    assert "give no fact from the passages" in block[no_answer:block.index("\n", no_answer)]
+    assert no_answer < block.index("Otherwise give one fact that answers the question first")
+    assert "Give one fact from the passages first" not in block

@@ -82,6 +82,13 @@ def test_catalogue_sha_is_stable_and_changes_with_a_field():
     assert cat.catalogue_sha(moved) == a
 
 
+def test_catalogue_sha_moves_with_a_frozen_block_text_not_its_order():
+    a = cat.catalogue_sha(cat.IMPLS)
+    lib = dict(cat.FROZEN_LIBRARY)
+    assert cat.catalogue_sha(cat.IMPLS, dict(reversed(lib.items()))) == a
+    assert cat.catalogue_sha(cat.IMPLS, {**lib, "no_pin_aloud": lib["no_pin_aloud"] + " "}) != a
+
+
 def test_tool_names_registered_with_text_screen():
     assert [i.code for i in common.check_text("use request_freeze now", "p", max_len=100)] == ["unknown_tool_name"]
     assert common.check_text("use request_freeze now", "p", allowed_tools=frozenset({"request_freeze"}), max_len=100) == []

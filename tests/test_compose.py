@@ -590,6 +590,11 @@ def test_base_compose_keeps_its_own_limits():
     assert (svc("langfuse-clickhouse")["cpus"], svc("langfuse-clickhouse")["mem_limit"]) == (1, "1536m")
 
 
+def test_callstate_has_cpu_for_its_server_and_its_healthcheck():
+    """Every call's turn hooks and hand-offs wait on this one process: at 0.5 it was throttled under 10 calls (load run n10d)."""
+    assert svc("callstate")["cpus"] == 2
+
+
 def test_agent_cpus_default_two_per_replica_and_env_tunable():
     assert svc("agent")["cpus"] == "${AGENT_CPUS:-2.0}" and svc("agent")["deploy"] == {"replicas": 2}
     class Loader(yaml.SafeLoader):

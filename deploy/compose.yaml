@@ -164,7 +164,10 @@ services:
 
   callstate:
     <<: *hardened
-    cpus: 0.5
+    # one process that every turn of every call waits on. At 0.5 the quota ran out in 16% of its periods under 10 calls
+    # (38 s throttled in 22 minutes, cpu.stat) and a request that takes 15 ms took 0.35 to 0.7 s at p90. 2: the server's
+    # one core, and one for the healthcheck's interpreter start (0.2 CPU-seconds every 5 s)
+    cpus: 2
     mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest

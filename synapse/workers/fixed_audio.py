@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -37,7 +38,8 @@ WARM_HEADERS = {"X-Synapse-Priority": "warm"}
 WARM_ATTEMPTS = 6
 WARM_BACKOFF = (2.0, 5.0, 10.0, 20.0, 30.0)
 
-_memory: dict[str, bytes] = {}  # key -> the service's WAV answer; only ever holds keys of fixed sentences
+_memory: dict[str, bytes] = {}  # key -> the service's WAV answer; only ever holds keys of fixed sentences and of _pinned
+_pinned: dict[str, tuple[str, str]] = {}  # key -> (voice, sentence): the transfer lines of this process's pinned teams (keep_transfer_lines)
 
 
 def stream_settings() -> tuple[bool, int | None]:
@@ -151,7 +153,7 @@ def _first_chunk_class():
                 whole = text[:end].strip()
                 ended = len(found) > 1
                 k = None if (ended and len(whole) <= self._first // 2) or any(
-                    f.startswith(whole) for f in fixed_keys().values()) else first_cut(text[:end], self._first)
+                    f.startswith(whole) for f in (*fixed_keys().values(), *(s for _, s in _pinned.values()))) else first_cut(text[:end], self._first)
                 if k is None or (ended and len(text[k:end].strip()) < c.min_sentence_len):
                     done = done or ended
                     return found
@@ -238,7 +240,7 @@ def lookup(k: str) -> bytes | None:
     if (body := _memory.get(k)) is not None:
         return body
     d = directory()
-    if d is None or k not in fixed_keys():
+    if d is None or (k not in fixed_keys() and k not in _pinned):
         return None
     try:
         body = (d / f"{k}.wav").read_bytes()
@@ -281,11 +283,11 @@ def _release(d: Path, k: str, token: str) -> None:
         pass
 
 
-def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
+def warm(base_url: str, api_key: str = "local", *, transport=None, items: dict[str, tuple[str, str]] | None = None) -> int:
     """Synthesise every fixed sentence not yet on disk and write it to the warm-up directory. Workers sharing the
     directory split the work: a sentence another worker is synthesising is waited for, not asked again. Returns how many
     this worker wrote. The first failure is logged once (its type only) and ends the run: the worker still starts and the lines
-    are synthesised live."""
+    are synthesised live. `items` (key -> (voice, sentence)) replaces the fixed set: a call's pinned transfer lines."""
     d = directory()
     if d is None:
         return 0
@@ -298,7 +300,8 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
             transport = RotatingTransport(ClientTls.from_env())
         with httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {api_key}", **WARM_HEADERS}, timeout=WARM_TIMEOUT,
                           transport=transport) as http:
-            todo = _fixed_items()
+            todo = _fixed_items() if items is None else dict(items)
+            total = len(todo)
             while todo:
                 progressed = False
                 for k, (voice, text) in list(todo.items()):
@@ -328,8 +331,29 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
                     time.sleep(1.0)
     except Exception as e:
         log.warning("fixed lines: warm-up stopped after %d of %d (%s); the rest are synthesised live",
-                    written, len(fixed_keys()), type(e).__name__)
+                    written, total if items is not None else len(fixed_keys()), type(e).__name__)
     return written
+
+
+def keep_transfer_lines(voice: str, base_url: str, *, transport=None) -> threading.Thread | None:
+    """At a call's start, in its job process: the transfer line of each team the call is pinned to (`lines.transfer_line`,
+    whose menu is data, so it is not in the fixed set) is replayed from the warm-up directory like a fixed sentence. One
+    not on disk yet is synthesised now, off the loop, in the call's voice; a hand-off before it lands synthesises live.
+    The new agent's answer waits for this line, so its synthesis (0.2 s at the median, 1 s at p90 under 10 calls) was the
+    caller's wait. Returns the thread that synthesises, or None when nothing is missing."""
+    from synapse.workers import pinned
+    tokenizer = sentence_tokenizer()
+    found = {_fixed_key(s.strip(), voice): (voice, s.strip()) for name in pinned.names()
+             for s in tokenizer.tokenize(lines.transfer_line(name)) if s.strip()}
+    _pinned.update({k: v for k, v in found.items() if k not in fixed_keys()})
+    d = directory()
+    missing = {k: v for k, v in found.items() if k in _pinned and not (d is not None and (d / f"{k}.wav").exists())}
+    if d is None or not missing or not base_url:
+        return None
+    t = threading.Thread(target=warm, args=(base_url,), kwargs={"transport": transport, "items": missing}, daemon=True,
+                         name="transfer-line-warm")
+    t.start()
+    return t
 
 
 def warm_retrying(base_url: str, *, sleep=time.sleep, **kw) -> int:

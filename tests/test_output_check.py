@@ -197,12 +197,40 @@ def test_an_answer_held_at_an_end_call_and_a_goodbye_at_any_other_tool_are_spoke
     assert unspoken_tail(text, tool) == ""
 
 
-def test_a_live_announcement_loses_its_tail_but_a_clause_head_already_released_is_spoken():
-    """From the n10 load run. The first clause goes to the voice before the sentence ends, so only the rest is dropped."""
+def test_a_live_announcement_is_dropped_whole_with_first_clause_release_on():
+    """From the n10 load runs: its first clause went to the voice before the sentence ended, and the transfer waited
+    2.2 s at the median for that speech. The sentence now stays whole until the call, so all of it is dropped."""
     live = "That's a general question, so I'll pass you to our general help team."
     words = [text_chunk(w) for w in re.split(r"(?= )", live)]  # streamed word by word, as the model does
     out = collect(checked_text(agen([*words, tool_chunk("transfer")]), [MaskCheck(), FirstClause(lambda: True)]))
-    assert [o for o in out if isinstance(o, str)] == ["That's a general question,"]
+    assert describe(out) == ["tool:transfer"]
+
+
+TWO = "I'll pass you to our general help team. Hold on a moment."
+
+
+@pytest.mark.parametrize("tool, spoken", [
+    ("transfer", ["text:Your card is frozen. "]),  # from the announcement on, nothing: the caller is leaving
+    ("list_cards", ["text:Your card is frozen. ", "text:I'll pass you to our general help team. ", "text:Hold on a moment."]),
+    (None, ["text:Your card is frozen. ", "text:I'll pass you to our general help team. ", "text:Hold on a moment."])])
+def test_an_announcement_that_ended_its_sentence_is_held_to_the_end_of_the_step(tool, spoken):
+    """A whole announcing sentence used to be spoken at once, before the transfer call that follows it was seen."""
+    spy = Spy()
+    chunks = [text_chunk("Your card is frozen. "), text_chunk(TWO), *([tool_chunk(tool)] if tool else []), usage_chunk()]
+    out = collect(checked_text(agen(chunks), [spy]))
+    assert describe(out) == [*spoken, *([f"tool:{tool}"] if tool else []), "usage"]
+    assert spy.seen == ["Your card is frozen. ", "I'll pass you to our general help team. ", "Hold on a moment."]
+    assert unspoken_tail("Your card is frozen. " + TWO, tool or "list_cards") == (TWO if tool == "transfer" else "")
+
+
+def test_an_announcement_is_not_released_before_its_step_ends():
+    async def run():
+        it = checked_text(agen([text_chunk("Sure. I'll pass you over. "), text_chunk("One moment."), usage_chunk()]), [MaskCheck()])
+        first = await it.__anext__()
+        rest = [x async for x in it]
+        return first, rest
+    first, rest = asyncio.run(run())
+    assert first == "Sure. " and describe(rest) == ["text:I'll pass you over. ", "text:One moment.", "usage"]
 
 
 def test_a_transfer_alone_passes_and_a_reply_with_no_tool_keeps_its_text():

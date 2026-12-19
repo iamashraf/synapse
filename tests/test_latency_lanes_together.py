@@ -26,9 +26,10 @@ CARDS_P = psg("fees-cards#1", text="Card use abroad costs 2.75%.", document="Car
 ANSWER = ok(CARDS_P) | {"gate_score": 0.5}
 HEAD = "Thanks for waiting on that,"
 ASK = "Can you look at my cards please"
-CARD_TURN_1 = [HEAD + " let me", " look at your cards for you. "]  # the sentence is not complete when its clause is
+# the sentence is not complete when its clause is released: CLAUSE_LOOKAHEAD characters of it have streamed past the head
+CARD_TURN_1 = [HEAD + " let me take a proper look through your cards", " for you now. "]
 CARD_TURN_2 = ["The rate on your debit card is 2.", "75% on each payment abroad, ", "and it is active. Anything else?"]
-SAID_1, SAID_2 = "Thanks for waiting on that, let me look at your cards for you.", "The rate on your debit card is 2.75% on each payment abroad, and it is active. Anything else?"
+SAID_1, SAID_2 = "Thanks for waiting on that, let me take a proper look through your cards for you now.", "The rate on your debit card is 2.75% on each payment abroad, and it is active. Anything else?"
 ROUND_2 = ["Card use abroad costs 2.", "75% on every payment [1]. ", "Premier cards are free [2]."]
 SPOKEN_2 = "Card use abroad costs 2.75% on every payment. Premier cards are free."
 ANY_TOOL_OUTPUT = "*any tool output*"  # the key of a scripted reply to a tool result whose text the test does not know
@@ -192,7 +193,7 @@ def test_a_whole_sentence_is_judged_before_a_knowledge_reply_is_spoken(tmp_path)
 
 
 def test_a_blocked_topic_sentence_is_not_spoken_though_its_clause_was_ready(tmp_path):
-    h = start_lost_card(tmp_path, [scripted(ASK, [HEAD + " you should buy", " bitcoin now ", "for the best returns. Done."])],
+    h = start_lost_card(tmp_path, [scripted(ASK, [HEAD + " and looking at your account I think you should buy", " bitcoin now ", "for the best returns. Done."])],
                         blocked={"investment_advice"})
     h.runner.run(turn(h, ASK))
     said = spoken(h)

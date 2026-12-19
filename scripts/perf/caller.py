@@ -82,6 +82,7 @@ async def one_call(rtc, np, spec, to_number, pcms, t0, stop):
     """Runs one call spec; returns (call record, turns). Always ends its own call; never touches another."""
     rec = {"call": spec["call"], "t_open": None, "barge": spec["barge"], "script": spec["script"], "failure": None}
     turns, loud, state = [], [], {"agent_at": None, "gone": False}
+    listeners = []  # a task nobody references can be collected mid-call
     room, cookie, connected = rtc.Room(), None, False
     quiet_for = lambda s: (time.time() - loud[-1]) > s if loud else True
 
@@ -104,7 +105,7 @@ async def one_call(rtc, np, spec, to_number, pcms, t0, stop):
                 async for ev in rtc.AudioStream(track, sample_rate=RATE, num_channels=1, frame_size_ms=20):
                     if np.abs(np.frombuffer(ev.frame.data, np.int16)).max(initial=0) > LOUD:
                         loud.append(time.time())
-            asyncio.ensure_future(listen())
+            listeners.append(asyncio.ensure_future(listen()))
 
     async def wait(pred, limit, kind):
         end = time.time() + limit
@@ -184,8 +185,11 @@ async def one_call(rtc, np, spec, to_number, pcms, t0, stop):
         rec["failure"], rec["detail"] = e.kind, e.detail
     except asyncio.CancelledError:
         rec["failure"] = "aborted"
+        raise
     finally:
         rec["t_close"] = time.time()
+        for t in listeners:
+            t.cancel()
         if cookie:
             try:
                 await asyncio.to_thread(_post, "/customer/end", {}, {"Cookie": cookie})

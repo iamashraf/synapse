@@ -224,6 +224,7 @@ def test_a_guard_lock_is_one_categorical_score_on_the_call_trace_and_a_repeat_is
     assert (s.call_id, s.turn, s.name, s.value, s.trace_id, s.comment) == (cid, 4, "guard_verdict", "lock", TRACE, "")
     b = langfuse_body(s)
     assert (b["name"], b["value"], b["dataType"], b["traceId"]) == ("guard.verdict", "lock", "CATEGORICAL", TRACE) and "comment" not in b
+    assert b["metadata"] == {"revision": 1, "supersedes": None, "source": "call-state guard_flag"}
 
 
 def test_a_lock_and_an_escalate_of_one_turn_have_two_ids_and_a_resend_has_one():
@@ -237,8 +238,10 @@ def console(app):
     return peer_client(app, "console")
 
 
-def staff_post(c, cid, body):
-    return c.post(f"/staff/calls/{cid}/review-scores", json=body, headers={"X-Staff-Token": STAFF})
+def staff_post(c, cid, body, who="sup-0001"):
+    body = {"revision": 1, **body} if "scores" in body else body
+    return c.post(f"/staff/calls/{cid}/review-scores", json=body,
+                  headers={"X-Staff-Token": STAFF, **({"X-Staff-Id": who, "X-Staff-Role": "supervisor"} if who else {})})
 
 
 def test_a_scorecard_becomes_one_score_per_item_named_review_human(world):
@@ -247,9 +250,33 @@ def test_a_scorecard_becomes_one_score_per_item_named_review_human(world):
     app.state.calls[cid]["trace_id"] = TRACE
     assert staff_post(console(app), cid, {"scores": {"policy": "yes", "tone": "no"}}).status_code == 200
     assert [(s.name, s.value, s.trace_id, s.comment) for s in sink.out] == [("review_human_policy", "yes", TRACE, ""), ("review_human_tone", "no", TRACE, "")]
+    assert dict(sink.out[0].metadata) == {"revision": 1, "supersedes": None, "scorer": "sup-0001", "role": "supervisor"}
     b = langfuse_body(sink.out[0])
     assert (b["name"], b["dataType"]) == ("review.human.policy", "CATEGORICAL")
-    assert langfuse_body(sink.out[0])["id"] == langfuse_body(Score(cid, 0, "review_human_policy", "partly", TRACE))["id"]  # a re-score overwrites
+    assert langfuse_body(sink.out[0])["metadata"]["scorer"] == "sup-0001"
+
+
+def test_a_rescore_is_a_new_score_that_names_what_it_supersedes_and_a_retry_is_the_same_id(world):
+    app, c, call, _, sink = world
+    cid = call["call_id"]
+    card = {"scores": {"tone": "yes"}}
+    for rev in (1, 1, 2):
+        assert console(app).post(f"/staff/calls/{cid}/review-scores", json={**card, "revision": rev},
+                                 headers={"X-Staff-Token": STAFF, "X-Staff-Id": "adm-0002", "X-Staff-Role": "admin"}).status_code == 200
+    bodies = [langfuse_body(s) for s in sink.out]
+    assert bodies[0]["id"] == bodies[1]["id"] != bodies[2]["id"]
+    assert [(b["metadata"]["revision"], b["metadata"]["supersedes"], b["metadata"]["scorer"]) for b in (bodies[0], bodies[2])] == [(1, None, "adm-0002"), (2, 1, "adm-0002")]
+    assert all("latest" not in b["metadata"] for b in bodies)
+
+
+def test_the_scorer_comes_from_the_identity_never_the_body(world):
+    app, _, call, _, sink = world
+    cid = call["call_id"]
+    assert staff_post(console(app), cid, {"scores": {"tone": "yes"}, "scorer": "adm-9999"}).status_code == 422
+    assert staff_post(console(app), cid, {"scores": {"tone": "yes"}}, who=None).status_code == 403
+    assert staff_post(console(app), cid, {"scores": {"tone": "yes"}}, who="not an id").status_code == 403
+    assert staff_post(console(app), cid, {"scores": {"tone": "yes"}, "revision": 0}).status_code == 422
+    assert sink.out == []
 
 
 @pytest.mark.parametrize("body", [{}, {"scores": {}}, {"scores": {"tone": "great"}}, {"scores": {"mood": "yes"}},
@@ -264,7 +291,7 @@ def test_a_scorecard_needs_the_console_the_staff_token_and_a_known_call(world):
     app, c, call, _, sink = world
     ok = {"scores": {"tone": "yes"}}
     assert staff_post(peer_client(app, "agent"), call["call_id"], ok).status_code == 403
-    assert console(app).post(f"/staff/calls/{call['call_id']}/review-scores", json=ok).status_code == 403
+    assert console(app).post(f"/staff/calls/{call['call_id']}/review-scores", json={**ok, "revision": 1}).status_code == 403
     assert staff_post(console(app), "0" * 32, ok).status_code == 404
     assert sink.out == []
 

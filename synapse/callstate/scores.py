@@ -38,6 +38,7 @@ class Score:
     value: str  # its fixed enum value; a NUMERIC score's number as text
     trace_id: str | None  # call-state's record of the call's trace; None: the score goes on the call's session
     comment: str = ""  # already masked
+    metadata: Mapping | None = None  # ids, closed words and numbers only (revision, supersedes, scorer, source)
     key: str = ""  # tells apart readings that share (call, turn, name): a guard verdict's lock and its escalate
 
 
@@ -62,6 +63,8 @@ def langfuse_body(s: Score) -> dict:
         body["traceId"] = s.trace_id
     else:
         body["sessionId"] = s.call_id
+    if s.metadata:
+        body["metadata"] = dict(s.metadata)
     if s.comment:
         body["comment"] = mask_text(s.comment)
     return body

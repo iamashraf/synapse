@@ -259,8 +259,9 @@ def test_an_unknown_call_answers_404_as_before_whatever_the_handlers(env):
 
 def test_a_saved_scorecard_is_forwarded_as_closed_answers_without_comments(env):
     assert put(env.sup, body={"expected_version": 0, "scores": scores("partly", "card 4111 1111 1111 1111 hesitated")}).status_code == 200
-    [(method, path, who, body)] = env.cs.desk_calls
-    assert (method, path, who, body) == ("POST", f"/staff/calls/{CALL}/review-scores", "sup-0001", {"scores": {i: "partly" for i in ITEMS}})
+    [(method, path, who, body, role)] = env.cs.desk_calls
+    assert (method, path, who, body) == ("POST", f"/staff/calls/{CALL}/review-scores", "sup-0001", {"scores": {i: "partly" for i in ITEMS}, "revision": 1})
+    assert role  # the scorer and role are the headers the desk hop carries, never body fields
     assert "4111" not in json.dumps(body)
 
 
@@ -277,3 +278,9 @@ def test_a_stale_save_forwards_nothing(env):
     assert put(env.sup).status_code == 200
     assert put(env.sup, version=0).status_code == 409
     assert len(env.cs.desk_calls) == 1
+
+
+def test_a_rescore_forwards_the_next_revision(env):
+    assert put(env.sup).status_code == 200
+    assert put(env.sup, version=1).status_code == 200
+    assert [c[3]["revision"] for c in env.cs.desk_calls] == [1, 2]

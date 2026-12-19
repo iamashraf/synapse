@@ -96,7 +96,7 @@ def describe(mix) -> dict:
     return out
 
 
-PARTIALS = 8  # 2 s of agent speech at live_transcript.INTERVAL (0.25 s) between sends
+PARTIALS = 4  # 2 s of agent speech at live_transcript.INTERVAL (0.5 s) between sends
 THINK_S = float(os.environ.get("SYNAPSE_LOAD_THINK_S", "0"))  # a caller's pause between turns
 
 
@@ -115,7 +115,7 @@ def worker_turn(mix, seq: int) -> tuple[list[dict], list[dict]]:
     final = lambda who, text, n: post("transcript", {"who": who, "text": text, "seq": n, "final": True, "channel": "voice"})
     before = [speaking("caller", True), final("caller", "hello", seq), speaking("caller", False)]
     after = [speaking("agent", True),
-             *(post("partial", {"who": "agent", "seg": "seg" + "abcdefghij"[seq % 10], "rev": i, "text": REPLY[:8 * (i + 1)], "held": False}, 0.25) for i in range(PARTIALS)),
+             *(post("partial", {"who": "agent", "seg": "seg" + "abcdefghij"[seq % 10], "rev": i, "text": REPLY[:16 * (i + 1)], "held": False}, 0.5) for i in range(PARTIALS)),
              final("agent", REPLY, seq + 1), speaking("agent", False), {**mix["no_tool"][0], "pause": 0.0}]
     return before, after
 

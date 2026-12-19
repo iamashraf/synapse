@@ -80,7 +80,7 @@ services:
     volumes:
       - crm-data:/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8820/healthz', timeout=3)"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8820),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8820\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -98,7 +98,7 @@ services:
     volumes:
       - delivery-data:/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/healthz', timeout=3)"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8821),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8821\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -110,7 +110,7 @@ services:
       MCP_SAMPLE_HOST: 0.0.0.0
       MCP_SAMPLE_PORT: "8823"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8823/healthz', timeout=3)"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8823),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8823\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 5s
       timeout: 5s
       retries: 5

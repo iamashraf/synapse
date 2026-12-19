@@ -156,10 +156,10 @@ services:
     environment:
       EGRESS_FORWARD: 8711=host.containers.internal:8711
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3128/healthz', timeout=3)"]
-      interval: 5s
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',3128),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:3128\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
+      interval: 15s
       timeout: 5s
-      retries: 5
+      retries: 2
       start_period: 5s
 
   # Profile studio-assistant (off by default). The studio serves mTLS (staff routes only from staff-gateway, the queue only from
@@ -241,9 +241,9 @@ services:
       langfuse-web: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:3000/api/public/health", "--server-name", "langfuse-web", "--no-client-cert", "--ca", "/run/synapse/tls/server/ca.crt"]
-      interval: 5s
+      interval: 15s
       timeout: 5s
-      retries: 5
+      retries: 2
       start_period: 10s
 
   # The collector (profile otel) forwards studio-assistant's Builder chat spans to langfuse-tls's mTLS listener with its own client
@@ -290,9 +290,9 @@ services:
       grafana: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:3000/api/health", "--server-name", "127.0.0.1", "--no-client-cert", "--ca", "/run/synapse/tls/server/ca.crt"]
-      interval: 5s
+      interval: 15s
       timeout: 5s
-      retries: 5
+      retries: 2
       start_period: 10s
 
   langfuse-worker:

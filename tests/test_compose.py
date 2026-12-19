@@ -908,3 +908,72 @@ def test_the_old_per_service_spend_caps_are_gone():
     text = (ROOT / "deploy" / "compose.yaml").read_text()
     for gone in ("STUDIO_SPEND_CAP_USD", "OBSERVER_SPEND_CAP_USD", "OBSERVER_SPEND_FILE", "observer-state"):
         assert gone not in text
+
+
+# Health probes: a Python start costs about 120 ms of CPU, so a probe that starts Python every 5 s throttles a 0.25 cpu sidecar.
+# Plain-HTTP probes use a raw-socket one-liner (python -I -S: no site, no urllib). A TLS probe needs ssl, so it runs every 15 s,
+# unless its service gates a `depends_on: service_healthy` chain, where a longer interval would delay startup.
+TLS_PROBE_EVERY_5S = {
+    "console-tls": "gates nothing but follows console, kept at the console's cadence",
+    "livekit-tls": "callstate and agent wait for it",
+    "mcp": "mcp-apps overlay: the gateway of the app chain",
+    "callstate": "the first service every other one waits for",
+    "memory": "agent waits for it",
+    "knowledge": "voice stack startup",
+    "studio": "studio profile startup",
+    "tts": "agent waits for it",
+}
+
+
+def _all_compose_services():
+    loader = type("L", (yaml.SafeLoader,), {})
+    loader.add_multi_constructor("!", lambda l, s, n: l.construct_sequence(n, deep=True) if isinstance(n, yaml.SequenceNode) else (
+        l.construct_mapping(n, deep=True) if isinstance(n, yaml.MappingNode) else l.construct_scalar(n)))
+    for f in sorted((ROOT / "deploy").glob("compose*.yaml")):
+        for name, d in (yaml.load(f.read_text(), loader) or {}).get("services", {}).items():
+            if "healthcheck" in d:
+                yield f.name, name, d["healthcheck"]
+
+
+def test_python_health_probes_are_cheap_or_slow():
+    seen = 0
+    for f, name, h in _all_compose_services():
+        cmd = " ".join(map(str, h["test"]))
+        if "python" not in cmd:
+            continue
+        seen += 1
+        assert "urllib" not in cmd, f"{f} {name}: urllib import costs a 120 ms start; use the raw-socket probe"
+        if "-I -S -c" in cmd:
+            continue
+        assert "synapse.tls.probe" in cmd, f"{f} {name}: unknown python probe"
+        seconds = int(str(h.get("interval", "5s")).rstrip("s"))  # an overlay without an interval inherits the base 5s
+        assert seconds >= 15 or name in TLS_PROBE_EVERY_5S, f"{f} {name}: a TLS probe at {seconds}s throttles a small container"
+    assert seen >= 25
+
+
+def test_raw_socket_probe_passes_on_2xx_and_fails_on_anything_else():
+    import http.server
+    import socket
+    import sys
+    import threading
+    probe = next(h["test"][-1] for f, n, h in _all_compose_services() if f == "compose.yaml" and n == "callstate")
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/" else 404)
+            self.end_headers()
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def run(code: str) -> int:
+        return subprocess.run([sys.executable, "-I", "-S", "-c", code], capture_output=True, timeout=20).returncode
+    try:
+        port = srv.server_address[1]
+        assert run(probe.replace("8800", str(port))) == 0
+        assert run(probe.replace("8800", str(port)).replace("GET /", "GET /missing")) == 1
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert run(probe.replace("8800", str(port))) == 1  # nothing listens now

@@ -17,7 +17,7 @@ from synapse.guard import cue_state, mask_partial
 
 log = logging.getLogger(__name__)
 
-INTERVAL = 0.25  # seconds between sends: at most 4/s per speaker, call-state allows 10/s per call
+INTERVAL = 0.5  # seconds between sends: at most 2/s per speaker, call-state allows 10/s per call
 PAUSE = 1.0
 DONE_KEEP = 256  # finished segs remembered: a put for an older one cannot come
 GONE_PAUSE = 60.0
@@ -77,6 +77,8 @@ class PartialPoster:
             self.sent[who] = (seg, text, held)
         elif status == 404:
             self.paused[who] = self.clock() + GONE_PAUSE
+        elif status == 409:  # its final is stored or the call ended: this segment takes no more partials
+            self.finish(who, seg)
         elif status == 429 or status >= 500 or status == 0:
             self.paused[who] = self.clock() + PAUSE
 

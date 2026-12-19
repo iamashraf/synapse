@@ -54,6 +54,7 @@ CODE: dict[str, tuple[object, str]] = {
     "num_idle_processes": (1, "one warm process per replica; a second one does not fit the replica's memory"),
     "load_threshold": (0.7, "the library's production default"),
     "away_timeout": (15.0, "silence before 'Are you still there?'; not on the turn path"),
+    "partial_interval": (0.5, "live view only, never awaited by a reply; 0.25 sent every played word, each a locked write in call-state"),
 }
 
 # The agent service's environment in deploy/compose.yaml: name -> (default after ':-', reason).
@@ -95,7 +96,7 @@ LIBRARY: dict[str, tuple[object, str]] = {
 
 def current() -> dict[str, object]:
     """The value of each CODE entry as the code has it now. Imports the worker: call it from a test, not at run time."""
-    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, knowledge, lines, output, pace, verify
+    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, knowledge, lines, live_transcript, output, pace, verify
     from synapse.workers.tools import lookup
     s, turn = pace.Settings(), agent.turn_handling()
     return {
@@ -117,5 +118,5 @@ def current() -> dict[str, object]:
         "playout_wait": base.PLAYOUT_WAIT, "status_wait": lookup.STATUS_WAIT, "check_wait": verify.CHECK_WAIT,
         "task_poll": flow_steps.TASK_POLL, "spoken_wait": flow_direct.SPOKEN_WAIT,
         "num_idle_processes": agent.server._num_idle_processes, "load_threshold": agent.server._load_threshold,
-        "away_timeout": s.away_timeout,
+        "away_timeout": s.away_timeout, "partial_interval": live_transcript.INTERVAL,
     }

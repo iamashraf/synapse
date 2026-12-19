@@ -55,6 +55,7 @@ Read from the worker modules by `latency_budget.current()`.
 | `num_idle_processes` | `1` | one warm process per replica; a second one does not fit the replica's memory |
 | `load_threshold` | `0.7` | the library's production default |
 | `away_timeout` | `15.0` | silence before 'Are you still there?'; not on the turn path |
+| `partial_interval` | `0.5` | live view only, never awaited by a reply; 0.25 sent every played word, each a locked write in call-state |
 
 ## Compose environment of the agent
 

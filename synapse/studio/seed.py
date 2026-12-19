@@ -98,9 +98,9 @@ def _stage(studio: Studio, name: str, body: dict, actor: Actor, kind: str, force
         logging.getLogger("synapse.studio").warning("seed: %s/%s skipped: its active version %s was made by %s, not by the seed "
                                                     "(--force replaces it)", kind, name, cur.version, cur.created_by)
         return None
-    last = store.latest_version(kind, name)
-    if last is not None and last.state == "candidate" and last.sha256 == version_sha(body, last.locks):
-        v = last
+    held = studio.waiting_version(kind, name, body)  # not only the latest: a candidate with this body can sit under later ones
+    if held is not None:
+        v = store.get_version(kind, name, held)
     else:
         d = store.get_draft(kind, name)
         if d is not None and actor.user == SEED_ACTOR.user and any(e != actor.user for e in d.editors) and not force:

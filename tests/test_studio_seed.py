@@ -57,6 +57,16 @@ def test_a_missing_seed_folder_is_an_error(tmp_path, studio):
         seed.seed(studio, root=tmp_path)
 
 
+def test_a_candidate_with_this_body_under_a_later_candidate_is_gated_again_not_drafted_twice(studio):
+    seed.seed(studio)
+    a = {**seed.seed_bodies()["lost_card"], "title": "First"}
+    b = {**a, "title": "Second"}
+    first, _ = seed._stage(studio, "lost_card", a, seed.SEED_ACTOR, "agent")
+    seed._stage(studio, "lost_card", b, seed.SEED_ACTOR, "agent")
+    again, _ = seed._stage(studio, "lost_card", a, seed.SEED_ACTOR, "agent")
+    assert again.version == first.version
+
+
 def _console_release(studio):
     """An admin releases a changed lost_card through the same ops; returns the live version."""
     from synapse.studio.ops import Actor

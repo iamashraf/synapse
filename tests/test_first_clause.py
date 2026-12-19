@@ -111,3 +111,8 @@ def test_the_knowledge_check_judges_the_whole_sentence():
     check = KnowledgeCheck({1: {"text": "The fee is £5 a month.", "source_id": "s"}}, refusal="Sorry.", partial="P.", disclosure="D.")
     out = run(["For that account you have, as the list of our charges says, the", " fee is £5 a month [1]. "], check)
     assert "".join(out).startswith("For that account you have, as the list of our charges says, the fee is £5 a month") and "|" not in out
+
+
+def test_the_sentence_buffer_releases_a_first_clause_with_no_upper_limit():
+    buf = SentenceBuffer(clause=True)
+    assert buf.feed(HEAD + REST) == [HEAD]

@@ -92,10 +92,10 @@ def _may_cut(head: str, rest: str) -> bool:
         bool(_PLAIN_WORD.fullmatch(rest.split()[0].rstrip(",;:.!?")))
 
 
-def clause_cut(text: str, least: int, most: int) -> int | None:
-    """The end of the earliest clause boundary that leaves a head of `least` to `most` characters and may be cut, or None."""
+def clause_cut(text: str, least: int, most: int | None = None) -> int | None:
+    """The end of the earliest clause boundary that leaves a head of `least` to `most` characters (no upper limit when None) and may be cut, or None."""
     lead = len(text) - len(text.lstrip())
-    for m in _CLAUSE.finditer(text, lead + least, lead + most + 1):
+    for m in _CLAUSE.finditer(text, lead + least, len(text) if most is None else lead + most + 1):
         k = m.start() + (1 if text[m.start()] in ",;:" else 0)
         if _may_cut(text[lead:k], text[k:]):
             return k

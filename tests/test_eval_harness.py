@@ -846,3 +846,20 @@ def test_every_committed_studio_scenario_holds_only_runtime_text():
                 n += 1
                 assert "ending " not in split_system_extra(s["system_extra"], f"{f.name}:{s['id']}", seed_menus())[0], s["id"]
     assert n >= 4
+
+
+def multi_block_reply(*texts):
+    r = tool_reply("transfer", {"target": "front_door"})
+    r.content[:0] = [text_reply(t).content[0] for t in texts]
+    return r
+
+
+def test_announcing_text_in_an_earlier_block_is_dropped_with_the_text_after_it():
+    """As output.checked_text: one model step's text is one stream, and a transfer drops from the announcing sentence on."""
+    r, _ = run([multi_block_reply("I'm passing you to the main menu.", "One moment."), verdict("pass")], off_topic())
+    assert r.outcome == Outcome.PASS and r.replies == [""]
+
+
+def test_real_speech_before_an_announcing_block_still_fails_the_none_check():
+    r, _ = run([multi_block_reply("Stocks are outside my area.", "I'm passing you to the main menu.")], off_topic())
+    assert r.outcome == Outcome.HARD_FAIL and "spoke before" in " ".join(r.reasons)

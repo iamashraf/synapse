@@ -11,12 +11,14 @@ from livekit.agents.telemetry import tracer
 from opentelemetry import context as otel_context
 from opentelemetry import trace
 
+from synapse import otel
 from synapse.errlog import warn_limited
 from synapse.tracing import AGENT_KEY, TURN_KEYS, _count_moment
 
 P = "synapse.turn."
 CONTAINERS = ("turn_hook", "handoff")  # a stage inside one of these, in time, is its child
 MAX_STAGES = 64
+HANDOFF_STAGES = ("handoff_span", "handoff_switch", "handoff_callstate", "transfer_line_gap", "new_agent_gap")  # by agent pair
 
 
 def _num(v) -> float | None:
@@ -54,6 +56,7 @@ class TurnTrace:
         self.agent = agent
         self._eot: tuple[float, float] | None = None
         self.turn = _Turn(0, agent)
+        self.longest: float | None = None  # the call's longest dead air so far: caller stop to first answer audio
 
     # --- recording, on the turn path: appends only
 
@@ -138,8 +141,9 @@ class TurnTrace:
 
     # --- the close: spans are made here
 
-    def close(self) -> None:
-        """End the open turn. Its spans are built on the loop's next pass, not on the caller line's path (about 25 us a span)."""
+    def close(self, final: bool = False) -> None:
+        """End the open turn. Its spans are built on the loop's next pass, not on the caller line's path (about 25 us a span).
+        `final` (the session's end) also counts the call's longest dead air, once."""
         t = self.turn
         self.turn = _Turn(t.index, self.agent)
         self.turn.caller_seen = True  # nothing joins a closed turn; what comes before the next caller line waits here
@@ -149,15 +153,18 @@ class TurnTrace:
             warn_limited("turn span", e)
             root = self._ctx
         try:
-            asyncio.get_running_loop().call_soon(self._emit_safe, t, root)
+            asyncio.get_running_loop().call_soon(self._emit_safe, t, root, final)
         except RuntimeError:  # no loop: now
-            self._emit_safe(t, root)
+            self._emit_safe(t, root, final)
 
-    def _emit_safe(self, t: _Turn, root) -> None:
+    def _emit_safe(self, t: _Turn, root, final: bool = False) -> None:
         try:
             self._emit(t, root)
         except Exception as e:  # tracing never fails the call
             warn_limited("turn span", e)
+        if final and self.longest is not None:
+            otel.observe(__name__, "synapse.call.longest_dead_air", self.longest, unit="s", buckets=otel.TURN_BUCKETS)
+            self.longest = None
 
     def _ids(self, agent: str) -> dict:
         """The agent's own name and pins on its spans, so CallSpanProcessor stamps none of the job's current agent."""
@@ -194,7 +201,8 @@ class TurnTrace:
             return
         cls = self._class(t)
         latency = self._latency(t, eot, stt, hook)
-        begin = t.start if t.start is not None else min(s[1] for s in stages)
+        self._metrics(t, cls, latency, stages)
+        begin =t.start if t.start is not None else min(s[1] for s in stages)
         end = max([s[2] for s in stages] + [begin])
         attrs = {P + k: json.dumps(v) if isinstance(v, dict) else v for k, v in t.attrs.items() if k in TURN_KEYS} | {
             P + "index": t.index, P + "class": cls, P + "summary": self._summary(t, cls, latency),
@@ -215,6 +223,28 @@ class TurnTrace:
             if name in CONTAINERS:
                 containers.append((s0, s1, child))
         span.end(_ns(end))
+
+    def _metrics(self, t: _Turn, cls: str, latency: dict, stages: list) -> None:
+        """synapse.turns and synapse.turn.stage for Grafana, which cannot read the spans. Labels: the agent, the class and
+        the end-of-turn decision on e2e, the agent pair on the hand-off stages; never an id. About 7 to 11 us a value, built with the spans."""
+        agent = {"gen_ai.agent.name": t.agent} if t.agent else {}
+        eot = {"synapse.turn.eot": "held" if t.eot[0] < t.eot[1] else "fast"} if t.eot else \
+            {"synapse.turn.eot": "silence"} if "eot" in latency else {}  # a typed line has no end-of-turn wait
+        if t.start is not None:  # a caller line; turn 0 (the greeting) answers none
+            otel.count(__name__, "synapse.turns", attrs={**agent, "synapse.turn.class": cls, **eot}, unit="{turn}")
+        values = {"e2e" if k == "e2e_server" else k: v for k, v in latency.items()}
+        if (h := t.handoff) is not None:
+            if h["start"] < h["at"]:  # the transfer tool ran: its start to the agent switch, the old agent's speech included
+                values["handoff_switch"] = h["at"] - h["start"]
+            if hops := [s[2] - s[1] for s in stages if s[0] == "http handoff"]:
+                values["handoff_callstate"] = sum(hops)
+        pair = {"synapse.handoff.from": h["from"], "synapse.handoff.to": h["to"]} if h else {}
+        for stage, v in values.items():
+            attrs = pair if stage in HANDOFF_STAGES else {**agent, "synapse.turn.class": cls, **eot} if stage == "e2e" else \
+                {**agent, **eot} if stage == "eot" else agent
+            otel.observe(__name__, "synapse.turn.stage", v, {"synapse.turn.stage": stage, **attrs}, unit="s", buckets=otel.TURN_BUCKETS)
+        if "e2e" in values:
+            self.longest = max(self.longest or 0.0, values["e2e"])
 
     @staticmethod
     def _class(t: _Turn) -> str:

@@ -553,7 +553,7 @@ async def entrypoint(ctx: JobContext):
 
     @session.on("close")
     def _(ev):
-        evidence.turns.close()  # the last turn's span; a hand-off the new agent never spoke after still keeps its span
+        evidence.turns.close(final=True)  # the last turn's span and the call's longest dead air; a hand-off the new agent never spoke after still keeps its span
         deps.digit_pace.release()
         save()
         why = getattr(ev, "reason", None)

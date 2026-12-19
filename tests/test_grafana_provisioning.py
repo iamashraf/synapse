@@ -1,4 +1,4 @@
-"""Grafana provisioning, the six dashboards and the Prometheus rules are code: every query names a series the code can emit,
+"""Grafana provisioning, the seven dashboards and the Prometheus rules are code: every query names a series the code can emit,
 only allow-listed labels, no ids, no credentials. promtool is not on the build host, so the rules are checked here."""
 import inspect
 import json
@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 GRAFANA = ROOT / "deploy" / "grafana"
 PROM = ROOT / "deploy" / "prometheus"
 DASH = {p.stem: json.loads(p.read_text()) for p in sorted((GRAFANA / "dashboards").glob("*.json"))}
-STEMS = {"platform-health", "calls-and-flows", "builder-assistant", "guardrails-and-humans", "cost", "certificates"}
+STEMS = {"platform-health", "calls-and-flows", "builder-assistant", "guardrails-and-humans", "cost", "certificates",
+         "latency-and-throughput"}
 RULE_FILES = ("rules.yml", "rules.assistant.yml")  # the Builder alerts sit apart, as the Builder dashboard does
 
 # livekit-agents' own histograms in seconds (otel_metrics.py), without the _seconds suffix: each name is checked against the installed source below
@@ -26,6 +27,14 @@ LIVEKIT_SERIES = {
     "lk_agents_turn_e2e_latency": "lk.agents.turn.e2e_latency",
     "lk_agents_turn_llm_ttft": "lk.agents.turn.llm_ttft",
     "lk_agents_turn_tts_ttfb": "lk.agents.turn.tts_ttfb",
+    "lk_agents_turn_end_of_turn_delay": "lk.agents.turn.end_of_turn_delay",
+    "lk_agents_turn_transcription_delay": "lk.agents.turn.transcription_delay",
+    "lk_agents_event_loop_blocked_duration": "lk.agents.event_loop.blocked_duration",
+}
+# livekit-agents' own counters (no unit): the exporter adds _total
+LIVEKIT_COUNTERS = {
+    "lk_agents_usage_llm_input_tokens_total": "lk.agents.usage.llm_input_tokens",
+    "lk_agents_usage_llm_input_cached_tokens_total": "lk.agents.usage.llm_input_cached_tokens",
 }
 SCRAPE = {"up", "scrape_samples_scraped", "scrape_duration_seconds", "ALERTS"}  # made by Prometheus itself
 # The collector's own counters (job otel-collector-self), as 0.159 serves them on 8888: no _total suffix (seen live, Task 13).
@@ -44,9 +53,9 @@ def series_from_code() -> set[str]:
     found = {}  # otel name -> (kind, unit)
     for f in (ROOT / "synapse").rglob("*.py"):
         text = f.read_text()
-        for m in re.finditer(r'\b(?:otel\.)?(count|observe)\(\s*(?:__name__|scope),\s*"([a-z][a-z0-9_.]*)"', text):
+        for m in re.finditer(r'\b(?:otel\.)?(count|observe|gauge)\(\s*(?:__name__|scope),\s*"([a-z][a-z0-9_.]*)"', text):
             u = re.search(r'unit="([^"]*)"', text[m.end():m.end() + 500])
-            found[m.group(2)] = ("counter" if m.group(1) == "count" else "histogram", u.group(1) if u else "")
+            found[m.group(2)] = ({"count": "counter", "observe": "histogram"}.get(m.group(1), "gauge"), u.group(1) if u else "")
     for m in re.finditer(r'create_(\w+)\(\s*"([a-z][a-z0-9_.]*)",\s*unit="([^"]*)"', (ROOT / "synapse/otel.py").read_text()):
         found[m.group(2)] = (m.group(1), m.group(3))
     out = set()
@@ -92,14 +101,14 @@ def parse(expr: str):
     return names, labels
 
 
-def test_six_dashboards_load_as_json_with_stable_uids_and_prom_datasource():
+def test_seven_dashboards_load_as_json_with_stable_uids_and_prom_datasource():
     assert set(DASH) == STEMS
     for stem, d in DASH.items():
         assert d["uid"] == f"synapse-{stem}" and d["title"], stem
         assert d["panels"], stem
         for p in d["panels"]:
             assert p["title"], (stem, p)
-            if p["type"] != "text":
+            if p["type"] not in ("text", "row"):
                 assert p["datasource"] == {"type": "prometheus", "uid": "prom"}, (stem, p["title"])
                 for t in p["targets"]:
                     assert t["datasource"] == {"type": "prometheus", "uid": "prom"}, (stem, p["title"])
@@ -107,7 +116,7 @@ def test_six_dashboards_load_as_json_with_stable_uids_and_prom_datasource():
 
 def test_every_promql_metric_name_is_a_known_series():
     known = series_from_code() | {b + "_seconds" + s for b in LIVEKIT_SERIES for s in ("_bucket", "_sum", "_count")} | SCRAPE \
-        | COLLECTOR_SELF
+        | COLLECTOR_SELF | set(LIVEKIT_COUNTERS)
     for f, title, expr in all_exprs():
         names, _ = parse(expr)
         assert names, (f, title)
@@ -152,13 +161,15 @@ def test_the_code_scan_finds_the_series_the_dashboards_lean_on():
               "synapse_call_events_total", "synapse_call_duration_seconds_count", "synapse_budget_refusals_total",
               "synapse_escalation_to_human_total", "synapse_call_faults_total", "synapse_observer_readings_total",
               "gen_ai_client_token_usage_sum", "http_server_request_duration_seconds_bucket", "process_memory_usage_bytes",
-              "process_cpu_time_seconds_total", "synapse_assistant_soft_limit_total"):
+              "process_cpu_time_seconds_total", "synapse_assistant_soft_limit_total", "synapse_turn_stage_seconds_bucket",
+              "synapse_turns_total", "synapse_call_longest_dead_air_seconds_bucket", "synapse_calls_active", "synapse_calls_capacity",
+              "synapse_callstate_lock_wait_seconds_bucket"):
         assert n in code, n
 
 
 def test_livekit_series_exist_in_the_installed_source():
     src = next((ROOT / ".venv/lib").glob("python*/site-packages/livekit/agents/telemetry/otel_metrics.py")).read_text()
-    for prom, otel_name in LIVEKIT_SERIES.items():
+    for prom, otel_name in {**LIVEKIT_SERIES, **LIVEKIT_COUNTERS}.items():
         assert f'"{otel_name}"' in src, otel_name
         assert prom.startswith(otel_name.replace(".", "_")), prom
 
@@ -182,7 +193,10 @@ def test_no_query_matches_on_an_id_shaped_label_and_every_label_is_allow_listed(
 
 
 def moment_names() -> set[str]:
-    return {m for f in (ROOT / "synapse").rglob("*.py") for m in re.findall(r'emit_span\(\s*"([a-z][a-z0-9_.]*)"', f.read_text())}
+    """emit_span's names, and a stage span counted as a moment (turn_trace: `if name == "handoff": _count_moment(...)`)."""
+    return {m for f in (ROOT / "synapse").rglob("*.py")
+            for m in re.findall(r'emit_span\(\s*"([a-z][a-z0-9_.]*)"|if name == "([a-z][a-z0-9_.]*)":[^\n]*\n\s*_count_moment\(', f.read_text())
+            for m in m if m}
 
 
 TOKEN_TYPES = {"input", "output", "cache_read", "cache_creation"}  # otel.genai's, and livekit's input and output
@@ -190,14 +204,22 @@ TOKEN_TYPES = {"input", "output", "cache_read", "cache_creation"}  # otel.genai'
 
 def value_ok(label: str, value: str) -> bool:
     """A matcher value is in its label's closed set: the shape otel.py gives the key, the moment names the code emits."""
+    if value.startswith("$"):  # a dashboard variable: its values come from label_values (test_variables_read_known_series)
+        return re.fullmatch(r"\$[a-z]+", value) is not None
+    if label == "le":  # a bucket edge of the turn histograms, as Prometheus 2 ("2") or 3 ("2.0") writes it
+        return any(value in (f"{b:g}", f"{float(b)}") for b in otel.TURN_BUCKETS)
+    if label == "http_route":  # a route template the services declare
+        return any(f'"{value}"' in f.read_text() for f in (ROOT / "synapse").rglob("*.py"))
     if label == "synapse_moment":
         return value in moment_names()
     if label == "gen_ai_token_type":
         return value in TOKEN_TYPES and f'"{value}"' in inspect.getsource(otel.genai)
     if label == "http_response_status_code":
         return re.fullmatch(r"[1-5][0-9.]{2}", value) is not None
-    if label == "job":
-        return value in {j["job_name"] for j in yaml.safe_load((PROM / "prometheus.yml").read_text())["scrape_configs"]}
+    if label == "job":  # a scrape job, or a service's own name (honor_labels keeps the job the collector sets from it)
+        services = {d["environment"]["OTEL_SERVICE_NAME"] for d in yaml.safe_load((ROOT / "deploy/compose.otel.yaml").read_text())["services"].values()
+                    if "OTEL_SERVICE_NAME" in (d.get("environment") or {})}
+        return value in services | {j["job_name"] for j in yaml.safe_load((PROM / "prometheus.yml").read_text())["scrape_configs"]}
     if label == "alertstate":
         return value in ("firing", "pending")
     shapes = {k.replace(".", "_"): v for k, v in {**otel._METRIC_SHAPES, **otel.DOMAIN_KEYS}.items()}
@@ -205,7 +227,7 @@ def value_ok(label: str, value: str) -> bool:
 
 
 def matchers(expr: str):
-    for body in re.findall(r"\{([^}]*)\}", expr):
+    for body in re.findall(r'\{((?:[^}"]|"[^"]*")*)\}', expr):  # a quoted value may hold braces: a route template
         yield from re.findall(r'([A-Za-z_][A-Za-z0-9_]*)\s*(=~|!~|!=|=)\s*"([^"]*)"', body)
 
 
@@ -220,7 +242,8 @@ def test_every_matcher_value_is_in_its_labels_closed_set():
 
 
 @pytest.mark.parametrize("label,value", [("synapse_tool_outcome", "errors"), ("synapse_moment", "flow.nodes"),
-                                         ("gen_ai_token_type", "cache_write"), ("job", "agentz")])
+                                         ("gen_ai_token_type", "cache_write"), ("job", "agentz"), ("le", "2.25"),
+                                         ("http_route", "/calls/{call_id}/recrod"), ("synapse_turn_stage", "e2e_server")])
 def test_the_value_check_refuses_a_typo(label, value):
     assert not value_ok(label, value)
 
@@ -387,13 +410,14 @@ def test_compose_mounts_provisioning_and_dashboards_read_only():
 # born in it. The baseline looks back before the window, so a scrape gap shorter than it counts nothing twice. Rules look
 # back 24 hours (once a minute, cheap); panels look back 10 minutes (at every step), so a longer gap shows one spike.
 BASELINE = {"rule": "24h", "panel": "10m"}
-LIFETIME = re.compile(r"last_over_time\((?P<sel>[A-Za-z_:][A-Za-z0-9_:]*(?:\{[^}]*\})?)\[(?P<w>[^\]]+)\]\)"
+SEL = r'(?:\{(?:[^}"]|"[^"]*")*\})?'  # a selector's matchers; a quoted value may hold braces (a route template)
+LIFETIME = re.compile(r"last_over_time\((?P<sel>[A-Za-z_:][A-Za-z0-9_:]*" + SEL + r")\[(?P<w>[^\]]+)\]\)"
                       r" - last_over_time\((?P=sel)\[(?P<lb>[^\]]+)\] offset (?P=w)\)"
                       r" or last_over_time\((?P=sel)\[(?P=w)\]\)")
 # rate() and increase() stay for the long-lived processes' series and the collector's own counters, which reset when it
 # restarts
 RATE_OK = ("http_server_", "process_", "cpython_", "otelcol_")
-RATE = re.compile(r"(?:rate|increase)\((?P<sel>[A-Za-z_:][A-Za-z0-9_:]*)(?:\{[^}]*\})?\[[^\]]+\]\)")
+RATE = re.compile(r"(?:rate|increase)\((?P<sel>[A-Za-z_:][A-Za-z0-9_:]*)" + SEL + r"\[[^\]]+\]\)")
 COUNTER = re.compile(r"\b(?!process_thread_count\b)[A-Za-z_:][A-Za-z0-9_:]*_(?:total|bucket|sum|count)\b")  # threads: a gauge
 
 
@@ -630,3 +654,47 @@ def test_the_leaves_no_process_reports_are_named_with_their_check():
     [panel] = [p for p in DASH["certificates"]["panels"] if p["type"] == "text"]
     text = panel["options"]["content"]
     assert "grafana-server" in text and "otel-collector-client" in text and "synapse doctor pki.leaves" in text
+
+
+LT = DASH["latency-and-throughput"]
+
+
+def test_variables_read_known_series_and_allow_listed_labels():
+    known = series_from_code()
+    allowed = {k.replace(".", "_") for k in otel.METRIC_KEYS | set(otel.DOMAIN_KEYS)}
+    for stem, d in DASH.items():
+        for v in d["templating"]["list"]:
+            m = re.fullmatch(r"label_values\(([a-z_]+), ([a-z_]+)\)", v["query"]["query"])
+            assert m and m.group(1) in known and m.group(2) in allowed, (stem, v["name"])
+            assert v["datasource"] == {"type": "prometheus", "uid": "prom"} and v["allValue"] == ".*", (stem, v["name"])
+    assert [v["name"] for v in LT["templating"]["list"]] == ["agent", "class"]
+    used = " ".join(t["expr"] for p in LT["panels"] for t in p.get("targets", []))
+    assert 'gen_ai_agent_name=~"$agent"' in used and 'synapse_turn_class=~"$class"' in used
+
+
+def test_latency_dashboard_rows_descriptions_units_and_the_ceiling():
+    """Rows in order and open (a collapsed row nests its panels where these checks miss them); every panel says the question it
+    answers; seconds panels carry their unit; dead air is coloured at the 2.5 s ceiling and at 4 s."""
+    rows = [p for p in LT["panels"] if p["type"] == "row"]
+    assert [r["title"] for r in rows] == ["Latency", "Stages", "Hand-off", "Throughput", "Saturation", "Reliability"]
+    assert all(r["collapsed"] is False and r["panels"] == [] for r in rows)
+    for p in LT["panels"]:
+        if p["type"] == "row":
+            continue
+        first = p["description"].split(". ")[0]
+        assert "?" in first, (p["title"], first)
+        exprs = " ".join(t["expr"] for t in p["targets"])
+        if "_seconds_bucket" in exprs and "histogram_quantile" in exprs:
+            assert p["fieldConfig"]["defaults"].get("unit") == "s", p["title"]
+    dead = [p for p in LT["panels"] if p["title"].startswith(("Dead air per turn", "Longest dead air", "Turn latency"))]
+    assert len(dead) == 3
+    for p in dead:
+        steps = p["fieldConfig"]["defaults"]["thresholds"]["steps"]
+        assert [(s["color"], s["value"]) for s in steps] == [("green", None), ("#EAB839", 2.5), ("red", 4)], p["title"]
+        assert "2.5" in p["description"] or p["title"].startswith(("Longest", "Turn latency"))
+
+
+def test_the_turn_histograms_have_the_edges_the_shares_read():
+    assert {2, 2.5, 4} <= set(otel.TURN_BUCKETS) and otel.TURN_BUCKETS[0] == 0.05 and otel.TURN_BUCKETS[-1] == 10
+    [p] = [p for p in LT["panels"] if p["title"].startswith("Share of turns with dead air")]
+    assert [{v for lb, _, v in matchers(t["expr"]) if lb == "le"} for t in p["targets"]] == [{"2|2.0"}, {"4|4.0"}]

@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 import threading
+import time
 import weakref
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -18,6 +19,7 @@ from pathlib import Path
 
 import psycopg
 
+from synapse import otel
 from synapse.callmemory import CallMemory
 from synapse.callstate import hitl, observer_routes, pgconn
 from synapse.callstate.transcript import MAX_TEXT, mask
@@ -207,9 +209,41 @@ def signal_history(conn, call_id: str) -> list[dict]:
     return [{"seq": seq, "at": at, **{k: v for k, v in json.loads(d).items() if k != "tools"}} for seq, at, d in rows]
 
 
+LOCK_WAIT_BUCKETS = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5)
+
+
+class WaitTimedRLock:
+    """The app's one lock, an RLock that counts each wait: an acquire that cannot take it at once records how long it waited
+    (synapse.callstate.lock_wait). A free lock is taken on the first try, so it costs one method call and no clock read."""
+
+    def __init__(self):
+        self._lock = threading.RLock()
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        if self._lock.acquire(False):
+            return True
+        if not blocking:
+            return False
+        started = time.perf_counter()
+        got = self._lock.acquire(True, timeout)
+        otel.observe(__name__, "synapse.callstate.lock_wait", time.perf_counter() - started, unit="s", buckets=LOCK_WAIT_BUCKETS)
+        return got
+
+    __enter__ = acquire
+
+    def release(self) -> None:
+        self._lock.release()
+
+    def __exit__(self, *exc) -> None:
+        self._lock.release()
+
+    def _is_owned(self) -> bool:
+        return self._lock._is_owned()
+
+
 class Store:
     _adds = 0  # add_events calls so far: the cap trim runs on every TRIM_EVERY-th
-    lock_factory = staticmethod(threading.RLock)  # the app's one lock; a test swaps in a timed one (tests/test_callstate_holds.py)
+    lock_factory = WaitTimedRLock  # the app's one lock; a test swaps in a timed one (tests/test_callstate_holds.py)
 
     def __init__(self, path: str, backend: str | None = None):
         """`path` is the SQLite file; on Postgres (backend or STORE_BACKEND) the CALLSTATE_PG_* keys name the database instead."""

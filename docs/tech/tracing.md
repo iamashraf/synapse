@@ -58,7 +58,7 @@ The turn span carries `synapse.turn.latency.*`: `e2e_server`, `eot`, `stt`, `tur
 
 `eot.ceiling_hit` is true when the turn detector scored the caller below its threshold. LiveKit then waits its maximum delay (`SPEECH_ENDPOINT_MAX`). Every key sits under `synapse.turn.` and must fit its shape in `TURN_KEYS`. No transcript, tool argument or tool result goes on these spans.
 
-Recording a stage costs microseconds: a clock read and a tuple append. The spans are built when the turn closes (the next caller line or the session's end), on the same loop one pass later: about 0.3 ms for a turn of 16 spans. Each span keeps the agent and prompt pin of the stage it records, not the job's agent at build time. The hand-off span still counts `synapse.moments{handoff}`. LiveKit's own `user_turn`, `agent_turn`, `llm_request` and `tts_request` stay where LiveKit puts them; their parent cannot be changed.
+Recording a stage costs microseconds: a clock read and a tuple append. The spans are built when the turn closes (the next caller line or the session's end), on the same loop one pass later: about 0.3 ms for a turn of 16 spans. Each span keeps the agent and prompt pin of the stage it records, not the job's agent at build time. The hand-off span still counts `synapse.moments{handoff}`. The same latencies also go to Grafana as `synapse.turn.stage` and `synapse.turns`, by agent, class and end of turn decision, never an id (85 to 130 us a turn of 12 values; see `docs/ops/observability.md`). LiveKit's own `user_turn`, `agent_turn`, `llm_request` and `tts_request` stay where LiveKit puts them; their parent cannot be changed.
 
 ### How to read one call
 
@@ -134,7 +134,7 @@ Two moments show what ran inside a turn. Call-state writes one `flow.node` per g
 
 ## The operator path is built but not enabled
 
-`synapse/otel.py` sends metrics and logs over OTLP to an `otel-collector`, with a Prometheus scrape endpoint for metrics (`deploy/otel/collector.yaml`). It sends no spans: Langfuse is the only trace store, so a request has one trace id. The one span path through the collector is studio-assistant's Builder chat, forwarded to Langfuse (see above). It is off by default. `setup` returns `None` when `OTEL_EXPORTER_OTLP_ENDPOINT` is empty (`otel.py:290`). `deploy/compose.otel.yaml` sets that variable only under `STACK_OTEL=1` (the `STACK_OTEL_ENDPOINT` export in `scripts/stack.sh`).
+`synapse/otel.py` sends metrics and logs over OTLP to an `otel-collector`, with a Prometheus scrape endpoint for metrics (`deploy/otel/collector.yaml`). It sends no spans: Langfuse is the only trace store, so a request has one trace id. The one span path through the collector is studio-assistant's Builder chat, forwarded to Langfuse (see above). It is off by default. `setup` returns `None` when `OTEL_EXPORTER_OTLP_ENDPOINT` is empty (`otel.py:299`). `deploy/compose.otel.yaml` sets that variable only under `STACK_OTEL=1` (the `STACK_OTEL_ENDPOINT` export in `scripts/stack.sh`).
 
 The three images (`otel-collector`, `prometheus`, `grafana`) are approved in `deploy/manifest.toml` and run only under the compose profile `otel`. The collector exposes a scrape endpoint (`deploy/otel/collector.yaml`) that the `prometheus` service reads.
 
@@ -171,5 +171,5 @@ The scope in `usage.py:103` supplies `call_id`, so a call's total cost is the su
 | `emit_span` | `synapse/tracing.py:766` | One safe moment span |
 | `TurnTrace` | `synapse/workers/turn_trace.py` | One span per caller turn, its stages as children |
 | `adopt_call_trace` | `synapse/workers/common.py:1296` | Worker joins the call's trace |
-| `setup` | `synapse/otel.py:282` | Start the operator path (metrics and logs), if configured |
+| `setup` | `synapse/otel.py:289` | Start the operator path (metrics and logs), if configured |
 | `emit` | `synapse/usage.py:177` | Send one usage event to log, sinks and ledger |

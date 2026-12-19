@@ -34,17 +34,18 @@ def test_a_clean_hand_off_is_the_transfer_line_then_the_answer(tmp_path):
     assert check_no_speech_before_transfer(transcript(h)).passed
 
 
-def test_a_clause_the_model_slipped_in_is_heard_once_and_the_line_adds_no_lead_in(tmp_path):
-    slip = Response("I lost my card", content=CLAUSE, tool_calls=call("I lost my card", "transfer", target="lost_card").tool_calls)
+@pytest.mark.parametrize("said", [CLAUSE, "That's a card question. " + CLAUSE[len("That's a card question, so "):].capitalize() + " Hold on."])
+def test_an_announcement_the_model_writes_before_the_transfer_is_never_heard(tmp_path, said):
+    """The live front door writes it on every hand-off (n10c, n10d). Its first clause used to play and the transfer waited
+    for it; now no part of the announcing sentence, or of what follows it, reaches the voice."""
+    slip = Response("I lost my card", content=said, tool_calls=call("I lost my card", "transfer", target="lost_card").tool_calls)
     h = harness(tmp_path, verified=True, audio=0.4, responses=[slip, say(CONTINUE, ANSWER)])
     h.run("I lost my card")
     heard = heard_since(h, 1)
-    assert heard[-2:] == [transfer_line("lost_card"), ANSWER] and len(heard) == 3
-    clause = heard[0]
-    assert CLAUSE.startswith(clause) and "pass you" not in clause  # the first clause played; the held announcement was dropped
-    assert " ".join(heard).count(clause) == 1 and not any(t.startswith("Sure") for t in heard)
-    found = check_no_speech_before_transfer(transcript(h))  # the check still names the slip
-    assert not found.passed and [e["quote"] for e in found.evidence] == [clause]
+    assert heard[-2:] == [transfer_line("lost_card"), ANSWER] and not any("pass you" in t or "Hold on" in t for t in heard)
+    assert [t.strip() for t in heard[:-2]] == ([] if said == CLAUSE else ["That's a card question."])  # a sentence before it is an answer
+    if said == CLAUSE:
+        assert check_no_speech_before_transfer(transcript(h)).passed
 
 
 @pytest.mark.parametrize("path", ["hop_limit", "pending", "provider_down", "service_down"])

@@ -16,6 +16,9 @@ MAX_HOLD_CHARS = 400  # past this many held characters with no sentence end, rel
 _BOUNDARY = re.compile(r"[.!?]+\s+|\n\s*")
 _SPACE = re.compile(r"\s+")
 MIN_CLAUSE_CHARS = 20  # a shorter head ("So,") leaves an audible gap before the rest of its sentence
+# characters of its sentence that must have streamed past a clause before the clause is released alone: enough to read
+# "so I'll pass you" in them. The model streams about 285 tokens a second (n10c, n10d), so the wait is about 35 ms
+CLAUSE_LOOKAHEAD = 40
 _PIN_CUE = re.compile(r"(?i)\b(pin|passcode)\b")  # the PIN mask reads past punctuation: never cut after its cue word
 # the model announcing a transfer ("I'll pass you to our general help team"); an answer before the transfer is kept
 _ANNOUNCES = re.compile(r"(?i)\b(pass|send|put|connect|transfer|hand|tak|mov)\w*\s+(you|your call)\b")
@@ -43,8 +46,13 @@ class SentenceBuffer:
             start = m.end()
         self._buf = self._buf[start:]
         if self._clause and not out and (k := clause_cut(self._buf, MIN_CLAUSE_CHARS)) and not _PIN_CUE.search(self._buf[:k]):
-            out.append(Clause(self._buf[:k]))
-            self._buf = self._buf[k:]
+            if _ANNOUNCES.search(self._buf):
+                # kept whole: it is dropped at the transfer call, and a head already playing holds the hand-off back
+                # until it ends (2.2 s at the median over the n10c and n10d load runs)
+                self._clause = False
+            elif len(self._buf) - k >= CLAUSE_LOOKAHEAD:
+                out.append(Clause(self._buf[:k]))
+                self._buf = self._buf[k:]
         while len(self._buf) > MAX_HOLD_CHARS and (cut := self._safe_cut()):
             out.append(self._buf[:cut])
             self._buf = self._buf[cut:]
@@ -196,13 +204,24 @@ def _unspoken(call: str, held: str) -> bool:
     return bool((said := _UNSPOKEN.get(call)) and said.search(held))
 
 
+def _dropped_from(pieces: list[str], calls: Iterable[str]) -> int | None:
+    """The first of a model step's pieces that is not spoken at these tool calls, or None. A transfer drops the text from
+    the sentence that announces it on: the caller is leaving, and the next agent answers. Any other call code speaks for
+    drops only the last piece, when it is the model's own version of code's line."""
+    calls = list(calls)
+    if "transfer" in calls and (k := next((i for i, p in enumerate(pieces) if _ANNOUNCES.search(p)), None)) is not None:
+        return k
+    if pieces and any(_unspoken(c, pieces[-1]) for c in calls):
+        return len(pieces) - 1
+    return None
+
+
 def unspoken_tail(text: str, call: str) -> str:
-    """The end of one model step's text that `checked_text` drops at a `call` code speaks for: the sentence still held when
-    the call comes, when it is the model's own version of code's line. "" when nothing is dropped."""
+    """The end of one model step's text that `checked_text` drops at a `call` code speaks for. "" when nothing is dropped."""
     buf = SentenceBuffer()
-    buf.feed(text)
-    held = buf.flush() or ""
-    return held if _unspoken(call, held) else ""
+    pieces = [*buf.feed(text), *filter(None, [buf.flush()])]
+    k = _dropped_from(pieces, [call])
+    return "" if k is None else "".join(pieces[k:])
 
 
 def checked_reply(text: str, checks: list[SentenceCheck]) -> tuple[str, bool]:
@@ -222,26 +241,32 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
                        checks: list[SentenceCheck], on_filtered: Callable[[], None] | None = None,
                        apology: Callable[[], str] | None = None) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
     """The reply's text through the checks, sentence by sentence. Tool-call and usage chunks and flush sentinels pass
-    through after the text held before them; a transfer announcement still held at a `transfer` call is dropped (the tool
-    forbids announcing it, and its wait for that speech delays the next agent), as is a goodbye held at an `end_call` call
+    through after the text held before them. A sentence that announces a transfer is held, with the text after it, to the
+    end of the model's step: at a `transfer` call it is dropped (the tool forbids announcing it, and its wait for that
+    speech delays the next agent), otherwise it is spoken then. A goodbye held at an `end_call` call is dropped too
     (code says the feedback question or the goodbye). A failing check drops the rest of the reply and speaks the apology once;
     `on_filtered` is told (no argument: the failure's text never leaves); `apology` gives the line, FILTER_APOLOGY by default. An error from upstream propagates. All state
     is local to this call: replies can overlap."""
     first = next((c for c in checks if isinstance(c, FirstClause)), None)
     buf = SentenceBuffer(clause=first is not None and first.open())
+    held: list[str] = []  # from a sentence that announces a transfer on, until the model's step ends
     it = upstream.__aiter__()
     try:
         async for item in it:
             if isinstance(item, FlushSentinel):
-                if last := buf.flush():
-                    for out in _push(checks, 0, last):
+                for piece in [*held, *filter(None, [buf.flush()])]:
+                    for out in _push(checks, 0, piece):
                         yield out
+                held = []
                 yield item
                 continue
             text = item if isinstance(item, str) else (item.delta.content if item.delta else None)
             if text:
                 for s in buf.feed(text):
                     clause = isinstance(s, Clause)
+                    if held or (not clause and _ANNOUNCES.search(s)):
+                        held.append(str(s))
+                        continue
                     released = _push(checks, 0, str(s), clause)
                     for out in released:
                         yield out
@@ -250,21 +275,24 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
             if isinstance(item, str):
                 continue
             if (item.delta and item.delta.tool_calls) or item.usage:
-                if last := buf.flush():
-                    released = _push(checks, 0, last)  # checked as before, so each check's state stays whole
-                    if item.delta and (hit := next((c.name for c in item.delta.tool_calls if _unspoken(c.name, last)), None)):
-                        log.info("output: the model's text before a %s call dropped: code says that line", hit)
-                    else:
+                pieces, held = [*held, *filter(None, [buf.flush()])], []
+                calls = [c.name for c in item.delta.tool_calls] if item.delta and item.delta.tool_calls else []
+                drop = _dropped_from(pieces, calls)
+                for i, piece in enumerate(pieces):
+                    released = _push(checks, 0, piece)  # checked as before, so each check's state stays whole
+                    if drop is None or i < drop:
                         for out in released:
                             yield out
+                if drop is not None:
+                    log.info("output: the model's text before a %s call dropped: code says that line", "/".join(calls))
                 d = item.delta
                 if item.delta and item.delta.tool_calls:
                     for out in _tool_call(checks):
                         yield out
                 yield llm.ChatChunk(id=item.id, usage=item.usage, delta=d and llm.ChoiceDelta(
                     role=d.role, content=None, tool_calls=d.tool_calls, extra=d.extra))
-        if last := buf.flush():
-            for out in _push(checks, 0, last):
+        for piece in [*held, *filter(None, [buf.flush()])]:
+            for out in _push(checks, 0, piece):
                 yield out
         for out in _finish(checks):
             yield out

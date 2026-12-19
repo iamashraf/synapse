@@ -193,6 +193,22 @@ def test_our_time_on_a_turn_stays_under_the_shortest_fake_delay(tmp_path, make):
     assert not over, f"{make.__name__}: median ms over the {BUDGET * 1000:.0f} ms budget: {over}"
 
 
+def test_an_announced_hand_off_waits_for_no_old_agent_speech(tmp_path):
+    """The hand-off as the live front door makes it (load runs n10c and n10d): the model writes an announcement before the
+    transfer call. No part of it goes to the voice, so the new agent's request comes as soon as in a clean hand-off. A
+    head of it played would hold the transfer for the speech (PLAYED), far over the budget."""
+    PLAYED = 0.6  # seconds a synthesis plays: longer than the hand-off's own reads, so no read hides a wait for it
+    said = "That's a card question, so I'll pass you to our card team."
+    first = Response("I lost my card", content=said, tool_calls=call("I lost my card", "transfer", target="lost_card").tool_calls)
+    turns = one_turn_calls(tmp_path, lambda p: harness(
+        p, verified=True, llm=Scripted({"I lost my card": first, CONTINUE: say(CONTINUE, REPLY)}),
+        tts=FakeTTS(PLAYED, ttfb=TTFB), delay=SLOW), "I lost my card", "Your card")
+    assert {len(t["requests"]) for t in turns} == {2}
+    between = [t["requests"][1] - t["requests"][0] - TTFT - HANDOFF_PATH for t in turns]
+    METRICS["classes"]["handoff_announced"] = {"stages": {"between_requests": summary(between)}}
+    assert statistics.median(between) < BUDGET, summary(between)
+
+
 def test_fifty_turns_leave_no_tasks_or_memory_behind_and_gc_pauses_stay_short(tmp_path):
     """After prewarm's gc.freeze (common.prewarm) a full collection passes over only what the call made. Fifty turns on
     one call with no fake delays: the loop's task count stays flat, allocated blocks grow by about a history's worth a

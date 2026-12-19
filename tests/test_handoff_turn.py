@@ -74,8 +74,9 @@ def test_a_transfer_refused_for_verification_says_no_fixed_line_and_the_model_ex
     assert h.says[n:] == [] and heard_since(h, 1) == [explain]
 
 
-@pytest.mark.parametrize("lead_in, said", [("Okay.", [lines.BACK_AT_MENU]), ("", [lines.MENU_TRANSFER])])
-def test_the_hand_back_to_the_menu_says_one_fixed_line(tmp_path, lead_in, said):
+@pytest.mark.parametrize("lead_in, heard", [("Okay.", ["Okay.", lines.BACK_AT_MENU]),
+                                            ("", [lines.MENU_TRANSFER, "What else can I do for you?"])])
+def test_the_hand_back_to_the_menu_says_one_fixed_line(tmp_path, lead_in, heard):
     """With the caller's line answered (the model's lead-in) the caller hears BACK_AT_MENU alone; with it still open
     the transfer line, then the front door answers it."""
     back = "Thanks, take me back to the menu."
@@ -84,9 +85,10 @@ def test_the_hand_back_to_the_menu_says_one_fixed_line(tmp_path, lead_in, said):
         Response(back, content=lead_in, tool_calls=call(back, "transfer", target="front_door").tool_calls),
         say(CONTINUE, "What else can I do for you?")])
     h.run("I lost my card")
-    n = len(h.says)
+    n, m = len(h.says), len(h.assistant_texts())
     h.run(back)
-    assert [s.text for s in h.says[n:]] == said
+    assert [s.text for s in h.says[n:]] == (heard[-1:] if lead_in else heard[:1])  # one fixed line either way
+    assert heard_since(h, m) == heard
     assert h.record()["active"] == "front_door"
 
 

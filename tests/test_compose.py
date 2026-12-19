@@ -359,6 +359,7 @@ def test_the_speech_settings_reach_the_containers_with_the_old_behaviour_as_defa
     assert s["tts"]["environment"]["TTS_STREAM"] == "${TTS_STREAM:-}"
     env = s["agent"]["environment"]
     assert env["SPEECH_VAD_SILENCE"] == "${SPEECH_VAD_SILENCE:-0.40}"
+    assert env["SPEECH_EARLY_STT"] == "${SPEECH_EARLY_STT:-}"
     for name, default in {"SPEECH_ENDPOINTING": "fixed", "SPEECH_ENDPOINT_MIN": "0.3", "SPEECH_ENDPOINT_MAX": "2.5", "SPEECH_DIGIT_PACE": "0",
                           "SPEECH_DIGIT_MIN": "1.2", "SPEECH_DIGIT_MAX": "4.0", "SPEECH_DIGIT_WINDOW": "20",
                           "SPEECH_FILLER_VARIANTS": "1", "SPEECH_FILLER_DELAY": "0.6", "SPEECH_AWAY_TIMEOUT": "15"}.items():

@@ -396,6 +396,7 @@ class SynapseAgent(Agent):
         self._humans = humans
         self._resumed = resumed
         self._claim: str | None = None  # "transfer", "action", "human" or "end": what this turn has started
+        self._early: list[asyncio.Task] = []  # this turn's screened hook tasks (the knowledge search beside the record read)
         self._verify_told: set[str] = set()
         self._step, self._all_tools = step, list(self._tools)
         self._connectors, self._connector_tools = None, []
@@ -689,9 +690,13 @@ class SynapseAgent(Agent):
     async def on_user_turn_completed(self, turn_ctx, new_message):
         for hook in self._hooks.get("turn_start", ()):
             hook(new_message)
-        await self._screen_turn(turn_ctx, new_message)  # StopResponse: the turn is dropped, no before_turn
-        for hook in self._hooks.get("before_turn", ()):
-            await hook(turn_ctx, new_message)
+        try:
+            await self._screen_turn(turn_ctx, new_message)  # StopResponse: the turn is dropped, no before_turn
+            for hook in self._hooks.get("before_turn", ()):
+                await hook(turn_ctx, new_message)
+        finally:
+            for task in self._early:  # done once a hook used it; a dropped turn's search is stopped here
+                task.cancel()
 
     async def _sync_policy(self) -> dict | Exception | None:
         """Before each guard decision: the pinned caller-data policy, as call-state says it stands now. A disable or tightening
@@ -711,7 +716,7 @@ class SynapseAgent(Agent):
         return record
 
     async def _screen_turn(self, turn_ctx, new_message) -> None:
-        self._claim = None
+        self._claim, self._early = None, []
         taken = answering = False
         try:
             self.session.userdata.evidence.turn_ended(new_message, self.id)
@@ -735,6 +740,7 @@ class SynapseAgent(Agent):
         except RuntimeError:
             call_id = None
         noted = self._told_tier()
+        self._start_early(raw, new_message)
         record = await self._sync_policy()
         try:
             remember_policy(self.session.userdata, self.screen_level, self.slots, self.vocab, self.policy_version)
@@ -757,6 +763,8 @@ class SynapseAgent(Agent):
         if (turns := _turns(deps)) is not None:
             turns.stage("guard", screened, time.time(), {"synapse.turn.flagged": flagged})
         if flagged:  # the lock lands in call-state before the model can call a tool
+            for task in self._early:
+                task.cancel()
             found = screen_at(raw, self.screen_level)
             await deps.client.guard_flag(found.kind, found.reasons)
         await self._offer_connector_tools(deps.call_id, turn_ctx)
@@ -777,6 +785,17 @@ class SynapseAgent(Agent):
             say_goodbye(self.session, deps)
             self._record_held(new_message)
             raise StopResponse()
+
+    def _start_early(self, raw: str, new_message) -> None:
+        """The screened hooks' work (the knowledge search) starts beside the record read, only on a turn the screen passes
+        (in process, before anything leaves) and the gate will not drop; a flag or a dropped turn cancels it."""
+        try:
+            deps = self.session.userdata
+        except RuntimeError:  # not running
+            return
+        if getattr(deps, "mode", "active") != "active" or getattr(deps, "fault", None) is not None or screen_at(raw, self.screen_level).flagged:
+            return
+        self._early = [t for hook in self._hooks.get("screened", ()) if (t := hook(new_message)) is not None]
 
     def _record_held(self, new_message) -> None:
         """A dropped turn (StopResponse) is not recorded by the framework: record it here. A collect step's answer in an active

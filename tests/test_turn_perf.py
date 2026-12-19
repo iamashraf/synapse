@@ -39,8 +39,9 @@ SLOW = {"get_record": RECORD, "list_cards": TOOL, "get_balance": TOOL}  # call-s
 # (the tier check and the fields share it), one before mark_joined, one at the new agent's enter, then its cards lookup
 # (cards_facts, awaited). One more serial read on this path fails the budget.
 HANDOFF_PATH = 3 * RECORD + TOOL
-# fake delays a turn's stages wait for: before the first model request, between the requests, and up to the answer's text
-BEFORE_REQUEST = {"no_tool": RECORD, "tool": RECORD, "knowledge": RECORD + SEARCH, "handoff": RECORD}
+# fake delays a turn's stages wait for: before the first model request, between the requests, and up to the answer's text.
+# A knowledge turn's search runs beside its record read.
+BEFORE_REQUEST = {"no_tool": RECORD, "tool": RECORD, "knowledge": max(RECORD, SEARCH), "handoff": RECORD}
 BETWEEN = {"tool": TOOL, "handoff": HANDOFF_PATH}
 CRITICAL = {c: BEFORE_REQUEST[c] + TTFT + (BETWEEN[c] + TTFT if c in BETWEEN else 0) for c in BEFORE_REQUEST}
 METRICS: dict = {"unit": "ms of our own time: wall time less the fakes' delays on the path", "budget_ms": BUDGET * 1000,

@@ -21,7 +21,7 @@ from synapse.ids import STAFF_ID
 from . import masking, store
 from .auth import Subject, audit_off, require
 from .authz import authorize
-from .callstate_client import CallStateDown
+from .callstate_client import CallStateDown, NotConfigured, Refused
 from .calls_api import ACTIONS, CALL_ID, ActionName, ActionOutcome, CallDetail, CallsConfig, Id, Name, Stamp, _cause, _down, _trace, trace_link
 from .errors import ApiError
 from .masking import Masked, mask_capped, safe
@@ -248,6 +248,10 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
             await audit_off(ctx, who.user.staff_id, "reviews.score", res, "refused", "stale_base", call_id=cid, role=",".join(who.user.all_roles))
             raise ApiError(409, "conflict", "Someone else scored this call first. Reload it.")
         await audit_off(ctx, who.user.staff_id, "reviews.score", res, "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
+        try:  # the closed answers go to Langfuse through call-state's score sink; a failure never undoes or fails the save
+            await client.desk("POST", f"/staff/calls/{cid}/review-scores", who.user.staff_id, {"scores": {s["item"]: s["score"] for s in card}})
+        except (CallStateDown, NotConfigured, Refused) as e:
+            log.warning(json.dumps({"event": "review_scores_forward_failed", "call_id": cid, "error_type": type(e).__name__}))
         return Saved.model_validate(saved_of(cid, ctx, who.user)).model_dump()
 
     return r

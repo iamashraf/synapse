@@ -10,7 +10,7 @@ import yaml
 
 from synapse.callstate import scores as sc
 from synapse.callstate.scores import DropSink, LangfuseScoreSink, Score, langfuse_body, score_sink
-from test_callstate_staff_wiring import build, new, peer_client
+from test_callstate_staff_wiring import STAFF, build, new, peer_client, w
 from test_mtls_hops import merged
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -206,3 +206,69 @@ def test_the_app_drains_its_sink_while_it_runs_and_closes_it_at_shutdown(tmp_pat
     with c:
         assert Drained.ran and not Drained.closed
     assert Drained.closed
+
+
+# the guard's verdict and the console's human scorecard use the same sink
+
+def flag(c, call, **body):
+    return c.post(f"/calls/{call['call_id']}/guard_flag", json=body, headers=w(call))
+
+
+def test_a_guard_lock_is_one_categorical_score_on_the_call_trace_and_a_repeat_is_not_a_second(world):
+    app, c, call, _, sink = world
+    cid = call["call_id"]
+    app.state.calls[cid]["trace_id"] = TRACE
+    assert flag(c, call, kind="other", turn=4, rules=["override"]).status_code == 204
+    assert flag(c, call, kind="other", turn=5).status_code == 204  # already locked: no new verdict
+    [s] = sink.out
+    assert (s.call_id, s.turn, s.name, s.value, s.trace_id, s.comment) == (cid, 4, "guard_verdict", "lock", TRACE, "")
+    b = langfuse_body(s)
+    assert (b["name"], b["value"], b["dataType"], b["traceId"]) == ("guard.verdict", "lock", "CATEGORICAL", TRACE) and "comment" not in b
+
+
+def test_a_lock_and_an_escalate_of_one_turn_have_two_ids_and_a_resend_has_one():
+    lock, esc = (Score(CID, 0, "guard_verdict", v, TRACE, key=v) for v in ("lock", "escalate"))
+    assert langfuse_body(lock)["id"] != langfuse_body(esc)["id"]
+    assert langfuse_body(lock)["id"] == langfuse_body(Score(CID, 0, "guard_verdict", "lock", TRACE, key="lock"))["id"]
+    assert langfuse_body(score())["id"] == langfuse_body(Score(CID, 3, "sentiment", "calm", TRACE))["id"]  # keyless ids unchanged
+
+
+def console(app):
+    return peer_client(app, "console")
+
+
+def staff_post(c, cid, body):
+    return c.post(f"/staff/calls/{cid}/review-scores", json=body, headers={"X-Staff-Token": STAFF})
+
+
+def test_a_scorecard_becomes_one_score_per_item_named_review_human(world):
+    app, c, call, _, sink = world
+    cid = call["call_id"]
+    app.state.calls[cid]["trace_id"] = TRACE
+    assert staff_post(console(app), cid, {"scores": {"policy": "yes", "tone": "no"}}).status_code == 200
+    assert [(s.name, s.value, s.trace_id, s.comment) for s in sink.out] == [("review_human_policy", "yes", TRACE, ""), ("review_human_tone", "no", TRACE, "")]
+    b = langfuse_body(sink.out[0])
+    assert (b["name"], b["dataType"]) == ("review.human.policy", "CATEGORICAL")
+    assert langfuse_body(sink.out[0])["id"] == langfuse_body(Score(cid, 0, "review_human_policy", "partly", TRACE))["id"]  # a re-score overwrites
+
+
+@pytest.mark.parametrize("body", [{}, {"scores": {}}, {"scores": {"tone": "great"}}, {"scores": {"mood": "yes"}},
+                                  {"scores": {"tone": "yes"}, "comment": "card 4111 1111 1111 1111"}])
+def test_a_scorecard_with_free_text_or_an_unknown_item_forwards_nothing(world, body):
+    app, _, call, _, sink = world
+    assert staff_post(console(app), call["call_id"], body).status_code == 422
+    assert sink.out == []
+
+
+def test_a_scorecard_needs_the_console_the_staff_token_and_a_known_call(world):
+    app, c, call, _, sink = world
+    ok = {"scores": {"tone": "yes"}}
+    assert staff_post(peer_client(app, "agent"), call["call_id"], ok).status_code == 403
+    assert console(app).post(f"/staff/calls/{call['call_id']}/review-scores", json=ok).status_code == 403
+    assert staff_post(console(app), "0" * 32, ok).status_code == 404
+    assert sink.out == []
+
+
+def test_the_human_items_match_the_consoles_scorecard():
+    from synapse.console.reviews_api import ITEMS
+    assert sc.HUMAN_ITEMS == ITEMS

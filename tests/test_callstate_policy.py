@@ -636,6 +636,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /staff/approvals/{rid}/decide": ("staff.approval_decide", ("internal",), True),
         "GET /staff/calls/{call_id}/correction": ("staff.correction_read", ("internal",), True),
         "POST /staff/calls/{call_id}/correct": ("staff.field_fix", ("internal",), True),
+        "POST /staff/calls/{call_id}/review-scores": ("staff.review_scores", ("internal",), True),
         "MOUNT /":("page.read", ("public",), True),
         "MOUNT /sdk": ("page.read", ("public",), True),
         "GET /healthz": ("health.read", ("internal",), True),

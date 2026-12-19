@@ -8,6 +8,7 @@ decision. call-state holds the record (hitl_reviews) and the gate (run_action); 
   POST /staff/approvals/{id}/decide    the same: approve, reject or edit (a closed card choice), by the claimant, on its version
   GET  /staff/calls/{id}/correction    the same: what a person may correct on the call now (the pending card, the other eligible cards)
   POST /staff/calls/{id}/correct       the same: correct it (a closed field, a handle, the handle seen); the caller hears it again
+  POST /staff/calls/{id}/review-scores the same: a saved scorecard's closed yes/partly/no per item, forwarded as Langfuse scores
 
 Every answer is ids, codes, card kinds and statuses: no caller text, no card number. Nothing ever defaults to approve.
 """
@@ -22,6 +23,7 @@ from synapse.ids import HEX32 as CALL_ID, STAFF_ID
 from synapse.callstate import graphexec, hitl
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.review_rules import ROLES
+from synapse.callstate.scores import HUMAN_ITEMS, Score
 from synapse.callstate.staff_auth import staff_auth
 from synapse.guard import mask_display
 from synapse.interventions import NOTE_MAX, REJECT_REASONS
@@ -55,6 +57,12 @@ class FixBody(BaseModel):
     field: Literal["card"]
     value: str = Field(pattern=r"card-[0-9]{1,2}")
     current: str = Field(pattern=r"card-[0-9]{1,2}")
+
+
+class CardBody(BaseModel):
+    """The scorecard's closed answers only: the comments stay in the console store."""
+    model_config = ConfigDict(extra="forbid")
+    scores: dict[Literal[HUMAN_ITEMS], Literal["yes", "partly", "no"]] = Field(min_length=1)
 
 
 OUTCOME = {"approve": "approved", "reject": "rejected", "edit": "edited"}
@@ -236,5 +244,12 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
         with ctx.mutate(call_id) as call:
             out = fix_field(call, body.field, body.value, body.current, user, staff_of(user, role))
         return {"call_id": call_id, **out}
+
+    @r.post("/staff/calls/{call_id}/review-scores", dependencies=[Depends(auth)])
+    def review_scores(call_id: str, body: CardBody):
+        call = ctx.fresh(call_id)  # 404 for an unknown call
+        for item, result in body.scores.items():  # one id per (call, item): a re-score overwrites, a retry does not double
+            ctx.scores.put(Score(call_id, 0, f"review_human_{item}", result, call.get("trace_id")))
+        return {"call_id": call_id}
 
     return r

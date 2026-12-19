@@ -19,8 +19,10 @@ from synapse.tracing import exporter_headers, mask_text
 
 log = logging.getLogger("synapse.callstate.scores")
 
+HUMAN_ITEMS = ("verification", "policy", "grounding", "progress", "tone")  # the console scorecard's closed items (reviews_api.ITEMS)
 NAMES = {"sentiment": "observer.sentiment", "quality": "observer.quality", "guard": "observer.guard_risk",
-         "review": "observer.review.quality"}
+         "review": "observer.review.quality", "guard_verdict": "guard.verdict",
+         **{f"review_human_{i}": f"review.human.{i}" for i in HUMAN_ITEMS}}  # a person's yes/partly/no per item, categorical
 NUMERIC = frozenset({"review"})  # the post-call review's 1 to 5 score; the rest are enum values
 SCORES_PATH = "/api/public/scores"
 QUEUE_MAX = 500
@@ -36,6 +38,7 @@ class Score:
     value: str  # its fixed enum value; a NUMERIC score's number as text
     trace_id: str | None  # call-state's record of the call's trace; None: the score goes on the call's session
     comment: str = ""  # already masked
+    key: str = ""  # tells apart readings that share (call, turn, name): a guard verdict's lock and its escalate
 
 
 class ScoreSink(Protocol):
@@ -52,7 +55,7 @@ class DropSink:
 
 def langfuse_body(s: Score) -> dict:
     """One POST /api/public/scores body. The id is one per reading (call, turn, name), so a resend overwrites instead of doubling."""
-    body: dict = {"id": hashlib.sha256(f"{s.call_id}:{s.turn}:{s.name}".encode()).hexdigest()[:32], "name": NAMES[s.name],
+    body: dict = {"id": hashlib.sha256(f"{s.call_id}:{s.turn}:{s.name}{':' + s.key if s.key else ''}".encode()).hexdigest()[:32], "name": NAMES[s.name],
                   "value": float(s.value) if s.name in NUMERIC else s.value,
                   "dataType": "NUMERIC" if s.name in NUMERIC else "CATEGORICAL"}
     if s.trace_id:

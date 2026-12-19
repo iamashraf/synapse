@@ -96,6 +96,7 @@ CALLSTATE = _table({
     "POST /staff/approvals/{rid}/decide": {"console"},
     "GET /staff/calls/{call_id}/correction": {"console"},
     "POST /staff/calls/{call_id}/correct": {"console"},
+    "POST /staff/calls/{call_id}/review-scores": {"console"},
     "POST /staff/flows/reload": {"console"},
     "GET /staff/flows/adopted": {"console"},
     "POST /calls/{call_id}/voice/verify": AGENTS,

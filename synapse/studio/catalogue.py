@@ -5,10 +5,11 @@ attack_tags are real control names from synapse.redteam.attacks.CONTROLS."""
 import hashlib
 import re
 from dataclasses import dataclass, fields
-from typing import Iterable, Literal, Sequence
+from typing import Iterable, Literal, Mapping, Sequence
 
 from synapse import tiers
 from synapse.studio.blocks.common import NAME, canonical_json, register_tool_names
+from synapse.studio.frozen import FROZEN_LIBRARY
 
 F = frozenset
 _FACTORY = re.compile(r"[a-z_.]+:[a-z_]+")
@@ -128,10 +129,11 @@ def check_complete(impls: Sequence[Impl] = IMPLS) -> list[str]:
     return out
 
 
-def catalogue_sha(impls: Iterable[Impl]) -> str:
+def catalogue_sha(impls: Iterable[Impl], blocks: Mapping[str, str] = FROZEN_LIBRARY) -> str:
+    """The impls' fields and every frozen block's id and text: a text edit makes every gate and bundle stale."""
     rows = [{f.name: sorted(v) if isinstance(v := getattr(i, f.name), frozenset) else v
              for f in fields(i) if f.name not in ("factory", "ends_turn")} for i in sorted(impls, key=lambda i: i.id)]
-    return hashlib.sha256(canonical_json({"impls": rows})).hexdigest()
+    return hashlib.sha256(canonical_json({"impls": rows, "frozen": dict(blocks)})).hexdigest()
 
 
 CATALOGUE_SHA = catalogue_sha(IMPLS)

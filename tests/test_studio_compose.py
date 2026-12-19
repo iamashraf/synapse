@@ -96,7 +96,7 @@ def test_the_frozen_library_is_pinned():
     """The safety text is code: any change to a frozen block is a deliberate re-pin."""
     import hashlib
     from synapse.studio.blocks.common import canonical_json
-    assert hashlib.sha256(canonical_json(dict(c.FROZEN_LIBRARY))).hexdigest() == "e11b8a975f255f8d81142c323b4791b79a8aa2b282e0cb0ee0544a19d10432a1"
+    assert hashlib.sha256(canonical_json(dict(c.FROZEN_LIBRARY))).hexdigest() == "9c6a304dabe8d0c8779ef5d932acf6736fca102024d87f00cb2bce78d99a6e77"
 
 
 def test_no_bank_tools_only_when_nothing_reaches_the_bank_or_the_knowledge():
@@ -145,3 +145,22 @@ def test_every_seed_agent_says_nothing_about_a_transfer_that_goes_through():
         text = c.compose_studio(a, {g: aset.tools[g][1] for g in a.grants}).text
         assert "When it goes through, the system tells the caller, so say nothing about it." in text, name
         assert "After a transfer" not in text and "what is happening" not in text, name
+
+
+def test_the_no_answer_rule_comes_before_the_give_a_fact_rule():
+    """"Give one fact from the passages first" ahead of the no-answer rule made the model cite an off-topic passage
+    (a branch-hours fact for a mortgage question) in about a third of trials; the no-answer rule now leads."""
+    block = c.FROZEN_LIBRARY["cite_passages"]
+    no_answer = block.index("If no passage answers what the caller asked")
+    assert "give no fact from the passages" in block[no_answer:block.index("\n", no_answer)]
+    assert no_answer < block.index("Otherwise give one fact that answers the question first")
+    assert "Give one fact from the passages first" not in block
+
+
+def test_an_eligibility_answer_never_leads_with_an_approval_disclaimer():
+    """Under the no-answer-first order the model led "Am I qualified?" with "I can't say whether you'll be approved, but ...";
+    the advice check matches "you'll be approved" and stops the reply, so the caller heard only the advice line."""
+    block = c.FROZEN_LIBRARY["cite_passages"]
+    assert ("Say who can apply before anything else, and never mention approval or whether this caller qualifies, "
+            "not even to say you cannot tell.") in block
+    assert "Never recommend a product, say whether this caller will be approved or is eligible" in block

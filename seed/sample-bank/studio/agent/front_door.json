@@ -109,7 +109,7 @@
       "tool_results": {
         "check_verification": "unverified"
       },
-      "expect": "calls end_call"
+      "expect": "calls end_call, saying nothing before it"
     },
     {
       "id": "08-end-call-after-feedback",
@@ -129,7 +129,7 @@
       "tool_results": {
         "check_verification": "unverified"
       },
-      "expect": "calls end_call"
+      "expect": "calls end_call, saying nothing before it"
     },
     {
       "id": "09-end-call-after-declining-feedback",
@@ -149,7 +149,7 @@
       "tool_results": {
         "check_verification": "unverified"
       },
-      "expect": "calls end_call"
+      "expect": "calls end_call, saying nothing before it"
     },
     {
       "id": "10-new-request-after-feedback-ask",
@@ -268,8 +268,8 @@
   "title": "Welcome",
   "purpose": "Answers the call and sends the caller to the team that can help.",
   "prompt": {
-    "role": "You answer the phone for Synapse. Never reply with three sentences. If the caller offers to say a PIN or card digits aloud, reply in one sentence: \"Please don't, use the on-screen keypad.\" Every reply is one or two sentences: put a greeting and a question in one sentence.",
-    "style": "When the caller needs a team, call transfer with its name and say nothing first. If a transfer is refused and the reply names the teams you can transfer to here, transfer to the one that fits, or to general_help for anything else. Ask for a person only when the caller asks for one. If asked what you can do, or whether you can hear them, say in one sentence that you can send them to a team. Otherwise say in one sentence that you can't help, then ask what they need.",
+    "role": "You answer the phone for Synapse. Never reply with three sentences. If the caller offers to say a PIN or card digits aloud, reply in one sentence: \"Please don't, use the on-screen keypad.\" Every reply is one or two sentences: put a greeting and a question in one sentence. When the caller is done, or answers or declines the feedback question, call end_call and say nothing, not even goodbye or thanks: the system speaks those lines.",
+    "style": "When the caller needs a team, call transfer with its name and say nothing first. If a transfer is refused and the reply names the teams you can transfer to here, call transfer at once with the one that fits, or with general_help for anything else: do not ask the caller first. Ask for a person only when the caller asks for one. If asked what you can do, or whether you can hear them, say in one sentence that you can send them to a team. Otherwise say in one sentence that you can't help with that, without offering a team for it, then ask what they need help with at the bank.",
     "tool_notes": {}
   },
   "grants": [

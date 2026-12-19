@@ -75,8 +75,26 @@ def exporter_headers(public_key: str, secret_key: str) -> dict[str, str]:
     return {"Authorization": f"Basic {token}", "x-langfuse-ingestion-version": "4"}
 
 
+RELEASE_KEY, ENVIRONMENT_KEY = "langfuse.release", "langfuse.environment"
+TAGS_KEY, TRACE_NAME_KEY = "langfuse.trace.tags", "langfuse.trace.name"
+
+
+def trace_labels(env: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """Langfuse's release (SYNAPSE_RELEASE: the commit synapse-app was built from, scripts/stack.sh) and environment
+    (SYNAPSE_TRACE_ENV: stack, demo or test) for every span. A value of any other shape is left out: Langfuse would refuse it."""
+    labels = {RELEASE_KEY: env.get("SYNAPSE_RELEASE", ""), ENVIRONMENT_KEY: env.get("SYNAPSE_TRACE_ENV", "")}
+    return {k: v for k, v in labels.items() if _span_value_ok(k, v)}
+
+
+def call_tags(agent: str, engine: str = "", env: Mapping[str, str] = os.environ) -> dict[str, list[str]]:
+    """The trace's tags from a worker span: its agent, the flow engine and the model profile (the local overlay's
+    SYNAPSE_MODEL_PROFILE; unset means the base, cloud). Labels only; one that does not fit its shape is left out."""
+    tags = [t for t in (f"agent:{agent}", f"engine:{engine}", f"models:{env.get('SYNAPSE_MODEL_PROFILE', '')}") if _TAG.fullmatch(t)]
+    return {TAGS_KEY: tags} if tags else {}
+
+
 def call_attributes(call_id: str, agent: str) -> dict[str, str]:
-    return {"langfuse.session.id": call_id, "gen_ai.conversation.id": call_id, AGENT_KEY: agent}
+    return {"langfuse.session.id": call_id, "gen_ai.conversation.id": call_id, AGENT_KEY: agent, **trace_labels()}
 
 
 class CallSpanProcessor(SpanProcessor):
@@ -93,12 +111,16 @@ class CallSpanProcessor(SpanProcessor):
             return
         if not found:
             return
-        attrs = call_attributes(*found)
+        try:
+            more = self._extra(found[1]) if self._extra else {}
+        except Exception as e:
+            warn_limited("trace span extra ids", e)
+            more = {}
+        attrs = call_attributes(*found) | call_tags(found[1], more.get("synapse.flow.engine", ""))
         if AGENT_KEY in (span.attributes or {}):
             del attrs[AGENT_KEY]
         span.set_attributes(attrs)
         try:
-            more = self._extra(found[1]) if self._extra else {}
             span.set_attributes({k: v for k, v in more.items() if k not in (span.attributes or {})})
         except Exception as e:
             warn_limited("trace span extra ids", e)
@@ -197,7 +219,9 @@ SPAN_KEYS = frozenset({
     "synapse.flow.lg_step", "synapse.flow.agent", "synapse.flow.model", "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason",
     "synapse.guard.verdict", "synapse.guard.check", "synapse.guard.slot.class", "synapse.guard.slot.tool", "synapse.guard.slot.param",
     "synapse.guard.slot.decision", "synapse.guard.slot.digits", "synapse.guard.slot.policy_version",
-    "synapse.observer.value", "synapse.observer.error", "synapse.knowledge.status", "synapse.knowledge.cache"})
+    "synapse.observer.value", "synapse.observer.error", "synapse.knowledge.status", "synapse.knowledge.cache",
+    # Langfuse's trace and release labels (trace_labels, call_tags, set_call): checked here too, so a wrong value is withheld
+    RELEASE_KEY, ENVIRONMENT_KEY, TAGS_KEY, TRACE_NAME_KEY})
 _MOMENT_LABELS = ("synapse.tool.outcome", "synapse.tool.kind", "synapse.tool.reason", "synapse.guard.verdict", "synapse.flow.node_status",
                   "synapse.handoff.from", "synapse.handoff.to")
 STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.", "synapse.prompt.", "synapse.context.",
@@ -227,7 +251,11 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           # an observer's closed reading (control.engine: a label, risk, verdict, action or review score) and its error code
           "synapse.observer.value": re.compile(r"[a-z0-9_]{1,32}"), "synapse.observer.error": _NAME,
           # a knowledge reply's status code and its answer-cache result (workers.knowledge._record)
-          "synapse.knowledge.status": re.compile(r"[a-z_]{1,32}"), "synapse.knowledge.cache": re.compile(r"hit|miss")}
+          "synapse.knowledge.status": re.compile(r"[a-z_]{1,32}"), "synapse.knowledge.cache": re.compile(r"hit|miss"),
+          # a commit (short or full; one with a letter, so a run of digits is never exported) or "unknown"; a closed environment
+          RELEASE_KEY: re.compile(r"(?=[0-9]*[a-f])[0-9a-f]{7,40}|unknown"), ENVIRONMENT_KEY: re.compile(r"stack|demo|test"),
+          TRACE_NAME_KEY: re.compile(r"call|chat")}
+_TAG = re.compile(r"(?:agent|engine|models):[a-z][a-z0-9_]{0,39}")  # each of TAGS_KEY's values
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
                       "synapse.cost.call_usd", "synapse.tool.latency_s", "synapse.tool.attempts",
                       "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.flow.node_ms",
@@ -236,6 +264,8 @@ _DIGITS = re.compile(r"(?=(?:\D*\d){4})[\d\W_]+")
 
 
 def _span_value_ok(key: str, v) -> bool:
+    if key == TAGS_KEY:
+        return isinstance(v, list | tuple) and bool(v) and all(isinstance(t, str) and _TAG.fullmatch(t) for t in v)
     if isinstance(v, bool | int | float):
         return key in _NUMERIC and not isinstance(v, bool) and math.isfinite(v) and v >= 0
     if not isinstance(v, str) or key not in _SHAPE:
@@ -642,7 +672,7 @@ def make_provider(service: str, env: Mapping[str, str] = os.environ, roots: bool
 COLLECTOR_SPAN_KEYS = frozenset({
     "langfuse.session.id", "gen_ai.conversation.id", "synapse.outcome", "langfuse.observation.type", "gen_ai.operation.name",
     "gen_ai.request.model", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens",
-    "gen_ai.usage.cache_write.input_tokens", "langfuse.observation.cost_details"})
+    "gen_ai.usage.cache_write.input_tokens", "langfuse.observation.cost_details", RELEASE_KEY, ENVIRONMENT_KEY})
 # The one value shape (a regex) of each string key above: the collector deletes a key whose value does not fit (deploy/otel/collector.yaml,
 # transform/span_keys; tests/test_otel_compose.py fails when the two differ), so a token holder cannot forward free text, a cost or a model
 # name the code never sends. The session is the studio chat id; the outcome is a turn's status or a generation's.
@@ -650,7 +680,9 @@ COLLECTOR_SPAN_SHAPES = {
     "langfuse.session.id": r"s[0-9a-f]{16}", "gen_ai.conversation.id": r"s[0-9a-f]{16}",
     "gen_ai.request.model": MODEL_ID.pattern, "synapse.outcome": "said|limit|unavailable|ended|ok|error|estimated",
     "gen_ai.operation.name": "chat", "langfuse.observation.type": "generation",
-    "langfuse.observation.cost_details": r'\{"input": 0, "output": 0, "total": 0\}'}
+    "langfuse.observation.cost_details": r'\{"input": 0, "output": 0, "total": 0\}',
+    # trace_labels' release and environment; RE2 has no lookahead, so the collector also lets an all-digit commit through
+    RELEASE_KEY: r"[0-9a-f]{7,40}|unknown", ENVIRONMENT_KEY: _SHAPE[ENVIRONMENT_KEY].pattern}
 
 
 def collector_provider(service: str, root: str, env: Mapping[str, str] = os.environ) -> TracerProvider | None:
@@ -788,7 +820,7 @@ def emit_span(name: str, attrs: Mapping, call_id: str = "", start: float | None 
             if root is None or root[1] is not None:
                 return
             context = root[0]
-        safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and _span_value_ok(k, v)}
+        safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and _span_value_ok(k, v)} | trace_labels()
         if call_id:
             safe |= {k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY}
         moment = (name, context, safe, time.time_ns() if start is None else int(start * 1e9),
@@ -815,7 +847,7 @@ def generation_sink(e: "UsageEvent") -> None:
             "langfuse.observation.type": "generation", "gen_ai.operation.name": "chat", "gen_ai.request.model": e.model,
             "gen_ai.usage.input_tokens": e.input, "gen_ai.usage.output_tokens": e.output,
             "gen_ai.usage.cache_read.input_tokens": e.cache_read, "gen_ai.usage.cache_write.input_tokens": e.cache_write,
-            "synapse.outcome": e.outcome})
+            "synapse.outcome": e.outcome, **trace_labels()})
         span.end(end)
     except Exception as err:
         warn_limited("trace generation span", err)
@@ -882,12 +914,13 @@ def root_handed_out() -> None:
         h.append(True)
 
 
-def set_call(call_id: str) -> None:
+def set_call(call_id: str, channel: str = "voice") -> None:
+    """The creation span, the call's root, names its call and its trace: `chat` for a chat, `call` for a voice call."""
     if (u := UNEXPORTED.get()) is not None:
         u[0] = False  # the creation span now names a call: its log lines carry its ids
     span = trace.get_current_span()
     agent = (getattr(span, "attributes", None) or {}).get(AGENT_KEY, "caller")
-    span.set_attributes(call_attributes(call_id, agent))
+    span.set_attributes(call_attributes(call_id, agent) | {TRACE_NAME_KEY: "chat" if channel == "chat" else "call"})
 
 
 class _RecordOnly(Sampler):
@@ -1020,7 +1053,9 @@ class _TraceRequests:
                 return None
             return await asyncio.to_thread(self.adopt, call_id, format(sc.span_id, "016x"), keep,  # the app lock: off the loop
                                            lambda: self._as_root(scratch, sc, started))
-        if path.startswith("/staff/") and scope.get(STAFF_AUTHED) == call_id and keep is None:
+        # a staff read (the console's view of a call) is no call event and exports nothing: as its own root it was a second trace
+        # in the call's session. A staff action (monitor, take over, end) stays a root linked to the call's root
+        if path.startswith("/staff/") and scope["method"] not in ("GET", "HEAD") and scope.get(STAFF_AUTHED) == call_id and keep is None:
             return self._export_scratch(scratch, otel_context.Context(), started,
                                         [Link(trace.get_current_span(context).get_span_context())])
         return None

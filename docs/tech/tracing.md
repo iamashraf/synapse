@@ -10,7 +10,18 @@ Call-state starts the trace. When `POST /calls` creates a call it stores the cre
 
 No other process starts a trace. The worker, the worker's main process, the observer and memory use `UNDER_CALL`: a span with no sampled parent is dropped (`tracing.py:620`, `make_provider(..., roots=False)`). So livekit's own `job_entrypoint` span, a worker job with no `traceparent`, an observer line with no stored root and a `memory.extract` job with no root export nothing. They never become a trace of their own that only shares the session id. livekit's `job_shutdown` (an explicit child of `job_entrypoint`) and its children `session_end_upload`, `room_disconnect` and the `shutdown_callback` wrapper are dropped too. Our shutdown work still exports, because `finish` adopts the call's trace again inside that callback.
 
-`call_attributes` stamps `langfuse.session.id` and `gen_ai.conversation.id` with the call id, plus the agent name (`tracing.py:78`). That is what groups spans into one Langfuse session. `CallSpanProcessor` adds them to every span in the worker, root or child (`tracing.py:82`, `synapse/workers/common.py:1350`).
+`call_attributes` stamps `langfuse.session.id` and `gen_ai.conversation.id` with the call id, plus the agent name (`tracing.py`). That is what groups spans into one Langfuse session. `CallSpanProcessor` adds them to every span in the worker, root or child (`synapse/workers/common.py:1351`).
+
+Every span also carries Langfuse's labels, so the built-in dashboards filter by build and posture:
+
+| Key | Value | Source |
+|---|---|---|
+| `langfuse.release` | the short commit synapse-app was built from, or `unknown` | `SYNAPSE_RELEASE`: `stack.sh` reads the image's `org.opencontainers.image.revision` label on every compose call |
+| `langfuse.environment` | `stack`, `demo` or `test` | `SYNAPSE_TRACE_ENV`: `stack.sh` from `STACK_DEMO` and `up --test` |
+| `langfuse.trace.tags` | `agent:<name>`, `engine:<direct or langgraph>`, `models:local` | worker spans only (`call_tags`); `models:` only under the local model profile |
+| `langfuse.trace.name` | `call` or `chat` | the creation root only (`set_call`) |
+
+All four are in `SPAN_KEYS`, so the exporter checks each value's shape and withholds one that does not fit. A value of the wrong shape in the env is left out at the source (`trace_labels`). The release and environment also reach the Builder chat's spans, and the collector keeps them (`COLLECTOR_SPAN_KEYS`).
 
 ![Trace join: call-state stores the root span ids, passes a traceparent in the dispatch metadata, the worker adopts it, and worker spans and call route spans leave through one masking exporter to Langfuse](../diagrams/tracing-join.svg)
 
@@ -38,7 +49,7 @@ An incoming `traceparent` is never trusted as a parent on a service route. `_Tra
   - `Studio.post` sends the turn's `traceparent` to the studio, which opens no span for it.
 - `knowledge` and `mcp` never call `use_moments`, so a span emitted outside a request exports nothing there (a test pins it).
 - CRM and delivery are mock backends with no PKI identity and open no Langfuse spans. The MCP span covers the tool hop, and MCP already forwards `traceparent` to them.
-- A staff request that passed the staff token check exports as a root linked to the call's root (D2, `tracing.py:1023`).
+- A staff read (`GET`, such as the console's call view) exports no request span, so it adds no second trace to the call's session. A staff action (any other method) that passed the staff token check exports as a root linked to the call's root (D2, `_TraceRequests._export`). Moments from either still hang on the call's root.
 - Any other request exports nothing: no credential, a refused one, another call's, an unknown or malformed call id.
 
 ![Export decision: a creation request exports when the call was stored or its ids went out; other requests need a stored root and then a credential, and export under the root, as a linked staff root, or not at all](../diagrams/tracing-export.svg)

@@ -76,6 +76,12 @@ compose() {
   # the address the mcp-apps services (which compose.otel.yaml cannot name) export to: empty means off, as with the profile
   export STACK_OTEL_ENDPOINT=
   [ "${STACK_OTEL:-0}" = 1 ] && export STACK_OTEL_ENDPOINT=http://otel-collector:4318
+  # Langfuse's release and environment on every span (deploy/compose.yaml x-trace-labels): the commit synapse-app was built from
+  # (its revision label, short; unknown without an image) and the posture. Read on every compose call, so a recreate keeps them.
+  SYNAPSE_RELEASE="$(command podman image inspect --format '{{index .Labels "org.opencontainers.image.revision"}}' localhost/synapse-app:latest 2>/dev/null | cut -c1-12)"
+  export SYNAPSE_RELEASE="${SYNAPSE_RELEASE:-unknown}" SYNAPSE_TRACE_ENV=stack
+  [ "${STACK_DEMO:-0}" = 1 ] && SYNAPSE_TRACE_ENV=demo
+  [ "${SYNAPSE_TEST_POSTURE:-}" = 1 ] && SYNAPSE_TRACE_ENV=test
   # STACK_TTS_MLX=1: the overlay sets the agent's TTS_URL, model and health path; first here, so it is the very last file and beats compose.mtls.yaml's TTS_URL
   unset TTS_MLX_URL TTS_MLX_SERVER_NAME
   if [ "${STACK_TTS_MLX:-0}" = 1 ]; then

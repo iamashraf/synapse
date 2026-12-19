@@ -27,6 +27,7 @@ from synapse.studio.assistant.store import AssistantStore, Session
 from synapse.studio.assistant.tools import ToolContext, ToolResult, current_role
 from synapse.studio.blocks.common import canonical_json
 from synapse import otel, usage
+from synapse.tracing import trace_labels
 from synapse.usage import price_of
 
 IDENTITY = "studio-assistant"
@@ -392,7 +393,7 @@ class AssistantWorker:
         else:
             paid = [0, 0]
             # the Builder chat's trace in Langfuse: the chat id is its session; no exception text goes on the span
-            with self.tracer.start_as_current_span("assistant.turn", attributes={"langfuse.session.id": job.session, "gen_ai.conversation.id": job.session},
+            with self.tracer.start_as_current_span("assistant.turn", attributes={"langfuse.session.id": job.session, "gen_ai.conversation.id": job.session, **trace_labels()},
                                                    record_exception=False, set_status_on_exception=False) as span:
                 try:
                     result = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock, prompt=self.prompt, paid=paid)

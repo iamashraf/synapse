@@ -49,7 +49,7 @@ def test_every_request_of_a_call_shares_its_creation_trace(env):
     assert c.post(f"/calls/{cid}/closed", headers=wk).status_code == 200
     spans = exp.get_finished_spans()
     members = [s for s in spans if "staff" not in s.name]
-    assert len(spans) == 6 and {format(s.context.trace_id, "032x") for s in members} == {tid}
+    assert len(spans) == len(members) == 5 and {format(s.context.trace_id, "032x") for s in members} == {tid}  # the staff read: none
     for s in members:
         if "end" in s.name or "closed" in s.name or "transcript" in s.name:
             assert format(s.parent.span_id, "016x") == sid
@@ -57,12 +57,17 @@ def test_every_request_of_a_call_shares_its_creation_trace(env):
     assert [s.name for s in roots] == ["callstate POST /calls"] and format(roots[0].context.span_id, "016x") == sid
 
 
-def test_a_staff_read_is_a_linked_root_never_a_member_of_the_call_trace(env):
-    """D2: a console view, hours after the call, must not stretch the call's trace. It is its own trace that links back."""
+def test_a_staff_read_exports_nothing_and_a_staff_action_is_a_linked_root(env):
+    """D2: a console view, hours after the call, must not stretch the call's trace, nor add a second trace to its session: a
+    staff read exports nothing. A staff action is its own trace that links back."""
     app, c, exp, _ = env
     call = c.post("/calls").json()
     cid, stored = call["call_id"], app.state.calls[call["call_id"]]
-    assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": STAFF}).status_code == 200
+    exp.clear()
+    for path in (f"/staff/calls/{cid}", f"/staff/calls/{cid}/actions", f"/staff/calls/{cid}/explain"):
+        assert c.get(path, headers={"X-Staff-Token": STAFF}).status_code == 200, path
+    assert exp.get_finished_spans() == ()
+    assert c.post(f"/staff/calls/{cid}/coach", headers={"X-Staff-Token": STAFF}).status_code == 422  # past the staff check
     s = [s for s in exp.get_finished_spans() if "staff" in s.name][0]
     assert s.parent is None and format(s.context.trace_id, "032x") != stored["trace_id"]
     assert [(format(l.context.trace_id, "032x"), format(l.context.span_id, "016x")) for l in s.links] == [
@@ -110,10 +115,10 @@ def test_creation_ignores_any_traceparent_even_with_a_junk_bearer(env, flags):
     assert call["trace_span"] == format(root.context.span_id, "016x")
 
 
-def test_a_staff_read_is_labelled_console_not_caller(env):
+def test_a_staff_action_is_labelled_console_not_caller(env):
     app, c, exp, _ = env
     cid = c.post("/calls").json()["call_id"]
-    c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": STAFF})
+    c.post(f"/staff/calls/{cid}/coach", headers={"X-Staff-Token": STAFF})
     s = [s for s in exp.get_finished_spans() if "staff" in s.name][0]
     assert s.attributes["langfuse.observation.metadata.agent"] == "console"
 
@@ -487,9 +492,9 @@ def test_an_ended_call_after_a_restart_still_joins_its_trace(tmp_path, monkeypat
     app2 = mk()
     c2 = TestClient(app2, base_url=ORIGIN, headers={"Origin": ORIGIN})
     assert call["call_id"] not in app2.state.calls
-    c2.get(f"/staff/calls/{call['call_id']}", headers={"X-Staff-Token": STAFF})
+    c2.post(f"/staff/calls/{call['call_id']}/coach", headers={"X-Staff-Token": STAFF})
     s = [s for s in exp.get_finished_spans() if "staff" in s.name][-1]
-    assert format(s.context.trace_id, "032x") != tid  # a late read is not a member of the ended call's trace (D2) ...
+    assert format(s.context.trace_id, "032x") != tid  # a late action is not a member of the ended call's trace (D2) ...
     assert [format(l.context.trace_id, "032x") for l in s.links] == [tid]  # ... it links to it, after a restart too
 
 
@@ -615,12 +620,14 @@ def test_every_exported_span_hangs_on_an_exported_span_of_its_own_trace(env):
     c.post(f"/calls/{cid}/guard_flag", json={"kind": "injection"})  # no credential: exports nothing
     assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": STAFF}).status_code == 200
     assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": "x" * 40}).status_code == 403
+    assert c.post(f"/staff/calls/{cid}/coach", headers={"X-Staff-Token": STAFF}).status_code == 422
     spans = exp.get_finished_spans()
     assert any(s.name == "guard.verdict" for s in spans)
     ids = {(s.context.trace_id, s.context.span_id) for s in spans}
     dangling = [s.name for s in spans if s.parent is not None and (s.parent.trace_id, s.parent.span_id) not in ids]
     assert dangling == []
-    assert sum(1 for s in spans if s.name.startswith("callstate GET /staff")) == 1  # the refused staff read exports nothing
+    assert sum(1 for s in spans if s.name.startswith("callstate GET /staff")) == 0  # a staff read exports nothing, refused or not
+    assert sum(1 for s in spans if s.name.startswith("callstate POST /staff")) == 1  # the action: a root linked to the call's
 
 
 @pytest.mark.parametrize("path", ["/calls/" + "e" * 32 + "/state", "/staff/calls/" + "e" * 32, "/calls/nothex/state",

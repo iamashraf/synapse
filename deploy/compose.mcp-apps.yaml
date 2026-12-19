@@ -29,6 +29,8 @@ services:
       LANGFUSE_HOST: https://langfuse-web:3443  # spans go to langfuse-tls's mTLS listener (this file assumes the mTLS overlay)
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
       LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse_secret_key
+      SYNAPSE_RELEASE: ${SYNAPSE_RELEASE:-unknown}  # Langfuse's release and environment labels (compose.yaml x-trace-labels)
+      SYNAPSE_TRACE_ENV: ${SYNAPSE_TRACE_ENV:-stack}
       TLS_RELOAD_SECONDS: "30"
       MCP_HOST: 0.0.0.0
       MCP_PORT: "8822"

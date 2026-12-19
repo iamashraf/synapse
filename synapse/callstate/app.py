@@ -1192,6 +1192,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, token_ttl, max_clients, per_client,
                                              max_per_peer=per_peer, escalations_per_hour=escalations_per_hour,
                                              escalations_global_hour=escalations_global)
+    if live := getattr(limiter, "live", None):  # concurrency against MAX_CONCURRENT_CALLS for Grafana
+        otel.gauge(__name__, "synapse.calls.active", live, unit="{call}")
+        otel.gauge(__name__, "synapse.calls.capacity", lambda: getattr(limiter, "max_concurrent", None), unit="{call}")
     # the customer gateway names its real client in X-Synapse-Peer; only a request carrying this shared token is believed. It
     # reaches call-state as `browser` (no client certificate, compose.demo-mtls.yaml), so mTLS cannot tell it apart
     peer_want = None

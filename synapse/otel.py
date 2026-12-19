@@ -52,7 +52,12 @@ DOMAIN_KEYS = {
     "synapse.tool.reason": _ENUM,  # a registered audit reason on the span; on a metric any bounded name, capped
     "synapse.escalation.trigger": _ENUM, "synapse.budget.kind": ENTRY_NAME,  # a budget name, as the config validates it
     "synapse.assistant.status": re.compile(r"said|limit|unavailable|ended"),
-    "synapse.cert.identity": re.compile(r"[a-z][a-z0-9-]{0,39}"), "synapse.cert.kind": re.compile(r"server|client|ca")}
+    "synapse.cert.identity": re.compile(r"[a-z][a-z0-9-]{0,39}"), "synapse.cert.kind": re.compile(r"server|client|ca"),
+    # synapse.turn.stage (workers/turn_trace.py): the stage, the turn's class, and how the end of the caller's turn was decided
+    "synapse.turn.stage": re.compile(r"e2e|eot|stt|turn_hook|llm1|llm2|tts_ttfb|tool|handoff_span|handoff_switch|handoff_callstate"
+                                     r"|transfer_line_gap|new_agent_gap"),
+    "synapse.turn.class": re.compile(r"opening|no_tool|tool|knowledge|handoff"),
+    "synapse.turn.eot": re.compile(r"fast|held|silence")}
 # value shapes for METRIC_KEYS entries; a key in neither table is capped only
 _METRIC_SHAPES = {"gen_ai.tool.name": _ENUM, "gen_ai.agent.name": _ENUM, "synapse.observer": _ENUM,
                   "synapse.observer.value": _ENUM, "synapse.prompt.version": re.compile(r"(?:v[0-9]{3})?"),
@@ -80,6 +85,8 @@ _BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.
 # at 5 s, so every p95 under 5 s would read about 4.75 s. A tool slower than 10 s lands in +Inf. Longer work
 # (synapse.call.duration) keeps the default.
 LATENCY_HISTOGRAMS = ("lk.agents.turn.*", "gen_ai.client.operation.duration", "synapse.tool.duration")
+# A caller turn's stages and dead air: 2, 2.5 and 4 are edges, so the shares over 2 s, the 2.5 s ceiling and 4 s are exact.
+TURN_BUCKETS = (0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10)
 
 
 def mask_log(text: str) -> str:
@@ -210,7 +217,7 @@ class Telemetry:
                                             exemplar_filter=_ExportedSpans(),
                                             views=[View(instrument_name="*", attribute_keys=set(METRIC_KEYS) | set(DOMAIN_KEYS),
                                                          aggregation=_Buckets())])
-        self.instruments = {}  # (scope, name) -> instrument, for count/observe
+        self.instruments = {}  # (scope, name) -> instrument, for count/observe/gauge
         meter = self.meter_provider.get_meter("synapse.otel")
         self.server_duration = meter.create_histogram("http.server.request.duration", unit="s",
                                                       explicit_bucket_boundaries_advisory=_BUCKETS)
@@ -306,6 +313,8 @@ def setup(service: str, env=os.environ, *, global_meter: bool = False) -> Teleme
         _cert_expiry(t.meter_provider.get_meter(__name__), resource.attributes["service.name"], env)
         _patch_httpx()
         _current = t
+        for name in list(_gauges):
+            _make_gauge(t, name)
         return t
 
 
@@ -507,3 +516,31 @@ def observe(scope: str, name: str, value: float, attrs: Mapping | None = None, *
             value, metric_attrs(attrs or {}), context=context)
     except Exception as e:
         warn_limited("otel observe", e)
+
+
+_gauges: dict[str, tuple[str, str, object]] = {}  # name -> (scope, unit, read) of every gauge() call; the newest read wins
+
+
+def gauge(scope: str, name: str, read, *, unit: str) -> None:
+    """Observable gauge `name` of meter `scope`, no labels: read() gives its value at each export, None for none. Kept until
+    setup() when telemetry is not on yet (call-state builds its app before serving sets it up). A later call replaces read."""
+    _gauges[name] = (scope, unit, read)
+    if (t := _current) is not None:
+        _make_gauge(t, name)
+
+
+def _make_gauge(t: Telemetry, name: str) -> None:
+    scope, unit, _ = _gauges[name]
+
+    def observe_now(_):
+        try:
+            v = _gauges[name][2]()
+        except Exception as e:  # telemetry never fails an export
+            warn_limited("otel gauge", e)
+            return []
+        return [] if v is None else [Observation(v)]
+
+    try:
+        _instrument(t, scope, name, lambda m: m.create_observable_gauge(name, unit=unit, callbacks=[observe_now]))
+    except Exception as e:
+        warn_limited("otel gauge", e)

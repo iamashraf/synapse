@@ -1,0 +1,1569 @@
+{
+  "uid": "synapse-latency-and-throughput",
+  "title": "Synapse: Call latency and throughput",
+  "editable": false,
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": [
+    "synapse"
+  ],
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "templating": {
+    "list": [
+      {
+        "name": "agent",
+        "label": "Agent",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prom"
+        },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1,
+        "definition": "label_values(synapse_turns_total, gen_ai_agent_name)",
+        "query": {
+          "query": "label_values(synapse_turns_total, gen_ai_agent_name)",
+          "refId": "agent-values"
+        }
+      },
+      {
+        "name": "class",
+        "label": "Turn class",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prom"
+        },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1,
+        "definition": "label_values(synapse_turns_total, synapse_turn_class)",
+        "query": {
+          "query": "label_values(synapse_turns_total, synapse_turn_class)",
+          "refId": "class-values"
+        }
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Latency",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Dead air per turn p50, p90 and p99",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How long does a caller wait in silence? Seconds from the caller's last word to the agent's first answer audio, per answered turn (synapse.turn.stage e2e). Green under 2.5 s, amber to 4 s, red above: 2.5 s is the turn latency ceiling. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval])))",
+          "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "#EAB839",
+                "value": 2.5
+              },
+              {
+                "color": "red",
+                "value": 4
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Share of turns with dead air over 2 s and over 4 s",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How often does the silence get long? The share of answered turns whose dead air passed 2 s, and 4 s. 2 and 4 are bucket edges, so the shares are exact. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "1 - sum(last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\",le=~\"2|2.0\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\",le=~\"2|2.0\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\",le=~\"2|2.0\"}[$__interval])) / sum(last_over_time(synapse_turn_stage_seconds_count{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_count{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_count{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]))",
+          "legendFormat": "over 2 s"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "1 - sum(last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\",le=~\"4|4.0\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\",le=~\"4|4.0\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\",le=~\"4|4.0\"}[$__interval])) / sum(last_over_time(synapse_turn_stage_seconds_count{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_count{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_count{synapse_turn_stage=\"e2e\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]))",
+          "legendFormat": "over 4 s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "max": 1,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Longest dead air per call p50 and p90",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How bad is the worst silence a caller meets? Each ended voice call's longest dead air, counted once at the session's end, over a rolling 1 hour window.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (last_over_time(synapse_call_longest_dead_air_seconds_bucket[1h]) - last_over_time(synapse_call_longest_dead_air_seconds_bucket[10m] offset 1h) or last_over_time(synapse_call_longest_dead_air_seconds_bucket[1h])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le) (last_over_time(synapse_call_longest_dead_air_seconds_bucket[1h]) - last_over_time(synapse_call_longest_dead_air_seconds_bucket[10m] offset 1h) or last_over_time(synapse_call_longest_dead_air_seconds_bucket[1h])))",
+          "legendFormat": "p90"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "#EAB839",
+                "value": 2.5
+              },
+              {
+                "color": "red",
+                "value": 4
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Turn latency p50, p90 and p99 (livekit cross-check)",
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Does livekit's own end to end figure agree with ours? livekit's lk.agents.turn.e2e_latency. It carries no agent label and is recorded when a session ends, so it lags by one call. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[$__interval]) - last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[10m] offset $__interval) or last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[$__interval])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le) (last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[$__interval]) - last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[10m] offset $__interval) or last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[$__interval])))",
+          "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le) (last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[$__interval]) - last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[10m] offset $__interval) or last_over_time(lk_agents_turn_e2e_latency_seconds_bucket[$__interval])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "#EAB839",
+                "value": 2.5
+              },
+              {
+                "color": "red",
+                "value": 4
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Model first token p50, p90 and p99",
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How long does the model take to start answering? Our first model request's first token per answered turn (synapse.turn.stage llm1), filtered by agent. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"llm1\",gen_ai_agent_name=~\"$agent\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"llm1\",gen_ai_agent_name=~\"$agent\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"llm1\",gen_ai_agent_name=~\"$agent\"}[$__interval])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"llm1\",gen_ai_agent_name=~\"$agent\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"llm1\",gen_ai_agent_name=~\"$agent\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"llm1\",gen_ai_agent_name=~\"$agent\"}[$__interval])))",
+          "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"llm1\",gen_ai_agent_name=~\"$agent\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"llm1\",gen_ai_agent_name=~\"$agent\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"llm1\",gen_ai_agent_name=~\"$agent\"}[$__interval])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Speech first byte, end of turn and transcript p90 (livekit)",
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Which voice step is slow? livekit's p90 time to the first speech byte, from the caller's last word to the turn decision, and to the final transcript. No agent label; recorded when a session ends. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le) (last_over_time(lk_agents_turn_tts_ttfb_seconds_bucket[$__interval]) - last_over_time(lk_agents_turn_tts_ttfb_seconds_bucket[10m] offset $__interval) or last_over_time(lk_agents_turn_tts_ttfb_seconds_bucket[$__interval])))",
+          "legendFormat": "speech first byte"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le) (last_over_time(lk_agents_turn_end_of_turn_delay_seconds_bucket[$__interval]) - last_over_time(lk_agents_turn_end_of_turn_delay_seconds_bucket[10m] offset $__interval) or last_over_time(lk_agents_turn_end_of_turn_delay_seconds_bucket[$__interval])))",
+          "legendFormat": "end of turn"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le) (last_over_time(lk_agents_turn_transcription_delay_seconds_bucket[$__interval]) - last_over_time(lk_agents_turn_transcription_delay_seconds_bucket[10m] offset $__interval) or last_over_time(lk_agents_turn_transcription_delay_seconds_bucket[$__interval])))",
+          "legendFormat": "transcript"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Stages",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Stage p90 by stage",
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Where does a turn's time go? p90 seconds per stage of our turn spans: end of turn wait, transcript, turn hook, first and second model first token, speech first byte and tool time. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le, synapse_turn_stage) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"eot|stt|turn_hook|llm1|llm2|tts_ttfb|tool\",gen_ai_agent_name=~\"$agent\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"eot|stt|turn_hook|llm1|llm2|tts_ttfb|tool\",gen_ai_agent_name=~\"$agent\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"eot|stt|turn_hook|llm1|llm2|tts_ttfb|tool\",gen_ai_agent_name=~\"$agent\"}[$__interval])))",
+          "legendFormat": "{{synapse_turn_stage}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Stage p50 by stage",
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "description": "What does a typical turn spend per stage? p50 seconds of the same stages. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, synapse_turn_stage) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"eot|stt|turn_hook|llm1|llm2|tts_ttfb|tool\",gen_ai_agent_name=~\"$agent\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"eot|stt|turn_hook|llm1|llm2|tts_ttfb|tool\",gen_ai_agent_name=~\"$agent\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"eot|stt|turn_hook|llm1|llm2|tts_ttfb|tool\",gen_ai_agent_name=~\"$agent\"}[$__interval])))",
+          "legendFormat": "{{synapse_turn_stage}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "End of turn wait p50 and p90 by decision",
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Why did a turn wait? The end of turn delay used, by how it was decided: fast (the detector was sure), held (it scored under its threshold, so the library waited its ceiling) or silence (no detector score). Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, synapse_turn_eot) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"eot\",gen_ai_agent_name=~\"$agent\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"eot\",gen_ai_agent_name=~\"$agent\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"eot\",gen_ai_agent_name=~\"$agent\"}[$__interval])))",
+          "legendFormat": "{{synapse_turn_eot}} p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le, synapse_turn_eot) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"eot\",gen_ai_agent_name=~\"$agent\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"eot\",gen_ai_agent_name=~\"$agent\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"eot\",gen_ai_agent_name=~\"$agent\"}[$__interval])))",
+          "legendFormat": "{{synapse_turn_eot}} p90"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "#EAB839",
+                "value": 2.5
+              },
+              {
+                "color": "red",
+                "value": 4
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Share of voice turns held to the end of turn ceiling",
+      "gridPos": {
+        "x": 12,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How often does the detector make the caller wait the full ceiling? Held turns over every voice turn (fast, held or silence). Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(last_over_time(synapse_turns_total{synapse_turn_eot=\"held\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]) - last_over_time(synapse_turns_total{synapse_turn_eot=\"held\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[10m] offset $__interval) or last_over_time(synapse_turns_total{synapse_turn_eot=\"held\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval])) / sum(last_over_time(synapse_turns_total{synapse_turn_eot=~\"fast|held|silence\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]) - last_over_time(synapse_turns_total{synapse_turn_eot=~\"fast|held|silence\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[10m] offset $__interval) or last_over_time(synapse_turns_total{synapse_turn_eot=~\"fast|held|silence\",gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]))",
+          "legendFormat": "held share"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "max": 1,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Caller turns per interval by end of turn decision",
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How many turns did each end of turn decision take? A typed line has no decision and shows with an empty name. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_turn_eot) (last_over_time(synapse_turns_total{gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]) - last_over_time(synapse_turns_total{gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[10m] offset $__interval) or last_over_time(synapse_turns_total{gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]))",
+          "legendFormat": "{{synapse_turn_eot}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Turn hook and tool p90 by agent",
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Which agent spends long in its own code? p90 of the turn hook (guard, record reads) and of tool time before the first answer, by agent. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le, gen_ai_agent_name, synapse_turn_stage) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"turn_hook|tool\",gen_ai_agent_name=~\"$agent\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"turn_hook|tool\",gen_ai_agent_name=~\"$agent\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"turn_hook|tool\",gen_ai_agent_name=~\"$agent\"}[$__interval])))",
+          "legendFormat": "{{gen_ai_agent_name}} {{synapse_turn_stage}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 15,
+      "type": "row",
+      "title": "Hand-off",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Hand-off stages p90",
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Where does a hand-off's time go? Switch: the transfer tool's start to the agent switch, the old agent's speech wait included. Call-state: its hand-off request. Line gap and answer gap: the caller's last word to the transfer line and to the new agent's answer. Span: the switch to the new agent's first speech. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le, synapse_turn_stage) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"handoff_span|handoff_switch|handoff_callstate|transfer_line_gap|new_agent_gap\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"handoff_span|handoff_switch|handoff_callstate|transfer_line_gap|new_agent_gap\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=~\"handoff_span|handoff_switch|handoff_callstate|transfer_line_gap|new_agent_gap\"}[$__interval])))",
+          "legendFormat": "{{synapse_turn_stage}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "#EAB839",
+                "value": 2.5
+              },
+              {
+                "color": "red",
+                "value": 4
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "New agent answer gap p90 by agent pair",
+      "gridPos": {
+        "x": 12,
+        "y": 51,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Which hand-off keeps the caller waiting longest? p90 seconds from the caller's last word to the new agent's answer, by the agents handing off (names past the label cap show as other). Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le, synapse_handoff_from, synapse_handoff_to) (last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"new_agent_gap\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"new_agent_gap\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_bucket{synapse_turn_stage=\"new_agent_gap\"}[$__interval])))",
+          "legendFormat": "{{synapse_handoff_from}} to {{synapse_handoff_to}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "#EAB839",
+                "value": 2.5
+              },
+              {
+                "color": "red",
+                "value": 4
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Hand-offs per interval by agent pair",
+      "gridPos": {
+        "x": 0,
+        "y": 59,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How many hand-offs ran between which agents? One per hand-off whose new agent spoke. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_handoff_from, synapse_handoff_to) (last_over_time(synapse_turn_stage_seconds_count{synapse_turn_stage=\"handoff_span\"}[$__interval]) - last_over_time(synapse_turn_stage_seconds_count{synapse_turn_stage=\"handoff_span\"}[10m] offset $__interval) or last_over_time(synapse_turn_stage_seconds_count{synapse_turn_stage=\"handoff_span\"}[$__interval]))",
+          "legendFormat": "{{synapse_handoff_from}} to {{synapse_handoff_to}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Hand-off refusals by call-state per second",
+      "gridPos": {
+        "x": 12,
+        "y": 59,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Does call-state refuse hand-offs? Hand-off requests answered 4xx or 5xx, by status.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (http_response_status_code) (rate(http_server_request_duration_seconds_count{job=\"callstate\",http_route=\"/calls/{call_id}/handoff\",http_response_status_code=~\"4..|5..\"}[$__rate_interval]))",
+          "legendFormat": "{{http_response_status_code}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Throughput",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 67,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Calls started per minute",
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How fast do calls arrive? Calls call-state stored and dispatched, per minute. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(last_over_time(synapse_call_events_total{synapse_call_event=\"started\"}[$__interval]) - last_over_time(synapse_call_events_total{synapse_call_event=\"started\"}[10m] offset $__interval) or last_over_time(synapse_call_events_total{synapse_call_event=\"started\"}[$__interval])) / ($__interval_ms / 60000)",
+          "legendFormat": "started"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Active calls and the concurrency cap",
+      "gridPos": {
+        "x": 12,
+        "y": 68,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How close is the platform to its call limit? Live calls in call-state against MAX_CONCURRENT_CALLS; a call past the cap is refused.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(synapse_calls_active)",
+          "legendFormat": "active"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "max(synapse_calls_capacity)",
+          "legendFormat": "cap"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Caller turns per minute by class",
+      "gridPos": {
+        "x": 0,
+        "y": 76,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How much work do the agents do? Caller turns per minute by class: no_tool, tool, knowledge, handoff. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_turn_class) (last_over_time(synapse_turns_total{gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval]) - last_over_time(synapse_turns_total{gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[10m] offset $__interval) or last_over_time(synapse_turns_total{gen_ai_agent_name=~\"$agent\",synapse_turn_class=~\"$class\"}[$__interval])) / ($__interval_ms / 60000)",
+          "legendFormat": "{{synapse_turn_class}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "Model tokens per second, input and output",
+      "gridPos": {
+        "x": 12,
+        "y": 76,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How much model traffic do the calls drive? Input and output tokens per second over every model call (livekit's voice calls and the SDK calls). The cache_read and cache_creation types are subsets of input, so they are not drawn here. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (gen_ai_token_type) (last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=~\"input|output\"}[$__interval]) - last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=~\"input|output\"}[10m] offset $__interval) or last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=~\"input|output\"}[$__interval])) / ($__interval_ms / 1000)",
+          "legendFormat": "{{gen_ai_token_type}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Model cache read share of input",
+      "gridPos": {
+        "x": 0,
+        "y": 84,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Is the prompt cache working? Cached input tokens over all input tokens: livekit's voice calls, and the SDK calls (the points with a role). Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(last_over_time(lk_agents_usage_llm_input_cached_tokens_total[$__interval]) - last_over_time(lk_agents_usage_llm_input_cached_tokens_total[10m] offset $__interval) or last_over_time(lk_agents_usage_llm_input_cached_tokens_total[$__interval])) / sum(last_over_time(lk_agents_usage_llm_input_tokens_total[$__interval]) - last_over_time(lk_agents_usage_llm_input_tokens_total[10m] offset $__interval) or last_over_time(lk_agents_usage_llm_input_tokens_total[$__interval]))",
+          "legendFormat": "voice"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "(sum(last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"cache_read\",synapse_role!=\"\"}[$__interval]) - last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"cache_read\",synapse_role!=\"\"}[10m] offset $__interval) or last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"cache_read\",synapse_role!=\"\"}[$__interval])) or vector(0)) / sum(last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"input\",synapse_role!=\"\"}[$__interval]) - last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"input\",synapse_role!=\"\"}[10m] offset $__interval) or last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"input\",synapse_role!=\"\"}[$__interval]))",
+          "legendFormat": "SDK calls"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "max": 1,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Agent job processes sending metrics",
+      "gridPos": {
+        "x": 12,
+        "y": 84,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How many agent processes run? The worker and each job process (one per call, plus idle warm ones). No replica label exists, so jobs per replica cannot be told apart.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "count(process_memory_usage_bytes{job=\"agent\"})",
+          "legendFormat": "agent processes"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 27,
+      "type": "row",
+      "title": "Saturation",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 92,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "Call-state record read p50 and p90",
+      "gridPos": {
+        "x": 0,
+        "y": 93,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Is call-state slow to answer the agents? p50 and p90 seconds of the call record read every turn makes. Exemplar dots open the request's trace in Langfuse.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"callstate\",http_route=\"/calls/{call_id}/record\"}[$__rate_interval])))",
+          "legendFormat": "p50",
+          "exemplar": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"callstate\",http_route=\"/calls/{call_id}/record\"}[$__rate_interval])))",
+          "legendFormat": "p90",
+          "exemplar": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Call-state requests per second and mean in flight",
+      "gridPos": {
+        "x": 12,
+        "y": 93,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How busy is call-state? Requests per second, and the mean number in flight: seconds spent serving per second (Little's law).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(rate(http_server_request_duration_seconds_count{job=\"callstate\"}[$__rate_interval]))",
+          "legendFormat": "requests per second"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(rate(http_server_request_duration_seconds_sum{job=\"callstate\"}[$__rate_interval]))",
+          "legendFormat": "mean in flight"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 30,
+      "type": "timeseries",
+      "title": "Call-state CPU busy share",
+      "gridPos": {
+        "x": 0,
+        "y": 101,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Is call-state short of CPU? CPU seconds per second of the one call-state process: 1 is one core fully busy. Host CPU throttling has no metric here.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(rate(process_cpu_time_seconds_total{job=\"callstate\"}[$__rate_interval]))",
+          "legendFormat": "busy share"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 31,
+      "type": "timeseries",
+      "title": "Caller partial and speaking posts per second",
+      "gridPos": {
+        "x": 12,
+        "y": 101,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How much live speech traffic reaches call-state? The worker's partial transcript and speaking posts per second.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(rate(http_server_request_duration_seconds_count{job=\"callstate\",http_route=\"/calls/{call_id}/partial\"}[$__rate_interval]))",
+          "legendFormat": "partial"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(rate(http_server_request_duration_seconds_count{job=\"callstate\",http_route=\"/calls/{call_id}/speaking\"}[$__rate_interval]))",
+          "legendFormat": "speaking"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 32,
+      "type": "timeseries",
+      "title": "Call-state app lock waits per second",
+      "gridPos": {
+        "x": 0,
+        "y": 109,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Do requests queue on call-state's one lock? Acquires that had to wait, per second; a free lock is not counted. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(last_over_time(synapse_callstate_lock_wait_seconds_count[$__interval]) - last_over_time(synapse_callstate_lock_wait_seconds_count[10m] offset $__interval) or last_over_time(synapse_callstate_lock_wait_seconds_count[$__interval])) / ($__interval_ms / 1000)",
+          "legendFormat": "waits per second"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 33,
+      "type": "timeseries",
+      "title": "Call-state app lock wait p50 and p90",
+      "gridPos": {
+        "x": 12,
+        "y": 109,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How long does a request wait for call-state's lock when it must? Seconds per wait. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (last_over_time(synapse_callstate_lock_wait_seconds_bucket[$__interval]) - last_over_time(synapse_callstate_lock_wait_seconds_bucket[10m] offset $__interval) or last_over_time(synapse_callstate_lock_wait_seconds_bucket[$__interval])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le) (last_over_time(synapse_callstate_lock_wait_seconds_bucket[$__interval]) - last_over_time(synapse_callstate_lock_wait_seconds_bucket[10m] offset $__interval) or last_over_time(synapse_callstate_lock_wait_seconds_bucket[$__interval])))",
+          "legendFormat": "p90"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 34,
+      "type": "timeseries",
+      "title": "Agent event loop blocks per interval (livekit)",
+      "gridPos": {
+        "x": 0,
+        "y": 117,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Does an agent's event loop stall? Synchronous blocks livekit's loop monitor reported. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(last_over_time(lk_agents_event_loop_blocked_duration_seconds_count[$__interval]) - last_over_time(lk_agents_event_loop_blocked_duration_seconds_count[10m] offset $__interval) or last_over_time(lk_agents_event_loop_blocked_duration_seconds_count[$__interval]))",
+          "legendFormat": "blocks"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 35,
+      "type": "row",
+      "title": "Reliability",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 125,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 36,
+      "type": "timeseries",
+      "title": "Escalations to a person per interval by trigger",
+      "gridPos": {
+        "x": 0,
+        "y": 126,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How often does a call go to a person, and why? Escalations by trigger. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_escalation_trigger) (last_over_time(synapse_escalation_to_human_total[$__interval]) - last_over_time(synapse_escalation_to_human_total[10m] offset $__interval) or last_over_time(synapse_escalation_to_human_total[$__interval]))",
+          "legendFormat": "{{synapse_escalation_trigger}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 37,
+      "type": "timeseries",
+      "title": "Guard verdicts per interval by verdict (all moments)",
+      "gridPos": {
+        "x": 12,
+        "y": 126,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How often does the guard flag a caller line? Counts all guard.verdict moments, exported or not. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (synapse_guard_verdict) (last_over_time(synapse_moments_total{synapse_moment=\"guard.verdict\"}[$__interval]) - last_over_time(synapse_moments_total{synapse_moment=\"guard.verdict\"}[10m] offset $__interval) or last_over_time(synapse_moments_total{synapse_moment=\"guard.verdict\"}[$__interval]))",
+          "legendFormat": "{{synapse_guard_verdict}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 38,
+      "type": "timeseries",
+      "title": "Model and upstream failures per interval by server address",
+      "gridPos": {
+        "x": 0,
+        "y": 134,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Do model or service calls from the agents fail? Agent requests that raised an error or got a 5xx, by server address. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (server_address) (last_over_time(http_client_request_duration_seconds_count{job=\"agent\",error_type!=\"\"}[$__interval]) - last_over_time(http_client_request_duration_seconds_count{job=\"agent\",error_type!=\"\"}[10m] offset $__interval) or last_over_time(http_client_request_duration_seconds_count{job=\"agent\",error_type!=\"\"}[$__interval]))",
+          "legendFormat": "{{server_address}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 39,
+      "type": "timeseries",
+      "title": "Tool failures per interval by tool",
+      "gridPos": {
+        "x": 12,
+        "y": 134,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Which tools fail? Tool calls whose outcome was error, unavailable or unknown. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum by (gen_ai_tool_name) (last_over_time(synapse_tool_duration_seconds_count{synapse_tool_outcome=~\"error|unavailable|unknown\"}[$__interval]) - last_over_time(synapse_tool_duration_seconds_count{synapse_tool_outcome=~\"error|unavailable|unknown\"}[10m] offset $__interval) or last_over_time(synapse_tool_duration_seconds_count{synapse_tool_outcome=~\"error|unavailable|unknown\"}[$__interval]))",
+          "legendFormat": "{{gen_ai_tool_name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 40,
+      "type": "timeseries",
+      "title": "Call faults per interval (errors that transfer to a person)",
+      "gridPos": {
+        "x": 0,
+        "y": 142,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Did an error end the assistant's part of a call? Each fault hands the call to a person. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(last_over_time(synapse_call_faults_total[$__interval]) - last_over_time(synapse_call_faults_total[10m] offset $__interval) or last_over_time(synapse_call_faults_total[$__interval]))",
+          "legendFormat": "faults"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    }
+  ]
+}

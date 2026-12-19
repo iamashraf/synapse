@@ -48,7 +48,8 @@ processors:
             "synapse.budget.kind", "synapse.call.event", "synapse.cap", "synapse.cert.identity", "synapse.cert.kind",
             "synapse.escalation.trigger", "synapse.flow.node_status", "synapse.guard.verdict", "synapse.handoff.from",
             "synapse.handoff.to", "synapse.moment", "synapse.observer", "synapse.observer.value", "synapse.outcome",
-            "synapse.prompt.version", "synapse.role", "synapse.tool.kind", "synapse.tool.outcome", "synapse.tool.reason"
+            "synapse.prompt.version", "synapse.role", "synapse.tool.kind", "synapse.tool.outcome", "synapse.tool.reason",
+            "synapse.turn.class", "synapse.turn.eot", "synapse.turn.stage"
             ])
   # Builder chat turns only. Defence in depth behind 4319's token: a span is dropped unless it names studio-assistant and it is a
   # turn or one of its generations (the worker exports nothing else: a span outside a turn is never sampled).

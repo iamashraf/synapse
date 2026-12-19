@@ -113,6 +113,10 @@ class InMemoryCallLimiter:
         with self._lock:
             self._drop(call_id)
 
+    def live(self) -> int:
+        """Live calls now (the synapse.calls.active gauge)."""
+        return len(self._live)
+
     def restore(self, call_id: str, client: str, admitted: float, joined: bool) -> None:
         """Re-register a call reloaded after a restart, so the live caps and its remaining life carry over.
 

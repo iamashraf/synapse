@@ -100,7 +100,7 @@
    "col": 0,
    "type": "frontend",
    "label": "Grafana",
-   "sublabel": "6 dashboards"
+   "sublabel": "7 dashboards"
   },
   {
    "id": "trace",

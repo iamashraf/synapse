@@ -53,6 +53,11 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 - `synapse.cost`: model spend in micro USD, by `synapse.role` and model.
 - `synapse.budget.refusals`: one count per refused or would-refuse request and budget, by the budget's config name (`synapse.budget.kind`), with `shadow` as outcome when the budget only logs. A LIVE request counts every budget that is over its cap, so two overlapping budgets give two counts for one request. A ledger reservation (non-LIVE) counts every budget that would pass its cap, in enforce and shadow alike. A ledger that cannot be used (no store, a sqlite error, an unknown LIVE status) counts once under kind `unavailable`, which no budget may be named: it reads as an outage, not as budget exhaustion.
 - `synapse.escalation.to_human`: new escalations to a person by trigger, including a supervisor taking a call from the AI (`supervisor_flag`). A move of an open escalation is not counted.
+- `synapse.turns`: caller turns, by agent (`gen_ai.agent.name`), `synapse.turn.class` (`opening`, `no_tool`, `tool`, `knowledge`, `handoff`) and `synapse.turn.eot` (`fast`, `held`, `silence`; none on a typed line). Counted when the turn closes.
+- `synapse.turn.stage`: seconds per turn stage, by `synapse.turn.stage`: `e2e` (dead air: caller stop to first answer audio), `eot`, `stt`, `turn_hook`, `llm1`, `llm2`, `tts_ttfb`, `tool`, and the hand-off stages `handoff_span`, `handoff_switch`, `handoff_callstate`, `transfer_line_gap`, `new_agent_gap`. The agent is on every stage but the hand-off ones, which carry `synapse.handoff.from` and `.to` instead. `e2e` also carries class and eot, `eot` carries eot. Buckets 0.05 s to 10 s with edges at 2, 2.5 and 4 (`TURN_BUCKETS`). About 7 to 11 us a value, built with the turn spans one loop pass after the close.
+- `synapse.call.longest_dead_air`: one call's longest `e2e`, once at the session's end. No labels.
+- `synapse.calls.active`, `synapse.calls.capacity`: call-state's live calls and `MAX_CONCURRENT_CALLS`, as gauges. No labels.
+- `synapse.callstate.lock_wait`: seconds an acquire of call-state's one app lock waited, only when it had to wait (`WaitTimedRLock` in `synapse/callstate/store.py`). No labels.
 - `synapse.assistant.turns`: Builder assistant turns by `synapse.assistant.status` (`said`, `limit`, `unavailable`, `ended`). One count per claimed turn at `run_once`. A turn that raises counts as `unavailable`.
 - `synapse.assistant.counted_tokens`: histogram of the tokens one turn counted against the caps (`counted_tokens`, see `docs/tech/build.md`). No labels. A turn that made no model call adds no sample. A turn that raises after a paid call records what it had charged.
 - `synapse.assistant.tool_rounds`: histogram of the tool calls one turn made (`TurnResult.tool_calls`; buckets 0 to 16). No labels. A said turn with no tool call records 0. A turn that made no model call, or was refused before it ran, adds no sample. A turn that raises after a paid call records the rounds it made so far.
@@ -78,6 +83,48 @@ Dashboards and rules are files (`deploy/grafana/`, `deploy/prometheus/`). The UI
 | `synapse-guardrails-and-humans` | Guard verdicts, refused tools by reason, escalations by trigger, call faults, observer readings |
 | `synapse-cost` | Cost by role and model, budget refusals by kind, tokens by type and role |
 | `synapse-certificates` | Time left per identity: CA red under 7 days and orange under 30, server and client red under 8 hours |
+| `synapse-latency-and-throughput` | Dead air, stage and hand-off latency by agent, turn class and end of turn decision; calls, turns and tokens per minute; concurrency, call-state and agent saturation; escalations and failures. Panels below |
+
+### Call latency and throughput panels
+
+Grafana cannot read Langfuse spans, so the worker counts each closed turn's numbers as metrics too (`synapse/workers/turn_trace.py`, `TurnTrace._metrics`). The agent and turn class variables filter the `synapse_turn*` series only: livekit's own series carry no agent label and are recorded when a session ends.
+
+| Row | Panel | Metric | Answers |
+|---|---|---|---|
+| Latency | Dead air per turn p50, p90 and p99 | `synapse_turn_stage_seconds` (stage `e2e`) | How long does a caller wait in silence? |
+| Latency | Share of turns with dead air over 2 s and over 4 s | `synapse_turn_stage_seconds` (stage `e2e`) | How often does the silence get long? |
+| Latency | Longest dead air per call p50 and p90 | `synapse_call_longest_dead_air_seconds` | How bad is the worst silence a caller meets? |
+| Latency | Turn latency p50, p90 and p99 (livekit cross-check) | `lk_agents_turn_e2e_latency_seconds` | Does livekit's own end to end figure agree with ours? |
+| Latency | Model first token p50, p90 and p99 | `synapse_turn_stage_seconds` (stage `llm1`) | How long does the model take to start answering? |
+| Latency | Speech first byte, end of turn and transcript p90 (livekit) | `lk_agents_turn_end_of_turn_delay_seconds`, `lk_agents_turn_transcription_delay_seconds`, `lk_agents_turn_tts_ttfb_seconds` | Which voice step is slow? |
+| Stages | Stage p90 by stage | `synapse_turn_stage_seconds` (stage `eot`, `stt`, `turn_hook`, `llm1`, `llm2`, `tts_ttfb`, `tool`) | Where does a turn's time go? |
+| Stages | Stage p50 by stage | `synapse_turn_stage_seconds` (stage `eot`, `stt`, `turn_hook`, `llm1`, `llm2`, `tts_ttfb`, `tool`) | What does a typical turn spend per stage? |
+| Stages | End of turn wait p50 and p90 by decision | `synapse_turn_stage_seconds` (stage `eot`) | Why did a turn wait? |
+| Stages | Share of voice turns held to the end of turn ceiling | `synapse_turns_total` | How often does the detector make the caller wait the full ceiling? |
+| Stages | Caller turns per interval by end of turn decision | `synapse_turns_total` | How many turns did each end of turn decision take? |
+| Stages | Turn hook and tool p90 by agent | `synapse_turn_stage_seconds` (stage `turn_hook`, `tool`) | Which agent spends long in its own code? |
+| Hand-off | Hand-off stages p90 | `synapse_turn_stage_seconds` (stage `handoff_span`, `handoff_switch`, `handoff_callstate`, `transfer_line_gap`, `new_agent_gap`) | Where does a hand-off's time go? |
+| Hand-off | New agent answer gap p90 by agent pair | `synapse_turn_stage_seconds` (stage `new_agent_gap`) | Which hand-off keeps the caller waiting longest? |
+| Hand-off | Hand-offs per interval by agent pair | `synapse_turn_stage_seconds` (stage `handoff_span`) | How many hand-offs ran between which agents? |
+| Hand-off | Hand-off refusals by call-state per second | `http_server_request_duration_seconds` | Does call-state refuse hand-offs? |
+| Throughput | Calls started per minute | `synapse_call_events_total` | How fast do calls arrive? |
+| Throughput | Active calls and the concurrency cap | `synapse_calls_active`, `synapse_calls_capacity` | How close is the platform to its call limit? |
+| Throughput | Caller turns per minute by class | `synapse_turns_total` | How much work do the agents do? |
+| Throughput | Model tokens per second, input and output | `gen_ai_client_token_usage` | How much model traffic do the calls drive? |
+| Throughput | Model cache read share of input | `gen_ai_client_token_usage`, `lk_agents_usage_llm_input_cached_tokens_total`, `lk_agents_usage_llm_input_tokens_total` | Is the prompt cache working? |
+| Throughput | Agent job processes sending metrics | `process_memory_usage_bytes` | How many agent processes run? |
+| Saturation | Call-state record read p50 and p90 | `http_server_request_duration_seconds` | Is call-state slow to answer the agents? |
+| Saturation | Call-state requests per second and mean in flight | `http_server_request_duration_seconds` | How busy is call-state? |
+| Saturation | Call-state CPU busy share | `process_cpu_time_seconds_total` | Is call-state short of CPU? |
+| Saturation | Caller partial and speaking posts per second | `http_server_request_duration_seconds` | How much live speech traffic reaches call-state? |
+| Saturation | Call-state app lock waits per second | `synapse_callstate_lock_wait_seconds` | Do requests queue on call-state's one lock? |
+| Saturation | Call-state app lock wait p50 and p90 | `synapse_callstate_lock_wait_seconds` | How long does a request wait for call-state's lock when it must? |
+| Saturation | Agent event loop blocks per interval (livekit) | `lk_agents_event_loop_blocked_duration_seconds` | Does an agent's event loop stall? |
+| Reliability | Escalations to a person per interval by trigger | `synapse_escalation_to_human_total` | How often does a call go to a person, and why? |
+| Reliability | Guard verdicts per interval by verdict (all moments) | `synapse_moments_total` | How often does the guard flag a caller line? |
+| Reliability | Model and upstream failures per interval by server address | `http_client_request_duration_seconds` | Do model or service calls from the agents fail? |
+| Reliability | Tool failures per interval by tool | `synapse_tool_duration_seconds` | Which tools fail? |
+| Reliability | Call faults per interval (errors that transfer to a person) | `synapse_call_faults_total` | Did an error end the assistant's part of a call? |
 
 Alerts show in Grafana: in the alert list (the data source has `manageAlerts: true`, read-only because Prometheus has no ruler API) and in the platform-health "Firing alerts" table. Nothing is sent: there is no notifier.
 
@@ -122,7 +169,7 @@ Rules look back `24h` for the baseline, so a scrape gap shorter than a day count
 - Leaf reload: force `scripts/pki.py renew` and wait 60 s. `otelcol_exporter_send_failed_spans` stays 0 and the next chat's spans arrive. If they do not, add `otel-collector` to the rotate recreate list instead of its exemption in `tests/test_setup_rotate.py`.
 - `langfuse-tls` logs no refused `otel-collector` identity. The Go client offers ALPN `h2` and the proxy sets none, so expect HTTP/1.1.
 - Prometheus lists `synapse_*` series with `job` set to the service name.
-- Grafana reads `/run/secrets/grafana_admin_password` as uid 472 (the file is mode 600) and admin login works. It logs no `read-only file system`, `/api/search` returns the 6 dashboards, and its healthcheck's `wget` exists in the image.
+- Grafana reads `/run/secrets/grafana_admin_password` as uid 472 (the file is mode 600) and admin login works. It logs no `read-only file system`, `/api/search` returns the 7 dashboards, and its healthcheck's `wget` exists in the image.
 - Before `stack.sh otel` under mTLS, `scripts/pki.py renew` issues `grafana-server` and `otel-collector-client`, and `synapse doctor pki.leaves` is ok.
 
 ## Masking rules

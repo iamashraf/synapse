@@ -142,7 +142,7 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
             if rec.tier != "strong_verified":
                 rec.tier = "strong_verified"
             try:
-                if await csc.request_handoff(scenario.agent) != {"allowed": True}:
+                if not (await csc.request_handoff(scenario.agent)).get("allowed"):
                     raise RuntimeError(f"handoff to {scenario.agent} refused")
                 await csc.mark_joined(scenario.agent)
             finally:

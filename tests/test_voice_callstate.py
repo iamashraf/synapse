@@ -596,12 +596,12 @@ def test_handoff_refused_when_tier_too_low(env):
     r = handoff(env, "lost_card")  # a voice match alone is still too low
     assert r.status_code == 403 and "tier too low: needs strong_verified" in r.json()["detail"]
     assert dob(env, DOB).json() == {"verified": True}
-    assert handoff(env, "lost_card").json() == {"allowed": True}
+    assert handoff(env, "lost_card").json()["allowed"] is True
 
 
 def test_keypad_verified_caller_is_unaffected(env):
     assert keypad(env).status_code == 200 and record(env)["tier"] == "strong_verified"
-    assert handoff(env, "lost_card").json() == {"allowed": True}
+    assert handoff(env, "lost_card").json()["allowed"] is True
     env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
     assert act(env, "list_cards").status_code == 200
     assert act(env, "request_freeze", "card-1").status_code == 200
@@ -611,7 +611,7 @@ def test_keypad_verified_caller_is_unaffected(env):
 
 def test_voice_alone_is_refused_every_action_while_lost_card_is_already_active(env):
     # the case the handoff refusal cannot cover: lost_card is the active agent, then the caller's tier falls to voice only
-    assert keypad(env).status_code == 200 and handoff(env, "lost_card").json() == {"allowed": True}
+    assert keypad(env).status_code == 200 and handoff(env, "lost_card").json()["allowed"] is True
     env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
     env.app.state.calls[env.id]["record"].tier = "voice_verified"  # lost_card has no verify tool to get there by
     assert record(env)["active"] == "lost_card"

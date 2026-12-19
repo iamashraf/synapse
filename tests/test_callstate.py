@@ -896,7 +896,7 @@ def test_record_starts_at_front_door(env):
 def test_two_step_handoff_commits_on_join(env):
     c, _, audit = env
     call = mk(c)
-    assert handoff(c, call, "lost_card").json() == {"allowed": True}
+    assert handoff(c, call, "lost_card").json()["allowed"] is True
     assert record(c, call)["active"] == "front_door"  # requested, not yet joined
     assert joined(c, call, "lost_card").status_code == 200
     r = record(c, call)
@@ -1014,7 +1014,8 @@ def test_interrupted_requests_count_toward_the_hop_limit(tmp_path):
 def test_a_repeat_of_the_pending_request_costs_no_hop(env):
     c, _, audit = env
     call = mk(c)
-    assert handoff(c, call, "lost_card").json() == handoff(c, call, "lost_card").json() == {"allowed": True}
+    first, repeat = handoff(c, call, "lost_card").json(), handoff(c, call, "lost_card").json()
+    assert first == repeat and first["allowed"] is True
     assert record(c, call)["hops"] == 1 and sum('"handoff"' in x for x in audit.read_text().splitlines()) == 1
     assert joined(c, call, "lost_card").status_code == 200
 

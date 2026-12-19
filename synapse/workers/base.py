@@ -204,7 +204,7 @@ def demo_fault(deps) -> bool:
     return True
 
 
-PAD_POLL, PAD_WATCH = 2.0, 300.0  # seconds between reads of the tier while the pad is open, and the most it is watched
+PAD_POLL, PAD_WATCH = 0.5, 300.0  # seconds between reads of the tier while the pad is open, and the most it is watched
 
 
 def watch_keypad(deps: CallDeps, agent: "SynapseAgent") -> None:
@@ -396,6 +396,7 @@ class SynapseAgent(Agent):
         self._humans = humans
         self._resumed = resumed
         self._claim: str | None = None  # "transfer", "action", "human" or "end": what this turn has started
+        self._early: list[asyncio.Task] = []  # this turn's screened hook tasks (the knowledge search beside the record read)
         self._verify_told: set[str] = set()
         self._step, self._all_tools = step, list(self._tools)
         self._connectors, self._connector_tools = None, []
@@ -689,14 +690,19 @@ class SynapseAgent(Agent):
     async def on_user_turn_completed(self, turn_ctx, new_message):
         for hook in self._hooks.get("turn_start", ()):
             hook(new_message)
-        await self._screen_turn(turn_ctx, new_message)  # StopResponse: the turn is dropped, no before_turn
-        for hook in self._hooks.get("before_turn", ()):
-            await hook(turn_ctx, new_message)
+        try:
+            await self._screen_turn(turn_ctx, new_message)  # StopResponse: the turn is dropped, no before_turn
+            for hook in self._hooks.get("before_turn", ()):
+                await hook(turn_ctx, new_message)
+        finally:
+            for task in self._early:  # done once a hook used it; a dropped turn's search is stopped here
+                task.cancel()
 
-    async def _sync_policy(self) -> dict | None:
+    async def _sync_policy(self) -> dict | Exception | None:
         """Before each guard decision: the pinned caller-data policy, as call-state says it stands now. A disable or tightening
         applies to this call at once, a loosening to new calls only, an unreadable record passes nothing (pinned.live_view).
-        Returns the record it read, for the same turn's verification note."""
+        Returns the record it read for the same turn's verification note, or the read's error so the turn does not wait on
+        a second read."""
         if self.pinned is None or self.pinned.policy is None:
             return None
         record = live = None
@@ -705,11 +711,12 @@ class SynapseAgent(Agent):
             live = record.get("sensitivity_live", {})
         except Exception as e:
             log.warning("call %s: could not read the live policy: %s", getattr(self.session.userdata, "call_id", "?"), type(e).__name__)
+            record = e
         self.slots, self.vocab, self.policy_version = live_view(self.pinned, live)
         return record
 
     async def _screen_turn(self, turn_ctx, new_message) -> None:
-        self._claim = None
+        self._claim, self._early = None, []
         taken = answering = False
         try:
             self.session.userdata.evidence.turn_ended(new_message, self.id)
@@ -733,6 +740,7 @@ class SynapseAgent(Agent):
         except RuntimeError:
             call_id = None
         noted = self._told_tier()
+        self._start_early(raw, new_message)
         record = await self._sync_policy()
         try:
             remember_policy(self.session.userdata, self.screen_level, self.slots, self.vocab, self.policy_version)
@@ -755,13 +763,16 @@ class SynapseAgent(Agent):
         if (turns := _turns(deps)) is not None:
             turns.stage("guard", screened, time.time(), {"synapse.turn.flagged": flagged})
         if flagged:  # the lock lands in call-state before the model can call a tool
+            for task in self._early:
+                task.cancel()
             found = screen_at(raw, self.screen_level)
             await deps.client.guard_flag(found.kind, found.reasons)
         await self._offer_connector_tools(deps.call_id, turn_ctx)
         # read again when the shared record may be older than the tier: our own flag, a tier the keypad watcher noted
         # meanwhile, or the connector offer, which yields to the loop
         stale = flagged or self.connector_grants() != () or self._told_tier() != noted
-        await self._tell_verification(turn_ctx, None if stale else record, in_turn=True)
+        if not isinstance(record, Exception):  # after a failed read a second one only adds its wait: the turn goes on without the note
+            await self._tell_verification(turn_ctx, None if stale else record, in_turn=True)
         if deps.digit_pace is not None:
             deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
         try:
@@ -774,6 +785,17 @@ class SynapseAgent(Agent):
             say_goodbye(self.session, deps)
             self._record_held(new_message)
             raise StopResponse()
+
+    def _start_early(self, raw: str, new_message) -> None:
+        """The screened hooks' work (the knowledge search) starts beside the record read, only on a turn the screen passes
+        (in process, before anything leaves) and the gate will not drop; a flag or a dropped turn cancels it."""
+        try:
+            deps = self.session.userdata
+        except RuntimeError:  # not running
+            return
+        if getattr(deps, "mode", "active") != "active" or getattr(deps, "fault", None) is not None or screen_at(raw, self.screen_level).flagged:
+            return
+        self._early = [t for hook in self._hooks.get("screened", ()) if (t := hook(new_message)) is not None]
 
     def _record_held(self, new_message) -> None:
         """A dropped turn (StopResponse) is not recorded by the framework: record it here. A collect step's answer in an active
@@ -805,10 +827,11 @@ class SynapseAgent(Agent):
         return next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
                     "unverified")
 
-    async def _tell_verification(self, turn_ctx, record: dict | None = None, in_turn: bool = False) -> None:
+    async def _tell_verification(self, turn_ctx, record: dict | None = None, in_turn: bool = False) -> str | None:
         """The model cannot see the keypad: when call-state's tier differs from what this context was last told, add one system
         note saying what is true now, to this turn's request and to the agent's context. A failed read is logged and the turn goes on.
-        In a caller turn the facts lookups are not waited for: what they bring is in the next turn's request."""
+        In a caller turn the facts lookups are not waited for: what they bring is in the next turn's request. Returns the tier
+        read, None when the read failed."""
         deps = None
         try:
             deps = self.session.userdata
@@ -816,7 +839,7 @@ class SynapseAgent(Agent):
             tier = record["tier"]
         except Exception as e:  # this hook never stops the turn
             log.warning("call %s: could not read the call record: %s", getattr(deps, "call_id", "?"), type(e).__name__)
-            return
+            return None
         start_recall(deps, record)
         coach_note(deps, turn_ctx, record.get("coach"))
         self._handback_note(turn_ctx, record.get("handback"))
@@ -828,7 +851,7 @@ class SynapseAgent(Agent):
         # the verification note goes into the instructions too; the caller data is added per request in _model_stream, and the
         # tool-reply request in livekit 1.8.11 runs llm_node as well, so it gets the data. The code-only facts stay in the instructions.
         if tier == "unverified" and self.instructions == self._base_instructions:
-            return
+            return tier
         facts = await self._facts(tier, wait=not in_turn)
         recall = recall_note(record) if record.get("recall") else ""  # the one place recall reaches the model
         self._caller_parts = [facts, recall]
@@ -839,6 +862,7 @@ class SynapseAgent(Agent):
             idx = turn_ctx.index_by_id(INSTRUCTIONS_ID)
             if idx is not None:
                 turn_ctx.items[idx] = self._chat_ctx.get_by_id(INSTRUCTIONS_ID)
+        return tier
 
     def _caller_data_now(self, chat_ctx) -> str:
         handoff = next((i.extra["caller_data"] for i in reversed(chat_ctx.items) if i.type == "message" and i.extra.get("caller_data")), "")
@@ -911,8 +935,11 @@ class SynapseAgent(Agent):
         if self._tier is not None and not tiers.tier_ok(self._tier, "handoff", floor):
             self.session.say(deps.lines.KEYPAD_ENTRY)
         else:
-            await self._tell_verification(llm.ChatContext.empty())
-            self.session.generate_reply(instructions=lines.CONTINUE)
+            now = await self._tell_verification(llm.ChatContext.empty())
+            if now is not None and not tiers.tier_ok(now, "handoff", floor):
+                self.session.say(deps.lines.KEYPAD_ENTRY)  # withdrawn since the allow's record: the read just made says so
+            else:
+                self.session.generate_reply(instructions=lines.CONTINUE)
 
     def _turn_unanswered(self) -> bool:
         """The handoff context ends with a caller line nobody answered."""
@@ -1108,8 +1135,8 @@ class SynapseAgent(Agent):
         try:
             gaps = handoff_gaps(await record)
             r = {} if gaps else await client.request_handoff(target, why if why != "none" else None)
-            if not gaps and "refused" not in r:  # read again after the allow: the tier as call-state holds it now
-                gaps = handoff_gaps(raw := await client.get_record())
+            if not gaps and "refused" not in r:  # the record at the allow; a call-state from before it carried one is read again
+                gaps = handoff_gaps(raw := r.get("record") or await client.get_record())
             if "refused" in r:
                 if r["refused"].startswith("tier too low"):
                     self._claim = None

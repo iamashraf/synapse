@@ -1,6 +1,8 @@
 """A handoff runs only on a whole call record: the goal (intent), the verified facts and tier, the decisions (done) and
 the open questions (pending) must be present with their types. Empty is fine; missing is not. A record that fails is
 never filled with defaults: the new agent is not started and the caller goes to a person. Scripted model, no Claude."""
+import json
+
 from fake_llm import call
 from session_harness import harness
 
@@ -88,3 +90,43 @@ def test_a_handoff_the_record_check_refuses_never_moves_call_state(tmp_path, mon
     assert after["pending_handoff"] is None and after["record"].hops == hops and after["record"].active == "front_door"
     assert ((after.get("flow") or {}).get("pos") or {}).get("step") == step  # the caller's turn itself counts in the position
     assert "handoff" not in [r["action"] for r in (h.audit() if h.audit_path.exists() else [])]  # call-state never saw it
+
+
+def handed_off(tmp_path, old_callstate=False):
+    """A verified caller handed from the front door to lost_card: the call-state requests in order, from the transfer
+    tool's first read to the join. `old_callstate`: the allow carries no record, as before it did."""
+    h = harness(tmp_path, responses=[call("I lost my card", "transfer", target="lost_card", reason="caller_need")], verified=True)
+    client, log = h.deps.client, []
+    real_read, real_ask, real_join = client.get_record, client.request_handoff, client.mark_joined
+
+    async def get_record():
+        log.append("read")
+        return await real_read()
+
+    async def request_handoff(*a, **k):
+        r = await real_ask(*a, **k)
+        log.append(("allow", r.get("record", {}).get("tier")))
+        return {k: v for k, v in r.items() if k != "record"} if old_callstate else r
+
+    async def mark_joined(*a, **k):
+        log.append("joined")
+        return await real_join(*a, **k)
+    client.get_record, client.request_handoff, client.mark_joined = get_record, request_handoff, mark_joined
+    h.run("I lost my card")
+    assert h.session.current_agent.label == "lost_card"
+    rows = [json.loads(x) for x in h.audit_path.read_text().splitlines()]
+    assert [r["reason"] for r in rows if r["action"] == "handoff" and r["outcome"] == "allowed"] == ["lost_card"]  # as before
+    return log[:log.index("joined")]
+
+
+def test_the_hand_off_is_built_from_the_record_the_allow_carries(tmp_path):
+    path = handed_off(tmp_path)
+    allow = next(e for e in path if isinstance(e, tuple))
+    assert allow[1] == "strong_verified"  # the tier as call-state holds it at the allow
+    assert path[path.index(allow) + 1:] == []  # no read between the allow and the join
+
+
+def test_a_call_state_whose_allow_carries_no_record_is_read_again(tmp_path):
+    path = handed_off(tmp_path, old_callstate=True)
+    allow = next(e for e in path if isinstance(e, tuple))
+    assert path[path.index(allow) + 1:] == ["read"]

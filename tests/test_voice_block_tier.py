@@ -18,16 +18,16 @@ def on(monkeypatch):
 
 def joined_by_voice(env):
     assert voice(env, "C1001", unit(0)).json() == {"verified": True} and record(env)["tier"] == "voice_verified"
-    assert handoff(env, "lost_card").json() == {"allowed": True}
+    assert handoff(env, "lost_card").json()["allowed"] is True
     env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
 
 
 def dob_at_menu(env, iso):
     """lost_card cannot verify: the caller goes back to the entry agent for the date of birth, then returns."""
-    assert handoff(env, "front_door").json() == {"allowed": True}
+    assert handoff(env, "front_door").json()["allowed"] is True
     env.c.post(f"/calls/{env.id}/joined", json={"agent": "front_door"}, headers=env.auth)
     r = dob(env, iso)
-    assert handoff(env, "lost_card").json() == {"allowed": True}
+    assert handoff(env, "lost_card").json()["allowed"] is True
     env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
     return r
 

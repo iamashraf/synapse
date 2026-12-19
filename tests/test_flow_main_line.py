@@ -20,7 +20,7 @@ def run(h, coro):
 def go(h, to):
     """Ask for the handoff and, when allowed, commit it as the arriving agent does."""
     r = run(h, h._real_client.request_handoff(to))
-    if r == {"allowed": True}:
+    if r.get("allowed"):
         run(h, h._real_client.mark_joined(to))
     return r
 
@@ -43,13 +43,13 @@ def test_every_specialist_is_a_step_of_main_line():
 
 def test_handoff_to_each_specialist_allowed_on_main_line(tmp_path):
     h = harness(tmp_path, verified=True, flows_root=main_line_flows(), hop_limit=2)
-    assert go(h, "products_loans") == {"allowed": True}
-    assert go(h, "lost_card") == {"allowed": True}
+    assert go(h, "products_loans")["allowed"] is True
+    assert go(h, "lost_card")["allowed"] is True
     assert h.record()["hops"] == 2
     assert "refused" in run(h, h._real_client.request_handoff("front_door"))
     h2 = harness(tmp_path / "b", verified=True, flows_root=main_line_flows())
     for to in ("general_help", "front_door", "lost_card", "front_door", "products_loans"):
-        assert go(h2, to) == {"allowed": True}, to
+        assert go(h2, to)["allowed"] is True, to
 
 
 def test_real_main_line_is_bound_to_main_line_v005():
@@ -78,7 +78,7 @@ def test_undeclared_handoff_target_is_still_refused_on_a_pinned_call(tmp_path):
     h = harness(tmp_path / "h2", verified=True, flows_root=root)
     assert run(h, h._real_client.request_handoff("general_help")) == {"refused": "not in this step"}
     assert h.app.state.calls[h.call_id]["pending_handoff"] is None and h.record()["hops"] == 0
-    assert go(h, "lost_card") == {"allowed": True}
+    assert go(h, "lost_card")["allowed"] is True
 
 
 def _pinned(root, flow):

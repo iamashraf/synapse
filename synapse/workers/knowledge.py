@@ -257,6 +257,7 @@ class Grounding:
             raise ValueError(f"unknown tag: {bad!r}; allowed: {sorted(DOMAIN_TAGS)}")
         self.sources = Sources()
         self._prefetched: dict | None = None  # {"id", "texts", "result"} for the question the hook or llm_node last looked at
+        self._early: tuple[str, asyncio.Task, float] | None = None  # (message id, search, loop time it started) from screened
         self._started = False
         self._question = ""
         self._block: llm.ChatMessage | None = None
@@ -476,9 +477,10 @@ class Grounding:
         await asyncio.sleep(pace.settings().filler_delay)
         self._say_filler()
 
-    async def prefetch(self, text: str, filler: bool = True) -> Formatted | str:
+    async def prefetch(self, text: str, filler: bool = True, early: tuple[asyncio.Task, float] | None = None) -> Formatted | str:
         """Search with the caller's words. A passage block, or NOT_IN_CONTEXT or UNAVAILABLE for a fixed line. `filler`
-        is False inside llm_node, where a line would play after the answer."""
+        is False inside llm_node, where a line would play after the answer. `early`: the search `screened` started for
+        these words, and when; the budget counts from then."""
         deps: CallDeps = self.session.userdata
         filler = asyncio.create_task(self._filler_after_delay()) if filler else None
         if filler:
@@ -486,16 +488,16 @@ class Grounding:
         try:
             if deps.knowledge is None:
                 return UNAVAILABLE
-            masked = mask_display(text)  # leaves the process: masked
-            async with asyncio.timeout(PREFETCH_BUDGET):
-                body = await self._search(deps.knowledge, masked)
+            async with asyncio.timeout_at((early[1] if early else asyncio.get_running_loop().time()) + PREFETCH_BUDGET):
+                bodies = await (early[0] if early else self._search(deps.knowledge, mask_display(text)))  # leaves the process: masked
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
         finally:
             if filler:
                 filler.cancel()
-        self._observe(body)
+        for body in bodies:
+            self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
             return NOT_IN_CONTEXT
         current = select_current(body["passages"], asks_about_past(self._asked or text, date.today()))
@@ -503,9 +505,10 @@ class Grounding:
         formatted = self.sources.number(current[:cap] if cap else current)
         return formatted if formatted.text else NOT_IN_CONTEXT
 
-    async def _search(self, client: KnowledgeClient, masked: str) -> dict:
+    async def _search(self, client: KnowledgeClient, masked: str) -> list[dict]:
         """The caller's words, and beside them the same words with the last topic (a follow-up, "am I qualified for it", names
-        none). The second reply counts only when the first is below the floor; otherwise it is cancelled, its errors with it."""
+        none). The second reply counts only when the first is below the floor; otherwise it is cancelled, its errors with it.
+        Returns the replies to observe, the one to use last; nothing of this turn's draft is touched, so it can run early."""
         topic, follow = self._topic, None
         first = asyncio.create_task(client.search(search_query(masked), tags=self.tags, cache_key=self._version_key()))
         if topic:
@@ -513,9 +516,8 @@ class Grounding:
         try:
             body = await first
             if body["status"] == NOT_IN_CONTEXT and follow:
-                self._observe(body)
-                body = await follow
-            return body
+                return [body, await follow]
+            return [body]
         finally:
             tasks = [t for t in (first, follow) if t]
             for t in tasks:
@@ -526,7 +528,10 @@ class Grounding:
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:
         """The prefetch for this question, kept so a repeat call for the same message does not search again."""
-        result = await self.prefetch(raw, filler) if worth_searching(raw) and not asks_for_human(raw) else None
+        early, self._early = self._early, None
+        # one the turn cancelled (a guard flag) is not used: this search starts after the flag, as it would have without it
+        early = early[1:] if early and early[0] == message_id and not (early[1].cancelled() or early[1].cancelling()) else None
+        result = await self.prefetch(raw, filler, early) if self._searches_for(raw) else None
         self._prefetched = {"id": message_id, "texts": texts, "result": result}
         return result
 
@@ -542,6 +547,22 @@ class Grounding:
         sees them and may call end_call. Its words still pass the check with no passages, so anything else it says becomes
         the same refusal."""
         return result == NOT_IN_CONTEXT and self._closes and can_close(self.session.userdata, self.session)
+
+    @staticmethod
+    def _searches_for(raw: str) -> bool:
+        return worth_searching(raw) and not asks_for_human(raw)
+
+    def screened(self, new_message) -> asyncio.Task | None:
+        """The screen passed this turn: the search it will make (_turn) starts now, beside the record read. Only the network
+        part runs early; what it brings is observed when _turn takes it."""
+        raw, answering = self._heard
+        deps: CallDeps = self.session.userdata
+        if PLACEMENT != "prefetch" or answering or deps.knowledge is None or is_ack(raw) or is_unclear(raw) or not self._searches_for(raw):
+            return None
+        task = asyncio.create_task(self._search(deps.knowledge, mask_display(raw)))  # leaves the process: masked
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())  # an unused one's error is not "never retrieved"
+        self._early = new_message.id, task, asyncio.get_running_loop().time()
+        return task
 
     def turn_start(self, new_message) -> None:
         raw = new_message.text_content or ""

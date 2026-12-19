@@ -723,7 +723,7 @@ def test_handoff_refusals_keep_text_and_status_and_name_rule_p5(tmp_path):
     assert (r.status_code, r.json()) == (403, {"detail": "unknown target"})
     r = handoff(c, call, "front_door")
     assert (r.status_code, r.json()) == (403, {"detail": "already active"})
-    assert handoff(c, call).json() == {"allowed": True}
+    assert handoff(c, call).json()["allowed"] is True
     r = handoff(c, call, "front_door")  # a different target while one is pending
     assert (r.status_code, r.json()) == (409, {"detail": "handoff pending"})
     assert joined(c, call).status_code == 200
@@ -742,7 +742,7 @@ def test_handoff_refusals_keep_text_and_status_and_name_rule_p5(tmp_path):
 def test_handoff_repeat_of_the_pending_target_is_allowed_without_a_second_hop(env):
     c, chain = env
     call = mk(c)
-    assert handoff(c, call).status_code == 200 and handoff(c, call).json() == {"allowed": True}
+    assert handoff(c, call).status_code == 200 and handoff(c, call).json()["allowed"] is True
     assert c.app.state.calls[call["call_id"]]["record"].hops == 1
     assert [r["decision"] for r in chain_rows(chain, action="call.handoff", kind="attempt")] == ["allow", "allow"]
     assert [r["decision"] for r in chain_rows(chain, action="call.handoff", kind="outcome")] == ["ok", "ok"]

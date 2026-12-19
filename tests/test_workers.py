@@ -48,7 +48,7 @@ async def verify(http, call, cid="C1001", pin="4821", last4="1111"):
 
 async def to_specialist(c, name="lost_card"):
     """Bank actions need the lost_card agent active: request the handoff, then commit it."""
-    assert await c.request_handoff(name) == {"allowed": True}
+    assert (await c.request_handoff(name))["allowed"] is True
     await c.mark_joined(name)
 
 
@@ -294,7 +294,7 @@ def test_client_handoff_methods_and_record(tmp_path):
         rec = await c.mark_joined("lost_card")
         return refused, allowed, rec, await c.get_record()
     refused, allowed, rec, got = run_call(tmp_path, s)
-    assert refused == {"refused": "unknown target"} and allowed == {"allowed": True}
+    assert refused == {"refused": "unknown target"} and allowed["allowed"] is True
     assert {**rec, "chat_consumed": 0, "dob_locked": False, "directive_after": 0, "transcript_next_seq": 0} == got and got["active"] == "lost_card" and got["hops"] == 1
 
 

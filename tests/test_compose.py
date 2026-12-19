@@ -365,7 +365,7 @@ def test_the_speech_settings_reach_the_containers_with_the_old_behaviour_as_defa
                           "SPEECH_FILLER_VARIANTS": "1", "SPEECH_FILLER_DELAY": "0.6", "SPEECH_AWAY_TIMEOUT": "15"}.items():
         assert env[name] == f"${{{name}:-{default}}}"
     assert env["SPEECH_STREAM_TTS"] == "${SPEECH_STREAM_TTS:-}" and env["SPEECH_MIN_SENTENCE_LEN"] == "${SPEECH_MIN_SENTENCE_LEN:-}"
-    assert env["SPEECH_FIRST_CHUNK_CHARS"] == "${SPEECH_FIRST_CHUNK_CHARS:-0}"
+    assert env["SPEECH_FIRST_CHUNK_CHARS"] == "${SPEECH_FIRST_CHUNK_CHARS:-40}"
     assert env["SPEECH_VOICE"] == "${SPEECH_VOICE:-}"
 
 

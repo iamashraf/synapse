@@ -55,7 +55,7 @@ def stream_settings() -> tuple[bool, int | None]:
     return flag == "1", int(raw)
 
 
-FIRST_CHUNK_DEFAULT = 60
+FIRST_CHUNK_DEFAULT = 40
 
 
 def first_chunk_chars() -> int:
@@ -92,10 +92,10 @@ def _may_cut(head: str, rest: str) -> bool:
         bool(_PLAIN_WORD.fullmatch(rest.split()[0].rstrip(",;:.!?")))
 
 
-def clause_cut(text: str, least: int) -> int | None:
-    """The end of the earliest clause boundary that leaves a head of `least` characters or more and may be cut, or None."""
+def clause_cut(text: str, least: int, most: int) -> int | None:
+    """The end of the earliest clause boundary that leaves a head of `least` to `most` characters and may be cut, or None."""
     lead = len(text) - len(text.lstrip())
-    for m in _CLAUSE.finditer(text, lead + least):
+    for m in _CLAUSE.finditer(text, lead + least, lead + most + 1):
         k = m.start() + (1 if text[m.start()] in ",;:" else 0)
         if _may_cut(text[lead:k], text[k:]):
             return k
@@ -104,11 +104,12 @@ def clause_cut(text: str, least: int) -> int | None:
 
 def first_cut(text: str, n: int) -> int | None:
     """Where to cut the first sentence of `text` so the voice starts on a short head, or None to leave it whole.
-    The earliest clause boundary at or after n/2 characters wins; with none, the first word boundary at or after n,
+    The earliest clause boundary between n/2 and n characters wins (a later comma would make the voice wait for a long
+    head); with none, the first word boundary at or after n,
     and when that one sits beside a figure, the nearest earlier one (down to n/2) that may be cut.
     The head is at least n/2 characters, so a short sentence is never touched."""
     lead = len(text) - len(text.lstrip())
-    if k := clause_cut(text, n // 2):
+    if k := clause_cut(text, n // 2, n):
         return k
     if m := re.search(r"\s+", text[lead + n:]):
         k = lead + n + m.start()

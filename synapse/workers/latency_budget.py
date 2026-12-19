@@ -32,7 +32,7 @@ CODE: dict[str, tuple[object, str]] = {
     "min_clause_chars": (20, "a shorter head leaves an audible gap before the rest of its sentence"),
     "clause_lookahead": (40, "about 35 ms of model text, enough to see a transfer announcement before its head is spoken"),
     "max_hold_chars": (400, "a sentence with no end is released here; masking still sees whole numbers"),
-    "first_chunk_default": (60, "the code default; compose ships 0 until the live A/B"),
+    "first_chunk_default": (40, "the code default; compose ships the same"),
     "tts_speed": (1.0, "fixed lines are cached at this speed only"),
     "aec_warmup": (0.5, "the library default is 3.0; barge-in works sooner after the agent starts speaking"),
     # fillers
@@ -68,7 +68,7 @@ COMPOSE_ENV: dict[str, tuple[str, str]] = {
     "SPEECH_FILLER_DELAY": ("0.6", "as filler_delay"),
     "SPEECH_STREAM_TTS": ("", "off: Kokoro returns one batch per sentence, so streaming gains nothing"),
     "SPEECH_MIN_SENTENCE_LEN": ("", "the library's sentence splitter default"),
-    "SPEECH_FIRST_CHUNK_CHARS": ("0", "off until a live A/B at load: the rest of a cut sentence can arrive after its head has played"),
+    "SPEECH_FIRST_CHUNK_CHARS": ("40", "TTS waits for the whole first chunk: 0.15 s at 30-45 chars, 0.6 s at 60-75; 0 is off"),
     "KNOWLEDGE_PLACEMENT": (None, "not set: the code default (prefetch) applies"),
     "LLM_ATTEMPT_TIMEOUT": (None, "not set: the code default applies"),
     "FIRST_TOKEN_DEADLINE": (None, "not set: the code default applies"),

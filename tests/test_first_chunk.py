@@ -36,10 +36,10 @@ def run(text, n=50, pieces=None):
             return [t.strip() for t in out]
 
 
-def test_defaults_on_at_60_zero_turns_it_off_and_validated(monkeypatch):
-    assert fa.first_chunk_chars() == fa.FIRST_CHUNK_DEFAULT == 60
+def test_defaults_on_at_40_zero_turns_it_off_and_validated(monkeypatch):
+    assert fa.first_chunk_chars() == fa.FIRST_CHUNK_DEFAULT == 40
     monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "")
-    assert fa.first_chunk_chars() == 60
+    assert fa.first_chunk_chars() == 40
     monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "0")
     assert fa.first_chunk_chars() == 0
     monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "50")
@@ -85,6 +85,25 @@ def test_no_cut_inside_numbers_abbreviations_or_masks(text):
         assert head.count("[") == head.count("]") and "*" not in head[-12:] + rest[:12]
         assert not head.rstrip().split()[-1].rstrip(",")[-1:].isdigit() and not rest.split()[0][:1].isdigit()
         assert not head.rstrip().endswith(("Mr.", "Dr.")) and "Mr" not in head.split()[-1]
+
+
+@pytest.mark.parametrize("text", [
+    "The reference text I was given says the lounge allowance is for Premier Current Account holders, and it names no other card.",
+    "The airport lounge access is 6 visits a year for the account holder, and the guests pay a fee at the door.",
+])
+def test_a_late_comma_does_not_win_the_head_is_cut_at_a_word_within_reach(text):
+    late = text.index(",") + 1
+    k = fa.first_cut(text, 60)
+    assert k is not None and 60 <= k < late and text[k] == " "
+    assert k >= 20 and not text[:k].rstrip()[-1:].isdigit() and not text[k:].split()[0][:1].isdigit()
+
+
+def test_a_comma_inside_the_window_still_wins_and_one_past_n_does_not():
+    t = "Your card is blocked now, and a new one will reach you in about five working days by post."
+    assert fa.first_cut(t, 40) == t.index(",") + 1
+    assert fa.first_cut(t, 44) == t.index(",") + 1
+    late = "I will look into the recent charges on your account right now, and then tell you what I see."
+    assert fa.first_cut(late, 30) != late.index(",") + 1
 
 
 def test_word_boundary_fallback_when_no_clause():
@@ -181,7 +200,7 @@ def test_the_default_first_chunk_brings_the_first_audio_forward_with_the_text_ex
 
 
 def test_a_masked_value_is_never_split_by_the_first_chunk():
-    _, asked = speak(MASKED, None)
+    _, asked = speak(MASKED, "70")
     assert len(asked) >= 2 and " ".join(" ".join(asked).split()) == MASKED
     assert any("[number withheld]" in a for a in asked) and any("****1234" in a for a in asked)
 

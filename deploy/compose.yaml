@@ -434,7 +434,7 @@ services:
       SPEECH_AWAY_TIMEOUT: ${SPEECH_AWAY_TIMEOUT:-15}  # seconds of silence before "Are you still there?"; the next as long again ends the call
       SPEECH_STREAM_TTS: ${SPEECH_STREAM_TTS:-}
       SPEECH_MIN_SENTENCE_LEN: ${SPEECH_MIN_SENTENCE_LEN:-}
-      SPEECH_FIRST_CHUNK_CHARS: ${SPEECH_FIRST_CHUNK_CHARS:-0}  # 20-200 cuts a reply's first chunk near that many chars; 0 is off
+      SPEECH_FIRST_CHUNK_CHARS: ${SPEECH_FIRST_CHUNK_CHARS:-40}  # 20-200 cuts a reply's first chunk near that many chars; 0 is off
       CONTEXT_HISTORY_BUDGET: ${CONTEXT_HISTORY_BUDGET:-4000}  # history tokens before a long call is compacted (600 or more)
       SYNAPSE_REQUIRE_AGENT_EVAL: ${STUDIO_AGENT_EVAL:-1}  # 1: refuse a live definition whose model eval has not passed
       FLOW_ENGINE: ${FLOW_ENGINE:-langgraph}  # direct or langgraph; an empty value is refused at start, so the default is spelled out

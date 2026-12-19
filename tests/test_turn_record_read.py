@@ -3,6 +3,7 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+import virtual_clock
 from livekit.agents import llm
 
 from seed_agents import FrontDoor
@@ -11,15 +12,17 @@ from synapse.workers.base import CallDeps
 from synapse.workers.tools import lookup
 
 
-def wire(monkeypatch, *, pinned=True, flag=None):
+def wire(monkeypatch, *, pinned=True, flag=None, hang=False):
     reads = []
 
     async def get_record():
         reads.append(1)
+        if hang:  # a call-state that never answers: the read's RECORD_WAIT ends it
+            await asyncio.Event().wait()
         return {"tier": "unverified"}
 
     async def guard_flag(kind, reasons):
-        pass
+        reads.append("flag")
     deps = CallDeps("c1", SimpleNamespace(get_record=get_record, guard_flag=guard_flag), None)
     agent = FrontDoor()
     monkeypatch.setattr(FrontDoor, "connector_grants", lambda s: ())
@@ -46,7 +49,31 @@ def test_a_turn_reads_the_record_once(monkeypatch, pinned):
 def test_a_flagged_turn_reads_again_after_the_flag_lands(monkeypatch):
     agent, reads = wire(monkeypatch, flag=lambda *a, **k: True)
     turn(agent)
-    assert len(reads) == 2
+    assert reads == [1, "flag", 1]
+
+
+@pytest.mark.parametrize("flagged", [False, True])
+def test_a_timed_out_read_is_not_waited_for_twice_in_one_turn(monkeypatch, flagged):
+    """A down call-state costs a turn one RECORD_WAIT, not two: the verification note's read is skipped after the policy
+    read failed. The guard still runs after that read, a flag still lands, nothing passes and the turn goes on."""
+    agent, reads = wire(monkeypatch, hang=True)
+    guarded = []
+
+    def guard(*a, slots=(), **k):
+        guarded.append((len(reads), slots))
+        return flagged
+    monkeypatch.setattr(base, "guard_turn", guard)
+    monkeypatch.setattr(base, "live_view", lambda p, live: ((), None, "") if live is None else (("account",), None, "v1"))
+
+    async def go():
+        loop = asyncio.get_running_loop()
+        t = loop.time()
+        await agent._screen_turn(llm.ChatContext.empty(), llm.ChatMessage(role="user", content=["hello"]))
+        return loop.time() - t
+    took = virtual_clock.run(go())
+    assert took == pytest.approx(base.RECORD_WAIT)
+    assert guarded == [(1, ())] and agent.slots == ()  # after the one read, and the failed read passes no slot
+    assert reads == ([1, "flag"] if flagged else [1])
 
 
 def test_a_tier_noted_while_the_turn_ran_is_not_judged_from_the_earlier_record(monkeypatch):

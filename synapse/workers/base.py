@@ -693,10 +693,11 @@ class SynapseAgent(Agent):
         for hook in self._hooks.get("before_turn", ()):
             await hook(turn_ctx, new_message)
 
-    async def _sync_policy(self) -> dict | None:
+    async def _sync_policy(self) -> dict | Exception | None:
         """Before each guard decision: the pinned caller-data policy, as call-state says it stands now. A disable or tightening
         applies to this call at once, a loosening to new calls only, an unreadable record passes nothing (pinned.live_view).
-        Returns the record it read, for the same turn's verification note."""
+        Returns the record it read for the same turn's verification note, or the read's error so the turn does not wait on
+        a second read."""
         if self.pinned is None or self.pinned.policy is None:
             return None
         record = live = None
@@ -705,6 +706,7 @@ class SynapseAgent(Agent):
             live = record.get("sensitivity_live", {})
         except Exception as e:
             log.warning("call %s: could not read the live policy: %s", getattr(self.session.userdata, "call_id", "?"), type(e).__name__)
+            record = e
         self.slots, self.vocab, self.policy_version = live_view(self.pinned, live)
         return record
 
@@ -761,7 +763,8 @@ class SynapseAgent(Agent):
         # read again when the shared record may be older than the tier: our own flag, a tier the keypad watcher noted
         # meanwhile, or the connector offer, which yields to the loop
         stale = flagged or self.connector_grants() != () or self._told_tier() != noted
-        await self._tell_verification(turn_ctx, None if stale else record, in_turn=True)
+        if not isinstance(record, Exception):  # after a failed read a second one only adds its wait: the turn goes on without the note
+            await self._tell_verification(turn_ctx, None if stale else record, in_turn=True)
         if deps.digit_pace is not None:
             deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
         try:

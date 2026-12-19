@@ -3283,7 +3283,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             kind, rules, refused, turn = "other", [], None, None
         def verdict(v: str, trace_id: str | None) -> None:  # the guard's decision as a span and a Langfuse score: the first rule that tripped, or the flag's class
             emit_span("guard.verdict", {"synapse.guard.verdict": v, "synapse.guard.check": rules[0] if rules else kind}, call_id)
-            scores.put(Score(call_id, turn or 0, "guard_verdict", v, trace_id, key=v))
+            scores.put(Score(call_id, turn or 0, "guard_verdict", v, trace_id, key=v,
+                             metadata={"revision": 1, "supersedes": None, "source": "call-state guard_flag"}))
 
         def work():
             eng, agent = getattr(app.state, "escalation", None), None

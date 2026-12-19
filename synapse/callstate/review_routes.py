@@ -8,7 +8,7 @@ decision. call-state holds the record (hitl_reviews) and the gate (run_action); 
   POST /staff/approvals/{id}/decide    the same: approve, reject or edit (a closed card choice), by the claimant, on its version
   GET  /staff/calls/{id}/correction    the same: what a person may correct on the call now (the pending card, the other eligible cards)
   POST /staff/calls/{id}/correct       the same: correct it (a closed field, a handle, the handle seen); the caller hears it again
-  POST /staff/calls/{id}/review-scores the same: a saved scorecard's closed yes/partly/no per item, forwarded as Langfuse scores
+  POST /staff/calls/{id}/review-scores the same: a saved scorecard's closed yes/partly/no per item and its revision, scored by the X-Staff-Id person
 
 Every answer is ids, codes, card kinds and statuses: no caller text, no card number. Nothing ever defaults to approve.
 """
@@ -28,6 +28,7 @@ from synapse.callstate.staff_auth import staff_auth
 from synapse.guard import mask_display
 from synapse.interventions import NOTE_MAX, REJECT_REASONS
 
+SCORER_ROLES = re.compile(r"[a-z_]{1,32}(,[a-z_]{1,32}){0,7}")
 RID = re.compile(r"[0-9a-f]{16}")
 _TAG = str.maketrans("0123456789", "GHJKLMNPQR")  # as the wall: no digit run leaves in a label
 
@@ -63,6 +64,7 @@ class CardBody(BaseModel):
     """The scorecard's closed answers only: the comments stay in the console store."""
     model_config = ConfigDict(extra="forbid")
     scores: dict[Literal[HUMAN_ITEMS], Literal["yes", "partly", "no"]] = Field(min_length=1)
+    revision: StrictInt = Field(ge=1, le=2 ** 31 - 1)  # the console store's version of this call's scorecard: 1, then 2 on a rescore
 
 
 OUTCOME = {"approve": "approved", "reject": "rejected", "edit": "edited"}
@@ -246,10 +248,13 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
         return {"call_id": call_id, **out}
 
     @r.post("/staff/calls/{call_id}/review-scores", dependencies=[Depends(auth)])
-    def review_scores(call_id: str, body: CardBody):
+    def review_scores(call_id: str, body: CardBody, x_staff_id: str = Header(""), x_staff_role: str = Header("")):
+        if not STAFF_ID.fullmatch(x_staff_id) or not SCORER_ROLES.fullmatch(x_staff_role):
+            raise HTTPException(403, "forbidden")  # the scorer is the console's authenticated person, never a body field
+        meta = {"revision": body.revision, "supersedes": body.revision - 1 or None, "scorer": x_staff_id, "role": x_staff_role}
         call = ctx.fresh(call_id)  # 404 for an unknown call
-        for item, result in body.scores.items():  # one id per (call, item): a re-score overwrites, a retry does not double
-            ctx.scores.put(Score(call_id, 0, f"review_human_{item}", result, call.get("trace_id")))
+        for item, result in body.scores.items():  # one id per (call, item, revision): a rescore is a new score, a retry is the same id
+            ctx.scores.put(Score(call_id, 0, f"review_human_{item}", result, call.get("trace_id"), metadata=meta, key=f"r{body.revision}"))
         return {"call_id": call_id}
 
     return r

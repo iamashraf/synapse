@@ -248,8 +248,9 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
             await audit_off(ctx, who.user.staff_id, "reviews.score", res, "refused", "stale_base", call_id=cid, role=",".join(who.user.all_roles))
             raise ApiError(409, "conflict", "Someone else scored this call first. Reload it.")
         await audit_off(ctx, who.user.staff_id, "reviews.score", res, "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
-        try:  # the closed answers go to Langfuse through call-state's score sink; a failure never undoes or fails the save
-            await client.desk("POST", f"/staff/calls/{cid}/review-scores", who.user.staff_id, {"scores": {s["item"]: s["score"] for s in card}})
+        try:  # the closed answers and the revision go to Langfuse through call-state's score sink; a failure never undoes or fails the save
+            await client.desk("POST", f"/staff/calls/{cid}/review-scores", who.user.staff_id,
+                              {"scores": {s["item"]: s["score"] for s in card}, "revision": body.expected_version + 1}, ",".join(sorted(who.user.all_roles)))
         except (CallStateDown, NotConfigured, Refused) as e:
             log.warning(json.dumps({"event": "review_scores_forward_failed", "call_id": cid, "error_type": type(e).__name__}))
         return Saved.model_validate(saved_of(cid, ctx, who.user)).model_dump()

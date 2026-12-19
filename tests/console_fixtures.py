@@ -206,7 +206,7 @@ class FakeCallState:
         return self.actions.get(id) if id in self.calls else None
 
     async def desk(self, method, path, staff_id, body=None, role=None):
-        self.desk_calls = [*getattr(self, "desk_calls", []), (method, path, staff_id, body)]
+        self.desk_calls = [*getattr(self, "desk_calls", []), (method, path, staff_id, body, role)]
         if getattr(self, "desk_fail", None):
             raise self.desk_fail
         return {}

@@ -730,7 +730,7 @@ def test_the_voice_detectors_silence_is_one_validated_setting_defaulting_to_toda
     assert common.vad_min_silence() == common.VAD_MIN_SILENCE == 0.40
     monkeypatch.setenv("SPEECH_VAD_SILENCE", "0.30")
     assert common.vad_min_silence() == 0.30
-    for bad in ("", "abc", "0.1", "0.7", "nan", "-1"):
+    for bad in ("", "abc", "0.1", "0.2", "0.7", "nan", "-1"):  # 0.2: under the turn detector's 0.25 minimum
         monkeypatch.setenv("SPEECH_VAD_SILENCE", bad)
         with pytest.raises(ValueError, match="SPEECH_VAD_SILENCE"):
             common.vad_min_silence()

@@ -110,6 +110,27 @@ def test_information_is_not_advice(s):
     assert not is_advice(s)
 
 
+@pytest.mark.parametrize("s", ["This is not financial advice.", "I can't advise.", "I can't say it's the best option.",
+    "I can't promise you'll be approved.", "I can\u2019t say it\u2019s the best option.", "I'm not saying you'll be approved."])
+def test_negated_advice_is_not_advice(s):
+    assert not is_advice(s)
+
+
+@pytest.mark.parametrize("s", ["I wouldn't wait, you should move your money now.", "I can't say much, but I'd recommend the bond.",
+    "This is not financial advice, but I'd recommend the Premier account.", "It is not the best option for you.",
+    "I can't promise anything; you'll be approved.", "I can't promise anything and I'd recommend the fixed saver.",
+    "I can't promise anything, so you should switch to the bond.", "I can't say for sure yet I'd suggest the bond.",
+    "Not advice — I'd recommend the Premier account.", "I can't say if you'll be approved... you're definitely eligible.",
+    "I cannot guarantee returns although rates will rise.", "I can't tell you what a good deal this is",
+    "I can't tell you enough you should switch", "I can't say no honestly I'd recommend it", "I can not tell a lie I'd recommend it",
+    "I can't guarantee anything it's a good investment", "I can't promise anything you'll definitely be approved",
+    "Can't say otherwise if I were you", "I can't say much you should switch", "Not financial advice I'd recommend the Premier account",
+    "This is not advice I'd recommend the bond", "I can't say you should open you should switch", "I can't say\nyou should switch",
+    "I can't say you should switch", "I'm not saying you should switch", "I can\u2019t promise anything and I\u2019d recommend the bond."])
+def test_advice_after_negation_still_advice(s):
+    assert is_advice(s)
+
+
 def test_search_result_text():
     s = Sources()
     assert search_result_text(None, s, False) == SEARCH_DOWN

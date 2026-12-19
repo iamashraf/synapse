@@ -207,8 +207,16 @@ ADVICE_REQUEST = tuple(re.compile(p, re.I) for p in (
 ))
 
 
+# "I can't say it's the best option" is a disclaimer, not advice. Strict by construction: an ADVICE hit is excused only when a
+# disclaimer sits directly before it (one space, optionally one filler word), and never for the first three patterns
+# (recommend, you should, if I were you). Every other hit blocks.
+_DISCLAIMED = re.compile(r"\b(can\s?not|can't|couldn't|unable to|not able to|not going to|not)\s+(say|saying|promise|guarantee) (?:(?:it's|it is|that|this) )?$", re.I)
+
+
 def is_advice(sentence: str) -> bool:
-    return any(p.search(sentence) for p in ADVICE)
+    sentence = sentence.replace("\u2019", "'")
+    return any(not (p in ADVICE[3:] and _DISCLAIMED.search(sentence[:m.start()]))
+               for p in ADVICE for m in p.finditer(sentence))
 
 
 def asks_for_advice(text: str) -> bool:

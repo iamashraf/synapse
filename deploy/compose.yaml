@@ -164,7 +164,9 @@ services:
 
   callstate:
     <<: *hardened
-    cpus: 0.5
+    # every caller turn waits for a record read here. At 0.5 the quota ran out in 15% of its periods with 10 calls (40 s
+    # throttled in 24 min; idle, its own health probe alone throttled it 0.9 s a minute) and a record read took 0.19 s p50
+    cpus: 2
     mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest

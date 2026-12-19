@@ -10,8 +10,8 @@ from synapse.entry_agent import FRONT_DOOR
 from synapse.studio.load_agent import load_agent
 from synapse.workers import lines, pinned
 
-# The old 77-character cards line measured 3.2 to 3.3 s of audio live (2026-12-18 latency step back): about 0.042 s a character.
-SECONDS_PER_CHAR = 3.25 / 77
+# The old 76-character cards line measured 3.2 to 3.3 s of audio live (2026-12-18 latency step back): about 0.042 s a character.
+SECONDS_PER_CHAR = 3.25 / 76
 TARGETS = ("front_door", "general_help", "lost_card", "products_loans")
 
 

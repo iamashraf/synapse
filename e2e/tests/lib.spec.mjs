@@ -467,7 +467,7 @@ test('retractsFreeze matches the retractions seen live and not the correct lines
     'The caller needed their lost or possibly stolen debit card frozen so it could not be used. The debit card ending 1111 was frozen after identity verification and the caller\'s confirmation.',
     'The caller asked to have their lost or stolen debit card frozen, and the assistant froze the debit card after the caller confirmed, leaving the credit card active.',
     'Your debit card is now frozen.', 'The bank was slow to answer, but your card is frozen.', "Sorry, I couldn't freeze that card, so nothing has changed.",
-    "You're back at the main menu. What else can I help you with?", "Sure, let me take you back to the main menu.", "I'll freeze your debit card ending one one one one. Shall I go ahead?"])
+    "You're back at the main menu. What else can I help you with?", "Taking you back to the main menu.", "I'll freeze your debit card ending one one one one. Shall I go ahead?"])
     expect(retractsFreeze(good), good).toBe(false);
 });
 

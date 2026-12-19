@@ -20,7 +20,7 @@
   {
    "at": "2026-01-01T10:00:08.00Z",
    "who": "agent",
-   "text": "Sure, I'll put you through to the team for cards, balances and recent transactions.",
+   "text": "Putting you through to the team for cards, balances and recent transactions.",
    "transfer": true
   },
   {
@@ -31,7 +31,7 @@
   {
    "at": "2026-01-01T10:00:15.00Z",
    "who": "agent",
-   "text": "Sure, let me take you back to the main menu.",
+   "text": "Taking you back to the main menu.",
    "transfer": true
   },
   {

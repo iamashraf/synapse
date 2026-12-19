@@ -431,3 +431,11 @@ def test_the_voices_and_model_come_from_the_providers_file(tmp_path, monkeypatch
     monkeypatch.setenv("SPEECH_VOICE", "af_heart")
     with pytest.raises(ValueError):
         fixed_audio.voices()
+
+
+def test_a_reworded_fixed_line_gets_a_new_cache_key_so_its_old_audio_is_never_replayed():
+    """The cache is keyed by the sentence's text: the hand-back line once began with "Sure,"; its old audio has no key now."""
+    keyed = set(fixed_audio.fixed_keys().values())
+    assert lines.MENU_TRANSFER == "Taking you back to the main menu." and lines.MENU_TRANSFER in keyed
+    assert not {s for s in keyed if s.startswith("Sure,")}
+    assert fixed_audio._fixed_key("Sure, let me take you back to the main menu.") not in fixed_audio.fixed_keys()

@@ -185,7 +185,7 @@ def test_the_pins_entry_tier_is_read_not_the_registry(monkeypatch):
 
 def test_the_back_at_menu_line_comes_from_the_edge(monkeypatch):
     s = entered(monkeypatch, "strong_verified", edge_line="BACK_AT_MENU")
-    assert s.said == [lines.transfer_line(AGENT), lines.BACK_AT_MENU] and s.replies == []
+    assert s.said == [lines.BACK_AT_MENU] and s.replies == []  # one line, no transfer line before it
 
 
 def test_with_the_edge_line_a_question_left_unanswered_is_answered(monkeypatch):

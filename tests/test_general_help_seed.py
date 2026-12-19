@@ -28,7 +28,7 @@ def test_the_seed_holds_every_eval_item_with_its_passages():
 def test_its_transfer_line_comes_from_its_routing_menu():
     load_agent("general_help")
     line = lines.transfer_line("general_help")
-    assert line == "Sure, I'll put you through to the team for general questions about us."
+    assert line == "Putting you through to the team for general questions about us."
     assert lines.line_id(line) == "transfer"
     assert lines.knowledge_refusal() == "Sorry, I do not have that in our documents."
 

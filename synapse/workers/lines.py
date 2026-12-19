@@ -120,8 +120,8 @@ CARD_STATUSES = ("active", "frozen")
 CARD_KINDS = ("debit", "credit")  # code speaks only these
 
 
-MENU_TRANSFER = "Sure, let me take you back to the main menu."
-_PUT_THROUGH = "Sure, I'll put you through to the team for "
+MENU_TRANSFER = "Taking you back to the main menu."
+_PUT_THROUGH = "Putting you through to the team for "  # no lead-in ("Sure,"): it may follow a clause the model already said
 _PINNED_TRANSFER = re.compile(re.escape(_PUT_THROUGH) + r"[a-z][a-z, ]{2,59}\.")  # the menu shape a definition allows
 
 

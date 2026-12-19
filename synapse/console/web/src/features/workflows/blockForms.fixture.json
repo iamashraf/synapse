@@ -1733,6 +1733,19 @@
      "maxItems": 10,
      "title": "Red Team",
      "type": "array"
+    },
+    "transfer_line": {
+     "anyOf": [
+      {
+       "maxLength": 80,
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Transfer Line"
     }
    },
    "required": [

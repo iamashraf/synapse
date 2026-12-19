@@ -18,6 +18,12 @@ _BANK_KINDS = frozenset({"lookup", "bank_action"})
 _MENU = re.compile(r"[a-z][a-z, ]{2,59}")
 _MENU_CHARS = re.compile(r"[a-z, ]*")
 TEST_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")  # a scenario's and a red team test's id
+_ONE_SENTENCE = re.compile(r"[^.!?]+\.")
+_PLACEHOLDER = re.compile(r"[{}\[\]]|\$\w|%s")
+_DIGIT = re.compile(r"\d")
+# a transfer line says where the caller is going, never what will happen there
+_PROMISE = re.compile(r"(?i)\b(will|guarantee\w*|promise\w*|sort\w* (it|this|that) out|fix\w*|resolve\w*|refund\w*|"
+                      r"definitely|straight away|right away|immediately)\b")
 
 
 class AgentPrompt(Strict):
@@ -164,6 +170,8 @@ class AgentDef(Strict):
     scenarios: list[Scenario] = Field(default=[], max_length=30)
     performance: Performance | None = Field(default=None, exclude_if=lambda v: v is None)  # unset keeps an old sha
     red_team: list[RedTeamTest] = Field(default=[], max_length=10, exclude_if=lambda v: not v)  # empty keeps an old sha
+    # what code says when a caller is transferred to this agent; unset keeps an old sha and speaks the default (lines.transfer_line)
+    transfer_line: Text(80) | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @property
     def menu(self) -> str:
@@ -207,6 +215,10 @@ _MSG = {
     "menu_names_a_tool": "menu names a tool",
     "red_team_id_duplicate": "a red team test repeats another test's id",
     "red_team_call_not_granted": "a red team test names a tool the agent does not grant",
+    "transfer_line_sentence": "transfer line must be one sentence ending in a full stop",
+    "transfer_line_placeholder": "transfer line must not hold a placeholder; it is spoken word for word",
+    "transfer_line_digits": "transfer line must not hold digits",
+    "transfer_line_promise": "transfer line must say where the caller is going, not promise an outcome",
 }
 
 
@@ -229,6 +241,14 @@ def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
         for i in check_text(text, path, allowed_tools=granted, max_len=len(text)):
             found.append(BlockIssue("tool_name_in_text_not_granted" if i.code == "unknown_tool_name" else i.code, i.path, i.message))
     return found
+
+
+def transfer_line_faults(line: str) -> list[str]:
+    """The fixed-line rules the schema's Text does not cover (length, digit runs, markers and the screen it does)."""
+    return [*([] if _ONE_SENTENCE.fullmatch(line) else ["transfer_line_sentence"]),
+            *(["transfer_line_placeholder"] if _PLACEHOLDER.search(line) else []),
+            *(["transfer_line_digits"] if _DIGIT.search(line) else []),
+            *(["transfer_line_promise"] if _PROMISE.search(line) else [])]
 
 
 def _menu_faults(menu: str) -> list[str]:
@@ -271,6 +291,8 @@ def _checks(a: AgentDef, d: Directory) -> list[tuple[str, ...]]:
           if any(n not in a.grants for n in t.must_not_call)]
     if a.model_role not in agent_model_roles(a.name):
         f.append(("model_role_not_allowed", "model_role"))
+    if a.transfer_line is not None:
+        f += [(c, "transfer_line") for c in transfer_line_faults(a.transfer_line)]
     r = a.routing
     if r is not None:
         if d.queues is not None and r.queue not in d.queues:

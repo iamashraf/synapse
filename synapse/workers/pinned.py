@@ -47,6 +47,7 @@ class Pinned:
     tags: tuple[str, ...]
     menu: str
     entry_tier: str  # call-state's, computed at pin time
+    transfer_line: str | None = None  # the definition's own; None: lines.transfer_line says the default
     connectors: tuple[str, ...] = ()  # connector tool names it may be offered
     guard: Profile | None = None  # the pinned guardrail; None adds nothing to the base checks
     model_role: str = "voice"
@@ -139,7 +140,7 @@ def build(name: str, rec: dict) -> Pinned:
     if composed.system_sha256 != rec.get("system_sha256"):
         raise Refused("hash_mismatch")
     return Pinned(name=name, text=composed.text, grants=tuple(sorted({td.impl for td in tools.values() if td.backend == "builtin"})),
-                  tags=tuple(a.knowledge_tags), menu=a.menu, entry_tier=entry,
+                  tags=tuple(a.knowledge_tags), menu=a.menu, entry_tier=entry, transfer_line=a.transfer_line,
                   connectors=tuple(a.connectors), guard=to_profile(guard) if guard else None,
                   model_role=a.model_role, speed=a.voice.speed, min_delay_s=a.turn.min_delay_s,
                   interruptions=a.turn.interruptions, max_tool_steps=a.limits.max_tool_steps, http=http,
@@ -208,6 +209,19 @@ def _verified(name: str) -> Pinned:
 def entry_tier(name: str) -> str:
     """The tier a handoff to `name` needs, as call-state computed it at pin time. KeyError for a name that is not pinned."""
     return _verified(name).entry_tier
+
+
+def transfer_line(name: str) -> str | None:
+    """The pinned agent's own transfer line; None when it sets none, or the name is not pinned or was refused."""
+    try:
+        return _verified(name).transfer_line
+    except KeyError:
+        return None
+
+
+def title(name: str) -> str:
+    """The pinned agent's display title, else the name in words."""
+    return _titles.get(name) or name.replace("_", " ")
 
 
 def menu(name: str) -> str:

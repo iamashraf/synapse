@@ -22,7 +22,7 @@ const MENU_TRANSFER = lineSrc.match(/^MENU_TRANSFER = "([^"]*)"/m)[1];
 const HAND_BACK = (x) => x === BACK_AT_MENU || x === MENU_TRANSFER; // one of them: BACK_AT_MENU alone, or MENU_TRANSFER when the caller's line is still to answer
 // every line code speaks: the greeting, hand-back, read-back, transfer lines, the keypad line, the outcome line "Done. Your ... is now frozen."
 // and the fixed freeze lines (not confirmed, ask again, other card dropped, late, unknown, the transfer-entry fallback)
-const FIXED = [GREETING, BACK_AT_MENU, MENU_TRANSFER, /^I'll freeze your /, /^Putting you through to the team for /, /^Okay, I haven't frozen/, /^Sorry, /, /^I haven't asked about/, /^The bank was slow/, /^I can't tell whether/,
+const FIXED = [GREETING, BACK_AT_MENU, MENU_TRANSFER, /^I'll freeze your /, /^Connecting you to /, /^Okay, I haven't frozen/, /^Sorry, /, /^I haven't asked about/, /^The bank was slow/, /^I can't tell whether/,
   /^First I need to check who you are/, /^Done\. Your /, /^You're now with the right team/];
 // The greeting must stop within this many ms of the caller's speech beginning over it: the measured p90 plus 25%, rounded up to 10 ms. The target is 0.5 s.
 const STOP_OVER_MS = 710;
@@ -306,7 +306,7 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       expect(at, 'the hand-back line was spoken').toBeGreaterThanOrEqual(0);
       expect(agentLines.filter(HAND_BACK), 'one fixed hand-back line, spoken by code').toHaveLength(1);
       expect(agentLines.filter(retractsFreeze), 'an agent line after the hand-back retracts the freeze').toEqual([]);
-      handoffGapMs = gapAfterLine(s.audio, s.lines, /^Putting you through/);
+      handoffGapMs = gapAfterLine(s.audio, s.lines, /^Connecting you to /);
     });
 
     await test.step('7d the caller speaks again at the main menu: the front door does not retract the freeze', async () => {

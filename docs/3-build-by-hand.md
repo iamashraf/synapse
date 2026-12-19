@@ -115,6 +115,10 @@ An agent is a prompt, tools, a guardrail and test scenarios as data. The gate ru
 
 Routing intents must be unique. A copy of a sample agent fails the other agent's gate with `intent_overlap`: give the copy its own `routing.menu` and five `intents_yes`.
 
+| Field | What it does | Rules |
+|---|---|---|
+| `transfer_line` | Code says it when a caller is transferred to this agent. The new agent's answer waits for it, so keep it to about 1.5 s of audio (about 35 characters). Unset: `Connecting you to the <title> team.`, or `Taking you back to the main menu.` for the front door. | Optional. One sentence ending in a full stop, at most 80 characters. No digits, no placeholders, no promise of an outcome. |
+
 A flow pins the agent versions it was published with. After a new agent version goes live, the old one retires and call-state drops every line whose flow pins it (`binding/<line> agent_unpinned` in `scripts/stack.sh logs callstate`). The impact step lists those flows. For each one, publish the same flow body again (a new version pins the live agent), then publish its binding with the new flow `version`.
 
 Check: the gate shows `passed` and the agent is live.

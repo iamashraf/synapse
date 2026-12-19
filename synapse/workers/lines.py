@@ -121,14 +121,19 @@ CARD_KINDS = ("debit", "credit")  # code speaks only these
 
 
 MENU_TRANSFER = "Taking you back to the main menu."
-_PUT_THROUGH = "Putting you through to the team for "  # no lead-in ("Sure,"): it may follow a clause the model already said
-_PINNED_TRANSFER = re.compile(re.escape(_PUT_THROUGH) + r"[a-z][a-z, ]{2,59}\.")  # the menu shape a definition allows
+_CONNECTING = "Connecting you to the "  # no lead-in ("Sure,"): it may follow a clause the model already said
+_DEFAULT_TRANSFER = re.compile(re.escape(_CONNECTING) + r"[^.!?]{1,60} team\.")  # the default's shape for any title
 
 
 def transfer_line(target: str) -> str:
+    """What code says on a transfer to `target`: the pinned definition's transfer_line, else a short line naming the team.
+    The new agent's answer waits for it, so it stays short and never recites the menu."""
+    from synapse.workers import pinned
+    if line := pinned.transfer_line(target):
+        return line
     if target == entry_agent.FRONT_DOOR:
         return MENU_TRANSFER
-    return f"{_PUT_THROUGH}{menu_for(target)}."
+    return f"{_CONNECTING}{pinned.title(target).lower().removesuffix(' team')} team."
 
 
 def menu_for(name: str) -> str:
@@ -403,8 +408,13 @@ def _line_ids() -> dict[str, str]:
     return ids
 
 
+def _pinned_transfer(text: str) -> bool:
+    from synapse.workers import pinned
+    return any(pinned.transfer_line(n) == text for n in pinned.names())
+
+
 def line_id(text: str | None) -> str | None:
     """The name of the fixed line `text` is word for word (model_trouble, tool_unavailable), else None."""
-    if isinstance(text, str) and _PINNED_TRANSFER.fullmatch(text):  # a pinned agent's menu is data, not in the fixed set
+    if isinstance(text, str) and (_DEFAULT_TRANSFER.fullmatch(text) or _pinned_transfer(text)):  # data, not in the fixed set
         return "transfer"
     return _line_ids().get(text or "")

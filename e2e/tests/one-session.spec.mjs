@@ -79,7 +79,7 @@ test('verified caller: the specialist acts on the cards with no model list_cards
     const rows = audit(c.call.call_id), { s, metrics } = await save('verified-handoff', c, { lost: 'handoff-verified' });
     const agentLines = s.lines.filter(([tt, w]) => tt > t.start && w !== 'caller').map(([, , x]) => x);
     const { readBack } = freezeTurns(metrics);
-    const gapMs = gapAfterLine(s.audio, s.lines, /^Putting you through/);
+    const gapMs = gapAfterLine(s.audio, s.lines, /^Connecting you to /);
     console.log(`verified handoff: caller heard as "${callerText(s, t.start)}"; agent said ${JSON.stringify(agentLines)}; audit ${JSON.stringify(rows.map((r) => `${r.action} ${r.outcome}`))}; `
       + `specialist's first turn ${JSON.stringify(readBack && { trips: modelTrips(readBack), tools: Object.keys(readBack.tool_s), calls: readBack.call_s })}; `
       + `transfer line end to the specialist's first audio: ${gapMs} ms`);
@@ -94,7 +94,7 @@ test('verified caller: the specialist acts on the cards with no model list_cards
     console.log(`model work from the request to the read-back: ${JSON.stringify(work)}`);
     expect(work.tools, 'the model\'s tools before the read-back').toEqual(['transfer']);
     expect(work.trips, 'model round trips: the transfer, then one request that ends in request_freeze').toBe(2);
-    const at = agentLines.findIndex((x) => /^Putting you through/.test(x));
+    const at = agentLines.findIndex((x) => /^Connecting you to /.test(x));
     expect(at, 'the transfer line was spoken').toBeGreaterThanOrEqual(0);
     expect(agentLines[at + 1], 'the specialist\'s first words act on the card').toMatch(new RegExp(`^I'll freeze your debit card ending (?:${last4Shown(C.last4).source})\\. Shall I go ahead\\?$`, 'i'));
     // the transcript withholds the digits: the card read back is the debit card (ending C.last4 in the seed) by the call-state audit

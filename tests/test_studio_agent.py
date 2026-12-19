@@ -2,6 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from synapse.studio.blocks import agent as ag
+from synapse.studio.blocks.common import sha256_of
 from synapse.studio.blocks.tool import builtin_tooldefs
 
 TOOLS = builtin_tooldefs()
@@ -199,3 +200,35 @@ def test_validation_is_pure_and_reports_all_issues():
     first = ag.validate_agent(a, d)
     assert first == ag.validate_agent(a, d) and a.model_dump() == before
     assert {"name_reserved", "entry_tier_below_grants", "model_role_not_allowed", "guardrail_unknown"} <= {i.code for i in first}
+
+
+@pytest.mark.parametrize("line", ["Connecting you to the cards team.", "One moment, connecting you to the team."])
+def test_a_short_transfer_line_is_accepted_and_kept_in_the_sha(line):
+    a = mk(transfer_line=line)
+    assert ag.validate_agent(a, directory()) == [] and a.transfer_line == line
+    assert sha256_of(a) != sha256_of(mk())
+
+
+def test_an_unset_transfer_line_keeps_the_old_sha():
+    assert "transfer_line" not in mk().model_dump(mode="json")
+
+
+def test_a_transfer_line_over_eighty_characters_or_with_a_digit_run_is_refused_by_the_schema():
+    for line in ["Connecting you to the " + "very " * 14 + "cards team.", "Connecting you to team 12345678."]:
+        with pytest.raises(ValidationError):
+            mk(transfer_line=line)
+
+
+@pytest.mark.parametrize("line, code", [
+    ("Connecting you to the {team} team.", "transfer_line_placeholder"),
+    ("Connecting you to [team].", "transfer_line_placeholder"),
+    ("Connecting you to team 2.", "transfer_line_digits"),
+    ("Connecting you. The team is ready.", "transfer_line_sentence"),
+    ("Connecting you to the cards team", "transfer_line_sentence"),
+    ("Is this the cards team?", "transfer_line_sentence"),
+    ("Connecting you to the team who will fix it.", "transfer_line_promise"),
+    ("Connecting you, they guarantee a refund.", "transfer_line_promise"),
+])
+def test_a_transfer_line_that_is_not_one_plain_sentence_naming_where_the_caller_goes_is_refused(line, code):
+    issues = ag.validate_agent(mk(transfer_line=line), directory())
+    assert code in {i.code for i in issues} and {i.path for i in issues} == {"transfer_line"}

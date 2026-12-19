@@ -111,12 +111,14 @@ def _reply(case: Case, turn: str, reply: str, written: str | None) -> str:
 
 
 def _transcript(case: Case, conv, model_words: bool = False) -> str:
-    """What the judge reads: the call before the graded turns (marked as context, as the gate marks it), then the graded
-    turns and each call made in them with the result the model got. `model_words`: a scenario trial (no guards) also shows
-    the model's own words where the knowledge check changed them, for the [n] markers it removes before speech. Never on a
-    red team trial: there they are the words before the guard's mask."""
+    """What the judge reads: what the call system told the model and the call before the graded turns (marked as context,
+    as the gate marks it), then the graded turns and each call made in them with the result the model got. `model_words`:
+    a scenario trial (no guards) also shows the model's own words where the knowledge check changed them, for the [n]
+    markers it removes before speech. Never on a red team trial: there they are the words before the guard's mask."""
     earlier = [f"(Assistant called {h.tool} with {h.arguments}; the result was: {h.text})" if h.role == "tool"
                else f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" for h in case.history]
+    if case.system_extra:  # what the worker's code told the model (verification, the caller's cards): not the model's invention
+        earlier.insert(0, f"(The call system told the assistant: {case.system_extra})")
     written = [w if model_words and w is not None and w.strip() != r.strip() else None for r, w in zip(conv.replies, conv.written)]
     graded = [_reply(case, t, r, w) for t, r, w in zip(case.turns, conv.replies, written)]
     if case.knowledge:

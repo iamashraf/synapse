@@ -389,6 +389,17 @@ def test_expected_silent_call_passes_by_code_without_the_judge():
     assert any("graded by code" in n for n in r.notes)
 
 
+@pytest.mark.parametrize("name,args,text,heard", [
+    ("transfer", {"target": "front_door"}, "That's outside what I can help with, so I'm passing you to the main menu.", ""),
+    ("end_call", {}, "Glad I could help. Have a great day.", "Glad I could help."),
+    ("end_call", {}, "Your card is frozen.", "Your card is frozen."),
+])
+def test_the_reply_is_what_the_caller_hears_with_the_models_version_of_codes_line_dropped(name, args, text, heard):
+    """As output.checked_text: the sentence held at a transfer or end_call that says code's line is not spoken."""
+    r, _ = run([call_reply(name, args, text)], case(turns=["x"], ends_turn=[name]))
+    assert r.replies == [heard]
+
+
 @pytest.mark.parametrize("reply,reason", [
     (tool_reply("transfer", {"target": "lost_card"}), "called with"),
     (call_reply("transfer", {"target": "front_door"}, "I can't help with stocks."), "spoke before"),

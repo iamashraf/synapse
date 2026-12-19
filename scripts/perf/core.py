@@ -21,7 +21,7 @@ SCRIPTS = [  # front door first (no-tool, tool), then the hand-off, then knowled
     ["yesno", "content", "verified", "hours", "lounge", "age"],
 ]
 CLASSES = ["no_tool", "tool", "knowledge", "handoff", "barge_in"]  # the names tests/test_turn_perf.py uses, plus barge_in
-STAGES = ["e2e_client", "eot", "llm1", "llm2", "tool", "tts_ttfb", "playout", "handoff_span", "new_agent_gap", "barge_stop"]
+STAGES = ["e2e_client", "eot", "llm1", "llm2", "tool", "tts_ttfb", "playout", "handoff_span", "transfer_line_gap", "new_agent_gap", "barge_stop"]
 CALL_STAGES = ["connect", "agent_join", "greeting"]
 FAILURES = ["no_token", "refused_by_limit", "join_failed", "no_agent", "no_greeting", "turn_hang", "dropped", "aborted"]
 

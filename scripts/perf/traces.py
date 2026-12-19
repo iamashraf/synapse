@@ -75,10 +75,17 @@ def rows_from_obs(obs):
             "tool": sum(x.get("latency") or 0 for x in tools) if tools else None, "tts_ttfb": m(a, "tts_node_ttfb"),
             "handoff_span": ho[0].get("latency") if ho else None,
             "class": "handoff" if ho or "transfer" in names else "knowledge" if knows or "knowledge" in names else "tool" if tools else "no_tool"})
-    for r in rows:  # caller's wait until the NEW agent's first audio (hand-off turns only)
-        if r["class"] == "handoff" and r["user_end"] is not None:
-            later = [x for x in rows if x["t0"] > r["t0"] and x["agent"] != r["agent"] and x["first_speak"]]
-            r["new_agent_gap"] = later[0]["first_speak"] - r["user_end"] if later else None
+    for r in rows:  # hand-off turns: the caller's wait for the NEW agent's transfer line and for its answer
+        if r["class"] != "handoff" or not r["has_user"]:
+            continue
+        nxt = min((x["t0"] for x in rows if x["has_user"] and x["t0"] > r["t0"]), default=float("inf"))
+        new = [x for x in rows if r["t0"] < x["t0"] < nxt and x["agent"] != r["agent"]]
+        line = next((x for x in new if x["first_speak"] is not None and x["llm1"] is None), None)  # code speaks it: no model request
+        answer = next((x for x in new if x["first_speak"] is not None and x["llm1"] is not None), None)
+        # with no old-agent speech the turn has no e2e; the new agent's first speech then carries the caller turn's e2e
+        stop = r["user_end"] if r["user_end"] is not None else line["user_end"] if line else None
+        r["transfer_line_gap"] = line["first_speak"] - stop if line and stop is not None else None
+        r["new_agent_gap"] = answer["first_speak"] - stop if answer and stop is not None else None
     return rows
 
 
@@ -96,7 +103,7 @@ def join(driver_turns, rows):
             else:
                 used.add(v)
                 x = voice[v]
-                r.update({k: x.get(k) for k in ("agent", "eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "new_agent_gap", "e2e_server")})
+                r.update({k: x.get(k) for k in ("agent", "eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "transfer_line_gap", "new_agent_gap", "e2e_server")})
                 r["class"] = d.get("class") or x["class"]
                 r["playout"] = r["e2e_client"] - x["e2e_server"] if x.get("e2e_server") is not None else None
                 if r["playout"] is not None and r["playout"] < 0:

@@ -19,6 +19,10 @@ MIN_CLAUSE_CHARS = 20  # a shorter head ("So,") leaves an audible gap before the
 _PIN_CUE = re.compile(r"(?i)\b(pin|passcode)\b")  # the PIN mask reads past punctuation: never cut after its cue word
 # the model announcing a transfer ("I'll pass you to our general help team"); an answer before the transfer is kept
 _ANNOUNCES = re.compile(r"(?i)\b(pass|send|put|connect|transfer|hand|tak|mov)\w*\s+(you|your call)\b")
+# the model's own goodbye at an end_call call ("Have a great day"); code says the feedback question or the goodbye
+_FAREWELLS = re.compile(r"(?i)\b(good ?bye|bye|take care|have a (good|great|nice|lovely|wonderful)\b|thanks?\b|thank you|glad\b|"
+                        r"you're welcome|my pleasure)")
+_UNSPOKEN = {"transfer": _ANNOUNCES, "end_call": _FAREWELLS}  # the tools whose line code says: the model's own version is not spoken
 
 
 class Clause(str):
@@ -188,8 +192,17 @@ def _tool_call(checks: list[SentenceCheck]) -> list[str]:
     return out
 
 
-def _transfers(item: llm.ChatChunk) -> bool:
-    return bool(item.delta and any(c.name == "transfer" for c in item.delta.tool_calls))
+def _unspoken(call: str, held: str) -> bool:
+    return bool((said := _UNSPOKEN.get(call)) and said.search(held))
+
+
+def unspoken_tail(text: str, call: str) -> str:
+    """The end of one model step's text that `checked_text` drops at a `call` code speaks for: the sentence still held when
+    the call comes, when it is the model's own version of code's line. "" when nothing is dropped."""
+    buf = SentenceBuffer()
+    buf.feed(text)
+    held = buf.flush() or ""
+    return held if _unspoken(call, held) else ""
 
 
 def checked_reply(text: str, checks: list[SentenceCheck]) -> tuple[str, bool]:
@@ -210,7 +223,8 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
                        apology: Callable[[], str] | None = None) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
     """The reply's text through the checks, sentence by sentence. Tool-call and usage chunks and flush sentinels pass
     through after the text held before them; a transfer announcement still held at a `transfer` call is dropped (the tool
-    forbids announcing it, and its wait for that speech delays the next agent). A failing check drops the rest of the reply and speaks the apology once;
+    forbids announcing it, and its wait for that speech delays the next agent), as is a goodbye held at an `end_call` call
+    (code says the feedback question or the goodbye). A failing check drops the rest of the reply and speaks the apology once;
     `on_filtered` is told (no argument: the failure's text never leaves); `apology` gives the line, FILTER_APOLOGY by default. An error from upstream propagates. All state
     is local to this call: replies can overlap."""
     first = next((c for c in checks if isinstance(c, FirstClause)), None)
@@ -238,8 +252,8 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
             if (item.delta and item.delta.tool_calls) or item.usage:
                 if last := buf.flush():
                     released = _push(checks, 0, last)  # checked as before, so each check's state stays whole
-                    if _transfers(item) and _ANNOUNCES.search(last):  # the transfer line is code's: the model's announcement is not spoken
-                        log.info("output: the model's text before a transfer dropped")
+                    if item.delta and (hit := next((c.name for c in item.delta.tool_calls if _unspoken(c.name, last)), None)):
+                        log.info("output: the model's text before a %s call dropped: code says that line", hit)
                     else:
                         for out in released:
                             yield out

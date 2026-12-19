@@ -25,7 +25,7 @@ from synapse.workers import lines
 from synapse.workers.caller_data import caller_data_text
 from synapse.workers.knowledge import FEEDBACK_ANSWER
 from synapse.workers.common import CALL_LOCKED, guard_turn
-from synapse.workers.output import checked_reply
+from synapse.workers.output import checked_reply, unspoken_tail
 from synapse.studio.assistant.tools import builder_system, from_wire
 from synapse.studio.assistant.limits import AssistantLimits
 from synapse.studio.assistant.worker import ENDED_MESSAGE, NO_DRAFT_MESSAGE, result_text, turn_start
@@ -334,6 +334,10 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                 # The first call wins; the grader fails the case when that is not the expected call.
                 if won["name"] == "say" and builder:  # the assistant's message is the say text
                     spoken.append(str(won["input"].get("text", "")).strip())
+                elif (said_now := [b["text"] for b in blocks if b["type"] == "text" and b["text"].strip()]) and (
+                        tail := unspoken_tail(said_now[-1], won["name"]).strip()):  # as output.checked_text: code says that line
+                    spoken[-1] = spoken[-1].removesuffix(tail).strip()
+                    spoken = [t for t in spoken if t]
                 replies.append(say(spoken, lambda: knowledge(True)))
                 ended.append(True)
                 if len(uses) > 1:

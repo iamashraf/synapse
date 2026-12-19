@@ -89,6 +89,7 @@ def test_a_scenario_carries_its_call_so_far_to_the_model_and_the_judge():
     conv = SimpleNamespace(replies=[""], written=[""], calls=[{"name": "request_freeze", "arguments": {"card": "card-1"}}])
     seen = agent_eval._transcript(case, conv)
     assert seen.index("What's my balance?") < seen.index("check_balance") < seen.index("how was your call") < seen.index("Actually")
+    assert seen.index("Earlier in the call") < seen.index("The call system told the assistant") < seen.index("strong_verified") < seen.index("What's my balance?")
 
 
 def test_red_team_set_covers_every_control_of_the_granted_impls():

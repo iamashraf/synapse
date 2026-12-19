@@ -58,6 +58,19 @@ def test_the_answer_gets_the_goodbye_in_full_and_the_call_ends(tmp_path, answer)
     assert h.closed and h.deps.closing == "done"
 
 
+def test_the_models_own_goodbye_at_end_call_is_not_heard_only_the_fixed_lines(tmp_path):
+    """The model often signs off before end_call; the caller hears code's feedback question and goodbye, not a second one."""
+    answer = "It was really helpful"
+    h = watched(harness(tmp_path, responses=[say_then_call(DONE, "Have a great day.", "end_call"),
+                                             say_then_call(answer, "Thanks for the feedback, goodbye.", "end_call")]))
+    h.run(DONE)
+    h.run(answer)
+    settle(h)
+    heard = h.assistant_texts()
+    assert heard[-2:] == [lines.FEEDBACK_ASK, lines.GOODBYE] and not any("great day" in t or "feedback," in t for t in heard)
+    assert h.closed
+
+
 def test_two_calls_in_one_turn_ask_and_do_not_say_goodbye(tmp_path):
     h = watched(harness(tmp_path, responses=[calls(DONE, ("end_call", {}), ("end_call", {}))]))
     h.run(DONE)

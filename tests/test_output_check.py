@@ -15,7 +15,7 @@ from synapse.workers.lines import FILTER_APOLOGY
 from session_harness import LostCard
 from synapse.guard import quote_untrusted
 from synapse.guard.profile import MaxSentencesCheck, TopicCheck
-from synapse.workers.output import MAX_HOLD_CHARS, FirstClause, MaskCheck, SentenceBuffer, TeamNames, checked_text
+from synapse.workers.output import MAX_HOLD_CHARS, FirstClause, MaskCheck, SentenceBuffer, TeamNames, checked_text, unspoken_tail
 
 
 async def agen(items):
@@ -179,6 +179,22 @@ def test_text_still_held_at_a_transfer_call_is_dropped_and_at_any_other_tool_rel
 def test_an_answer_held_at_a_transfer_call_is_spoken():
     out = collect(checked_text(agen([text_chunk("Your card is frozen."), tool_chunk("transfer")]), [MaskCheck()]))
     assert describe(out) == ["text:Your card is frozen.", "tool:transfer"]
+
+
+@pytest.mark.parametrize("held", ["Have a great day.", "Thanks for the feedback, goodbye.", "Glad I could help", "Thanks, I'm glad that helped."])
+def test_a_goodbye_held_at_an_end_call_is_dropped_and_a_sentence_already_released_is_spoken(held):
+    """closing speaks the feedback question or the goodbye: the model's own goodbye would be a second one."""
+    spy = Spy()
+    out = collect(checked_text(agen([text_chunk("Glad I could help. " + held), tool_chunk("end_call")]), [spy]))
+    assert describe(out) == ["text:Glad I could help. ", "tool:end_call"] and spy.seen[-1] == held
+    assert unspoken_tail("Glad I could help. " + held, "end_call") == held
+
+
+@pytest.mark.parametrize("tool", ["end_call", "list_cards"])
+def test_an_answer_held_at_an_end_call_and_a_goodbye_at_any_other_tool_are_spoken(tool):
+    text = "Your card is frozen." if tool == "end_call" else "Have a great day."
+    assert describe(collect(checked_text(agen([text_chunk(text), tool_chunk(tool)]), [MaskCheck()]))) == [f"text:{text}", f"tool:{tool}"]
+    assert unspoken_tail(text, tool) == ""
 
 
 def test_a_live_announcement_loses_its_tail_but_a_clause_head_already_released_is_spoken():

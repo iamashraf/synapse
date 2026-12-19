@@ -1,5 +1,7 @@
 """Langfuse's release, environment, tags and trace name: on every exported span of a harnessed call, labels only, and a value of
 the wrong shape (a card number, a name, free text) never leaves as written. The masking itself is tests/test_trace_masking.py."""
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 from opentelemetry.sdk.trace import TracerProvider
@@ -43,8 +45,9 @@ def test_labels_come_from_the_env_and_a_wrong_shape_is_left_out():
 
 
 def test_tags_are_labels_only():
-    assert call_tags("lost_card", "langgraph", {"SYNAPSE_MODEL_PROFILE": "local"}) == {
-        TAGS_KEY: ["agent:lost_card", "engine:langgraph", "models:local"]}
+    assert call_tags("lost_card", "langgraph", {"SYNAPSE_MODEL_PROFILE": "local", "TTS_MODEL": "mlx-community/Kokoro-82M-bf16"}) == {
+        TAGS_KEY: ["agent:lost_card", "engine:langgraph", "models:local", "speech:mlx"]}
+    assert call_tags("lost_card", "", {"TTS_MODEL": "kokoro"}) == {TAGS_KEY: ["agent:lost_card"]}  # the base speech service: no arm tag
     assert call_tags("front_door", "", {}) == {TAGS_KEY: ["agent:front_door"]}
     assert call_tags(NAME, CARD, {"SYNAPSE_MODEL_PROFILE": PHONE}) == {}
     assert call_tags("", "", {}) == {}
@@ -75,13 +78,38 @@ def test_the_new_keys_are_shape_checked_never_plain():
     assert NEW_KEYS - {TAGS_KEY} <= set(tracing._SHAPE) and not {TAGS_KEY} & tracing._NUMERIC
 
 
+# a key that names a person or holds what identifies one: never on an allowlist, never exported (forget-me cannot reach Langfuse)
+PERSONAL = re.compile(r"(?:^|\.)(?:user|enduser)(?:\.|$)|user[._]?id|customer|caller[._]|person|phone|email|card|birth|address", re.I)
+
+
+def _allowlisted(k: str, v) -> bool:
+    """Exported as written only for an allowlisted key; any other key is content, which the exporter masked."""
+    if k in tracing.PLAIN_KEYS or k.startswith(tracing.PLAIN_PREFIXES) or k in tracing.SPAN_KEYS or k.startswith("synapse.turn."):
+        return True
+    return k in (tracing.LF_INPUT, tracing.LF_OUTPUT) or isinstance(v, int | float) or v == WITHHELD or tracing._is_content(k)
+
+
 def _assert_nothing_personal(spans):
-    """Every exported key is allowlisted (an id, code or count) or its value was masked: what the caller said never leaves."""
+    """Every exported key is allowlisted (an id, code or count) or its value was masked, no key looks personal, and what the
+    caller said never leaves."""
     for s in spans:
         for k, v in s.attributes.items():
             assert "4821" not in repr(v), (s.name, k)
+            assert _allowlisted(k, v), (s.name, k)
+            assert not PERSONAL.search(k), (s.name, k)
             if k in NEW_KEYS:
                 assert v != WITHHELD and tracing._span_value_ok(k, v), (s.name, k, v)
+
+
+def test_no_allowlist_holds_a_personal_looking_key_and_the_tripwire_fires():
+    lists = tracing.PLAIN_KEYS | tracing.SPAN_KEYS | tracing.COLLECTOR_SPAN_KEYS
+    assert not [k for k in lists if PERSONAL.search(k)]
+    provider, mem = masked_provider()
+    for bad in ({"langfuse.user.id": "C1001"}, {"user.id": "Jane"}, {"customer_id": "C1001"}, {"synapse.caller_phone": "x"}):
+        with provider.get_tracer("t").start_as_current_span("x", attributes=bad):
+            pass
+        with pytest.raises(AssertionError):
+            _assert_nothing_personal(mem.get_finished_spans()[-1:])
 
 
 def test_a_harnessed_call_exports_the_labels_on_every_span(tmp_path, labelled, livekit_tracer):
@@ -103,6 +131,8 @@ def test_a_harnessed_call_exports_the_labels_on_every_span(tmp_path, labelled, l
 
     spans = mem.get_finished_spans()
     session = [s for s in spans if s.attributes.get("langfuse.session.id") == h.call_id]
+    # no span of a session lands in Langfuse's "default" environment (the harness's spans before the call has an id have no session)
+    assert [s.name for s in spans if "langfuse.session.id" in s.attributes and ENVIRONMENT_KEY not in s.attributes] == []
     assert len(session) >= 5 and {"callstate POST /calls", "handoff"} <= {s.name for s in session}
     for s in session:
         assert (s.attributes[RELEASE_KEY], s.attributes[ENVIRONMENT_KEY]) == ("f088814d1a2b", "demo"), s.name

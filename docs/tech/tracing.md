@@ -18,7 +18,7 @@ Every span also carries Langfuse's labels, so the built-in dashboards filter by 
 |---|---|---|
 | `langfuse.release` | the short commit synapse-app was built from, or `unknown` | `SYNAPSE_RELEASE`: `stack.sh` reads the image's `org.opencontainers.image.revision` label on every compose call |
 | `langfuse.environment` | `stack`, `demo` or `test` | `SYNAPSE_TRACE_ENV`: `stack.sh` from `STACK_DEMO` and `up --test` |
-| `langfuse.trace.tags` | `agent:<name>`, `engine:<direct or langgraph>`, `models:local` | worker spans only (`call_tags`); `models:` only under the local model profile |
+| `langfuse.trace.tags` | `agent:<name>`, `engine:<direct or langgraph>`, `models:local`, `speech:mlx` | worker spans only (`call_tags`); `models:` only under the local model profile, `speech:` only with `STACK_TTS_MLX=1` |
 | `langfuse.trace.name` | `call` or `chat` | the creation root only (`set_call`) |
 
 All four are in `SPAN_KEYS`, so the exporter checks each value's shape and withholds one that does not fit. A value of the wrong shape in the env is left out at the source (`trace_labels`). The release and environment also reach the Builder chat's spans, and the collector keeps them (`COLLECTOR_SPAN_KEYS`).

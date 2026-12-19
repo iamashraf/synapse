@@ -87,9 +87,12 @@ def trace_labels(env: Mapping[str, str] = os.environ) -> dict[str, str]:
 
 
 def call_tags(agent: str, engine: str = "", env: Mapping[str, str] = os.environ) -> dict[str, list[str]]:
-    """The trace's tags from a worker span: its agent, the flow engine and the model profile (the local overlay's
-    SYNAPSE_MODEL_PROFILE; unset means the base, cloud). Labels only; one that does not fit its shape is left out."""
-    tags = [t for t in (f"agent:{agent}", f"engine:{engine}", f"models:{env.get('SYNAPSE_MODEL_PROFILE', '')}") if _TAG.fullmatch(t)]
+    """The trace's tags from a worker span: its agent, the flow engine, the model profile (the local overlay's
+    SYNAPSE_MODEL_PROFILE; unset means the base, cloud) and the speech arm (compose.tts-mlx.yaml's MLX model: speech:mlx).
+    Labels only; one that does not fit its shape is left out."""
+    mlx = env.get("TTS_MODEL", "").startswith("mlx-community/")
+    tags = [t for t in (f"agent:{agent}", f"engine:{engine}", f"models:{env.get('SYNAPSE_MODEL_PROFILE', '')}", "speech:mlx" if mlx else "")
+            if _TAG.fullmatch(t)]
     return {TAGS_KEY: tags} if tags else {}
 
 
@@ -255,7 +258,7 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           # a commit (short or full; one with a letter, so a run of digits is never exported) or "unknown"; a closed environment
           RELEASE_KEY: re.compile(r"(?=[0-9]*[a-f])[0-9a-f]{7,40}|unknown"), ENVIRONMENT_KEY: re.compile(r"stack|demo|test"),
           TRACE_NAME_KEY: re.compile(r"call|chat")}
-_TAG = re.compile(r"(?:agent|engine|models):[a-z][a-z0-9_]{0,39}")  # each of TAGS_KEY's values
+_TAG = re.compile(r"(?:agent|engine|models|speech):[a-z][a-z0-9_]{0,39}")  # each of TAGS_KEY's values
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
                       "synapse.cost.call_usd", "synapse.tool.latency_s", "synapse.tool.attempts",
                       "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.flow.node_ms",

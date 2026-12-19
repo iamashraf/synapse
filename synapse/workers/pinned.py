@@ -188,6 +188,11 @@ def known(name: str) -> bool:
     return found is not None and not isinstance(found[1], Refused)
 
 
+def names() -> list[str]:
+    """The pinned agents that verified."""
+    return [n for n in _built if known(n)]
+
+
 def team_titles() -> dict[str, str]:
     """id -> display title of the pinned agents. Only ids with an underscore: a one-word id may be an ordinary word."""
     return {n: t for n, t in _titles.items() if "_" in n and n in _built}

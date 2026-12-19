@@ -577,6 +577,7 @@ async def entrypoint(ctx: JobContext):
 
     voice = fixed_audio.call_voice(call_id)
     log.info("call %s: voice %s", call_id, voice)
+    fixed_audio.keep_transfer_lines(voice, os.environ.get("TTS_URL", ""))
     install_fault_handlers(session, fixed_frames(voice))
 
     @session.on("error")

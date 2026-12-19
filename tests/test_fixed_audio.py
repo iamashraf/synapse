@@ -439,3 +439,45 @@ def test_a_reworded_fixed_line_gets_a_new_cache_key_so_its_old_audio_is_never_re
     assert lines.MENU_TRANSFER == "Taking you back to the main menu." and lines.MENU_TRANSFER in keyed
     assert not {s for s in keyed if s.startswith("Sure,")}
     assert fixed_audio._fixed_key("Sure, let me take you back to the main menu.") not in fixed_audio.fixed_keys()
+
+
+def test_a_pinned_teams_transfer_line_is_synthesised_once_at_the_calls_start_and_then_replayed(monkeypatch):
+    """Its menu is data, so the line is not in the fixed set and was synthesised on every hand-off, while the new
+    agent's answer waited behind it (load runs n10c and n10d: 0.2 s at the median, 1 s at p90)."""
+    import asyncio
+
+    from synapse.workers import pinned
+    monkeypatch.setattr(pinned, "names", lambda: ["cards_team"])
+    monkeypatch.setattr(pinned, "menu", lambda name: "cards, balances and recent transactions")
+    monkeypatch.setattr(fixed_audio, "_pinned", {})
+    line = lines.transfer_line("cards_team")
+    assert line not in lines.fixed_lines()
+    service = Service()
+    fixed_audio.keep_transfer_lines("am_liam", "http://tts/v1", transport=service.transport).join(10)
+    assert (service.asked, service.voices) == ([line], ["am_liam"])
+    assert fixed_audio.keep_transfer_lines("am_liam", "http://tts/v1", transport=service.transport) is None  # on disk already
+
+    live = Service()
+    asyncio.run(spoken(fixed_audio.cached_tts("am_liam", client=live.client()), line))
+    assert live.asked == [] and len(fixed_audio._memory) == 1
+    asyncio.run(spoken(fixed_audio.cached_tts("af_heart", client=live.client()), line))  # another voice: its own audio
+    assert live.asked == [line]
+
+    # the session's tokenizer keeps the line whole, as a fixed sentence: cut at its comma, neither piece would be replayed
+    asyncio.set_event_loop(asyncio.new_event_loop())
+    stream = fixed_audio.sentence_tokenizer().stream()
+    stream.push_text(line)
+    stream.end_input()
+    assert stream._event_ch.recv_nowait().token.strip() == line
+
+
+def test_a_call_with_no_directory_or_no_pinned_team_asks_the_service_for_nothing(monkeypatch):
+    from synapse.workers import pinned
+    monkeypatch.setattr(fixed_audio, "_pinned", {})
+    monkeypatch.setattr(pinned, "names", lambda: [])
+    assert fixed_audio.keep_transfer_lines("am_liam", "http://tts/v1", transport=Service(fail=True).transport) is None
+    monkeypatch.setattr(pinned, "names", lambda: ["cards_team"])
+    monkeypatch.setattr(pinned, "menu", lambda name: "cards")
+    monkeypatch.delenv(fixed_audio.DIR_SETTING)
+    assert fixed_audio.keep_transfer_lines("am_liam", "http://tts/v1", transport=Service(fail=True).transport) is None
+    assert fixed_audio.lookup(next(iter(fixed_audio._pinned))) is None

@@ -189,7 +189,7 @@ def withdraw_at_join(h):
 
     async def request(to, reason=None):
         got = await real(to, reason)
-        if got == {"allowed": True} and to != "front_door":
+        if got.get("allowed") and to != "front_door":
             await h._real_client.reset_verification()
         return got
     h._real_client.request_handoff = request
@@ -247,20 +247,43 @@ def test_a_caller_who_verifies_during_the_transfer_is_not_told_to_enter_their_de
     assert "HAS verified" in system.text_content
 
 
+def _reads_fail_after_the_allow(h, answered: int, old_callstate: bool = False):
+    """Every record read after the allowed hand-off but the first `answered` fails. `old_callstate`: the allow carries no
+    record, as call-state's did before it did, so the worker reads the tier itself."""
+    real_read, real_ask, after = h.deps.client.get_record, h.deps.client.request_handoff, []
+
+    async def ask(*a, **kw):
+        r = await real_ask(*a, **kw)
+        after.append(0)
+        return {k: v for k, v in r.items() if k != "record"} if old_callstate else r
+
+    async def read():
+        if after:
+            after[0] += 1
+            if after[0] > answered:
+                raise RuntimeError("down")
+        return await real_read()
+    h.deps.client.get_record, h.deps.client.request_handoff = read, ask
+    return after
+
+
 def test_the_tier_re_read_that_fails_falls_back_to_the_earlier_one(tmp_path):
     h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
     withdraw_at_join(h)
-    real = h.deps.client.get_record
-    calls_made = []
-
-    async def flaky():
-        calls_made.append(1)
-        if len(calls_made) > 4:  # every read up to the one after the handoff request answers: the join's re-read fails
-            raise RuntimeError("down")
-        return await real()
-    h.deps.client.get_record = flaky
+    after = _reads_fail_after_the_allow(h, answered=1, old_callstate=True)  # the tier read answers, the join's re-read fails
     h.run("x")
-    assert len(calls_made) >= 2 and h.assistant_texts()[-1] == KEYPAD_ENTRY
+    assert after[0] >= 2 and h.assistant_texts()[-1] == KEYPAD_ENTRY
+
+
+def test_a_withdrawal_after_the_allow_that_no_read_can_see_carries_on_at_the_allowed_tier(tmp_path):
+    """The allow's record is verified; the reads after it fail, so nothing shows the withdrawal: the new agent carries on,
+    and call-state still refuses its tools at the tier it holds."""
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card"), say(CONTINUE, "I can help with that card.")])
+    withdraw_at_join(h)
+    after = _reads_fail_after_the_allow(h, answered=0)
+    h.run("x")
+    assert after[0] >= 1 and KEYPAD_ENTRY not in h.assistant_texts()
+    assert h.assistant_texts()[-1] == "I can help with that card." and h.record()["tier"] == "unverified"
 
 
 def test_after_the_keypad_line_the_first_request_after_verification_carries_the_request_and_the_note(tmp_path):
@@ -591,7 +614,7 @@ def test_a_repeated_target_costs_no_second_hop(tmp_path):
     h.run_interrupted("x")
     assert h.record()["hops"] == 1
     r = h.runner.run(h.deps.client.request_handoff("lost_card"))
-    assert r == {"allowed": True} and h.record()["hops"] == 1
+    assert r["allowed"] is True and h.record()["hops"] == 1
 
 
 
@@ -663,7 +686,7 @@ def test_a_fault_at_any_step_of_a_handoff_ends_in_the_fixed_line_and_a_consisten
     h.run("x")
     assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
     assert isinstance(h.session.current_agent, FrontDoor) and h.record()["active"] == "front_door"
-    assert h.runner.run(h.deps.client.request_handoff("lost_card")) == {"allowed": True} and h.record()["hops"] == 1
+    assert h.runner.run(h.deps.client.request_handoff("lost_card"))["allowed"] is True and h.record()["hops"] == 1
 
 
 def test_an_unknown_target_is_still_told_to_the_model(tmp_path):

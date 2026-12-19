@@ -3374,7 +3374,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             refuse_while_held(call, "handoff")
             if call["pending_handoff"] == body.to:  # a repeat is the same request: no extra hop
                 set_outcome("allowed")
-                return {"allowed": True}
+                return {"allowed": True, "record": call["record"].model_dump()}
             undo = abandon_undoably(call, "failed")  # a handoff ends a confirmation that is still waiting
             if reason := flow_handoff_refusal(flowstate.step_info(call.get("flow")), body.to):
                 undo()  # a refused handoff leaves the position where it was
@@ -3385,7 +3385,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             call["pending_handoff"], call["pending_at"] = body.to, clock()
             audit(call, "handoff", "allowed", body.to, route_reason=body.reason,
                   admitted_by="voice_only" if admitted_by_flag(call["record"].tier, "handoff", (agent_view(call, None) or NO_AGENTS).entry_tier(body.to)) else None)
-        return {"allowed": True}
+            # the record at the allow, so the worker builds the hand-off without a second read. call.handoff (P5) is narrower
+            # than call.read_record (P4): it shows the worker nothing it could not read
+            record = call["record"].model_dump()
+        return {"allowed": True, "record": record}
 
     @app.post("/calls/{call_id}/joined")
     def joined(call_id: str, body: JoinedBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),

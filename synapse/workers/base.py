@@ -827,10 +827,11 @@ class SynapseAgent(Agent):
         return next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
                     "unverified")
 
-    async def _tell_verification(self, turn_ctx, record: dict | None = None, in_turn: bool = False) -> None:
+    async def _tell_verification(self, turn_ctx, record: dict | None = None, in_turn: bool = False) -> str | None:
         """The model cannot see the keypad: when call-state's tier differs from what this context was last told, add one system
         note saying what is true now, to this turn's request and to the agent's context. A failed read is logged and the turn goes on.
-        In a caller turn the facts lookups are not waited for: what they bring is in the next turn's request."""
+        In a caller turn the facts lookups are not waited for: what they bring is in the next turn's request. Returns the tier
+        read, None when the read failed."""
         deps = None
         try:
             deps = self.session.userdata
@@ -838,7 +839,7 @@ class SynapseAgent(Agent):
             tier = record["tier"]
         except Exception as e:  # this hook never stops the turn
             log.warning("call %s: could not read the call record: %s", getattr(deps, "call_id", "?"), type(e).__name__)
-            return
+            return None
         start_recall(deps, record)
         coach_note(deps, turn_ctx, record.get("coach"))
         self._handback_note(turn_ctx, record.get("handback"))
@@ -850,7 +851,7 @@ class SynapseAgent(Agent):
         # the verification note goes into the instructions too; the caller data is added per request in _model_stream, and the
         # tool-reply request in livekit 1.8.11 runs llm_node as well, so it gets the data. The code-only facts stay in the instructions.
         if tier == "unverified" and self.instructions == self._base_instructions:
-            return
+            return tier
         facts = await self._facts(tier, wait=not in_turn)
         recall = recall_note(record) if record.get("recall") else ""  # the one place recall reaches the model
         self._caller_parts = [facts, recall]
@@ -861,6 +862,7 @@ class SynapseAgent(Agent):
             idx = turn_ctx.index_by_id(INSTRUCTIONS_ID)
             if idx is not None:
                 turn_ctx.items[idx] = self._chat_ctx.get_by_id(INSTRUCTIONS_ID)
+        return tier
 
     def _caller_data_now(self, chat_ctx) -> str:
         handoff = next((i.extra["caller_data"] for i in reversed(chat_ctx.items) if i.type == "message" and i.extra.get("caller_data")), "")
@@ -933,8 +935,11 @@ class SynapseAgent(Agent):
         if self._tier is not None and not tiers.tier_ok(self._tier, "handoff", floor):
             self.session.say(deps.lines.KEYPAD_ENTRY)
         else:
-            await self._tell_verification(llm.ChatContext.empty())
-            self.session.generate_reply(instructions=lines.CONTINUE)
+            now = await self._tell_verification(llm.ChatContext.empty())
+            if now is not None and not tiers.tier_ok(now, "handoff", floor):
+                self.session.say(deps.lines.KEYPAD_ENTRY)  # withdrawn since the allow's record: the read just made says so
+            else:
+                self.session.generate_reply(instructions=lines.CONTINUE)
 
     def _turn_unanswered(self) -> bool:
         """The handoff context ends with a caller line nobody answered."""
@@ -1130,8 +1135,8 @@ class SynapseAgent(Agent):
         try:
             gaps = handoff_gaps(await record)
             r = {} if gaps else await client.request_handoff(target, why if why != "none" else None)
-            if not gaps and "refused" not in r:  # read again after the allow: the tier as call-state holds it now
-                gaps = handoff_gaps(raw := await client.get_record())
+            if not gaps and "refused" not in r:  # the record at the allow; a call-state from before it carried one is read again
+                gaps = handoff_gaps(raw := r.get("record") or await client.get_record())
             if "refused" in r:
                 if r["refused"].startswith("tier too low"):
                     self._claim = None

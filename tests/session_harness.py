@@ -191,7 +191,7 @@ class Harness:
                                      json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
             assert r.status_code == 200
         if active != "front_door":  # call-state must agree with the start agent
-            assert await real.request_handoff(active) == {"allowed": True}
+            assert (await real.request_handoff(active))["allowed"] is True
             await real.mark_joined(active)
             if not verified:  # the state a caller is in when a verification is withdrawn at a specialist
                 assert await real.reset_verification() == {"state": "unverified"}

@@ -88,7 +88,7 @@ def test_a_fresh_seeded_studio_serves_main_line_in_process(main_line):
     assert c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=h).status_code == 200
     assert c.post(f"/calls/{cid}/verify", json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"},
                   headers={"X-Keypad-Token": r.json()["keypad_token"]}).status_code == 200
-    assert c.post(f"/calls/{cid}/handoff", json={"to": "lost_card"}, headers=h).json() == {"allowed": True}
+    assert c.post(f"/calls/{cid}/handoff", json={"to": "lost_card"}, headers=h).json()["allowed"] is True
     assert c.post(f"/calls/{cid}/joined?flow=true", json={"agent": "lost_card"}, headers=h).status_code == 200
     assert w.app.state.calls[cid]["record"].active == "lost_card"
 

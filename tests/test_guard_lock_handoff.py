@@ -12,7 +12,7 @@ def test_a_locked_call_hands_off_with_no_call_locked_reason_and_stays_locked(tmp
     to_lost_card(a, call)
     assert flag(a, call).status_code == 204
     r = client(a).post(f"/calls/{call['call_id']}/handoff", json={"to": "front_door"}, headers=worker(call))
-    assert r.status_code == 200 and r.json() == {"allowed": True}
+    assert r.status_code == 200 and r.json()["allowed"] is True
     assert client(a).post(f"/calls/{call['call_id']}/joined", json={"agent": "front_door"}, headers=worker(call)).status_code == 200
     assert a.state.calls[call["call_id"]]["guard_locked"] is True
     r = action(a, call, "list_cards", "")

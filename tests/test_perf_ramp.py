@@ -1,6 +1,7 @@
 """scripts/perf: the pure parts of the voice load ramp (plan, percentiles, step summary, spend budget, abort guard, reports,
 Langfuse rows, resource parsers). Nothing here touches the stack; the live step is run by hand (docs/4-testing.md)."""
 import json
+import random
 
 import pytest
 
@@ -107,6 +108,42 @@ def test_report_and_compare():
     a["meta"], b["meta"] = {"git": "x", "seed": 0}, {"git": "y", "seed": 0}
     assert core.compare({"n10": a, "n20": b}).count("WARNING") == 1
     assert core.delta(None, 1) == "-" and core.delta(0, 1) == "+1.00"
+
+
+def _arm_step(label, seed, n=60, shift=0.0, env=None):
+    """Synthetic step: n fast turns (eot ~0.8 s) and 10 held turns at the 2.5 s ceiling, from a seeded generator."""
+    rnd = random.Random(seed)
+    fast = [{"class": "no_tool", "eot": 0.8 + shift + rnd.gauss(0, 0.1), "tts_ttfb": 0.3 + rnd.gauss(0, 0.05)} for _ in range(n)]
+    return {"label": label, "env": env or {}, "turns": fast + [{"class": "knowledge", "eot": 2.5, "tts_ttfb": 0.3} for _ in range(10)]}
+
+
+def test_arm_env_records_speech_and_perf_env_and_arm_flags_win():
+    env = core.arm_env({"SPEECH_VAD_SILENCE": "0.4", "SPEECH_ENDPOINT_MAX": "2.5", "FLOW_ENGINE": "langgraph", "PATH": "/x"}, ["SPEECH_ENDPOINT_MAX=1.5", "FOO=bar"])
+    assert env == {"SPEECH_VAD_SILENCE": "0.4", "SPEECH_ENDPOINT_MAX": "1.5", "FLOW_ENGINE": "langgraph", "FOO": "bar"}
+    with pytest.raises(ValueError):
+        core.kv(["nokey"])
+
+
+def test_held_and_fast_split_and_report_share():
+    res = _arm_step("a", 1)
+    fast, hld = core.split(res)
+    assert len(fast) == 60 and len(hld) == 10
+    assert len(core.split(res, {"SPEECH_ENDPOINT_MAX": "0.5"})[1]) == 70  # old run: the assumed ceiling moves the cut
+    assert core.held({"eot": 0.1, "ceiling_hit": True}, {}) and not core.held({"eot": 2.5, "ceiling_hit": False}, {})  # the turn's own flag wins
+    assert core.held({"eot": None}, {}) is None
+    res.update(n=1, summary={"calls": 1, "calls_ok": 1, "failures": {}, "failure_rate": 0, "peak_concurrency": 1, "call_stages": {}}, classes={}, cost={"usd": 0, "per_call_p90": 0, "projected": 0})
+    assert "| knowledge | 10/10 = 100% | eot | - | 2.50 / 2.50 (10) |" in core.step_report(res)
+
+
+def test_compare_arms_says_noise_for_an_aa_pair_and_finds_a_planted_shift():
+    b0, b1 = _arm_step("b0", 1), _arm_step("b1", 2)
+    same = core.compare_arms({"b0": b0, "b1": b1}, {"a": _arm_step("a", 3)})
+    assert "| eot | 120 | 60 |" in same and "within A/A noise" in same.split("| eot |")[1].splitlines()[0] and "outside band" not in same
+    shifted = core.compare_arms({"b0": b0, "b1": b1}, {"a": _arm_step("a", 3, shift=-0.15)})
+    row = shifted.split("| eot |")[1].splitlines()[0]
+    assert "outside band" in row and "-0.1" in row  # about -0.15, band excludes 0
+    assert core.compare_arms({"b0": b0, "b1": b1}, {"a": _arm_step("a", 3, shift=-0.15)}) == shifted  # fixed seed
+    assert "no A/A" in core.compare_arms({"b0": b0}, {"a": _arm_step("a", 3)})
 
 
 A = lambda k, v: {f"attributes.{k}": v}

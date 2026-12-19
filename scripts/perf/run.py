@@ -3,6 +3,7 @@
   DEMO_LLM_OK=1 .venv/bin/python -m scripts.perf.run step --n 10 --live [--ramp 30] [--procs K] [--call-usd X]
   .venv/bin/python -m scripts.perf.run analyze n10        # re-read Langfuse for a saved step, places no call
   .venv/bin/python -m scripts.perf.run compare n10 n20 n50
+  .venv/bin/python -m scripts.perf.run compare --base b-a0 --base b-a0-again --arm b-a1 [--assume SPEECH_ENDPOINT_MAX=2.5]
 
 Output: results/perf/<label>/{driver.json,step.json,report.md}. Guards, budget and stages: docs/4-testing.md (Voice load ramp)."""
 import argparse
@@ -161,7 +162,7 @@ def analyze(d, outdir):
             warns.append(f"no turn classified {cls}: the scripted lines did not trigger it on this line/config")
     summ = core.summarize_step(calls, turns)
     res = {"label": d["label"], "n": d["n"], "meta": d["meta"], "aborted": d.get("aborted"), "classes": summ.pop("classes"), "summary": summ,
-           "cost": cost, "generator": d["generator"], "warnings": warns,
+           "env": d.get("env", {}), "cost": cost, "generator": d["generator"], "warnings": warns,
            "resources": {"peaks": sampler.peaks(d["samples"], d["t_start"]), "samples": d["samples"]}, "calls": calls, "turns": turns}
     (outdir / "step.json").write_text(json.dumps(res, indent=1))
     (outdir / "report.md").write_text(core.step_report(res))
@@ -198,7 +199,7 @@ def step(a):
     outdir.mkdir(parents=True, exist_ok=True)
     guard = core.Guard(a.max_swap_gb, stop_file=Path(a.stop_file))
     git = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
-    d = {"label": label, "n": a.n, "t_start": time.time(), "projected": projected, "warnings": admission,
+    d = {"label": label, "n": a.n, "t_start": time.time(), "env": core.arm_env(os.environ, a.arm), "projected": projected, "warnings": admission,
          "meta": {"git": git, "ramp_s": a.ramp, "think_s": list(think), "barge_every": a.barge_every, "seed": a.seed, "swap_start_gb": swap,
                   "max_swap_gb": a.max_swap_gb, "procs": shards_for(a), "per_call_usd": usd, "note": a.note}}
     measured = None
@@ -229,16 +230,27 @@ def main():
     s.add_argument("--stop-file", default=str(OUT / "STOP"), help="abort when this file exists")
     s.add_argument("--prefix", default=os.environ.get("COMPOSE_PROJECT", "synapse"), help="container name prefix")
     s.add_argument("--note", default="")
+    s.add_argument("--arm", action="append", default=[], metavar="KEY=VAL", help="stack env of this arm, recorded verbatim in step.json (repeatable)")
     an = sub.add_parser("analyze", help="re-read Langfuse for a saved step")
     an.add_argument("label")
     c = sub.add_parser("compare", help="compare steps")
-    c.add_argument("labels", nargs="+")
+    c.add_argument("labels", nargs="*")
+    c.add_argument("--base", action="append", default=[], help="with --arm: base run(s), pooled; two give the A/A band")
+    c.add_argument("--arm", help="with --base: the run to read against the pooled base")
+    c.add_argument("--assume", action="append", default=[], metavar="KEY=VAL", help="env for old runs that recorded none")
     a = ap.parse_args()
     if a.cmd == "step":
         return step(a)
     if a.cmd == "analyze":
         return analyze(json.loads((OUT / a.label / "driver.json").read_text()), OUT / a.label)
-    print(core.compare({l: json.loads((OUT / l / "step.json").read_text()) for l in a.labels}))
+    load = lambda l: json.loads((OUT / l / "step.json").read_text())
+    if a.arm or a.base:
+        if not (a.arm and a.base) or a.labels:
+            sys.exit("compare: give --base LABEL (once or twice) with --arm LABEL, or only step labels")
+        return print(core.compare_arms({l: load(l) for l in a.base}, {a.arm: load(a.arm)}, core.kv(a.assume)))
+    if not a.labels:
+        sys.exit("compare: give step labels, or --base and --arm")
+    print(core.compare({l: load(l) for l in a.labels}))
 
 
 if __name__ == "__main__":

@@ -164,12 +164,26 @@ def step_report(res):
          f"Failures: {s['failures'] or 'none'}. Cost: ${res['cost']['usd']:.4f} measured (${res['cost']['per_call_p90']:.4f} p90 per call), "
          f"projected ${res['cost']['projected']:.4f}. Tokens per call: {res['cost'].get('tokens_per_call') or '-'}.",
          f"Projected cost per step at this p90 (x1.25): {res['cost'].get('projection') or '-'}.", "",
+         f"Arm env: {res.get('env') or 'not recorded'}.",
          "Seconds. e2e_client = caller's last sample -> first loud agent audio. playout = e2e_client - server e2e_latency. "
          "barge_stop = caller starts talking over the agent -> agent audio stops.", "",
          "## Per class and stage (p50 / p90 / p99 / max, n)", "| class | turns | stage | p50 | p90 | p99 | max | n |", "|---|---|---|---|---|---|---|---|"]
     for cls, c in res["classes"].items():
         for m, x in c["stages"].items():
             L.append(f"| {cls} | {c['turns']} | {m} | {_ms(x, 'p50_ms')} | {_ms(x, 'p90_ms')} | {_ms(x, 'p99_ms')} | {_ms(x, 'max_ms')} | {x['n']} |")
+    fast, hld = split(res)
+    if fast or hld:
+        L += ["", f"## Held (eot >= {HELD_FRAC} x ceiling, ceiling {(res.get('env') or {}).get('SPEECH_ENDPOINT_MAX') or DEFAULT_CEILING}) and fast turns, p50 / p90 (n)",
+              "| class | held share | stage | fast | held |", "|---|---|---|---|---|"]
+        for cls in CLASSES + ["all"]:
+            f, h = [t for t in fast if cls == "all" or t.get("class") == cls], [t for t in hld if cls == "all" or t.get("class") == cls]
+            if not (f or h):
+                continue
+            for m in STAGES:
+                sf, sh = summary([t.get(m) for t in f]), summary([t.get(m) for t in h])
+                if sf or sh:
+                    cell = lambda x: "-" if not x else f"{_ms(x, 'p50_ms')} / {_ms(x, 'p90_ms')} ({x['n']})"
+                    L.append(f"| {cls} | {len(h)}/{len(f) + len(h)} = {len(h) / (len(f) + len(h)):.0%} | {m} | {cell(sf)} | {cell(sh)} |")
     L += ["", "## Per call", "| stage | p50 | p90 | p99 | max | n |", "|---|---|---|---|---|---|"]
     L += [f"| {m} | {_ms(x, 'p50_ms')} | {_ms(x, 'p90_ms')} | {_ms(x, 'p99_ms')} | {_ms(x, 'max_ms')} | {x['n']} |" for m, x in s["call_stages"].items()]
     L += ["", "## Resources (peak over the step)", "| series | peak | at s |", "|---|---|---|"]
@@ -177,6 +191,80 @@ def step_report(res):
     L += ["", "## Load generator", "| shard | calls | loop lag p99 ms | loop lag max ms | cpu % | max RSS MB |", "|---|---|---|---|---|---|"]
     L += [f"| {g['shard']} | {g['calls']} | {g['lag_p99_ms']} | {g['lag_max_ms']} | {g['cpu_pct']} | {g.get('rss_mb', '-')} |" for g in res.get("generator", [])]
     return "\n".join(L + [""] + [f"WARNING: {w}" for w in res.get("warnings", [])]) + "\n"
+
+
+# ---------- arms: env, held/fast split, bootstrap compare ----------
+PERF_ENV = ("FLOW_ENGINE", "MAX_CONCURRENT_CALLS", "COMPOSE_PROJECT")  # beside every SPEECH_*
+HELD_FRAC, DEFAULT_CEILING = 0.9, 2.5
+BOOT_N, BOOT_SEED = 2000, 0
+
+
+def kv(items):
+    """['K=V', ...] -> {K: V}; a bad item raises ValueError."""
+    out = {}
+    for i in items or []:
+        k, sep, v = i.partition("=")
+        if not (k and sep):
+            raise ValueError(f"expected KEY=VAL, got {i!r}")
+        out[k] = v
+    return out
+
+
+def arm_env(environ, arm=()):
+    """The arm's env as the run sees it: every SPEECH_* and PERF_ENV of the run's own process, then --arm KEY=VAL verbatim on top.
+    The stack's own env is not read: pass what differs there with --arm."""
+    return {**{k: v for k, v in environ.items() if k.startswith("SPEECH_") or k in PERF_ENV}, **kv(arm)}
+
+
+def held(turn, env):
+    """True when the endpoint ceiling decided the turn: its own eot.ceiling_hit when recorded, else eot >= 0.9 x the ceiling
+    (arm env SPEECH_ENDPOINT_MAX, default 2.5). None when neither is known."""
+    if turn.get("ceiling_hit") is not None:
+        return turn["ceiling_hit"] in (True, "true", "True")
+    if turn.get("eot") is None:
+        return None
+    return turn["eot"] >= HELD_FRAC * float(env.get("SPEECH_ENDPOINT_MAX") or DEFAULT_CEILING)
+
+
+def split(res, assume=None):
+    """(fast, held) turn lists of a step JSON; `assume` fills env keys an old step did not record."""
+    env = {**(assume or {}), **(res.get("env") or {})}
+    flags = [(t, held(t, env)) for t in res.get("turns", [])]
+    return [t for t, h in flags if h is False], [t for t, h in flags if h]
+
+
+def _median(xs):
+    xs = sorted(xs)
+    return (xs[(len(xs) - 1) // 2] + xs[len(xs) // 2]) / 2
+
+
+def boot_diff(a, b):
+    """(b p50 - a p50, lo, hi): bootstrap 95% band over 2000 resamples of both samples, fixed seed."""
+    rnd = random.Random(BOOT_SEED)
+    d = sorted(_median(rnd.choices(b, k=len(b))) - _median(rnd.choices(a, k=len(a))) for _ in range(BOOT_N))
+    return _median(b) - _median(a), d[int(0.025 * BOOT_N)], d[int(0.975 * BOOT_N) - 1]
+
+
+def compare_arms(bases, arm, assume=None):
+    """bases, arm: {label: step JSON}. Per stage, arm minus pooled base p50 on FAST turns with a bootstrap band. With two bases
+    their own difference (with its band) is the A/A check: an arm result is 'within A/A noise' when its band includes 0 or it is smaller than the A/A difference."""
+    vals = lambda res, m: [t[m] for t in split(res, assume)[0] if t.get(m) is not None]
+    pooled = lambda m: [v for r in bases.values() for v in vals(r, m)]
+    (la, ra), = arm.items()
+    two = list(bases.values())[:2] if len(bases) > 1 else None
+    out = [f"arm {la} vs pooled base {'+'.join(bases)}; seconds, p50 of fast turns (held excluded), bootstrap 95% band, {BOOT_N} resamples seed {BOOT_SEED}",
+           "A/A: " + (f"{list(bases)[1]} minus {list(bases)[0]}" if two else "none (one base: only the arm's own band is checked)"), "",
+           "| stage | n base | n arm | arm - base | band | A/A band | verdict |", "|---|---|---|---|---|---|---|"]
+    for m in STAGES:
+        b, x = pooled(m), vals(ra, m)
+        if len(b) < 2 or len(x) < 2:
+            continue
+        d, lo, hi = boot_diff(b, x)
+        aa = boot_diff(vals(two[0], m), vals(two[1], m))[1:] if two and all(len(vals(r, m)) > 1 for r in two) else None
+        noisy = lo <= 0 <= hi or (aa is not None and abs(d) < abs(_median(vals(two[1], m)) - _median(vals(two[0], m))))
+        verdict = ("within A/A noise" if aa else "within noise (no A/A)") if noisy else "outside band"
+        out.append(f"| {m} | {len(b)} | {len(x)} | {d:+.2f} | {lo:+.2f} to {hi:+.2f} | " + (f"{aa[0]:+.2f} to {aa[1]:+.2f}" if aa else "-") + f" | {verdict} |")
+    return "\n".join(out) + "\n"
 
 
 def delta(a, b):

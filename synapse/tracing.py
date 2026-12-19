@@ -183,7 +183,7 @@ PLAIN_PREFIXES = ("gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.job.", "lk.int
                   "lk.amd.", "lk.speech.")
 
 
-# The turn_metrics span (workers.common.log_turn_metrics): exact keys, each with the one shape its value may take. Anything
+# The turn spans and their stages (workers.turn_trace, fed by log_turn_metrics): exact keys, each with the one shape its value may take. Anything
 # else under synapse.turn., or a value of the wrong shape, is withheld. "num": a number or a list of them.
 _CODE = re.compile(r"[A-Za-z0-9_]{1,40}")
 TURN_KEYS: dict[str, "re.Pattern[str] | str"] = {
@@ -191,7 +191,16 @@ TURN_KEYS: dict[str, "re.Pattern[str] | str"] = {
                      "llm_retries", "llm_errors_more", "llm_deadline", "output_filtered", "stt_s", "llm_ttft_s", "tts_ttfb_s", "first_audio_s",
                      "end_of_turn_s", "input_tokens", "cache_read_tokens", "cache_creation_tokens", "output_tokens", "cost_usd"), "num"),
     "role": re.compile(r"user|assistant|system|developer"), "line": re.compile(r"[a-z][a-z0-9_]{0,39}"),
-    "model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}"), "llm_errors": "codes", "memory_reads": "counts"}
+    "model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}"), "llm_errors": "codes", "memory_reads": "counts",
+    # the turn span and its stage spans (workers.turn_trace): "flag" is a bool
+    **dict.fromkeys(("index", "stages_more", "eot.delay_s", "eot.probability", "eot.threshold", "first_token_s", "total_s", "ttfb_s",
+                     *(f"latency.{k}" for k in ("e2e_server", "eot", "stt", "turn_hook", "llm1", "llm2", "tts_ttfb", "tool",
+                                                "handoff_span", "transfer_line_gap", "new_agent_gap"))), "num"),
+    **dict.fromkeys(("eot.ceiling_hit", "interrupted", "answer", "cancelled", "flagged"), "flag"),
+    "class": re.compile(r"opening|no_tool|tool|knowledge|handoff"), "eot.source": re.compile(r"model|silence"),
+    "output": re.compile(r"clause|held|dropped"),
+    # built from closed labels, agent ids and numbers (TurnTrace._summary); a run of four digits is never one of those
+    "summary": re.compile(r"(?!.*\d{4})[a-z0-9_ .>]{1,240}")}
 
 
 def _turn_value_ok(key: str, v) -> bool:
@@ -199,6 +208,8 @@ def _turn_value_ok(key: str, v) -> bool:
     num = lambda x: isinstance(x, int | float) and not isinstance(x, bool) and math.isfinite(x) and x >= 0
     if shape == "num":
         return num(v) or isinstance(v, list | tuple) and all(map(num, v))
+    if shape == "flag":
+        return type(v) is bool
     if shape == "codes":
         return isinstance(v, list | tuple) and all(isinstance(x, str) and _CODE.fullmatch(x) for x in v)
     if shape == "counts":   # a JSON object of memory kind to count, never an id

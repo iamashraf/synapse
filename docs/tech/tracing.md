@@ -27,6 +27,43 @@ All four are in `SPAN_KEYS`, so the exporter checks each value's shape and withh
 
 Look for: call-state and the worker both end in one masked exporter, and both hang under the stored trace.
 
+## One span per caller turn
+
+The worker gives each caller turn one span, `turn N: <class>`, under LiveKit's `agent_session` (`synapse/workers/turn_trace.py`). It starts when the caller stops speaking. Its children are the turn's stages at their real start and end times, so Langfuse's timeline shows where each second went. Turn 0 holds what came before the first caller line.
+
+```
+turn 3: handoff             index, class, latency.*, summary, eot.ceiling_hit
+  eot_wait                  caller stop to turn commit: eot.probability, eot.threshold, eot.ceiling_hit, eot.delay_s, eot.source
+  stt                       caller stop to final transcript
+  turn_hook                 the hook (human.turn_hook)
+    guard                   the screen and slot masking: flagged
+    http record, http turn  call-state and memory requests made in the hook
+  llm                       one per model request: first_token_s, total_s, tokens
+  output_check              clause (sent early), held (an announcement), dropped (at a transfer or end_call)
+  handoff                   transfer tool start to the new agent's first speech: synapse.handoff.from, .to
+    tool transfer, http handoff, http joined, playout (the old agent's speech while the tool waited)
+  playout                   one per line spoken: line (a fixed line's id), interrupted, answer
+  tool <name>, tts, knowledge
+```
+
+| Class | When |
+|---|---|
+| `opening` | turn 0 |
+| `handoff` | an agent switch or a `transfer` call |
+| `knowledge` | a knowledge search |
+| `tool` | any other tool run |
+| `no_tool` | none of these |
+
+The turn span carries `synapse.turn.latency.*`: `e2e_server`, `eot`, `stt`, `turn_hook`, `llm1`, `llm2`, `tts_ttfb`, `tool`, and on a hand-off `handoff_span`, `transfer_line_gap`, `new_agent_gap`. These are the numbers `scripts/perf/traces.py` reports. It reads them from the turn span and falls back to the old `agent_turn` shape for older calls. `synapse.turn.summary` is one line built from ids and numbers, for example `knowledge front_door e2e 1.84 eot 2.50 ceiling llm1 0.44`.
+
+`eot.ceiling_hit` is true when the turn detector scored the caller below its threshold. LiveKit then waits its maximum delay (`SPEECH_ENDPOINT_MAX`). Every key sits under `synapse.turn.` and must fit its shape in `TURN_KEYS`. No transcript, tool argument or tool result goes on these spans.
+
+Stages are plain tuples on the turn path. The spans are built when the turn closes (the next caller line or the session's end), on the loop's next pass: about 25 us a span, off the caller's path. LiveKit's own `user_turn`, `agent_turn`, `llm_request` and `tts_request` stay where LiveKit puts them; their parent cannot be changed.
+
+### How to read one call
+
+Open the call's session in Langfuse and the trace under it. Read the `turn N: <class>` rows in order: the summary says what kind of turn it was and where its time went. Open a slow turn to see its waterfall: a long `eot_wait` with `ceiling_hit` means the detector held the caller; a long `turn_hook` shows which `http` call it waited on; a hand-off shows the transfer tool, the call-state hops and the old agent's speech inside `handoff`. For p50 and p90 per stage across calls, filter observations by a stage name (`eot_wait`, `llm`, `tts`, `turn_hook`, `handoff`) in Langfuse's latency views.
+
 ## The traceparent across services
 
 Call-state builds a W3C `traceparent` from the stored ids and puts it in the worker's dispatch metadata (`app.py:2322`, `:2323`). The worker accepts it only when it matches the strict pattern, and it keeps its flag (`synapse/workers/common.py:1282`, `:1293`). Call-state sends `-01` only for an exported root; an unsampled parent would make `UNDER_CALL` drop the whole job, as in `memory.extract`. `adopt_call_trace` then makes it the current context (`common.py:1296`).
@@ -91,7 +128,7 @@ Langfuse prices any span that has a model. Only `llm_request` keeps the model an
 
 ## Moment spans
 
-`emit_span` writes a short span for one moment, such as an escalation move, a handoff or a filler (`tracing.py:766`). It keeps only `SPAN_KEYS` with a valid shape, and never raises (`tracing.py:791`, `:801`). It needs `use_moments(provider)` called in the process, or it is a no-op (`tracing.py:718`). Call-state and the worker do (`synapse/callstate/app.py:1280`, `synapse/workers/common.py:1358`).
+`emit_span` writes a short span for one moment, such as an escalation move or a filler (`tracing.py:766`). A hand-off is a stage of its caller turn (see above). It keeps only `SPAN_KEYS` with a valid shape, and never raises (`tracing.py:791`, `:801`). It needs `use_moments(provider)` called in the process, or it is a no-op (`tracing.py:718`). Call-state and the worker do (`synapse/callstate/app.py:1280`, `synapse/workers/common.py:1358`).
 
 Two moments show what ran inside a turn. Call-state writes one `flow.node` per graph node (`app.py:1604`). The worker writes one `tool.call` per tool call, and marks connector tools with `synapse.tool.kind` (`synapse/workers/mcp_tools.py:420`, `connector_tools.py:175`, `base.py:270`).
 
@@ -132,6 +169,7 @@ The scope in `usage.py:103` supplies `call_id`, so a call's total cost is the su
 | `trace_requests` | `synapse/tracing.py:1090` | Add the request-span middleware |
 | `inject_headers` | `synapse/tracing.py:700` | Write `traceparent` into outgoing headers |
 | `emit_span` | `synapse/tracing.py:766` | One safe moment span |
+| `TurnTrace` | `synapse/workers/turn_trace.py` | One span per caller turn, its stages as children |
 | `adopt_call_trace` | `synapse/workers/common.py:1296` | Worker joins the call's trace |
 | `setup` | `synapse/otel.py:282` | Start the operator path (metrics and logs), if configured |
 | `emit` | `synapse/usage.py:177` | Send one usage event to log, sinks and ledger |

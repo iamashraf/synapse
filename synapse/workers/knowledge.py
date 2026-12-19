@@ -777,6 +777,8 @@ class Grounding:
         trace_id = f"{span.trace_id:032x}" if span.is_valid else None
         flat = {k: v for k, v in line.items() if k not in ("event", "tokens") and v is not None} | {f"tokens_{k}": v for k, v in self._tokens.items()}
         tracer.start_span("knowledge_answer", attributes={f"synapse.knowledge.{k}": v for k, v in flat.items()}).end()
+        if (turns := getattr(getattr(deps, "evidence", None), "turns", None)) is not None:
+            turns.knowledge(status, cache, total_ms / 1000)
         modelled = status in ("cited", "replaced", "partial")
         past = asks_about_past(self._asked, date.today())
         shown = list(shown)[:6] if modelled else []

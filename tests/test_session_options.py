@@ -577,16 +577,21 @@ def test_turn_metrics_keep_only_the_known_numeric_keys(caplog):
     assert log_turn_metrics(fake_item("assistant", "t", None), "c1", "x") is None
 
 
-def test_turn_metrics_go_to_the_trace_with_no_text(livekit_tracer, mem):
+def test_turn_metrics_go_to_the_turn_span_with_no_text(livekit_tracer, mem):
     from livekit.agents.telemetry import set_tracer_provider
+
+    from synapse.workers.turn_trace import TurnTrace
     provider, exp = mem
     set_tracer_provider(provider, allow_pii=True)
+    turns = TurnTrace()
     f = {"llm_retries": 1, "llm_errors": ["503"]}
-    log_turn_metrics(fake_item("assistant", "my PIN is 4821", {"llm_node_ttft": 0.5}), "c1", "lost_card", f)
-    (span,) = [s for s in exp.get_finished_spans() if s.name == "turn_metrics"]
+    log_turn_metrics(fake_item("user", "my PIN is 4821", {"end_of_turn_delay": 0.4}), "c1", "lost_card", None, None, turns)
+    log_turn_metrics(fake_item("assistant", "my PIN is 4821", {"llm_node_ttft": 0.5}), "c1", "lost_card", f, {"model_requests": 1}, turns)
+    turns.close()
+    (span,) = [s for s in exp.get_finished_spans() if s.name.startswith("turn ")]
     assert span.attributes["synapse.turn.llm_node_ttft"] == 0.5 and span.attributes["synapse.turn.llm_retries"] == 1
-    assert list(span.attributes["synapse.turn.llm_errors"]) == ["503"] and span.attributes["synapse.turn.role"] == "assistant"
-    assert "4821" not in repr(dict(span.attributes))
+    assert list(span.attributes["synapse.turn.llm_errors"]) == ["503"] and span.attributes["synapse.turn.end_of_turn_delay"] == 0.4
+    assert "4821" not in repr([dict(s.attributes) for s in exp.get_finished_spans()])
 
 
 def llm_error(err, recoverable):

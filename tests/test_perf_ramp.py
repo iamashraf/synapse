@@ -171,6 +171,24 @@ def test_a_hand_off_turn_times_the_transfer_line_and_the_new_agents_answer_from_
     assert "new_agent_gap" not in r[-1]  # only a hand-off turn has one
 
 
+def test_turn_spans_give_one_row_each_from_their_latency_attributes_and_win_over_the_old_shape():
+    L = lambda **kw: {f"attributes.synapse.turn.latency.{k}": v for k, v in kw.items()}
+    C = lambda c: A("synapse.turn.class", c)
+    obs = [O("t0", "turn 0: opening", "2026-12-11T09:59:58Z", md={"agent": "front_door", **C("opening")}),
+           O("t1", "turn 1: handoff", "2026-12-11T10:00:01Z", md={"agent": "front_door", **C("handoff"), **L(
+               e2e_server=2.0, eot=0.8, llm1=0.5, tool=2.0, handoff_span=1.5, transfer_line_gap=6.0, new_agent_gap=10.0)}),
+           O("e1", "eot_wait", "2026-12-11T10:00:01Z", "t1"),
+           O("x", "agent_turn", "2026-12-11T10:00:02Z", md={"agent": "front_door"}),  # livekit's own spans are not read then
+           O("u", "turn_metrics", "2026-12-11T10:00:02Z", "x", A("synapse.turn.role", "user"))]
+    r = traces.rows_from_obs(obs)
+    assert [x["class"] for x in r] == ["opening", "handoff"] and not r[0]["has_user"] and r[0]["user_end"] is None
+    ho = r[1]
+    assert ho["has_user"] and ho["agent"] == "front_door" and ho["first_speak"] - ho["user_end"] == pytest.approx(2.0)
+    assert (ho["eot"], ho["llm1"], ho["llm2"], ho["tool"], ho["transfer_line_gap"], ho["new_agent_gap"]) == (0.8, 0.5, None, 2.0, 6.0, 10.0)
+    (t,), w = traces.join([{"turn": 1, "line": "x", "t_stop": ho["user_end"], "t_first": ho["user_end"] + 2.3}], r)
+    assert t["playout"] == pytest.approx(0.3) and t["class"] == "handoff" and w == []
+
+
 def test_call_costs_counts_only_model_generations():
     g = [{"name": "llm_request", "sessionId": "c1", "totalCost": 0.01, "usageDetails": {"input": 10, "input_cache_creation": 5, "output": 3, "input_cached_tokens": 100, "total": 118}},
          {"name": "observer.quality", "sessionId": "c1", "totalCost": None, "usageDetails": {"output": 2, "total": 2}},

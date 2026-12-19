@@ -108,23 +108,27 @@ def test_the_end_of_the_call_clears_the_ask(monkeypatch):
     assert [a for a in attrs if "synapse.expect" in a] == [{"synapse.expect": "pin"}, {"synapse.expect": ""}]
 
 
-def test_the_handoff_span_runs_from_the_handoff_to_the_new_agents_first_speech(monkeypatch):
+def test_the_handoff_span_runs_from_the_handoff_to_the_new_agents_first_speech(monkeypatch, livekit_tracer, mem):
+    from livekit.agents.telemetry import set_tracer_provider
     load_agent("lost_card")
+    provider, exp = mem
+    set_tracer_provider(provider)
     ctx, _attrs, _box = _job(monkeypatch)
-    emitted = []
-    monkeypatch.setattr(agent, "emit_span", lambda name, attrs, call_id="", **kw: emitted.append((name, attrs, kw)))
 
     async def go():
         await agent.entrypoint(ctx)
         fire = ctx.session.handlers["conversation_item_added"]
         fire(SimpleNamespace(item=SimpleNamespace(type="agent_handoff", new_agent_id="lost_card", old_agent_id="front_door", created_at=100.0)))
-        assert emitted == []  # nothing yet: the new agent has not spoken
         fire(SimpleNamespace(item=SimpleNamespace(id="i", type="message", role="assistant", text_content="Hi.", metrics={}, created_at=107.0)))
         fire(SimpleNamespace(item=SimpleNamespace(id="j", type="message", role="assistant", text_content="Again.", metrics={}, created_at=108.0)))
+        assert [s for s in exp.get_finished_spans() if s.name == "handoff"] == []  # built when the turn closes
+        ctx.session.handlers["close"](SimpleNamespace(reason=None))
+        await asyncio.sleep(0)
         await run_shutdown(ctx)
     asyncio.run(go())
-    assert [(n, a, k) for n, a, k in emitted if n == "handoff"] == [
-        ("handoff", {"synapse.handoff.from": "front_door", "synapse.handoff.to": "lost_card"}, {"start": 100.0, "end": 107.0})]
+    (s,) = [s for s in exp.get_finished_spans() if s.name == "handoff"]
+    assert (s.attributes["synapse.handoff.from"], s.attributes["synapse.handoff.to"]) == ("front_door", "lost_card")
+    assert (s.start_time, s.end_time) == (100 * 10**9, 107 * 10**9)
 
 
 def test_the_ask_is_cleared_when_call_state_holds_the_tier_after_a_keypad_send():

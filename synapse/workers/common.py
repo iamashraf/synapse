@@ -32,6 +32,7 @@ from synapse.providers.registry import span_tags
 from synapse import otel
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, use_free_models, use_moments
 from synapse.workers import lines
+from synapse.workers.turn_trace import TurnTrace
 from synapse.knowledge.settings import sampling_offered
 from synapse.workers.providers_wiring import check_providers, require_ok
 
@@ -120,6 +121,7 @@ class TurnEvidence:
         self.fillers: set[str] = set()  # item ids whose generated text was a filler
         self.prefix_sha: str | None = None  # the current agent's cached prefix, set at agent or step enter
         self.entries: dict[str, str] = {}  # LLM label -> providers entry, from the session's model
+        self.turns = TurnTrace()  # never reset: the call's turn spans
         self.reset()
 
     def answers(self, item) -> bool:
@@ -175,10 +177,22 @@ class TurnEvidence:
                 else:
                     self.cost = None
             self._add(self.model_ttft, ev.ttft)
+            self._stage("llm", ev, {"synapse.turn.cancelled": bool(ev.cancelled),
+                                    **({"synapse.turn.first_token_s": round(ev.ttft, 3)} if ev.ttft >= 0 else {}),
+                                    **({"synapse.turn.model": m} if isinstance(m := getattr(getattr(ev, "metadata", None), "model_name", None), str) else {}),
+                                    **({"synapse.turn.output_tokens": ev.completion_tokens or 0, "synapse.turn.cache_read_tokens": ev.prompt_cached_tokens or 0,
+                                        "synapse.turn.cache_creation_tokens": ev.cache_creation_tokens or 0} if hasattr(ev, "prompt_tokens") else {})})
         elif kind == "tts_metrics":
             self._add(self.tts_ttfb, ev.ttfb)
+            self._stage("tts", ev, {"synapse.turn.ttfb_s": round(ev.ttfb, 3)} if ev.ttfb >= 0 else {})
         elif kind == "stt_metrics":
             self._add(self.stt_seconds, ev.duration)
+
+    def _stage(self, name: str, ev, attrs: dict) -> None:
+        """A model or voice request as a turn stage: it ended at the metric's timestamp after its duration."""
+        end, seconds = getattr(ev, "timestamp", None), getattr(ev, "duration", None)
+        if isinstance(end, int | float) and isinstance(seconds, int | float):
+            self.turns.stage(name, end - seconds, end, {"synapse.turn.total_s": round(seconds, 3), **attrs})
 
     def _cost(self) -> float | None:
         try:
@@ -196,6 +210,9 @@ class TurnEvidence:
              outcome: str | None = None, started: float | None = None, shown: str | None = None, public: list[str] | None = None) -> None:
         """One tool run. Its arguments and result pass the personal-data hiding here (shown_args, shown_result)."""
         self._add(self.tools.setdefault(name, []), seconds)
+        ended = time.time() - (0.0 if started is None else time.monotonic() - started - float(seconds))  # started is on the monotonic clock
+        self.turns.stage(f"tool {name}", ended - float(seconds), ended, {"synapse.tool.name": name, **({"synapse.tool.outcome": outcome} if outcome else {}),
+                                                                         **({"synapse.tool.attempts": attempts} if attempts is not None else {})})
         if len(self.tool_runs) < self.MAX:
             self.tool_runs.append({"_at": time.monotonic() - float(seconds) if started is None else started, "name": name, "s": round(float(seconds), 3), **({"attempts": attempts} if attempts is not None else {}),
                                    **({"args": shown_args(args)} if args else {}),
@@ -209,7 +226,10 @@ class TurnEvidence:
         return [{**{k: v for k, v in r.items() if k != "_at"}, "from_s": round(r["_at"] - first, 3)} for r in self.tool_runs]
 
     def call(self, route: str, seconds: float) -> None:
-        self._add(self.calls.setdefault(route if _SERVICE_ROUTE.fullmatch(route) else "other", []), seconds)
+        route = route if _SERVICE_ROUTE.fullmatch(route) else "other"
+        self._add(self.calls.setdefault(route, []), seconds)
+        now = time.time()
+        self.turns.stage(f"http {route}", now - seconds, now)
 
     def memory(self, kind: str | None, items: list[dict]) -> None:
         """The ids of the memory items a fetch returned; an item without an id is skipped. The kind goes with the id."""
@@ -224,6 +244,8 @@ class TurnEvidence:
         self.turn_ended_at = time.time()
         delay = (getattr(message, "metrics", None) or {}).get("end_of_turn_delay")
         self.end_of_turn = round(float(delay), 3) if isinstance(delay, int | float) else None
+        if message is not None:
+            self.turns.caller(message)
 
     def take(self, item) -> dict:
         """What the assistant line `item` follows, then start again. `first_audio_s` is on the first line spoken after a turn only."""
@@ -1427,15 +1449,20 @@ class LlmFailures:
         return out
 
 
-def log_turn_metrics(item, call_id: str, agent: str, failures: dict | None = None, evidence: dict | None = None) -> None:
-    """One JSON log line and one span per message: the timings the item carries, never its text."""
+def log_turn_metrics(item, call_id: str, agent: str, failures: dict | None = None, evidence: dict | None = None,
+                     turns: TurnTrace | None = None) -> None:
+    """One JSON log line per message: the timings the item carries, never its text. With `turns` (the call's TurnTrace) the
+    message also joins its turn's span: a caller line opens the turn, an agent line is a playout stage."""
     metrics = {k: v for k in TURN_METRIC_KEYS if isinstance(v := (item.metrics or {}).get(k), int | float)}
     fixed = lines.line_id(getattr(item, "text_content", None)) if item.role == "assistant" else None
     line = {"event": "turn_metrics", "call_id": call_id, "agent": agent, "role": item.role, **metrics, **(failures or {}),
             **(evidence or {}), **({"line": fixed} if fixed else {})}
     log.info(json.dumps(line))
-    tracer.start_span("turn_metrics", attributes={f"synapse.turn.{k}": json.dumps(v) if isinstance(v, dict) else v
-                                                  for k, v in line.items() if k not in ("event", "call_id", "agent")}).end()
+    if turns is not None:
+        try:
+            turns.message(item, agent, line, evidence)
+        except Exception as e:  # tracing never fails the call
+            warn_limited("turn span", e)
     if failures:
         audit_turn(call_id, agent, failures)
 
@@ -1519,6 +1546,10 @@ def log_eot_predictions() -> None:
                                  "delay_s": round(ev.delay, 3), "inference_s": round(ev.inference_duration, 3)}))
         except Exception as e:
             warn_limited("eot log line", e)
+        try:
+            self._session.userdata.evidence.turns.eot(ev.probability, ev.threshold)
+        except (ValueError, AttributeError):  # a session with no call deps (a person's) has no turns
+            pass
         return original(self, ev)
 
     on_eot_prediction._synapse_logged = True

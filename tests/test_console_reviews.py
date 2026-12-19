@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from synapse.console.callstate_client import CallStateDown
+from synapse.console.callstate_client import CallStateDown, NotConfigured, Refused
 from console_fixtures import CALL, CALL2, PLANTED, SAY, Env, calls_env
 
 QUERIES = (Path(__file__).resolve().parent.parent / "synapse" / "console" / "web" / "src" / "features" / "quality" / "queries.ts").read_text()
@@ -255,3 +255,25 @@ def test_a_missing_or_malformed_handler_list_fails_closed(env, bad):
 
 def test_an_unknown_call_answers_404_as_before_whatever_the_handlers(env):
     assert put(env.sup, cid="f" * 32).status_code == 404
+
+
+def test_a_saved_scorecard_is_forwarded_as_closed_answers_without_comments(env):
+    assert put(env.sup, body={"expected_version": 0, "scores": scores("partly", "card 4111 1111 1111 1111 hesitated")}).status_code == 200
+    [(method, path, who, body)] = env.cs.desk_calls
+    assert (method, path, who, body) == ("POST", f"/staff/calls/{CALL}/review-scores", "sup-0001", {"scores": {i: "partly" for i in ITEMS}})
+    assert "4111" not in json.dumps(body)
+
+
+@pytest.mark.parametrize("fail", [CallStateDown("x"), NotConfigured("rejected"), Refused(403, "no", "no")])
+def test_a_failed_forward_keeps_the_save_and_logs_the_error_type(env, fail, caplog):
+    env.cs.desk_fail = fail
+    with caplog.at_level("WARNING", logger="synapse.console"):
+        assert put(env.sup).status_code == 200
+    assert env.sup.get(f"/api/reviews/{CALL}").json()["version"] == 1
+    assert type(fail).__name__ in caplog.text and "review_scores_forward_failed" in caplog.text
+
+
+def test_a_stale_save_forwards_nothing(env):
+    assert put(env.sup).status_code == 200
+    assert put(env.sup, version=0).status_code == 409
+    assert len(env.cs.desk_calls) == 1

@@ -84,7 +84,7 @@ from .studiopin import PinError
 from .studiosnap import StudioSnapshot
 from synapse.policy.agent_view import NO_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
-from .scores import ScoreSink, score_sink as langfuse_score_sink
+from .scores import Score, ScoreSink, score_sink as langfuse_score_sink
 from .store import DB_ERRORS, END_REASONS, WORKER_END_REASONS, StaleCall, Store
 from synapse.escalation.store import default_queue
 
@@ -3281,12 +3281,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         except Exception as e:  # broad on purpose: whatever the body did, the lock below still happens
             log.warning("call %s: guard flag body unreadable: %s", call_id, type(e).__name__)
             kind, rules, refused, turn = "other", [], None, None
-        def verdict(v: str) -> None:  # the guard's decision as a span: the first rule that tripped, or the flag's class
+        def verdict(v: str, trace_id: str | None) -> None:  # the guard's decision as a span and a Langfuse score: the first rule that tripped, or the flag's class
             emit_span("guard.verdict", {"synapse.guard.verdict": v, "synapse.guard.check": rules[0] if rules else kind}, call_id)
+            scores.put(Score(call_id, turn or 0, "guard_verdict", v, trace_id, key=v))
 
         def work():
             eng, agent = getattr(app.state, "escalation", None), None
             with mutate(call_id) as call:
+                trace_id = call.get("trace_id")
                 # no check_caller: the flag carries no caller text, and a stale sid must never leave a flag unlocked
                 if call["state"] == "ended":
                     raise HTTPException(409, "call ended")
@@ -3300,7 +3302,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if not call.get("guard_locked"):
                     call["guard_locked"] = True
                     audit(call, "guard_flag", "allowed", "guard lock engaged", rules=rules, policy=policy_sha256())
-                    verdict("lock")
+                    verdict("lock", trace_id)
                 profile = guard_of(call)
                 if (kind == "injection" and "prompt_injection" in profile.escalate_on or profile.verdict_gate == "every_turn") and eng is not None \
                         and not call.get("guard_escalated") and call_id not in escalating:
@@ -3309,7 +3311,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if agent is not None:  # after the lock is committed: an engine failure never undoes it
                 if not guard_escalate(call_id, agent, kind):  # it releases the claim either way
                     return True
-                verdict("escalate")
+                verdict("escalate", trace_id)
 
         retry = await run_in_threadpool(work)  # the store and the engine block: not on the event loop
         if retry:  # the lock holds but the escalation did not queue: 202 tells the worker not to treat this kind as done

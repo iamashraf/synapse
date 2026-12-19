@@ -179,6 +179,7 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
         "POST /staff/calls/{call_id}/coach": {"console"}, "GET /staff/approvals": {"console"},
         "POST /staff/approvals/{rid}/claim": {"console"}, "POST /staff/approvals/{rid}/decide": {"console"},
         "GET /staff/calls/{call_id}/correction": {"console"}, "POST /staff/calls/{call_id}/correct": {"console"},
+        "POST /staff/calls/{call_id}/review-scores": {"console"},
         # the 22 staff escalation routes: rule P4D names the console identity only (call-state checks X-Staff-Token and the role)
         **{k: {"console"} for k in ("PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/leaving", "POST /staff/wrapup", "GET /staff/escalations/offers",
                                     "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline",

@@ -198,7 +198,7 @@ services:
       CALL_LIMIT_MAX_CLIENTS: "10000"
       CALL_TOKEN_TTL: "600"  # room token lifetime in seconds, 60 to 3600
       # the customer gateway's per-peer caps; they apply only to calls the gateway names with CUSTOMER_PEER_TOKEN_FILE (demo layer)
-      MAX_CALLS_PER_PEER: "3"  # live calls per gateway peer
+      MAX_CALLS_PER_PEER: "${MAX_CALLS_PER_PEER:-3}"  # live calls per gateway peer
       ESCALATIONS_PER_PEER_HOUR: "10"  # new escalations per gateway peer per sliding hour; every trigger counts, nothing is exempt
       ESCALATIONS_GLOBAL_HOUR: "120"  # new escalations per sliding hour across every caller, peer key or not: the ceiling
       # the observer proposals call-state applies: a comma list of coach, flag, lock. Empty (the default) is score-only; end

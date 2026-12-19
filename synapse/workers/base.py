@@ -245,6 +245,11 @@ def watch_keypad(deps: CallDeps, agent: "SynapseAgent") -> None:
     deps.pad_watch.add_done_callback(task_failed("keypad watch"))
 
 
+def _turns(deps):
+    """The call's TurnTrace, or None for deps without turn evidence (a test's stand-in)."""
+    return getattr(getattr(deps, "evidence", None), "turns", None)
+
+
 def timed_tool(fn):
     """Put under @function_tool: the tool body's time goes into the turn's evidence under the tool's name, whatever way it
     ends, and into a tool.call span. The signature is kept, as the library reads it. Neither changes what a tool returns."""
@@ -594,7 +599,8 @@ class SynapseAgent(Agent):
         # the model's text goes through the output check; the fixed lines yielded below do not
         sent = with_caller_data(chat_ctx, self._caller_data_now(chat_ctx))  # innermost: no reader above ever sees it; compaction keeps chat_ctx
         node = self._sampled_node(sent, tools, model_settings, sampling) if sampling else Agent.default.llm_node(self, sent, tools, model_settings)
-        it = checked_text(node, checks, failures.filtered_reply, lambda: self._fault_line(deps)).__aiter__()
+        it = checked_text(node, checks, failures.filtered_reply, lambda: self._fault_line(deps),
+                          getattr(_turns(deps), "output", None)).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
         told = False
         loop = asyncio.get_running_loop()
@@ -706,7 +712,7 @@ class SynapseAgent(Agent):
         self._claim = None
         taken = answering = False
         try:
-            self.session.userdata.evidence.turn_ended(new_message)
+            self.session.userdata.evidence.turn_ended(new_message, self.id)
             if (engine := getattr(self.session.userdata, "engine", None)) is not None:
                 taken = engine.turn_completed(new_message.text_content)
             if getattr(self.session.userdata, "closing", "") == "asked":
@@ -738,6 +744,7 @@ class SynapseAgent(Agent):
             history = None
         relabel_calls(history)  # the last turn's tool calls and read-back no longer carry its identifier, whatever the slots
         relabel_calls(self._chat_ctx)
+        screened = time.time()
         flagged = guard_turn(new_message, call_id, self.screen_level, slots=self.slots, vocab=self.vocab,
                              agent_line=agent_line_before(turn_ctx.items, new_message) if self.slots else "", policy_version=self.policy_version)
         try:
@@ -745,6 +752,8 @@ class SynapseAgent(Agent):
         except RuntimeError:
             await self._tell_verification(turn_ctx)
             return
+        if (turns := _turns(deps)) is not None:
+            turns.stage("guard", screened, time.time(), {"synapse.turn.flagged": flagged})
         if flagged:  # the lock lands in call-state before the model can call a tool
             found = screen_at(raw, self.screen_level)
             await deps.client.guard_flag(found.kind, found.reasons)

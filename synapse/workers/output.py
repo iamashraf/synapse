@@ -239,14 +239,17 @@ def checked_reply(text: str, checks: list[SentenceCheck]) -> tuple[str, bool]:
 
 async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentinel],
                        checks: list[SentenceCheck], on_filtered: Callable[[], None] | None = None,
-                       apology: Callable[[], str] | None = None) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
+                       apology: Callable[[], str] | None = None,
+                       noted: Callable[..., None] | None = None) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
     """The reply's text through the checks, sentence by sentence. Tool-call and usage chunks and flush sentinels pass
     through after the text held before them. A sentence that announces a transfer is held, with the text after it, to the
     end of the model's step: at a `transfer` call it is dropped (the tool forbids announcing it, and its wait for that
     speech delays the next agent), otherwise it is spoken then. A goodbye held at an `end_call` call is dropped too
     (code says the feedback question or the goodbye). A failing check drops the rest of the reply and speaks the apology once;
-    `on_filtered` is told (no argument: the failure's text never leaves); `apology` gives the line, FILTER_APOLOGY by default. An error from upstream propagates. All state
-    is local to this call: replies can overlap."""
+    `on_filtered` is told (no argument: the failure's text never leaves); `apology` gives the line, FILTER_APOLOGY by default.
+    `noted(event, calls)` hears "clause" (a head sent early), "held" (an announcement kept back) and "dropped" (held text not
+    spoken at those calls), for the turn's trace. An error from upstream propagates. All state is local to this call: replies can overlap."""
+    note = noted or (lambda *a: None)
     first = next((c for c in checks if isinstance(c, FirstClause)), None)
     buf = SentenceBuffer(clause=first is not None and first.open())
     held: list[str] = []  # from a sentence that announces a transfer on, until the model's step ends
@@ -265,12 +268,15 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
                 for s in buf.feed(text):
                     clause = isinstance(s, Clause)
                     if held or (not clause and _ANNOUNCES.search(s)):
+                        if not held:
+                            note("held")
                         held.append(str(s))
                         continue
                     released = _push(checks, 0, str(s), clause)
                     for out in released:
                         yield out
                     if clause and released:
+                        note("clause")
                         yield FlushSentinel()  # the voice's sentence tokenizer would hold the head until the sentence ends
             if isinstance(item, str):
                 continue
@@ -284,6 +290,7 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
                         for out in released:
                             yield out
                 if drop is not None:
+                    note("dropped", calls)
                     log.info("output: the model's text before a %s call dropped: code says that line", "/".join(calls))
                 d = item.delta
                 if item.delta and item.delta.tool_calls:

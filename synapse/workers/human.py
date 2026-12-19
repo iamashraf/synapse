@@ -2,6 +2,7 @@
 import asyncio
 import functools
 import logging
+import time
 from dataclasses import dataclass
 from typing import Literal
 
@@ -348,6 +349,7 @@ def turn_hook(hook):
     never sees it. StopResponse is control flow and passes through."""
     @functools.wraps(hook)
     async def guarded(self, turn_ctx, new_message):
+        started = time.time()
         try:
             await hook(self, turn_ctx, new_message)
         except StopResponse:
@@ -355,6 +357,11 @@ def turn_hook(hook):
         except Exception as e:
             _hook_failed(self.session, e)
             raise StopResponse() from None
+        finally:  # the hook's own time on the turn's trace, whatever way it ends
+            try:
+                self.session.userdata.evidence.turns.stage("turn_hook", started, time.time())
+            except (ValueError, AttributeError, RuntimeError):  # no call deps (a test's stand-in) or the session is gone
+                pass
     return guarded
 
 

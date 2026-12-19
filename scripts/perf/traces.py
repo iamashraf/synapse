@@ -34,8 +34,26 @@ def _num(v):
         return None
 
 
+def rows_from_turns(obs):
+    """One row per `turn N: <class>` span (workers/turn_trace.py): its latency.* attributes, timed from the caller's stop
+    (the span's start). Turn 0, before the first caller line, has no caller."""
+    attr = lambda x, k: (x.get("metadata") or {}).get("attributes.synapse.turn." + k)
+    rows = []
+    for t in sorted((x for x in obs if attr(x, "class") is not None and x["name"].startswith("turn ")), key=lambda x: x["startTime"]):
+        lat = lambda k: _num(attr(t, "latency." + k))
+        ts, e2e, has_user = _t(t["startTime"]), lat("e2e_server"), attr(t, "class") != "opening"
+        rows.append({"agent": (t.get("metadata") or {}).get("agent"), "t0": ts, "has_user": has_user,
+                     "first_speak": ts + e2e if has_user and e2e is not None else None, "e2e_server": e2e,
+                     "user_end": ts if has_user else None, "class": attr(t, "class"),
+                     **{k: lat(k) for k in ("eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "transfer_line_gap", "new_agent_gap")}})
+    return rows
+
+
 def rows_from_obs(obs):
-    """One trace's observations -> one row per agent_turn. Times are seconds."""
+    """One trace's observations -> one row per caller turn: from the turn spans, or for a call traced before them, one row
+    per agent_turn. Times are seconds."""
+    if rows := rows_from_turns(obs):
+        return rows
     attr = lambda x, k: (x.get("metadata") or {}).get("attributes." + k)
     kids = {}
     for x in obs:
@@ -177,7 +195,9 @@ def read(since_ts, call_ids, need_turns, tries=12):
     since = datetime.fromtimestamp(since_ts - 120, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for i in range(tries):
         by_call = {}
-        mine = {o["traceId"] for o in paged(get, name="turn_metrics", fromStartTime=since, fields="core,basic") if o.get("sessionId") in call_ids}
+        # a turn's playout stage (turn spans), or turn_metrics on a call traced before them
+        mine = {o["traceId"] for name in ("playout", "turn_metrics")
+                for o in paged(get, name=name, fromStartTime=since, fields="core,basic") if o.get("sessionId") in call_ids}
         for t in mine:
             obs = list(paged(get, traceId=t, fields="core,basic,metadata"))
             by_call[session(obs)] = obs

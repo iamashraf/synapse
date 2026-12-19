@@ -1,9 +1,10 @@
-"""The knowledge specialists' filler: one per turn, heard before the answer, never after it.
+"""The knowledge specialists' filler: at most one per turn, heard before the answer, never after it.
 
-A knowledge answer always waits on the model (2.9 to 4.3 s to its first text on live calls), and a line said while the
-reply is generating queues behind the reply (agent_activity._scheduling_task waits for the current speech). So the
-filler is said before the reply starts once the passages go to the model, not only when the search was slow, and the
-prefetch and the search tool share one count, so the first line is never said twice in a turn."""
+A line said while the reply is generating queues behind the reply (agent_activity._scheduling_task waits for the current
+speech), so the filler for a slow model is said before the reply starts. It is said only when the agent's last reply
+took a waiting line's length to start (knowledge.FILLER_WORTH_S): before a faster reply the line only makes the answer
+later (1.83 s at the median on live calls). The prefetch and the search tool share one count, so the first line is
+never said twice in a turn."""
 import asyncio
 
 import httpx
@@ -43,8 +44,26 @@ def _heard(h) -> list[str]:
     return h.tts.requests
 
 
-def test_a_fast_search_still_gets_the_filler_before_the_answer(tmp_path):
+def _slow_model(h, seconds: float = knowledge.FILLER_WORTH_S) -> None:
+    """The agent's last reply took `seconds` to its first text."""
+    h.session.current_agent.grounding._reply_wait = seconds
+
+
+@pytest.mark.parametrize("last", [None, knowledge.FILLER_WORTH_S - 0.01])
+def test_a_fast_model_gets_no_filler_the_answer_is_heard_first(tmp_path, last):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, ANSWER)], audio=0.2)
+    g = h.session.current_agent.grounding
+    assert g._reply_wait is None  # no reply yet: not known to be slow
+    _slow_model(h, last)
+    h.run(Q)
+    heard = _heard(h)
+    assert SPOKEN in heard and not lines.FILLERS & set(heard), heard
+    assert g._reply_wait is not None and g._reply_wait != last  # measured on the reply just given
+
+
+def test_after_a_slow_reply_a_fast_search_gets_the_filler_before_the_answer(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, ANSWER)], audio=0.2)
+    _slow_model(h)
     h.run(Q)
     heard = _heard(h)
     assert heard.count(h.first_filler()) == 1 and heard.index(h.first_filler()) < heard.index(SPOKEN), heard
@@ -77,7 +96,9 @@ def test_a_typed_turn_gets_no_filler(tmp_path):
 
 def test_the_model_never_sees_the_filler_lines(tmp_path):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, ANSWER), say(Q, ANSWER)])
+    _slow_model(h)
     h.run(Q)
+    _slow_model(h)
     h.run(Q)
     assert h.first_filler() in h.assistant_texts()
     assert not any(i.type == "message" and i.text_content in lines.FILLERS for r in h.llm.requests for i in r.items)
@@ -91,6 +112,7 @@ def test_the_turns_first_audio_is_the_answers_not_the_fillers(tmp_path):
     def _(ev):
         if h.evidence.answers(ev.item):
             taken.append((ev.item.text_content, h.evidence.take(ev.item)))
+    _slow_model(h)
     h.run(Q)
     assert h.first_filler() in h.assistant_texts() and not [t for t, _ in taken if t in lines.FILLERS]
     (answer,) = [timed for t, timed in taken if t.startswith(SPOKEN)]

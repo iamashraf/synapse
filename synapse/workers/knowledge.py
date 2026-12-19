@@ -46,6 +46,9 @@ log = logging.getLogger(__name__)
 TIMEOUT = 2.5
 RETRY_AFTER = 0.2
 PREFETCH_BUDGET = 3.0  # the whole prefetch, follow-up search included: two 2.5 s searches must not stack
+# A waiting line is about 1.8 s of audio and the answer queues behind it (1.83 s at the median, n10d): said before a
+# reply that starts sooner than this, it only makes the answer later
+FILLER_WORTH_S = 1.5
 MAX_PASSAGES = MAX_TOP_K  # an agent's top_k may be set up to this on the Answer search page
 MAX_ANSWER_BYTES = 65536
 RECORD_TIMEOUT = 2.0
@@ -265,6 +268,7 @@ class Grounding:
         self._asked = ""  # the caller's words for the reply being answered, before any quoting
         self._began: float | None = None
         self._first: float | None = None
+        self._reply_wait: float | None = None  # seconds the last model reply took to its first released text; None: none yet
         self._tokens = _no_tokens()
         self._open: dict | None = None  # the finished reply's record, posted when the next reply starts or the agent exits
         self._flushing: set[asyncio.Task] = set()
@@ -587,7 +591,8 @@ class Grounding:
             self._record("refused_in_code" if result == NOT_IN_CONTEXT else UNAVAILABLE, spoken=line)
             raise StopResponse()
         if isinstance(result, Formatted):
-            if not (self._fillers or advice):
+            # before the reply is scheduled (a line said later plays after the answer), and only for a model that has been slow
+            if not (self._fillers or advice) and (self._reply_wait or 0.0) >= FILLER_WORTH_S:
                 self._say_filler()
             turn_ctx.insert(self._passage_message(new_message.id, result, new_message.created_at - 1e-6))
 
@@ -683,8 +688,11 @@ class Grounding:
         # model's own offer, dropped while code owes one, goes before it, so the cap never counts it
         cap = [c for c in made if isinstance(c, (CodeSaysOffer, MaxSentencesCheck))]
         stream = self._model_stream(ctx, tools, model_settings, [*cap, check, *(c for c in made if c not in cap)], self._sampling())
+        asked_at, waited = time.monotonic(), False
         try:
             async for chunk in stream:
+                if not waited:
+                    waited, self._reply_wait = True, time.monotonic() - asked_at
                 self._first = self._first or time.monotonic()
                 yield chunk
         finally:

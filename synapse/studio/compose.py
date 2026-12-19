@@ -47,7 +47,8 @@ FROZEN_LIBRARY: Mapping[str, str] = {
         "and word every turn freshly.\n"
         "Do not ask a question when the caller says goodbye or says they are done.\n"
         "Never promise a callback, a person or any outcome that a tool result has not confirmed.\n"
-        "After a transfer, say in plain words what is happening."),
+        "When a transfer is refused, say in plain words what happens next. When it goes through, the system tells the "
+        "caller, so say nothing about it."),
 }
 CLOSING: tuple[str, ...] = ("conversation_judgment", "untrusted_data", "no_pin_aloud")
 NO_BANK = "no_bank_tools"  # added when no granted impl reaches the bank or the knowledge

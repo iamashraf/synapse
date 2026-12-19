@@ -152,10 +152,13 @@ class TurnTrace:
         except Exception as e:
             warn_limited("turn span", e)
             root = self._ctx
-        try:
-            asyncio.get_running_loop().call_soon(self._emit_safe, t, root, final)
-        except RuntimeError:  # no loop: now
+        if final:  # the session is over: nobody waits on the loop, and the job's flush must find the numbers
             self._emit_safe(t, root, final)
+            return
+        try:
+            asyncio.get_running_loop().call_soon(self._emit_safe, t, root)
+        except RuntimeError:  # no loop: now
+            self._emit_safe(t, root)
 
     def _emit_safe(self, t: _Turn, root, final: bool = False) -> None:
         try:
@@ -201,7 +204,6 @@ class TurnTrace:
             return
         cls = self._class(t)
         latency = self._latency(t, eot, stt, hook)
-        self._metrics(t, cls, latency, stages)
         begin =t.start if t.start is not None else min(s[1] for s in stages)
         end = max([s[2] for s in stages] + [begin])
         attrs = {P + k: json.dumps(v) if isinstance(v, dict) else v for k, v in t.attrs.items() if k in TURN_KEYS} | {
@@ -223,6 +225,7 @@ class TurnTrace:
             if name in CONTAINERS:
                 containers.append((s0, s1, child))
         span.end(_ns(end))
+        self._metrics(t, cls, latency, stages)  # after the span: a metric fault never costs the turn its span
 
     def _metrics(self, t: _Turn, cls: str, latency: dict, stages: list) -> None:
         """synapse.turns and synapse.turn.stage for Grafana, which cannot read the spans. Labels: the agent, the class and

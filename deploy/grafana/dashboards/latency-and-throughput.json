@@ -1047,7 +1047,7 @@
         "w": 12,
         "h": 8
       },
-      "description": "Is the prompt cache working? Cached input tokens over all input tokens: livekit's voice calls, and the SDK calls. Counted per step (at least 1 minute).",
+      "description": "Is the prompt cache working? Cached input tokens over all input tokens: livekit's voice calls, and the SDK calls (the points with a role). Counted per step (at least 1 minute).",
       "datasource": {
         "type": "prometheus",
         "uid": "prom"
@@ -1068,7 +1068,7 @@
             "type": "prometheus",
             "uid": "prom"
           },
-          "expr": "(sum(last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"cache_read\"}[$__interval]) - last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"cache_read\"}[10m] offset $__interval) or last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"cache_read\"}[$__interval])) or vector(0)) / sum(last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"input\"}[$__interval]) - last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"input\"}[10m] offset $__interval) or last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"input\"}[$__interval]))",
+          "expr": "(sum(last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"cache_read\",synapse_role!=\"\"}[$__interval]) - last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"cache_read\",synapse_role!=\"\"}[10m] offset $__interval) or last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"cache_read\",synapse_role!=\"\"}[$__interval])) or vector(0)) / sum(last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"input\",synapse_role!=\"\"}[$__interval]) - last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"input\",synapse_role!=\"\"}[10m] offset $__interval) or last_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"input\",synapse_role!=\"\"}[$__interval]))",
           "legendFormat": "SDK calls"
         }
       ],

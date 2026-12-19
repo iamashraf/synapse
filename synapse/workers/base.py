@@ -887,11 +887,10 @@ class SynapseAgent(Agent):
         return False
 
     async def _after_join(self, deps: CallDeps) -> None:
-        pending = self._turn_unanswered()  # read before the transfer line joins the history
-        line = self.session.say(lines.transfer_line(self.label))
-        if self._edge_line == "BACK_AT_MENU" and not pending:
-            self.session.say(lines.BACK_AT_MENU)
+        if self._edge_line == "BACK_AT_MENU" and not self._turn_unanswered():
+            self.session.say(lines.BACK_AT_MENU)  # the one line: it says where the caller is, so no transfer line before it
             return
+        line = self.session.say(lines.transfer_line(self.label))
         from synapse.workers.defined_agent import entry_tier
         floor = entry_tier(self.label)
         if self._tier is not None and not tiers.tier_ok(self._tier, "handoff", floor):

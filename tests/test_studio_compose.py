@@ -96,7 +96,7 @@ def test_the_frozen_library_is_pinned():
     """The safety text is code: any change to a frozen block is a deliberate re-pin."""
     import hashlib
     from synapse.studio.blocks.common import canonical_json
-    assert hashlib.sha256(canonical_json(dict(c.FROZEN_LIBRARY))).hexdigest() == "5be34f9b1e323fbcdbbf6e8f784fec99c27813e6a514465f38586decc665fa1a"
+    assert hashlib.sha256(canonical_json(dict(c.FROZEN_LIBRARY))).hexdigest() == "e11b8a975f255f8d81142c323b4791b79a8aa2b282e0cb0ee0544a19d10432a1"
 
 
 def test_no_bank_tools_only_when_nothing_reaches_the_bank_or_the_knowledge():
@@ -133,3 +133,15 @@ def test_gate_refuses_a_block_not_in_the_library_and_a_missing_required_one():
     assert first_req in raw and not frozen_complete(raw.replace(first_req, ""))
     swapped = [f"<!-- frozen -->\n{t}\n<!-- /frozen -->" for t in reversed(REQUIRED_FROZEN)]
     assert not frozen_complete("\n".join(swapped))
+
+
+def test_every_seed_agent_says_nothing_about_a_transfer_that_goes_through():
+    """The old closing rule ("After a transfer, say in plain words what is happening") made the model announce a
+    transfer the system then announced again; only a refused transfer is the model's to explain."""
+    from seeded import activeset
+    aset = activeset()
+    assert {"front_door", "general_help", "lost_card"} <= set(aset.agents)
+    for name, (_, a) in aset.agents.items():
+        text = c.compose_studio(a, {g: aset.tools[g][1] for g in a.grants}).text
+        assert "When it goes through, the system tells the caller, so say nothing about it." in text, name
+        assert "After a transfer" not in text and "what is happening" not in text, name

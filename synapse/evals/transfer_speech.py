@@ -18,7 +18,7 @@ class CheckResult:
 
 
 def _is_transfer(turn: dict) -> bool:
-    return bool(turn.get("transfer")) or lines.line_id(turn.get("text")) == "transfer"
+    return bool(turn.get("transfer")) or lines.line_id(turn.get("text")) in ("transfer", "back_at_menu")  # a hand-back to the menu says only BACK_AT_MENU
 
 
 def _is_model_spoken(turn: dict) -> bool:

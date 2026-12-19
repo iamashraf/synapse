@@ -242,7 +242,8 @@ Output goes to `results/perf/<label>/`: `step.json` (p50, p90, p99 and max per c
 |---|---|
 | connect, agent_join, greeting | gateway token to room joined, to the agent in the room, to the first agent audio |
 | e2e_client | caller's last sample to the first loud agent audio; a filler counts, so a negative playout on a knowledge turn likely means one |
-| eot, llm1, llm2, tool, tts_ttfb, handoff_span, new_agent_gap | from Langfuse, matched by call id |
+| eot, llm1, llm2, tool, tts_ttfb, handoff_span | from Langfuse, matched by call id |
+| transfer_line_gap, new_agent_gap | hand-off turns: caller stop to the start of the new agent's fixed transfer line, and to the start of its answer (its first model reply) |
 | barge_stop | caller starts talking over the agent to the agent's audio stopping |
 | failures | no_token, refused_by_limit (gateway 403/429), join_failed, no_agent, no_greeting, turn_hang, dropped, aborted |
 

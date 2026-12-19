@@ -140,6 +140,37 @@ def test_rows_from_obs_classes_and_stages():
     assert t[2]["e2e_client"] is None and w == []
 
 
+@pytest.mark.parametrize("lead_in", [True, False])
+def test_a_hand_off_turn_times_the_transfer_line_and_the_new_agents_answer_from_the_caller_stop(lead_in):
+    """The caller stops at 10:00:01. The old agent's lead-in (if any) plays at 2 s, the new agent's fixed line at 6 s,
+    its answer (a model reply) at 10 s, and the next caller turn's answer at 40 s is not the hand-off's. With no lead-in the
+    old turn has no speech, so the caller's stop comes from the e2e the new agent's first speech carries."""
+    e2e = lambda s: A("synapse.turn.e2e_latency", s)
+    obs = [O("t1", "agent_turn", "2026-12-11T10:00:00Z", md={"agent": "a"}),
+           O("u1", "turn_metrics", "2026-12-11T10:00:00Z", "t1", A("synapse.turn.role", "user")),
+           O("l1", "llm_request", "2026-12-11T10:00:01Z", "t1", A("gen_ai.response.time_to_first_chunk", "0.5")),
+           O("x1", "transfer", "2026-12-11T10:00:02Z", "t1", type="TOOL", latency=2.0),
+           O("t2", "agent_turn", "2026-12-11T10:00:05Z", md={"agent": "b"}),
+           O("s2", "agent_speaking", "2026-12-11T10:00:07Z", "t2"),
+           O("t3", "agent_turn", "2026-12-11T10:00:05.5Z", md={"agent": "b"}),
+           O("l3", "llm_request", "2026-12-11T10:00:06Z", "t3", A("gen_ai.response.time_to_first_chunk", "0.4")),
+           O("s3", "agent_speaking", "2026-12-11T10:00:11Z", "t3"),
+           O("t4", "agent_turn", "2026-12-11T10:00:30Z", md={"agent": "b"}),
+           O("u4", "turn_metrics", "2026-12-11T10:00:30Z", "t4", A("synapse.turn.role", "user")),
+           O("l4", "llm_request", "2026-12-11T10:00:31Z", "t4", A("gen_ai.response.time_to_first_chunk", "0.4")),
+           O("s4", "agent_speaking", "2026-12-11T10:00:40Z", "t4")]
+    if lead_in:
+        obs += [O("s1", "agent_speaking", "2026-12-11T10:00:03Z", "t1"),
+                O("a1", "turn_metrics", "2026-12-11T10:00:03Z", "t1", {**A("synapse.turn.role", "assistant"), **e2e(2.0)})]
+    else:
+        obs.append(O("a2", "turn_metrics", "2026-12-11T10:00:07Z", "t2", {**A("synapse.turn.role", "assistant"), **e2e(6.0)}))
+    r = traces.rows_from_obs(obs)
+    ho = next(x for x in r if x["agent"] == "a")
+    assert ho["class"] == "handoff"
+    assert (ho["transfer_line_gap"], ho["new_agent_gap"]) == (pytest.approx(6.0), pytest.approx(10.0))
+    assert "new_agent_gap" not in r[-1]  # only a hand-off turn has one
+
+
 def test_call_costs_counts_only_model_generations():
     g = [{"name": "llm_request", "sessionId": "c1", "totalCost": 0.01, "usageDetails": {"input": 10, "input_cache_creation": 5, "output": 3, "input_cached_tokens": 100, "total": 118}},
          {"name": "observer.quality", "sessionId": "c1", "totalCost": None, "usageDetails": {"output": 2, "total": 2}},

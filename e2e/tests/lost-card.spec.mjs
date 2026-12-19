@@ -18,9 +18,11 @@ const GREETING = lineSrc.match(/^GREETING = "([^"]*)"/m)[1];
 // every waiting line: FILLER and the first-fire variants (rotated by default)
 const FILLER = ['FILLER', 'FILLER_FIRST'].flatMap((n) => [...lineSrc.match(new RegExp(`^${n} = \\(([^)]*)\\)`, 'm'))[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]));
 const BACK_AT_MENU = lineSrc.match(/^BACK_AT_MENU = "([^"]*)"/m)[1];
+const MENU_TRANSFER = lineSrc.match(/^MENU_TRANSFER = "([^"]*)"/m)[1];
+const HAND_BACK = (x) => x === BACK_AT_MENU || x === MENU_TRANSFER; // one of them: BACK_AT_MENU alone, or MENU_TRANSFER when the caller's line is still to answer
 // every line code speaks: the greeting, hand-back, read-back, transfer lines, the keypad line, the outcome line "Done. Your ... is now frozen."
 // and the fixed freeze lines (not confirmed, ask again, other card dropped, late, unknown, the transfer-entry fallback)
-const FIXED = [GREETING, BACK_AT_MENU, /^I'll freeze your /, /^Sure, /, /^Okay, I haven't frozen/, /^Sorry, /, /^I haven't asked about/, /^The bank was slow/, /^I can't tell whether/,
+const FIXED = [GREETING, BACK_AT_MENU, MENU_TRANSFER, /^I'll freeze your /, /^Putting you through to the team for /, /^Okay, I haven't frozen/, /^Sorry, /, /^I haven't asked about/, /^The bank was slow/, /^I can't tell whether/,
   /^First I need to check who you are/, /^Done\. Your /, /^You're now with the right team/];
 // The greeting must stop within this many ms of the caller's speech beginning over it: the measured p90 plus 25%, rounded up to 10 ms. The target is 0.5 s.
 const STOP_OVER_MS = 710;
@@ -294,17 +296,17 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       const handoffs = rows.filter((r) => ['handoff', 'joined'].includes(r.action)).map((r) => `${r.action} ${r.outcome} ${r.reason}`);
       const counts = s.seen.map(([, a]) => a.length), firstJoin = counts.findIndex((n) => n > 0);
       const agentLines = s.lines.filter(([tt, w]) => tt > t.start && w !== 'caller').map(([, , x]) => x);
-      const at = agentLines.findIndex((x) => /^Sure, let me take you back to the main menu/.test(x));
-      handbackGapMs = gapAfterLine(s.audio, s.lines, /^Sure, let me take you back to the main menu/);
+      const at = agentLines.findIndex(HAND_BACK);
+      handbackGapMs = gapAfterLine(s.audio, s.lines, /^(You're back at|Taking you back to) the main menu/);
       note('7c', `caller heard as "${callerText(s, t.start)}"; handoff rows ${JSON.stringify(handoffs)}; active ${JSON.stringify(labels)}; agent said: ${JSON.stringify(agentLines)}; `
         + `silence from the end of the transfer line to the first audio of the next line: ${handbackGapMs} ms`);
       expect(handoffs).toEqual(['handoff allowed lost_card', 'joined allowed lost_card', 'handoff allowed front_door', 'joined allowed front_door']);
       expect(labels).toEqual(['front_door', 'lost_card', 'front_door']);
       expect(counts.slice(firstJoin).every((n) => n === 1), 'one agent participant for the whole call, never two and never none').toBe(true);
-      expect(at, 'the transfer line was spoken').toBeGreaterThanOrEqual(0);
-      expect(agentLines[at + 1], 'the line after the transfer is the fixed hand-back line, spoken by code').toBe(BACK_AT_MENU);
+      expect(at, 'the hand-back line was spoken').toBeGreaterThanOrEqual(0);
+      expect(agentLines.filter(HAND_BACK), 'one fixed hand-back line, spoken by code').toHaveLength(1);
       expect(agentLines.filter(retractsFreeze), 'an agent line after the hand-back retracts the freeze').toEqual([]);
-      handoffGapMs = gapAfterLine(s.audio, s.lines, /^Sure, I'll put you through/);
+      handoffGapMs = gapAfterLine(s.audio, s.lines, /^Putting you through/);
     });
 
     await test.step('7d the caller speaks again at the main menu: the front door does not retract the freeze', async () => {
@@ -339,8 +341,8 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       const summary = rows.find((r) => r.kind === 'summary')?.text ?? '';
       expect(retractsFreeze(summary), `the saved summary retracts the freeze: "${summary}"`).toBe(false);
       // from the hand-back on (before it, the unverified refusal "I can't freeze the card until you're verified" is correct)
-      const tLines = transcript.split('\n'), fromBack = tLines.slice(Math.max(0, tLines.findIndex((l) => l.includes(BACK_AT_MENU))));
-      expect(tLines.some((l) => l.includes(BACK_AT_MENU)), 'the hand-back line is in the saved transcript').toBe(true);
+      const tLines = transcript.split('\n'), fromBack = tLines.slice(Math.max(0, tLines.findIndex((l) => l.includes(BACK_AT_MENU) || l.includes(MENU_TRANSFER))));
+      expect(tLines.some((l) => l.includes(BACK_AT_MENU) || l.includes(MENU_TRANSFER)), 'the hand-back line is in the saved transcript').toBe(true);
       expect(fromBack.filter((l) => l.startsWith('assistant') && retractsFreeze(l)), 'the saved transcript retracts the freeze after the hand-back').toEqual([]);
       if (!frozenBefore) expect(transcript.split('\n').some((l) => l.startsWith('user') && /\byes\b/i.test(l)), 'the caller\'s reply is in the saved transcript').toBe(true);
       if (!frozenBefore) expect(tLines.some((l) => l.startsWith('assistant') && /Done\. Your debit card ending .* is now frozen/.test(l)), 'the code-spoken outcome line is in the saved transcript').toBe(true);

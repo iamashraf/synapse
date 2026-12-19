@@ -590,13 +590,23 @@ def test_base_compose_keeps_its_own_limits():
     assert (svc("langfuse-clickhouse")["cpus"], svc("langfuse-clickhouse")["mem_limit"]) == (1, "1536m")
 
 
-def test_agent_cpus_default_two_per_replica_and_env_tunable():
-    assert svc("agent")["cpus"] == "${AGENT_CPUS:-2.0}" and svc("agent")["deploy"] == {"replicas": 2}
+def overlays_setting_cpus(service: str) -> list[str]:
     class Loader(yaml.SafeLoader):
         pass
     Loader.add_multi_constructor("!", lambda loader, tag, node: None)
     overlays = [(f.name, yaml.load(f.read_text(), Loader)) for f in scan(DEPLOY, "compose.*.yaml", 10, recursive=False)]
-    assert not [n for n, d in overlays if "cpus" in ((d.get("services") or {}).get("agent") or {})]
+    return [n for n, d in overlays if "cpus" in ((d.get("services") or {}).get(service) or {})]
+
+
+def test_callstate_cpu_limit_is_two_cores_in_every_stack():
+    # a caller turn waits for call-state's record read; at 0.5 its own health probe alone ran it out of quota
+    assert svc("callstate")["cpus"] == 2
+    assert not overlays_setting_cpus("callstate")
+
+
+def test_agent_cpus_default_two_per_replica_and_env_tunable():
+    assert svc("agent")["cpus"] == "${AGENT_CPUS:-2.0}" and svc("agent")["deploy"] == {"replicas": 2}
+    assert not overlays_setting_cpus("agent")
 
 
 def demo_customer() -> dict:

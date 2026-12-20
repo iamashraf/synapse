@@ -231,7 +231,7 @@ services:
     pull_policy: never
     image: localhost/synapse-app:latest
     network_mode: "service:langfuse-web"
-    cpus: 0.25
+    cpus: 0.5  # at 0.25 it was throttled 56% of periods (OTLP ingress); grafana-tls matches
     cpu_shares: 256
     mem_limit: 256m  # 128m was OOMKilled 100+ times under OTLP bursts (up to 256 open TLS connections with 64 KB buffers each way)
     memswap_limit: 256m
@@ -281,7 +281,7 @@ services:
     pull_policy: never
     image: localhost/synapse-app:latest
     network_mode: "service:grafana"
-    cpus: 0.25
+    cpus: 0.5  # matches langfuse-tls (throttled 34% of periods at 0.25)
     mem_limit: 128m
     memswap_limit: 128m
     command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server"]

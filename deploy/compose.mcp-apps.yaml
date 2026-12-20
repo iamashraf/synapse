@@ -23,6 +23,7 @@ services:
   mcp:
     <<: *app
     cpu_shares: 2048  # tool calls run mid-turn
+    memswap_limit: 256m  # = mem_limit: no swap on the voice path
     networks: [offline, apps]
     command: ["python", "-m", "synapse.mcpserver"]
     secrets: [langfuse_secret_key]

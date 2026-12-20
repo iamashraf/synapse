@@ -1,7 +1,7 @@
 # Speech from a host-native mlx_audio process (Kokoro-82M on Metal, port 8713) instead of the `tts` container (Kokoro-ONNX on 2 CPUs).
 # scripts/stack.sh layers this file last, and only when STACK_TTS_MLX=1 (default off). It exports TTS_MLX_URL: plain http to the host,
-# https with STACK_MTLS=1 (synapse.tls.serve_tts), or model-relay with SYNAPSE_MODEL_PROFILE=local. The `tts` container keeps running,
-# so unsetting the flag and recreating the agent is the whole rollback. base compose.yaml is unchanged.
+# https with STACK_MTLS=1 (synapse.tls.serve_tts), or model-relay with SYNAPSE_MODEL_PROFILE=local. The `tts` container is idle then and may be
+# stopped (`podman stop synapse-tts-1`); rollback is `podman start synapse-tts-1`, unset the flag and recreate the agent. base compose.yaml is unchanged.
 services:
   agent:
     environment:

@@ -738,9 +738,9 @@ def test_every_worker_service_env_has_knowledge_url():
         assert s["environment"].get("KNOWLEDGE_URL") == "http://knowledge:8802", n
 
 
-def test_base_agent_has_mem_limit_2g_and_memswap_limit_3g():
+def test_base_agent_has_mem_limit_2g_and_no_swap():
     agent = svc("agent")
-    assert agent["mem_limit"] == "2g" and agent["memswap_limit"] == "3g"
+    assert agent["mem_limit"] == "2g" and agent["memswap_limit"] == "2g"
 
 
 def rendered_limits(tmp_path, demo: str, mtls: str) -> dict:
@@ -767,7 +767,7 @@ def test_every_rendered_service_has_a_memory_limit_and_swap_never_below_it(tmp_p
     assert not [n for n, s in got.items() if "memswap_limit" in s and size(s["memswap_limit"]) < size(s["mem_limit"])]
 
 
-VOICE_NO_SWAP = {("0", "livekit"), ("1", "livekit"), ("1", "tts")}
+VOICE_NO_SWAP = {("0", "livekit"), ("1", "livekit"), ("1", "tts"), ("0", "agent"), ("1", "agent"), ("0", "callstate"), ("1", "callstate")}
 
 
 @pytest.mark.parametrize("demo,mtls", [("0", "0"), ("0", "1"), ("1", "0"), ("1", "1")])
@@ -777,12 +777,12 @@ def test_voice_path_has_no_swap_where_no_oom_is_recorded(tmp_path, demo, mtls):
         if d == demo:
             assert got[n]["memswap_limit"] == got[n]["mem_limit"], n
     if demo == "0":
-        assert "memswap_limit" not in got["tts"] and got["agent"]["memswap_limit"] == "3g"
+        assert "memswap_limit" not in got["tts"]
 
 
 def test_tls_sidecars_have_small_limits_without_swap():
     over = yaml.safe_load((ROOT / "deploy" / "compose.mtls.yaml").read_text())["services"]
-    for n, mem, cpus in (("livekit-tls", "256m", 0.5), ("langfuse-tls", "256m", 0.25)):  # livekit-tls peaked at 126 of 128m; langfuse-tls was OOMKilled at 128m
+    for n, mem, cpus in (("livekit-tls", "256m", 0.5), ("langfuse-tls", "256m", 0.5), ("grafana-tls", "128m", 0.5)):  # livekit-tls peaked at 126 of 128m; langfuse-tls was OOMKilled at 128m
         assert (over[n]["mem_limit"], over[n]["memswap_limit"], over[n]["cpus"]) == (mem, mem, cpus), n
 
 
@@ -795,6 +795,7 @@ def test_cpu_shares_put_the_voice_path_above_observability():
     low = ("langfuse-web", "langfuse-worker", "langfuse-clickhouse", "langfuse-postgres", "langfuse-minio", "langfuse-redis", "prometheus", "grafana", "otel-collector")
     assert {n: base[n] for n in low} == dict.fromkeys(low, 256)
     assert svc("agent")["mem_reservation"] == "1g" and svc("agent")["cpus"] == "${AGENT_CPUS:-2.0}"
+    assert mcp["memswap_limit"] == "256m"  # the mcp-apps anchor sets mem_limit 256m
 
 
 def test_agent_mounts_the_voiceprint_model_read_only_and_points_the_env_at_it():

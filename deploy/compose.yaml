@@ -177,6 +177,7 @@ services:
     cpus: 2
     cpu_shares: 2048
     mem_limit: 512m
+    memswap_limit: 512m  # = mem_limit: no swap on the voice path
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.callstate"]
@@ -408,7 +409,7 @@ services:
     cpu_shares: 2048  # voice path outranks everything else under contention
     mem_reservation: 1g  # reclaim takes page cache from other cgroups first
     mem_limit: 2g  # idle prewarm ~450MB + worker 230MB + an active job passed 1g (cgroup OOM -9); per replica
-    memswap_limit: 3g
+    memswap_limit: 2g  # = mem_limit: no swap on the voice path
     command: ["python", "-m", "synapse.workers.agent", "start"]  # never `dev`: the worker refuses it
     deploy: {replicas: 5}
     # the model config and its probe records, read-only (python -m synapse.providers check --stack verifies this)

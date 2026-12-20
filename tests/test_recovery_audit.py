@@ -1,5 +1,4 @@
 import json
-import logging
 
 import pytest
 
@@ -52,7 +51,9 @@ def test_secret_text_is_refused_and_never_stored(chain):
     assert "sk-ant" not in "".join(p.read_text() for p in chain.log_dir.glob("audit-*.jsonl"))
 
 
-def test_log_line_carries_trace_id_and_row(chain, caplog):
-    with caplog.at_level(logging.INFO, logger="synapse.recovery"):
-        n = audit.record(chain, "ok", "knowledge", "recreated", "recovery-agent", TRACE)
-    assert json.loads(caplog.records[-1].getMessage()) == {"trace_id": TRACE, "audit_row": n}
+def test_trace_id_is_stored_as_call_id(chain):
+    audit.record(chain, "ok", "knowledge", "recreated", "recovery-agent", TRACE)
+    audit.record(chain, "deny", "knowledge", "held", "recovery-agent", None)
+    a, b = rows(chain)[-2:]
+    assert a["call_id"] == TRACE and b["call_id"] is None
+    assert verify_dir(chain.log_dir, chain.keys).ok

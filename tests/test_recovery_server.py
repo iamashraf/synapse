@@ -512,3 +512,21 @@ def test_swap_limit_default_6_and_a_deps_override(rig):
     rig.runner.swap = used(7.5)  # last: a success resets the broken clock
     assert rig.post()[0] == 200
 
+
+
+def test_every_row_of_a_recover_carries_the_client_trace_id(rig):
+    rig.break_for()
+    rig.post()
+    rig.post()  # cooldown deny
+    rows = [r for r in rig.rows() if r["action"] == "recovery.recover"]
+    assert len(rows) >= 3 and {r["call_id"] for r in rows} == {TRACE}
+    assert verify_dir(rig.chain.log_dir, rig.chain.keys).ok
+
+
+def test_rows_carry_no_call_id_without_a_client_traceparent(rig):
+    rig.break_for()
+    rig.deps.recover = lambda s, d: Outcome(True, 1, None, False)
+    rig.call("POST", "/v1/recover", {"service": "knowledge", "reason_code": "latency"})
+    rig.call("POST", "/v1/recover", {"service": "knowledge", "reason_code": "latency", "traceparent": f"00-{'0' * 32}-b7ad6b7169203331-01"})
+    rows = [r for r in rig.rows() if r["action"] == "recovery.recover"]
+    assert rows and {r["call_id"] for r in rows} == {None}

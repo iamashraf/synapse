@@ -59,9 +59,14 @@ def open_chain(root: Path) -> Chain:
     return chain
 
 
-def trace_id_of(traceparent) -> str:
+def sent_trace_id(traceparent) -> str | None:
+    """The trace id the client sent, or None when absent, malformed or all zero."""
     m = _TRACEPARENT.fullmatch(traceparent) if isinstance(traceparent, str) else None
-    return m.group(1) if m and int(m.group(1), 16) else secrets.token_hex(16)
+    return m.group(1) if m and int(m.group(1), 16) else None
+
+
+def trace_id_of(traceparent) -> str:
+    return sent_trace_id(traceparent) or secrets.token_hex(16)
 
 
 class _Server(ThreadingHTTPServer):
@@ -109,6 +114,7 @@ class _Server(ThreadingHTTPServer):
 class _Handler(BaseHTTPRequestHandler):
     server: _Server
     timeout = 30
+    sent_trace: str | None = None
 
     def log_message(self, *args):
         pass
@@ -176,7 +182,8 @@ class _Handler(BaseHTTPRequestHandler):
         req = self._body()
         if req is None:
             return self._send(400, {"ok": False, "error": "bad_request"})
-        service, trace = req["service"], trace_id_of(req.get("traceparent"))
+        self.sent_trace = sent_trace_id(req.get("traceparent"))  # only a client-sent id goes into the audit rows
+        service, trace = req["service"], self.sent_trace or trace_id_of(None)
         name = service if _SAFE_NAME.fullmatch(service) else "unknown"
         code, body = self._recover(service, name, peer, trace)
         self._send(code, body)
@@ -205,7 +212,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _record(self, decision: str, name: str, reason: str, peer: str, trace: str) -> int | None:
         chain = self.server.deps.chain
-        return audit.record(chain, decision, name, reason, peer, trace) if chain else None
+        return audit.record(chain, decision, name, reason, peer, self.sent_trace) if chain else None
 
     def _record_outcome(self, *args) -> int | None:
         # The recovery already happened: an audit failure must not hide its result.

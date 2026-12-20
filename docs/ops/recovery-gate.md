@@ -44,7 +44,7 @@ The agent reads four environment variables.
 | any | 503 | `audit_unavailable`: the audit chain could not be written. `state_unavailable`: the state file could not be written, or its lock stayed busy for 2 s. No recreate happens in either case |
 | unknown path or wrong method | 404 or 405 | |
 
-The recover body needs `service` and `reason_code`. An optional `traceparent` ties the audit row to a trace. The gate checks the client identity before it reads the body, and writes at most one audit row a minute per wrong identity.
+The recover body needs `service` and `reason_code`. An optional W3C `traceparent` puts its 32-hex trace id in the `call_id` field of every audit row for that call (deny, allow, outcome). The row has no `call_id` (null) when the client sends none or an invalid or all-zero one. The response `trace_id` is then a fresh id that is not stored. The gate checks the client identity before it reads the body, and writes at most one audit row a minute per wrong identity.
 
 ## Client note
 

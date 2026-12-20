@@ -8,6 +8,7 @@ See docs/ops/recovery-gate.md.
 import argparse
 import functools
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -15,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
 from synapse.recovery import execute  # noqa: E402
-from synapse.recovery.health import _container  # noqa: E402
+from synapse.recovery.health import CONTAINER, _container, _json, _run  # noqa: E402
 from synapse.recovery.policy import ALLOWED, PolicyState  # noqa: E402
 from synapse.recovery.server import Deps, make_server, open_chain  # noqa: E402
 
@@ -24,14 +25,37 @@ PORT = 8731
 
 
 class SubprocessRunner:
-    """argv lists only, never a shell; a timeout raises TimeoutExpired for the caller to handle."""
+    """argv lists only, never a shell; a timeout kills the whole process group and raises TimeoutExpired for the caller to handle."""
 
     def __init__(self, cwd: Path):
         self.cwd = cwd
 
-    def run(self, argv: list[str], timeout: float) -> tuple[int, str]:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=self.cwd)
-        return p.returncode, p.stdout
+    def run(self, argv: list[str], timeout: float, env=None, pass_fds=()) -> tuple[int, str]:
+        # A new session, so a timeout reaches stack.sh's podman and compose grandchildren too.
+        with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=self.cwd, env=env,
+                              pass_fds=pass_fds, start_new_session=True) as p:
+            try:
+                out, _ = p.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, signal.SIGKILL)
+                p.communicate()
+                raise
+            return p.returncode, out
+
+
+COMPOSE_DIR_LABEL = "com.docker.compose.project.working_dir"
+
+
+def _root_owns_live_stack(runner, root: Path) -> str | None:
+    """None when every live synapse container was composed from this root; else why not. stack.sh composes `-f <root>/deploy/compose.yaml`."""
+    listed = _json(_run(runner, ["podman", "ps", "-a", "--format", "json"]))
+    dirs = {str((i.get("Labels") or {}).get(COMPOSE_DIR_LABEL, "")) for i in listed if isinstance(i, dict)
+            for n in i.get("Names") or [] if CONTAINER.match(n)} if isinstance(listed, list) else set()
+    own = {str(root.resolve()), str((root / "deploy").resolve())}
+    if dirs and all(d and str(Path(d).resolve()) in own for d in dirs):
+        return None
+    found = ", ".join(sorted(dirs)) or "no live synapse container"
+    return f"stack root {root} does not own the live stack (compose working dir: {found}); a recreate from here would use the wrong .env, certificates and secrets"
 
 
 def serve(args, environ, runner, root, serve_forever) -> int:
@@ -40,12 +64,21 @@ def serve(args, environ, runner, root, serve_forever) -> int:
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
+    if not args.allow_root_mismatch and (why := _root_owns_live_stack(runner, root)):
+        print(why, file=sys.stderr)
+        return 2
     rec = root / "results/stack/recovery"
+    # stack.sh remembers choices on recreate and precheck; the gate works on a copy so it never rewrites the owner's.
+    choices = rec / "choices"
+    execute.snapshot_choices(Path(environ.get("STACK_CHOICE_DIR") or root / "results/stack"), choices)
+    pinned = {**pinned, "STACK_CHOICE_DIR": str(choices)}
     pki = Path(environ.get("SYNAPSE_PKI_DIR") or root / ".pki")
-    deps = Deps(runner=runner, clock=time.time, state_path=rec / "state.json", stop_file=rec / "STOP",
+    state = rec / "state.json"
+    deps = Deps(runner=runner, clock=time.time, state_path=state, stop_file=rec / "STOP",
                 chain=open_chain(rec),
-                recover=functools.partial(execute.recover, runner, lock_path=rec / "lock", pinned_env=pinned, clock=time.time),
-                dry_run=args.dry_run)
+                recover=functools.partial(execute.recover, runner, lock_path=rec / "lock", pinned_env=pinned, clock=time.time,
+                                          state_path=state),
+                dry_run=args.dry_run, mono=time.monotonic)
     serve_forever(make_server(pki / "live/recovery-server", args.port, deps))
     return 0
 
@@ -56,6 +89,7 @@ def main(argv=None, *, environ=os.environ, runner=None, root: Path = REPO, serve
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=PORT)
     s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--allow-root-mismatch", action="store_true", help=argparse.SUPPRESS)  # tests only
     sub.add_parser("inject").add_argument("service")
     sub.add_parser("clear").add_argument("service")
     args = ap.parse_args(argv)
@@ -66,7 +100,8 @@ def main(argv=None, *, environ=os.environ, runner=None, root: Path = REPO, serve
         print(f"refused: {args.service!r} is not allow-listed ({', '.join(ALLOWED)})", file=sys.stderr)
         return 2
     if args.cmd == "clear":
-        PolicyState.load(root / "results/stack/recovery/state.json").clear(args.service)
+        with PolicyState.locked(root / "results/stack/recovery/state.json") as st:
+            st.clear(args.service)
         return 0
     code, _ = runner.run(["podman", "stop", _container(args.service)], 60.0)
     return 0 if code == 0 else 1

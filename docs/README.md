@@ -18,6 +18,7 @@ Open the file that matches what you are doing. The numbers give the order.
 | [ops/observability.md](ops/observability.md) | You turn on traces and telemetry |
 | [ops/ca-recovery.md](ops/ca-recovery.md) | A certificate authority switch did not finish |
 | [ops/capacity.md](ops/capacity.md) | You size the stack for many concurrent calls |
+| [ops/results.md](ops/results.md) | You want the numbers and the command behind each |
 | [ops/latency-budget.md](ops/latency-budget.md) | You change a timing default on the voice path |
 | [ref-call-path.md](ref-call-path.md) | You want the path of one call through the services |
 | [tech/index.md](tech/index.md) | You want the technical diagrams and state machines of the platform |

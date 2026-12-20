@@ -2,6 +2,45 @@
 
 Four views of Synapse below the [README hero](../README.md#architecture). Each answers one question. Deep dives live in [tech/](tech/index.md).
 
+## How to read the README diagram
+
+Follow one call by the numbers on the arrows of [platform-architecture](diagrams/platform-architecture.html), the interactive version of the README diagram. Colors show the six concerns. A label ending in (off) is off in the base stack. Dashed lines write evidence. call-state is the control plane.
+
+1. The caller speaks or types over LiveKit.
+2. Guard in quotes the words as untrusted text.
+3. The entry agent asks call-state for a handoff.
+4. Call-state approves and passes a short note to a specialist agent.
+5. The specialist asks for a tool action.
+6. Policy runs it only if allowed. Connector and MCP tools pass an extra gate.
+7. The specialist replies.
+8. Guard out checks each sentence before the caller hears or reads it.
+
+The six concerns, one color each:
+
+- **Multi-agent orchestration:** the entry agent hands off to specialist agents, and call-state approves each handoff.
+- **Guardrails:** untrusted text is quoted going in, and each sentence is checked going out.
+- **Tools:** every tool action passes policy. Connector and MCP tools are built at runtime and are off in the base stack.
+- **Safety:** policy, caps, staff, release gates and the trust base decide what may happen.
+- **Observability:** one trace per call, an audit chain and a usage ledger. Metrics need `stack.sh otel`.
+- **Explainability:** the call story and the explain view read the evidence back.
+
+## Five questions it answers
+
+**How do agents hand work to each other?** (orchestration)
+The model asks, code decides. An agent can request a handoff, but call-state checks the target and the hop count first, and the next agent starts from a short note instead of the whole transcript. Every agent, flow and policy is a versioned record you publish, not code you redeploy.
+
+**Who watches them?** (orchestration and observability)
+Other agents. Four observers follow every live call (sentiment, guardrail, quality, supervisor) and a reviewer reads it afterwards. By default they only score. An operator can let them propose coach, flag or lock, always with evidence from that call. The demo setup enables coach and flag, and nothing enables lock.
+
+**What are they allowed to do?** (guardrails, tools and safety)
+Only what policy allows. Tool actions are denied unless a rule permits them, caller words reach the model as untrusted quotes, and every reply is checked before it's spoken.
+
+**When does a person take over?** (safety)
+Whenever it matters. Staff can listen in, coach, approve a pending action or take the call, and a model fault hands the call to a person instead of dropping it. Even the agent that builds agents can't publish its own work.
+
+**How do you prove what happened?** (observability and explainability)
+Every change goes draft, publish, gate, test, live, and a passing gate comes first. 23 red-team attacks are graded on what ended up in stored state, not on what the model said. Each call is one trace across every service, and the console retells it as a short story.
+
 ## Names used on this page
 
 - **call-state:** the orchestrator. It runs the LangGraph flow and approves each handoff.

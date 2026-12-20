@@ -1,9 +1,11 @@
 import http.client
 import json
 import threading
+from pathlib import Path
 
 import pytest
 
+from synapse.audit.chain import AuditUnavailable
 from synapse.audit.verify import verify_dir
 from synapse.recovery import server
 from synapse.recovery.execute import Outcome
@@ -18,9 +20,13 @@ TP = f"00-{TRACE}-b7ad6b7169203331-01"
 
 class Runner:
     def __init__(self, containers, swap=SWAP):
-        self.containers, self.swap = containers, swap
+        self.containers, self.swap, self.down, self.on_call = containers, swap, False, None
 
     def run(self, argv, timeout):
+        if self.on_call:
+            self.on_call(argv)
+        if self.down:
+            return 125, ""
         rows = [{"Name": n, "State": {"Status": s, **({"Health": {"Status": h}} if h else {})}, "RestartCount": 0}
                 for n, s, h in self.containers]
         if argv[:3] == ["podman", "ps", "-a"]:
@@ -141,7 +147,7 @@ def test_other_identity_is_403_forbidden_identity_and_never_recovers(rig):
 def test_second_recover_after_success_is_429_cooldown(rig):
     rig.break_for()
     rig.post()
-    rig.clock.t += 5
+    rig.break_for()  # a success resets the broken clock; it has to be broken 60 s again
     assert rig.post() == (429, {"ok": False, "error": "escalate", "reason": "cooldown"})
     assert len(rig.calls) == 1
 
@@ -252,3 +258,193 @@ def test_open_chain_key_dir_is_private_and_reopens(tmp_path):
     c.close()
     assert (tmp_path / "r" / "keys").stat().st_mode & 0o777 == 0o700
     open_chain(tmp_path / "r").close()
+
+
+def _gate_rows(rig):
+    return [r for r in rig.rows() if r["action"] == "recovery.recover"]
+
+
+def _reasons(rig):
+    return [(r["decision"], r["reason"]) for r in rig.rows()]
+
+
+def test_corrupt_state_stays_held_across_polls_and_is_never_rewritten(rig):
+    rig.state.write_text('{"attempts": {"knowledge": [1')
+    before = rig.state.read_bytes()
+    rig.get("/v1/health")
+    rig.clock.t += 61
+    assert rig.post() == (429, {"ok": False, "error": "escalate", "reason": "held"})
+    assert rig.state.read_bytes() == before and rig.calls == []
+    assert rig.get("/v1/health")[1]["services"][0]["held_reason"] == "state_corrupt"
+
+
+def test_podman_failure_is_unknown_and_never_recovers(rig):
+    rig.runner.down = True
+    rig.break_for()
+    assert rig.get("/v1/health")[1]["services"][0]["state"] == "unknown"
+    assert rig.post() == (409, {"ok": False, "error": "not_unhealthy", "service": "knowledge", "state": "unknown", "health": "none"})
+    assert rig.calls == [] and PolicyState.load(rig.state).broken == {}
+
+
+def test_state_lock_is_not_held_while_podman_runs(rig):
+    seen = []
+    rig.runner.on_call = lambda argv: seen.append(rig.srv.state_lock.locked())
+    rig.break_for()
+    rig.post()
+    rig.get("/v1/health")
+    assert seen and not any(seen)
+
+
+def test_pending_marker_exists_while_recovering_and_is_gone_after(rig):
+    rig.break_for()
+    during = []
+
+    def slow(service, dry_run):
+        during.append(PolicyState.load(rig.state).pending)
+        return Outcome(True, 1, None, False)
+
+    rig.deps.recover = slow
+    assert rig.post()[0] == 200
+    assert list(during[0]) == ["knowledge"] and PolicyState.load(rig.state).pending == {}
+
+
+def test_unfinished_marker_from_a_dead_gate_holds_as_interrupted(rig):
+    rig.break_for()
+    PolicyState.load(rig.state).begin("knowledge", T0)
+    rig.clock.t += 5000
+    assert rig.post() == (429, {"ok": False, "error": "escalate", "reason": "held"})
+    assert rig.get("/v1/health")[1]["services"][0]["held_reason"] == "interrupted" and rig.calls == []
+
+
+def test_exception_in_recover_holds_and_writes_an_outcome_row(rig):
+    rig.break_for()
+
+    def boom(service, dry_run):
+        raise AttributeError("odd podman json")
+
+    rig.deps.recover = boom
+    assert rig.post() == (502, {"ok": False, "error": "recovery_failed", "held": True})
+    st = PolicyState.load(rig.state)
+    assert st.held_reason("knowledge") == "recovery_failed" and st.pending == {}
+    assert _reasons(rig)[-1] == ("error", "recovery failed")
+    assert rig.post()[1]["reason"] == "held"
+
+
+def test_precheck_refusal_is_502_not_held_with_its_own_reason(rig):
+    rig.break_for()
+    rig.outcome = Outcome(False, 0, "precheck_refused", False)
+    assert rig.post() == (502, {"ok": False, "error": "recovery_failed", "held": False})
+    assert not PolicyState.load(rig.state).is_held("knowledge")
+    assert _reasons(rig)[-1] == ("error", "precheck refused")
+
+
+def test_no_baseline_holds_with_its_reason(rig):
+    rig.break_for()
+    rig.outcome = Outcome(False, 0, "no_baseline", True)
+    assert rig.post() == (502, {"ok": False, "error": "recovery_failed", "held": True})
+    assert PolicyState.load(rig.state).held_reason("knowledge") == "no_baseline"
+    assert _reasons(rig)[-1] == ("error", "no baseline")
+
+
+def test_dry_run_writes_a_dry_run_row_and_spends_no_cap(rig):
+    rig.deps.dry_run = True
+    rig.break_for()
+    assert rig.post()[0] == 200
+    assert _reasons(rig)[-1] == ("ok", "dry run")
+    assert rig.post()[0] == 200 and len(rig.calls) == 2
+    assert PolicyState.load(rig.state).attempts == {}
+
+
+def test_successful_recovery_resets_first_broken(rig):
+    rig.break_for()
+    assert PolicyState.load(rig.state).broken
+    rig.post()
+    assert PolicyState.load(rig.state).broken == {}
+
+
+def test_busy_from_the_inflight_flag_writes_a_row(rig):
+    rig.break_for()
+    entered, release = threading.Event(), threading.Event()
+
+    def slow(service, dry_run):
+        entered.set()
+        release.wait(5)
+        return Outcome(True, 1, None, False)
+
+    rig.deps.recover = slow
+    t = threading.Thread(target=rig.post)
+    t.start()
+    assert entered.wait(5)
+    assert rig.post()[1] == {"ok": False, "error": "busy"}
+    release.set()
+    t.join(5)
+    assert ("deny", "lock busy") in _reasons(rig)
+
+
+def test_identity_is_checked_before_the_body(rig):
+    rig.identity = "ops"
+    assert rig.call("POST", "/v1/recover", raw="{nope") == (403, {"ok": False, "error": "forbidden_identity"})
+    assert _reasons(rig)[-1] == ("deny", "not allowed")
+
+
+def test_forbidden_rows_are_rate_limited_per_identity(rig):
+    rig.identity = "ops"
+    for _ in range(5):
+        rig.post()
+    assert len(_gate_rows(rig)) == 1
+    rig.identity = "studio"
+    rig.post()
+    rig.clock.t += 61
+    rig.identity = "ops"
+    rig.post()
+    assert [r["subject"]["identity"] for r in _gate_rows(rig)] == ["ops", "studio", "ops"]
+
+
+def test_audit_down_before_the_attempt_is_503_and_nothing_recovers(rig, monkeypatch):
+    rig.break_for()
+
+    def down(*a, **k):
+        raise AuditUnavailable("disk full")
+
+    monkeypatch.setattr(rig.chain, "write", down)
+    assert rig.post() == (503, {"ok": False, "error": "audit_unavailable"})
+    assert rig.calls == [] and rig.get("/v1/health")[0] == 200
+
+
+def test_audit_failing_after_the_recreate_still_answers_with_the_result(rig, monkeypatch):
+    rig.break_for()
+    real = rig.chain.write
+    n = []
+
+    def flaky(ev):
+        n.append(1)
+        if len(n) > 1:
+            raise AuditUnavailable("gone")
+        return real(ev)
+
+    monkeypatch.setattr(rig.chain, "write", flaky)
+    code, body = rig.post()
+    assert code == 200 and body["audit_row"] is None and len(rig.calls) == 1
+
+
+def test_only_loopback_may_be_bound(tmp_path):
+    r = Rig(tmp_path)
+    try:
+        r.deps.host = "0.0.0.0"
+        with pytest.raises(ValueError, match="127.0.0.1"):
+            make_server(None, 0, r.deps)
+    finally:
+        r.srv.shutdown()
+        r.srv.server_close()
+        r.chain.close()
+
+
+def test_a_forward_wall_clock_jump_does_not_skip_the_wait(rig):
+    mono = [500.0]
+    rig.deps.mono = lambda: mono[0]
+    rig.get("/v1/health")
+    rig.clock.t += 3600
+    mono[0] += 5
+    assert rig.post()[0] == 409 and rig.calls == []
+    mono[0] += 60
+    assert rig.post()[0] == 200

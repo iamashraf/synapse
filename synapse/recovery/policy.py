@@ -152,6 +152,9 @@ class PolicyState:
 
     def finish(self, service: str) -> None:
         if self.pending.pop(service, None) is not None:
+            if self.reasons.get(service) == "interrupted":  # the hold load() derived from this marker
+                self.held.discard(service)
+                del self.reasons[service]
             self._save()
 
     def set_posture(self, service: str, posture: dict) -> None:

@@ -32,7 +32,7 @@ def test_a_row_is_written_per_decision(chain, decision, reason):
     assert row["subject"]["identity"] == "recovery-agent"
 
 
-@pytest.mark.parametrize("reason", ["service healthy", "held", "host swap high", "stop file", "posture mismatch", "cooldown", "hourly cap", "global cap", "not allowed", "recreated", "recovery failed"])
+@pytest.mark.parametrize("reason", ["service healthy", "held", "host swap high", "stop file", "posture mismatch", "cooldown", "hourly cap", "global cap", "not allowed", "recreated", "recovery failed", "dry run", "precheck refused", "no baseline", "lock busy"])
 def test_new_reasons_are_registered(chain, reason):
     audit.record(chain, "deny", "knowledge", reason, "recovery-agent", TRACE)
 

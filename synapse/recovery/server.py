@@ -5,14 +5,15 @@ import re
 import secrets
 import ssl
 import threading
-import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 
-from synapse.audit.chain import Chain
+from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing, keygen
+from synapse.audit.reasons import AuditRefused
 from synapse.recovery import audit, health
 from synapse.recovery.execute import Outcome
 from synapse.recovery.health import Runner
@@ -26,12 +27,14 @@ CALLER = "recovery-agent"
 MAX_BODY = 4096
 REASON_CODES = ("service_absent", "health_check", "error_share", "latency", "alert_firing")
 HANDSHAKE_S = 10.0
+FORBIDDEN_ROW_EVERY_S = 60.0  # per identity: any CA-issued client could otherwise grow the chain one row per request
 _TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}")
 _SAFE_NAME = re.compile(r"[a-z][a-z-]{0,39}")
 # decide() error/reason -> registered audit reason
 _DENY_REASON = {"not_unhealthy": "service healthy", "service_not_allowed": "not allowed", "held": "held",
                 "swap_high": "host swap high", "stop_file": "stop file", "cooldown": "cooldown",
                 "hourly_cap": "hourly cap", "global_cap": "global cap"}
+_FAIL_REASON = {"posture_mismatch": "posture mismatch", "precheck_refused": "precheck refused", "no_baseline": "no baseline"}
 
 
 @dataclass
@@ -44,6 +47,7 @@ class Deps:
     recover: Callable[[str, bool], Outcome]
     dry_run: bool
     host: str = "127.0.0.1"
+    mono: Callable[[], float] | None = None  # monotonic clock for the 60 s wait; None counts by `clock` alone
 
 
 def open_chain(root: Path) -> Chain:
@@ -67,6 +71,8 @@ class _Server(ThreadingHTTPServer):
         self.deps, self.folder = deps, folder
         self.state_lock = threading.Lock()  # PolicyState has no lock of its own
         self.inflight = False
+        self.mono_seen: dict[str, float] = {}
+        self.forbidden_at: dict[str, float] = {}
         self.peer: Callable = lambda conn: peer_identity(conn.getpeercert())  # tests replace this on a plain socket
         self._ctx = server_context(folder, require_client_cert=True) if folder else None
         self._tls = TlsFolder(folder) if folder else None
@@ -125,31 +131,61 @@ class _Handler(BaseHTTPRequestHandler):
             return True
         return False
 
+    @contextmanager
+    def _state(self):
+        """The state file under the thread lock and the cross-process lock; never held across a subprocess."""
+        srv = self.server
+        with srv.state_lock, PolicyState.locked(srv.deps.state_path) as st:
+            st.mono, st.mono_seen = srv.deps.mono, srv.mono_seen
+            yield st
+
+    def _guarded(self, handler) -> None:
+        try:
+            handler()
+        except (AuditUnavailable, AuditRefused) as e:
+            log.error("audit write failed: %s", type(e).__name__)
+            self._send(503, {"ok": False, "error": "audit_unavailable"})
+
     def do_GET(self):
-        if not self._routes("GET"):
-            return
+        if self._routes("GET"):
+            self._guarded(self._get)
+
+    def do_POST(self):
+        if self._routes("POST"):
+            self._guarded(self._post)
+
+    def _get(self):
         peer = self.server.peer(self.connection)
         if peer != CALLER:
             return self._send(403, {"ok": False, "error": "forbidden_identity"})
         d = self.server.deps
-        with self.server.state_lock:
-            body = health.collect(d.runner, PolicyState.load(d.state_path), d.clock())
+        obs = health.observe(d.runner)
+        with self._state() as st:
+            body = health.collect(d.runner, st, d.clock(), obs)
         self._send(200, body)
 
-    def do_POST(self):
-        if not self._routes("POST"):
-            return
+    def _post(self):
+        peer = self.server.peer(self.connection)
+        if peer != CALLER:
+            self._forbidden(peer or "unknown")
+            return self._send(403, {"ok": False, "error": "forbidden_identity"})
         req = self._body()
         if req is None:
             return self._send(400, {"ok": False, "error": "bad_request"})
         service, trace = req["service"], trace_id_of(req.get("traceparent"))
-        peer = self.server.peer(self.connection)
         name = service if _SAFE_NAME.fullmatch(service) else "unknown"
-        if peer != CALLER:
-            self._record("deny", name, "not allowed", peer or "unknown", trace)
-            return self._send(403, {"ok": False, "error": "forbidden_identity"})
         code, body = self._recover(service, name, peer, trace)
         self._send(code, body)
+
+    def _forbidden(self, peer: str) -> None:
+        srv = self.server
+        now = srv.deps.clock()
+        with srv.state_lock:
+            last = srv.forbidden_at.get(peer)
+            if last is not None and 0 <= now - last < FORBIDDEN_ROW_EVERY_S:
+                return
+            srv.forbidden_at[peer] = now
+        self._record("deny", "unknown", "not allowed", peer, trace_id_of(None))
 
     def _body(self) -> dict | None:
         try:
@@ -167,27 +203,48 @@ class _Handler(BaseHTTPRequestHandler):
         chain = self.server.deps.chain
         return audit.record(chain, decision, name, reason, peer, trace) if chain else None
 
+    def _record_outcome(self, *args) -> int | None:
+        # The recovery already happened: an audit failure must not hide its result.
+        try:
+            return self._record(*args)
+        except (AuditUnavailable, AuditRefused) as e:
+            log.error("outcome audit write failed: %s", type(e).__name__)
+            return None
+
+    def _busy(self, name: str, peer: str, trace: str) -> tuple[int, dict]:
+        self._record("deny", name, "lock busy", peer, trace)
+        return 409, {"ok": False, "error": "busy"}
+
     def _recover(self, service: str, name: str, peer: str, trace: str) -> tuple[int, dict]:
         srv, d = self.server, self.server.deps
         with srv.state_lock:
             if srv.inflight:
-                return 409, {"ok": False, "error": "busy"}
-            st = PolicyState.load(d.state_path)
-            now = d.clock()
-            snap = health.service_snapshot(d.runner, service, st, now) if service in ALLOWED else Snapshot("absent", "none", 0.0, 0.0, now)
-            decision = decide(service, snap, st, d.stop_file.exists())
-            if not isinstance(decision, Allow):
-                self._record("deny", name, _DENY_REASON.get(decision.reason or decision.error, "not allowed"), peer, trace)
-                if decision.error == "not_unhealthy":
-                    return 409, {"ok": False, "error": "not_unhealthy", "service": service, "state": snap.state, "health": snap.health}
-                if decision.error == "escalate":
-                    return 429, {"ok": False, "error": "escalate", "reason": decision.reason}
-                return decision.status, {"ok": False, "error": decision.error}
-            self._record("allow", name, "allowed", peer, trace)
-            st.record_attempt(service, now)  # before the recreate: a crash mid-recovery still counts
+                return self._busy(name, peer, trace)
+        obs = health.observe(d.runner, prom=False) if service in ALLOWED else None
+        with srv.state_lock:
+            if srv.inflight:
+                return self._busy(name, peer, trace)
+            with PolicyState.locked(d.state_path) as st:
+                st.mono, st.mono_seen = d.mono, srv.mono_seen
+                now = d.clock()
+                snap = health.service_snapshot(d.runner, service, st, now, obs) if obs else Snapshot("absent", "none", 0.0, 0.0, now)
+                decision = decide(service, snap, st, d.stop_file.exists())
+                if not isinstance(decision, Allow):
+                    self._record("deny", name, _DENY_REASON.get(decision.reason or decision.error, "not allowed"), peer, trace)
+                    if decision.error == "not_unhealthy":
+                        return 409, {"ok": False, "error": "not_unhealthy", "service": service, "state": snap.state, "health": snap.health}
+                    if decision.error == "escalate":
+                        return 429, {"ok": False, "error": "escalate", "reason": decision.reason}
+                    return decision.status, {"ok": False, "error": decision.error}
+                self._record("allow", name, "allowed", peer, trace)
+                if not d.dry_run:
+                    st.begin(service, now)  # before the recreate: a crash mid-recovery still counts and holds
             srv.inflight = True
         try:
             out = d.recover(service, d.dry_run)
+        except Exception as e:
+            log.warning("recovery of %s raised %s", service, type(e).__name__)
+            out = Outcome(False, 0, "recovery_failed", True)
         finally:
             with srv.state_lock:
                 srv.inflight = False
@@ -195,21 +252,25 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _outcome(self, out: Outcome, service: str, name: str, peer: str, trace: str) -> tuple[int, dict]:
         d = self.server.deps
+        with self._state() as st:
+            if out.ok and not d.dry_run:
+                st.mark_healthy(service)
+            if out.held:
+                st.hold(service, reason=out.error or "recovery_failed")
+            st.finish(service)
         if out.ok:
-            row = self._record("ok", name, "recreated", peer, trace)
+            row = self._record_outcome("ok", name, "dry run" if d.dry_run else "recreated", peer, trace)
             return 200, {"ok": True, "service": service, "result": "dry_run" if d.dry_run else "healthy",
                          "seconds": out.seconds, "audit_row": row, "trace_id": trace}
         if out.error == "busy":
-            self._record("error", name, "lock busy", peer, trace)
+            self._record_outcome("error", name, "lock busy", peer, trace)
             return 409, {"ok": False, "error": "busy"}
-        if out.held:
-            with self.server.state_lock:
-                st = PolicyState.load(d.state_path)
-                st.hold(service, reason=out.error or "recovery_failed")
-        self._record("error", name, "posture mismatch" if out.error == "posture_mismatch" else "recovery failed", peer, trace)
+        self._record_outcome("error", name, _FAIL_REASON.get(out.error, "recovery failed"), peer, trace)
         return 502, {"ok": False, "error": "recovery_failed", "held": out.held}
 
 
 def make_server(folder: Path | None, port: int, deps: Deps) -> ThreadingHTTPServer:
     """HTTPS with a required client certificate; folder=None serves plain HTTP for in-process tests only."""
+    if deps.host != "127.0.0.1":
+        raise ValueError(f"the recovery gate binds 127.0.0.1 only (got {deps.host!r})")
     return _Server((deps.host, port), _Handler, deps, folder)

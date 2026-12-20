@@ -71,30 +71,30 @@ flowchart LR
 
 Read it by number: [how to read the diagram](docs/architecture.md#how-to-read-the-readme-diagram). More views: [architecture](docs/architecture.md), [technical pages](docs/tech/index.md). Interactive: [platform-architecture.html](docs/diagrams/platform-architecture.html).
 
-## AI constructs
+## What Synapse gives you
 
-| Construct | What it does | Where | Verified by |
+| Group | Feature | What you do or get | Code |
 |---|---|---|---|
-| [Agents as data](docs/tech/design.md) | Agents, flows, policies and guard profiles are versioned studio records, signed into a bundle | `synapse/studio/` | `test_studio_lifecycle.py`, `test_studio_bundle.py` |
-| [Prompt releases](docs/3-prompt-releases.md) | Prompt versions pass a gate, then a person releases or rolls back | `synapse/prompts/`, `synapse/evals/promote.py` | `test_prompt_states.py`, `test_promote.py` |
-| [LangGraph flows](docs/tech/flow-execution.md) | Compile a flow to a `StateGraph`, host it in call-state, move by resume | `synapse/workers/flow_graph.py`, `synapse/callstate/graphhost.py` | `test_flow_graph_compile.py`, `test_callstate_graph_e2e.py` |
-| [Voice pipeline](docs/tech/call.md) | LiveKit session with Silero VAD, Whisper STT, Kokoro TTS and turn detection | `synapse/workers/agent.py` | `test_early_stt.py`, `scripts/smoke_call` |
-| [Tools and MCP](docs/tech/call.md) | One typed runner gates every connector call. The MCP gateway is off by default | `synapse/tools/`, `synapse/mcpserver/` | `test_connector_tools.py`, `test_mcp_server.py` |
-| [Policy](docs/ref-module-map.md) | Default-deny rules decide each tool action and name the rule | `synapse/policy/` | `test_policy_engine.py`, `test_callstate_policy.py` |
-| [Guardrails](docs/4-security-checks.md) | Guard screens caller text in and agent text out, with masks and profiles | `synapse/guard/` | `test_guard_floor.py`, `test_guard_levels.py` |
-| [Red team](docs/4-security-checks.md) | 23 attack cases graded on stored state | `synapse/redteam/`, `redteam/attacks/` | `test_redteam_format.py`, `test_redteam_forced.py` |
-| [Evals and gate](docs/4-testing.md) | Retrieval, answer and judge checks gate a version. A judge outage is never a pass | `scripts/eval_gate.py`, `synapse/evals/` | `test_eval_gate.py`, `test_sim_caller.py` |
-| [Knowledge](docs/3-build-by-hand.md) | Hybrid search answers with citations or refuses | `synapse/knowledge/` | `test_knowledge_check.py`, `test_knowledge_citations.py` |
-| [Memory](docs/ops/memory.md) | Remembers callers across calls, with erasure | `synapse/memory/` | `test_mem0_store.py`, `test_memory_erasure.py` |
-| [Handoff to a person](docs/tech/handoff-escalation.md) | A state machine moves a call to an agent or a human | `synapse/escalation/` | `test_escalation_engine.py`, `test_callstate_graph_hitl.py` |
-| [Observers](docs/tech/observers-interventions.md) | Score each call. Coach, flag or lock only when an operator enables them | `synapse/control/` | `test_observer_mounts.py`, `test_hitl_observer_stays.py` |
-| [Observability](docs/tech/tracing.md) | One Langfuse trace per call, per-turn stage times. Grafana needs `stack.sh otel` | `synapse/tracing.py`, `synapse/workers/turn_trace.py` | `test_callstate_call_trace.py`, `scripts/check_trace_completeness.py` |
-| [Call story](docs/tech/tracing.md) | Joins a call's evidence into a story and an explain view | `synapse/callstate/story.py`, `explain.py` | `test_call_story.py`, `test_callstate_explain.py` |
-| [Model routing](docs/2-models.md) | `providers.toml` maps each role to a cloud or local model, with fallback | `synapse/providers/`, `deploy/providers.toml` | `test_providers_config.py`, `test_providers_gating.py` |
-| [Prompt improvement](docs/3-prompt-releases.md) | GEPA is an offline CLI. The studio improve loop posts candidates. Neither activates anything | `synapse/evals/gepa.py`, `synapse/loop/` | `test_gepa.py`, `test_loop_proposer.py` |
-| [Spend caps](docs/2-models.md) | Budgets per scope in `providers.toml`, and a per-call usage ledger | `synapse/usage.py`, `deploy/providers.toml` | `test_providers_gating.py`, `test_console_cost.py` |
+| Build | [Agents as data](docs/tech/design.md) | Define agents, flows, policies and guard profiles as versioned studio records. Sign them into a bundle. | `synapse/studio/` |
+| Build | [LangGraph flows](docs/tech/flow-execution.md) | Write a flow as a document. It compiles to a `StateGraph` that call-state hosts. | `synapse/workers/flow_graph.py`, `synapse/callstate/graphhost.py` |
+| Build | [Tools and MCP](docs/tech/call.md) | Connect tools. One typed runner gates every call. The MCP gateway is off by default. | `synapse/tools/`, `synapse/mcpserver/` |
+| Build | [Knowledge](docs/3-build-by-hand.md) | Load documents. Agents answer with citations or refuse. | `synapse/knowledge/` |
+| Build | [Memory](docs/ops/memory.md) | Remember callers across calls. Erase them on request. | `synapse/memory/` |
+| Build | [Prompt releases](docs/3-prompt-releases.md) | Pass a prompt version through a gate. A person releases or rolls back. | `synapse/prompts/`, `synapse/evals/promote.py` |
+| Run | [Voice pipeline](docs/tech/call.md) | Run calls on LiveKit with Silero VAD, Whisper STT, Kokoro TTS and turn detection. | `synapse/workers/agent.py` |
+| Run | [Handoff to a person](docs/tech/handoff-escalation.md) | Move a call to another agent or a human with a state machine. | `synapse/escalation/` |
+| Run | [Model routing](docs/2-models.md) | Map each role to a cloud or local model in `providers.toml`, with fallback. | `synapse/providers/`, `deploy/providers.toml` |
+| Control | [Policy](docs/ref-module-map.md) | Deny every tool action by default. Each decision names its rule. | `synapse/policy/` |
+| Control | [Guardrails](docs/4-security-checks.md) | Screen caller text in and agent text out, with masks and profiles. | `synapse/guard/` |
+| Control | [Spend caps](docs/2-models.md) | Set budgets per scope in `providers.toml`. Read a per-call usage ledger. | `synapse/usage.py`, `deploy/providers.toml` |
+| Control | [Observers](docs/tech/observers-interventions.md) | Score each call. Enable coach, flag or lock when you want them. | `synapse/control/` |
+| Observe | [Observability](docs/tech/tracing.md) | Read one Langfuse trace per call with per-turn stage times. Grafana needs `stack.sh otel`. | `synapse/tracing.py`, `synapse/workers/turn_trace.py` |
+| Observe | [Call story](docs/tech/tracing.md) | Read a call's evidence as a story, and ask the explain view why. | `synapse/callstate/story.py`, `explain.py` |
+| Prove | [Red team](docs/4-security-checks.md) | Run 23 attack cases, graded on stored state. | `synapse/redteam/`, `redteam/attacks/` |
+| Prove | [Evals and gate](docs/4-testing.md) | Gate a version on retrieval, answer and judge checks. A judge outage is never a pass. | `scripts/eval_gate.py`, `synapse/evals/` |
+| Prove | [Prompt improvement](docs/3-prompt-releases.md) | Run GEPA offline, or the studio improve loop. Both post candidates and activate nothing. | `synapse/evals/gepa.py`, `synapse/loop/` |
 
-Each row was checked by reading the code. The listed tests exist in `tests/`; they were not run for this page.
+Each row was checked by reading the code. Tests for each are in `tests/`.
 
 ## Built with
 

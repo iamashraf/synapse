@@ -1,7 +1,8 @@
-"""Runs one guarded recreate: precheck, recreate with the pinned stack flags, wait for healthy, compare env names."""
+"""Runs one guarded recreate: precheck, recreate with the pinned stack flags, wait for healthy, compare the value-free posture."""
 import fcntl
 import logging
 import os
+import shutil
 import subprocess
 import time
 from collections.abc import Callable, Mapping
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from synapse.recovery import health
 from synapse.recovery.health import Runner
-from synapse.recovery.policy import ALLOWED
+from synapse.recovery.policy import ALLOWED, PolicyState
 
 log = logging.getLogger(__name__)
 
@@ -18,9 +19,12 @@ HEALTHY_WAIT_S = 120
 POLL_S = 3
 PRECHECK_TIMEOUT_S = 60.0
 RECREATE_TIMEOUT_S = 300.0
-# Every flag stack.sh `up` and `recreate` honour that changes overlays or transport; a recreate without one drops it.
+# Every variable stack.sh reads for `up`, `recreate` and `precheck` that changes overlays, transport, paths or models; `env -i` would drop each one.
+# A test lists what stack.sh reads and fails on a variable that is neither here nor deliberately left out.
 FLAGS = ("STACK_MTLS", "STACK_OTEL", "STACK_OTEL_ENDPOINT", "STACK_DEMO", "STACK_TTS_MLX", "STACK_QUIC", "STACK_MCP",
-         "STACK_CONSOLE_TLS", "STUDIO_USE_ANT_LOGIN")
+         "STACK_CONSOLE_TLS", "STUDIO_USE_ANT_LOGIN", "SYNAPSE_MODEL_PROFILE", "SYNAPSE_PKI_DIR", "SYNAPSE_TEST_POSTURE",
+         "SYNAPSE_RELEASE", "KNOWLEDGE_CORPUS_DIR", "COMPOSE_PROJECT", "STORE_BACKEND", "FLOW_EXEC", "CONSOLE_TRACE_URL",
+         "AUDIT_KEYS", "SDK_DIST", "STT_MODEL", "STT_BASE", "TTS_MLX_MODEL")
 
 
 @dataclass(frozen=True)
@@ -37,25 +41,32 @@ def pinned_flags(environ: Mapping[str, str]) -> dict[str, str]:
     return {k: environ[k] for k in FLAGS if k in environ}
 
 
-def _stack(runner: Runner, verb: str, service: str, pinned_env: Mapping[str, str], timeout: float) -> bool:
-    # Runner takes no env, so `env -i` carries the pinned flags; request data never reaches the argv.
-    base = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", "")}
-    argv = ["env", "-i", *(f"{k}={v}" for k, v in {**base, **pinned_env}.items()), "scripts/stack.sh", verb, service]
+def snapshot_choices(src: Path, dst: Path) -> None:
+    """A private copy of the owner's remembered stack choices: stack.sh writes them on recreate and precheck, and must not write the owner's."""
+    shutil.rmtree(dst, ignore_errors=True)
+    dst.mkdir(parents=True)
+    for f in Path(src).glob("choice.*"):
+        shutil.copyfile(f, dst / f.name)
+
+
+def _stack(runner: Runner, verb: str, service: str, pinned_env: Mapping[str, str], timeout: float, lock_fd: int) -> bool:
+    # The environment is replaced whole (like `env -i`) and travels outside argv; request data never reaches either.
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), **pinned_env}
     try:
-        code, _ = runner.run(argv, timeout)
+        # The child inherits the lock, so it outlives a gate crash for as long as the recreate runs.
+        code, _ = runner.run(["scripts/stack.sh", verb, service], timeout, env=env, pass_fds=(lock_fd,))
     except (OSError, subprocess.TimeoutExpired):
         return False
     return code == 0
 
 
-def _env_names(runner: Runner, service: str) -> frozenset[str] | None:
-    """Variable names only; the values are never read into a variable."""
-    out = health._run(runner, ["podman", "inspect", health._container(service)])
-    detail = health._json(out)
-    try:
-        return frozenset(e.split("=", 1)[0] for e in detail[0]["Config"]["Env"])
-    except (KeyError, IndexError, TypeError):
-        return None
+def _posture(runner: Runner, service: str) -> dict | None:
+    detail = health._json(health._run(runner, ["podman", "inspect", health._container(service)]))
+    return health.posture_of(detail[0]) if isinstance(detail, list) and detail and isinstance(detail[0], dict) else None
+
+
+def _baseline(state_path: Path | None, service: str) -> dict | None:
+    return PolicyState.load(state_path).postures.get(service) if state_path else None
 
 
 def _wait_healthy(runner: Runner, service: str, clock: Callable[[], float], sleep: Callable[[float], None]) -> bool:
@@ -69,37 +80,39 @@ def _wait_healthy(runner: Runner, service: str, clock: Callable[[], float], slee
 
 
 def recover(runner: Runner, service: str, dry_run: bool, lock_path: Path, pinned_env: Mapping[str, str],
-            clock: Callable[[], float], sleep: Callable[[float], None] = time.sleep) -> Outcome:
+            clock: Callable[[], float], sleep: Callable[[float], None] = time.sleep, state_path: Path | None = None) -> Outcome:
     if service not in ALLOWED:
         return Outcome(False, 0, "service_not_allowed", False)
     lock_path = Path(lock_path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
+    # No explicit unlock: closing drops our hold, and a stack.sh child that still has the fd keeps the lock.
     with open(lock_path, "a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return Outcome(False, 0, "busy", False)
-        try:
-            return _recover(runner, service, dry_run, pinned_env, clock, sleep)
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+        return _recover(runner, service, dry_run, pinned_env, clock, sleep, lock.fileno(), state_path)
 
 
-def _recover(runner, service, dry_run, pinned_env, clock, sleep) -> Outcome:
-    if not _stack(runner, "precheck", service, pinned_env, PRECHECK_TIMEOUT_S):
+def _recover(runner, service, dry_run, pinned_env, clock, sleep, lock_fd, state_path) -> Outcome:
+    if not _stack(runner, "precheck", service, pinned_env, PRECHECK_TIMEOUT_S, lock_fd):
         return Outcome(False, 0, "precheck_refused", False)
     if dry_run:
         return Outcome(True, 0, None, False)
+    # An absent container has no posture to read, so the last healthy one stands in; without either the recreate is refused.
+    before = _posture(runner, service) or _baseline(state_path, service)
+    if before is None:
+        log.warning("recovery of %s refused: no posture to compare against", service)
+        return Outcome(False, 0, "no_baseline", True)
     started = clock()
-    # shortcut: an absent container has no env to compare, so posture is unchecked then; upgrade if absent recoveries need it.
-    before = _env_names(runner, service)
-    if not _stack(runner, "recreate", service, pinned_env, RECREATE_TIMEOUT_S) or not _wait_healthy(runner, service, clock, sleep):
+    if (not _stack(runner, "recreate", service, pinned_env, RECREATE_TIMEOUT_S, lock_fd)
+            or not _wait_healthy(runner, service, clock, sleep)):
         log.warning("recovery of %s failed", service)
         return Outcome(False, int(clock() - started), "recovery_failed", True)
-    after = _env_names(runner, service)
+    after = _posture(runner, service)
     seconds = int(clock() - started)
-    if before is not None and after != before:
-        log.warning("recovery of %s changed env names: missing %s, new %s", service,
-                    sorted(before - (after or frozenset())), sorted((after or frozenset()) - before))
+    if after != before:
+        log.warning("recovery of %s changed its posture: %s", service,
+                    sorted(k for k in before if (after or {}).get(k) != before[k]) or "unreadable")
         return Outcome(False, seconds, "posture_mismatch", True)
     return Outcome(True, seconds, None, False)

@@ -1,11 +1,14 @@
 import fcntl
 import json
+import os
+import re
+from pathlib import Path
 
 import pytest
 
 from synapse.recovery import execute
 from synapse.recovery.execute import Outcome, pinned_flags, recover
-from synapse.recovery.policy import ALLOWED
+from synapse.recovery.policy import ALLOWED, PolicyState
 
 PINNED = {"STACK_MTLS": "1", "STACK_OTEL": "1"}
 SECRET = "s3cr3t-value"
@@ -25,30 +28,38 @@ class Clock:
 class Fake:
     """Healthy after `healthy_after` s of clock time past the recreate; env names switch to `after_env`."""
 
-    def __init__(self, clock, healthy_after=6, precheck=0, recreate=0, before=("A", "B"), after=("A", "B")):
+    def __init__(self, clock, healthy_after=6, precheck=0, recreate=0, before=("A", "B"), after=("A", "B"), mounts=("/s:/d", "/s:/d"),
+                 absent_before=False):
         self.clock, self.healthy_after, self.codes = clock, healthy_after, {"precheck": precheck, "recreate": recreate}
         self.env = {"before": before, "after": after}
-        self.calls, self.recreated_at = [], None
+        self.mounts, self.absent_before = {"before": mounts[0], "after": mounts[1]}, absent_before
+        self.calls, self.recreated_at, self.stack_calls = [], None, []
 
-    def run(self, argv, timeout):
+    def run(self, argv, timeout, env=None, pass_fds=()):
         self.calls.append(argv)
         if "scripts/stack.sh" in argv:
             verb = argv[argv.index("scripts/stack.sh") + 1]
+            self.stack_calls.append((verb, env, pass_fds))
             if verb == "recreate":
                 self.recreated_at = self.clock()
             return self.codes[verb], "refused: x" if self.codes[verb] else "ok"
+        gone = self.absent_before and self.recreated_at is None
         if argv[:3] == ["podman", "ps", "-a"]:
-            return 0, json.dumps([{"Names": ["synapse-knowledge-1"], "State": "running"}])
+            return 0, json.dumps([] if gone else [{"Names": ["synapse-knowledge-1"], "State": "running"}])
         if argv[:2] == ["podman", "inspect"]:
+            if gone:
+                return 0, "[]"
             up = self.recreated_at is not None and self.clock() - self.recreated_at >= self.healthy_after
-            names = self.env["after" if self.recreated_at is not None else "before"]
-            return 0, json.dumps([{"Name": "synapse-knowledge-1", "RestartCount": 0,
+            side = "after" if self.recreated_at is not None else "before"
+            src, dst = self.mounts[side].split(":")
+            return 0, json.dumps([{"Name": "synapse-knowledge-1", "RestartCount": 0, "Image": "sha256:i", "HostConfig": {"NetworkMode": "n"},
+                                   "Mounts": [{"Source": src, "Destination": dst}],
                                    "State": {"Status": "running", "Health": {"Status": "healthy" if up or self.recreated_at is None else "starting"}},
-                                   "Config": {"Env": [f"{n}={SECRET}" for n in names]}}])
+                                   "Config": {"Env": [f"{n}={SECRET}" for n in self.env[side]]}}])
         raise AssertionError(argv)
 
     def verbs(self):
-        return [a[a.index("scripts/stack.sh") + 1] for a in self.calls if "scripts/stack.sh" in a]
+        return [v for v, _, _ in self.stack_calls]
 
 
 @pytest.fixture
@@ -56,8 +67,8 @@ def lock(tmp_path):
     return tmp_path / "recover.lock"
 
 
-def go(fake, clock, lock, service="knowledge", dry_run=False):
-    return recover(fake, service, dry_run, lock, PINNED, clock, clock.sleep)
+def go(fake, clock, lock, service="knowledge", dry_run=False, state_path=None):
+    return recover(fake, service, dry_run, lock, PINNED, clock, clock.sleep, state_path)
 
 
 def test_success(lock):
@@ -89,15 +100,14 @@ def test_dry_run_only_precheck(lock):
     assert f.verbs() == ["precheck"]
 
 
-def test_env_is_pinned_only_with_path_and_home(lock):
+def test_env_is_pinned_only_with_path_and_home_and_never_in_argv(lock):
     c = Clock()
     f = Fake(c)
     go(f, c, lock)
     argv = next(a for a in f.calls if "recreate" in a)
-    assert argv[:2] == ["env", "-i"]
-    pairs = {a.split("=", 1)[0] for a in argv[2:argv.index("scripts/stack.sh")]}
-    assert pairs == {"PATH", "HOME", *PINNED}
-    assert argv[-2:] == ["recreate", "knowledge"]
+    assert argv == ["scripts/stack.sh", "recreate", "knowledge"]
+    (_, env, _) = next(x for x in f.stack_calls if x[0] == "recreate")
+    assert set(env) == {"PATH", "HOME", *PINNED}
 
 
 def test_not_healthy_in_120s_holds(lock):
@@ -134,6 +144,99 @@ def test_lock_released_after_failure(lock):
     c = Clock()
     go(Fake(c, precheck=1), c, lock)
     assert go(Fake(c), c, lock).ok
+
+
+def test_a_child_that_outlives_the_gate_keeps_the_lock(lock):
+    c = Clock()
+    held = []
+
+    class Child(Fake):
+        def run(self, argv, timeout, env=None, pass_fds=()):
+            if "recreate" in argv:
+                assert pass_fds
+                held.append(os.dup(pass_fds[0]))  # what the stack.sh child inherits
+                with open(lock, "a") as other, pytest.raises(BlockingIOError):
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return super().run(argv, timeout, env, pass_fds)
+
+    assert go(Child(c), c, lock).ok
+    with open(lock, "a") as other:
+        with pytest.raises(BlockingIOError):
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.close(held.pop())
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_both_stack_calls_get_the_lock_fd(lock):
+    c = Clock()
+    f = Fake(c)
+    go(f, c, lock)
+    assert all(len(fds) == 1 for _, _, fds in f.stack_calls)
+
+
+def test_mount_change_is_a_posture_mismatch(lock):
+    c = Clock()
+    out = go(Fake(c, mounts=("/s:/d", "/other:/d")), c, lock)
+    assert (out.ok, out.error, out.held) == (False, "posture_mismatch", True)
+
+
+def test_absent_before_compares_against_the_last_healthy_posture(lock, tmp_path):
+    c = Clock()
+    path = tmp_path / "state.json"
+    PolicyState.load(path).set_posture("knowledge", {"env": ["A", "B"], "mounts": ["/s:/d"], "network": "n", "image": "sha256:i"})
+    assert go(Fake(c, absent_before=True), c, lock, state_path=path).ok
+    PolicyState.load(path).set_posture("knowledge", {"env": ["A", "B", "C"], "mounts": ["/s:/d"], "network": "n", "image": "sha256:i"})
+    out = go(Fake(c, absent_before=True), c, lock, state_path=path)
+    assert (out.ok, out.error, out.held) == (False, "posture_mismatch", True)
+
+
+@pytest.mark.parametrize("with_state", [False, True])
+def test_absent_without_a_baseline_refuses_before_any_recreate(lock, tmp_path, with_state):
+    c = Clock()
+    f = Fake(c, absent_before=True)
+    out = go(f, c, lock, state_path=tmp_path / "state.json" if with_state else None)
+    assert (out.ok, out.seconds, out.error, out.held) == (False, 0, "no_baseline", True)
+    assert f.verbs() == ["precheck"]
+
+
+def test_dry_run_needs_no_baseline(lock):
+    c = Clock()
+    assert go(Fake(c, absent_before=True), c, lock, dry_run=True).ok
+
+
+def test_choice_snapshot_copies_only_choice_files_and_never_writes_back(tmp_path):
+    src, dst = tmp_path / "stack", tmp_path / "gate/choices"
+    src.mkdir()
+    (src / "choice.STACK_OTEL").write_text("1")
+    (src / "other.txt").write_text("x")
+    dst.mkdir(parents=True)
+    (dst / "choice.STALE").write_text("1")
+    execute.snapshot_choices(src, dst)
+    assert [p.name for p in dst.iterdir()] == ["choice.STACK_OTEL"] and (dst / "choice.STACK_OTEL").read_text() == "1"
+    (dst / "choice.STACK_OTEL").write_text("0")
+    assert (src / "choice.STACK_OTEL").read_text() == "1"
+
+
+def test_choice_snapshot_of_a_missing_folder_is_empty(tmp_path):
+    execute.snapshot_choices(tmp_path / "nope", tmp_path / "d")
+    assert list((tmp_path / "d").iterdir()) == []
+
+
+# stack.sh reads these in a way the gate neither pins nor may pin, and why.
+NOT_PINNED = {"STACK_CONFIRM_DESTROY": "destroys state", "STACK_CHOICE_DIR": "the gate sets its own private copy",
+              "RECREATE_PRECHECK": "set by stack.sh precheck itself", "SYNAPSE_REFUSE_RC": "internal exit code",
+              "SYNAPSE_REQUIRE_INIT": "only refuses on a missing .venv", "VAR": "shell loop placeholder", "N": "shell loop placeholder"}
+
+
+def test_every_variable_stack_sh_reads_is_pinned_or_explicitly_not():
+    text = (Path(__file__).resolve().parent.parent / "scripts/stack.sh").read_text()
+    read = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)[-:=?]", text))
+    assert read - set(execute.FLAGS) - set(NOT_PINNED) == set()
+
+
+def test_pinned_flags_carry_the_paths_and_project_stack_sh_reads():
+    env = {"STACK_MTLS": "1", "KNOWLEDGE_CORPUS_DIR": "/c", "SYNAPSE_PKI_DIR": "/p", "COMPOSE_PROJECT": "x"}
+    assert pinned_flags(env) == env
 
 
 def test_allowed_constant():

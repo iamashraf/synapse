@@ -38,7 +38,7 @@ class AuditEvent(_Frozen):
     call_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None
     customer: Annotated[str, StringConstraints(pattern=r"^(?:C[0-9]{4,7}|cus_[a-z]{30})$")] | None = None
     resource: Annotated[str, StringConstraints(pattern=(
-        r"^(?:card-[0-9]{1,2}|CARD-[0-9]{4}-[A-Z]|unknown card|agent:[a-z_]{1,40}|key:k[0-9]{4}|page|tool:(?:[a-z][a-z0-9_-]{0,63}|\*)|esc:[0-9a-f]{8,32})$"))] | None = None
+        r"^(?:card-[0-9]{1,2}|CARD-[0-9]{4}-[A-Z]|unknown card|agent:[a-z_]{1,40}|key:k[0-9]{4}|page|tool:(?:[a-z][a-z0-9_-]{0,63}|\*)|esc:[0-9a-f]{8,32}|svc:[a-z][a-z-]{0,39})$"))] | None = None
     suppressed: int = 0
     policy: Annotated[str, StringConstraints(pattern=r"^(?:[0-9a-f]{64}|-)$")] = "-"
     ref: Annotated[str, StringConstraints(pattern=_REF)] | None = None

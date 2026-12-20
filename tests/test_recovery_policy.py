@@ -1,4 +1,6 @@
+import fcntl
 import json
+import os
 
 import pytest
 
@@ -160,3 +162,87 @@ def test_old_state_file_without_reasons_still_loads(tmp_path):
     ("running", "healthy", False), ("starting", "starting", False), ("running", "none", False)])
 def test_is_broken(state, health, want):
     assert is_broken(state, health) is want
+
+
+def test_corrupt_file_is_left_alone_by_every_write_until_clear(tmp_path):
+    path = tmp_path / "policy.json"
+    path.write_text("{oops")
+    s = PolicyState.load(path)
+    s.first_broken("knowledge", T0)
+    s.record_attempt("knowledge", T0)
+    s.hold("knowledge", "x")
+    s.mark_healthy("knowledge")
+    assert path.read_text() == "{oops" and [p.name for p in tmp_path.iterdir()] == ["policy.json"]
+    assert PolicyState.load(path).is_held("knowledge")
+    s.clear("knowledge")
+    assert not PolicyState.load(path).is_held("knowledge")
+
+
+def test_save_fsyncs_the_file_and_the_directory(tmp_path, monkeypatch):
+    synced = []
+    real = os.fsync
+    monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd) or real(fd))
+    PolicyState.load(tmp_path / "policy.json").hold("knowledge")
+    assert len(synced) == 2
+
+
+def test_each_save_uses_its_own_temp_name(tmp_path, monkeypatch):
+    names = []
+    real = os.replace
+    monkeypatch.setattr(os, "replace", lambda a, b: names.append(a) or real(a, b))
+    s = PolicyState.load(tmp_path / "policy.json")
+    s.hold("knowledge")
+    s.clear("knowledge")
+    assert len(set(names)) == 2 and all(str(n) != str(tmp_path / "policy.json.tmp") for n in names)
+
+
+def test_locked_blocks_a_second_holder_until_it_exits(tmp_path):
+    path = tmp_path / "policy.json"
+    with PolicyState.locked(path):
+        with open(path.with_name("policy.json.lock"), "a") as other:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with PolicyState.locked(path):
+        pass
+
+
+def test_pending_marker_loads_as_held_interrupted_until_cleared(tmp_path):
+    path = tmp_path / "policy.json"
+    s = PolicyState.load(path)
+    s.begin("knowledge", T0)
+    again = PolicyState.load(path)
+    assert again.is_held("knowledge") and again.held_reason("knowledge") == "interrupted"
+    assert json.loads(path.read_text())["pending"] == {"knowledge": T0}
+    again.clear("knowledge")
+    assert not PolicyState.load(path).is_held("knowledge")
+
+
+def test_begin_counts_the_attempt_and_finish_drops_the_marker(tmp_path):
+    path = tmp_path / "policy.json"
+    s = PolicyState.load(path)
+    s.begin("knowledge", T0)
+    s.finish("knowledge")
+    again = PolicyState.load(path)
+    assert not again.is_held("knowledge") and again.in_window("knowledge", T0 + 1, 600) == 1
+
+
+def test_posture_is_stored_only_when_it_changes(tmp_path, monkeypatch):
+    path = tmp_path / "policy.json"
+    s = PolicyState.load(path)
+    p = {"env": ["A"], "mounts": [], "network": "n", "image": "i"}
+    s.set_posture("knowledge", p)
+    assert PolicyState.load(path).postures == {"knowledge": p}
+    monkeypatch.setattr(PolicyState, "_save", lambda self: pytest.fail("saved an unchanged posture"))
+    s.set_posture("knowledge", dict(p))
+
+
+def test_broken_for_ignores_a_forward_wall_clock_jump(tmp_path):
+    mono = [100.0]
+    seen = {}
+    s = PolicyState.load(tmp_path / "policy.json")
+    s.mono, s.mono_seen = (lambda: mono[0]), seen
+    assert s.broken_for("knowledge", T0) == 0.0
+    mono[0] += 5
+    assert s.broken_for("knowledge", T0 + 3600) == 5.0
+    s.mark_healthy("knowledge")
+    assert "knowledge" not in seen

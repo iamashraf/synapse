@@ -782,8 +782,19 @@ def test_voice_path_has_no_swap_where_no_oom_is_recorded(tmp_path, demo, mtls):
 
 def test_tls_sidecars_have_small_limits_without_swap():
     over = yaml.safe_load((ROOT / "deploy" / "compose.mtls.yaml").read_text())["services"]
-    for n, mem in (("livekit-tls", "128m"), ("langfuse-tls", "256m")):  # langfuse-tls was OOMKilled at 128m
-        assert (over[n]["mem_limit"], over[n]["memswap_limit"], over[n]["cpus"]) == (mem, mem, 0.25), n
+    for n, mem, cpus in (("livekit-tls", "256m", 0.5), ("langfuse-tls", "256m", 0.25)):  # livekit-tls peaked at 126 of 128m; langfuse-tls was OOMKilled at 128m
+        assert (over[n]["mem_limit"], over[n]["memswap_limit"], over[n]["cpus"]) == (mem, mem, cpus), n
+
+
+def test_cpu_shares_put_the_voice_path_above_observability():
+    base = {n: s.get("cpu_shares") for n, s in services().items()}
+    over = yaml.safe_load((ROOT / "deploy" / "compose.mtls.yaml").read_text())["services"]
+    mcp = yaml.safe_load((ROOT / "deploy" / "compose.mcp-apps.yaml").read_text())["services"]["mcp"]
+    assert {n: base[n] for n in ("agent", "livekit", "callstate")} == {"agent": 2048, "livekit": 2048, "callstate": 2048}
+    assert over["livekit-tls"]["cpu_shares"] == mcp["cpu_shares"] == 2048 and over["langfuse-tls"]["cpu_shares"] == 256
+    low = ("langfuse-web", "langfuse-worker", "langfuse-clickhouse", "langfuse-postgres", "langfuse-minio", "langfuse-redis", "prometheus", "grafana", "otel-collector")
+    assert {n: base[n] for n in low} == dict.fromkeys(low, 256)
+    assert svc("agent")["mem_reservation"] == "1g" and svc("agent")["cpus"] == "${AGENT_CPUS:-2.0}"
 
 
 def test_agent_mounts_the_voiceprint_model_read_only_and_points_the_env_at_it():
@@ -815,17 +826,23 @@ def test_memory_job_token_is_a_file_secret_in_memory_and_agent_only():
     assert top == {"file": "${SECRETS_DIR:-../.secrets}/memory/job_token"}
 
 
-CH_TTL_TABLES = {"query_log", "query_thread_log", "query_views_log", "query_metric_log", "trace_log", "text_log", "metric_log",
-                 "asynchronous_metric_log", "error_log", "part_log", "processors_profile_log", "background_schedule_pool_log"}
+CH_TTL_TABLES = {"query_log", "query_views_log", "query_metric_log", "error_log", "background_schedule_pool_log"}
+CH_OFF_TABLES = {"query_thread_log", "trace_log", "text_log", "metric_log", "asynchronous_metric_log", "part_log", "processors_profile_log"}
 
 
 def test_clickhouse_system_logs_keep_seven_days():
     import xml.etree.ElementTree as ET
     root = ET.parse(ROOT / "deploy" / "langfuse-clickhouse-system-log-ttl.xml").getroot()
-    assert root.tag == "clickhouse" and {e.tag for e in root} == CH_TTL_TABLES and len(root) == len(CH_TTL_TABLES)
+    assert root.tag == "clickhouse" and {e.tag for e in root} == CH_TTL_TABLES | CH_OFF_TABLES | {"logger"} and len(root) == len(CH_TTL_TABLES | CH_OFF_TABLES) + 1
     for e in root:
-        assert [c.tag for c in e] == ["ttl"] and e.find("ttl").text == "event_date + INTERVAL 7 DAY DELETE", e.tag
+        if e.tag in CH_OFF_TABLES:  # the self-logging tables that outgrew Langfuse's own data are switched off
+            assert e.attrib == {"remove": "1"} and len(e) == 0, e.tag
+        elif e.tag == "logger":
+            assert e.find("level").text == "warning"
+        else:
+            assert [c.tag for c in e] == ["ttl"] and e.find("ttl").text == "event_date + INTERVAL 7 DAY DELETE", e.tag
     assert "./langfuse-clickhouse-system-log-ttl.xml:/etc/clickhouse-server/config.d/synapse-system-log-ttl.xml:ro" in svc("langfuse-clickhouse")["volumes"]
+    assert svc("langfuse-clickhouse")["init"] is True  # reaps the healthcheck's zombie children
     assert svc("langfuse-clickhouse")["volumes"][:2] == ["langfuse_clickhouse_data:/var/lib/clickhouse", "langfuse_clickhouse_logs:/var/log/clickhouse-server"]
 
 

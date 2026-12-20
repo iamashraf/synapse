@@ -22,6 +22,7 @@ x-app: &app
 services:
   mcp:
     <<: *app
+    cpu_shares: 2048  # tool calls run mid-turn
     networks: [offline, apps]
     command: ["python", "-m", "synapse.mcpserver"]
     secrets: [langfuse_secret_key]

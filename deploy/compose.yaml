@@ -130,6 +130,7 @@ services:
   livekit:
     <<: *hardened
     cpus: 1
+    cpu_shares: 2048
     mem_limit: 512m
     memswap_limit: 512m  # = mem_limit: no swap on the media path (it would add latency)
     networks: [offline]
@@ -174,6 +175,7 @@ services:
     # every caller turn waits for a record read here. At 0.5 the quota ran out in 15% of its periods with 10 calls (40 s
     # throttled in 24 min; idle, its own health probe alone throttled it 0.9 s a minute) and a record read took 0.19 s p50
     cpus: 2
+    cpu_shares: 2048
     mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
@@ -403,6 +405,8 @@ services:
   agent:
     <<: *worker
     cpus: ${AGENT_CPUS:-2.0}  # per replica; at 0.5 the VAD ran up to 27 s behind real time and the call audio broke
+    cpu_shares: 2048  # voice path outranks everything else under contention
+    mem_reservation: 1g  # reclaim takes page cache from other cgroups first
     mem_limit: 2g  # idle prewarm ~450MB + worker 230MB + an active job passed 1g (cgroup OOM -9); per replica
     memswap_limit: 3g
     command: ["python", "-m", "synapse.workers.agent", "start"]  # never `dev`: the worker refuses it
@@ -540,6 +544,7 @@ services:
     <<: *hardened
     profiles: [otel]  # `stack.sh otel` starts it once the owner approves its image (deploy/manifest.toml); `up` never does
     cpus: 0.25
+    cpu_shares: 256
     mem_limit: 256m
     image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib@sha256:1f2c54a30e713fac6b3ae77a1ec84010c2007e29ced8ec666214fc2f6739c1cc
     networks: [offline, metrics]  # offline: apps send OTLP here; metrics: Prometheus scrapes it
@@ -559,6 +564,7 @@ services:
     <<: *hardened
     profiles: [otel]
     cpus: 0.25
+    cpu_shares: 256
     mem_limit: 384m
     image: docker.io/prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
     networks: [metrics]
@@ -586,6 +592,7 @@ services:
     <<: *hardened
     profiles: [otel]
     cpus: 0.25
+    cpu_shares: 256
     mem_limit: 256m
     image: docker.io/grafana/grafana@sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7
     networks: [metrics]
@@ -650,7 +657,8 @@ services:
 
   langfuse-web:
     <<: *langfuse-app
-    cpus: 0.25
+    cpus: 1.0  # 0.25 throttled the UI 16% of periods
+    cpu_shares: 256  # observability yields to the voice path under contention
     mem_limit: 3g  # 1g was a Node heap OOM crash loop
     image: docker.io/langfuse/langfuse@sha256:ab20d54ee3304ffc9f73965d9dde665eed64111ae32fca96b7449fc90d246bbe
     networks: [offline, lfdata]
@@ -687,13 +695,14 @@ services:
   # waits for web to be healthy: web runs the database migrations first, and a worker that starts earlier logs errors about missing columns
   langfuse-worker:
     <<: *langfuse-app
-    cpus: 0.25
-    mem_limit: 768m
+    cpus: 0.5  # at 0.25 it was throttled 15% of periods and ingestion lagged
+    cpu_shares: 256
+    mem_limit: 1g  # 699 MB peak of 768m
     image: docker.io/langfuse/langfuse-worker@sha256:35e1ff6578a7d43458bf45c92eb46fcefa753967008d58bd98c961a09b1b3f03
     networks: [offline, lfdata]
     environment:
       <<: *langfuse-env
-      NODE_OPTIONS: --max-old-space-size=576  # 75% of mem_limit
+      NODE_OPTIONS: --max-old-space-size=768  # 75% of mem_limit
     command: ["dumb-init", "--", "./worker/entrypoint.sh", "node", "worker/dist/index.js"]  # the image's entrypoint and CMD
     depends_on:
       <<: *langfuse-stores
@@ -710,6 +719,7 @@ services:
   langfuse-postgres:
     <<: *hardened
     cpus: 0.25
+    cpu_shares: 256
     mem_limit: 256m
     image: cgr.dev/chainguard/postgres@sha256:69ae93d5150b50f20b5fa5d13914e33f04aa54a30edecf936788af663ee4f867
     networks: [lfdata]
@@ -734,7 +744,9 @@ services:
   langfuse-clickhouse:
     <<: *hardened
     cpus: 1
+    cpu_shares: 256
     mem_limit: 1536m
+    init: true  # reaps the healthcheck's clickhouse-client and grep children, which piled up as zombies under PID 1
     image: docker.io/clickhouse/clickhouse-server@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
     networks: [lfdata]
     user: "101:101"
@@ -750,7 +762,7 @@ services:
     volumes:
       - langfuse_clickhouse_data:/var/lib/clickhouse
       - langfuse_clickhouse_logs:/var/log/clickhouse-server
-      - ./langfuse-clickhouse-system-log-ttl.xml:/etc/clickhouse-server/config.d/synapse-system-log-ttl.xml:ro  # 7 days of system.*_log; read at start
+      - ./langfuse-clickhouse-system-log-ttl.xml:/etc/clickhouse-server/config.d/synapse-system-log-ttl.xml:ro  # 7 days of the kept system.*_log tables, the rest off; read at start
     healthcheck:
       # an authenticated query (the client reads CLICKHOUSE_USER and CLICKHOUSE_PASSWORD from the environment, set from the file for this probe only); /ping is liveness only
       test: ["CMD-SHELL", "CLICKHOUSE_PASSWORD=\"$$(cat /run/secrets/langfuse_clickhouse_password)\" clickhouse-client --query 'SELECT 1' | grep -qx 1"]
@@ -762,6 +774,7 @@ services:
   langfuse-minio:
     <<: *hardened
     cpus: 0.25
+    cpu_shares: 256
     mem_limit: 384m
     image: cgr.dev/chainguard/minio@sha256:96b6cf3e14084d3427ec46de10c2873af61b945ad9272eec266cfc8df551cba5
     networks: [lfdata]
@@ -786,6 +799,7 @@ services:
   langfuse-redis:
     <<: *hardened
     cpus: 0.25
+    cpu_shares: 256
     mem_limit: 192m
     image: docker.io/library/redis@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
     networks: [lfdata]

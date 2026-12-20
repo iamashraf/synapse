@@ -25,7 +25,7 @@ No live call was made for it. The load ramps were blocked on the day by the swap
 | TTS (Kokoro) | ONNX container: one synthesis at a time (`deploy/tts/server.py:31`). MLX server: one host process | MLX: 0.53 s for 3.1 s of audio, 6x real time (B3) | ONNX: one sentence at a time across all calls. MLX: about 15 calls if it serialises (extrapolated) | 5000 x 0.4 agent speech share = 2000 audio s/s (guess on the share) |
 | Claude | about 4 requests per turn: voice, guard, sentiment, quality; reviewer and summary per call (usage) | $0.0015 per 71 s test call median, p90 $0.0028 (usage) | the $20 cap; observers' $2 a day cap (`providers.toml`) | see below |
 | Observer | one asyncio process, lanes drop when full (`control/service.py:23`) | 3 model requests per turn | 0.5 CPU | drops turns silently past its queue (code) |
-| Langfuse, OTel | a batch exporter per job process, 1 s delay (`tracing.py:673-677`) | about 13 spans per no-tool turn, 17 with a tool (code) | web and worker at 0.25 CPU | about 8k spans/s at 5000 calls (extrapolated) |
+| Langfuse, OTel | a batch exporter per job process, 1 s delay (`tracing.py:673-677`) | about 13 spans per no-tool turn, 17 with a tool (code) | web at 1.0 CPU, worker at 0.5 CPU, both weight 256 against the voice path's 2048 | about 8k spans/s at 5000 calls (extrapolated) |
 | Memory | one process, one Qdrant client lock (`mem0_store.py:39`) | recall at start, 2 saves and 1 model request at end (code) | single writer | single writer at about 28 call starts/s (extrapolated) |
 
 ## Claude volume at 5000 calls

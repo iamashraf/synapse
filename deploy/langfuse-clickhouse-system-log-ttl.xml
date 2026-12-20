@@ -1,20 +1,23 @@
-<!-- Langfuse's ClickHouse (deploy/compose.yaml): keep 7 days of ClickHouse's own system log tables (on the data volume). Each element
-     merges into the image's config.xml table of the same name and sets only its TTL. Not listed: tables the image leaves commented out
+<!-- Langfuse's ClickHouse (deploy/compose.yaml): keep 7 days of ClickHouse's own system log tables (on the data volume). Each TTL element
+     merges into the image's config.xml table of the same name and sets only its TTL. The remove="1" tables are switched off: their merges
+     (trace_log, text_log, part_log and metric_log held 1.8 GiB against Langfuse's 98 MiB) drove the container's memory and CPU churn.
+     A removed table stays on disk until dropped by hand (DROP TABLE system.<name>); recreating without this file brings it back. Not listed: tables the image leaves commented out
      (an element would switch one on), opentelemetry_span_log (its own engine clause, no event_date), asynchronous_insert_log (the image
      keeps 3 days), and the rarely written backup, crash, s3queue, blob_storage, zookeeper, instrumentation_trace and lake metadata logs. Read at start: it takes effect when the container is recreated
      (the archived secrets rollout runbook, step 9). A table whose TTL changes is renamed (query_log_0 and so on) and a new one made; the
      old rows stay until that table is dropped by hand. Langfuse's own tables (traces, observations, scores) are not touched. -->
 <clickhouse>
     <query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>
-    <query_thread_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_thread_log>
     <query_views_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_views_log>
     <query_metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_metric_log>
-    <trace_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></trace_log>
-    <text_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></text_log>
-    <metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></metric_log>
-    <asynchronous_metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></asynchronous_metric_log>
     <error_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></error_log>
-    <part_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></part_log>
-    <processors_profile_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></processors_profile_log>
     <background_schedule_pool_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></background_schedule_pool_log>
+    <query_thread_log remove="1"/>
+    <trace_log remove="1"/>
+    <text_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <part_log remove="1"/>
+    <processors_profile_log remove="1"/>
+    <logger><level>warning</level></logger>
 </clickhouse>

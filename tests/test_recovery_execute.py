@@ -34,14 +34,17 @@ class Fake:
         self.env = {"before": before, "after": after}
         self.mounts, self.absent_before = {"before": mounts[0], "after": mounts[1]}, absent_before
         self.calls, self.recreated_at, self.stack_calls = [], None, []
+        self.stderr = "failed to connect to the docker API"
 
-    def run(self, argv, timeout, env=None, pass_fds=()):
+    def run(self, argv, timeout, env=None, pass_fds=(), err=None):
         self.calls.append(argv)
         if "scripts/stack.sh" in argv:
             verb = argv[argv.index("scripts/stack.sh") + 1]
             self.stack_calls.append((verb, env, pass_fds))
             if verb == "recreate":
                 self.recreated_at = self.clock()
+            if self.codes[verb] and err is not None:
+                err.append(self.stderr.strip().splitlines()[-1])
             return self.codes[verb], "refused: x" if self.codes[verb] else "ok"
         gone = self.absent_before and self.recreated_at is None
         if argv[:3] == ["podman", "ps", "-a"]:
@@ -100,7 +103,8 @@ def test_dry_run_only_precheck(lock):
     assert f.verbs() == ["precheck"]
 
 
-def test_env_is_pinned_only_with_path_and_home_and_never_in_argv(lock):
+def test_env_is_pinned_only_with_path_and_home_and_never_in_argv(lock, monkeypatch):
+    monkeypatch.delenv("TMPDIR", raising=False)
     c = Clock()
     f = Fake(c)
     go(f, c, lock)
@@ -108,6 +112,30 @@ def test_env_is_pinned_only_with_path_and_home_and_never_in_argv(lock):
     assert argv == ["scripts/stack.sh", "recreate", "knowledge"]
     (_, env, _) = next(x for x in f.stack_calls if x[0] == "recreate")
     assert set(env) == {"PATH", "HOME", *PINNED}
+
+
+def test_tmpdir_passes_through_when_set(lock, monkeypatch):
+    monkeypatch.setenv("TMPDIR", "/var/folders/x/T/")
+    c = Clock()
+    f = Fake(c)
+    go(f, c, lock)
+    for verb in ("precheck", "recreate"):
+        (_, env, _) = next(x for x in f.stack_calls if x[0] == verb)
+        assert set(env) == {"PATH", "HOME", "TMPDIR", *PINNED} and env["TMPDIR"] == "/var/folders/x/T/"
+
+
+@pytest.mark.parametrize("verb,kw", [("recreate", {"recreate": 3}), ("precheck", {"precheck": 3})])
+def test_a_failed_stack_call_logs_one_line_with_code_and_hidden_values(lock, caplog, verb, kw):
+    caplog.set_level("INFO", logger="synapse.recovery")
+    c = Clock()
+    f = Fake(c, **kw)
+    f.stderr = "noise\nfailed to connect TOKEN=" + SECRET + " X='a b' " + "z" * 300 + "\n\n"
+    go(f, c, lock)
+    lines = [r.getMessage() for r in caplog.records if r.name.startswith("synapse.recovery") and f"{verb} of knowledge failed, exit" in r.getMessage()]
+    assert len(lines) == 1
+    assert "exit 3" in lines[0] and "TOKEN=<hidden>" in lines[0] and "X=<hidden>" in lines[0]
+    assert SECRET not in caplog.text and "a b" not in caplog.text and "noise" not in caplog.text
+    assert len(lines[0].split(": ", 1)[1]) <= 200
 
 
 def test_not_healthy_in_120s_holds(lock):
@@ -151,13 +179,13 @@ def test_a_child_that_outlives_the_gate_keeps_the_lock(lock):
     held = []
 
     class Child(Fake):
-        def run(self, argv, timeout, env=None, pass_fds=()):
+        def run(self, argv, timeout, env=None, pass_fds=(), err=None):
             if "recreate" in argv:
                 assert pass_fds
                 held.append(os.dup(pass_fds[0]))  # what the stack.sh child inherits
                 with open(lock, "a") as other, pytest.raises(BlockingIOError):
                     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return super().run(argv, timeout, env, pass_fds)
+            return super().run(argv, timeout, env, pass_fds, err)
 
     assert go(Child(c), c, lock).ok
     with open(lock, "a") as other:

@@ -58,14 +58,34 @@ def snapshot_choices(src: Path, dst: Path) -> None:
             shutil.copyfile(f, dst / f.name)
 
 
+_ASSIGNMENT = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)=(?:\"[^\"]*\"|'[^']*'|\S*)")
+_TAIL_MAX = 200
+
+
+def stack_env(pinned_env: Mapping[str, str]) -> dict[str, str]:
+    """The child environment, replaced whole like `env -i`. TMPDIR is a path, not a secret: on macOS podman finds its machine API socket under it."""
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", "")}
+    if "TMPDIR" in os.environ:
+        env["TMPDIR"] = os.environ["TMPDIR"]
+    return {**env, **pinned_env}
+
+
+def describe_failure(code: int, err: list[str]) -> str:
+    """Exit code plus the last stderr line, with every `KEY=value` reduced to `KEY=<hidden>` and the whole cut to 200 characters."""
+    tail = _ASSIGNMENT.sub(lambda m: f"{m[1]}=<hidden>", err[-1] if err else "")
+    return f"exit {code}: {tail[:_TAIL_MAX]}"
+
+
 def _stack(runner: Runner, verb: str, service: str, pinned_env: Mapping[str, str], timeout: float, lock_fd: int) -> bool:
-    # The environment is replaced whole (like `env -i`) and travels outside argv; request data never reaches either.
-    env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), **pinned_env}
+    # The environment travels outside argv; request data never reaches either.
+    err: list[str] = []
     try:
         # The child inherits the lock, so it outlives a gate crash for as long as the recreate runs.
-        code, _ = runner.run(["scripts/stack.sh", verb, service], timeout, env=env, pass_fds=(lock_fd,))
+        code, _ = runner.run(["scripts/stack.sh", verb, service], timeout, env=stack_env(pinned_env), pass_fds=(lock_fd,), err=err)
     except (OSError, subprocess.TimeoutExpired):
         return False
+    if code != 0:
+        log.warning("%s of %s failed, %s", verb, service, describe_failure(code, err))
     return code == 0
 
 

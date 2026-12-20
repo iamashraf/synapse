@@ -17,7 +17,7 @@ class FakeRunner:
     def __init__(self, labels=()):
         self.calls, self.envs, self.labels = [], [], labels
 
-    def run(self, argv, timeout, env=None, pass_fds=()):
+    def run(self, argv, timeout, env=None, pass_fds=(), err=None):
         self.calls.append(argv)
         self.envs.append(env)
         if argv[:3] == ["podman", "ps", "-a"]:
@@ -63,6 +63,40 @@ def _serve(tmp_path, runner, *extra, environ=None):
     return rc, started
 
 
+def test_serve_preflight_runs_podman_compose_ls_with_the_recreate_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("TMPDIR", "/var/folders/x/T/")
+    r = on(tmp_path)
+    rc, started = _run_serve(tmp_path, monkeypatch, r)
+    assert rc == 0
+    i = r.calls.index(["podman", "compose", "ls"])
+    assert set(r.envs[i]) == {"PATH", "HOME", "TMPDIR", "STACK_MTLS", "STACK_CHOICE_DIR"} and r.envs[i]["TMPDIR"] == "/var/folders/x/T/"
+    started[0].server_close()
+
+
+@pytest.mark.parametrize("mode,words", [("code", "exit 1"), ("timeout", "timed out"), ("oserror", "not run")])
+def test_serve_preflight_failure_exits_2_without_starting(tmp_path, monkeypatch, capsys, mode, words):
+    class Bad(FakeRunner):
+        def run(self, argv, timeout, env=None, pass_fds=(), err=None):
+            if argv[:3] == ["podman", "compose", "ls"]:
+                if mode == "timeout":
+                    raise subprocess.TimeoutExpired(argv, timeout)
+                if mode == "oserror":
+                    raise FileNotFoundError("podman")
+                err is not None and err.append("no such file TOKEN=hunter2")
+                return 1, ""
+            return super().run(argv, timeout, env, pass_fds, err)
+
+    rc, started = _run_serve(tmp_path, monkeypatch, Bad([str(tmp_path / "deploy")] * 2))
+    out = capsys.readouterr().err
+    assert rc == 2 and started == [] and "podman compose" in out and words in out and "hunter2" not in out
+
+
+def test_subprocess_runner_returns_the_last_non_empty_stderr_line(tmp_path):
+    err = []
+    code, out = cli.SubprocessRunner(tmp_path).run(["sh", "-c", "echo o; echo first >&2; echo last >&2; echo >&2; exit 3"], 5, err=err)
+    assert (code, out.strip(), err) == (3, "o", ["last"])
+
+
 def test_serve_dry_run_reaches_deps_and_never_recreates(tmp_path, monkeypatch):
     real = cli.make_server
     seen = []
@@ -106,10 +140,10 @@ def test_there_is_no_flag_to_skip_the_root_check(tmp_path):
 
 def test_a_non_dict_labels_value_is_refused_not_a_traceback(tmp_path, monkeypatch, capsys):
     class Odd(FakeRunner):
-        def run(self, argv, timeout, env=None, pass_fds=()):
+        def run(self, argv, timeout, env=None, pass_fds=(), err=None):
             if argv[:3] == ["podman", "ps", "-a"]:
                 return 0, json.dumps([{"Names": ["synapse-knowledge-1"], "Labels": ["x"]}])
-            return super().run(argv, timeout, env, pass_fds)
+            return super().run(argv, timeout, env, pass_fds, err)
 
     rc, started = _run_serve(tmp_path, monkeypatch, Odd())
     assert rc == 2 and started == [] and "stack root" in capsys.readouterr().err

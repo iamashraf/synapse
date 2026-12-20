@@ -24,7 +24,8 @@ TIMEOUT_S = 10.0
 
 
 class Runner(Protocol):
-    def run(self, argv: list[str], timeout: float) -> tuple[int, str]: ...
+    # `err`, when given, receives the last non-empty stderr line; only the gate's stack calls pass it.
+    def run(self, argv: list[str], timeout: float, env=None, pass_fds=(), err: list[str] | None = None) -> tuple[int, str]: ...
 
 
 def _run(runner: Runner, argv: list[str]) -> str | None:

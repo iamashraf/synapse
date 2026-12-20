@@ -8,6 +8,8 @@ It serves HTTPS with mutual TLS on `127.0.0.1:8731`. Only the `recovery-agent` c
 
 The gate refuses to start unless `STACK_MTLS=1`, so a recreate never drops the mTLS posture. It reads the stack variables once at start and reuses them for every recreate. That includes paths such as `KNOWLEDGE_CORPUS_DIR` and `SYNAPSE_PKI_DIR`, and `COMPOSE_PROJECT`. Start it from the same shell settings as the stack. The gate works on a private copy of `results/stack/choice.*`, so it never rewrites your remembered choices.
 
+The gate passes `TMPDIR` to the stack child, along with `PATH`, `HOME` and the pinned variables. On macOS podman keeps its machine API socket under `TMPDIR`, so without it `podman compose` cannot reach docker-compose and every recreate fails. Dry-run cannot prove this, because the precheck never calls compose. So `serve` runs `podman compose ls` in the same environment before it listens, and exits 2 if that fails. A failed precheck or recreate also logs one line to `synapse.recovery`: the exit code and the last stderr line, with any `KEY=value` shown as `KEY=<hidden>`.
+
 ```
 STACK_MTLS=1 .venv/bin/python scripts/recovery_gate.py serve
 ```

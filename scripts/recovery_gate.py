@@ -31,12 +31,12 @@ class SubprocessRunner:
     def __init__(self, cwd: Path):
         self.cwd = cwd
 
-    def run(self, argv: list[str], timeout: float, env=None, pass_fds=()) -> tuple[int, str]:
+    def run(self, argv: list[str], timeout: float, env=None, pass_fds=(), err: list[str] | None = None) -> tuple[int, str]:
         # A new session, so a timeout reaches stack.sh's podman and compose grandchildren too.
         p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=self.cwd, env=env,
                              pass_fds=pass_fds, start_new_session=True)
         try:
-            out, _ = p.communicate(timeout=timeout)
+            out, errout = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, signal.SIGKILL)
             # A holdout in another session may keep the pipes open for ever: close them rather than wait for EOF.
@@ -47,6 +47,9 @@ class SubprocessRunner:
             except subprocess.TimeoutExpired:
                 pass
             raise
+        tail = next((x.strip() for x in reversed(errout.splitlines()) if x.strip()), "")
+        if err is not None and tail:
+            err.append(tail)
         return p.returncode, out
 
 
@@ -68,6 +71,22 @@ def _root_owns_live_stack(runner, root: Path) -> str | None:
         return None
     found = ", ".join(sorted(dirs)) or "no live synapse container"
     return f"stack root {root} does not own the live stack (compose working dir: {found}); a recreate from here would use the wrong .env, certificates and secrets"
+
+
+def _compose_unreachable(runner, pinned) -> str | None:
+    """None when `podman compose ls` works in the environment a recreate gets; else the failure class. Dry-run never reaches compose, so only this proves it."""
+    err: list[str] = []
+    try:
+        code, _ = runner.run(["podman", "compose", "ls"], execute.PRECHECK_TIMEOUT_S, env=execute.stack_env(pinned), err=err)
+    except subprocess.TimeoutExpired:
+        why = f"timed out after {execute.PRECHECK_TIMEOUT_S:g} s"
+    except OSError:
+        why = "podman could not run"
+    else:
+        if code == 0:
+            return None
+        why = execute.describe_failure(code, err)
+    return f"podman compose is not reachable from the gate's environment ({why}); a recreate would fail the same way"
 
 
 def serve(args, environ, runner, root, serve_forever) -> int:
@@ -92,6 +111,9 @@ def serve(args, environ, runner, root, serve_forever) -> int:
         print(e, file=sys.stderr)
         return 2
     pinned = {**pinned, "STACK_CHOICE_DIR": str(choices)}
+    if why := _compose_unreachable(runner, pinned):
+        print(why, file=sys.stderr)
+        return 2
     pki = Path(environ.get("SYNAPSE_PKI_DIR") or root / ".pki")
     state = rec / "state.json"
     deps = Deps(runner=runner, clock=time.time, state_path=state, stop_file=rec / "STOP",

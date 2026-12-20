@@ -39,7 +39,7 @@ The agent reads four environment variables.
 | `POST /v1/recover` | 409 | Service not unhealthy long enough, or another recovery is running |
 | `POST /v1/recover` | 429 | Escalate to a person; `reason` says why |
 | `POST /v1/recover` | 502 | Recreate failed. `held` is true and the service is held, except when the precheck refused: then `held` is false |
-| any | 503 | `audit_unavailable`: the audit chain could not be written. No recreate happens |
+| any | 503 | `audit_unavailable`: the audit chain could not be written. `state_unavailable`: the state file could not be written, or its lock stayed busy for 2 s. No recreate happens in either case |
 | unknown path or wrong method | 404 or 405 | |
 
 The recover body needs `service` and `reason_code`. An optional `traceparent` ties the audit row to a trace. The gate checks the client identity before it reads the body, and writes at most one audit row a minute per wrong identity.
@@ -60,7 +60,7 @@ Other services on this host (callstate, stt, livekit, langfuse, grafana) also pr
 | Swap | Host swap above 6 GB escalates |
 | One at a time | A lock allows a single recovery |
 | Posture | Env names, mount paths, network mode and image id (no values) must match after the recreate, else the service is held. An absent container is compared with its last healthy posture; with none the gate holds it as `no_baseline` |
-| Crash | The gate marks a recreate as pending before it starts. A pending marker found at start holds the service as `interrupted`. The recreate child keeps the lock while it runs |
+| Crash | The gate marks a recreate as pending before it starts. A pending marker left by another or a dead gate holds the service as `interrupted`; the marker of the running gate does not show as a hold while its recovery runs. The recreate child keeps the lock while it runs |
 | Root | `serve` refuses to start unless the stack root (where the script sits) owns the live stack |
 | Failure | A failed recovery holds the service |
 | STOP file | Any call escalates while the file exists |
@@ -74,6 +74,14 @@ A held service is never recreated until a person clears it. Fix the cause first,
 ```
 .venv/bin/python scripts/recovery_gate.py clear knowledge
 ```
+
+`clear` also restarts the 60 s broken-for count. A recover call that gets 409 `busy` with no recovery running means a stack.sh child still holds the lock: find it with `lsof results/stack/recovery/lock` and stop it. Each busy call still counts against the caps.
+
+## Known limits
+
+- The gate does not escalate a podman outage. State `unknown` gives 409 `not_unhealthy` for as long as podman fails; the agent reads `state` and escalates itself.
+- A dry run never counts against the caps, so prechecks can run back to back.
+- The stack root is checked once, at `serve` start.
 
 ## Dry run
 

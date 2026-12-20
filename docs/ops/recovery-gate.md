@@ -57,7 +57,7 @@ Other services on this host (callstate, stt, livekit, langfuse, grafana) also pr
 | Broken time | At least 60 s broken before a recreate |
 | Cooldown | 10 min between attempts per service |
 | Caps | 2 per service and 3 in total per hour |
-| Swap | Host swap above 6 GB escalates |
+| Swap | Host swap above the limit escalates. The limit is 6 GB. `serve --max-swap-gb N` changes it, from 1 to 10, else `serve` exits 2. The default stays 6. Set it only for a deliberate run the owner approved. It is a flag, never an environment variable |
 | One at a time | A lock allows a single recovery |
 | Posture | Env names, mount paths, network mode and image id (no values) must match after the recreate, else the service is held. An absent container is compared with its last healthy posture; with none the gate holds it as `no_baseline` |
 | Crash | The gate marks a recreate as pending before it starts. A pending marker left by another or a dead gate holds the service as `interrupted`; the marker of the running gate does not show as a hold while its recovery runs. The recreate child keeps the lock while it runs |

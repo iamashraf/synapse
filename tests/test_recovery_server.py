@@ -499,3 +499,16 @@ def test_a_stuck_state_lock_is_503_not_a_hang(rig, monkeypatch):
         fcntl.flock(held, fcntl.LOCK_EX)
         assert rig.get("/v1/health") == (503, {"ok": False, "error": "state_unavailable"})
         assert rig.post() == (503, {"ok": False, "error": "state_unavailable"})
+
+
+def test_swap_limit_default_6_and_a_deps_override(rig):
+    used = lambda gb: SWAP.replace("used = 1024.00M", f"used = {gb * 1024:.2f}M")
+    rig.break_for()
+    rig.runner.swap = used(6.1)
+    assert rig.post()[1]["reason"] == "swap_high"
+    rig.deps.max_swap_gb = 8.0
+    rig.runner.swap = used(8.1)
+    assert rig.post()[1]["reason"] == "swap_high"
+    rig.runner.swap = used(7.5)  # last: a success resets the broken clock
+    assert rig.post()[0] == 200
+

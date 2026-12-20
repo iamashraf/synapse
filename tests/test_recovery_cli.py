@@ -166,3 +166,16 @@ def test_a_timeout_kills_the_whole_process_group(tmp_path):
         time.sleep(0.1)
     os.kill(pid, 9)
     pytest.fail("the grandchild survived the timeout")
+
+
+@pytest.mark.parametrize("extra, want", [((), 6.0), (("--max-swap-gb", "8"), 8.0)])
+def test_max_swap_gb_defaults_to_6_and_reaches_deps(tmp_path, monkeypatch, extra, want):
+    monkeypatch.setattr(cli, "make_server", lambda folder, port, deps: __import__("types").SimpleNamespace(deps=deps))
+    rc, (server,) = _serve(tmp_path, on(tmp_path), *extra)
+    assert rc == 0 and server.deps.max_swap_gb == want
+
+
+@pytest.mark.parametrize("value", ["11", "0.5", "nan", "10.1"])
+def test_max_swap_gb_outside_1_to_10_exits_2(tmp_path, value, capsys):
+    rc, started = _serve(tmp_path, on(tmp_path), "--max-swap-gb", value)
+    assert rc == 2 and started == [] and "--max-swap-gb" in capsys.readouterr().err

@@ -1,6 +1,6 @@
 """Host recovery gate CLI: serve the mTLS API, inject a demo failure, clear a hold.
 
-  recovery_gate.py serve [--port 8731] [--dry-run]   needs STACK_MTLS=1; --dry-run runs the precheck only, never a recreate
+  recovery_gate.py serve [--port 8731] [--dry-run] [--max-swap-gb 6]   needs STACK_MTLS=1; --dry-run runs the precheck only, never a recreate
   recovery_gate.py inject <service>                  podman stop of an allow-listed service only
   recovery_gate.py clear <service>                   lifts the hold the gate put on a service
 See docs/ops/recovery-gate.md.
@@ -17,11 +17,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
 from synapse.recovery import execute  # noqa: E402
 from synapse.recovery.health import CONTAINER, _container, _json, _run  # noqa: E402
-from synapse.recovery.policy import ALLOWED, PolicyState  # noqa: E402
+from synapse.recovery.policy import ALLOWED, SWAP_MAX_GB, PolicyState  # noqa: E402
 from synapse.recovery.server import Deps, make_server, open_chain  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 PORT = 8731
+SWAP_FLOOR_GB, SWAP_CEIL_GB = 1.0, 10.0
 
 
 class SubprocessRunner:
@@ -70,6 +71,9 @@ def _root_owns_live_stack(runner, root: Path) -> str | None:
 
 
 def serve(args, environ, runner, root, serve_forever) -> int:
+    if not SWAP_FLOOR_GB <= args.max_swap_gb <= SWAP_CEIL_GB:  # also false for nan
+        print(f"--max-swap-gb must be between {SWAP_FLOOR_GB:g} and {SWAP_CEIL_GB:g}, got {args.max_swap_gb}", file=sys.stderr)
+        return 2
     try:
         pinned = execute.pinned_flags(environ)
     except ValueError as e:
@@ -94,7 +98,7 @@ def serve(args, environ, runner, root, serve_forever) -> int:
                 chain=open_chain(rec),
                 recover=functools.partial(execute.recover, runner, lock_path=rec / "lock", pinned_env=pinned, clock=time.monotonic,
                                           state_path=state, choices=own),
-                dry_run=args.dry_run, mono=time.monotonic)
+                dry_run=args.dry_run, max_swap_gb=args.max_swap_gb, mono=time.monotonic)
     serve_forever(make_server(pki / "live/recovery-server", args.port, deps))
     return 0
 
@@ -105,6 +109,7 @@ def main(argv=None, *, environ=os.environ, runner=None, root: Path = REPO, serve
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=PORT)
     s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--max-swap-gb", type=float, default=SWAP_MAX_GB)
     sub.add_parser("inject").add_argument("service")
     sub.add_parser("clear").add_argument("service")
     args = ap.parse_args(argv)

@@ -17,7 +17,7 @@ from synapse.audit.reasons import AuditRefused
 from synapse.recovery import audit, health
 from synapse.recovery.execute import Outcome
 from synapse.recovery.health import Runner
-from synapse.recovery.policy import ALLOWED, Allow, PolicyState, Snapshot, decide
+from synapse.recovery.policy import ALLOWED, SWAP_MAX_GB, Allow, PolicyState, Snapshot, decide
 from synapse.tls.files import TlsFolder, server_context
 from synapse.tls.identity import peer_identity
 
@@ -47,6 +47,7 @@ class Deps:
     recover: Callable[[str, bool], Outcome]
     dry_run: bool
     host: str = "127.0.0.1"
+    max_swap_gb: float = SWAP_MAX_GB
     mono: Callable[[], float] | None = None  # monotonic clock for the 60 s wait; None counts by `clock` alone
 
 
@@ -231,7 +232,7 @@ class _Handler(BaseHTTPRequestHandler):
                 st.mono, st.mono_seen, st.running = d.mono, srv.mono_seen, False
                 now = d.clock()
                 snap = health.service_snapshot(d.runner, service, st, now, obs) if obs else Snapshot("absent", "none", 0.0, 0.0, now)
-                decision = decide(service, snap, st, d.stop_file.exists())
+                decision = decide(service, snap, st, d.stop_file.exists(), d.max_swap_gb)
                 if not isinstance(decision, Allow):
                     self._record("deny", name, _DENY_REASON.get(decision.reason or decision.error, "not allowed"), peer, trace)
                     if decision.error == "not_unhealthy":

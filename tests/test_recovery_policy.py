@@ -57,6 +57,11 @@ def test_swap_above_6gb(st):
     assert decide("knowledge", snap(swap_gb=6.0), st, False) == Allow()
 
 
+def test_swap_limit_is_a_parameter(st):
+    assert decide("knowledge", snap(swap_gb=7.5), st, False, max_swap_gb=8.0) == Allow()
+    assert decide("knowledge", snap(swap_gb=8.1), st, False, max_swap_gb=8.0) == Deny(429, "escalate", "swap_high")
+
+
 def test_held_service_and_clear(st):
     st.hold("knowledge")
     assert decide("knowledge", snap(), st, False) == Deny(429, "escalate", "held")

@@ -208,7 +208,7 @@ class PolicyState:
         return sum(1 for n in names for t in self.attempts.get(n, []) if now - t < span)
 
 
-def decide(service: str, snap: Snapshot, st: PolicyState, stop_file_exists: bool) -> Decision:
+def decide(service: str, snap: Snapshot, st: PolicyState, stop_file_exists: bool, max_swap_gb: float = SWAP_MAX_GB) -> Decision:
     if service not in ALLOWED:
         return Deny(403, "service_not_allowed")
     if stop_file_exists:
@@ -217,7 +217,7 @@ def decide(service: str, snap: Snapshot, st: PolicyState, stop_file_exists: bool
         return _escalate("held")
     if not is_broken(snap.state, snap.health) or snap.broken_for_s < MIN_BROKEN_S:
         return Deny(409, "not_unhealthy")
-    if snap.swap_gb > SWAP_MAX_GB:
+    if snap.swap_gb > max_swap_gb:
         return _escalate("swap_high")
     if st.in_window(service, snap.now, COOLDOWN_S):
         return _escalate("cooldown")

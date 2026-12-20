@@ -166,6 +166,11 @@ def _broken_for(st: PolicyState, name: str, row: dict, now: float) -> float | No
     return None
 
 
+def _non_negative(seconds: float | None) -> float | None:
+    # A wall reading taken before another call set first_broken, or a mono reading behind mono_seen, goes below 0; clamp rather than trust either clock.
+    return None if seconds is None else max(0.0, seconds)
+
+
 def service_snapshot(runner: Runner, name: str, st: PolicyState, now: float, obs: Observed | None = None) -> Snapshot:
     obs = obs or observe(runner, prom=False)
     row = obs.rows.get(name, {"state": "absent", "health": "none"})
@@ -179,7 +184,7 @@ def collect(runner: Runner, st: PolicyState, now: float, obs: Observed | None = 
     services = [{
         "name": name, "state": row["state"], "health": row["health"], "restart_count": row["restart_count"],
         "error_share": obs.shares.get(name), "p95_ms": obs.p95.get(name), "alerts": obs.alerts.get(name, []),
-        "broken_for_s": _broken_for(st, name, row, now), "recoverable": name in ALLOWED,
+        "broken_for_s": _non_negative(_broken_for(st, name, row, now)), "recoverable": name in ALLOWED,
         "held": st.is_held(name), "held_reason": st.held_reason(name)}
         for name, row in sorted(obs.rows.items())]
     return {"generated_at": datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

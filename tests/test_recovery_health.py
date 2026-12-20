@@ -231,6 +231,16 @@ def test_broken_for_counts_from_first_poll_and_resets_on_health(st):
     assert k(health.collect(Fake(bad), st, T0 + 90))["broken_for_s"] == 0.0
 
 
+def test_broken_for_s_is_never_negative(st):
+    bad = [ctr("synapse-knowledge-1", "exited")]
+    k = lambda body: by_name(body)["knowledge"]
+    mono = [100.0]  # a monotonic reading behind the first-seen one
+    st.mono, st.mono_seen = lambda: mono[0], {}
+    assert k(health.collect(Fake(bad), st, T0))["broken_for_s"] == 0.0
+    mono[0] = 90.0
+    assert k(health.collect(Fake(bad), st, T0 + 30))["broken_for_s"] == 0.0
+
+
 def test_held_and_reason(st):
     st.hold("knowledge", "recovery_failed")
     k = by_name(health.collect(Fake([ctr("synapse-knowledge-1")]), st, T0))["knowledge"]

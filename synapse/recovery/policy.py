@@ -2,7 +2,9 @@
 import fcntl
 import json
 import os
+import secrets
 import tempfile
+import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -15,6 +17,9 @@ HOUR_S = 3600.0
 SERVICE_HOURLY_MAX = 2
 GLOBAL_HOURLY_MAX = 3
 SWAP_MAX_GB = 6.0
+LOCK_WAIT_S = 2.0
+# Who wrote a pending marker: a marker from any other owner is a crashed recovery, whatever its pid.
+OWNER = f"{os.getpid()}-{secrets.token_hex(8)}"
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,11 @@ def _escalate(reason: str) -> Deny:
     return Deny(429, "escalate", reason)
 
 
+def _marker(v) -> dict:
+    """A pending marker: {t, owner}. The first release stored a bare time, which has no live owner."""
+    return {"t": float(v["t"]), "owner": str(v["owner"])} if isinstance(v, dict) else {"t": float(v), "owner": ""}
+
+
 class PolicyState:
     """Attempts, holds and first-broken times. An unreadable or malformed file loads as all-held: a gate that cannot count must not recreate.
 
@@ -57,7 +67,9 @@ class PolicyState:
     def __init__(self, path: Path, attempts=None, held=None, broken=None, corrupt=False, reasons=None, pending=None,
                  postures=None):
         self.path = path
-        self.pending: dict[str, float] = pending or {}
+        self.pending: dict[str, dict] = pending or {}
+        # Set by the server while this process runs a recovery: only then is its own marker live and not a crash.
+        self.running = False
         self.postures: dict[str, dict] = postures or {}
         # Set by the server: a monotonic clock and the per-process first-seen times, so a forward wall-clock jump cannot skip the 60 s wait.
         self.mono: Callable[[], float] | None = None
@@ -79,13 +91,10 @@ class PolicyState:
             broken = {k: float(v) for k, v in raw["first_broken"].items()}
             held = {str(s) for s in raw["held"]}
             reasons = {str(k): str(v) for k, v in raw.get("held_reasons", {}).items()}
-            pending = {str(k): float(v) for k, v in raw.get("pending", {}).items()}
+            pending = {str(k): _marker(v) for k, v in raw.get("pending", {}).items()}
             postures = {str(k): dict(v) for k, v in raw.get("postures", {}).items()}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return cls(path, corrupt=True)
-        # A marker that was never finished means the gate died mid-recovery: the outcome is unknown, so hold.
-        held |= set(pending)
-        reasons.update({s: "interrupted" for s in pending})
         return cls(path, attempts, held, broken, reasons=reasons, pending=pending, postures=postures)
 
     @classmethod
@@ -95,7 +104,15 @@ class PolicyState:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path.with_name(path.name + ".lock"), "a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            deadline = time.monotonic() + LOCK_WAIT_S
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("state lock held too long") from None
+                    time.sleep(0.05)
             yield cls.load(path)
 
     def _save(self) -> None:
@@ -116,13 +133,20 @@ class PolicyState:
         finally:
             os.close(dfd)
 
+    def _interrupted(self, service: str) -> bool:
+        """A marker never finished means the gate died mid-recovery and the outcome is unknown. Only this process's own marker, while it runs one, is live."""
+        m = self.pending.get(service)
+        return m is not None and not (self.running and m["owner"] == OWNER)
+
     def is_held(self, service: str) -> bool:
-        return self.corrupt or service in self.held
+        return self.corrupt or service in self.held or self._interrupted(service)
 
     def held_reason(self, service: str) -> str | None:
         if self.corrupt:
             return "state_corrupt"
-        return (self.reasons.get(service) or "held") if service in self.held else None
+        if service in self.held:
+            return self.reasons.get(service) or "held"
+        return "interrupted" if self._interrupted(service) else None
 
     def hold(self, service: str, reason: str = "") -> None:
         self.held.add(service)
@@ -138,6 +162,7 @@ class PolicyState:
         self.held.discard(service)
         self.reasons.pop(service, None)
         self.pending.pop(service, None)
+        self.broken.pop(service, None)
         self._save()
 
     def record_attempt(self, service: str, now: float) -> None:
@@ -147,14 +172,11 @@ class PolicyState:
     def begin(self, service: str, now: float) -> None:
         """Count the attempt and mark it unfinished, in one write, before the recreate starts."""
         self.attempts.setdefault(service, []).append(now)
-        self.pending[service] = now
+        self.pending[service] = {"t": now, "owner": OWNER}
         self._save()
 
     def finish(self, service: str) -> None:
         if self.pending.pop(service, None) is not None:
-            if self.reasons.get(service) == "interrupted":  # the hold load() derived from this marker
-                self.held.discard(service)
-                del self.reasons[service]
             self._save()
 
     def set_posture(self, service: str, posture: dict) -> None:
@@ -163,7 +185,8 @@ class PolicyState:
             self._save()
 
     def first_broken(self, service: str, now: float) -> float:
-        if service not in self.broken:
+        # A wall clock that went back leaves this in the future, which would block recovery until it catches up.
+        if self.broken.get(service, now) > now or service not in self.broken:
             self.broken[service] = now
             self._save()
         return self.broken[service]

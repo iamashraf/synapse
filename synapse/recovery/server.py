@@ -136,7 +136,7 @@ class _Handler(BaseHTTPRequestHandler):
         """The state file under the thread lock and the cross-process lock; never held across a subprocess."""
         srv = self.server
         with srv.state_lock, PolicyState.locked(srv.deps.state_path) as st:
-            st.mono, st.mono_seen = srv.deps.mono, srv.mono_seen
+            st.mono, st.mono_seen, st.running = srv.deps.mono, srv.mono_seen, srv.inflight
             yield st
 
     def _guarded(self, handler) -> None:
@@ -145,6 +145,9 @@ class _Handler(BaseHTTPRequestHandler):
         except (AuditUnavailable, AuditRefused) as e:
             log.error("audit write failed: %s", type(e).__name__)
             self._send(503, {"ok": False, "error": "audit_unavailable"})
+        except OSError as e:  # a full disk, a read-only folder or a state lock held too long
+            log.error("state unavailable: %s", type(e).__name__)
+            self._send(503, {"ok": False, "error": "state_unavailable"})
 
     def do_GET(self):
         if self._routes("GET"):
@@ -225,7 +228,7 @@ class _Handler(BaseHTTPRequestHandler):
             if srv.inflight:
                 return self._busy(name, peer, trace)
             with PolicyState.locked(d.state_path) as st:
-                st.mono, st.mono_seen = d.mono, srv.mono_seen
+                st.mono, st.mono_seen, st.running = d.mono, srv.mono_seen, False
                 now = d.clock()
                 snap = health.service_snapshot(d.runner, service, st, now, obs) if obs else Snapshot("absent", "none", 0.0, 0.0, now)
                 decision = decide(service, snap, st, d.stop_file.exists())
@@ -238,26 +241,35 @@ class _Handler(BaseHTTPRequestHandler):
                     return decision.status, {"ok": False, "error": decision.error}
                 self._record("allow", name, "allowed", peer, trace)
                 if not d.dry_run:
-                    st.begin(service, now)  # before the recreate: a crash mid-recovery still counts and holds
+                    try:
+                        st.begin(service, now)  # before the recreate: a crash mid-recovery still counts and holds
+                    except OSError:
+                        self._record_outcome("error", name, "state unavailable", peer, trace)
+                        raise
             srv.inflight = True
         try:
-            out = d.recover(service, d.dry_run)
-        except Exception as e:
-            log.warning("recovery of %s raised %s", service, type(e).__name__)
-            out = Outcome(False, 0, "recovery_failed", True)
+            try:
+                out = d.recover(service, d.dry_run)
+            except Exception as e:
+                log.warning("recovery of %s raised %s", service, type(e).__name__)
+                out = Outcome(False, 0, "recovery_failed", True)
+            # Still inflight: the marker is live until finish() drops it, so a poll never sees a crash.
+            return self._outcome(out, service, name, peer, trace)
         finally:
             with srv.state_lock:
                 srv.inflight = False
-        return self._outcome(out, service, name, peer, trace)
 
     def _outcome(self, out: Outcome, service: str, name: str, peer: str, trace: str) -> tuple[int, dict]:
         d = self.server.deps
-        with self._state() as st:
-            if out.ok and not d.dry_run:
-                st.mark_healthy(service)
-            if out.held:
-                st.hold(service, reason=out.error or "recovery_failed")
-            st.finish(service)
+        try:
+            with self._state() as st:
+                if out.ok and not d.dry_run:
+                    st.mark_healthy(service)
+                if out.held:
+                    st.hold(service, reason=out.error or "recovery_failed")
+                st.finish(service)
+        except OSError as e:  # the recreate already ran: report it; the marker stays, so the next start holds the service
+            log.error("state not updated after the recovery of %s: %s", service, type(e).__name__)
         if out.ok:
             row = self._record_outcome("ok", name, "dry run" if d.dry_run else "recreated", peer, trace)
             return 200, {"ok": True, "service": service, "result": "dry_run" if d.dry_run else "healthy",

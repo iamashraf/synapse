@@ -166,6 +166,7 @@ def test_hourly_cap_global_cap_held_swap_and_stop_file(rig):
     st.clear("knowledge")
     st.record_attempt("knowledge", T0 - 1500)
     st.record_attempt("knowledge", T0 - 1200)
+    rig.break_for()  # clear restarts the broken-for count
     assert rig.post() == (429, {"ok": False, "error": "escalate", "reason": "hourly_cap"})
     st = PolicyState.load(rig.state)
     st.attempts = {"a": [T0 - 100], "b": [T0 - 100], "c": [T0 - 100]}
@@ -448,3 +449,53 @@ def test_a_forward_wall_clock_jump_does_not_skip_the_wait(rig):
     assert rig.post()[0] == 409 and rig.calls == []
     mono[0] += 60
     assert rig.post()[0] == 200
+
+
+def _foreign_marker(rig):
+    st = json.loads(rig.state.read_text())
+    st["pending"] = {"knowledge": {"t": T0, "owner": "dead-1"}}
+    rig.state.write_text(json.dumps(st))
+
+
+def test_health_during_a_live_recovery_is_not_held(rig):
+    rig.break_for()
+    during = []
+
+    def slow(service, dry_run):
+        during.append(rig.get("/v1/health")[1]["services"][0])
+        return Outcome(True, 1, None, False)
+
+    rig.deps.recover = slow
+    assert rig.post()[0] == 200
+    assert during[0]["held"] is False and during[0]["held_reason"] is None
+    assert rig.get("/v1/health")[1]["services"][0]["held"] is False
+
+
+def test_a_dead_owners_marker_still_shows_interrupted_during_a_live_recovery(rig):
+    rig.break_for()
+    during = []
+
+    def slow(service, dry_run):
+        _foreign_marker(rig)
+        during.append(rig.get("/v1/health")[1]["services"][0]["held_reason"])
+        return Outcome(True, 1, None, False)
+
+    rig.deps.recover = slow
+    rig.post()
+    assert during == ["interrupted"]
+
+
+def test_a_state_write_failure_before_the_recreate_is_503_and_nothing_recovers(rig, monkeypatch):
+    rig.break_for()
+    monkeypatch.setattr(PolicyState, "begin", lambda *a: (_ for _ in ()).throw(OSError(28, "No space left")))
+    assert rig.post() == (503, {"ok": False, "error": "state_unavailable"})
+    assert rig.calls == [] and [r["decision"] for r in rig.rows()][-2:] == ["allow", "error"]
+
+
+def test_a_stuck_state_lock_is_503_not_a_hang(rig, monkeypatch):
+    monkeypatch.setattr("synapse.recovery.policy.LOCK_WAIT_S", 0.2)
+    import fcntl
+    with open(rig.state.with_name(rig.state.name + ".lock"), "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert rig.get("/v1/health") == (503, {"ok": False, "error": "state_unavailable"})
+        assert rig.post() == (503, {"ok": False, "error": "state_unavailable"})

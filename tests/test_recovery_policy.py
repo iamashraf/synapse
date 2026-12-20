@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from synapse.recovery.policy import ALLOWED, Allow, Deny, PolicyState, Snapshot, decide, is_broken
+from synapse.recovery.policy import ALLOWED, OWNER, Allow, Deny, PolicyState, Snapshot, decide, is_broken
 
 T0 = 1_000_000.0
 MIN = 60.0
@@ -212,7 +212,7 @@ def test_pending_marker_loads_as_held_interrupted_until_cleared(tmp_path):
     s.begin("knowledge", T0)
     again = PolicyState.load(path)
     assert again.is_held("knowledge") and again.held_reason("knowledge") == "interrupted"
-    assert json.loads(path.read_text())["pending"] == {"knowledge": T0}
+    assert json.loads(path.read_text())["pending"] == {"knowledge": {"t": T0, "owner": OWNER}}
     again.clear("knowledge")
     assert not PolicyState.load(path).is_held("knowledge")
 
@@ -246,3 +246,47 @@ def test_broken_for_ignores_a_forward_wall_clock_jump(tmp_path):
     assert s.broken_for("knowledge", T0 + 3600) == 5.0
     s.mark_healthy("knowledge")
     assert "knowledge" not in seen
+
+
+def test_a_marker_of_this_live_process_is_not_a_hold(tmp_path):
+    s = PolicyState.load(tmp_path / "policy.json")
+    s.begin("knowledge", T0)
+    live = PolicyState.load(tmp_path / "policy.json")
+    live.running = True
+    assert not live.is_held("knowledge") and live.held_reason("knowledge") is None
+
+
+def test_a_marker_of_another_owner_is_interrupted_even_while_running(tmp_path):
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps({"attempts": {}, "held": [], "first_broken": {}, "pending": {"knowledge": {"t": T0, "owner": "dead-1"}}}))
+    live = PolicyState.load(path)
+    live.running = True
+    assert live.held_reason("knowledge") == "interrupted"
+
+
+def test_a_legacy_float_marker_is_interrupted(tmp_path):
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps({"attempts": {}, "held": [], "first_broken": {}, "pending": {"knowledge": T0}}))
+    assert PolicyState.load(path).held_reason("knowledge") == "interrupted"
+
+
+def test_a_first_broken_time_in_the_future_restarts_at_now(tmp_path):
+    s = PolicyState.load(tmp_path / "policy.json")
+    s.broken["knowledge"] = T0 + 86400
+    assert s.first_broken("knowledge", T0) == T0 and s.broken_for("knowledge", T0 + 61) == 61.0
+
+
+def test_clear_drops_the_first_broken_time(tmp_path):
+    s = PolicyState.load(tmp_path / "policy.json")
+    s.first_broken("knowledge", T0)
+    s.clear("knowledge")
+    assert "knowledge" not in PolicyState.load(tmp_path / "policy.json").broken
+
+
+def test_locked_gives_up_on_a_stuck_holder(tmp_path, monkeypatch):
+    path = tmp_path / "policy.json"
+    monkeypatch.setattr("synapse.recovery.policy.LOCK_WAIT_S", 0.2)
+    with PolicyState.locked(path):
+        with pytest.raises(TimeoutError):  # a second open file description conflicts, even in one process
+            with PolicyState.locked(path):
+                pass

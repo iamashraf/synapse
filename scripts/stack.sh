@@ -288,7 +288,7 @@ report() {
       case "$s" in agent) c="$n" ;; *) c="$n-1" ;; esac
       line="$(service_line "$c")"
       printf '%-11s %s\n' "$n" "$line"
-      case "$line" in "running healthy "*) ;; *) ok=1 ;; esac
+      case "$line" in "running healthy "*) ;; "exited "*) [ "$n" = tts ] && [ "${STACK_TTS_MLX:-0}" = 1 ] || ok=1 ;; *) ok=1 ;; esac  # exited tts is the idle fallback; the tts-mlx check below fails if the host speech is down
     done
   done
   if stt_pid >/dev/null && stt_healthy; then printf '%-11s %s\n' whisper "running healthy 8711/tcp=127.0.0.1:8711"

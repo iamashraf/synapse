@@ -70,6 +70,8 @@ The stack includes a Postgres container (`callstate-postgres`) for call-state, a
 scripts/stack.sh status
 ```
 
+With `STACK_TTS_MLX=1`, an exited `tts` container does not fail `status`, because the host `tts-mlx` service does the speech. `status` still prints the row, and still exits 1 if `tts-mlx` is not running healthy.
+
 ```sh
 scripts/seed staff
 ```

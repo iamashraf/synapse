@@ -237,3 +237,26 @@ def test_the_flag_is_read_from_dot_env_and_the_shell_wins(tmp_path):
 
     assert "got 'maybe'" in run("STACK_TTS_MLX=maybe\n", {}).stderr  # the .env line reached the strict check
     assert "got 'bad'" in run("STACK_TTS_MLX=1\n", {"STACK_TTS_MLX": "bad"}).stderr  # shell over .env
+
+
+def report_rc(tmp_path, flag, tts_line, mlx_up):
+    """Runs stack.sh's report() with stubbed probes; tts is the only service."""
+    start = TEXT.index("\nreport() {") + 1
+    body = TEXT[start:TEXT.index("\n}\n", start) + 3]
+    stubs = (f'SERVICES=tts\nservice_line() {{ echo "{tts_line}"; }}\nstt_pid() {{ echo 1; }}\nstt_healthy() {{ :; }}\n'
+             f'tts_mlx_pid() {{ echo 2; }}\ntts_mlx_healthy() {{ {"true" if mlx_up else "false"}; }}\n')
+    e = {k: v for k, v in os.environ.items() if not k.startswith("STACK_")} | {"STACK_TTS_MLX": flag}
+    r = subprocess.run(["sh", "-c", f"{stubs}{body}\nreport; echo rc=$?"], capture_output=True, text=True, timeout=30, env=e)
+    return r.stdout
+
+
+@pytest.mark.parametrize("flag,tts,mlx_up,rc", [
+    ("1", "exited none -", True, 0),    # idle fallback stopped on purpose
+    ("1", "exited none -", False, 1),   # the host speech service is down: still a failure
+    ("0", "exited none -", True, 1),    # flag off: an exited tts is a failure
+    ("1", "absent - -", True, 1),       # only an exited tts is excused
+])
+def test_status_excuses_the_idle_tts_container_only_while_the_host_speech_service_is_healthy(tmp_path, flag, tts, mlx_up, rc):
+    out = report_rc(tmp_path, flag, tts, mlx_up)
+    assert f"rc={rc}" in out
+    assert "tts         " + tts in out  # the row is still printed

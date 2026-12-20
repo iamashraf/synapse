@@ -217,6 +217,39 @@ def test_choice_snapshot_copies_only_choice_files_and_never_writes_back(tmp_path
     assert (src / "choice.STACK_OTEL").read_text() == "1"
 
 
+def test_choice_snapshot_skips_symlinks_and_values_stack_sh_does_not_accept(tmp_path):
+    src, dst = tmp_path / "stack", tmp_path / "choices"
+    src.mkdir()
+    (src / "choice.STACK_OTEL").write_text("1\n")
+    (src / "choice.SYNAPSE_MODEL_PROFILE").write_text("local")
+    (src / "choice.STACK_DEMO").symlink_to("/etc/hosts")
+    (src / "choice.STACK_MCP").write_text("1; rm -rf x")
+    (src / "choice.STACK_QUIC").write_text("2")
+    execute.snapshot_choices(src, dst)
+    assert sorted(p.name for p in dst.iterdir()) == ["choice.STACK_OTEL", "choice.SYNAPSE_MODEL_PROFILE"]
+
+
+def test_choice_snapshot_refuses_its_own_copy_as_the_source(tmp_path):
+    d = tmp_path / "choices"
+    d.mkdir()
+    (d / "choice.STACK_OTEL").write_text("1")
+    with pytest.raises(ValueError, match="own copy"):
+        execute.snapshot_choices(d, d)
+    assert (d / "choice.STACK_OTEL").read_text() == "1"
+
+
+def test_every_recover_takes_a_fresh_choice_snapshot_under_the_lock(lock, tmp_path):
+    src, dst = tmp_path / "stack", tmp_path / "choices"
+    src.mkdir()
+    (src / "choice.STACK_OTEL").write_text("1")
+    c = Clock()
+    go_args = (Fake(c), "knowledge", True, lock, PINNED, c, c.sleep, None)
+    recover(*go_args, choices=(src, dst))
+    (src / "choice.STACK_OTEL").write_text("0")
+    recover(*go_args, choices=(src, dst))
+    assert (dst / "choice.STACK_OTEL").read_text() == "0"
+
+
 def test_choice_snapshot_of_a_missing_folder_is_empty(tmp_path):
     execute.snapshot_choices(tmp_path / "nope", tmp_path / "d")
     assert list((tmp_path / "d").iterdir()) == []
@@ -232,6 +265,15 @@ def test_every_variable_stack_sh_reads_is_pinned_or_explicitly_not():
     text = (Path(__file__).resolve().parent.parent / "scripts/stack.sh").read_text()
     read = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)[-:=?]", text))
     assert read - set(execute.FLAGS) - set(NOT_PINNED) == set()
+
+
+def test_every_compose_variable_of_an_allowed_service_is_pinned_or_explicitly_not():
+    root = Path(__file__).resolve().parent.parent
+    for service in ALLOWED:
+        for f in (root / "deploy").glob("compose*.yaml"):
+            block = re.search(rf"^  {service}:\n(.*?)(?=^  \S|\Z)", f.read_text(), re.S | re.M)
+            read = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)", block.group(1))) if block else set()
+            assert read - set(execute.FLAGS) - set(NOT_PINNED) == set(), f.name
 
 
 def test_pinned_flags_carry_the_paths_and_project_stack_sh_reads():

@@ -2,6 +2,7 @@
 import fcntl
 import logging
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -27,6 +28,9 @@ FLAGS = ("STACK_MTLS", "STACK_OTEL", "STACK_OTEL_ENDPOINT", "STACK_DEMO", "STACK
          "AUDIT_KEYS", "SDK_DIST", "STT_MODEL", "STT_BASE", "TTS_MLX_MODEL")
 
 
+_CHOICE_VALUE = re.compile(r"(0|1|cloud|local)")  # the only values stack.sh's remember_choices accepts
+
+
 @dataclass(frozen=True)
 class Outcome:
     ok: bool
@@ -43,10 +47,15 @@ def pinned_flags(environ: Mapping[str, str]) -> dict[str, str]:
 
 def snapshot_choices(src: Path, dst: Path) -> None:
     """A private copy of the owner's remembered stack choices: stack.sh writes them on recreate and precheck, and must not write the owner's."""
+    src, dst = Path(src), Path(dst)
+    if src.resolve() == dst.resolve():
+        raise ValueError("STACK_CHOICE_DIR is the gate's own copy folder: point it at the owner's choices or unset it")
     shutil.rmtree(dst, ignore_errors=True)
     dst.mkdir(parents=True)
-    for f in Path(src).glob("choice.*"):
-        shutil.copyfile(f, dst / f.name)
+    for f in src.glob("choice.*"):
+        # A symlink or a free-form value would be exported by stack.sh unchecked.
+        if f.is_file() and not f.is_symlink() and _CHOICE_VALUE.fullmatch(f.read_text().strip()):
+            shutil.copyfile(f, dst / f.name)
 
 
 def _stack(runner: Runner, verb: str, service: str, pinned_env: Mapping[str, str], timeout: float, lock_fd: int) -> bool:
@@ -80,7 +89,8 @@ def _wait_healthy(runner: Runner, service: str, clock: Callable[[], float], slee
 
 
 def recover(runner: Runner, service: str, dry_run: bool, lock_path: Path, pinned_env: Mapping[str, str],
-            clock: Callable[[], float], sleep: Callable[[float], None] = time.sleep, state_path: Path | None = None) -> Outcome:
+            clock: Callable[[], float], sleep: Callable[[float], None] = time.sleep, state_path: Path | None = None,
+            choices: tuple[Path, Path] | None = None) -> Outcome:
     if service not in ALLOWED:
         return Outcome(False, 0, "service_not_allowed", False)
     lock_path = Path(lock_path)
@@ -91,6 +101,8 @@ def recover(runner: Runner, service: str, dry_run: bool, lock_path: Path, pinned
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return Outcome(False, 0, "busy", False)
+        if choices:  # the owner may have changed a choice since the gate started
+            snapshot_choices(*choices)
         return _recover(runner, service, dry_run, pinned_env, clock, sleep, lock.fileno(), state_path)
 
 

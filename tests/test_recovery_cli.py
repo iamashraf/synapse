@@ -99,11 +99,34 @@ def test_serve_accepts_the_root_that_owns_the_live_stack(tmp_path, monkeypatch, 
     started[0].server_close()
 
 
-def test_the_root_check_can_be_skipped_for_tests_only(tmp_path, monkeypatch):
-    rc, started = _run_serve(tmp_path, monkeypatch, FakeRunner(), "--allow-root-mismatch")
-    assert rc == 0
+def test_there_is_no_flag_to_skip_the_root_check(tmp_path):
+    with pytest.raises(SystemExit):
+        cli.main(["serve", "--allow-root-mismatch"], environ={"STACK_MTLS": "1"}, runner=FakeRunner(), root=tmp_path)
+
+
+def test_a_non_dict_labels_value_is_refused_not_a_traceback(tmp_path, monkeypatch, capsys):
+    class Odd(FakeRunner):
+        def run(self, argv, timeout, env=None, pass_fds=()):
+            if argv[:3] == ["podman", "ps", "-a"]:
+                return 0, json.dumps([{"Names": ["synapse-knowledge-1"], "Labels": ["x"]}])
+            return super().run(argv, timeout, env, pass_fds)
+
+    rc, started = _run_serve(tmp_path, monkeypatch, Odd())
+    assert rc == 2 and started == [] and "stack root" in capsys.readouterr().err
+
+
+def test_the_gate_measures_with_a_monotonic_clock(tmp_path, monkeypatch):
+    rc, started = _run_serve(tmp_path, monkeypatch, on(tmp_path))
+    assert started[0].deps.recover.keywords["clock"] is time.monotonic
     started[0].server_close()
-    assert "--allow-root-mismatch" not in cli.__doc__
+
+
+def test_a_timeout_returns_even_when_a_process_in_another_session_keeps_the_pipe(tmp_path):
+    held = "import os,time; os.setsid(); time.sleep(20)"
+    t = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        cli.SubprocessRunner(tmp_path).run(["sh", "-c", f"python3 -c '{held}' & wait"], 1)
+    assert time.monotonic() - t < 7
 
 
 def test_the_gate_recreates_with_a_private_copy_of_the_choices(tmp_path, monkeypatch):

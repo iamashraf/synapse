@@ -32,24 +32,35 @@ class SubprocessRunner:
 
     def run(self, argv: list[str], timeout: float, env=None, pass_fds=()) -> tuple[int, str]:
         # A new session, so a timeout reaches stack.sh's podman and compose grandchildren too.
-        with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=self.cwd, env=env,
-                              pass_fds=pass_fds, start_new_session=True) as p:
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=self.cwd, env=env,
+                             pass_fds=pass_fds, start_new_session=True)
+        try:
+            out, _ = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            # A holdout in another session may keep the pipes open for ever: close them rather than wait for EOF.
+            p.stdout.close()
+            p.stderr.close()
             try:
-                out, _ = p.communicate(timeout=timeout)
+                p.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                os.killpg(p.pid, signal.SIGKILL)
-                p.communicate()
-                raise
-            return p.returncode, out
+                pass
+            raise
+        return p.returncode, out
 
 
 COMPOSE_DIR_LABEL = "com.docker.compose.project.working_dir"
 
 
+def _labels(item: dict) -> dict:
+    labels = item.get("Labels")
+    return labels if isinstance(labels, dict) else {}
+
+
 def _root_owns_live_stack(runner, root: Path) -> str | None:
     """None when every live synapse container was composed from this root; else why not. stack.sh composes `-f <root>/deploy/compose.yaml`."""
     listed = _json(_run(runner, ["podman", "ps", "-a", "--format", "json"]))
-    dirs = {str((i.get("Labels") or {}).get(COMPOSE_DIR_LABEL, "")) for i in listed if isinstance(i, dict)
+    dirs = {str(_labels(i).get(COMPOSE_DIR_LABEL, "")) for i in listed if isinstance(i, dict)
             for n in i.get("Names") or [] if CONTAINER.match(n)} if isinstance(listed, list) else set()
     own = {str(root.resolve()), str((root / "deploy").resolve())}
     if dirs and all(d and str(Path(d).resolve()) in own for d in dirs):
@@ -64,20 +75,25 @@ def serve(args, environ, runner, root, serve_forever) -> int:
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
-    if not args.allow_root_mismatch and (why := _root_owns_live_stack(runner, root)):
+    if why := _root_owns_live_stack(runner, root):
         print(why, file=sys.stderr)
         return 2
     rec = root / "results/stack/recovery"
     # stack.sh remembers choices on recreate and precheck; the gate works on a copy so it never rewrites the owner's.
     choices = rec / "choices"
-    execute.snapshot_choices(Path(environ.get("STACK_CHOICE_DIR") or root / "results/stack"), choices)
+    own = (Path(environ.get("STACK_CHOICE_DIR") or root / "results/stack"), choices)
+    try:
+        execute.snapshot_choices(*own)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
     pinned = {**pinned, "STACK_CHOICE_DIR": str(choices)}
     pki = Path(environ.get("SYNAPSE_PKI_DIR") or root / ".pki")
     state = rec / "state.json"
     deps = Deps(runner=runner, clock=time.time, state_path=state, stop_file=rec / "STOP",
                 chain=open_chain(rec),
-                recover=functools.partial(execute.recover, runner, lock_path=rec / "lock", pinned_env=pinned, clock=time.time,
-                                          state_path=state),
+                recover=functools.partial(execute.recover, runner, lock_path=rec / "lock", pinned_env=pinned, clock=time.monotonic,
+                                          state_path=state, choices=own),
                 dry_run=args.dry_run, mono=time.monotonic)
     serve_forever(make_server(pki / "live/recovery-server", args.port, deps))
     return 0
@@ -89,7 +105,6 @@ def main(argv=None, *, environ=os.environ, runner=None, root: Path = REPO, serve
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=PORT)
     s.add_argument("--dry-run", action="store_true")
-    s.add_argument("--allow-root-mismatch", action="store_true", help=argparse.SUPPRESS)  # tests only
     sub.add_parser("inject").add_argument("service")
     sub.add_parser("clear").add_argument("service")
     args = ap.parse_args(argv)

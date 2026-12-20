@@ -47,6 +47,7 @@ deploy        deploy/ scripts/stack.sh
 | MCP gateway | `synapse/mcpserver/` | One gateway to apps and MCP servers (`STACK_MCP=1`) | [environment](2-environment-variables.md) |
 | Demo apps | `synapse/crm/`, `synapse/delivery/` | Mock CRM and delivery services behind MCP | [environment](2-environment-variables.md) |
 | Security | `synapse/pki/`, `synapse/tls/`, `synapse/egress/` | Local CA, mTLS identities, allow-list egress proxy | [certs and secrets](2-certs-and-secrets.md) |
+| Recovery gate | `synapse/recovery/`, `scripts/recovery_gate.py` | Host mTLS service that restarts one allow-listed broken service for the A2A agent | [recovery gate](ops/recovery-gate.md) |
 | Setup CLI | `synapse/setup/`, `scripts/synapse` | init, doctor, rotate, trust-ca | [certs and secrets](2-certs-and-secrets.md) |
 | Backup | `scripts/backup.sh` | Backup of the stores, nightly once you load the launchd job, with restore | [backup and restore](ops/backup-restore.md) |
 | Observability | `synapse/tracing.py`, `synapse/otel.py` | Langfuse over OTLP; metrics through the OTel collector, Prometheus and Grafana, started by `STACK_OTEL=1 scripts/stack.sh otel` | [observability](ops/observability.md) |

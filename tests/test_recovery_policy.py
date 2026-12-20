@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from synapse.recovery.policy import ALLOWED, Allow, Deny, PolicyState, Snapshot, decide
+from synapse.recovery.policy import ALLOWED, Allow, Deny, PolicyState, Snapshot, decide, is_broken
 
 T0 = 1_000_000.0
 MIN = 60.0
@@ -127,3 +127,36 @@ def test_first_broken_is_kept_until_healthy(tmp_path):
     assert PolicyState.load(path).first_broken("knowledge", T0 + 30) == T0
     s.mark_healthy("knowledge")
     assert PolicyState.load(path).first_broken("knowledge", T0 + 90) == T0 + 90
+
+
+def test_held_reason_survives_reload_and_clear_drops_it(tmp_path):
+    path = tmp_path / "policy.json"
+    s = PolicyState.load(path)
+    assert s.held_reason("knowledge") is None
+    s.hold("knowledge", "posture_mismatch")
+    assert PolicyState.load(path).held_reason("knowledge") == "posture_mismatch"
+    s.clear("knowledge")
+    assert PolicyState.load(path).held_reason("knowledge") is None
+
+
+def test_hold_without_reason_and_corrupt_file_have_a_reason(tmp_path):
+    s = PolicyState.load(tmp_path / "policy.json")
+    s.hold("knowledge")
+    assert s.held_reason("knowledge") == "held"
+    bad = tmp_path / "bad.json"
+    bad.write_text("{oops")
+    assert PolicyState.load(bad).held_reason("knowledge") == "state_corrupt"
+
+
+def test_old_state_file_without_reasons_still_loads(tmp_path):
+    path = tmp_path / "policy.json"
+    path.write_text('{"attempts": {}, "held": ["knowledge"], "first_broken": {}}')
+    s = PolicyState.load(path)
+    assert s.is_held("knowledge") and s.held_reason("knowledge") == "held"
+
+
+@pytest.mark.parametrize("state,health,want", [
+    ("exited", "none", True), ("absent", "none", True), ("paused", "none", True), ("running", "unhealthy", True),
+    ("running", "healthy", False), ("starting", "starting", False), ("running", "none", False)])
+def test_is_broken(state, health, want):
+    assert is_broken(state, health) is want

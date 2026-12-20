@@ -6,9 +6,9 @@ Synapse shows how to build a multi-agent system whose control flow you can predi
 
 ## See it
 
-[![Chat call over the limit, traced in the console](docs/assets/demo-3-chat-traceability.png)](demo-recording/3-chat-traceability.webm)
+[![Chat call over the limit, traced in the console](docs/assets/demo-3-chat-traceability.gif)](demo-recording/3-chat-traceability.webm)
 
-The clip (2 min) follows a chat call that hits a refund limit and is offered to a person, then reads it back in the console. It is a recording of a run, not a script in the repo. To place a call yourself, run `scripts/smoke_call` ([setup first](docs/1-start-cloud.md)).
+[Full recording (webm, 4.0 MB)](demo-recording/3-chat-traceability.webm). The clip (2 min) follows a chat call that hits a refund limit and is offered to a person, then reads it back in the console. It is a recording of a run, not a script in the repo. To place a call yourself, run `scripts/smoke_call` ([setup first](docs/1-start-cloud.md)).
 
 ## Results
 

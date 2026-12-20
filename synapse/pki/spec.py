@@ -76,6 +76,10 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     # the operators' collector (profile otel): its client certificate toward langfuse-tls, to forward the Builder chat spans. Client only,
     # no DNS or IP name (the SPIFFE URI only), so a CA made before it signs it too
     _spec("otel-collector", client=True),
+    # the host recovery gate's server certificate (IP SAN 127.0.0.1 only) and the A2A recovery agent's client certificate. Last, no DNS names,
+    # so a CA made before them signs both
+    _spec("recovery", ip=True, server=True),
+    _spec("recovery-agent", client=True),
 )}
 
 

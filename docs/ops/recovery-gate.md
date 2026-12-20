@@ -6,12 +6,13 @@ It serves HTTPS with mutual TLS on `127.0.0.1:8731`. Only the `recovery-agent` c
 
 ## Start it for the demo
 
-The gate refuses to start unless `STACK_MTLS=1`, so a recreate never drops the mTLS posture. It reads the stack flags once at start and reuses them for every recreate.
+The gate refuses to start unless `STACK_MTLS=1`, so a recreate never drops the mTLS posture. It reads the stack variables once at start and reuses them for every recreate. That includes paths such as `KNOWLEDGE_CORPUS_DIR` and `SYNAPSE_PKI_DIR`, and `COMPOSE_PROJECT`. Start it from the same shell settings as the stack. The gate works on a private copy of `results/stack/choice.*`, so it never rewrites your remembered choices.
 
 ```
 STACK_MTLS=1 .venv/bin/python scripts/recovery_gate.py serve
 ```
 
+- It binds `127.0.0.1` only and refuses any other host.
 - Certificates come from the `recovery-server` folder under `.pki/live/`.
 - State and the STOP file live in `results/stack/recovery/`.
 - The audit chain lives in the same folder.
@@ -31,16 +32,21 @@ The agent reads four environment variables.
 
 | Call | Status | Meaning |
 |---|---|---|
-| `GET /v1/health` | 200 | Service states, swap, hold flags |
+| `GET /v1/health` | 200 | Service states, swap, hold flags. `state` is running, exited, paused, absent, starting or unknown. `unknown` means podman failed, hung or answered something unreadable. It is never broken, so a recover call gets 409 `not_unhealthy`. `swap_gb` is null when sysctl fails |
 | `POST /v1/recover` | 200 | Recreated and healthy (`dry_run` result in dry-run mode) |
 | `POST /v1/recover` | 400 | Bad body |
 | any | 403 | Wrong client identity, or service not allow-listed |
 | `POST /v1/recover` | 409 | Service not unhealthy long enough, or another recovery is running |
 | `POST /v1/recover` | 429 | Escalate to a person; `reason` says why |
-| `POST /v1/recover` | 502 | Recreate failed; the service is now held |
+| `POST /v1/recover` | 502 | Recreate failed. `held` is true and the service is held, except when the precheck refused: then `held` is false |
+| any | 503 | `audit_unavailable`: the audit chain could not be written. No recreate happens |
 | unknown path or wrong method | 404 or 405 | |
 
-The recover body needs `service` and `reason_code`. An optional `traceparent` ties the audit row to a trace.
+The recover body needs `service` and `reason_code`. An optional `traceparent` ties the audit row to a trace. The gate checks the client identity before it reads the body, and writes at most one audit row a minute per wrong identity.
+
+## Client note
+
+Other services on this host (callstate, stt, livekit, langfuse, grafana) also present server certificates for `127.0.0.1`. A hostname check does not prove the peer is the gate. The client must pin the URI SAN `spiffe://synapse.internal/recovery`.
 
 ## Guards
 
@@ -53,7 +59,9 @@ The recover body needs `service` and `reason_code`. An optional `traceparent` ti
 | Caps | 2 per service and 3 in total per hour |
 | Swap | Host swap above 6 GB escalates |
 | One at a time | A lock allows a single recovery |
-| Posture | Env variable names must match after the recreate, else the service is held |
+| Posture | Env names, mount paths, network mode and image id (no values) must match after the recreate, else the service is held. An absent container is compared with its last healthy posture; with none the gate holds it as `no_baseline` |
+| Crash | The gate marks a recreate as pending before it starts. A pending marker found at start holds the service as `interrupted`. The recreate child keeps the lock while it runs |
+| Root | `serve` refuses to start unless the stack root (where the script sits) owns the live stack |
 | Failure | A failed recovery holds the service |
 | STOP file | Any call escalates while the file exists |
 
@@ -69,7 +77,7 @@ A held service is never recreated until a person clears it. Fix the cause first,
 
 ## Dry run
 
-`serve --dry-run` runs the precheck only and never recreates. Use it to check the wiring and the certificates.
+`serve --dry-run` runs the precheck only and never recreates. Use it to check the wiring and the certificates. A dry run writes a `dry run` audit row and does not count against the caps.
 
 ## Inject a failure
 

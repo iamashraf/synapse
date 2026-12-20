@@ -224,3 +224,16 @@ def test_up_and_recreate_run_the_spacy_gate_before_anything_starts():
     assert up.index("tts_mlx_spacy_gate") < up.index("init_check") < up.index("podman machine start")
     rec = TEXT[TEXT.index("\nrecreate() {"):]
     assert rec.index("tts_mlx_spacy_gate") < rec.index("layered=")
+
+
+def test_the_flag_is_read_from_dot_env_and_the_shell_wins(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "stack.sh").write_text(TEXT)
+    env = {k: v for k, v in os.environ.items() if k != "STACK_TTS_MLX"}
+
+    def run(dot_env, extra):
+        (tmp_path / ".env").write_text(dot_env)
+        return subprocess.run(["sh", str(tmp_path / "scripts" / "stack.sh"), "status"], capture_output=True, text=True, timeout=30, env={**env, **extra})
+
+    assert "got 'maybe'" in run("STACK_TTS_MLX=maybe\n", {}).stderr  # the .env line reached the strict check
+    assert "got 'bad'" in run("STACK_TTS_MLX=1\n", {"STACK_TTS_MLX": "bad"}).stderr  # shell over .env

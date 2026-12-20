@@ -606,7 +606,7 @@ def test_callstate_cpu_limit_is_two_cores_in_every_stack():
 
 
 def test_agent_cpus_default_two_per_replica_and_env_tunable():
-    assert svc("agent")["cpus"] == "${AGENT_CPUS:-2.0}" and svc("agent")["deploy"] == {"replicas": 2}
+    assert svc("agent")["cpus"] == "${AGENT_CPUS:-2.0}" and svc("agent")["deploy"] == {"replicas": 5}
     assert not overlays_setting_cpus("agent")
 
 

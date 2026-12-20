@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start, stop or inspect the Synapse stack: fourteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
+# Start, stop or inspect the Synapse stack: fourteen containers (agent runs five replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
 # Usage: scripts/stack.sh up [--test] | down (down needs STACK_CONFIRM_DESTROY=1; to wipe state use scripts/scratch_reset) | status | logs [service]
 set -eu
@@ -37,6 +37,8 @@ case "${STACK_CONSOLE_TLS-0}" in 0 | 1) ;; *) echo "STACK_CONSOLE_TLS must be un
 if [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && [ "${STACK_MTLS:-0}" != 1 ]; then echo "STACK_CONSOLE_TLS=1 needs STACK_MTLS=1; nothing started" >&2; exit 1; fi
 # STACK_TTS_MLX=1 (opt in): speech from a second host-native mlx_audio process (Kokoro on Metal, 127.0.0.1:8713) instead of the tts container; strict like STACK_MTLS.
 # The container stays in the stack, so unsetting the flag is the whole rollback.
+# A value in the gitignored .env counts too; the shell wins.
+if [ -z "${STACK_TTS_MLX+x}" ] && [ -f "$ROOT/.env" ]; then v="$(sed -n 's/^STACK_TTS_MLX=//p' "$ROOT/.env" | tail -1)"; [ -z "$v" ] || export STACK_TTS_MLX="$v"; fi
 case "${STACK_TTS_MLX-0}" in 0 | 1) ;; *) echo "STACK_TTS_MLX must be unset, 0 or 1 (got '$STACK_TTS_MLX'); nothing started" >&2; exit 1 ;; esac
 # SYNAPSE_MODEL_PROFILE=local: every model call goes to Ollama on this Mac (deploy/providers.local.toml, compose.local-models.yaml)
 case "${SYNAPSE_MODEL_PROFILE-cloud}" in cloud | local | "") ;; *) echo "SYNAPSE_MODEL_PROFILE must be unset, cloud or local; nothing started" >&2; exit 1 ;; esac

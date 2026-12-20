@@ -1,0 +1,254 @@
+import http.client
+import json
+import threading
+
+import pytest
+
+from synapse.audit.verify import verify_dir
+from synapse.recovery import server
+from synapse.recovery.execute import Outcome
+from synapse.recovery.policy import PolicyState
+from synapse.recovery.server import Deps, make_server, open_chain, trace_id_of
+
+T0 = 1_000_000.0
+SWAP = "vm.swapusage: total = 2048.00M  used = 1024.00M  free = 1024.00M  (encrypted)"
+TRACE = "0af7651916cd43dd8448eb211c80319c"
+TP = f"00-{TRACE}-b7ad6b7169203331-01"
+
+
+class Runner:
+    def __init__(self, containers, swap=SWAP):
+        self.containers, self.swap = containers, swap
+
+    def run(self, argv, timeout):
+        rows = [{"Name": n, "State": {"Status": s, **({"Health": {"Status": h}} if h else {})}, "RestartCount": 0}
+                for n, s, h in self.containers]
+        if argv[:3] == ["podman", "ps", "-a"]:
+            return 0, json.dumps([{"Names": [r["Name"]], "State": r["State"]["Status"]} for r in rows])
+        if argv[:2] == ["podman", "inspect"]:
+            return 0, json.dumps(rows)
+        if argv[0] == "sysctl":
+            return 0, self.swap
+        return 1, ""
+
+
+class Clock:
+    def __init__(self):
+        self.t = T0
+
+    def __call__(self):
+        return self.t
+
+
+class Rig:
+    def __init__(self, tmp_path):
+        self.clock, self.calls, self.outcome = Clock(), [], Outcome(True, 7, None, False)
+        self.runner = Runner([("synapse-knowledge-1", "exited", None), ("demo-x-1", "exited", None)])
+        self.chain = open_chain(tmp_path / "rec")
+        self.stop = tmp_path / "STOP"
+        self.state = tmp_path / "policy.json"
+        self.deps = Deps(self.runner, self.clock, self.state, self.stop, self.chain, self.recover, False)
+        self.identity = "recovery-agent"
+        self.srv = make_server(None, 0, self.deps)
+        self.srv.peer = lambda conn: self.identity
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def recover(self, service, dry_run):
+        self.calls.append((service, dry_run))
+        return self.outcome
+
+    def break_for(self, seconds=60):
+        self.get("/v1/health")  # first poll that sees it broken starts the clock
+        self.clock.t += seconds
+
+    def call(self, method, path, body=None, raw=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=5)
+        c.request(method, path, raw if raw is not None else (json.dumps(body) if body is not None else None))
+        r = c.getresponse()
+        out = json.loads(r.read() or b"{}")
+        c.close()
+        return r.status, out
+
+    def get(self, path):
+        return self.call("GET", path)
+
+    def post(self, service="knowledge", reason="health_check", **extra):
+        return self.call("POST", "/v1/recover", {"service": service, "reason_code": reason, "traceparent": TP, **extra})
+
+    def rows(self):
+        return [json.loads(x) for p in sorted(self.chain.log_dir.glob("audit-*.jsonl")) for x in p.read_text().splitlines() if x]
+
+
+@pytest.fixture
+def rig(tmp_path):
+    r = Rig(tmp_path)
+    yield r
+    r.srv.shutdown()
+    r.srv.server_close()
+    r.chain.close()
+
+
+def test_health_lists_only_gate_containers(rig):
+    code, body = rig.get("/v1/health")
+    assert code == 200
+    assert [s["name"] for s in body["services"]] == ["knowledge"]
+    assert body["services"][0]["broken_for_s"] == 0 and body["min_broken_seconds"] == 60
+
+
+def test_health_with_dead_prometheus_is_200_with_nulls(rig):
+    s = rig.get("/v1/health")[1]["services"][0]
+    assert s["error_share"] is None and s["p95_ms"] is None
+
+
+def test_recover_ok_200_with_audit_row_and_trace(rig):
+    rig.break_for()
+    code, body = rig.post()
+    assert code == 200 and rig.calls == [("knowledge", False)]
+    assert body["ok"] and body["result"] == "healthy" and body["seconds"] == 7 and body["trace_id"] == TRACE
+    assert rig.rows()[-1]["seq"] == body["audit_row"]
+    assert [r["decision"] for r in rig.rows()[-2:]] == ["allow", "ok"]
+    assert verify_dir(rig.chain.log_dir, rig.chain.keys).ok
+
+
+def test_dry_run_result(rig):
+    rig.deps.dry_run = True
+    rig.break_for()
+    code, body = rig.post()
+    assert code == 200 and body["result"] == "dry_run" and rig.calls == [("knowledge", True)]
+
+
+def test_too_early_is_409_not_unhealthy_and_no_recreate(rig):
+    rig.break_for(59)
+    code, body = rig.post()
+    assert (code, body) == (409, {"ok": False, "error": "not_unhealthy", "service": "knowledge", "state": "exited", "health": "none"})
+    assert rig.calls == []
+
+
+@pytest.mark.parametrize("name", ["demo-x", "nope", "knowledge-2", "UP;rm"])
+def test_other_names_are_403_service_not_allowed(rig, name):
+    assert rig.post(name) == (403, {"ok": False, "error": "service_not_allowed"})
+    assert rig.calls == []
+
+
+def test_other_identity_is_403_forbidden_identity_and_never_recovers(rig):
+    rig.break_for()
+    rig.identity = "ops"
+    assert rig.post() == (403, {"ok": False, "error": "forbidden_identity"})
+    assert rig.get("/v1/health") == (403, {"ok": False, "error": "forbidden_identity"})
+    assert rig.calls == [] and rig.rows()[-1]["subject"]["identity"] == "ops"
+
+
+def test_second_recover_after_success_is_429_cooldown(rig):
+    rig.break_for()
+    rig.post()
+    rig.clock.t += 5
+    assert rig.post() == (429, {"ok": False, "error": "escalate", "reason": "cooldown"})
+    assert len(rig.calls) == 1
+
+
+def test_hourly_cap_global_cap_held_swap_and_stop_file(rig):
+    rig.break_for()
+    rig.stop.write_text("")
+    assert rig.post()[1]["reason"] == "stop_file"
+    rig.stop.unlink()
+    rig.runner.swap = SWAP.replace("used = 1024.00M", "used = 7000.00M")
+    assert rig.post()[1]["reason"] == "swap_high"
+    rig.runner.swap = SWAP
+    st = PolicyState.load(rig.state)
+    st.hold("knowledge")
+    assert rig.post()[1]["reason"] == "held"
+    st.clear("knowledge")
+    st.record_attempt("knowledge", T0 - 1500)
+    st.record_attempt("knowledge", T0 - 1200)
+    assert rig.post() == (429, {"ok": False, "error": "escalate", "reason": "hourly_cap"})
+    st = PolicyState.load(rig.state)
+    st.attempts = {"a": [T0 - 100], "b": [T0 - 100], "c": [T0 - 100]}
+    st._save()
+    assert rig.post()[1]["reason"] == "global_cap"
+    assert rig.calls == []
+
+
+def test_busy_outcome_is_409_busy(rig):
+    rig.break_for()
+    rig.outcome = Outcome(False, 0, "busy", False)
+    assert rig.post() == (409, {"ok": False, "error": "busy"})
+
+
+@pytest.mark.parametrize("error", ["recovery_failed", "posture_mismatch"])
+def test_failed_recovery_is_502_and_holds(rig, error):
+    rig.break_for()
+    rig.outcome = Outcome(False, 120, error, True)
+    assert rig.post() == (502, {"ok": False, "error": "recovery_failed", "held": True})
+    st = PolicyState.load(rig.state)
+    assert st.is_held("knowledge") and st.held_reason("knowledge") == error
+    assert rig.rows()[-1]["decision"] == "error"
+    assert rig.post()[1]["reason"] == "held"
+
+
+def test_concurrent_request_gets_busy_without_second_recreate(rig):
+    rig.break_for()
+    entered, release = threading.Event(), threading.Event()
+
+    def slow(service, dry_run):
+        rig.calls.append(service)
+        entered.set()
+        release.wait(5)
+        return Outcome(True, 1, None, False)
+
+    rig.deps.recover = slow
+    first = []
+    t = threading.Thread(target=lambda: first.append(rig.post()))
+    t.start()
+    assert entered.wait(5)
+    assert rig.post() == (409, {"ok": False, "error": "busy"})
+    release.set()
+    t.join(5)
+    assert first[0][0] == 200 and len(rig.calls) == 1
+
+
+@pytest.mark.parametrize("body", [{"service": "knowledge", "reason_code": "because"}, {"reason_code": "latency"},
+                                   {"service": 5, "reason_code": "latency"}, ["x"]])
+def test_bad_body_is_400(rig, body):
+    assert rig.call("POST", "/v1/recover", body) == (400, {"ok": False, "error": "bad_request"})
+
+
+def test_invalid_json_and_big_body_and_empty_are_400(rig):
+    assert rig.call("POST", "/v1/recover", raw="{nope")[0] == 400
+    assert rig.call("POST", "/v1/recover", raw=json.dumps({"service": "knowledge", "reason_code": "latency", "x": "a" * 5000}))[0] == 400
+    assert rig.call("POST", "/v1/recover")[0] == 400
+
+
+def test_unknown_path_404_and_wrong_method_405(rig):
+    assert rig.get("/v1/nope")[0] == 404
+    assert rig.get("/v1/recover")[0] == 405
+    assert rig.call("POST", "/v1/health", {})[0] == 405
+
+
+def test_traceparent_missing_or_malformed_gets_fresh_id(rig):
+    rig.break_for()
+    rig.deps.recover = lambda s, d: Outcome(True, 1, None, False)
+    code, body = rig.call("POST", "/v1/recover", {"service": "knowledge", "reason_code": "latency"})
+    assert code == 200 and len(body["trace_id"]) == 32
+    assert trace_id_of("garbage") != trace_id_of("garbage")
+    assert trace_id_of(f"00-{'0' * 32}-b7ad6b7169203331-01") != "0" * 32
+    assert trace_id_of(TP) == TRACE
+
+
+def test_no_chain_still_serves(tmp_path):
+    r = Rig(tmp_path)
+    r.deps.chain = None
+    try:
+        r.break_for()
+        code, body = r.post()
+        assert code == 200 and body["audit_row"] is None
+    finally:
+        r.srv.shutdown()
+        r.srv.server_close()
+        r.chain.close()
+
+
+def test_open_chain_key_dir_is_private_and_reopens(tmp_path):
+    c = open_chain(tmp_path / "r")
+    c.close()
+    assert (tmp_path / "r" / "keys").stat().st_mode & 0o777 == 0o700
+    open_chain(tmp_path / "r").close()

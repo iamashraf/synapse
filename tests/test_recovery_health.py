@@ -1,5 +1,6 @@
 import json
 import math
+import subprocess
 
 import pytest
 
@@ -121,13 +122,96 @@ def test_wget_missing_or_runner_raising_is_null_not_an_error(st):
     assert (k["error_share"], k["p95_ms"]) == (None, None)
 
 
-def test_podman_failure_marks_allowed_service_absent_not_raise(st):
+def test_podman_failure_marks_allowed_service_unknown_not_absent(st):
     class Down(Fake):
         def run(self, argv, timeout):
             return 125, "boom"
 
     body = health.collect(Down([]), st, T0)
-    assert by_name(body)["knowledge"]["state"] == "absent" and body["swap_gb"] is None
+    k = by_name(body)["knowledge"]
+    assert (k["state"], k["broken_for_s"]) == ("unknown", None) and body["swap_gb"] is None
+    assert st.broken == {}
+
+
+def test_podman_hang_marks_unknown(st):
+    class Hang(Fake):
+        def run(self, argv, timeout):
+            raise subprocess.TimeoutExpired(argv, timeout)
+
+    assert by_name(health.collect(Hang([]), st, T0))["knowledge"]["state"] == "unknown"
+
+
+@pytest.mark.parametrize("ps", ["not json", '["x"]', '{"a": 1}', ""])
+def test_unparsable_ps_is_unknown(st, ps):
+    class Odd(Fake):
+        def run(self, argv, timeout):
+            return (0, ps) if argv[:3] == ["podman", "ps", "-a"] else super().run(argv, timeout)
+
+    assert by_name(health.collect(Odd([]), st, T0))["knowledge"]["state"] == "unknown"
+
+
+@pytest.mark.parametrize("inspect", ["not json", '["x"]', "[]"])
+def test_unparsable_inspect_is_unknown(st, inspect):
+    class Odd(Fake):
+        def run(self, argv, timeout):
+            return (0, inspect) if argv[:2] == ["podman", "inspect"] else super().run(argv, timeout)
+
+    assert by_name(health.collect(Odd([ctr("synapse-knowledge-1")]), st, T0))["knowledge"]["state"] == "unknown"
+
+
+def test_bad_restart_count_is_unknown_not_a_raise(st):
+    k = by_name(health.collect(Fake([ctr("synapse-knowledge-1", restarts="x")]), st, T0))["knowledge"]
+    assert k["state"] == "unknown"
+
+
+@pytest.mark.parametrize("status,want", [("restarting", "starting"), ("stopping", "starting"), ("removing", "starting"),
+                                          ("stopped", "exited"), ("dead", "exited"), ("weird", "unknown")])
+def test_transitional_and_unrecognised_podman_states(st, status, want):
+    k = by_name(health.collect(Fake([ctr("synapse-knowledge-1", status)]), st, T0))["knowledge"]
+    assert k["state"] == want
+    assert (st.broken == {}) == (want != "exited")
+
+
+def test_unknown_never_moves_first_broken(st):
+    st.first_broken("knowledge", T0 - 100)
+    health.collect(Fake([ctr("synapse-knowledge-1", "weird")]), st, T0)
+    assert st.broken == {"knowledge": T0 - 100}
+
+
+def test_healthy_snapshot_records_a_value_free_posture(st):
+    c = ctr("synapse-knowledge-1", "running", "healthy")
+    c |= {"Config": {"Env": ["B=secret-b", "A=secret-a"]}, "Image": "sha256:abc", "HostConfig": {"NetworkMode": "synapse_default"},
+          "Mounts": [{"Source": "/s/b", "Destination": "/d/b", "Mode": "rw"}, {"Source": "/s/a", "Destination": "/d/a"}]}
+    health.collect(Fake([c]), st, T0)
+    assert st.postures["knowledge"] == {"env": ["A", "B"], "mounts": ["/s/a:/d/a", "/s/b:/d/b"], "network": "synapse_default", "image": "sha256:abc"}
+    assert "secret" not in json.dumps(st.postures)
+
+
+def test_unhealthy_snapshot_does_not_overwrite_the_posture(st):
+    st.postures["knowledge"] = {"env": ["A"]}
+    c = ctr("synapse-knowledge-1", "running", "unhealthy") | {"Config": {"Env": ["Z=1"]}}
+    health.collect(Fake([c]), st, T0)
+    assert st.postures["knowledge"] == {"env": ["A"]}
+
+
+def test_min_broken_seconds_is_an_int(st):
+    v = health.collect(Fake([]), st, T0)["min_broken_seconds"]
+    assert v == 60 and isinstance(v, int)
+
+
+def test_observation_can_be_taken_before_the_state_is_read(st):
+    f = Fake([ctr("synapse-knowledge-1", "exited")])
+    obs = health.observe(f)
+    n = len(f.calls)
+    body = health.collect(f, st, T0, obs)
+    assert len(f.calls) == n and by_name(body)["knowledge"]["state"] == "exited"
+    assert health.service_snapshot(f, "knowledge", st, T0, obs).state == "exited"
+
+
+def test_recovery_observation_skips_prometheus(st):
+    f = Fake([ctr("synapse-knowledge-1")])
+    health.observe(f, prom=False)
+    assert not any(a[:2] == ["podman", "exec"] for a in f.calls)
 
 
 def test_prometheus_calls_are_argv_lists_to_the_prometheus_container(st):

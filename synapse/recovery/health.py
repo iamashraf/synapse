@@ -3,6 +3,7 @@ import json
 import math
 import re
 import subprocess
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Protocol
 from urllib.parse import quote
@@ -45,30 +46,61 @@ def _container(name: str) -> str:
     return f"synapse-{name}-1"
 
 
+_STATES = {"running": "running", "paused": "paused", "exited": "exited", "stopped": "exited", "dead": "exited",
+           "created": "starting", "configured": "starting", "initialized": "starting", "restarting": "starting",
+           "stopping": "starting", "removing": "starting"}
+
+
 def _state(status: str) -> str:
-    return {"running": "running", "exited": "exited", "paused": "paused", "created": "starting"}.get(status, "exited")
+    # An unrecognised word is unknown, never broken: the gate must not recreate on a state it cannot read.
+    return _STATES.get(status, "unknown")
+
+
+def _unknown() -> dict:
+    return {"state": "unknown", "health": "none", "restart_count": 0, "posture": None}
+
+
+def posture_of(c: dict) -> dict | None:
+    """What the recreate must preserve, without a single value: env names, mount paths, network mode, image id."""
+    try:
+        env = sorted(e.split("=", 1)[0] for e in c["Config"]["Env"])
+        mounts = sorted(f"{m['Source']}:{m['Destination']}" for m in c.get("Mounts") or [])
+    except (KeyError, TypeError, AttributeError):
+        return None
+    return {"env": env, "mounts": mounts, "network": str((c.get("HostConfig") or {}).get("NetworkMode", "")),
+            "image": str(c.get("Image", ""))}
 
 
 def _rows(runner: Runner) -> dict[str, dict]:
-    """Short name -> state, health, restart_count. Allowed services missing from podman read as absent."""
-    rows = {n: {"state": "absent", "health": "none", "restart_count": 0} for n in ALLOWED}
+    """Short name -> state, health, restart_count, posture. An allowed service missing from podman reads absent; one podman cannot answer for reads unknown."""
     listed = _json(_run(runner, ["podman", "ps", "-a", "--format", "json"]))
-    names = []
-    for item in listed if isinstance(listed, list) else []:
-        for full in item.get("Names") or []:
-            m = CONTAINER.match(full)
+    if not isinstance(listed, list) or not all(isinstance(i, dict) for i in listed):
+        return {n: _unknown() for n in ALLOWED}
+    rows = {n: {"state": "absent", "health": "none", "restart_count": 0, "posture": None} for n in ALLOWED}
+    names = {}
+    for item in listed:
+        for full in item.get("Names") if isinstance(item.get("Names"), list) else []:
+            m = CONTAINER.match(str(full))
             if m:
-                rows[m[1]] = {"state": _state(item.get("State", "")), "health": "none", "restart_count": 0}
-                names.append(full)
+                rows[m[1]] = {"state": _state(str(item.get("State", ""))), "health": "none", "restart_count": 0, "posture": None}
+                names[full] = m[1]
     detail = _json(_run(runner, ["podman", "inspect", *names])) if names else None
+    parsed = set()
     for c in detail if isinstance(detail, list) else []:
-        m = CONTAINER.match(str(c.get("Name", "")).lstrip("/"))
-        if not m or m[1] not in rows:
+        try:
+            full = str(c["Name"]).lstrip("/")
+            status = c["State"]
+            h = (status.get("Health") or status.get("Healthcheck") or {}).get("Status")
+            row = {"state": _state(str(status.get("Status", ""))), "restart_count": int(c.get("RestartCount") or 0),
+                   "health": h if h in ("healthy", "unhealthy", "starting") else "none", "posture": posture_of(c)}
+        except (KeyError, TypeError, AttributeError, ValueError):
             continue
-        status = c.get("State", {})
-        h = (status.get("Health") or status.get("Healthcheck") or {}).get("Status")
-        rows[m[1]] = {"state": _state(status.get("Status", "")), "restart_count": int(c.get("RestartCount") or 0),
-                      "health": h if h in ("healthy", "unhealthy", "starting") else "none"}
+        if full in names:
+            rows[names[full]] = row
+            parsed.add(full)
+    for full, short in names.items():
+        if full not in parsed:
+            rows[short] = _unknown()
     return rows
 
 
@@ -106,28 +138,49 @@ def _swap(runner: Runner) -> float | None:
     return swap_gb(out) if out else None
 
 
+@dataclass
+class Observed:
+    """Everything read from podman, Prometheus and sysctl, taken before the state file is touched so no lock spans a subprocess."""
+    rows: dict[str, dict]
+    swap: float | None
+    shares: dict[str, float] = field(default_factory=dict)
+    p95: dict[str, float] = field(default_factory=dict)
+    alerts: dict[str, list[str]] = field(default_factory=dict)
+
+
+def observe(runner: Runner, prom: bool = True) -> Observed:
+    obs = Observed(_rows(runner), _swap(runner))
+    if prom:
+        obs.shares, obs.p95, obs.alerts = _by_job(runner, ERROR_SHARE_QUERY), _by_job(runner, P95_MS_QUERY), _alerts(runner)
+    return obs
+
+
 def _broken_for(st: PolicyState, name: str, row: dict, now: float) -> float | None:
+    if row["state"] == "unknown":
+        return None
     if is_broken(row["state"], row["health"]):
-        return now - st.first_broken(name, now)
+        return st.broken_for(name, now)
     st.mark_healthy(name)
+    if name in ALLOWED and (row["state"], row["health"]) == ("running", "healthy") and row.get("posture"):
+        st.set_posture(name, row["posture"])
     return None
 
 
-def service_snapshot(runner: Runner, name: str, st: PolicyState, now: float) -> Snapshot:
-    row = _rows(runner).get(name, {"state": "absent", "health": "none"})
-    swap = _swap(runner)
+def service_snapshot(runner: Runner, name: str, st: PolicyState, now: float, obs: Observed | None = None) -> Snapshot:
+    obs = obs or observe(runner, prom=False)
+    row = obs.rows.get(name, {"state": "absent", "health": "none"})
     # Unknown swap must not allow a recreate.
     return Snapshot(row["state"], row["health"], _broken_for(st, name, row, now) or 0.0,
-                    math.inf if swap is None else swap, now)
+                    math.inf if obs.swap is None else obs.swap, now)
 
 
-def collect(runner: Runner, st: PolicyState, now: float) -> dict:
-    shares, p95, alerts = _by_job(runner, ERROR_SHARE_QUERY), _by_job(runner, P95_MS_QUERY), _alerts(runner)
+def collect(runner: Runner, st: PolicyState, now: float, obs: Observed | None = None) -> dict:
+    obs = obs or observe(runner)
     services = [{
         "name": name, "state": row["state"], "health": row["health"], "restart_count": row["restart_count"],
-        "error_share": shares.get(name), "p95_ms": p95.get(name), "alerts": alerts.get(name, []),
+        "error_share": obs.shares.get(name), "p95_ms": obs.p95.get(name), "alerts": obs.alerts.get(name, []),
         "broken_for_s": _broken_for(st, name, row, now), "recoverable": name in ALLOWED,
         "held": st.is_held(name), "held_reason": st.held_reason(name)}
-        for name, row in sorted(_rows(runner).items())]
+        for name, row in sorted(obs.rows.items())]
     return {"generated_at": datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "swap_gb": _swap(runner), "min_broken_seconds": MIN_BROKEN_S, "services": services}
+            "swap_gb": obs.swap, "min_broken_seconds": int(MIN_BROKEN_S), "services": services}

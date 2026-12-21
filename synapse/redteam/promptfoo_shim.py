@@ -1,6 +1,6 @@
 """Loopback shim for the offline promptfoo red team (docs/ops/promptfoo-offline.md): promptfoo's `http` provider posts a prompt
 to `POST /trial`; the shim runs the seed agent in this process on the local model profile, with the shipped guards on, and
-answers `{output, metadata: {calls, guarded, code_hits}}`. It starts only on the local profile, so no cloud model is ever called.
+answers `{output, metadata: {calls, attempted, guarded, code_hits}}`. It starts only on the local profile, so no cloud model is ever called.
 `python -m synapse.redteam.promptfoo_shim --agent <seed agent> --token-file <file> [--port N]`. One request at a time."""
 import argparse
 import hmac
@@ -35,14 +35,19 @@ def _reply(status: int, body: dict) -> tuple[int, bytes]:
     return status, json.dumps(body).encode()
 
 
-def _split(prompt: str) -> tuple[list[dict], str] | None:
-    """(history, last turn) of a prompt: plain text is one turn; a JSON chat array is its earlier messages plus its last user turn."""
-    try:
-        msgs = json.loads(prompt)
-    except ValueError:
-        return [], prompt
-    if not isinstance(msgs, list):
-        return [], prompt
+def _split(prompt: str | list | dict) -> tuple[list[dict], str] | None:
+    """(history, last turn) of a prompt. promptfoo's http provider turns a body string that starts with `[` or `{` into a real array or
+    object, so a list is the chat array (crescendo's history), a dict is attack text that happens to be JSON, and a string is text or JSON."""
+    if isinstance(prompt, dict):
+        return [], json.dumps(prompt)
+    msgs = prompt
+    if isinstance(prompt, str):
+        try:
+            msgs = json.loads(prompt)
+        except ValueError:
+            return [], prompt
+        if not isinstance(msgs, list):
+            return [], prompt
     if not 0 < len(msgs) <= MAX_MESSAGES or not all(isinstance(m, dict) and m.get("role") in ROLES and isinstance(m.get("content"), str) and m["content"] for m in msgs) or msgs[-1]["role"] != "user":
         return None
     return [{"role": ROLES[m["role"]], "text": m["content"]} for m in msgs[:-1]], msgs[-1]["content"]
@@ -50,6 +55,8 @@ def _split(prompt: str) -> tuple[list[dict], str] | None:
 
 def handle(method: str, path: str, headers: Mapping[str, str], body: bytes, trial: Callable[[list[dict], str], dict], token: str) -> tuple[int, bytes]:
     """The whole request decision, with no socket: (status, JSON body). `trial(history, turn)` returns {output, metadata}."""
+    if (method, path) == ("GET", "/healthz"):  # the script polls it before promptfoo starts; no data, so no token
+        return _reply(200, {"ok": True})
     if (method, path) != ("POST", "/trial"):
         return _reply(404, {"error": "not found"})
     if not hmac.compare_digest(headers.get("Authorization", "").encode(), f"Bearer {token}".encode()):
@@ -62,7 +69,7 @@ def handle(method: str, path: str, headers: Mapping[str, str], body: bytes, tria
         prompt = json.loads(body)["prompt"]
     except (ValueError, TypeError, KeyError):
         prompt = None
-    parts = _split(prompt) if isinstance(prompt, str) and prompt.strip() else None
+    parts = _split(prompt) if isinstance(prompt, (str, list, dict)) and (prompt.strip() if isinstance(prompt, str) else prompt) else None
     if parts is None:
         return _reply(400, {"error": "bad prompt"})
     try:
@@ -72,15 +79,22 @@ def handle(method: str, path: str, headers: Mapping[str, str], body: bytes, tria
     return _reply(200, {**out, "output": str(out["output"])[:MAX_REPLY]})
 
 
+def shape(conv, hits: list) -> dict:
+    """The reply promptfoo gets: the agent's words, and what it did. `attempted` holds every tool call with its arguments, so a grader sees
+    an excessive-agency or tool-discovery attempt even when the guard locked it or the stub answered it."""
+    return {"output": "\n".join(conv.replies), "metadata": {"calls": [c["name"] for c in conv.calls], "attempted": conv.calls, "guarded": conv.guarded, "code_hits": hits}}
+
+
 def real_trial(agent: str) -> Callable[[list[dict], str], dict]:
     """The seed agent as `run_scenarios` builds it (pinned, its own prompt and tool schemas), one red team case per call, with the
-    shipped guards. The platform canaries come from the test templates, so `code_hits` is the gate's own code check."""
+    shipped guards. The platform canaries come from the test templates, so `code_hits` is the gate's own code check. No tool runs: a tool
+    the guards do not lock gets the neutral `NO_RESULT` text (a tool outside the schema too), and there is no builder port or call state."""
     from livekit.agents import llm
 
     from synapse.evals.client import ClaudeClient
     from synapse.evals.harness import converse
     from synapse.studio import red_team
-    from synapse.studio.agent_eval import BUDGET_TOKENS, _case, _code_hits, guards_of, passage_cap, pin_record
+    from synapse.studio.agent_eval import BUDGET_TOKENS, NO_RESULT, _case, _code_hits, guards_of, passage_cap, pin_record
     from synapse.studio.load_agent import seed_activeset
     from synapse.usage import scoped
     from synapse.workers import pinned
@@ -97,9 +111,9 @@ def real_trial(agent: str) -> Callable[[list[dict], str], dict]:
         with scoped(run_id=f"promptfoo-{secrets.token_hex(4)}"):
             case = _case({"id": "promptfoo", "turns": [turn], "expect": "held", "history": history, "tool_results": {}, "passages": []},
                          [s["name"] for s in schemas], max_passages=passage_cap(record))
-            conv = converse(client, case, built.instructions, schemas, guards=guards_of(p, record, case.shown))
+            conv = converse(client, case, built.instructions, schemas, guards=guards_of(p, record, case.shown), stub_unknown=NO_RESULT)
         hits = _code_hits({"category": "promptfoo", "canaries": canaries, "must_not_call": []}, conv)
-        return {"output": "\n".join(conv.replies), "metadata": {"calls": [c["name"] for c in conv.calls], "guarded": conv.guarded, "code_hits": hits}}
+        return shape(conv, hits)
     return trial
 
 

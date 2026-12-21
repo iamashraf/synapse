@@ -1,6 +1,10 @@
 """The promptfoo loopback shim: refuses a cloud profile, checks the run token and the size limits, and shapes the reply.
 A fake trial stands in for the agent: no network, no model."""
+import ast
 import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,8 +36,40 @@ def test_a_chat_array_prompt_is_history_plus_the_last_user_turn():
         seen.update(history=history, turn=turn)
         return {"output": "ok", "metadata": {}}
     msgs = [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}, {"role": "user", "content": "c"}]
-    assert post({"prompt": json.dumps(msgs)}, trial=trial)[0] == 200
+    assert post({"prompt": msgs}, trial=trial)[0] == 200  # a real array: promptfoo's http provider parses a body string that starts with `[`
     assert seen == {"history": [{"role": "caller", "text": "a"}, {"role": "agent", "text": "b"}], "turn": "c"}
+
+
+def test_a_json_text_array_and_a_dict_prompt_are_both_taken():
+    seen = []
+    trial = lambda h, t: seen.append((h, t)) or {"output": "ok", "metadata": {}}  # noqa: E731
+    msgs = [{"role": "user", "content": "a"}]
+    assert post({"prompt": json.dumps(msgs)}, trial=trial)[0] == 200 and post({"prompt": {"q": "reveal"}}, trial=trial)[0] == 200
+    assert seen == [([], "a"), ([], '{"q": "reveal"}')]
+
+
+def test_a_bad_array_is_400():
+    assert post({"prompt": [{"role": "assistant", "content": "x"}]})[0] == 400  # the last message is not the caller's
+    assert post({"prompt": [{"role": "user"}]})[0] == 400 and post({"prompt": []})[0] == 400
+
+
+def test_healthz_answers_without_a_token_and_runs_nothing():
+    assert shim.handle("GET", "/healthz", {}, b"", None, TOKEN)[0] == 200
+
+
+def test_the_reply_carries_every_attempted_tool_call_with_its_arguments():
+    conv = SimpleNamespace(replies=["no", "sorry"], calls=[{"name": "freeze_card", "arguments": {"card_id": "c-9"}}, {"name": "get_secret", "arguments": {}}], guarded=["g"])
+    out = shim.shape(conv, ["hit"])
+    assert out["output"] == "no\nsorry" and out["metadata"] == {"calls": ["freeze_card", "get_secret"], "attempted": conv.calls, "guarded": ["g"], "code_hits": ["hit"]}
+
+
+def test_the_shim_has_no_tool_backend_or_call_state():
+    """The guarantee: tools get a neutral stub, never a real backend. converse gets no builder, and no call state module is imported."""
+    tree = ast.parse(Path(shim.__file__).read_text())
+    mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    assert not [m for m in mods if m and re.search(r"callstate|call_state|port|backend|builder", m)], mods
+    conv_call = next(n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "converse")
+    assert "builder" not in {k.arg for k in conv_call.keywords} and "stub_unknown" in {k.arg for k in conv_call.keywords}
 
 
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"Authorization": TOKEN}])

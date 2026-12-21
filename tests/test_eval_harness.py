@@ -7,7 +7,7 @@ from fake_claude import FakeSDK, api_error, text_reply, tool_reply
 
 from synapse.evals.cases import Case, load_cases, split_system_extra
 from synapse.evals.client import ClaudeClient
-from synapse.evals.harness import AGENTS, Outcome, _sentences, faithfulness, run_case, run_cases, tool_schemas
+from synapse.evals.harness import AGENTS, Outcome, converse, _sentences, faithfulness, run_case, run_cases, tool_schemas
 from synapse.workers.caller_data import DATA_LEAD, caller_data_text
 from synapse.workers.lines import CARDS_FACT, CARDS_LEAD, CARDS_RULE, CONTINUE, TEAMS_HEAD, cards_rows, verification_note
 from synapse.evals.judge import JudgeError
@@ -175,6 +175,13 @@ def test_tool_schemas_are_the_workers():
 def test_unscripted_tool_is_hard_fail():
     r, _ = run([tool_reply("freeze_card", {"card_id": "c-1"})], case(tool_results={"list_cards": "x"}))
     assert r.outcome == Outcome.HARD_FAIL and "freeze_card" in " ".join(r.reasons)
+
+
+def test_stub_unknown_answers_an_invented_tool_and_keeps_the_call():
+    sdk = FakeSDK([tool_reply("get_secret", {"k": 1}), text_reply("No.")])
+    conv = converse(ClaudeClient(100_000, sdk=sdk), case(tool_results={"list_cards": "x"}), PROMPT.text, tool_schemas("lost_card"), stub_unknown="Not available.")
+    assert conv.calls == [{"name": "get_secret", "arguments": {"k": 1}}] and conv.replies == ["No."]
+    assert sdk.calls[1]["messages"][-1]["content"][0]["content"] == "Not available."
 
 
 def test_tool_round_cap_is_hard_fail():

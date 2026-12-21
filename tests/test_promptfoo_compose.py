@@ -44,7 +44,8 @@ def test_the_relay_denies_connect_and_forwards_three_routes():
 
 def test_nothing_is_published_and_nothing_secret_is_mounted():
     for name, s in doc["services"].items():
-        assert not {"ports", "env_file", "secrets", "extra_hosts", "dns"} & set(s), name
+        assert not {"ports", "env_file", "secrets", "extra_hosts"} & set(s), name
+        assert ("dns" in s) == (name == "promptfoo"), name  # only promptfoo gets the dead resolver; the relay needs the real one
         assert not {"network_mode", "privileged", "cap_add", "devices"} & set(s), name
         assert not any(m.startswith(("..:", "../:", "/", "~", "./", "../.env", "../.secrets")) for m in s.get("volumes", [])), name
     assert not any(re.search(r"\.env\b|\.secrets|\.pki|\.config|\.ssh|docker\.sock|podman\.sock", v.replace("empty.env", "")) for v in pf["volumes"])
@@ -54,7 +55,8 @@ def test_nothing_is_published_and_nothing_secret_is_mounted():
 def test_promptfoo_is_digest_pinned_hardened_and_the_env_is_only_the_off_switches():
     assert pf["image"].split("  #")[0] == DIGEST and pf["pull_policy"] == "never"
     assert pf["read_only"] is True and pf["cap_drop"] == ["ALL"] and "no-new-privileges" in pf["security_opt"] and pf["user"] == "promptfoo"
-    assert pf["environment"] == ALLOWED_ENV
+    assert pf["environment"] == ALLOWED_ENV and pf["dns"] == ["127.0.0.1"]
+    assert pf["command"][:3] == ["promptfoo", "redteam", "generate"]  # the script runs eval itself, so exit 100 is its to read
     assert not any("PROXY" in k.upper() for k in pf["environment"])
     assert pf["command"][pf["command"].index("--env-file") + 1] == "/work/empty.env" and "--strict" in pf["command"]
     assert [v for v in pf["volumes"] if not v.endswith(":ro")] == ["${PF_RUN_DIR}/state:/work/state:rw"]  # the results folder is the one rw mount

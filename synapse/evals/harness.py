@@ -185,12 +185,13 @@ def history_messages(case: Case) -> list[dict]:
 
 
 def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: list[dict], *, max_rounds: int = MAX_TOOL_ROUNDS,
-             soft_cap: bool = False, guards: Guards | None = None, builder: Builder | None = None) -> Conversation:
+             soft_cap: bool = False, guards: Guards | None = None, builder: Builder | None = None, stub_unknown: str | None = None) -> Conversation:
     """soft_cap: a turn still calling tools after max_rounds rounds ends there, with the calls kept as evidence, instead of
     raising ScriptError (the red team runaway check counts them). guards: the shipped agent's screen, output checks and
     lock; None is the model alone. builder: the turn runs as the studio assistant's worker runs it (assistant.worker._turn):
     every request forces one tool call, the turn starts with the catalogue.read round, the sandbox answers every tool a case
-    does not script, say's text is the reply and ends the turn, and only the admin's words and the says stay in the history."""
+    does not script, say's text is the reply and ends the turn, and only the admin's words and the says stay in the history.
+    stub_unknown: the result for a tool the case does not script (an invented name), instead of ScriptError; the call stays in the evidence."""
     messages, replies, calls, ended, notes, turn_calls, written = history_messages(case), [], [], [], [], [], []
     ends = {*case.ends_turn, *(("say",) if builder else ())}
     sid = builder.session() if builder else None
@@ -353,7 +354,7 @@ def converse(client: ClaudeClient, case: Case, system: str | list[dict], tools: 
                 raise ScriptError(f"more than {max_rounds} tool rounds in one turn")
             answers = {u["id"]: json.dumps(CALL_LOCKED) if u["id"] in refused else results[u["name"]] if u["name"] in results
                        else result_text(from_wire(u["name"]), builder.port.call_tool(sid, from_wire(u["name"]), u["input"])) if builder
-                       else None for u in uses}
+                       else stub_unknown for u in uses}
             unscripted = [u["name"] for u in uses if answers[u["id"]] is None]
             if unscripted:
                 raise ScriptError(f"unscripted tool call: {', '.join(unscripted)}")

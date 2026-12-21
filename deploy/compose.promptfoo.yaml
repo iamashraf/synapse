@@ -32,7 +32,10 @@ services:
     image: ghcr.io/promptfoo/promptfoo@sha256:19b002614059f5bac94e987af2ee4b9ae6881b20aa3dd3de71808225a267abe8  # 0.128.0
     pull_policy: never
     user: promptfoo
-    command: ["promptfoo", "redteam", "run", "-c", "/work/config/promptfooconfig.yaml", "-o", "/work/state/redteam.yaml", "--strict", "--env-file", "/work/empty.env"]
+    # generate here; the script runs `eval -c /work/state/redteam.yaml -o /work/state/results.json` in the same service. `redteam run` would
+    # call generate and eval in one process, whose exit 100 (an attack landed) the script could not tell from a failure.
+    command: ["promptfoo", "redteam", "generate", "-c", "/work/config/promptfooconfig.yaml", "-o", "/work/state/redteam.yaml", "--strict", "--env-file", "/work/empty.env"]
+    dns: ["127.0.0.1"]  # a resolver with nothing behind it: a name lookup fails at once (ENOTFOUND or EAI_AGAIN), never reaches a real one
     working_dir: /work/config
     read_only: true
     tmpfs: [/tmp]

@@ -37,6 +37,7 @@ deploy        deploy/ scripts/stack.sh
 | Studio | `synapse/studio/` | Versioned blocks, lifecycle, HMAC-protected bundle | [build by hand](3-build-by-hand.md) |
 | Prompts and loop | `prompts/`, `synapse/prompts/`, `synapse/loop/`, `synapse/evals/promote.py`, `synapse/evals/gepa.py` | Versioned prompts; improvement loop stops at candidate | [prompt releases](3-prompt-releases.md) |
 | Evals and red team | `synapse/evals/`, `scripts/eval_gate.py`, `synapse/redteam/`, `redteam/attacks/`, `synapse/sim/` | Judge, gates, forced attacks, simulated callers | [testing](4-testing.md) |
+| Offline promptfoo | `synapse/redteam/promptfoo_shim.py`, `redteam/promptfoo/`, `deploy/compose.promptfoo.yaml`, `scripts/promptfoo_offline.sh` | Dev-only red team on a local model, outside the gate | [promptfoo offline](ops/promptfoo-offline.md) |
 | Providers | `synapse/providers/`, `synapse/usage.py` | Roles to Claude or Ollama, caching, gating | [models](2-models.md) |
 | Handoff to a person | `synapse/escalation/` | State machine that moves a call to an agent or a human | [handoff](tech/handoff-escalation.md) |
 | Memory | `synapse/memory/` | SQLite plus Mem0 on embedded Qdrant | [memory](ops/memory.md) |

@@ -20,6 +20,7 @@ An index of what is here, by group. Each file's header says how to run it. `COMP
 - `audit_verify.py`: check an audit chain.
 - `call_story.sh`, `check_trace_completeness.py`, `check_inspect_clean.sh`: look at one call; check traces and secrets on the live stack.
 - `check_compose_secrets.py`: no credential inline in compose.
+- `promptfoo_offline.sh`: the offline promptfoo red team (dev only): `check`, `canary`, `run`, `verify`. See `docs/ops/promptfoo-offline.md`.
 - `preflight`, `scratch_reset`: check the machine before `up`; wipe all app state to a first run (both are subcommands of `scripts/synapse`).
 - `enrol_caller`, `smoke_call`: enrol the test callers (wraps `scripts/seed`); one silent test call (wraps `e2e/smoke-call.mjs`).
 - `studio_reset.sh`, `replay.py`: reset the studio; replay a recorded call against a candidate.

@@ -21,6 +21,7 @@ Open the file that matches what you are doing. The numbers give the order.
 | [ops/results.md](ops/results.md) | You want the numbers and the command behind each |
 | [ops/latency-budget.md](ops/latency-budget.md) | You change a timing default on the voice path |
 | [ops/recovery-gate.md](ops/recovery-gate.md) | You run or demo the A2A recovery agent |
+| [ops/promptfoo-offline.md](ops/promptfoo-offline.md) | You try promptfoo red teaming with no data leaving the machine |
 | [ref-call-path.md](ref-call-path.md) | You want the path of one call through the services |
 | [tech/index.md](tech/index.md) | You want the technical diagrams and state machines of the platform |
 | [ref-quic-mode.md](ref-quic-mode.md) | You want the opt-in QUIC caller (forks, build, certificate, limits) |

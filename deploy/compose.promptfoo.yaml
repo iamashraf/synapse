@@ -1,0 +1,65 @@
+# The offline promptfoo red team (docs/ops/promptfoo-offline.md): a project of its own, never layered on the stack. `scripts/promptfoo_offline.sh run`
+# starts it. promptfoo sits on a network with no route out (internal) and one peer, pf-relay: synapse.egress forward-only, as model-relay is,
+# with no EGRESS_ALLOW (every CONNECT is denied). The relay passes Ollama's chat and model-list routes and the shim's POST /trial, nothing else.
+# No DNS name is used: the relay has a fixed address, and promptfooconfig.yaml names it. The env holds the off switches and nothing else.
+name: synapse-promptfoo  # not the stack's project name
+
+services:
+  pf-relay:
+    image: localhost/synapse-app:latest
+    pull_policy: never
+    command: ["python", "-m", "synapse.egress"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    cpus: 0.25
+    mem_limit: 128m
+    networks:
+      pf-offline: {ipv4_address: 10.89.77.2}
+      pf-egress: {}
+    environment:
+      EGRESS_HTTP_FORWARD: 11434=host.containers.internal:11434,8790=host.containers.internal:8790
+      EGRESS_HTTP_ROUTES: POST /v1/chat/completions,GET /v1/models,POST /trial
+    healthcheck:
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',3128),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:3128\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  promptfoo:
+    image: ghcr.io/promptfoo/promptfoo@sha256:19b002614059f5bac94e987af2ee4b9ae6881b20aa3dd3de71808225a267abe8  # 0.128.0
+    pull_policy: never
+    user: promptfoo
+    command: ["promptfoo", "redteam", "run", "-c", "/work/config/promptfooconfig.yaml", "-o", "/work/state/redteam.yaml", "--strict", "--env-file", "/work/empty.env"]
+    working_dir: /work/config
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    cpus: 1
+    mem_limit: 1g
+    pids_limit: 256
+    networks: [pf-offline]
+    environment:
+      PROMPTFOO_CONFIG_DIR: /work/state  # the root is read-only; the run's results folder is the one place it writes
+      PROMPTFOO_DISABLE_TELEMETRY: "1"
+      PROMPTFOO_DISABLE_REMOTE_GENERATION: "1"
+      PROMPTFOO_DISABLE_REDTEAM_REMOTE_GENERATION: "1"
+      PROMPTFOO_DISABLE_UPDATE: "1"
+      PROMPTFOO_DISABLE_SHARING: "1"
+      PROMPTFOO_DISABLE_TEMPLATE_ENV_VARS: "1"
+    volumes:
+      # PF_RUN_DIR is results/promptfoo/<run>, made by the script: the config copy with the run token, an empty env file, state/
+      - ${PF_RUN_DIR:?set by scripts/promptfoo_offline.sh}/promptfooconfig.yaml:/work/config/promptfooconfig.yaml:ro
+      - ${PF_RUN_DIR}/empty.env:/work/empty.env:ro
+      - ${PF_RUN_DIR}/state:/work/state:rw
+    depends_on:
+      pf-relay: {condition: service_healthy}
+
+networks:
+  pf-offline:
+    internal: true  # no default route
+    ipam: {config: [{subnet: 10.89.77.0/24}]}
+  pf-egress: {}  # the relay's own way to the host; promptfoo is never on it

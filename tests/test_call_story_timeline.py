@@ -67,8 +67,7 @@ def test_a_live_call_has_no_open_pair_yet():
 
 
 def test_tool_starts_are_offsets_so_overlap_shows():
-    ev = TurnEvidence.__new__(TurnEvidence)
-    ev.tools, ev.tool_runs, ev.more = {}, [], 0
+    ev = TurnEvidence()
     ev.tool("a", 2.0, started=10.0)
     ev.tool("b", 1.0, started=10.5)
     runs = turn_timings({"tool_runs": ev._offsets()})["tools"]

@@ -148,7 +148,9 @@ def test_a_hand_off_a_tool_turn_and_a_ceiling_hit_turn_each_get_one_turn_span_wi
     assert dropped.attributes["synapse.tool.name"] == "transfer"
     a = handoff_turn.attributes
     assert a["synapse.turn.latency.eot"] == 0.42 and stage["eot_wait"].attributes["synapse.turn.eot.source"] == "silence"
-    assert 0 < a["synapse.turn.latency.transfer_line_gap"] < a["synapse.turn.latency.new_agent_gap"]
+    # an order of two events from the same turn start, not a cap on the clock: it holds on a loaded machine
+    assert a["synapse.turn.latency.transfer_line_gap"] > 0
+    assert a["synapse.turn.latency.transfer_line_gap"] < a["synapse.turn.latency.new_agent_gap"]
     assert a["synapse.turn.latency.llm1"] >= TTFT and "front_door>lost_card" in a["synapse.turn.summary"]
     # built after the turn, when the job runs lost_card: each stage keeps the pin of the agent it ran under
     models = [c for c in kids(handoff_turn) if c.name == "llm"]

@@ -131,11 +131,12 @@ def test_cli_builds_its_clients_on_declared_roles(monkeypatch, capsys):
     monkeypatch.setattr(gepa, "ClaudeClient", make)
     from synapse.evals import regate
     real = regate.graded_client
-    monkeypatch.setattr(regate, "graded_client", lambda agent, budget: (c := real(agent, budget), built.append(c.role))[0])
+    # the graded client runs the subject on its own role and the judge's calls on eval.judge
+    monkeypatch.setattr(regate, "graded_client", lambda agent, budget: (c := real(agent, budget), built.extend([c.role, c._label(judge=True)]))[0])
     monkeypatch.setattr(gepa, "harness_scorer", lambda client, agent: None)
     monkeypatch.setattr(gepa, "optimise", lambda *a, **k: gepa.Result("lost_card", "v001", 0.0, 0.0, "no failures", 0.0, 0, None))
     assert gepa.main(["lost_card", "--budget-usd", "1", "--run-id", "x", "--live"]) == 0
-    assert set(built) == {"eval.judge", "optimiser"} and set(built) <= set(ROLES) and "no proposal" in capsys.readouterr().out
+    assert set(built) == {"voice", "eval.judge", "optimiser"} and set(built) <= set(ROLES) and "no proposal" in capsys.readouterr().out
 
 
 def test_each_round_rewrites_the_best_pool_member_not_the_worst(reg):

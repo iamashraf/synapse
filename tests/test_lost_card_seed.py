@@ -58,6 +58,7 @@ def test_a_connector_tool_is_offered_only_when_the_agent_grants_it_and_the_step_
         seen.extend(t.id for t in tools)
 
     agent.update_tools = update
+    monkeypatch.setattr(DefinedAgent, "session", SimpleNamespace(userdata=SimpleNamespace(evidence=SimpleNamespace())))  # gets the prefix hash
     asyncio.run(agent._offer_connector_tools("c1"))
     assert ("lookup_crm" in seen) is offered
 

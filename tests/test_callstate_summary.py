@@ -164,10 +164,10 @@ def test_a_refusal_names_its_reason_and_never_the_text(env, caplog, text, code, 
     assert f"summary refused: {code} {rule}".rstrip() in caplog.text and "zebra" not in caplog.text
 
 
-def test_a_faithful_summary_with_masked_amounts_is_stored(env):
-    """Loan amounts masked to [number withheld] do not trip the screen."""
+def test_a_faithful_summary_with_loan_amounts_is_stored_readable(env):
+    """Loan amounts do not trip the screen and stay readable (mask_display keeps plain money amounts)."""
     c, _, _ = env
     call = mk(c)
     text = "The caller asked about weekend hours and loan rates. Personal loans are 6.4% APR fixed for £1,000 to £25,000."
     assert put(c, call, text).status_code == 204
-    assert "£[number withheld] to £[number withheld]" in record(c, call)["summary"]
+    assert record(c, call)["summary"] == text

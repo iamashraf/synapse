@@ -128,7 +128,6 @@ REFUSED = [
 PASSED = [
     ("my order number is 12345", "order number"),
     ("I moved here in 2024", "a year"),
-    ("I paid 1500 pounds", "an amount"),
     ("my card was charged 2500 yesterday", "card, but the number is an amount"),
     ("the area I live in has 30000 people", "a count"),
     ("call me on +44 7700 900123", "a phone number with a country code"),
@@ -156,7 +155,14 @@ def test_an_ordinary_number_passes_and_is_stored_masked(env, text, why):
     assert r.status_code == 200, why
     [row] = stored(c, call)
     assert row == redact_keypad(row, bare=False)  # the stored line is the masked line
-    assert not any(d in row for d in ("12345", "2024", "1500", "2500", "30000", "900123"))
+    assert not any(d in row for d in ("12345", "2024", "2500", "30000", "900123"))
+
+
+def test_a_money_amount_passes_and_is_stored_readable(env):
+    """mask_display keeps a plain amount of 4 or more digits with its currency word readable (tests/test_guard_amounts.py)."""
+    c, _, call, _ = env
+    assert say(c, call, "I paid 1500 pounds").status_code == 200
+    assert stored(c, call) == ["I paid 1500 pounds"]
 
 
 def test_rate_limit_five_in_ten_seconds(env):

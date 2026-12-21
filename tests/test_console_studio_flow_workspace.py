@@ -167,7 +167,7 @@ def test_an_active_flow_version_comes_back_with_its_graph(ws):
 
 def test_a_live_version_graph_keeps_a_description_number(ws):
     env, _, a = ws
-    text = "Refund up to 2500 dollars"
+    text = "Replace up to 2500 cards"  # a count: a money amount stays readable in the body too
     g = {**GRAPH, "description": text}
     put(env, a, g)
     assert env.send(a, "POST", "/api/studio/blocks/flow/lost_card_line/publish", headers={"If-Match": '"1"'}).status_code == 201

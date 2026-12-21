@@ -321,7 +321,7 @@ def test_the_session_llm_client_has_explicit_trust(pki, monkeypatch):
 
     from synapse.workers import agent
     seen = _async_kw(monkeypatch)
-    monkeypatch.setattr(plugin, "LLM", lambda **kw: SimpleNamespace(**kw))
+    monkeypatch.setattr(plugin, "LLM", lambda **kw: SimpleNamespace(label="fake", **kw))  # make_livekit_llm names the entry by label
     monkeypatch.setenv("STT_URL", "http://stt/v1")
     monkeypatch.setenv("TTS_URL", "http://tts/v1")
 

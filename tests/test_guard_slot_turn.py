@@ -276,7 +276,8 @@ def test_once_a_policy_is_killed_the_next_request_and_the_stored_copies_hold_no_
     def node(c, t, s):
         sent.append(c)
         return Stream()
-    agent = SimpleNamespace(slots=(), _cap_tools=lambda c, t: t, verdict_gate="state_changing", _hooks={"llm_node": [node]})
+    agent = SimpleNamespace(slots=(), _cap_tools=lambda c, t: t, verdict_gate="state_changing", _hooks={"llm_node": [node]},
+                            session=SimpleNamespace(userdata=SimpleNamespace()))  # llm_node reads offer_due there after the stream
 
     async def go():
         async for _ in SynapseAgent.llm_node(agent, ctx, [], None):

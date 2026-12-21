@@ -27,6 +27,7 @@ ALLOWED_NAMES = frozenset({
     "ASSISTANT_DAILY_TOKENS_PER_ADMIN_SOFT", "ASSISTANT_SESSION_TOKENS_SOFT",
     "FIRST_TOKEN_DEADLINE", "HANDOFF_FIRST_TOKEN_DEADLINE",  # numeric caps and seconds, not credentials
     "GF_AUTH_ANONYMOUS_ENABLED",  # Grafana switch ("false"), not a credential
+    "AUDIT_KEYS",  # stack.sh's audit key directory, a path
 })
 
 log = logging.getLogger(__name__)

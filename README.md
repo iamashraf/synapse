@@ -60,6 +60,7 @@ More: [how to read the diagram](docs/architecture.md#how-to-read-the-readme-diag
 | Build | [Memory](docs/ops/memory.md) | Remember callers across calls. Erase them on request. |
 | Build | [Prompt releases](docs/3-prompt-releases.md) | Pass a prompt version through a gate. A person releases or rolls back. |
 | Run | [Voice pipeline](docs/ops/latency-budget.md#worker-code) | Run calls on LiveKit with speech in and out and turn detection. |
+| Run | [Self-recovery](docs/ops/recovery-gate.md) | Let an incident-response agent restart one stopped service through a mutual-TLS gate. Every call is audited. |
 | Run | [Handoff to a person](docs/tech/handoff-escalation.md) | Move a call to another agent or a human with a state machine. |
 | Run | [Model routing](docs/2-models.md) | Map each role to a cloud or local model in `providers.toml`, with fallback. |
 | Control | [Policy](docs/tech/security.md#guard-and-policy-at-a-glance) | Deny every tool action by default. Each decision names its rule. |
@@ -68,7 +69,8 @@ More: [how to read the diagram](docs/architecture.md#how-to-read-the-readme-diag
 | Control | [Observers](docs/tech/observers-interventions.md) | Score each call. Turn on staff coaching, flagging or locking a call when you want them. |
 | Observe | [Observability](docs/tech/tracing.md) | Read one Langfuse trace per call with per-turn stage times. Grafana metrics are opt-in. |
 | Observe | [Call story](docs/tech/tracing.md) | Read a call's evidence as a story, and ask the explain view why. |
-| Prove | [Red team](docs/4-security-checks.md) | Run 23 attack cases, graded on stored state. |
+| Prove | [Red team](redteam/attacks) | Run 23 attack cases, graded on stored state. |
+| Prove | [Offline promptfoo](docs/ops/promptfoo-offline.md) | Run promptfoo attacks against the agent with no data leaving the machine. Built and reviewed, not yet run. |
 | Prove | [Evals and gate](docs/4-testing.md) | Gate a version on retrieval, answer and judge checks. A judge outage is never a pass. |
 | Prove | [Prompt improvement](docs/3-prompt-releases.md) | Search for better prompts offline, or with the studio loop. Both propose candidates and activate nothing. |
 

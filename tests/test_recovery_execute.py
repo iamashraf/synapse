@@ -9,6 +9,7 @@ import pytest
 from synapse.recovery import execute
 from synapse.recovery.execute import Outcome, pinned_flags, recover
 from synapse.recovery.policy import ALLOWED, PolicyState
+from scan_roots import DEPLOY, scan
 
 PINNED = {"STACK_MTLS": "1", "STACK_OTEL": "1"}
 SECRET = "s3cr3t-value"
@@ -296,9 +297,8 @@ def test_every_variable_stack_sh_reads_is_pinned_or_explicitly_not():
 
 
 def test_every_compose_variable_of_an_allowed_service_is_pinned_or_explicitly_not():
-    root = Path(__file__).resolve().parent.parent
     for service in ALLOWED:
-        for f in (root / "deploy").glob("compose*.yaml"):
+        for f in scan(DEPLOY, "compose*.yaml", 16, recursive=False):
             block = re.search(rf"^  {service}:\n(.*?)(?=^  \S|\Z)", f.read_text(), re.S | re.M)
             read = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)", block.group(1))) if block else set()
             assert read - set(execute.FLAGS) - set(NOT_PINNED) == set(), f.name

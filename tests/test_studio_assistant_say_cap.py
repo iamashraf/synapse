@@ -6,6 +6,7 @@ import pytest
 
 from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.render import render
+from scan_roots import scan
 from synapse.studio.assistant.__main__ import PROMPT_VERSION
 from synapse.studio.assistant.limits import SAY_MAX_SENTENCES, SAY_QUESTION_MAX_SENTENCES, cap_say
 from tests.test_otel_metrics import points, t  # noqa: F401 (fixture)
@@ -79,6 +80,6 @@ def test_the_prompt_and_the_checks_agree_with_the_code_limits():
     words = {1: "one", 2: "two", 3: "three", 4: "four"}
     assert f"at most {words[SAY_MAX_SENTENCES]} sentences" in render((PROMPTS_ROOT / "studio_assistant" / PROMPT_VERSION).read_text())
     allowed = {SAY_MAX_SENTENCES, SAY_QUESTION_MAX_SENTENCES}
-    for f in (PROMPTS_ROOT / "studio_assistant" / "checks").glob("*.json"):
+    for f in scan(PROMPTS_ROOT / "studio_assistant" / "checks", "*.json", 6, recursive=False):
         if (n := json.loads(f.read_text()).get("max_sentences")) is not None:
             assert n in allowed, f.name

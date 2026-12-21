@@ -13,6 +13,7 @@ import yaml
 
 from synapse import otel, tracing
 from synapse.pki.spec import CA_ROLL_BEFORE, LEAF_RENEW_BEFORE
+from scan_roots import SYNAPSE, scan
 
 ROOT = Path(__file__).resolve().parents[1]
 GRAFANA = ROOT / "deploy" / "grafana"
@@ -51,7 +52,7 @@ UNIT = {"s": "_seconds", "By": "_bytes"}
 def series_from_code() -> set[str]:
     """Every Prometheus series the code can emit, from the instrument creation and the count/observe call sites."""
     found = {}  # otel name -> (kind, unit)
-    for f in (ROOT / "synapse").rglob("*.py"):
+    for f in scan(SYNAPSE, "*.py", 400):
         text = f.read_text()
         for m in re.finditer(r'\b(?:otel\.)?(count|observe|gauge)\(\s*(?:__name__|scope),\s*"([a-z][a-z0-9_.]*)"', text):
             u = re.search(r'unit="([^"]*)"', text[m.end():m.end() + 500])
@@ -127,7 +128,7 @@ def test_every_promql_metric_name_is_a_known_series():
 def assistant_labels() -> dict[str, set[str]]:
     """Prometheus name of each synapse.assistant.* series -> the label keys its call site passes (a literal attrs dict)."""
     out = {}
-    for f in (ROOT / "synapse").rglob("*.py"):
+    for f in scan(SYNAPSE, "*.py", 400):
         for m in re.finditer(r'\b(count|observe)\(\s*__name__,\s*"(synapse\.assistant\.[a-z_.]+)"([^\n]*)', f.read_text()):
             attrs = re.search(r"attrs=\{([^}]*)\}", m.group(3))
             keys = {k.replace(".", "_") for k in re.findall(r'"([a-z][a-z0-9_.]*)"\s*:', attrs.group(1))} if attrs else set()
@@ -194,7 +195,7 @@ def test_no_query_matches_on_an_id_shaped_label_and_every_label_is_allow_listed(
 
 def moment_names() -> set[str]:
     """emit_span's names, and a stage span counted as a moment (turn_trace: `if name == "handoff": _count_moment(...)`)."""
-    return {m for f in (ROOT / "synapse").rglob("*.py")
+    return {m for f in scan(SYNAPSE, "*.py", 400)
             for m in re.findall(r'emit_span\(\s*"([a-z][a-z0-9_.]*)"|if name == "([a-z][a-z0-9_.]*)":[^\n]*\n\s*_count_moment\(', f.read_text())
             for m in m if m}
 
@@ -209,7 +210,7 @@ def value_ok(label: str, value: str) -> bool:
     if label == "le":  # a bucket edge of the turn histograms, as Prometheus 2 ("2") or 3 ("2.0") writes it
         return any(value in (f"{b:g}", f"{float(b)}") for b in otel.TURN_BUCKETS)
     if label == "http_route":  # a route template the services declare
-        return any(f'"{value}"' in f.read_text() for f in (ROOT / "synapse").rglob("*.py"))
+        return any(f'"{value}"' in f.read_text() for f in scan(SYNAPSE, "*.py", 400))
     if label == "synapse_moment":
         return value in moment_names()
     if label == "gen_ai_token_type":
@@ -249,7 +250,7 @@ def test_the_value_check_refuses_a_typo(label, value):
 
 
 def test_no_credentials_or_urls_with_userinfo_anywhere_under_deploy_grafana():
-    for p in GRAFANA.rglob("*"):
+    for p in scan(GRAFANA, "*", 8):
         if not p.is_file():
             continue
         text = p.read_text()
@@ -656,7 +657,7 @@ def test_the_leaves_no_process_reports_are_named_with_their_check():
     assert "grafana-server" in text and "otel-collector-client" in text and "synapse doctor pki.leaves" in text
 
 
-LT = DASH["latency-and-throughput"]
+LT = DASH.get("latency-and-throughput", {})  # .get: an emptied dashboards folder must still collect (test_scan_canary)
 
 
 def test_variables_read_known_series_and_allow_listed_labels():

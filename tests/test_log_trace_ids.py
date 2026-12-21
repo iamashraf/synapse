@@ -11,6 +11,7 @@ from opentelemetry.sdk.trace import TracerProvider
 
 from synapse import logsetup
 from synapse.console import __main__ as console
+from scan_roots import scan
 
 ROOT = Path(__file__).resolve().parent.parent / "synapse"
 
@@ -104,7 +105,7 @@ def _console_lines(*msgs):
 
 def test_no_entry_point_calls_basicConfig():
     hits = []
-    for f in ROOT.rglob("*.py"):
+    for f in scan(ROOT, "*.py", 400):
         for n in ast.walk(ast.parse(f.read_text())):
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "basicConfig":
                 hits.append(f"{f.relative_to(ROOT)}:{n.lineno}")

@@ -18,7 +18,7 @@ from opentelemetry.sdk.trace import TracerProvider
 
 from synapse import otel
 from synapse.providers.factory import make_sdk
-from scan_roots import scan
+from scan_roots import SYNAPSE, scan
 
 CALL = "a" * 32
 
@@ -286,10 +286,9 @@ def test_synapse_logs_a_literal_or_a_json_event_only():
     """The log body is the format string (_TemplateHandler): one built from data (an f-string, +, % or .format) would put
     it in the body. A json.dumps line keeps only its event name."""
     import ast
-    from pathlib import Path
     levels = {"debug", "info", "warning", "warn", "error", "exception", "critical"}
     hits = []
-    for p in Path(otel.__file__).parent.rglob("*.py"):
+    for p in scan(SYNAPSE, "*.py", 400):
         for n in ast.walk(ast.parse(p.read_text())):
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in levels \
                     and "log" in ast.unparse(n.func.value).lower() and n.args:

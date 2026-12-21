@@ -37,6 +37,7 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | logger | `synapse.observer` | `synapse.observer` | synapse/control/__main__.py |
 | logger | `synapse.policy` | `synapse.policy` | synapse/policy/engine.py, synapse/policy/service.py |
 | logger | `synapse.providers` | `synapse.providers` | synapse/providers/factory.py |
+| logger | `synapse.recovery` | `synapse.recovery` | synapse/recovery/server.py |
 | logger | `synapse.studio` | `synapse.studio` | synapse/studio/audit.py, synapse/studio/seed.py |
 | logger | `synapse.studio.assistant` | `synapse.studio.assistant` | synapse/studio/assistant/__main__.py, synapse/studio/assistant/model.py |
 | logger | `synapse.tls` | `synapse.tls` | synapse/tls/asgi.py, synapse/tls/client.py |
@@ -45,6 +46,7 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | logger | `synapse.usage_store` | `synapse.usage_store` | synapse/usage_store.py |
 | logger | `synapse.workers.chat` | `synapse.workers.chat` | synapse/workers/chat_inbound.py |
 | logger | `synapse.workers.chat_verify` | `synapse.workers.chat_verify` | synapse/workers/chat_verify.py |
+| logger | `synapse.workers.early_stt` | `synapse.workers.early_stt` | synapse/workers/early_stt.py |
 | logger | `tts` | `tts` | synapse/workers/common.py |
 | logger | `uvicorn.access` | `uvicorn.access` | synapse/serving.py |
 | logger | `uvicorn.error` | `uvicorn.error` | synapse/serving.py |
@@ -66,6 +68,7 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | kind | old | new | where |
 |---|---|---|---|
 | meter scope | `synapse.callstate.app` | `synapse.callstate.app` | synapse/callstate/app.py |
+| meter scope | `synapse.callstate.store` | `synapse.callstate.store` | synapse/callstate/store.py |
 | meter scope | `synapse.escalation.engine` | `synapse.escalation.engine` | synapse/escalation/engine.py |
 | meter scope | `synapse.otel` | `synapse.otel` | synapse/otel.py |
 | meter scope | `synapse.studio.assistant.worker` | `synapse.studio.assistant.worker` | synapse/studio/assistant/worker.py |
@@ -73,6 +76,7 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | meter scope | `synapse.usage` | `synapse.usage` | synapse/usage.py |
 | meter scope | `synapse.usage_store` | `synapse.usage_store` | synapse/usage_store.py |
 | meter scope | `synapse.workers.human` | `synapse.workers.human` | synapse/workers/human.py |
+| meter scope | `synapse.workers.turn_trace` | `synapse.workers.turn_trace` | synapse/workers/turn_trace.py |
 
 ## Langfuse services
 

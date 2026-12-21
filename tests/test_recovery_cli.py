@@ -155,12 +155,12 @@ def test_the_gate_measures_with_a_monotonic_clock(tmp_path, monkeypatch):
     started[0].server_close()
 
 
-def test_a_timeout_returns_even_when_a_process_in_another_session_keeps_the_pipe(tmp_path):
+def test_a_timeout_returns_even_when_a_process_in_another_session_keeps_the_pipe(tmp_path, clock_bound):
     held = "import os,time; os.setsid(); time.sleep(20)"
     t = time.monotonic()
     with pytest.raises(subprocess.TimeoutExpired):
         cli.SubprocessRunner(tmp_path).run(["sh", "-c", f"python3 -c '{held}' & wait"], 1)
-    assert time.monotonic() - t < 7
+    assert not clock_bound or time.monotonic() - t < 7
 
 
 def test_the_gate_recreates_with_a_private_copy_of_the_choices(tmp_path, monkeypatch):

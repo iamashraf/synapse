@@ -24,7 +24,7 @@ def wire(agent_cls, monkeypatch, mode="active"):
     async def guard_flag(kind, rules=()):
         pass
     deps = SimpleNamespace(mode=mode, digit_pace=None, call_id="c" * 32, client=SimpleNamespace(guard_flag=guard_flag),
-                           evidence=SimpleNamespace(turn_ended=lambda _message: None),
+                           evidence=SimpleNamespace(turn_ended=lambda _message, _agent: None),
                            engine=SimpleNamespace(turn_completed=lambda t: True))
     session = SimpleNamespace(userdata=deps, _conversation_item_added=history.append,
                               emit=lambda name, ev: emitted.append((name, ev.item)))

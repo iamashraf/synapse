@@ -215,7 +215,7 @@ def test_taken_flagged_turn_queues_one_escalation_and_the_flow_stays_consistent(
             raise RuntimeError("stale")
         c.guard_flag, c.flow_event = guard_flag, flow_event
         deps = SimpleNamespace(mode="active", digit_pace=None, call_id="c1", client=c,
-                               evidence=SimpleNamespace(turn_ended=lambda _message: None), engine=e)
+                               evidence=SimpleNamespace(turn_ended=lambda _message, _agent: None), engine=e)
         FrontDoor.session = SimpleNamespace(userdata=deps, emit=lambda *a: None)
         try:
             with pytest.raises(StopResponse):

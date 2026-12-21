@@ -718,8 +718,11 @@ class SynapseAgent(Agent):
     async def _screen_turn(self, turn_ctx, new_message) -> None:
         self._claim, self._early = None, []
         taken = answering = False
-        try:
+        try:  # timings only: a fault here must not stop the flow taking the turn
             self.session.userdata.evidence.turn_ended(new_message, self.id)
+        except Exception as e:
+            warn_limited("turn hook", e)
+        try:
             if (engine := getattr(self.session.userdata, "engine", None)) is not None:
                 taken = engine.turn_completed(new_message.text_content)
             if getattr(self.session.userdata, "closing", "") == "asked":

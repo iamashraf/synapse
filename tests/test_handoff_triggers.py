@@ -266,7 +266,7 @@ def test_the_agent_turn_posts_the_class_of_the_flag(monkeypatch, text, kind):
     async def gf(k="other", rules=()):
         sent.append(k)
         return True
-    deps = SimpleNamespace(call_id="c1", mode="active", digit_pace=None, evidence=SimpleNamespace(turn_ended=lambda _message: None), engine=None,
+    deps = SimpleNamespace(call_id="c1", mode="active", digit_pace=None, evidence=SimpleNamespace(turn_ended=lambda _message, _agent: None), engine=None,
                            client=SimpleNamespace(guard_flag=gf))
     monkeypatch.setattr(type(agent), "session", property(lambda self: SimpleNamespace(userdata=deps)))
     asyncio.run(agent.on_user_turn_completed(llm.ChatContext(), llm.ChatMessage(role="user", content=[text])))

@@ -59,7 +59,7 @@ async def test_hook_runs_guard_and_verification_before_the_gate(monkeypatch):
     monkeypatch.setattr(base, "gate", gate)
     a = FrontDoor()
     monkeypatch.setattr(FrontDoor, "session", SimpleNamespace(_conversation_item_added=lambda m: None, userdata=SimpleNamespace(
-        mode="waiting", digit_pace=None, call_id="c1", evidence=SimpleNamespace(turn_ended=lambda _message: order.append("turn_ended")))))
+        mode="waiting", digit_pace=None, call_id="c1", evidence=SimpleNamespace(turn_ended=lambda _message, _agent: order.append("turn_ended")))))
     with pytest.raises(StopResponse):
         await a.on_user_turn_completed(llm.ChatContext(), llm.ChatMessage(role="user", content=["hello"]))
     assert order == ["turn_ended", "guard", "verify", "gate"]

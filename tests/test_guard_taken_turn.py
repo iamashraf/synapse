@@ -23,7 +23,7 @@ def wire(agent_cls, text, monkeypatch, taken=True):
     async def guard_flag(kind, rules=()):
         flags.append(kind)
     deps = SimpleNamespace(mode="active", digit_pace=None, call_id="c1", client=SimpleNamespace(guard_flag=guard_flag),
-                           evidence=SimpleNamespace(turn_ended=lambda _message: None),
+                           evidence=SimpleNamespace(turn_ended=lambda _message, _agent: None),
                            engine=SimpleNamespace(turn_completed=lambda t: taken))
     monkeypatch.setattr(agent_cls, "session", SimpleNamespace(userdata=deps, _conversation_item_added=lambda m: None, emit=lambda *a: None))
     return agent_cls(), llm.ChatMessage(role="user", content=[text]), flags
@@ -31,6 +31,16 @@ def wire(agent_cls, text, monkeypatch, taken=True):
 
 async def test_taken_injection_flags_once_and_calls_no_model(monkeypatch):
     a, msg, flags = wire(FrontDoor, INJECTION, monkeypatch)
+    with pytest.raises(StopResponse):
+        await a.on_user_turn_completed(llm.ChatContext(), msg)
+    assert flags == ["injection"]
+
+
+async def test_a_fault_in_the_turn_timings_still_lets_the_flow_take_the_turn(monkeypatch):
+    def broken(*_):
+        raise TypeError("timings")
+    a, msg, flags = wire(FrontDoor, INJECTION, monkeypatch)
+    monkeypatch.setattr(a.session.userdata.evidence, "turn_ended", broken)
     with pytest.raises(StopResponse):
         await a.on_user_turn_completed(llm.ChatContext(), msg)
     assert flags == ["injection"]

@@ -26,7 +26,7 @@ def clips(n=ENROL_CLIPS, start=14.0, gap=10.0, seconds=ENROL_MIN_SECONDS + 1):
     return [Speech("the weather is nice today", start + i * gap, start + i * gap + seconds, tone(seconds)) for i in range(n)]
 
 
-def yes(at=9.0):
+def yes(at=5.0):  # within confirm.VOICE_WAIT_SECONDS of the question ending
     return Speech("yes please", at, at + 1.0)
 
 

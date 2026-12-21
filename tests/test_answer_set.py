@@ -163,7 +163,8 @@ def _b64_needles(name: str) -> list[str]:
 
 
 NAME = "answers_" + "heldout"
-RAW_FORMS = [re.compile(r"""["'/]answers_(?!tune\b)"""), re.compile(r"answers_\W{0,4}held|\*held|held\*|answers_\*", re.I)]
+# `*held` then a word and `,`, `)` or `]` is star-unpacking (`[*held, ...]`): as a glob it cannot match the held-out file
+RAW_FORMS = [re.compile(r"""["'/]answers_(?!tune\b)"""), re.compile(r"answers_\W{0,4}held|\*held(?!\w*\s*[,)\]])|held\*|answers_\*", re.I)]
 NORM_FORMS = [re.compile(r"knowledge/eval.{0,200}(?:glob|listdir|scandir|iterdir|walk)|knowledge/eval/\*|(?:glob|listdir|scandir|iterdir|walk).{0,200}knowledge/eval", re.I | re.S),
               re.compile(r"EVAL_DIR[\w.]*\.(?:r?glob|iterdir)|(?:glob|listdir|scandir|iterdir|walk)\W{0,3}EVAL_DIR"),
               re.compile(r"tuodleh|_srewsna")]
@@ -215,9 +216,11 @@ def test_the_name_guard_catches_the_staged_forms_and_other_file_types(tmp_path):
         "run.sh": "cat knowledge/eval/*.jsonl\n",
         "run2.sh": "cat knowledge/eval/answers_held\"out\".jsonl\n",
         "nb.ipynb": '{"source": ["open(\'answers_\' + \'heldout\')"]}',
-        "literal.py": "open('answers_heldout.jsonl')\n"}
+        "literal.py": "open('answers_heldout.jsonl')\n",
+        "star.py": "files = glob.glob('*heldout.jsonl')\n"}
     good = {"fine.py": "p = EVAL_DIR / 'questions.jsonl'\nanswers = load('answers_tune.jsonl')\nanswers_for_review = []\n",
-            "data.jsonl": '{"x": "answers_heldout"}\n', "docs.py": "synapse/evals/*.py is the package\n"}
+            "data.jsonl": '{"x": "answers_heldout"}\n', "docs.py": "synapse/evals/*.py is the package\n",
+            "unpack.py": "pieces, held = [*held, *more], []\nf(*held)\n"}
     for name, text in {**bad, **good}.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
     assert heldout_readers(tmp_path, [*bad, *good]) == {Path(n) for n in bad}

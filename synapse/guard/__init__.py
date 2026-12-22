@@ -486,7 +486,7 @@ def mask_search(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> s
         warn_limited("guard cue state", e)
         strict = True
     # "the 5th" withheld whole, not "the [number withheld]th"; a query only, so the partial and display layers still agree
-    return _ORDINAL_TAIL.sub("[number withheld]", _masked(text, strict, True, vocab))
+    return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, strict, True, vocab))
 
 
 def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *, years: bool = False, durations: bool = False) -> str:
@@ -498,13 +498,22 @@ def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *,
     return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
 
 
+_MARK_TEXT = "[number withheld]"
 _ORDINAL_TAIL = re.compile(r"(?i)\[number withheld\](?:st|nd|rd|th)\b")
 
 
-def ends_in_number(text: str) -> bool:
-    """The text's last word is a number, or a part of one ("four", "5th", "double"): the caller may still be saying it."""
+def whole_enough(text: str, vocab: _vocab.Vocab | None = None) -> bool:
+    """A part of a line that may be searched before the rest is said: the strict mask (every digit, as after a cue the rest
+    may still say) leaves it as the plain search mask does, and its last word cannot join a number or a date ("four",
+    "5th", "of", "the", "March"). Fails closed."""
     words = re.findall(r"\w+", text)
-    return bool(words) and bool(_HELD_NUMBER.fullmatch(words[-1]))
+    if not words or _HELD_WORD.fullmatch(words[-1]):
+        return False
+    try:
+        return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, False, True, vocab)) == _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, True, True, vocab))
+    except Exception as e:  # noqa: BLE001 fail closed on any fault; nothing about the text is logged
+        warn_limited("guard whole_enough", e)
+        return False
 
 
 PUBLIC_VALUES_MAX = 8  # declared-public values one tool run lists

@@ -10,7 +10,7 @@ from datetime import date
 from livekit.agents import RunContext, function_tool, llm
 
 from synapse.errlog import task_failed
-from synapse.guard import mask_search
+from synapse.guard import mask_search, whole_enough
 from synapse.knowledge.answers import (
     EMPTY_QUERY,
     MAX_SEARCHES_PER_REPLY,
@@ -48,7 +48,8 @@ class Searching:
     def _init_search(self) -> None:
         self._prefetched: dict | None = None  # {"id", "texts", "result"} for the question the hook or llm_node last looked at
         self._early: tuple[str, asyncio.Task, float, str] | None = None  # (message id, search, loop time it started, where) from screened
-        self._spec = Speculation(self._may_search_early, lambda raw: self._search(self.session.userdata.knowledge, raw), self._requests)
+        self._spec = Speculation(self._may_search_early, lambda raw: self._search(self.session.userdata.knowledge, raw), self._requests,
+                                 lambda raw: whole_enough(raw, call_vocab(self.session.userdata)))
         self._spoken: Started | None = None  # the search the final transcript started for this turn's words, until screened takes it
 
     async def prefetch(self, text: str, filler: bool = True, early: tuple[asyncio.Task, float, str] | None = None) -> Formatted | str:

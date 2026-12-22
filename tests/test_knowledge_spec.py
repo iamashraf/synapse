@@ -366,7 +366,7 @@ def test_the_engine_may_take_the_next_words_while_a_tool_event_or_a_timer_reread
         engine.view, engine.realiser._ask = dataclasses.replace(COLLECT, type="agent"), None
         task = asyncio.create_task(engine.deliver("ok") if move == "deliver" else engine._reread())
         await asyncio.sleep(0.1)
-        assert engine.may_take()  # its reply may move the call to a collect step
+        assert engine.may_take() is True  # its reply may move the call to a collect step
         with contextlib.suppress(Exception):
             await task
         assert not engine.may_take()
@@ -385,15 +385,16 @@ def test_a_final_that_ends_in_a_number_is_not_searched_before_the_rest_of_it(tmp
     assert h.searched and not any(SPOKEN.search(q) for q in h.searched)  # only the whole line, masked, left
 
 
-def test_a_text_ending_in_a_number_starts_no_search():
+def test_a_text_ending_in_a_number_or_a_word_that_may_join_one_starts_no_search():
     async def go():
         s, searched = spec()
-        for text in ("account four eight two", "the 5th", "account 482.", "fee for double"):
+        for text in ("account four eight two", "the 5th", "account 482.", "fee for double", "born on the", "my birthday is March",
+                     "if four eight two is my"):
             s.reset()
             s.transcribed(text, "")
             assert s._live is None, text
         s.reset()
-        s.transcribed("how much is the fee on account 482 for a SWIFT payment", "")  # the number is not at the end
+        s.transcribed("how much is the fee for a SWIFT payment", "")
         assert s._live is not None
         s.reset()
         await asyncio.sleep(0)
@@ -452,3 +453,23 @@ def test_the_end_of_the_stt_stream_drops_the_words_the_transcript_search_holds(t
         return [ev async for ev in agent.stt_node(None, None)]
     assert len(h.runner.run(go())) == 1
     assert heard == ["How much is"] and agent.grounding._spec._text == ""
+
+
+@pytest.mark.parametrize("finals, outcome", [
+    (["What is the overdraft fee if four eight two is my", "PIN"], "kept"),  # the whole line, masked, is searched on its final
+    (["Can my son open an ISA if he was born on the fifth of", "March twenty ten"], "held"),
+    (["What ISA can I open if my birthday is March", "the fifth two thousand and ten"], "held")])
+def test_a_first_final_the_whole_line_would_mask_more_is_held_for_the_rest(tmp_path, caplog, finals, outcome):
+    caplog.set_level(logging.INFO)
+    text = " ".join(finals)
+    _, _, h = spoken_turn(tmp_path, finals, text)
+    leaked = ("four eight two", "fifth", "March")
+    assert h.searched and not any(w in q for q in h.searched for w in leaked)
+    assert [json.loads(r.getMessage())["outcome"] for r in caplog.records if '"knowledge_spec"' in r.getMessage()] == [outcome]
+
+
+def test_a_plain_question_is_still_searched_on_its_final(tmp_path, caplog):
+    caplog.set_level(logging.INFO)
+    log, _, h = spoken_turn(tmp_path, ["How much does a SWIFT payment cost"], "How much does a SWIFT payment cost")
+    assert log[0] == "search" and log.index("commit") > 0
+    assert [json.loads(r.getMessage())["outcome"] for r in caplog.records if '"knowledge_spec"' in r.getMessage()] != ["held"]

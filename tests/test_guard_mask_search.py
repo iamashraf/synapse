@@ -1,6 +1,8 @@
 """guard.mask_search: a knowledge query is masked as a final line would be, stricter (dates always, every digit in a cue
 window), and without counting a line of the call's cue window."""
-from synapse.guard import cue_state, mask_search
+import pytest
+
+from synapse.guard import cue_state, mask_display, mask_search
 
 CALL = "s" * 32
 
@@ -34,6 +36,12 @@ def test_an_ordinal_inside_a_cue_window_is_withheld_whole():
         assert mask_search("the 21st and the 3rd", call) == "the [number withheld] and the [number withheld]"
     finally:
         cue_state.end(call)
+
+
+@pytest.mark.parametrize("text", ["account four eight two nought one nine", "four eight nought one nine two", "four eight nil one nine"])
+def test_a_zero_said_as_nought_or_nil_joins_the_number(text):
+    assert mask_search(text, CALL).count("[number withheld]") == 1 and "four" not in mask_search(text, CALL)
+    assert "four" not in mask_display(text)
 
 
 def test_a_query_counts_no_line_of_the_cue_window():

@@ -430,7 +430,7 @@ class DirectEngine:
         or a flow post, an event or a re-read is on its way, whose reply may move the call to one. observed() is not
         counted: its view was read elsewhere and is taken at once."""
         busy = self._posting or self._moving or (self._queue is not None and not self._queue.empty())
-        return not self._stopped and (busy or self.realiser.listening or (self.view is not None and self.view.type == "collect"))
+        return not self._stopped and bool(busy or self.realiser.listening or (self.view is not None and self.view.type == "collect"))
 
     def turn_completed(self, text: str | None = None) -> bool:
         """A caller turn ended: counted in call-state, in order, never awaited on the reply path. With the caller's

@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -83,7 +83,7 @@ def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | Non
     @app.post("/documents/_sync/ack")
     def ack_sync_log(body: AckBody):
         if sync and not sync.outbox.ack(body.upto):
-            raise HTTPException(409, "ack is past the newest event")   # one bad ack would skip every future event
+            return JSONResponse({"detail": "ack_past_newest"}, status_code=409)   # one bad ack would skip every future event
         return {"acked": body.upto}
 
     @app.get("/documents/{doc_id}")

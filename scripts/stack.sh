@@ -1021,6 +1021,8 @@ recreate() {
     case "$s" in studio | studio-assistant) prof=1 ;; esac
     list="$list $s"
   done
+  # knowledge exits at start without a usable grounding file and mutual TLS: refuse here instead of leaving it crash-looping
+  case " $list " in *" knowledge "*) ground_check ;; esac
   # as in up: recreating call-state or a worker onto a newer image alone would leave the others on older code
   case " $list " in *" callstate "* | *" console "* | *" memory "* | *" agent "* | *" observer "*)
     app_image_ids

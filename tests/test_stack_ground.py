@@ -90,12 +90,14 @@ def test_merged_render_has_the_relay_and_the_four_knowledge_secrets(tmp_path):
     assert k["depends_on"]["ground-relay"]["condition"] == "service_healthy" and "callstate" in k["depends_on"]
 
 
-def test_status_lists_the_relay_with_the_mtls_stack_only():
-    line = next(x for x in TEXT.splitlines() if x.startswith('[ "${STACK_MTLS:-0}" = 1 ] && SERVICES="livekit livekit-tls'))
-    def listed(**env):
-        e = {k: v for k, v in os.environ.items() if not k.startswith("STACK_")} | env
-        return "ground-relay" in subprocess.run(["sh", "-c", f'SERVICES=livekit\n{line}\necho $SERVICES'], capture_output=True, text=True, env=e, check=True).stdout
-    assert listed(STACK_MTLS="1") and not listed()
+@pytest.mark.usefixtures("operator_shell")
+def test_status_lists_the_relay_with_the_mtls_stack_only(tmp_path):
+    from tests.test_stack_setup_cmds import make_root, run
+    root, env, _ = make_root(tmp_path)
+    def rows(out):
+        return [line.split()[0] for line in out.splitlines() if line.split()]
+    assert "ground-relay" in rows(run(root, env, "status", STACK_MTLS="1").stdout)
+    assert "ground-relay" not in rows(run(root, env, "status").stdout)
 
 
 def test_the_token_is_always_made_0600_never_printed_and_kept(tmp_path):
@@ -144,9 +146,27 @@ def test_the_shipped_grounding_file_passes_the_real_check(tmp_path):
     assert check(tmp_path, None, STACK_MTLS="1", KNOWLEDGE_CORPUS_DIR=str(tmp_path / "docs")).returncode == 0
 
 
-def test_up_runs_the_check_before_anything_else_and_after_the_cookie_check():
-    up = TEXT[TEXT.index("up() {"):]
-    assert up.index("check_console_cookies") < up.index("ground_check") < up.index("command -v podman")
+@pytest.mark.usefixtures("operator_shell")
+def test_up_without_mtls_is_refused_before_anything_starts(tmp_path):
+    from tests.test_stack_setup_cmds import make_root, run
+    root, env, log = make_root(tmp_path)
+    r = run(root, env, "up")
+    assert r.returncode == 1 and "STACK_MTLS=1" in r.stderr and "nothing started" in r.stderr
+    assert not log.exists()
+
+
+@pytest.mark.usefixtures("operator_shell")
+def test_recreate_of_knowledge_runs_the_ground_check(tmp_path):
+    from tests.test_stack_setup_cmds import make_root, run
+    root, env, log = make_root(tmp_path)
+    r = run(root, env, "recreate", "knowledge")
+    assert r.returncode == 1 and "STACK_MTLS=1" in r.stderr and "nothing started" in r.stderr
+    assert not log.exists()
+    assert run(root, env, "recreate", "knowledge", STACK_MTLS="1").returncode == 0
+    assert "--force-recreate knowledge" in log.read_text()
+    log.unlink()
+    assert run(root, env, "recreate", "callstate").returncode == 0   # the check is for knowledge only
+    assert "--force-recreate callstate" in log.read_text()
 
 
 @pytest.mark.usefixtures("operator_shell")

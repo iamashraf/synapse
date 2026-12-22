@@ -1,0 +1,101 @@
+"""The reconciler's diff, one row per drift case."""
+from synapse.knowledge.ground.ingest_wire import Doc, RemoteDoc
+from synapse.knowledge.sync.desired import Want
+from synapse.knowledge.sync.plan import Action, plan
+
+DOC = Doc("fees", "# Fees\n\nTwelve.\n", ("public",), "2026-01-01", approved_by="gov-team")
+
+
+def put(id="fees", doc=None) -> Want:
+    return Want(id, "put", doc or Doc(id, DOC.text, DOC.labels, DOC.effective_date, approved_by="gov-team"))
+
+
+def delete(id="old", by=None) -> Want:
+    return Want(id, "delete", superseded_by=by)
+
+
+def held(w: Want, state="indexed", revision=1, **kw) -> RemoteDoc:
+    base = dict(content_sha256=w.doc.content_sha256, record_sha256=w.doc.record_sha256) if w.doc else {}
+    return RemoteDoc(w.id, revision, state, "v1", **(base | kw))
+
+
+def run(wants, remote=(), routed=None):
+    ws = {w.id: w for w in wants}
+    return plan(ws, set(ws) if routed is None else routed, {r.id: r for r in remote})
+
+
+def test_a_document_the_provider_does_not_hold_is_put():
+    assert run([put()]).actions == [Action("fees", "put", None, "missing")]
+
+
+def test_a_document_in_step_is_left_alone():
+    p = run([put()], [held(put())])
+    assert p.actions == [] and set(p.synced) == {"fees"}
+
+
+def test_a_changed_record_is_put_one_revision_above_the_providers():
+    w = put()
+    assert run([w], [held(w, revision=4, record_sha256="f" * 64)]).actions == [Action("fees", "put", 5, "drifted")]
+    assert run([w], [held(w, revision=2, content_sha256="e" * 64)]).actions == [Action("fees", "put", 3, "drifted")]
+
+
+def test_a_provider_that_reports_no_record_hash_is_compared_on_the_content_alone():
+    w = put()
+    assert run([w], [held(w, record_sha256=None)]).actions == []
+
+
+def test_a_failed_record_is_put_again_one_revision_up():
+    w = put()
+    assert run([w], [held(w, state="failed", revision=2)]).actions == [Action("fees", "put", 3, "failed")]
+
+
+def test_a_pending_record_is_waited_for_not_put_again():
+    w = put()
+    p = run([w], [held(w, state="pending")])
+    assert p.actions == [] and p.waiting == {"fees"}
+
+
+def test_a_tombstone_under_an_approved_id_is_a_conflict_never_a_resurrection():
+    w = put()
+    p = run([w], [held(w, state="withdrawn")])
+    assert p.actions == [] and p.conflicts == {"fees": "withdrawn_at_provider"}
+
+
+def test_a_withdrawn_document_is_deleted_when_the_provider_holds_it_or_does_not_know_it():
+    old = delete()
+    assert run([old], [RemoteDoc("old", 1, "indexed", "v1")]).actions == [Action("old", "delete", None, "not_withdrawn")]
+    assert run([old]).actions == [Action("old", "delete", None, "missing")]
+
+
+def test_a_withdrawn_document_the_provider_has_tombstoned_is_in_step():
+    p = run([delete()], [RemoteDoc("old", 1, "withdrawn", "v1", withdrawn_index_version="v2")])
+    assert p.actions == [] and p.synced["old"].withdrawn_index_version == "v2"
+
+
+def test_an_old_edition_waits_for_its_edition_and_is_then_withdrawn_by_the_edition_itself():
+    new, old = put("fees-2027"), delete("fees-2026", "fees-2027")
+    waiting = run([new, old], [RemoteDoc("fees-2026", 1, "indexed", "v1")])
+    assert [a.id for a in waiting.actions] == ["fees-2027"] and waiting.waiting == {"fees-2026"}
+    done = run([new, old], [held(new), RemoteDoc("fees-2026", 0, "withdrawn", "v2", withdrawn_index_version="v2")])
+    assert done.actions == [] and set(done.synced) == {"fees-2027", "fees-2026"}
+
+
+def test_an_old_edition_is_deleted_at_once_when_its_edition_is_not_routed_here():
+    new, old = put("fees-2027"), delete("fees-2026", "fees-2027")
+    assert [a.id for a in run([new, old], [], routed={"fees-2026"}).actions] == ["fees-2026"]
+
+
+def test_an_id_that_left_the_route_is_unrouted_and_one_never_there_is_ignored():
+    w = put()
+    assert run([w], [held(w)], routed=set()).actions == [Action("fees", "unroute", None, "unrouted")]
+    assert run([w], [], routed=set()).actions == []
+    assert run([w], [held(w, state="withdrawn")], routed=set()).actions == []
+
+
+def test_a_withdrawn_id_that_left_the_route_is_never_unrouted_back_to_life():
+    assert run([delete()], [RemoteDoc("old", 1, "indexed", "v1")], routed=set()).actions == []
+
+
+def test_ids_only_the_provider_holds_are_counted_and_never_touched():
+    p = run([put()], [held(put()), RemoteDoc("bank-doc", 1, "indexed", "v1"), RemoteDoc("other", 1, "withdrawn", "v1")])
+    assert p.actions == [] and p.unknown == 2

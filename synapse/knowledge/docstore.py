@@ -97,7 +97,7 @@ def _meta(path: Path) -> dict:
 class DocStore:
     def __init__(self, bank: Path, drafts: Path, approved: Path, withdrawn: Path):
         self.bank, self.drafts, self.approved, self.withdrawn = Path(bank), Path(drafts), Path(approved), Path(withdrawn)
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()   # reentrant: a route holds it across approve() and the first sync attempt
 
     def recover(self) -> None:
         """At startup, before any document request: a sidecar without its moved file is a withdraw that never reached the move
@@ -105,7 +105,7 @@ class DocStore:
         with self.lock:
             for p in self.withdrawn.glob(f"*{SIDECAR}") if self.withdrawn.is_dir() else []:
                 doc_id = p.name.removesuffix(SIDECAR)
-                new = self._withdrawal(doc_id)["superseded_by"]
+                new = self.withdrawal(doc_id)["superseded_by"]
                 edition_live = bool(new) and (self.approved / f"{new}.md").is_file()
                 if (self.withdrawn / f"{doc_id}.md").is_file():
                     if edition_live:   # a crash after both moves, before the draft's unlink: the edition must not also read as a draft
@@ -121,7 +121,7 @@ class DocStore:
             for p in self.withdrawn.glob(".*.withdrawn.tmp") if self.withdrawn.is_dir() else []:
                 p.unlink(missing_ok=True)
 
-    def _withdrawal(self, doc_id: str) -> dict:
+    def withdrawal(self, doc_id: str) -> dict:
         """Who and when from the sidecar; null for any field that is missing or not in shape."""
         try:
             raw = json.loads((self.withdrawn / f"{doc_id}{SIDECAR}").read_text(encoding="utf-8"))
@@ -160,7 +160,7 @@ class DocStore:
             m = _meta(found[1])
         except (ValueError, OSError, UnicodeDecodeError):
             raise DocRefused("not found") from None
-        who = self._withdrawal(doc_id) if found[0] == "withdrawn" else {"withdrawn_by": None, "withdrawn_at": None, "superseded_by": None}
+        who = self.withdrawal(doc_id) if found[0] == "withdrawn" else {"withdrawn_by": None, "withdrawn_at": None, "superseded_by": None}
         return m | {"status": found[0], "builtin": found[1].parent == self.bank} | who
 
     def upload(self, filename: str, content_b64: str, audience: str, today: date, tags: tuple[str, ...] = ()) -> dict:

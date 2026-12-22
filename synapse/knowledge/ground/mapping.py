@@ -9,7 +9,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
-from synapse.knowledge.passages import DOMAIN_TAGS, Passage
+from synapse.knowledge.passages import DOMAIN_TAGS, SHARED, Passage
 from synapse.knowledge.result import SearchResult, effective_threshold
 
 TIER_LABELS = {"unverified": ("public",), "verified": ("public", "verified")}
@@ -38,6 +38,12 @@ class Grounded:
 def labels_for(tier: str, agent: str) -> tuple[str, ...]:
     """What the caller may read: the tier's labels, and the agent's own when call state names one (a document scoped to agent X is labelled agent:X)."""
     return (*TIER_LABELS[tier], *([f"agent:{agent}"] if agent else []))
+
+
+def doc_labels(audience: str, scope: str) -> tuple[str, ...]:
+    """The labels a document is written with (contract I6): a caller must hold ALL of them, so the audience's own label alone (a verified
+    caller holds both public and verified), plus agent:<scope> when the document is scoped. The inverse of labels_for."""
+    return (audience, *([f"agent:{scope}"] if scope and scope != SHARED else []))
 
 
 def normalise(text: str) -> str:

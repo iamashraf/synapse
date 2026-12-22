@@ -80,6 +80,34 @@ def test_the_read_certificate_as_the_write_certificate_stops_the_start(pki, tmp_
         from_file(env=grounding(tmp_path, live, extra=f'write_tls_dir = "{live / "copy"}"'))
 
 
+def test_an_older_read_certificate_as_the_write_certificate_stops_the_start(pki, tmp_path):
+    """Not a copy of today's read files: an earlier knowledge certificate has other bytes but the read SAN, so the provider would see the read identity."""
+    ca, live = pki
+    write_identity(live, "older", ca.issue(IDENTITIES["knowledge"], "client", NOW))
+    with pytest.raises(ConfigError, match="providers.p.*knowledge-ingest"):
+        from_file(env=grounding(tmp_path, live, extra=f'write_tls_dir = "{live / "older"}"'))
+
+
+def test_any_other_identity_as_the_write_certificate_stops_the_start(pki, tmp_path):
+    ca, live = pki
+    write_identity(live, "other", ca.issue(IDENTITIES["e2e"], "client", NOW))
+    with pytest.raises(ConfigError, match="providers.p.*knowledge-ingest"):
+        from_file(env=grounding(tmp_path, live, extra=f'write_tls_dir = "{live / "other"}"'))
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o604])
+def test_a_write_key_other_users_can_read_stops_the_start_without_printing_it(pki, tmp_path, mode):
+    _, live = pki
+    key = live / "knowledge-ingest-client" / "tls.key"
+    secret = key.read_text().splitlines()[1]
+    key.chmod(mode)
+    with pytest.raises(ConfigError, match="providers.p.*tls.key.*owner") as e:
+        from_file(env=grounding(tmp_path, live))
+    assert secret not in str(e.value)
+    key.chmod(0o400)   # stricter is fine
+    assert isinstance(from_file(env=grounding(tmp_path, live)).providers["p"].ingest, IngestClient)
+
+
 def test_a_run_that_only_reads_ignores_write_fields_that_point_nowhere(pki, tmp_path):
     """scripts/eval_gate.py searches only: a host file whose write certificate is not issued yet must not stop it. Writing still refuses."""
     _, live = pki

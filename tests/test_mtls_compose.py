@@ -309,7 +309,7 @@ def check_demo_mtls(r):
     hosts = cs["CALL_ALLOWED_HOSTS"].split(",")
     assert sorted(hosts) == sorted(["127.0.0.1:8800", "localhost:8800", "[::1]:8800", "callstate:8803", "127.0.0.1:8803", "callstate", "callstate:8800"])
     for name, d in r.items():
-        for var, tail in (("TLS_SERVER_DIR", "server"), ("TLS_CLIENT_DIR", "client")):
+        for var in ("TLS_SERVER_DIR", "TLS_CLIENT_DIR"):
             if var in d.get("environment", {}):
                 target = d["environment"][var]
                 assert any(_tgt(v) == target and v.endswith(":ro") and "/live/" in v for v in d["volumes"]), (name, var)

@@ -72,7 +72,7 @@ export async function restartContainers(names, d = {}) {
 // the product posture, where the route does not exist. The token goes into one header and into no message.
 export async function resetBank({ token = testResetToken, post = fetch } = {}) {
   const r = await post(`${CALL_ORIGIN}/test/reset_bank`, { method: 'POST', headers: { 'X-Test-Reset-Token': token() }, signal: AbortSignal.timeout(10000) });
-  if (r.status === 404) throw new Error('start the stack with scripts/stack.sh up --test');
+  if (r.status === 404) throw new Error('start the stack with STACK_MTLS=1 scripts/stack.sh up --test');
   if (!r.ok) throw new Error(`bank reset refused: HTTP ${r.status}`);
 }
 

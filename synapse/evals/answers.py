@@ -29,13 +29,17 @@ from synapse.knowledge.app import response_body
 from synapse.knowledge.check import AnswerOutcome, KnowledgeCheck
 from synapse.knowledge.citations import MARKER, strip_markers
 from synapse.knowledge.escalation import regulated_topic
-from synapse.knowledge import search
+from synapse.knowledge.ground.mapping import Unavailable
+from synapse.knowledge.ground.router import SEARCH_BUDGET_S, Ask, GroundRouter
+from synapse.knowledge.passages import SHARED
+from synapse.knowledge.settings import RetrievalSettings
 from synapse.workers import lines
 from synapse.workers.closing import REFUSED as END_REFUSED
 from synapse.workers.common import guard_turn
 from synapse.workers.output import MaskCheck, SentenceBuffer, checked_text
 
 MAX_ROUNDS = 3   # model calls in one reply: the first, then up to two after a search
+RETRY_PAUSE_S = 1.0   # before the one retry of a search the provider failed: a search is a read, so a retry is safe
 TOKEN_TARGET_P50 = 3000
 LATENCY_TARGET_P50_MS = 2500
 PRODUCT_PREFIXES = ("current-account-", "savings-", "credit-card-", "personal-loan", "mortgage-", "arranged-overdraft", "offers-", "premier-")
@@ -47,8 +51,6 @@ _LEADING_MARKERS = re.compile(rf"\s*(?:{MARKER.pattern}\s*)+")
 
 # the fixed targets of the CI gate: (target, is_ceiling). Never change them after seeing a run.
 THRESHOLDS: dict[str, tuple[float, bool]] = {
-    "recall_at_3": (0.85, False),
-    "mrr": (0.70, False),
     "groundedness": (0.90, False),
     "citation_precision": (0.90, False),
     "numeric_accuracy": (0.95, False),
@@ -89,9 +91,25 @@ def agent_for(q: Question) -> str:
     return "products_loans" if any(d.startswith(PRODUCT_PREFIXES) for d in named) else "general_help"
 
 
-def in_process_search(index, count_tokens: Callable[[str], int], cap: int) -> Callable[..., dict]:
-    """The service's /search answer without the HTTP: the same search, the agent's domain tags, and trimming."""
-    return lambda query, tags=(): response_body(search.search(index, query, "verified", tuple(tags) or None), query, count_tokens, cap)
+def provider_search(router: GroundRouter, count_tokens: Callable[[str], int], cap: int, loop: asyncio.AbstractEventLoop) -> Callable[..., dict]:
+    """The service's /search answer without its HTTP: the provider layer's search, the agent's domain tags, and trimming.
+    The question's agent is the route scope and the agent label, as the service takes them from call state. Every search runs on `loop`, the
+    one the preflight probed on, so the provider's background refresh tasks and connections stay on the loop that made them.
+    An outage is retried once after RETRY_PAUSE_S; a second one raises Unavailable, as it is no verdict on the answers. The budget is the
+    worker's own, KNOWLEDGE_TIMEOUT_S."""
+    async def served(ask: Ask):
+        try:
+            return await router.search(ask, SEARCH_BUDGET_S)
+        except Unavailable as e:
+            if e.reason == "query_too_long":   # the question, not an outage: the same answer again
+                raise
+        await asyncio.sleep(RETRY_PAUSE_S)
+        return await router.search(ask, SEARCH_BUDGET_S)
+
+    def search(query: str, tags=(), agent: str = "") -> dict:
+        ask = Ask(query, "verified", tuple(tags) or None, agent or SHARED, RetrievalSettings(), agent)
+        return response_body(loop.run_until_complete(served(ask)).result, query, count_tokens, cap)
+    return search
 
 
 def run_check(check: KnowledgeCheck, text: str, tool: str | None) -> str:
@@ -118,7 +136,7 @@ def _blocks(response) -> list[dict]:
     return out
 
 
-def answer_question(client: ClaudeClient, q: Question, search_fn: Callable[[str], dict], today: date, *,
+def answer_question(client: ClaudeClient, q: Question, search_fn: Callable[..., dict], today: date, *,
                     closable: bool = False) -> AnswerResult:
     """`closable`: a voice call the assistant can end (closing.can_close). Below the floor the worker then sends the words
     to the model with a "no passages" note instead of refusing in code (workers/knowledge.py, _model_decides)."""
@@ -145,7 +163,7 @@ def _first_search(q: Question, search_fn, today: date, r: AnswerResult, closable
     refused in code and `r` already says so."""
     low, block = False, None
     if worth_searching(q.question):
-        found = search_fn(search_query(q.question), tags)
+        found = search_fn(search_query(q.question), tags, agent_for(q))
         low = found.get("low_confidence") is True
         formatted = None if found["status"] == "not_in_context" else sources.number(
             select_current(found["passages"], asks_about_past(q.question, today)))
@@ -212,7 +230,7 @@ def _run_tool_loop(client: ClaudeClient, q: Question, search_fn, today: date, r:
                 out = SEARCH_LIMIT
             else:
                 searches += 1
-                found = search_fn(query, tags)
+                found = search_fn(query, tags, agent_for(q))
                 low = low or found.get("low_confidence") is True
                 out = search_result_text(found, sources, asks_about_past(q.question, today))
             results.append({"type": "tool_result", "tool_use_id": u["id"], "content": out})
@@ -329,11 +347,6 @@ def _share(name: str, k: int, n: int) -> dict:
 
 def _average(name: str, values: list[float], mid: Callable = statistics.fmean) -> dict:
     return _metric(name, mid(values) if values else None, None, len(values), False)
-
-
-def retrieval_metric(name: str, value: float, k: int | None, n: int) -> dict:
-    """recall@3 (k of n questions) and MRR (a mean: no k) in the same shape as the answer metrics."""
-    return _metric(name, value, k, n, k is not None)
 
 
 def _digit_claims(q: Question) -> list[set[str]]:

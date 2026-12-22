@@ -195,7 +195,7 @@ TURN_KEYS: dict[str, "re.Pattern[str] | str"] = {
     # the turn span and its stage spans (workers.turn_trace): "flag" is a bool
     **dict.fromkeys(("index", "stages_more", "eot.delay_s", "eot.probability", "eot.threshold", "first_token_s", "total_s", "ttfb_s",
                      *(f"latency.{k}" for k in ("e2e_server", "eot", "stt", "turn_hook", "llm1", "llm2", "tts_ttfb", "tool",
-                                                "handoff_span", "transfer_line_gap", "new_agent_gap"))), "num"),
+                                                "handoff_span", "transfer_line_gap", "new_agent_gap", "filler_silence"))), "num"),
     **dict.fromkeys(("eot.ceiling_hit", "interrupted", "answer", "cancelled", "flagged"), "flag"),
     "class": re.compile(r"opening|no_tool|tool|knowledge|handoff"), "eot.source": re.compile(r"model|silence"),
     "output": re.compile(r"clause|held|dropped"),
@@ -233,7 +233,7 @@ SPAN_KEYS = frozenset({
     "synapse.flow.lg_step", "synapse.flow.agent", "synapse.flow.model", "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason",
     "synapse.guard.verdict", "synapse.guard.check", "synapse.guard.slot.class", "synapse.guard.slot.tool", "synapse.guard.slot.param",
     "synapse.guard.slot.decision", "synapse.guard.slot.digits", "synapse.guard.slot.policy_version",
-    "synapse.observer.value", "synapse.observer.error", "synapse.knowledge.status", "synapse.knowledge.cache",
+    "synapse.observer.value", "synapse.observer.error", "synapse.knowledge.status",
     # Langfuse's trace and release labels (trace_labels, call_tags, set_call): checked here too, so a wrong value is withheld
     RELEASE_KEY, ENVIRONMENT_KEY, TAGS_KEY, TRACE_NAME_KEY})
 _MOMENT_LABELS = ("synapse.tool.outcome", "synapse.tool.kind", "synapse.tool.reason", "synapse.guard.verdict", "synapse.flow.node_status",
@@ -264,8 +264,8 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           "synapse.guard.slot.decision": re.compile(r"pass|blocked:[a-z_]{1,32}"), "synapse.guard.slot.policy_version": re.compile(r"v[0-9]{3}"),
           # an observer's closed reading (control.engine: a label, risk, verdict, action or review score) and its error code
           "synapse.observer.value": re.compile(r"[a-z0-9_]{1,32}"), "synapse.observer.error": _NAME,
-          # a knowledge reply's status code and its answer-cache result (workers.knowledge._record)
-          "synapse.knowledge.status": re.compile(r"[a-z_]{1,32}"), "synapse.knowledge.cache": re.compile(r"hit|miss"),
+          # a knowledge reply's status code (workers.knowledge._record)
+          "synapse.knowledge.status": re.compile(r"[a-z_]{1,32}"),
           # a commit (short or full; one with a letter, so a run of digits is never exported) or "unknown"; a closed environment
           RELEASE_KEY: re.compile(r"(?=[0-9]*[a-f])[0-9a-f]{7,40}|unknown"), ENVIRONMENT_KEY: re.compile(r"stack|demo|test"),
           TRACE_NAME_KEY: re.compile(r"call|chat")}

@@ -6,6 +6,7 @@ import asyncio
 import json
 import time
 from collections.abc import Mapping
+from itertools import pairwise
 
 from livekit.agents.telemetry import tracer
 from opentelemetry import context as otel_context
@@ -78,10 +79,10 @@ class TurnTrace:
         now = time.time()
         self.stage("output_check", now, now, {P + "output": event, **({"synapse.tool.name": calls[0]} if calls else {})})
 
-    def knowledge(self, status: str, cache: str | None, seconds: float) -> None:
+    def knowledge(self, status: str, seconds: float) -> None:
         now = time.time()
         self.turn.knowledge = True
-        self.stage("knowledge", now - seconds, now, {"synapse.knowledge.status": status, **({"synapse.knowledge.cache": cache} if cache else {})})
+        self.stage("knowledge", now - seconds, now, {"synapse.knowledge.status": status})
 
     def caller(self, message, agent: str = "") -> None:
         """The turn hook of `agent` starts on a caller line: the last turn closes and this one opens."""
@@ -261,7 +262,8 @@ class TurnTrace:
 
     @staticmethod
     def _latency(t: _Turn, eot, stt, hook) -> dict[str, float]:
-        """The numbers scripts/perf/traces.py reports: the first answering line's, and the hand-off's gaps from the caller stop."""
+        """The numbers scripts/perf/traces.py reports: the first answering line's, the longest silence after a filler (its end to the
+        next line's start), and the hand-off's gaps from the caller stop."""
         out = {k: v for k, v in (("eot", eot), ("stt", stt), ("turn_hook", hook)) if v is not None and v >= 0}
         if t.answer is not None:
             metrics, taken = t.answer
@@ -274,6 +276,9 @@ class TurnTrace:
                          ("tts_ttfb", _num(metrics.get("tts_node_ttfb"))), ("tool", sum(runs) if runs else None)):
                 if v is not None and v >= 0:
                     out[k] = v
+        plays = sorted((s for s in t.stages if s[0] == "playout"), key=lambda s: s[1])
+        if gaps := [b[1] - a[2] for a, b in pairwise(plays) if not a[3].get(P + "answer")]:   # a line that does not answer is a filler
+            out["filler_silence"] = max(0.0, *gaps)
         if (h := t.handoff) is not None:
             if h.get("first") is not None:
                 out["handoff_span"] = h["first"] - h["at"]

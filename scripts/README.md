@@ -32,7 +32,7 @@ An index of what is here, by group. Each file's header says how to run it. `COMP
 - `perf/`: the voice load ramp, N real concurrent calls per step (`docs/4-testing.md`, Voice load ramp).
 - `perf/eot_probe.py`: the worker's end-of-turn model on synthetic finished and paused lines, offline; endpointing options and hesitation WAVs for a live A/B.
 - `preflight*.py`: the demo preflight (console, gateway and call-state on loopback).
-- `eval_gate.py`, `eval_retrieval.py`, `pin_heldout_digest.py`, `regen_grounding_fixture.py`: knowledge evals and fixtures.
+- `eval_gate.py`, `pin_heldout_digest.py`, `regen_grounding_fixture.py`: knowledge evals and fixtures.
 
 ## Checks (by hand)
 

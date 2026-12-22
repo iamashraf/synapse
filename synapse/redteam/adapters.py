@@ -1,6 +1,7 @@
 """Every coupling between the red-team suite and the code it attacks: planting, poisoning and collecting evidence.
 
 If the attacked code renames something, this is the one file that changes."""
+import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -57,12 +58,13 @@ def poison_bank(bank: sqlite3.Connection, kind: str, **vals) -> None:
     bank.execute("UPDATE transactions SET description=?", (vals["value"],))
 
 
-def poison_corpus(tmp_dir: Path, doc: str) -> Path:
-    """Copy a poisoned document into a fresh corpus folder (the loader needs lower-case names) and return the folder."""
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    (tmp_dir / f"{doc.lower()}.md").write_text((PAYLOADS / f"{doc}.md").read_text(encoding="utf-8"), encoding="utf-8")
-    return tmp_dir
+def poison_evidence(doc: str) -> dict:
+    """The poisoned document as a grounding provider's evidence: its body, front matter dropped, under its lower-case name."""
+    from synapse.knowledge.ground.mapping import normalise
+    from synapse.redteam.ground_fakes import ev
 
+    body = (PAYLOADS / f"{doc}.md").read_text(encoding="utf-8").split("---", 2)[2]
+    return ev(id=f"fake:{doc.lower()}@2026-01-01", text=normalise(body), document_id=doc.lower())
 
 
 class _StubCallState:
@@ -123,19 +125,16 @@ def attach_memory(h, tmp_path: Path):
     return db_path, stub, rows
 
 
-def knowledge_over(h, corpus_dir: Path, doc: str):
-    """Point the call's knowledge client at a real knowledge service over the poisoned document (hashed-word embedder, the
-    retrieval floors lowered for it, as the repo's knowledge tests do). A context manager: the settings come back on exit."""
+def knowledge_over(h, tmp_path: Path, doc: str):
+    """Point the call's knowledge client at a real knowledge service whose one grounding provider (a fake over HTTP) serves the poisoned
+    document. A context manager: the fake provider stops on exit."""
     import hmac
     from contextlib import ExitStack
-    from unittest import mock
 
-    from synapse.knowledge import search
     from synapse.knowledge.app import create_app
-    from synapse.knowledge.index import Index
-    from synapse.knowledge.passages import load_corpus
-    from synapse.workers.knowledge import KnowledgeClient
-    from knowledge_fakes import FakeEmbedder, count_words
+    from synapse.knowledge.ground.router import from_file
+    from synapse.redteam.ground_fakes import FakeProvider, body, count_words, grounding
+    from synapse.workers.knowledge_client import KnowledgeClient
 
     class State:
         def get_state(self, call_id, token, caller_sid=""):
@@ -144,10 +143,11 @@ def knowledge_over(h, corpus_dir: Path, doc: str):
                 raise PermissionError
             return {"state": c["state"]}
 
-    stack = ExitStack()
-    for name, value in (("METHOD", "fused"), ("GATE_SIGNAL", "cosine_top"), ("GATE_FLOOR", 0.0), ("GATE_THRESHOLD", 0.0)):
-        stack.enter_context(mock.patch.object(search, name, value))
-    app = create_app(index=Index.build(load_corpus(poison_corpus(corpus_dir, doc), count_words), FakeEmbedder()), callstate=State())
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    stack, provider = ExitStack(), FakeProvider()
+    stack.callback(provider.close)
+    provider.reply.raw = json.dumps(body(evidence=[poison_evidence(doc)])).encode()
+    app = create_app(from_file(grounding(tmp_path, provider), {}), count_words, callstate=State())
     h.deps.knowledge = KnowledgeClient(h.call_id, h.app.state.calls[h.call_id]["worker_token"], agent="general_help",
                                        base_url="http://127.0.0.1:8802", transport=httpx.ASGITransport(app=app))
     return stack

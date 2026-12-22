@@ -55,7 +55,7 @@ DOMAIN_KEYS = {
     "synapse.cert.identity": re.compile(r"[a-z][a-z0-9-]{0,39}"), "synapse.cert.kind": re.compile(r"server|client|ca"),
     # synapse.turn.stage (workers/turn_trace.py): the stage, the turn's class, and how the end of the caller's turn was decided
     "synapse.turn.stage": re.compile(r"e2e|eot|stt|turn_hook|llm1|llm2|tts_ttfb|tool|handoff_span|handoff_switch|handoff_callstate"
-                                     r"|transfer_line_gap|new_agent_gap"),
+                                     r"|transfer_line_gap|new_agent_gap|filler_silence"),
     "synapse.turn.class": re.compile(r"opening|no_tool|tool|knowledge|handoff"),
     "synapse.turn.eot": re.compile(r"fast|held|silence"),
     # the route template that took call-state's lock, and the policy action a gate decided

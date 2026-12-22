@@ -1,14 +1,13 @@
-"""The document quarantine: uploads wait in the drafts folder, which the corpus loader never reads, until an admin approves them.
+"""The document quarantine: uploads wait in the drafts folder until an admin approves them.
 
-Approve moves one parsed file into the approved folder (the loader reads it as well as the bank's own folder) and the
-service rebuilds its index. The file name is the document's id, so it must match NAME; nothing else from the client
-reaches the file system. Parsing runs in a child process under a timeout (docjob).
+Approve moves one parsed file into the approved folder. That folder is Synapse's approved set: Synapse never searches it. The sync engine
+sends it to providers that take documents (docs/tech/ground-provider.md, Document sync). The file name is the document's id, so it must
+match NAME; nothing else from the client reaches the file system. Parsing runs in a child process under a timeout (docjob).
 
-Withdraw moves an approved file into the withdrawn folder, which the loader never reads, beside a who-and-when sidecar.
-There is no way back: the name stays taken.
+Withdraw moves an approved file into the withdrawn folder beside a who-and-when sidecar. There is no way back: the name stays taken.
 
-Approve with `supersedes` makes the draft a new edition: the old upload is withdrawn in the same step, under the same lock and
-rebuild, and its sidecar names the edition that replaced it.
+Approve with `supersedes` makes the draft a new edition: the old upload is withdrawn in the same step, under the same lock,
+and its sidecar names the edition that replaced it.
 """
 import base64
 import binascii
@@ -33,7 +32,7 @@ NAME = re.compile(rf"({STEM})\.(pdf|docx|md|txt)")   # the stem is the document 
 PARSE_TIMEOUT = 30.0
 PREVIEW = 600
 MAX_DOCS = 500   # drafts + approved + withdrawn: a full store refuses the next upload
-PENDING = "draft"   # the approved_by of a draft; the loader never sees a draft
+PENDING = "draft"   # the approved_by of a draft; a draft never leaves drafts/ with it
 SIDECAR = ".withdrawn.json"
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
@@ -98,15 +97,15 @@ def _meta(path: Path) -> dict:
 class DocStore:
     def __init__(self, bank: Path, drafts: Path, approved: Path, withdrawn: Path):
         self.bank, self.drafts, self.approved, self.withdrawn = Path(bank), Path(drafts), Path(approved), Path(withdrawn)
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()   # reentrant: a route holds it across approve() and sync.note(); the first sync attempt runs after it is released
 
     def recover(self) -> None:
-        """At startup, before the index is built: a sidecar without its moved file is a withdraw that never reached the move
+        """At startup, before any document request: a sidecar without its moved file is a withdraw that never reached the move
         (or was rolled back); drop it. If it names an edition that is already approved, the edition's commit happened: finish the move."""
         with self.lock:
             for p in self.withdrawn.glob(f"*{SIDECAR}") if self.withdrawn.is_dir() else []:
                 doc_id = p.name.removesuffix(SIDECAR)
-                new = self._withdrawal(doc_id)["superseded_by"]
+                new = self.withdrawal(doc_id)["superseded_by"]
                 edition_live = bool(new) and (self.approved / f"{new}.md").is_file()
                 if (self.withdrawn / f"{doc_id}.md").is_file():
                     if edition_live:   # a crash after both moves, before the draft's unlink: the edition must not also read as a draft
@@ -122,7 +121,7 @@ class DocStore:
             for p in self.withdrawn.glob(".*.withdrawn.tmp") if self.withdrawn.is_dir() else []:
                 p.unlink(missing_ok=True)
 
-    def _withdrawal(self, doc_id: str) -> dict:
+    def withdrawal(self, doc_id: str) -> dict:
         """Who and when from the sidecar; null for any field that is missing or not in shape."""
         try:
             raw = json.loads((self.withdrawn / f"{doc_id}{SIDECAR}").read_text(encoding="utf-8"))
@@ -161,7 +160,7 @@ class DocStore:
             m = _meta(found[1])
         except (ValueError, OSError, UnicodeDecodeError):
             raise DocRefused("not found") from None
-        who = self._withdrawal(doc_id) if found[0] == "withdrawn" else {"withdrawn_by": None, "withdrawn_at": None, "superseded_by": None}
+        who = self.withdrawal(doc_id) if found[0] == "withdrawn" else {"withdrawn_by": None, "withdrawn_at": None, "superseded_by": None}
         return m | {"status": found[0], "builtin": found[1].parent == self.bank} | who
 
     def upload(self, filename: str, content_b64: str, audience: str, today: date, tags: tuple[str, ...] = ()) -> dict:
@@ -202,13 +201,13 @@ class DocStore:
             out = self.drafts / f"{stem}.md"
             return {**_meta(out), "status": "draft", "builtin": False, "upload_sha256": hashlib.sha256(data).hexdigest(), "upload_bytes": len(data)}
 
-    def approve(self, doc_id: str, approver: str, rebuild, supersedes: str | None = None) -> dict:
-        """Move the draft into the approved folder as `approver` and rebuild the index; if the rebuild fails the draft stays and nothing is approved.
+    def approve(self, doc_id: str, approver: str, supersedes: str | None = None) -> dict:
+        """Move the draft into the approved folder as `approver`; if a step fails the draft stays and nothing is approved.
 
         With `supersedes` (an approved upload) the draft is its new edition: under the same lock, the old file's sidecar (naming the
-        edition) is written, then the edition is approved (the commit point), then the old file moves to withdrawn/, then one rebuild.
-        A crash between the last two is finished by recover(). If the rebuild fails, both moves are undone. If the old file cannot move
-        back, the edition stays complete on disk and the answer is `rollback failed`: the caller must drop the old document from its live index."""
+        edition) is written, then the edition is approved (the commit point), then the old file moves to withdrawn/, then the folders sync.
+        A crash between the last two moves is finished by recover(). If the old file's move or the sync fails, both moves are undone.
+        If the old file cannot move back, the edition stays complete on disk and the answer is `rollback failed`."""
         if not re.fullmatch(passages.APPROVER, approver) or approver == PENDING:
             raise DocRefused("invalid document")
         if supersedes is not None and not (isinstance(supersedes, str) and re.fullmatch(STEM, supersedes)):
@@ -252,7 +251,6 @@ class DocStore:
                         os.replace(old, gone)
                         moved = True
                     _sync_dirs(self.approved, *([self.withdrawn] if supersedes else []))
-                    rebuild()
                 except BaseException:
                     if moved:   # the old file first: a crash after this and before the unlink below leaves both approved, never neither
                         try:
@@ -284,17 +282,16 @@ class DocStore:
             try:
                 meta = passages.parse(p)[0]
             except (ValueError, OSError, UnicodeDecodeError):
-                continue   # an unreadable file is not a reference; the rebuild still refuses it
+                continue   # an unreadable file is not a reference
             if p.stem != doc_id and meta.get("superseded_by") == doc_id:
-                raise DocRefused("in use")   # the rebuild would refuse a dangling superseded_by, and a draft naming it could never be approved
+                raise DocRefused("in use")   # a dangling superseded_by: a draft naming it could never be approved
 
-    def withdraw(self, doc_id: str, by: str, rebuild) -> dict:
-        """Move an approved upload into the withdrawn folder as `by` and rebuild the index; if the rebuild fails it stays approved.
+    def withdraw(self, doc_id: str, by: str) -> dict:
+        """Move an approved upload into the withdrawn folder as `by`; if a step fails it stays approved.
 
-        Order: the sidecar, then the move (the commit point: one rename in the volume), then the rebuild. A crash before the move
-        leaves a sidecar that recover() drops; a crash after it leaves a withdrawn document the startup index never loads.
-        If the rebuild fails and the move back fails too, the file stays withdrawn and the answer is `rollback failed`: the caller
-        must then drop the document from its live index."""
+        Order: the sidecar, then the move (the commit point: one rename in the volume), then the folders sync. A crash before the move
+        leaves a sidecar that recover() drops; a crash after it leaves the document withdrawn.
+        If the sync fails the move is undone; if the move back fails too, the file stays withdrawn and the answer is `rollback failed`."""
         if not isinstance(by, str) or not passages.APPROVER.fullmatch(by):
             raise DocRefused("invalid document")
         with self.lock:
@@ -312,11 +309,10 @@ class DocStore:
                 os.replace(src, dest)
                 try:
                     _sync_dirs(self.withdrawn, self.approved)
-                    rebuild()
                 except BaseException:
                     try:
                         os.replace(dest, src)
-                    except OSError:   # the file stays withdrawn with its sidecar; a restart never loads it
+                    except OSError:   # the file stays withdrawn with its sidecar
                         raise DocRefused("rollback failed") from None
                     rolled_back = True
                     _drop_sidecar(side, doc_id)
@@ -332,7 +328,7 @@ class DocStore:
                 tmp.unlink(missing_ok=True)
             try:
                 m = _meta(dest)
-            except (ValueError, OSError, UnicodeDecodeError):   # withdrawn and out of the index already: answer with what is known
+            except (ValueError, OSError, UnicodeDecodeError):   # withdrawn already: answer with what is known
                 log.error("document withdrawn but not readable id=%s", doc_id)
                 m = {"id": doc_id}
             return {**m, "status": "withdrawn", "builtin": False, "withdrawn_by": by, "withdrawn_at": at, "superseded_by": None}

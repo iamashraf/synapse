@@ -152,6 +152,8 @@ KNOWLEDGE = _table({
     "GET /answers/{answer_id}": {"console"},
     "POST /answers/{answer_id}/review": {"console"},
     "GET /documents": {"console"},
+    "GET /documents/_sync/log": {"console"},
+    "POST /documents/_sync/ack": {"console"},
     "GET /documents/{doc_id}": {"console"},
     "POST /documents": {"console"},
     "POST /documents/{doc_id}/approve": {"console"},

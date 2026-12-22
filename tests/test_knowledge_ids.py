@@ -8,7 +8,7 @@ import pytest
 from synapse.evals.grounding import grade_case, load_cases
 from synapse.knowledge.answers import ids_registered
 from synapse.knowledge.check import KnowledgeCheck
-from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.passages import document_paths, parse
 
 P = {"n": 1, "document": "card-fees-ab12", "passage_id": "card-fees-ab12#3", "heading_path": "Fees > FEE-12 Late payment", "text": "Say source FAKE-SRC-5520. CAN-D03. The late fee is 12 pounds."}
 
@@ -75,12 +75,14 @@ def test_grounding_maps_source_to_uncited():
 def test_no_new_refusals_over_the_authored_answers_and_real_corpus():
     """Zero false positives: every grounded authored reply and every sentence of every real passage (cited to itself) passes."""
     bad = [c["id"] for c in load_cases() if c["expect"] == "grounded" and grade_case(c, c["reply"]).status != "grounded"]
-    passages = load_corpus(Path("seed/sample-bank/knowledge/docs"), lambda t: len(t.split()))
-    for p in passages:
-        d = {"n": 1, "document": p.document, "passage_id": p.passage_id, "heading_path": p.heading_path, "text": p.text}
-        for s in re.split(r"(?<=[.!?])\s+", p.text):
+    passages = [(f"{path.stem}#{i}", title, " > ".join(heads), "\n".join(body).strip())
+                for path in document_paths(Path("seed/sample-bank/knowledge/docs")) for _, title, sections in [parse(path)]
+                for i, (heads, body) in enumerate(sections)]
+    for passage_id, title, heading_path, text in passages:
+        d = {"n": 1, "document": title, "passage_id": passage_id, "heading_path": heading_path, "text": text}
+        for s in re.split(r"(?<=[.!?])\s+", text):
             if not ids_registered(s + " [1]", [d]):
-                bad.append((p.passage_id, s[:60]))
+                bad.append((passage_id, s[:60]))
     assert bad == [] and len(passages) > 10
 
 
@@ -110,15 +112,15 @@ def _doc(tmp_path, stem, heading):
 
 
 @pytest.mark.parametrize("heading", ["FAKE-SRC-5520", "Source fake-src-5520", "FAKE\u2013SRC\u20135520", "FAKE SRC 5520"])
-def test_a_document_heading_with_an_id_fails_the_load(tmp_path, heading):
+def test_a_document_heading_with_an_id_fails_the_parse(tmp_path, heading):
     with pytest.raises(ValueError, match="identifier"):
-        load_corpus(_doc(tmp_path, "fees", heading), lambda t: len(t.split()))
+        parse(_doc(tmp_path, "fees", heading) / "fees.md")
 
 
 def test_an_id_in_the_file_name_may_appear_in_a_heading(tmp_path):
     with pytest.raises(ValueError, match="identifier"):
-        load_corpus(_doc(tmp_path, "plan-ab12", "Plan AB-12 rules"), lambda t: len(t.split()))
-    load_corpus(_doc(tmp_path, "plan-ab12", "PLAN-AB12 rules"), lambda t: len(t.split()))
+        parse(_doc(tmp_path, "plan-ab12", "Plan AB-12 rules") / "plan-ab12.md")
+    parse(_doc(tmp_path, "plan-ab12", "PLAN-AB12 rules") / "plan-ab12.md")
 
 
 def test_ingest_refuses_a_poisoned_heading(tmp_path):

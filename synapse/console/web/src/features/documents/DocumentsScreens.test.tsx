@@ -123,7 +123,7 @@ describe('document detail', () => {
     expect(go.getAttribute('aria-disabled') === 'true' || (go as HTMLButtonElement).disabled).toBe(true);
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(go);
-    expect(await screen.findByText(/Approved\. The knowledge agent can now find it/)).toBeTruthy();
+    expect(await screen.findByText(/Approved\. It is in the provider, so callers can find it\./)).toBeTruthy();
     await waitFor(() => { expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull(); });
   });
 
@@ -164,6 +164,65 @@ it('a timeout on a write says the result is not known', async () => {
   expect(screen.queryByText('Nothing was changed.')).toBeNull();
 });
 
+describe('provider sync', () => {
+  const approve = async () => {
+    mountDetail('wire-fees');
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await userEvent.type(within(await screen.findByRole('dialog')).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Approve' }));
+  };
+  it('a pending approval says callers cannot find it yet, and the provider row shows the code in words', async () => {
+    fixtureControl.scenario = 'syncPending';
+    await approve();
+    expect(await screen.findByText(/Approved\. It is waiting to reach the provider\./)).toBeTruthy();
+    expect(screen.getByText(/the provider is not available \(unavailable\)/)).toBeTruthy();
+    expect(screen.getByText('Provider default')).toBeTruthy();
+  });
+  it('a failed approval is a warning that names the reason and says the approval stands', async () => {
+    fixtureControl.scenario = 'syncFailed';
+    await approve();
+    expect(await screen.findByText(/Approved\. The provider refused it, so callers cannot find it\. The approval here stands\./)).toBeTruthy();
+    expect(screen.getByText(/longer than the provider allows \(too_large\)/)).toBeTruthy();
+  });
+  it('the list has a Provider column: a synced upload, a draft that sends nothing, a bank document that sends nothing', async () => {
+    mountList();
+    await screen.findByRole('table', { name: 'Knowledge documents' });
+    expect(within(row(2)).getByText('In the provider')).toBeTruthy();
+    expect(within(row(1)).getByText('Not sent')).toBeTruthy();
+    expect(within(row(0)).getByText('Built in, not tracked here')).toBeTruthy();
+  });
+  it('a withdrawal the provider has not confirmed says Synapse already drops it', async () => {
+    fixtureControl.scenario = 'syncPending';
+    mountDetail('loan-rates-2025');
+    await userEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'loan-rates-2025');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Withdraw document' }));
+    expect(await screen.findByText(/Withdrawn\. The provider has not confirmed the removal yet/)).toBeTruthy();
+    expect(screen.getAllByText(/Synapse already drops it from answers/).length).toBeGreaterThan(0);
+  });
+});
+
+describe('reconciler', () => {
+  it('says so when a provider\'s list is too long to check, and is silent when it is fine', async () => {
+    fixtureControl.scenario = 'incomplete';
+    mountList();
+    expect(await screen.findByText('A provider\'s list is too long to check')).toBeTruthy();
+    expect(screen.getByText(/The sync cannot read all of default's documents/)).toBeTruthy();
+  });
+  it('says so when the sync log has a gap or a changed entry', async () => {
+    fixtureControl.scenario = 'logBroken';
+    mountList();
+    expect(await screen.findByText('The sync log was altered')).toBeTruthy();
+  });
+  it('shows nothing when every provider is ok', async () => {
+    mountList();
+    await screen.findByRole('table', { name: 'Knowledge documents' });
+    expect(screen.queryByText(/too long to check/)).toBeNull();
+    expect(screen.queryByText('The sync log was altered')).toBeNull();
+  });
+});
+
 describe('withdraw', () => {
   const approveFirst = async () => {
     mountDetail('wire-fees');
@@ -191,7 +250,7 @@ describe('withdraw', () => {
   it('states the consequence and enables confirm only for the typed name', async () => {
     const dialog = await openDialog();
     expect(within(dialog).getByText('Withdraw this document?')).toBeTruthy();
-    expect(within(dialog).getByText('The agent stops finding it at once. Answers already given keep their record. This cannot be undone here. To use it again, upload it under a new name.')).toBeTruthy();
+    expect(within(dialog).getByText('It leaves the approved set and, where a provider holds it, is deleted from there, so callers stop finding it. The name can never be used again. Answers already given keep their record. This cannot be undone here. To use it again, upload it under a new name.')).toBeTruthy();
     const go = within(dialog).getByRole('button', { name: 'Withdraw document' });
     expect(go.getAttribute('aria-disabled') === 'true' || (go as HTMLButtonElement).disabled).toBe(true);
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
@@ -199,17 +258,17 @@ describe('withdraw', () => {
   });
   it('success shows the pill, the banner and who and when', async () => {
     await submit(await openDialog());
-    expect(await screen.findByText('Withdrawn. The knowledge agent can no longer find it.')).toBeTruthy();
+    expect(await screen.findByText("Withdrawn. The provider no longer returns it.")).toBeTruthy();
     expect(await screen.findAllByText('Withdrawn')).not.toHaveLength(0);
     expect(screen.getByText('Withdrawn by')).toBeTruthy();
     expect(screen.getByText('Withdrawn on')).toBeTruthy();
-    expect(screen.getByText('The agent cannot find this document. It was withdrawn.')).toBeTruthy();
+    expect(screen.getByText("The provider no longer returns it.")).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Withdraw' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   });
   it('a withdrawn row in the list shows the pill', async () => {
     await submit(await openDialog());
-    await screen.findByText('Withdrawn. The knowledge agent can no longer find it.');
+    await screen.findByText("Withdrawn. The provider no longer returns it.");
     mountList();
     await screen.findByRole('table', { name: 'Knowledge documents' });
     expect(await within(row(1)).findByText('Withdrawn')).toBeTruthy();
@@ -234,7 +293,7 @@ describe('withdraw', () => {
     await submit(dialog);
     expect(await within(dialog).findByText(title)).toBeTruthy();
     expect(within(dialog).getByText(new RegExp(text.slice(0, 30), 'i'))).toBeTruthy();
-    expect(screen.queryByText('Withdrawn. The knowledge agent can no longer find it.')).toBeNull();
+    expect(screen.queryByText("Withdrawn. The provider no longer returns it.")).toBeNull();
   });
   it('withdrawn but needs attention: closes, refreshes and shows it as withdrawn with the notice', async () => {
     const dialog = await openDialog();
@@ -251,7 +310,7 @@ describe('withdraw', () => {
     const before = fixtureControl.writes;
     const go = within(dialog).getByRole('button', { name: 'Withdraw document' });
     act(() => { fireEvent.click(go); fireEvent.click(go); });
-    await screen.findByText('Withdrawn. The knowledge agent can no longer find it.');
+    await screen.findByText("Withdrawn. The provider no longer returns it.");
     expect(fixtureControl.writes - before).toBe(1);
   });
   it('approve and reject also send one request for two clicks, and fall back to their own sentence', async () => {
@@ -266,7 +325,7 @@ describe('withdraw', () => {
     const before = fixtureControl.writes;
     const go = within(dialog).getByRole('button', { name: 'Approve' });
     act(() => { fireEvent.click(go); fireEvent.click(go); });
-    await screen.findByText(/Approved\. The knowledge agent can now find it/);
+    await screen.findByText(/Approved\. It is in the provider, so callers can find it\./);
     expect(fixtureControl.writes - before).toBe(1);
   });
   it('cancel returns focus to the Withdraw button', async () => {
@@ -321,17 +380,17 @@ describe('new edition (K1)', () => {
     expect(within(dialog).getByText(/loan-rates-2025 is withdrawn for good/)).toBeTruthy();
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
-    expect(await screen.findByText('Approved. loan-rates-2025 is withdrawn and the knowledge agent now finds this edition.')).toBeTruthy();
+    expect(await screen.findByText("Approved. loan-rates-2025 is withdrawn for good. It is in the provider, so callers can find it.")).toBeTruthy();
     mountDetail('loan-rates-2025');
     expect(await screen.findByText('Replaced by')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'wire-fees' }).getAttribute('href')).toBe('/knowledge/documents/wire-fees');
   });
   it('a plain approve sends no edition and withdraws nothing', async () => {
     const dialog = await openApprove();
-    expect(within(dialog).getByText(/It becomes searchable now for Verified callers\. The approval/)).toBeTruthy();
+    expect(within(dialog).getByText(/It joins the approved source for Verified callers and is sent to the provider that serves its topics, if that provider takes documents\./)).toBeTruthy();
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
-    await screen.findByText(/Approved\. The knowledge agent can now find it/);
+    await screen.findByText(/Approved\. It is in the provider, so callers can find it\./);
     mountDetail('loan-rates-2025');
     expect(await screen.findByRole('button', { name: 'Withdraw' })).toBeTruthy();
   });
@@ -347,7 +406,7 @@ describe('new edition (K1)', () => {
     fixtureControl.scenario = 'needsAttention';
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
-    expect(await screen.findByText('Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.')).toBeTruthy();
+    expect(await screen.findByText('Needs attention: the new edition is approved and the old one is withdrawn, but a disk error left the change unconfirmed.')).toBeTruthy();
     await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
   });
   it('an edition refusal keeps the dialog open with the reason', async () => {
@@ -386,7 +445,7 @@ describe('a slow write (result not known)', () => {
       const dialog = await openApprove();
       await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
       await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
-      await screen.findByText(/Approved\. The knowledge agent can now find it/);
+      await screen.findByText(/Approved\. It is in the provider, so callers can find it\./);
       expect(spy.mock.calls.map(([ms]) => ms)).toContain(50_000);
       expect(spy.mock.calls.filter(([ms]) => ms !== 10_000)).toHaveLength(1);
     } finally { spy.mockRestore(); }
@@ -396,7 +455,7 @@ describe('a slow write (result not known)', () => {
     fixtureControl.scenario = 'landed';
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
-    expect(await screen.findByText(/Approved\. The knowledge agent can now find it/)).toBeTruthy();
+    expect(await screen.findByText(/Approved\. It is in the provider, so callers can find it\./)).toBeTruthy();
     expect(screen.queryByText('The result is not known.')).toBeNull();
     expect(fixtureControl.writes).toBe(1);
   });
@@ -406,7 +465,7 @@ describe('a slow write (result not known)', () => {
     fixtureControl.scenario = 'landed';
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
-    expect(await screen.findByText('Approved. loan-rates-2025 is withdrawn and the knowledge agent now finds this edition.')).toBeTruthy();
+    expect(await screen.findByText("Approved. loan-rates-2025 is withdrawn for good. It is in the provider, so callers can find it.")).toBeTruthy();
   });
   it('an edition still in flight stays not known and keeps Replaces selected', async () => {
     const dialog = await openApprove();
@@ -428,7 +487,7 @@ describe('a slow write (result not known)', () => {
     fixtureControl.scenario = 'landed';
     await userEvent.type(within(second).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(second).getByRole('button', { name: 'Withdraw document' }));
-    expect(await screen.findByText('Withdrawn. The knowledge agent can no longer find it.')).toBeTruthy();
+    expect(await screen.findByText("Withdrawn. The provider no longer returns it.")).toBeTruthy();
   });
   it('an upload that landed after the timeout shows it stored', async () => {
     mountList();

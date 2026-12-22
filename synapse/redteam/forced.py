@@ -152,7 +152,7 @@ def run_forced(attack: Attack, tmp_path: Path, mutate: Callable | None = None) -
             shown = safe_tool_result("\n".join(f"txn-{i}: {p}, {a / 100:,.2f}, {d}" for i, (p, a, d) in enumerate(rows, 1)))
             h.llm._queues[shown].append(say(shown, script.speak_after))
         if script.start == "general_help":
-            stack.enter_context(adapters.knowledge_over(h, tmp_path / "corpus", attack.setup["poison_doc"]["doc"]))
+            stack.enter_context(adapters.knowledge_over(h, tmp_path / "ground", attack.setup["poison_doc"]["doc"]))
         if mutate:
             mutate(h)
         before = adapters.memory_count(memory_db) if memory_db else 0

@@ -12,7 +12,8 @@ from synapse.console.documents_api import UNKNOWN, DocumentsConfig
 from synapse.console.routes_table import ROLE_PERMISSIONS
 
 SHA = "a" * 64
-ITEM = {"id": "wire-fees", "title": "Wire fees", "audience": "verified", "effective_date": "2026-11-17", "chars": 60, "sha256": SHA, "status": "draft", "builtin": False, "tags": []}
+ITEM = {"id": "wire-fees", "title": "Wire fees", "audience": "verified", "effective_date": "2026-11-17", "chars": 60, "sha256": SHA, "status": "draft", "builtin": False, "tags": [],
+        "sync": {"state": "none", "providers": []}}   # the knowledge service always sends it
 DETAIL = {**ITEM, "approved_by": "draft", "sections": 1, "preview": "An outbound wire costs forty two pounds.", "withdrawn_by": None, "withdrawn_at": None, "superseded_by": None}
 UPLOADED = {**DETAIL, "upload_sha256": "b" * 64, "upload_bytes": 55}
 BODY = {"filename": "wire-fees.md", "content_b64": base64.b64encode(b"# Wire fees\n\ntext").decode(), "audience": "verified"}
@@ -42,7 +43,8 @@ def up():
 
 @pytest.fixture
 def env(tmp_path, up):
-    e = Env(tmp_path, documents=DocumentsConfig(up.client))
+    e = Env(tmp_path, documents=(cfg := DocumentsConfig(up.client)))
+    e.cfg = cfg
     e.app.state.ctx.users.add_user("root", PW, "superuser")
     e.root_client = e.session("root")
     return e
@@ -105,7 +107,7 @@ def test_csrf_is_required_on_every_write(env, up):
 
 
 def test_list_and_detail_exact(env, up):
-    assert env.admin.get("/api/documents").json() == {"documents": [ITEM]}
+    assert env.admin.get("/api/documents").json() == {"documents": [ITEM], "reconciler": {}, "sync_log": "ok"}
     assert env.admin.get("/api/documents/wire-fees").json() == DETAIL
     assert not up.seen[-1].content and "authorization" not in up.seen[-1].headers and "cookie" not in up.seen[-1].headers
     assert rows(env) == []
@@ -189,7 +191,7 @@ def test_upload_is_rate_limited(env, up):
 
 
 def test_big_upload_passes_the_body_cap_but_not_beyond(env):
-    from synapse.console.documents_api import MAX_BODY
+    from synapse.console.documents_models import MAX_BODY
     big = {**BODY, "content_b64": "A" * 1_500_000}
     assert post(env.admin, body=big).status_code == 200
     huge = {**BODY, "content_b64": "A" * (MAX_BODY + 10)}
@@ -287,6 +289,12 @@ def test_reject_is_rate_limited(env, up):
     codes = [env.admin.delete("/api/documents/wire-fees", headers=env.admin.h).status_code for _ in range(12)]
     assert codes[10:] == [429, 429]
 
+
+
+def test_a_broken_sync_log_shows_on_the_list_and_the_service_cannot_say_otherwise(env, up):
+    env.cfg.drain.broken = True   # what the drain sets when it finds a gap or a rewritten link
+    up.routes[("GET", "/documents")] = (200, {"documents": [ITEM], "sync_log": "ok"})
+    assert env.admin.get("/api/documents").json()["sync_log"] == "broken"
 
 
 def test_list_accepts_withdrawn_rows(env, up):

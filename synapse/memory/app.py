@@ -148,7 +148,7 @@ class _LazyBge:
 
     def embed(self, texts, *, query=False):
         if self._e is None:
-            from synapse.knowledge.embed import BgeEmbedder, model_dir
+            from synapse.memory.embed import BgeEmbedder, model_dir
             self._e = BgeEmbedder(Path(os.environ.get("MEMORY_MODEL_DIR") or model_dir()))
         return self._e.embed(texts, query=query)
 

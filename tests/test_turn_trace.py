@@ -260,3 +260,25 @@ def test_building_a_turn_costs_microseconds_a_span(livekit_tracer):
     median = statistics.median(took)
     assert median < 0.002, f"{median * 1000:.2f} ms to build one turn"
     print(f"turn build on the loop: {median * 1e6:.0f} us median for 1 turn span + 16 children")
+
+
+def _line(role: str, start: float, end: float, n: int):
+    return SimpleNamespace(type="message", role=role, id=f"{role}{n}", interrupted=False, created_at=start,
+                           metrics={"started_speaking_at": start, "stopped_speaking_at": end} if role == "assistant" else {"stopped_speaking_at": end})
+
+
+def test_the_longest_silence_after_a_filler_is_a_turn_latency_and_a_stage_metric(spans):
+    """Caller stops at 100; filler 100.6 to 102.4; a second filler 105.8 to 107.6; the answer starts at 109.0. The longest
+    silence after a filler is 3.4 s, between the two fillers."""
+    tt = TurnTrace("products_loans")
+    tt.message(_line("user", 99.0, 100.0, 1), "products_loans", {}, None)
+    tt.message(_line("assistant", 100.6, 102.4, 2), "products_loans", {}, None)   # a filler: no taken evidence
+    tt.message(_line("assistant", 105.8, 107.6, 3), "products_loans", {}, None)
+    tt.message(_line("assistant", 109.0, 111.0, 4), "products_loans", {}, {})      # the answer
+    tt.message(_line("user", 112.0, 113.0, 5), "products_loans", {}, None)         # the next caller line closes the turn
+    tt.close(final=True)
+    by_index = {s.attributes.get("synapse.turn.index"): s for s in spans.get_finished_spans() if s.name.startswith("turn ")}
+    assert by_index[1].attributes["synapse.turn.latency.filler_silence"] == pytest.approx(3.4)
+    assert "synapse.turn.latency.filler_silence" not in by_index[2].attributes   # no filler, no value
+    from synapse import otel
+    assert otel.DOMAIN_KEYS["synapse.turn.stage"].fullmatch("filler_silence")

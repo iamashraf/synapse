@@ -135,7 +135,7 @@ export const intruderToken = (room) => run(`${ROOT}/.venv/bin/python`, ['-c', IN
 // it is never returned in a message, logged or printed. A missing or empty file: the stack's secrets were never made.
 export function testResetToken(file = `${SECRETS}/callstate/test_reset_token`) {
   const v = (existsSync(file) ? readFileSync(file, 'utf8') : '').replace(/\n$/, '');
-  if (!v) throw new Error('no test reset token file: run scripts/stack.sh ensure-secrets, then start the stack with scripts/stack.sh up --test');
+  if (!v) throw new Error('no test reset token file: run scripts/stack.sh ensure-secrets, then start the stack with STACK_MTLS=1 scripts/stack.sh up --test');
   return v;
 }
 

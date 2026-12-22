@@ -49,7 +49,7 @@ def test_every_topic_is_case_insensitive_and_named():
     ("replaced", None, False, "knowledge_refused"), ("refused_in_code", "complaint", False, "knowledge_refused"),
     ("partial", None, False, None), ("cited", "complaint", True, "regulated_topic"), ("partial", "fraud", False, "regulated_topic"),
     ("cited", None, True, "low_confidence"), ("cited", None, False, None), ("ack", "complaint", False, None), ("unclear", "complaint", True, None),
-    ("unavailable", "complaint", True, None)])
+    ("unavailable", None, False, "knowledge_refused")])   # a search that failed is an error, and errors go to a person
 def test_offer_trigger(status, topic, low, want):
     assert offer_trigger(status, topic, low) == want
 
@@ -92,7 +92,7 @@ def test_importing_it_pulls_no_stack():
     code = (f"import sys; sys.path.insert(0, {str(ROOT)!r})\n"
             "import synapse.knowledge.escalation, synapse.knowledge as k\n"
             "bad = [m for m in sys.modules if m.split('.')[0] in ('httpx', 'numpy', 'onnxruntime', 'anthropic', 'livekit')\n"
-            "       or m in ('synapse.knowledge.index', 'synapse.knowledge.embed', 'synapse.knowledge.search', 'synapse.knowledge.app')]\n"
+            "       or m in ('synapse.memory.embed', 'synapse.knowledge.app')]\n"
             "assert not bad, bad\n"
             "assert not (set(vars(k)) - {'escalation'} - {n for n in vars(k) if n.startswith('__')}), vars(k).keys()\n")
     assert not (ROOT / "synapse/knowledge/__init__.py").read_text().strip()

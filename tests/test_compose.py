@@ -900,8 +900,8 @@ def test_demo_memory_never_below_base():
 
 
 def test_base_memory_holds_measured_peaks():
-    # measured peaks: knowledge index build ~545 MB, agent job past 1g (cgroup OOM)
-    for name, floor in {"knowledge": "1g", "agent": "2g", }.items():
+    # measured peak: agent job past 1g (cgroup OOM); knowledge's index build (545 MB) is gone, so it has no floor
+    for name, floor in {"agent": "2g"}.items():
         assert _bytes(svc(name)["mem_limit"]) >= _bytes(floor), name
 
 

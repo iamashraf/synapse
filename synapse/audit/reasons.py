@@ -30,7 +30,7 @@ _TEMPLATES = [
     "invalid query", "staff access unavailable", "body_too_large", "caller away", "offer of a person unanswered",
     "partial: memory", "partial: voiceprint", "unlocked", "was not locked", "locked until staff unlock", "pending code read", "nothing sent", "code not sent", "forgotten",
     "forgotten: memory and voiceprint", "forgotten: memory", "forgotten: voiceprint", "forgotten: nothing held",
-    "invalid request", "not configured", "outcome unknown", "call state unavailable", "search unavailable", "state unavailable", "livekit loop stopped", "answer log unavailable", "no checkpoint",
+    "invalid request", "not configured", "outcome unknown", "call state unavailable", "search unavailable", "query too long", "state unavailable", "livekit loop stopped", "answer log unavailable", "no checkpoint",
     "call locked", "verify first", "guard lock engaged", "guard escalation requested", "guard escalation not queued",
     "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
     "escalation unstaffed", "escalation closed", "escalation transferred", "escalation transfer refused", "escalation transfer repeat", "escalation offer accepted", "escalation offer declined",
@@ -58,6 +58,8 @@ _TEMPLATES = [
     "not a built-in edit", "not your draft", "impact not seen", "draft has unsaved changes", "reason code not allowed", "not your session",
     "narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours",
     "ingested", "unsupported type", "too large", "too many pages", "encrypted", "corrupt", "archive too large", "already exists", "invalid document", "invalid name", "write failed",
+    "synced", "sync_pending", "sync_failed", "read_only",   # document.sync: what the provider layer reported for one provider
+    "ack_past_newest",   # the sync-log ack route's refusal of a number beyond the newest event
     "refused", "off list", "misuse",
     "tool_ok", "tool_inactive", "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
     "tool_config_invalid", "tool_not_in_step", "tool_no_flow",

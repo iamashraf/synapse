@@ -119,6 +119,9 @@ services:
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/knowledge-server:/run/synapse/tls/server:ro
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/knowledge-client:/run/synapse/tls/client:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/knowledge-ingest-client:/run/synapse/tls/ingest:ro   # the certificate ingest writes present (grounding.toml write_tls_dir): never the client folder above
+    depends_on:
+      ground-relay: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8802/healthz", "--server-name", "knowledge"]
 
@@ -156,6 +159,31 @@ services:
     command: ["python", "-m", "synapse.egress"]
     environment:
       EGRESS_FORWARD: 8711=host.containers.internal:8711
+    healthcheck:
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',3128),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:3128\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 2
+      start_period: 5s
+
+  # Knowledge reaches the host's grounding providers (deploy/grounding.toml, docs/tech/ground-provider.md) through this forward-only relay, as the
+  # console reaches Whisper through stt-relay: knowledge is on the internal offline network, and TLS runs end to end through the tunnel. Each provider
+  # has its own host port: a second one is one more entry here, "8720=host.containers.internal:8720,8721=host.containers.internal:8721".
+  # A provider's own server certificate names host.containers.internal, not ground-relay, which is why its grounding.toml entry sets server_name.
+  ground-relay:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    cpus: 0.25
+    mem_limit: 128m
+    networks: [offline, egress]
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.egress"]
+    environment:
+      EGRESS_FORWARD: 8720=host.containers.internal:8720
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',3128),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:3128\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 15s

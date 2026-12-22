@@ -3,15 +3,12 @@ import asyncio
 import gzip
 import json
 import logging
-import time
 
 import httpx
 import pytest
-from ground_fakes import CAPS, FakeProvider, Reply, body, ev
 from test_ground_provider import (
     ASK,
     LABELS,
-    Builtin,
     parse,
     provider,
     raw,
@@ -22,12 +19,21 @@ from test_ground_provider import (
 
 from synapse.knowledge.ground import mapping
 from synapse.knowledge.ground import router as gr
+from synapse.knowledge.ground.client import GroundClient
 from synapse.knowledge.ground.mapping import Unavailable, labels_for
 from synapse.knowledge.settings import RetrievalSettings
+from synapse.redteam.ground_fakes import CAPS, FakeProvider, Reply, body, ev
 
 
 @pytest.fixture
 def fake():
+    f = FakeProvider()
+    yield f
+    f.close()
+
+
+@pytest.fixture
+def second():
     f = FakeProvider()
     yield f
     f.close()
@@ -64,10 +70,10 @@ def test_a_non_ascii_retry_after_is_no_hint_and_not_a_crash(fake):
     assert _retry_after(httpx.Response(429, headers={"Retry-After": "7"})) == 7.0
 
 
-def test_a_malformed_body_reaches_the_fallback_not_a_503(fake):
+def test_a_malformed_body_reaches_the_fallback_not_a_503(fake, second):
     fake.reply = Reply(payload=body("none", reason=["x"], evidence=None) | {"evidence": [{"labels": [[1]]}]})
-    out = run(router(fake, Builtin()).search(ASK, 2.0))
-    assert out.by == "builtin" and out.primary_error == "schema"
+    out = run(router(fake, second).search(ASK, 2.0))
+    assert out.by == "second" and out.primary_error == "schema"
 
 
 # ---- M2: capabilities are required before any evidence is accepted ----
@@ -124,7 +130,7 @@ def test_a_capabilities_body_that_is_too_deep_does_not_end_the_task_silently(fak
 
 # ---- M3: evidence ids are bounded and namespaced ----
 
-def test_an_id_that_collides_with_a_built_in_passage_is_namespaced():
+def test_an_id_is_namespaced_by_the_provider_once():
     g = parse(raw(body(evidence=[ev(id="savings-x#0")])), LABELS, 3, False)
     assert g.result.passages[0][0].passage_id == "fake:savings-x#0"
     assert parse(raw(body(evidence=[ev(id="fake:fees@1")])), LABELS, 3, False).result.passages[0][0].passage_id == "fake:fees@1"
@@ -158,7 +164,7 @@ def test_a_result_is_not_served_after_the_declared_tags_change(fake):
     run(r.search(a, 2.0))
     assert len(fake.calls) == 1
     fake.caps = Reply(payload={**CAPS, "tags": []})
-    run(r.primary.refresh_caps())
+    run(r.providers["ground"].refresh_caps())
     run(r.search(a, 2.0))   # the filter is gone: the old, filtered result is not this one
     assert len(fake.calls) == 2 and "tags" not in fake.calls[1][1]
 
@@ -195,31 +201,29 @@ def test_the_cache_does_not_share_an_answer_between_agents(fake):
 # ---- (b) config errors and the query limit ----
 
 @pytest.mark.parametrize("status", [401, 404, 422])
-def test_a_refused_request_is_a_config_error_loud_and_never_cached(fake, status, caplog):
+def test_a_refused_request_is_a_config_error_loud_and_never_cached(fake, second, status, caplog):
     fake.reply = Reply(status)
-    r = router(fake, Builtin())
+    r = router(fake, second)
     caplog.set_level(logging.DEBUG)
-    for _ in range(2):
-        out = run(r.search(ASK, 2.0))
-        assert (out.by, out.primary_error) == ("builtin", f"config_http_{status}")
-    assert len(fake.calls) == 2 and len(r._cache) == 0
+    outs = [run(r.search(ASK, 2.0)) for _ in range(2)]
+    assert [(o.by, o.primary_error) for o in outs] == [("second", f"config_http_{status}"), ("cache", f"config_http_{status}")]   # the fallback's answer is cached, the refusal never
+    assert len(fake.calls) == 2 and {k[0] for k in r._cache} == {"second"}
     assert [x.levelno for x in caplog.records if "config_http" in x.getMessage()] == [logging.ERROR] * 2
 
 
-def test_an_outage_is_logged_as_a_warning_not_an_error(fake, caplog):
+def test_an_outage_is_logged_as_a_warning_not_an_error(fake, second, caplog):
     fake.reply = Reply(503)
     caplog.set_level(logging.DEBUG)
-    run(router(fake, Builtin()).search(ASK, 2.0))
+    run(router(fake, second).search(ASK, 2.0))
     assert [x.levelno for x in caplog.records if "code=http_503" in x.getMessage()] == [logging.WARNING]
 
 
-def test_a_query_over_the_providers_limit_is_refused_locally_never_truncated(fake):
+def test_a_query_over_the_providers_limit_is_refused_locally_never_truncated(fake, second):
     fake.caps = Reply(payload={**CAPS, "limits": {"max_query_chars": 20}})
-    fallback = Builtin()
-    out = run(router(fake, fallback).search(ask("q" * 21), 2.0))
-    assert (out.by, out.primary_error) == ("builtin", "query_too_long") and fake.calls == []
-    assert fallback.asks[0].query == "q" * 21   # the built-in saw it whole
-    assert run(router(fake).primary.search(ask("q" * 20), 1.0))[0].status == "ok"
+    with pytest.raises(Unavailable, match="query_too_long"):
+        run(router(fake, second).search(ask("q" * 21), 2.0))
+    assert fake.calls == [] and second.calls == []   # a final refusal: no fallback is asked, and the breaker is untouched
+    assert run(router(fake).providers["ground"].search(ask("q" * 20), 1.0))[0].status == "ok"
 
 
 # ---- minor findings ----
@@ -235,20 +239,10 @@ def test_a_compressed_reply_is_refused(fake):
         run(provider(fake).search(ASK, 1.0))
 
 
-def test_a_provider_that_fails_in_the_probe_window_keeps_the_fallback_answering(fake):
+def test_a_provider_that_fails_in_the_probe_window_keeps_the_fallback_answering(fake, second):
     fake.reply = Reply(503)
-    r = router(fake, Builtin())
-    assert [run(r.search(ask(f"question number {i}"), 2.0)).by for i in range(5)] == ["builtin"] * 5
-
-
-def test_the_fallback_is_bounded(fake):
-    fake.reply = Reply(503)
-
-    def slow(_ask):
-        time.sleep(1.5)
-
-    with pytest.raises(Unavailable, match="fallback_timeout"):   # the built-in would have answered at 1.5 s
-        run(router(fake, slow).search(ASK, 0.8))
+    r = router(fake, second)
+    assert [run(r.search(ask(f"question number {i}"), 2.0)).by for i in range(5)] == ["second"] * 5
 
 
 def test_with_no_fallback_the_primary_has_the_whole_budget_less_the_grace(fake):
@@ -297,12 +291,12 @@ def test_the_refresh_is_not_started_twice_and_not_before_it_is_due(fake):
         await r.search(ASK, 2.0)
         for _ in range(3):
             await r.search(ASK, 2.0)
-        assert r.primary._refresh is None   # nothing due yet
+        assert r.providers["ground"]._refresh is None   # nothing due yet
         now[0] += gr.CAPS_REFRESH_S
         await r.search(ASK, 2.0)
-        first = r.primary._refresh
+        first = r.providers["ground"]._refresh
         await r.search(ASK, 2.0)
-        seen.append(r.primary._refresh is first)
+        seen.append(r.providers["ground"]._refresh is first)
         await asyncio.sleep(0.3)
     run(go())
     assert seen == [True] and real is fake.caps
@@ -310,4 +304,63 @@ def test_the_refresh_is_not_started_twice_and_not_before_it_is_due(fake):
 
 def test_a_query_inside_a_providers_larger_limit_is_not_refused(fake):
     fake.caps = Reply(payload={**CAPS, "limits": {"max_query_chars": 500}})
-    assert run(router(fake).primary.search(ask("q" * 300), 1.0))[0].status == "ok"
+    assert run(router(fake).providers["ground"].search(ask("q" * 300), 1.0))[0].status == "ok"
+
+
+# ---- review: a non-Unavailable error and missing client certificates ----
+
+def test_a_surprise_error_from_the_client_is_an_outage_that_reaches_the_fallback(fake, second, monkeypatch, caplog):
+    r = router(fake, second)
+
+    async def boom(*a, **kw):
+        raise RuntimeError("secret detail")
+    monkeypatch.setattr(r.providers["ground"].client, "ground", boom)
+    caplog.set_level(logging.DEBUG)
+    out = run(r.search(ASK, 2.0))
+    assert (out.by, out.primary_error) == ("second", "error") and r.providers["ground"].breaker.failures == 1
+    assert [x.levelno for x in caplog.records if "code=error" in x.getMessage()] == [logging.ERROR]
+    assert "secret detail" not in caplog.text
+
+
+def test_a_surprise_error_with_no_fallback_is_unavailable_not_an_escape(fake, monkeypatch):
+    r = router(fake)
+
+    async def boom(*a, **kw):
+        raise RuntimeError
+
+    monkeypatch.setattr(r.providers["ground"].client, "ground", boom)
+    with pytest.raises(Unavailable, match="error"):
+        run(r.search(ASK, 2.0))
+
+
+def test_a_surprise_error_in_a_capabilities_refresh_never_raises(fake, monkeypatch, caplog):
+    p = provider(fake)
+
+    async def boom(*a, **kw):
+        raise RuntimeError("secret detail")
+    monkeypatch.setattr(p.client, "capabilities", boom)
+    run(p.refresh_caps())
+    assert p.caps is None and "code=error" in caplog.text and "secret detail" not in caplog.text
+
+
+def test_missing_client_certificates_are_logged_as_tls_config_not_json(fake, monkeypatch, caplog):
+    p = provider(fake)
+
+    def no_certs(self):
+        raise ValueError("no client certificates")
+    monkeypatch.setattr(GroundClient, "_client", no_certs)
+    run(p.refresh_caps())
+    assert "code=config_tls" in caplog.text and "code=json" not in caplog.text
+    with pytest.raises(Unavailable, match="config_tls"):
+        run(p.client.ground("q", "unverified", "", 1.0, top_k=3, tags=[], as_of=None, prefix="fake"))
+
+
+def test_nothing_in_the_package_imports_a_module_that_lives_only_in_tests():
+    import re
+    from pathlib import Path
+    root = Path(gr.__file__).resolve().parents[2]   # the synapse package
+    files = list(root.rglob("*.py"))
+    assert len(files) > 50   # a scan of an empty listing proves nothing (tests/test_scan_canary.py)
+    bad = [str(p.relative_to(root)) for p in files if re.search(r"^\s*(from|import) (ground_fakes|knowledge_fakes)\b", p.read_text(encoding="utf-8"), re.M)]
+    assert bad == []
+    assert (root / "redteam" / "ground_fakes.py").exists() and not (root.parent / "tests" / "ground_fakes.py").exists()

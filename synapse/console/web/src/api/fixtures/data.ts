@@ -410,10 +410,9 @@ let stateChanges: Readonly<Record<string, FlowState>> = {};
 let rebound: Readonly<Record<string, Pick<Line, 'flow' | 'version' | 'boundAt' | 'by'> & { readonly number?: string | null }>> = {};
 export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges = {}; rebound = {}; retrievalSaved = {}; staleFired = new Set(); };
 
-const retrievalDefault: RetrievalBody = { top_k: 3, temperature: null, top_p: null, method: 'fused', min_score: null, chunk_tokens: 320, chunk_overlap: 60, embedding: 'bge-small-en-v1.5', answer_cache: true, cache_similarity: 0.95 };
+const retrievalDefault: RetrievalBody = { top_k: 3, temperature: null, top_p: null };
 let retrievalSaved: Readonly<Record<string, RetrievalBody>> = {};
 /** The fixture's model is Claude, which refuses temperature and top-p (synapse/providers/capabilities.py). */
-export const RETRIEVAL_EMBEDDINGS: readonly string[] = ['bge-small-en-v1.5', 'e5-small-v2'];
 export const RETRIEVAL_SAMPLING = false as boolean;
 export const RETRIEVAL_SCOPES: readonly { readonly scope: string }[] = [{ scope: 'general_help' }, { scope: 'products_loans' }];
 export const currentRetrieval = () => RETRIEVAL_SCOPES.map((s) => ({ ...s, settings: retrievalSaved[s.scope] ?? retrievalDefault }));

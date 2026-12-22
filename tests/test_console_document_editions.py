@@ -20,7 +20,7 @@ def eup(up):  # noqa: F811
 
 
 def test_the_console_tag_set_is_the_knowledge_set():
-    from synapse.console.documents_api import TAGS
+    from synapse.console.documents_models import TAGS
     assert set(TAGS) == DOMAIN_TAGS
 
 
@@ -96,7 +96,7 @@ def test_an_edition_whose_move_back_failed_says_so(env, eup):
     eup.routes[("POST", "/documents/wire-fees/approve")] = (503, {"detail": "rollback failed"})
     r = post(env.admin, AP, EDITION)
     assert r.status_code == 503 and r.json()["error"]["code"] == "edition_needs_attention"
-    assert r.json()["error"]["message"] == "Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn."
+    assert r.json()["error"]["message"] == "Needs attention: the new edition is approved and the old one is withdrawn, but a disk error left the change unconfirmed."
     assert [(x["action"], x["outcome"], x["reason"]) for x in rows(env)][2:] == [("document.approve", "failure", "rollback failed"),
                                                                               ("document.withdraw", "failure", "rollback failed")]
 

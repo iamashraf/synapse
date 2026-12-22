@@ -16,8 +16,3 @@ export function ReviewPill({ review }: { readonly review: { readonly verdict: 'c
 }
 
 export const score = (v: number | null): string => (v === null ? m.outcome.none : v.toFixed(2));
-
-/** Whether the answer came from the answer cache; nothing for a turn that could not use it. */
-export function CachePill({ cache }: { readonly cache: 'hit' | 'miss' | null }) {
-  return cache === null ? null : <Pill tone={cache === 'hit' ? 'verified' : 'unverified'}>{m.cache[cache]}</Pill>;
-}

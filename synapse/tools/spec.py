@@ -9,6 +9,7 @@ from pydantic import AliasPath, BaseModel, ConfigDict, Field, StringConstraints,
 
 from synapse import tiers
 from synapse.flow.model import Name
+from synapse.knowledge.timeout import knowledge_timeout_s
 from synapse.studio.catalogue import IMPLS
 
 if TYPE_CHECKING:
@@ -88,7 +89,7 @@ _CONTROL_TITLES = {"transfer": "Transfer to another agent", "request_human": "Ha
 _WRITES = frozenset({"verify_caller", "forget_me"})
 _PUBLIC = frozenset({"search_knowledge"})
 # Not a bound on a whole tool call: request_freeze, order_replacement_card, forget_me and verify_caller wait inside the tool for the caller's answer.
-TIMEOUTS: dict[str, float] = {**{i.id: 10.0 for i in IMPLS}, **dict.fromkeys(CONTROL, 10.0), "search_knowledge": 2.5}
+TIMEOUTS: dict[str, float] = {**{i.id: 10.0 for i in IMPLS}, **dict.fromkeys(CONTROL, 10.0), "search_knowledge": knowledge_timeout_s()}
 
 
 def builtin_specs() -> dict[str, ToolSpec]:

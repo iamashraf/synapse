@@ -5,12 +5,10 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from knowledge_fakes import FakeEmbedder, count_words, write
+from synapse.redteam.ground_fakes import knowledge_app
 
 from synapse.knowledge.answerlog import AnswerLog
-from synapse.knowledge.app import LIST_CAP, create_app
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.answer_routes import LIST_CAP
 from synapse.tls.policies import KNOWLEDGE
 from synapse.tls.asgi import PolicyMiddleware
 from test_answerlog import CALL, rec
@@ -36,10 +34,8 @@ class FakeCallState:
 
 
 def built(tmp_path, read_token):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
-    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
     log = AnswerLog(tmp_path / "answers.db")
-    app = create_app(index=index, callstate=FakeCallState(), answer_log=log, read_token=read_token)
+    app = knowledge_app(tmp_path, callstate=FakeCallState(), answer_log=log, read_token=read_token)
     app.routes[:] = [r for r in app.routes if r.path not in ("/docs", "/docs/oauth2-redirect", "/openapi.json", "/redoc")]
     guarded = PolicyMiddleware(app, KNOWLEDGE)
 
@@ -91,7 +87,7 @@ def test_list_is_newest_first_summary_with_exact_keys(env):
     assert r.status_code == 200
     rows = r.json()["answers"]
     assert [x["answer_id"] for x in rows] == ["b" * 32, "a" * 32]
-    assert set(rows[0]) == {"answer_id", "call_id", "created_at", "agent", "question", "status", "gate_score", "cited", "tags", "review", "cache"}
+    assert set(rows[0]) == {"answer_id", "call_id", "created_at", "agent", "question", "status", "gate_score", "cited", "tags", "review"}
     assert rows[0]["gate_score"] == 0.7 and rows[0]["review"] is None and set(r.json()) == {"answers"}
 
 
@@ -129,7 +125,7 @@ def test_detail_exact_body(env):
     assert r.status_code == 200
     d = r.json()
     assert d == {"answer_id": "a" * 32, "call_id": CALL, "created_at": d["created_at"], "agent": "products_loans", "question": "how much is a swift payment",
-                 "status": "cited", "gate_score": 0.62, "cited": ["fees-x#1"], "tags": [], "review": None, "cache": None, "trace_id": "ab" * 16,
+                 "status": "cited", "gate_score": 0.62, "cited": ["fees-x#1"], "tags": [], "review": None, "trace_id": "ab" * 16,
                  "spoken": "A SWIFT payment costs 15 pounds.", "failures": [],
                  "checks": {"citation": "pass", "figures": "pass", "advice": "pass", "currency": "pass"},
                  "passages": [{"passage_id": "fees-x#1", "n": 1, "document": "Fees", "tags": None}]}
@@ -190,11 +186,9 @@ def test_no_token_configured_closes_the_reads(tmp_path, token):
 
 def test_plain_mode_without_mtls_is_still_protected(tmp_path):
     """The compose base stack serves knowledge with no PolicyMiddleware and no peer identity: the bearer alone must hold."""
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs 15.")
-    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
     log = AnswerLog(tmp_path / "answers.db")
     log.add(rec())
-    app = create_app(index=index, callstate=FakeCallState(), answer_log=log, read_token=TOKEN)
+    app = knowledge_app(tmp_path, callstate=FakeCallState(), answer_log=log, read_token=TOKEN)
 
     async def go(auth):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://k") as c:
@@ -205,7 +199,7 @@ def test_plain_mode_without_mtls_is_still_protected(tmp_path):
 
 
 def test_the_token_comes_from_a_mode_600_file_of_enough_length(tmp_path):
-    from synapse.knowledge.app import read_token_from_env
+    from synapse.knowledge.gates import read_token_from_env
     f = tmp_path / "t"
     f.write_text(TOKEN + "\n")
     f.chmod(0o600)

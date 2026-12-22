@@ -1,6 +1,4 @@
-"""knowledge: the corpus folder, its source, and the `up` check that stops on an empty one."""
-import os
-import subprocess
+"""knowledge: the bank documents folder and its source."""
 from pathlib import Path
 
 
@@ -10,10 +8,10 @@ from seed_fixtures import ROOT, seed  # noqa: F401  the fixture
 def test_knowledge_fills_the_corpus_from_the_sample_and_a_second_run_changes_nothing(seed):
     corpus = Path(seed.env["KNOWLEDGE_CORPUS_DIR"])
     assert seed("knowledge", "--dry-run") == 3 and not corpus.exists()
-    assert seed("knowledge") == 0 and "recreate knowledge" in seed.text
+    assert seed("knowledge") == 0 and "Documents pages" in seed.text
     src = ROOT / "seed" / "sample-bank" / "knowledge" / "docs"
     assert {p.name for p in corpus.glob("*.md")} == {p.name for p in src.glob("*.md")}
-    assert seed("knowledge") == 0 and "recreate" not in seed.text and "created" not in seed.text
+    assert seed("knowledge") == 0 and "Documents pages" not in seed.text and "created" not in seed.text
     assert seed("knowledge", "--check") == 0
 
 
@@ -49,16 +47,3 @@ def test_an_empty_source_or_the_same_folder_is_refused(seed, tmp_path, capsys):
     assert seed("knowledge") == 2 and "no Markdown documents" in capsys.readouterr().err
     seed.env["KNOWLEDGE_CORPUS_SOURCE"] = seed.env["KNOWLEDGE_CORPUS_DIR"] = str(ROOT / "seed/sample-bank/knowledge/docs")
     assert seed("knowledge") == 2 and "same folder" in capsys.readouterr().err
-
-
-def test_stack_up_asks_for_the_corpus_first(tmp_path):
-    text = (ROOT / "scripts" / "stack.sh").read_text()
-    fns = text[text.index("corpus_dir() {"):text.index("up() {")]
-    run = lambda env: subprocess.run(["sh", "-c", f'OUT="{tmp_path}"\n{fns}\ncorpus_check'], capture_output=True, text=True, env={**os.environ, **env})
-    r = run({})
-    assert r.returncode == 1 and "run first: scripts/seed knowledge" in r.stderr
-    (tmp_path / "knowledge" / "docs").mkdir(parents=True)
-    (tmp_path / "knowledge" / "docs" / "a.md").write_text("x")
-    assert run({}).returncode == 0
-    assert run({"KNOWLEDGE_CORPUS_DIR": str(tmp_path / "elsewhere")}).returncode == 1
-

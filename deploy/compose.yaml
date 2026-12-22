@@ -370,7 +370,7 @@ services:
   knowledge:
     <<: *hardened
     cpus: 1
-    mem_limit: 1g  # index build peaks ~545 MB at startup; 512m OOMs
+    mem_limit: 512m  # the index build (545 MB peak, why this was 1g) is gone: now python, the tokenizer and the document/answer-log routes, like the other 512m http services. Not measured on a live stack: raise it on a cgroup OOM
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.knowledge"]
@@ -379,6 +379,7 @@ services:
       KNOWLEDGE_HOST: 0.0.0.0
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       KNOWLEDGE_PORT: "8802"
+      KNOWLEDGE_TIMEOUT_S: ${KNOWLEDGE_TIMEOUT_S:-6.5}  # the same value as the agent's; the router keeps 0.2 s of it for the reply. 6.5 reaches grounding.toml's timeout_s = 5.0
       CALLSTATE_URL: http://callstate:8800
       KNOWLEDGE_DOCS: /app/knowledge/docs
       KNOWLEDGE_MODEL_DIR: /app/models/bge-small-en-v1.5
@@ -388,10 +389,11 @@ services:
       ORT_DISABLE_TELEMETRY: "1"
       HF_HUB_OFFLINE: "1"
       TOKENIZERS_PARALLELISM: "false"
-    secrets: [knowledge_read_token, knowledge_write_token, langfuse_secret_key]
+    secrets: [knowledge_read_token, knowledge_write_token, langfuse_secret_key, knowledge_ground_token, knowledge_ground_write_token]
     volumes:
-      - ${KNOWLEDGE_CORPUS_DIR:-../results/stack/knowledge/docs}:/app/knowledge/docs:ro  # the corpus, outside the image: scripts/seed knowledge fills it
+      - ${KNOWLEDGE_CORPUS_DIR:-../results/stack/knowledge/docs}:/app/knowledge/docs:ro  # the bank's own documents the Documents pages list, outside the image: scripts/seed knowledge fills it; the grounding provider ingests the same files
       - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro
+      - ./grounding.toml:/app/deploy/grounding.toml:ro   # the providers and routes (docs/tech/ground-provider.md): a change needs a restart, not an image rebuild
       - knowledge-data:/data
     depends_on:
       callstate: {condition: service_healthy}
@@ -440,6 +442,7 @@ services:
       SPEECH_STREAM_TTS: ${SPEECH_STREAM_TTS:-}
       SPEECH_MIN_SENTENCE_LEN: ${SPEECH_MIN_SENTENCE_LEN:-}
       SPEECH_FIRST_CHUNK_CHARS: ${SPEECH_FIRST_CHUNK_CHARS:-40}  # 20-200 cuts a reply's first chunk near that many chars; 0 is off
+      KNOWLEDGE_TIMEOUT_S: ${KNOWLEDGE_TIMEOUT_S:-6.5}  # one search's cap; the knowledge service reads the same value
       CONTEXT_HISTORY_BUDGET: ${CONTEXT_HISTORY_BUDGET:-4000}  # history tokens before a long call is compacted (600 or more)
       SYNAPSE_REQUIRE_AGENT_EVAL: ${STUDIO_AGENT_EVAL:-1}  # 1: refuse a live definition whose model eval has not passed
       FLOW_ENGINE: ${FLOW_ENGINE:-langgraph}  # direct or langgraph; an empty value is refused at start, so the default is spelled out
@@ -830,6 +833,12 @@ secrets:
   # made by scripts/stack.sh (ensure_knowledge_write_token); mounted into knowledge and console only, never the same file as the read token
   knowledge_write_token:
     file: ../.secrets/knowledge/write_token
+  # made by scripts/stack.sh (ensure_knowledge_ground_token); mounted into knowledge only: the bearer the grounding provider expects (deploy/grounding.toml)
+  knowledge_ground_token:
+    file: ../.secrets/knowledge/ground_token
+  # made by scripts/stack.sh (ensure_knowledge_ground_write_token); mounted into knowledge only, never the same value as the read bearer: the one knowledge sends documents with
+  knowledge_ground_write_token:
+    file: ../.secrets/knowledge/ground_write_token
   # credentials that were env values: mode-600 files made by scripts/stack.sh ensure-secrets,
   # values migrated from .env unchanged. SECRETS_DIR is absolute when stack.sh runs compose; the default is relative to this file.
   livekit_api_secret:

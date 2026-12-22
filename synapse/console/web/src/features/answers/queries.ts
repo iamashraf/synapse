@@ -7,7 +7,7 @@ const check = literal('pass', 'fail', 'not_run');
 const review = nullable(object({ verdict: literal('correct', 'incorrect'), reviewed_at: nullable(str) }));
 const item = {
   answer_id: str, call_id: str, created_at: nullable(str), agent: nullable(str), question: str, status: str,
-  gate_score: nullable(num), cache: nullable(literal('hit', 'miss')), cited: arrayOf(str), tags: arrayOf(str), review,
+  gate_score: nullable(num), cited: arrayOf(str), tags: arrayOf(str), review,
 };
 const parseList = object({ answers: rowsOf(object(item)), dropped: field('answers', droppedOf(object(item))) });
 const parseDetail = object({

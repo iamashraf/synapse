@@ -9,14 +9,13 @@ export const messages = {
     filters: { review: 'Needs review', all: 'All' },
     tableLabel: 'Knowledge answers',
     count: (n: number) => `${String(n)} ${n === 1 ? 'answer' : 'answers'}, newest first`,
-    columns: { time: 'Time', question: 'Question', outcome: 'Outcome', cache: 'Cache', score: 'Gate score', cited: 'Citations', review: 'Review' },
+    columns: { time: 'Time', question: 'Question', outcome: 'Outcome', score: 'Gate score', cited: 'Citations', review: 'Review' },
     loading: 'Loading answers',
     empty: {
       review: { title: 'Nothing to review', body: 'Answers nobody has marked appear here.' },
       all: { title: 'No answers yet', body: 'Answers the knowledge agent gives appear here.' },
     },
   },
-  cache: { hit: 'Cache hit', miss: 'Cache miss' },
   outcome: { grounded: 'Grounded', refused: 'Refused', none: 'none' },
   review: { correct: 'Correct', incorrect: 'Incorrect', unreviewed: 'Unreviewed' },
   panel: {

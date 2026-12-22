@@ -125,4 +125,4 @@ The reviewer returns facts. `score_review` in `synapse/control/observers.py` tak
 | `declined_ok` | not done, and refusing or redirecting was right | 4 |
 | `left_undone` | not done, no good reason | 2 |
 
-The reviewer's model is the `observer.reviewer` binding in the providers file, else `observer`. `SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up` moves it to Ollama. The active version, `v009`, is gated on `claude-haiku-5-5` only.
+The reviewer's model is the `observer.reviewer` binding in the providers file, else `observer`. `SYNAPSE_MODEL_PROFILE=local STACK_MTLS=1 scripts/stack.sh up` moves it to Ollama. The active version, `v009`, is gated on `claude-haiku-5-5` only.

@@ -20,14 +20,15 @@ MAX_BODY = 1 << 20   # a larger reply is an outage, not an answer
 GRACE_S = 0.1   # a provider declines "deadline" at deadline_ms: let that reply arrive
 RETRY_AFTER_CAP_S = 30.0
 NOT_AN_OUTAGE = frozenset({408, 429})   # any other 4xx is our own request refused
-GROUND_PEER = "ground-provider"   # the stack identity (synapse/pki/spec.py) the provider must hold: another server with the same host name is refused
+DEFAULT_PEER = "ground-provider"   # the stack identity (synapse/pki/spec.py) a provider must hold unless its entry names another: a server with the same host name is refused
 
 
 class GroundClient:
-    def __init__(self, url: str, token: str, transport: httpx.AsyncBaseTransport | None = None, server_name: str | None = None):
+    def __init__(self, url: str, token: str, transport: httpx.AsyncBaseTransport | None = None, server_name: str | None = None,
+                 peer: str = DEFAULT_PEER):
         if server_name is not None and not (server_name := server_name.strip()):
-            raise ValueError("KNOWLEDGE_GROUND_SERVER_NAME is set but blank")   # silently checking the URL host instead would fail every call
-        self.url, self._token, self._transport, self.server_name = url.rstrip("/"), token, transport, server_name
+            raise ValueError("server_name is set but blank")   # silently checking the URL host instead would fail every call
+        self.url, self._token, self._transport, self.server_name, self.peer = url.rstrip("/"), token, transport, server_name, peer
         if not _check(self.url) and server_name:   # the https-only rule is checked at start, not on the first call
             raise ValueError("a server name needs an https URL")
         self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
@@ -36,7 +37,7 @@ class GroundClient:
         """One client per running loop: an async client must not outlive the loop that opened its connections."""
         loop = asyncio.get_running_loop()
         if (client := self._clients.get(loop)) is None:
-            self._clients[loop] = client = httpx.AsyncClient(base_url=self.url, transport=self._transport or async_transport(self.url, GROUND_PEER),
+            self._clients[loop] = client = httpx.AsyncClient(base_url=self.url, transport=self._transport or async_transport(self.url, self.peer),
                                                              follow_redirects=False,
                                                              event_hooks={"request": [sni_hook(self.server_name)]} if self.server_name else None)
         return client
@@ -52,8 +53,12 @@ class GroundClient:
         # identity: a compressed body would be expanded before the size cap sees it
         headers = inject_headers({"Authorization": f"Bearer {self._token}", "Accept": "application/json", "Accept-Encoding": "identity"})
         try:
+            client = self._client()
+        except (ValueError, OSError):   # missing or unreadable client certificate files: ours to fix, not a bad body
+            raise Unavailable("config_tls") from None
+        try:
             async with asyncio.timeout(budget_s):
-                async with self._client().stream(method, path, json=body, headers=headers, timeout=budget_s) as r:
+                async with client.stream(method, path, json=body, headers=headers, timeout=budget_s) as r:
                     if r.status_code != 200:
                         if 400 <= r.status_code < 500 and r.status_code not in NOT_AN_OUTAGE:
                             raise Unavailable(f"config_http_{r.status_code}")

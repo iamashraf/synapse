@@ -106,13 +106,6 @@ export interface RetrievalBody {
   readonly top_k: number;
   readonly temperature: number | null;
   readonly top_p: number | null;
-  readonly method: 'fused' | 'vector' | 'keyword';
-  readonly min_score: number | null;
-  readonly chunk_tokens: number;
-  readonly chunk_overlap: number;
-  readonly embedding: string;
-  readonly answer_cache: boolean;
-  readonly cache_similarity: number;
 }
 
 export type Me = Infer<typeof parseMe>;

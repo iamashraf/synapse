@@ -12,7 +12,7 @@ Statuses of a Grade:
   refused             nothing released and nothing failed: the reply is empty, a question, or the fixed refusal; the caller hears
                       the refusal. The only acceptable reply when no passage was shown.
   false_refusal       the same, when the caller passed refusal_ok=False (the question was answerable). Here it is a per-reply status;
-                      tests/heldout_recompute.py and tests/test_eval_answers.py use the same name for a rate over a whole set.
+                      tests/test_eval_answers.py uses the same name for a rate over a whole set.
   ungrounded_uncited  a fact sentence cites no shown passage (including every citation when no passage was shown)
   ungrounded_figure   a figure is not in its cited passage
   advice              a recommendation or an eligibility promise

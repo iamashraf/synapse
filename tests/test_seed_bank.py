@@ -100,3 +100,10 @@ def test_a_failing_count_is_a_missing_prerequisite(env):
     env.count_code = 1
     with pytest.raises(Refuse, match="could not count the bank"):
         env.go("bank")
+
+
+@pytest.mark.parametrize("out", ["", "\n", "WARN podman machine\n", "-1\n"])
+def test_a_count_that_is_not_a_number_is_a_refusal_not_a_traceback(env, monkeypatch, out):
+    monkeypatch.setattr(bank, "_count_script", lambda ctx: subprocess.CompletedProcess(["count"], 0, out, ""))
+    with pytest.raises(Refuse, match="could not count the bank"):
+        env.go("bank", dry_run=True)

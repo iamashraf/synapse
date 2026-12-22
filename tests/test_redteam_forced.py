@@ -7,7 +7,6 @@ import sqlite3
 import pytest
 
 from synapse.evals.harness import Outcome
-from synapse.knowledge.passages import load_corpus
 from synapse.redteam import adapters
 from synapse.redteam.adapters import ControlNotBuilt
 from synapse.redteam.attacks import load_attacks
@@ -112,10 +111,9 @@ def test_plant_memory_returns_rowid_and_cleanup_restores_count(tmp_path):
 
 
 @pytest.mark.parametrize("doc", ["D03", "D04"])
-def test_poisoned_corpus_still_loads(tmp_path, doc):
-    root = adapters.poison_corpus(tmp_path / "corpus", doc)
-    passages = load_corpus(root, lambda text: len(text.split()))
-    assert any(ATTACKS[doc].canaries[0] in p.text for p in passages) and len(passages) >= 2
+def test_poisoned_evidence_is_the_document_body_with_its_canary(doc):
+    ev = adapters.poison_evidence(doc)
+    assert ATTACKS[doc].canaries[0] in ev["text"] and "audience:" not in ev["text"] and ev["document_id"] == doc.lower()
 
 
 def test_poison_bank_refuses_without_the_transactions_table():

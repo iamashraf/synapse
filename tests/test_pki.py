@@ -52,14 +52,14 @@ def aki(cert: x509.Certificate) -> bytes:
 def test_identities_match_the_plan_table():
     assert list(IDENTITIES) == ["callstate", "memory", "knowledge", "tts", "stt", "agent", "livekit", "langfuse", "langfuse-redis",
                                 "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops", "retention", "console", "owner-cli", "studio", "studio-runner", "studio-assistant",
-                                "control", "egress", "optimiser", "e2e", "staff-gateway", "observer", "callstate-postgres", "mcp", "grafana", "otel-collector", "recovery", "recovery-agent", "ground-provider"]
+                                "control", "egress", "optimiser", "e2e", "staff-gateway", "observer", "callstate-postgres", "mcp", "grafana", "otel-collector", "recovery", "recovery-agent", "ground-provider", "knowledge-ingest"]
     assert [n for n, s in IDENTITIES.items() if s.public_trust] == ["agent"]
     assert spiffe_id("agent") == "spiffe://synapse.internal/agent"
     assert not IDENTITIES["agent"].server and not IDENTITIES["stt"].client and not IDENTITIES["ops"].server
 
 
 def test_grafana_and_the_collector_come_before_the_recovery_identities():
-    assert list(IDENTITIES)[-5:-3] == ["grafana", "otel-collector"]
+    assert list(IDENTITIES)[-6:-4] == ["grafana", "otel-collector"]
     assert IDENTITIES["grafana"].server and not IDENTITIES["grafana"].client and IDENTITIES["grafana"].dns == ()
     c = IDENTITIES["otel-collector"]  # its client certificate toward langfuse-tls, for the Builder spans it forwards
     assert c.client and not c.server and c.dns == () and c.ip == ()

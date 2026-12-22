@@ -7,7 +7,6 @@ from synapse.knowledge import docstore
 from synapse.knowledge.docstore import DocStore
 from scan_roots import SAMPLE_BANK_DOCS, scan
 
-Q = "outbound wire forty two pounds"
 PRODUCTS_LOANS_TAGS = tuple(seeded.activeset().agents["products_loans"][1].knowledge_tags)
 
 
@@ -21,31 +20,24 @@ def up(env, tags, name="wire-fees.md"):
     return env("POST", "/documents", json_body=body)
 
 
-def tagged_search(env, tags):
-    r = env("POST", "/search", peer="agent", bearer="callbearer", json_body={"call_id": "c1", "query": Q, "tier": "verified", "tags": list(tags)})
-    return [p["passage_id"].split("#")[0] for p in r.json()["passages"]]
-
-
 def approve(env, doc_id="wire-fees"):
     assert env("POST", f"/documents/{doc_id}/approve", json_body={"approved_by": "admin.one"}).status_code == 200
 
 
-def test_a_tagged_upload_is_found_by_the_products_and_loans_tags(env):
+def test_a_tagged_upload_is_stored_deduplicated_and_listed_with_its_tags(env):
     r = up(env, ["mortgages", "lending", "lending"])
     assert r.status_code == 200, r.text
     assert r.json()["tags"] == ["lending", "mortgages"]
     assert "tags: lending, mortgages\n" in (env.drafts / "wire-fees.md").read_text()
     approve(env)
-    assert "wire-fees" in tagged_search(env, PRODUCTS_LOANS_TAGS)
     assert env("GET", "/documents/wire-fees").json()["tags"] == ["lending", "mortgages"]
     assert {d["id"]: d["tags"] for d in env("GET", "/documents").json()["documents"]}["wire-fees"] == ["lending", "mortgages"]
 
 
 @pytest.mark.parametrize("tags", [None, []])
-def test_an_untagged_upload_stays_out_of_a_tagged_search(env, tags):
+def test_an_untagged_upload_carries_no_tags(env, tags):
     assert up(env, tags).status_code == 200
     approve(env)
-    assert "wire-fees" not in tagged_search(env, PRODUCTS_LOANS_TAGS)
     assert "tags:" not in (env.approved / "wire-fees.md").read_text()
     assert env("GET", "/documents/wire-fees").json()["tags"] == []
 

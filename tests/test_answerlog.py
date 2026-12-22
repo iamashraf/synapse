@@ -1,19 +1,18 @@
 """Answer records: the log (idempotent add, masking, review, purge, export), POST /answers and the reviewer CLI."""
 import json
 import logging
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from knowledge_fakes import FakeEmbedder, count_words, write
+from synapse.redteam.ground_fakes import knowledge_app
 from pydantic import ValidationError
 
 from synapse.pki.spec import AGENTS
 from synapse.knowledge import review
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
-from synapse.knowledge.app import create_app
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.answer_routes import answer_view
 
 CALL = "c" * 32
 TRACE = "ab" * 16
@@ -139,10 +138,8 @@ class FakeCallState:
 
 @pytest.fixture
 def client(tmp_path):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
-    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
     log = AnswerLog(tmp_path / "answers.db")
-    c = TestClient(create_app(index=index, callstate=FakeCallState(), answer_log=log))
+    c = TestClient(knowledge_app(tmp_path, callstate=FakeCallState(), answer_log=log))
     c.log = log
     return c
 
@@ -150,6 +147,20 @@ def client(tmp_path):
 def post(c, body, token="tok", **headers):
     return c.post("/answers", content=body if isinstance(body, bytes) else json.dumps(body),
                   headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", **headers})
+
+
+@pytest.mark.parametrize("field", [{"cache": "hit"}, {"cache_key": "b" * 32}, {"cache_source": "c" * 32}])
+def test_a_record_with_a_field_of_the_removed_answer_cache_is_refused(client, field):
+    assert post(client, rec().model_dump(mode="json") | field).status_code == 422
+
+
+def test_a_stored_row_that_still_holds_cache_fields_is_read_without_them(client):
+    body = rec().model_dump(mode="json") | {"cache": "hit", "cache_key": "b" * 32}
+    with sqlite3.connect(client.log.path) as db:
+        db.execute("INSERT INTO answers (answer_id, call_id, created_at, body) VALUES (?, ?, ?, ?)",
+                   (body["answer_id"], body["call_id"], body["created_at"], json.dumps(body)))
+    (row,) = client.log.list()
+    assert set(answer_view(row, full=True)).isdisjoint({"cache", "cache_key", "cache_source"})
 
 
 def test_answers_endpoint(client):
@@ -197,12 +208,10 @@ def test_ids_in_are_ids_out_of_row_and_cli(client, tmp_path, monkeypatch, capsys
 def test_purge_runs_at_start_and_after_a_day(tmp_path, monkeypatch):
     log = AnswerLog(tmp_path / "a.db")
     log.add(rec("a" * 32, created_at=(datetime.now(UTC) - timedelta(days=100)).isoformat()))
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
-    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
-    c = TestClient(create_app(index=index, callstate=FakeCallState(), answer_log=log))
+    c = TestClient(knowledge_app(tmp_path, callstate=FakeCallState(), answer_log=log))
     assert log.get("a" * 32) is None
     log.add(rec("b" * 32, created_at=(datetime.now(UTC) - timedelta(days=100)).isoformat()))
-    monkeypatch.setattr("synapse.knowledge.app.PURGE_EVERY", -1.0)
+    monkeypatch.setattr("synapse.knowledge.answer_routes.PURGE_EVERY", -1.0)
     assert post(c, rec("c" * 32).model_dump(mode="json")).json() == {"stored": True}
     assert log.get("b" * 32) is None
 

@@ -1,10 +1,10 @@
-"""Documents for the retrieval index: GET /api/documents, GET /api/documents/{id} (document.read), POST /api/documents,
+"""Documents, the approved source a grounding provider ingests: GET /api/documents, GET /api/documents/{id} (document.read), POST /api/documents,
 POST /api/documents/{id}/approve and DELETE /api/documents/{id} (document.approve), POST /api/documents/{id}/withdraw (document.withdraw).
 Admin only. An approve that names `supersedes` (a new edition) also withdraws that document, so it needs document.withdraw
 and a withdraw slot too, and writes document.withdraw rows for it. An upload may carry tags from the closed set.
 
-An upload waits as a draft in the knowledge service, which does not retrieve it. Approve makes it retrievable; reject deletes it.
-Withdraw takes an approved upload out of retrieval for good. Approve and withdraw need the document name typed again.
+An upload waits as a draft in the knowledge service. Approve adds it to the approved source; reject deletes it.
+Withdraw takes an approved upload out of the source for good. Approve and withdraw need the document name typed again.
 The knowledge service takes the console identity plus a write bearer of its own. Every action writes an attempt row and a result row
 (the document id and a short hash, never its text). Every string leaves through the models below, masked; the file's text is never
 echoed beyond the short masked preview the service sends. Any upstream failure is one fixed 503 (a withdraw whose rollback failed has its own); a write whose 200 answer is
@@ -12,37 +12,28 @@ oversized or malformed is outcome unknown, as the write probably happened.
 """
 import json
 import logging
-import re
 import time
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, field
 
 import httpx
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from pydantic import ValidationError
 
-from . import masking
 from .auth import Subject, audit_off, require
 from .authz import authorize
-from .calls_api import Stamp
+from .documents_models import DOC_ID, ApproveIn, ConfirmIn, Detail, ItemList, UploadIn, Uploaded
+from .documents_sync import Drain, audit_sync
 from .errors import ApiError
-from .masking import DocMasked, safe
-from .names import APPROVER, approver_name
+from .names import approver_name
 from .throttle import RateLimit
 from .upstream import Upstream
 
 log = logging.getLogger("synapse.console")
-DOC_ID = re.compile(r"[a-z][a-z0-9-]{0,40}")
-NAME = re.compile(r"[a-z][a-z0-9-]{0,40}\.(pdf|docx|md|txt)")
-MAX_UPLOAD = 2_000_000
-MAX_BODY = MAX_UPLOAD * 4 // 3 + 4096
 MAX_RESPONSE = 512 * 1024
 UNKNOWN = "The result is not known: the service did not answer in time. Check the document list before trying again."
 DOWN = ("dependency_down", "Documents are not available right now. Nothing was changed.")
 ROLLBACK_FAILED = ("withdrawn_needs_attention", "The document is withdrawn, but the service needs attention.")
-EDITION_ROLLBACK_FAILED = ("edition_needs_attention", "Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.")
-TAGS = ("accounts", "cards", "fees", "international", "lending", "mortgages", "offers", "payments", "savings", "service")
-Tag = Literal[TAGS]
+EDITION_ROLLBACK_FAILED = ("edition_needs_attention", "Needs attention: the new edition is approved and the old one is withdrawn, but a disk error left the change unconfirmed.")
 REFUSALS = {
     "invalid name": ("The file name must be lowercase letters, digits and dashes, start with a letter, and end in .pdf, .docx, .md or .txt.", "invalid name"),
     "unsupported type": ("Only .pdf, .docx, .md and .txt files are accepted.", "unsupported type"),
@@ -54,6 +45,9 @@ REFUSALS = {
     "invalid document": ("The document was refused: check its title and headings. A heading may not hold an identifier that is not in the file name.", "invalid document"),
     "already exists": ("A document with this name already exists.", "already exists"),
     "in use": ("Another document points to this one as its replacement. Withdraw or change that document first.", "in use"),
+    "provider refused": ("A document provider would not accept this file, so nothing was stored.", "refused"),
+    "provider too large": ("A document provider limits how long a document may be, and this one is over it. Nothing was stored.", "too large"),
+    "provider label": ("A document provider does not accept this audience. Nothing was stored.", "refused"),
     "too many documents": ("There are too many documents waiting or approved.", "refused"),
     "timeout": ("The file took too long to read.", "refused"),
 }
@@ -62,57 +56,7 @@ REFUSALS = {
 @dataclass(frozen=True)
 class DocumentsConfig:
     client: httpx.AsyncClient | None = None
-
-
-class UploadIn(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    filename: str = Field(pattern=f"^(?:{NAME.pattern})$", max_length=60)
-    content_b64: str = Field(min_length=4, max_length=MAX_UPLOAD * 4 // 3 + 8)
-    audience: Literal["public", "verified"]
-    tags: list[Tag] = Field([], max_length=len(TAGS))
-
-
-class ConfirmIn(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    confirm: StrictBool
-    confirm_id: str
-
-
-class ApproveIn(ConfirmIn):
-    supersedes: str | None = Field(None, pattern=f"^(?:{DOC_ID.pattern})$")
-
-
-class Item(BaseModel):
-    id: safe(DOC_ID.pattern)
-    title: DocMasked
-    audience: Literal["public", "verified"]
-    effective_date: safe(r"\d{4}-\d\d-\d\d")
-    chars: int = Field(ge=0, le=10**8)
-    sha256: safe(r"[0-9a-f]{64}")
-    status: Literal["draft", "approved", "withdrawn"]
-    builtin: bool
-    tags: list[Tag] = Field([], max_length=len(TAGS))
-
-
-class Detail(Item):
-    approved_by: safe(APPROVER.pattern)
-    sections: int = Field(ge=0, le=10**6)
-    preview: DocMasked
-    withdrawn_by: safe(APPROVER.pattern) | None = None
-    withdrawn_at: Stamp = None
-    superseded_by: safe(DOC_ID.pattern) | None = None
-
-
-class Uploaded(Detail):
-    upload_sha256: safe(r"[0-9a-f]{64}")
-    upload_bytes: int = Field(ge=0, le=MAX_UPLOAD)
-
-
-class ItemList(BaseModel):
-    documents: list[Item] = Field(max_length=1000)
-
-
-masking.check_models([ItemList, Detail, Uploaded])
+    drain: Drain = field(default_factory=Drain)   # what the sync-log drain found; the list shows it
 
 
 def upstream_503(resp, can_roll_back: bool, rolled_back_failed: tuple[str, str]) -> ApiError:
@@ -166,7 +110,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
     @r.get("/documents")
     async def list_documents(request: Request, _: Subject = Depends(require("document.read"))):
         resp = await call(request, "GET", "/documents")
-        return parse(ItemList, resp)
+        return parse(ItemList, resp) | {"sync_log": cfg.drain.state}   # from the console's own check, whatever the service sent
 
     @r.get("/documents/{doc_id}")
     async def get_document(doc_id: str, request: Request, _: Subject = Depends(require("document.read"))):
@@ -257,6 +201,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             await result("failure", reason)
             raise err
         await result("success", "", out["sha256"][:16])
+        await audit_sync(ctx, who, doc_id, out)
         return out
 
     @r.post("/documents/{doc_id}/withdraw")
@@ -290,6 +235,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             await audit_off(ctx, who.user.staff_id, "document.withdraw", res, "failure", reason)
             raise err
         await audit_off(ctx, who.user.staff_id, "document.withdraw", f"{res}:{out['sha256'][:16]}", "success", "withdrawn")
+        await audit_sync(ctx, who, doc_id, out)
         return out
 
     @r.delete("/documents/{doc_id}")

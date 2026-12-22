@@ -40,7 +40,7 @@ def python_files(*dirs: str) -> list[Path]:
     return [p for d in dirs for p in scan(ROOT / d, "*.py", FLOORS[d])]
 
 
-PACKAGE_FLOORS = {"voiceprint": 4, "customer": 4, "knowledge": 20}  # top-level .py files, just under today's count
+PACKAGE_FLOORS = {"voiceprint": 4, "customer": 4, "knowledge": 17}  # top-level .py files, just under today's count
 
 
 def package_files(root: Path) -> list[Path]:

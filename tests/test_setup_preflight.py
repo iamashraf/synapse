@@ -15,7 +15,7 @@ from tests.setup_helpers import FakeRunner, make_ctx, seed_secrets
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _world(tmp_path, *, machine=None, busy=(), manifest_rc=0, corpus=True, ant=True, podman=True, mounts=None):
+def _world(tmp_path, *, machine=None, busy=(), manifest_rc=0, ant=True, podman=True, mounts=None):
     shutil.copytree(ROOT / "deploy", tmp_path / "deploy")
     cfg = tmp_path / "machine"
     cfg.mkdir()
@@ -42,9 +42,6 @@ def _world(tmp_path, *, machine=None, busy=(), manifest_rc=0, corpus=True, ant=T
         for f in (paths.root / c.location).iterdir():
             f.unlink()
         keygen(paths.root / c.location)
-    if corpus:
-        (paths.out_dir / "knowledge/docs").mkdir(parents=True)
-        (paths.out_dir / "knowledge/docs/a.md").write_text("x")
     if ant:
         (paths.ant_dir / "credentials").mkdir(parents=True)
         (paths.ant_dir / "credentials/default.json").write_text("{}")
@@ -126,13 +123,13 @@ def test_a_running_stack_is_not_a_port_conflict(tmp_path):
     assert _run(ctx)[0] == 0
 
 
-def test_missing_models_corpus_ant_login_and_secrets_each_fail_with_a_fix(tmp_path):
-    ctx, paths = _world(tmp_path, manifest_rc=1, corpus=False, ant=False)
+def test_missing_models_ant_login_and_secrets_each_fail_with_a_fix(tmp_path):
+    ctx, paths = _world(tmp_path, manifest_rc=1, ant=False)
     (paths.env_file).unlink()
     rc, _, err = _run(ctx)
     assert rc == 1
     assert "FAIL models: missing models/x.onnx -- fix: .venv/bin/python scripts/fetch_models.py" in err
-    assert "fix: scripts/seed knowledge" in err and "FAIL ant.login" in err and "FAIL env.file" in err and "synapse init" in err
+    assert "knowledge.corpus" not in err and "FAIL ant.login" in err and "FAIL env.file" in err and "synapse init" in err
 
 
 def test_the_local_profile_needs_no_ant_login(tmp_path):

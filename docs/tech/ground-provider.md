@@ -1,29 +1,49 @@
 # Grounding providers
 
-The knowledge service can ask an outside provider for evidence instead of its own index. The provider speaks `POST /v1/ground` (contract v0.1, a draft). This page says what Synapse sends, what it accepts and what happens when the provider fails. It is off by default.
+The knowledge service asks outside providers for evidence. A provider speaks `POST /v1/ground` (contract v0.1, a draft). This page says what Synapse sends, what it accepts and what happens when a provider fails.
 
-## Turn it on
+## The grounding file
 
-| Variable | Meaning |
-|---|---|
-| `KNOWLEDGE_GROUND_URL` | Provider base URL. Unset: the service works as before. |
-| `KNOWLEDGE_GROUND_TOKEN_FILE` | File with the bearer token (mode 600). Required when the URL is set. |
-| `KNOWLEDGE_GROUND_FALLBACK` | `builtin` (default while we migrate) or `none`. Use `none` for the held-out provider run, so a failure cannot hide behind the built-in index. |
+`deploy/grounding.toml` lists the providers and the routes that pick them. `KNOWLEDGE_GROUNDING_FILE` points elsewhere. Compose mounts the file read-only into knowledge, so adding a provider is an edit and a restart, not an image rebuild.
 
-An https URL gets mutual TLS like every other service call. Plain http is refused when `SYNAPSE_REQUIRE_TLS=1`.
+```toml
+default_max_query_chars = 300      # optional; used only when a provider's capabilities declare no limit
 
-## Run it on the mTLS stack
+[providers.citetrail]
+url = "https://ground-relay:8720"
+secret_file = "/run/secrets/knowledge_ground_token"   # mode-600 file; a literal token or api_key field is refused
+server_name = "host.containers.internal"              # optional; needs https
+peer = "ground-provider"                              # optional; the stack identity the provider must hold
+timeout_s = 5.0                                       # optional cap per search
 
-The knowledge service sits on the internal `offline` network and cannot reach the host. `STACK_GROUND=1` (needs `STACK_MTLS=1`) layers `deploy/compose.ground.yaml`. It adds `ground-relay`, a forward-only relay like `stt-relay`, and sets the three variables above on knowledge. TLS runs end to end through the relay.
+[[route]]
+scope = ["support"]       # optional: the call's agent
+tags = ["cards"]          # optional: any of the question's tags
+primary = "citetrail"
+fallback = ["citesearch"] # optional, at most 3, in order
 
-1. Start the provider on the host, on port 8720 (`KNOWLEDGE_GROUND_PORT` changes it).
-2. Run `STACK_MTLS=1 STACK_GROUND=1 scripts/stack.sh up`, or `recreate knowledge ground-relay` on a running stack. The flag is remembered like `STACK_QUIC`; `STACK_GROUND=0` drops it.
-3. Give the provider the bearer in `.secrets/knowledge/ground_token`. The script makes it (mode 600, never printed) when the flag is on and the file is absent. To use the provider's own value, put it in that file first.
+[[route]]                 # the default: no scope, no tags, last
+primary = "citetrail"
+```
 
-| Variable | Meaning |
-|---|---|
-| `KNOWLEDGE_GROUND_PORT` | Host port of the provider and the relay's one forward. Default 8720. |
-| `KNOWLEDGE_GROUND_SERVER_NAME` | The name knowledge checks the provider's certificate for. The overlay sets `host.containers.internal`. Needs an https URL; blank is an error. |
+- The first route that matches, in file order, serves the question. A scope that no route names goes to the default route. A route with both `scope` and `tags` needs both to match.
+- Inside a route, only Unavailable moves to the next fallback. A none from a provider is final: no other provider is asked, in this route or any other. Answers are never merged.
+- A provider has one client, one breaker and one capabilities state, shared by every route that names it.
+- `KNOWLEDGE_TIMEOUT_S` is the overall budget of one search. The deadline of one provider is the smaller of its `timeout_s` and what is left of that budget (less 0.2 s for the reply, the call-state check's time and the client's 0.1 s grace). A `timeout_s` above `KNOWLEDGE_TIMEOUT_S` less 0.3 s is clamped at start, with a warning in the log. The default, in code and in compose, is 6.5, so the shipped `timeout_s = 5.0` for citetrail is reachable on the stack and on the host. The floor of `KNOWLEDGE_TIMEOUT_S` is 0.5.
+- The caller hears silence while a search runs: one filler line at 0.6 s (`SPEECH_FILLER_DELAY`), then nothing until the answer arrives or the budget ends, up to about 6.5 s on the stack. Then the search-down line plays, followed by the offer to pass the question to a person when the call can escalate (a yes escalates). Keep the provider's real latency well under the budget. Each turn records its longest silence after a filler as `synapse.turn.latency.filler_silence` and the `filler_silence` stage of `synapse.turn.stage`.
+- An https URL gets mutual TLS like every other service call. Plain http is refused when `SYNAPSE_REQUIRE_TLS=1` or `TLS_CLIENT_DIR` is set, so the bearer and the question never cross a TLS stack in cleartext. Plain http is for a stack with neither (tests and a local run).
+
+**Start.** No file, no providers, no default route, an unknown `peer` (it must be a stack identity with a server certificate in `synapse/pki/spec.py`), an https entry on a stack with no client certificates, or a plain http URL under `SYNAPSE_REQUIRE_TLS=1` or with `TLS_CLIENT_DIR` set stops the service. The message is one line naming the file and the entry, never a value. A provider that is merely down at start leaves the service degraded, not stopped.
+
+## Run it on the stack
+
+Knowledge sits on the internal `offline` network and cannot reach the host. `deploy/compose.mtls.yaml` adds `ground-relay`, a forward-only relay like `stt-relay`, with one `EGRESS_FORWARD` entry per provider port. Knowledge waits for the relay to be healthy. TLS runs end to end through the relay. The url, name and token path are the `citetrail` entry of the grounding file.
+
+Grounding is not optional. A plain-http stack (no `STACK_MTLS=1`) has no client certificates, so knowledge would stop at start. `scripts/stack.sh up` refuses first: it says `STACK_MTLS=1` is needed and starts nothing. It also refuses when `deploy/grounding.toml` does not load.
+
+1. Start the provider on the host, on port 8720.
+2. Run `STACK_MTLS=1 scripts/stack.sh up`, or `recreate knowledge ground-relay` on a running stack.
+3. Give the provider the bearer in `.secrets/knowledge/ground_token`. The script makes it (mode 600, never printed) when the file is absent. To use the provider's own value, put it in that file first.
 
 The provider has its own identity, `ground-provider` (server only). It carries the names `host.containers.internal` and `127.0.0.1` and the URI `spiffe://synapse.internal/ground-provider`. It shares no key with Whisper or the speech server. The CA already permits both names, so no CA roll is needed.
 
@@ -35,49 +55,137 @@ Issue it once, then point the provider at `.pki/live/ground-provider-server` (`t
 
 This command writes only the identities that are missing or due. Run it in the same shell setup as the renewer (`SYNAPSE_PKI_LEAF_HOURS` as in `.pki/leaf_hours`), or the new leaf gets the 24 h default.
 
-The URL names `ground-relay`, which is not on the certificate, so knowledge checks the certificate for `KNOWLEDGE_GROUND_SERVER_NAME` (`host.containers.internal`). Knowledge also refuses any server whose URI is not `ground-provider`, before it sends the bearer. A blank `KNOWLEDGE_GROUND_SERVER_NAME` stops start-up.
+The URL names `ground-relay`, which is not on the certificate, so knowledge checks the certificate for the entry's `server_name` (`host.containers.internal`). Knowledge also refuses any server whose URI is not the entry's `peer`, before it sends the bearer. A blank `server_name` stops start-up.
 
 Who may connect: the provider must require a client certificate, verify it against `ca.crt`, and accept only the `knowledge` identity (`spiffe://synapse.internal/knowledge`). Every container on the `offline` network can reach `ground-relay`, and every stack client holds a certificate from the same CA. The bearer is a second check, not the first.
 
-**Renewal.** The certificate renewer (`scripts/pki.py watch`, the same process that renews every other identity) renews it inside the 8 h window and rewrites the files in place. It does not restart or signal the provider. Synapse's own servers reload every 30 s. The provider must reload the files or be restarted after each renewal, or knowledge fails the handshake and falls back (or answers 503 with `KNOWLEDGE_GROUND_FALLBACK=none`). The leaf lifetime on this machine is 336 h; the CA rolls about every 90 days (next about 2027-01-17), and a roll re-issues this leaf like the rest.
+**Renewal.** The certificate renewer (`scripts/pki.py watch`, the same process that renews every other identity) renews it inside the 8 h window and rewrites the files in place. It does not restart or signal the provider. Synapse's own servers reload every 30 s. The provider must reload the files or be restarted after each renewal, or knowledge fails the handshake and tries the route's next provider, or answers 503. The leaf lifetime on this machine is 336 h; the CA rolls about every 90 days (next about 2027-01-17), and a roll re-issues this leaf like the rest.
+
+## Run it from the host
+
+A run on the host, such as the knowledge answer gate (`scripts/eval_gate.py`, see [testing](../4-testing.md#knowledge-answer-gate)), cannot use `deploy/grounding.toml`: `ground-relay` is a container name. `deploy/grounding.host.toml` has the same providers and routes, reached at `https://127.0.0.1:8720`.
+
+```
+KNOWLEDGE_GROUNDING_FILE=deploy/grounding.host.toml TLS_CLIENT_DIR="$PWD/.pki/live/knowledge-client" \
+  .venv/bin/python scripts/eval_gate.py --set tune
+```
+
+| Setting | Value | Why |
+|---|---|---|
+| `url` | `https://127.0.0.1:8720` | the provider's own port, no relay |
+| `server_name` | `host.containers.internal` | the name the client checks on the provider's certificate |
+| `peer` | `ground-provider` | the URI the provider must hold |
+| `secret_file` | `.secrets/knowledge/ground_token` | the bearer knowledge sends; a relative path is read from the repo root |
+| `TLS_CLIENT_DIR` | `.pki/live/knowledge-client` | the provider accepts only the `knowledge` identity |
+| `write_secret_file` | `.secrets/knowledge/ground_write_token` | the write bearer, read from the repo root |
+| `write_tls_dir` | `.pki/live/knowledge-ingest-client` | the certificate writes present, read from the repo root |
+
+The answer gate only searches, so it does not read the two write fields: a host file whose write token or certificate is not there yet does not stop it. A run that writes does read them and refuses, naming the entry, when they point nowhere. That is the bank script on the host: `KNOWLEDGE_GROUNDING_FILE=deploy/grounding.host.toml TLS_CLIENT_DIR="$PWD/.pki/live/knowledge-client" .venv/bin/python -m synapse.knowledge.sync.bank --dry-run` (`--dry-run` lists what each provider holds and sends nothing).
+
+Run it from the main checkout: `.pki` and `.secrets` live there, not in a worktree. A test keeps the host file's providers and routes equal to the shipped file's, apart from `url` and `secret_file`.
+
+## Add a provider
+
+The routing is config. Four other steps are not, and each is a small edit to a tracked file:
+
+| Step | Where | Config or code |
+|---|---|---|
+| A `[providers.<name>]` entry and a `[[route]]` that names it | `deploy/grounding.toml`, and its host twin `deploy/grounding.host.toml` | Config. Restart knowledge. |
+| A certificate identity for the provider, with a server certificate | `synapse/pki/spec.py` (last in `IDENTITIES`), then `scripts/pki.py renew` | Code. A name the CA does not yet permit needs a CA roll. |
+| One more `EGRESS_FORWARD` entry for its host port, for example `8720=host.containers.internal:8720,8721=host.containers.internal:8721` | `ground-relay` in `deploy/compose.mtls.yaml` | Compose edit. |
+| Its own bearer: a compose secret, mounted into knowledge, and a token file the script makes | `deploy/compose.yaml` and `scripts/stack.sh` | Compose and script edit. Pointing two entries at one `secret_file` shares one bearer. |
 
 ## Where it sits
 
-The worker still calls `POST /search` with its 2.5 s timeout. The service checks the call state, then asks the provider layer (`synapse/knowledge/ground/`). The worker, `KnowledgeCheck` and the tier from call state do not change.
+The worker still calls `POST /search` with its `KNOWLEDGE_TIMEOUT_S` timeout. The service checks the call state, then asks the provider layer (`synapse/knowledge/ground/`). The worker, `KnowledgeCheck` and the tier from call state do not change.
 
-- Labels sent: `public`, plus `verified` for a verified call, plus `agent:<agent>` when call state names an agent. The label is access, so it never comes from a header. A document scoped to one agent must carry that label.
+- Labels sent: `public`, plus `verified` for a verified call, plus `agent:<agent>` when call state names an agent. The label is access, so it never comes from a header. The route and the per-agent settings come from the call-state agent too: with none, the default route and the shared settings serve, and an `X-Synapse-Agent` header changes nothing. A document scoped to one agent must carry that label.
 - Evidence becomes a `Passage`. Its id is prefixed with the provider's declared name. The service returns it in the usual `/search` shape.
-- The deadline is 2.3 s less the time the call-state check took, less 0.5 s kept for the fallback (0.4 s plus the client's 0.1 s grace). The fallback has its own bound, so its answer is not thrown away late.
+- The budget is `KNOWLEDGE_TIMEOUT_S` less 0.2 s, less the time the call-state check took (tested). Each provider of the route takes what is left of it, up to its own `timeout_s`.
 
 ## What each outcome does
 
 | Provider answer | Synapse does |
 |---|---|
 | found | Maps the evidence. The model writes the reply and `KnowledgeCheck` checks it. |
-| none | Final: the refusal line. No retry, no fallback. Unknown or malformed reasons count as none. |
+| none | Final: the refusal line. No retry, no fallback, no other route. Unknown or malformed reasons count as none. |
 | none with reason `deadline` or `step_limit` | Unavailable. It says nothing about the documents. |
-| 5xx, 429, timeout, transport error, bad body | Unavailable. The log code says which: `tls` (handshake, name or identity pin failed: fix the certificate), `closed` (the provider dropped the connection before answering; TLS 1.3 shows a client certificate it refused this way), `transport` (other), `json` or `schema` (the body). |
+| 5xx, 429, timeout, transport error, bad body | Unavailable. The log code says which: `tls` (handshake, name or identity pin failed: fix the certificate), `closed` (the provider dropped the connection before answering; TLS 1.3 shows a client certificate it refused this way), `transport` (other), `json` or `schema` (the body), `config_tls` (the client certificate files are missing or unreadable: fix the stack, logged at error), `error` (any other exception inside Synapse: logged at error with its type only, counted on the breaker, the next provider is asked). |
 | Evidence with a label the caller may not read, a bad id, a sha256 that does not match the normalised text, no date, an old edition, a duplicate id, a text over 50,000 characters, or found with no evidence | Unavailable. |
-| 401, 404, 422 and other 4xx | A config error: our request was refused. Logged at error level, code `config_http_<status>`. It falls through like an outage and is never cached. |
+| 401, 404, 422 and other 4xx | A config error: our request was refused. Logged at error level, code `config_http_<status>`. It moves to the next fallback like an outage and is never cached. |
 
-Unavailable goes to the built-in search when the fallback is on. The `/search` log line and span then carry `served=builtin` and `provider_error=<code>`, so a hidden outage still shows. Without the fallback the service answers 503, and the worker says its "search is down" line, which is not the refusal line.
+Unavailable moves to the route's next fallback. The `/search` log line and span carry `served=<provider name or cache>` and `provider_error=<code of the first failure>`, so a hidden outage still shows. When the last provider of the route is unavailable, the service answers 503, and the worker says its "search is down" line, which is not the refusal line.
 
 ## Failure handling
 
 - **Capabilities.** The provider's capabilities must load before any evidence is accepted, and refresh every 5 s, in the background. A provider that is not `quotable`, not contract 0.x, or has no valid name is not used. Tags go only if it declares them.
-- **Query limit.** A query over the provider's `limits.max_query_chars` is refused locally, never cut. The service's own 300 characters stay the ceiling.
+- **Query limit.** A query over the provider's `limits.max_query_chars` is refused locally, never cut. A provider that declares none gets `default_max_query_chars`. The refusal is final: `/search` answers 422 `query too long`, no fallback is asked, the breaker is untouched and it is not logged as an outage. The worker already cuts its query at 300 characters. `/search` itself refuses a question over 2000 characters (`OUTER_QUERY_CHARS`), and its body cap is derived from that one number, so wide characters never hit the byte cap first.
 - **Breaker.** Three failures in a row skip the provider for 10 s, then one probe goes through. A 429 with `Retry-After` skips it for that long (at most 30 s).
 - **Start.** Nothing contacts the provider at start. A provider that is down leaves the service degraded, not stopped.
 - **Deadline.** One wall-clock budget covers connect, send and the body. The body is capped at 1 MiB and must not be compressed.
 
 ## Cache
 
-The layer keeps found and none answers for 60 s. The key is provider, index version, labels, edition date, the tags sent, top_k and the normalised question. Unavailable, config errors and fallback answers are never kept. The semantic answer cache (`cache.py`) is not used on this path.
+The layer keeps found and none answers for 60 s. The key is the serving provider's name, its index version, labels, edition date, the tags sent, top_k and the normalised question. Unavailable and config errors are never kept. Each provider of the route is looked up in turn, so a fallback's cached answer can serve while the primary is down.
 
 The capabilities refresh also reads the provider's `index_version`, and a new version is a new key. A document the provider withdrew leaves within about 5 s if the version changes, and within 60 s if the provider does not change it. Nothing flushes the cache early.
+
+## Documents
+
+The console Documents pages keep the approved source. Approve moves a draft into the approved folder (`KNOWLEDGE_APPROVED`). Withdraw moves it to the withdrawn folder. An edition does both in one step.
+
+Synapse does not search these files. A provider that takes documents holds them, and Synapse keeps that provider in step. The console Documents pages list the bank's own documents (the mounted folder that `scripts/seed knowledge` fills) too. Those show "Built in, not tracked here": the bank script sends them (below), and the service does not track what it sent.
+
+## Document sync
+
+A provider takes documents only when its capabilities say `supports.ingest` is true and the grounding file gives it a `write_secret_file`. Any other provider is read only: the console says so and sends nothing.
+
+| Step | What happens |
+|---|---|
+| Approve or withdraw | The folder move commits and the pending outbox row is written together, under the document lock. The lock is then released and Synapse makes one try at each provider, for at most 3 s in all. An approval never fails because a provider is down or slow: it returns 200 with sync state `pending`, and a worker or the next pass finishes the job. |
+| Outbox | A SQLite file (`<data>/sync/ingest.db`, mode 600). One row per document and provider with the state, the fixed error code, the attempt count and the next try. It holds no text. |
+| Retry | Backoff doubles up to 300 s. A `Retry-After` (seconds or an HTTP date) is honoured up to 300 s. A refused document is tried again after an hour. A credential fault pauses the provider's writes for 60 s and alerts once. An async provider that keeps a record pending for 15 minutes fails it with code `pending_timeout`. |
+| Reconciler | At start and every 30 s Synapse lists each provider's documents and diffs them with the folders. It puts what is missing or stale, deletes what is withdrawn, and never puts a withdrawn id back. Ids it does not know are counted and left alone. A list longer than the page cap (at least 100 pages, more when the provider declares a large `max_documents`) makes that provider `incomplete`: drift there is not repaired. See **Incomplete reconciler** below. |
+| Routing | A document goes to the providers on its route, found by its scope and tags. A live document at a provider off the route gets `DELETE reason=unrouted` (nothing is kept, the id may come back). A withdrawn document at such a provider gets `DELETE reason=withdrawn`, so it keeps a final tombstone like any withdrawal, and no old provider keeps the text. |
+| Order after an outage | A pass sends all DELETEs before any PUT. Inside each group the order is by document id, and one document has one action per pass, so a withdrawal never waits behind new approvals. |
+
+**Locks.** Order, outermost first: a provider's lock, the document lock, the outbox's own lock. Nothing holds the document lock during provider I/O, so approve, withdraw, the list and the detail never wait on a provider. A pass reads the folders inside the provider's lock. Before it writes a row or sends, it checks that no commit has touched that document since (an epoch counter), and every outbox result is compare-and-set on the row's op and record hash. A slow old put therefore never overwrites or outlives a withdrawal.
+
+The folders are the truth, so a crash between the local commit and the outbox write loses nothing: the next pass sends it.
+
+**Write side.** The write client uses the same mTLS transport, pinned server identity and timeout as the read client, with its own token (`write_secret_file`, never equal to the read token), its own breaker and its own client certificate. Writes carry the record hash of contract v0.3 (rule I2). A 409 is read back from the provider and compared before it is called a conflict. A tombstone under an approved id is a conflict a person decides. The document `document_id_pattern` of a provider is enforced by the provider's own dry run, not compiled here.
+
+**Write identity.** A provider that requires a token for ingest also lists, by SPIFFE name, who may write (citetrail: `--tls-ingest-san`, and the same name may not be in `--tls-client-san`). Reads present `spiffe://synapse.internal/knowledge`. Writes present `spiffe://synapse.internal/knowledge-ingest`, a client-only identity in `synapse/pki/spec.py` with the same lifetime and name rules as the others. `scripts/pki.py renew` (and `watch`) issue it into `.pki/live/knowledge-ingest-client/` (`tls.key` mode 600), and compose mounts that folder read-only into knowledge alone, at `/run/synapse/tls/ingest`. The entry names it with `write_tls_dir`. Start-up stops, naming the entry, when an https entry with a write token has no `write_tls_dir`, when the folder lacks `tls.crt`, `tls.key` or `ca.crt`, or when its certificate or key equals the read identity's, or when its certificate's URI SAN is anything but `spiffe://synapse.internal/knowledge-ingest` (an older read certificate fails here), or when `tls.key` can be read by anyone but its owner (mode 600 or stricter). No read ever presents the ingest certificate and no write the read one. A CA made before this identity existed signs it without a CA roll. Existing stacks need one `scripts/pki.py renew` before knowledge restarts.
+
+**Dry run at upload.** Upload checks the provider limits locally (`reserved_ids`, `max_document_bytes`, the audience label) and then sends the provider a `dry_run` PUT. A document the provider would refuse is rejected at once with a 422, so no human approves it.
+
+**Withdrawal check.** The router drops any evidence whose `document_id` is a withdrawn id, even from the cache. If every item is dropped the answer is `withdrawn_evidence` (unavailable). A screened answer is not cached. The provider's `withdrawn_index_version` is kept in the outbox row.
+
+**Console.** Every document row carries `sync`: a state (`synced`, `pending`, `failed`, `read_only`, `none`) and one entry per provider with a fixed code and the index version. Approve and withdraw write one `document.sync` audit row per provider: ids, a state word and a fixed code, never text. A pending sync is recorded with outcome `pending`, never `success`.
+
+**Audit trail of the outcome.** The knowledge service has no audit key, so the outbox database keeps a hash-chained `events` table: one row per terminal outcome (`delivered`, `withdrawn_verified` with the provider's `withdrawn_index_version`, `unrouted`, `failed`), written in the same transaction as the row it describes. The console polls `GET /documents/_sync/log` every 60 s, writes one `document.sync` row per event (actor `knowledge-sync`, resource with ids, a hash prefix, the version, the event number and a chain hash prefix) and then acknowledges with `POST /documents/_sync/ack`. A crash can write a row twice (the event number tells), never lose one. An auditor answers "when did the withdrawal reach provider X" from the row's own time. `GET /documents/_sync/log?verify=true` checks the chain. The chain is unkeyed: it shows an edited or removed row against the console's copy of the hashes, not a rewrite of the whole database. A signed log needs a knowledge audit key (see the report).
+
+**Incomplete reconciler.** The knowledge service has no metrics path, and this feature does not add one. An `incomplete` provider is visible in three places, each covered by a test:
+
+- An error log line from `synapse.knowledge.sync`: `document.sync provider=<name> list failed code=too_many_pages reconciler=incomplete`. Alert on it in the log pipeline.
+- The `reconciler` field of `GET /documents` (`{"<provider>": "ok" | "incomplete" | "unreachable" | "starting"}`).
+- A warning banner at the top of the console document list, built from that field.
+
+**Log integrity and retention.** The console checks every page of the sync log before it writes a row. The event numbers must run on from the last acknowledged one with no gap, and each hash must link to the one before (the service sends `prev_seq` and `prev_hash` for the anchor). The last verified event (number and hash) is kept in `documents-sync-anchor.json` in the console data directory, so the first batch after a console restart must link to it as well. An unreadable anchor file stops the drain the same way. On a gap or a changed link the drain writes and acknowledges nothing, logs `documents_sync_log_broken` at error level, and the console list shows a red banner. The drain stays stopped until the console restarts. `POST /documents/_sync/ack` refuses a number past the newest event with 409, so one bad call cannot skip future events. The engine deletes events that are acknowledged and older than `KNOWLEDGE_SYNC_EVENT_RETENTION_DAYS` (default 30, from 1 to 3650). It keeps the last deleted event's number and hash as the chain anchor, so `verify` and the numbering carry on.
+
+**Where the chain can be trusted.** The console audit rows that the drain writes are only as strong as the console audit. With the default `JsonlAudit` file the chain is demo-only: anyone who can write that file or the knowledge database can rewrite both. Tamper detection needs the HMAC audit chain: set `TOOLS_AUDIT_DIR` and `TOOLS_AUDIT_KEY_DIR` (the key directory is separate from the data directory and held by the audit writer only). Without them, do not present the sync trail as tamper evident.
+
+**Bank documents.** `python -m synapse.knowledge.sync.bank [--dry-run]` puts the bank folder to every provider that takes documents, through the same client. It prints counts per provider and exits 1 while any document is left. `scripts/stack.sh ingest-bank` runs it in the knowledge container. `up` does not: the provider may still ingest the bank folder itself, and two writers of one id would fight over its record. Run it once the provider has stopped doing that. `up` makes the write token (`.secrets/knowledge/ground_write_token`); the provider must be given the same value.
+
+```toml
+[providers.citetrail]
+secret_file = "/run/secrets/knowledge_ground_token"
+write_secret_file = "/run/secrets/knowledge_ground_write_token"   # a second bearer, never equal to secret_file; omit: read only
+write_tls_dir = "/run/synapse/tls/ingest"   # the knowledge-ingest client certificate folder; required with an https url and a write token
+```
 
 ## Not in the first cut
 
 - No `as_of` on `/search`: a provider serves current editions only.
 - The provider's draft answer is ignored.
-- `gate_score` on this path is synthetic (1.0, or the gate when the provider says low confidence). Do not compare it with built-in scores. Nothing marks it in the console yet.
+- `gate_score` on this path is synthetic (1.0, or the gate when the provider says low confidence). Do not read it as a similarity score. Nothing marks it in the console yet.

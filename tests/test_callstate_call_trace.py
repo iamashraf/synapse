@@ -679,7 +679,7 @@ def test_a_tick_move_hangs_on_the_stored_root_or_exports_nothing(world, mem, tra
         assert got == []
 
 
-def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_trace(world, mem, monkeypatch):
+def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_trace(world, mem, monkeypatch, request):
     """Owner rule: no dangling traces, everything points to a call or a chat. A voice call and a chat driven through the real
     call-state and memory apps: worker, keypad and staff routes, an escalation tick, a staff queue move, memory routes, an
     unauthenticated request, unknown ids, refused call creations (one after an outgoing call in its dispatch), and two
@@ -705,19 +705,12 @@ def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_
         return httpx.Response(r.status_code, content=r.content, headers={"content-type": r.headers.get("content-type", "")})
     memory = TestClient(otel.instrument(create_memory_app(HttpCallState(url=ORIGIN, transport=httpx.MockTransport(to_callstate)),
                                                           str(tmp_path / "m.db"), tracer_provider=mem[0])))
-    from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
-    from synapse.knowledge import search
-    from synapse.knowledge.app import HttpCallState as KnowledgeCallState, create_app as create_knowledge
-    from synapse.knowledge.index import Index
-    from synapse.knowledge.passages import load_corpus
-    docs = tmp_path / "docs"
-    docs.mkdir()
-    write(docs, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs 15 pounds and arrives in two days.")
-    monkeypatch.setattr(search, "METHOD", "fused")
-    monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
-    drop_floor_for_fake_scores(monkeypatch)
-    knowledge = TestClient(create_knowledge(
-        index=Index.build(load_corpus(docs, count_words), FakeEmbedder()), tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20,
+    from synapse.redteam.ground_fakes import FakeProvider, knowledge_app
+    from synapse.knowledge.callstate_client import HttpCallState as KnowledgeCallState
+    fake = FakeProvider()
+    request.addfinalizer(fake.close)
+    knowledge = TestClient(knowledge_app(
+        tmp_path, fake, tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20,
         callstate=KnowledgeCallState(url=ORIGIN, transport=httpx.MockTransport(to_callstate))))
     stored, driven = {}, []
     for channel in ("voice", "chat"):

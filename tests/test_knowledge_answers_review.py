@@ -5,12 +5,9 @@ import sqlite3
 
 import httpx
 import pytest
-from knowledge_fakes import FakeEmbedder, count_words, write
+from synapse.redteam.ground_fakes import knowledge_app
 
 from synapse.knowledge.answerlog import AnswerLog
-from synapse.knowledge.app import create_app
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
 from synapse.tls.asgi import PolicyMiddleware
 from synapse.tls.policies import KNOWLEDGE
 from test_answerlog import rec
@@ -24,11 +21,9 @@ CARD = "4111 1111 1111 1111"
 
 
 def built(tmp_path, write_token=WRITE, mtls=True):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
-    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
     log = AnswerLog(tmp_path / "answers.db")
     log.add(rec(ID))
-    app = create_app(index=index, callstate=FakeCallState(), answer_log=log, read_token=READ, write_token=write_token)
+    app = knowledge_app(tmp_path, callstate=FakeCallState(), answer_log=log, read_token=READ, write_token=write_token)
     guarded = PolicyMiddleware(app, KNOWLEDGE) if mtls else app
 
     def call(method, path, bearer=WRITE, peer="console", body=None, content=None):

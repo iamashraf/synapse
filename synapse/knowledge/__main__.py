@@ -1,9 +1,14 @@
 import os
+import sys
 
-from synapse.knowledge import search
+from synapse.knowledge import result as gate
+from synapse.knowledge.ground.router import from_file
 from synapse.logsetup import configure_logging
-from synapse.providers.secrets import check_secret_env
-from synapse.knowledge.app import KEEP_WARM_S, create_app
+from synapse.providers.secrets import ConfigError, check_secret_env
+from synapse.knowledge.app import create_app
+from synapse.knowledge.doc_routes import store_dirs
+from synapse.knowledge.docstore import DocStore
+from synapse.knowledge.sync.engine import SyncEngine
 from synapse.serving import serve
 from synapse.tls import policies, switch
 from synapse.tls.asgi import Listener
@@ -25,9 +30,16 @@ def main() -> None:
     configure_logging()
     check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     if value := os.environ.get("KNOWLEDGE_GATE_THRESHOLD"):
-        search.configure_threshold(float(value))   # below the hard floor stops startup
+        gate.configure_threshold(float(value))   # below the hard floor stops startup
     listeners = build_listeners()
-    app = create_app(keep_warm=KEEP_WARM_S)
+    try:
+        ground = from_file()
+    except ConfigError as e:
+        sys.exit(f"knowledge: {e}")   # one line naming the file and entry, never a value; no file, no start
+    # tokenizers loads here, not at import: tests import this module without the model files
+    from synapse.memory.embed import TokenCounter, model_dir
+    docstore = DocStore(*store_dirs())
+    app = create_app(ground, TokenCounter(model_dir()).count_tokens, docstore=docstore, sync=SyncEngine.open(docstore, ground))   # PASSAGE_TOKEN_CAP counts model tokens; a missing tokenizer.json stops startup
     if listeners:
         serve_tls(app, listeners, policies.KNOWLEDGE)
     else:

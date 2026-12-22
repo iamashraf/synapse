@@ -6,7 +6,7 @@ import ssl
 import pytest
 from tlsutil import NOW, _files
 
-from synapse.knowledge.ground.client import GROUND_PEER, GroundClient
+from synapse.knowledge.ground.client import DEFAULT_PEER, GroundClient
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.pki.local_ca import LocalCA
 from synapse.pki.spec import IDENTITIES
@@ -30,7 +30,7 @@ def world(tmp_path, monkeypatch):
         ctx.load_verify_locations(cadata=(ca if client_trusted else other).bundle_pem(NOW).decode())
         return ctx
 
-    def call(identity: str, server_name: str | None, body: bytes = b"{}", client_trusted: bool = True):
+    def call(identity: str, server_name: str | None, body: bytes = b"{}", client_trusted: bool = True, peer: str = DEFAULT_PEER):
         """(result, requests the server read): capabilities() against a server holding `identity`'s certificate."""
         seen = []
 
@@ -48,7 +48,7 @@ def world(tmp_path, monkeypatch):
             server = await asyncio.start_server(answer, "127.0.0.1", 0, ssl=serve_ctx(identity, client_trusted))
             port = server.sockets[0].getsockname()[1]
             async with server:
-                client = GroundClient(f"https://localhost:{port}", "secret-token", server_name=server_name)
+                client = GroundClient(f"https://localhost:{port}", "secret-token", server_name=server_name, peer=peer)
                 try:
                     return await client.capabilities(5.0)
                 except Unavailable as e:
@@ -78,8 +78,14 @@ def test_another_stack_identity_with_the_same_name_fails_before_any_request(worl
     assert isinstance(result, Unavailable) and seen == [] and result.reason == "tls"
 
 
+def test_the_peer_is_the_entrys_own_not_a_constant(world):
+    assert world("stt", NAME, peer="stt") == ({}, [1])
+    result, seen = world("ground-provider", NAME, peer="stt")
+    assert isinstance(result, Unavailable) and seen == [] and result.reason == "tls"
+
+
 def test_the_pinned_identity_is_a_real_stack_identity():
-    assert GROUND_PEER == "ground-provider" and IDENTITIES[GROUND_PEER].server
+    assert DEFAULT_PEER == "ground-provider" and IDENTITIES[DEFAULT_PEER].server
 
 
 def test_a_client_certificate_the_provider_refuses_is_closed_not_a_body_problem(world):

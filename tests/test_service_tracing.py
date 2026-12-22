@@ -403,7 +403,7 @@ def test_only_the_label_code_names_the_agent_header():
     root = Path(__file__).resolve().parents[1] / "synapse"
     named = {p.relative_to(root).as_posix() for p in root.rglob("*.py") if "x-synapse-agent" in (t := p.read_text().lower()) or "agent_header" in t}
     # call-state reads it for one purpose: the identity check of the agent a worker request claims (policy/agent_identity.py)
-    assert named == {"tracing.py", "memory/app.py", "memory/extract.py", "workers/common.py", "workers/knowledge.py", "control/client.py",
+    assert named == {"tracing.py", "memory/app.py", "memory/extract.py", "workers/common.py", "workers/knowledge_client.py", "control/client.py",
                      "callstate/app.py", "policy/agent_identity.py",
                      "workers/mcp_tools.py", "mcpserver/app.py"}  # the bank relay passes it on to call-state untouched (MCP slice 6)
     memory = (root / "memory/app.py").read_text()
@@ -637,20 +637,13 @@ KNOW_CALL = "abcdef01abcdef01abcdef01abcdef01"
 
 
 @pytest.fixture
-def knowledge(tmp_path, mem, monkeypatch):
-    from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
-    from synapse.knowledge import search
-    from synapse.knowledge.app import create_app as create_knowledge
-    from synapse.knowledge.index import Index
-    from synapse.knowledge.passages import load_corpus
+def knowledge(tmp_path, mem):
+    from synapse.redteam.ground_fakes import FakeProvider, knowledge_app
 
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs 15 pounds and arrives in two days.")
-    monkeypatch.setattr(search, "METHOD", "fused")
-    monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
-    drop_floor_for_fake_scores(monkeypatch)
-    index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
-    app = create_knowledge(index=index, callstate=FakeCallState(), tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20)
-    return TestClient(app), mem[1]
+    fake = FakeProvider()
+    app = knowledge_app(tmp_path, fake, callstate=FakeCallState(), tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20)
+    yield TestClient(app), mem[1]
+    fake.close()
 
 
 def search_for(client, call=KNOW_CALL, token="tok-a", **headers):

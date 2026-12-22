@@ -3,7 +3,7 @@ import { isApiError } from '@/api';
 import { useCan } from '@/auth';
 import { Banner, Button, DroppedNote, EmptyState, Field, formatDate, href, IdText, Input, PageHeader, Panel, Segmented, SkeletonRows, Table, UntrustedText, useRouter, type Column } from '@/ui';
 import { messages as m } from './messages';
-import { AudiencePill, StatusPill } from './pills';
+import { AudiencePill, StatusPill, SyncPill } from './pills';
 import { Problem } from './Problem';
 import { outcomeUnknown, TAGS, useDocumentList, useUpload, type Audience, type DocRow, type Tag } from './queries';
 import './documents.css';
@@ -32,6 +32,7 @@ const columns: readonly Column<DocRow>[] = [
   { id: 'audience', header: m.list.columns.audience, cell: (r) => <AudiencePill audience={r.audience} /> },
   { id: 'topics', header: m.list.columns.topics, cell: (r) => <Topics tags={r.tags} /> },
   { id: 'status', header: m.list.columns.status, cell: (r) => <StatusPill status={r.status} /> },
+  { id: 'sync', header: m.list.columns.sync, cell: (r) => <SyncPill state={r.sync.state} status={r.status} builtin={r.builtin} /> },
   { id: 'size', header: m.list.columns.size, cell: (r) => <span className="mono">{size(r.chars)}</span> },
   { id: 'date', header: m.list.columns.date, cell: (r) => <span className="mono">{formatDate(r.effective_date, { timeZone: 'UTC' })}</span> },
 ];
@@ -99,6 +100,19 @@ function Upload() {
   );
 }
 
+/** A provider the reconciler cannot see whole, or at all: drift there is not being repaired, so it is said where the list is read. */
+function SyncProblems({ found, logBroken }: { readonly found: Readonly<Record<string, string>> | undefined; readonly logBroken: boolean }) {
+  const named = (state: 'incomplete' | 'unreachable') => Object.entries(found ?? {}).filter(([, s]) => s === state).map(([n]) => n).join(', ');
+  return (
+    <>
+      {logBroken && <Banner tone="danger" title={m.syncLogBroken.title}>{m.syncLogBroken.body}</Banner>}
+      {(['incomplete', 'unreachable'] as const).map((state) => named(state) !== '' && (
+        <Banner key={state} tone="warning" title={m.reconciler[state].title}>{m.reconciler[state].body(named(state))}</Banner>
+      ))}
+    </>
+  );
+}
+
 export default function DocumentsListScreen() {
   const { navigate } = useRouter();
   const can = useCan();
@@ -112,6 +126,7 @@ export default function DocumentsListScreen() {
       <PageHeader title={m.list.title}>{m.list.note}</PageHeader>
       {fromTag && upload}
       <div className="row dc-bar">{rows && <span className="sm">{m.list.count(rows.length)}</span>}</div>
+      <SyncProblems found={query.data?.reconciler} logBroken={query.data?.sync_log === 'broken'} />
       {query.isError && <Problem error={query.error} onRetry={() => { void query.refetch(); }} />}
       {rows ? (
         <div className="dc-scroll">

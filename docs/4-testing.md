@@ -1,6 +1,6 @@
 # Testing
 
-The Python suite has 26,175 default tests in 783 files (34 more are left out by marker). `scripts/run_tests.py` runs them in parallel shards, one per CPU core. Pick the smallest tier that covers your change.
+The Python suite has 26,504 default tests in 794 files (36 more are left out by marker). `scripts/run_tests.py` runs them in parallel shards, one per CPU core. Pick the smallest tier that covers your change.
 
 ## Zero flakes
 
@@ -162,13 +162,12 @@ A test that reads source files names its folder through a constant in `tests/sca
 
 ## Slow tests
 
-Each takes seconds on an idle machine, so only `full` runs them. List them: `.venv/bin/python -m pytest --collect-only -q -m slow`. They fall in five groups:
+Each takes seconds on an idle machine, so only `full` runs them. List them: `.venv/bin/python -m pytest --collect-only -q -m slow`. They fall in four groups:
 
 - Real-clock timing: fillers, slow bank calls and slow knowledge searches (`test_filler_timing.py`, `test_knowledge_filler.py`, `test_knowledge_agents.py`, `test_session_options.py`).
 - Subprocess and fresh-interpreter runs: audit chain workers, plugin and worker imports, `test_eval_client.py`, `test_demo_scripts.py` (runs `stack.sh`), `test_tls_clients.py`, `test_setup_e2e.py` (real certificates).
 - Floods: `test_callstate_transcript_stream.py` (2,500 requests), `test_callstate_messages.py`, `test_callstate_flow_routes.py`.
 - Whole-suite scans: `test_flow_engine_parity.py`, `test_run_tests.py` (parses every module), `test_console_planted_hard_forms.py::test_probe_sse`.
-- Real embedding model: `test_answer_set.py`, `test_knowledge_eval.py`, `test_knowledge_app.py`.
 
 ## Simulated time
 
@@ -207,6 +206,19 @@ scripts/race_check.sh 100
 ```
 
 It reruns the race tests and the older concurrency tests (audit chain, seed file, staff escalation, console SSE, TLS proxy, locks, call-state store) under one CPU burner per core (`RACE_BURNERS` to change). It stops at the first failure and prints the pytest command to reproduce it. With `pytest-randomly` it shuffles each run and prints the seed.
+
+## Knowledge answer gate
+
+`scripts/eval_gate.py` grades spoken knowledge answers against fixed targets. It runs on the host and asks the real grounding provider, so it needs the host grounding file ([ground-provider](tech/ground-provider.md#run-it-from-the-host)). The held-out set is read once, from a clean commit, so the gate checks everything it can before it reads a question.
+
+1. **Config.** The grounding file loads and the search budget passes the rule below. Else exit 2.
+2. **Probe.** Every provider's capabilities load and allow use. Else exit 2. No search is sent.
+3. **Search pass.** Every question's first search, before any model call. A failed search is retried once after 1 s (the worker on a call does not retry). A second failure is exit 2 with no question answered or judged. The provider has seen the questions, but no model has.
+4. **Answers and judge.** A later outage (a tool round's search, after its retry) crashes the run: exit 3, no table and no results file. On `--set heldout` the model has by then seen some held-out questions, so whether to run it again is the owner's call.
+
+The budget rule: the run starts when `KNOWLEDGE_TIMEOUT_S` is at least 6.5, or when every provider sets `timeout_s` and the budget honours each in full (no clamp). A provider's `timeout_s` is its owner's statement that it covers that provider's p95. The default 6.5 lets citetrail's `timeout_s = 5.0` run in full (measured p95 3.4 s, max 8.3 s).
+
+Run the tuning set first (`--set tune`). Run `--set heldout` once, when that passes.
 
 ## Turn performance
 

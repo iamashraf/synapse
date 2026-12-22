@@ -1,8 +1,8 @@
-"""knowledge: the corpus folder the knowledge service mounts, filled from one source folder of Markdown files.
+"""knowledge: the bank's own documents folder the knowledge service mounts, filled from one source folder of Markdown files.
 
-The corpus is never in the image. KNOWLEDGE_CORPUS_SOURCE names the source (default: the sample bank's documents),
-KNOWLEDGE_CORPUS_DIR the mounted folder (default results/stack/knowledge/docs). The service indexes the folder when it
-starts, so a change needs `scripts/stack.sh recreate knowledge`. Extra files in the folder go only with --force."""
+Knowledge has no search of its own: its Documents pages list this folder as the approved bank documents, and the grounding provider
+ingests the same source files itself. KNOWLEDGE_CORPUS_SOURCE names the source (default: the sample bank's documents),
+KNOWLEDGE_CORPUS_DIR the mounted folder (default results/stack/knowledge/docs). Extra files in the folder go only with --force."""
 import hashlib
 from pathlib import Path
 
@@ -61,7 +61,7 @@ def apply(ctx: Ctx, item: Item) -> None:
 
 
 def after(ctx: Ctx) -> None:
-    ctx.out("knowledge: the service indexes at start: scripts/stack.sh recreate knowledge")
+    ctx.out("knowledge: the Documents pages list these files as the bank's own documents")
 
 
-CONSTRUCT = Construct("knowledge", "S", "the corpus folder, copied from the chosen source (before `up`)", plan, apply, after=after)
+CONSTRUCT = Construct("knowledge", "S", "the bank documents folder the Documents pages list, copied from the chosen source", plan, apply, after=after)

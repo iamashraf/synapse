@@ -1,0 +1,67 @@
+"""The reconciler's diff: what a provider holds against what it should hold. Pure, so every drift case is a table row.
+
+Never resurrects: a provider tombstone under an id Synapse wants is a conflict for a person, never a retry. Never deletes what Synapse
+does not know: an id the provider holds that is in no folder is counted, not touched."""
+from dataclasses import dataclass, field
+
+from synapse.knowledge.ground.ingest_wire import RemoteDoc
+from synapse.knowledge.sync.desired import Want
+
+
+@dataclass(frozen=True)
+class Action:
+    id: str
+    op: str   # "put", "delete" or "unroute" (a delete that keeps no tombstone: the id may come back)
+    revision: int | None   # a put over a live record that differs: one more than the provider's, so it is neither stale nor a conflict
+    reason: str   # missing, drifted, failed, not_withdrawn, unrouted
+
+
+@dataclass
+class Plan:
+    actions: list[Action] = field(default_factory=list)
+    synced: dict[str, RemoteDoc] = field(default_factory=dict)   # id -> what the provider holds, for each document already in step
+    conflicts: dict[str, str] = field(default_factory=dict)   # id -> fixed code: a person decides
+    waiting: set[str] = field(default_factory=set)   # pending at the provider, or an old edition waiting for its edition
+    unknown: int = 0
+
+
+def _in_step(want: Want, held: RemoteDoc) -> bool:
+    return held.content_sha256 == want.doc.content_sha256 and (held.record_sha256 in (None, want.doc.record_sha256))
+
+
+def plan(wants: dict[str, Want], routed: set[str], remote: dict[str, RemoteDoc]) -> Plan:
+    """wants: every wanted document; routed: the ids that belong on this provider; remote: its list, by id."""
+    out = Plan(unknown=sum(1 for i in remote if i not in wants))
+    for id, want in sorted(wants.items()):
+        held = remote.get(id)
+        if id not in routed:
+            if held and held.state in ("indexed", "pending", "failed"):   # a withdrawn document whose route moved is withdrawn at the old provider too
+                out.actions.append(Action(id, "delete", None, "not_withdrawn") if want.op == "delete" else Action(id, "unroute", None, "unrouted"))
+            continue
+        if want.op == "delete":
+            _delete(out, want, wants, routed, remote, held)
+        elif held is None:
+            out.actions.append(Action(id, "put", None, "missing"))
+        elif held.state == "withdrawn":
+            out.conflicts[id] = "withdrawn_at_provider"
+        elif held.state == "pending":
+            out.waiting.add(id)
+        elif held.state == "failed":
+            out.actions.append(Action(id, "put", held.revision + 1, "failed"))
+        elif _in_step(want, held):
+            out.synced[id] = held
+        else:
+            out.actions.append(Action(id, "put", held.revision + 1, "drifted"))
+    out.actions.sort(key=lambda a: a.op == "put")   # stable: withdrawals first (after an outage they matter most), each group by id
+    return out
+
+
+def _delete(out: Plan, want: Want, wants: dict[str, Want], routed: set[str], remote: dict[str, RemoteDoc], held: RemoteDoc | None) -> None:
+    if held is not None and held.state == "withdrawn":
+        out.synced[want.id] = held
+        return
+    edition = wants.get(want.superseded_by or "")
+    if edition and edition.op == "put" and edition.id in routed and not (remote.get(edition.id) and _in_step(edition, remote[edition.id])):
+        out.waiting.add(want.id)   # the edition's PUT withdraws this one in the same swap: a DELETE first would leave callers with neither
+        return
+    out.actions.append(Action(want.id, "delete", None, "missing" if held is None else "not_withdrawn"))

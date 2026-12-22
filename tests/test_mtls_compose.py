@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below.
 PINNED = {
-    "deploy/compose.yaml": "33f276a8f28a29e7fc93b1c77b102212118bf5d61a455471443b1ed5e99ed99c",
+    "deploy/compose.yaml": "aa294fffa760e216bdc08cbb8c7478d31834215a2a999f8a03ccc556d87c75fc",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -68,7 +68,7 @@ def test_overlay_only_adds_or_overrides_and_removes_no_base_service():
     text = OVERLAY.read_text()
     assert "!reset" not in text and "!override" not in text
     base, over = services(DEPLOY / "compose.yaml"), services(OVERLAY)
-    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls", "stt-relay", "grafana-tls"}
+    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls", "stt-relay", "ground-relay", "grafana-tls"}
 
 
 def test_stack_sh_mtls_steps_are_all_behind_the_flag():
@@ -163,7 +163,7 @@ def test_overlay_adds_no_published_ports_and_livekit_uses_its_own_config():
 
 
 def test_overlay_only_adds_one_service_to_the_base():
-    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls", "langfuse-tls", "stt-relay", "grafana-tls"}
+    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls", "langfuse-tls", "stt-relay", "ground-relay", "grafana-tls"}
 
 
 def test_grafana_tls_sidecar_owns_the_published_port_under_mtls():
@@ -309,7 +309,7 @@ def check_demo_mtls(r):
     hosts = cs["CALL_ALLOWED_HOSTS"].split(",")
     assert sorted(hosts) == sorted(["127.0.0.1:8800", "localhost:8800", "[::1]:8800", "callstate:8803", "127.0.0.1:8803", "callstate", "callstate:8800"])
     for name, d in r.items():
-        for var, tail in (("TLS_SERVER_DIR", "server"), ("TLS_CLIENT_DIR", "client")):
+        for var in ("TLS_SERVER_DIR", "TLS_CLIENT_DIR"):
             if var in d.get("environment", {}):
                 target = d["environment"][var]
                 assert any(_tgt(v) == target and v.endswith(":ro") and "/live/" in v for v in d["volumes"]), (name, var)

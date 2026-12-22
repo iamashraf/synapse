@@ -9,7 +9,8 @@ import pytest
 
 from synapse.knowledge import docparse
 from synapse.knowledge.docparse import IngestRefused, ingest, parse
-from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.passages import document_paths
+from synapse.knowledge.passages import parse as parse_doc
 
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 TABLE = [["Fee", "Amount", "Waived for"], ["Late payment", "12 GBP", "Premier"], ["Card replacement", "5 GBP", "Everyone"]]
@@ -89,13 +90,15 @@ def test_md_and_txt_pass_through(tmp_path):
     assert parse(tmp_path / "b.txt") == "# b\n\nplain words"
 
 
-def test_ingest_feeds_the_loader_and_chunks_keep_the_header(tmp_path):
+def test_ingest_feeds_the_parser_and_rows_stay_whole(tmp_path):
     for f in (make_docx(tmp_path / "fees-docx.docx"), make_pdf(tmp_path / "fees-pdf.pdf")):
         dest, root = run(f, tmp_path)
-    ps = load_corpus(root, lambda t: len(t.split()), max_tokens=20, overlap=0)
-    rows = [p for p in ps if "Card replacement" in p.text]
-    assert len(rows) == 2 and all("Amount: 5 GBP" in p.text and "Waived for: Everyone" in p.text for p in rows)
-    assert ps[0].audience == "public" and ps[0].approved_by == "admin1"
+    parsed = [parse_doc(p) for p in document_paths(root)]
+    assert len(parsed) == 2
+    for meta, _, sections in parsed:
+        rows = [line for _, body in sections for line in body if "Card replacement" in line]
+        assert len(rows) == 1 and "Amount: 5 GBP" in rows[0] and "Waived for: Everyone" in rows[0]
+        assert meta["audience"] == "public" and meta["approved_by"] == "admin1"
 
 
 @pytest.mark.parametrize("name,maker", [("a.pdf", lambda p: p.write_bytes(b"%PDF-1.4 garbage")), ("a.docx", lambda p: p.write_bytes(b"not a zip")),
@@ -229,7 +232,7 @@ def test_raw_zip_errors_become_refusals_with_an_audit_row(tmp_path, maker, reaso
 
 
 @pytest.mark.parametrize("name", ["Fees Policy.txt", "fees_policy.txt", "Fees.txt", "fées.txt", "a\\b.txt", "..\\x.txt", "über-fees.md"])
-def test_bad_file_name_is_refused_and_the_corpus_still_loads(tmp_path, name):
+def test_bad_file_name_is_refused_and_the_corpus_still_parses(tmp_path, name):
     good, root = run(_write(tmp_path / "good-fees.txt"), tmp_path)
     before = {p.name: p.read_bytes() for p in root.iterdir()}
     src = tmp_path / "in" / name
@@ -241,7 +244,7 @@ def test_bad_file_name_is_refused_and_the_corpus_still_loads(tmp_path, name):
     assert e.value.reason == "invalid name"
     assert {p.name: p.read_bytes() for p in root.iterdir()} == before
     assert [(x.decision, x.reason) for x in chain.events] == [("error", "invalid name")]
-    assert load_corpus(root, lambda t: len(t.split()))
+    assert [parse_doc(p) for p in document_paths(root)]
 
 
 def test_path_separators_in_the_given_path_do_not_escape_the_corpus(tmp_path):

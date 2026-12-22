@@ -9,9 +9,8 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
-from synapse.knowledge import search
-from synapse.knowledge.passages import DOMAIN_TAGS, Passage
-from synapse.knowledge.search import SearchResult
+from synapse.knowledge.passages import DOMAIN_TAGS, SHARED, Passage
+from synapse.knowledge.result import SearchResult, effective_threshold
 
 TIER_LABELS = {"unverified": ("public",), "verified": ("public", "verified")}
 TRANSIENT = frozenset({"deadline", "step_limit"})   # a none that says nothing about the corpus
@@ -39,6 +38,12 @@ class Grounded:
 def labels_for(tier: str, agent: str) -> tuple[str, ...]:
     """What the caller may read: the tier's labels, and the agent's own when call state names one (a document scoped to agent X is labelled agent:X)."""
     return (*TIER_LABELS[tier], *([f"agent:{agent}"] if agent else []))
+
+
+def doc_labels(audience: str, scope: str) -> tuple[str, ...]:
+    """The labels a document is written with (contract I6): a caller must hold ALL of them, so the audience's own label alone (a verified
+    caller holds both public and verified), plus agent:<scope> when the document is scoped. The inverse of labels_for."""
+    return (audience, *([f"agent:{scope}"] if scope and scope != SHARED else []))
 
 
 def normalise(text: str) -> str:
@@ -77,7 +82,7 @@ def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str) -> Pass
     title, heading, tags = item.get("title", ""), item.get("heading_path", ""), item.get("tags", [])
     if not (isinstance(title, str) and isinstance(heading, str) and isinstance(tags, list) and all(isinstance(t, str) for t in tags)):
         raise Unavailable("schema")
-    # namespaced, so a provider's id can never be a built-in passage's id
+    # namespaced, so two providers' ids never collide in a reply, the cache or the answer record
     return Passage(item["id"] if item["id"].startswith(f"{prefix}:") else f"{prefix}:{item['id']}", item["document_id"],
                    title or item["document_id"], heading or title or item["document_id"], "verified" if "verified" in have else "public",
                    text, old, effective.isoformat(), "", tuple(t for t in tags if t in DOMAIN_TAGS))   # the answer record accepts only the closed tag set
@@ -119,5 +124,5 @@ def _parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, pref
     if len({p.passage_id for p in passages}) != len(passages):
         raise Unavailable("schema")   # two quotes under one id: the reply's citations would be ambiguous
     # a low or degraded answer sits at the gate, so the reply offers the caller a human
-    score = search.effective_threshold() if degraded or low else 1.0
+    score = effective_threshold() if degraded or low else 1.0
     return Grounded(SearchResult("ok", score, [(p, score) for p in passages[:top_k]]), body["index_version"], not degraded)

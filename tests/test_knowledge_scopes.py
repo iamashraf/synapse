@@ -1,112 +1,47 @@
-"""Scoped indexes and the per-agent retrieval settings."""
+"""The per-agent retrieval settings and the agent scope: the call-state agent label is the provider label, the settings are per scope."""
+import json
 import os
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from knowledge_fakes import count_words
 from pydantic import ValidationError
-
-from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
-from synapse.knowledge import search
-from synapse.knowledge.app import create_app
-from synapse.knowledge.check import KnowledgeCheck
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import Passage, load_corpus
-from synapse.knowledge.settings import RetrievalSettings, load_settings
-from synapse.workers.output import checked_text
 from test_knowledge_app import FakeCallState, auth
 from test_output_check import agen, collect
 
-
-class CountingEmbedder(FakeEmbedder):
-    def __init__(self):
-        self.texts = []
-
-    def embed(self, texts, *, query=False):
-        if not query:
-            self.texts += texts
-        return super().embed(texts, query=query)
-
-
-def corpus(tmp_path):
-    def doc(name, scope, body):
-        write(tmp_path, name, "public", body)
-        if scope:
-            p = tmp_path / f"{name}.md"
-            p.write_text(p.read_text().replace("---\naudience", f"---\nscope: {scope}\naudience", 1))
-    doc("policy-shared", None, "# Policy\n## Complaints\nA complaint is answered within eight weeks.")
-    doc("cards-only", "cards", "# Cards\n## Lost\nFreeze a lost card in the app. The cards team replaces it free.")
-    doc("loans-only", "loans", "# Loans\n## Rates\nThe loans team quotes a representative rate of 7 percent.")
-    return load_corpus(tmp_path, count_words)
-
-
-def ids(hits):
-    return {p.passage_id for p, _ in hits}
+from synapse.knowledge.app import create_app
+from synapse.knowledge.check import KnowledgeCheck
+from synapse.knowledge.ground.router import from_file
+from synapse.knowledge.settings import RetrievalSettings, load_settings
+from synapse.redteam.ground_fakes import FakeProvider, grounding, knowledge_app
+from synapse.workers.output import checked_text
 
 
 @pytest.fixture
-def scoped(tmp_path):
-    emb = CountingEmbedder()
-    return Index.build(corpus(tmp_path), emb), emb
+def fake():
+    f = FakeProvider()
+    yield f
+    f.close()
 
 
-@pytest.mark.parametrize("method", ["keyword", "vector", "fused"])
-def test_scope_never_sees_another_scopes_documents(scoped, method):
-    index, _ = scoped
-    q = "lost card complaint loans rate"
-    cards, loans = (getattr(index, method)(q, "unverified", scope=s) for s in ("cards", "loans"))
-    assert "loans-only#0" not in ids(cards) and "cards-only#0" not in ids(loans)
-    assert "policy-shared#0" in ids(cards) and "policy-shared#0" in ids(loans)
-    default = ids(getattr(index, method)(q, "unverified"))
-    assert default <= {"policy-shared#0"}
+@pytest.fixture
+def second():
+    f = FakeProvider()
+    yield f
+    f.close()
 
 
-def test_shared_text_is_embedded_once(scoped):
-    index, emb = scoped
-    assert len(emb.texts) == len(index) == 3
-    index.vector("complaint", "unverified", scope="cards"), index.vector("complaint", "unverified", scope="loans")
-    assert len(emb.texts) == 3
+def test_defaults():
+    assert RetrievalSettings().model_dump() == {"top_k": 3, "temperature": None, "top_p": None}
+    assert RetrievalSettings().model_kwargs() == {}
 
 
-def test_search_scope_reaches_the_gate_and_the_ranking(tmp_path, monkeypatch):
-    drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
-    index = Index.build(corpus(tmp_path), FakeEmbedder())
-    r = search.search(index, "loans team representative rate", "unverified", scope="cards")
-    assert "loans-only#0" not in ids(r.passages)
-
-
-def test_floor_holds_through_search_when_threshold_is_configured_below_it(tmp_path, monkeypatch):
-    """The gate must use effective_threshold(), not the raw GATE_THRESHOLD, or a threshold below the floor lets weak matches through."""
-    index = Index.build(corpus(tmp_path), FakeEmbedder())
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
-    q = "rate"
-    r = search.search(index, q, "unverified", scope="loans")
-    assert 0 < r.gate_score < search.GATE_FLOOR and r.status == "not_in_context" and not r.passages
-    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)
-    assert search.search(index, q, "unverified", scope="loans").status == "ok"
-
-
-def test_tagged_gate_keeps_the_scope(tmp_path, monkeypatch):
-    drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
-    pas = [Passage("a#0", "a", "A", "A", "public", "loans team representative rate", tags=("lending",), scope="loans"),
-           Passage("b#0", "b", "B", "B", "public", "complaint answered eight weeks", tags=("service",))]
-    index = Index.build(pas, FakeEmbedder())
-    assert search.search(index, "loans team representative rate", "unverified", "lending", scope="cards").status == "not_in_context"
-    assert search.search(index, "loans team representative rate", "unverified", "lending", scope="loans").status == "ok"
-
-
-def test_bad_scope_is_refused_at_load(tmp_path):
-    write(tmp_path, "x", "public", "# T\n## S\nText.")
-    p = tmp_path / "x.md"
-    p.write_text(p.read_text().replace("---\naudience", "---\nscope: Bad Scope!\naudience", 1))
-    with pytest.raises(ValueError, match="scope"):
-        load_corpus(tmp_path, count_words)
-
-
-def test_defaults_equal_todays_behaviour():
-    s = RetrievalSettings()
-    assert (s.top_k, s.temperature, s.top_p) == (search.TOP_K, None, None) and s.model_kwargs() == {}
+def test_a_file_that_still_holds_min_score_is_refused(tmp_path):
+    f = tmp_path / "s.json"
+    f.write_text('{"cards": {"top_k": 2, "min_score": 0.9}}')
+    with pytest.raises(ValidationError, match="min_score"):
+        load_settings(f)
 
 
 @pytest.mark.parametrize("bad", [{"top_k": 0}, {"top_k": 7}, {"temperature": 1.5}, {"top_p": 0}, {"temperature": .2, "top_p": .9}, {"x": 1}])
@@ -124,36 +59,63 @@ def test_settings_file_loads_and_validates(tmp_path):
         load_settings(f)
 
 
-def _client(tmp_path, monkeypatch, settings):
-    drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
-    monkeypatch.setattr(search, "METHOD", "fused")
-    monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
-    return TestClient(create_app(index=Index.build(corpus(tmp_path), FakeEmbedder()), callstate=FakeCallState(), settings=settings))
+class AgentState(FakeCallState):
+    """Call state naming an agent, as the real one does; `agent` None: names none."""
+    agent: str | None = None
+
+    def get_state(self, *a, **kw) -> dict:
+        return super().get_state(*a, **kw) | ({} if self.agent is None else {"agent": self.agent})
 
 
-def _post(c, agent):
+def _client(tmp_path, fake, settings):
+    c = TestClient(knowledge_app(tmp_path, fake, callstate=(state := AgentState()), settings=settings))
+    c.callstate = state
+    return c
+
+
+def _post(c, agent, header=None):
+    """Searches as `agent` (what call state names). `header` is the worker's X-Synapse-Agent claim, which must not matter."""
+    c.callstate.agent = agent
     return c.post("/search", json={"call_id": "u", "query": "lost card complaint rate loans", "tier": "unverified"},
-                  headers={**auth("u"), "X-Synapse-Agent": agent}).json()
+                  headers={**auth("u"), **({"X-Synapse-Agent": header} if header else {})}).json()
 
 
-def test_service_applies_top_k_and_scope_per_agent(tmp_path, monkeypatch):
-    c = _client(tmp_path, monkeypatch, {"cards": RetrievalSettings(top_k=1, temperature=0.2)})
-    cards, loans = _post(c, "cards"), _post(c, "loans")
-    assert len(cards["passages"]) == 1 and len(loans["passages"]) == 2
-    assert cards["settings"] == {"temperature": 0.2} and loans["settings"] == {}
-    assert {p["passage_id"] for p in loans["passages"]} <= {"policy-shared#0", "loans-only#0"}
+def _top_k(fake) -> int:   # top_k goes out as max_items
+    return fake.calls[-1][1]["max_items"]
 
 
-def test_invalid_agent_header_sees_shared_only(tmp_path, monkeypatch):
-    c = _client(tmp_path, monkeypatch, {})
+def test_service_applies_top_k_and_settings_per_agent(tmp_path, fake):
+    c = _client(tmp_path, fake, {"cards": RetrievalSettings(top_k=1, temperature=0.2)})
+    cards = _post(c, "cards")
+    assert _top_k(fake) == 1 and cards["settings"] == {"temperature": 0.2}
+    loans = _post(c, "loans")
+    assert _top_k(fake) == 3 and loans["settings"] == {}
+
+
+def test_an_invalid_call_state_agent_gets_the_shared_settings_and_no_agent_label(tmp_path, fake):
+    c = _client(tmp_path, fake, {"cards": RetrievalSettings(top_k=1)})
     for bad in ("Cards", "cards;x", "cards loans", "../cards", "c" * 41, "1cards"):
-        got = {p["passage_id"] for p in _post(c, bad)["passages"]}
-        assert got == {"policy-shared#0"}, bad
+        assert _post(c, bad)["settings"] == {}, bad
+    assert (_top_k(fake), fake.calls[-1][1]["labels"]) == (3, ["public"])   # the repeats are served from the router's cache
 
 
-def test_search_is_logged_with_scope_and_top_k(tmp_path, monkeypatch, caplog):
-    c = _client(tmp_path, monkeypatch, {})
+def test_the_call_state_agent_picks_the_settings_and_the_label(tmp_path, fake):
+    _post(_client(tmp_path, fake, {"cards": RetrievalSettings(top_k=1)}), "cards")
+    assert _top_k(fake) == 1 and fake.calls[-1][1]["labels"] == ["public", "agent:cards"]
+
+
+def test_a_header_never_chooses_the_scope_the_route_or_a_label(tmp_path, fake, second):
+    """Call state names no agent: the X-Synapse-Agent claim must not pick settings, a route or a label."""
+    path = Path(grounding(tmp_path, fake, second))   # p0 is the default route's primary
+    path.write_text(path.read_text().replace("[[route]]", '[[route]]\nscope = ["cards"]\nprimary = "p1"\n\n[[route]]', 1))
+    c = TestClient(create_app(from_file(path), count_words, callstate=AgentState(), settings={"cards": RetrievalSettings(top_k=1)}))
+    got = c.post("/search", json={"call_id": "u", "query": "lost card complaint rate loans", "tier": "unverified"},
+                 headers={**auth("u"), "X-Synapse-Agent": "cards"}).json()
+    assert got["settings"] == {} and len(fake.calls) == 1 and second.calls == [] and fake.calls[0][1]["labels"] == ["public"] and _top_k(fake) == 3
+
+
+def test_search_is_logged_with_scope_and_top_k(tmp_path, fake, caplog):
+    c = _client(tmp_path, fake, {})
     with caplog.at_level("INFO", logger="synapse.knowledge"):
         _post(c, "cards")
     assert "scope=cards top_k=3" in caplog.text and "lost card" not in caplog.text
@@ -171,12 +133,17 @@ def test_an_uncited_answer_is_always_refused():
     assert run("You can freeze a lost card in the app.") == "REFUSAL"
 
 
-def test_an_old_settings_file_that_turned_citations_off_still_loads():
-    assert RetrievalSettings(top_k=2, citation_required=False).model_dump() == {"top_k": 2, "temperature": None, "top_p": None, "method": "fused", "min_score": None, "chunk_tokens": 320, "chunk_overlap": 60,
-                                                                       "embedding": "bge-small-en-v1.5", "answer_cache": True, "cache_similarity": 0.95}
+@pytest.mark.parametrize("key, value", [("method", "fused"), ("chunk_tokens", 320), ("chunk_overlap", 60), ("embedding", "bge-small-en-v1.5"),
+                                        ("answer_cache", True), ("cache_similarity", 0.95), ("citation_required", False),
+                                        ("min_score", 0.9), ("never_a_setting", 1)])
+def test_a_saved_file_with_any_key_that_is_not_a_setting_is_refused(tmp_path, key, value):
+    f = tmp_path / "knowledge_settings.json"
+    f.write_text(json.dumps({"general_help": {"top_k": 2, key: value}}))
+    with pytest.raises(ValidationError, match=key):
+        load_settings(f)
 
 
-def _file_client(tmp_path, monkeypatch, body):
+def _file_client(tmp_path, monkeypatch, fake, body):
     f = tmp_path / "ks.json"
     f.write_text(body)
     monkeypatch.setenv("KNOWLEDGE_SETTINGS", str(f))
@@ -184,7 +151,7 @@ def _file_client(tmp_path, monkeypatch, body):
     import synapse.knowledge.app as appmod
     real = appmod.load_settings
     monkeypatch.setattr(appmod, "load_settings", lambda *a: (calls.append(1), real(*a))[1])
-    return _client(tmp_path, monkeypatch, None), f, calls
+    return _client(tmp_path, fake, None), f, calls
 
 
 def _rewrite(f, body, ns):
@@ -192,36 +159,41 @@ def _rewrite(f, body, ns):
     os.utime(f, ns=(ns, ns))
 
 
-def test_unchanged_file_is_not_reloaded(tmp_path, monkeypatch):
-    c, f, calls = _file_client(tmp_path, monkeypatch, '{"cards": {"top_k": 1}}')
+def test_unchanged_file_is_not_reloaded(tmp_path, monkeypatch, fake):
+    c, f, calls = _file_client(tmp_path, monkeypatch, fake, '{"cards": {"top_k": 1}}')
     for _ in range(3):
-        assert len(_post(c, "cards")["passages"]) == 1
+        _post(c, "cards")
+        assert _top_k(fake) == 1
     assert len(calls) == 1
 
 
-def test_changed_file_takes_effect_on_next_search(tmp_path, monkeypatch):
-    c, f, calls = _file_client(tmp_path, monkeypatch, '{"cards": {"top_k": 1}}')
-    assert len(_post(c, "cards")["passages"]) == 1
+def test_changed_file_takes_effect_on_next_search(tmp_path, monkeypatch, fake):
+    c, f, calls = _file_client(tmp_path, monkeypatch, fake, '{"cards": {"top_k": 1}}')
+    _post(c, "cards")
+    assert _top_k(fake) == 1
     _rewrite(f, '{"cards": {"top_k": 2}}', 5_000_000_000)
-    assert len(_post(c, "cards")["passages"]) == 2
+    _post(c, "cards")
+    assert _top_k(fake) == 2
     _post(c, "cards")
     assert len(calls) == 2
 
 
-def test_bad_file_keeps_old_value_and_logs_fixed_warning(tmp_path, monkeypatch, caplog):
-    c, f, calls = _file_client(tmp_path, monkeypatch, '{"cards": {"top_k": 1}}')
+def test_bad_file_keeps_old_value_and_logs_fixed_warning(tmp_path, monkeypatch, fake, caplog):
+    c, f, calls = _file_client(tmp_path, monkeypatch, fake, '{"cards": {"top_k": 1}}')
     for n, bad in enumerate(('{"cards": {"top_k": 99, "secret-marker": 1}', '{"cards": {"top_k": 99}}'), 1):
         _rewrite(f, bad, 5_000_000_000 * n)
         with caplog.at_level("WARNING", logger="synapse.knowledge"):
-            assert len(_post(c, "cards")["passages"]) == 1
+            _post(c, "cards")
+    assert _top_k(fake) == 1
     assert "code=settings_reload_invalid" in caplog.text and "secret-marker" not in caplog.text and "99" not in caplog.text
     n = len(calls)
     _post(c, "cards")
     assert len(calls) == n
 
 
-def test_missing_file_keeps_old_value(tmp_path, monkeypatch):
-    c, f, calls = _file_client(tmp_path, monkeypatch, '{"cards": {"top_k": 1}}')
+def test_missing_file_keeps_old_value(tmp_path, monkeypatch, fake):
+    c, f, calls = _file_client(tmp_path, monkeypatch, fake, '{"cards": {"top_k": 1}}')
     f.unlink()
-    assert len(_post(c, "cards")["passages"]) == 1
+    _post(c, "cards")
+    assert _top_k(fake) == 1
     assert len(calls) == 1

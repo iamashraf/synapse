@@ -1,5 +1,5 @@
-"""STACK_GROUND=1: knowledge reaches a host-native grounding provider over mutual TLS through ground-relay. Opt in; with the flag off
-nothing changes. Fake podman, and docker-compose only to render (nothing starts)."""
+"""Grounding is required: the stack always has ground-relay and the knowledge token, and a plain-http stack is refused before anything starts.
+Fake podman, and docker-compose only to render (nothing starts)."""
 import json
 import os
 import re
@@ -11,86 +11,99 @@ import pytest
 import yaml
 
 from synapse.egress.proxy import Policy
+from synapse.knowledge.ground.config import load_grounding
 from tests.test_stack_studio import run as stack_run
-from tests.test_stack_tts_mlx import compose_call, files
 
 REPO = Path(__file__).resolve().parents[1]
 DEPLOY = REPO / "deploy"
 TEXT = (REPO / "scripts" / "stack.sh").read_text()
-OVERLAY = DEPLOY / "compose.ground.yaml"
-GROUND = "/r/deploy/compose.ground.yaml"
 COMPOSE_BIN = shutil.which("docker-compose")
 
 
-def overlay() -> dict:
-    return yaml.safe_load(OVERLAY.read_text())
+def mtls_overlay() -> dict:
+    return yaml.safe_load((DEPLOY / "compose.mtls.yaml").read_text())
 
 
-def test_off_by_default_and_without_mtls_no_overlay(tmp_path):
-    assert files(compose_call(tmp_path, {})[1]) == ["/r/deploy/compose.yaml"]
-    assert GROUND not in files(compose_call(tmp_path, {"STACK_MTLS": "1"})[1])
-    assert GROUND not in files(compose_call(tmp_path, {"STACK_GROUND": "1"})[1])  # remember_choices refuses this before compose
+def base() -> dict:
+    return yaml.safe_load((DEPLOY / "compose.yaml").read_text())
 
 
-@pytest.mark.parametrize("extra", [{}, {"STACK_DEMO": "1", "STACK_MCP": "1"}, {"SYNAPSE_MODEL_PROFILE": "local", "STACK_TTS_MLX": "1"}],
-                         ids=["plain", "demo+mcp", "local+tts"])
-def test_the_flag_layers_the_overlay_after_the_mtls_file(tmp_path, extra):
-    fs = files(compose_call(tmp_path, {"STACK_GROUND": "1", "STACK_MTLS": "1", **extra})[1])
-    assert fs.index("/r/deploy/compose.mtls.yaml") < fs.index(GROUND)
+def test_there_is_no_flag_and_no_ground_overlay_any_more():
+    assert not (DEPLOY / "compose.ground.yaml").exists() and "STACK_GROUND" not in TEXT and "KNOWLEDGE_GROUND_PORT" not in TEXT
 
 
-def remember(tmp_path, cmd, **env):
-    base = {k: v for k, v in os.environ.items() if not k.startswith("STACK_") and k != "STUDIO_USE_ANT_LOGIN"}
-    fn = re.search(r"^remember_choices\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0)
-    return subprocess.run(["sh", "-c", f'set -eu\nOUT={tmp_path}\n{fn}\nremember_choices {cmd}\necho "${{STACK_GROUND-unset}}"'],
-                          env={**base, **env}, capture_output=True, text=True, check=False)
-
-
-def test_the_flag_is_strict_remembered_and_needs_mtls(tmp_path):
-    assert remember(tmp_path, "up", STACK_MTLS="1").stdout == "unset\n" and not (tmp_path / "choice.STACK_GROUND").exists()
-    assert remember(tmp_path, "up", STACK_GROUND="true", STACK_MTLS="1").returncode == 1
-    alone = remember(tmp_path / "alone", "up", STACK_GROUND="1")
-    assert alone.returncode == 1 and "STACK_MTLS=1" in alone.stderr
-    assert remember(tmp_path, "up", STACK_GROUND="1", STACK_MTLS="1").stdout == "1\n"
-    assert remember(tmp_path, "up", STACK_MTLS="1").stdout == "1\n"  # a recreate from a bare shell keeps it
-    assert remember(tmp_path, "up", STACK_GROUND="0", STACK_MTLS="1").stdout == "0\n" and remember(tmp_path, "up", STACK_MTLS="1").stdout == "0\n"
-
-
-def test_the_token_is_made_only_with_the_flag_0600_never_printed_and_kept(tmp_path, monkeypatch):
-    r, _ = stack_run(tmp_path, call="ensure_knowledge_ground_token")
-    f = tmp_path / "root" / ".secrets" / "knowledge" / "ground_token"
-    assert r.returncode == 0 and not f.exists()
-    monkeypatch.setenv("STACK_GROUND", "1")
-    r, _ = stack_run(tmp_path, call="ensure_knowledge_ground_token")
-    t = f.read_text().strip()
-    assert re.fullmatch(r"[0-9a-f]{48}", t) and (f.stat().st_mode & 0o777) == 0o600 and f.parent.stat().st_mode & 0o777 == 0o700
-    assert t not in r.stdout + r.stderr
-    stack_run(tmp_path, call="ensure_knowledge_ground_token")
-    assert f.read_text().strip() == t
-
-
-def test_the_overlay_adds_a_forward_only_relay_to_one_host_port():
-    o = overlay()["services"]
-    assert set(o) == {"ground-relay", "knowledge"}
-    r = o["ground-relay"]
+def test_the_mtls_overlay_adds_a_forward_only_relay_to_the_providers_host_ports():
+    r = mtls_overlay()["services"]["ground-relay"]
     assert r["networks"] == ["offline", "egress"] and r["command"] == ["python", "-m", "synapse.egress"]
     for k in ("read_only", "cap_drop", "security_opt"):
         assert k in r
-    p = Policy.from_env({k: v.replace("${KNOWLEDGE_GROUND_PORT:-8720}", "8720") for k, v in r["environment"].items()})
+    p = Policy.from_env(r["environment"])
     assert p.connect == frozenset() and p.forwards == {8720: ("host.containers.internal", 8720)} and not p.routes
+    assert r["healthcheck"] == mtls_overlay()["services"]["stt-relay"]["healthcheck"]
 
 
-def test_knowledge_gets_an_https_url_the_token_file_and_the_name_the_certificate_has():
-    k = overlay()["services"]["knowledge"]
-    e = k["environment"]
-    assert e["KNOWLEDGE_GROUND_URL"].startswith("https://ground-relay:")
-    assert e["KNOWLEDGE_GROUND_SERVER_NAME"] == "host.containers.internal"  # on the ground-provider certificate; the URL host ground-relay is not
-    assert e["KNOWLEDGE_GROUND_TOKEN_FILE"] == "/run/secrets/knowledge_ground_token"
-    assert e["KNOWLEDGE_GROUND_FALLBACK"] == "${KNOWLEDGE_GROUND_FALLBACK:-builtin}"
-    base = yaml.safe_load((DEPLOY / "compose.yaml").read_text())
-    assert k["secrets"] == ["knowledge_ground_token"]  # compose appends: the render test shows all four
-    assert overlay()["secrets"]["knowledge_ground_token"]["file"].endswith("/knowledge/ground_token")
-    assert "ground-relay" in k["depends_on"] and "knowledge_ground_token" not in base["secrets"]  # the base file never names it
+def test_a_second_provider_is_one_more_forward_entry():
+    two = "8720=host.containers.internal:8720,8721=host.containers.internal:8721"
+    assert Policy.from_env({"EGRESS_FORWARD": two}).forwards == {8720: ("host.containers.internal", 8720), 8721: ("host.containers.internal", 8721)}
+
+
+def test_the_relay_forward_matches_the_port_in_the_grounding_file():
+    entry = load_grounding().providers["citetrail"]
+    forwards = Policy.from_env(mtls_overlay()["services"]["ground-relay"]["environment"]).forwards
+    assert entry.url == f"https://ground-relay:{next(iter(forwards))}"
+
+
+def test_knowledge_gets_the_token_secret_and_waits_for_the_relay():
+    k, o = base()["services"]["knowledge"], mtls_overlay()["services"]["knowledge"]
+    assert "knowledge_ground_token" in k["secrets"] and "./grounding.toml:/app/deploy/grounding.toml:ro" in k["volumes"]
+    assert "environment" not in o or not [x for x in o["environment"] if "GROUND" in x]   # the providers are in deploy/grounding.toml, not the environment
+    assert o["depends_on"]["ground-relay"]["condition"] == "service_healthy"
+    assert base()["secrets"]["knowledge_ground_token"]["file"].endswith("/knowledge/ground_token")
+    holders = [n for n, s in base()["services"].items() if "knowledge_ground_token" in s.get("secrets", [])]
+    assert holders == ["knowledge"]
+    e = load_grounding().providers["citetrail"]
+    assert e.secret_file == "/run/secrets/knowledge_ground_token" and e.server_name == "host.containers.internal"
+
+
+def test_the_ingest_certificate_is_mounted_read_only_into_knowledge_alone_and_named_in_the_grounding_file():
+    target = "/run/synapse/tls/ingest"
+    want = f"${{SYNAPSE_PKI_DIR:-../.pki}}/live/knowledge-ingest-client:{target}:ro"   # under .pki: the Podman VM mount list is unchanged
+    holders = [n for n, s in mtls_overlay()["services"].items() if any("knowledge-ingest-client" in v for v in s.get("volumes", []))]
+    assert holders == ["knowledge"] and want in mtls_overlay()["services"]["knowledge"]["volumes"]
+    e = load_grounding().providers["citetrail"]
+    assert e.write_tls_dir == target and e.write_tls_dir != mtls_overlay()["services"]["knowledge"]["environment"]["TLS_CLIENT_DIR"]
+
+
+def test_the_write_token_is_a_second_mounted_secret_held_by_knowledge_alone_and_named_in_the_grounding_file():
+    assert "knowledge_ground_write_token" in base()["services"]["knowledge"]["secrets"]
+    assert base()["secrets"]["knowledge_ground_write_token"]["file"].endswith("/knowledge/ground_write_token")
+    assert [n for n, s in base()["services"].items() if "knowledge_ground_write_token" in s.get("secrets", [])] == ["knowledge"]
+    e = load_grounding().providers["citetrail"]
+    assert e.write_secret_file == "/run/secrets/knowledge_ground_write_token" and e.write_secret_file != e.secret_file
+
+
+def test_the_write_token_is_made_0600_never_printed_kept_and_never_the_read_token(tmp_path):
+    r, _ = stack_run(tmp_path, call="ensure_knowledge_ground_write_token")
+    f = tmp_path / "root" / ".secrets" / "knowledge" / "ground_write_token"
+    t = f.read_text().strip()
+    assert r.returncode == 0 and re.fullmatch(r"[0-9a-f]{48}", t) and (f.stat().st_mode & 0o777) == 0o600 and t not in r.stdout + r.stderr
+    stack_run(tmp_path, call="ensure_knowledge_ground_token")
+    assert t != (f.parent / "ground_token").read_text().strip()
+    stack_run(tmp_path, call="ensure_knowledge_ground_write_token")
+    assert f.read_text().strip() == t
+
+
+def test_every_place_that_mounts_the_read_token_makes_the_write_token_too():
+    for line in TEXT.splitlines():
+        if "ensure_knowledge_ground_token" in line and not line.startswith(("ensure_knowledge_ground_token()", "#")):
+            assert "ensure_knowledge_ground_write_token" in line or "ensure_knowledge_ground_write_token" in TEXT.splitlines()[TEXT.splitlines().index(line) + 1], line
+
+
+def test_the_bank_script_runs_in_the_knowledge_container_by_hand_and_is_not_part_of_up():
+    fn = re.search(r"^ingest_bank\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0)
+    assert 'podman exec "$P-knowledge-1" python -m synapse.knowledge.sync.bank' in fn and "|| echo" in fn and "running*" in fn
+    assert "ingest-bank) ingest_bank ;;" in TEXT
+    assert "ingest_bank" not in re.search(r"^ready\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0) and "ingest_bank" not in re.search(r"^up\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0)
 
 
 def render(tmp_path, *names):
@@ -108,37 +121,102 @@ def _env(svc: dict) -> dict:
 
 
 @pytest.mark.skipif(COMPOSE_BIN is None, reason="docker-compose is not installed")
-def test_merged_render_flag_on_and_off(tmp_path):
-    off = render(tmp_path, "compose.yaml", "compose.mtls.yaml")["services"]
-    on = render(tmp_path, "compose.yaml", "compose.mtls.yaml", "compose.ground.yaml")["services"]
-    assert "ground-relay" not in off and not [k for k in _env(off["knowledge"]) if "GROUND" in k]
-    assert {n: s for n, s in on.items() if n not in ("ground-relay", "knowledge")} == {n: s for n, s in off.items() if n != "knowledge"}
-    k = on["knowledge"]
-    assert _env(k)["KNOWLEDGE_GROUND_URL"].startswith("https://ground-relay:") and _env(k)["TLS_CLIENT_DIR"] == "/run/synapse/tls/client"
-    assert [s["source"] for s in k["secrets"]] == ["knowledge_read_token", "knowledge_write_token", "langfuse_secret_key", "knowledge_ground_token"]
-    assert {t["target"] for t in k["volumes"]} >= {"/run/synapse/tls/client", "/run/synapse/tls/server"}
-    assert list(k["networks"]) == ["offline"] and sorted(on["ground-relay"]["networks"]) == ["egress", "offline"]
+def test_merged_render_has_the_relay_and_the_five_knowledge_secrets(tmp_path):
+    s = render(tmp_path, "compose.yaml", "compose.mtls.yaml")["services"]
+    k = s["knowledge"]
+    assert _env(k)["TLS_CLIENT_DIR"] == "/run/synapse/tls/client" and not [x for x in _env(k) if "GROUND" in x]
+    assert [x["source"] for x in k["secrets"]] == ["knowledge_read_token", "knowledge_write_token", "langfuse_secret_key", "knowledge_ground_token", "knowledge_ground_write_token"]
+    assert {t["target"] for t in k["volumes"]} >= {"/run/synapse/tls/client", "/run/synapse/tls/server", "/app/deploy/grounding.toml"}
+    assert list(k["networks"]) == ["offline"] and sorted(s["ground-relay"]["networks"]) == ["egress", "offline"]
     assert k["depends_on"]["ground-relay"]["condition"] == "service_healthy" and "callstate" in k["depends_on"]
 
 
-def test_status_lists_the_relay_only_when_it_can_exist(tmp_path):
-    line = next(l for l in TEXT.splitlines() if l.endswith('SERVICES="$SERVICES ground-relay"'))  # the script's own line, run under each flag pair
-    def listed(**env):
-        e = {k: v for k, v in os.environ.items() if not k.startswith("STACK_")} | env
-        return "ground-relay" in subprocess.run(["sh", "-c", f'SERVICES=a\n{line}\necho $SERVICES'], capture_output=True, text=True, env=e, check=True).stdout
-    assert listed(STACK_GROUND="1", STACK_MTLS="1") and not listed(STACK_GROUND="1") and not listed(STACK_MTLS="1") and not listed()
+@pytest.mark.usefixtures("operator_shell")
+def test_status_lists_the_relay_with_the_mtls_stack_only(tmp_path):
+    from tests.test_stack_setup_cmds import make_root, run
+    root, env, _ = make_root(tmp_path)
+    def rows(out):
+        return [line.split()[0] for line in out.splitlines() if line.split()]
+    assert "ground-relay" in rows(run(root, env, "status", STACK_MTLS="1").stdout)
+    assert "ground-relay" not in rows(run(root, env, "status").stdout)
+
+
+def test_the_token_is_always_made_0600_never_printed_and_kept(tmp_path):
+    r, _ = stack_run(tmp_path, call="ensure_knowledge_ground_token")
+    f = tmp_path / "root" / ".secrets" / "knowledge" / "ground_token"
+    t = f.read_text().strip()
+    assert r.returncode == 0 and re.fullmatch(r"[0-9a-f]{48}", t) and (f.stat().st_mode & 0o777) == 0o600 and f.parent.stat().st_mode & 0o777 == 0o700
+    assert t not in r.stdout + r.stderr
+    stack_run(tmp_path, call="ensure_knowledge_ground_token")
+    assert f.read_text().strip() == t
+
+
+def check(tmp_path, python_body: str | None, **env):
+    """stack.sh's own ground_check against a root whose .venv python is a stub (or the real tree's, when python_body is None)."""
+    fn = re.search(r"^ground_check\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0)
+    root = tmp_path / "root"
+    if python_body is None:
+        root = REPO
+    else:
+        (root / ".venv" / "bin").mkdir(parents=True)
+        py = root / ".venv" / "bin" / "python"
+        py.write_text(f"#!/bin/sh\n{python_body}\n")
+        py.chmod(0o755)
+    base_env = {k: v for k, v in os.environ.items() if not k.startswith("STACK_") and k != "KNOWLEDGE_CORPUS_DIR"}
+    return subprocess.run(["sh", "-c", f'set -eu\nROOT="{root}"\nOUT="{tmp_path}/out"\n{fn}\nground_check\necho started'],
+                          capture_output=True, text=True, env=base_env | env, check=False)
+
+
+def test_a_plain_http_stack_is_refused_before_anything_starts(tmp_path):
+    r = check(tmp_path, "exit 0")
+    assert r.returncode == 1 and "STACK_MTLS=1" in r.stderr and "nothing started" in r.stderr and "started" not in r.stdout
+    assert check(tmp_path / "zero", "exit 0", STACK_MTLS="0").returncode == 1
+
+
+def test_a_usable_grounding_file_passes_and_the_bank_folder_exists_for_the_mount(tmp_path):
+    r = check(tmp_path, "exit 0", STACK_MTLS="1")
+    assert r.returncode == 0 and r.stdout == "started\n" and (tmp_path / "out" / "knowledge" / "docs").is_dir()
+
+
+def test_an_unusable_grounding_file_is_refused_with_its_own_message(tmp_path):
+    r = check(tmp_path, "echo 'grounding.toml: cannot read the file' >&2; exit 1", STACK_MTLS="1")
+    assert r.returncode == 1 and "cannot read the file" in r.stderr and "grounding.toml is not usable" in r.stderr and "started" not in r.stdout
+
+
+def test_the_shipped_grounding_file_passes_the_real_check(tmp_path):
+    assert check(tmp_path, None, STACK_MTLS="1", KNOWLEDGE_CORPUS_DIR=str(tmp_path / "docs")).returncode == 0
+
+
+@pytest.mark.usefixtures("operator_shell")
+def test_up_without_mtls_is_refused_before_anything_starts(tmp_path):
+    from tests.test_stack_setup_cmds import make_root, run
+    root, env, log = make_root(tmp_path)
+    r = run(root, env, "up")
+    assert r.returncode == 1 and "STACK_MTLS=1" in r.stderr and "nothing started" in r.stderr
+    assert not log.exists()
+
+
+@pytest.mark.usefixtures("operator_shell")
+def test_recreate_of_knowledge_runs_the_ground_check(tmp_path):
+    from tests.test_stack_setup_cmds import make_root, run
+    root, env, log = make_root(tmp_path)
+    r = run(root, env, "recreate", "knowledge")
+    assert r.returncode == 1 and "STACK_MTLS=1" in r.stderr and "nothing started" in r.stderr
+    assert not log.exists()
+    assert run(root, env, "recreate", "knowledge", STACK_MTLS="1").returncode == 0
+    assert "--force-recreate knowledge" in log.read_text()
+    log.unlink()
+    assert run(root, env, "recreate", "callstate").returncode == 0   # the check is for knowledge only
+    assert "--force-recreate callstate" in log.read_text()
 
 
 @pytest.mark.usefixtures("operator_shell")
 @pytest.mark.parametrize("cmd", [("ensure-secrets",), ("logs",)])
-def test_every_path_that_runs_compose_makes_the_token_only_with_the_flag(tmp_path, cmd):
-    """The real script against a temp root and a fake podman: the token exists, mode 600, never printed, only under the flag."""
+def test_every_path_that_runs_compose_makes_the_token(tmp_path, cmd):
+    """The real script against a temp root and a fake podman: the token exists, mode 600, never printed."""
     from tests.test_stack_setup_cmds import make_root, run
     root, env, _ = make_root(tmp_path)
     tok = root / ".secrets" / "knowledge" / "ground_token"
-    off = run(root, env, *cmd, STACK_CONFIRM_DESTROY="1")
-    assert off.returncode == 0, off.stderr
-    assert not tok.exists()
-    on = run(root, env, *cmd, STACK_CONFIRM_DESTROY="1", STACK_GROUND="1", STACK_MTLS="1")
-    assert on.returncode == 0, on.stderr
-    assert (tok.stat().st_mode & 0o777) == 0o600 and tok.read_text().strip() not in on.stdout + on.stderr
+    r = run(root, env, *cmd, STACK_CONFIRM_DESTROY="1")
+    assert r.returncode == 0, r.stderr
+    assert (tok.stat().st_mode & 0o777) == 0o600 and tok.read_text().strip() not in r.stdout + r.stderr

@@ -1,7 +1,7 @@
 import { agentLabel, EmptyState, formatDateTime, Icon, Link, PageHeader, Panel, Pill, SkeletonRows, Table, UntrustedText, useParams, type Column } from '@/ui';
 import { useCan } from '@/auth';
 import { checkKeys, messages as m } from './messages';
-import { CachePill, Outcome, ReviewPill, score } from './outcome';
+import { Outcome, ReviewPill, score } from './outcome';
 import { Problem } from './Problem';
 import { ReviewPanel } from './ReviewPanel';
 import { useAnswer, type AnswerDetail } from './queries';
@@ -68,7 +68,6 @@ export default function AnswerDetailScreen() {
           status={(
             <>
               <Outcome status={a.status} />
-              <CachePill cache={a.cache} />
               <ReviewPill review={a.review} />
               <span className="sm mono">{m.list.columns.score} {score(a.gate_score)}</span>
               <Pill tone="locked" icon="eye">{m.detail.audited}</Pill>

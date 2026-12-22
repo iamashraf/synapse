@@ -1,6 +1,6 @@
 import pytest
 
-from synapse.knowledge.app import MAX_TOKEN, _bearer_ok
+from synapse.knowledge.gates import MAX_TOKEN, _bearer_ok
 
 TOKEN = b"t" * 32
 

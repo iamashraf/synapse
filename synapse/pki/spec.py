@@ -83,6 +83,10 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     # the host-native grounding provider's own server certificate (docs/tech/ground-provider.md). Last, and only names the stt identity already
     # holds (host.containers.internal, 127.0.0.1): a CA made before it signs it. Its own key and SPIFFE URI, so the ground client can pin it.
     _spec("ground-provider", ("host.containers.internal",), ip=True, server=True),
+    # knowledge's write identity toward a grounding provider's ingest: a second client certificate with its own SPIFFE URI, so the provider can
+    # allow writes from it and reads from "knowledge" and never both (citetrail's --tls-ingest-san and --tls-client-san may not share an identity).
+    # Last, client only, no names: a CA made before it signs it.
+    _spec("knowledge-ingest", client=True),
 )}
 
 

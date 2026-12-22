@@ -8,13 +8,9 @@ from fastapi.testclient import TestClient
 import synapse.callstate.__main__ as callstate_main
 import synapse.knowledge.__main__ as knowledge_main
 import synapse.memory.__main__ as memory_main
-from knowledge_fakes import FakeEmbedder, count_words, write
+from synapse.redteam.ground_fakes import knowledge_app
 from synapse.pki.spec import AGENTS
 from synapse.callstate.app import create_app as callstate_app
-from synapse.knowledge import search
-from synapse.knowledge.app import create_app as knowledge_app
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
 from synapse.memory.app import create_app as memory_app
 from synapse.tls import switch
 from synapse.tls.asgi import check_policy
@@ -41,13 +37,6 @@ def free_port() -> int:
 
 
 @pytest.fixture
-def knowledge_index(tmp_path, monkeypatch):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs 15 pounds.")
-    monkeypatch.setattr(search, "METHOD", "fused")
-    return Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
-
-
-@pytest.fixture
 def no_tls_env(monkeypatch):
     for name in ("TLS_SERVER_DIR", "TLS_CLIENT_DIR", "SYNAPSE_REQUIRE_TLS", "SDK_DIST"):
         monkeypatch.delenv(name, raising=False)
@@ -62,14 +51,14 @@ def pki(tmp_path):
 # policy
 
 
-def test_every_route_has_a_policy_entry(tmp_path, knowledge_index, no_tls_env, monkeypatch):
+def test_every_route_has_a_policy_entry(tmp_path, no_tls_env, monkeypatch):
     sdk = tmp_path / "sdk"
     sdk.mkdir()
     monkeypatch.setenv("SDK_DIST", str(sdk))
     app = callstate_app(dispatcher=FakeDispatcher())
     check_policy(app, callstate_main.policy_for(app))  # the posture row is dropped while its route is absent
     check_policy(memory_app(FakeCallState(), str(tmp_path / "m.db")), MEMORY)
-    check_policy(knowledge_app(index=knowledge_index, callstate=FakeCallState()), KNOWLEDGE)
+    check_policy(knowledge_app(tmp_path, callstate=FakeCallState()), KNOWLEDGE)
 
 
 def test_callstate_policy_covers_the_worker_reports():
@@ -77,9 +66,9 @@ def test_callstate_policy_covers_the_worker_reports():
     assert CALLSTATE["POST /calls/{call_id}/closed"] == AGENTS
 
 
-def test_apps_serve_no_docs_pages(tmp_path, knowledge_index, no_tls_env):
+def test_apps_serve_no_docs_pages(tmp_path, no_tls_env):
     for app in (callstate_app(dispatcher=FakeDispatcher()), memory_app(FakeCallState(), str(tmp_path / "m.db")),
-                knowledge_app(index=knowledge_index, callstate=FakeCallState())):
+                knowledge_app(tmp_path, callstate=FakeCallState())):
         assert not {r.path for r in app.routes} & {"/docs", "/redoc", "/openapi.json"}
 
 

@@ -73,7 +73,6 @@ class Item(BaseModel):
     question: Masked
     status: Status
     gate_score: float | None = Field(None, ge=0, le=1)
-    cache: Literal["hit", "miss"] | None = None
     cited: list[PassageId] = Field(max_length=6)
     tags: list[Tag] = Field(max_length=10)
     review: Review | None = None

@@ -1,7 +1,7 @@
 // One silent call against the running stack: the agent joins, speaks its fixed greeting, listens again, the call record shows
 // a started line and flow, and the call is hung up. No microphone and no model request. Needs scripts/seed staff (the record read).
 // Usage: node smoke-call.mjs      Exit 0 pass, 1 fail, 2 stack not up or no seeded operator.
-// Needs the call page's test hook, so start the stack with `scripts/stack.sh up --test`.
+// Needs the call page's test hook, so start the stack with `STACK_MTLS=1 scripts/stack.sh up --test`.
 import { rmSync } from 'node:fs';
 import { request } from 'playwright';
 import { OUT, openCall, waitQuiet } from './lib/caller.mjs';
@@ -9,7 +9,7 @@ import { CONSOLE, flowFault, operatorApi } from './lib/console-auth.mjs';
 import { endUnended, hangUp, stackStatus } from './lib/flow.mjs';
 
 const s = stackStatus();
-if (!s.ok) { console.error(`the stack is not up (scripts/stack.sh up --test)\n${s.text}`); process.exit(2); }
+if (!s.ok) { console.error(`the stack is not up (STACK_MTLS=1 scripts/stack.sh up --test)\n${s.text}`); process.exit(2); }
 
 const api = await operatorApi(request).catch((e) => { console.error(`the call record cannot be read (scripts/seed staff): ${e.message}`); process.exit(2); });
 

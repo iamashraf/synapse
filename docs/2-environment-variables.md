@@ -16,16 +16,13 @@ These variables are read in code but are not set in `deploy/compose.yaml`. The e
 | `EGRESS_PORT` | `3128` | Listen port of the egress proxy and the demo connector. |
 | `FLOW_EXEC` | `graph` with Postgres, else empty | Which engine runs a flow in call-state. `graph`: one compiled LangGraph graph per flow version, checkpointed in call-state's Postgres. Empty or `machine`: the state machine, with a LangGraph mirror in the worker. `graph` needs `STORE_BACKEND=postgres`, or call-state stops at start. The machine refuses a typed schema-2 flow (state, set, when or a call step) at publish and at call start. `scripts/stack.sh` reads it from `.env`; with `STORE_BACKEND=sqlite` and no `FLOW_EXEC` line it runs the machine. |
 | `GUARD_TIMEOUT_S` | `3.0` | Seconds the guard check may take before it counts as timed out. |
-| `KNOWLEDGE_APPROVED` | `<data>/approved` | Folder of approved knowledge entries. |
-| `KNOWLEDGE_BACKEND` | unset | `module:attr` spec of a plug-in knowledge index. Unset builds the built-in index. |
+| `KNOWLEDGE_APPROVED` | `<data>/approved` | Folder of approved uploads. Synapse does not search it. The sync engine sends it to providers that take documents (see [ground-provider](tech/ground-provider.md#document-sync)). |
 | `KNOWLEDGE_DRAFTS` | `<data>/drafts` | Folder of knowledge drafts. |
-| `KNOWLEDGE_GATE_THRESHOLD` | hard floor `0.6562` | Raises the answer gate above the floor. A value below the floor stops start-up. |
-| `KNOWLEDGE_GROUND_FALLBACK` | `builtin` | `builtin` or `none`: what answers when the grounding provider is unavailable. Only read when `KNOWLEDGE_GROUND_URL` is set. |
-| `KNOWLEDGE_GROUND_PORT` | `8720` | Read by `deploy/compose.ground.yaml` (`STACK_GROUND=1`): the host port of the grounding provider and of the relay's forward. |
-| `KNOWLEDGE_GROUND_SERVER_NAME` | unset | The name the provider's certificate is checked for, when the URL names a relay in front of it. Needs an https URL. `STACK_GROUND=1` sets `host.containers.internal`. Blank is an error. |
-| `KNOWLEDGE_GROUND_TOKEN_FILE` | unset | Mode 600 file with the grounding provider's bearer token. Required when `KNOWLEDGE_GROUND_URL` is set. |
-| `KNOWLEDGE_GROUND_URL` | unset | Base URL of a grounding provider (`POST /v1/ground`). Unset: the built-in index answers. See [ground-provider](tech/ground-provider.md). |
+| `KNOWLEDGE_GATE_THRESHOLD` | hard floor `0.6562` | Moves only the `low_confidence` marker (a found answer scoring under this value plus 0.05 offers the caller a human). It does not refuse anything: the provider decides found or none. A value below the floor stops start-up. |
+| `KNOWLEDGE_GROUNDING_FILE` | `deploy/grounding.toml` | The grounding file: providers and the routes that pick them. A missing or bad file stops start-up. See [ground-provider](tech/ground-provider.md). |
 | `KNOWLEDGE_PLACEMENT` | `prefetch` | `prefetch` or `llm_node`: where the worker looks up knowledge. Anything else stops start-up. |
+| `KNOWLEDGE_SYNC_EVENT_RETENTION_DAYS` | `30` | Days the knowledge service keeps a document-sync event after the console has acknowledged it. A whole number from 1 to 3650, or start-up stops. Events the console has not acknowledged are never deleted. See [ground-provider](tech/ground-provider.md#document-sync). |
+| `KNOWLEDGE_TIMEOUT_S` | `6.5` (code and `deploy/compose.yaml`) | The overall budget of one knowledge search, call-state check included. Set it on `knowledge` and `agent` (compose does). At least 0.5, or start-up stops. The worker's prefetch budget is this plus 0.5 s and the router keeps 0.2 s of it for the reply. A provider's `timeout_s` is honoured up to this budget less 0.3 s; a larger one is clamped at start with a logged warning. The compose default lets citetrail's `timeout_s = 5.0` run in full. While a search runs the caller hears one filler line at `SPEECH_FILLER_DELAY` (0.6 s) and then silence until the answer or the budget ends. |
 | `KNOWLEDGE_WITHDRAWN` | `<data>/withdrawn` | Folder of withdrawn knowledge entries. |
 | `MEMORY_PORT` | `8801` | Listen port of the memory service. |
 | `OBSERVER_QUEUE_MAX` | `100` | Length of each observer job queue. |

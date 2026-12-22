@@ -1,9 +1,10 @@
 """The deterministic grounding grade and its fixed cases. No model is called; the cases file holds no tuning or held-out text."""
+from pathlib import Path
+
 import pytest
 
 from synapse.evals import grounding
 from synapse.evals.grounding import grade_case, grade_prefetch, grade_reply, load_cases, render_inputs
-from synapse.knowledge.passages import load_corpus
 from synapse.workers import lines
 
 CASES = load_cases()
@@ -19,12 +20,13 @@ def test_the_case_set_has_twelve_grounded_and_fourteen_other_cases_with_every_fi
 
 
 def test_passages_are_copied_from_the_approved_corpus():
-    from pathlib import Path
-    corpus = {p.passage_id: p for p in load_corpus(Path("seed/sample-bank/knowledge/docs"), lambda t: len(t.split()))}
+    docs = Path("seed/sample-bank/knowledge/docs")
     for c in CASES:
         for p in c["passages"]:
-            if p["passage_id"] in corpus:
-                assert p["text"] == corpus[p["passage_id"]].text and p["audience"] == corpus[p["passage_id"]].audience, (c["id"], p["passage_id"])
+            path = docs / f"{p['passage_id'].split('#')[0]}.md"
+            if path.is_file():
+                _, front, body = path.read_text(encoding="utf-8").split("---", 2)
+                assert " ".join(p["text"].split()) in " ".join(body.split()) and f"audience: {p['audience']}" in front, (c["id"], p["passage_id"])
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])

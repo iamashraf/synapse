@@ -201,7 +201,7 @@ def facts(s: Settings, starts: AgentStarts, calls: list[dict], queued: Iterable[
     queue, the observer's newest signals (call_id, name, value, at), the wall clock, and the studio bundle as call-state
     adopted it (StudioSnapshot.adopted: its audit rows and log name the lines)."""
     from synapse.workers.lines import CHAT, KNOWLEDGE_DOWN  # lazy: the worker's line text, the only knowledge signal here
-    down_texts = {KNOWLEDGE_DOWN, CHAT.KNOWLEDGE_DOWN}
+    down_texts = (KNOWLEDGE_DOWN, CHAT.KNOWLEDGE_DOWN)   # a prefix: the person offer may follow it
     studio = studio or {}
     gaps, newest_caller, down = [], None, 0
     for c in calls:
@@ -212,7 +212,7 @@ def facts(s: Settings, starts: AgentStarts, calls: list[dict], queued: Iterable[
             gap = (line.get("timings") or {}).get("first_audio_s")
             if gap is not None and now - t <= s.latency_window_s:
                 gaps.append(gap)
-            if line.get("who") == "agent" and line.get("text") in down_texts and now - t <= s.latency_window_s:
+            if line.get("who") == "agent" and str(line.get("text") or "").startswith(down_texts) and now - t <= s.latency_window_s:
                 down += 1
             if line.get("who") == "caller" and c.get("state") != "ended":
                 newest_caller = max(newest_caller or t, t)

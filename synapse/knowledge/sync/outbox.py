@@ -107,9 +107,8 @@ class Outbox:
                        "attempts=CASE WHEN ? THEN 0 ELSE sync.attempts + 1 END, "
                        "index_version=CASE WHEN excluded.index_version != '' THEN excluded.index_version ELSE sync.index_version END, "
                        "withdrawn_index_version=CASE WHEN excluded.withdrawn_index_version != '' THEN excluded.withdrawn_index_version ELSE sync.withdrawn_index_version END, "
-                       "since=CASE WHEN excluded.code = ? THEN CASE WHEN sync.since > 0 THEN sync.since ELSE excluded.since END "
-                       "WHEN excluded.code = ? THEN sync.since ELSE 0 END",
-                       (doc_id, provider, op, fingerprint, state, code, 0 if reset else 1, at, index_version, withdrawn, self.clock() if code == PENDING_CODE else 0.0, int(reset), PENDING_CODE, TIMEOUT_CODE))
+                       "since=CASE WHEN excluded.code = ? THEN CASE WHEN sync.since > 0 THEN sync.since ELSE excluded.since END ELSE 0 END",
+                       (doc_id, provider, op, fingerprint, state, code, 0 if reset else 1, at, index_version, withdrawn, self.clock() if code == PENDING_CODE else 0.0, int(reset), PENDING_CODE))
             if state != PENDING and (before is None or (before[2], before[3]) != (state, code)):
                 result = ("withdrawn_verified" if op == "delete" else "delivered") if state == SYNCED else "failed"
                 self._event(db, doc_id, provider, op, result, code, fingerprint, index_version, withdrawn)

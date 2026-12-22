@@ -38,7 +38,7 @@ async def audit_sync(ctx, who: Subject, doc_id: str, out: dict) -> None:
 
 async def drain_once(client: httpx.AsyncClient, audit: AuditWriter) -> int:
     """Write an audit row for each unacknowledged sync event, then acknowledge them. Returns how many rows it wrote."""
-    resp = await client.get("/documents/sync-log", params={"limit": PAGE})
+    resp = await client.get("/documents/_sync/log", params={"limit": PAGE})
     resp.raise_for_status()
     try:
         events = SyncLog.model_validate(resp.json()).events
@@ -53,7 +53,7 @@ async def drain_once(client: httpx.AsyncClient, audit: AuditWriter) -> int:
             written += 1
     finally:
         if written:   # whatever was written is acknowledged, even when a later row failed
-            (await client.post("/documents/sync-log/ack", json={"upto": events[written - 1].seq})).raise_for_status()
+            (await client.post("/documents/_sync/ack", json={"upto": events[written - 1].seq})).raise_for_status()
     return written
 
 

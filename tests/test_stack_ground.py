@@ -90,10 +90,11 @@ def test_every_place_that_mounts_the_read_token_makes_the_write_token_too():
             assert "ensure_knowledge_ground_write_token" in line or "ensure_knowledge_ground_write_token" in TEXT.splitlines()[TEXT.splitlines().index(line) + 1], line
 
 
-def test_the_bank_script_runs_in_the_knowledge_container_when_it_is_up_and_never_fails_the_start():
+def test_the_bank_script_runs_in_the_knowledge_container_by_hand_and_is_not_part_of_up():
     fn = re.search(r"^ingest_bank\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0)
     assert 'podman exec "$P-knowledge-1" python -m synapse.knowledge.sync.bank' in fn and "|| echo" in fn and "running*" in fn
-    assert re.search(r"^ready\(\) \{\n  ingest_bank\n", TEXT, re.MULTILINE) and "ingest-bank) ingest_bank ;;" in TEXT
+    assert "ingest-bank) ingest_bank ;;" in TEXT
+    assert "ingest_bank" not in re.search(r"^ready\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0) and "ingest_bank" not in re.search(r"^up\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0)
 
 
 def render(tmp_path, *names):

@@ -156,11 +156,11 @@ def test_the_sync_log_tells_an_auditor_when_each_approval_and_withdrawal_reached
     svc.upload()
     fake.fault("PUT", "/v1/documents/wire-fees", err(503, "unavailable"))
     svc.approve()   # pending: no terminal outcome yet
-    assert svc.call("GET", "/documents/sync-log").json()["events"] == []
+    assert svc.call("GET", "/documents/_sync/log").json()["events"] == []
     svc.h.now[0] += 600
     svc.h.tick()   # the timer delivers it, with nobody looking
     svc.withdraw()
-    log = svc.call("GET", "/documents/sync-log").json()
+    log = svc.call("GET", "/documents/_sync/log").json()
     assert [(e["doc_id"], e["provider"], e["op"], e["result"]) for e in log["events"]] == [
         ("wire-fees", "p0", "put", "delivered"), ("wire-fees", "p0", "delete", "withdrawn_verified")]
     assert log["events"][1]["withdrawn_index_version"] == "v2" and log["events"][0]["ts"] < "9"
@@ -171,16 +171,23 @@ def test_the_sync_log_tells_an_auditor_when_each_approval_and_withdrawal_reached
 def test_the_console_acknowledges_what_it_wrote_and_a_bad_ack_is_refused(svc, fake):
     svc.upload()
     svc.approve()
-    first = svc.call("GET", "/documents/sync-log").json()["events"]
-    assert svc.call("POST", "/documents/sync-log/ack", {"upto": first[-1]["seq"]}).status_code == 200
-    assert svc.call("GET", "/documents/sync-log").json()["events"] == []
-    assert svc.call("GET", "/documents/sync-log?after=0&limit=1").json()["events"][0]["seq"] == 1
-    assert svc.call("POST", "/documents/sync-log/ack", {"upto": -1}).status_code == 422
-    assert [svc.call("GET", f"/documents/sync-log?limit={n}").status_code for n in (200, 201, 0)] == [200, 422, 422]   # the page size is bounded
-    assert svc.call("GET", "/documents/sync-log?verify=true").json()["chain_ok"] is True
+    first = svc.call("GET", "/documents/_sync/log").json()["events"]
+    assert svc.call("POST", "/documents/_sync/ack", {"upto": first[-1]["seq"]}).status_code == 200
+    assert svc.call("GET", "/documents/_sync/log").json()["events"] == []
+    assert svc.call("GET", "/documents/_sync/log?after=0&limit=1").json()["events"][0]["seq"] == 1
+    assert svc.call("POST", "/documents/_sync/ack", {"upto": -1}).status_code == 422
+    assert [svc.call("GET", f"/documents/_sync/log?limit={n}").status_code for n in (200, 201, 0)] == [200, 422, 422]   # the page size is bounded
+    assert svc.call("GET", "/documents/_sync/log?verify=true").json()["chain_ok"] is True
 
 
 def test_the_list_says_when_a_reconciler_cannot_see_all_of_a_provider(svc, fake):
     assert svc.call("GET", "/documents").json()["reconciler"] == {"p0": "starting"}
     svc.h.tick()
     assert svc.call("GET", "/documents").json()["reconciler"] == {"p0": "ok"}
+
+
+def test_a_document_named_sync_log_is_not_shadowed_by_the_event_log(svc, fake):
+    assert svc.upload("sync-log.md", GOOD.replace("Wire fees", "Sync log")).status_code == 200
+    detail = svc.call("GET", "/documents/sync-log")
+    assert detail.status_code == 200 and detail.json()["id"] == "sync-log" and "events" not in detail.json()
+    assert svc.call("GET", "/documents/_sync/log").json() == {"events": []}

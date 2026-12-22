@@ -206,6 +206,9 @@ def test_a_record_an_async_provider_never_finishes_is_failed_after_its_age_limit
     puts = len(fake.calls("PUT"))
     h.tick()
     assert len(fake.calls("PUT")) == puts and h.row("wire-fees").code == "pending_timeout"   # given up: not asked again until the hourly retry
+    h.now[0] += 3601
+    h.tick()   # the hour is up: it is asked again, and is pending again
+    assert len(fake.calls("PUT")) == puts + 1 and h.row("wire-fees").state == PENDING
 
 
 def test_a_record_pending_in_the_providers_list_also_fails_after_the_limit(h, fake):

@@ -71,7 +71,7 @@ def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | Non
         current = states()
         return {"documents": [synced(row, current) for row in docstore.list()], "reconciler": sync.reconciler_status() if sync else {}}
 
-    @app.get("/documents/sync-log")
+    @app.get("/documents/_sync/log")   # "_" is not in a document id, so no id can shadow this route
     def sync_log(after: int | None = Query(None, ge=0), limit: int = Query(100, ge=1, le=200), verify: bool = False):
         """The audit trail of terminal sync outcomes (docs/tech/ground-provider.md): from the console's acknowledged cursor unless `after` is given."""
         if not sync:
@@ -79,7 +79,7 @@ def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | Non
         events = sync.outbox.events(sync.outbox.acked() if after is None else after, limit)
         return {"events": events, **({"chain_ok": sync.outbox.verify_events()} if verify else {})}
 
-    @app.post("/documents/sync-log/ack")
+    @app.post("/documents/_sync/ack")
     def ack_sync_log(body: AckBody):
         if sync:
             sync.outbox.ack(body.upto)

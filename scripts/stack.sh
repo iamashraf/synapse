@@ -767,7 +767,6 @@ seed_langfuse_viewer() {
 }
 
 ready() {
-  ingest_bank
   if [ "${STACK_MTLS:-0}" = 1 ]; then echo "Call page: https://127.0.0.1:8800/"; else echo "Call page: http://127.0.0.1:8800/"; fi
   case "$(service_line langfuse-web-1)" in running*)
     echo "Langfuse:  $([ "${STACK_MTLS:-0}" = 1 ] && echo https || echo http)://127.0.0.1:3000/"
@@ -938,10 +937,11 @@ ensure_knowledge_ground_write_token() {
 }
 
 # The bank's own documents go to every grounding provider that takes documents, through the host's ingest client (docs/tech/ground-provider.md).
-# Counts only. Idempotent: a second run sends nothing. Never fatal: a provider that is down leaves the exit code and the command below to try again.
+# Run by hand (scripts/stack.sh ingest-bank), not by `up`: the grounding provider may still ingest the bank folder itself, and two writers of one id would
+# fight over its record. Counts only. Idempotent: a second run sends nothing.
 ingest_bank() {
   case "$(service_line knowledge-1)" in running*) ;; *) return 0 ;; esac
-  command podman exec "$P-knowledge-1" python -m synapse.knowledge.sync.bank || echo "bank documents: not all reached a provider; try again: scripts/stack.sh ingest-bank" >&2
+  command podman exec "$P-knowledge-1" python -m synapse.knowledge.sync.bank || echo "bank documents: not all reached a provider (counts above)" >&2
 }
 
 # Additive: starts only studio and studio-assistant beside a running stack. No host port (the compose files publish none).

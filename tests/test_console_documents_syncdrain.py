@@ -2,11 +2,16 @@
 that was not written, and the rows carry ids, hashes and versions only."""
 import asyncio
 import json
+import time
 
 import httpx
 import pytest
+from console_fixtures import Clock
+from fastapi.testclient import TestClient
 
+from synapse.console.app import create_app
 from synapse.console.audit import REASONS
+from synapse.console.documents_api import DocumentsConfig
 from synapse.console.documents_sync import ACTOR, drain_once
 
 H = "a" * 64
@@ -79,3 +84,20 @@ def test_a_log_that_breaks_the_shape_writes_nothing_and_acknowledges_nothing(bad
     k.handler = lambda request: httpx.Response(200, json=bad) if request.method == "GET" else httpx.Response(200, json={})
     a = Audit()
     assert drain(k, a) == 0 and a.rows == []
+
+
+def test_the_running_console_drains_the_log_into_the_real_audit_file_and_acknowledges(tmp_path):
+    """The lifespan starts the drain; the row goes through the real JsonlAudit (closed reasons, fsync), with the long resource string."""
+    k = Knowledge([event(1), event(2, "withdrawn_verified", "delete", withdrawn_index_version="v7")])
+    client = httpx.AsyncClient(base_url="http://k", transport=httpx.MockTransport(k.handler))
+    app = create_app(data_dir=tmp_path / "console", clock=Clock(), documents=DocumentsConfig(client=client))
+    audit_file = tmp_path / "console" / "audit.jsonl"
+    with TestClient(app):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not (k.acks and audit_file.exists()):
+            time.sleep(0.05)
+    rows = [json.loads(line) for line in audit_file.read_text().splitlines()]
+    sync = [r for r in rows if r["action"] == "document.sync"]
+    assert [(r["actor"], r["outcome"], r["reason"]) for r in sync] == [(ACTOR, "success", "synced"), (ACTOR, "success", "withdrawn")]
+    assert sync[1]["resource"].startswith("document:wire-fees:citetrail:delete:") and ":v7:2:" in sync[1]["resource"]
+    assert k.acks == [2]

@@ -84,8 +84,8 @@ class Sender:
     def wait(self, p: RemoteProvider, want: Want, poll_s: float = 0.0, before: str = "-", after: str = "-") -> str:
         """An async provider has the record and has not finished it: look again later, and fail it once it has been pending for PENDING_MAX_S."""
         row = self.outbox.get(want.id, p.name)
-        if row and row.state == FAILED and row.code == TIMEOUT_CODE and row.current("put", want.fingerprint):
-            return "failed"   # given up on: the next full retry (an hour) sends it again
+        if row and row.state == FAILED and row.code == TIMEOUT_CODE and row.current("put", want.fingerprint) and row.next_at > self.clock():
+            return "failed"   # given up on: looked at again when the hourly retry is due
         self.outbox.retry(want.id, p.name, "put", want.fingerprint, PENDING_CODE, self.clock() + max(1.0, poll_s))
         row = self.outbox.get(want.id, p.name)
         if row and row.since and self.clock() - row.since > PENDING_MAX_S:

@@ -94,6 +94,7 @@ class RemoteProvider:
         self.index_version: str | None = None   # the last one the provider reported: a change of content changes the cache key
         self.caps: dict | None = None
         self.breaker = Breaker(clock)
+        self.write_breaker = Breaker(clock)   # the write path's own: a refused document or a failed write never opens the read breaker
         self._caps_try = float("-inf")
         self._refresh: asyncio.Task | None = None
 

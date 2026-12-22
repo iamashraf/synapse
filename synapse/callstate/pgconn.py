@@ -284,10 +284,12 @@ class PgConn:
                 conn = self._live(mine)
                 try:
                     started = time.perf_counter()
-                    with watchdog.guard(conn, self._deadline):
-                        rows = _Rows(conn.execute(translate(sql), tuple(params)))
-                    if word == "COMMIT":
-                        otel.observe(__name__, "synapse.callstate.commit", time.perf_counter() - started, unit="s", buckets=otel.FAST_BUCKETS)
+                    try:
+                        with watchdog.guard(conn, self._deadline):
+                            rows = _Rows(conn.execute(translate(sql), tuple(params)))
+                    finally:  # a COMMIT that fails or hangs is the one worth seeing
+                        if word == "COMMIT":
+                            otel.observe(__name__, "synapse.callstate.commit", time.perf_counter() - started, unit="s", buckets=otel.FAST_BUCKETS)
                     if m := re.match(r"\s*SET LOCAL statement_timeout\s*=\s*'(\d+)s'", sql, re.I):
                         self._deadline = int(m.group(1)) + DEADLINE_S - 10  # the same margin over the raised server bound
                 except psycopg.Error as e:

@@ -1320,14 +1320,14 @@
     {
       "id": 33,
       "type": "timeseries",
-      "title": "Call-state app lock wait p50 and p90",
+      "title": "Call-state app lock wait p50, p90 and p99",
       "gridPos": {
         "x": 12,
         "y": 109,
         "w": 12,
         "h": 8
       },
-      "description": "How long does a request wait for call-state's lock when it must? Seconds per wait. Counted per step (at least 1 minute).",
+      "description": "How long does a request wait for call-state's lock when it must? Seconds per wait, a wait that timed out included. Counted per step (at least 1 minute).",
       "datasource": {
         "type": "prometheus",
         "uid": "prom"
@@ -1350,6 +1350,15 @@
           },
           "expr": "histogram_quantile(0.9, sum by (le) (last_over_time(synapse_callstate_lock_wait_seconds_bucket[$__interval]) - last_over_time(synapse_callstate_lock_wait_seconds_bucket[10m] offset $__interval) or last_over_time(synapse_callstate_lock_wait_seconds_bucket[$__interval])))",
           "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le) (last_over_time(synapse_callstate_lock_wait_seconds_bucket[$__interval]) - last_over_time(synapse_callstate_lock_wait_seconds_bucket[10m] offset $__interval) or last_over_time(synapse_callstate_lock_wait_seconds_bucket[$__interval])))",
+          "legendFormat": "p99"
         }
       ],
       "fieldConfig": {
@@ -1393,13 +1402,120 @@
       "interval": "1m"
     },
     {
+      "id": 41,
+      "type": "timeseries",
+      "title": "Call-state app lock utilisation",
+      "gridPos": {
+        "x": 12,
+        "y": 117,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Is the one lock held nearly all the time? Seconds held per second: 1 means always held. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "sum(last_over_time(synapse_callstate_lock_hold_seconds_sum[$__interval]) - last_over_time(synapse_callstate_lock_hold_seconds_sum[10m] offset $__interval) or last_over_time(synapse_callstate_lock_hold_seconds_sum[$__interval])) / ($__interval_ms / 1000)",
+          "legendFormat": "utilisation"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 42,
+      "type": "timeseries",
+      "title": "Call-state gate p99 by action",
+      "gridPos": {
+        "x": 0,
+        "y": 125,
+        "w": 12,
+        "h": 8
+      },
+      "description": "How long does a gate take, lock wait included? Seconds, the five slowest actions. Counted per step (at least 1 minute).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "topk(5, histogram_quantile(0.99, sum by (le, synapse_gate_action) (last_over_time(synapse_callstate_gate_duration_seconds_bucket[$__interval]) - last_over_time(synapse_callstate_gate_duration_seconds_bucket[10m] offset $__interval) or last_over_time(synapse_callstate_gate_duration_seconds_bucket[$__interval]))))",
+          "legendFormat": "{{synapse_gate_action}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 43,
+      "type": "timeseries",
+      "title": "Call-state thread pool in use",
+      "gridPos": {
+        "x": 12,
+        "y": 125,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Are the pool threads that sync routes use all busy? Borrowed threads against the limit.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "max(synapse_callstate_threadpool_borrowed)",
+          "legendFormat": "borrowed"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "expr": "max(synapse_callstate_threadpool_capacity)",
+          "legendFormat": "limit"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "interval": "1m"
+    },
+    {
       "id": 35,
       "type": "row",
       "title": "Reliability",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 125,
+        "y": 133,
         "w": 24,
         "h": 1
       },
@@ -1411,7 +1527,7 @@
       "title": "Escalations to a person per interval by trigger",
       "gridPos": {
         "x": 0,
-        "y": 126,
+        "y": 134,
         "w": 12,
         "h": 8
       },
@@ -1443,7 +1559,7 @@
       "title": "Guard verdicts per interval by verdict (all moments)",
       "gridPos": {
         "x": 12,
-        "y": 126,
+        "y": 134,
         "w": 12,
         "h": 8
       },
@@ -1475,7 +1591,7 @@
       "title": "Model and upstream failures per interval by server address",
       "gridPos": {
         "x": 0,
-        "y": 134,
+        "y": 142,
         "w": 12,
         "h": 8
       },
@@ -1507,7 +1623,7 @@
       "title": "Tool failures per interval by tool",
       "gridPos": {
         "x": 12,
-        "y": 134,
+        "y": 142,
         "w": 12,
         "h": 8
       },
@@ -1539,7 +1655,7 @@
       "title": "Call faults per interval (errors that transfer to a person)",
       "gridPos": {
         "x": 0,
-        "y": 142,
+        "y": 150,
         "w": 12,
         "h": 8
       },

@@ -1,4 +1,5 @@
 """Call-state's lock, gate, commit and fsync metrics: outermost-release semantics, bounded labels, 1 ms to 10 s buckets, small cost."""
+import contextvars
 import threading
 import time
 
@@ -8,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from synapse import otel
-from synapse.callstate import timedlock
+from synapse.callstate import pgconn, timedlock
 from synapse.callstate.timedlock import WaitTimedRLock
 from tests.test_audit_chain import event, make_chain
 from tests.test_otel_metrics import points, t  # noqa: F401 (fixture)
@@ -77,7 +78,87 @@ def test_a_wait_and_a_hold_carry_the_route_that_took_the_lock(t):
         pass
     th.join()
     [w] = points(t, WAIT)
-    assert w.count == 1 and attrs(w) == {"synapse.lock.site": "background"}
+    assert w.count == 1 and attrs(w) == {"synapse.lock.site": "background", "synapse.lock.outcome": "got"}
+
+
+def contend(lock, hold_for, waiter):
+    """A holder keeps the lock `hold_for` seconds; `waiter` runs on this thread once the holder has it."""
+    held = threading.Event()
+
+    def holder():
+        with lock:
+            held.set()
+            time.sleep(hold_for)
+
+    th = threading.Thread(target=holder)
+    th.start()
+    held.wait(2)
+    try:
+        return waiter()
+    finally:
+        th.join()
+
+
+def test_a_timed_out_acquire_records_one_timeout_wait_and_no_hold_and_leaves_the_lock_usable(t):
+    lock = WaitTimedRLock()
+    assert contend(lock, 0.15, lambda: lock.acquire(timeout=0.03)) is False
+    [w] = points(t, WAIT)
+    assert w.count == 1 and w.sum >= 0.02 and attrs(w)["synapse.lock.outcome"] == "timeout"
+    assert lock._depth == 0 and not lock._is_owned()
+    [h] = points(t, HOLD)  # the holder's own, not the refused waiter's
+    assert h.count == 1
+    with lock:
+        pass
+    assert points(t, HOLD)[0].count == 2
+
+
+def test_no_metric_work_runs_while_the_lock_is_held_and_the_wait_is_not_part_of_the_hold(t, monkeypatch):
+    lock = WaitTimedRLock()
+    owned_when_labelled = []
+    real = timedlock.label
+    monkeypatch.setattr(timedlock, "label", lambda scope: owned_when_labelled.append(lock._is_owned()) or real(scope))
+
+    def waiter():
+        with lock:
+            assert points(t, WAIT) == []  # the wait is recorded once the lock is released
+            time.sleep(0.01)
+
+    contend(lock, 0.1, waiter)
+    [w] = points(t, WAIT)
+    assert w.count == 1 and w.sum >= 0.05 and attrs(w)["synapse.lock.outcome"] == "got"
+    [h] = points(t, HOLD)
+    assert h.count == 2 and h.min < 0.05  # the waiter's hold starts at the grant, so the 0.1 s wait is not in it
+    assert owned_when_labelled and not any(owned_when_labelled)
+
+
+def test_work_that_outlives_its_request_is_background(t):
+    seen = {}
+
+    async def app(scope, receive, send):
+        seen["ctx"] = contextvars.copy_context()
+        scope["route"] = type("R", (), {"path": "/x"})()
+        seen["during"] = timedlock.site()
+
+    anyio.run(timedlock.SiteScope(app), {"type": "http", "method": "GET"}, None, None)
+    assert seen["during"] == "GET /x"
+    assert seen["ctx"].run(timedlock.site) == "background"
+
+
+def test_a_route_behind_the_real_middleware_stack_keeps_its_label(t, tmp_path):
+    from synapse.callstate.app import create_app
+    from synapse.callstate.limits import InMemoryCallLimiter
+
+    class Dispatcher:
+        def dispatch(self, agent_name, room, metadata):
+            pass
+
+    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"),
+                     limiter=InMemoryCallLimiter(1000, 60.0, 10, 600.0, 100, 10))
+    origin = "http://127.0.0.1:8800"
+    with TestClient(app, base_url=origin, headers={"Origin": origin}) as c:
+        assert c.post("/calls", json={"channel": "chat"}).status_code == 200
+    sites = {attrs(p)["synapse.lock.site"] for p in points(t, HOLD)}
+    assert "POST /calls" in sites and "unrouted" not in sites
 
 
 def test_the_site_label_set_is_bounded_and_shaped(t):
@@ -125,6 +206,27 @@ def test_the_pool_gauges_read_anyios_default_limiter(t, monkeypatch):
     value = lambda n: points(t, "synapse.callstate." + n)[0].value  # noqa: E731
     assert (value("threadpool.capacity"), value("threadpool.borrowed")) == (40, 0)
     assert value("threads") >= 1
+
+
+def test_a_failing_commit_is_still_timed(t):
+    import psycopg
+    from psycopg import pq
+
+    class Conn:
+        closed = False
+        info = type("I", (), {"transaction_status": pq.TransactionStatus.IDLE})()
+
+        def execute(self, sql, params=()):
+            raise psycopg.OperationalError("the server hung up")
+
+    conn = pgconn.PgConn(Conn, threading.RLock())
+    with pytest.raises(psycopg.OperationalError):
+        conn.execute("COMMIT")
+    [p] = points(t, "synapse.callstate.commit")
+    assert p.count == 1 and not attrs(p)
+    with pytest.raises(psycopg.OperationalError):
+        conn.execute("SELECT 1")
+    assert points(t, "synapse.callstate.commit")[0].count == 1  # only a COMMIT is timed
 
 
 def test_the_audit_chain_times_its_durable_write(t, tmp_path):

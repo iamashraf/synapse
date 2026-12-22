@@ -59,6 +59,7 @@ DOMAIN_KEYS = {
     "synapse.turn.class": re.compile(r"opening|no_tool|tool|knowledge|handoff"),
     "synapse.turn.eot": re.compile(r"fast|held|silence"),
     # the route template that took call-state's lock, and the policy action a gate decided
+    "synapse.lock.outcome": re.compile(r"got|timeout"),
     "synapse.lock.site": re.compile(r"(?:[A-Z]{3,7} /[A-Za-z0-9_./{}-]{0,120}|background|unrouted)"),
     "synapse.gate.action": re.compile(r"[a-z][a-z0-9_.]{0,39}")}
 # value shapes for METRIC_KEYS entries; a key in neither table is capped only

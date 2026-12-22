@@ -23,6 +23,7 @@ OUTER_QUERY_CHARS = 2000   # /search refuses a longer question before any provid
 class GroundProvider(_Strict):
     url: str
     secret_file: str = Field(min_length=1)   # a mode-600 file holding the bearer: a literal token is refused by name before this schema runs
+    write_secret_file: str | None = Field(None, min_length=1)   # the write bearer, another file: without it the provider is read-only here
     server_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
     peer: str = DEFAULT_PEER
     timeout_s: float | None = Field(None, gt=0)

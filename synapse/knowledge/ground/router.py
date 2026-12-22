@@ -15,6 +15,7 @@ from pathlib import Path
 
 from synapse.knowledge.ground.client import GRACE_S, GroundClient
 from synapse.knowledge.ground.config import DEFAULT_FILE, Route, load_grounding
+from synapse.knowledge.ground.ingest_client import IngestClient
 from synapse.knowledge.ground.mapping import PREFIX, Unavailable, labels_for
 from synapse.knowledge.idtokens import normal
 from synapse.knowledge.result import SearchResult
@@ -28,6 +29,7 @@ SEARCH_BUDGET_S = knowledge_timeout_s() - 0.2   # the worker's knowledge timeout
 BREAKER_THRESHOLD, BREAKER_COOLDOWN_S = 3, 10.0
 CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
 CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this
+INGEST_TIMEOUT_S = 5.0   # one write call, when the entry names no timeout_s
 CACHE_TTL_S, CACHE_MAX = 60.0, 256   # shortcut: in memory per process, oldest dropped first; a shared store with more than one replica
 
 
@@ -84,8 +86,9 @@ class RemoteProvider:
     """A provider over HTTP. Nothing contacts it at construction: one that is down at start leaves the service degraded, not stopped.
     Its capabilities decide whether it may be used at all, so none of its evidence is accepted before they have loaded."""
 
-    def __init__(self, name: str, client: GroundClient, clock=time.monotonic, *, timeout_s: float | None = None, max_query_chars: int = 300):
-        self.name, self.client, self.clock = name, client, clock
+    def __init__(self, name: str, client: GroundClient, clock=time.monotonic, *, timeout_s: float | None = None, max_query_chars: int = 300,
+                 ingest: IngestClient | None = None):
+        self.name, self.client, self.clock, self.ingest = name, client, clock, ingest   # ingest: the write client, None for a provider that is read-only here
         self.timeout_s = timeout_s   # the router caps this provider's deadline at it
         self.max_query_chars = max_query_chars   # used only when the capabilities declare no limit of their own
         self.index_version: str | None = None   # the last one the provider reported: a change of content changes the cache key
@@ -105,6 +108,15 @@ class RemoteProvider:
             (log.error if e.reason.startswith("config_") else log.warning)("ground provider=%s capabilities unavailable code=%s", self.name, e.reason)
         except Exception as e:   # a bug or an odd error: the old capabilities stay, and the type is logged, never its text
             log.error("ground provider=%s capabilities unavailable code=error type=%s", self.name, type(e).__name__)
+
+    def takes_documents(self) -> bool | None:
+        """True when a write client is configured and the capabilities declare supports.ingest; None until the capabilities have loaded."""
+        if self.ingest is None:
+            return False
+        if self.caps is None:
+            return None
+        supports = self.caps.get("supports")
+        return isinstance(supports, dict) and supports.get("ingest") is True
 
     def _prefix(self) -> str:
         """The namespace of the provider's evidence ids: its declared name. Raises Unavailable when it may not be used at all."""
@@ -177,9 +189,11 @@ class GroundRouter:
         self.providers, self.routes, self.clock = providers, routes, clock
         self._cache: OrderedDict[tuple, tuple[float, SearchResult]] = OrderedDict()
 
+    def route_for(self, scope: str, tags: set[str]) -> Route:
+        return next(r for r in self.routes if (r.scope is None or scope in r.scope) and (r.tags is None or tags & set(r.tags)))
+
     def _route(self, ask: Ask) -> Route:
-        tags = {ask.tag} if isinstance(ask.tag, str) else set(ask.tag or ())
-        return next(r for r in self.routes if (r.scope is None or ask.scope in r.scope) and (r.tags is None or tags & set(r.tags)))
+        return self.route_for(ask.scope, {ask.tag} if isinstance(ask.tag, str) else set(ask.tag or ()))
 
     def _key(self, p: RemoteProvider, ask: Ask) -> tuple:
         """The serving provider, its index version, the labels the tier and agent map to, the edition asked for and the question. The tags SENT
@@ -224,6 +238,8 @@ class GroundRouter:
     async def aclose(self) -> None:
         for p in self.providers.values():
             await p.client.aclose()
+            if p.ingest:
+                p.ingest.close()
 
 
 def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ) -> GroundRouter:
@@ -248,5 +264,14 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ) -> 
         if e.timeout_s is not None and e.timeout_s > reach:
             log.warning("%s: timeout_s clamped to %.2f: KNOWLEDGE_TIMEOUT_S leaves no more; raise KNOWLEDGE_TIMEOUT_S to use it", where, reach)
             e = e.model_copy(update={"timeout_s": reach})
-        providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars)
+        ingest = None
+        if e.write_secret_file:
+            write_token = read_secret_file(e.write_secret_file, entry=f"{path.name} providers.{name} write").reveal()
+            if write_token == token:
+                raise ConfigError(f"{where}: the write token is the read token: the two credentials must differ")
+            try:
+                ingest = IngestClient(e.url, write_token, timeout_s=e.timeout_s or INGEST_TIMEOUT_S, server_name=e.server_name, peer=e.peer)
+            except ValueError as err:
+                raise ConfigError(f"{where}: {err}") from None
+        providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=ingest)
     return GroundRouter(providers, cfg.route)

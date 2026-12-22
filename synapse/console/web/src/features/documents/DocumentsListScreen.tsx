@@ -3,7 +3,7 @@ import { isApiError } from '@/api';
 import { useCan } from '@/auth';
 import { Banner, Button, DroppedNote, EmptyState, Field, formatDate, href, IdText, Input, PageHeader, Panel, Segmented, SkeletonRows, Table, UntrustedText, useRouter, type Column } from '@/ui';
 import { messages as m } from './messages';
-import { AudiencePill, StatusPill } from './pills';
+import { AudiencePill, StatusPill, SyncPill } from './pills';
 import { Problem } from './Problem';
 import { outcomeUnknown, TAGS, useDocumentList, useUpload, type Audience, type DocRow, type Tag } from './queries';
 import './documents.css';
@@ -32,6 +32,7 @@ const columns: readonly Column<DocRow>[] = [
   { id: 'audience', header: m.list.columns.audience, cell: (r) => <AudiencePill audience={r.audience} /> },
   { id: 'topics', header: m.list.columns.topics, cell: (r) => <Topics tags={r.tags} /> },
   { id: 'status', header: m.list.columns.status, cell: (r) => <StatusPill status={r.status} /> },
+  { id: 'sync', header: m.list.columns.sync, cell: (r) => <SyncPill state={r.sync.state} status={r.status} /> },
   { id: 'size', header: m.list.columns.size, cell: (r) => <span className="mono">{size(r.chars)}</span> },
   { id: 'date', header: m.list.columns.date, cell: (r) => <span className="mono">{formatDate(r.effective_date, { timeZone: 'UTC' })}</span> },
 ];

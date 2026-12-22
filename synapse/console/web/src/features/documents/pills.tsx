@@ -1,11 +1,21 @@
 import { Pill } from '@/ui';
 import { messages as m } from './messages';
-import type { Audience } from './queries';
+import type { Audience, DocRow } from './queries';
 
 export const StatusPill = ({ status }: { readonly status: 'draft' | 'approved' | 'withdrawn' }) =>
   status === 'approved' ? <Pill tone="verified" icon="check">{m.status.approved}</Pill>
     : status === 'withdrawn' ? <Pill tone="unverified" icon="x">{m.status.withdrawn}</Pill>
     : <Pill tone="warning" icon="clock">{m.status.draft}</Pill>;
+
+type Sync = DocRow['sync']['state'];
+const SYNC_TONE = { synced: 'verified', pending: 'warning', failed: 'danger', read_only: 'unverified' } as const;
+
+/** Where the document stands at the provider. A draft and a bank document send nothing, so there is nothing to say. */
+export function SyncPill({ state, status }: { readonly state: Sync; readonly status: 'draft' | 'approved' | 'withdrawn' }) {
+  if (state === 'none') return <span className="muted">{m.noSync}</span>;
+  const words = status === 'withdrawn' ? m.sync.pillWithdrawn : m.sync.pill;
+  return <Pill tone={SYNC_TONE[state]}>{words[state]}</Pill>;
+}
 
 export const AudiencePill = ({ audience }: { readonly audience: Audience }) =>
   audience === 'verified' ? <Pill tone="verified" icon="shield-check">{m.audience.verified}</Pill> : <Pill tone="unverified">{m.audience.public}</Pill>;

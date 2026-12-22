@@ -1,16 +1,16 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
 import { Banner, Button, ConfirmDialog, EmptyState, Field, formatDate, formatDateTime, href, IdText, PageHeader, Panel, Pill, Select, SkeletonRows, UntrustedText, useParams, useRouter } from '@/ui';
 import { Topics } from './DocumentsListScreen';
 import { messages as m } from './messages';
-import { AudiencePill, StatusPill } from './pills';
+import { AudiencePill, StatusPill, SyncPill } from './pills';
 import { Problem } from './Problem';
 import { outcomeUnknown, useApprove, useDocument, useDocumentList, useReject, useWithdraw, type DocDetail } from './queries';
 import './documents.css';
 
 type Open = 'approve' | 'reject' | 'withdraw' | null;
-interface Done { readonly title: string; readonly note?: string; readonly tone: 'verified' | 'warning' }
+interface Done { readonly title: string; readonly tone: 'verified' | 'warning' }
 
 function Failure({ error, fallback }: { readonly error: unknown; readonly fallback: string }) {
   const unknown = outcomeUnknown(error);
@@ -50,7 +50,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
           <p className="sm muted">{m.detail.previewNote}</p>
           <p className="dc-preview"><UntrustedText text={d.preview} /></p>
         </Panel>
-        {done !== null && <div aria-live="polite"><Banner tone={done.tone} title={done.title}>{done.note}</Banner></div>}
+        {done !== null && <div aria-live="polite"><Banner tone={done.tone} title={done.title} /></div>}
       </div>
       <div className="dc-aside">
         <Panel title={m.detail.facts}>
@@ -75,7 +75,21 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
           </dl>
         </Panel>
         <Panel title={m.status[d.status]}>
-          <p className="sm">{d.builtin ? m.detail.builtin : d.status === 'draft' ? m.detail.draftNote : d.status === 'withdrawn' ? m.detail.withdrawnNote : m.detail.approvedNote}</p>
+          <p className="sm">{d.builtin ? m.detail.builtin : d.status === 'draft' ? m.detail.draftNote : d.status === 'withdrawn' ? m.detail.withdrawnNote[d.sync.state] : m.detail.approvedNote[d.sync.state]}</p>
+          {d.sync.providers.length > 0 && (
+            <dl className="dc-kv">
+              {d.sync.providers.map((p) => (
+                <Fragment key={p.provider}>
+                  <dt className="mono">{m.sync.providerLabel(p.provider)}</dt>
+                  <dd>
+                    <SyncPill state={p.state} status={d.status} />
+                    {p.code !== undefined && <span className="sm"> {m.sync.code(p.code)}</span>}
+                    {p.index_version !== undefined && <span className="sm muted mono"> {m.sync.version} {p.index_version}</span>}
+                  </dd>
+                </Fragment>
+              ))}
+            </dl>
+          )}
           {actionable && (
             <div className="row dc-pills dc-act">
               <Button variant="primary" onClick={() => { setOpen('approve'); }}>{m.detail.approve}</Button>
@@ -97,8 +111,8 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         onConfirm={() => {
           const old = replaces === NONE ? undefined : replaces;
           approve.mutate({ id: d.id, supersedes: old }, {
-            onSuccess: () => { setDone({ title: old === undefined ? m.detail.approvedDone : m.detail.editionDone(old), note: m.detail.approvedNote, tone: 'verified' }); close(); },
-            onError: (e) => { if (isApiError(e) && e.code === 'edition_needs_attention') { setDone({ title: e.serverMessage ?? m.detail.approvedDone, tone: 'warning' }); close(); } },
+            onSuccess: (r) => { setDone({ title: old === undefined ? m.detail.approvedDone(r.sync.state) : m.detail.editionDone(old, r.sync.state), tone: r.sync.state === 'failed' ? 'warning' : 'verified' }); close(); },
+            onError: (e) => { if (isApiError(e) && e.code === 'edition_needs_attention') { setDone({ title: e.serverMessage ?? m.detail.approvedDone('none'), tone: 'warning' }); close(); } },
           });
         }}
         onCancel={close}
@@ -135,8 +149,8 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         problem={withdraw.error !== null && <Failure error={withdraw.error} fallback={m.detail.fallback.withdraw} />}
         onConfirm={() => {
           withdraw.mutate(d.id, {
-            onSuccess: () => { setDone({ title: m.detail.withdrawnDone, tone: 'verified' }); close(); },
-            onError: (e) => { if (isApiError(e) && e.code === 'withdrawn_needs_attention') { setDone({ title: e.serverMessage ?? m.detail.withdrawnDone, tone: 'warning' }); close(); } },
+            onSuccess: (r) => { setDone({ title: m.detail.withdrawnDone(r.sync.state), tone: r.sync.state === 'failed' ? 'warning' : 'verified' }); close(); },
+            onError: (e) => { if (isApiError(e) && e.code === 'withdrawn_needs_attention') { setDone({ title: e.serverMessage ?? m.detail.withdrawnDone('none'), tone: 'warning' }); close(); } },
           });
         }}
         onCancel={close}

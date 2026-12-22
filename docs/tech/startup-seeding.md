@@ -12,35 +12,35 @@ For the first-run commands see [1-start-cloud.md](../1-start-cloud.md) and [1-st
 | `scripts/stack.sh up` | every start | Secrets, checks, compose, Whisper, health, addresses |
 | `scripts/seed` | after `up` | Fills the running stack with staff, tools, lines and test data |
 
-`setup.sh` never starts the stack. Its steps are `.venv`, `.venv-stt`, model files, e2e, pinned images and local images (`scripts/setup.sh:20`, `:22`, `:25`, `:39`, `:42`, `:70`). It refuses a Podman VM whose image policy lacks `cgr.dev/chainguard` (`setup.sh:44`).
+`setup.sh` never starts the stack. Its steps are `.venv`, `.venv-stt`, model files, e2e, pinned images and local images (`scripts/setup.sh:20`, `:22`, `:25`, `:39`, `:42`, `:70`). It refuses a Podman VM whose image policy lacks `cgr.dev/chainguard` (`setup.sh:45`).
 
 ## What `stack.sh up` does
 
-`up` refuses early and creates late. Every check that can stop the run comes before the first container starts (`scripts/stack.sh:595`).
+`up` refuses early and creates late. Every check that can stop the run comes before the first container starts (`scripts/stack.sh:607`).
 
 ![What stack.sh up does: early gates, mTLS and doctor, env and secrets, then either recreate only call-state on a healthy stack, or check ports and images, seed flows, check providers and manifest, start host speech and run compose up](../diagrams/seeding-up.svg)
 
 *Look for: the secrets are made before the health branch, so a running stack still gets its checks.*
 
-The order inside `up` (`stack.sh:595` to `:736`):
+The order inside `up` (`stack.sh:607` to `:749`):
 
 1. `ground_check` stops the run unless `STACK_MTLS=1` and `deploy/grounding.toml` loads, and makes the bank documents folder that compose mounts. `scripts/seed knowledge` fills it for the Documents pages.
-2. `mtls_prepare` runs `scripts/pki.py` init, renew and check, then starts a renewer that restarts Langfuse on renewal (`:603`, `:156`).
-3. `init_check` runs `python -m synapse.setup doctor --brief` and only warns, unless `SYNAPSE_REQUIRE_INIT=1` (`:604`, `:170`).
-4. `ensure_env` creates `.env` with the LiveKit key id, then adds Langfuse ids (`:611`, `:346`). `ensure_secret_files` writes missing secret files at mode 600 and never overwrites (`:390`, `:371`).
-5. Several `ensure_*` calls make the audit key, staff token, studio secrets, knowledge tokens and flows lock (`:613` to `:620`).
-6. `--test` sets `SYNAPSE_TEST_POSTURE=1` for this run only. A plain `up` clears it (`:623`).
-7. `app_image_stale` refuses to recreate call-state onto a newer image than the workers, and builds the app image if its source label is old (`:510`, `:666`).
-8. `seed_flows_volume` copies `flows/` into a new `flows` volume once (`:576`, `:678`).
-9. `python -m synapse.providers check --stack` and `verify_manifest.py` stop the run on a bad egress host, key mount or unapproved entry (`:681`, `:683`).
-10. Whisper starts natively on port 8711, under the mTLS server when `STACK_MTLS=1` (`:686`, `:693`).
-11. `compose up -d --wait`, then `report` and `ready` (`:732`, `:733`, `:736`).
+2. `mtls_prepare` runs `scripts/pki.py` init, renew and check, then starts a renewer that restarts Langfuse on renewal (`:615`, `:164`).
+3. `init_check` runs `python -m synapse.setup doctor --brief` and only warns, unless `SYNAPSE_REQUIRE_INIT=1` (`:616`, `:178`).
+4. `ensure_env` creates `.env` with the LiveKit key id, then adds Langfuse ids (`:623`, `:354`). `ensure_secret_files` writes missing secret files at mode 600 and never overwrites (`:398`, `:379`).
+5. Several `ensure_*` calls make the audit key, staff token, studio secrets, knowledge tokens and flows lock (`:625` to `:633`).
+6. `--test` sets `SYNAPSE_TEST_POSTURE=1` for this run only. A plain `up` clears it (`:635`).
+7. `app_image_stale` refuses to recreate call-state onto a newer image than the workers, and builds the app image if its source label is old (`:518`, `:680`).
+8. `seed_flows_volume` copies `flows/` into a new `flows` volume once (`:584`, `:691`).
+9. `python -m synapse.providers check --stack` and `verify_manifest.py` stop the run on a bad egress host, key mount or unapproved entry (`:694`, `:696`).
+10. Whisper starts natively on port 8711, under the mTLS server when `STACK_MTLS=1` (`:699`, `:701`).
+11. `compose up -d --wait`, then `report` and `ready` (`:745`, `:746`, `:749`).
 
-A partly-up stack is completed with `--no-recreate`, never torn down (`:642`, `:731`). `down` never removes volumes and refuses `-v` (`:769`). `report` lists each service and fails unless it reads `running healthy` (`:275`).
+A partly-up stack is completed with `--no-recreate`, never torn down (`:652`, `:744`). `down` never removes volumes and refuses `-v` (`:782`). `report` lists each service and fails unless it reads `running healthy` (`:283`).
 
 ## Compose layers
 
-`compose()` builds the file list with `set -- -f FILE "$@"`, so the last file added is the first on the command line and loses to earlier ones. Read the layering bottom to top (`stack.sh:70`).
+`compose()` builds the file list with `set -- -f FILE "$@"`, so the last file added is the first on the command line and loses to earlier ones. Read the layering bottom to top (`stack.sh:72`).
 
 | Flag | Overlay added | Needs |
 |---|---|---|
@@ -56,13 +56,13 @@ A partly-up stack is completed with `--no-recreate`, never torn down (`:642`, `:
 | `up --test` | `compose.test.yaml` | none |
 | `STUDIO_USE_ANT_LOGIN=1` with `STACK_DEMO=1` | `compose.studio-ant-login.yaml` | none |
 
-`COMPOSE_PROFILES` is forced empty so a caller's profile list cannot start the held services (`stack.sh:75`). The base is `deploy/compose.yaml`.
+`COMPOSE_PROFILES` is forced empty so a caller's profile list cannot start the held services (`stack.sh:77`). The base is `deploy/compose.yaml`.
 
 ## Flags are remembered
 
 `remember_choices` saves `STACK_MTLS`, `STACK_DEMO`, `STACK_MCP`, `STUDIO_USE_ANT_LOGIN` and `STACK_QUIC` to `results/stack/choice.<name>` on any command except `status` and `logs` (`stack.sh:13`, `:34`). It does the same for the model profile. A later `recreate` from a bare shell then keeps the overlay. A flag set to `0` drops the memory. A value that is not `0` or `1` stops the run.
 
-`STORE_BACKEND` and `FLOW_EXEC` are different. They live only in `.env`. With no line, they mean `postgres` and `graph`. A shell value that disagrees is refused (`stack.sh:1083`, `:1090`). `FLOW_EXEC=graph` needs `STORE_BACKEND=postgres` (`:1095`).
+`STORE_BACKEND` and `FLOW_EXEC` are different. They live only in `.env`. With no line, they mean `postgres` and `graph`. A shell value that disagrees is refused (`stack.sh:1111`, `:1118`). `FLOW_EXEC=graph` needs `STORE_BACKEND=postgres` (`:1123`).
 
 ## Reset scripts
 
@@ -135,11 +135,11 @@ Then run an eval of the live `general_help` and `products_loans` (paid, part of 
 
 | Symbol | File:line | What it does |
 |---|---|---|
-| `up` | `scripts/stack.sh:595` | Start or complete the stack |
-| `compose` | `scripts/stack.sh:70` | Layer overlays by flag |
+| `up` | `scripts/stack.sh:607` | Start or complete the stack |
+| `compose` | `scripts/stack.sh:72` | Layer overlays by flag |
 | `remember_choices` | `scripts/stack.sh:13` | Persist overlay flags |
-| `ensure_env` | `scripts/stack.sh:346` | Create `.env` and Langfuse ids |
-| `report` | `scripts/stack.sh:275` | Health table of every service |
+| `ensure_env` | `scripts/stack.sh:354` | Create `.env` and Langfuse ids |
+| `report` | `scripts/stack.sh:283` | Health table of every service |
 | `run` | `synapse/seeding/core.py:100` | Run one construct |
 | `REGISTRY` | `synapse/seeding/registry.py:4` | Constructs in build order |
 | `run` (scratch) | `synapse/setup/scratch.py:81` | Wipe volumes and host state |

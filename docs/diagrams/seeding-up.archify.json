@@ -37,12 +37,12 @@
    "id": "gates",
    "type": "security",
    "label": "Early gates",
-   "sublabel": "cookies, corpus",
+   "sublabel": "cookies, grounding",
    "sources": [
     {
      "path": "scripts/stack.sh",
-     "line": 595,
-     "end_line": 602
+     "line": 607,
+     "end_line": 614
     }
    ],
    "lane": "pre",
@@ -56,8 +56,8 @@
    "sources": [
     {
      "path": "scripts/stack.sh",
-     "line": 603,
-     "end_line": 608
+     "line": 615,
+     "end_line": 620
     }
    ],
    "lane": "pre",
@@ -71,8 +71,8 @@
    "sources": [
     {
      "path": "scripts/stack.sh",
-     "line": 610,
-     "end_line": 620
+     "line": 622,
+     "end_line": 633
     }
    ],
    "lane": "pre",
@@ -86,8 +86,8 @@
    "sources": [
     {
      "path": "scripts/stack.sh",
-     "line": 627,
-     "end_line": 628
+     "line": 640,
+     "end_line": 641
     }
    ],
    "lane": "pre",
@@ -101,8 +101,8 @@
    "sources": [
     {
      "path": "scripts/stack.sh",
-     "line": 628,
-     "end_line": 638
+     "line": 641,
+     "end_line": 651
     }
    ],
    "lane": "done",
@@ -116,8 +116,8 @@
    "sources": [
     {
      "path": "scripts/stack.sh",
-     "line": 639,
-     "end_line": 675
+     "line": 652,
+     "end_line": 688
     }
    ],
    "lane": "start",
@@ -131,8 +131,8 @@
    "sources": [
     {
      "path": "scripts/stack.sh",
-     "line": 676,
-     "end_line": 684
+     "line": 689,
+     "end_line": 697
     }
    ],
    "lane": "start",
@@ -146,8 +146,8 @@
    "sources": [
     {
      "path": "scripts/stack.sh",
-     "line": 686,
-     "end_line": 729
+     "line": 699,
+     "end_line": 742
     }
    ],
    "lane": "start",
@@ -161,8 +161,8 @@
    "sources": [
     {
      "path": "scripts/stack.sh",
-     "line": 731,
-     "end_line": 736
+     "line": 744,
+     "end_line": 749
     }
    ],
    "lane": "start",

@@ -1,6 +1,6 @@
 # Testing
 
-The Python suite has 26,175 default tests in 783 files (34 more are left out by marker). `scripts/run_tests.py` runs them in parallel shards, one per CPU core. Pick the smallest tier that covers your change.
+The Python suite has 26,504 default tests in 794 files (36 more are left out by marker). `scripts/run_tests.py` runs them in parallel shards, one per CPU core. Pick the smallest tier that covers your change.
 
 ## Zero flakes
 

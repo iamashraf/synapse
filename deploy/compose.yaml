@@ -370,7 +370,7 @@ services:
   knowledge:
     <<: *hardened
     cpus: 1
-    mem_limit: 1g  # sized when knowledge built the search index; the index is gone and the limit is not retuned
+    mem_limit: 512m  # the index build (545 MB peak, why this was 1g) is gone: now python, the tokenizer and the document/answer-log routes, like the other 512m http services. Not measured on a live stack: raise it on a cgroup OOM
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.knowledge"]

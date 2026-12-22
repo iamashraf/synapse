@@ -2,7 +2,7 @@
 # One-time setup for a fresh clone; safe to run again. Creates the two locked uv environments (.venv for Synapse and
 # its tests, .venv-stt for Whisper), fetches and verifies model files, installs the e2e suite, pulls the pinned images and builds ours.
 # STACK_QUIC=1 also fetches the three forks and builds the QUIC LiveKit image (docs/ref-quic-mode.md).
-# Then start the stack with scripts/stack.sh up.
+# Then start the stack with STACK_MTLS=1 scripts/stack.sh up.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$ROOT"
@@ -69,4 +69,4 @@ fi
 echo "== images"
 "$ROOT/scripts/build_images.sh"
 
-echo "setup done; start the stack with scripts/stack.sh up"
+echo "setup done; start the stack with STACK_MTLS=1 scripts/stack.sh up"

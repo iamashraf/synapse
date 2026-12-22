@@ -547,7 +547,7 @@ test('resetBank posts the token as a header and says how to start the stack on a
   await resetBank({ token: () => secret, post: post(200) });
   expect(seen[0]).toMatchObject({ url: `${CALL_ORIGIN}/test/reset_bank`, method: 'POST', headers: { 'X-Test-Reset-Token': secret } });
   const e404 = await resetBank({ token: () => secret, post: post(404) }).catch((e) => e);
-  expect(e404.message).toBe('start the stack with scripts/stack.sh up --test');
+  expect(e404.message).toBe('start the stack with STACK_MTLS=1 scripts/stack.sh up --test');
   const e403 = await resetBank({ token: () => secret, post: post(403) }).catch((e) => e);
   expect(e403.message).toContain('403');
   expect(e403.message + e404.message).not.toContain(secret);

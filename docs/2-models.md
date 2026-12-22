@@ -168,7 +168,7 @@ Over `/v1`, send `reasoning_effort: "none"` for qwen3. A `/no_think` prefix does
 `SYNAPSE_MODEL_PROFILE` picks where every model call goes. Unset or `cloud` keeps `deploy/providers.toml` (Claude). `local` uses `deploy/providers.local.toml` (Ollama on this Mac), and `stack.sh` layers `deploy/compose.local-models.yaml` last.
 
 ```sh
-SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up
+STACK_MTLS=1 SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up
 ```
 
 The local file sets `[policy] profile = "local"`. Every load of it then refuses any entry that is Anthropic, OpenAI or off this machine, bound to a role or not. A container told `local` but given the cloud file refuses to start. There is no cloud fallback: a local model that is down refuses its role with the fixed line.

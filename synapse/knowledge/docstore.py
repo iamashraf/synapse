@@ -1,7 +1,8 @@
 """The document quarantine: uploads wait in the drafts folder until an admin approves them.
 
-Approve moves one parsed file into the approved folder. The approved folder and the bank's own folder are the approved source:
-a grounding provider ingests an export of them; Synapse never searches them. The file name is the document's id, so it must
+Approve moves one parsed file into the approved folder. That folder is the export directory the grounding provider reads
+(/data/approved in the knowledge-data volume, docs/tech/ground-provider.md): the provider ingests it on its own schedule, so an
+approval reaches callers only after that re-ingest. Synapse never searches the folder and has no ingest client. The file name is the document's id, so it must
 match NAME; nothing else from the client reaches the file system. Parsing runs in a child process under a timeout (docjob).
 
 Withdraw moves an approved file into the withdrawn folder beside a who-and-when sidecar. There is no way back: the name stays taken.

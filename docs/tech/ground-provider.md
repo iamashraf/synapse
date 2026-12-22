@@ -111,7 +111,19 @@ The capabilities refresh also reads the provider's `index_version`, and a new ve
 
 The console Documents pages keep the approved source. Approve moves a draft into the approved folder (`KNOWLEDGE_APPROVED`). Withdraw moves it to the withdrawn folder. An edition does both in one step.
 
-Synapse does not search these files. The provider ingests an export of the approved folder and the bank's own documents (the mounted folder that `scripts/seed knowledge` fills, which the Documents pages also list), so a change reaches callers after the provider's next ingest and a new `index_version`.
+Synapse does not search these files and has no ingest client. The approved folder is an export directory the provider reads: `/data/approved` in the `knowledge-data` volume (podman volume `synapse_knowledge-data`). The provider picks a change up on its own re-ingest, then reports a new `index_version`. Approve and withdraw never promise an immediate find, and the console says so.
+
+The bank's own documents (the mounted folder that `scripts/seed knowledge` fills, which the Documents pages also list) are a second source the provider ingests the same way.
+
+### Letting a host-native provider read the export
+
+The volume lives inside the podman machine, so a host-native provider cannot open it directly. Copy it out, read-only for the provider, on whatever schedule the provider re-ingests:
+
+```sh
+podman cp synapse-knowledge-1:/data/approved/. ./approved-export/
+```
+
+Point the provider's ingest at `./approved-export/`. Each file is named after the document id. A withdrawn document leaves the folder, so mirror the copy (delete files that are gone) or the provider keeps serving it. No compose bind mount is added: a bind over `/data/approved` would move the files out of the named volume that `scripts/backup.sh` saves. The copy command was not run against a live stack here.
 
 ## Not in the first cut
 

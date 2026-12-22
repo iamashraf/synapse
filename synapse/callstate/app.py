@@ -48,7 +48,7 @@ from synapse.bodylimit import BodyLimit
 from synapse.callstate.actions import read_actions
 from synapse.callstate.breaker import Breaker
 from synapse.tools.spec import builtin_specs
-from synapse.callstate import graphexec, graphhost, staff_monitor
+from synapse.callstate import graphexec, graphhost, staff_monitor, timedlock
 from synapse.callstate.explain import read_call_explain
 from synapse.callstate.refusals import read_call_refusals, read_refusals
 from synapse.callstate.health_calls import read_call_health
@@ -1219,6 +1219,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     @asynccontextmanager
     async def lifespan(_):
+        timedlock.register_pool_gauges()
         task = asyncio.create_task(app.state.watcher.run()) if watch else None
         if (eng := getattr(app.state, "escalation", None)) is not None:  # only with ESCALATION_HUMANS=1
             app.state.stop_ticker = staff_escalation.start_ticker(eng, alerts=lambda: staff_monitor.view(ctx, eng))
@@ -1277,6 +1278,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                   ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/chat/voice"): CHAT_VOICE_MAX_BODY},
                        on_refused=lambda m, size, h: refuse_oversize(m["call_id"], size, h.get(b"authorization", b"").decode("latin-1")))
     app.add_middleware(WorkerAuthBox)  # outside every route and the body cap
+    app.add_middleware(timedlock.SiteScope)  # the lock metrics name the route that took the lock
     scores = score_sink or langfuse_score_sink()  # the observer's signals, forwarded as Langfuse scores with this service's key
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid), adopt=lambda *a: adopt_trace(*a))
@@ -2058,22 +2060,24 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         around the handler. The handler's body is untouched. `lapse` first ends a call nobody joined in time.
         `attrs` (call_id -> dict) gives the resource facts the action's conditions read, taken under the lock."""
         def gate(call_id: str, request: Request, authorization: str = Header("")):
-            subject = worker_subject(request, call_id, authorization, action)
-            call = get_call(call_id)
-            if lapse:
-                reap()
-            customer = call["customer_id"]
-            with recorded(request, subject, action, call_id, customer) as armed:
-                with bounded():  # lock-design D6: a gate waits at most LOCK_WAIT_S, and a refusal here changes nothing
-                    identity_gate(request, subject, action, call_id, call)
-                    d = decider.decide(request, subject, action, Resource("call", call_id, attrs=attrs(call_id) if attrs else {}),
-                                       decider.ctx(call_facts(call, studio)), call_id=call_id, customer=customer)
-                if not d.allow:
-                    if d.reason == "no escalation to cancel":  # the route's own answer for a cancel with nothing queued
-                        raise staff_escalation.Refused("conflict")
-                    deny(d)
-                armed.on = True
-                yield
+            with timedlock.gate_time(action) as gate_done:
+                subject = worker_subject(request, call_id, authorization, action)
+                call = get_call(call_id)
+                if lapse:
+                    reap()
+                customer = call["customer_id"]
+                with recorded(request, subject, action, call_id, customer) as armed:
+                    with bounded():  # lock-design D6: a gate waits at most LOCK_WAIT_S, and a refusal here changes nothing
+                        identity_gate(request, subject, action, call_id, call)
+                        d = decider.decide(request, subject, action, Resource("call", call_id, attrs=attrs(call_id) if attrs else {}),
+                                           decider.ctx(call_facts(call, studio)), call_id=call_id, customer=customer)
+                    if not d.allow:
+                        if d.reason == "no escalation to cancel":  # the route's own answer for a cancel with nothing queued
+                            raise staff_escalation.Refused("conflict")
+                        deny(d)
+                    armed.on = True
+                    gate_done()
+                    yield
         return Depends(gate)
     def _ended_ttl() -> float:
         try:
@@ -2088,22 +2092,24 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """A dependency: the call's browser caller (keypad token) is decided for `action` on the call's facts. An ended call
         evicted from memory is read from the store, so its stream can still replay."""
         def gate(call_id: str, request: Request, x_keypad_token: str = Header("")):
-            call = calls.get(call_id) or store.get_ended(call_id)
-            if call is None:
-                raise HTTPException(404)
-            audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
-            end = call.get("ended_at")
-            if call["state"] == "ended" and (end is None or time.time() - end > _ended_ttl()):  # no end time (an older row): closed, not open for ever
-                audience = None  # the keypad token of an ended call stops working a while after the end
-            subject = subject_of(request, audience, call_id)
-            with bounded():
-                d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call, studio)),
-                                   call_id=call_id, customer=call["customer_id"])
-            if not d.allow:
-                deny(d, authed=audience is not None)
-            with recorded(request, subject, action, call_id, call["customer_id"]) as armed:  # a state-changing act's outcome row
-                armed.on = True
-                yield
+            with timedlock.gate_time(action) as gate_done:
+                call = calls.get(call_id) or store.get_ended(call_id)
+                if call is None:
+                    raise HTTPException(404)
+                audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
+                end = call.get("ended_at")
+                if call["state"] == "ended" and (end is None or time.time() - end > _ended_ttl()):  # no end time (an older row): closed, not open for ever
+                    audience = None  # the keypad token of an ended call stops working a while after the end
+                subject = subject_of(request, audience, call_id)
+                with bounded():
+                    d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call, studio)),
+                                       call_id=call_id, customer=call["customer_id"])
+                if not d.allow:
+                    deny(d, authed=audience is not None)
+                with recorded(request, subject, action, call_id, call["customer_id"]) as armed:  # a state-changing act's outcome row
+                    armed.on = True
+                    gate_done()
+                    yield
         return Depends(gate)
 
     def refuse_oversize(call_id, size, authorization):

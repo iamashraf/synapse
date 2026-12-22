@@ -46,8 +46,8 @@ processors:
             "gen_ai.request.model", "gen_ai.response.model", "gen_ai.token.type", "gen_ai.tool.name", "http.request.method",
             "http.response.status_code", "http.route", "server.address", "server.port", "synapse.assistant.status",
             "synapse.budget.kind", "synapse.call.event", "synapse.cap", "synapse.cert.identity", "synapse.cert.kind",
-            "synapse.escalation.trigger", "synapse.flow.node_status", "synapse.guard.verdict", "synapse.handoff.from",
-            "synapse.handoff.to", "synapse.moment", "synapse.observer", "synapse.observer.value", "synapse.outcome",
+            "synapse.escalation.trigger", "synapse.flow.node_status", "synapse.gate.action", "synapse.guard.verdict",
+            "synapse.handoff.from", "synapse.handoff.to", "synapse.lock.outcome", "synapse.lock.site", "synapse.moment", "synapse.observer", "synapse.observer.value", "synapse.outcome",
             "synapse.prompt.version", "synapse.role", "synapse.tool.kind", "synapse.tool.outcome", "synapse.tool.reason",
             "synapse.turn.class", "synapse.turn.eot", "synapse.turn.stage"
             ])

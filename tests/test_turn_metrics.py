@@ -135,7 +135,7 @@ def test_the_app_lock_counts_only_a_wait(t):
         pass
     th.join()
     [p] = points(t, "synapse.callstate.lock_wait")
-    assert p.count == 1 and p.sum >= 0.02 and not dict(p.attributes)
+    assert p.count == 1 and p.sum >= 0.02 and dict(p.attributes) == {"synapse.lock.site": "background", "synapse.lock.outcome": "got"}
     assert store_mod.Store.lock_factory is store_mod.WaitTimedRLock
 
 

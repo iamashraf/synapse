@@ -18,6 +18,8 @@ from psycopg import pq
 from psycopg.adapt import Dumper
 from psycopg.types.string import StrDumperUnknown
 
+from synapse import otel
+
 # The two-integer advisory key space. 1398361665 is ASCII "SYNA"; call-state has its own database, so nothing else shares it.
 log = logging.getLogger("synapse.callstate")
 KEY_CLASS = 1398361665
@@ -281,8 +283,13 @@ class PgConn:
                     return self._begin(mine)
                 conn = self._live(mine)
                 try:
-                    with watchdog.guard(conn, self._deadline):
-                        rows = _Rows(conn.execute(translate(sql), tuple(params)))
+                    started = time.perf_counter()
+                    try:
+                        with watchdog.guard(conn, self._deadline):
+                            rows = _Rows(conn.execute(translate(sql), tuple(params)))
+                    finally:  # a COMMIT that fails or hangs is the one worth seeing
+                        if word == "COMMIT":
+                            otel.observe(__name__, "synapse.callstate.commit", time.perf_counter() - started, unit="s", buckets=otel.FAST_BUCKETS)
                     if m := re.match(r"\s*SET LOCAL statement_timeout\s*=\s*'(\d+)s'", sql, re.I):
                         self._deadline = int(m.group(1)) + DEADLINE_S - 10  # the same margin over the raised server bound
                 except psycopg.Error as e:

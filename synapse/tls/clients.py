@@ -18,8 +18,9 @@ def _check(url: str, env=os.environ) -> bool:
     return False
 
 
-def sync_transport(url: str) -> RotatingTransport | None:
-    return RotatingTransport(ClientTls.from_env()) if _check(url) else None
+def sync_transport(url: str, peer: str | None = None) -> RotatingTransport | None:
+    """`peer`: the one SPIFFE name the server must hold, as for async_transport."""
+    return RotatingTransport(ClientTls.from_env(peer)) if _check(url) else None
 
 
 def async_transport(url: str, peer: str | None = None) -> AsyncRotatingTransport | None:
@@ -47,6 +48,13 @@ def livekit_session(url: str):
 def sni_hook(server_name: str):
     """A request hook: httpcore checks the server's certificate against sni_hostname when it is set."""
     async def sni(request) -> None:
+        request.extensions["sni_hostname"] = server_name
+    return sni
+
+
+def sni_hook_sync(server_name: str):
+    """sni_hook for a synchronous client."""
+    def sni(request) -> None:
         request.extensions["sni_hostname"] = server_name
     return sni
 

@@ -67,8 +67,8 @@ class AnswerRecord(BaseModel):
     low_confidence: bool = False   # a search was thin (the service's flag, whose threshold is configurable): stored at write time
     searched_tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # the agent's search tags: a refusal shows no passages, so `tags` is empty
     cache: Literal["hit", "miss"] | None = None   # the removed answer cache: only records from before it went hold hit or miss
-    cache_key: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None   # set only on a miss that may be stored
-    cache_source: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None   # on a hit: the answer id the cache served, so a review of this record can evict it
+    cache_key: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None   # the removed answer cache: old records only; nothing writes it now
+    cache_source: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None   # the removed answer cache: old records only; nothing reads it now
     created_at: str
 
     @field_validator("created_at")

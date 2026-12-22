@@ -9,7 +9,7 @@
    "url": "https://github.com/iamashraf/synapse.git",
    "provider": "github",
    "link_mode": "local-only",
-   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+   "revision": "116b45804c7d78eab3cbaa1a8cd2fbfce23e01ef"
   }
  },
  "layout": {
@@ -31,8 +31,8 @@
    "sources": [
     {
      "path": "synapse/callstate/app.py",
-     "line": 2387,
-     "end_line": 2396
+     "line": 2390,
+     "end_line": 2399
     }
    ]
   },
@@ -87,17 +87,17 @@
   {
    "id": "stores",
    "type": "database",
-   "label": "Memory, knowledge",
+   "label": "Memory",
    "sublabel": "per caller, erasable",
    "row": 3,
-   "col": 0
+   "col": 1
   },
   {
    "id": "obs",
    "type": "backend",
    "label": "Observer",
    "sublabel": "propose only",
-   "row": 3,
+   "row": 1,
    "col": 1
   },
   {
@@ -113,7 +113,7 @@
    "type": "cloud",
    "label": "Claude",
    "sublabel": "cloud models",
-   "row": 4,
+   "row": 5,
    "col": 0
   },
   {
@@ -121,7 +121,7 @@
    "type": "security",
    "label": "Egress proxy",
    "sublabel": "default deny",
-   "row": 4,
+   "row": 5,
    "col": 2
   },
   {
@@ -129,7 +129,7 @@
    "type": "external",
    "label": "Apps, MCP servers",
    "sublabel": "untrusted",
-   "row": 5,
+   "row": 6,
    "col": 2
   },
   {
@@ -137,8 +137,50 @@
    "type": "cloud",
    "label": "Ollama",
    "sublabel": "local models",
-   "row": 5,
+   "row": 6,
    "col": 3
+  },
+  {
+   "id": "know",
+   "type": "database",
+   "label": "Knowledge",
+   "sublabel": "knowledge identity",
+   "sources": [
+    {
+     "path": "synapse/knowledge/ground/client.py",
+     "line": 23
+    }
+   ],
+   "row": 3,
+   "col": 0
+  },
+  {
+   "id": "relay",
+   "type": "security",
+   "label": "ground-relay",
+   "sublabel": "forward only",
+   "sources": [
+    {
+     "path": "deploy/compose.mtls.yaml",
+     "line": 172
+    }
+   ],
+   "row": 4,
+   "col": 1
+  },
+  {
+   "id": "ground",
+   "type": "external",
+   "label": "Grounding provider",
+   "sublabel": "ground-provider",
+   "sources": [
+    {
+     "path": "synapse/pki/spec.py",
+     "line": 85
+    }
+   ],
+   "row": 5,
+   "col": 1
   }
  ],
  "boundaries": [
@@ -152,7 +194,9 @@
     "studio",
     "stores",
     "obs",
-    "mcp"
+    "mcp",
+    "know",
+    "relay"
    ]
   },
   {
@@ -175,6 +219,13 @@
    "label": "Untrusted",
    "wraps": [
     "apps"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Host",
+   "wraps": [
+    "ground"
    ]
   }
  ],
@@ -245,6 +296,22 @@
    "from": "agent",
    "to": "cloud",
    "label": "egress net"
+  },
+  {
+   "from": "agent",
+   "to": "know",
+   "label": "search"
+  },
+  {
+   "from": "know",
+   "to": "relay",
+   "label": "mTLS, bearer",
+   "variant": "security"
+  },
+  {
+   "from": "relay",
+   "to": "ground",
+   "label": "TLS end to end"
   }
  ],
  "cards": [
@@ -255,6 +322,15 @@
     "call-state checks each MCP read first",
     "An MCP write waits for the caller's yes",
     "The studio bundle is signed"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Grounding",
+   "items": [
+    "Knowledge checks the provider holds ground-provider before it sends the bearer",
+    "The provider must accept only the knowledge client identity",
+    "ground-relay forwards only and never sees plain text"
    ]
   },
   {

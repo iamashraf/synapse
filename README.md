@@ -41,7 +41,7 @@ scripts/smoke_call
 
 ## Architecture
 
-![Synapse architecture: callers, guardrails, agents, tools, safety, observability and explainability](docs/diagrams/platform-architecture.svg)
+![Synapse architecture: callers, guardrails, agents, tools, knowledge grounding, safety, observability and explainability](docs/diagrams/platform-architecture.svg)
 
 - call-state approves every handoff and checks every tool action against policy.
 - Guardrails treat caller words as untrusted text on the way in, and check each sentence before it is spoken.

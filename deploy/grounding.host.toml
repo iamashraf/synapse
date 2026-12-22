@@ -8,6 +8,8 @@ url = "https://127.0.0.1:8720"
 secret_file = ".secrets/knowledge/ground_token"   # the file scripts/stack.sh makes and mounts into knowledge as knowledge_ground_token
 server_name = "host.containers.internal"          # the name on the provider's certificate
 peer = "ground-provider"                          # the stack identity the provider must hold
+write_secret_file = ".secrets/knowledge/ground_write_token"   # the write bearer, as in deploy/grounding.toml. Read only by a run that writes (scripts/stack.sh ingest-bank, python -m synapse.knowledge.sync.bank); the answer gate skips it
+write_tls_dir = ".pki/live/knowledge-ingest-client"           # the knowledge-ingest client certificate folder (scripts/pki.py renew makes it), read from the repo root like secret_file
 timeout_s = 5.0                                   # as in deploy/grounding.toml; the eval gate refuses a budget that would cut it
 
 [[route]]

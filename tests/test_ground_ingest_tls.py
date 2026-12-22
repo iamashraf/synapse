@@ -79,6 +79,25 @@ def test_the_read_certificate_as_the_write_certificate_stops_the_start(pki, tmp_
         from_file(env=grounding(tmp_path, live, extra=f'write_tls_dir = "{live / "copy"}"'))
 
 
+def test_a_run_that_only_reads_ignores_write_fields_that_point_nowhere(pki, tmp_path):
+    """scripts/eval_gate.py searches only: a host file whose write certificate is not issued yet must not stop it. Writing still refuses."""
+    _, live = pki
+    env = grounding(tmp_path, live, extra=f'write_tls_dir = "{tmp_path / "nowhere"}"')
+    assert from_file(env=env, ingest=False).providers["p"].ingest is None
+    with pytest.raises(ConfigError, match="write_tls_dir has no"):
+        from_file(env=env)
+
+
+def test_relative_write_paths_are_read_from_the_repo_root_like_the_read_token(pki, tmp_path, monkeypatch):
+    _, live = pki
+    monkeypatch.setattr("synapse.knowledge.ground.router.REPO_ROOT", tmp_path)
+    env = grounding(tmp_path, live, extra='write_tls_dir = "live/knowledge-ingest-client"')
+    text = (tmp_path / "grounding.toml").read_text().replace(str(tmp_path / "read"), "read").replace(str(tmp_path / "write"), "write")
+    (tmp_path / "grounding.toml").write_text(text)
+    monkeypatch.chdir("/")   # not the repo root, not the folder of the file
+    assert isinstance(from_file(env=env).providers["p"].ingest, IngestClient)
+
+
 @pytest.fixture
 def provider(pki, tmp_path):
     """An mTLS server on an ephemeral port that answers 200 and records the URI SAN of the client certificate it was given."""

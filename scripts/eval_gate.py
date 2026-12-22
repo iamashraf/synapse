@@ -97,7 +97,7 @@ def preflight(loop: asyncio.AbstractEventLoop) -> GroundRouter | None:
         if why := budget_refusal(knowledge_timeout_s(), cfg):
             print(why)
             return None
-        router = from_file()
+        router = from_file(ingest=False)   # it only searches: a write token or certificate that is not there yet is not its business
     except ConfigError as err:   # names the file, the entry and the field, never a value
         print(f"refused: {err}")
         return None

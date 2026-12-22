@@ -505,7 +505,7 @@ def env(tmp_path, monkeypatch):
     tune, held = tmp_path / "tune.jsonl", tmp_path / "held.jsonl"
     write_set(tune, [Q_ACCOUNT, Q_SWIFT, Q_FOOTBALL])
     write_set(held, [Q("a101", "basic", "how much does a swift payment cost"), Q("a102", "out_of_scope", "who won the football match")])
-    for name, value in {"TUNE": tune, "HELDOUT": held, "from_file": lambda: FakeRouter(), "_counter": lambda: count_words,
+    for name, value in {"TUNE": tune, "HELDOUT": held, "from_file": lambda **_: FakeRouter(), "_counter": lambda: count_words,
                         "frozen_commit": lambda: "c" * 40, "provider_search": lambda router, count, cap, loop: SEARCH}.items():
         monkeypatch.setattr(eval_gate, name, value)
     monkeypatch.setattr(eval_gate, "ClaudeClient", Spy)
@@ -532,13 +532,13 @@ def test_cli_heldout_refuses_dirty_tree(env, monkeypatch, capsys):
         raise RuntimeError("refusing to measure held-out: the working tree has uncommitted changes")
     monkeypatch.setattr(eval_gate, "frozen_commit", dirty)
     monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / "never-read.jsonl")
-    monkeypatch.setattr(eval_gate, "from_file", lambda: pytest.fail("built the provider layer on a dirty tree"))
+    monkeypatch.setattr(eval_gate, "from_file", lambda **_: pytest.fail("built the provider layer on a dirty tree"))
     assert eval_gate.main(["--set", "heldout", "--client", "fake"], sdk=FakeSDK([])) == 1
     assert "uncommitted" in capsys.readouterr().out
 
 
 def test_cli_no_judge_and_sample_are_refused_for_heldout(env, monkeypatch):
-    monkeypatch.setattr(eval_gate, "from_file", lambda: pytest.fail("ran after a refused flag"))
+    monkeypatch.setattr(eval_gate, "from_file", lambda **_: pytest.fail("ran after a refused flag"))
     assert run(env, "--set", "heldout", "--no-judge")[0] == 1
     assert run(env, "--set", "heldout", "--sample", "1")[0] == 1
 
@@ -602,7 +602,7 @@ def test_cli_a_real_client_is_built_only_without_the_fake_flag(env):
 
 def test_estimate_reads_the_tuning_file_only_and_calls_nothing(env, monkeypatch, capsys):
     monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / "never-read.jsonl")
-    monkeypatch.setattr(eval_gate, "from_file", lambda: pytest.fail("estimate built the provider layer"))
+    monkeypatch.setattr(eval_gate, "from_file", lambda **_: pytest.fail("estimate built the provider layer"))
     assert eval_gate.main(["--estimate"]) == 0 and Spy.built == 0
     out = capsys.readouterr().out
     assert "3 questions" in out and "requests" in out and "tokens" in out and "basic 2" in out
@@ -611,14 +611,14 @@ def test_estimate_reads_the_tuning_file_only_and_calls_nothing(env, monkeypatch,
 def test_heldout_refuses_cap_and_json_before_reading_the_file(env, monkeypatch, capsys):
     monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / "never-read.jsonl")
     monkeypatch.setattr(eval_gate, "frozen_commit", lambda: pytest.fail("looked at the tree after a refused flag"))
-    monkeypatch.setattr(eval_gate, "from_file", lambda: pytest.fail("ran after a refused flag"))
+    monkeypatch.setattr(eval_gate, "from_file", lambda **_: pytest.fail("ran after a refused flag"))
     assert run(env, "--set", "heldout", "--cap", "96", json_out=False)[0] == 1
     assert run(env, "--set", "heldout")[0] == 1 and not env.json.exists()
     assert "refused" in capsys.readouterr().out
 
 
 def test_a_crash_exits_3_not_1(env, monkeypatch, capsys):
-    monkeypatch.setattr(eval_gate, "from_file", lambda: (_ for _ in ()).throw(KeyError("status")))
+    monkeypatch.setattr(eval_gate, "from_file", lambda **_: (_ for _ in ()).throw(KeyError("status")))
     assert eval_gate.cli(["--set", "tune", "--client", "fake"], sdk=FakeSDK([])) == 3
     out = capsys.readouterr()
     assert "KeyError" in out.err + out.out and "status" not in out.err + out.out
@@ -638,20 +638,20 @@ def refused_before_the_read(env, monkeypatch, capsys) -> str:
 
 
 def test_preflight_a_grounding_file_that_does_not_load_refuses_before_the_held_out_read(env, monkeypatch, capsys):
-    def bad():
+    def bad(**_):
         raise ConfigError("grounding.toml: providers.citetrail: an https URL needs client certificates (TLS_CLIENT_DIR), and this stack has none")
     monkeypatch.setattr(eval_gate, "from_file", bad)
     assert "TLS_CLIENT_DIR" in refused_before_the_read(env, monkeypatch, capsys)
 
 
 def test_preflight_a_provider_whose_capabilities_did_not_load_refuses_before_the_held_out_read(env, monkeypatch, capsys):
-    monkeypatch.setattr(eval_gate, "from_file", lambda: FakeRouter(["citetrail"]))
+    monkeypatch.setattr(eval_gate, "from_file", lambda **_: FakeRouter(["citetrail"]))
     assert "citetrail" in refused_before_the_read(env, monkeypatch, capsys)
 
 
 def test_preflight_a_search_budget_that_would_clamp_the_provider_refuses_before_the_held_out_read(env, monkeypatch, capsys):
     monkeypatch.setenv("KNOWLEDGE_TIMEOUT_S", "2.5")   # the shipped citetrail timeout_s 5.0 would be cut to 2.2
-    monkeypatch.setattr(eval_gate, "from_file", lambda: pytest.fail("probed the provider after the budget was refused"))
+    monkeypatch.setattr(eval_gate, "from_file", lambda **_: pytest.fail("probed the provider after the budget was refused"))
     assert "KNOWLEDGE_TIMEOUT_S" in refused_before_the_read(env, monkeypatch, capsys)
 
 

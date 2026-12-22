@@ -77,6 +77,10 @@ KNOWLEDGE_GROUNDING_FILE=deploy/grounding.host.toml TLS_CLIENT_DIR="$PWD/.pki/li
 | `peer` | `ground-provider` | the URI the provider must hold |
 | `secret_file` | `.secrets/knowledge/ground_token` | the bearer knowledge sends; a relative path is read from the repo root |
 | `TLS_CLIENT_DIR` | `.pki/live/knowledge-client` | the provider accepts only the `knowledge` identity |
+| `write_secret_file` | `.secrets/knowledge/ground_write_token` | the write bearer, read from the repo root |
+| `write_tls_dir` | `.pki/live/knowledge-ingest-client` | the certificate writes present, read from the repo root |
+
+The answer gate only searches, so it does not read the two write fields: a host file whose write token or certificate is not there yet does not stop it. A run that writes does read them and refuses, naming the entry, when they point nowhere. That is the bank script on the host: `KNOWLEDGE_GROUNDING_FILE=deploy/grounding.host.toml TLS_CLIENT_DIR="$PWD/.pki/live/knowledge-client" .venv/bin/python -m synapse.knowledge.sync.bank --dry-run` (`--dry-run` lists what each provider holds and sends nothing).
 
 Run it from the main checkout: `.pki` and `.secrets` live there, not in a worktree. A test keeps the host file's providers and routes equal to the shipped file's, apart from `url` and `secret_file`.
 

@@ -236,7 +236,9 @@ def test_the_host_file_is_the_shipped_file_reached_from_the_host():
     """scripts/eval_gate.py on the host: the same providers, routes, names, peers and timeouts; only the url and the token path differ."""
     host, shipped = load_grounding(HOST_FILE), load_grounding(DEFAULT_FILE)
     assert host.route == shipped.route and host.default_max_query_chars == shipped.default_max_query_chars
-    assert {n: e.model_dump(exclude={"url", "secret_file"}) for n, e in host.providers.items()} == \
-        {n: e.model_dump(exclude={"url", "secret_file"}) for n, e in shipped.providers.items()}
+    differ = {"url", "secret_file", "write_secret_file", "write_tls_dir"}   # the container's paths against the host's
+    assert {n: e.model_dump(exclude=differ) for n, e in host.providers.items()} == {n: e.model_dump(exclude=differ) for n, e in shipped.providers.items()}
     e = host.providers["citetrail"]
     assert (e.url, e.secret_file) == ("https://127.0.0.1:8720", ".secrets/knowledge/ground_token")
+    assert (e.write_secret_file, e.write_tls_dir) == (".secrets/knowledge/ground_write_token", ".pki/live/knowledge-ingest-client")   # both from the repo root
+    assert bool(e.write_secret_file) == bool(shipped.providers["citetrail"].write_secret_file) and bool(e.write_tls_dir) == bool(shipped.providers["citetrail"].write_tls_dir)

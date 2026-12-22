@@ -282,10 +282,11 @@ def grounding_file(env: Mapping[str, str] = os.environ) -> Path:
     return Path(env.get("KNOWLEDGE_GROUNDING_FILE") or DEFAULT_FILE)
 
 
-def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ) -> GroundRouter:
+def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, ingest: bool = True) -> GroundRouter:
     """Builds the router from the grounding file. A bearer is read from the entry's secret_file, never from the file or the environment.
     A refusal is a ConfigError naming the file and entry, never a value. A provider that is down is not checked here: it leaves the service degraded
-    (GroundRouter.probe checks it, for a run that must not start without it)."""
+    (GroundRouter.probe checks it, for a run that must not start without it). `ingest=False` is for a run that only searches (the answer gate): the write
+    fields are not read, so a host file whose write token or certificate is not there yet does not stop it."""
     path = Path(path) if path else grounding_file(env)
     cfg = load_grounding(path)
     providers = {}
@@ -306,20 +307,20 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ) -> 
         if e.timeout_s is not None and e.timeout_s > reach:
             log.warning("%s: timeout_s clamped to %.2f: KNOWLEDGE_TIMEOUT_S leaves no more; raise KNOWLEDGE_TIMEOUT_S to use it", where, reach)
             e = e.model_copy(update={"timeout_s": reach})
-        ingest = None
-        if e.write_secret_file:
-            write_token = read_secret_file(e.write_secret_file, entry=f"{path.name} providers.{name} write").reveal()
+        write = None
+        if ingest and e.write_secret_file:
+            write_token = read_secret_file(str(REPO_ROOT / e.write_secret_file), entry=f"{path.name} providers.{name} write").reveal()
             if write_token == token:
                 raise ConfigError(f"{where}: the write token is the read token: the two credentials must differ")
             try:
                 if e.url.startswith("https://"):   # a write presents its own client certificate: with none, or the read one, nothing is written
                     if not e.write_tls_dir:
                         raise ValueError("an https provider with a write token needs write_tls_dir, the knowledge-ingest certificate folder")
-                    tls_dir = write_identity.check(e.write_tls_dir, env.get("TLS_CLIENT_DIR"))
+                    tls_dir = write_identity.check(str(REPO_ROOT / e.write_tls_dir), env.get("TLS_CLIENT_DIR"))
                 else:
                     tls_dir = None
-                ingest = IngestClient(e.url, write_token, timeout_s=e.timeout_s or INGEST_TIMEOUT_S, server_name=e.server_name, peer=e.peer, tls_dir=tls_dir)
+                write = IngestClient(e.url, write_token, timeout_s=e.timeout_s or INGEST_TIMEOUT_S, server_name=e.server_name, peer=e.peer, tls_dir=tls_dir)
             except (ValueError, OSError) as err:
                 raise ConfigError(f"{where}: {err}") from None
-        providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=ingest)
+        providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=write)
     return GroundRouter(providers, cfg.route)

@@ -370,7 +370,7 @@ services:
   knowledge:
     <<: *hardened
     cpus: 1
-    mem_limit: 1g  # index build peaks ~545 MB at startup; 512m OOMs
+    mem_limit: 1g  # sized when knowledge built the search index; the index is gone and the limit is not retuned
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.knowledge"]
@@ -389,9 +389,9 @@ services:
       ORT_DISABLE_TELEMETRY: "1"
       HF_HUB_OFFLINE: "1"
       TOKENIZERS_PARALLELISM: "false"
-    secrets: [knowledge_read_token, knowledge_write_token, langfuse_secret_key]
+    secrets: [knowledge_read_token, knowledge_write_token, langfuse_secret_key, knowledge_ground_token]
     volumes:
-      - ${KNOWLEDGE_CORPUS_DIR:-../results/stack/knowledge/docs}:/app/knowledge/docs:ro  # the corpus, outside the image: scripts/seed knowledge fills it
+      - ${KNOWLEDGE_CORPUS_DIR:-../results/stack/knowledge/docs}:/app/knowledge/docs:ro  # the bank's own documents the Documents pages list, outside the image: scripts/seed knowledge fills it; the grounding provider ingests the same files
       - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro
       - ./grounding.toml:/app/deploy/grounding.toml:ro   # the providers and routes (docs/tech/ground-provider.md): a change needs a restart, not an image rebuild
       - knowledge-data:/data
@@ -833,6 +833,9 @@ secrets:
   # made by scripts/stack.sh (ensure_knowledge_write_token); mounted into knowledge and console only, never the same file as the read token
   knowledge_write_token:
     file: ../.secrets/knowledge/write_token
+  # made by scripts/stack.sh (ensure_knowledge_ground_token); mounted into knowledge only: the bearer the grounding provider expects (deploy/grounding.toml)
+  knowledge_ground_token:
+    file: ../.secrets/knowledge/ground_token
   # credentials that were env values: mode-600 files made by scripts/stack.sh ensure-secrets,
   # values migrated from .env unchanged. SECRETS_DIR is absolute when stack.sh runs compose; the default is relative to this file.
   livekit_api_secret:

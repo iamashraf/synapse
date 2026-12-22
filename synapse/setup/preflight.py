@@ -139,9 +139,6 @@ def file_checks(ctx: Ctx, env: Mapping[str, str], on: Mapping[str, bool]) -> lis
     r = _run(ctx, [str(py if py.exists() else sys.executable), str(ctx.paths.root / "scripts/verify_manifest.py"), "files", "--strict"])
     if r.rc != 0:
         out.append(Check("models", "fail", (r.stdout.strip().splitlines() or ["model files missing"])[-1], ".venv/bin/python scripts/fetch_models.py"))
-    corpus = env.get("KNOWLEDGE_CORPUS_DIR") or str(ctx.paths.out_dir / "knowledge/docs")
-    if not any(f.endswith(".md") for f in (os.listdir(corpus) if os.path.isdir(corpus) else [])):
-        out.append(Check("knowledge.corpus", "fail", f"no documents in {corpus}", "scripts/seed knowledge"))
     sdk = Path(env.get("SDK_DIST") or ctx.paths.root / "vendor/client-sdk-js/dist")
     if on["quic"] and not (sdk / "livekit-client.esm.mjs").is_file():
         out.append(Check("quic.forks", "fail", f"STACK_QUIC=1 needs the forked client SDK at {sdk} and the fork LiveKit image (docs/ref-quic-mode.md)",

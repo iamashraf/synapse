@@ -7,6 +7,7 @@ from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from synapse.knowledge.ground.client import DEFAULT_PEER
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE
+from synapse.pki.spec import IDENTITIES
 from synapse.providers.config import (
     ENTRY_NAME,
     REPO_ROOT,
@@ -34,8 +35,8 @@ class GroundProvider(_Strict):
     @field_validator("peer")
     @classmethod
     def _peer(cls, v: str) -> str:
-        if not ENTRY_NAME.fullmatch(v):
-            raise ValueError("a peer is a stack identity name: letters, digits, _ and -, 1 to 40 characters")
+        if not (spec := IDENTITIES.get(v)) or not spec.server:
+            raise ValueError("a peer is a stack identity that holds a server certificate (synapse/pki/spec.py)")
         return v
 
     @model_validator(mode="after")

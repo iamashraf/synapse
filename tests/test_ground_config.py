@@ -85,9 +85,16 @@ def test_a_literal_token_field_is_refused_by_name_without_its_value(tmp_path):
     ('url = "http://search.local:9000"', 'url = "ftp://u:p@h"', "providers.citesearch.url"),
     ('timeout_s = 5.0', 'timeout_s = 5.0\nextra = 1', "providers.citetrail.extra"),
     ('timeout_s = 5.0', 'timeout_s = 5.0\npeer = "has space"', "providers.citetrail.peer"),
+    ('timeout_s = 5.0', 'timeout_s = 5.0\npeer = "nobody"', "providers.citetrail.peer"),
+    ('timeout_s = 5.0', 'timeout_s = 5.0\npeer = "agent"', "providers.citetrail.peer"),   # a client-only identity cannot serve
 ])
 def test_refusals(tmp_path, old, new, needle):
     assert needle in refusal(tmp_path, GOOD.replace(old, new))
+
+
+def test_an_unknown_peer_is_refused_without_its_name(tmp_path):
+    msg = refusal(tmp_path, GOOD.replace('timeout_s = 5.0', 'timeout_s = 5.0\npeer = "nobody"'))
+    assert msg.startswith("grounding.toml: ") and "nobody" not in msg and "stack identity" in msg
 
 
 def test_a_route_may_not_name_an_unknown_provider_whatever_the_name(tmp_path):

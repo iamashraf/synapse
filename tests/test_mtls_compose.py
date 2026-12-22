@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below.
 PINNED = {
-    "deploy/compose.yaml": "2df4a67ed64db1153bd3ba6369c57a614c6d0102225caeeb2b755e86f9634931",
+    "deploy/compose.yaml": "af7b55983d01df8e58400da576fe7ccb79422bffaf7b283a9eb0b78d8eecded4",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -68,7 +68,7 @@ def test_overlay_only_adds_or_overrides_and_removes_no_base_service():
     text = OVERLAY.read_text()
     assert "!reset" not in text and "!override" not in text
     base, over = services(DEPLOY / "compose.yaml"), services(OVERLAY)
-    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls", "stt-relay", "grafana-tls"}
+    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls", "stt-relay", "ground-relay", "grafana-tls"}
 
 
 def test_stack_sh_mtls_steps_are_all_behind_the_flag():
@@ -163,7 +163,7 @@ def test_overlay_adds_no_published_ports_and_livekit_uses_its_own_config():
 
 
 def test_overlay_only_adds_one_service_to_the_base():
-    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls", "langfuse-tls", "stt-relay", "grafana-tls"}
+    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls", "langfuse-tls", "stt-relay", "ground-relay", "grafana-tls"}
 
 
 def test_grafana_tls_sidecar_owns_the_published_port_under_mtls():

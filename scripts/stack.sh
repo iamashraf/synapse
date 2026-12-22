@@ -6,12 +6,12 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
 case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (got '$STACK_MTLS'); nothing started" >&2; exit 1 ;; esac
-# STACK_MTLS, STACK_DEMO, STACK_MCP, STACK_OTEL, STUDIO_USE_ANT_LOGIN, STACK_QUIC and STACK_GROUND each change the stack's overlays or transport, so a recreate from a shell without them would silently drop it.
+# STACK_MTLS, STACK_DEMO, STACK_MCP, STACK_OTEL, STUDIO_USE_ANT_LOGIN and STACK_QUIC each change the stack's overlays or transport, so a recreate from a shell without them would silently drop it.
 # A value set in the shell is remembered ($OUT/choice.<name>) and used until it is set again; 0 drops it.
 # STACK_QUIC is off by default (stock LiveKit over WebRTC); STACK_QUIC=1 is the opt-in QUIC caller, which needs STACK_MTLS=1 and the forks (docs/ref-quic-mode.md).
 OUT="$ROOT/results/stack"
 remember_choices() {
-  for k in STACK_MTLS STACK_DEMO STACK_MCP STACK_OTEL STUDIO_USE_ANT_LOGIN STACK_QUIC STACK_GROUND; do
+  for k in STACK_MTLS STACK_DEMO STACK_MCP STACK_OTEL STUDIO_USE_ANT_LOGIN STACK_QUIC; do
     f="${STACK_CHOICE_DIR:-$OUT}/choice.$k"  # the tests point STACK_CHOICE_DIR away from the machine's own choices
     eval "v=\${$k-}"
     case "$v" in
@@ -30,7 +30,6 @@ remember_choices() {
   [ "${STACK_MCP:-0}" != 1 ] || [ "${STACK_MTLS:-0}" = 1 ] || { echo "STACK_MCP=1 needs STACK_MTLS=1 (or set STACK_MCP=0); nothing started" >&2; exit 1; }
   [ "${STUDIO_USE_ANT_LOGIN:-0}" != 1 ] || [ "${STACK_DEMO:-0}" = 1 ] || { echo "STUDIO_USE_ANT_LOGIN=1 needs STACK_DEMO=1 (or set STUDIO_USE_ANT_LOGIN=0); nothing started" >&2; exit 1; }
   [ "${STACK_QUIC:-0}" != 1 ] || [ "${STACK_MTLS:-0}" = 1 ] || { echo "STACK_QUIC=1 needs STACK_MTLS=1 (or set STACK_QUIC=0); nothing started" >&2; exit 1; }
-  [ "${STACK_GROUND:-0}" != 1 ] || [ "${STACK_MTLS:-0}" = 1 ] || { echo "STACK_GROUND=1 needs STACK_MTLS=1 (or set STACK_GROUND=0); nothing started" >&2; exit 1; }
 }
 remember_choices "${1-}"
 # STACK_CONSOLE_TLS=1 (with STACK_MTLS=1 only) adds the console at https://console.localhost:8943; strict like STACK_MTLS
@@ -100,9 +99,6 @@ compose() {
     # the relay's forward to the host's 8713 exists only under the flag; it lands after compose.local-models.yaml, whose EGRESS_FORWARD it replaces
     [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && set -- -f "$ROOT/deploy/compose.tts-mlx-relay.yaml" "$@"
   fi
-  # STACK_GROUND=1 (with STACK_MTLS=1): knowledge asks a host-native grounding provider through ground-relay (docs/tech/ground-provider.md).
-  # After compose.mtls.yaml, whose https values the URL builds on.
-  [ "${STACK_GROUND:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.ground.yaml" "$@"
   # under mTLS the local profile's speech-to-text goes back to Whisper's TLS listener (after compose.local-models.yaml, which it overrides)
   [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.local-models-mtls.yaml" "$@"
   # the local model profile's network and mount changes win over every other overlay
@@ -157,8 +153,7 @@ quic_cert_line() {
 }
 
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
-[ "${STACK_MTLS:-0}" = 1 ] && SERVICES="livekit livekit-tls ${SERVICES#livekit } stt-relay"  # stt-relay: builder voice input; listed so status shows it missing
-[ "${STACK_GROUND:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && SERVICES="$SERVICES ground-relay"
+[ "${STACK_MTLS:-0}" = 1 ] && SERVICES="livekit livekit-tls ${SERVICES#livekit } stt-relay ground-relay"  # stt-relay: builder voice input; ground-relay: knowledge's way to its grounding providers; listed so status shows them missing
 [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && SERVICES="$SERVICES model-relay"
 [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && SERVICES="$SERVICES console-tls"
 SERVICES="$SERVICES console"
@@ -599,17 +594,21 @@ check_console_cookies() {
   grep -q '^ *CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"' "$ROOT/deploy/compose.yaml" || { echo "deploy/compose.yaml: the console service must set CONSOLE_INSECURE_LOOPBACK_COOKIES to \"1\"; refusing to start" >&2; exit 1; }
 }
 
-# The knowledge corpus is a mounted folder, never in the image; an empty one stops the knowledge service (scripts/seed knowledge fills it).
-corpus_dir() { printf '%s' "${KNOWLEDGE_CORPUS_DIR:-$OUT/knowledge/docs}"; }
-corpus_check() {
-  ls "$(corpus_dir)"/*.md >/dev/null 2>&1 || { echo "no knowledge documents in $(corpus_dir); run first: scripts/seed knowledge" >&2; exit 1; }
+# Knowledge has no search of its own: it asks the grounding providers in deploy/grounding.toml, and reaches them only over mutual TLS. A plain-http
+# stack would start knowledge and have it stop at once, so refuse here, before anything starts; a bad or empty grounding file is refused the same way.
+# The bank documents folder is only what the Documents pages list (scripts/seed knowledge fills it), but compose bind-mounts it, so it must exist.
+ground_check() {
+  [ "${STACK_MTLS:-0}" = 1 ] || { echo "knowledge reaches its grounding provider only over mutual TLS: set STACK_MTLS=1 (docs/tech/ground-provider.md); nothing started" >&2; exit 1; }
+  "$ROOT/.venv/bin/python" -c 'from synapse.knowledge.ground.config import load_grounding; load_grounding()' >&2 ||
+    { echo "deploy/grounding.toml is not usable (above); nothing started" >&2; exit 1; }
+  mkdir -p "${KNOWLEDGE_CORPUS_DIR:-$OUT/knowledge/docs}"
 }
 
 up() {
   demo_banner
   [ "${STACK_DEMO:-0}" = 1 ] && mkdir -p "$OUT/connectors"  # the bind-mount source must exist; the owner's file inside it may not
   check_console_cookies
-  corpus_check
+  ground_check
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   tts_mlx_manifest_gate
   tts_mlx_spacy_gate
@@ -628,7 +627,7 @@ up() {
   ensure_studio_secrets  # the console mounts the studio gateway token on every up
   ensure_knowledge_read_token  # knowledge and the console mount the answers read token on every up
   ensure_knowledge_write_token  # and the write token (documents and answer review)
-  ensure_knowledge_ground_token  # STACK_GROUND=1 only: the grounding provider's bearer
+  ensure_knowledge_ground_token  # the grounding provider's bearer
   ensure_flows_lock
   ensure_demo_pepper  # demo only: call-state's date-of-birth pepper
   ensure_tools_audit_key  # demo only: the tool-call chain key
@@ -910,10 +909,9 @@ ensure_knowledge_write_token() {
   chmod 600 "$f"
 }
 
-# STACK_GROUND=1 only: the bearer the grounding provider expects, mounted into knowledge only. Made once so compose can mount it; the owner gives
+# The bearer the grounding provider expects, mounted into knowledge only. Made once so compose can mount it; the owner gives
 # the same value to the provider (or puts the provider's own value here). Same rules as the other knowledge tokens: kept, never printed.
 ensure_knowledge_ground_token() {
-  [ "${STACK_GROUND:-0}" = 1 ] || return 0
   f="$ROOT/.secrets/knowledge/ground_token"
   if [ ! -f "$f" ]; then
     mkdir -p -m 700 "$ROOT/.secrets/knowledge"
@@ -1009,7 +1007,6 @@ recreate() {
     $([ "${STACK_DEMO:-0}" = 1 ] && echo compose.demo.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.demo-mtls.yaml) \
     $([ "${STACK_QUIC:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.quic.yaml) \
-    $([ "${STACK_GROUND:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.ground.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && echo compose.studio-ant-login.yaml) \
     $([ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && echo compose.local-models.yaml); do
     layered="$layered $(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):$/\1/p' "$ROOT/deploy/$f" | tr '\n' ' ')"

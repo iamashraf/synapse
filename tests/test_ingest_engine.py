@@ -237,7 +237,7 @@ def test_a_list_longer_than_the_page_cap_is_an_incomplete_reconciler_not_a_quiet
         f.docs[f"other-{i:03d}"] = {"revision": 1, "content_sha256": "a" * 64, "record_sha256": "b" * 64, "labels": ["public"]}
     x.approve("wire-fees")
     x.tick()
-    assert x.engine.reconciler_status() == {"p0": "incomplete"} and "reconciler=incomplete" in caplog.text
+    assert x.engine.reconciler_status() == {"p0": "incomplete"} and any(r.levelname == "ERROR" and "reconciler=incomplete" in r.getMessage() for r in caplog.records)   # surface 1: the error log line
     assert "wire-fees" not in f.docs   # drift is not repaired from a partial list
     f.docs = {k: v for k, v in f.docs.items() if k.endswith("000")}
     x.tick()

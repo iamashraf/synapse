@@ -189,6 +189,11 @@ def test_the_list_says_when_a_reconciler_cannot_see_all_of_a_provider(svc, fake)
     assert svc.call("GET", "/documents").json()["reconciler"] == {"p0": "ok"}
 
 
+def test_an_incomplete_reconciler_reaches_the_list_field_the_console_banner_reads(svc, fake):
+    svc.h.engine.reconciler["p0"] = "incomplete"   # what a pass sets when the list outgrew the page cap (the log line is tested with the engine, the banner in the web tests)
+    assert svc.call("GET", "/documents").json()["reconciler"] == {"p0": "incomplete"}
+
+
 def test_a_document_named_sync_log_is_not_shadowed_by_the_event_log(svc, fake):
     assert svc.upload("sync-log.md", GOOD.replace("Wire fees", "Sync log")).status_code == 200
     detail = svc.call("GET", "/documents/sync-log")

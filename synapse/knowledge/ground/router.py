@@ -20,11 +20,13 @@ from synapse.knowledge.idtokens import normal
 from synapse.knowledge.result import SearchResult
 from synapse.knowledge.settings import RetrievalSettings
 from synapse.knowledge.timeout import knowledge_timeout_s
+from synapse.providers.config import REPO_ROOT
 from synapse.providers.secrets import ConfigError, read_secret_file
 from synapse.tls.switch import require_tls
 
 log = logging.getLogger("synapse.knowledge.ground")
-SEARCH_BUDGET_S = knowledge_timeout_s() - 0.2   # the worker's knowledge timeout (workers/knowledge.py TIMEOUT) less the reply's own hop
+REPLY_S = 0.2   # the reply's own hop back to the worker
+SEARCH_BUDGET_S = knowledge_timeout_s() - REPLY_S   # the worker's knowledge timeout (workers/knowledge.py TIMEOUT) less the reply's hop
 BREAKER_THRESHOLD, BREAKER_COOLDOWN_S = 3, 10.0
 CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
 CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this
@@ -105,6 +107,14 @@ class RemoteProvider:
             (log.error if e.reason.startswith("config_") else log.warning)("ground provider=%s capabilities unavailable code=%s", self.name, e.reason)
         except Exception as e:   # a bug or an odd error: the old capabilities stay, and the type is logged, never its text
             log.error("ground provider=%s capabilities unavailable code=error type=%s", self.name, type(e).__name__)
+
+    def usable(self) -> bool:
+        """Whether its capabilities have loaded and allow its evidence to be used."""
+        try:
+            self._prefix()
+        except Unavailable:
+            return False
+        return True
 
     def _prefix(self) -> str:
         """The namespace of the provider's evidence ids: its declared name. Raises Unavailable when it may not be used at all."""
@@ -217,6 +227,12 @@ class GroundRouter:
             return Served(result, p.name, first_error)
         raise last
 
+    async def probe(self) -> list[str]:
+        """Loads every provider's capabilities now; names those that did not load or may not be used. A run's preflight: no search is sent."""
+        for p in self.providers.values():
+            await p.refresh_caps()
+        return [name for name, p in self.providers.items() if not p.usable()]
+
     def caps_loaded(self) -> dict[str, bool]:
         """Per provider: whether its capabilities have loaded (until then none of its evidence is used). For /healthz."""
         return {name: p.caps is not None for name, p in self.providers.items()}
@@ -226,10 +242,15 @@ class GroundRouter:
             await p.client.aclose()
 
 
+def grounding_file(env: Mapping[str, str] = os.environ) -> Path:
+    return Path(env.get("KNOWLEDGE_GROUNDING_FILE") or DEFAULT_FILE)
+
+
 def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ) -> GroundRouter:
     """Builds the router from the grounding file. A bearer is read from the entry's secret_file, never from the file or the environment.
-    A refusal is a ConfigError naming the file and entry, never a value. A provider that is down is not checked here: it leaves the service degraded."""
-    path = Path(path or env.get("KNOWLEDGE_GROUNDING_FILE") or DEFAULT_FILE)
+    A refusal is a ConfigError naming the file and entry, never a value. A provider that is down is not checked here: it leaves the service degraded
+    (GroundRouter.probe checks it, for a run that must not start without it)."""
+    path = Path(path) if path else grounding_file(env)
     cfg = load_grounding(path)
     providers = {}
     for name, e in cfg.providers.items():
@@ -239,7 +260,8 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ) -> 
                 raise ConfigError(f"{where}: an https URL needs client certificates (TLS_CLIENT_DIR), and this stack has none")
         elif require_tls(env) or env.get("TLS_CLIENT_DIR"):   # the bearer and the caller's question must not cross a TLS stack in cleartext
             raise ConfigError(f"{where}: a plain http URL is refused: this stack uses mutual TLS (TLS_CLIENT_DIR or SYNAPSE_REQUIRE_TLS=1)")
-        token = read_secret_file(e.secret_file, entry=f"{path.name} providers.{name}").reveal()
+        # a relative secret_file is read from the repo root (deploy/grounding.host.toml), never from wherever the run started
+        token = read_secret_file(str(REPO_ROOT / e.secret_file), entry=f"{path.name} providers.{name}").reveal()
         try:
             client = GroundClient(e.url, token, server_name=e.server_name, peer=e.peer)
         except ValueError as err:

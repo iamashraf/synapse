@@ -207,6 +207,19 @@ scripts/race_check.sh 100
 
 It reruns the race tests and the older concurrency tests (audit chain, seed file, staff escalation, console SSE, TLS proxy, locks, call-state store) under one CPU burner per core (`RACE_BURNERS` to change). It stops at the first failure and prints the pytest command to reproduce it. With `pytest-randomly` it shuffles each run and prints the seed.
 
+## Knowledge answer gate
+
+`scripts/eval_gate.py` grades spoken knowledge answers against fixed targets. It runs on the host and asks the real grounding provider, so it needs the host grounding file ([ground-provider](tech/ground-provider.md#run-it-from-the-host)). The held-out set is read once, from a clean commit, so the gate checks everything it can before it reads a question.
+
+1. **Config.** The grounding file loads and the search budget passes the rule below. Else exit 2.
+2. **Probe.** Every provider's capabilities load and allow use. Else exit 2. No search is sent.
+3. **Search pass.** Every question's first search, before any model call. A failed search is retried once after 1 s. A second failure is exit 2 with no question answered or judged, so the run may be repeated.
+4. **Answers and judge.** A later outage (a tool round's search, after its retry) crashes the run: exit 3, no table and no results file.
+
+The budget rule: the run starts when `KNOWLEDGE_TIMEOUT_S` is at least 6.5, or when every provider sets `timeout_s` and the budget honours each in full (no clamp). A provider's `timeout_s` is its owner's statement that it covers that provider's p95. The default 6.5 lets citetrail's `timeout_s = 5.0` run in full (measured p95 3.4 s, max 8.3 s).
+
+Run the tuning set first (`--set tune`). Run `--set heldout` once, when that passes.
+
 ## Turn performance
 
 `tests/test_turn_perf.py` measures our own code's time on a caller turn. The fake model, bank, knowledge service and voice each answer after a fixed delay. Wall time less those delays is our time: hooks, guard, output checks, tool plumbing and hand-off.

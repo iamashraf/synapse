@@ -27,6 +27,8 @@ from synapse.knowledge.answers import NO_PASSAGES
 from synapse.evals.client import ClaudeClient
 from synapse.evals.harness import AGENTS, Outcome, tool_schemas
 from synapse.knowledge.answers import Sources, search_result_text
+from synapse.knowledge.ground.mapping import Unavailable
+from synapse.providers.secrets import ConfigError
 from synapse.workers import lines
 
 TODAY = date(2026, 11, 13)
@@ -468,6 +470,25 @@ def write_set(path, qs):
     path.write_text("".join(q.model_dump_json() + "\n" for q in qs), encoding="utf-8")
 
 
+class FakeRouter:
+    """Stands for the provider layer in the gate's preflight: `down` names the providers whose capabilities did not load."""
+
+    def __init__(self, down=()):
+        self.down = list(down)
+
+    async def probe(self) -> list[str]:
+        return self.down
+
+
+def outage_on(word: str):
+    """SEARCH, except that a query with `word` in it is a provider outage."""
+    def search(query: str, tags=(), agent: str = "") -> dict:
+        if word in query.lower():
+            raise Unavailable("http_503")
+        return SEARCH(query, tags, agent)
+    return search
+
+
 class Spy:
     """Stands for ClaudeClient: an injected SDK is built as usual; building one WITHOUT an SDK (the real path) is counted and stopped."""
     built = 0
@@ -484,8 +505,8 @@ def env(tmp_path, monkeypatch):
     tune, held = tmp_path / "tune.jsonl", tmp_path / "held.jsonl"
     write_set(tune, [Q_ACCOUNT, Q_SWIFT, Q_FOOTBALL])
     write_set(held, [Q("a101", "basic", "how much does a swift payment cost"), Q("a102", "out_of_scope", "who won the football match")])
-    for name, value in {"TUNE": tune, "HELDOUT": held, "from_file": lambda: object(), "_counter": lambda: count_words,
-                        "frozen_commit": lambda: "c" * 40, "provider_search": lambda router, count, cap: SEARCH}.items():
+    for name, value in {"TUNE": tune, "HELDOUT": held, "from_file": lambda: FakeRouter(), "_counter": lambda: count_words,
+                        "frozen_commit": lambda: "c" * 40, "provider_search": lambda router, count, cap, loop: SEARCH}.items():
         monkeypatch.setattr(eval_gate, name, value)
     monkeypatch.setattr(eval_gate, "ClaudeClient", Spy)
     from synapse.evals import regate
@@ -555,13 +576,13 @@ def test_cli_sample_takes_the_first_n_in_id_order(env):
 
 def test_cli_cap_flows_to_the_search(env, monkeypatch):
     seen = []
-    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap: seen.append(cap) or SEARCH)
+    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop: seen.append(cap) or SEARCH)
     run(env, "--set", "tune", "--no-judge", "--cap", "96", replies=[text_reply("x [1].")] * 2)
     assert seen == [96]
 
 
 def test_cli_heldout_reads_the_given_file_at_a_clean_commit(env, monkeypatch):
-    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap: FakeSearch({}))
+    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop: FakeSearch({}))
     code, sdk = run(env, "--set", "heldout", json_out=False)
     assert code == 1 and sdk.calls == [] and not env.json.exists()
 
@@ -602,6 +623,76 @@ def test_a_crash_exits_3_not_1(env, monkeypatch, capsys):
     out = capsys.readouterr()
     assert "KeyError" in out.err + out.out and "status" not in out.err + out.out
     assert "3 the script crashed" in eval_gate.__doc__
+
+
+NEVER_READ = "never-read.jsonl"
+
+
+def refused_before_the_read(env, monkeypatch, capsys) -> str:
+    """A held-out run that must stop in the preflight: the held-out path does not exist, so any read of it would raise."""
+    monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / NEVER_READ)
+    code, sdk = run(env, "--set", "heldout", json_out=False)
+    out = capsys.readouterr().out
+    assert code == 2 and sdk.calls == [] and "refused" in out and "gate:" not in out
+    return out
+
+
+def test_preflight_a_grounding_file_that_does_not_load_refuses_before_the_held_out_read(env, monkeypatch, capsys):
+    def bad():
+        raise ConfigError("grounding.toml: providers.citetrail: an https URL needs client certificates (TLS_CLIENT_DIR), and this stack has none")
+    monkeypatch.setattr(eval_gate, "from_file", bad)
+    assert "TLS_CLIENT_DIR" in refused_before_the_read(env, monkeypatch, capsys)
+
+
+def test_preflight_a_provider_whose_capabilities_did_not_load_refuses_before_the_held_out_read(env, monkeypatch, capsys):
+    monkeypatch.setattr(eval_gate, "from_file", lambda: FakeRouter(["citetrail"]))
+    assert "citetrail" in refused_before_the_read(env, monkeypatch, capsys)
+
+
+def test_preflight_a_search_budget_that_would_clamp_the_provider_refuses_before_the_held_out_read(env, monkeypatch, capsys):
+    monkeypatch.setenv("KNOWLEDGE_TIMEOUT_S", "2.5")   # the shipped citetrail timeout_s 5.0 would be cut to 2.2
+    monkeypatch.setattr(eval_gate, "from_file", lambda: pytest.fail("probed the provider after the budget was refused"))
+    assert "KNOWLEDGE_TIMEOUT_S" in refused_before_the_read(env, monkeypatch, capsys)
+
+
+@pytest.mark.parametrize("timeout,set_s,ok", [(6.5, None, True), (9.0, 5.0, True), (3.0, 2.5, True), (3.0, 2.8, False),
+                                              (3.0, None, False), (6.4, 5.0, True), (6.4, None, False)])
+def test_the_budget_rule_six_and_a_half_or_every_provider_timeout_honoured_in_full(tmp_path, timeout, set_s, ok):
+    """GRACE_S 0.1 and the reply's 0.2 s: KNOWLEDGE_TIMEOUT_S 3.0 honours a timeout_s up to 2.7."""
+    from synapse.knowledge.ground.config import load_grounding
+    f = tmp_path / "grounding.toml"
+    f.write_text('[providers.citetrail]\nurl = "https://x:1"\nsecret_file = "/x"\n' + (f"timeout_s = {set_s}\n" if set_s else "")
+                 + '\n[[route]]\nprimary = "citetrail"\n')
+    why = eval_gate.budget_refusal(timeout, load_grounding(f))
+    assert (why is None) == ok and (ok or "citetrail" in why)
+
+
+def test_a_provider_outage_in_the_search_pass_stops_before_any_question_is_answered(env, monkeypatch, capsys):
+    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop: outage_on("football"))
+    for split in ("tune", "heldout"):
+        code, sdk = run(env, "--set", split, json_out=False)
+        out = capsys.readouterr().out
+        assert code == 2 and sdk.calls == [] and "search pass" in out and "gate:" not in out and "football" not in out
+
+
+def test_a_provider_outage_after_the_search_pass_crashes_with_no_verdict_and_no_results_file(env, monkeypatch, capsys):
+    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop: outage_on("boom"))
+    replies = [tool_reply("search_knowledge", {"query": "boom fee"})] + [text_reply("A SWIFT payment costs £15 [1].")] * 4
+    code = eval_gate.cli(["--set", "tune", "--no-judge", "--client", "fake", "--json", str(env.json)], sdk=FakeSDK(replies))
+    out = capsys.readouterr()
+    assert code == 3 and "Unavailable" in out.err and "gate:" not in out.out and not env.json.exists()
+
+
+def test_the_search_pass_answers_each_first_search_once_and_hands_other_queries_to_the_provider():
+    live = FakeSearch({"swift": body(SWIFT)})
+    search = eval_gate.search_pass([Q_SWIFT, Q_FOOTBALL], live)
+    asked = list(live.queries)
+    assert len(asked) == 2
+    tags = AGENTS[agent_for(Q_SWIFT)]().tags
+    from synapse.knowledge.answers import search_query
+    assert search(search_query(Q_SWIFT.question), tags, agent_for(Q_SWIFT))["passages"] and live.queries == asked
+    search("another query", tags, agent_for(Q_SWIFT))
+    assert live.queries == [*asked, "another query"]
 
 
 def test_the_case_record_and_the_run_question_go_through_mask_display():

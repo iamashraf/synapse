@@ -220,3 +220,23 @@ def test_an_open_or_missing_token_file_names_the_entry_not_the_value(tmp_path, t
 def test_a_provider_that_is_down_does_not_stop_the_start(tmp_path, token):
     write(tmp_path, PLAIN.replace("http://ground.local:8720", "http://127.0.0.1:9"), token)
     assert from_file(env=env_for(tmp_path)).providers["citetrail"].caps is None   # nothing contacted it
+
+
+def test_a_relative_secret_file_is_read_from_the_repo_root_not_the_working_directory(tmp_path, token, monkeypatch):
+    write(tmp_path, PLAIN.replace(f'secret_file = "{token}"', 'secret_file = "token"'), token)
+    monkeypatch.chdir("/")
+    monkeypatch.setattr("synapse.knowledge.ground.router.REPO_ROOT", tmp_path)
+    assert from_file(env=env_for(tmp_path)).providers["citetrail"].client._token == "bearer-value-123"
+
+
+HOST_FILE = DEFAULT_FILE.with_name("grounding.host.toml")
+
+
+def test_the_host_file_is_the_shipped_file_reached_from_the_host():
+    """scripts/eval_gate.py on the host: the same providers, routes, names, peers and timeouts; only the url and the token path differ."""
+    host, shipped = load_grounding(HOST_FILE), load_grounding(DEFAULT_FILE)
+    assert host.route == shipped.route and host.default_max_query_chars == shipped.default_max_query_chars
+    assert {n: e.model_dump(exclude={"url", "secret_file"}) for n, e in host.providers.items()} == \
+        {n: e.model_dump(exclude={"url", "secret_file"}) for n, e in shipped.providers.items()}
+    e = host.providers["citetrail"]
+    assert (e.url, e.secret_file) == ("https://127.0.0.1:8720", ".secrets/knowledge/ground_token")

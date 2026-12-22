@@ -1,0 +1,78 @@
+"""Async client for a grounding provider: POST /v1/ground and GET /v1/capabilities (contract v0.1, a draft).
+
+One wall-clock budget covers connect, send and every read, so a slow-drip body cannot outlast the deadline. No exception text
+holds the query, a label or a response body."""
+import asyncio
+import json
+import logging
+import weakref
+from datetime import date
+
+import httpx
+
+from synapse.knowledge.ground.mapping import TIER_LABELS, Grounded, Unavailable, parse
+from synapse.tls.clients import async_transport
+from synapse.tracing import inject_headers
+
+log = logging.getLogger("synapse.knowledge.ground")
+MAX_BODY = 1 << 20   # a larger reply is an outage, not an answer
+GRACE_S = 0.1   # a provider declines "deadline" at deadline_ms: let that reply arrive
+RETRY_AFTER_CAP_S = 30.0
+
+
+class GroundClient:
+    def __init__(self, url: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
+        self.url, self._token, self._transport = url.rstrip("/"), token, transport
+        async_transport(self.url)   # an https-only rule is checked at start, not on the first call
+        self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+    def _client(self) -> httpx.AsyncClient:
+        """One client per running loop: an async client must not outlive the loop that opened its connections."""
+        loop = asyncio.get_running_loop()
+        if (client := self._clients.get(loop)) is None:
+            self._clients[loop] = client = httpx.AsyncClient(base_url=self.url, transport=self._transport or async_transport(self.url),
+                                                             follow_redirects=False)
+        return client
+
+    async def _send(self, method: str, path: str, budget_s: float, body: dict | None = None) -> bytes:
+        headers = inject_headers({"Authorization": f"Bearer {self._token}", "Accept": "application/json"})
+        try:
+            async with asyncio.timeout(budget_s):
+                async with self._client().stream(method, path, json=body, headers=headers, timeout=budget_s) as r:
+                    if r.status_code != 200:
+                        raise Unavailable(f"http_{r.status_code}", _retry_after(r) if r.status_code == 429 else 0.0)
+                    data = bytearray()
+                    async for chunk in r.aiter_bytes():
+                        data += chunk
+                        if len(data) > MAX_BODY:
+                            raise Unavailable("oversize")
+                    return bytes(data)
+        except (TimeoutError, httpx.TimeoutException):
+            raise Unavailable("timeout") from None
+        except httpx.HTTPError:
+            raise Unavailable("transport") from None
+
+    async def ground(self, query: str, tier: str, deadline_s: float, *, top_k: int, tags: list[str], as_of: date | None) -> Grounded:
+        labels = TIER_LABELS[tier]
+        body = {"query": query, "labels": list(labels), "deadline_ms": max(1, int(deadline_s * 1000)), "max_items": top_k}
+        if tags:
+            body["tags"] = tags
+        if as_of:
+            body["as_of"] = as_of.isoformat()
+        raw = await self._send("POST", "/v1/ground", deadline_s + GRACE_S, body)
+        return parse(raw, frozenset(labels), top_k, allow_old=as_of is not None)
+
+    async def capabilities(self, budget_s: float) -> dict:
+        try:
+            caps = json.loads(await self._send("GET", "/v1/capabilities", budget_s))
+        except ValueError:
+            raise Unavailable("json") from None
+        if not isinstance(caps, dict):
+            raise Unavailable("schema")
+        return caps
+
+
+def _retry_after(r: httpx.Response) -> float:
+    """Seconds from a Retry-After header, capped; an HTTP date or junk is no hint."""
+    value = r.headers.get("Retry-After", "")
+    return min(float(value), RETRY_AFTER_CAP_S) if value.isdigit() else 0.0

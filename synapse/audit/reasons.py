@@ -58,6 +58,7 @@ _TEMPLATES = [
     "not a built-in edit", "not your draft", "impact not seen", "draft has unsaved changes", "reason code not allowed", "not your session",
     "narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours",
     "ingested", "unsupported type", "too large", "too many pages", "encrypted", "corrupt", "archive too large", "already exists", "invalid document", "invalid name", "write failed",
+    "synced", "sync_pending", "sync_failed", "read_only",   # document.sync: what the provider layer reported for one provider
     "refused", "off list", "misuse",
     "tool_ok", "tool_inactive", "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
     "tool_config_invalid", "tool_not_in_step", "tool_no_flow",

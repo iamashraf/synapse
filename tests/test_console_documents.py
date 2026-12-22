@@ -12,7 +12,8 @@ from synapse.console.documents_api import UNKNOWN, DocumentsConfig
 from synapse.console.routes_table import ROLE_PERMISSIONS
 
 SHA = "a" * 64
-ITEM = {"id": "wire-fees", "title": "Wire fees", "audience": "verified", "effective_date": "2026-11-17", "chars": 60, "sha256": SHA, "status": "draft", "builtin": False, "tags": []}
+ITEM = {"id": "wire-fees", "title": "Wire fees", "audience": "verified", "effective_date": "2026-11-17", "chars": 60, "sha256": SHA, "status": "draft", "builtin": False, "tags": [],
+        "sync": {"state": "none", "providers": []}}   # the knowledge service always sends it
 DETAIL = {**ITEM, "approved_by": "draft", "sections": 1, "preview": "An outbound wire costs forty two pounds.", "withdrawn_by": None, "withdrawn_at": None, "superseded_by": None}
 UPLOADED = {**DETAIL, "upload_sha256": "b" * 64, "upload_bytes": 55}
 BODY = {"filename": "wire-fees.md", "content_b64": base64.b64encode(b"# Wire fees\n\ntext").decode(), "audience": "verified"}
@@ -189,7 +190,7 @@ def test_upload_is_rate_limited(env, up):
 
 
 def test_big_upload_passes_the_body_cap_but_not_beyond(env):
-    from synapse.console.documents_api import MAX_BODY
+    from synapse.console.documents_models import MAX_BODY
     big = {**BODY, "content_b64": "A" * 1_500_000}
     assert post(env.admin, body=big).status_code == 200
     huge = {**BODY, "content_b64": "A" * (MAX_BODY + 10)}

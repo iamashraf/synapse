@@ -27,7 +27,7 @@ from .sessions import Sessions
 from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
-from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, erasure_api, health_api, monitor_api, names, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
+from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, documents_models, erasure_api, health_api, monitor_api, names, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
 from . import performance
 from .errors import ApiError
 from .target_alerts import TargetAlerts
@@ -204,7 +204,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
     errors.install(app, secure)
     hosts = allowed_hosts(port, insecure_loopback_cookies)
     public = public_hosts(public_origins)
-    app.add_middleware(_Limit, limit=max_body, overrides={("POST", "/api/documents"): max(max_body, documents_api.MAX_BODY),
+    app.add_middleware(_Limit, limit=max_body, overrides={("POST", "/api/documents"): max(max_body, documents_models.MAX_BODY),
                                                      ("POST", transcribe_api.PATH): max(max_body, transcribe_api.MAX_BODY)})
     app.add_middleware(HostCheck, hosts=hosts + public)
     app.add_middleware(SecurityHeaders, hsts=not insecure_loopback_cookies)  # added last, so outermost: it also covers the 413

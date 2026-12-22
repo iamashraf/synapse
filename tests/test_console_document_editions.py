@@ -20,7 +20,7 @@ def eup(up):  # noqa: F811
 
 
 def test_the_console_tag_set_is_the_knowledge_set():
-    from synapse.console.documents_api import TAGS
+    from synapse.console.documents_models import TAGS
     assert set(TAGS) == DOMAIN_TAGS
 
 

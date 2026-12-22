@@ -1,7 +1,7 @@
 // One silent call against the running stack: the agent joins, speaks its fixed greeting, listens again, the call record shows
 // a started line and flow, and the call is hung up. No microphone and no model request. Needs scripts/seed staff (the record read).
 // Usage: node smoke-call.mjs      Exit 0 pass, 1 fail, 2 stack not up or no seeded operator.
-// Needs the call page's test hook, so start the stack with `scripts/stack.sh up --test`.
+// Needs the call page's test hook, so start the stack with `STACK_MTLS=1 scripts/stack.sh up --test`.
 import { rmSync } from 'node:fs';
 import { request } from 'playwright';
 import { OUT, openCall, waitQuiet } from './lib/caller.mjs';

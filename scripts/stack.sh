@@ -1,7 +1,7 @@
 #!/bin/sh
 # Start, stop or inspect the Synapse stack: fourteen containers (agent runs five replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
-# Usage: scripts/stack.sh up [--test] | down (down needs STACK_CONFIRM_DESTROY=1; to wipe state use scripts/scratch_reset) | status | logs [service]
+# Usage: STACK_MTLS=1 scripts/stack.sh up [--test] (up refuses without it: ground_check) | down (down needs STACK_CONFIRM_DESTROY=1; to wipe state use scripts/scratch_reset) | status | logs [service]
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
@@ -372,7 +372,7 @@ ensure_env() {
   for k in $LF_KEYS; do
     grep -q "^$k=." "$ENV_FILE" && continue
     if lf_regenerable "$k" || ! lf_volumes_exist; then
-      echo "$k is missing or empty in .env; delete the line and run scripts/stack.sh up to generate it" >&2; exit 1
+      echo "$k is missing or empty in .env; delete the line and run STACK_MTLS=1 scripts/stack.sh up to generate it" >&2; exit 1
     fi
     lf_refuse "$k"
   done

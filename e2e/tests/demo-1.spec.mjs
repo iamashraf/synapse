@@ -1,5 +1,5 @@
 // Demo 1 acceptance: a real call shown live on the supervisor wall. Needs the stack up with the `console` service in the test
-// posture (scripts/stack.sh up --test). Run alone: `npx playwright test --project=demo1`.
+// posture (STACK_MTLS=1 scripts/stack.sh up --test). Run alone: `npx playwright test --project=demo1`.
 // Steps: a supervisor is made by the local command and logs in; a caller starts a call on line `main`; the wall row appears; the
 // step changes as the caller speaks; a masked transcript line appears; the call ends with a reason. A planted PIN, full card
 // number and the call's tokens must appear in no API response and no event.

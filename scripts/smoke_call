@@ -1,6 +1,6 @@
 #!/bin/sh
 # One silent test call with no microphone: the agent joins, speaks its greeting, the call record shows a started line and flow, the call is hung up (e2e/smoke-call.mjs).
-# Usage: scripts/smoke_call [--check | --dry-run]    needs the stack up in the test posture: scripts/stack.sh up --test
+# Usage: scripts/smoke_call [--check | --dry-run]    needs the stack up in the test posture: STACK_MTLS=1 scripts/stack.sh up --test
 # --check changes nothing and places no call: it verifies node, the e2e packages and the running stack. --dry-run prints the steps.
 # Exit 0 passed, 1 the call failed, 2 a prerequisite is missing, 3 --dry-run.
 set -eu

@@ -189,4 +189,4 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 - **No Builder traces in Langfuse.** Read the collector's log for the `otlp_http/langfuse` exporter. A 401 means the key pair is wrong, a TLS error means the `otel-collector-client` folder is missing or expired. A 401 in studio-assistant's log, from 4319, means the two holders read different tokens: recreate both with `STACK_OTEL=1`.
 - **A new attribute is missing.** It is not on the allow-list. Add the key in `synapse/otel.py` only if it can never hold text or an id, with a test in `tests/test_otel.py`.
 - **Stop it.** `podman stop synapse-grafana-1 synapse-prometheus-1 synapse-otel-collector-1`. Nothing else depends on them.
-- **Turn it off.** `scripts/stack.sh up` without `STACK_OTEL=1` recreates the services without the collector's address. Langfuse is unaffected.
+- **Turn it off.** `STACK_MTLS=1 scripts/stack.sh up` without `STACK_OTEL=1` recreates the services without the collector's address. Langfuse is unaffected.

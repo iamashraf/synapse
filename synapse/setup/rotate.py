@@ -277,8 +277,8 @@ def run(args, ctx: Ctx) -> int:
         print(f"added key id {r.stdout.strip()}; older key ids are kept", file=ctx.out)
     print(f"rotated {c.name}: {where}", file=ctx.out)
     if not c.consumers:
-        print({"viewer-password": "run scripts/stack.sh up to re-seed the viewer login",
-               "test-reset-token": "no service was recreated: run `scripts/stack.sh recreate callstate` (with the stack's overlays) for a running test posture, or the next `scripts/stack.sh up --test`",
+        print({"viewer-password": "run STACK_MTLS=1 scripts/stack.sh up (with the stack's overlays) to re-seed the viewer login",
+               "test-reset-token": "no service was recreated: run `scripts/stack.sh recreate callstate` (with the stack's overlays) for a running test posture, or the next `STACK_MTLS=1 scripts/stack.sh up --test`",
                "callstate-pg-admin": "nothing was recreated: Postgres reads it only at its first initialisation, and the superuser has no TCP login",
                "otel-traces-token": "nothing was recreated: with telemetry on (stack.sh otel), the collector and studio-assistant take the new "
                "token only together: " + " ".join(["STACK_OTEL=1", *_overlay().split(), "scripts/stack.sh recreate otel-collector studio-assistant"]),

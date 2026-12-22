@@ -105,7 +105,7 @@ def test_rotate_viewer_password_writes_its_file_and_says_to_reseed(tmp_path):
     f = paths.root / ".secrets/langfuse/viewer_password"
     assert go(ctx, "viewer-password", "--yes") == 0
     assert re.fullmatch(r"[0-9a-f]{48}\n", f.read_text())
-    assert "run scripts/stack.sh up to re-seed the viewer login" in text(ctx)
+    assert "run STACK_MTLS=1 scripts/stack.sh up (with the stack's overlays) to re-seed the viewer login" in text(ctx)
 
 
 def test_rotate_livekit_replaces_the_secret_file_and_the_key_id_line_with_the_right_formats(tmp_path):
@@ -452,7 +452,7 @@ def test_rotate_with_nothing_initialised_is_rc_1_and_says_to_run_init(tmp_path, 
     assert "run synapse init" in ctx.err.getvalue() and "Traceback" not in text(ctx) and runner.calls == []
 
 
-@pytest.mark.parametrize("name,note", [("test-reset-token", "next `scripts/stack.sh up --test`"), ("viewer-password", "run scripts/stack.sh up to re-seed"),
+@pytest.mark.parametrize("name,note", [("test-reset-token", "next `STACK_MTLS=1 scripts/stack.sh up --test`"), ("viewer-password", "run STACK_MTLS=1 scripts/stack.sh up"),
                                        ("otel-traces-token", "STACK_OTEL=1 scripts/stack.sh recreate otel-collector studio-assistant")])
 def test_classes_without_consumers_recreate_nothing(tmp_path, name, note):
     ctx, _, runner, values = world(tmp_path)

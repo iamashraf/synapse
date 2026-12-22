@@ -6,7 +6,7 @@ Exit codes: 0 ok, 1 a step failed, 2 usage error, 3 refused, or a plan printed b
 
 ## First run
 
-The order is `scripts/setup.sh` (tools, models, images), then `scripts/synapse init` (every secret and certificate), then `scripts/stack.sh up`. `up` also creates most secrets and only warns when `init` has not run. With `SYNAPSE_REQUIRE_INIT=1` it refuses instead.
+The order is `scripts/setup.sh` (tools, models, images), then `scripts/synapse init` (every secret and certificate), then `STACK_MTLS=1 scripts/stack.sh up` (`up` refuses without `STACK_MTLS=1`: knowledge reaches its grounding provider only over mutual TLS). `up` also creates most secrets and only warns when `init` has not run. With `SYNAPSE_REQUIRE_INIT=1` it refuses instead.
 
 `init` creates what is missing and never overwrites. `--dry-run` lists what it would create. `--leaf-hours N` sets the certificate lifetime (see [Leaf lifetime](#leaf-lifetime)).
 
@@ -57,7 +57,7 @@ STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate staff-token --yes
 | Kind | Classes | With `--yes` |
 |---|---|---|
 | Roll-safe (can rotate while the stack runs) | `staff-token`, `knowledge-read`, `knowledge-write`, `studio-gateway`, `studio-token`, `livekit`, `livekit-key-id`, `nextauth`, `redis-auth` | Writes a new value and recreates the services that read it. Missing secrets the recreate needs are created first and listed as `created: ...` |
-| Roll-safe, no service to recreate | `test-reset-token`, `callstate-pg-admin`, `viewer-password`, `otel-traces-token` | Writes a new value. `test-reset-token` takes effect at the next `up --test`. `viewer-password` needs `scripts/stack.sh up` to re-seed the login. Postgres reads `callstate-pg-admin` only at its first initialisation. None restarts Langfuse. `otel-traces-token` (the collector's traces receiver token, `.secrets/otel/traces_token`) needs both holders recreated with telemetry on: run the printed `STACK_OTEL=1 ... scripts/stack.sh recreate otel-collector studio-assistant` |
+| Roll-safe, no service to recreate | `test-reset-token`, `callstate-pg-admin`, `viewer-password`, `otel-traces-token` | Writes a new value. `test-reset-token` takes effect at the next `up --test`. `viewer-password` needs `STACK_MTLS=1 scripts/stack.sh up` to re-seed the login. Postgres reads `callstate-pg-admin` only at its first initialisation. None restarts Langfuse. `otel-traces-token` (the collector's traces receiver token, `.secrets/otel/traces_token`) needs both holders recreated with telemetry on: run the printed `STACK_OTEL=1 ... scripts/stack.sh recreate otel-collector studio-assistant` |
 | Roll-safe, certificates | `ca`, `leaf` | Re-issues certificates. See below |
 | Add-only | `audit-callstate`, `audit-studio` | Adds a key id. Old ids stay, so old records still verify |
 | Refused (exit 3) | `dob-pepper`, `callstate-pg`, `langfuse-salt`, `langfuse-encryption-key`, `langfuse-postgres-password`, `langfuse-clickhouse-password`, `langfuse-minio-password`, `langfuse-admin-password`, `langfuse-project-secret-key`, `langfuse-ids`, `grafana-admin-password` | Nothing. A new value alone would not match what is already stored |
@@ -137,5 +137,5 @@ Each line runs the same command as on the command line. A nonzero exit prints `r
 `scripts/stack.sh up` runs `doctor --brief` first. If secrets are missing it warns and carries on, because `up` creates most of them itself. With `SYNAPSE_REQUIRE_INIT=1` it exits 1 instead.
 
 ```sh
-SYNAPSE_REQUIRE_INIT=1 scripts/stack.sh up
+SYNAPSE_REQUIRE_INIT=1 STACK_MTLS=1 scripts/stack.sh up
 ```

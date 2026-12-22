@@ -244,12 +244,12 @@ def watcher_alive(ctx: Ctx) -> Check:
     if not pf.exists():
         if not (ctx.paths.pki_dir / "live").is_dir():
             return Check("watcher.alive", "skip", "no certificates yet")
-        return Check("watcher.alive", "warn", f"no pidfile {pf}", "scripts/stack.sh up starts the renewer")
+        return Check("watcher.alive", "warn", f"no pidfile {pf}", "STACK_MTLS=1 scripts/stack.sh up starts the renewer")
     pid = pf.read_text().strip()
     r = ctx.run(["ps", "-p", pid, "-o", "command="]) if re.fullmatch(r"\d+", pid) else None
     if r and r.rc == 0 and "scripts/pki.py watch" in r.stdout:
         return Check("watcher.alive", "ok", f"renewer running (pid {pid})")
-    return Check("watcher.alive", "warn", "the certificate renewer is not running", "scripts/stack.sh up starts it")
+    return Check("watcher.alive", "warn", "the certificate renewer is not running", "STACK_MTLS=1 scripts/stack.sh up starts it")
 
 
 def services_certs(ctx: Ctx) -> Check:

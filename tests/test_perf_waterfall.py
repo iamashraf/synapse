@@ -27,7 +27,7 @@ def knowledge(call=1, turn=0, base=200.0, segments=None):
     b = base
     return {"call": call, "turn": turn, "class": "knowledge", "t_stop": b, "t_first": b + 1.02, "vad_end": b + 0.05,
             "segments": [b + 1.02, b + 3.37] if segments is None else segments,
-            "spans": [sp("eot_wait", b + .05, b + .45), sp("turn_hook", b + .45, b + .50), sp("knowledge", b + .50, b + 2.30),
+            "spans": [sp("eot_wait", b + .05, b + .45), sp("turn_hook", b + .45, b + 2.30), sp("knowledge", b + .50, b + 2.30),
                       sp("tts", b + .70, b + .85, ttfb_s=0.1), sp("playout", b + .90, b + 2.0, answer=False),
                       sp("llm", b + 2.35, b + 3.0, first_token_s=0.5), sp("tts", b + 3.0, b + 3.2, ttfb_s=0.2),
                       sp("playout", b + 3.25, b + 6.0, answer=True)]}
@@ -58,7 +58,7 @@ def test_answer_start_is_after_the_filler_and_found_on_the_caller_clock():
     assert t["filler_start"] == pytest.approx(1.02) and t["answer_start"] == pytest.approx(3.37) and t["wf"]["answer_src"] == "client"
     assert t["t_first"] - t["t_stop"] == pytest.approx(1.02)  # what e2e_client reports: the filler
     st = t["wf"]["stages"]
-    assert st["retrieval"] == pytest.approx(1.8) and st["llm"] == pytest.approx(.5) and "tts_ttfb" in st
+    assert st["retrieval"] == pytest.approx(1.8) and st["llm"] == pytest.approx(.5) and st["hook"] == pytest.approx(.05)
     assert st["tts_ttfb"] == pytest.approx(.2)  # the answer's request, not the filler's at 0.70
     assert t["residual"] == pytest.approx(.05) and t["wf"]["marks"]["tts_req"] == pytest.approx(3.0)
 
@@ -89,7 +89,8 @@ def test_stage_spans_are_read_from_a_langfuse_turn_at_any_depth():
     obs = [ob("t", None, "turn 1: tool", 10.0, 3.0), ob("h", "t", "turn_hook", 10.5, 1.0), ob("k", "h", "tool list_cards", 10.6, 0.5),
            ob("l", "t", "llm", 11.6, 0.8, first_token_s=0.3), ob("p", "t", "playout", 12.6, 1.0, answer=True), ob("x", "t", "output_check", 12.0, 0.0),
            ob("o", None, "llm", 11.0, 1.0, first_token_s=0.1)]  # another trace branch: not this turn's
-    got = traces.stage_spans(obs[0], obs)
+    got, skipped = traces.stage_spans(obs[0], obs)
+    assert skipped == 0
     assert [(x["n"], round(x["s"], 3), round(x["e"], 3)) for x in got] == [("turn_hook", 10.5, 11.5), ("tool list_cards", 10.6, 11.1), ("llm", 11.6, 12.4), ("playout", 12.6, 13.6)]
     assert got[2]["a"] == {"first_token_s": 0.3} and got[3]["a"] == {"answer": True}
 
@@ -105,14 +106,15 @@ def step(n_plain=30, n_know=2):
 def test_p95_is_not_printed_under_30_turns_and_is_with_30():
     r = waterfall.section(step())
     assert "| no_tool answer_start | 1.62 | 1.62 | 1.62 | 30 |" in r
-    assert "| knowledge answer_start | 3.37 | 3.37 | n<30 | 2 |" in r
+    assert "| knowledge answer_start | 3.37 | n<10 | n<30 | 2 |" in r  # p90 of under 10 turns is the maximum too
     assert "| no_tool answer_start | 1.62 | 1.62 | n<30 | 29 |" in waterfall.section(step(n_plain=29))
 
 
 def test_the_report_names_the_arm_the_held_share_and_the_delay_arm():
     r = waterfall.section(step())
-    assert "Provider delay arm: 0.2 s." in r and "Held turns: 2 of 32 (6%)" in r and "Commit: abc1234" in r
-    assert "Provider delay arm: none recorded" in waterfall.section({**step(), "env": {}})
+    assert "Provider delay arm: declared 0.2 s, verified (retrieval p50 1.80 s)" in r and "Held turns: 2 of 32 (6%)" in r and "Commit: abc1234" in r
+    assert "Provider delay arm: none declared" in waterfall.section({**step(), "env": {}})
+    assert "Arm env" not in r  # core.step_report prints it
 
 
 def test_the_waterfall_report_matches_the_golden_file():
@@ -129,3 +131,92 @@ def test_answer_start_and_residual_flow_into_the_step_summary_and_compare():
     s = core.summarize_step([], turns)
     assert s["classes"]["knowledge"]["stages"]["answer_start"]["p50_ms"] == pytest.approx(3370.0)
     assert s["classes"]["no_tool"]["stages"]["residual"]["n"] == 30
+
+
+def tool_turn(base=300.0):
+    """llm1 streams its tool call after the first token (0.65 to 1.50, first token at 1.05); the answer comes from llm2."""
+    b = base
+    return {"call": 2, "turn": 0, "class": "tool", "t_stop": b, "t_first": b + 2.47, "vad_end": b + 0.05, "segments": [b + 2.47],
+            "spans": [sp("eot_wait", b + .05, b + .55), sp("turn_hook", b + .55, b + .65), sp("llm", b + .65, b + 1.50, first_token_s=0.4),
+                      sp("tool list_cards", b + 1.50, b + 1.80), sp("llm", b + 1.80, b + 2.30, first_token_s=0.3),
+                      sp("tts", b + 2.20, b + 2.40, ttfb_s=0.1), sp("playout", b + 2.35, b + 4.0, answer=True)]}
+
+
+def test_a_tool_turns_whole_first_generation_is_attributed_not_left_in_the_residual():
+    t = tool_turn()
+    waterfall.annotate(t)
+    assert t["wf"]["stages"]["llm"] == pytest.approx(.85 + .3) and t["wf"]["stages"]["tool"] == pytest.approx(.3)
+    assert t["residual"] == pytest.approx(0, abs=1e-6)
+
+
+def test_the_answers_tts_is_taken_not_a_second_fillers():
+    b = 400.0
+    t = {"call": 3, "turn": 0, "class": "knowledge", "t_stop": b, "t_first": b + 1.02, "vad_end": b + .05, "segments": [b + 1.02, b + 6.37],
+         "spans": [sp("eot_wait", b + .05, b + .45), sp("turn_hook", b + .45, b + 5.30), sp("knowledge", b + .50, b + 5.30),
+                   sp("tts", b + .70, b + .85, ttfb_s=0.1), sp("playout", b + .90, b + 2.0, answer=False),
+                   sp("tts", b + 4.10, b + 4.25, ttfb_s=0.1), sp("playout", b + 4.30, b + 5.0, answer=False),
+                   sp("llm", b + 5.35, b + 6.0, first_token_s=0.5), sp("tts", b + 6.0, b + 6.2, ttfb_s=0.2),
+                   sp("playout", b + 6.25, b + 9.0, answer=True)]}
+    waterfall.annotate(t)
+    assert t["wf"]["marks"]["tts_req"] == pytest.approx(6.0) and t["wf"]["stages"]["tts_ttfb"] == pytest.approx(.2)
+    assert t["wf"]["stages"]["to_tts"] == pytest.approx(.15) and t["answer_start"] == pytest.approx(6.37)
+
+
+@pytest.mark.parametrize("skew", [-0.3, 0.3])
+def test_clock_skew_between_worker_and_caller_loses_no_stage_and_is_flagged(skew):
+    t = plain()
+    t["spans"] = [{**x, "s": x["s"] + skew, "e": x["e"] + skew} for x in t["spans"]]
+    t["vad_end"] += skew
+    waterfall.annotate(t)
+    st = t["wf"]["stages"]
+    assert {k: st[k] for k in ("eot_wait", "hook", "llm", "to_tts", "tts_ttfb", "tts_to_play")} == pytest.approx(
+        {"eot_wait": .5, "hook": .1, "llm": .4, "to_tts": .2, "tts_ttfb": .15, "tts_to_play": .05})
+    assert st["input_lag"] + st["to_caller"] == pytest.approx(.17) and t["residual"] == pytest.approx(.05)
+    assert t["wf"]["skew"] is True
+    clean = plain()
+    waterfall.annotate(clean)
+    assert clean["wf"]["skew"] is False
+
+
+def test_the_report_warns_for_skewed_turns():
+    t = plain()
+    t["spans"] = [{**x, "s": x["s"] - .3, "e": x["e"] - .3} for x in t["spans"]]
+    t["vad_end"] -= .3
+    waterfall.annotate(t)
+    assert "Clock skew suspected in 1 of 1 turns" in waterfall.section({"label": "s", "turns": [t]})
+
+
+def test_a_string_attribute_is_read_and_an_unreadable_one_skips_the_span_with_a_count():
+    ob = lambda i, name, a=None: {"id": i, "parentObservationId": "t", "name": name, "startTime": "1970-01-01T00:00:10.000+00:00", "latency": 1.0,
+                               "metadata": {f"attributes.synapse.turn.{k}": v for k, v in (a or {}).items()}}
+    obs = [{"id": "t", "name": "turn 1: tool", "startTime": "1970-01-01T00:00:10.000+00:00"}, ob("a", "llm", {"first_token_s": "0.4", "cancelled": "false"}),
+           ob("b", "llm", {"first_token_s": "soon"}), {**ob("c", "llm"), "name": None}, ob("d", "playout", {"answer": "true"})]
+    got, skipped = traces.stage_spans(obs[0], obs)
+    assert skipped == 1 and {x["n"]: x["a"] for x in got} == {"llm": {"first_token_s": 0.4, "cancelled": False}, "playout": {"answer": True}}
+
+
+def test_a_hand_off_turns_answer_start_is_the_new_agents_answer_not_the_transfer_line():
+    b = 500.0
+    t = {"call": 4, "turn": 0, "class": "handoff", "t_stop": b, "t_first": b + 1.1, "vad_end": b + .05, "segments": [b + 1.1, b + 1.8, b + 4.62],
+         "spans": [sp("eot_wait", b + .05, b + .5), sp("playout", b + 1.0, b + 1.5, answer=True),
+                   sp("playout", b + 1.7, b + 2.2, answer=True, line="transfer"), sp("llm", b + 3.0, b + 3.6, first_token_s=0.3),
+                   sp("tts", b + 3.5, b + 3.7, ttfb_s=0.1), sp("playout", b + 4.5, b + 6.0, answer=True)]}
+    waterfall.annotate(t)
+    assert t["answer_start"] == pytest.approx(4.62) and t["filler_start"] is None
+
+
+def test_a_cancelled_model_request_sets_no_mark():
+    t = plain()
+    t["spans"].append(sp("llm", 100.60, 100.68, first_token_s=0.02, cancelled=True))
+    waterfall.annotate(t)
+    assert t["wf"]["marks"]["llm_req"] == pytest.approx(.70) and t["wf"]["marks"]["first_token"] == pytest.approx(1.10)
+
+
+def test_a_declared_provider_delay_is_verified_against_the_observed_retrieval():
+    low = step()
+    for t in low["turns"]:
+        if t["class"] == "knowledge":
+            t["wf"]["stages"]["retrieval"] = 0.05
+    assert "declared 0.2 s, UNVERIFIED: retrieval p50 0.05 s is below it" in waterfall.section(low)
+    none = step(n_know=0)
+    assert "declared 0.2 s, UNVERIFIED: no retrieval stage observed" in waterfall.section(none)

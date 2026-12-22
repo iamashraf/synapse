@@ -34,26 +34,45 @@ def _num(v):
         return None
 
 
-STAGE_ATTRS = {"first_token_s": "first_token_s", "ttfb_s": "ttfb_s", "answer": "answer"}  # span attribute (after synapse.turn.) -> key
+NUM_ATTRS, BOOL_ATTRS, STR_ATTRS = ("first_token_s", "ttfb_s"), ("answer", "cancelled"), ("line",)  # span attributes after synapse.turn.
 STAGE_NAMES = ("eot_wait", "stt", "turn_hook", "llm", "tts", "playout", "knowledge")
 
 
+def _bool(v):
+    return True if v in (True, "true", "True") else False if v in (False, "false", "False") else None
+
+
+def _attrs(meta):
+    """The attributes waterfall.py reads, typed; None when one is present but unreadable."""
+    out = {}
+    for names, conv in ((NUM_ATTRS, _num), (BOOL_ATTRS, _bool), (STR_ATTRS, lambda v: v if isinstance(v, str) else None)):
+        for k in names:
+            if (key := "attributes.synapse.turn." + k) in meta:
+                if (v := conv(meta[key])) is None:
+                    return None
+                out[k] = v
+    return out
+
+
 def stage_spans(turn, obs):
-    """The turn span's stage spans at any depth (a tool or the search may sit inside the hook), for scripts/perf/waterfall.py:
-    name, start, end (epoch s) and the few attributes it reads."""
+    """(spans, skipped): the turn span's stage spans at any depth (a tool or the search may sit inside the hook), for
+    scripts/perf/waterfall.py: name, start, end (epoch s) and the few attributes it reads. A span with an unreadable
+    attribute is left out and counted."""
     kids = {}
     for x in obs:
         kids.setdefault(x.get("parentObservationId"), []).append(x)
-    out, todo = [], list(kids.get(turn["id"], []))
+    out, skipped, todo = [], 0, list(kids.get(turn["id"], []))
     while todo:
         x = todo.pop()
         todo += kids.get(x["id"], [])
-        s, lat = _t(x["startTime"]), _num(x.get("latency"))
-        if s is not None and lat is not None and (x["name"] in STAGE_NAMES or x["name"].startswith("tool ")):
-            a = x.get("metadata") or {}
-            out.append({"n": x["name"], "s": s, "e": s + lat,
-                        "a": {k: a["attributes.synapse.turn." + v] for k, v in STAGE_ATTRS.items() if "attributes.synapse.turn." + v in a}})
-    return sorted(out, key=lambda x: x["s"])
+        name, s, lat = x.get("name") or "", _t(x.get("startTime")), _num(x.get("latency"))
+        if s is not None and lat is not None and (name in STAGE_NAMES or name.startswith("tool ")):
+            a = _attrs(x.get("metadata") or {})
+            if a is None:
+                skipped += 1
+            else:
+                out.append({"n": name, "s": s, "e": s + lat, "a": a})
+    return sorted(out, key=lambda x: x["s"]), skipped
 
 
 def rows_from_turns(obs):
@@ -64,9 +83,10 @@ def rows_from_turns(obs):
     for t in sorted((x for x in obs if attr(x, "class") is not None and x["name"].startswith("turn ")), key=lambda x: x["startTime"]):
         lat = lambda k: _num(attr(t, "latency." + k))
         ts, e2e, has_user = _t(t["startTime"]), lat("e2e_server"), attr(t, "class") != "opening"
+        spans, skipped = stage_spans(t, obs)
         rows.append({"agent": (t.get("metadata") or {}).get("agent"), "t0": ts, "has_user": has_user, "ceiling_hit": attr(t, "eot.ceiling_hit"),
                      "first_speak": ts + e2e if has_user and e2e is not None else None, "e2e_server": e2e,
-                     "user_end": ts if has_user else None, "class": attr(t, "class"), "spans": stage_spans(t, obs),
+                     "user_end": ts if has_user else None, "class": attr(t, "class"), "spans": spans, "spans_skipped": skipped,
                      **{k: lat(k) for k in ("eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "transfer_line_gap", "new_agent_gap")}})
     return rows
 
@@ -143,7 +163,7 @@ def join(driver_turns, rows):
             else:
                 used.add(v)
                 x = voice[v]
-                r.update({k: x.get(k) for k in ("agent", "ceiling_hit", "eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "transfer_line_gap", "new_agent_gap", "e2e_server", "spans")})
+                r.update({k: x.get(k) for k in ("agent", "ceiling_hit", "eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "transfer_line_gap", "new_agent_gap", "e2e_server", "spans", "spans_skipped")})
                 r["vad_end"] = x["t0"]  # the turn span starts at the caller's stop as the worker's VAD saw it
                 r["class"] = d.get("class") or x["class"]
                 r["playout"] = r["e2e_client"] - x["e2e_server"] if x.get("e2e_server") is not None else None

@@ -162,6 +162,8 @@ def analyze(d, outdir):
     for cls in ("tool", "knowledge", "handoff"):
         if not any(t.get("class") == cls for t in turns):
             warns.append(f"no turn classified {cls}: the scripted lines did not trigger it on this line/config")
+    if skipped := sum(t.get("spans_skipped") or 0 for t in turns):
+        warns.append(f"{skipped} stage span(s) skipped in the waterfall: an attribute was not readable")
     summ = core.summarize_step(calls, turns)
     res = {"label": d["label"], "n": d["n"], "meta": d["meta"], "aborted": d.get("aborted"), "classes": summ.pop("classes"), "summary": summ,
            "env": d.get("env", {}), "cost": cost, "generator": d["generator"], "warnings": warns,

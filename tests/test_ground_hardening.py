@@ -20,6 +20,7 @@ from test_ground_provider import (
 
 from synapse.knowledge.ground import mapping
 from synapse.knowledge.ground import router as gr
+from synapse.knowledge.ground.client import GroundClient
 from synapse.knowledge.ground.mapping import Unavailable, labels_for
 from synapse.knowledge.settings import RetrievalSettings
 
@@ -219,9 +220,9 @@ def test_an_outage_is_logged_as_a_warning_not_an_error(fake, second, caplog):
 
 def test_a_query_over_the_providers_limit_is_refused_locally_never_truncated(fake, second):
     fake.caps = Reply(payload={**CAPS, "limits": {"max_query_chars": 20}})
-    out = run(router(fake, second).search(ask("q" * 21), 2.0))
-    assert (out.by, out.primary_error) == ("second", "query_too_long") and fake.calls == []
-    assert second.calls[0][1]["query"] == "q" * 21   # the next provider saw it whole
+    with pytest.raises(Unavailable, match="query_too_long"):
+        run(router(fake, second).search(ask("q" * 21), 2.0))
+    assert fake.calls == [] and second.calls == []   # a final refusal: no fallback is asked, and the breaker is untouched
     assert run(router(fake).providers["ground"].search(ask("q" * 20), 1.0))[0].status == "ok"
 
 
@@ -304,3 +305,51 @@ def test_the_refresh_is_not_started_twice_and_not_before_it_is_due(fake):
 def test_a_query_inside_a_providers_larger_limit_is_not_refused(fake):
     fake.caps = Reply(payload={**CAPS, "limits": {"max_query_chars": 500}})
     assert run(router(fake).providers["ground"].search(ask("q" * 300), 1.0))[0].status == "ok"
+
+
+# ---- review: a non-Unavailable error and missing client certificates ----
+
+def test_a_surprise_error_from_the_client_is_an_outage_that_reaches_the_fallback(fake, second, monkeypatch, caplog):
+    r = router(fake, second)
+
+    async def boom(*a, **kw):
+        raise RuntimeError("secret detail")
+    monkeypatch.setattr(r.providers["ground"].client, "ground", boom)
+    caplog.set_level(logging.DEBUG)
+    out = run(r.search(ASK, 2.0))
+    assert (out.by, out.primary_error) == ("second", "error") and r.providers["ground"].breaker.failures == 1
+    assert [x.levelno for x in caplog.records if "code=error" in x.getMessage()] == [logging.ERROR]
+    assert "secret detail" not in caplog.text
+
+
+def test_a_surprise_error_with_no_fallback_is_unavailable_not_an_escape(fake, monkeypatch):
+    r = router(fake)
+
+    async def boom(*a, **kw):
+        raise RuntimeError
+
+    monkeypatch.setattr(r.providers["ground"].client, "ground", boom)
+    with pytest.raises(Unavailable, match="error"):
+        run(r.search(ASK, 2.0))
+
+
+def test_a_surprise_error_in_a_capabilities_refresh_never_raises(fake, monkeypatch, caplog):
+    p = provider(fake)
+
+    async def boom(*a, **kw):
+        raise RuntimeError("secret detail")
+    monkeypatch.setattr(p.client, "capabilities", boom)
+    run(p.refresh_caps())
+    assert p.caps is None and "code=error" in caplog.text and "secret detail" not in caplog.text
+
+
+def test_missing_client_certificates_are_logged_as_tls_config_not_json(fake, monkeypatch, caplog):
+    p = provider(fake)
+
+    def no_certs(self):
+        raise ValueError("no client certificates")
+    monkeypatch.setattr(GroundClient, "_client", no_certs)
+    run(p.refresh_caps())
+    assert "code=config_tls" in caplog.text and "code=json" not in caplog.text
+    with pytest.raises(Unavailable, match="config_tls"):
+        run(p.client.ground("q", "unverified", "", 1.0, top_k=3, tags=[], as_of=None, prefix="fake"))

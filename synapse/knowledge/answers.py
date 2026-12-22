@@ -12,7 +12,7 @@ from synapse.knowledge.idtokens import canon, id_tokens, within
 from synapse.knowledge.quote import Formatted, format_passages
 
 WORTH_SEARCHING_WORDS = 3
-MAX_QUERY_CHARS = 300   # the knowledge service's body cap
+MAX_QUERY_CHARS = 300   # the grounding file's default query limit (default_max_query_chars): a longer search would be refused, never truncated, by the service
 MAX_PASSAGE_NUMBER = 99   # MARKER allows two digits
 MAX_SEARCHES_PER_REPLY = 2
 EMPTY_QUERY = "Give a short search query."

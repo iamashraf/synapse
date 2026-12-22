@@ -53,8 +53,12 @@ class GroundClient:
         # identity: a compressed body would be expanded before the size cap sees it
         headers = inject_headers({"Authorization": f"Bearer {self._token}", "Accept": "application/json", "Accept-Encoding": "identity"})
         try:
+            client = self._client()
+        except (ValueError, OSError):   # missing or unreadable client certificate files: ours to fix, not a bad body
+            raise Unavailable("config_tls") from None
+        try:
             async with asyncio.timeout(budget_s):
-                async with self._client().stream(method, path, json=body, headers=headers, timeout=budget_s) as r:
+                async with client.stream(method, path, json=body, headers=headers, timeout=budget_s) as r:
                     if r.status_code != 200:
                         if 400 <= r.status_code < 500 and r.status_code not in NOT_AN_OUTAGE:
                             raise Unavailable(f"config_http_{r.status_code}")

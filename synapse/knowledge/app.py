@@ -43,7 +43,7 @@ from synapse.tls.clients import async_transport, sync_transport
 from synapse.tracing import join_call, make_provider, trace_requests
 
 log = logging.getLogger("synapse.knowledge")
-MAX_BODY = 4096
+MAX_BODY = OUTER_QUERY_CHARS * 12 + 1024   # the query ceiling is OUTER_QUERY_CHARS alone: 12 bytes is the longest JSON escape of one character
 MAX_ANSWER_BODY = 32768
 MAX_REVIEW_BODY = 8192   # a 500-character note sent JSON-escaped is up to 12 bytes a character
 MAX_DOC_BODY = MAX_UPLOAD * 4 // 3 + 4096   # a base64 upload and its JSON frame
@@ -434,6 +434,9 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         try:
             served = await ground.search(ask, ground_router.SEARCH_BUDGET_S - (time.perf_counter() - started))
         except Exception as e:
+            if isinstance(e, Unavailable) and e.reason == "query_too_long":   # the provider's limit: a refusal of the question, not an outage
+                done(body.call_id, "query_too_long", started, by="none", failed=e.reason)
+                return JSONResponse({"detail": "query too long"}, status_code=422)
             log.warning("call_id=%s search failed: %s", body.call_id, e.reason if isinstance(e, Unavailable) else type(e).__name__)
             done(body.call_id, "ground_unavailable" if isinstance(e, Unavailable) else "search_error", started, by="none",
                  failed=e.reason if isinstance(e, Unavailable) else "error")

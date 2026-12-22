@@ -87,7 +87,7 @@ The worker still calls `POST /search` with its `KNOWLEDGE_TIMEOUT_S` timeout. Th
 | found | Maps the evidence. The model writes the reply and `KnowledgeCheck` checks it. |
 | none | Final: the refusal line. No retry, no fallback, no other route. Unknown or malformed reasons count as none. |
 | none with reason `deadline` or `step_limit` | Unavailable. It says nothing about the documents. |
-| 5xx, 429, timeout, transport error, bad body | Unavailable. The log code says which: `tls` (handshake, name or identity pin failed: fix the certificate), `closed` (the provider dropped the connection before answering; TLS 1.3 shows a client certificate it refused this way), `transport` (other), `json` or `schema` (the body). |
+| 5xx, 429, timeout, transport error, bad body | Unavailable. The log code says which: `tls` (handshake, name or identity pin failed: fix the certificate), `closed` (the provider dropped the connection before answering; TLS 1.3 shows a client certificate it refused this way), `transport` (other), `json` or `schema` (the body), `config_tls` (the client certificate files are missing or unreadable: fix the stack, logged at error), `error` (any other exception inside Synapse: logged at error with its type only, counted on the breaker, the next provider is asked). |
 | Evidence with a label the caller may not read, a bad id, a sha256 that does not match the normalised text, no date, an old edition, a duplicate id, a text over 50,000 characters, or found with no evidence | Unavailable. |
 | 401, 404, 422 and other 4xx | A config error: our request was refused. Logged at error level, code `config_http_<status>`. It moves to the next fallback like an outage and is never cached. |
 
@@ -96,7 +96,7 @@ Unavailable moves to the route's next fallback. The `/search` log line and span 
 ## Failure handling
 
 - **Capabilities.** The provider's capabilities must load before any evidence is accepted, and refresh every 5 s, in the background. A provider that is not `quotable`, not contract 0.x, or has no valid name is not used. Tags go only if it declares them.
-- **Query limit.** A query over the provider's `limits.max_query_chars` is refused locally, never cut. A provider that declares none gets `default_max_query_chars`. `/search` itself refuses a question over 2000 characters.
+- **Query limit.** A query over the provider's `limits.max_query_chars` is refused locally, never cut. A provider that declares none gets `default_max_query_chars`. The refusal is final: `/search` answers 422 `query too long`, no fallback is asked, the breaker is untouched and it is not logged as an outage. The worker already cuts its query at 300 characters. `/search` itself refuses a question over 2000 characters (`OUTER_QUERY_CHARS`), and its body cap is derived from that one number, so wide characters never hit the byte cap first.
 - **Breaker.** Three failures in a row skip the provider for 10 s, then one probe goes through. A 429 with `Retry-After` skips it for that long (at most 30 s).
 - **Start.** Nothing contacts the provider at start. A provider that is down leaves the service degraded, not stopped.
 - **Deadline.** One wall-clock budget covers connect, send and the body. The body is capped at 1 MiB and must not be compressed.

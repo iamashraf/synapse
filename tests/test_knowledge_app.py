@@ -12,7 +12,7 @@ from knowledge_fakes import count_words
 
 import synapse.knowledge.__main__ as main_module
 from synapse.knowledge import result as gate
-from synapse.knowledge.app import HttpCallState, create_app
+from synapse.knowledge.app import MAX_BODY, HttpCallState, create_app
 from synapse.knowledge.ground.router import GroundRouter
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP
 from synapse.providers.secrets import ConfigError
@@ -163,13 +163,13 @@ def test_token_shape_is_checked_before_the_body(client, headers):
 
 
 def test_oversized_body_rejected(client):
-    r = client.post("/search", content=b"{" + b" " * 5000 + b"}", headers={**auth("v"), "content-type": "application/json"})
+    r = client.post("/search", content=b"{" + b" " * (MAX_BODY + 1000) + b"}", headers={**auth("v"), "content-type": "application/json"})
     assert r.status_code == 413
 
 
 def test_oversized_body_without_length_rejected(client):
     def chunks():
-        for _ in range(5):
+        for _ in range(MAX_BODY // 1000 + 2):
             yield b" " * 1000
     r = client.post("/search", content=chunks(), headers={**auth("v"), "content-type": "application/json"})
     assert r.status_code == 413
@@ -385,3 +385,22 @@ def test_the_providers_budget_is_the_search_budget_less_the_call_state_time(tmp_
     c = TestClient(create_app(Router(), count_words, callstate=SlowState(), settings={}))
     assert post(c, "u", "fees").status_code == 200
     assert SEARCH_BUDGET_S - 0.6 < seen[0] <= SEARCH_BUDGET_S - 0.3
+
+
+def test_a_question_at_the_ceiling_in_wide_characters_passes_the_body_cap_and_a_long_one_is_a_422_not_an_outage(tmp_path, caplog):
+    """OUTER_QUERY_CHARS is the one ceiling: 2000 three-byte characters are over 4 KB and still reach the validator."""
+    from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
+    wide = chr(0x20AC)
+    f = FakeProvider()
+    try:
+        c = TestClient(knowledge_app(tmp_path, f, callstate=FakeCallState()))
+
+        def post_q(q):
+            return c.post("/search", json={"call_id": "u", "query": q, "tier": "unverified"}, headers=auth("u"))
+        with caplog.at_level(logging.INFO, logger="synapse.knowledge"):
+            long = post_q(wide * OUTER_QUERY_CHARS)   # the provider's own limit (300) is smaller: refused, not truncated
+            assert (long.status_code, long.json()) == (422, {"detail": "query too long"}) and f.calls == []
+        assert "status=query_too_long" in caplog.text and "ground_unavailable" not in caplog.text
+        assert post_q(wide * (OUTER_QUERY_CHARS + 1)).status_code == 422   # over the ceiling: the generic refusal
+    finally:
+        f.close()

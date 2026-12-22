@@ -102,7 +102,9 @@ class RemoteProvider:
             if isinstance(version := self.caps.get("index_version"), str) and version:
                 self.index_version = version
         except Unavailable as e:
-            log.warning("ground provider=%s capabilities unavailable code=%s", self.name, e.reason)
+            (log.error if e.reason.startswith("config_") else log.warning)("ground provider=%s capabilities unavailable code=%s", self.name, e.reason)
+        except Exception as e:   # a bug or an odd error: the old capabilities stay, and the type is logged, never its text
+            log.error("ground provider=%s capabilities unavailable code=error type=%s", self.name, type(e).__name__)
 
     def _prefix(self) -> str:
         """The namespace of the provider's evidence ids: its declared name. Raises Unavailable when it may not be used at all."""
@@ -159,6 +161,10 @@ class RemoteProvider:
             else:
                 self.breaker.failure()
             raise
+        except Exception as e:   # anything else is an outage too: the breaker counts it and the next provider is asked
+            self.breaker.failure()
+            log.error("ground provider=%s search raised type=%s", self.name, type(e).__name__)
+            raise Unavailable("error") from None
         self.breaker.success()
         self.index_version = got.index_version
         return got.result, got.cacheable
@@ -195,7 +201,10 @@ class GroundRouter:
             try:
                 result, cacheable = await p.search(ask, min(deadline, p.timeout_s or deadline))
             except Unavailable as e:
-                (log.error if e.reason.startswith("config_") else log.warning)(
+                if e.reason == "query_too_long":   # no provider's answer to that, and no outage: the question is refused, never truncated
+                    log.info("ground provider=%s refused the query as too long", p.name)
+                    raise
+                (log.error if e.reason.startswith("config_") or e.reason == "error" else log.warning)(
                     "ground provider=%s unavailable code=%s fallbacks_left=%d", p.name, e.reason, len(chain) - i - 1)
                 first_error, last = (e.reason if first_error == "-" else first_error), e
                 continue

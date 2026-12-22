@@ -213,8 +213,8 @@ It reruns the race tests and the older concurrency tests (audit chain, seed file
 
 1. **Config.** The grounding file loads and the search budget passes the rule below. Else exit 2.
 2. **Probe.** Every provider's capabilities load and allow use. Else exit 2. No search is sent.
-3. **Search pass.** Every question's first search, before any model call. A failed search is retried once after 1 s. A second failure is exit 2 with no question answered or judged, so the run may be repeated.
-4. **Answers and judge.** A later outage (a tool round's search, after its retry) crashes the run: exit 3, no table and no results file.
+3. **Search pass.** Every question's first search, before any model call. A failed search is retried once after 1 s (the worker on a call does not retry). A second failure is exit 2 with no question answered or judged. The provider has seen the questions, but no model has.
+4. **Answers and judge.** A later outage (a tool round's search, after its retry) crashes the run: exit 3, no table and no results file. On `--set heldout` the model has by then seen some held-out questions, so whether to run it again is the owner's call.
 
 The budget rule: the run starts when `KNOWLEDGE_TIMEOUT_S` is at least 6.5, or when every provider sets `timeout_s` and the budget honours each in full (no clamp). A provider's `timeout_s` is its owner's statement that it covers that provider's p95. The default 6.5 lets citetrail's `timeout_s = 5.0` run in full (measured p95 3.4 s, max 8.3 s).
 

@@ -101,7 +101,7 @@ def _model_and_tts(spans, ans, srv0):
 
 def _marks(turn, parts):
     spans, llms, tts, byte = parts["spans"], parts["llms"], parts["tts"], parts["byte"]
-    know, hook, eot = (_first(spans, k) for k in ("knowledge", "turn_hook", "eot_wait"))
+    know, hook, eot = (_first(spans, k) for k in ("knowledge_search", "turn_hook", "eot_wait"))
     return {"vad_end": turn["vad_end"], "commit": eot["e"] if eot else None, "hook_end": hook["e"] if hook else None,
             "retr_start": know["s"] if know else None, "retr_end": know["e"] if know else None,
             "llm_req": llms[0]["s"] if llms else None, "first_token": _token(llms[0]) if llms else None,
@@ -116,7 +116,7 @@ def _stages(turn, parts):
     lo, hi = turn["vad_end"], (ans["s"] if ans else parts["srv0"])
     out, used = {}, []
     claim = lambda name, s, e: _claim(out, used, name, s, e, lo, hi)  # noqa: E731
-    for name, x in (("eot_wait", _first(spans, "eot_wait")), ("stt", _first(spans, "stt")), ("retrieval", _first(spans, "knowledge"))):
+    for name, x in (("eot_wait", _first(spans, "eot_wait")), ("stt", _first(spans, "stt")), ("retrieval", _first(spans, "knowledge_search"))):
         if x:
             claim(name, x["s"], x["e"])
     for x in spans:

@@ -27,7 +27,8 @@ def knowledge(call=1, turn=0, base=200.0, segments=None):
     b = base
     return {"call": call, "turn": turn, "class": "knowledge", "t_stop": b, "t_first": b + 1.02, "vad_end": b + 0.05,
             "segments": [b + 1.02, b + 3.37] if segments is None else segments,
-            "spans": [sp("eot_wait", b + .05, b + .45), sp("turn_hook", b + .45, b + 2.30), sp("knowledge", b + .50, b + 2.30),
+            "spans": [sp("eot_wait", b + .05, b + .45), sp("turn_hook", b + .45, b + 2.30), sp("knowledge_search", b + .50, b + 2.30),
+                      sp("knowledge", b + .45, b + 3.0),  # the whole reply, not the search
                       sp("tts", b + .70, b + .85, ttfb_s=0.1), sp("playout", b + .90, b + 2.0, answer=False),
                       sp("llm", b + 2.35, b + 3.0, first_token_s=0.5), sp("tts", b + 3.0, b + 3.2, ttfb_s=0.2),
                       sp("playout", b + 3.25, b + 6.0, answer=True)]}
@@ -61,6 +62,19 @@ def test_answer_start_is_after_the_filler_and_found_on_the_caller_clock():
     assert st["retrieval"] == pytest.approx(1.8) and st["llm"] == pytest.approx(.5) and st["hook"] == pytest.approx(.05)
     assert st["tts_ttfb"] == pytest.approx(.2)  # the answer's request, not the filler's at 0.70
     assert t["residual"] == pytest.approx(.05) and t["wf"]["marks"]["tts_req"] == pytest.approx(3.0)
+
+
+def test_retrieval_is_the_search_span_and_a_search_begun_on_the_transcript_counts_only_past_the_wait():
+    t = knowledge()
+    t["spans"][2] = sp("knowledge_search", 200.20, 200.90, search_from="transcript")  # began inside the end-of-turn wait
+    waterfall.annotate(t)
+    w = t["wf"]
+    assert w["stages"]["retrieval"] == pytest.approx(.45)  # 0.45 to 0.90: the wait before the commit holds the rest
+    assert w["marks"]["retr_start"] == pytest.approx(.20) and w["marks"]["retr_end"] == pytest.approx(.90)
+    t = knowledge()
+    del t["spans"][2]  # an old trace: the reply-long knowledge span alone is not taken for the search
+    waterfall.annotate(t)
+    assert "retrieval" not in t["wf"]["stages"] and t["wf"]["marks"]["retr_start"] is None
 
 
 def test_answer_start_is_derived_when_the_caller_heard_no_separate_onset():
@@ -152,7 +166,8 @@ def test_a_tool_turns_whole_first_generation_is_attributed_not_left_in_the_resid
 def test_the_answers_tts_is_taken_not_a_second_fillers():
     b = 400.0
     t = {"call": 3, "turn": 0, "class": "knowledge", "t_stop": b, "t_first": b + 1.02, "vad_end": b + .05, "segments": [b + 1.02, b + 6.37],
-         "spans": [sp("eot_wait", b + .05, b + .45), sp("turn_hook", b + .45, b + 5.30), sp("knowledge", b + .50, b + 5.30),
+         "spans": [sp("eot_wait", b + .05, b + .45), sp("turn_hook", b + .45, b + 5.30), sp("knowledge_search", b + .50, b + 5.30),
+                   sp("knowledge", b + .45, b + 6.0),
                    sp("tts", b + .70, b + .85, ttfb_s=0.1), sp("playout", b + .90, b + 2.0, answer=False),
                    sp("tts", b + 4.10, b + 4.25, ttfb_s=0.1), sp("playout", b + 4.30, b + 5.0, answer=False),
                    sp("llm", b + 5.35, b + 6.0, first_token_s=0.5), sp("tts", b + 6.0, b + 6.2, ttfb_s=0.2),

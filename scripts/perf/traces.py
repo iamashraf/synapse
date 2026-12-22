@@ -35,7 +35,7 @@ def _num(v):
 
 
 NUM_ATTRS, BOOL_ATTRS, STR_ATTRS = ("first_token_s", "ttfb_s"), ("answer", "cancelled"), ("line",)  # span attributes after synapse.turn.
-STAGE_NAMES = ("eot_wait", "stt", "turn_hook", "llm", "tts", "playout", "knowledge")
+STAGE_NAMES = ("eot_wait", "stt", "turn_hook", "llm", "tts", "playout", "knowledge", "knowledge_search")
 
 
 def _bool(v):

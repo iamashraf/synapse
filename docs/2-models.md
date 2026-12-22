@@ -145,7 +145,7 @@ One `[[model]]` block per role:
 | voice | `llama3.1:8b` | T2 | 4.9 GB | voice, guardrail, quality; no thinking |
 | builder | `gpt-oss:20b` | T3 | 13 GB | builder and judge, batch only |
 
-Embeddings stay on the bge-small ONNX model, not Ollama.
+Memory embeddings and the knowledge token count stay on the bge-small ONNX model, not Ollama.
 
 ### Commands
 

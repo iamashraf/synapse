@@ -16,7 +16,7 @@ The studio holds agents, tools, policies and flows as versioned data. `scripts/s
 
 - The stack is up with `STACK_DEMO=1`, and `scripts/stack.sh studio` has started the studio.
 - Sign in as an admin or a flow designer: both hold `studio.build` and `studio.promote`. The operator from `scripts/seed staff` is an admin.
-- Agents that search need the corpus (`scripts/seed knowledge`).
+- Agents that search need a running grounding provider ([ground-provider](tech/ground-provider.md)). `scripts/seed knowledge` fills the bank documents the Documents page lists.
 - Make the sample agents live before you build anything (below).
 
 ### Sample agents first
@@ -184,4 +184,4 @@ On the local profile you can record a grade for an observer prompt on the local 
 
 ## Retrieval settings
 
-Retrieval settings are per-agent search options. Set them on the Answer search page (`/policies`), or `PUT /api/retrieval/settings/{agent}` with the whole settings object. `GET /api/retrieval/settings` lists every agent's current settings to start from. `top_k` goes up to 6. The guardrail's `knowledge.max_passages` then caps what the agent shows. The agent must grant `search_knowledge`, so build the agent first. Knowledge uploads are on the Documents page.
+Retrieval settings are per-agent answer options: `top_k` (1 to 6), `min_score` (raises the refusal gate), and `temperature` or `top_p` (one of them, and only for a model that accepts it). Ranking, chunking and caching belong to the grounding provider, so they are not settings. Set them on the Answer search page (`/policies`), or `PUT /api/retrieval/settings/{agent}` with the whole settings object. `GET /api/retrieval/settings` lists every agent's current settings to start from. The guardrail's `knowledge.max_passages` then caps what the agent shows. The agent must grant `search_knowledge`, so build the agent first. Knowledge uploads are on the Documents page.

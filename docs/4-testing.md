@@ -162,13 +162,12 @@ A test that reads source files names its folder through a constant in `tests/sca
 
 ## Slow tests
 
-Each takes seconds on an idle machine, so only `full` runs them. List them: `.venv/bin/python -m pytest --collect-only -q -m slow`. They fall in five groups:
+Each takes seconds on an idle machine, so only `full` runs them. List them: `.venv/bin/python -m pytest --collect-only -q -m slow`. They fall in four groups:
 
 - Real-clock timing: fillers, slow bank calls and slow knowledge searches (`test_filler_timing.py`, `test_knowledge_filler.py`, `test_knowledge_agents.py`, `test_session_options.py`).
 - Subprocess and fresh-interpreter runs: audit chain workers, plugin and worker imports, `test_eval_client.py`, `test_demo_scripts.py` (runs `stack.sh`), `test_tls_clients.py`, `test_setup_e2e.py` (real certificates).
 - Floods: `test_callstate_transcript_stream.py` (2,500 requests), `test_callstate_messages.py`, `test_callstate_flow_routes.py`.
 - Whole-suite scans: `test_flow_engine_parity.py`, `test_run_tests.py` (parses every module), `test_console_planted_hard_forms.py::test_probe_sse`.
-- Real embedding model: `test_knowledge_app.py`.
 
 ## Simulated time
 

@@ -12,7 +12,7 @@ state         synapse/callstate/                                                
 prompts       prompts/ synapse/prompts/                                            versioned, gated
 providers     synapse/providers/ deploy/providers.toml                             models per agent
 tools         synapse/tools/ synapse/mcpserver/ synapse/studio/blocks/tool.py     typed, gated runner
-search        synapse/knowledge/                                                   retrieval with citations
+search        synapse/knowledge/                                                   grounding providers, citations
 memory        synapse/memory/                                                      long-term, erasable
 validation    synapse/guard/ synapse/redteam/ synapse/studio/blocks/guardrail.py   checks every sentence
 permissions   synapse/policy/ synapse/console/authz.py synapse/pki/ synapse/egress/   default deny
@@ -41,7 +41,7 @@ deploy        deploy/ scripts/stack.sh
 | Providers | `synapse/providers/`, `synapse/usage.py` | Roles to Claude or Ollama, caching, gating | [models](2-models.md) |
 | Handoff to a person | `synapse/escalation/` | State machine that moves a call to an agent or a human | [handoff](tech/handoff-escalation.md) |
 | Memory | `synapse/memory/` | SQLite plus Mem0 on embedded Qdrant | [memory](ops/memory.md) |
-| Knowledge | `synapse/knowledge/` | FTS5 plus bge cosine, refusal gate, citations | [build by hand](3-build-by-hand.md) |
+| Knowledge | `synapse/knowledge/` | Grounding provider layer, refusal gate, citations, answer log, Documents | [ground-provider](tech/ground-provider.md) |
 | Voiceprint | `synapse/voiceprint/` | Speaker check with WeSpeaker; embeddings only | [environment](2-environment-variables.md) |
 | Console | `synapse/console/` | Staff gateway and React app | [console SSE](ref-console-sse.md) |
 | Customer page | `synapse/customer/` | Chat and call page (demo overlay only) | [build by hand](3-build-by-hand.md) |

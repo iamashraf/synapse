@@ -1,4 +1,4 @@
-"""Turn a .pdf, .docx, .md or .txt file into the Markdown the corpus loader reads, offline and bounded.
+"""Turn a .pdf, .docx, .md or .txt file into the Markdown the Documents pages keep for the grounding provider to ingest, offline and bounded.
 
 Headings become '#' lines. A table becomes one line per row, "Header: value | Header: value", so a passage cut
 anywhere still says what each cell is. Any refusal raises IngestRefused before a file is written; the audit row

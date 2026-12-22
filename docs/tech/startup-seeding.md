@@ -24,7 +24,7 @@ For the first-run commands see [1-start-cloud.md](../1-start-cloud.md) and [1-st
 
 The order inside `up` (`stack.sh:595` to `:736`):
 
-1. `corpus_check` stops the run when the knowledge folder has no `.md` file. Run `scripts/seed knowledge` before `up` (`:591`, `:599`).
+1. `ground_check` stops the run unless `STACK_MTLS=1` and `deploy/grounding.toml` loads, and makes the bank documents folder that compose mounts. `scripts/seed knowledge` fills it for the Documents pages.
 2. `mtls_prepare` runs `scripts/pki.py` init, renew and check, then starts a renewer that restarts Langfuse on renewal (`:603`, `:156`).
 3. `init_check` runs `python -m synapse.setup doctor --brief` and only warns, unless `SYNAPSE_REQUIRE_INIT=1` (`:604`, `:170`).
 4. `ensure_env` creates `.env` with the LiveKit key id, then adds Langfuse ids (`:611`, `:346`). `ensure_secret_files` writes missing secret files at mode 600 and never overwrites (`:390`, `:371`).

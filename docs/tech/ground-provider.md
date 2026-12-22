@@ -29,22 +29,20 @@ primary = "citetrail"
 - The first route that matches, in file order, serves the question. A scope that no route names goes to the default route. A route with both `scope` and `tags` needs both to match.
 - Inside a route, only Unavailable moves to the next fallback. A none from a provider is final: no other provider is asked, in this route or any other. Answers are never merged.
 - A provider has one client, one breaker and one capabilities state, shared by every route that names it.
-- The deadline of one provider is the smaller of its `timeout_s` and what is left of `KNOWLEDGE_TIMEOUT_S` (less 0.2 s for the reply and the client's 0.1 s grace).
+- The deadline of one provider is the smaller of its `timeout_s` and what is left of `KNOWLEDGE_TIMEOUT_S` (less 0.2 s for the reply and the client's 0.1 s grace). So `timeout_s` only helps below `KNOWLEDGE_TIMEOUT_S`: the shipped `timeout_s = 5.0` for citetrail needs `KNOWLEDGE_TIMEOUT_S` raised to match (the default is 2.5).
 - An https URL gets mutual TLS like every other service call. Plain http is refused when `SYNAPSE_REQUIRE_TLS=1`.
 
-**Start.** No file, no providers, no default route, an https entry on a stack with no client certificates, or a plain http URL under `SYNAPSE_REQUIRE_TLS=1` stops the service. The message is one line naming the file and the entry, never a value. A provider that is merely down at start leaves the service degraded, not stopped.
+**Start.** No file, no providers, no default route, an unknown `peer` (it must be a stack identity with a server certificate in `synapse/pki/spec.py`), an https entry on a stack with no client certificates, or a plain http URL under `SYNAPSE_REQUIRE_TLS=1` stops the service. The message is one line naming the file and the entry, never a value. A provider that is merely down at start leaves the service degraded, not stopped.
 
-## Run it on the mTLS stack
+## Run it on the stack
 
-The knowledge service sits on the internal `offline` network and cannot reach the host. `STACK_GROUND=1` (needs `STACK_MTLS=1`) layers `deploy/compose.ground.yaml`. It adds `ground-relay`, a forward-only relay like `stt-relay`, and only adds the token secret to knowledge. The url, name and token path are the `citetrail` entry of the grounding file. TLS runs end to end through the relay.
+Knowledge sits on the internal `offline` network and cannot reach the host. `deploy/compose.mtls.yaml` adds `ground-relay`, a forward-only relay like `stt-relay`, with one `EGRESS_FORWARD` entry per provider port. Knowledge waits for the relay to be healthy. TLS runs end to end through the relay. The url, name and token path are the `citetrail` entry of the grounding file.
 
-1. Start the provider on the host, on port 8720 (`KNOWLEDGE_GROUND_PORT` changes it).
-2. Run `STACK_MTLS=1 STACK_GROUND=1 scripts/stack.sh up`, or `recreate knowledge ground-relay` on a running stack. The flag is remembered like `STACK_QUIC`; `STACK_GROUND=0` drops it.
-3. Give the provider the bearer in `.secrets/knowledge/ground_token`. The script makes it (mode 600, never printed) when the flag is on and the file is absent. To use the provider's own value, put it in that file first.
+Grounding is not optional. A plain-http stack (no `STACK_MTLS=1`) has no client certificates, so knowledge would stop at start. `scripts/stack.sh up` refuses first: it says `STACK_MTLS=1` is needed and starts nothing. It also refuses when `deploy/grounding.toml` does not load.
 
-| Variable | Meaning |
-|---|---|
-| `KNOWLEDGE_GROUND_PORT` | Host port of the provider and the relay's one forward. Default 8720. The url in the grounding file must use the same port. |
+1. Start the provider on the host, on port 8720.
+2. Run `STACK_MTLS=1 scripts/stack.sh up`, or `recreate knowledge ground-relay` on a running stack.
+3. Give the provider the bearer in `.secrets/knowledge/ground_token`. The script makes it (mode 600, never printed) when the file is absent. To use the provider's own value, put it in that file first.
 
 The provider has its own identity, `ground-provider` (server only). It carries the names `host.containers.internal` and `127.0.0.1` and the URI `spiffe://synapse.internal/ground-provider`. It shares no key with Whisper or the speech server. The CA already permits both names, so no CA roll is needed.
 
@@ -61,6 +59,17 @@ The URL names `ground-relay`, which is not on the certificate, so knowledge chec
 Who may connect: the provider must require a client certificate, verify it against `ca.crt`, and accept only the `knowledge` identity (`spiffe://synapse.internal/knowledge`). Every container on the `offline` network can reach `ground-relay`, and every stack client holds a certificate from the same CA. The bearer is a second check, not the first.
 
 **Renewal.** The certificate renewer (`scripts/pki.py watch`, the same process that renews every other identity) renews it inside the 8 h window and rewrites the files in place. It does not restart or signal the provider. Synapse's own servers reload every 30 s. The provider must reload the files or be restarted after each renewal, or knowledge fails the handshake and tries the route's next provider, or answers 503. The leaf lifetime on this machine is 336 h; the CA rolls about every 90 days (next about 2027-01-17), and a roll re-issues this leaf like the rest.
+
+## Add a provider
+
+The routing is config. Four other steps are not, and each is a small edit to a tracked file:
+
+| Step | Where | Config or code |
+|---|---|---|
+| A `[providers.<name>]` entry and a `[[route]]` that names it | `deploy/grounding.toml` | Config. Restart knowledge. |
+| A certificate identity for the provider, with a server certificate | `synapse/pki/spec.py` (last in `IDENTITIES`), then `scripts/pki.py renew` | Code. A name the CA does not yet permit needs a CA roll. |
+| One more `EGRESS_FORWARD` entry for its host port, for example `8720=host.containers.internal:8720,8721=host.containers.internal:8721` | `ground-relay` in `deploy/compose.mtls.yaml` | Compose edit. |
+| Its own bearer: a compose secret, mounted into knowledge, and a token file the script makes | `deploy/compose.yaml` and `scripts/stack.sh` | Compose and script edit. Pointing two entries at one `secret_file` shares one bearer. |
 
 ## Where it sits
 
@@ -101,10 +110,10 @@ The capabilities refresh also reads the provider's `index_version`, and a new ve
 
 The console Documents pages keep the approved source. Approve moves a draft into the approved folder (`KNOWLEDGE_APPROVED`). Withdraw moves it to the withdrawn folder. An edition does both in one step.
 
-Synapse does not search these files. The provider ingests an export of the approved folder and the bank's own documents, so a change reaches callers after the provider's next ingest and a new `index_version`.
+Synapse does not search these files. The provider ingests an export of the approved folder and the bank's own documents (the mounted folder that `scripts/seed knowledge` fills, which the Documents pages also list), so a change reaches callers after the provider's next ingest and a new `index_version`.
 
 ## Not in the first cut
 
 - No `as_of` on `/search`: a provider serves current editions only.
 - The provider's draft answer is ignored.
-- `gate_score` on this path is synthetic (1.0, or the gate when the provider says low confidence). Do not compare it with built-in scores. Nothing marks it in the console yet.
+- `gate_score` on this path is synthetic (1.0, or the gate when the provider says low confidence). Do not read it as a similarity score. Nothing marks it in the console yet.

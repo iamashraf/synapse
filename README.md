@@ -56,7 +56,7 @@ More: [how to read the diagram](docs/architecture.md#how-to-read-the-readme-diag
 | Build | [Agents as data](docs/tech/design.md) | Define agents, flows, policies and guardrail settings as versioned records in the console. Sign a set of them for release. |
 | Build | [LangGraph flows](docs/tech/flow-execution.md) | Write a flow as a document. It compiles to a LangGraph graph that call-state runs. |
 | Build | [Tools and MCP](docs/tech/call.md#tool-call-policy-tier-confirmation) | Connect tools. One typed runner gates every call. The MCP gateway is off by default. |
-| Build | [Knowledge](docs/3-build-by-hand.md#retrieval-settings) | Load documents. Agents answer with citations or refuse. |
+| Build | [Knowledge](docs/tech/ground-provider.md) | Ask outside grounding providers for evidence. Agents answer with citations or refuse. Documents are approved in the console. |
 | Build | [Memory](docs/ops/memory.md) | Remember callers across calls. Erase them on request. |
 | Build | [Prompt releases](docs/3-prompt-releases.md) | Pass a prompt version through a gate. A person releases or rolls back. |
 | Run | [Voice pipeline](docs/ops/latency-budget.md#worker-code) | Run calls on LiveKit with speech in and out and turn detection. |
@@ -71,7 +71,7 @@ More: [how to read the diagram](docs/architecture.md#how-to-read-the-readme-diag
 | Observe | [Call story](docs/tech/tracing.md) | Read a call's evidence as a story, and ask the explain view why. |
 | Prove | [Red team](redteam/attacks) | Run 23 attack cases, graded on stored state. |
 | Prove | [Offline promptfoo](docs/ops/promptfoo-offline.md) | Run promptfoo attacks against the agent with no data leaving the machine. Built and reviewed, not yet run. |
-| Prove | [Evals and gate](docs/4-testing.md) | Gate a version on retrieval, answer and judge checks. A judge outage is never a pass. |
+| Prove | [Evals and gate](docs/4-testing.md) | Gate a version on search, answer and judge checks. A judge outage is never a pass. |
 | Prove | [Prompt improvement](docs/3-prompt-releases.md) | Search for better prompts offline, or with the studio loop. Both propose candidates and activate nothing. |
 
 Where each feature lives in the code: [module map](docs/ref-module-map.md).
@@ -84,8 +84,8 @@ Where each feature lives in the code: [module map](docs/ref-module-map.md).
 | Real-time voice | [LiveKit Agents](https://docs.livekit.io/agents/) | Runs the agents inside live calls over WebRTC |
 | Tool access | [MCP](https://modelcontextprotocol.io/specification/latest) | One gateway between agents and the apps they use |
 | Models | [Claude](https://platform.claude.com/docs), [Ollama](https://docs.ollama.com/) | A model per role, in the cloud or on your machine |
-| Memory | [Mem0](https://docs.mem0.ai/) on [Qdrant](https://qdrant.tech/documentation/) | Remembers callers across calls, with erasure |
-| Knowledge | SQLite FTS5 + [BGE](https://huggingface.co/BAAI/bge-small-en-v1.5) | Hybrid search that answers with citations or refuses |
+| Memory | [Mem0](https://docs.mem0.ai/) on [Qdrant](https://qdrant.tech/documentation/), [BGE](https://huggingface.co/BAAI/bge-small-en-v1.5) embeddings | Remembers callers across calls, with erasure |
+| Knowledge | Grounding providers over `POST /v1/ground` and mutual TLS | Evidence for answers that cite or refuse. Synapse keeps no search index |
 | Tracing and evals | [Langfuse](https://langfuse.com/docs/observability/overview), [OpenTelemetry](https://opentelemetry.io/docs/) | One trace per call across every service, plus eval scores |
 | Speech | [Whisper](https://arxiv.org/abs/2212.04356), [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), [Silero VAD](https://github.com/snakers4/silero-vad), [WeSpeaker](https://arxiv.org/abs/2210.17016) | Hears the caller, speaks back, detects turns, checks voiceprints |
 
@@ -96,7 +96,7 @@ Where each feature lives in the code: [module map](docs/ref-module-map.md).
 - The bank tools are built into call-state rather than behind MCP.
 - Speech and cost rows come from [capacity.md](docs/ops/capacity.md) and were not re-run. No concurrent-call ramp has run.
 - `promote` and `regate` record eval results you supply. They do not run the evals.
-- Chat sessions and the knowledge index live in memory.
+- Chat sessions live in memory.
 
 ## Docs
 

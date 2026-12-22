@@ -12,6 +12,28 @@ server_name = "host.containers.internal"   # the name on the provider's certific
 peer = "ground-provider"                   # the stack identity the provider must hold
 timeout_s = 5.0                            # at most this long per search, and never past what is left of KNOWLEDGE_TIMEOUT_S
 
+# citemind: dense score only, no model, so it answers in milliseconds. It starts empty: `scripts/stack.sh ingest-bank` fills it (it takes documents like citetrail).
+# It reuses the ground-provider identity (docs/tech/ground-provider.md, "Add a provider"), so it needs no certificate and no CA roll.
+[providers.citemind]
+url = "https://ground-relay:8730"
+secret_file = "/run/secrets/knowledge_citemind_token"
+write_secret_file = "/run/secrets/knowledge_citemind_write_token"
+write_tls_dir = "/run/synapse/tls/ingest"
+server_name = "host.containers.internal"
+peer = "ground-provider"
+timeout_s = 2.0   # also the limit of one write: an embed of one document must finish inside it
+
+# citesearch: DISABLED, the port is TBD. To enable, remove the # signs, set the real port here and in ground-relay's EGRESS_FORWARD (deploy/compose.mtls.yaml),
+# and add its two secrets as for citemind (docs/tech/ground-provider.md, "Add a provider"). Then name it in a route below.
+# [providers.citesearch]
+# url = "https://ground-relay:8740"   # TBD: placeholder port
+# secret_file = "/run/secrets/knowledge_citesearch_token"
+# server_name = "host.containers.internal"
+# peer = "ground-provider"
+# timeout_s = 2.0
+
 # The first route that matches wins; the one with no scope and no tags is the default and comes last.
+# Order is the latency policy: citetrail is asked first (about 2 s typical, up to its 5.0 s cap); only when it is unavailable is citemind asked.
 [[route]]
 primary = "citetrail"
+fallback = ["citemind"]

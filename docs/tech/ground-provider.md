@@ -41,7 +41,7 @@ Knowledge sits on the internal `offline` network and cannot reach the host. `dep
 
 Grounding is not optional. A plain-http stack (no `STACK_MTLS=1`) has no client certificates, so knowledge would stop at start. `scripts/stack.sh up` refuses first: it says `STACK_MTLS=1` is needed and starts nothing. It also refuses when `deploy/grounding.toml` does not load.
 
-1. Start the provider on the host, on port 8720.
+1. Start the providers on the host: citetrail on port 8720, citemind on port 8730.
 2. Run `STACK_MTLS=1 scripts/stack.sh up`, or `recreate knowledge ground-relay` on a running stack.
 3. Give the provider the bearer in `.secrets/knowledge/ground_token`. The script makes it (mode 600, never printed) when the file is absent. To use the provider's own value, put it in that file first.
 
@@ -63,7 +63,7 @@ Who may connect: the provider must require a client certificate, verify it again
 
 ## Run it from the host
 
-A run on the host, such as the knowledge answer gate (`scripts/eval_gate.py`, see [testing](../4-testing.md#knowledge-answer-gate)), cannot use `deploy/grounding.toml`: `ground-relay` is a container name. `deploy/grounding.host.toml` has the same providers and routes, reached at `https://127.0.0.1:8720`.
+A run on the host, such as the knowledge answer gate (`scripts/eval_gate.py`, see [testing](../4-testing.md#knowledge-answer-gate)), cannot use `deploy/grounding.toml`: `ground-relay` is a container name. `deploy/grounding.host.toml` has the same providers and routes, reached at `https://127.0.0.1:8720` (citetrail) and `https://127.0.0.1:8730` (citemind). The answer gate asks every provider for its capabilities first, so it needs citemind running too.
 
 ```
 KNOWLEDGE_GROUNDING_FILE=deploy/grounding.host.toml TLS_CLIENT_DIR="$PWD/.pki/live/knowledge-client" \
@@ -86,14 +86,50 @@ Run it from the main checkout: `.pki` and `.secrets` live there, not in a worktr
 
 ## Add a provider
 
-The routing is config. Four other steps are not, and each is a small edit to a tracked file:
+Shipped: `citetrail` (port 8720, a model behind it, about 2 s), `citemind` (port 8730, no model, a dense score only, so it answers in milliseconds) and `citesearch` (off, port 8740 is a placeholder, TBD). Both live providers share the `ground-relay` container, the `ground-provider` identity and the `knowledge-ingest` write certificate.
 
-| Step | Where | Config or code |
+### Steps
+
+| Step | Where | Kind |
 |---|---|---|
-| A `[providers.<name>]` entry and a `[[route]]` that names it | `deploy/grounding.toml`, and its host twin `deploy/grounding.host.toml` | Config. Restart knowledge. |
-| A certificate identity for the provider, with a server certificate | `synapse/pki/spec.py` (last in `IDENTITIES`), then `scripts/pki.py renew` | Code. A name the CA does not yet permit needs a CA roll. |
-| One more `EGRESS_FORWARD` entry for its host port, for example `8720=host.containers.internal:8720,8721=host.containers.internal:8721` | `ground-relay` in `deploy/compose.mtls.yaml` | Compose edit. |
-| Its own bearer: a compose secret, mounted into knowledge, and a token file the script makes | `deploy/compose.yaml` and `scripts/stack.sh` | Compose and script edit. Pointing two entries at one `secret_file` shares one bearer. |
+| A `[providers.<name>]` entry, and the name in a route | `deploy/grounding.toml` and `deploy/grounding.host.toml` | Config. Restart knowledge. |
+| One more `EGRESS_FORWARD` entry for its host port | `ground-relay` in `deploy/compose.mtls.yaml` | Compose edit. |
+| Two bearers (read, write): two compose secrets mounted into knowledge, and a script function that makes the files | `deploy/compose.yaml`, `scripts/stack.sh` (copy `ensure_knowledge_citemind_tokens`) | Compose and script edit. |
+| A certificate identity of its own | `synapse/pki/spec.py`, then `scripts/pki.py renew` | Only when it must not share a key with another provider. A new name needs a CA roll. |
+
+No code in `synapse/` changes. Sharing the `ground-provider` identity means two providers hold one server key, so either could pose as the other to knowledge. That is fine for providers the owner runs on one host. Give a provider its own identity when it runs elsewhere.
+
+### Turn on citesearch
+
+1. Remove the `#` signs from its block in both grounding files and set the real port (the block says TBD).
+2. Add the port to `EGRESS_FORWARD`.
+3. Add its two bearers as for citemind.
+4. Name it in a route's `fallback`, then recreate knowledge and `ground-relay`.
+
+A test turns the block on in a temporary copy and loads it, so a block that stops loading fails the suite.
+
+### Seed citemind
+
+It starts empty. Run `scripts/stack.sh ingest-bank` once citemind is up. The bank script sends the bank documents to every provider that takes documents. Give citemind the two values in `.secrets/knowledge/citemind_token` and `citemind_write_token`.
+
+An empty citemind that answers none is a final refusal, not an outage. While citetrail is down and citemind is unseeded, callers hear the refusal line, not the search-down line. Seed it before relying on the fallback.
+
+### Order and latency
+
+The shipped default route is `primary = "citetrail"`, `fallback = ["citemind"]`. Only Unavailable moves on, so the second provider is asked after the first has failed. Numbers below use the default `KNOWLEDGE_TIMEOUT_S` 6.5: the search budget is 6.3 s and a provider's deadline is cut by the 0.1 s grace.
+
+| Route | Citetrail healthy | Citetrail hung or down | Worst wait |
+|---|---|---|---|
+| citetrail only (before) | about 2 s | 5.0 s, then "search is down" | 5.0 s |
+| citetrail then citemind (shipped) | about 2 s | 5.0 s, then citemind in milliseconds | 5.0 s plus citemind's time, at most 6.3 s (citemind gets the 1.2 s that is left) |
+| citetrail then citemind, citetrail breaker open | about 2 s | citemind at once | citemind's time |
+| citemind then citetrail | milliseconds | citemind down: citetrail, about 2 s | milliseconds, but a none from citemind is final, so citetrail is never asked: a thin citemind index gives false refusals |
+
+- The first three calls of an outage each wait 5.0 s. The breaker opens after three failures in a row, for 10 s, then one probe goes through. Later calls skip citetrail and wait only for citemind.
+- A lower `timeout_s` on citetrail cuts the worst wait directly, at the price of failing slow answers. Set it from citetrail's p95, not its p50.
+- A route can differ by scope or tag: put a `[[route]]` with `scope` before the default, for an agent that needs the fast provider first.
+
+**Hedged request (not built).** The router has no hedge: it asks one provider at a time. A hedge would ask citemind after a delay of about 2.5 s (just above citetrail's p50) while citetrail is still running, and use the first answer. Worst wait for a hung citetrail would fall from about 5 s to about 2.5 s plus citemind's time. It needs new rules first: a hedged none must not win over a primary that is still working (none is final), two providers' answers are never merged, the cache key and the breaker need a rule for the loser that is cancelled, and every slow call then also costs a citemind query. This is a design proposal, not a feature.
 
 ## Where it sits
 

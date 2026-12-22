@@ -47,9 +47,9 @@ def refusal(tmp_path, text, token=None) -> str:
     return str(e.value)
 
 
-def test_the_shipped_file_loads_with_citetrail_as_the_only_provider_and_default_route():
+def test_the_shipped_file_loads_with_citetrail_first_and_citemind_behind_it_in_the_default_route():
     cfg = load_grounding(DEFAULT_FILE)
-    assert list(cfg.providers) == ["citetrail"] and len(cfg.route) == 1 and cfg.route[0].primary == "citetrail"
+    assert list(cfg.providers) == ["citetrail", "citemind"] and len(cfg.route) == 1 and cfg.route[0].primary == "citetrail" and cfg.route[0].fallback == ["citemind"]
     e = cfg.providers["citetrail"]
     assert (e.url, e.secret_file, e.server_name, e.peer, e.timeout_s) == \
         ("https://ground-relay:8720", "/run/secrets/knowledge_ground_token", "host.containers.internal", "ground-provider", 5.0)

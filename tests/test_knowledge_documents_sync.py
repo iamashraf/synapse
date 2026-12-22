@@ -176,6 +176,9 @@ def test_the_console_acknowledges_what_it_wrote_and_a_bad_ack_is_refused(svc, fa
     assert svc.call("GET", "/documents/_sync/log").json()["events"] == []
     assert svc.call("GET", "/documents/_sync/log?after=0&limit=1").json()["events"][0]["seq"] == 1
     assert svc.call("POST", "/documents/_sync/ack", {"upto": -1}).status_code == 422
+    assert svc.call("POST", "/documents/_sync/ack", {"upto": first[-1]["seq"] + 1}).status_code == 409   # past the newest event: refused
+    assert svc.call("POST", "/documents/_sync/ack", {"upto": 2**62}).status_code == 409
+    assert svc.call("GET", "/documents/_sync/log?after=0&limit=1").json()["prev_seq"] == 0
     assert [svc.call("GET", f"/documents/_sync/log?limit={n}").status_code for n in (200, 201, 0)] == [200, 422, 422]   # the page size is bounded
     assert svc.call("GET", "/documents/_sync/log?verify=true").json()["chain_ok"] is True
 
@@ -190,4 +193,4 @@ def test_a_document_named_sync_log_is_not_shadowed_by_the_event_log(svc, fake):
     assert svc.upload("sync-log.md", GOOD.replace("Wire fees", "Sync log")).status_code == 200
     detail = svc.call("GET", "/documents/sync-log")
     assert detail.status_code == 200 and detail.json()["id"] == "sync-log" and "events" not in detail.json()
-    assert svc.call("GET", "/documents/_sync/log").json() == {"events": []}
+    assert svc.call("GET", "/documents/_sync/log").json() == {"events": [], "prev_seq": 0, "prev_hash": "0" * 64}

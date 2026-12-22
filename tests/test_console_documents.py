@@ -43,7 +43,8 @@ def up():
 
 @pytest.fixture
 def env(tmp_path, up):
-    e = Env(tmp_path, documents=DocumentsConfig(up.client))
+    e = Env(tmp_path, documents=(cfg := DocumentsConfig(up.client)))
+    e.cfg = cfg
     e.app.state.ctx.users.add_user("root", PW, "superuser")
     e.root_client = e.session("root")
     return e
@@ -106,7 +107,7 @@ def test_csrf_is_required_on_every_write(env, up):
 
 
 def test_list_and_detail_exact(env, up):
-    assert env.admin.get("/api/documents").json() == {"documents": [ITEM], "reconciler": {}}
+    assert env.admin.get("/api/documents").json() == {"documents": [ITEM], "reconciler": {}, "sync_log": "ok"}
     assert env.admin.get("/api/documents/wire-fees").json() == DETAIL
     assert not up.seen[-1].content and "authorization" not in up.seen[-1].headers and "cookie" not in up.seen[-1].headers
     assert rows(env) == []
@@ -288,6 +289,12 @@ def test_reject_is_rate_limited(env, up):
     codes = [env.admin.delete("/api/documents/wire-fees", headers=env.admin.h).status_code for _ in range(12)]
     assert codes[10:] == [429, 429]
 
+
+
+def test_a_broken_sync_log_shows_on_the_list_and_the_service_cannot_say_otherwise(env, up):
+    env.cfg.drain.broken = True   # what the drain sets when it finds a gap or a rewritten link
+    up.routes[("GET", "/documents")] = (200, {"documents": [ITEM], "sync_log": "ok"})
+    assert env.admin.get("/api/documents").json()["sync_log"] == "broken"
 
 
 def test_list_accepts_withdrawn_rows(env, up):

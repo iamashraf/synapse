@@ -12,23 +12,27 @@ from fastapi.testclient import TestClient
 from synapse.console.app import create_app
 from synapse.console.audit import REASONS
 from synapse.console.documents_api import DocumentsConfig
-from synapse.console.documents_sync import ACTOR, drain_once
-
-H = "a" * 64
+from synapse.console.documents_sync import ACTOR, Drain, drain_once
+from synapse.knowledge.sync.chain import GENESIS, chain_hash
 
 
 def event(seq, result="delivered", op="put", **kw):
     return {"seq": seq, "ts": "2026-12-22T10:00:00Z", "doc_id": "wire-fees", "provider": "citetrail", "op": op, "result": result, "code": "", "sha": "b" * 16,
-            "index_version": f"v{seq}", "withdrawn_index_version": "", "hash": H} | kw
+            "index_version": f"v{seq}", "withdrawn_index_version": ""} | kw
 
 
 class Knowledge:
     def __init__(self, events):
+        prev = GENESIS
+        for e in events:   # the service's chain: each event carries the hash that links it to the one before
+            e["hash"] = prev = chain_hash(prev, e)
         self.events, self.acks, self.fail_ack = events, [], False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.method == "GET":
-            return httpx.Response(200, json={"events": [e for e in self.events if e["seq"] > (self.acks[-1] if self.acks else 0)]})
+            acked = self.acks[-1] if self.acks else 0
+            prev = next((e["hash"] for e in self.events if e["seq"] == acked), GENESIS)
+            return httpx.Response(200, json={"events": [e for e in self.events if e["seq"] > acked], "prev_seq": acked, "prev_hash": prev})
         self.acks.append(json.loads(request.content)["upto"])
         return httpx.Response(500 if self.fail_ack else 200, json={})
 
@@ -44,10 +48,10 @@ class Audit:
         self.rows.append((actor, action, resource, outcome, reason))
 
 
-def drain(k, audit):
+def drain(k, audit, state=None):
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(k.handler), base_url="http://k") as c:
-            return await drain_once(c, audit)
+            return await drain_once(c, audit, state)
     return asyncio.run(go())
 
 
@@ -57,7 +61,7 @@ def test_each_terminal_outcome_is_a_row_that_says_which_provider_and_which_versi
     assert drain(k, a) == 3 and k.acks == [3]
     assert [(r[0], r[1], r[3], r[4]) for r in a.rows] == [(ACTOR, "document.sync", "success", "synced"), (ACTOR, "document.sync", "success", "withdrawn"),
                                                           (ACTOR, "document.sync", "failure", "sync_failed")]
-    assert a.rows[1][2] == f"document:wire-fees:citetrail:delete:{'b' * 16}:v7:2:{'a' * 16}"   # when a withdrawal reached the provider is the row's own timestamp
+    assert a.rows[1][2] == f"document:wire-fees:citetrail:delete:{'b' * 16}:v7:2:{k.events[1]['hash'][:16]}"   # when a withdrawal reached the provider is the row's own timestamp
     assert drain(k, a) == 0   # acknowledged: nothing is written twice
 
 
@@ -101,3 +105,38 @@ def test_the_running_console_drains_the_log_into_the_real_audit_file_and_acknowl
     assert [(r["actor"], r["outcome"], r["reason"]) for r in sync] == [(ACTOR, "success", "synced"), (ACTOR, "success", "withdrawn")]
     assert sync[1]["resource"].startswith("document:wire-fees:citetrail:delete:") and ":v7:2:" in sync[1]["resource"]
     assert k.acks == [2]
+
+
+def test_a_gap_in_the_numbers_stops_the_drain_with_no_rows_no_ack_a_loud_log_and_a_broken_state(caplog):
+    k = Knowledge([event(1), event(2), event(3)])
+    del k.events[1]   # a row deleted from the log
+    a, state = Audit(), Drain()
+    assert drain(k, a, state) == 0 and a.rows == [] and k.acks == []
+    assert state.broken and state.state == "broken"
+    assert any(r.levelname == "ERROR" and "documents_sync_log_broken" in r.getMessage() for r in caplog.records)
+
+
+def test_a_rewritten_event_breaks_the_link_and_the_drain_stays_stopped():
+    k = Knowledge([event(1), event(2)])
+    k.events[0]["doc_id"] = "other-doc"   # changed after it was chained
+    a, state = Audit(), Drain()
+    assert drain(k, a, state) == 0 and state.broken
+    k.events[0]["doc_id"] = "wire-fees"   # put back: the drain still refuses until the console restarts
+    assert drain(k, a, state) == 0 and a.rows == [] and k.acks == []
+
+
+def test_a_log_that_no_longer_continues_from_the_last_acknowledged_event_is_broken():
+    k = Knowledge([event(1), event(2), event(3)])
+    state = Drain()
+    k.events = k.events[:2]
+    assert drain(k, Audit(), state) == 2 and state.last == (2, k.events[1]["hash"])
+    k.events = Knowledge([event(1), event(2, doc_id="forged"), event(3)]).events   # the acknowledged rows were rewritten and the chain rebuilt
+    k.acks = [2]
+    assert drain(k, Audit(), state) == 0 and state.broken
+
+
+def test_a_healthy_log_keeps_the_state_ok_across_passes():
+    k = Knowledge([event(1), event(2)])
+    state = Drain()
+    assert drain(k, Audit(), state) == 2
+    assert state.state == "ok" and not state.broken

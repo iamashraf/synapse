@@ -11,7 +11,8 @@ const item = {
 };
 const detail = { ...item, approved_by: str, sections: num, preview: str, withdrawn_by: nullable(str), withdrawn_at: nullable(str), superseded_by: nullable(str) };
 const reconciler = optional(recordOf(literal('ok', 'incomplete', 'unreachable', 'starting')));
-const parseList = object({ documents: rowsOf(object(item)), dropped: field('documents', droppedOf(object(item))), reconciler });
+const syncLog = optional(literal('ok', 'broken'));
+const parseList = object({ documents: rowsOf(object(item)), dropped: field('documents', droppedOf(object(item))), reconciler, sync_log: syncLog });
 export type DocList = ReturnType<typeof parseList>;
 const parseDetail = object(detail);
 const parseUploaded = object({ ...detail, upload_sha256: str, upload_bytes: num });

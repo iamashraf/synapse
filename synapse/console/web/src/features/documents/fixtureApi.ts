@@ -5,7 +5,7 @@ import { ApiError } from '@/api';
 import { fixtureLatency } from '@/api/fixtures/control';
 import { routeLayer } from '@/api/fixtures/layer';
 
-type Scenario = 'ok' | 'syncPending' | 'syncFailed' | 'incomplete' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost';
+type Scenario = 'ok' | 'syncPending' | 'syncFailed' | 'incomplete' | 'logBroken' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost';
 export const fixtureControl: { scenario: Scenario; writes: number } = { scenario: 'ok', writes: 0 };
 
 interface Sync { state: 'synced' | 'pending' | 'failed' | 'read_only' | 'none'; providers: { provider: string; state: 'synced' | 'pending' | 'failed' | 'read_only'; code?: string; index_version?: string }[] }
@@ -51,7 +51,7 @@ export const allDocumentsWire = (): unknown => [{ documents: seed().map(summary)
 export const documentsLayer = routeLayer([
   { method: 'GET', path: /^\/api\/documents$/, make: (r) => serve(r.signal, () => {
     if (fixtureControl.scenario === 'listError') throw new ApiError('http', 'fixture error', 503, 'dependency_down', 'e-3c81aa');
-    return { documents: fixtureControl.scenario === 'empty' ? [] : docs.map(summary), reconciler: { default: fixtureControl.scenario === 'incomplete' ? 'incomplete' : 'ok' } };
+    return { documents: fixtureControl.scenario === 'empty' ? [] : docs.map(summary), reconciler: { default: fixtureControl.scenario === 'incomplete' ? 'incomplete' : 'ok' }, sync_log: fixtureControl.scenario === 'logBroken' ? 'broken' : 'ok' };
   }) },
   { method: 'GET', path: /^\/api\/documents\/([^/]+)$/, make: (r, m) => serve(r.signal, () => find(m[1])) },
   { method: 'POST', path: /^\/api\/documents$/, make: (r) => serve(r.signal, () => {

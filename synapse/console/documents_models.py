@@ -79,6 +79,7 @@ class Uploaded(Detail):
 class ItemList(BaseModel):
     documents: list[Item] = Field(max_length=1000)
     reconciler: dict[safe(r"[A-Za-z0-9_-]{1,40}"), Literal["ok", "incomplete", "unreachable", "starting"]] = Field({}, max_length=8)   # a provider's list that outgrew the page cap says incomplete
+    sync_log: Literal["ok", "broken"] = "ok"   # set by the console, never read from the knowledge service: "broken" is a sync log with a gap or a rewritten link
 
 
 class SyncEvent(BaseModel):
@@ -98,6 +99,8 @@ class SyncEvent(BaseModel):
 
 class SyncLog(BaseModel):
     events: list[SyncEvent] = Field(max_length=200)
+    prev_seq: int = Field(ge=0, le=2**62)   # the event just before the first one: where the console checks the link
+    prev_hash: safe(r"[0-9a-f]{64}")
 
 
 masking.check_models([ItemList, Detail, Uploaded, SyncLog])

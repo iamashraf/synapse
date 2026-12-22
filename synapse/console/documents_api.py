@@ -13,7 +13,7 @@ oversized or malformed is outcome unknown, as the write probably happened.
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 from fastapi import APIRouter, Depends, Request
@@ -22,7 +22,7 @@ from pydantic import ValidationError
 from .auth import Subject, audit_off, require
 from .authz import authorize
 from .documents_models import DOC_ID, ApproveIn, ConfirmIn, Detail, ItemList, UploadIn, Uploaded
-from .documents_sync import audit_sync
+from .documents_sync import Drain, audit_sync
 from .errors import ApiError
 from .names import approver_name
 from .throttle import RateLimit
@@ -56,6 +56,7 @@ REFUSALS = {
 @dataclass(frozen=True)
 class DocumentsConfig:
     client: httpx.AsyncClient | None = None
+    drain: Drain = field(default_factory=Drain)   # what the sync-log drain found; the list shows it
 
 
 def upstream_503(resp, can_roll_back: bool, rolled_back_failed: tuple[str, str]) -> ApiError:
@@ -109,7 +110,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
     @r.get("/documents")
     async def list_documents(request: Request, _: Subject = Depends(require("document.read"))):
         resp = await call(request, "GET", "/documents")
-        return parse(ItemList, resp)
+        return parse(ItemList, resp) | {"sync_log": cfg.drain.state}   # from the console's own check, whatever the service sent
 
     @r.get("/documents/{doc_id}")
     async def get_document(doc_id: str, request: Request, _: Subject = Depends(require("document.read"))):

@@ -8,14 +8,14 @@ newer one (a withdraw is never turned back into "put synced"). Only note() repla
 
 The events table is the audit trail: one hash-chained row per terminal outcome (delivered, withdrawal verified, unrouted, failed), appended in
 the same transaction as the row it describes. The console reads it and writes its own audit rows (docs/tech/ground-provider.md)."""
-import hashlib
-import json
 import sqlite3
 import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+
+from synapse.knowledge.sync.chain import EVENT_FIELDS, GENESIS, chain_hash
 
 PENDING, SYNCED, FAILED, CONFLICT = "pending", "synced", "failed", "conflict"
 PENDING_CODE, TIMEOUT_CODE = "pending", "pending_timeout"   # a record an async provider has not finished; the same, given up on
@@ -24,10 +24,8 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS sync (doc_id TEXT NOT NULL, provider TEXT
   index_version TEXT NOT NULL DEFAULT '', withdrawn_index_version TEXT NOT NULL DEFAULT '', since REAL NOT NULL DEFAULT 0, PRIMARY KEY (doc_id, provider));
 CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, doc_id TEXT NOT NULL, provider TEXT NOT NULL, op TEXT NOT NULL,
   result TEXT NOT NULL, code TEXT NOT NULL, sha TEXT NOT NULL, index_version TEXT NOT NULL, withdrawn_index_version TEXT NOT NULL, hash TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)"""
-EVENT_FIELDS = ("seq", "ts", "doc_id", "provider", "op", "result", "code", "sha", "index_version", "withdrawn_index_version")
+CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, v NOT NULL)"""   # v has no column type: a hash made only of digits must stay text
 EVENT_SELECT = "SELECT seq, ts, doc_id, provider, op, result, code, sha, index_version, withdrawn_index_version, hash FROM events WHERE seq > ? ORDER BY seq LIMIT ?"
-GENESIS = "0" * 64
 SHA_SHOWN = 16
 
 
@@ -47,10 +45,6 @@ class Row:
 
     def current(self, op: str, fingerprint: str) -> bool:
         return self.op == op and self.fingerprint == fingerprint
-
-
-def _chain(prev: str, event: dict) -> str:
-    return hashlib.sha256((prev + json.dumps([event[f] for f in EVENT_FIELDS], separators=(",", ":"))).encode()).hexdigest()
 
 
 class Outbox:
@@ -115,11 +109,11 @@ class Outbox:
         self._txn(work)
 
     def _event(self, db, doc_id, provider, op, result, code, fingerprint, index_version, withdrawn) -> None:
-        last = db.execute("SELECT seq, hash FROM events ORDER BY seq DESC LIMIT 1").fetchone() or (0, GENESIS)
+        last = self._head(db)
         ts = datetime.fromtimestamp(self.clock(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         event = dict(zip(EVENT_FIELDS, (last[0] + 1, ts, doc_id, provider, op, result, code, fingerprint[:SHA_SHOWN], index_version, withdrawn), strict=True))
         db.execute("INSERT INTO events (seq, ts, doc_id, provider, op, result, code, sha, index_version, withdrawn_index_version, hash) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                   (*event.values(), _chain(last[1], event)))
+                   (*event.values(), chain_hash(last[1], event)))
 
     def get(self, doc_id: str, provider: str) -> Row | None:
         rows = self._run("SELECT * FROM sync WHERE doc_id=? AND provider=?", (doc_id, provider))
@@ -141,26 +135,67 @@ class Outbox:
             if name not in providers:
                 self._run("DELETE FROM sync WHERE provider=?", (name,))
 
+    def _state(self, db, key: str, default):
+        row = db.execute("SELECT v FROM state WHERE k=?", (key,)).fetchone()
+        return row[0] if row else default
+
+    def _head(self, db) -> tuple[int, str]:
+        """The newest event's number and hash; after a prune emptied the table, the last pruned one's."""
+        return db.execute("SELECT seq, hash FROM events ORDER BY seq DESC LIMIT 1").fetchone() or (self._state(db, "pruned_seq", 0), self._state(db, "pruned_hash", GENESIS))
+
     def events(self, after: int, limit: int) -> list[dict]:
         rows = self._run(EVENT_SELECT, (after, limit))
         return [dict(zip((*EVENT_FIELDS, "hash"), r, strict=True)) for r in rows]
 
+    def events_after(self, after: int, limit: int) -> tuple[list[dict], int, str]:
+        """The events past `after`, with the number and hash of the event just before the first one: the link the reader checks. Only acknowledged
+        events are pruned, so a reader that asks from before the pruned point gets the retained ones and the pruned anchor."""
+        def anchor(db):
+            start = max(after, self._state(db, "pruned_seq", 0))
+            row = db.execute("SELECT hash FROM events WHERE seq=?", (start,)).fetchone()
+            return start, (row[0] if row else self._state(db, "pruned_hash", GENESIS) if start else GENESIS)
+        start, prev = self._txn(anchor)
+        return self.events(start, limit), start, prev
+
     def verify_events(self) -> bool:
-        """The chain from the first event: a changed, removed or reordered row breaks it."""
-        prev = GENESIS
-        for n, e in enumerate(self.events(0, 1 << 30), 1):
-            if e["seq"] != n or e["hash"] != _chain(prev, e):
+        """The chain from the first retained event, anchored at the last pruned one: a changed, removed or reordered row breaks it."""
+        def anchor(db):
+            return self._state(db, "pruned_seq", 0), self._state(db, "pruned_hash", GENESIS)
+        n, prev = self._txn(anchor)
+        for e in self.events(n, 1 << 30):
+            n += 1
+            if e["seq"] != n or e["hash"] != chain_hash(prev, e):
                 return False
             prev = e["hash"]
         return True
 
     def acked(self) -> int:
-        rows = self._run("SELECT v FROM meta WHERE k='acked'")
-        return rows[0][0] if rows else 0
+        return self._txn(lambda db: self._state(db, "acked", 0))
 
-    def ack(self, upto: int) -> None:
-        """The console has written its audit rows up to `upto`. The cursor only moves forward."""
-        self._run("INSERT INTO meta (k, v) VALUES ('acked', ?) ON CONFLICT(k) DO UPDATE SET v=max(v, excluded.v)", (upto,))
+    def ack(self, upto: int) -> bool:
+        """The console has written its audit rows up to `upto`. The cursor only moves forward, and never past the newest event: one bad
+        acknowledgement would otherwise skip every future one. False (nothing changed) when `upto` is beyond it."""
+        def work(db) -> bool:
+            if upto > self._head(db)[0]:
+                return False
+            db.execute("INSERT INTO state (k, v) VALUES ('acked', ?) ON CONFLICT(k) DO UPDATE SET v=max(v, excluded.v)", (upto,))
+            return True
+        return self._txn(work)
+
+    def prune_events(self, retention_s: float) -> int:
+        """Delete events that the console has acknowledged and that are older than the retention. The last deleted event's number and hash stay
+        as the anchor, so the chain still verifies and the numbers go on. Returns how many were deleted."""
+        cutoff = datetime.fromtimestamp(self.clock() - retention_s, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        def work(db) -> int:
+            top = db.execute("SELECT MAX(seq) FROM events WHERE seq <= ? AND ts < ?", (self._state(db, "acked", 0), cutoff)).fetchone()[0]
+            if top is None:
+                return 0
+            anchor = db.execute("SELECT hash FROM events WHERE seq=?", (top,)).fetchone()[0]
+            deleted = db.execute("DELETE FROM events WHERE seq <= ?", (top,)).rowcount
+            db.execute("INSERT INTO state (k, v) VALUES ('pruned_seq', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (top,))
+            db.execute("INSERT INTO state (k, v) VALUES ('pruned_hash', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (anchor,))
+            return deleted
+        return self._txn(work)
 
     def close(self) -> None:
         self._db.close()

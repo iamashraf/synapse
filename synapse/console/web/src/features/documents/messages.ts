@@ -34,6 +34,7 @@ export const messages = {
   status: { draft: 'Draft', approved: 'Approved', withdrawn: 'Withdrawn' },
   noSync: 'Not sent',
   noSyncBank: 'Built in, not tracked here',
+  syncLogBroken: { title: 'The sync log was altered', body: 'The record of what reached each provider has a gap or a changed entry, so the console stopped copying it into the audit trail. Nothing new is written until the console restarts. Ask whoever runs the knowledge service to check the sync log.' },
   reconciler: {
     incomplete: { title: 'A provider\'s list is too long to check', body: (names: string) => `The sync cannot read all of ${names}'s documents, so drift there is not being repaired. New approvals and withdrawals still go out. Ask whoever runs the provider to raise the page cap or trim the list.` },
     unreachable: { title: 'A provider cannot be checked', body: (names: string) => `The sync could not list ${names}'s documents on its last pass. Approvals and withdrawals are kept and sent when it answers.` },

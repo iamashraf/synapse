@@ -134,3 +134,46 @@ def test_the_console_acknowledges_what_it_audited_and_the_next_read_starts_after
     assert [e["seq"] for e in box.events(box.acked(), 10)] == [3]
     box.ack(1)   # an older ack never moves the cursor back
     assert box.acked() == 2
+
+
+def _filled(box, n):
+    for i in range(n):
+        box.note(f"d{i}", "p", "put", "a")
+        box.synced(f"d{i}", "p", "put", "a", f"v{i}")
+
+
+def test_an_ack_past_the_newest_event_is_refused_and_moves_nothing(box):
+    _filled(box, 2)
+    assert box.ack(5) is False and box.acked() == 0   # one bad ack must not skip every future event
+    assert box.ack(2) is True and box.acked() == 2
+    assert box.ack(0) is True and box.acked() == 2
+
+
+def test_the_log_answer_carries_the_hash_before_its_first_event(box):
+    _filled(box, 3)
+    first, at, prev = box.events_after(0, 10)
+    assert (at, prev) == (0, "0" * 64) and [e["seq"] for e in first] == [1, 2, 3]
+    rest, at, prev = box.events_after(1, 10)
+    assert (at, prev) == (1, first[0]["hash"]) and [e["seq"] for e in rest] == [2, 3]
+
+
+def test_prune_deletes_only_what_is_drained_acked_and_old_and_keeps_the_chain_verifiable(tmp_path):
+    now = [1000.0]
+    b = Outbox(tmp_path / "s.db", clock=lambda: now[0])
+    _filled(b, 3)
+    now[0] += 100 * 86400
+    _filled_late = lambda i: (b.note(f"late{i}", "p", "put", "a"), b.synced(f"late{i}", "p", "put", "a", "v"))   # noqa: E731
+    _filled_late(0)   # a fourth event, new
+    b.ack(2)   # the console has drained two
+    assert b.prune_events(90 * 86400) == 2   # old and acked: events 1 and 2; event 3 is old but not acked; event 4 is new
+    assert [e["seq"] for e in b.events(0, 10)] == [3, 4] and b.verify_events()
+    rest, at, prev = b.events_after(2, 10)
+    assert at == 2 and [e["seq"] for e in rest] == [3, 4] and prev != "0" * 64   # the anchor is the pruned event's hash
+    assert b.prune_events(90 * 86400) == 0
+    b.ack(4)
+    now[0] += 100 * 86400
+    assert b.prune_events(90 * 86400) == 2 and b.events(0, 10) == [] and b.verify_events()
+    b.note("again", "p", "put", "a")
+    b.synced("again", "p", "put", "a", "v")
+    assert [e["seq"] for e in b.events(0, 10)] == [5] and b.verify_events()   # the numbers go on, the chain goes on
+    assert b.ack(5) is True and b.ack(9) is False

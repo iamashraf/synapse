@@ -6,13 +6,14 @@ from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from synapse.knowledge.answerlog import db_path
 from synapse.knowledge.docstore import DocRefused, DocStore
 from synapse.knowledge.passages import DOMAIN_TAGS
+from synapse.knowledge.sync.chain import GENESIS
 from synapse.knowledge.sync.dryrun import check_draft
 from synapse.knowledge.sync.engine import SyncEngine
 from synapse.knowledge.sync.status import DocSync
@@ -75,14 +76,14 @@ def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | Non
     def sync_log(after: int | None = Query(None, ge=0), limit: int = Query(100, ge=1, le=200), verify: bool = False):
         """The audit trail of terminal sync outcomes (docs/tech/ground-provider.md): from the console's acknowledged cursor unless `after` is given."""
         if not sync:
-            return {"events": []}
-        events = sync.outbox.events(sync.outbox.acked() if after is None else after, limit)
-        return {"events": events, **({"chain_ok": sync.outbox.verify_events()} if verify else {})}
+            return {"events": [], "prev_seq": 0, "prev_hash": GENESIS}
+        events, prev_seq, prev_hash = sync.outbox.events_after(sync.outbox.acked() if after is None else after, limit)
+        return {"events": events, "prev_seq": prev_seq, "prev_hash": prev_hash, **({"chain_ok": sync.outbox.verify_events()} if verify else {})}
 
     @app.post("/documents/_sync/ack")
     def ack_sync_log(body: AckBody):
-        if sync:
-            sync.outbox.ack(body.upto)
+        if sync and not sync.outbox.ack(body.upto):
+            raise HTTPException(409, "ack is past the newest event")   # one bad ack would skip every future event
         return {"acked": body.upto}
 
     @app.get("/documents/{doc_id}")

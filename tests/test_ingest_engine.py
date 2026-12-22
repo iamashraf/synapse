@@ -4,6 +4,7 @@ from ingest_fakes import IngestFake, err
 from ingest_harness import Harness
 
 from synapse.knowledge.ground.config import Route
+from synapse.knowledge.sync.engine import event_retention_s
 from synapse.knowledge.sync.outbox import CONFLICT, PENDING, SYNCED
 
 
@@ -250,3 +251,25 @@ def test_the_page_cap_follows_the_providers_declared_max_documents(tmp_path):
     assert x.engine._pages(x.providers["p0"]) == 402
     x.close()
     f.close()
+
+
+def test_housekeeping_forgets_only_acknowledged_events_past_the_retention(h, fake):
+    h.approve("wire-fees")
+    h.commit(["wire-fees"])
+    h.now[0] += 31 * 86400
+    h.engine.housekeeping()
+    assert len(h.outbox.events(0, 10)) == 1   # old, but the console has not acknowledged it
+    h.outbox.ack(1)
+    h.engine.housekeeping()
+    assert h.outbox.events(0, 10) == [] and h.outbox.verify_events()
+
+
+@pytest.mark.parametrize(("env", "days"), [({}, 30), ({"KNOWLEDGE_SYNC_EVENT_RETENTION_DAYS": "7"}, 7)])
+def test_the_retention_comes_from_the_environment_with_a_default(env, days):
+    assert event_retention_s(env) == days * 86400
+
+
+@pytest.mark.parametrize("bad", ["0", "3651", "-1", "7.5", "", "week"])
+def test_a_retention_outside_the_bounds_stops_start_up(bad):
+    with pytest.raises(ValueError, match="RETENTION_DAYS"):
+        event_retention_s({"KNOWLEDGE_SYNC_EVENT_RETENTION_DAYS": bad})

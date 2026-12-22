@@ -11,6 +11,7 @@ lock, and before it writes a row or sends it checks that no commit has touched t
 import asyncio
 import concurrent.futures
 import logging
+import os
 import threading
 import time
 from collections.abc import Iterable
@@ -31,12 +32,25 @@ INLINE_WAIT_S = 2.0   # how long an approve waits for a provider's lock before i
 INLINE_BUDGET_S = 3.0   # how long an approve waits for all its inline attempts: past this it answers pending and a worker finishes
 LIST_PAGE_ASSUMED = 50   # a provider's list page is at least this big when its declared max_documents sets the page cap
 MIN_LIST_PAGES = 100
+EVENT_RETENTION_DAYS = 30   # how long an acknowledged sync event is kept; the console has its own audit row by then
+EVENT_RETENTION_BOUNDS = (1, 3650)
+
+
+def event_retention_s(env=os.environ) -> float:
+    """KNOWLEDGE_SYNC_EVENT_RETENTION_DAYS in seconds. A value that is not a whole number of days inside the bounds stops start-up."""
+    raw = env.get("KNOWLEDGE_SYNC_EVENT_RETENTION_DAYS", str(EVENT_RETENTION_DAYS))
+    lo, hi = EVENT_RETENTION_BOUNDS
+    if not raw.isdecimal() or not lo <= int(raw) <= hi:
+        raise ValueError(f"KNOWLEDGE_SYNC_EVENT_RETENTION_DAYS must be a whole number of days from {lo} to {hi}")
+    return int(raw) * 86400.0
 
 
 class SyncEngine:
     def __init__(self, store: DocStore, router: GroundRouter, outbox: Outbox, *, interval_s: float = INTERVAL_S, clock=time.time,
-                 sender: Sender | None = None, include_bank: bool = False, inline_budget_s: float = INLINE_BUDGET_S):
+                 sender: Sender | None = None, include_bank: bool = False, inline_budget_s: float = INLINE_BUDGET_S,
+                 event_retention_s: float = EVENT_RETENTION_DAYS * 86400.0):
         self.store, self.router, self.outbox, self.interval_s, self.clock = store, router, outbox, interval_s, clock
+        self.event_retention_s = event_retention_s
         self.sender, self.include_bank, self.inline_budget_s = sender or Sender(outbox, clock), include_bank, inline_budget_s
         self._locks = {name: threading.Lock() for name in router.providers}   # a provider's writes go one at a time: a withdraw never overtakes
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="doc-sync")   # inline attempts run here, so a slow provider is waited on only for the budget
@@ -52,7 +66,7 @@ class SyncEngine:
         """The engine of a running service: its outbox is a file beside the store's folders, in the same volume."""
         outbox = Outbox(store.approved.parent / "sync" / "ingest.db")
         outbox.prune(set(router.providers))
-        return cls(store, router, outbox)
+        return cls(store, router, outbox, event_retention_s=event_retention_s())
 
     def writers(self) -> list[RemoteProvider]:
         return [p for p in self.router.providers.values() if p.ingest is not None]
@@ -214,6 +228,11 @@ class SyncEngine:
     def close(self) -> None:
         self._pool.shutdown(wait=False, cancel_futures=True)
 
+    def housekeeping(self) -> None:
+        """Forget sync events the console has acknowledged and that are past the retention."""
+        if n := self.outbox.prune_events(self.event_retention_s):
+            log.info("document.sync events pruned count=%d", n)
+
     def kick(self) -> None:
         if self._loop and self._wake:
             self._loop.call_soon_threadsafe(self._wake.set)
@@ -222,6 +241,7 @@ class SyncEngine:
         """Start and then on a timer; also woken by kick(). A failed pass is logged by type and the loop goes on."""
         self._loop, self._wake = asyncio.get_running_loop(), asyncio.Event()
         while True:
+            await asyncio.to_thread(self.housekeeping)
             for p in self.writers():
                 try:
                     if p.caps_due():

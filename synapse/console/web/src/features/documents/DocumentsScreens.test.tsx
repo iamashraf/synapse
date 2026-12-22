@@ -210,10 +210,16 @@ describe('reconciler', () => {
     expect(await screen.findByText('A provider\'s list is too long to check')).toBeTruthy();
     expect(screen.getByText(/The sync cannot read all of default's documents/)).toBeTruthy();
   });
+  it('says so when the sync log has a gap or a changed entry', async () => {
+    fixtureControl.scenario = 'logBroken';
+    mountList();
+    expect(await screen.findByText('The sync log was altered')).toBeTruthy();
+  });
   it('shows nothing when every provider is ok', async () => {
     mountList();
     await screen.findByRole('table', { name: 'Knowledge documents' });
     expect(screen.queryByText(/too long to check/)).toBeNull();
+    expect(screen.queryByText('The sync log was altered')).toBeNull();
   });
 });
 

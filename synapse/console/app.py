@@ -190,7 +190,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             hub.start()
         beat = asyncio.create_task(_export_timer(app)) if getattr(app.state, "tools_publish", None) else None
         ctx = getattr(app.state, "ctx", None)
-        drain = asyncio.create_task(documents_sync.drain_forever(documents.client, ctx.audit)) if documents and documents.client and ctx else None   # sync outcomes that land after the request
+        drain = asyncio.create_task(documents_sync.drain_forever(documents.client, ctx.audit, documents.drain)) if documents and documents.client and ctx else None   # sync outcomes that land after the request
         try:
             yield
         finally:

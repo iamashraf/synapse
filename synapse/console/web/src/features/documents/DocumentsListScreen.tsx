@@ -101,10 +101,11 @@ function Upload() {
 }
 
 /** A provider the reconciler cannot see whole, or at all: drift there is not being repaired, so it is said where the list is read. */
-function SyncProblems({ found }: { readonly found: Readonly<Record<string, string>> | undefined }) {
+function SyncProblems({ found, logBroken }: { readonly found: Readonly<Record<string, string>> | undefined; readonly logBroken: boolean }) {
   const named = (state: 'incomplete' | 'unreachable') => Object.entries(found ?? {}).filter(([, s]) => s === state).map(([n]) => n).join(', ');
   return (
     <>
+      {logBroken && <Banner tone="danger" title={m.syncLogBroken.title}>{m.syncLogBroken.body}</Banner>}
       {(['incomplete', 'unreachable'] as const).map((state) => named(state) !== '' && (
         <Banner key={state} tone="warning" title={m.reconciler[state].title}>{m.reconciler[state].body(named(state))}</Banner>
       ))}
@@ -125,7 +126,7 @@ export default function DocumentsListScreen() {
       <PageHeader title={m.list.title}>{m.list.note}</PageHeader>
       {fromTag && upload}
       <div className="row dc-bar">{rows && <span className="sm">{m.list.count(rows.length)}</span>}</div>
-      <SyncProblems found={query.data?.reconciler} />
+      <SyncProblems found={query.data?.reconciler} logBroken={query.data?.sync_log === 'broken'} />
       {query.isError && <Problem error={query.error} onRetry={() => { void query.refetch(); }} />}
       {rows ? (
         <div className="dc-scroll">

@@ -34,7 +34,7 @@ const uploadLongDocs = async (page) => {
     await dialog.getByRole('button', { name: confirm, exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
   }
-  await page.getByText("Withdrawn. It left Synapse's approved set. Provider ingestion is not connected yet, so callers may still find it.").waitFor();
+  await page.getByText("Withdrawn. The provider no longer returns it.").waitFor();
   await page.evaluate(() => { history.pushState({}, '', '/knowledge/documents'); dispatchEvent(new PopStateEvent('popstate')); });
   await page.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) }).getByText('Withdrawn', { exact: true }).waitFor();
 };

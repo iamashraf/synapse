@@ -6,6 +6,7 @@
 [providers.citetrail]
 url = "https://ground-relay:8720"
 secret_file = "/run/secrets/knowledge_ground_token"
+# write_secret_file = "/run/secrets/knowledge_ground_write_token"   # a different token: lets Synapse send approved documents. Omit it and the provider is read only.
 server_name = "host.containers.internal"   # the name on the provider's certificate; the URL host ground-relay is not
 peer = "ground-provider"                   # the stack identity the provider must hold
 timeout_s = 5.0                            # at most this long per search, and never past what is left of KNOWLEDGE_TIMEOUT_S

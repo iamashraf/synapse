@@ -1,7 +1,7 @@
 """The document quarantine: uploads wait in the drafts folder until an admin approves them.
 
-Approve moves one parsed file into the approved folder. That folder is Synapse's approved set only: Synapse never searches it, and
-provider ingestion is not connected yet (docs/tech/ground-provider.md), so an approval does not reach callers by itself. The file name is the document's id, so it must
+Approve moves one parsed file into the approved folder. That folder is Synapse's approved set: Synapse never searches it. The sync engine
+sends it to providers that take documents (docs/tech/ground-provider.md, Document sync). The file name is the document's id, so it must
 match NAME; nothing else from the client reaches the file system. Parsing runs in a child process under a timeout (docjob).
 
 Withdraw moves an approved file into the withdrawn folder beside a who-and-when sidecar. There is no way back: the name stays taken.

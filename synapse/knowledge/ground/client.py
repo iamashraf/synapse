@@ -65,9 +65,9 @@ class GroundClient:
         except httpx.HTTPError:
             raise Unavailable("transport") from None
 
-    async def ground(self, query: str, tier: str, scope: str, deadline_s: float, *, top_k: int, tags: list[str], as_of: date | None,
+    async def ground(self, query: str, tier: str, agent: str, deadline_s: float, *, top_k: int, tags: list[str], as_of: date | None,
                      prefix: str) -> Grounded:
-        labels = labels_for(tier, scope)
+        labels = labels_for(tier, agent)
         body = {"query": query, "labels": list(labels), "deadline_ms": max(1, int(deadline_s * 1000)), "max_items": top_k}
         if tags:
             body["tags"] = tags

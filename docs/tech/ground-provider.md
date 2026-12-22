@@ -16,7 +16,7 @@ An https URL gets mutual TLS like every other service call. Plain http is refuse
 
 The worker still calls `POST /search` with its 2.5 s timeout. The service checks the call state, then asks the provider layer (`synapse/knowledge/ground/`). The worker, `KnowledgeCheck` and the tier from call state do not change.
 
-- Labels sent: `public`, plus `verified` for a verified call, plus `agent:<agent>` when the call has an agent. A document scoped to one agent must carry that label.
+- Labels sent: `public`, plus `verified` for a verified call, plus `agent:<agent>` when call state names an agent. The label is access, so it never comes from a header. A document scoped to one agent must carry that label.
 - Evidence becomes a `Passage`. Its id is prefixed with the provider's declared name. The service returns it in the usual `/search` shape.
 - The deadline is 2.3 s less the time the call-state check took, less 0.5 s kept for the fallback (0.4 s plus the client's 0.1 s grace). The fallback has its own bound, so its answer is not thrown away late.
 
@@ -35,8 +35,8 @@ Unavailable goes to the built-in search when the fallback is on. The `/search` l
 
 ## Failure handling
 
-- **Capabilities.** The provider's capabilities must load before any evidence is accepted, and refresh every 5 minutes. A provider that is not `quotable`, not contract 0.x, or has no valid name is not used. Tags go only if it declares them.
-- **Query limit.** A query over `limits.max_query_chars` is refused locally, never cut.
+- **Capabilities.** The provider's capabilities must load before any evidence is accepted, and refresh every 5 s, in the background. A provider that is not `quotable`, not contract 0.x, or has no valid name is not used. Tags go only if it declares them.
+- **Query limit.** A query over the provider's `limits.max_query_chars` is refused locally, never cut. The service's own 300 characters stay the ceiling.
 - **Breaker.** Three failures in a row skip the provider for 10 s, then one probe goes through. A 429 with `Retry-After` skips it for that long (at most 30 s).
 - **Start.** Nothing contacts the provider at start. A provider that is down leaves the service degraded, not stopped.
 - **Deadline.** One wall-clock budget covers connect, send and the body. The body is capped at 1 MiB and must not be compressed.
@@ -45,7 +45,7 @@ Unavailable goes to the built-in search when the fallback is on. The `/search` l
 
 The layer keeps found and none answers for 60 s. The key is provider, index version, labels, edition date, the tags sent, top_k and the normalised question. Unavailable, config errors and fallback answers are never kept. The semantic answer cache (`cache.py`) is not used on this path.
 
-A document the provider withdrew can still be served for up to 60 s, until a call sees a new index version. Nothing flushes the cache early.
+The capabilities refresh also reads the provider's `index_version`, and a new version is a new key. A document the provider withdrew leaves within about 5 s if the version changes, and within 60 s if the provider does not change it. Nothing flushes the cache early.
 
 ## Not in the first cut
 

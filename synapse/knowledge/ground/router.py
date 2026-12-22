@@ -25,7 +25,8 @@ SEARCH_BUDGET_S = 2.3   # the worker's 2.5 s knowledge timeout (workers/knowledg
 FALLBACK_RESERVE_S = 0.4   # kept back from the primary (its grace included) so a primary that times out still leaves the built-in search its turn
 MIN_FALLBACK_S = 0.1
 BREAKER_THRESHOLD, BREAKER_COOLDOWN_S = 3, 10.0
-CAPS_BUDGET_S, CAPS_RETRY_S, CAPS_REFRESH_S = 1.0, 10.0, 300.0
+CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
+CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this
 CACHE_TTL_S, CACHE_MAX = 60.0, 256   # shortcut: in memory per process, oldest dropped first; a shared store with more than one replica
 
 
@@ -45,6 +46,7 @@ class Ask:
     tag: str | tuple[str, ...] | None
     scope: str
     cfg: RetrievalSettings
+    agent: str = ""   # the agent call state names, never a header: it becomes a label, so it is access
     as_of: date | None = None   # shortcut: /search carries no as_of yet, so this is always None; it is in the cache key already for when it does
 
 
@@ -86,7 +88,7 @@ class RemoteProvider:
         self.index_version: str | None = None   # the last one the provider reported: a change of content changes the cache key
         self.caps: dict | None = None
         self.breaker = Breaker(clock)
-        self._caps_try = -CAPS_REFRESH_S
+        self._caps_try = float("-inf")
         self._refresh: asyncio.Task | None = None
 
     async def refresh_caps(self, budget_s: float = CAPS_BUDGET_S) -> None:
@@ -94,6 +96,8 @@ class RemoteProvider:
         self._caps_try = self.clock()
         try:
             self.caps = await self.client.capabilities(budget_s)
+            if isinstance(version := self.caps.get("index_version"), str) and version:
+                self.index_version = version
         except Unavailable as e:
             log.warning("ground provider=%s capabilities unavailable code=%s", self.name, e.reason)
 
@@ -113,8 +117,13 @@ class RemoteProvider:
             if self.caps is None:
                 self.breaker.failure()
                 raise Unavailable("caps_unknown")
-        elif self.clock() - self._caps_try >= CAPS_REFRESH_S and not (self._refresh and not self._refresh.done()):
-            self._refresh = asyncio.create_task(self.refresh_caps())   # off the call path; a provider that turned ungrounded is seen on the next call
+        else:
+            self.kick_refresh()
+
+    def kick_refresh(self) -> None:
+        """Off the call path: a provider that turned ungrounded, or moved to a new index version, is seen by the next call."""
+        if self.caps is not None and self.clock() - self._caps_try >= CAPS_REFRESH_S and not (self._refresh and not self._refresh.done()):
+            self._refresh = asyncio.create_task(self.refresh_caps())
 
     def sent_tags(self, tag) -> list[str]:
         """Only the tags the provider declares: a provider may refuse a tag it does not know."""
@@ -139,7 +148,7 @@ class RemoteProvider:
         if not self.breaker.allow():
             raise Unavailable("breaker_open")
         try:
-            got = await self.client.ground(ask.query, ask.tier, ask.scope, deadline_s, top_k=ask.cfg.top_k, tags=self.sent_tags(ask.tag),
+            got = await self.client.ground(ask.query, ask.tier, ask.agent, deadline_s, top_k=ask.cfg.top_k, tags=self.sent_tags(ask.tag),
                                            as_of=ask.as_of, prefix=prefix)
         except Unavailable as e:
             if e.retry_after_s:
@@ -170,11 +179,12 @@ class GroundRouter:
     def _key(self, ask: Ask) -> tuple:
         """Provider, its index version, the labels the tier and agent map to, the edition asked for and the question. The tags SENT (not the
         ones asked: before the capabilities load none are sent) and top_k are in it too: they change what the provider returns."""
-        return (self.primary.name, self.primary.index_version, labels_for(ask.tier, ask.scope), ask.as_of,
+        return (self.primary.name, self.primary.index_version, labels_for(ask.tier, ask.agent), ask.as_of,
                 tuple(sorted(self.primary.sent_tags(ask.tag))), ask.cfg.top_k, normal(ask.query).casefold())
 
     async def search(self, ask: Ask, remaining_s: float) -> Served:
         """remaining_s: what is left of SEARCH_BUDGET_S after the call-state check. Raises Unavailable when nothing answered."""
+        self.primary.kick_refresh()   # also when the answer is in the cache: that is how a changed index version is noticed
         start, key = self.clock(), self._key(ask)
         if (hit := self._cache.get(key)) and start - hit[0] < CACHE_TTL_S:
             return Served(hit[1], "cache")

@@ -33,8 +33,8 @@ def fake():
     f.close()
 
 
-def ask(query="what does a SWIFT payment cost", tier="unverified", tag=None, scope="shared"):
-    return gr.Ask(query, tier, tag, scope, RetrievalSettings())
+def ask(query="what does a SWIFT payment cost", tier="unverified", tag=None, agent=""):
+    return gr.Ask(query, tier, tag, "shared", RetrievalSettings(), agent)
 
 
 # ---- M1: a malformed body is Unavailable, never another exception ----
@@ -166,8 +166,8 @@ def test_a_result_is_not_served_after_the_declared_tags_change(fake):
 # ---- (a) agent labels ----
 
 def test_labels_are_the_tier_and_the_agent():
-    assert labels_for("unverified", "shared") == ("public",)
-    assert labels_for("verified", "shared") == ("public", "verified")
+    assert labels_for("unverified", "") == ("public",)
+    assert labels_for("verified", "") == ("public", "verified")
     assert labels_for("unverified", "cards_help") == ("public", "agent:cards_help")
     assert labels_for("verified", "cards_help") == ("public", "verified", "agent:cards_help")
 
@@ -175,20 +175,20 @@ def test_labels_are_the_tier_and_the_agent():
 def test_the_request_names_the_agent_and_a_document_of_another_agent_is_refused(fake):
     p = provider(fake)
     fake.reply = Reply(payload=body(evidence=[ev(labels=("public", "agent:cards_help"))]))
-    assert run(p.search(ask(scope="cards_help"), 1.0))[0].status == "ok"
+    assert run(p.search(ask(agent="cards_help"), 1.0))[0].status == "ok"
     assert fake.calls[0][1]["labels"] == ["public", "agent:cards_help"]
     fake.reply = Reply(payload=body(evidence=[ev(labels=("public", "agent:loans_help"))]))
     with pytest.raises(Unavailable, match="labels"):
-        run(p.search(ask("another question", scope="cards_help"), 1.0))
+        run(p.search(ask("another question", agent="cards_help"), 1.0))
     with pytest.raises(Unavailable, match="labels"):   # an agent-scoped document never reaches a call with no agent label
         run(p.search(ask("a third question"), 1.0))
 
 
 def test_the_cache_does_not_share_an_answer_between_agents(fake):
     r = router(fake)
-    run(r.search(ask(scope="cards_help"), 2.0))
-    run(r.search(ask(scope="loans_help"), 2.0))
-    run(r.search(ask(scope="cards_help"), 2.0))
+    run(r.search(ask(agent="cards_help"), 2.0))
+    run(r.search(ask(agent="loans_help"), 2.0))
+    run(r.search(ask(agent="cards_help"), 2.0))
     assert len(fake.calls) == 2
 
 
@@ -265,3 +265,49 @@ def test_closing_the_client_is_safe_twice(fake):
 
 def test_the_ask_has_no_edition_until_search_carries_one():
     assert ASK.as_of is None
+
+
+# ---- the index version is refreshed, so the cache cannot outlive a corpus change by long ----
+
+def test_a_changed_index_version_is_noticed_within_the_refresh_interval(fake):
+    now = [0.0]
+    r = router(fake, clock=lambda: now[0])
+
+    async def go():
+        await r.search(ASK, 2.0)
+        await r.search(ASK, 2.0)
+        assert len(fake.calls) == 1   # cached
+        fake.caps = Reply(payload={**CAPS, "index_version": "v2"})
+        fake.reply = Reply(payload=body(index_version="v2"))
+        now[0] += gr.CAPS_REFRESH_S
+        await r.search(ASK, 2.0)   # this one may still be served from the cache; it starts the refresh
+        await asyncio.sleep(0.5)
+        await r.search(ASK, 2.0)
+        assert len(fake.calls) == 2   # the new version is another key: the provider was asked again
+    run(go())
+
+
+def test_the_refresh_is_not_started_twice_and_not_before_it_is_due(fake):
+    now = [0.0]
+    r = router(fake, clock=lambda: now[0])
+    seen = []
+    real = fake.caps
+
+    async def go():
+        await r.search(ASK, 2.0)
+        for _ in range(3):
+            await r.search(ASK, 2.0)
+        assert r.primary._refresh is None   # nothing due yet
+        now[0] += gr.CAPS_REFRESH_S
+        await r.search(ASK, 2.0)
+        first = r.primary._refresh
+        await r.search(ASK, 2.0)
+        seen.append(r.primary._refresh is first)
+        await asyncio.sleep(0.3)
+    run(go())
+    assert seen == [True] and real is fake.caps
+
+
+def test_a_query_inside_a_providers_larger_limit_is_not_refused(fake):
+    fake.caps = Reply(payload={**CAPS, "limits": {"max_query_chars": 500}})
+    assert run(router(fake).primary.search(ask("q" * 300), 1.0))[0].status == "ok"

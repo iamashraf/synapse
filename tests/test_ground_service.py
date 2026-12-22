@@ -20,7 +20,7 @@ from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
 
 class FakeCallState:
     def __init__(self):
-        self.calls = {"v": ("tok-v", "verified"), "u": ("tok-u", "unverified")}
+        self.calls = {"v": ("tok-v", "verified"), "u": ("tok-u", "unverified"), "a": ("tok-a", "unverified")}
         self.slow = 0.0
 
     def get_state(self, call_id: str, token: str, caller_sid="") -> dict:
@@ -28,7 +28,7 @@ class FakeCallState:
         tok, state = self.calls.get(call_id, ("", ""))
         if not tok or not hmac.compare_digest(token.encode(), tok.encode()):
             raise PermissionError
-        return {"state": state}
+        return {"state": state, **({"agent": "cards_help"} if call_id == "a" else {})}
 
 
 @pytest.fixture
@@ -155,10 +155,23 @@ def logged(caplog) -> str:
     return "\n".join(r.getMessage() for r in caplog.records if r.name == "synapse.knowledge" and "call_id=" in r.getMessage())
 
 
-def test_the_agent_the_service_knows_reaches_the_provider_as_a_label(env, tmp_path, fake):
-    r = TestClient(make(env, tmp_path)).post("/search", json={"call_id": "u", "query": "what does a SWIFT payment cost", "tier": "verified"},
-                                             headers={"Authorization": "Bearer tok-u", "X-Synapse-Agent": "cards_help"})
-    assert r.status_code == 200 and fake.calls[0][1]["labels"] == ["public", "agent:cards_help"]
+def test_the_agent_label_comes_from_call_state(env, tmp_path, fake):
+    post(TestClient(make(env, tmp_path)), call="a")
+    assert fake.calls[0][1]["labels"] == ["public", "agent:cards_help"]
+
+
+def test_a_header_cannot_name_an_agent(env, tmp_path, fake):
+    """The agent is a label, so it is access: only call state may name it. A header names the built-in scope as before, never a provider label."""
+    for call, header in (("u", "loans_help"), ("a", "loans_help")):
+        TestClient(make(env, tmp_path)).post("/search", json={"call_id": call, "query": f"question {call}", "tier": "verified"},
+                                             headers={"Authorization": f"Bearer tok-{call}", "X-Synapse-Agent": header})
+    assert fake.calls[0][1]["labels"] == ["public"]   # no agent in call state: no agent label, whatever the header says
+    assert fake.calls[1][1]["labels"] == ["public", "agent:cards_help"]   # call state wins over the header
+
+
+def test_the_app_starts_and_stops_with_the_flag_on(env, tmp_path, fake):
+    with TestClient(make(env, tmp_path)) as client:
+        assert client.get("/healthz").status_code == 200
 
 
 def test_a_verified_call_that_asks_for_the_unverified_tier_gets_the_unverified_labels(env, tmp_path, fake):

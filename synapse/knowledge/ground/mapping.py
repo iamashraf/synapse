@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from synapse.knowledge import search
-from synapse.knowledge.passages import DOMAIN_TAGS, SHARED, Passage
+from synapse.knowledge.passages import DOMAIN_TAGS, Passage
 from synapse.knowledge.search import SearchResult
 
 TIER_LABELS = {"unverified": ("public",), "verified": ("public", "verified")}
@@ -36,9 +36,9 @@ class Grounded:
     cacheable: bool
 
 
-def labels_for(tier: str, scope: str) -> tuple[str, ...]:
-    """What the caller may read: the tier's labels, and the agent's own when it has one (a document scoped to agent X is labelled agent:X)."""
-    return (*TIER_LABELS[tier], *([] if scope == SHARED else [f"agent:{scope}"]))
+def labels_for(tier: str, agent: str) -> tuple[str, ...]:
+    """What the caller may read: the tier's labels, and the agent's own when call state names one (a document scoped to agent X is labelled agent:X)."""
+    return (*TIER_LABELS[tier], *([f"agent:{agent}"] if agent else []))
 
 
 def normalise(text: str) -> str:

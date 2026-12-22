@@ -556,7 +556,8 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
     async def search_grounded(body: SearchBody, state: dict, started: float, x_synapse_agent: str):
         """The provider layer. Unavailable is a 503, which the worker says as its search-down line; a none is a normal not_in_context."""
         scope, cfg = agent_scope(state, x_synapse_agent)
-        ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg)
+        agent = state["agent"] if isinstance(state.get("agent"), str) and SCOPE.fullmatch(state["agent"]) else ""   # call state only: never the header
+        ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg, agent)
         try:
             served = await ground.search(ask, ground_router.SEARCH_BUDGET_S - (time.perf_counter() - started))
         except Exception as e:

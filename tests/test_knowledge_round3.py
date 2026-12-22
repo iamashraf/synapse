@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from ground_fakes import knowledge_app
+from synapse.redteam.ground_fakes import knowledge_app
 from synapse.knowledge.app import HttpCallState
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.settings import load_settings

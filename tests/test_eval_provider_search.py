@@ -3,12 +3,12 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from ground_fakes import FakeProvider, Reply, body, ev, grounding
 from knowledge_fakes import count_words
 
 from synapse.evals.answers import provider_search
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.ground.router import from_file
+from synapse.redteam.ground_fakes import FakeProvider, Reply, body, ev, grounding
 
 
 @pytest.fixture

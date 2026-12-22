@@ -2,7 +2,7 @@
 caller's own participant and still refuses a missing or foreign sid."""
 import httpx
 from fastapi.testclient import TestClient
-from ground_fakes import knowledge_app
+from synapse.redteam.ground_fakes import knowledge_app
 
 from synapse.callstate.app import create_app as callstate_app
 from synapse.knowledge.answerlog import AnswerLog

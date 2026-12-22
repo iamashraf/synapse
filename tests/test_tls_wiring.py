@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 import synapse.callstate.__main__ as callstate_main
 import synapse.knowledge.__main__ as knowledge_main
 import synapse.memory.__main__ as memory_main
-from ground_fakes import knowledge_app
+from synapse.redteam.ground_fakes import knowledge_app
 from synapse.pki.spec import AGENTS
 from synapse.callstate.app import create_app as callstate_app
 from synapse.memory.app import create_app as memory_app

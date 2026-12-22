@@ -7,7 +7,6 @@ import socket
 import time
 
 import pytest
-from ground_fakes import CAPS, FakeProvider, Reply, body, ev
 
 from synapse.knowledge import result as gate
 from synapse.knowledge.ground import mapping
@@ -18,6 +17,7 @@ from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.passages import Passage
 from synapse.knowledge.result import SearchResult
 from synapse.knowledge.settings import RetrievalSettings
+from synapse.redteam.ground_fakes import CAPS, FakeProvider, Reply, body, ev
 
 LABELS = frozenset({"public"})
 ASK = gr.Ask("what does a SWIFT payment cost", "unverified", None, "shared", RetrievalSettings())

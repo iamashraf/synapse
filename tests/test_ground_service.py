@@ -7,9 +7,9 @@ import time
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from ground_fakes import FakeProvider, Reply, body, ev, knowledge_app
 
 from synapse.knowledge.answerlog import AnswerLog
+from synapse.redteam.ground_fakes import FakeProvider, Reply, body, ev, knowledge_app
 from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
 
 

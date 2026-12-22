@@ -6,7 +6,6 @@ import logging
 
 import httpx
 import pytest
-from ground_fakes import CAPS, FakeProvider, Reply, body, ev
 from test_ground_provider import (
     ASK,
     LABELS,
@@ -23,6 +22,7 @@ from synapse.knowledge.ground import router as gr
 from synapse.knowledge.ground.client import GroundClient
 from synapse.knowledge.ground.mapping import Unavailable, labels_for
 from synapse.knowledge.settings import RetrievalSettings
+from synapse.redteam.ground_fakes import CAPS, FakeProvider, Reply, body, ev
 
 
 @pytest.fixture
@@ -353,3 +353,12 @@ def test_missing_client_certificates_are_logged_as_tls_config_not_json(fake, mon
     assert "code=config_tls" in caplog.text and "code=json" not in caplog.text
     with pytest.raises(Unavailable, match="config_tls"):
         run(p.client.ground("q", "unverified", "", 1.0, top_k=3, tags=[], as_of=None, prefix="fake"))
+
+
+def test_nothing_in_the_package_imports_a_module_that_lives_only_in_tests():
+    import re
+    from pathlib import Path
+    root = Path(gr.__file__).resolve().parents[2]   # the synapse package
+    bad = [str(p.relative_to(root)) for p in root.rglob("*.py") if re.search(r"^\s*(from|import) (ground_fakes|knowledge_fakes)\b", p.read_text(encoding="utf-8"), re.M)]
+    assert bad == []
+    assert (root / "redteam" / "ground_fakes.py").exists() and not (root.parent / "tests" / "ground_fakes.py").exists()

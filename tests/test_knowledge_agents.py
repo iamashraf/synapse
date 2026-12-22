@@ -14,7 +14,7 @@ import logging
 import httpx
 import pytest
 from fake_llm import FakeLLM, Response, call, say
-from ground_fakes import FakeProvider, Reply, body, ev, knowledge_app
+from synapse.redteam.ground_fakes import FakeProvider, Reply, body, ev, knowledge_app
 from knowledge_fakes import psg
 from session_harness import harness
 

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from ground_fakes import knowledge_app
+from synapse.redteam.ground_fakes import knowledge_app
 
 from console_fixtures import Env
 from synapse.console.answers_api import AnswersConfig

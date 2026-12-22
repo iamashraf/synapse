@@ -1,9 +1,7 @@
-"""Test helpers for the knowledge service. Test-only; synapse/ imports it only from the red team's test adapters."""
+"""Test helpers for the knowledge service. Test-only; nothing in synapse/ imports it."""
 from pathlib import Path
 
-
-def count_words(text: str) -> int:
-    return len(text.split())
+from synapse.redteam.ground_fakes import count_words  # noqa: F401  (re-exported: the tests import it from here)
 
 
 def write(root: Path, doc_id: str, audience: str, body: str) -> None:

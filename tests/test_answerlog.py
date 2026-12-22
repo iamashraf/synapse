@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from ground_fakes import knowledge_app
+from synapse.redteam.ground_fakes import knowledge_app
 from pydantic import ValidationError
 
 from synapse.pki.spec import AGENTS
@@ -145,6 +145,15 @@ def client(tmp_path):
 def post(c, body, token="tok", **headers):
     return c.post("/answers", content=body if isinstance(body, bytes) else json.dumps(body),
                   headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", **headers})
+
+
+def test_a_record_from_before_the_answer_cache_was_removed_is_still_stored_and_read(tmp_path):
+    log = AnswerLog(tmp_path / "a.db")
+    old = rec(cache="hit", cache_key="b" * 32, cache_source="c" * 32)
+    assert log.add(old) is True
+    (row,) = log.list()
+    assert (row["cache"], row["cache_key"], row["cache_source"]) == ("hit", "b" * 32, "c" * 32)
+    assert rec().cache_key is None   # a new record carries none
 
 
 def test_answers_endpoint(client):

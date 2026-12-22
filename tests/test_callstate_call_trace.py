@@ -705,7 +705,7 @@ def test_every_exported_span_of_a_driven_call_and_chat_belongs_to_a_stored_call_
         return httpx.Response(r.status_code, content=r.content, headers={"content-type": r.headers.get("content-type", "")})
     memory = TestClient(otel.instrument(create_memory_app(HttpCallState(url=ORIGIN, transport=httpx.MockTransport(to_callstate)),
                                                           str(tmp_path / "m.db"), tracer_provider=mem[0])))
-    from ground_fakes import FakeProvider, knowledge_app
+    from synapse.redteam.ground_fakes import FakeProvider, knowledge_app
     from synapse.knowledge.app import HttpCallState as KnowledgeCallState
     fake = FakeProvider()
     request.addfinalizer(fake.close)

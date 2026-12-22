@@ -638,7 +638,7 @@ KNOW_CALL = "abcdef01abcdef01abcdef01abcdef01"
 
 @pytest.fixture
 def knowledge(tmp_path, mem):
-    from ground_fakes import FakeProvider, knowledge_app
+    from synapse.redteam.ground_fakes import FakeProvider, knowledge_app
 
     fake = FakeProvider()
     app = knowledge_app(tmp_path, fake, callstate=FakeCallState(), tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20)

@@ -1,4 +1,5 @@
-"""A fake grounding provider on an ephemeral port, for the provider-layer tests. Test-only; nothing in synapse/ imports this."""
+"""A fake grounding provider on an ephemeral port: the provider-layer tests and the red team's knowledge adapters use it. It lives in the
+package because redteam/adapters.py imports it; it is a test double and nothing on a call path imports it."""
 import hashlib
 import json
 import threading
@@ -6,7 +7,10 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
-from knowledge_fakes import count_words
+
+def count_words(text: str) -> int:
+    return len(text.split())
+
 
 CAPS = {"contract": "0.1.0-draft", "provider": {"name": "fake", "version": "1"}, "provenance": "quotable", "labels": ["public", "verified"],
         "tags": ["fees"], "limits": {"max_query_chars": 300}}

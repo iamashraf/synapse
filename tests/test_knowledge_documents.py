@@ -11,12 +11,12 @@ from pathlib import Path
 
 import httpx
 import pytest
-from ground_fakes import knowledge_app
 from knowledge_fakes import write
 
 from synapse.knowledge import docstore
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.docstore import DocStore
+from synapse.redteam.ground_fakes import knowledge_app
 from synapse.tls.asgi import PolicyMiddleware
 from synapse.tls.policies import KNOWLEDGE
 
@@ -380,8 +380,9 @@ def test_a_draft_marker_never_approves(env):
 
 
 def test_child_limits_and_env(env, monkeypatch):
-    from synapse.knowledge import docjob
     import inspect
+
+    from synapse.knowledge import docjob
     assert "512 << 20" in inspect.getsource(docjob)
     seen = {}
     real = docstore.subprocess.run

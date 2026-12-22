@@ -5,7 +5,7 @@ import sqlite3
 
 import httpx
 import pytest
-from ground_fakes import knowledge_app
+from synapse.redteam.ground_fakes import knowledge_app
 
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.tls.asgi import PolicyMiddleware

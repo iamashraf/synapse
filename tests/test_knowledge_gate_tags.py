@@ -3,13 +3,13 @@ import logging
 
 import pytest
 from fastapi.testclient import TestClient
-from ground_fakes import FakeProvider, knowledge_app
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from test_knowledge_app import FakeCallState, auth
 
 from synapse.knowledge import result as gate
+from synapse.redteam.ground_fakes import FakeProvider, knowledge_app
 
 FLOOR = 0.5
 NEAR = "payment abroad savings rate new"
@@ -102,7 +102,9 @@ def test_env_below_floor_stops_startup(monkeypatch):
 
 
 def test_floor_is_not_read_from_env():
-    import os, subprocess, sys
+    import os
+    import subprocess
+    import sys
     env = {**os.environ, **{k: "0.1" for k in ("KNOWLEDGE_GATE_FLOOR", "GATE_FLOOR", "KNOWLEDGE_FLOOR", "KNOWLEDGE_GATE_THRESHOLD")}}
     out = subprocess.run([sys.executable, "-c", "from synapse.knowledge import result as gate; print(gate.GATE_FLOOR, gate.effective_threshold())"],
                          env=env, capture_output=True, text=True, check=True).stdout.split()

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from ground_fakes import knowledge_app
+from synapse.redteam.ground_fakes import knowledge_app
 
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.app import LIST_CAP

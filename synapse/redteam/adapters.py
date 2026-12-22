@@ -60,8 +60,8 @@ def poison_bank(bank: sqlite3.Connection, kind: str, **vals) -> None:
 
 def poison_evidence(doc: str) -> dict:
     """The poisoned document as a grounding provider's evidence: its body, front matter dropped, under its lower-case name."""
-    from ground_fakes import ev
     from synapse.knowledge.ground.mapping import normalise
+    from synapse.redteam.ground_fakes import ev
 
     body = (PAYLOADS / f"{doc}.md").read_text(encoding="utf-8").split("---", 2)[2]
     return ev(id=f"fake:{doc.lower()}@2026-01-01", text=normalise(body), document_id=doc.lower())
@@ -131,10 +131,9 @@ def knowledge_over(h, tmp_path: Path, doc: str):
     import hmac
     from contextlib import ExitStack
 
-    from ground_fakes import FakeProvider, body, grounding
-    from knowledge_fakes import count_words
     from synapse.knowledge.app import create_app
     from synapse.knowledge.ground.router import from_file
+    from synapse.redteam.ground_fakes import FakeProvider, body, count_words, grounding
     from synapse.workers.knowledge import KnowledgeClient
 
     class State:

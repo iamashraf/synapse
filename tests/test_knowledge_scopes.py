@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from ground_fakes import FakeProvider, grounding, knowledge_app
 from knowledge_fakes import count_words
 from pydantic import ValidationError
 from test_knowledge_app import FakeCallState, auth
@@ -15,6 +14,7 @@ from synapse.knowledge.app import create_app
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.ground.router import from_file
 from synapse.knowledge.settings import RetrievalSettings, load_settings
+from synapse.redteam.ground_fakes import FakeProvider, grounding, knowledge_app
 from synapse.workers.output import checked_text
 
 

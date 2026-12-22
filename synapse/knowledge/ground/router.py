@@ -138,6 +138,9 @@ class RemoteProvider:
         else:
             self.kick_refresh()
 
+    def caps_due(self) -> bool:
+        return self.caps is None or self.clock() - self._caps_try >= CAPS_REFRESH_S
+
     def kick_refresh(self) -> None:
         """Off the call path: a provider that turned ungrounded, or moved to a new index version, is seen by the next call."""
         if self.caps is not None and self.clock() - self._caps_try >= CAPS_REFRESH_S and not (self._refresh and not self._refresh.done()):

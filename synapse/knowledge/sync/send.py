@@ -33,6 +33,16 @@ class Sender:
     def backoff(self, attempts: int, retry_after_s: float = 0.0) -> float:
         return max(retry_after_s, min(BACKOFF_CAP_S, 2.0 ** attempts) * self.rng.uniform(1.0, 1.25))
 
+    def fault(self, p: RemoteProvider, e: IngestError) -> None:
+        """What a failed write call means for the provider as a whole: credentials pause its writes and are reported once; the rest feed its write breaker."""
+        if e.kind == "credential":
+            p.write_breaker.trip(CREDENTIAL_PAUSE_S)
+            if p.name not in self._alerted:
+                self._alerted.add(p.name)
+                log.error("ground provider=%s ingest refused our write credentials code=%s: its documents wait until this is fixed", p.name, e.code)
+        elif e.kind == "transient":
+            p.write_breaker.trip(e.retry_after_s) if e.retry_after_s else p.write_breaker.failure()
+
     def send(self, p: RemoteProvider, want: Want, action: Action) -> str:
         """Returns the record's new state: synced, pending, failed or conflict. Never raises for a provider's answer."""
         if not p.write_breaker.allow():
@@ -91,38 +101,30 @@ class Sender:
         res: RemoteDoc = p.ingest.delete(want.id, reason="unrouted" if unroute else "withdrawn")
         p.index_version = res.index_version
         if res.state != ("unrouted" if unroute else "withdrawn"):
-            return self._document_failed(p, want, "reply_mismatch", before, op="delete")
+            return self._document_failed(p, want, "reply_mismatch", before)
+        if unroute:   # not routed here any more: no record is kept, and the id may come back
+            self.outbox.drop(want.id, p.name)
+            self._line(p, want, "unroute", "synced", "-", before, res.index_version)
+            return "synced"
         wiv = res.withdrawn_index_version or ""
-        self.outbox.synced(want.id, p.name, "delete" if not unroute else "put", want.fingerprint if unroute else "", res.index_version, wiv)
-        self._line(p, want, "unroute" if unroute else "delete", "synced", "-" if wiv or unroute else "no_withdrawn_version", before, res.index_version)
+        self.outbox.synced(want.id, p.name, "delete", "", res.index_version, wiv)
+        self._line(p, want, "delete", "synced", "-" if wiv else "no_withdrawn_version", before, res.index_version)
         return "synced"
 
-    def _document_failed(self, p: RemoteProvider, want: Want, code: str, before: str, op: str = "put") -> str:
-        self.outbox.failed(want.id, p.name, op, want.fingerprint if op == "put" else "", code, self.clock() + RETRY_DOCUMENT_S)
-        self._line(p, want, op, "failed", code, before)
+    def _document_failed(self, p: RemoteProvider, want: Want, code: str, before: str) -> str:
+        self.outbox.failed(want.id, p.name, want.op, want.fingerprint, code, self.clock() + RETRY_DOCUMENT_S)
+        self._line(p, want, want.op, "failed", code, before)
         return "failed"
 
     def _failed(self, p: RemoteProvider, want: Want, action: Action, e: IngestError) -> str:
-        op, fp = ("put", want.fingerprint) if action.op in ("put", "unroute") else ("delete", "")
         before = p.index_version or "-"
-        if e.kind == "document":
-            self.outbox.failed(want.id, p.name, op, fp, e.code, self.clock() + RETRY_DOCUMENT_S, conflict=e.code == "withdrawn")
+        if e.kind == "document" and action.op != "unroute":
+            self.outbox.failed(want.id, p.name, want.op, want.fingerprint, e.code, self.clock() + RETRY_DOCUMENT_S, conflict=e.code == "withdrawn")
             self._line(p, want, action.op, "conflict" if e.code == "withdrawn" else "failed", e.code, before)
             return "conflict" if e.code == "withdrawn" else "failed"
-        attempts = (self.outbox.get(want.id, p.name) or _NoRow).attempts
-        if e.kind == "credential":
-            p.write_breaker.trip(CREDENTIAL_PAUSE_S)
-            if p.name not in self._alerted:
-                self._alerted.add(p.name)
-                log.error("ground provider=%s ingest refused our write credentials code=%s: its documents wait until this is fixed", p.name, e.code)
-        elif e.retry_after_s:
-            p.write_breaker.trip(e.retry_after_s)
-        else:
-            p.write_breaker.failure()
-        self.outbox.retry(want.id, p.name, op, fp, e.code, self.clock() + self.backoff(attempts, e.retry_after_s))
+        row = self.outbox.get(want.id, p.name)
+        self.fault(p, e)
+        if action.op != "unroute":   # an unroute leaves no record: the next tick plans it again
+            self.outbox.retry(want.id, p.name, want.op, want.fingerprint, e.code, self.clock() + self.backoff(row.attempts if row else 0, e.retry_after_s))
         self._line(p, want, action.op, "retry", e.code, before)
         return "pending"
-
-
-class _NoRow:
-    attempts = 0

@@ -7,10 +7,12 @@ import json
 import logging
 import os
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, NamedTuple
 
+from synapse import otel
 from synapse.audit.keys import KeyRing
 from synapse.audit.row import AuditEvent, AuditRow, SubjectRef, scan
 from synapse.audit.verify import HEAD, ZERO, Last, head_error, mac_of, segments, walk_segment
@@ -208,11 +210,13 @@ class Chain:
         self._size += len(line)
         self._rows += 1
         self._last = Last(d["seq"], d["mac"], d["kid"], d["action"], d["resource"])
+        durable_from = time.perf_counter()
         os.fsync(self._fd)  # the row is on disk before the head can point at it, so a crash never leaves head ahead
         if self._new_file:
             self._sync_dir()
             self._new_file = False
         self._write_head(durable=True)
+        otel.observe(__name__, "synapse.audit.fsync", time.perf_counter() - durable_from, unit="s", buckets=otel.FAST_BUCKETS)
         return row
 
     def _write_head(self, durable: bool) -> None:

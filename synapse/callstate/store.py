@@ -11,7 +11,6 @@ import os
 import re
 import sqlite3
 import threading
-import time
 import weakref
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -19,9 +18,9 @@ from pathlib import Path
 
 import psycopg
 
-from synapse import otel
 from synapse.callmemory import CallMemory
 from synapse.callstate import hitl, observer_routes, pgconn
+from synapse.callstate.timedlock import WaitTimedRLock
 from synapse.callstate.transcript import MAX_TEXT, mask
 
 log = logging.getLogger("synapse.callstate")
@@ -207,38 +206,6 @@ def signal_history(conn, call_id: str) -> list[dict]:
     # shortcut: call_events is trimmed at EVENT_CAP, so a very old call loses its history; give signals their own table then
     rows = conn.execute("SELECT seq, at, data FROM call_events WHERE call_id=? AND kind='call.signal' ORDER BY seq", (call_id,)).fetchall()
     return [{"seq": seq, "at": at, **{k: v for k, v in json.loads(d).items() if k != "tools"}} for seq, at, d in rows]
-
-
-LOCK_WAIT_BUCKETS = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5)
-
-
-class WaitTimedRLock:
-    """The app's one lock, an RLock that counts each wait: an acquire that cannot take it at once records how long it waited
-    (synapse.callstate.lock_wait). A free lock is taken on the first try, so it costs one method call and no clock read."""
-
-    def __init__(self):
-        self._lock = threading.RLock()
-
-    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
-        if self._lock.acquire(False):
-            return True
-        if not blocking:
-            return False
-        started = time.perf_counter()
-        got = self._lock.acquire(True, timeout)
-        otel.observe(__name__, "synapse.callstate.lock_wait", time.perf_counter() - started, unit="s", buckets=LOCK_WAIT_BUCKETS)
-        return got
-
-    __enter__ = acquire
-
-    def release(self) -> None:
-        self._lock.release()
-
-    def __exit__(self, *exc) -> None:
-        self._lock.release()
-
-    def _is_owned(self) -> bool:
-        return self._lock._is_owned()
 
 
 class Store:

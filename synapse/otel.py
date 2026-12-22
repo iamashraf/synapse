@@ -57,7 +57,10 @@ DOMAIN_KEYS = {
     "synapse.turn.stage": re.compile(r"e2e|eot|stt|turn_hook|llm1|llm2|tts_ttfb|tool|handoff_span|handoff_switch|handoff_callstate"
                                      r"|transfer_line_gap|new_agent_gap"),
     "synapse.turn.class": re.compile(r"opening|no_tool|tool|knowledge|handoff"),
-    "synapse.turn.eot": re.compile(r"fast|held|silence")}
+    "synapse.turn.eot": re.compile(r"fast|held|silence"),
+    # the route template that took call-state's lock, and the policy action a gate decided
+    "synapse.lock.site": re.compile(r"(?:[A-Z]{3,7} /[A-Za-z0-9_./{}-]{0,120}|background|unrouted)"),
+    "synapse.gate.action": re.compile(r"[a-z][a-z0-9_.]{0,39}")}
 # value shapes for METRIC_KEYS entries; a key in neither table is capped only
 _METRIC_SHAPES = {"gen_ai.tool.name": _ENUM, "gen_ai.agent.name": _ENUM, "synapse.observer": _ENUM,
                   "synapse.observer.value": _ENUM, "synapse.prompt.version": re.compile(r"(?:v[0-9]{3})?"),
@@ -66,7 +69,7 @@ _METRIC_SHAPES = {"gen_ai.tool.name": _ENUM, "gen_ai.agent.name": _ENUM, "synaps
                   "synapse.cap": re.compile(r"session_turns|session_tokens|daily_tokens_per_admin|turn_tool_calls|wall_s")}
 # distinct values kept per label key in this process; past it a value becomes "other"
 CAPS = {"gen_ai.tool.name": 40, "gen_ai.agent.name": 30, "synapse.handoff.from": 30, "synapse.handoff.to": 30,
-        "gen_ai.request.model": 20}
+        "gen_ai.request.model": 20, "synapse.lock.site": 150, "synapse.gate.action": 80}
 DEFAULT_CAP = 50
 _seen: dict[str, set] = {}
 _metric_lock = threading.Lock()
@@ -80,6 +83,8 @@ LOG_BODY_MAX = 160
 
 _METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 _QUERY = re.compile(r"\?[^\n]+")
+# 1 ms to 10 s: lock waits and holds, gate time, fsync and COMMIT (call-state's lock wait is bounded at 10 s)
+FAST_BUCKETS = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)
 _BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10)
 # Latency histograms that bring no buckets of their own (livekit's, the tool latency) take _BUCKETS: the SDK default starts
 # at 5 s, so every p95 under 5 s would read about 4.75 s. A tool slower than 10 s lands in +Inf. Longer work

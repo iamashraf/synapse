@@ -57,7 +57,7 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 - `synapse.turn.stage`: seconds per turn stage, by `synapse.turn.stage`: `e2e` (dead air: caller stop to first answer audio), `eot`, `stt`, `turn_hook`, `llm1`, `llm2`, `tts_ttfb`, `tool`, and the hand-off stages `handoff_span`, `handoff_switch`, `handoff_callstate`, `transfer_line_gap`, `new_agent_gap`. The agent is on every stage but the hand-off ones, which carry `synapse.handoff.from` and `.to` instead. `e2e` also carries class and eot, `eot` carries eot. Buckets 0.05 s to 10 s with edges at 2, 2.5 and 4 (`TURN_BUCKETS`). About 7 to 11 us a value, built with the turn spans one loop pass after the close.
 - `synapse.call.longest_dead_air`: one call's longest `e2e`, once at the session's end. No labels.
 - `synapse.calls.active`, `synapse.calls.capacity`: call-state's live calls and `MAX_CONCURRENT_CALLS`, as gauges. No labels.
-- `synapse.callstate.lock_wait`: seconds an acquire of call-state's one app lock waited, only when it had to wait (`WaitTimedRLock` in `synapse/callstate/store.py`). No labels.
+- `synapse.callstate.lock_wait`: seconds an acquire of call-state's one app lock waited, only when it had to wait (`WaitTimedRLock` in `synapse/callstate/timedlock.py`). Label `synapse.lock.site`. More in [Call-state lock metrics](#call-state-lock-metrics).
 - `synapse.assistant.turns`: Builder assistant turns by `synapse.assistant.status` (`said`, `limit`, `unavailable`, `ended`). One count per claimed turn at `run_once`. A turn that raises counts as `unavailable`.
 - `synapse.assistant.counted_tokens`: histogram of the tokens one turn counted against the caps (`counted_tokens`, see `docs/tech/build.md`). No labels. A turn that made no model call adds no sample. A turn that raises after a paid call records what it had charged.
 - `synapse.assistant.tool_rounds`: histogram of the tool calls one turn made (`TurnResult.tool_calls`; buckets 0 to 16). No labels. A said turn with no tool call records 0. A turn that made no model call, or was refused before it ran, adds no sample. A turn that raises after a paid call records the rounds it made so far.
@@ -70,6 +70,37 @@ Logs follow the root logger's level. The agent logs INFO. Services that set no l
 Container logs carry the same id. Every service calls `configure_logging()` (`synapse/logsetup.py`), which prints `trace=<id>` on each line, or `trace=-` outside a span or inside one Langfuse never receives (`exported_trace` in `synapse/logtrace.py`, the same test the OTLP log records use). The console keeps JSON lines and adds a `"trace"` key. The agent worker keeps livekit's handler and adds the id to it. The `tts` image copies only `synapse/tls`, `synapse/pki` and `entry_agent.py`, so `deploy/tts/server.py` keeps its own `basicConfig` and its lines carry no trace id. The TLS sidecars use the same module on purpose: they have a 128 MB limit and cannot import `synapse.tracing`.
 
 The request metric's exemplar is the Langfuse request span's trace id, so an exemplar opens the same trace in Langfuse. Routes with no Langfuse request span record no exemplar.
+
+## Call-state lock metrics
+
+Measure-first data for the one app lock (`reports/synapse-callstate-concurrency-design.md`). The site is the route template that took the lock (`POST /calls/{call_id}/partial`), or `background` outside a request, so a label never holds a call id. Capped at 150 values, then `other`. Buckets are 1 ms to 10 s.
+
+| Metric (Prometheus name) | Labels | Meaning |
+|---|---|---|
+| `synapse_callstate_lock_hold_seconds` | `synapse_lock_site` | Outermost take to last release. A re-entrant take counts once. Its `_count` is the take rate. Recorded after the release. |
+| `synapse_callstate_lock_wait_seconds` | `synapse_lock_site` | Wait of a take that could not start at once, a timed-out wait included. Free takes are `hold_count - wait_count`. |
+| `synapse_callstate_gate_duration_seconds` | `synapse_gate_action` | A worker or caller gate from its start to the hand-over to the route (or to its refusal), the lock wait included. |
+| `synapse_callstate_commit_seconds` | none | Postgres `COMMIT` round trip, taken under the lock. |
+| `synapse_audit_fsync_seconds` | none | The durable part of one audit row: row fsync and head write, in every service with an audit chain. |
+| `synapse_callstate_threadpool_borrowed`, `_capacity` | none | Threads in use and the limit of the default anyio pool (sync routes, `to_thread`). |
+| `synapse_callstate_threads` | none | Live Python threads in call-state. |
+
+```promql
+# lock utilisation: seconds held per second, 1 means always held (all sites, then the top sites)
+sum(rate(synapse_callstate_lock_hold_seconds_sum[1m]))
+topk(5, sum by (synapse_lock_site) (rate(synapse_callstate_lock_hold_seconds_sum[1m])))
+# lock takes per second
+sum(rate(synapse_callstate_lock_hold_seconds_count[1m]))
+# wait p99, and hold p99 by site
+histogram_quantile(0.99, sum by (le) (rate(synapse_callstate_lock_wait_seconds_bucket[1m])))
+histogram_quantile(0.99, sum by (le, synapse_lock_site) (rate(synapse_callstate_lock_hold_seconds_bucket[1m])))
+# gate p99 by action (target under 50 ms)
+histogram_quantile(0.99, sum by (le, synapse_gate_action) (rate(synapse_callstate_gate_duration_seconds_bucket[1m])))
+# pool saturation: 1 means every pool thread is busy
+synapse_callstate_threadpool_borrowed / synapse_callstate_threadpool_capacity
+```
+
+Read them together. Utilisation near 1 before gate p99 collapses points at the lock. Gate p99 collapsing with utilisation under 0.5 and a small wait p99 points at the pool, the audit fsync or the commit. A site with a high hold sum is the holder. Cost: about one `observe` per take (`tests/test_callstate_lock_metrics.py`).
 
 ## Dashboards and alerts
 

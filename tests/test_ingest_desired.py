@@ -45,6 +45,24 @@ def test_the_console_listing_hash_is_the_content_sha256_that_is_put(store):
     assert store.get("wire-fees")["sha256"] == wants["wire-fees"].doc.content_sha256
 
 
+def test_a_file_the_wire_refuses_is_neither_listed_nor_put(store):
+    good = FM.format(aud="public", by="gov-team", extra="", title="Fees")
+    (store.approved / "bom-doc.md").write_text(chr(0xFEFF) + good, encoding="utf-8")   # the parser already refuses a BOM
+    (store.approved / "indented.md").write_text(" " + good, encoding="utf-8")   # the parser accepts a padded fence; body_of does not
+    put(store.approved, "fine")
+    assert {r["id"] for r in store.list() if r["status"] == "approved"} == {"fine"} and set(desired_state(store)) == {"fine"}
+
+
+def test_an_approval_or_a_retag_leaves_the_listing_hash_but_changes_the_record_hash_the_sync_compares(store):
+    put(store.drafts, "wire-fees", by="draft")
+    before = draft_want(store, "wire-fees")
+    listed = store.get("wire-fees")["sha256"]
+    put(store.drafts, "wire-fees", by="gov-team", extra="tags: fees\n")
+    after = draft_want(store, "wire-fees")
+    assert store.get("wire-fees")["sha256"] == listed == after.doc.content_sha256
+    assert after.fingerprint != before.fingerprint and after.doc.record_sha256 != before.doc.record_sha256
+
+
 def test_withdrawn_documents_are_deletes_and_drafts_and_the_bank_are_not_wanted(store):
     put(store.drafts, "a-draft", by="draft")
     put(store.bank, "bank-doc")

@@ -5,6 +5,7 @@ import json
 import shutil
 import ssl
 import threading
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -96,6 +97,23 @@ def test_relative_write_paths_are_read_from_the_repo_root_like_the_read_token(pk
     (tmp_path / "grounding.toml").write_text(text)
     monkeypatch.chdir("/")   # not the repo root, not the folder of the file
     assert isinstance(from_file(env=env).providers["p"].ingest, IngestClient)
+
+
+def test_the_shipped_host_file_builds_a_write_path_for_the_bank_script_and_a_read_only_one_for_the_gate(pki, tmp_path, monkeypatch):
+    _, live = pki
+    root = tmp_path / "root"
+    for rel, val in ((".secrets/knowledge/ground_token", "r"), (".secrets/knowledge/ground_write_token", "w")):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(val)
+        (root / rel).chmod(0o600)
+    monkeypatch.setattr("synapse.knowledge.ground.router.REPO_ROOT", root)
+    host = Path(__file__).resolve().parents[1] / "deploy" / "grounding.host.toml"
+    env = {"TLS_CLIENT_DIR": str(live / "knowledge-client")}
+    assert from_file(host, env, ingest=False).providers["citetrail"].ingest is None   # the gate: no write certificate needed
+    with pytest.raises(ConfigError, match="providers.citetrail.*write_tls_dir has no"):
+        from_file(host, env)   # the bank script: refused, naming the entry, until scripts/pki.py renew has made the certificate
+    shutil.copytree(live / "knowledge-ingest-client", root / ".pki/live/knowledge-ingest-client")
+    assert isinstance(from_file(host, env).providers["citetrail"].ingest, IngestClient)
 
 
 @pytest.fixture

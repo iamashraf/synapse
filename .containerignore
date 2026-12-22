@@ -6,6 +6,7 @@ synapse/console/web/dist-customer
 !deploy/requirements.lock
 !deploy/requirements-langgraph.lock
 !deploy/providers.toml
+!deploy/grounding.toml
 !prompts
 !seed
 seed/sample-bank/knowledge

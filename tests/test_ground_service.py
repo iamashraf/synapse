@@ -1,5 +1,5 @@
-"""The knowledge service with the provider layer on: /search through a fake provider, the worker's own client reading the answer,
-the answer record taking a provider's passage id, and the flag off leaving the built-in path alone."""
+"""The knowledge service with the provider layer on: /search through fake providers, the worker's own client reading the answer,
+the answer record taking a provider's passage id, and no layer (ground=None) leaving the built-in path alone."""
 import asyncio
 import hmac
 import time
@@ -14,6 +14,7 @@ from synapse.knowledge import result as gate
 from synapse.knowledge import search
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.app import create_app
+from synapse.knowledge.ground.router import from_file
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
@@ -40,12 +41,27 @@ def fake():
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch, fake):
+def second():
+    f = FakeProvider()
+    yield f
+    f.close()
+
+
+def grounding(tmp_path, *fakes) -> str:
+    """A grounding file with one provider per fake, the first the primary and the rest its fallbacks in one default route."""
     token = tmp_path / "ground-token"
     token.write_text("secret-token")
     token.chmod(0o600)
-    monkeypatch.setenv("KNOWLEDGE_GROUND_URL", fake.url)
-    monkeypatch.setenv("KNOWLEDGE_GROUND_TOKEN_FILE", str(token))
+    names = [f"p{i}" for i in range(len(fakes))]
+    text = "".join(f'[providers.{n}]\nurl = "{f.url}"\nsecret_file = "{token}"\n\n' for n, f in zip(names, fakes, strict=True))
+    path = tmp_path / "grounding.toml"
+    path.write_text(text + f'[[route]]\nprimary = "{names[0]}"\nfallback = {names[1:]!r}\n'.replace("'", '"'))
+    return str(path)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch, fake):
+    monkeypatch.setenv("KNOWLEDGE_GROUNDING_FILE", grounding(tmp_path, fake))
     docs = tmp_path / "docs"
     docs.mkdir()
     write(docs, "savings-x", "public", "# Savings\n## Rates\nOur savings rate for new customers is 3 percent.")
@@ -57,6 +73,7 @@ def env(tmp_path, monkeypatch, fake):
 
 
 def make(env, tmp_path, **kw):
+    kw.setdefault("ground", from_file())   # the fixture's file: the one fake provider
     return create_app(index=env, callstate=FakeCallState(), answer_log=AnswerLog(tmp_path / "answers.db"), **kw)
 
 
@@ -80,10 +97,10 @@ def test_a_verified_caller_asks_for_both_labels(env, tmp_path, fake):
     assert fake.calls[0][1]["labels"] == ["public", "verified"] and out["passages"][0]["audience"] == "verified"
 
 
-def test_a_leak_of_a_verified_document_to_an_unverified_caller_is_unavailable_and_falls_back(env, tmp_path, fake):
+def test_a_leak_of_a_verified_document_to_an_unverified_caller_is_unavailable_and_never_leaves_the_service(env, tmp_path, fake):
     fake.reply = Reply(payload=body(evidence=[ev(labels=("verified",))]))
-    out = post(TestClient(make(env, tmp_path)), query="savings rate for new customers").json()
-    assert [p["passage_id"] for p in out["passages"]] == ["savings-x#0"]   # the built-in answered, the leak never left the service
+    r = post(TestClient(make(env, tmp_path)), query="savings rate for new customers")
+    assert (r.status_code, r.json()) == (503, {"detail": "search unavailable"})
 
 
 def test_none_is_not_in_context_and_the_built_in_is_not_asked(env, tmp_path, fake):
@@ -93,23 +110,23 @@ def test_none_is_not_in_context_and_the_built_in_is_not_asked(env, tmp_path, fak
 
 
 @pytest.mark.parametrize("reply", [Reply(500), Reply(raw=b"nope"), Reply(payload=body("none", reason="deadline")), Reply(429, headers={"Retry-After": "5"})])
-def test_unavailable_with_no_fallback_is_a_503_not_a_refusal(env, tmp_path, monkeypatch, fake, reply):
-    monkeypatch.setenv("KNOWLEDGE_GROUND_FALLBACK", "none")
+def test_unavailable_with_no_fallback_is_a_503_not_a_refusal(env, tmp_path, fake, reply):
     fake.reply = reply
     r = post(TestClient(make(env, tmp_path)))
     assert (r.status_code, r.json()) == (503, {"detail": "search unavailable"})
 
 
-def test_unavailable_with_the_built_in_fallback_answers_from_it_and_the_outage_is_logged(env, tmp_path, fake, caplog):
+def test_unavailable_with_a_fallback_provider_answers_from_it_and_the_outage_is_logged(env, tmp_path, monkeypatch, fake, second, caplog):
     fake.reply = Reply(503)
+    second.reply = Reply(payload=body(evidence=[ev(id="fake:other@2026-01-01", text="Our other provider says 3 percent.")]))
     caplog.set_level("INFO", logger="synapse.knowledge")
-    out = post(TestClient(make(env, tmp_path)), query="savings rate for new customers").json()
-    assert out["status"] == "ok" and out["passages"][0]["passage_id"] == "savings-x#0"
-    assert "served=builtin provider_error=http_503" in caplog.text   # an outage the fallback hid must still show
+    monkeypatch.setenv("KNOWLEDGE_GROUNDING_FILE", grounding(tmp_path, fake, second))
+    out = post(TestClient(make(env, tmp_path))).json()
+    assert out["status"] == "ok" and out["passages"][0]["passage_id"] == "fake:other@2026-01-01"
+    assert "served=p1 provider_error=http_503" in caplog.text   # an outage the fallback hid must still show
 
 
-def test_the_workers_own_client_reads_each_outcome(env, tmp_path, fake, monkeypatch):
-    monkeypatch.setenv("KNOWLEDGE_GROUND_FALLBACK", "none")
+def test_the_workers_own_client_reads_each_outcome(env, tmp_path, fake):
     app = make(env, tmp_path)
 
     async def ask(question):
@@ -142,13 +159,12 @@ def test_the_answer_record_takes_a_providers_passage_id(env, tmp_path):
 def test_a_slow_call_state_leaves_the_provider_less_time(env, tmp_path, fake):
     callstate = FakeCallState()
     callstate.slow = 1.0
-    post(TestClient(create_app(index=env, callstate=callstate, answer_log=AnswerLog(tmp_path / "answers.db"))))
-    assert 700 < fake.calls[0][1]["deadline_ms"] < 900   # 2.3 s budget, 1.0 s spent, less the 0.4 s fallback reserve
+    post(TestClient(create_app(index=env, callstate=callstate, answer_log=AnswerLog(tmp_path / "answers.db"), ground=from_file())))
+    assert 1100 < fake.calls[0][1]["deadline_ms"] < 1300   # 2.3 s budget, 1.0 s spent, less the client's 0.1 s grace
 
 
-def test_flag_off_the_service_never_builds_the_layer(env, tmp_path, monkeypatch, fake):
-    monkeypatch.delenv("KNOWLEDGE_GROUND_URL")
-    out = post(TestClient(make(env, tmp_path)), query="savings rate for new customers").json()
+def test_with_no_layer_the_built_in_path_answers_and_no_provider_is_asked(env, tmp_path, fake):
+    out = post(TestClient(make(env, tmp_path, ground=None)), query="savings rate for new customers").json()
     assert out["passages"][0]["passage_id"] == "savings-x#0" and fake.calls == []
 
 
@@ -170,7 +186,7 @@ def test_a_header_cannot_name_an_agent(env, tmp_path, fake):
     assert fake.calls[1][1]["labels"] == ["public", "agent:cards_help"]   # call state wins over the header
 
 
-def test_the_app_starts_and_stops_with_the_flag_on(env, tmp_path, fake):
+def test_the_app_starts_and_stops_with_the_layer_on(env, tmp_path, fake):
     with TestClient(make(env, tmp_path)) as client:
         assert client.get("/healthz").status_code == 200
 
@@ -180,16 +196,14 @@ def test_a_verified_call_that_asks_for_the_unverified_tier_gets_the_unverified_l
     assert fake.calls[0][1]["labels"] == ["public"]
 
 
-def test_flag_off_the_search_log_line_is_the_one_it_always_was(env, tmp_path, monkeypatch, caplog):
-    monkeypatch.delenv("KNOWLEDGE_GROUND_URL")
+def test_with_no_layer_the_search_log_line_is_the_one_it_always_was(env, tmp_path, caplog):
     caplog.set_level("INFO", logger="synapse.knowledge")
-    post(TestClient(make(env, tmp_path)), query="savings rate for new customers")
+    post(TestClient(make(env, tmp_path, ground=None)), query="savings rate for new customers")
     line = logged(caplog)
     assert "served=" not in line and "provider_error=" not in line and " top_k=3 ms=" in line
 
 
-def test_the_no_fallback_outage_carries_its_code_in_the_log(env, tmp_path, monkeypatch, fake, caplog):
-    monkeypatch.setenv("KNOWLEDGE_GROUND_FALLBACK", "none")
+def test_an_outage_carries_its_code_in_the_log(env, tmp_path, fake, caplog):
     fake.reply = Reply(500)
     caplog.set_level("INFO", logger="synapse.knowledge")
     assert post(TestClient(make(env, tmp_path))).status_code == 503
@@ -197,8 +211,7 @@ def test_the_no_fallback_outage_carries_its_code_in_the_log(env, tmp_path, monke
 
 
 @pytest.mark.parametrize("status", [401, 404, 422])
-def test_a_config_error_with_no_fallback_is_a_503_search_unavailable_with_its_own_code(env, tmp_path, monkeypatch, fake, caplog, status):
-    monkeypatch.setenv("KNOWLEDGE_GROUND_FALLBACK", "none")
+def test_a_config_error_is_a_503_search_unavailable_with_its_own_code(env, tmp_path, fake, caplog, status):
     fake.reply = Reply(status)
     caplog.set_level("INFO", logger="synapse.knowledge")
     r = post(TestClient(make(env, tmp_path)))
@@ -206,16 +219,9 @@ def test_a_config_error_with_no_fallback_is_a_503_search_unavailable_with_its_ow
     assert f"provider_error=config_http_{status}" in logged(caplog)
 
 
-def test_a_body_that_breaks_the_contract_in_an_odd_way_still_falls_back(env, tmp_path, fake):
+def test_a_body_that_breaks_the_contract_in_an_odd_way_is_a_503(env, tmp_path, fake):
     fake.reply = Reply(payload=body("none", reason=["x"]) | {"evidence": [{"labels": [[1]]}]})
-    out = post(TestClient(make(env, tmp_path)), query="savings rate for new customers").json()
-    assert out["passages"][0]["passage_id"] == "savings-x#0"
-
-
-def test_a_built_in_search_that_raises_is_a_503(env, tmp_path, fake, monkeypatch):
-    fake.reply = Reply(503)
-    monkeypatch.setattr(Index, "search", lambda *a, **k: 1 / 0)
-    r = post(TestClient(make(env, tmp_path)))
+    r = post(TestClient(make(env, tmp_path)), query="savings rate for new customers")
     assert (r.status_code, r.json()) == (503, {"detail": "search unavailable"})
 
 

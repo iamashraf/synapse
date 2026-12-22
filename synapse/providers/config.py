@@ -30,6 +30,19 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def http_url(v: str) -> str:
+    try:
+        u = urlsplit(v)
+        u.port  # noqa: B018 - raises ValueError on a bad port
+        bad = u.scheme not in ("http", "https") or not u.hostname or "@" in u.netloc or bool(u.query) \
+            or bool(u.fragment) or any(c.isspace() or ord(c) < 32 for c in v)
+    except ValueError:
+        bad = True
+    if bad:
+        raise ValueError("must be an http or https URL with a host and no user info, query or fragment")
+    return v
+
+
 class Prices(_Strict):  # USD per million tokens
     input: float = Field(ge=0)
     output: float = Field(ge=0)
@@ -79,18 +92,7 @@ class ProviderEntry(_Strict):
     @field_validator("base_url")
     @classmethod
     def _url(cls, v: str | None) -> str | None:
-        if v is None:
-            return v
-        try:
-            u = urlsplit(v)
-            u.port  # noqa: B018 - raises ValueError on a bad port
-            bad = u.scheme not in ("http", "https") or not u.hostname or "@" in u.netloc or bool(u.query) \
-                or bool(u.fragment) or any(c.isspace() or ord(c) < 32 for c in v)
-        except ValueError:
-            bad = True
-        if bad:
-            raise ValueError("must be an http or https URL with a host and no user info, query or fragment")
-        return v
+        return v if v is None else http_url(v)
 
     @model_validator(mode="after")
     def _kind_rules(self) -> "ProviderEntry":
@@ -250,14 +252,15 @@ def config_sha(env: Mapping[str, str] = os.environ) -> str | None:
 def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -> ProvidersConfig:
     profile = model_profile(env)
     path = Path(path or config_path(env))
-    cfg = _read_config(path)
+    cfg = read_validated(path, ProvidersConfig)
     if profile is not None and cfg.policy.profile != profile:
         # e.g. the profile says local but the file in effect is the image's cloud one: never run on it
         raise ConfigError(f"{path.name}: SYNAPSE_MODEL_PROFILE is {profile} but the file's policy profile is {cfg.policy.profile}")
     return cfg
 
 
-def _read_config(path: Path) -> ProvidersConfig:
+def read_validated[M: BaseModel](path: Path, model: type[M]) -> M:
+    """One TOML file against a strict model. Shared with deploy/grounding.toml: both are mode-600-secret-by-reference files."""
     name = path.name
     try:
         size = path.stat().st_size
@@ -274,7 +277,7 @@ def _read_config(path: Path) -> ProvidersConfig:
                 raise ConfigError(f"{name}: providers.{entry}.{field}: a key is never written in this file; "
                                   f"put it in a mode-600 file and name it with secret_file")
     try:
-        return ProvidersConfig.model_validate(raw)
+        return model.model_validate(raw)
     except ValidationError as e:
         # loc and the library's own message only: include_input=False keeps every configured value out
         where = [f"{'.'.join(str(p) for p in x['loc']) or '(file)'}: {x['msg']}"

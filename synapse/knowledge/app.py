@@ -36,6 +36,7 @@ from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord, d
 from synapse.knowledge.backend import KnowledgeBackend, load_backend
 from synapse.knowledge.cache import AnswerCache, storable
 from synapse.knowledge.ground import router as ground_router
+from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
@@ -170,7 +171,7 @@ class HttpCallState:
 class SearchBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     call_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
-    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=OUTER_QUERY_CHARS)]
     tier: Literal["unverified", "verified"]
     tag: Literal[tuple(sorted(DOMAIN_TAGS))] | None = None   # a topic tag for a near-miss question; an unknown one is a 422
     tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1, max_length=len(DOMAIN_TAGS))   # a set: a passage with any one of them matches
@@ -387,8 +388,9 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
                settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None, write_token: str | None = None,
                docstore: DocStore | None = None, rebuild: Callable[[], Index] | None = None,
                for_profile: Callable[[tuple], KnowledgeBackend] | None = None, tracer_provider=None,
-               keep_warm: float | None = None) -> FastAPI:
-    """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words.
+               keep_warm: float | None = None, ground: ground_router.GroundRouter | None = None) -> FastAPI:
+    """`ground`: the provider layer; None keeps the built-in index path until it is removed.
+    `count_tokens` is the counter the index was built with; an index passed in without one is counted in words.
     `keep_warm`: seconds between background searches that keep the live index's pages resident (app.state.stop_warm ends them)."""
     docstore = docstore or DocStore(*_dirs())
     docstore.recover()   # before the startup index: an edition a crash left half done is finished, so its old document never loads
@@ -464,7 +466,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         yield
-        if ground is not None:   # assigned below, before the first request
+        if ground is not None:
             await ground.aclose()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -536,11 +538,6 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         label = state["agent"] if isinstance(state.get("agent"), str) else x_synapse_agent   # the call's own agent; the header only when call state sends none
         scope = label if SCOPE.fullmatch(label) else SHARED   # the agent label names the scope; any other value sees shared only
         return scope, current_settings().get(scope, RetrievalSettings())
-
-    def builtin_search(ask: ground_router.Ask) -> gate.SearchResult:
-        return index_for(ask.cfg).search(ask.query, ask.tier, ask.tag, ask.scope, ask.cfg.top_k, ask.cfg.method, ask.cfg.min_score)
-
-    ground = ground_router.from_env(builtin_search)   # None unless KNOWLEDGE_GROUND_URL is set: then every path below is as it was
 
     def search_with(body: SearchBody, state: dict, started: float, x_synapse_agent: str):
         try:

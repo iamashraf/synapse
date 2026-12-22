@@ -13,6 +13,7 @@ from synapse.knowledge import result as gate
 from synapse.knowledge.ground import mapping
 from synapse.knowledge.ground import router as gr
 from synapse.knowledge.ground.client import MAX_BODY, GroundClient
+from synapse.knowledge.ground.config import Route
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.passages import Passage
 from synapse.knowledge.result import SearchResult
@@ -312,7 +313,7 @@ def test_too_little_time_left_is_unavailable_without_a_call(fake):
 def test_the_token_and_the_query_never_reach_the_logs(fake, caplog):
     fake.reply = Reply(500)
     caplog.set_level(logging.DEBUG)
-    r = gr.GroundRouter(provider(fake), None)
+    r = router(fake)
     with pytest.raises(Unavailable):
         run(r.search(ASK, 1.0))
     assert "ground provider=ground unavailable" in caplog.text
@@ -321,17 +322,19 @@ def test_the_token_and_the_query_never_reach_the_logs(fake, caplog):
 
 # ---- router ----
 
-class Builtin:
-    def __init__(self):
-        self.asks = []
+def router(fake, second=None, clock=time.monotonic, **kw) -> gr.GroundRouter:
+    """One default route: the fake provider "ground", then `second` (another fake) as its fallback."""
+    providers = {"ground": provider(fake, clock)}
+    if second:
+        providers["second"] = gr.RemoteProvider("second", GroundClient(second.url, "t"), clock)
+    return gr.GroundRouter(providers, [Route(primary="ground", fallback=["second"] if second else [])], clock)
 
-    def __call__(self, ask):
-        self.asks.append(ask)
-        return SearchResult("ok", 0.9, [(Passage("bank#0", "bank", "Bank", "Bank", "public", "built in"), 0.9)])
 
-
-def router(fake, builtin=None, clock=time.monotonic) -> gr.GroundRouter:
-    return gr.GroundRouter(provider(fake, clock), gr.BuiltinProvider(builtin) if builtin else None, clock)
+@pytest.fixture
+def second():
+    f = FakeProvider()
+    yield f
+    f.close()
 
 
 def test_found_is_cached_under_provider_index_version_labels_and_query(fake):
@@ -340,7 +343,7 @@ def test_found_is_cached_under_provider_index_version_labels_and_query(fake):
     async def go():
         a = await r.search(ASK, 2.0)
         b = await r.search(gr.Ask("  WHAT does a swift payment COST ", "unverified", None, "shared", RetrievalSettings()), 2.0)   # same question, normalised
-        assert a.result is b.result and b.by == "cache" and len(fake.calls) == 1
+        assert a.result is b.result and (a.by, b.by) == ("ground", "cache") and len(fake.calls) == 1
         await r.search(gr.Ask(ASK.query, "verified", None, "shared", RetrievalSettings()), 2.0)   # other labels: another key
         await r.search(gr.Ask(ASK.query, "unverified", "fees", "shared", RetrievalSettings()), 2.0)   # other tags: another key
         assert len(fake.calls) == 3
@@ -351,12 +354,11 @@ def test_found_is_cached_under_provider_index_version_labels_and_query(fake):
     run(go())
 
 
-def test_none_is_cached_and_final(fake):
+def test_none_is_cached_and_final(fake, second):
     fake.reply = Reply(payload=body("none", reason="not_in_corpus"))
-    fallback = Builtin()
-    r = router(fake, fallback)
+    r = router(fake, second)
     out = run(r.search(ASK, 2.0))
-    assert out.result.status == "not_in_context" and out.by == "provider" and fallback.asks == []   # no fallthrough, no retry
+    assert out.result.status == "not_in_context" and out.by == "ground" and second.calls == []   # no fallthrough, no retry
     run(r.search(ASK, 2.0))
     assert len(fake.calls) == 1
 
@@ -393,13 +395,15 @@ def test_unavailable_is_never_cached_and_degraded_is_not(fake):
     assert len(fake.calls) == 4
 
 
-def test_unavailable_falls_through_to_the_built_in_search_and_that_answer_is_not_cached(fake):
+def test_unavailable_falls_to_the_next_provider_of_the_route_and_that_answer_is_cached_under_its_name(fake, second):
     fake.reply = Reply(503)
-    fallback = Builtin()
-    r = router(fake, fallback)
+    r = router(fake, second)
     out = run(r.search(ASK, 2.0))
-    assert (out.by, out.primary_error) == ("builtin", "http_503") and out.result.passages[0][0].passage_id == "bank#0" and len(fallback.asks) == 1 and fallback.asks[0].query == ASK.query
-    assert len(r._cache) == 0
+    assert (out.by, out.primary_error) == ("second", "http_503") and out.result.passages[0][0].passage_id == "fake:fees@2026-01-01"
+    assert len(second.calls) == 1 and second.calls[0][1]["query"] == ASK.query
+    again = run(r.search(ASK, 2.0))   # the primary is asked first and fails again; the fallback's own cache entry answers
+    assert (again.by, again.primary_error) == ("cache", "http_503") and len(second.calls) == 1 and len(fake.calls) == 2
+    assert {k[0] for k in r._cache} == {"second"}
 
 
 def test_without_a_fallback_unavailable_reaches_the_caller(fake):
@@ -408,20 +412,39 @@ def test_without_a_fallback_unavailable_reaches_the_caller(fake):
         run(router(fake).search(ASK, 2.0))
 
 
-def test_the_primary_leaves_time_for_the_fallback(fake):
+def test_every_provider_of_the_route_unavailable_raises_the_last_code(fake, second):
+    fake.reply, second.reply = Reply(503), Reply(500)
+    with pytest.raises(Unavailable, match="http_500"):
+        run(router(fake, second).search(ASK, 2.0))
+
+
+def test_a_provider_timeout_caps_its_deadline_and_the_next_one_gets_the_rest(fake, second):
     fake.reply = Reply(delay=5.0)
-    out = run(router(fake, Builtin()).search(ASK, 1.0))
-    assert out.result.status == "ok" and out.primary_error == "timeout"
-    assert 300 < fake.calls[0][1]["deadline_ms"] <= 500   # 1.0 s left, less the 0.4 s reserve and the 0.1 s grace the client adds
+    r = router(fake, second)
+    r.providers["ground"].timeout_s = 0.3
+    out = run(r.search(ASK, 2.0))
+    assert (out.by, out.primary_error) == ("second", "timeout")
+    assert fake.calls[0][1]["deadline_ms"] <= 300
+    assert 1300 < second.calls[0][1]["deadline_ms"] < 1600   # 2.0 s, less about 0.4 s spent (0.3 s and the 0.1 s grace), less the grace
 
 
-def test_no_time_left_goes_straight_to_the_fallback(fake):
-    out = run(router(fake, Builtin()).search(ASK, 0.3))
-    assert (out.by, out.primary_error) == ("builtin", "no_time") and fake.calls == []
+def test_a_timeout_larger_than_what_is_left_changes_nothing(fake):
+    r = router(fake)
+    r.providers["ground"].timeout_s = 60.0
+    run(r.search(ASK, 1.0))
+    assert 800 < fake.calls[0][1]["deadline_ms"] <= 900
 
 
-def test_a_provider_down_at_start_leaves_the_service_degraded_not_stopped():
-    r = gr.GroundRouter(gr.RemoteProvider("ground", GroundClient(dead_url(), "t")), gr.BuiltinProvider(Builtin()))
+def test_no_time_left_asks_no_provider(fake, second):
+    with pytest.raises(Unavailable, match="no_time"):
+        run(router(fake, second).search(ASK, 0.1))
+    assert fake.calls == [] and second.calls == []
+
+
+def test_a_provider_down_at_start_leaves_the_service_degraded_not_stopped(second):
+    down = gr.RemoteProvider("ground", GroundClient(dead_url(), "t"))
+    r = gr.GroundRouter({"ground": down, "second": gr.RemoteProvider("second", GroundClient(second.url, "t"))},
+                        [Route(primary="ground", fallback=["second"])])
     assert run(r.search(ASK, 2.0)).result.status == "ok"
 
 
@@ -430,50 +453,83 @@ def test_the_search_budget_is_inside_the_workers_timeout():
     assert gr.SEARCH_BUDGET_S <= knowledge.TIMEOUT - 0.2   # the reply's own hop and the trimming
 
 
-# ---- from_env ----
+# ---- routes ----
 
-def token_file(tmp_path, mode=0o600):
-    token = tmp_path / "t"
-    token.write_text("secret")
-    token.chmod(mode)
-    return {"KNOWLEDGE_GROUND_URL": "http://x", "KNOWLEDGE_GROUND_TOKEN_FILE": str(token)}
+def ask_in(scope="shared", tag=None, query="what does a SWIFT payment cost"):
+    return gr.Ask(query, "unverified", tag, scope, RetrievalSettings())
 
 
-def test_flag_off_builds_nothing():
-    assert gr.from_env(Builtin(), {}) is None
+@pytest.fixture
+def three():
+    fakes = [FakeProvider() for _ in range(3)]
+    yield fakes
+    for f in fakes:
+        f.close()
 
 
-def test_flag_on_needs_a_token_file_and_a_known_fallback(tmp_path):
-    with pytest.raises(ValueError, match="TOKEN_FILE"):
-        gr.from_env(Builtin(), {"KNOWLEDGE_GROUND_URL": "http://x"})
-    env = token_file(tmp_path)
-    with pytest.raises(ValueError, match="FALLBACK"):
-        gr.from_env(Builtin(), env | {"KNOWLEDGE_GROUND_FALLBACK": "maybe"})
-    assert gr.from_env(Builtin(), env).fallback is not None
-    assert gr.from_env(Builtin(), env | {"KNOWLEDGE_GROUND_FALLBACK": "none"}).fallback is None
+def routed(fakes, routes, clock=time.monotonic) -> gr.GroundRouter:
+    providers = {n: gr.RemoteProvider(n, GroundClient(f.url, "t"), clock) for n, f in zip("abc", fakes, strict=False)}
+    return gr.GroundRouter(providers, routes, clock)
 
 
-def test_an_open_token_file_is_refused(tmp_path):
-    from synapse.providers.secrets import SecretFileError
-    with pytest.raises(SecretFileError):
-        gr.from_env(Builtin(), token_file(tmp_path, 0o644))
+def test_the_first_matching_route_wins_and_an_unknown_scope_goes_to_the_default(three):
+    r = routed(three, [Route(scope=["cards_help"], primary="a"), Route(tags=["cards"], primary="b"), Route(primary="c")])
+    cases = (("cards_help", None, "a"), ("cards_help", "cards", "a"), ("loans_help", ("fees", "cards"), "b"), ("loans_help", "fees", "c"),
+             ("nobody_knows", None, "c"))
+    for i, (scope, tag, want) in enumerate(cases):
+        assert run(r.search(ask_in(scope, tag, f"question {i}"), 2.0)).by == want
 
 
-def test_plain_http_is_refused_when_tls_is_required(monkeypatch):
-    monkeypatch.setenv("SYNAPSE_REQUIRE_TLS", "1")
-    with pytest.raises(ValueError):
-        GroundClient("http://x", "t")
+def test_a_route_with_scope_and_tags_needs_both(three):
+    r = routed(three, [Route(scope=["cards_help"], tags=["cards"], primary="a"), Route(primary="c")])
+    assert run(r.search(ask_in("cards_help", "fees", "q1"), 2.0)).by == "c"
+    assert run(r.search(ask_in("loans_help", "cards", "q2"), 2.0)).by == "c"
+    assert run(r.search(ask_in("cards_help", ("fees", "cards"), "q3"), 2.0)).by == "a"
 
 
-def test_server_name_comes_from_the_environment_and_needs_https(tmp_path):
-    env = token_file(tmp_path) | {"KNOWLEDGE_GROUND_URL": "https://ground-relay:8720", "KNOWLEDGE_GROUND_SERVER_NAME": "egress"}
-    assert gr.from_env(Builtin(), env).primary.client.server_name == "egress"
-    with pytest.raises(ValueError, match="https"):
-        gr.from_env(Builtin(), env | {"KNOWLEDGE_GROUND_URL": "http://x"})
+def test_a_none_from_one_route_never_asks_a_provider_of_another_route(three):
+    three[0].reply = Reply(payload=body("none", reason="not_in_corpus"))
+    r = routed(three, [Route(scope=["cards_help"], primary="a"), Route(primary="c")])
+    assert run(r.search(ask_in("cards_help"), 2.0)).result.status == "not_in_context"
+    assert three[1].calls == [] and three[2].calls == []
 
 
-@pytest.mark.parametrize("blank", ["", "  "])
-def test_a_blank_server_name_is_an_error_not_a_silent_fallback_to_the_url_host(tmp_path, blank):
-    env = token_file(tmp_path) | {"KNOWLEDGE_GROUND_URL": "https://ground-relay:8720", "KNOWLEDGE_GROUND_SERVER_NAME": blank}
-    with pytest.raises(ValueError, match="blank"):
-        gr.from_env(Builtin(), env)
+def test_the_fallback_of_a_route_is_asked_only_when_the_primary_is_unavailable(three):
+    r = routed(three, [Route(primary="a", fallback=["b", "c"])])
+    three[0].reply = Reply(payload=body("none", reason="not_in_corpus"))
+    run(r.search(ask_in(), 2.0))
+    assert three[1].calls == []
+    three[0].reply, three[1].reply = Reply(500), Reply(503)
+    out = run(r.search(ask_in(query="another question"), 2.0))
+    assert (out.by, out.primary_error) == ("c", "http_500") and len(three[1].calls) == 1
+
+
+def test_two_routes_naming_one_provider_share_its_breaker_and_caps(three):
+    three[0].reply = Reply(500)
+    r = routed(three, [Route(scope=["cards_help"], primary="a"), Route(primary="a")])
+    for i in range(gr.BREAKER_THRESHOLD):
+        with pytest.raises(Unavailable):
+            run(r.search(ask_in("cards_help", query=f"question {i}"), 2.0))
+    with pytest.raises(Unavailable, match="breaker_open"):   # the other route sees the same provider, already open
+        run(r.search(ask_in("loans_help", query="another one"), 2.0))
+    assert len(three[0].calls) == gr.BREAKER_THRESHOLD and len(r.providers) == 3
+
+
+def test_the_cache_is_per_serving_provider(three):
+    r = routed(three, [Route(scope=["cards_help"], primary="a"), Route(primary="b")])
+    assert [run(r.search(ask_in(s), 2.0)).by for s in ("cards_help", "loans_help", "cards_help", "loans_help")] == ["a", "b", "cache", "cache"]
+    assert len(three[0].calls) == len(three[1].calls) == 1
+
+
+def test_the_providers_own_limit_beats_the_file_default(fake):
+    long = ask_in(query="q" * 50)
+    small = gr.RemoteProvider("ground", GroundClient(fake.url, "t"), max_query_chars=10)
+    with pytest.raises(Unavailable, match="query_too_long"):   # capabilities declare no limit: the file's default
+        fake.caps = Reply(payload={k: v for k, v in CAPS.items() if k != "limits"})
+        run(small.search(long, 1.0))
+    fake.caps = Reply(payload={**CAPS, "limits": {"max_query_chars": 500}})
+    fresh = gr.RemoteProvider("ground", GroundClient(fake.url, "t"), max_query_chars=10)
+    assert run(fresh.search(long, 1.0))[0].status == "ok"   # the provider's 500 is the ceiling, not the 10
+    fake.caps = Reply(payload={**CAPS, "limits": {"max_query_chars": 20}})
+    with pytest.raises(Unavailable, match="query_too_long"):
+        run(gr.RemoteProvider("ground", GroundClient(fake.url, "t"), max_query_chars=1000).search(long, 1.0))

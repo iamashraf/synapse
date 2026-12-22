@@ -20,11 +20,8 @@ These variables are read in code but are not set in `deploy/compose.yaml`. The e
 | `KNOWLEDGE_BACKEND` | unset | `module:attr` spec of a plug-in knowledge index. Unset builds the built-in index. |
 | `KNOWLEDGE_DRAFTS` | `<data>/drafts` | Folder of knowledge drafts. |
 | `KNOWLEDGE_GATE_THRESHOLD` | hard floor `0.6562` | Raises the answer gate above the floor. A value below the floor stops start-up. |
-| `KNOWLEDGE_GROUND_FALLBACK` | `builtin` | `builtin` or `none`: what answers when the grounding provider is unavailable. Only read when `KNOWLEDGE_GROUND_URL` is set. |
-| `KNOWLEDGE_GROUND_PORT` | `8720` | Read by `deploy/compose.ground.yaml` (`STACK_GROUND=1`): the host port of the grounding provider and of the relay's forward. |
-| `KNOWLEDGE_GROUND_SERVER_NAME` | unset | The name the provider's certificate is checked for, when the URL names a relay in front of it. Needs an https URL. `STACK_GROUND=1` sets `host.containers.internal`. Blank is an error. |
-| `KNOWLEDGE_GROUND_TOKEN_FILE` | unset | Mode 600 file with the grounding provider's bearer token. Required when `KNOWLEDGE_GROUND_URL` is set. |
-| `KNOWLEDGE_GROUND_URL` | unset | Base URL of a grounding provider (`POST /v1/ground`). Unset: the built-in index answers. See [ground-provider](tech/ground-provider.md). |
+| `KNOWLEDGE_GROUNDING_FILE` | `deploy/grounding.toml` | The grounding file: providers and the routes that pick them. A missing or bad file stops start-up. See [ground-provider](tech/ground-provider.md). |
+| `KNOWLEDGE_GROUND_PORT` | `8720` | Read by `deploy/compose.ground.yaml` (`STACK_GROUND=1`): the host port of the grounding provider and of the relay's forward. The url in `deploy/grounding.toml` must use the same port. |
 | `KNOWLEDGE_PLACEMENT` | `prefetch` | `prefetch` or `llm_node`: where the worker looks up knowledge. Anything else stops start-up. |
 | `KNOWLEDGE_TIMEOUT_S` | `2.5` | Seconds one knowledge search may take. Set it on `knowledge` and `agent` (compose does). Above 0, or start-up stops. The worker's prefetch budget is this plus 0.5 s and the router keeps 0.2 s of it for the reply. A provider's own timeout only helps below it. |
 | `KNOWLEDGE_WITHDRAWN` | `<data>/withdrawn` | Folder of withdrawn knowledge entries. |

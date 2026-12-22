@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from synapse.egress.proxy import Policy
+from synapse.knowledge.ground.config import load_grounding
 from tests.test_stack_studio import run as stack_run
 from tests.test_stack_tts_mlx import compose_call, files
 
@@ -80,14 +81,14 @@ def test_the_overlay_adds_a_forward_only_relay_to_one_host_port():
     assert p.connect == frozenset() and p.forwards == {8720: ("host.containers.internal", 8720)} and not p.routes
 
 
-def test_knowledge_gets_an_https_url_the_token_file_and_the_name_the_certificate_has():
+def test_knowledge_gets_the_token_secret_and_the_grounding_file_names_the_url_and_the_certificate_name():
     k = overlay()["services"]["knowledge"]
-    e = k["environment"]
-    assert e["KNOWLEDGE_GROUND_URL"].startswith("https://ground-relay:")
-    assert e["KNOWLEDGE_GROUND_SERVER_NAME"] == "host.containers.internal"  # on the ground-provider certificate; the URL host ground-relay is not
-    assert e["KNOWLEDGE_GROUND_TOKEN_FILE"] == "/run/secrets/knowledge_ground_token"
-    assert e["KNOWLEDGE_GROUND_FALLBACK"] == "${KNOWLEDGE_GROUND_FALLBACK:-builtin}"
+    assert "environment" not in k   # no KNOWLEDGE_GROUND_* variable: the providers are in deploy/grounding.toml
+    e = load_grounding().providers["citetrail"]
+    assert e.url.startswith("https://ground-relay:8720") and e.secret_file == "/run/secrets/knowledge_ground_token"
+    assert e.server_name == "host.containers.internal"  # on the ground-provider certificate; the URL host ground-relay is not
     base = yaml.safe_load((DEPLOY / "compose.yaml").read_text())
+    assert "./grounding.toml:/app/deploy/grounding.toml:ro" in base["services"]["knowledge"]["volumes"]
     assert k["secrets"] == ["knowledge_ground_token"]  # compose appends: the render test shows all four
     assert overlay()["secrets"]["knowledge_ground_token"]["file"].endswith("/knowledge/ground_token")
     assert "ground-relay" in k["depends_on"] and "knowledge_ground_token" not in base["secrets"]  # the base file never names it
@@ -114,7 +115,7 @@ def test_merged_render_flag_on_and_off(tmp_path):
     assert "ground-relay" not in off and not [k for k in _env(off["knowledge"]) if "GROUND" in k]
     assert {n: s for n, s in on.items() if n not in ("ground-relay", "knowledge")} == {n: s for n, s in off.items() if n != "knowledge"}
     k = on["knowledge"]
-    assert _env(k)["KNOWLEDGE_GROUND_URL"].startswith("https://ground-relay:") and _env(k)["TLS_CLIENT_DIR"] == "/run/synapse/tls/client"
+    assert _env(k)["TLS_CLIENT_DIR"] == "/run/synapse/tls/client" and not [x for x in _env(k) if "GROUND" in x]
     assert [s["source"] for s in k["secrets"]] == ["knowledge_read_token", "knowledge_write_token", "langfuse_secret_key", "knowledge_ground_token"]
     assert {t["target"] for t in k["volumes"]} >= {"/run/synapse/tls/client", "/run/synapse/tls/server"}
     assert list(k["networks"]) == ["offline"] and sorted(on["ground-relay"]["networks"]) == ["egress", "offline"]

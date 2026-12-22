@@ -1,8 +1,10 @@
 import os
+import sys
 
 from synapse.knowledge import result as gate
+from synapse.knowledge.ground.router import from_file
 from synapse.logsetup import configure_logging
-from synapse.providers.secrets import check_secret_env
+from synapse.providers.secrets import ConfigError, check_secret_env
 from synapse.knowledge.app import KEEP_WARM_S, create_app
 from synapse.serving import serve
 from synapse.tls import policies, switch
@@ -27,7 +29,11 @@ def main() -> None:
     if value := os.environ.get("KNOWLEDGE_GATE_THRESHOLD"):
         gate.configure_threshold(float(value))   # below the hard floor stops startup
     listeners = build_listeners()
-    app = create_app(keep_warm=KEEP_WARM_S)
+    try:
+        ground = from_file()
+    except ConfigError as e:
+        sys.exit(f"knowledge: {e}")   # one line naming the file and entry, never a value; no file, no start
+    app = create_app(keep_warm=KEEP_WARM_S, ground=ground)
     if listeners:
         serve_tls(app, listeners, policies.KNOWLEDGE)
     else:

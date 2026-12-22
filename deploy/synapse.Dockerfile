@@ -31,6 +31,7 @@ COPY seed/ seed/
 COPY redteam/ redteam/
 # the model roles; the worker refuses to start without it (synapse/providers/config.py reads /app/deploy/providers.toml)
 COPY deploy/providers.toml deploy/providers.toml
+COPY deploy/grounding.toml deploy/grounding.toml
 # prompts: states.py writes registry.json as 0600 (mkstemp); the non-root app user must be able to read them.
 # The mount points: a named volume copies its folder's owner (and mode) on first use; without this the volume is root's and the app cannot write.
 # /state, /data/*: call state, console and customer data, the cost summary (compose.demo.yaml), the RAG parameters (console writes, knowledge reads),

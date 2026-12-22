@@ -1,0 +1,15 @@
+# Knowledge providers and the routes that pick them (docs/tech/ground-provider.md). Read at start; a bad file stops the service.
+# A bearer is never written here: secret_file names a mode-600 file. Mounted read-only into knowledge, so adding a provider needs no image rebuild.
+
+# default_max_query_chars = 300   # for a provider whose capabilities declare no limit
+
+[providers.citetrail]
+url = "https://ground-relay:8720"
+secret_file = "/run/secrets/knowledge_ground_token"
+server_name = "host.containers.internal"   # the name on the provider's certificate; the URL host ground-relay is not
+peer = "ground-provider"                   # the stack identity the provider must hold
+timeout_s = 5.0                            # at most this long per search, and never past what is left of KNOWLEDGE_TIMEOUT_S
+
+# The first route that matches wins; the one with no scope and no tags is the default and comes last.
+[[route]]
+primary = "citetrail"

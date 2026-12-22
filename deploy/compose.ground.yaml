@@ -2,6 +2,7 @@
 # knowledge is on the internal offline network, so it reaches the host through ground-relay, a forward-only relay like stt-relay: TLS
 # runs end to end through the tunnel. The provider serves its own ground-provider identity (.pki/live/ground-provider-server), which
 # names host.containers.internal, not ground-relay: knowledge checks it for that name and pins the identity's SPIFFE URI.
+# The URL, name and token path are in deploy/grounding.toml (mounted by compose.yaml): its port must match KNOWLEDGE_GROUND_PORT.
 services:
   ground-relay:
     restart: unless-stopped
@@ -25,11 +26,6 @@ services:
       start_period: 5s
 
   knowledge:
-    environment:
-      KNOWLEDGE_GROUND_URL: https://ground-relay:${KNOWLEDGE_GROUND_PORT:-8720}
-      KNOWLEDGE_GROUND_SERVER_NAME: host.containers.internal
-      KNOWLEDGE_GROUND_TOKEN_FILE: /run/secrets/knowledge_ground_token
-      KNOWLEDGE_GROUND_FALLBACK: ${KNOWLEDGE_GROUND_FALLBACK:-builtin}
     secrets: [knowledge_ground_token]  # compose appends it to the three in compose.yaml
     depends_on:
       ground-relay: {condition: service_healthy}

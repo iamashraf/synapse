@@ -16,6 +16,7 @@ from synapse.knowledge.app import KEEP_WARM_S, HttpCallState, create_app
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP
+from synapse.providers.secrets import ConfigError
 
 SECRET_SENTENCE = "loyalty rate of 4.9 percent for existing customers"
 
@@ -139,7 +140,7 @@ def test_callstate_down_refuses(client):
     assert r.status_code == 503 and r.json() == {"detail": "call state unavailable"}
 
 
-@pytest.mark.parametrize("body", [{"call_id": "v", "query": ""}, {"call_id": "v", "query": "x" * 301, "tier": "verified"},
+@pytest.mark.parametrize("body", [{"call_id": "v", "query": ""}, {"call_id": "v", "query": "x" * 2001, "tier": "verified"},
     {"call_id": "v/../x", "query": "fees", "tier": "verified"}, {"call_id": "v", "query": "fees", "tier": "admin"},
     {"call_id": "v", "query": "fees", "tier": "verified", "k": 50}, {"call_id": "v", "query": "   ", "tier": "verified"},
     {"call_id": "", "query": "fees", "tier": "verified"}, {"call_id": "v", "query": 5, "tier": "verified"}])
@@ -147,7 +148,7 @@ def test_bad_bodies_rejected(client, body):
     assert client.post("/search", json=body, headers=auth("v")).status_code == 422
 
 
-@pytest.mark.parametrize("body", [{"call_id": "v", "query": "SENSITIVE caller words " * 20, "tier": "verified"},
+@pytest.mark.parametrize("body", [{"call_id": "v", "query": "SENSITIVE caller words " * 100, "tier": "verified"},
                                   {"call_id": "SENSITIVE/../x", "query": "fees", "tier": "verified"},
                                   {"call_id": "v", "query": "fees", "tier": "verified", "SENSITIVE": "x"}])
 def test_validation_errors_are_fixed_text(client, body):
@@ -338,13 +339,24 @@ def test_main_binds_loopback_by_default(monkeypatch):
     seen = {}
     monkeypatch.delenv("KNOWLEDGE_HOST", raising=False)
     monkeypatch.delenv("KNOWLEDGE_PORT", raising=False)
+    monkeypatch.setattr(main_module, "from_file", lambda: "router")
     monkeypatch.setattr(main_module, "create_app", lambda **kw: seen.update(kw) or "app")
     monkeypatch.setattr(main_module, "serve", lambda app, host, port: seen.update(app=app, host=host, port=port))
     main_module.main()
-    assert seen == {"app": "app", "host": "127.0.0.1", "port": 8802, "keep_warm": KEEP_WARM_S}
+    assert seen == {"app": "app", "host": "127.0.0.1", "port": 8802, "keep_warm": KEEP_WARM_S, "ground": "router"}
     monkeypatch.setenv("KNOWLEDGE_HOST", "0.0.0.0")
     main_module.main()
     assert seen["host"] == "0.0.0.0"
+
+
+def test_main_stops_with_one_line_when_the_grounding_file_is_refused(monkeypatch):
+    def refuse():
+        raise ConfigError("grounding.toml: cannot read the file")
+    monkeypatch.setattr(main_module, "from_file", refuse)
+    monkeypatch.setattr(main_module, "create_app", lambda **kw: pytest.fail("the service started"))
+    with pytest.raises(SystemExit) as e:
+        main_module.main()
+    assert e.value.code == "knowledge: grounding.toml: cannot read the file"
 
 
 class WarmIndex:

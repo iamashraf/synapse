@@ -54,7 +54,7 @@ turn 3: handoff             index, class, latency.*, summary, eot.ceiling_hit
 | `tool` | any other tool run |
 | `no_tool` | none of these |
 
-The turn span carries `synapse.turn.latency.*`: `e2e_server`, `eot`, `stt`, `turn_hook`, `llm1`, `llm2`, `tts_ttfb`, `tool`, and on a hand-off `handoff_span`, `transfer_line_gap`, `new_agent_gap`. These are the numbers `scripts/perf/traces.py` reports. It reads them from the turn span and falls back to the old `agent_turn` shape for older calls. `synapse.turn.summary` is one line built from ids and numbers, for example `knowledge front_door e2e 1.84 eot 2.50 ceiling llm1 0.44`.
+The turn span carries `synapse.turn.latency.*`: `e2e_server`, `eot`, `stt`, `turn_hook`, `llm1`, `llm2`, `tts_ttfb`, `tool`, and on a hand-off `handoff_span`, `transfer_line_gap`, `new_agent_gap`. These are the numbers `scripts/perf/traces.py` reports. A turn with a filler line also carries `filler_silence`: the longest silence after a filler, from its end to the next line's start. It reads them from the turn span and falls back to the old `agent_turn` shape for older calls. `synapse.turn.summary` is one line built from ids and numbers, for example `knowledge front_door e2e 1.84 eot 2.50 ceiling llm1 0.44`.
 
 `eot.ceiling_hit` is true when the turn detector scored the caller below its threshold. LiveKit then waits its maximum delay (`SPEECH_ENDPOINT_MAX`). Every key sits under `synapse.turn.` and must fit its shape in `TURN_KEYS`. No transcript, tool argument or tool result goes on these spans.
 

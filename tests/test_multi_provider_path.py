@@ -63,7 +63,9 @@ def test_the_disabled_citesearch_block_is_config_only_to_enable(f, tmp_path):
 
 def shipped_router(a: FakeProvider, b: FakeProvider) -> gr.GroundRouter:
     """The shipped route over two fakes standing in for citetrail and citemind."""
-    mk = lambda n, f, t: gr.RemoteProvider(n, GroundClient(f.url, "t"), timeout_s=t)
+    def mk(n, f, t):
+        return gr.RemoteProvider(n, GroundClient(f.url, "t"), timeout_s=t)
+
     ps = {"citetrail": mk("citetrail", a, 5.0), "citemind": mk("citemind", b, 2.0)}
     return gr.GroundRouter(ps, [Route(primary="citetrail", fallback=["citemind"])])   # the route a person gets by enabling the line
 

@@ -342,8 +342,8 @@ class Grounding:
                                    passages=[], cited=[]).model_dump()
 
     def _refusal_line(self) -> str:
-        """The refusal with the human offer after it; the service-down line, or a call that cannot escalate, gets no offer."""
-        return self._refusal if self._refusal == lines.KNOWLEDGE_DOWN or not self._can_escalate() else self._refusal + " " + lines.HUMAN_OFFER
+        """The refusal, or the service-down line, with the human offer after it (errors go to a person); none on a call that cannot escalate."""
+        return self._refusal + " " + lines.HUMAN_OFFER if self._can_escalate() else self._refusal
 
     def model_fault(self) -> str:
         """The line for a model fault on a knowledge turn, with the person offer when one can be made. Never the documents line:
@@ -507,7 +507,9 @@ class Grounding:
         return p if p and message and (message.id == p["id"] or message.text_content in p["texts"]) else None
 
     def _say_fixed(self, result: str) -> str:
-        return lines.KNOWLEDGE_DOWN if result == UNAVAILABLE else self._refusal_line()
+        if result == UNAVAILABLE:
+            self._refusal = lines.KNOWLEDGE_DOWN
+        return self._refusal_line()
 
     def _model_decides(self, result) -> bool:
         """Nothing in the documents for these words, on a call the assistant can end: they may be a goodbye, so the model

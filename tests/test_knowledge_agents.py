@@ -361,11 +361,22 @@ def test_past_question_sees_2025_and_the_record_names_the_edition(tmp_path, plac
     assert h.knowledge_log()[-1]["passages"] == ["fees-cards-2025#1"]
 
 
-def test_service_down_speaks_fixed_line_without_model_call(tmp_path, placement):
+def test_service_down_speaks_fixed_line_and_offers_a_person_without_model_call(tmp_path, placement):
     h = kharness(tmp_path, knowledge=FakeKnowledge({}, fail=True))
     h.run(Q)
-    assert h.assistant_texts()[-1] == KNOWLEDGE_DOWN and h.llm.requests == []
+    assert h.assistant_texts()[-1] == KNOWLEDGE_DOWN + " " + HUMAN_OFFER and h.llm.requests == []
     assert h.knowledge_log()[-1]["status"] == "unavailable"
+    h.run("yes please")   # errors go to humans: the offer is armed, so a yes escalates
+    row = h.escalations()[0]
+    assert h.assistant_texts()[-1] == ESCALATION_NOTED and row["trigger"] == "knowledge_refused" and row["attachment"]["status"] == "unavailable"
+
+
+def test_service_down_on_a_call_that_cannot_escalate_says_the_plain_line(tmp_path, placement):
+    h = kharness(tmp_path, knowledge=FakeKnowledge({}, fail=True))
+    h.deps.unstaffed = True   # an earlier escalation found nobody free
+    h.run(Q)
+    assert h.assistant_texts()[-1] == KNOWLEDGE_DOWN and h.escalations() == []
+
 
 
 def test_text_before_transfer_dropped_no_refusal(tmp_path, placement):
@@ -718,13 +729,6 @@ def test_failed_escalation_leaves_the_record_unlinked(tmp_path):
     assert h.knowledge.records[0]["escalation_eid"] is None and escalation_logs()[-1]["escalation"] == "failed"
 
 
-def test_knowledge_down_makes_no_offer(tmp_path):
-    h = kharness(tmp_path, knowledge=FakeKnowledge(fail=True)); h.run(U)
-    assert HUMAN_OFFER not in h.assistant_texts()[-1]
-    h.run("yes")
-    assert h.escalations() == []
-
-
 
 def _leaks(blob: str) -> list[str]:
     planted = ["four eight two one", "4 8 2 1", "4-8-2-1", "4111 1111 1111 1111", "abcdef0123456789abcdef", "9f8e7d6c5b4a3210", "tok_live"]
@@ -877,18 +881,17 @@ def test_an_oversized_attachment_is_sent_without_its_passages(tmp_path):
     assert att["passages"] == [] and att["question"] == Q and "answer_id" not in att and len(att["cited"]) == 6
 
 
-def test_an_offer_that_was_not_spoken_cannot_be_accepted(tmp_path):
-    """The search tool fails, so the fixed service-down line is spoken, no offer; the status is still a refusal, so only the
-    'its line was in what was said' check keeps a later yes from escalating."""
+def test_a_failed_search_tool_speaks_the_down_line_with_the_offer_and_a_yes_escalates(tmp_path):
+    """The search tool fails: the model's guess is replaced by the service-down line and the person offer, which is armed."""
     knowledge.PLACEMENT, was = "llm_node", knowledge.PLACEMENT
     try:
         h = kharness(tmp_path, knowledge=FakeKnowledge(fail=True), responses=[call("ISA rate?", "search_knowledge", query="isa rate"), say("x", "I think it is 3%.")])
         h.run("ISA rate?")
-        assert HUMAN_OFFER not in h.assistant_texts()[-1]
+        assert h.assistant_texts()[-1] == KNOWLEDGE_DOWN + " " + HUMAN_OFFER
         h.run("yes")
     finally:
         knowledge.PLACEMENT = was
-    assert h.escalations() == []
+    assert h.escalations()[0]["trigger"] == "knowledge_refused"
 
 
 

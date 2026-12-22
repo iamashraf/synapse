@@ -28,9 +28,9 @@ def regulated_topic(text: str) -> str | None:
 
 
 def offer_trigger(status: str, topic: str | None, low_confidence: bool) -> Trigger | None:
-    if status in ("replaced", "refused_in_code", "model_error"):
+    if status in ("replaced", "refused_in_code", "model_error", "unavailable"):   # a failed search is an error: errors go to a person
         return "knowledge_refused"
-    if status in ("ack", "unclear", "unavailable"):
+    if status in ("ack", "unclear"):
         return None
     if topic:
         return "regulated_topic"

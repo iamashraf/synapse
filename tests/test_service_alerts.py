@@ -137,13 +137,14 @@ def test_a_stale_tools_export_raises_only_when_the_export_is_configured():
 
 
 def test_knowledge_down_lines_in_the_window_raise_a_knowledge_alert():
-    from synapse.workers.lines import CHAT, KNOWLEDGE_DOWN
+    from synapse.workers.lines import CHAT, HUMAN_OFFER, KNOWLEDGE_DOWN
     line = lambda t, text: {"who": "agent", "at": at(t), "text": text}  # noqa: E731
     calls = [{"state": "live", "transcript": [line(T0 - 5, KNOWLEDGE_DOWN), line(T0 - 6, CHAT.KNOWLEDGE_DOWN), line(T0 - 7, "hello"),
+                                              line(T0 - 8, KNOWLEDGE_DOWN + " " + HUMAN_OFFER),   # the down line with the person offer
                                               line(T0 - S.latency_window_s - 1, KNOWLEDGE_DOWN)]}]
     f = facts(S, AgentStarts(Clock()), calls, [], [], T0)
-    assert f.knowledge_down == 2
-    assert CHECKS["knowledge"](f, Settings(knowledge_down=2)) == "knowledge_unavailable" and CHECKS["knowledge"](f, Settings(knowledge_down=3)) is None
+    assert f.knowledge_down == 3
+    assert CHECKS["knowledge"](f, Settings(knowledge_down=3)) == "knowledge_unavailable" and CHECKS["knowledge"](f, Settings(knowledge_down=4)) is None
 
 
 def test_service_alerts_reads_the_tools_sources():

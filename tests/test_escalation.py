@@ -49,7 +49,7 @@ def test_every_topic_is_case_insensitive_and_named():
     ("replaced", None, False, "knowledge_refused"), ("refused_in_code", "complaint", False, "knowledge_refused"),
     ("partial", None, False, None), ("cited", "complaint", True, "regulated_topic"), ("partial", "fraud", False, "regulated_topic"),
     ("cited", None, True, "low_confidence"), ("cited", None, False, None), ("ack", "complaint", False, None), ("unclear", "complaint", True, None),
-    ("unavailable", "complaint", True, None)])
+    ("unavailable", None, False, "knowledge_refused")])   # a search that failed is an error, and errors go to a person
 def test_offer_trigger(status, topic, low, want):
     assert offer_trigger(status, topic, low) == want
 

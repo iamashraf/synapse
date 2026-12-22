@@ -22,6 +22,11 @@ def body_of(file_text: str) -> str:
     return parts[2]
 
 
+def text_sha256(text: str) -> str:
+    """The contract's content_sha256: the exact PUT text as raw UTF-8 bytes. The one place it is computed (the console listing uses it too)."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def _canonical(obj: dict) -> bytes:
     """RFC 8785 for these types (strings, arrays of strings): sorted keys, no spaces, UTF-8, no ASCII escapes."""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -41,7 +46,7 @@ class Doc:
 
     @property
     def content_sha256(self) -> str:
-        return hashlib.sha256(self.text.encode("utf-8")).hexdigest()
+        return text_sha256(self.text)
 
     def _hashed(self) -> dict:
         out = {"id": self.id, "text": self.text, "labels": sorted(set(self.labels)), "effective_date": self.effective_date,

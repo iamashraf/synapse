@@ -25,6 +25,7 @@ from pathlib import Path
 
 from synapse.guard import mask_display
 from synapse.knowledge import passages
+from synapse.knowledge.ground.ingest_wire import text_sha256
 
 MAX_UPLOAD = 2_000_000   # decoded bytes; docparse.MAX_BYTES (10 MB) is the library's own wider cap
 STEM = r"[a-z][a-z0-9-]{0,40}"
@@ -90,7 +91,7 @@ def _meta(path: Path) -> dict:
     meta, title, sections = passages.parse(path)
     body = path.read_text(encoding="utf-8").split("---\n", 2)[2]
     return {"id": path.stem, "title": mask_display(title, years=True), "audience": meta["audience"], "effective_date": meta["effective_date"], "tags": _tags(meta),
-            "approved_by": meta["approved_by"], "chars": len(body), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "approved_by": meta["approved_by"], "chars": len(body), "sha256": text_sha256(body),
             "sections": len(sections), "preview": _preview(body)}
 
 

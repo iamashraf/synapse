@@ -36,6 +36,15 @@ def test_approved_documents_are_puts_with_the_body_the_labels_and_the_approver(s
     assert w.doc.text == body_of((store.approved / "wire-fees.md").read_text())
 
 
+def test_the_console_listing_hash_is_the_content_sha256_that_is_put(store):
+    put(store.approved, "wire-fees")
+    put(store.bank, "bank-doc")
+    wants = desired_state(store, include_bank=True)
+    listed = {r["id"]: r for r in store.list()}
+    assert {i: listed[i]["sha256"] for i in wants} == {i: w.doc.content_sha256 for i, w in wants.items()}
+    assert store.get("wire-fees")["sha256"] == wants["wire-fees"].doc.content_sha256
+
+
 def test_withdrawn_documents_are_deletes_and_drafts_and_the_bank_are_not_wanted(store):
     put(store.drafts, "a-draft", by="draft")
     put(store.bank, "bank-doc")

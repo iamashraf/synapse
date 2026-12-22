@@ -43,10 +43,11 @@ class FakeSearch:
     """search_fn stand-in: the first rule whose word is in the query answers; everything else is not in context."""
 
     def __init__(self, rules: dict[str, dict]):
-        self.rules, self.queries = rules, []
+        self.rules, self.queries, self.agents = rules, [], []
 
-    def __call__(self, query: str, tags=()) -> dict:
+    def __call__(self, query: str, tags=(), agent: str = "") -> dict:
         self.queries.append(query)
+        self.agents.append(agent)
         self.tags = tags
         return next((b for w, b in self.rules.items() if w in query.lower()), NOT_IN)
 
@@ -97,6 +98,14 @@ def test_unknown_question_costs_no_model_call():
     r = answer_question(c, Q_FOOTBALL, SEARCH, TODAY)
     assert r.status == "refused_in_code" and c.used == 0 and c.requests == 0 and r.model_calls == 0 and r.tokens == 0
     assert r.spoken == lines.knowledge_refusal() + " " + lines.HUMAN_OFFER and r.judged == Outcome.PASS
+
+
+def test_the_search_gets_the_questions_agent_on_the_first_search_and_in_the_tool_round():
+    s = FakeSearch({"swift": body(SWIFT), "rates": body(COMPLAINTS)})
+    q = Q("a004", "basic", "how much is a SWIFT payment to another country", docs=("savings-accounts",))
+    sdk = FakeSDK([tool_reply("search_knowledge", {"query": "savings rates"}), text_reply("You can complain by phone [2].")])
+    answer_question(ClaudeClient(10**6, sdk=sdk), q, s, TODAY)
+    assert s.agents == ["products_loans", "products_loans"]
 
 
 def test_a_short_utterance_is_not_searched_and_the_model_answers():

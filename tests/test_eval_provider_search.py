@@ -1,4 +1,7 @@
 """The eval's search: the provider layer's answer in the shape /search returns, trimmed as the service trims."""
+import asyncio
+from pathlib import Path
+
 import pytest
 from ground_fakes import FakeProvider, Reply, body, ev, grounding
 from knowledge_fakes import count_words
@@ -43,3 +46,36 @@ def test_an_outage_is_raised_never_a_refusal(tmp_path, fake):
     fake.reply = Reply(500)
     with pytest.raises(Unavailable):
         searcher(tmp_path, fake)("swift fee")
+
+
+@pytest.fixture
+def second():
+    f = FakeProvider()
+    yield f
+    f.close()
+
+
+def test_the_questions_agent_is_the_route_scope_and_the_label(tmp_path, fake, second):
+    path = Path(grounding(tmp_path, fake, second))   # p0 is the default route's primary
+    path.write_text(path.read_text().replace("[[route]]", '[[route]]\nscope = ["products_loans"]\nprimary = "p1"\n\n[[route]]', 1))
+    search = provider_search(from_file(path), count_words, 300)
+    search("what does a SWIFT payment cost", (), "general_help")
+    assert fake.calls[0][1]["labels"] == ["public", "verified", "agent:general_help"] and second.calls == []
+    search("what does a mortgage cost", (), "products_loans")
+    assert second.calls[0][1]["labels"] == ["public", "verified", "agent:products_loans"]
+    search("a question with no agent", ())
+    assert fake.calls[-1][1]["labels"] == ["public", "verified"]
+
+
+def test_every_question_runs_on_one_event_loop(tmp_path, fake):
+    router = from_file(grounding(tmp_path, fake))
+    loops, real = [], router.search
+
+    async def spy(*a, **kw):
+        loops.append(asyncio.get_running_loop())
+        return await real(*a, **kw)
+    router.search = spy
+    search = provider_search(router, count_words, 300)
+    search("what does a SWIFT payment cost")
+    search("what does a SWIFT payment cost abroad")
+    assert len(loops) == 2 and loops[0] is loops[1] and not loops[0].is_closed()

@@ -91,10 +91,14 @@ def agent_for(q: Question) -> str:
 
 def provider_search(router: GroundRouter, count_tokens: Callable[[str], int], cap: int) -> Callable[..., dict]:
     """The service's /search answer without its HTTP: the provider layer's search, the agent's domain tags, and trimming.
+    The question's agent is the route scope and the agent label, as the service takes them from call state. All questions share one event loop,
+    so the provider's background refresh tasks and connections stay on the loop that made them.
     An outage raises Unavailable: the run crashes (exit 3), as it is no verdict on the answers. The budget is the worker's own, KNOWLEDGE_TIMEOUT_S."""
-    def search(query: str, tags=()) -> dict:
-        ask = Ask(query, "verified", tuple(tags) or None, SHARED, RetrievalSettings())
-        return response_body(asyncio.run(router.search(ask, SEARCH_BUDGET_S)).result, query, count_tokens, cap)
+    loop = asyncio.new_event_loop()
+
+    def search(query: str, tags=(), agent: str = "") -> dict:
+        ask = Ask(query, "verified", tuple(tags) or None, agent or SHARED, RetrievalSettings(), agent)
+        return response_body(loop.run_until_complete(router.search(ask, SEARCH_BUDGET_S)).result, query, count_tokens, cap)
     return search
 
 
@@ -122,7 +126,7 @@ def _blocks(response) -> list[dict]:
     return out
 
 
-def answer_question(client: ClaudeClient, q: Question, search_fn: Callable[[str], dict], today: date, *,
+def answer_question(client: ClaudeClient, q: Question, search_fn: Callable[..., dict], today: date, *,
                     closable: bool = False) -> AnswerResult:
     """`closable`: a voice call the assistant can end (closing.can_close). Below the floor the worker then sends the words
     to the model with a "no passages" note instead of refusing in code (workers/knowledge.py, _model_decides)."""
@@ -149,7 +153,7 @@ def _first_search(q: Question, search_fn, today: date, r: AnswerResult, closable
     refused in code and `r` already says so."""
     low, block = False, None
     if worth_searching(q.question):
-        found = search_fn(search_query(q.question), tags)
+        found = search_fn(search_query(q.question), tags, agent_for(q))
         low = found.get("low_confidence") is True
         formatted = None if found["status"] == "not_in_context" else sources.number(
             select_current(found["passages"], asks_about_past(q.question, today)))
@@ -216,7 +220,7 @@ def _run_tool_loop(client: ClaudeClient, q: Question, search_fn, today: date, r:
                 out = SEARCH_LIMIT
             else:
                 searches += 1
-                found = search_fn(query, tags)
+                found = search_fn(query, tags, agent_for(q))
                 low = low or found.get("low_confidence") is True
                 out = search_result_text(found, sources, asks_about_past(q.question, today))
             results.append({"type": "tool_result", "tool_use_id": u["id"], "content": out})

@@ -58,7 +58,7 @@ def shingles(s: str, n: int) -> set[tuple[str, ...]]:
 
 def test_corpus_shape():
     docs = sorted(document_paths(DOCS))
-    assert len(docs) == 33
+    assert len(docs) == 34
     assert sum(audience(d) == "verified" for d in docs) == 2
     assert sum("superseded_by" in front_matter(d) for d in docs) == 2
     for d in docs:

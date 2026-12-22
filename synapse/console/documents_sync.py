@@ -11,11 +11,13 @@ rewrite stops the drain (nothing written, nothing acknowledged), logs an error a
 import asyncio
 import json
 import logging
+from pathlib import Path
 
 import httpx
 from pydantic import ValidationError
 
 from synapse.knowledge.sync.chain import chain_hash
+from synapse.pki.store import atomic_write
 
 from .audit import AuditWriter
 from .auth import Subject, audit_off
@@ -42,19 +44,42 @@ async def audit_sync(ctx, who: Subject, doc_id: str, out: dict) -> None:
 
 
 class Drain:
-    """What the console knows of the sync log between passes: the last acknowledged event (seq, hash) and whether the log has been found broken."""
+    """What the console knows of the sync log between passes: the last acknowledged event (seq, hash), kept in a file so a restart still checks the
+    first batch against it, and whether the log has been found broken. `maybe` is the newest event whose rows are written but whose acknowledgement
+    was lost: the service may or may not have applied it, so either anchor is honest."""
 
-    def __init__(self) -> None:
-        self.last: tuple[int, str] | None = None
-        self.broken = False
+    def __init__(self, path: Path | None = None) -> None:
+        self.path, self.last, self.maybe, self.broken = None, None, None, False
+        if path is not None:
+            self.attach(path)
+
+    def attach(self, path: Path) -> None:
+        """Keep the anchor in this file from now on, and start from what it holds."""
+        self.path = path
+        if path.exists():
+            try:
+                saved = json.loads(path.read_text())
+                self.last = _pair(saved["last"])
+                self.maybe = _pair(saved["maybe"])
+            except (OSError, ValueError, KeyError, TypeError):   # an anchor that cannot be read cannot be trusted either way
+                self.broken = True
+                log.error(json.dumps({"event": "documents_sync_anchor_unreadable"}))
 
     @property
     def state(self) -> str:
         return "broken" if self.broken else "ok"
 
+    def save(self) -> None:
+        if self.path is not None:
+            atomic_write(self.path, json.dumps({"last": self.last, "maybe": self.maybe}).encode())
+
     def check(self, log_: SyncLog) -> bool:
         """True when the log continues from where this console left off, without a gap, and every hash links to the one before."""
-        if self.last is not None and (log_.prev_seq, log_.prev_hash) != self.last:
+        anchor = (log_.prev_seq, log_.prev_hash)
+        if self.maybe is not None and anchor == self.maybe:   # the lost acknowledgement had been applied
+            self.last, self.maybe = self.maybe, None
+            self.save()
+        elif self.last is not None and anchor != self.last:
             return False
         n, prev = log_.prev_seq, log_.prev_hash
         for e in log_.events:
@@ -63,6 +88,10 @@ class Drain:
                 return False
             prev = e.hash
         return True
+
+
+def _pair(v) -> tuple[int, str] | None:
+    return None if v is None else (int(v[0]), str(v[1]))
 
 
 async def drain_once(client: httpx.AsyncClient, audit: AuditWriter, drain: Drain | None = None) -> int:
@@ -92,12 +121,11 @@ async def drain_once(client: httpx.AsyncClient, audit: AuditWriter, drain: Drain
             written += 1
     finally:
         if written:   # whatever was written is acknowledged, even when a later row failed
-            try:
-                (await client.post("/documents/_sync/ack", json={"upto": events[written - 1].seq})).raise_for_status()
-            except Exception:
-                drain.last = None   # the service may have applied the ack even though the answer was lost: take the next anchor from it, never call that a rewrite
-                raise
-            drain.last = (events[written - 1].seq, events[written - 1].hash)
+            drain.maybe = (events[written - 1].seq, events[written - 1].hash)
+            drain.save()   # before the call: the service may apply the ack and the answer be lost, and a restart must still know that anchor
+            (await client.post("/documents/_sync/ack", json={"upto": drain.maybe[0]})).raise_for_status()
+            drain.last, drain.maybe = drain.maybe, None
+            drain.save()
     return written
 
 

@@ -219,6 +219,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
 
     if data_dir is not None:
         db = init(data_dir)
+        if documents:
+            documents.drain.attach(Path(data_dir) / "documents-sync-anchor.json")
         app.state.ctx = Ctx(Users(db), Sessions(db, clock), Throttle(db, clock),
                             audit or JsonlAudit(Path(data_dir) / "audit.jsonl", clock),
                             second_factor or NoSecondFactor(), secure_cookie=not insecure_loopback_cookies,

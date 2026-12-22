@@ -105,6 +105,7 @@ def test_the_running_console_drains_the_log_into_the_real_audit_file_and_acknowl
     assert [(r["actor"], r["outcome"], r["reason"]) for r in sync] == [(ACTOR, "success", "synced"), (ACTOR, "success", "withdrawn")]
     assert sync[1]["resource"].startswith("document:wire-fees:citetrail:delete:") and ":v7:2:" in sync[1]["resource"]
     assert k.acks == [2]
+    assert json.loads((tmp_path / "console" / "documents-sync-anchor.json").read_text())["last"][0] == 2   # kept across a restart
 
 
 def test_a_gap_in_the_numbers_stops_the_drain_with_no_rows_no_ack_a_loud_log_and_a_broken_state(caplog):
@@ -153,3 +154,46 @@ def test_a_lost_ack_answer_is_not_mistaken_for_a_rewrite():
         drain(k, Audit(), state)
     k.fail_ack = False
     assert drain(k, Audit(), state) == 0 and not state.broken   # nothing left to write, and no false alarm
+
+
+def test_after_a_restart_the_first_batch_must_link_to_the_last_verified_event(tmp_path):
+    path = tmp_path / "anchor.json"
+    k = Knowledge([event(1), event(2), event(3)])
+    k.events, rest = k.events[:2], k.events[2:]
+    assert drain(k, Audit(), Drain(path)) == 2   # the console writes rows 1 and 2, then "restarts"
+    assert path.exists() and oct(path.stat().st_mode & 0o777) == "0o600"
+    k.events += rest
+    restarted = Drain(path)
+    assert restarted.last == (2, k.events[1]["hash"])
+    assert drain(k, Audit(), restarted) == 1 and not restarted.broken   # an honest log continues
+
+
+def test_a_head_rewritten_while_the_console_was_down_is_refused_after_the_restart(tmp_path):
+    path = tmp_path / "anchor.json"
+    k = Knowledge([event(1), event(2)])
+    assert drain(k, Audit(), Drain(path)) == 2
+    forged = Knowledge([event(1), event(2, doc_id="forged"), event(3)])   # the whole chain rebuilt, event 2 changed, one more appended
+    forged.acks = [2]
+    restarted, a = Drain(path), Audit()
+    assert drain(forged, a, restarted) == 0 and restarted.broken and a.rows == [] and forged.acks == [2]
+
+
+def test_an_unreadable_anchor_file_is_refused_not_trusted(tmp_path, caplog):
+    path = tmp_path / "anchor.json"
+    path.write_text("{not json")
+    d = Drain(path)
+    assert d.broken and any("documents_sync_anchor_unreadable" in r.getMessage() for r in caplog.records)
+
+
+def test_a_lost_ack_answer_is_not_a_rewrite_after_a_restart_either(tmp_path):
+    path = tmp_path / "anchor.json"
+    k = Knowledge([event(1), event(2), event(3)])
+    k.events, rest = k.events[:1], k.events[1:]
+    assert drain(k, Audit(), Drain(path)) == 1
+    k.events += rest
+    k.fail_ack = True   # the service applies the ack up to 3, the answer is a 500, and then the console restarts
+    with pytest.raises(httpx.HTTPStatusError):
+        drain(k, Audit(), Drain(path))
+    k.fail_ack = False
+    restarted = Drain(path)
+    assert drain(k, Audit(), restarted) == 0 and not restarted.broken

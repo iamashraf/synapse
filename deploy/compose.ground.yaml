@@ -1,7 +1,7 @@
 # STACK_GROUND=1 (needs STACK_MTLS=1): the knowledge service asks a host-native grounding provider over mutual TLS (docs/tech/ground-provider.md).
 # knowledge is on the internal offline network, so it reaches the host through ground-relay, a forward-only relay like stt-relay: TLS
-# runs end to end through the tunnel. The provider serves the stt-server certificate (the CA allows no new names), which names
-# egress and host.containers.internal, not ground-relay: knowledge checks it for `egress`.
+# runs end to end through the tunnel. The provider serves its own ground-provider identity (.pki/live/ground-provider-server), which
+# names host.containers.internal, not ground-relay: knowledge checks it for that name and pins the identity's SPIFFE URI.
 services:
   ground-relay:
     restart: unless-stopped
@@ -27,10 +27,10 @@ services:
   knowledge:
     environment:
       KNOWLEDGE_GROUND_URL: https://ground-relay:${KNOWLEDGE_GROUND_PORT:-8720}
-      KNOWLEDGE_GROUND_SERVER_NAME: egress
+      KNOWLEDGE_GROUND_SERVER_NAME: host.containers.internal
       KNOWLEDGE_GROUND_TOKEN_FILE: /run/secrets/knowledge_ground_token
       KNOWLEDGE_GROUND_FALLBACK: ${KNOWLEDGE_GROUND_FALLBACK:-builtin}
-    secrets: [knowledge_read_token, knowledge_write_token, langfuse_secret_key, knowledge_ground_token]  # the list is replaced, not merged: all of compose.yaml's, then the new one
+    secrets: [knowledge_ground_token]  # compose appends it to the three in compose.yaml
     depends_on:
       ground-relay: {condition: service_healthy}
 

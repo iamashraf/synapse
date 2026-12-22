@@ -23,11 +23,23 @@ The knowledge service sits on the internal `offline` network and cannot reach th
 | Variable | Meaning |
 |---|---|
 | `KNOWLEDGE_GROUND_PORT` | Host port of the provider and the relay's one forward. Default 8720. |
-| `KNOWLEDGE_GROUND_SERVER_NAME` | The name knowledge checks the provider's certificate for. The overlay sets `egress`. Needs an https URL. |
+| `KNOWLEDGE_GROUND_SERVER_NAME` | The name knowledge checks the provider's certificate for. The overlay sets `host.containers.internal`. Needs an https URL; blank is an error. |
 
-The provider reuses the `.pki/live/stt-server` identity (`tls.crt`, `tls.key`). Its names are `egress`, `host.containers.internal` and `127.0.0.1`, and the CA allows no new ones. The URL names `ground-relay`, which is not on the certificate, so knowledge checks for `egress`. The provider must require a client certificate and verify it against `ca.crt` in the same folder. Knowledge presents its own client identity.
+The provider has its own identity, `ground-provider` (server only). It carries the names `host.containers.internal` and `127.0.0.1` and the URI `spiffe://synapse.internal/ground-provider`. It shares no key with Whisper or the speech server. The CA already permits both names, so no CA roll is needed.
 
-This certificate expires on 2026-12-28 and is renewed on disk. Synapse's servers reload it every 30 s. The provider must do the same or be restarted after a renewal, or knowledge falls back (or answers 503 with `KNOWLEDGE_GROUND_FALLBACK=none`).
+Issue it once, then point the provider at `.pki/live/ground-provider-server` (`tls.crt`, `tls.key`, `ca.crt`):
+
+```
+.venv/bin/python scripts/pki.py renew
+```
+
+This command writes only the identities that are missing or due. Run it in the same shell setup as the renewer (`SYNAPSE_PKI_LEAF_HOURS` as in `.pki/leaf_hours`), or the new leaf gets the 24 h default.
+
+The URL names `ground-relay`, which is not on the certificate, so knowledge checks the certificate for `KNOWLEDGE_GROUND_SERVER_NAME` (`host.containers.internal`). Knowledge also refuses any server whose URI is not `ground-provider`, before it sends the bearer. A blank `KNOWLEDGE_GROUND_SERVER_NAME` stops start-up.
+
+Who may connect: the provider must require a client certificate, verify it against `ca.crt`, and accept only the `knowledge` identity (`spiffe://synapse.internal/knowledge`). Every container on the `offline` network can reach `ground-relay`, and every stack client holds a certificate from the same CA. The bearer is a second check, not the first.
+
+**Renewal.** The certificate renewer (`scripts/pki.py watch`, the same process that renews every other identity) renews it inside the 8 h window and rewrites the files in place. It does not restart or signal the provider. Synapse's own servers reload every 30 s. The provider must reload the files or be restarted after each renewal, or knowledge fails the handshake and falls back (or answers 503 with `KNOWLEDGE_GROUND_FALLBACK=none`). The leaf lifetime on this machine is 336 h; the CA rolls about every 90 days (next about 2027-01-17), and a roll re-issues this leaf like the rest.
 
 ## Where it sits
 
@@ -44,7 +56,7 @@ The worker still calls `POST /search` with its 2.5 s timeout. The service checks
 | found | Maps the evidence. The model writes the reply and `KnowledgeCheck` checks it. |
 | none | Final: the refusal line. No retry, no fallback. Unknown or malformed reasons count as none. |
 | none with reason `deadline` or `step_limit` | Unavailable. It says nothing about the documents. |
-| 5xx, 429, timeout, transport error, bad body | Unavailable. |
+| 5xx, 429, timeout, transport error, bad body | Unavailable. The log code says which: `tls` (handshake, name or identity pin failed: fix the certificate), `closed` (the provider dropped the connection before answering; TLS 1.3 shows a client certificate it refused this way), `transport` (other), `json` or `schema` (the body). |
 | Evidence with a label the caller may not read, a bad id, a sha256 that does not match the normalised text, no date, an old edition, a duplicate id, a text over 50,000 characters, or found with no evidence | Unavailable. |
 | 401, 404, 422 and other 4xx | A config error: our request was refused. Logged at error level, code `config_http_<status>`. It falls through like an outage and is never cached. |
 

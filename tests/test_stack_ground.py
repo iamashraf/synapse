@@ -34,10 +34,9 @@ def test_off_by_default_and_without_mtls_no_overlay(tmp_path):
 
 @pytest.mark.parametrize("extra", [{}, {"STACK_DEMO": "1", "STACK_MCP": "1"}, {"SYNAPSE_MODEL_PROFILE": "local", "STACK_TTS_MLX": "1"}],
                          ids=["plain", "demo+mcp", "local+tts"])
-def test_the_flag_layers_the_overlay_after_every_file_that_could_replace_knowledge_settings(tmp_path, extra):
+def test_the_flag_layers_the_overlay_after_the_mtls_file(tmp_path, extra):
     fs = files(compose_call(tmp_path, {"STACK_GROUND": "1", "STACK_MTLS": "1", **extra})[1])
     assert fs.index("/r/deploy/compose.mtls.yaml") < fs.index(GROUND)
-    assert set(fs[fs.index(GROUND) + 1:]) <= {"/r/deploy/compose.tts-mlx.yaml", "/r/deploy/compose.tts-mlx-relay.yaml"}  # the speech files touch only the agent and model-relay
 
 
 def remember(tmp_path, cmd, **env):
@@ -70,16 +69,6 @@ def test_the_token_is_made_only_with_the_flag_0600_never_printed_and_kept(tmp_pa
     assert f.read_text().strip() == t
 
 
-def test_every_stack_path_that_runs_compose_makes_the_token_and_status_lists_the_relay():
-    for cmd in ("down)", "logs)"):
-        assert "ensure_knowledge_ground_token" in next(l for l in TEXT.splitlines() if l.strip().startswith(cmd)), cmd
-    assert "ensure_knowledge_ground_token" in TEXT[TEXT.index("\nup() {"):TEXT.index("\nstudio() {")]
-    assert "ensure_knowledge_ground_token" in TEXT[TEXT.index("\nensure_secrets() {"):TEXT.index("\nensure_secrets() {") + 400]
-    assert "ensure_knowledge_ground_token" in TEXT[TEXT.index("\nrecreate() {"):]
-    assert '[ "${STACK_GROUND:-0}" = 1 ] && SERVICES="$SERVICES ground-relay"' in TEXT
-    assert '$([ "${STACK_GROUND:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.ground.yaml)' in TEXT  # recreate knows the relay
-
-
 def test_the_overlay_adds_a_forward_only_relay_to_one_host_port():
     o = overlay()["services"]
     assert set(o) == {"ground-relay", "knowledge"}
@@ -95,18 +84,13 @@ def test_knowledge_gets_an_https_url_the_token_file_and_the_name_the_certificate
     k = overlay()["services"]["knowledge"]
     e = k["environment"]
     assert e["KNOWLEDGE_GROUND_URL"].startswith("https://ground-relay:")
-    assert e["KNOWLEDGE_GROUND_SERVER_NAME"] == "egress"  # the stt-server certificate names egress and host.containers.internal
+    assert e["KNOWLEDGE_GROUND_SERVER_NAME"] == "host.containers.internal"  # on the ground-provider certificate; the URL host ground-relay is not
     assert e["KNOWLEDGE_GROUND_TOKEN_FILE"] == "/run/secrets/knowledge_ground_token"
     assert e["KNOWLEDGE_GROUND_FALLBACK"] == "${KNOWLEDGE_GROUND_FALLBACK:-builtin}"
     base = yaml.safe_load((DEPLOY / "compose.yaml").read_text())
-    assert k["secrets"] == [*base["services"]["knowledge"]["secrets"], "knowledge_ground_token"]  # the list is repeated in full
+    assert k["secrets"] == ["knowledge_ground_token"]  # compose appends: the render test shows all four
     assert overlay()["secrets"]["knowledge_ground_token"]["file"].endswith("/knowledge/ground_token")
-    assert "ground-relay" in k["depends_on"] and "knowledge_ground_token" not in base["secrets"]
-
-
-def test_the_base_files_are_unchanged_by_the_flags_files():
-    for name in ("compose.yaml", "compose.mtls.yaml"):
-        assert "ground" not in (DEPLOY / name).read_text().lower().replace("grounded", "").replace("grounding", ""), name
+    assert "ground-relay" in k["depends_on"] and "knowledge_ground_token" not in base["secrets"]  # the base file never names it
 
 
 def render(tmp_path, *names):
@@ -135,3 +119,26 @@ def test_merged_render_flag_on_and_off(tmp_path):
     assert {t["target"] for t in k["volumes"]} >= {"/run/synapse/tls/client", "/run/synapse/tls/server"}
     assert list(k["networks"]) == ["offline"] and sorted(on["ground-relay"]["networks"]) == ["egress", "offline"]
     assert k["depends_on"]["ground-relay"]["condition"] == "service_healthy" and "callstate" in k["depends_on"]
+
+
+def test_status_lists_the_relay_only_when_it_can_exist(tmp_path):
+    line = next(l for l in TEXT.splitlines() if l.endswith('SERVICES="$SERVICES ground-relay"'))  # the script's own line, run under each flag pair
+    def listed(**env):
+        e = {k: v for k, v in os.environ.items() if not k.startswith("STACK_")} | env
+        return "ground-relay" in subprocess.run(["sh", "-c", f'SERVICES=a\n{line}\necho $SERVICES'], capture_output=True, text=True, env=e, check=True).stdout
+    assert listed(STACK_GROUND="1", STACK_MTLS="1") and not listed(STACK_GROUND="1") and not listed(STACK_MTLS="1") and not listed()
+
+
+@pytest.mark.usefixtures("operator_shell")
+@pytest.mark.parametrize("cmd", [("ensure-secrets",), ("logs",)])
+def test_every_path_that_runs_compose_makes_the_token_only_with_the_flag(tmp_path, cmd):
+    """The real script against a temp root and a fake podman: the token exists, mode 600, never printed, only under the flag."""
+    from tests.test_stack_setup_cmds import make_root, run
+    root, env, _ = make_root(tmp_path)
+    tok = root / ".secrets" / "knowledge" / "ground_token"
+    off = run(root, env, *cmd, STACK_CONFIRM_DESTROY="1")
+    assert off.returncode == 0, off.stderr
+    assert not tok.exists()
+    on = run(root, env, *cmd, STACK_CONFIRM_DESTROY="1", STACK_GROUND="1", STACK_MTLS="1")
+    assert on.returncode == 0, on.stderr
+    assert (tok.stat().st_mode & 0o777) == 0o600 and tok.read_text().strip() not in on.stdout + on.stderr

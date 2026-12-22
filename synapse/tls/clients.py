@@ -22,8 +22,9 @@ def sync_transport(url: str) -> RotatingTransport | None:
     return RotatingTransport(ClientTls.from_env()) if _check(url) else None
 
 
-def async_transport(url: str) -> AsyncRotatingTransport | None:
-    return AsyncRotatingTransport(ClientTls.from_env()) if _check(url) else None
+def async_transport(url: str, peer: str | None = None) -> AsyncRotatingTransport | None:
+    """`peer`: the one SPIFFE name the server must hold, besides a certificate the stack CA signed."""
+    return AsyncRotatingTransport(ClientTls.from_env(peer)) if _check(url) else None
 
 
 def verify_only_context() -> ssl.SSLContext:

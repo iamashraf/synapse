@@ -101,7 +101,7 @@ compose() {
     [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && set -- -f "$ROOT/deploy/compose.tts-mlx-relay.yaml" "$@"
   fi
   # STACK_GROUND=1 (with STACK_MTLS=1): knowledge asks a host-native grounding provider through ground-relay (docs/tech/ground-provider.md).
-  # Layered here so only the speech files (agent and model-relay) come after it: it repeats knowledge's secrets list, which no other overlay may replace.
+  # After compose.mtls.yaml, whose https values the URL builds on.
   [ "${STACK_GROUND:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.ground.yaml" "$@"
   # under mTLS the local profile's speech-to-text goes back to Whisper's TLS listener (after compose.local-models.yaml, which it overrides)
   [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.local-models-mtls.yaml" "$@"
@@ -158,7 +158,7 @@ quic_cert_line() {
 
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
 [ "${STACK_MTLS:-0}" = 1 ] && SERVICES="livekit livekit-tls ${SERVICES#livekit } stt-relay"  # stt-relay: builder voice input; listed so status shows it missing
-[ "${STACK_GROUND:-0}" = 1 ] && SERVICES="$SERVICES ground-relay"
+[ "${STACK_GROUND:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && SERVICES="$SERVICES ground-relay"
 [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && SERVICES="$SERVICES model-relay"
 [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && SERVICES="$SERVICES console-tls"
 SERVICES="$SERVICES console"

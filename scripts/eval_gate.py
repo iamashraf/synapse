@@ -3,7 +3,9 @@
 released answers is ungraded too), or the preflight or the search pass refused the run, 3 the script crashed (not a verdict on the answers).
 
   Preflight, before any question is read: the grounding file loads (KNOWLEDGE_GROUNDING_FILE; deploy/grounding.host.toml on the
-           host), the search budget passes budget_refusal, and every provider's capabilities load and allow use. Else exit 2.
+           host), the search budget passes budget_refusal, and the capabilities of every route's primary load and allow use. Else exit 2.
+           Fallbacks are not built, asked or needed: the gate grades one provider's answers. With --allow-fallback they are built, a
+           fallback that is down only warns, and the answers record which provider gave each one.
   Search pass: every question's first search, before any model call. An outage there (after one retry) is exit 2 with no question
            answered, so the held-out read is not spent and the run may be repeated.
   Stage 1: every question through the worker's prompt and KnowledgeCheck (synapse.evals.answers). A later outage (a tool round's
@@ -11,7 +13,9 @@ released answers is ungraded too), or the preflight or the search pass refused t
   Stage 2: the Claude judge, unless --no-judge.
 
   --set tune      the tuning questions (default); --sample N takes the first N in id order
-  --set heldout   the held-out questions, once, from a clean commit; --no-judge, --sample, --cap and --json are refused
+  --set heldout   the held-out questions, once, from a clean commit; --no-judge, --sample, --cap, --json and --allow-fallback are refused
+  --allow-fallback  let a route's fallbacks answer (tuning only). Without it no fallback is built, so none can answer; the abort on a non-primary
+                  answer is a second guard. Every run prints answered_by on the gate line
   --estimate      print the request and token estimate for the full tuning run and stop (reads the tuning file only)
   --client fake   tests only: the caller injects the SDK; a real client is built only without this flag
   --channel voice a closable voice call: below the floor the model sees a "no passages" note (it may end_call) instead of
@@ -20,6 +24,7 @@ released answers is ungraded too), or the preflight or the search pass refused t
 import argparse
 import asyncio
 import json
+from collections import Counter
 import math
 import subprocess
 import sys
@@ -90,20 +95,24 @@ def budget_refusal(timeout_s: float, cfg: GroundingConfig) -> str | None:
             f"set KNOWLEDGE_TIMEOUT_S={GATE_BUDGET_S:g} or more")
 
 
-def preflight(loop: asyncio.AbstractEventLoop) -> GroundRouter | None:
-    """The grounding file, the search budget and the providers' capabilities, in that order. None: refused, and the reason printed."""
+def preflight(loop: asyncio.AbstractEventLoop, allow_fallback: bool = False) -> GroundRouter | None:
+    """The grounding file, the search budget and the primaries' capabilities, in that order. None: refused, and the reason printed."""
     try:
         cfg = load_grounding(grounding_file())
         if why := budget_refusal(knowledge_timeout_s(), cfg):
             print(why)
             return None
-        router = from_file(ingest=False)   # it only searches: a write token or certificate that is not there yet is not its business
+        router = from_file(ingest=False, fallbacks=allow_fallback)   # it only searches: a write token or certificate that is not there yet is not its business
     except ConfigError as err:   # names the file, the entry and the field, never a value
         print(f"refused: {err}")
         return None
-    if down := loop.run_until_complete(router.probe()):
-        print(f"refused: the capabilities of {', '.join(down)} did not load or do not allow use; no question was read")
+    down = loop.run_until_complete(router.probe())
+    primaries = {r.primary for r in cfg.route}
+    if hard := [n for n in down if n in primaries]:
+        print(f"refused: the capabilities of {', '.join(hard)} did not load or do not allow use; no question was read")
         return None
+    if down:
+        print(f"warning: fallback {', '.join(down)} is not usable; its answers are not available to this run")
     return router
 
 
@@ -141,6 +150,7 @@ def main(argv: list[str], sdk=None) -> int:
     parser.add_argument("--json", type=Path)
     parser.add_argument("--client", choices=("real", "fake"), default="real")
     parser.add_argument("--estimate", action="store_true")
+    parser.add_argument("--allow-fallback", action="store_true")   # a route's fallbacks may answer; each answer records its provider
     parser.add_argument("--channel", choices=("chat", "voice"), default="chat")   # voice: a closable call (answers.answer_question)
     args = parser.parse_args(argv)
     if args.estimate:
@@ -148,9 +158,9 @@ def main(argv: list[str], sdk=None) -> int:
     heldout = args.set == "heldout"
     commit = None
     if heldout:
-        if args.no_judge or args.sample or args.cap != PASSAGE_TOKEN_CAP or args.json:
-            print("refused: --no-judge, --sample and --cap are tuning knobs, and --json would write held-out text out; "
-                  "the held-out read is whole, judged and printed only")
+        if args.no_judge or args.sample or args.cap != PASSAGE_TOKEN_CAP or args.json or args.allow_fallback:
+            print("refused: --no-judge, --sample and --cap are tuning knobs, --json would write held-out text out, and --allow-fallback would "
+                  "spend the one read on a mix of providers; the held-out read is whole, judged, from the primary alone and printed only")
             return 1
         try:
             commit = frozen_commit()
@@ -161,14 +171,22 @@ def main(argv: list[str], sdk=None) -> int:
         print("refused: --client fake needs an injected SDK (tests only)")
         return 2
     loop = asyncio.new_event_loop()   # the probe and every search share it: the provider's connections belong to it
-    if (router := preflight(loop)) is None:
+    if (router := preflight(loop, args.allow_fallback)) is None:
         return 2
     if sdk is not None:
         client = ClaudeClient(args.budget, sdk)
     else:  # answers on the voice role's entry, verdicts on eval.judge's (a stronger tier)
         from synapse.evals.regate import graded_client
         client = graded_client(None, args.budget)
-    search_fn, today, voice = provider_search(router, _counter(), args.cap, loop), date.today(), args.channel == "voice"
+    answered: Counter[str] = Counter()
+    primaries = {r.primary for r in load_grounding(grounding_file()).route}
+
+    def note(by: str) -> None:
+        answered[by] += 1
+        if by not in primaries and not args.allow_fallback:
+            raise Unavailable("fallback_answered")   # a mixed-provider run is no verdict on any one provider
+
+    search_fn, today, voice = provider_search(router, _counter(), args.cap, loop, note), date.today(), args.channel == "voice"
     qs = sorted(load_set(HELDOUT, heldout=True) if heldout else load_set(TUNE), key=lambda q: q.id)
     if args.sample:
         qs = qs[:args.sample]
@@ -207,8 +225,8 @@ def main(argv: list[str], sdk=None) -> int:
         print(f"UNGRADED: {ungraded} cases (judge or Claude unavailable{', or not judged' if args.no_judge else ''}); not a pass")
     code = gate_exit(metrics, results)
     hard = sum(r.status == "hard_fail" or r.judged == Outcome.HARD_FAIL for r in results)
-    print(f"gate: exit {code}; hard fails {hard}; tokens used {client.used} of {args.budget}")
-    return finish(code, metrics=metrics, tokens_used=client.used, budget=args.budget, ungraded=ungraded,
+    print(f"gate: exit {code}; hard fails {hard}; tokens used {client.used} of {args.budget}; answered by {dict(answered)}")
+    return finish(code, answered_by=dict(answered), metrics=metrics, tokens_used=client.used, budget=args.budget, ungraded=ungraded,
                   cases=[case_record(r, run_id) for r in results + goodbyes])
 
 

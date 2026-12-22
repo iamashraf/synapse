@@ -461,7 +461,8 @@ secrets_check() {
   fi
   # tokens and pepper that `up` makes outside SECRET_FILES (the studio and demo ones only when that part runs): checked when present
   for f in "$ROOT/results/stack/staff_token" "$SECRETS_DIR/studio/token" "$SECRETS_DIR/studio/gateway_token" "$SECRETS_DIR/knowledge/read_token" \
-    "$SECRETS_DIR/knowledge/write_token" "$SECRETS_DIR/knowledge/ground_token" "$SECRETS_DIR/knowledge/ground_write_token" "$SECRETS_DIR/demo/dob_pepper"; do
+    "$SECRETS_DIR/knowledge/write_token" "$SECRETS_DIR/knowledge/ground_token" "$SECRETS_DIR/knowledge/ground_write_token" \
+    "$SECRETS_DIR/knowledge/citemind_token" "$SECRETS_DIR/knowledge/citemind_write_token" "$SECRETS_DIR/demo/dob_pepper"; do
     [ -f "$f" ] || continue
     mode="$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")"
     [ "$mode" = 600 ] || rc=1
@@ -629,6 +630,7 @@ up() {
   ensure_knowledge_write_token  # and the write token (documents and answer review)
   ensure_knowledge_ground_token  # the grounding provider's bearer
   ensure_knowledge_ground_write_token  # and its write bearer (ingest)
+  ensure_knowledge_citemind_tokens  # citemind's read and write bearers
   ensure_flows_lock
   ensure_demo_pepper  # demo only: call-state's date-of-birth pepper
   ensure_tools_audit_key  # demo only: the tool-call chain key
@@ -936,6 +938,20 @@ ensure_knowledge_ground_write_token() {
   chmod 600 "$f"
 }
 
+# citemind's two bearers (read, write), the same rules as the citetrail pair above. The owner gives citemind the same two values. Kept, never printed.
+ensure_knowledge_citemind_tokens() {
+  for n in citemind_token citemind_write_token; do
+    f="$ROOT/.secrets/knowledge/$n"
+    if [ ! -f "$f" ]; then
+      mkdir -p -m 700 "$ROOT/.secrets/knowledge"
+      t="$(openssl rand -hex 24)" || t=""
+      [ "${#t}" -eq 48 ] || { echo "could not generate the knowledge $n (openssl failed)" >&2; exit 1; }
+      (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+    fi
+    chmod 600 "$f"
+  done
+}
+
 # The bank's own documents go to every grounding provider that takes documents, through the host's ingest client (docs/tech/ground-provider.md).
 # Run by hand (scripts/stack.sh ingest-bank), not by `up`: the grounding provider may still ingest the bank folder itself, and two writers of one id would
 # fight over its record. Counts only. Idempotent: a second run sends nothing.
@@ -998,7 +1014,7 @@ callstate_pg() {
 
 # Create every missing secret, start nothing. The pepper is forced on (it is demo-only in `up`) so init always makes it.
 ensure_secrets() {
-  ensure_env; ensure_audit_key; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token; ensure_flows_lock
+  ensure_env; ensure_audit_key; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token; ensure_knowledge_citemind_tokens; ensure_flows_lock
   STACK_DEMO=1 ensure_demo_pepper
   STACK_DEMO=1 ensure_tools_audit_key
   echo "ensure-secrets ok"
@@ -1096,7 +1112,7 @@ recreate() {
   [ -f "$ENV_FILE" ] && ensure_secret_files  # compose mounts these files; a rotation's new LiveKit secret re-derives livekit/keys here
   ensure_demo_pepper  # demo only: the pepper file and voiceprint folder compose.demo.yaml mounts
   ensure_tools_audit_key  # demo only: the key folder compose.demo.yaml mounts
-  ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token  # compose mounts these files
+  ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token; ensure_knowledge_citemind_tokens  # compose mounts these files
   export SYNAPSE_TEST_POSTURE=  # as in up
   console_trace_url
   set -- $list
@@ -1151,7 +1167,7 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up "$@" ;;
-  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token; down "$@" ;;
+  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token; ensure_knowledge_citemind_tokens; down "$@" ;;
   reset) echo "reset moved: scripts/scratch_reset --dry-run lists what it wipes; --confirm scratch-reset runs it" >&2; exit 64 ;;
   status) status ;;
   studio) studio ;;
@@ -1163,6 +1179,6 @@ case "$cmd" in
   ingest-bank) ingest_bank ;;
   recreate) recreate "$@" ;;
   precheck) RECREATE_PRECHECK=1 recreate "$@" ;;  # recreate's refusals only, nothing written or started (rotate runs it before writing)
-  logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token; logs "$@" ;;
+  logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token; ensure_knowledge_citemind_tokens; logs "$@" ;;
   *) usage ;;
 esac

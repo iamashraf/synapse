@@ -235,5 +235,9 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ) -> 
             client = GroundClient(e.url, token, server_name=e.server_name, peer=e.peer)
         except ValueError as err:
             raise ConfigError(f"{where}: {err}") from None
+        reach = SEARCH_BUDGET_S - GRACE_S   # the most a provider's deadline can ever be: its own timeout_s above it would never be honoured
+        if e.timeout_s is not None and e.timeout_s > reach:
+            log.warning("%s: timeout_s clamped to %.2f: KNOWLEDGE_TIMEOUT_S leaves no more; raise KNOWLEDGE_TIMEOUT_S to use it", where, reach)
+            e = e.model_copy(update={"timeout_s": reach})
         providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars)
     return GroundRouter(providers, cfg.route)

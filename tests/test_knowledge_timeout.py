@@ -18,10 +18,21 @@ def test_the_env_value_is_read(monkeypatch):
     assert knowledge_timeout_s() == 5.0
 
 
-@pytest.mark.parametrize("bad", ["0", "-1", "nan", "inf", "soon", ""])
-def test_a_value_that_is_not_above_zero_stops_start_up(monkeypatch, bad):
+@pytest.mark.parametrize("bad", ["0", "-1", "nan", "inf", "soon", "", "0.2", "0.49"])
+def test_a_value_below_the_half_second_floor_stops_start_up(monkeypatch, bad):
     monkeypatch.setenv("KNOWLEDGE_TIMEOUT_S", bad)
     with pytest.raises(ValueError, match="KNOWLEDGE_TIMEOUT_S"):
+        knowledge_timeout_s()
+
+
+def test_the_floor_itself_is_accepted(monkeypatch):
+    monkeypatch.setenv("KNOWLEDGE_TIMEOUT_S", "0.5")
+    assert knowledge_timeout_s() == 0.5
+
+
+def test_the_error_names_the_floor(monkeypatch):
+    monkeypatch.setenv("KNOWLEDGE_TIMEOUT_S", "0.2")
+    with pytest.raises(ValueError, match=r"KNOWLEDGE_TIMEOUT_S must be a float from 0\.5"):
         knowledge_timeout_s()
 
 

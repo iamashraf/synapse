@@ -12,7 +12,7 @@ from knowledge_fakes import count_words
 
 import synapse.knowledge.__main__ as main_module
 from synapse.knowledge import result as gate
-from synapse.knowledge.app import HttpCallState
+from synapse.knowledge.app import HttpCallState, create_app
 from synapse.knowledge.ground.router import GroundRouter
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP
 from synapse.providers.secrets import ConfigError
@@ -358,3 +358,30 @@ def test_a_call_state_refusal_is_one_bare_forbidden_never_bad_token(tmp_path, st
     from test_answerlog import rec
     r = c.post("/answers", json=rec(call_id="v").model_dump(mode="json"), headers=auth("v"))
     assert (r.status_code, r.json()) == (403, {"detail": "forbidden"})
+
+
+def test_the_providers_budget_is_the_search_budget_less_the_call_state_time(tmp_path):
+    """The call-state check shares KNOWLEDGE_TIMEOUT_S with the provider: what it used is subtracted, not added on top."""
+    from synapse.knowledge.ground.router import SEARCH_BUDGET_S, Served
+
+    class SlowState(FakeCallState):
+        def get_state(self, *a, **kw):
+            time.sleep(0.3)
+            return super().get_state(*a, **kw)
+
+    seen = []
+
+    class Router:
+        async def search(self, ask, remaining_s):
+            seen.append(remaining_s)
+            return Served(gate.SearchResult("not_in_context", 0.0, []), "stub")
+
+        def caps_loaded(self):
+            return {}
+
+        async def aclose(self):
+            pass
+
+    c = TestClient(create_app(Router(), count_words, callstate=SlowState(), settings={}))
+    assert post(c, "u", "fees").status_code == 200
+    assert SEARCH_BUDGET_S - 0.6 < seen[0] <= SEARCH_BUDGET_S - 0.3

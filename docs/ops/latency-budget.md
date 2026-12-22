@@ -73,7 +73,7 @@ The default after `:-` in `deploy/compose.yaml`. `not set` means compose must no
 | `SPEECH_STREAM_TTS` | empty | off: Kokoro returns one batch per sentence, so streaming gains nothing |
 | `SPEECH_MIN_SENTENCE_LEN` | empty | the library's sentence splitter default |
 | `SPEECH_FIRST_CHUNK_CHARS` | `40` | TTS waits for the whole first chunk: 0.15 s at 30-45 chars, 0.6 s at 60-75; 0 is off |
-| `KNOWLEDGE_TIMEOUT_S` | `2.5` | as knowledge_timeout |
+| `KNOWLEDGE_TIMEOUT_S` | `6.5` | reaches the grounding provider's timeout_s of 5.0; the code default is knowledge_timeout |
 | `KNOWLEDGE_PLACEMENT` | not set | not set: the code default (prefetch) applies |
 | `LLM_ATTEMPT_TIMEOUT` | not set | not set: the code default applies |
 | `FIRST_TOKEN_DEADLINE` | not set | not set: the code default applies |

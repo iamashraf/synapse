@@ -133,10 +133,10 @@ PLAIN = GOOD.replace('url = "https://ground-relay:8720"', 'url = "http://ground.
 
 
 def test_it_builds_one_provider_per_entry_with_the_entrys_peer_name_and_timeout(tmp_path, token):
-    write(tmp_path, GOOD.replace('timeout_s = 5.0', 'timeout_s = 5.0\npeer = "stt"'), token)
+    write(tmp_path, GOOD.replace('timeout_s = 5.0', 'timeout_s = 2.0\npeer = "stt"'), token)
     r = from_file(env=env_for(tmp_path, TLS_CLIENT_DIR="/x"))
     a, b = r.providers["citetrail"], r.providers["citesearch"]
-    assert (a.client.peer, a.client.server_name, a.timeout_s, a.max_query_chars) == ("stt", "host.containers.internal", 5.0, 300)
+    assert (a.client.peer, a.client.server_name, a.timeout_s, a.max_query_chars) == ("stt", "host.containers.internal", 2.0, 300)
     assert (b.client.peer, b.timeout_s) == ("ground-provider", None) and r.routes[0].fallback == ["citesearch"]
     assert a.client._token == "bearer-value-123"
 
@@ -151,6 +151,37 @@ def test_the_file_path_comes_from_the_environment_or_the_shipped_default(tmp_pat
 def test_no_grounding_file_stops_the_start(tmp_path):
     with pytest.raises(ConfigError, match="grounding.toml: cannot read the file"):
         from_file(env=env_for(tmp_path))
+
+
+def test_a_provider_timeout_above_the_search_budget_is_clamped_at_start_with_a_warning(tmp_path, token, caplog):
+    from synapse.knowledge.ground.client import GRACE_S
+    from synapse.knowledge.ground.router import SEARCH_BUDGET_S
+    write(tmp_path, PLAIN.replace("timeout_s = 5.0", f"timeout_s = {SEARCH_BUDGET_S + 10}"), token)
+    with caplog.at_level("WARNING", logger="synapse.knowledge.ground"):
+        r = from_file(env=env_for(tmp_path))
+    assert r.providers["citetrail"].timeout_s == pytest.approx(SEARCH_BUDGET_S - GRACE_S)
+    assert "providers.citetrail" in caplog.text and "KNOWLEDGE_TIMEOUT_S" in caplog.text
+    assert r.providers["citesearch"].timeout_s is None   # none set: nothing to clamp, nothing logged for it
+    assert caplog.text.count("clamped") == 1
+
+
+def test_a_provider_timeout_inside_the_budget_is_kept_and_silent(tmp_path, token, caplog):
+    write(tmp_path, PLAIN.replace("timeout_s = 5.0", "timeout_s = 0.75"), token)
+    with caplog.at_level("WARNING", logger="synapse.knowledge.ground"):
+        assert from_file(env=env_for(tmp_path)).providers["citetrail"].timeout_s == 0.75
+    assert "clamped" not in caplog.text
+
+
+def test_the_shipped_timeouts_agree_the_compose_budget_reaches_the_providers_timeout():
+    """deploy/compose.yaml's KNOWLEDGE_TIMEOUT_S default, less the reply's 0.2 s and the client's grace, covers grounding.toml's timeout_s."""
+    import re
+    from pathlib import Path
+
+    from synapse.knowledge.ground.client import GRACE_S
+    text = (Path(__file__).resolve().parents[1] / "deploy" / "compose.yaml").read_text()
+    defaults = {float(m) for m in re.findall(r"KNOWLEDGE_TIMEOUT_S: [$][{]KNOWLEDGE_TIMEOUT_S:-([0-9.]+)[}]", text)}
+    assert len(defaults) == 1   # knowledge and the agent read the same value
+    assert defaults.pop() - 0.2 - GRACE_S >= load_grounding(DEFAULT_FILE).providers["citetrail"].timeout_s
 
 
 def test_an_https_entry_on_a_stack_with_no_client_certificates_stops_the_start(tmp_path, token):

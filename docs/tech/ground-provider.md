@@ -29,7 +29,8 @@ primary = "citetrail"
 - The first route that matches, in file order, serves the question. A scope that no route names goes to the default route. A route with both `scope` and `tags` needs both to match.
 - Inside a route, only Unavailable moves to the next fallback. A none from a provider is final: no other provider is asked, in this route or any other. Answers are never merged.
 - A provider has one client, one breaker and one capabilities state, shared by every route that names it.
-- The deadline of one provider is the smaller of its `timeout_s` and what is left of `KNOWLEDGE_TIMEOUT_S` (less 0.2 s for the reply and the client's 0.1 s grace). So `timeout_s` only helps below `KNOWLEDGE_TIMEOUT_S`: the shipped `timeout_s = 5.0` for citetrail needs `KNOWLEDGE_TIMEOUT_S` raised to match (the default is 2.5).
+- `KNOWLEDGE_TIMEOUT_S` is the overall budget of one search. The deadline of one provider is the smaller of its `timeout_s` and what is left of that budget (less 0.2 s for the reply, the call-state check's time and the client's 0.1 s grace). A `timeout_s` above `KNOWLEDGE_TIMEOUT_S` less 0.3 s is clamped at start, with a warning in the log. The compose default is 6.5, so the shipped `timeout_s = 5.0` for citetrail is reachable on the stack. The floor of `KNOWLEDGE_TIMEOUT_S` is 0.5.
+- The caller hears silence while a search runs: one filler line at 0.6 s (`SPEECH_FILLER_DELAY`), then nothing until the answer arrives or the budget ends, up to about 6.5 s on the stack. Then the search-down line plays. Keep the provider's real latency well under the budget.
 - An https URL gets mutual TLS like every other service call. Plain http is refused when `SYNAPSE_REQUIRE_TLS=1`.
 
 **Start.** No file, no providers, no default route, an unknown `peer` (it must be a stack identity with a server certificate in `synapse/pki/spec.py`), an https entry on a stack with no client certificates, or a plain http URL under `SYNAPSE_REQUIRE_TLS=1` stops the service. The message is one line naming the file and the entry, never a value. A provider that is merely down at start leaves the service degraded, not stopped.
@@ -77,7 +78,7 @@ The worker still calls `POST /search` with its `KNOWLEDGE_TIMEOUT_S` timeout. Th
 
 - Labels sent: `public`, plus `verified` for a verified call, plus `agent:<agent>` when call state names an agent. The label is access, so it never comes from a header. The route and the per-agent settings come from the call-state agent too: with none, the default route and the shared settings serve, and an `X-Synapse-Agent` header changes nothing. A document scoped to one agent must carry that label.
 - Evidence becomes a `Passage`. Its id is prefixed with the provider's declared name. The service returns it in the usual `/search` shape.
-- The budget is `KNOWLEDGE_TIMEOUT_S` less 0.2 s, less the time the call-state check took. Each provider of the route takes what is left of it, up to its own `timeout_s`.
+- The budget is `KNOWLEDGE_TIMEOUT_S` less 0.2 s, less the time the call-state check took (tested). Each provider of the route takes what is left of it, up to its own `timeout_s`.
 
 ## What each outcome does
 

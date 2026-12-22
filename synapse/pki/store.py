@@ -52,6 +52,15 @@ def _leaf(live: Path, folder: str) -> x509.Certificate | None:
         return None
 
 
+def uri_sans(cert_file: Path) -> list[str]:
+    """The URI names in a PEM certificate file's subject alternative name; empty when the file is not a certificate or has none."""
+    try:
+        cert = x509.load_pem_x509_certificate(cert_file.read_bytes())
+        return cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.UniformResourceIdentifier)
+    except (ValueError, x509.ExtensionNotFound):
+        return []
+
+
 def expiry(live: Path) -> dict[str, datetime]:
     """Folder name to the leaf's NotAfter, for every folder that holds a readable certificate."""
     out = {}

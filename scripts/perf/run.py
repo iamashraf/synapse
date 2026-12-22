@@ -19,7 +19,7 @@ import time
 import uuid
 from pathlib import Path
 
-from scripts.perf import core, sampler, traces
+from scripts.perf import core, sampler, traces, waterfall
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "results" / "perf"
@@ -145,6 +145,8 @@ def analyze(d, outdir):
             j = [dict(t, e2e_client=t["t_first"] - t["t_stop"]) for t in mine]
             if c.get("call_id"):
                 warns.append(f"call {c['call']}: no Langfuse trace for session {c['call_id']}")
+        for t in j:
+            waterfall.annotate(t)
         turns += j
         if c.get("barge_missed"):
             warns.append(f"call {c['call']}: barge-in missed, {c['barge_missed']}")
@@ -160,13 +162,16 @@ def analyze(d, outdir):
     for cls in ("tool", "knowledge", "handoff"):
         if not any(t.get("class") == cls for t in turns):
             warns.append(f"no turn classified {cls}: the scripted lines did not trigger it on this line/config")
+    if skipped := sum(t.get("spans_skipped") or 0 for t in turns):
+        warns.append(f"{skipped} stage span(s) skipped in the waterfall: an attribute was not readable")
     summ = core.summarize_step(calls, turns)
     res = {"label": d["label"], "n": d["n"], "meta": d["meta"], "aborted": d.get("aborted"), "classes": summ.pop("classes"), "summary": summ,
            "env": d.get("env", {}), "cost": cost, "generator": d["generator"], "warnings": warns,
            "resources": {"peaks": sampler.peaks(d["samples"], d["t_start"]), "samples": d["samples"]}, "calls": calls, "turns": turns}
     (outdir / "step.json").write_text(json.dumps(res, indent=1))
-    (outdir / "report.md").write_text(core.step_report(res))
-    print(core.step_report(res))
+    report = core.step_report(res) + waterfall.section(res)
+    (outdir / "report.md").write_text(report)
+    print(report)
     return res
 
 

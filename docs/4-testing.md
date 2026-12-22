@@ -257,6 +257,15 @@ Comparing arms of one setting:
 - Two bases add an A/A check. A result is "within A/A noise" when its band includes 0 or it is smaller than the A/A difference.
 - `--assume KEY=VAL` fills env for old runs that recorded none.
 - Read an arm on the stage it changes. Do not use class p50 `e2e_client` as the decision metric.
+- A provider delay arm (the provider sleeps before it answers): set `PERF_PROVIDER_DELAY_S` in the run's env, or pass `--arm PERF_PROVIDER_DELAY_S=0.2`. The report prints it. Nothing in this repo applies the sleep: the provider must read the key. The provider reports no applied delay, and a retrieval time cannot show one, so the report prints "declared X s, not applied (provider does not report)" and never "verified". Speech of earlier lines (transfer line, fillers) is the `other_speech` stage.
+
+The report ends with a per-turn waterfall (`scripts/perf/waterfall.py`):
+
+- Each turn is split from the caller's last sample to the answer's first audio: input_lag, eot_wait, stt (past the wait), retrieval, tool, hook, llm (request to first token), to_tts (first token to the first sentence's TTS request), tts_ttfb, tts_to_play, to_caller. Stages never overlap: an overlapped second counts once, in the earlier stage. `residual` is what no span holds, such as the gap between the hook and the model request.
+- `answer_start` is the first audio after the filler. The worker's playout span says which is which: `synapse.turn.answer` is false for a waiting line (`lines.FILLERS`) and true for the answer. The caller records its loud runs (`segments`, 0.4 s apart); the answer onset is the run nearest the worker's answer start plus the turn's server-to-caller offset (`src` client), else that sum (`derived`). With no filler it equals `e2e_client`.
+- Worker stages sit on the worker clock; `input_lag` and `to_caller` cross to the caller clock and are signed. A negative one marks the turn `skew` and the report warns (only their sum is skew-free). On a hand-off turn `answer_start` is the new agent's answer, after the transfer line.
+- Per class: p50, p90, p95 and n. A p90 under 10 turns prints `n<10`, a p95 under 30 prints `n<30`. The header gives the arm env, commit, held share and provider delay arm.
+- A step saved before this existed has no waterfall; the report says so. Run `analyze` on it again (Langfuse up) to add one, or skip it.
 
 Guards:
 

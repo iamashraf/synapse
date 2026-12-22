@@ -21,7 +21,7 @@ SCRIPTS = [  # front door first (no-tool, tool), then the hand-off, then knowled
     ["yesno", "content", "verified", "hours", "lounge", "age"],
 ]
 CLASSES = ["no_tool", "tool", "knowledge", "handoff", "barge_in"]  # the names tests/test_turn_perf.py uses, plus barge_in
-STAGES = ["e2e_client", "eot", "llm1", "llm2", "tool", "tts_ttfb", "playout", "handoff_span", "transfer_line_gap", "new_agent_gap", "barge_stop"]
+STAGES = ["e2e_client", "eot", "llm1", "llm2", "tool", "tts_ttfb", "playout", "handoff_span", "transfer_line_gap", "new_agent_gap", "barge_stop", "answer_start", "residual"]
 CALL_STAGES = ["connect", "agent_join", "greeting"]
 FAILURES = ["no_token", "refused_by_limit", "join_failed", "no_agent", "no_greeting", "turn_hang", "dropped", "aborted"]
 
@@ -194,7 +194,7 @@ def step_report(res):
 
 
 # ---------- arms: env, held/fast split, bootstrap compare ----------
-PERF_ENV = ("FLOW_ENGINE", "MAX_CONCURRENT_CALLS", "COMPOSE_PROJECT")  # beside every SPEECH_*
+PERF_ENV = ("FLOW_ENGINE", "MAX_CONCURRENT_CALLS", "COMPOSE_PROJECT", "PERF_PROVIDER_DELAY_S")  # beside every SPEECH_*
 HELD_FRAC, DEFAULT_CEILING = 0.9, 2.5
 BOOT_N, BOOT_SEED = 2000, 0
 

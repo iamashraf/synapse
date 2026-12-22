@@ -65,6 +65,15 @@ def test_knowledge_gets_the_token_secret_and_waits_for_the_relay():
     assert e.secret_file == "/run/secrets/knowledge_ground_token" and e.server_name == "host.containers.internal"
 
 
+def test_the_ingest_certificate_is_mounted_read_only_into_knowledge_alone_and_named_in_the_grounding_file():
+    target = "/run/synapse/tls/ingest"
+    want = f"${{SYNAPSE_PKI_DIR:-../.pki}}/live/knowledge-ingest-client:{target}:ro"   # under .pki: the Podman VM mount list is unchanged
+    holders = [n for n, s in mtls_overlay()["services"].items() if any("knowledge-ingest-client" in v for v in s.get("volumes", []))]
+    assert holders == ["knowledge"] and want in mtls_overlay()["services"]["knowledge"]["volumes"]
+    e = load_grounding().providers["citetrail"]
+    assert e.write_tls_dir == target and e.write_tls_dir != mtls_overlay()["services"]["knowledge"]["environment"]["TLS_CLIENT_DIR"]
+
+
 def test_the_write_token_is_a_second_mounted_secret_held_by_knowledge_alone_and_named_in_the_grounding_file():
     assert "knowledge_ground_write_token" in base()["services"]["knowledge"]["secrets"]
     assert base()["secrets"]["knowledge_ground_write_token"]["file"].endswith("/knowledge/ground_write_token")

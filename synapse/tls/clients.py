@@ -18,9 +18,11 @@ def _check(url: str, env=os.environ) -> bool:
     return False
 
 
-def sync_transport(url: str, peer: str | None = None) -> RotatingTransport | None:
-    """`peer`: the one SPIFFE name the server must hold, as for async_transport."""
-    return RotatingTransport(ClientTls.from_env(peer)) if _check(url) else None
+def sync_transport(url: str, peer: str | None = None, folder: Path | None = None) -> RotatingTransport | None:
+    """`peer`: the one SPIFFE name the server must hold, as for async_transport. `folder`: present this identity instead of TLS_CLIENT_DIR's."""
+    if not _check(url):
+        return None
+    return RotatingTransport(ClientTls(folder, peer=peer) if folder else ClientTls.from_env(peer))
 
 
 def async_transport(url: str, peer: str | None = None) -> AsyncRotatingTransport | None:

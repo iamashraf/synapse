@@ -130,7 +130,9 @@ A provider takes documents only when its capabilities say `supports.ingest` is t
 
 The folders are the truth, so a crash between the local commit and the outbox write loses nothing: the next pass sends it.
 
-**Write side.** The write client uses the same mTLS transport, pinned identity and timeout as the read client, with its own token (`write_secret_file`, never equal to the read token) and its own breaker. Writes carry the record hash of contract v0.3 (rule I2). A 409 is read back from the provider and compared before it is called a conflict. A tombstone under an approved id is a conflict a person decides. The document `document_id_pattern` of a provider is enforced by the provider's own dry run, not compiled here.
+**Write side.** The write client uses the same mTLS transport, pinned server identity and timeout as the read client, with its own token (`write_secret_file`, never equal to the read token), its own breaker and its own client certificate. Writes carry the record hash of contract v0.3 (rule I2). A 409 is read back from the provider and compared before it is called a conflict. A tombstone under an approved id is a conflict a person decides. The document `document_id_pattern` of a provider is enforced by the provider's own dry run, not compiled here.
+
+**Write identity.** A provider that requires a token for ingest also lists, by SPIFFE name, who may write (citetrail: `--tls-ingest-san`, and the same name may not be in `--tls-client-san`). Reads present `spiffe://synapse.internal/knowledge`. Writes present `spiffe://synapse.internal/knowledge-ingest`, a client-only identity in `synapse/pki/spec.py` with the same lifetime and name rules as the others. `scripts/pki.py renew` (and `watch`) issue it into `.pki/live/knowledge-ingest-client/` (`tls.key` mode 600), and compose mounts that folder read-only into knowledge alone, at `/run/synapse/tls/ingest`. The entry names it with `write_tls_dir`. Start-up stops, naming the entry, when an https entry with a write token has no `write_tls_dir`, when the folder lacks `tls.crt`, `tls.key` or `ca.crt`, or when its certificate or key equals the read identity's. No read ever presents the ingest certificate and no write the read one. A CA made before this identity existed signs it without a CA roll. Existing stacks need one `scripts/pki.py renew` before knowledge restarts.
 
 **Dry run at upload.** Upload checks the provider limits locally (`reserved_ids`, `max_document_bytes`, the audience label) and then sends the provider a `dry_run` PUT. A document the provider would refuse is rejected at once with a 422, so no human approves it.
 
@@ -156,6 +158,7 @@ The folders are the truth, so a crash between the local commit and the outbox wr
 [providers.citetrail]
 secret_file = "/run/secrets/knowledge_ground_token"
 write_secret_file = "/run/secrets/knowledge_ground_write_token"   # a second bearer, never equal to secret_file; omit: read only
+write_tls_dir = "/run/synapse/tls/ingest"   # the knowledge-ingest client certificate folder; required with an https url and a write token
 ```
 
 ## Not in the first cut

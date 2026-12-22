@@ -16,6 +16,7 @@ from pathlib import Path
 from synapse.knowledge.ground.client import GRACE_S, GroundClient
 from synapse.knowledge.ground.config import DEFAULT_FILE, Route, load_grounding
 from synapse.knowledge.ground.ingest_client import IngestClient
+from synapse.knowledge.ground import write_identity
 from synapse.knowledge.ground.mapping import PREFIX, Unavailable, labels_for
 from synapse.knowledge.idtokens import normal
 from synapse.knowledge.result import SearchResult
@@ -289,8 +290,14 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ) -> 
             if write_token == token:
                 raise ConfigError(f"{where}: the write token is the read token: the two credentials must differ")
             try:
-                ingest = IngestClient(e.url, write_token, timeout_s=e.timeout_s or INGEST_TIMEOUT_S, server_name=e.server_name, peer=e.peer)
-            except ValueError as err:
+                if e.url.startswith("https://"):   # a write presents its own client certificate: with none, or the read one, nothing is written
+                    if not e.write_tls_dir:
+                        raise ValueError("an https provider with a write token needs write_tls_dir, the knowledge-ingest certificate folder")
+                    tls_dir = write_identity.check(e.write_tls_dir, env.get("TLS_CLIENT_DIR"))
+                else:
+                    tls_dir = None
+                ingest = IngestClient(e.url, write_token, timeout_s=e.timeout_s or INGEST_TIMEOUT_S, server_name=e.server_name, peer=e.peer, tls_dir=tls_dir)
+            except (ValueError, OSError) as err:
                 raise ConfigError(f"{where}: {err}") from None
         providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=ingest)
     return GroundRouter(providers, cfg.route)

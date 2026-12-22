@@ -24,6 +24,7 @@ class GroundProvider(_Strict):
     url: str
     secret_file: str = Field(min_length=1)   # a mode-600 file holding the bearer: a literal token is refused by name before this schema runs
     write_secret_file: str | None = Field(None, min_length=1)   # the write bearer, another file: without it the provider is read-only here
+    write_tls_dir: str | None = Field(None, min_length=1)   # the folder of the knowledge-ingest client certificate that writes present; needed for an https URL
     server_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
     peer: str = DEFAULT_PEER
     timeout_s: float | None = Field(None, gt=0)
@@ -44,6 +45,8 @@ class GroundProvider(_Strict):
     def _name_needs_tls(self) -> Self:
         if self.server_name and not self.url.startswith("https://"):
             raise ValueError("server_name needs an https url")
+        if self.write_tls_dir and not self.write_secret_file:
+            raise ValueError("write_tls_dir needs write_secret_file")
         return self
 
 

@@ -119,6 +119,7 @@ services:
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/knowledge-server:/run/synapse/tls/server:ro
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/knowledge-client:/run/synapse/tls/client:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/knowledge-ingest-client:/run/synapse/tls/ingest:ro   # the certificate ingest writes present (grounding.toml write_tls_dir): never the client folder above
     depends_on:
       ground-relay: {condition: service_healthy}
     healthcheck:

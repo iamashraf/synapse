@@ -1,6 +1,7 @@
 """Synchronous client for a provider's write path: PUT, DELETE and GET on /v1/documents and the list (contract v0.3 ingest, a draft).
 
-The same pinned identity as the read client (the stack CA plus the one peer name, TLS_CLIENT_DIR), its own write token, one wall-clock
+The same pinned peer as the read client (the stack CA plus the one peer name), but its own client certificate (tls_dir, the knowledge-ingest identity: a provider
+allows writes from one identity and reads from another) and its own write token, one wall-clock
 budget per call. Synchronous because the document store and its lock are: a worker thread calls it, never the event loop.
 An error carries a fixed code and the status, never a response body, a document, a title or a token."""
 import json
@@ -9,6 +10,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 
 import httpx
 
@@ -79,7 +81,7 @@ def _refusal(status: int, raw: bytes, retry_after_s: float) -> IngestError:
 
 class IngestClient:
     def __init__(self, url: str, token: str, *, timeout_s: float = 5.0, server_name: str | None = None, peer: str = DEFAULT_PEER,
-                 transport: httpx.BaseTransport | None = None):
+                 transport: httpx.BaseTransport | None = None, tls_dir: Path | None = None):
         if not token.strip():
             raise ValueError("the write token is blank")
         if server_name is not None and not server_name.strip():
@@ -87,7 +89,7 @@ class IngestClient:
         self.url, self.timeout_s, self._token = url.rstrip("/"), timeout_s, token
         if server_name and not _check(self.url):
             raise ValueError("a server name needs an https URL")
-        self._http = httpx.Client(base_url=self.url, transport=transport or sync_transport(self.url, peer), follow_redirects=False,
+        self._http = httpx.Client(base_url=self.url, transport=transport or sync_transport(self.url, peer, tls_dir), follow_redirects=False,
                                   event_hooks={"request": [sni_hook_sync(server_name)]} if server_name else None)
 
     def close(self) -> None:

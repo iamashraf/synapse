@@ -107,7 +107,7 @@ def test_unconfigured_write_token_fails_closed(tmp_path, tok):
 
 
 def test_token_from_env_file(tmp_path, monkeypatch):
-    from synapse.knowledge.app import write_token_from_env
+    from synapse.knowledge.gates import write_token_from_env
     f = tmp_path / "t"
     f.write_text("k" * 40)
     f.chmod(0o600)
@@ -366,8 +366,8 @@ def _prod_app(tmp_path, monkeypatch):
     monkeypatch.setenv("KNOWLEDGE_DB", str(tmp_path / "data" / "answers.db"))
     for k in ("KNOWLEDGE_DRAFTS", "KNOWLEDGE_APPROVED", "KNOWLEDGE_WITHDRAWN", "KNOWLEDGE_SETTINGS"):
         monkeypatch.delenv(k, raising=False)
-    from synapse.knowledge.app import _dirs
-    assert _dirs()[1:] == (tmp_path / "data" / "drafts", tmp_path / "data" / "approved", tmp_path / "data" / "withdrawn")
+    from synapse.knowledge.doc_routes import store_dirs
+    assert store_dirs()[1:] == (tmp_path / "data" / "drafts", tmp_path / "data" / "approved", tmp_path / "data" / "withdrawn")
     return knowledge_app(tmp_path, callstate=State(), write_token=TOKEN, read_token=READ)
 
 

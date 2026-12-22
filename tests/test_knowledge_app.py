@@ -11,7 +11,9 @@ from knowledge_fakes import count_words
 
 import synapse.knowledge.__main__ as main_module
 from synapse.knowledge import result as gate
-from synapse.knowledge.app import MAX_BODY, HttpCallState, create_app
+from synapse.knowledge.app import create_app
+from synapse.knowledge.callstate_client import HttpCallState
+from synapse.knowledge.gates import MAX_BODY
 from synapse.knowledge.ground.router import GroundRouter
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP
 from synapse.providers.secrets import ConfigError

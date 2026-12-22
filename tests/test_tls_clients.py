@@ -143,7 +143,7 @@ def test_memory_callstate_reaches_a_live_mtls_service(pki, server, monkeypatch):
 
 
 def test_knowledge_callstate_transport_follows_the_url(with_client_dir, monkeypatch):
-    from synapse.knowledge.app import HttpCallState
+    from synapse.knowledge.callstate_client import HttpCallState
     assert isinstance(HttpCallState("https://cs:8803")._client._transport, RotatingTransport)
     assert not isinstance(HttpCallState("http://cs:8800")._client._transport, RotatingTransport)
     given = httpx.MockTransport(lambda r: httpx.Response(200))

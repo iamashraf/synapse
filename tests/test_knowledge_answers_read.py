@@ -8,7 +8,7 @@ import pytest
 from synapse.redteam.ground_fakes import knowledge_app
 
 from synapse.knowledge.answerlog import AnswerLog
-from synapse.knowledge.app import LIST_CAP
+from synapse.knowledge.answer_routes import LIST_CAP
 from synapse.tls.policies import KNOWLEDGE
 from synapse.tls.asgi import PolicyMiddleware
 from test_answerlog import CALL, rec
@@ -199,7 +199,7 @@ def test_plain_mode_without_mtls_is_still_protected(tmp_path):
 
 
 def test_the_token_comes_from_a_mode_600_file_of_enough_length(tmp_path):
-    from synapse.knowledge.app import read_token_from_env
+    from synapse.knowledge.gates import read_token_from_env
     f = tmp_path / "t"
     f.write_text(TOKEN + "\n")
     f.chmod(0o600)

@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from synapse.pki.spec import AGENTS
 from synapse.knowledge import review
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
-from synapse.knowledge.app import answer_view
+from synapse.knowledge.answer_routes import answer_view
 
 CALL = "c" * 32
 TRACE = "ab" * 16
@@ -211,7 +211,7 @@ def test_purge_runs_at_start_and_after_a_day(tmp_path, monkeypatch):
     c = TestClient(knowledge_app(tmp_path, callstate=FakeCallState(), answer_log=log))
     assert log.get("a" * 32) is None
     log.add(rec("b" * 32, created_at=(datetime.now(UTC) - timedelta(days=100)).isoformat()))
-    monkeypatch.setattr("synapse.knowledge.app.PURGE_EVERY", -1.0)
+    monkeypatch.setattr("synapse.knowledge.answer_routes.PURGE_EVERY", -1.0)
     assert post(c, rec("c" * 32).model_dump(mode="json")).json() == {"stored": True}
     assert log.get("b" * 32) is None
 

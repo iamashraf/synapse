@@ -6,7 +6,7 @@ from synapse.redteam.ground_fakes import knowledge_app
 
 from synapse.callstate.app import create_app as callstate_app
 from synapse.knowledge.answerlog import AnswerLog
-from synapse.knowledge.app import HttpCallState
+from synapse.knowledge.callstate_client import HttpCallState
 from test_answerlog import rec
 from test_callstate import FakeDispatcher, new_call, page, worker
 

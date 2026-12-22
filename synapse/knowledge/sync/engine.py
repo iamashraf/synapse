@@ -72,8 +72,9 @@ class SyncEngine:
         return [p for p in self.router.providers.values() if p.ingest is not None]
 
     def chain(self, want: Want) -> list[RemoteProvider]:
-        route = self.router.route_for(want.scope, set(want.tags))
-        return [self.router.providers[n] for n in (route.primary, *route.fallback)]
+        """Every provider of every route the document belongs to, default route last: so the default's provider holds the whole corpus."""
+        names = dict.fromkeys(n for r in self.router.routes_for_document(want.scope, want.tags) for n in (r.primary, *r.fallback))
+        return [self.router.providers[n] for n in names]
 
     def _read(self) -> tuple[int, dict[str, Want]]:
         """The folders as one consistent read, with the epoch they were read at. The withdrawn ids a search must never return are assigned inside

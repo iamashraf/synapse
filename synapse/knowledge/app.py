@@ -134,11 +134,11 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         return JSONResponse({"detail": "invalid request"}, status_code=422)
 
     def done(call_id: str, status: str, started: float, score: float | None = None, ids: list[str] = (), tag: str | None = None,
-             scope: str = "-", top_k: int = 0, by: str = "", failed: str = "") -> None:
-        """by, failed: once a provider was asked: who answered, and the code the provider failed with (a hidden outage still shows)."""
+             scope: str = "-", top_k: int = 0, by: str = "", failed: str = "", route: str = "-") -> None:
+        """by, failed, route: once a provider was asked: who answered, the code the provider failed with (a hidden outage still shows), and the route's name."""
         log.info("call_id=%s status=%s gate_score=%s tag=%s passages=%s scope=%s top_k=%d%s ms=%.1f", call_id, status,
                  "-" if score is None else f"{score:.4f}", tag or "-", ",".join(ids) or "-", scope, top_k,
-                 f" served={by} provider_error={failed or '-'}" if by else "", (time.perf_counter() - started) * 1000)
+                 f" served={by} provider_error={failed or '-'} route={route}" if by else "", (time.perf_counter() - started) * 1000)
         span = trace.get_current_span()   # ids and scores only, never the query
         span.set_attribute("synapse.knowledge.gate_score", -1.0 if score is None else float(score))
         span.set_attribute("synapse.knowledge.tag", tag or "")
@@ -182,22 +182,23 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         scope, cfg = agent_scope(state)
         agent = state["agent"] if isinstance(state.get("agent"), str) and SCOPE.fullmatch(state["agent"]) else ""   # call state only: never the header
         ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg, agent)
+        route = ground.route_name(ask)
         try:
             served = await ground.search(ask, ground_router.SEARCH_BUDGET_S - (time.perf_counter() - started))
         except Exception as e:
             if isinstance(e, Unavailable) and e.reason == "query_too_long":   # the provider's limit: a refusal of the question, not an outage
-                done(body.call_id, "query_too_long", started, by="none", failed=e.reason)
+                done(body.call_id, "query_too_long", started, by="none", failed=e.reason, route=route)
                 return JSONResponse({"detail": "query too long"}, status_code=422)
             log.warning("call_id=%s search failed: %s", body.call_id, e.reason if isinstance(e, Unavailable) else type(e).__name__)
             done(body.call_id, "ground_unavailable" if isinstance(e, Unavailable) else "search_error", started, by="none",
-                 failed=e.reason if isinstance(e, Unavailable) else "error")
+                 failed=e.reason if isinstance(e, Unavailable) else "error", route=route)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
-        return await run_in_threadpool(answer_body, body, started, scope, cfg, served)   # trimming tokenizes the evidence
+        return await run_in_threadpool(answer_body, body, started, scope, cfg, served, route)   # trimming tokenizes the evidence
 
-    def answer_body(body: SearchBody, started: float, scope: str, cfg: RetrievalSettings, served: ground_router.Served):
+    def answer_body(body: SearchBody, started: float, scope: str, cfg: RetrievalSettings, served: ground_router.Served, route: str):
         result = served.result
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k,
-             served.by, served.primary_error)
+             served.by, served.primary_error, route)
         return response_body(result, body.query, count_tokens, settings=cfg)
 
     add_answer_routes(app, answer_log or AnswerLog(db_path()), callstate)

@@ -474,8 +474,8 @@ def routed(fakes, routes, clock=time.monotonic) -> gr.GroundRouter:
 
 def test_the_first_matching_route_wins_and_an_unknown_scope_goes_to_the_default(three):
     r = routed(three, [Route(scope=["cards_help"], primary="a"), Route(tags=["cards"], primary="b"), Route(primary="c")])
-    cases = (("cards_help", None, "a"), ("cards_help", "cards", "a"), ("loans_help", ("fees", "cards"), "b"), ("loans_help", "fees", "c"),
-             ("nobody_knows", None, "c"))
+    cases = (("cards_help", None, "a"), ("cards_help", "cards", "a"), ("loans_help", "cards", "b"), ("loans_help", ("fees", "cards"), "c"),   # all the tags must be in the route
+             ("loans_help", "fees", "c"), ("nobody_knows", None, "c"))
     for i, (scope, tag, want) in enumerate(cases):
         assert run(r.search(ask_in(scope, tag, f"question {i}"), 2.0)).by == want
 
@@ -484,7 +484,8 @@ def test_a_route_with_scope_and_tags_needs_both(three):
     r = routed(three, [Route(scope=["cards_help"], tags=["cards"], primary="a"), Route(primary="c")])
     assert run(r.search(ask_in("cards_help", "fees", "q1"), 2.0)).by == "c"
     assert run(r.search(ask_in("loans_help", "cards", "q2"), 2.0)).by == "c"
-    assert run(r.search(ask_in("cards_help", ("fees", "cards"), "q3"), 2.0)).by == "a"
+    assert run(r.search(ask_in("cards_help", ("fees", "cards"), "q3"), 2.0)).by == "c"   # fees is not in the route's tags
+    assert run(r.search(ask_in("cards_help", ("cards",), "q4"), 2.0)).by == "a"
 
 
 def test_a_none_from_one_route_never_asks_a_provider_of_another_route(three):

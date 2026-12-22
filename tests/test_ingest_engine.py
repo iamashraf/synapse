@@ -179,7 +179,7 @@ def test_a_document_goes_to_every_provider_of_its_route_and_the_status_is_per_pr
     x.approve("wire-fees")
     x.commit(["wire-fees"])
     st = x.engine.status()["wire-fees"]
-    assert [(p.provider, p.state) for p in st.providers] == [("p0", "synced"), ("p1", "read_only")] and st.state == "synced"
+    assert [(p.provider, p.state) for p in st.providers] == [("p0", "synced"), ("p1", "read_only")] and st.state == "read_only"   # one provider cannot take it: never "synced"
     x.close()
     a.close()
     b.close()
@@ -191,7 +191,7 @@ def test_routes_pick_the_providers_by_tag_and_scope(tmp_path):
     x.approve("card-fees", extra="tags: cards\n")
     x.approve("plain-fees")
     x.commit(["card-fees", "plain-fees"])
-    assert set(b.docs) == {"card-fees"} and set(a.docs) == {"plain-fees"}
+    assert set(b.docs) == {"card-fees"} and set(a.docs) == {"card-fees", "plain-fees"}   # the default route's writer holds the whole corpus
     x.close()
     a.close()
     b.close()

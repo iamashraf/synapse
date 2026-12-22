@@ -18,7 +18,8 @@ timeout_s = 5.0                                       # optional cap per search
 
 [[route]]
 scope = ["support"]       # optional: the call's agent
-tags = ["cards"]          # optional: any of the question's tags
+tags = ["cards"]          # optional: a question needs all its tags in this list (see "Modes and routes")
+name = "cards"            # optional with one route, required with more: logged as route=
 primary = "citetrail"
 fallback = ["citesearch"] # optional, at most 3, in order
 
@@ -26,14 +27,44 @@ fallback = ["citesearch"] # optional, at most 3, in order
 primary = "citetrail"
 ```
 
-- The first route that matches, in file order, serves the question. A scope that no route names goes to the default route. A route with both `scope` and `tags` needs both to match.
+- The first route that matches, in file order, serves the question. A scope that no route names goes to the default route. A route with both `scope` and `tags` needs both to match. A tag route matches only when all the question's tags are in the route's `tags`.
 - Inside a route, only Unavailable moves to the next fallback. A none from a provider is final: no other provider is asked, in this route or any other. Answers are never merged.
 - A provider has one client, one breaker and one capabilities state, shared by every route that names it.
 - `KNOWLEDGE_TIMEOUT_S` is the overall budget of one search. The deadline of one provider is the smaller of its `timeout_s` and what is left of that budget (less 0.2 s for the reply, the call-state check's time and the client's 0.1 s grace). A `timeout_s` above `KNOWLEDGE_TIMEOUT_S` less 0.3 s is clamped at start, with a warning in the log. The default, in code and in compose, is 6.5, so the shipped `timeout_s = 5.0` for citetrail is reachable on the stack and on the host. The floor of `KNOWLEDGE_TIMEOUT_S` is 0.5.
 - The caller hears silence while a search runs: one filler line at 0.6 s (`SPEECH_FILLER_DELAY`), then nothing until the answer arrives or the budget ends, up to about 6.5 s on the stack. Then the search-down line plays, followed by the offer to pass the question to a person when the call can escalate (a yes escalates). Keep the provider's real latency well under the budget. Each turn records its longest silence after a filler as `synapse.turn.latency.filler_silence` and the `filler_silence` stage of `synapse.turn.stage`.
 - An https URL gets mutual TLS like every other service call. Plain http is refused when `SYNAPSE_REQUIRE_TLS=1` or `TLS_CLIENT_DIR` is set, so the bearer and the question never cross a TLS stack in cleartext. Plain http is for a stack with neither (tests and a local run).
 
-**Start.** No file, no providers, no default route, an unknown `peer` (it must be a stack identity with a server certificate in `synapse/pki/spec.py`), an https entry on a stack with no client certificates, or a plain http URL under `SYNAPSE_REQUIRE_TLS=1` or with `TLS_CLIENT_DIR` set stops the service. The message is one line naming the file and the entry, never a value. A provider that is merely down at start leaves the service degraded, not stopped.
+**Start.** A route whose providers' `timeout_s` plus a 0.1 s grace each add up to more than the search budget (6.3 s by default) stops the service, naming the route. A route that names a provider with `speaks = false` stops it too. No file, no providers, no default route, an unknown `peer` (it must be a stack identity with a server certificate in `synapse/pki/spec.py`), an https entry on a stack with no client certificates, or a plain http URL under `SYNAPSE_REQUIRE_TLS=1` or with `TLS_CLIENT_DIR` set stops the service. The message is one line naming the file and the entry, never a value. A provider that is merely down at start leaves the service degraded, not stopped.
+
+## Modes and routes
+
+A route is a knowledge type. One route picks both the providers a document is sent to and the chain a question asks. Moving a type to another provider is a config edit and a restart.
+
+| Key | Where | Default | Meaning |
+|---|---|---|---|
+| `mode` | top level | `routed` | `routed` uses the route table. `single` sends every question to one provider and ignores the routes |
+| `single` | top level | none | The provider for `mode = "single"`. It must exist and speak. Set with `routed`, it stops the start |
+| `name` | route | none | Logged as `route=` on the search line. Required once there are two routes, and unique |
+| `speaks` | provider | `true` | `false` means no route may name it, as primary or fallback |
+| `judges` | provider | `false` | Kept on the provider for the evidence rules that come later. Nothing reads it yet |
+| `breaker_threshold` | provider | 3 | Failures in a row that open its breaker |
+| `breaker_cooldown_s` | provider | 10.0 | Seconds it stays open before one probe |
+
+**Questions.** The speaking agent's tags are the question's type. A tag route matches only when all the question's tags are in the route's `tags`. A question with an extra tag, an out-of-type tag or no tag goes to the default route.
+
+**Documents.** A document goes to the writers of every route it shares a tag with, and always to the default route's writers. The default provider therefore holds the whole corpus and can be every type's fallback. A document that leaves a route (a tag removed, a route edited) is deleted at that provider with `reason=unrouted` on the next pass. Ids Synapse has no folder for are never touched, and a withdrawn id is never put back.
+
+**Read-only providers.** A provider with no `write_secret_file`, or whose capabilities do not declare ingest, takes no documents. Any document routed to it has the overall state `read_only`, never `synced`, even when the other providers are in step. A pending or failed provider still shows as pending or failed.
+
+**Example: three types.** A commented block at the end of `deploy/grounding.toml` routes guides to citemind, fees to citesearch and the rest to citetrail, with citetrail as the fallback of both. A test loads it from a temporary copy.
+
+| Route | Tags | Primary | Fallback |
+|---|---|---|---|
+| guides | `service` | citemind | citetrail |
+| fees | `fees` | citesearch | citetrail |
+| general (default) | none | citetrail | none |
+
+The example needs citemind `timeout_s` 0.5 and citesearch 1.0. With citemind at 2.0 the guides route adds up to 7.2 s and the start is refused.
 
 ## Run it on the stack
 
@@ -115,7 +146,7 @@ citemind starts empty, and an empty index answers none. A none is final and is c
 1. Start citemind on port 8730 and give it the two values in `.secrets/knowledge/citemind_token` and `citemind_write_token`.
 2. Seed it from the host. Copy `deploy/grounding.host.toml` and change the route to `primary = "citemind"` alone, so nothing is sent to citetrail. Point `KNOWLEDGE_DOCS` at the corpus the service serves, `results/stack/knowledge/docs` (the host's default is `seed/sample-bank/knowledge/docs`, which can differ): `KNOWLEDGE_DOCS="$PWD/results/stack/knowledge/docs" KNOWLEDGE_GROUNDING_FILE=<copy> TLS_CLIENT_DIR="$PWD/.pki/live/knowledge-client" .venv/bin/python -m synapse.knowledge.sync.bank`. The host sees the bank folder only, not documents approved in the console.
 3. Check with the same command plus `--dry-run`. The output must have a `citemind:` line (it appears only when citemind's capabilities loaded and declare ingest), with `pending=0 failed=0` and `synced` equal to `wanted`. Any other result: do not enable.
-4. Uncomment the line in `deploy/grounding.toml` and `deploy/grounding.host.toml`, then `scripts/stack.sh recreate knowledge ground-relay`. The relay must be recreated too: without it port 8730 is not forwarded and citemind fails as unavailable. Do this in a quiet window. The relay recreate drops knowledge's open connections for a few seconds, searches in that time say "search is down", and three failures in a row open citetrail's breaker for 10 s.
+4. Set citemind's `timeout_s` to 1.0 or less: citetrail's 5.1 s plus citemind's must fit the 6.3 s budget, or the start is refused. Uncomment the line in `deploy/grounding.toml` and `deploy/grounding.host.toml`, then `scripts/stack.sh recreate knowledge ground-relay`. The relay must be recreated too: without it port 8730 is not forwarded and citemind fails as unavailable. Do this in a quiet window. The relay recreate drops knowledge's open connections for a few seconds, searches in that time say "search is down", and three failures in a row open citetrail's breaker for 10 s.
 5. Run `scripts/stack.sh ingest-bank`. It must exit 0. It syncs the service's own view, including documents approved in the console, to citemind.
 
 citemind's capabilities load on its first fallback call, not at start. That call spends up to about 0.5 s of citemind's 1.1 s deadline on them, and a failed load keeps citemind unusable for 10 s. Step 3 proves they load, so the cost is paid once.
@@ -191,7 +222,7 @@ A provider takes documents only when its capabilities say `supports.ingest` is t
 | Outbox | A SQLite file (`<data>/sync/ingest.db`, mode 600). One row per document and provider with the state, the fixed error code, the attempt count and the next try. It holds no text. |
 | Retry | Backoff doubles up to 300 s. A `Retry-After` (seconds or an HTTP date) is honoured up to 300 s. A refused document is tried again after an hour. A credential fault pauses the provider's writes for 60 s and alerts once. An async provider that keeps a record pending for 15 minutes fails it with code `pending_timeout`. |
 | Reconciler | At start and every 30 s Synapse lists each provider's documents and diffs them with the folders. It puts what is missing or stale, deletes what is withdrawn, and never puts a withdrawn id back. Ids it does not know are counted and left alone. A list longer than the page cap (at least 100 pages, more when the provider declares a large `max_documents`) makes that provider `incomplete`: drift there is not repaired. See **Incomplete reconciler** below. |
-| Routing | A document goes to the providers on its route, found by its scope and tags. A live document at a provider off the route gets `DELETE reason=unrouted` (nothing is kept, the id may come back). A withdrawn document at such a provider gets `DELETE reason=withdrawn`, so it keeps a final tombstone like any withdrawal, and no old provider keeps the text. |
+| Routing | A document goes to the providers of every route it shares a tag with, and of the default route (see "Modes and routes"). A live document at a provider off the route gets `DELETE reason=unrouted` (nothing is kept, the id may come back). A withdrawn document at such a provider gets `DELETE reason=withdrawn`, so it keeps a final tombstone like any withdrawal, and no old provider keeps the text. |
 | Order after an outage | A pass sends all DELETEs before any PUT. Inside each group the order is by document id, and one document has one action per pass, so a withdrawal never waits behind new approvals. |
 
 **Locks.** Order, outermost first: a provider's lock, the document lock, the outbox's own lock. Nothing holds the document lock during provider I/O, so approve, withdraw, the list and the detail never wait on a provider. A pass reads the folders inside the provider's lock. Before it writes a row or sends, it checks that no commit has touched that document since (an epoch counter), and every outbox result is compare-and-set on the row's op and record hash. A slow old put therefore never overwrites or outlives a withdrawal.

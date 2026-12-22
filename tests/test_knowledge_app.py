@@ -381,6 +381,9 @@ def test_the_providers_budget_is_the_search_budget_less_the_call_state_time(tmp_
             seen.append(remaining_s)
             return Served(gate.SearchResult("not_in_context", 0.0, []), "stub")
 
+        def route_name(self, ask):
+            return "-"
+
         def caps_loaded(self):
             return {}
 

@@ -18,7 +18,7 @@ class ProviderSync:
 
 @dataclass(frozen=True)
 class DocSync:
-    state: str   # failed > pending > synced > read_only; none when nothing is routed or the document is not tracked
+    state: str   # failed > pending > read_only > synced; none when nothing is routed or the document is not tracked. Synced means every provider in step: one that cannot take documents keeps it read_only
     providers: tuple[ProviderSync, ...] = ()
 
 
@@ -41,4 +41,4 @@ def doc_sync(want: Want | None, chain: list[RemoteProvider], rows: dict[tuple[st
         return DocSync(NONE)
     each = tuple(_one(p, want, rows.get((want.id, p.name))) for p in chain)
     states = {e.state for e in each}
-    return DocSync(next((s for s in (FAILED_STATE, PENDING, IN_STEP, READ_ONLY) if s in states), NONE), each)
+    return DocSync(next((s for s in (FAILED_STATE, PENDING, READ_ONLY, IN_STEP) if s in states), NONE), each)

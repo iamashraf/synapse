@@ -13,10 +13,17 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from synapse.knowledge.ground.client import GRACE_S, GroundClient
-from synapse.knowledge.ground.config import DEFAULT_FILE, Route, load_grounding
-from synapse.knowledge.ground.ingest_client import IngestClient
 from synapse.knowledge.ground import write_identity
+from synapse.knowledge.ground.client import GRACE_S, GroundClient
+from synapse.knowledge.ground.config import (
+    BREAKER_COOLDOWN_S,
+    BREAKER_THRESHOLD,
+    DEFAULT_FILE,
+    Route,
+    check_route_budgets,
+    load_grounding,
+)
+from synapse.knowledge.ground.ingest_client import IngestClient
 from synapse.knowledge.ground.mapping import PREFIX, Unavailable, labels_for
 from synapse.knowledge.idtokens import normal
 from synapse.knowledge.result import SearchResult
@@ -29,7 +36,6 @@ from synapse.tls.switch import require_tls
 log = logging.getLogger("synapse.knowledge.ground")
 REPLY_S = 0.2   # the reply's own hop back to the worker
 SEARCH_BUDGET_S = knowledge_timeout_s() - REPLY_S   # the worker's knowledge timeout (workers/knowledge_client.py TIMEOUT) less the reply's hop
-BREAKER_THRESHOLD, BREAKER_COOLDOWN_S = 3, 10.0
 CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
 CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this
 INGEST_TIMEOUT_S = 5.0   # one write call, when the entry names no timeout_s
@@ -58,20 +64,21 @@ class Ask:
 
 
 class Breaker:
-    """Opens after BREAKER_THRESHOLD consecutive failures, or at once for a 429 with Retry-After (trip). After the cooldown one probe
+    """Opens after `threshold` consecutive failures (the provider's breaker_threshold), or at once for a 429 with Retry-After (trip). After the cooldown one probe
     goes through; a probe that never reports back (the worker cancelled it) frees the next one a cooldown later."""
 
-    def __init__(self, clock=time.monotonic):
-        self.clock, self.failures, self.open_until, self.probe_until = clock, 0, 0.0, 0.0
+    def __init__(self, clock=time.monotonic, *, threshold: int = BREAKER_THRESHOLD, cooldown_s: float = BREAKER_COOLDOWN_S):
+        self.clock, self.threshold, self.cooldown_s = clock, threshold, cooldown_s
+        self.failures, self.open_until, self.probe_until = 0, 0.0, 0.0
 
     def blocked(self) -> bool:
-        return self.failures >= BREAKER_THRESHOLD and self.clock() < max(self.open_until, self.probe_until)
+        return self.failures >= self.threshold and self.clock() < max(self.open_until, self.probe_until)
 
     def allow(self) -> bool:
         if self.blocked():
             return False
-        if self.failures >= BREAKER_THRESHOLD:
-            self.probe_until = self.clock() + BREAKER_COOLDOWN_S
+        if self.failures >= self.threshold:
+            self.probe_until = self.clock() + self.cooldown_s
         return True
 
     def success(self) -> None:
@@ -79,11 +86,11 @@ class Breaker:
 
     def failure(self) -> None:
         self.failures, self.probe_until = self.failures + 1, 0.0
-        if self.failures >= BREAKER_THRESHOLD:
-            self.open_until = self.clock() + BREAKER_COOLDOWN_S
+        if self.failures >= self.threshold:
+            self.open_until = self.clock() + self.cooldown_s
 
     def trip(self, seconds: float) -> None:
-        self.failures, self.probe_until, self.open_until = BREAKER_THRESHOLD, 0.0, self.clock() + seconds
+        self.failures, self.probe_until, self.open_until = self.threshold, 0.0, self.clock() + seconds
 
 
 class RemoteProvider:
@@ -91,13 +98,15 @@ class RemoteProvider:
     Its capabilities decide whether it may be used at all, so none of its evidence is accepted before they have loaded."""
 
     def __init__(self, name: str, client: GroundClient, clock=time.monotonic, *, timeout_s: float | None = None, max_query_chars: int = 300,
-                 ingest: IngestClient | None = None):
+                 ingest: IngestClient | None = None, judges: bool = False, breaker_threshold: int = BREAKER_THRESHOLD,
+                 breaker_cooldown_s: float = BREAKER_COOLDOWN_S):
         self.name, self.client, self.clock, self.ingest = name, client, clock, ingest   # ingest: the write client, None for a provider that is read-only here
         self.timeout_s = timeout_s   # the router caps this provider's deadline at it
         self.max_query_chars = max_query_chars   # used only when the capabilities declare no limit of their own
         self.index_version: str | None = None   # the last one the provider reported: a change of content changes the cache key
         self.caps: dict | None = None
-        self.breaker = Breaker(clock)
+        self.judges = judges   # whether its none may be trusted as final: recorded here, used by the evidence rules
+        self.breaker = Breaker(clock, threshold=breaker_threshold, cooldown_s=breaker_cooldown_s)
         self.write_breaker = Breaker(clock)   # the write path's own: a refused document or a failed write never opens the read breaker
         self._caps_try = float("-inf")
         self._refresh: asyncio.Task | None = None
@@ -207,10 +216,19 @@ class GroundRouter:
         self._cache: OrderedDict[tuple, tuple[float, SearchResult]] = OrderedDict()
 
     def route_for(self, scope: str, tags: set[str]) -> Route:
-        return next(r for r in self.routes if (r.scope is None or scope in r.scope) and (r.tags is None or tags & set(r.tags)))
+        """The question's route: the first whose scope matches and whose tags hold ALL of the ask's tags. An untyped ask (no tags) and an
+        out-of-type one reach the default route."""
+        return next(r for r in self.routes if (r.scope is None or scope in r.scope) and (r.tags is None or (tags and tags <= set(r.tags))))
+
+    def routes_for_document(self, scope: str, tags: tuple[str, ...]) -> list[Route]:
+        """Every route a document belongs to: whose scope matches and that shares a tag with it. The default route is always one."""
+        return [r for r in self.routes if (r.scope is None or scope in r.scope) and (r.tags is None or set(tags) & set(r.tags))]
 
     def _route(self, ask: Ask) -> Route:
         return self.route_for(ask.scope, {ask.tag} if isinstance(ask.tag, str) else set(ask.tag or ()))
+
+    def route_name(self, ask: Ask) -> str:
+        return self._route(ask).name or "-"
 
     def _key(self, p: RemoteProvider, ask: Ask) -> tuple:
         """The serving provider, its index version, the labels the tier and agent map to, the edition asked for and the question. The tags SENT
@@ -292,6 +310,7 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, 
     path = Path(path) if path else grounding_file(env)
     cfg = load_grounding(path)
     routes = cfg.route if fallbacks else [r.model_copy(update={"fallback": []}) for r in cfg.route]
+    check_route_budgets(routes, cfg.providers, SEARCH_BUDGET_S, path.name)
     used = {n for r in routes for n in (r.primary, *r.fallback)}
     providers = {}
     for name, e in cfg.providers.items():
@@ -328,5 +347,6 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, 
                 write = IngestClient(e.url, write_token, timeout_s=e.timeout_s or INGEST_TIMEOUT_S, server_name=e.server_name, peer=e.peer, tls_dir=tls_dir)
             except (ValueError, OSError) as err:
                 raise ConfigError(f"{where}: {err}") from None
-        providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=write)
+        providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=write, judges=e.judges,
+                                         breaker_threshold=e.breaker_threshold, breaker_cooldown_s=e.breaker_cooldown_s)
     return GroundRouter(providers, routes)

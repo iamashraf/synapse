@@ -12,6 +12,23 @@ The knowledge service can ask an outside provider for evidence instead of its ow
 
 An https URL gets mutual TLS like every other service call. Plain http is refused when `SYNAPSE_REQUIRE_TLS=1`.
 
+## Run it on the mTLS stack
+
+The knowledge service sits on the internal `offline` network and cannot reach the host. `STACK_GROUND=1` (needs `STACK_MTLS=1`) layers `deploy/compose.ground.yaml`. It adds `ground-relay`, a forward-only relay like `stt-relay`, and sets the three variables above on knowledge. TLS runs end to end through the relay.
+
+1. Start the provider on the host, on port 8720 (`KNOWLEDGE_GROUND_PORT` changes it).
+2. Run `STACK_MTLS=1 STACK_GROUND=1 scripts/stack.sh up`, or `recreate knowledge ground-relay` on a running stack. The flag is remembered like `STACK_QUIC`; `STACK_GROUND=0` drops it.
+3. Give the provider the bearer in `.secrets/knowledge/ground_token`. The script makes it (mode 600, never printed) when the flag is on and the file is absent. To use the provider's own value, put it in that file first.
+
+| Variable | Meaning |
+|---|---|
+| `KNOWLEDGE_GROUND_PORT` | Host port of the provider and the relay's one forward. Default 8720. |
+| `KNOWLEDGE_GROUND_SERVER_NAME` | The name knowledge checks the provider's certificate for. The overlay sets `egress`. Needs an https URL. |
+
+The provider reuses the `.pki/live/stt-server` identity (`tls.crt`, `tls.key`). Its names are `egress`, `host.containers.internal` and `127.0.0.1`, and the CA allows no new ones. The URL names `ground-relay`, which is not on the certificate, so knowledge checks for `egress`. The provider must require a client certificate and verify it against `ca.crt` in the same folder. Knowledge presents its own client identity.
+
+This certificate expires on 2026-12-28 and is renewed on disk. Synapse's servers reload it every 30 s. The provider must do the same or be restarted after a renewal, or knowledge falls back (or answers 503 with `KNOWLEDGE_GROUND_FALLBACK=none`).
+
 ## Where it sits
 
 The worker still calls `POST /search` with its 2.5 s timeout. The service checks the call state, then asks the provider layer (`synapse/knowledge/ground/`). The worker, `KnowledgeCheck` and the tier from call state do not change.

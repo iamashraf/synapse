@@ -6,6 +6,7 @@ import logging
 import socket
 import time
 
+import httpx
 import pytest
 from ground_fakes import CAPS, FakeProvider, Reply, body, ev
 
@@ -463,3 +464,22 @@ def test_plain_http_is_refused_when_tls_is_required(monkeypatch):
     monkeypatch.setenv("SYNAPSE_REQUIRE_TLS", "1")
     with pytest.raises(ValueError):
         GroundClient("http://x", "t")
+
+
+def test_server_name_is_the_name_the_certificate_is_checked_for():
+    seen = []
+
+    def handler(request):
+        seen.append(request.extensions.get("sni_hostname"))
+        return httpx.Response(200, json={})
+
+    for name in ("egress", None):
+        run(GroundClient("https://ground-relay:8720", "t", httpx.MockTransport(handler), server_name=name).capabilities(1.0))
+    assert seen == ["egress", None]
+
+
+def test_server_name_comes_from_the_environment_and_needs_https(tmp_path):
+    env = token_file(tmp_path) | {"KNOWLEDGE_GROUND_URL": "https://ground-relay:8720", "KNOWLEDGE_GROUND_SERVER_NAME": "egress"}
+    assert gr.from_env(Builtin(), env).primary.client.server_name == "egress"
+    with pytest.raises(ValueError, match="https"):
+        gr.from_env(Builtin(), env | {"KNOWLEDGE_GROUND_URL": "http://x"})

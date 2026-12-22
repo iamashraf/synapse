@@ -1,0 +1,40 @@
+# STACK_GROUND=1 (needs STACK_MTLS=1): the knowledge service asks a host-native grounding provider over mutual TLS (docs/tech/ground-provider.md).
+# knowledge is on the internal offline network, so it reaches the host through ground-relay, a forward-only relay like stt-relay: TLS
+# runs end to end through the tunnel. The provider serves the stt-server certificate (the CA allows no new names), which names
+# egress and host.containers.internal, not ground-relay: knowledge checks it for `egress`.
+services:
+  ground-relay:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    cpus: 0.25
+    mem_limit: 128m
+    networks: [offline, egress]
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.egress"]
+    environment:
+      EGRESS_FORWARD: ${KNOWLEDGE_GROUND_PORT:-8720}=host.containers.internal:${KNOWLEDGE_GROUND_PORT:-8720}
+    healthcheck:
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',3128),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:3128\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 2
+      start_period: 5s
+
+  knowledge:
+    environment:
+      KNOWLEDGE_GROUND_URL: https://ground-relay:${KNOWLEDGE_GROUND_PORT:-8720}
+      KNOWLEDGE_GROUND_SERVER_NAME: egress
+      KNOWLEDGE_GROUND_TOKEN_FILE: /run/secrets/knowledge_ground_token
+      KNOWLEDGE_GROUND_FALLBACK: ${KNOWLEDGE_GROUND_FALLBACK:-builtin}
+    secrets: [knowledge_read_token, knowledge_write_token, langfuse_secret_key, knowledge_ground_token]  # the list is replaced, not merged: all of compose.yaml's, then the new one
+    depends_on:
+      ground-relay: {condition: service_healthy}
+
+secrets:
+  # made by scripts/stack.sh (ensure_knowledge_ground_token) under STACK_GROUND=1: the bearer the provider expects, mounted into knowledge only
+  knowledge_ground_token:
+    file: ${SECRETS_DIR:-../.secrets}/knowledge/ground_token

@@ -223,4 +223,4 @@ def from_env(builtin: Callable[[Ask], SearchResult], env: Mapping[str, str] = os
     if fallback not in ("builtin", "none"):
         raise ValueError("KNOWLEDGE_GROUND_FALLBACK must be builtin or none")
     token = read_secret_file(path, entry="knowledge-ground-token").reveal()
-    return GroundRouter(RemoteProvider("ground", GroundClient(url, token)), BuiltinProvider(builtin) if fallback == "builtin" else None)
+    return GroundRouter(RemoteProvider("ground", GroundClient(url, token, server_name=env.get("KNOWLEDGE_GROUND_SERVER_NAME"))), BuiltinProvider(builtin) if fallback == "builtin" else None)

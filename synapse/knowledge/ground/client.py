@@ -11,7 +11,7 @@ from datetime import date
 import httpx
 
 from synapse.knowledge.ground.mapping import Grounded, Unavailable, labels_for, parse
-from synapse.tls.clients import _check, async_transport
+from synapse.tls.clients import _check, async_transport, sni_hook
 from synapse.tracing import inject_headers
 
 log = logging.getLogger("synapse.knowledge.ground")
@@ -22,9 +22,10 @@ NOT_AN_OUTAGE = frozenset({408, 429})   # any other 4xx is our own request refus
 
 
 class GroundClient:
-    def __init__(self, url: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
-        self.url, self._token, self._transport = url.rstrip("/"), token, transport
-        _check(self.url)   # the https-only rule is checked at start, not on the first call
+    def __init__(self, url: str, token: str, transport: httpx.AsyncBaseTransport | None = None, server_name: str | None = None):
+        self.url, self._token, self._transport, self.server_name = url.rstrip("/"), token, transport, server_name
+        if not _check(self.url) and server_name:   # the https-only rule is checked at start, not on the first call
+            raise ValueError("a server name needs an https URL")
         self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
     def _client(self) -> httpx.AsyncClient:
@@ -32,7 +33,8 @@ class GroundClient:
         loop = asyncio.get_running_loop()
         if (client := self._clients.get(loop)) is None:
             self._clients[loop] = client = httpx.AsyncClient(base_url=self.url, transport=self._transport or async_transport(self.url),
-                                                             follow_redirects=False)
+                                                             follow_redirects=False,
+                                                             event_hooks={"request": [sni_hook(self.server_name)]} if self.server_name else None)
         return client
 
     async def aclose(self) -> None:

@@ -33,7 +33,11 @@ export const messages = {
   },
   status: { draft: 'Draft', approved: 'Approved', withdrawn: 'Withdrawn' },
   noSync: 'Not sent',
-  noSyncBank: 'Loaded at deploy',
+  noSyncBank: 'Built in, not tracked here',
+  reconciler: {
+    incomplete: { title: 'A provider\'s list is too long to check', body: (names: string) => `The sync cannot read all of ${names}'s documents, so drift there is not being repaired. New approvals and withdrawals still go out. Ask whoever runs the provider to raise the page cap or trim the list.` },
+    unreachable: { title: 'A provider cannot be checked', body: (names: string) => `The sync could not list ${names}'s documents on its last pass. Approvals and withdrawals are kept and sent when it answers.` },
+  },
   sync: {
     pill: { synced: 'In the provider', pending: 'Sending', failed: 'Provider refused', read_only: 'Read only' },
     pillWithdrawn: { synced: 'Removed', pending: 'Removal pending', failed: 'Removal refused', read_only: 'Read only' },

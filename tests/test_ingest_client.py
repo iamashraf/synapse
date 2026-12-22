@@ -3,6 +3,8 @@ No document text, token or response body reaches an error, a repr or a log line.
 import json
 import logging
 import time
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 
 import pytest
 from ingest_fakes import READ, WRITE, IngestFake, Reply, err
@@ -13,6 +15,7 @@ from synapse.knowledge.ground.ingest_wire import Doc
 TEXT = "# Fees\n\nA wire costs twelve pounds.\n"
 CANARY = "CANARYDOC5521"
 DOC = Doc(id="fees", text=TEXT, labels=("public",), effective_date="2026-01-01", approved_by="gov-team")
+STATE_PENDING = {"id": "fees", "revision": 1, "state": "pending", "index_version": "v1", "content_sha256": DOC.content_sha256, "record_sha256": DOC.record_sha256}
 
 
 @pytest.fixture
@@ -47,12 +50,12 @@ def test_an_exact_repeat_is_a_no_op_with_the_same_index_version(fake):
 
 def test_a_dry_run_stores_nothing_and_says_valid(fake):
     r = client(fake).put(DOC, dry_run=True)
-    assert r.valid and r.doc is None and fake.docs == {} and fake.calls("PUT")[0][1].endswith("?dry_run=true")
+    assert r.doc is None and fake.docs == {} and fake.calls("PUT")[0][1].endswith("?dry_run=true")
 
 
 def test_a_dry_run_refusal_names_the_field(fake):
     e = raised(lambda: client(fake).put(Doc(id="index", text=TEXT, labels=("public",), effective_date="2026-01-01"), dry_run=True))
-    assert (e.status, e.code, e.field, e.per_document) == (422, "invalid", "id", True)
+    assert (e.status, e.code, e.field, e.kind) == (422, "invalid", "id", "document")
 
 
 def test_delete_is_unconditional_repeatable_and_final(fake):
@@ -61,7 +64,7 @@ def test_delete_is_unconditional_repeatable_and_final(fake):
     a, b = c.delete("fees"), c.delete("fees")
     assert a.state == b.state == "withdrawn" and a.withdrawn_index_version == b.withdrawn_index_version is not None
     e = raised(lambda: c.put(DOC))
-    assert (e.status, e.code, e.per_document, e.retryable) == (409, "withdrawn", True, False)
+    assert (e.status, e.code, e.kind) == (409, "withdrawn", "document")
 
 
 def test_delete_of_an_unknown_id_is_a_tombstone(fake):
@@ -78,32 +81,32 @@ def test_delete_unrouted_keeps_nothing_and_the_id_may_return(fake):
 def test_a_429_carries_its_retry_after_capped_at_five_minutes(fake):
     fake.fault("PUT", "/v1/documents", err(429, "overloaded", **{"Retry-After": "7"}))
     e = raised(lambda: client(fake).put(DOC))
-    assert (e.status, e.retry_after_s, e.retryable, e.per_document) == (429, 7.0, True, False)
+    assert (e.status, e.retry_after_s, e.kind) == (429, 7.0, "transient")
     fake.fault("PUT", "/v1/documents", err(429, "overloaded", **{"Retry-After": "9999"}))
     assert raised(lambda: client(fake).put(DOC)).retry_after_s == 300.0
-    fake.fault("PUT", "/v1/documents", err(429, "overloaded", **{"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}))
-    assert raised(lambda: client(fake).put(DOC)).retry_after_s == 0.0
+    fake.fault("PUT", "/v1/documents", err(429, "overloaded", **{"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"}))
+    assert raised(lambda: client(fake).put(DOC)).retry_after_s == 0.0   # a date in the past is no wait
 
 
 @pytest.mark.parametrize("status", [500, 502, 503, 504, 408])
 def test_a_server_error_is_retryable_and_never_per_document(fake, status):
     fake.fault("PUT", "/v1/documents", err(status, "unavailable", **({"Retry-After": "2"} if status == 503 else {})))
     e = raised(lambda: client(fake).put(DOC))
-    assert e.retryable and not e.per_document and not e.credential
+    assert e.kind == "transient"
 
 
 def test_a_timeout_is_retryable(fake):
     fake.fault("PUT", "/v1/documents", Reply(200, {}, delay=1.0))
     start = time.monotonic()
     e = raised(lambda: client(fake, timeout_s=0.3).put(DOC))
-    assert e.code == "timeout" and e.retryable and time.monotonic() - start < 0.9
+    assert e.code == "timeout" and e.kind == "transient" and time.monotonic() - start < 0.9
 
 
 @pytest.mark.parametrize("raw,code", [(b"not json", "json"), (b"{}", "schema"), (b"[1]", "schema")])
 def test_a_malformed_200_is_a_fixed_code_and_retryable(fake, raw, code):
     fake.fault("PUT", "/v1/documents", Reply(200, raw=raw))
     e = raised(lambda: client(fake).put(DOC))
-    assert e.code == code and e.retryable
+    assert e.code == code and e.kind == "transient"
 
 
 def test_a_reply_past_the_body_cap_is_oversize(fake):
@@ -113,22 +116,22 @@ def test_a_reply_past_the_body_cap_is_oversize(fake):
 
 def test_a_wrong_write_token_is_a_credential_fault_not_a_per_document_one(fake):
     e = raised(lambda: client(fake, token=READ).put(DOC))
-    assert (e.status, e.credential, e.per_document, e.retryable) == (401, True, False, False)
+    assert (e.status, e.kind) == (401, "credential")
 
 
 def test_a_403_is_a_credential_fault_unless_it_is_label_not_allowed(fake):
     fake.fault("PUT", "/v1/documents", err(403, "forbidden"))
-    assert raised(lambda: client(fake).put(DOC)).credential
+    assert raised(lambda: client(fake).put(DOC)).kind == "credential"
     fake.fault("PUT", "/v1/documents", err(403, "label_not_allowed"))
     e = raised(lambda: client(fake).put(DOC))
-    assert e.per_document and not e.credential and e.code == "label_not_allowed"
+    assert e.kind == "document" and e.code == "label_not_allowed"
 
 
 def test_a_409_and_a_413_and_a_422_are_per_document(fake):
     for status, code in ((409, "stale_revision"), (409, "revision_conflict"), (413, "too_large"), (422, "sha_mismatch")):
         fake.fault("PUT", "/v1/documents", err(status, code))
         e = raised(lambda: client(fake).put(DOC))
-        assert e.per_document and not e.credential and not e.retryable and e.code == code
+        assert e.kind == "document" and e.code == code
 
 
 def test_an_unknown_error_code_is_a_fixed_http_code_not_the_providers_text(fake):
@@ -188,3 +191,22 @@ def test_no_text_or_token_reaches_an_error_a_repr_or_a_log_line(fake, caplog, fa
     e = raised(lambda: client(fake, token="tok-canary-write-9917").put(secret))
     seen = repr(e) + str(e) + caplog.text + repr(e.__dict__)
     assert CANARY not in seen and "tok-canary-write-9917" not in seen
+
+
+def _http_date(seconds_ahead: float) -> str:
+    return format_datetime(datetime.now(timezone.utc) + timedelta(seconds=seconds_ahead), usegmt=True)
+
+
+def test_a_retry_after_given_as_an_http_date_is_honoured_and_capped(fake):
+    fake.fault("PUT", "/v1/documents", err(429, "overloaded", **{"Retry-After": _http_date(120)}))
+    assert 100 < raised(lambda: client(fake).put(DOC)).retry_after_s <= 120
+    fake.fault("PUT", "/v1/documents", err(503, "unavailable", **{"Retry-After": _http_date(86400)}))
+    assert raised(lambda: client(fake).put(DOC)).retry_after_s == 300.0
+    for junk in ("soon", "Wed, 99 Foo 2026", "-5", "1e9", ""):
+        fake.fault("PUT", "/v1/documents", err(503, "unavailable", **{"Retry-After": junk}))
+        assert raised(lambda: client(fake).put(DOC)).retry_after_s == 0.0, junk
+
+
+def test_a_202_hands_back_its_retry_after_header_for_the_poll(fake):
+    fake.fault("PUT", "/v1/documents", Reply(202, STATE_PENDING, {"Retry-After": "9"}))
+    assert client(fake).put(DOC).retry_after_s == 9.0

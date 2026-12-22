@@ -65,6 +65,37 @@ def test_knowledge_gets_the_token_secret_and_waits_for_the_relay():
     assert e.secret_file == "/run/secrets/knowledge_ground_token" and e.server_name == "host.containers.internal"
 
 
+def test_the_write_token_is_a_second_mounted_secret_held_by_knowledge_alone_and_named_in_the_grounding_file():
+    assert "knowledge_ground_write_token" in base()["services"]["knowledge"]["secrets"]
+    assert base()["secrets"]["knowledge_ground_write_token"]["file"].endswith("/knowledge/ground_write_token")
+    assert [n for n, s in base()["services"].items() if "knowledge_ground_write_token" in s.get("secrets", [])] == ["knowledge"]
+    e = load_grounding().providers["citetrail"]
+    assert e.write_secret_file == "/run/secrets/knowledge_ground_write_token" and e.write_secret_file != e.secret_file
+
+
+def test_the_write_token_is_made_0600_never_printed_kept_and_never_the_read_token(tmp_path):
+    r, _ = stack_run(tmp_path, call="ensure_knowledge_ground_write_token")
+    f = tmp_path / "root" / ".secrets" / "knowledge" / "ground_write_token"
+    t = f.read_text().strip()
+    assert r.returncode == 0 and re.fullmatch(r"[0-9a-f]{48}", t) and (f.stat().st_mode & 0o777) == 0o600 and t not in r.stdout + r.stderr
+    stack_run(tmp_path, call="ensure_knowledge_ground_token")
+    assert t != (f.parent / "ground_token").read_text().strip()
+    stack_run(tmp_path, call="ensure_knowledge_ground_write_token")
+    assert f.read_text().strip() == t
+
+
+def test_every_place_that_mounts_the_read_token_makes_the_write_token_too():
+    for line in TEXT.splitlines():
+        if "ensure_knowledge_ground_token" in line and not line.startswith(("ensure_knowledge_ground_token()", "#")):
+            assert "ensure_knowledge_ground_write_token" in line or "ensure_knowledge_ground_write_token" in TEXT.splitlines()[TEXT.splitlines().index(line) + 1], line
+
+
+def test_the_bank_script_runs_in_the_knowledge_container_when_it_is_up_and_never_fails_the_start():
+    fn = re.search(r"^ingest_bank\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0)
+    assert 'podman exec "$P-knowledge-1" python -m synapse.knowledge.sync.bank' in fn and "|| echo" in fn and "running*" in fn
+    assert re.search(r"^ready\(\) \{\n  ingest_bank\n", TEXT, re.MULTILINE) and "ingest-bank) ingest_bank ;;" in TEXT
+
+
 def render(tmp_path, *names):
     args = [x for n in names for x in ("-f", str(DEPLOY / n))]
     env = {**os.environ, "LIVEKIT_API_KEY": "x", "LANGFUSE_PUBLIC_KEY": "x", "SECRETS_DIR": str(tmp_path), "G": str(tmp_path), "COMPOSE_PROFILES": ""}
@@ -80,11 +111,11 @@ def _env(svc: dict) -> dict:
 
 
 @pytest.mark.skipif(COMPOSE_BIN is None, reason="docker-compose is not installed")
-def test_merged_render_has_the_relay_and_the_four_knowledge_secrets(tmp_path):
+def test_merged_render_has_the_relay_and_the_five_knowledge_secrets(tmp_path):
     s = render(tmp_path, "compose.yaml", "compose.mtls.yaml")["services"]
     k = s["knowledge"]
     assert _env(k)["TLS_CLIENT_DIR"] == "/run/synapse/tls/client" and not [x for x in _env(k) if "GROUND" in x]
-    assert [x["source"] for x in k["secrets"]] == ["knowledge_read_token", "knowledge_write_token", "langfuse_secret_key", "knowledge_ground_token"]
+    assert [x["source"] for x in k["secrets"]] == ["knowledge_read_token", "knowledge_write_token", "langfuse_secret_key", "knowledge_ground_token", "knowledge_ground_write_token"]
     assert {t["target"] for t in k["volumes"]} >= {"/run/synapse/tls/client", "/run/synapse/tls/server", "/app/deploy/grounding.toml"}
     assert list(k["networks"]) == ["offline"] and sorted(s["ground-relay"]["networks"]) == ["egress", "offline"]
     assert k["depends_on"]["ground-relay"]["condition"] == "service_healthy" and "callstate" in k["depends_on"]

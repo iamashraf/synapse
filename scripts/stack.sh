@@ -461,7 +461,7 @@ secrets_check() {
   fi
   # tokens and pepper that `up` makes outside SECRET_FILES (the studio and demo ones only when that part runs): checked when present
   for f in "$ROOT/results/stack/staff_token" "$SECRETS_DIR/studio/token" "$SECRETS_DIR/studio/gateway_token" "$SECRETS_DIR/knowledge/read_token" \
-    "$SECRETS_DIR/knowledge/write_token" "$SECRETS_DIR/knowledge/ground_token" "$SECRETS_DIR/demo/dob_pepper"; do
+    "$SECRETS_DIR/knowledge/write_token" "$SECRETS_DIR/knowledge/ground_token" "$SECRETS_DIR/knowledge/ground_write_token" "$SECRETS_DIR/demo/dob_pepper"; do
     [ -f "$f" ] || continue
     mode="$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")"
     [ "$mode" = 600 ] || rc=1
@@ -628,6 +628,7 @@ up() {
   ensure_knowledge_read_token  # knowledge and the console mount the answers read token on every up
   ensure_knowledge_write_token  # and the write token (documents and answer review)
   ensure_knowledge_ground_token  # the grounding provider's bearer
+  ensure_knowledge_ground_write_token  # and its write bearer (ingest)
   ensure_flows_lock
   ensure_demo_pepper  # demo only: call-state's date-of-birth pepper
   ensure_tools_audit_key  # demo only: the tool-call chain key
@@ -766,6 +767,7 @@ seed_langfuse_viewer() {
 }
 
 ready() {
+  ingest_bank
   if [ "${STACK_MTLS:-0}" = 1 ]; then echo "Call page: https://127.0.0.1:8800/"; else echo "Call page: http://127.0.0.1:8800/"; fi
   case "$(service_line langfuse-web-1)" in running*)
     echo "Langfuse:  $([ "${STACK_MTLS:-0}" = 1 ] && echo https || echo http)://127.0.0.1:3000/"
@@ -922,6 +924,26 @@ ensure_knowledge_ground_token() {
   chmod 600 "$f"
 }
 
+# The bearer knowledge writes documents to the grounding provider with (ingest). Never the read bearer: knowledge refuses two equal tokens. The owner
+# gives the same value to the provider as its write token. Kept, never printed.
+ensure_knowledge_ground_write_token() {
+  f="$ROOT/.secrets/knowledge/ground_write_token"
+  if [ ! -f "$f" ]; then
+    mkdir -p -m 700 "$ROOT/.secrets/knowledge"
+    t="$(openssl rand -hex 24)" || t=""
+    [ "${#t}" -eq 48 ] || { echo "could not generate the knowledge ground write token (openssl failed)" >&2; exit 1; }
+    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+  fi
+  chmod 600 "$f"
+}
+
+# The bank's own documents go to every grounding provider that takes documents, through the host's ingest client (docs/tech/ground-provider.md).
+# Counts only. Idempotent: a second run sends nothing. Never fatal: a provider that is down leaves the exit code and the command below to try again.
+ingest_bank() {
+  case "$(service_line knowledge-1)" in running*) ;; *) return 0 ;; esac
+  command podman exec "$P-knowledge-1" python -m synapse.knowledge.sync.bank || echo "bank documents: not all reached a provider; try again: scripts/stack.sh ingest-bank" >&2
+}
+
 # Additive: starts only studio and studio-assistant beside a running stack. No host port (the compose files publish none).
 # down removes containers: it runs only when the caller says so on purpose
 confirm_destroy() {
@@ -976,7 +998,7 @@ callstate_pg() {
 
 # Create every missing secret, start nothing. The pepper is forced on (it is demo-only in `up`) so init always makes it.
 ensure_secrets() {
-  ensure_env; ensure_audit_key; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_flows_lock
+  ensure_env; ensure_audit_key; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token; ensure_flows_lock
   STACK_DEMO=1 ensure_demo_pepper
   STACK_DEMO=1 ensure_tools_audit_key
   echo "ensure-secrets ok"
@@ -1074,7 +1096,7 @@ recreate() {
   [ -f "$ENV_FILE" ] && ensure_secret_files  # compose mounts these files; a rotation's new LiveKit secret re-derives livekit/keys here
   ensure_demo_pepper  # demo only: the pepper file and voiceprint folder compose.demo.yaml mounts
   ensure_tools_audit_key  # demo only: the key folder compose.demo.yaml mounts
-  ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token  # compose mounts these files
+  ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token  # compose mounts these files
   export SYNAPSE_TEST_POSTURE=  # as in up
   console_trace_url
   set -- $list
@@ -1096,7 +1118,7 @@ recreate_up() {  # $prof is set by recreate
 }
 
 usage() {
-  echo "usage: $0 up [--test] | down | status | logs [service] | studio | callstate-pg | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE... | rotate-bundle-key" >&2
+  echo "usage: $0 up [--test] | down | status | logs [service] | ingest-bank | studio | callstate-pg | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE... | rotate-bundle-key" >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   echo "note: STACK_QUIC=1 (opt in, needs mTLS and the forks; strict 0/1, remembered in results/stack/choice.STACK_QUIC) joins calls over QUIC: docs/ref-quic-mode.md. Default: stock LiveKit over WebRTC." >&2
   echo "note: down keeps every volume; down -v is refused. scripts/scratch_reset wipes app state; only its --langfuse (typed WIPE-ALL-TENANTS) deletes the Langfuse volumes shared with other tenants." >&2
@@ -1129,7 +1151,7 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up "$@" ;;
-  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; down "$@" ;;
+  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token; down "$@" ;;
   reset) echo "reset moved: scripts/scratch_reset --dry-run lists what it wipes; --confirm scratch-reset runs it" >&2; exit 64 ;;
   status) status ;;
   studio) studio ;;
@@ -1138,8 +1160,9 @@ case "$cmd" in
   ensure-secrets) export SYNAPSE_REFUSE_RC=3; ensure_secrets ;;
   secrets-check) secrets_check ;;
   rotate-bundle-key) rotate_bundle_key ;;
+  ingest-bank) ingest_bank ;;
   recreate) recreate "$@" ;;
   precheck) RECREATE_PRECHECK=1 recreate "$@" ;;  # recreate's refusals only, nothing written or started (rotate runs it before writing)
-  logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; logs "$@" ;;
+  logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_knowledge_ground_token; ensure_knowledge_ground_write_token; logs "$@" ;;
   *) usage ;;
 esac

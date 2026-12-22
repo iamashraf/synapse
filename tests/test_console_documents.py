@@ -106,7 +106,7 @@ def test_csrf_is_required_on_every_write(env, up):
 
 
 def test_list_and_detail_exact(env, up):
-    assert env.admin.get("/api/documents").json() == {"documents": [ITEM]}
+    assert env.admin.get("/api/documents").json() == {"documents": [ITEM], "reconciler": {}}
     assert env.admin.get("/api/documents/wire-fees").json() == DETAIL
     assert not up.seen[-1].content and "authorization" not in up.seen[-1].headers and "cookie" not in up.seen[-1].headers
     assert rows(env) == []

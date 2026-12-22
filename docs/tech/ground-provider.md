@@ -111,7 +111,7 @@ The capabilities refresh also reads the provider's `index_version`, and a new ve
 
 The console Documents pages keep the approved source. Approve moves a draft into the approved folder (`KNOWLEDGE_APPROVED`). Withdraw moves it to the withdrawn folder. An edition does both in one step.
 
-Synapse does not search these files. A provider that takes documents holds them, and Synapse keeps that provider in step. The console Documents pages list the bank's own documents (the mounted folder that `scripts/seed knowledge` fills) too. Those show "Loaded at deploy": the bank script sends them and the service does not track them.
+Synapse does not search these files. A provider that takes documents holds them, and Synapse keeps that provider in step. The console Documents pages list the bank's own documents (the mounted folder that `scripts/seed knowledge` fills) too. Those show "Built in, not tracked here": the bank script sends them (below), and the service does not track what it sent.
 
 ## Document sync
 
@@ -119,11 +119,13 @@ A provider takes documents only when its capabilities say `supports.ingest` is t
 
 | Step | What happens |
 |---|---|
-| Approve or withdraw | The folder move commits first. Then, still under the document lock, Synapse notes the want in the outbox and makes one short attempt. An approval never fails because a provider is down: it returns 200 with sync state `pending`. |
+| Approve or withdraw | The folder move commits and the pending outbox row is written together, under the document lock. The lock is then released and Synapse makes one try at each provider, for at most 3 s in all. An approval never fails because a provider is down or slow: it returns 200 with sync state `pending`, and a worker or the next pass finishes the job. |
 | Outbox | A SQLite file (`<data>/sync/ingest.db`, mode 600). One row per document and provider with the state, the fixed error code, the attempt count and the next try. It holds no text. |
-| Retry | Backoff doubles up to 300 s. A `Retry-After` is honoured up to 300 s. A refused document is tried again after an hour. A credential fault pauses the provider's writes for 60 s and alerts once. |
-| Reconciler | At start and every 30 s Synapse lists each provider's documents and diffs them with the folders. It puts what is missing or stale, deletes what is withdrawn, and never puts a withdrawn id back. Ids it does not know are counted and left alone. |
-| Routing | A document goes to the providers on its route, found by its scope and tags. A provider off the route gets `DELETE reason=unrouted`. |
+| Retry | Backoff doubles up to 300 s. A `Retry-After` (seconds or an HTTP date) is honoured up to 300 s. A refused document is tried again after an hour. A credential fault pauses the provider's writes for 60 s and alerts once. An async provider that keeps a record pending for 15 minutes fails it with code `pending_timeout`. |
+| Reconciler | At start and every 30 s Synapse lists each provider's documents and diffs them with the folders. It puts what is missing or stale, deletes what is withdrawn, and never puts a withdrawn id back. Ids it does not know are counted and left alone. A list longer than the page cap (at least 100 pages, more when the provider declares a large `max_documents`) makes that provider `incomplete`: drift there is not repaired, the log says so at error level and the console list shows a warning. |
+| Routing | A document goes to the providers on its route, found by its scope and tags. A provider off the route gets `DELETE reason=unrouted`, a withdrawn document included, so no old provider keeps the text. |
+
+**Locks.** Order, outermost first: a provider's lock, the document lock, the outbox's own lock. Nothing holds the document lock during provider I/O, so approve, withdraw, the list and the detail never wait on a provider. A pass reads the folders inside the provider's lock. Before it writes a row or sends, it checks that no commit has touched that document since (an epoch counter), and every outbox result is compare-and-set on the row's op and record hash. A slow old put therefore never overwrites or outlives a withdrawal.
 
 The folders are the truth, so a crash between the local commit and the outbox write loses nothing: the next pass sends it.
 
@@ -133,14 +135,16 @@ The folders are the truth, so a crash between the local commit and the outbox wr
 
 **Withdrawal check.** The router drops any evidence whose `document_id` is a withdrawn id, even from the cache. If every item is dropped the answer is `withdrawn_evidence` (unavailable). A screened answer is not cached. The provider's `withdrawn_index_version` is kept in the outbox row.
 
-**Console.** Every document row carries `sync`: a state (`synced`, `pending`, `failed`, `read_only`, `none`) and one entry per provider with a fixed code and the index version. Approve and withdraw write one `document.sync` audit row per provider: ids, a state word and a fixed code, never text. Background retries are logged as `document.sync` lines only. The knowledge service has no audit chain yet.
+**Console.** Every document row carries `sync`: a state (`synced`, `pending`, `failed`, `read_only`, `none`) and one entry per provider with a fixed code and the index version. Approve and withdraw write one `document.sync` audit row per provider: ids, a state word and a fixed code, never text. A pending sync is recorded with outcome `pending`, never `success`.
 
-**Bank documents.** `python -m synapse.knowledge.sync.bank [--dry-run]` puts the bank folder to every provider that takes documents, through the same client. It prints counts per provider and exits 1 while any document is left.
+**Audit trail of the outcome.** The knowledge service has no audit key, so the outbox database keeps a hash-chained `events` table: one row per terminal outcome (`delivered`, `withdrawn_verified` with the provider's `withdrawn_index_version`, `unrouted`, `failed`), written in the same transaction as the row it describes. The console polls `GET /documents/sync-log` every 60 s, writes one `document.sync` row per event (actor `knowledge-sync`, resource with ids, a hash prefix, the version, the event number and a chain hash prefix) and then acknowledges with `POST /documents/sync-log/ack`. A crash can write a row twice (the event number tells), never lose one. An auditor answers "when did the withdrawal reach provider X" from the row's own time. `GET /documents/sync-log?verify=true` checks the chain. The chain is unkeyed: it shows an edited or removed row against the console's copy of the hashes, not a rewrite of the whole database. A signed log needs a knowledge audit key (see the report).
+
+**Bank documents.** `python -m synapse.knowledge.sync.bank [--dry-run]` puts the bank folder to every provider that takes documents, through the same client. It prints counts per provider and exits 1 while any document is left. `scripts/stack.sh up` runs it in the knowledge container once the stack is up (never fatal), and `scripts/stack.sh ingest-bank` runs it again. `up` also makes the write token (`.secrets/knowledge/ground_write_token`); the provider must be given the same value.
 
 ```toml
 [providers.citetrail]
 secret_file = "/run/secrets/knowledge_ground_token"
-write_secret_file = "/run/secrets/knowledge_ground_write_token"   # omit: read only
+write_secret_file = "/run/secrets/knowledge_ground_write_token"   # a second bearer, never equal to secret_file; omit: read only
 ```
 
 ## Not in the first cut

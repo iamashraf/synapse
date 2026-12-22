@@ -7,6 +7,8 @@ import json
 import logging
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -41,21 +43,26 @@ class IngestError(Exception):
         else:
             self.kind = "config"   # another 4xx: our request is refused as a whole
 
-    credential = property(lambda self: self.kind == "credential")
-    per_document = property(lambda self: self.kind == "document")
-    retryable = property(lambda self: self.kind == "transient")
-
 
 @dataclass(frozen=True)
 class PutResult:
     status: int   # 200 applied, no-op or valid dry run; 202 accepted by an async provider
-    doc: RemoteDoc | None
-    valid: bool = False   # a dry run that passed
+    doc: RemoteDoc | None   # None for a dry run that passed
+    retry_after_s: float = 0.0   # a 202's Retry-After: when to look again
 
 
 def _retry_after(r: httpx.Response) -> float:
-    value = r.headers.get("Retry-After", "")
-    return min(float(value), RETRY_AFTER_CAP_S) if value.isascii() and value.isdigit() else 0.0
+    """Seconds, or an HTTP date (RFC 9110 10.2.3), capped. Anything else, or a date in the past, is no wait."""
+    value = r.headers.get("Retry-After", "").strip()
+    if value.isascii() and value.isdigit():
+        return min(float(value), RETRY_AFTER_CAP_S)
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError):
+        return 0.0
+    if when.tzinfo is None:
+        return 0.0
+    return max(0.0, min((when - datetime.now(timezone.utc)).total_seconds(), RETRY_AFTER_CAP_S))
 
 
 def _refusal(status: int, raw: bytes, retry_after_s: float) -> IngestError:
@@ -86,7 +93,7 @@ class IngestClient:
     def close(self) -> None:
         self._http.close()
 
-    def _call(self, method: str, path: str, *, body: dict | None = None, params: dict | None = None, ok=(200,)) -> tuple[int, bytes]:
+    def _call(self, method: str, path: str, *, body: dict | None = None, params: dict | None = None, ok=(200,)) -> tuple[int, bytes, float]:
         headers = inject_headers({"Authorization": f"Bearer {self._token}", "Accept": "application/json", "Accept-Encoding": "identity"})
         deadline = time.monotonic() + self.timeout_s
         try:
@@ -102,7 +109,7 @@ class IngestClient:
                     if time.monotonic() > deadline:   # a slow-drip body cannot outlast the budget
                         raise IngestError("timeout")
                 if r.status_code in ok:
-                    return r.status_code, bytes(data)
+                    return r.status_code, bytes(data), _retry_after(r)
                 raise _refusal(r.status_code, bytes(data), _retry_after(r))
         except httpx.TimeoutException:
             raise IngestError("timeout") from None
@@ -123,23 +130,23 @@ class IngestClient:
             raise IngestError("schema", status) from None
 
     def put(self, doc: Doc, *, revision: int | None = None, dry_run: bool = False) -> PutResult:
-        status, raw = self._call("PUT", f"/v1/documents/{doc.id}", body=doc.put_json(revision), params={"dry_run": "true"} if dry_run else None, ok=(200, 202))
+        status, raw, wait = self._call("PUT", f"/v1/documents/{doc.id}", body=doc.put_json(revision), params={"dry_run": "true"} if dry_run else None, ok=(200, 202))
         if dry_run:
             try:
                 if json.loads(raw).get("valid") is not True:
                     raise ValueError
             except (ValueError, AttributeError, RecursionError):
                 raise IngestError("schema", status) from None
-            return PutResult(status, None, True)
-        return PutResult(status, self._state(raw, status))
+            return PutResult(status, None)
+        return PutResult(status, self._state(raw, status), wait)
 
     def delete(self, doc_id: str, reason: str = "withdrawn") -> RemoteDoc:
-        status, raw = self._call("DELETE", f"/v1/documents/{doc_id}", params={"reason": reason})
+        status, raw, _ = self._call("DELETE", f"/v1/documents/{doc_id}", params={"reason": reason})
         return self._state(raw, status)
 
     def get(self, doc_id: str) -> RemoteDoc | None:
         try:
-            status, raw = self._call("GET", f"/v1/documents/{doc_id}")
+            status, raw, _ = self._call("GET", f"/v1/documents/{doc_id}")
         except IngestError as e:
             if e.status == 404:
                 return None
@@ -150,7 +157,7 @@ class IngestClient:
         """Every record, ordered by id. A cursor that repeats or runs past max_pages is an error, never an endless loop."""
         out, cursor, seen = [], None, set()
         for _ in range(max_pages):
-            status, raw = self._call("GET", "/v1/documents", params={k: v for k, v in (("cursor", cursor), ("state", state)) if v})
+            status, raw, _ = self._call("GET", "/v1/documents", params={k: v for k, v in (("cursor", cursor), ("state", state)) if v})
             try:
                 page = json.loads(raw)
                 rows, cursor = page["documents"], page.get("next")

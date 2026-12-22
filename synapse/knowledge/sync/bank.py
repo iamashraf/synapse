@@ -20,7 +20,14 @@ from synapse.providers.secrets import ConfigError
 def ingest_bank(store: DocStore, router: GroundRouter, outbox: Outbox, *, dry_run: bool = False) -> dict[str, dict[str, int]]:
     """provider -> counts of wanted, synced, pending and failed documents. A provider that does not take documents is left out."""
     engine = SyncEngine(store, router, outbox, include_bank=True)
-    wants = engine.snapshot()
+    try:
+        return _run(engine, dry_run)
+    finally:
+        engine.close()
+
+
+def _run(engine: SyncEngine, dry_run: bool) -> dict[str, dict[str, int]]:
+    outbox, wants = engine.outbox, engine.snapshot()
     out = {}
     for p in engine.writers():
         if p.takes_documents() is not True:

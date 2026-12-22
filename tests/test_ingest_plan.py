@@ -92,8 +92,12 @@ def test_an_id_that_left_the_route_is_unrouted_and_one_never_there_is_ignored():
     assert run([w], [held(w, state="withdrawn")], routed=set()).actions == []
 
 
-def test_a_withdrawn_id_that_left_the_route_is_never_unrouted_back_to_life():
-    assert run([delete()], [RemoteDoc("old", 1, "indexed", "v1")], routed=set()).actions == []
+def test_a_withdrawn_id_still_live_at_a_provider_it_left_is_deleted_there_too():
+    assert [(a.id, a.op) for a in run([delete()], [RemoteDoc("old", 1, "indexed", "v1")], routed=set()).actions] == [("old", "unroute")]
+
+
+def test_a_withdrawn_id_the_old_provider_holds_as_a_tombstone_is_left_alone():
+    assert run([delete()], [RemoteDoc("old", 1, "withdrawn", "v1")], routed=set()).actions == []
 
 
 def test_ids_only_the_provider_holds_are_counted_and_never_touched():

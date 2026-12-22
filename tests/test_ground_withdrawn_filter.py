@@ -92,9 +92,9 @@ def test_a_write_moves_the_read_cache_key_so_a_cached_answer_does_not_outlive_a_
     h, a, _ = two
     h.approve("wire-fees")
     serve(a, "wire-fees")
-    h.engine.committed(["wire-fees"])
+    h.commit(["wire-fees"])
     assert search(h).by == "p0" and search(h).by == "cache"
     h.withdraw("wire-fees")
-    h.engine.committed(["wire-fees"])
+    h.commit(["wire-fees"])
     a.ground_evidence = []
     assert search(h).by != "cache"

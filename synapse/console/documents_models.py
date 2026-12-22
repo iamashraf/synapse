@@ -15,6 +15,8 @@ MAX_UPLOAD = 2_000_000
 MAX_BODY = MAX_UPLOAD * 4 // 3 + 4096
 TAGS = ("accounts", "cards", "fees", "international", "lending", "mortgages", "offers", "payments", "savings", "service")
 Tag = Literal[TAGS]
+
+
 class UploadIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     filename: str = Field(pattern=f"^(?:{NAME.pattern})$", max_length=60)
@@ -76,6 +78,26 @@ class Uploaded(Detail):
 
 class ItemList(BaseModel):
     documents: list[Item] = Field(max_length=1000)
+    reconciler: dict[safe(r"[A-Za-z0-9_-]{1,40}"), Literal["ok", "incomplete", "unreachable", "starting"]] = Field({}, max_length=8)   # a provider's list that outgrew the page cap says incomplete
 
 
-masking.check_models([ItemList, Detail, Uploaded])
+class SyncEvent(BaseModel):
+    """One terminal outcome of a document's trip to a provider, as the knowledge service's chained log has it: ids, hashes, versions, fixed words."""
+    seq: int = Field(ge=1, le=2**62)
+    ts: safe(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+    doc_id: safe(DOC_ID.pattern)
+    provider: safe(r"[A-Za-z0-9_-]{1,40}")
+    op: Literal["put", "delete", "unroute"]
+    result: Literal["delivered", "withdrawn_verified", "unrouted", "failed"]
+    code: safe(r"[a-z][a-z0-9_]{0,39}|")
+    sha: safe(r"[0-9a-f]{0,16}")
+    index_version: safe(r"[A-Za-z0-9._:+-]{0,64}")
+    withdrawn_index_version: safe(r"[A-Za-z0-9._:+-]{0,64}")
+    hash: safe(r"[0-9a-f]{64}")
+
+
+class SyncLog(BaseModel):
+    events: list[SyncEvent] = Field(max_length=200)
+
+
+masking.check_models([ItemList, Detail, Uploaded, SyncLog])

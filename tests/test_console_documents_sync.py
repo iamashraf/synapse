@@ -34,7 +34,7 @@ def sync_rows(e):
     return [(r["resource"], r["outcome"], r["reason"]) for r in rows(e) if r["action"] == "document.sync"]
 
 
-@pytest.mark.parametrize("sync,outcome,reason", [(SYNCED, "success", "synced"), (PENDING, "success", "sync_pending"), (FAILED, "failure", "sync_failed"), (READ_ONLY, "success", "read_only")])
+@pytest.mark.parametrize("sync,outcome,reason", [(SYNCED, "success", "synced"), (PENDING, "pending", "sync_pending"), (FAILED, "failure", "sync_failed"), (READ_ONLY, "success", "read_only")])
 def test_approve_returns_the_sync_and_audits_one_row_per_provider(env, up, sync, outcome, reason):
     up.routes[("POST", "/documents/wire-fees/approve")] = (200, {**DETAIL, "status": "approved", "approved_by": "ad", "sync": sync})
     r = post(env.admin, "/api/documents/wire-fees/approve", APPROVE)
@@ -95,5 +95,6 @@ def test_an_upload_a_provider_would_refuse_is_a_422_with_its_own_words_and_an_au
 def test_every_sync_reason_is_a_closed_console_code_and_a_registered_chain_reason():
     from synapse.audit.reasons import registered
     from synapse.console.audit import REASONS
-    from synapse.console.documents_api import SYNC_REASONS
+    from synapse.console.documents_sync import EVENT_REASONS, SYNC_REASONS
     assert all(r in REASONS and registered(r) for r in SYNC_REASONS.values())
+    assert all(r in REASONS for r in EVENT_REASONS.values())   # the drain's rows go to the console audit file, whose set is this one

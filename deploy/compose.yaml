@@ -389,7 +389,7 @@ services:
       ORT_DISABLE_TELEMETRY: "1"
       HF_HUB_OFFLINE: "1"
       TOKENIZERS_PARALLELISM: "false"
-    secrets: [knowledge_read_token, knowledge_write_token, langfuse_secret_key, knowledge_ground_token]
+    secrets: [knowledge_read_token, knowledge_write_token, langfuse_secret_key, knowledge_ground_token, knowledge_ground_write_token]
     volumes:
       - ${KNOWLEDGE_CORPUS_DIR:-../results/stack/knowledge/docs}:/app/knowledge/docs:ro  # the bank's own documents the Documents pages list, outside the image: scripts/seed knowledge fills it; the grounding provider ingests the same files
       - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro
@@ -836,6 +836,9 @@ secrets:
   # made by scripts/stack.sh (ensure_knowledge_ground_token); mounted into knowledge only: the bearer the grounding provider expects (deploy/grounding.toml)
   knowledge_ground_token:
     file: ../.secrets/knowledge/ground_token
+  # made by scripts/stack.sh (ensure_knowledge_ground_write_token); mounted into knowledge only, never the same value as the read bearer: the one knowledge sends documents with
+  knowledge_ground_write_token:
+    file: ../.secrets/knowledge/ground_write_token
   # credentials that were env values: mode-600 files made by scripts/stack.sh ensure-secrets,
   # values migrated from .env unchanged. SECRETS_DIR is absolute when stack.sh runs compose; the default is relative to this file.
   livekit_api_secret:

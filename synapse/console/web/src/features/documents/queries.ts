@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { addFixtureLayer, arrayOf, bool, droppedOf, field, isApiError, literal, nullable, num, object, optional, request, rowsOf, str, type Endpoint } from '@/api';
+import { addFixtureLayer, arrayOf, bool, droppedOf, field, isApiError, literal, nullable, num, object, optional, recordOf, request, rowsOf, str, type Endpoint } from '@/api';
 
 const providerSync = object({ provider: str, state: literal('synced', 'pending', 'failed', 'read_only'), code: optional(str), index_version: optional(str) });
 /** The trip to the grounding providers (synapse/console/documents_models.py Sync). none: nothing is sent from here. */
@@ -10,7 +10,8 @@ const item = {
   id: str, title: str, audience: literal('public', 'verified'), effective_date: str, chars: num, sha256: str, status: literal('draft', 'approved', 'withdrawn'), builtin: bool, tags: arrayOf(str), sync,
 };
 const detail = { ...item, approved_by: str, sections: num, preview: str, withdrawn_by: nullable(str), withdrawn_at: nullable(str), superseded_by: nullable(str) };
-const parseList = object({ documents: rowsOf(object(item)), dropped: field('documents', droppedOf(object(item))) });
+const reconciler = optional(recordOf(literal('ok', 'incomplete', 'unreachable', 'starting')));
+const parseList = object({ documents: rowsOf(object(item)), dropped: field('documents', droppedOf(object(item))), reconciler });
 export type DocList = ReturnType<typeof parseList>;
 const parseDetail = object(detail);
 const parseUploaded = object({ ...detail, upload_sha256: str, upload_bytes: num });

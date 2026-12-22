@@ -95,9 +95,3 @@ def state_of(obj) -> RemoteDoc:
     return RemoteDoc(obj["id"], rev, obj["state"], obj["index_version"], _opt_hex(obj.get("content_sha256")), _opt_hex(obj.get("record_sha256")),
                      wiv, poll, code if isinstance(code, str) and CODE.fullmatch(code) else None)
 
-
-def parse_state(raw: bytes) -> RemoteDoc:
-    try:
-        return state_of(json.loads(raw))
-    except (ValueError, RecursionError):
-        raise WireError("json") from None

@@ -34,7 +34,7 @@ def h(tmp_path, fake):
 def send(h, *ids, **kw):
     for i in ids:
         h.approve(i, **kw)
-    h.engine.committed(list(ids))
+    h.commit(list(ids))
 
 
 def test_a_429_keeps_its_retry_after_and_is_not_tried_again_before_it(h, fake):
@@ -119,7 +119,7 @@ def test_a_label_the_provider_will_not_hold_fails_that_document_only(tmp_path):
     x = Harness(tmp_path, f)
     x.approve("secret-one", aud="verified")
     x.approve("open-one", aud="public")
-    x.engine.committed(["secret-one", "open-one"])
+    x.commit(["secret-one", "open-one"])
     assert (x.row("secret-one").state, x.row("secret-one").code) == (FAILED, "label_not_allowed") and x.row("open-one").state == SYNCED
     x.close()
     f.close()
@@ -155,7 +155,7 @@ def test_an_async_provider_answer_of_202_is_pending_until_the_record_is_indexed(
 def test_boundary_the_nth_document_is_stored_and_one_past_max_documents_is_refused_for_that_document_only(tmp_path):
     f = IngestFake(caps={"limits": {**IngestFake().caps["limits"], "max_documents": 3}})
     x = Harness(tmp_path, f)
-    x.engine.committed([x.approve(f"doc-{i}") or f"doc-{i}" for i in range(4)])
+    x.commit([x.approve(f"doc-{i}") or f"doc-{i}" for i in range(4)])
     states = sorted(x.row(f"doc-{i}").state for i in range(4))
     assert states == [FAILED, SYNCED, SYNCED, SYNCED] and len(f.docs) == 3
     x.close()
@@ -171,12 +171,48 @@ def test_no_document_text_or_token_reaches_a_log_line_the_outbox_or_a_status(tmp
     f.fault("PUT", "/v1/documents/late-one", err(401, "unauthorized"))
     for i in ("odd-one", "bad-one", "late-one", "good-one"):
         x.approve(i, title=f"Title {CANARY}", body=f"{CANARY} is in the body.")
-    x.engine.committed(["odd-one", "bad-one", "late-one", "good-one"])
+    x.commit(["odd-one", "bad-one", "late-one", "good-one"])
     x.withdraw("good-one")
-    x.engine.committed(["good-one"])
+    x.commit(["good-one"])
     x.tick()
     seen = caplog.text + repr(x.engine.status())
     x.close()
     assert CANARY not in seen and WRITE not in seen and READ not in seen
     assert CANARY.encode() not in x.db.read_bytes() and WRITE.encode() not in x.db.read_bytes()
     f.close()
+
+
+PENDING_BODY = {"id": "wire-fees", "revision": 1, "state": "pending", "index_version": "v0", "poll_after_ms": 1000}
+
+
+def test_a_202_retry_after_header_sets_when_the_provider_is_asked_again(h, fake):
+    fake.fault("PUT", "/v1/documents/wire-fees", Reply(202, PENDING_BODY, {"Retry-After": "60"}))
+    send(h, "wire-fees")
+    assert h.row("wire-fees").next_at >= h.now[0] + 60
+
+
+def test_a_record_an_async_provider_never_finishes_is_failed_after_its_age_limit_and_not_before(h, fake):
+    fake.fault("PUT", "/v1/documents/wire-fees", Reply(202, PENDING_BODY), times=99)
+    send(h, "wire-fees")
+    assert h.row("wire-fees").state == PENDING
+    h.now[0] += 899
+    h.tick()
+    assert h.row("wire-fees").state == PENDING   # at the limit, not past it
+    h.now[0] += 2
+    h.tick()
+    row = h.row("wire-fees")
+    assert (row.state, row.code) == (FAILED, "pending_timeout")
+    assert h.engine.status()["wire-fees"].state == "failed"
+    puts = len(fake.calls("PUT"))
+    h.tick()
+    assert len(fake.calls("PUT")) == puts and h.row("wire-fees").code == "pending_timeout"   # given up: not asked again until the hourly retry
+
+
+def test_a_record_pending_in_the_providers_list_also_fails_after_the_limit(h, fake):
+    send(h, "wire-fees")
+    fake.docs["wire-fees"]["state"] = "pending"   # the provider lists it as still being built
+    h.outbox.note("wire-fees", "p0", "put", h.engine.snapshot()["wire-fees"].fingerprint)
+    h.outbox.retry("wire-fees", "p0", "put", h.engine.snapshot()["wire-fees"].fingerprint, "pending", h.now[0])
+    h.now[0] += 1000
+    h.tick()
+    assert (h.row("wire-fees").state, h.row("wire-fees").code) == (FAILED, "pending_timeout")

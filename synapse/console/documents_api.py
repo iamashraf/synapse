@@ -22,6 +22,7 @@ from pydantic import ValidationError
 from .auth import Subject, audit_off, require
 from .authz import authorize
 from .documents_models import DOC_ID, ApproveIn, ConfirmIn, Detail, ItemList, UploadIn, Uploaded
+from .documents_sync import audit_sync
 from .errors import ApiError
 from .names import approver_name
 from .throttle import RateLimit
@@ -65,20 +66,6 @@ def upstream_503(resp, can_roll_back: bool, rolled_back_failed: tuple[str, str])
         rollback_failed = False
     log.warning(json.dumps({"event": "documents_upstream_failed", "status": 503, "rollback_failed": rollback_failed}))
     return ApiError(503, *(rolled_back_failed if rollback_failed else DOWN))
-
-
-SYNC_REASONS = {"synced": "synced", "pending": "sync_pending", "failed": "sync_failed", "read_only": "read_only"}
-
-
-async def audit_sync(ctx, who: Subject, doc_id: str, out: dict) -> None:
-    """One row per provider for the sync the knowledge service reported: ids, a state word and a fixed code. A row that cannot be written is
-    logged and the answer stands: the action's own rows are already written, and the next sync pass is the source of truth."""
-    for p in out["sync"]["providers"]:
-        try:
-            await audit_off(ctx, who.user.staff_id, "document.sync", f"document:{doc_id}:{p['provider']}", "failure" if p["state"] == "failed" else "success",
-                            SYNC_REASONS[p["state"]])
-        except ApiError:
-            log.warning(json.dumps({"event": "documents_sync_audit_failed"}))
 
 
 def fail_reason(e: ApiError) -> str:

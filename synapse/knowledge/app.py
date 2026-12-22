@@ -117,6 +117,8 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+        if sync:
+            sync.close()
         await ground.aclose()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)

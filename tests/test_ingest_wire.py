@@ -1,11 +1,10 @@
 """The write path's pure pieces: the hashes the contract fixes (I2, with its test vector), the body rule (M4), the labels (I6) and the
 provider's DocumentState, read strictly."""
 import hashlib
-import json
 
 import pytest
 
-from synapse.knowledge.ground.ingest_wire import Doc, WireError, body_of, parse_state
+from synapse.knowledge.ground.ingest_wire import Doc, WireError, body_of, state_of
 from synapse.knowledge.ground.mapping import doc_labels, labels_for
 
 VECTOR = Doc(id="fees-cards-2026", text="# Card fees\n\nThe late payment fee is £12.\n", labels=("verified", "public"), effective_date="2026-01-01")
@@ -69,15 +68,15 @@ STATE = {"id": "fees", "revision": 1, "state": "indexed", "index_version": "v7",
 
 
 def test_a_state_is_read_with_its_optional_fields():
-    s = parse_state(json.dumps(STATE | {"withdrawn_index_version": "v8", "supersedes": ["o"], "poll_after_ms": 50, "error": {"code": "backend_down"}}).encode())
+    s = state_of(STATE | {"withdrawn_index_version": "v8", "supersedes": ["o"], "poll_after_ms": 50, "error": {"code": "backend_down"}})
     assert (s.id, s.state, s.index_version, s.withdrawn_index_version, s.poll_after_ms, s.error_code) == ("fees", "indexed", "v7", "v8", 50, "backend_down")
 
 
 @pytest.mark.parametrize("bad", [
-    b"not json", b"[]", b"{}", json.dumps(STATE | {"state": "done"}).encode(), json.dumps(STATE | {"revision": "1"}).encode(),
-    json.dumps(STATE | {"index_version": ""}).encode(), json.dumps(STATE | {"content_sha256": "xyz"}).encode(),
-    json.dumps(STATE | {"id": 3}).encode(), json.dumps(STATE | {"poll_after_ms": -1}).encode(), b"[" * 5000,
+    [], {}, STATE | {"state": "done"}, STATE | {"revision": "1"},
+    STATE | {"index_version": ""}, STATE | {"content_sha256": "xyz"},
+    STATE | {"id": 3}, STATE | {"poll_after_ms": -1},
 ])
 def test_a_malformed_state_is_a_wire_error_never_another_exception(bad):
     with pytest.raises(WireError):
-        parse_state(bad)
+        state_of(bad)

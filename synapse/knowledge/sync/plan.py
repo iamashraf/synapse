@@ -35,7 +35,7 @@ def plan(wants: dict[str, Want], routed: set[str], remote: dict[str, RemoteDoc])
     for id, want in sorted(wants.items()):
         held = remote.get(id)
         if id not in routed:
-            if held and held.state in ("indexed", "pending", "failed") and want.op == "put":
+            if held and held.state in ("indexed", "pending", "failed"):   # a withdrawn document whose route moved is deleted from the old provider too
                 out.actions.append(Action(id, "unroute", None, "unrouted"))
             continue
         if want.op == "delete":

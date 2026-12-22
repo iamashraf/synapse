@@ -33,7 +33,7 @@ class Harness:
 
     def start(self):
         """(Re)build the outbox and engine over the same files: what a restart does."""
-        self.outbox = Outbox(self.db)
+        self.outbox = Outbox(self.db, clock=lambda: self.now[0])
         self.engine = SyncEngine(self.store, self.router, self.outbox, clock=lambda: self.now[0],
                                  sender=Sender(self.outbox, lambda: self.now[0], random.Random(1)))   # noqa: S311 - jitter in a test, not a secret
         for p in self.providers.values():
@@ -48,6 +48,12 @@ class Harness:
         src.unlink()
         (self.store.withdrawn / f"{id}.withdrawn.json").write_text(json.dumps({"withdrawn_by": "gov-team", "withdrawn_at": "2026-02-01T00:00:00Z", **({"superseded_by": edition} if edition else {})}))
 
+    def commit(self, ids):
+        """What the approve and withdraw routes do: note under the document lock, then the inline attempt after it is released."""
+        with self.store.lock:
+            self.engine.note(ids)
+        self.engine.attempt(ids)
+
     def tick(self):
         for p in self.providers.values():
             self.engine.tick_provider(p)
@@ -56,6 +62,7 @@ class Harness:
         return self.outbox.get(id, provider)
 
     def close(self):
+        self.engine.close()
         self.outbox.close()
         for p in self.providers.values():
             p.ingest and p.ingest.close()

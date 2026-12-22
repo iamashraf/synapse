@@ -93,7 +93,7 @@ class IngestFake:
         return f"v{self.version}"
 
     def state(self, id, rec, withdrawn=False) -> dict:
-        out = {"id": id, "revision": rec["revision"], "state": "withdrawn" if withdrawn else "indexed", "content_sha256": rec["content_sha256"],
+        out = {"id": id, "revision": rec["revision"], "state": "withdrawn" if withdrawn else rec.get("state", "indexed"), "content_sha256": rec["content_sha256"],
                "record_sha256": rec["record_sha256"], "labels": sorted(rec["labels"]), "index_version": f"v{self.version}", "updated_at": "2026-12-22T10:00:00Z"}
         if rec.get("tags"):
             out["tags"] = sorted(rec["tags"])

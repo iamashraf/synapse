@@ -27,7 +27,7 @@ from .sessions import Sessions
 from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
-from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, documents_models, erasure_api, health_api, monitor_api, names, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
+from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, documents_models, documents_sync, erasure_api, health_api, monitor_api, names, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
 from . import performance
 from .errors import ApiError
 from .target_alerts import TargetAlerts
@@ -189,11 +189,15 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         if hub is not None:
             hub.start()
         beat = asyncio.create_task(_export_timer(app)) if getattr(app.state, "tools_publish", None) else None
+        ctx = getattr(app.state, "ctx", None)
+        drain = asyncio.create_task(documents_sync.drain_forever(documents.client, ctx.audit)) if documents and documents.client and ctx else None   # sync outcomes that land after the request
         try:
             yield
         finally:
             if beat:
                 beat.cancel()
+            if drain:
+                drain.cancel()
             if hub is not None:
                 await hub.stop()  # also closes the call-state client
             held = [getattr(cfg, a, None) for cfg, a in ((answers, "client"), (answers, "writer"), (documents, "client"), (sim, "client"),

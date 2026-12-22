@@ -8,12 +8,15 @@ from pathlib import Path
 
 import httpx
 import pytest
+from ingest_fakes import READ as PROVIDER_READ
+from ingest_fakes import WRITE as PROVIDER_WRITE
 from ingest_fakes import IngestFake, err
 from ingest_harness import FM, Harness
 from test_knowledge_documents import GOOD, READ, TOKEN, Peer, State, b64
 
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.app import create_app
+from synapse.knowledge.sync.outbox import Outbox
 from synapse.redteam.ground_fakes import count_words
 from synapse.tls.asgi import PolicyMiddleware
 from synapse.tls.policies import KNOWLEDGE
@@ -126,15 +129,19 @@ def test_a_withdrawn_document_is_filtered_from_search_evidence_from_the_first_re
     assert svc.h.router.withdrawn() == {"wire-fees"}
 
 
-@pytest.mark.parametrize("step", ["after_commit", "after_note"])
+@pytest.mark.parametrize("step", ["before_note", "after_note"])
 def test_a_crash_between_the_local_commit_and_the_send_loses_nothing(tmp_path, fake, step):
-    """The approve dies with os._exit: committed on disk, then nothing noted (or noted and never sent). A fresh process sends it once."""
+    """The real approve route dies with os._exit inside the sync engine: committed on disk, then no row written (or the row written and never sent). A fresh process sends it once."""
     h = Harness(tmp_path, fake)
     (h.store.drafts / "wire-fees.md").write_text(FM.format(aud="public", extra="", title="Wire fees", body="A wire costs forty two pounds.").replace("approved_by: gov-team", "approved_by: draft"))
     h.close()
-    child = subprocess.run([sys.executable, str(Path(__file__).parent / "ingest_kill.py"), str(tmp_path), step], capture_output=True, timeout=60,
-                           env={"PYTHONPATH": str(Path(__file__).parents[1]), "PATH": "/usr/bin:/bin"}, check=False)
-    assert child.returncode == 7 and fake.calls("PUT") == []
+    child = subprocess.run([sys.executable, str(Path(__file__).parent / "ingest_kill.py"), str(tmp_path), step, fake.url, PROVIDER_READ, PROVIDER_WRITE], capture_output=True,
+                           timeout=60, env={"PYTHONPATH": str(Path(__file__).parents[1]), "PATH": "/usr/bin:/bin"}, check=False)
+    assert child.returncode == 7, child.stderr[-800:]
+    assert fake.calls("PUT") == [] and (tmp_path / "approved" / "wire-fees.md").is_file()   # approved on disk, never sent
+    box = Outbox(tmp_path / "data" / "sync.db")
+    assert (box.get("wire-fees", "p0") is not None) == (step == "after_note")   # before_note: nothing written, the folders alone must repair it
+    box.close()
     h2 = Harness(tmp_path, fake)   # the restart
     assert (h2.store.approved / "wire-fees.md").is_file()
     h2.tick()
@@ -143,3 +150,37 @@ def test_a_crash_between_the_local_commit_and_the_send_loses_nothing(tmp_path, f
     h2.tick()
     assert len(fake.calls("PUT")) == 1
     h2.close()
+
+
+def test_the_sync_log_tells_an_auditor_when_each_approval_and_withdrawal_reached_each_provider(svc, fake):
+    svc.upload()
+    fake.fault("PUT", "/v1/documents/wire-fees", err(503, "unavailable"))
+    svc.approve()   # pending: no terminal outcome yet
+    assert svc.call("GET", "/documents/sync-log").json()["events"] == []
+    svc.h.now[0] += 600
+    svc.h.tick()   # the timer delivers it, with nobody looking
+    svc.withdraw()
+    log = svc.call("GET", "/documents/sync-log").json()
+    assert [(e["doc_id"], e["provider"], e["op"], e["result"]) for e in log["events"]] == [
+        ("wire-fees", "p0", "put", "delivered"), ("wire-fees", "p0", "delete", "withdrawn_verified")]
+    assert log["events"][1]["withdrawn_index_version"] == "v2" and log["events"][0]["ts"] < "9"
+    blob = json.dumps(log)
+    assert "forty two" not in blob and "Wire fees" not in blob   # ids, hashes and versions only
+
+
+def test_the_console_acknowledges_what_it_wrote_and_a_bad_ack_is_refused(svc, fake):
+    svc.upload()
+    svc.approve()
+    first = svc.call("GET", "/documents/sync-log").json()["events"]
+    assert svc.call("POST", "/documents/sync-log/ack", {"upto": first[-1]["seq"]}).status_code == 200
+    assert svc.call("GET", "/documents/sync-log").json()["events"] == []
+    assert svc.call("GET", "/documents/sync-log?after=0&limit=1").json()["events"][0]["seq"] == 1
+    assert svc.call("POST", "/documents/sync-log/ack", {"upto": -1}).status_code == 422
+    assert [svc.call("GET", f"/documents/sync-log?limit={n}").status_code for n in (200, 201, 0)] == [200, 422, 422]   # the page size is bounded
+    assert svc.call("GET", "/documents/sync-log?verify=true").json()["chain_ok"] is True
+
+
+def test_the_list_says_when_a_reconciler_cannot_see_all_of_a_provider(svc, fake):
+    assert svc.call("GET", "/documents").json()["reconciler"] == {"p0": "starting"}
+    svc.h.tick()
+    assert svc.call("GET", "/documents").json()["reconciler"] == {"p0": "ok"}

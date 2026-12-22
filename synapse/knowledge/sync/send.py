@@ -10,13 +10,14 @@ from synapse.knowledge.ground.ingest_client import IngestError
 from synapse.knowledge.ground.ingest_wire import RemoteDoc
 from synapse.knowledge.ground.router import RemoteProvider
 from synapse.knowledge.sync.desired import Want
-from synapse.knowledge.sync.outbox import Outbox
+from synapse.knowledge.sync.outbox import FAILED, PENDING_CODE, TIMEOUT_CODE, Outbox
 from synapse.knowledge.sync.plan import Action
 
 log = logging.getLogger("synapse.knowledge.sync")
 BACKOFF_CAP_S = 300.0
 RETRY_DOCUMENT_S = 3600.0   # a refused document is tried again in an hour, in case the provider's rules changed
 CREDENTIAL_PAUSE_S = 60.0   # a 401 or 403 pauses the provider's writes this long (one alert per episode), then one probe goes through
+PENDING_MAX_S = 900.0   # an async provider that has not finished a record in this long has failed it
 HASH_SHOWN = 16
 
 
@@ -70,9 +71,7 @@ class Sender:
         doc = res.doc
         p.index_version = doc.index_version   # the read cache keys on it: what changed leaves the cache now
         if res.status == 202 or doc.state == "pending":
-            self.outbox.retry(want.id, p.name, "put", want.fingerprint, "pending", self.clock() + max(1.0, doc.poll_after_ms / 1000))
-            self._line(p, want, "put", "pending", "-", before, doc.index_version)
-            return "pending"
+            return self.wait(p, want, max(res.retry_after_s, doc.poll_after_ms / 1000), before, doc.index_version)
         if doc.state != "indexed" or doc.record_sha256 not in (None, want.doc.record_sha256) or doc.content_sha256 not in (None, want.doc.content_sha256):
             code = doc.error_code or "reply_mismatch"
             self.outbox.failed(want.id, p.name, "put", want.fingerprint, code, self.clock() + RETRY_DOCUMENT_S)
@@ -81,6 +80,20 @@ class Sender:
         self.outbox.synced(want.id, p.name, "put", want.fingerprint, doc.index_version)
         self._line(p, want, "put", "synced", "-", before, doc.index_version)
         return "synced"
+
+    def wait(self, p: RemoteProvider, want: Want, poll_s: float = 0.0, before: str = "-", after: str = "-") -> str:
+        """An async provider has the record and has not finished it: look again later, and fail it once it has been pending for PENDING_MAX_S."""
+        row = self.outbox.get(want.id, p.name)
+        if row and row.state == FAILED and row.code == TIMEOUT_CODE and row.current("put", want.fingerprint):
+            return "failed"   # given up on: the next full retry (an hour) sends it again
+        self.outbox.retry(want.id, p.name, "put", want.fingerprint, PENDING_CODE, self.clock() + max(1.0, poll_s))
+        row = self.outbox.get(want.id, p.name)
+        if row and row.since and self.clock() - row.since > PENDING_MAX_S:
+            self.outbox.failed(want.id, p.name, "put", want.fingerprint, TIMEOUT_CODE, self.clock() + RETRY_DOCUMENT_S)
+            self._line(p, want, "put", "failed", TIMEOUT_CODE, before, after)
+            return "failed"
+        self._line(p, want, "put", "pending", "-", before, after)
+        return "pending"
 
     def _resolve(self, p: RemoteProvider, want: Want, e: IngestError, before: str) -> str:
         """A 409: read the document back and compare."""
@@ -103,7 +116,7 @@ class Sender:
         if res.state != ("unrouted" if unroute else "withdrawn"):
             return self._document_failed(p, want, "reply_mismatch", before)
         if unroute:   # not routed here any more: no record is kept, and the id may come back
-            self.outbox.drop(want.id, p.name)
+            self.outbox.drop(want.id, p.name, res.index_version)
             self._line(p, want, "unroute", "synced", "-", before, res.index_version)
             return "synced"
         wiv = res.withdrawn_index_version or ""

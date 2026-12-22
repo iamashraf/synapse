@@ -189,7 +189,7 @@ describe('provider sync', () => {
     await screen.findByRole('table', { name: 'Knowledge documents' });
     expect(within(row(2)).getByText('In the provider')).toBeTruthy();
     expect(within(row(1)).getByText('Not sent')).toBeTruthy();
-    expect(within(row(0)).getByText('Loaded at deploy')).toBeTruthy();
+    expect(within(row(0)).getByText('Built in, not tracked here')).toBeTruthy();
   });
   it('a withdrawal the provider has not confirmed says Synapse already drops it', async () => {
     fixtureControl.scenario = 'syncPending';
@@ -200,6 +200,20 @@ describe('provider sync', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Withdraw document' }));
     expect(await screen.findByText(/Withdrawn\. The provider has not confirmed the removal yet/)).toBeTruthy();
     expect(screen.getAllByText(/Synapse already drops it from answers/).length).toBeGreaterThan(0);
+  });
+});
+
+describe('reconciler', () => {
+  it('says so when a provider\'s list is too long to check, and is silent when it is fine', async () => {
+    fixtureControl.scenario = 'incomplete';
+    mountList();
+    expect(await screen.findByText('A provider\'s list is too long to check')).toBeTruthy();
+    expect(screen.getByText(/The sync cannot read all of default's documents/)).toBeTruthy();
+  });
+  it('shows nothing when every provider is ok', async () => {
+    mountList();
+    await screen.findByRole('table', { name: 'Knowledge documents' });
+    expect(screen.queryByText(/too long to check/)).toBeNull();
   });
 });
 

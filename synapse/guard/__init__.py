@@ -485,7 +485,8 @@ def mask_search(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> s
     except Exception as e:  # noqa: BLE001 fail closed on any fault; nothing about the text is logged
         warn_limited("guard cue state", e)
         strict = True
-    return _masked(text, strict, True, vocab)
+    # "the 5th" withheld whole, not "the [number withheld]th"; a query only, so the partial and display layers still agree
+    return _ORDINAL_TAIL.sub("[number withheld]", _masked(text, strict, True, vocab))
 
 
 def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *, years: bool = False, durations: bool = False) -> str:
@@ -495,6 +496,15 @@ def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *,
     out = mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=dates,
                                     years=years and not strict, durations=durations and not strict, vocab=vocab))
     return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
+
+
+_ORDINAL_TAIL = re.compile(r"(?i)\[number withheld\](?:st|nd|rd|th)\b")
+
+
+def ends_in_number(text: str) -> bool:
+    """The text's last word is a number, or a part of one ("four", "5th", "double"): the caller may still be saying it."""
+    words = re.findall(r"\w+", text)
+    return bool(words) and bool(_HELD_NUMBER.fullmatch(words[-1]))
 
 
 PUBLIC_VALUES_MAX = 8  # declared-public values one tool run lists

@@ -4,31 +4,41 @@ Passages are untrusted data. They reach the model only through format_passages (
 message or a tool result, and live for one reply. The model never decides whether a fixed line is spoken: code does."""
 import asyncio
 import functools
-import json
 import logging
 import os
 import time
-from datetime import date
 
-from livekit.agents import RunContext, StopResponse, function_tool, llm
+from livekit.agents import StopResponse, llm
 
-from synapse.guard import mask_display, public_numbers
+from synapse.guard import public_numbers
 from synapse.guard.profile import MaxSentencesCheck, TopicCheck
-from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, NO_PASSAGES, OLD_SEARCH, SEARCH_LIMIT, Sources,
-                                       asks_about_past, asks_for_advice, is_ack, is_farewell, is_routing, is_unclear, search_query,
-                                       search_result_text, worth_searching)
+from synapse.knowledge.answers import (
+    NO_PASSAGES,
+    OLD_SEARCH,
+    Sources,
+    asks_for_advice,
+    is_ack,
+    is_farewell,
+    is_routing,
+    is_unclear,
+    worth_searching,
+)
 from synapse.knowledge.check import KnowledgeCheck
-from synapse.knowledge.escalation import AttachedPassage, KnowledgeAttachment, offer_trigger, regulated_topic
+from synapse.knowledge.escalation import (
+    KnowledgeAttachment,
+    regulated_topic,
+)
 from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.knowledge.quote import Formatted
 from synapse.workers import lines, pace
-from synapse.workers.base import CallDeps, timed_tool
 from synapse.workers.closing import can_close, close, say_goodbye
-from synapse.workers.common import VAD_PREFIX_PADDING, audit_rows, record_dropped
-from synapse.workers.escalation_lines import ESCALATION, escalation_line
-from synapse.workers.human import speak_answer
-from synapse.workers.knowledge_client import NOT_IN_CONTEXT, KnowledgeUnavailable
-from synapse.workers.knowledge_offer import _is_no, _is_yes, _Offer, _reply_speech, _speech_var
+from synapse.workers.common import record_dropped
+from synapse.workers.knowledge_client import NOT_IN_CONTEXT
+from synapse.workers.knowledge_escalation import Offering
+from synapse.workers.knowledge_offer import (
+    _reply_speech,
+    _speech_var,
+)
 from synapse.workers.knowledge_record import Recording
 from synapse.workers.knowledge_search import UNAVAILABLE, Searching
 from synapse.workers.output import CodeSaysOffer
@@ -51,16 +61,7 @@ def placement(value: str) -> str:
 PLACEMENT = placement(os.environ.get("KNOWLEDGE_PLACEMENT", "prefetch"))
 
 
-
-
-
-
-
-
-
-
-
-class Grounding(Searching, Recording):
+class Grounding(Searching, Recording, Offering):
     """One agent's grounding state: the search tool, and the hooks that look up, check and record every reply."""
     # the host's, read through so a handoff or a new session is seen
     session = property(lambda self: self.agent.session)
@@ -79,6 +80,7 @@ class Grounding(Searching, Recording):
         self.sources = Sources()
         self._init_search()
         self._init_record()
+        self._init_offer()
         self._started = False
         self._question = ""
         self._block: llm.ChatMessage | None = None
@@ -88,15 +90,12 @@ class Grounding(Searching, Recording):
         self._faulted, self._fault_said = False, ""  # this reply hit a model fault, and the line it was told
         self._asked = ""  # the caller's words for the reply being answered, before any quoting
         self._reply_wait: float | None = None  # seconds the last model reply took to its first released text; None: none yet
-        self._pending: _Offer | None = None  # the offer, until the next turn
-        self._offer_ended = 0.0
         self._speech = None
         self._escalation_note: str | None = None
         self._answering = False
         self._below_floor = False
         self._last_q, self._last_status = "", ""  # the caller's last question, masked, and its reply's status: for an escalation
         self._topic = ""  # the last answered question, masked: a follow-up below the floor is searched again with it
-
 
     async def on_enter(self) -> None:
         self._deps = self.session.userdata
@@ -111,12 +110,6 @@ class Grounding(Searching, Recording):
             self._metrics_from.off("metrics_collected", self._metric)
             self._metrics_from = None
         await self.flush_answer()
-
-
-
-
-
-
 
     def _can_escalate(self) -> bool:
         """Offer a human only when this call's client can hand one the call, the offer can be armed, and no escalation on
@@ -146,72 +139,6 @@ class Grounding(Searching, Recording):
         """A filler for a first token that is late, said inside the reply; none on a chat."""
         return None if self.session.userdata.lines is lines.CHAT else self._filler()
 
-    def _arm_offer(self, aid: str, status: str, passages, shown, spoken: str) -> str | None:
-        """Keep the offer for the caller's next turn when this reply spoke one; it counts only if its line was in what was
-        said, and is answerable only once its speech has finished playing (see _answer_offer)."""
-        speech, self._speech = self._speech or _reply_speech(), None
-        if speech is None or not self._can_escalate():
-            return None
-        topic = regulated_topic(self._asked)
-        trigger = offer_trigger(status, topic, self._low)
-        line = {"regulated_topic": lines.REGULATED_OFFER, "knowledge_refused": lines.HUMAN_OFFER, "low_confidence": lines.HUMAN_OFFER}.get(trigger)
-        if line is None or line not in spoken:
-            return None
-        fields = dict(question=mask_display(self._asked)[:300], agent=self.label, status=status,
-                      gate_score=self._gate, cited=list(passages)[:6])
-        keys = ("passage_id", "document", "heading_path", "effective_date")
-        try:
-            att = KnowledgeAttachment(**fields, passages=[AttachedPassage(**{k: p[k] for k in keys}, text=p["text"][:1200]) for p in list(shown)[:6]])
-        except ValueError:
-            att = KnowledgeAttachment(**fields, passages=[])
-        self._pending = _Offer(trigger, topic or trigger, att.model_dump(), speech, aid)
-        speech.add_done_callback(self._offer_done)
-        return "offered"
-
-    def _offer_done(self, speech) -> None:
-        self._offer_ended = time.time()
-
-    async def _answer_offer(self, new_message: llm.ChatMessage) -> None:
-        """The caller's turn after an offer: a plain yes escalates and ends the turn; anything else lets the offer lapse.
-        A turn heard before the offer finished playing is not an answer to it, whatever it says."""
-        pending, self._pending = self._pending, None
-        if pending is None:
-            return
-        trigger, reason, attachment, speech, aid = pending
-        started = (new_message.metrics or {}).get("started_speaking_at")
-        heard = speech.done() and not speech.interrupted \
-            and not (started is not None and started < self._offer_ended - VAD_PREFIX_PADDING)
-        if not heard or not _is_yes(new_message.text_content or ""):
-            self._escalation_note = "declined" if heard and _is_no(new_message.text_content or "") else "lapsed"
-            return
-        deps: CallDeps = self.session.userdata
-        try:
-            reply = await deps.client.escalate(trigger, reason, attachment)
-            state, eid = reply.get("state"), reply.get("eid")
-        except Exception as e:
-            log.warning("call %s: escalation failed: %s", deps.call_id, type(e).__name__)
-            status, line = "failed", lines.ESCALATION_FAILED
-        else:
-            if state != "unstaffed" and reply.get("mode") != "waiting":
-                log.warning("call %s: escalation answered with state %s", deps.call_id, state)
-            else:
-                deps.unstaffed = True
-            if self._open is not None and self._open["answer_id"] == aid:
-                self._open["escalation_eid"] = eid
-            status, line = "noted", None
-            if any(escalation_line(d.get("key", "")) for d in reply.get("directives") or []):
-                speak_answer(deps, self.session, reply)
-            elif reply.get("mode") == "waiting":  # queued for a person, whatever the directives say: never "nobody is available"
-                speak_answer(deps, self.session, reply)
-                line = ESCALATION["queued"]
-            else:
-                status, line = ("noted", lines.ESCALATION_NOTED) if state == "unstaffed" else ("unclear", lines.UNAVAILABLE)
-        log.info(json.dumps({"event": "knowledge_escalation", "call_id": deps.call_id, "agent": self.label, "escalation": status}))
-        if line:
-            self.session.say(line)
-        raise StopResponse()
-
-
     def published_numbers(self) -> list[str]:
         """The numbers the reply's public passages print: a bank's own published lines, never caller data."""
         return public_numbers(p["text"] for p in self.sources.reply.values() if p.get("audience") == "public")
@@ -231,13 +158,6 @@ class Grounding(Searching, Recording):
         await asyncio.sleep(pace.settings().filler_delay)
         self._say_filler()
 
-
-
-
-
-
-
-
     def _say_fixed(self, result: str) -> str:
         if result == UNAVAILABLE:
             self._refusal = lines.KNOWLEDGE_DOWN
@@ -248,14 +168,6 @@ class Grounding(Searching, Recording):
         sees them and may call end_call. Its words still pass the check with no passages, so anything else it says becomes
         the same refusal."""
         return result == NOT_IN_CONTEXT and self._closes and can_close(self.session.userdata, self.session)
-
-
-
-
-
-
-
-
 
     async def before_turn(self, turn_ctx, new_message) -> None:
         try:
@@ -416,48 +328,7 @@ class Grounding(Searching, Recording):
             if speech is not None and o.spoken.strip():
                 speech.add_done_callback(functools.partial(self._heard_or_told, self._open["answer_id"]))
 
-
     def _sampling(self) -> dict:
         """The temperature or top_p sent with the model call: none to a model that refuses them."""
         own = self.agent.sampling
         return self._cfg.model_kwargs() if (self.session.userdata.sampling if own is None else own) else {}
-
-
-
-    @function_tool
-    @timed_tool
-    async def search_knowledge(self, context: RunContext[CallDeps], query: str) -> str:
-        """Search the reference documents. Call it when you have no passages for a question about Synapse.
-
-        Args:
-            query: a short question or a few keywords
-        """
-        deps: CallDeps = context.userdata
-
-        def audited(outcome: str, code: str) -> None:  # codes only: the query never reaches the audit
-            audit_rows(deps.call_id, self.label, [("tools.call", outcome, code)], resource="tool:search_knowledge")
-        q = search_query(self._masked(query))  # the model's query may carry what the caller said
-        if not q:
-            audited("refused", "tool_bad_params")
-            return EMPTY_QUERY
-        if self._searches >= MAX_SEARCHES_PER_REPLY:
-            audited("refused", "tool_cap")
-            return SEARCH_LIMIT
-        self._searches += 1
-        body = None
-        try:
-            async with self.checking(context, self._filler):
-                if deps.knowledge is None:
-                    raise KnowledgeUnavailable("no client")
-                body = await deps.knowledge.search(q, tags=self.tags)
-                self._observe(body)
-        except Exception as e:
-            log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
-            if isinstance(e, KnowledgeUnavailable):
-                self._refusal = lines.KNOWLEDGE_DOWN
-        if body is None:
-            audited("error", "tool_unavailable")
-        else:
-            audited("success", "tool_ok")
-        # the caller's words decide whether a past edition is shown, never the model's query
-        return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))

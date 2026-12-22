@@ -59,6 +59,7 @@ class DirectEngine:
         self._queue: asyncio.Queue[Callable[[], Awaitable]] | None = None
         self._worker: asyncio.Task | None = None
         self._posting = False  # a queued post is being sent: its reply may move the call
+        self._moving = 0  # deliver() or a timer's _reread() in flight: its reply may move the call
         self._stopped = False
         self._halted = False  # stopped by halt(): the one stop resume() undoes
         self._idle = 0
@@ -138,6 +139,14 @@ class DirectEngine:
 
     async def deliver(self, event: str, detail: Mapping[str, str] | None = None, *, speak: bool = True, said: bool = False,
                       away: bool = False, at: PositionView | None = None) -> PositionView:
+        self._moving += 1
+        try:
+            return await self._deliver(event, detail, speak=speak, said=said, away=away, at=at)
+        finally:
+            self._moving -= 1
+
+    async def _deliver(self, event: str, detail: Mapping[str, str] | None, *, speak: bool, said: bool, away: bool,
+                       at: PositionView | None) -> PositionView:
         """A worker event: written ahead to call-state, then realised. 409: the position moved or the event was not
         due, so it is read again and nothing is said. 403 `bad token`: this worker is stale; any other 403 is a hold. `away`: the caller stayed silent after
         STILL_THERE, so call-state takes a timeout into an end step before its deadline."""
@@ -248,6 +257,13 @@ class DirectEngine:
             self.holds = 0
 
     async def _reread(self) -> None:
+        self._moving += 1
+        try:
+            await self._read_again()
+        finally:
+            self._moving -= 1
+
+    async def _read_again(self) -> None:
         d = await self.client.get_flow()
         if "refused" in d:
             return
@@ -411,8 +427,9 @@ class DirectEngine:
 
     def may_take(self) -> bool:
         """The caller's next words may be a collect step's, which only the classifier hears: one waits or is about to ask,
-        or a flow post is queued or being sent, whose reply may move the call to one."""
-        busy = self._posting or (self._queue is not None and not self._queue.empty())
+        or a flow post, an event or a re-read is on its way, whose reply may move the call to one. observed() is not
+        counted: its view was read elsewhere and is taken at once."""
+        busy = self._posting or self._moving or (self._queue is not None and not self._queue.empty())
         return not self._stopped and (busy or self.realiser.listening or (self.view is not None and self.view.type == "collect"))
 
     def turn_completed(self, text: str | None = None) -> bool:

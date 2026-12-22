@@ -4,7 +4,7 @@ from fake_llm import call, say
 from session_harness import harness
 from test_knowledge_agents import Q, SWIFT, SWIFT_P, kharness, tool_out
 
-from synapse.workers import closing, knowledge, knowledge_client
+from synapse.workers import closing, knowledge_client, knowledge_search
 
 DONE = "That's all, thanks."
 
@@ -30,7 +30,7 @@ def test_an_end_call_refused_writes_a_denied_row(tmp_path, monkeypatch):
 
 
 def test_a_search_writes_an_ok_row_without_the_query(tmp_path, monkeypatch):
-    rows = capture(monkeypatch, knowledge)
+    rows = capture(monkeypatch, knowledge_search)
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[call(Q, "search_knowledge", query=Q),
                                                             say(tool_out(SWIFT_P), "A SWIFT payment costs £15 [1].")])
     h.run(Q)
@@ -39,14 +39,14 @@ def test_a_search_writes_an_ok_row_without_the_query(tmp_path, monkeypatch):
 
 
 def test_an_empty_query_writes_bad_params(tmp_path, monkeypatch):
-    rows = capture(monkeypatch, knowledge)
-    h = kharness(tmp_path, knowledge={}, responses=[call(Q, "search_knowledge", query="   "), say(knowledge.EMPTY_QUERY, "Sorry?")])
+    rows = capture(monkeypatch, knowledge_search)
+    h = kharness(tmp_path, knowledge={}, responses=[call(Q, "search_knowledge", query="   "), say(knowledge_search.EMPTY_QUERY, "Sorry?")])
     h.run(Q)
     assert rows == [("tools.call", "refused", "tool_bad_params", "tool:search_knowledge")]
 
 
 def test_a_search_with_no_knowledge_service_writes_unavailable(tmp_path, monkeypatch):
-    rows = capture(monkeypatch, knowledge)
+    rows = capture(monkeypatch, knowledge_search)
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[call(Q, "search_knowledge", query="fee list")])
     plain = h.deps.knowledge.search
 

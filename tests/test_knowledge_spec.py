@@ -2,9 +2,11 @@
 tier) the turn commits, cancelled otherwise, started only where the turn's own early search would start and no flow step may
 take the words (checked again just before the request), within MAX_REQUESTS a turn, and masked for search."""
 import asyncio
+import contextlib
 import dataclasses
 import json
 import logging
+import re
 import types
 
 import httpx
@@ -15,7 +17,7 @@ from test_knowledge_agents import SWIFT, Ordered, Q, kharness
 from synapse.guard import cue_state
 from synapse.workers import base, knowledge_search
 from synapse.workers.flow_direct import DirectEngine
-from synapse.workers.flow_engine import PositionView
+from synapse.workers.flow_engine import FlowEngine, PositionView
 from synapse.workers.knowledge_client import KnowledgeClient
 from synapse.workers.knowledge_spec import MAX_REQUESTS, Speculation
 
@@ -249,6 +251,14 @@ class FlowClient:
         self.engine.view, self.engine.realiser._ask = COLLECT, object()  # what observed() and the realiser do with that view
         return {"refused": "test"}
 
+    async def flow_event(self, event, step, seq, **kw):
+        await asyncio.sleep(self.hold)
+        return {"refused": "test"}
+
+    async def get_flow(self):
+        await asyncio.sleep(self.hold)
+        return {"refused": "test"}
+
 
 def real_engine(hold: float) -> DirectEngine:
     client = FlowClient(hold)
@@ -343,3 +353,102 @@ def test_only_non_empty_finals_reach_the_hook_and_a_failing_hook_keeps_the_strea
                                                      [lambda: closed.append(1)])]
     out = h.runner.run(go())
     assert got == ["how much"] and len(out) == 3 and closed == [1]  # the stream's end is told once
+
+
+def test_the_flow_engine_protocol_names_may_take():
+    assert hasattr(FlowEngine, "may_take")
+
+
+@pytest.mark.parametrize("move", ["deliver", "reread"])
+def test_the_engine_may_take_the_next_words_while_a_tool_event_or_a_timer_reread_fetches_the_position(move):
+    async def go():
+        engine = real_engine(0.5)
+        engine.view, engine.realiser._ask = dataclasses.replace(COLLECT, type="agent"), None
+        task = asyncio.create_task(engine.deliver("ok") if move == "deliver" else engine._reread())
+        await asyncio.sleep(0.1)
+        assert engine.may_take()  # its reply may move the call to a collect step
+        with contextlib.suppress(Exception):
+            await task
+        assert not engine.may_take()
+    run(go())
+
+
+SPOKEN = re.compile(r"(?i)\d|\b(?:one|two|four|eight|nine)\b")
+
+
+@pytest.mark.parametrize("finals", [["What is the overdraft fee on account four eight two", "one nine"],
+                                    ["What is the overdraft fee on account 482", "19"],
+                                    ["What is the overdraft fee on account 48", "2 19"]])
+def test_a_final_that_ends_in_a_number_is_not_searched_before_the_rest_of_it(tmp_path, finals):
+    text = " ".join(finals)
+    _, _, h = spoken_turn(tmp_path, finals, text)
+    assert h.searched and not any(SPOKEN.search(q) for q in h.searched)  # only the whole line, masked, left
+
+
+def test_a_text_ending_in_a_number_starts_no_search():
+    async def go():
+        s, searched = spec()
+        for text in ("account four eight two", "the 5th", "account 482.", "fee for double"):
+            s.reset()
+            s.transcribed(text, "")
+            assert s._live is None, text
+        s.reset()
+        s.transcribed("how much is the fee on account 482 for a SWIFT payment", "")  # the number is not at the end
+        assert s._live is not None
+        s.reset()
+        await asyncio.sleep(0)
+        assert searched == []
+    run(go())
+
+
+def test_the_follow_up_topic_is_masked_for_search_with_the_turns_words(tmp_path):
+    def topic(h):
+        h.session.current_agent.grounding._topic = "my son turns 16 on 12 June can he open an ISA"
+    _, _, h = spoken_turn(tmp_path, [Q], Q, prepare=topic)
+    assert len(h.searched) >= 2 and not any("June" in q for q in h.searched)
+
+
+def test_a_number_in_the_follow_up_topic_is_withheld_while_a_cue_window_is_open(tmp_path):
+    def prepare(h):
+        cue_state.step(h.call_id, "Please say your PIN")
+        h.session.current_agent.grounding._topic = "what is the fee on account 482"
+    _, _, h = spoken_turn(tmp_path, [Q], Q, prepare=prepare)
+    assert len(h.searched) >= 2 and not any("482" in q for q in h.searched)
+
+
+def test_the_models_search_query_is_masked_for_search_before_it_leaves(tmp_path):
+    from test_knowledge_agents import call, say
+    h = kharness(tmp_path, knowledge=Seen([], 0.0, {Q: SWIFT}),
+                 responses=[call("ISA rate?", "search_knowledge", query="isa rate pin 4821 from 12 June"), say("x", "I think it is 3%.")])
+    h.run("ISA rate?")
+    sent = h.knowledge.sent
+    assert sent and not any("4821" in q or "June" in q for q in sent)
+
+
+def test_on_exit_drops_the_words_the_transcript_search_holds(tmp_path):
+    h = kharness(tmp_path)
+    agent = h.session.current_agent
+
+    async def go():
+        for hook in agent._hooks["transcribed"]:
+            hook("How much is")
+        assert agent.grounding._spec._text == "How much is"
+        await agent.on_exit()
+        assert agent.grounding._spec._text == "" and agent.grounding._spec._live is None
+    h.runner.run(go())
+
+
+def test_the_end_of_the_stt_stream_drops_the_words_the_transcript_search_holds(tmp_path, monkeypatch):
+    h = kharness(tmp_path)
+    agent = h.session.current_agent
+    heard = []
+
+    async def stream(self, audio, settings):
+        yield _ev(stt.SpeechEventType.FINAL_TRANSCRIPT, "How much is")
+        heard.append(agent.grounding._spec._text)  # the hook ran on the final
+    monkeypatch.setattr(base.Agent.default, "stt_node", stream)
+
+    async def go():
+        return [ev async for ev in agent.stt_node(None, None)]
+    assert len(h.runner.run(go())) == 1
+    assert heard == ["How much is"] and agent.grounding._spec._text == ""

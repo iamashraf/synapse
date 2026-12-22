@@ -5,11 +5,15 @@ unfinished; the search runs inside that wait instead of after it. The turn takes
 exactly the text searched and its key (the follow-up topic and the caller's tier) is the same; any other search is cancelled
 and the turn searches as before. The host's gate (the turn's own early-search checks, and no flow step that may take the
 words) runs when the final arrives and again just before the request is sent. What is sent can still be more than the turn
-would have sent: the words of a first final the caller then went on from, or of a turn a flow step took after the request
-left. The host masks every query for search (guard.mask_search) before it leaves."""
+would have sent: the words of a first final the caller then went on from (never one that ends in a number), or of a turn
+a flow step took after the request left. The engine's gate counts a queued or sent flow post and a deliver() or timer
+re-read in flight; a move that begins after the request left, by any path (observed() included), is not recalled. The host masks
+every query for search (guard.mask_search) before it leaves."""
 import asyncio
 from collections.abc import Callable, Coroutine, Hashable
 from dataclasses import dataclass
+
+from synapse.guard import ends_in_number
 
 # /search requests the transcript may send per turn before the commit, the follow-up topic's second query included. Each one
 # costs the knowledge service a call-state read. The turn's own search (at most 2) comes on top when it does not take this one.
@@ -47,7 +51,8 @@ class Speculation:
         # joined as the library joins a turn's finals (audio_recognition: transcript += f" {t}", then lstrip)
         self._text = f"{self._text} {text}".lstrip()
         self.cancel()
-        if self._sent + self._cost() <= MAX_REQUESTS and self._may(self._text):
+        # words ending in a number wait for the rest: "account four eight two" may go on "one nine", which the mask withholds
+        if self._sent + self._cost() <= MAX_REQUESTS and not ends_in_number(self._text) and self._may(self._text):
             task = asyncio.create_task(self._send(self._text))
             task.add_done_callback(_read)
             self._live = Started(self._text, key, task, asyncio.get_running_loop().time())

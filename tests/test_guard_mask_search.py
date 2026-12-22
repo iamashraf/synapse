@@ -25,6 +25,17 @@ def test_a_query_that_names_a_cue_is_strict_and_a_plain_one_keeps_rates_and_amou
     assert mask_search("does the ISA pay 3.10% on £25,000", CALL) == "does the ISA pay 3.10% on £25,000"
 
 
+def test_an_ordinal_inside_a_cue_window_is_withheld_whole():
+    call = CALL[:-1] + "c"
+    assert mask_search("it is the 5th", call) == "it is the 5th"
+    cue_state.step(call, "Please say your PIN")
+    try:
+        assert mask_search("it is the 5th", call) == "it is the [number withheld]"
+        assert mask_search("the 21st and the 3rd", call) == "the [number withheld] and the [number withheld]"
+    finally:
+        cue_state.end(call)
+
+
 def test_a_query_counts_no_line_of_the_cue_window():
     call = CALL[:-1] + "b"
     cue_state.step(call, "Please say your PIN")

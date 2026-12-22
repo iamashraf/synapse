@@ -7,23 +7,33 @@ import logging
 import time
 from datetime import date
 
-from livekit.agents import llm
+from livekit.agents import RunContext, function_tool, llm
 
 from synapse.errlog import task_failed
 from synapse.guard import mask_search
 from synapse.knowledge.answers import (
+    EMPTY_QUERY,
+    MAX_SEARCHES_PER_REPLY,
+    SEARCH_LIMIT,
     asks_about_past,
     asks_for_human,
     is_ack,
     is_unclear,
     search_query,
+    search_result_text,
     select_current,
     worth_searching,
 )
 from synapse.knowledge.quote import Formatted
-from synapse.workers.base import CallDeps
-from synapse.workers.common import call_vocab
-from synapse.workers.knowledge_client import NOT_IN_CONTEXT, TIMEOUT, KnowledgeClient
+from synapse.workers import lines
+from synapse.workers.base import CallDeps, timed_tool
+from synapse.workers.common import audit_rows, call_vocab
+from synapse.workers.knowledge_client import (
+    NOT_IN_CONTEXT,
+    TIMEOUT,
+    KnowledgeClient,
+    KnowledgeUnavailable,
+)
 from synapse.workers.knowledge_spec import Speculation, Started
 
 log = logging.getLogger("synapse.workers.knowledge")  # one logger for the grounding of a reply, whichever part logs
@@ -32,8 +42,8 @@ UNAVAILABLE = "unavailable"
 
 
 class Searching:
-    """The search half of Grounding. The host gives session, agent, label, tags, sources, prefetching, _asked, _topic,
-    _closes, _filler_after_delay and _observe."""
+    """The search half of Grounding, the model's search tool with it. The host gives session, agent, label, tags, sources,
+    prefetching, checking, _asked, _question, _topic, _closes, _filler, _filler_after_delay, _observe, _refusal and _searches."""
 
     def _init_search(self) -> None:
         self._prefetched: dict | None = None  # {"id", "texts", "result"} for the question the hook or llm_node last looked at
@@ -97,7 +107,8 @@ class Searching:
         topic, follow, masked = self._topic, None, self._masked(raw)
         first = asyncio.create_task(client.search(search_query(masked), tags=self.tags))
         if topic:
-            follow = asyncio.create_task(client.search(search_query(f"{masked} {topic}"), tags=self.tags))
+            # the whole query masked: the topic was masked for the record, not for search
+            follow = asyncio.create_task(client.search(search_query(self._masked(f"{raw} {topic}")), tags=self.tags))
         try:
             body = await first
             bodies = [body, await follow] if body["status"] == NOT_IN_CONTEXT and follow else [body]
@@ -185,3 +196,41 @@ class Searching:
             log.info(json.dumps({"event": "knowledge_spec", "call_id": self.session.userdata.call_id, "agent": self.label,
                                  "outcome": outcome, "requests": requests}))
         return self._spoken.task if self._spoken else None  # a turn dropped before screened takes it cancels it
+
+    @function_tool
+    @timed_tool
+    async def search_knowledge(self, context: RunContext[CallDeps], query: str) -> str:
+        """Search the reference documents. Call it when you have no passages for a question about Synapse.
+
+        Args:
+            query: a short question or a few keywords
+        """
+        deps: CallDeps = context.userdata
+
+        def audited(outcome: str, code: str) -> None:  # codes only: the query never reaches the audit
+            audit_rows(deps.call_id, self.label, [("tools.call", outcome, code)], resource="tool:search_knowledge")
+        q = search_query(self._masked(query))  # the model's query may carry what the caller said
+        if not q:
+            audited("refused", "tool_bad_params")
+            return EMPTY_QUERY
+        if self._searches >= MAX_SEARCHES_PER_REPLY:
+            audited("refused", "tool_cap")
+            return SEARCH_LIMIT
+        self._searches += 1
+        body = None
+        try:
+            async with self.checking(context, self._filler):
+                if deps.knowledge is None:
+                    raise KnowledgeUnavailable("no client")
+                body = await deps.knowledge.search(q, tags=self.tags)
+                self._observe(body)
+        except Exception as e:
+            log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
+            if isinstance(e, KnowledgeUnavailable):
+                self._refusal = lines.KNOWLEDGE_DOWN
+        if body is None:
+            audited("error", "tool_unavailable")
+        else:
+            audited("success", "tool_ok")
+        # the caller's words decide whether a past edition is shown, never the model's query
+        return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))

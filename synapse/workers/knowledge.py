@@ -35,6 +35,7 @@ from synapse.workers.closing import can_close, close, say_goodbye
 from synapse.workers.common import VAD_PREFIX_PADDING, audit_rows, record_dropped
 from synapse.workers.knowledge_client import NOT_IN_CONTEXT, TIMEOUT, KnowledgeClient, KnowledgeUnavailable
 from synapse.workers.knowledge_offer import _Offer, _is_no, _is_yes, _reply_speech, _speech_var
+from synapse.workers.knowledge_spec import Speculation, Started
 
 log = logging.getLogger(__name__)
 PREFETCH_BUDGET = TIMEOUT + 0.5  # the whole prefetch, follow-up search included: two searches must not stack
@@ -94,7 +95,9 @@ class Grounding:
             raise ValueError(f"unknown tag: {bad!r}; allowed: {sorted(DOMAIN_TAGS)}")
         self.sources = Sources()
         self._prefetched: dict | None = None  # {"id", "texts", "result"} for the question the hook or llm_node last looked at
-        self._early: tuple[str, asyncio.Task, float] | None = None  # (message id, search, loop time it started) from screened
+        self._early: tuple[str, asyncio.Task, float, str] | None = None  # (message id, search, loop time it started, where) from screened
+        self._spec = Speculation(self._may_search_early, lambda raw: self._search(self.session.userdata.knowledge, mask_display(raw)))  # leaves the process: masked
+        self._spoken: Started | None = None  # the search the final transcript started for this turn's words, until screened takes it
         self._started = False
         self._question = ""
         self._block: llm.ChatMessage | None = None
@@ -140,6 +143,10 @@ class Grounding:
             self._metrics_from = model
 
     async def on_exit(self) -> None:
+        self._spec.reset()
+        if self._spoken is not None:
+            self._spoken.task.cancel()
+            self._spoken = None
         if self._metrics_from is not None:
             self._metrics_from.off("metrics_collected", self._metric)
             self._metrics_from = None
@@ -302,25 +309,28 @@ class Grounding:
         await asyncio.sleep(pace.settings().filler_delay)
         self._say_filler()
 
-    async def prefetch(self, text: str, filler: bool = True, early: tuple[asyncio.Task, float] | None = None) -> Formatted | str:
+    async def prefetch(self, text: str, filler: bool = True, early: tuple[asyncio.Task, float, str] | None = None) -> Formatted | str:
         """Search with the caller's words. A passage block, or NOT_IN_CONTEXT or UNAVAILABLE for a fixed line. `filler`
         is False inside llm_node, where a line would play after the answer. `early`: the search `screened` started for
-        these words, and when; the budget counts from then."""
+        these words, when, and where (transcript or commit); the budget counts from then."""
         deps: CallDeps = self.session.userdata
+        if deps.knowledge is None:
+            return UNAVAILABLE
+        began = early[1] if early else asyncio.get_running_loop().time()
         filler = asyncio.create_task(self._filler_after_delay()) if filler else None
         if filler:
             filler.add_done_callback(task_failed("knowledge filler"))
+        ended = None
         try:
-            if deps.knowledge is None:
-                return UNAVAILABLE
-            async with asyncio.timeout_at((early[1] if early else asyncio.get_running_loop().time()) + PREFETCH_BUDGET):
-                bodies = await (early[0] if early else self._search(deps.knowledge, mask_display(text)))  # leaves the process: masked
+            async with asyncio.timeout_at(began + PREFETCH_BUDGET):
+                bodies, ended = await (early[0] if early else self._search(deps.knowledge, mask_display(text)))  # leaves the process: masked
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
         finally:
             if filler:
                 filler.cancel()
+            self._search_stage(began, ended, early[2] if early else "turn" if filler else "reply")
         for body in bodies:
             self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
@@ -330,19 +340,28 @@ class Grounding:
         formatted = self.sources.number(current[:cap] if cap else current)
         return formatted if formatted.text else NOT_IN_CONTEXT
 
-    async def _search(self, client: KnowledgeClient, masked: str) -> list[dict]:
+    def _search_stage(self, began: float, ended: float | None, source: str) -> None:
+        """The search's own stage on the turn (the knowledge stage spans the whole reply), from its start (before the commit
+        when the final transcript started it) to its reply, or to now for one that failed or ran out of time."""
+        if (turns := getattr(getattr(self.session.userdata, "evidence", None), "turns", None)) is None:
+            return
+        now = time.time()
+        turns.stage("knowledge_search", now - (asyncio.get_running_loop().time() - began), ended or now,
+                    {"synapse.knowledge.search_from": source})
+
+    async def _search(self, client: KnowledgeClient, masked: str) -> tuple[list[dict], float]:
         """The caller's words, and beside them the same words with the last topic (a follow-up, "am I qualified for it", names
         none). The second reply counts only when the first is below the floor; otherwise it is cancelled, its errors with it.
-        Returns the replies to observe, the one to use last; nothing of this turn's draft is touched, so it can run early."""
+        Returns the replies to observe, the one to use last, and the wall time they came; nothing of this turn's draft is
+        touched, so it can run early."""
         topic, follow = self._topic, None
         first = asyncio.create_task(client.search(search_query(masked), tags=self.tags))
         if topic:
             follow = asyncio.create_task(client.search(search_query(f"{masked} {topic}"), tags=self.tags))
         try:
             body = await first
-            if body["status"] == NOT_IN_CONTEXT and follow:
-                return [body, await follow]
-            return [body]
+            bodies = [body, await follow] if body["status"] == NOT_IN_CONTEXT and follow else [body]
+            return bodies, time.time()
         finally:
             tasks = [t for t in (first, follow) if t]
             for t in tasks:
@@ -379,16 +398,34 @@ class Grounding:
     def _searches_for(raw: str) -> bool:
         return worth_searching(raw) and not asks_for_human(raw)
 
-    def screened(self, new_message) -> asyncio.Task | None:
-        """The screen passed this turn: the search it will make (_turn) starts now, beside the record read. Only the network
-        part runs early; what it brings is observed when _turn takes it."""
-        raw, answering = self._heard
+    def _worth_early(self, raw: str, answering: bool) -> bool:
+        return PLACEMENT == "prefetch" and not answering and self.session.userdata.knowledge is not None and not is_ack(raw) \
+            and not is_unclear(raw) and self._searches_for(raw)
+
+    def _may_search_early(self, raw: str) -> bool:
+        """The final transcript's search: only where the turn's own early search would start for the same words."""
         deps: CallDeps = self.session.userdata
-        if PLACEMENT != "prefetch" or answering or deps.knowledge is None or is_ack(raw) or is_unclear(raw) or not self._searches_for(raw):
+        return self.agent.may_search_early(raw, deps) and self._worth_early(raw, self._closes and getattr(deps, "closing", "") == "asked")
+
+    def transcribed(self, text: str) -> None:
+        self._spec.transcribed(text, self._topic)
+
+    def screened(self, new_message) -> asyncio.Task | None:
+        """The screen passed this turn: the search it will make (_turn) starts now, beside the record read, unless the final
+        transcript already started it for exactly these words. Only the network part runs early; what it brings is observed
+        when _turn takes it."""
+        raw, answering = self._heard
+        spoken, self._spoken = self._spoken, None
+        if not self._worth_early(raw, answering):
+            if spoken is not None:
+                spoken.task.cancel()
             return None
-        task = asyncio.create_task(self._search(deps.knowledge, mask_display(raw)))  # leaves the process: masked
+        if spoken is not None:
+            self._early = new_message.id, spoken.task, spoken.at, "transcript"
+            return spoken.task
+        task = asyncio.create_task(self._search(self.session.userdata.knowledge, mask_display(raw)))  # leaves the process: masked
         task.add_done_callback(lambda t: t.cancelled() or t.exception())  # an unused one's error is not "never retrieved"
-        self._early = new_message.id, task, asyncio.get_running_loop().time()
+        self._early = new_message.id, task, asyncio.get_running_loop().time(), "commit"
         return task
 
     def turn_start(self, new_message) -> None:
@@ -399,6 +436,9 @@ class Grounding:
         except RuntimeError:
             answering = False
         self._heard = raw, answering
+        if self._spoken is not None:  # a turn dropped before the screen never took it
+            self._spoken.task.cancel()
+        self._spoken = self._spec.take(raw, self._topic)
 
     async def before_turn(self, turn_ctx, new_message) -> None:
         try:

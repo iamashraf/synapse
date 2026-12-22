@@ -40,7 +40,7 @@ CODE: dict[str, tuple[object, str]] = {
     "filler_interval": (3.4, "the second waiting line, after the first has played"),
     "filler_worth_s": (1.5, "a knowledge answer gets a waiting line only after a reply this slow; the line is 1.8 s long"),
     # knowledge
-    "knowledge_placement": ("prefetch", "the search runs in the turn hook, so the model's first request has the passages"),
+    "knowledge_placement": ("prefetch", "the search starts on the final transcript and the hook waits for it: the model's first request has the passages"),
     "knowledge_timeout": (6.5, "a cap on one search; reaches the grounding provider's timeout_s of 5.0, as compose does"),
     "knowledge_retry_after": (0.2, "one retry, on a connect error only"),
     "prefetch_budget": (7.0, "a cap on both searches together; past it the caller hears the fixed line"),

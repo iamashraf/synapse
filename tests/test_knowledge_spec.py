@@ -272,8 +272,9 @@ def test_a_flow_post_queued_after_the_final_stops_its_search_before_the_request(
 def test_a_search_the_turn_did_not_take_is_cancelled_with_the_dropped_turn(tmp_path):
     def hold_calls(h):
         h.deps.mode = "waiting"  # the call went to the queue for a person meanwhile: the turn is dropped
-    log, _, _ = spoken_turn(tmp_path, [Q], Q, hold=3.0, wait=hold_calls)
+    log, _, h = spoken_turn(tmp_path, [Q], Q, hold=3.0, wait=hold_calls)
     assert log[:2] == ["search", "commit"] and "dropped" in log and "search cancelled" in log
+    assert h.searched == [Q]  # free speech, masked, left before the drop; words for a collect step never do (tests above)
 
 
 def test_a_tier_change_in_the_wait_searches_again_at_the_commit(tmp_path, caplog):

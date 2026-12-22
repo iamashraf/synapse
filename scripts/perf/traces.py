@@ -35,7 +35,7 @@ def _num(v):
 
 
 NUM_ATTRS, BOOL_ATTRS, STR_ATTRS = ("first_token_s", "ttfb_s"), ("answer", "cancelled"), ("line",)  # span attributes after synapse.turn.
-KNOWLEDGE_ATTRS = ("search_from",)  # after synapse.knowledge.: where the search began (workers.knowledge._search_stage)
+KNOWLEDGE_ATTRS = ("search_from",)  # after synapse.knowledge.: where the search began (workers.knowledge_search._search_stage)
 STAGE_NAMES = ("eot_wait", "stt", "turn_hook", "llm", "tts", "playout", "knowledge", "knowledge_search")
 
 

@@ -264,7 +264,7 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           "synapse.guard.slot.decision": re.compile(r"pass|blocked:[a-z_]{1,32}"), "synapse.guard.slot.policy_version": re.compile(r"v[0-9]{3}"),
           # an observer's closed reading (control.engine: a label, risk, verdict, action or review score) and its error code
           "synapse.observer.value": re.compile(r"[a-z0-9_]{1,32}"), "synapse.observer.error": _NAME,
-          # a knowledge reply's status code (workers.knowledge._record)
+          # a knowledge reply's status code (workers.knowledge_record._record)
           "synapse.knowledge.status": re.compile(r"[a-z_]{1,32}"),
           # where a knowledge search started (workers.knowledge_search.prefetch): the final transcript, the commit, the turn, the reply
           "synapse.knowledge.search_from": re.compile(r"transcript|commit|turn|reply"),

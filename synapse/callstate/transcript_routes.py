@@ -28,7 +28,7 @@ Verdict = Literal["pass", "fail", "not_run"]
 
 
 class Checks(BaseModel):
-    """The knowledge worker's output checks on the reply (workers/knowledge.py checks_for): verdicts only."""
+    """The knowledge worker's output checks on the reply (workers/knowledge_record.py checks_for): verdicts only."""
     model_config = ConfigDict(extra="forbid")
     citation: Verdict
     figures: Verdict

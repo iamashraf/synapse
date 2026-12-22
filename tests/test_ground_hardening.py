@@ -359,6 +359,8 @@ def test_nothing_in_the_package_imports_a_module_that_lives_only_in_tests():
     import re
     from pathlib import Path
     root = Path(gr.__file__).resolve().parents[2]   # the synapse package
-    bad = [str(p.relative_to(root)) for p in root.rglob("*.py") if re.search(r"^\s*(from|import) (ground_fakes|knowledge_fakes)\b", p.read_text(encoding="utf-8"), re.M)]
+    files = list(root.rglob("*.py"))
+    assert len(files) > 50   # a scan of an empty listing proves nothing (tests/test_scan_canary.py)
+    bad = [str(p.relative_to(root)) for p in files if re.search(r"^\s*(from|import) (ground_fakes|knowledge_fakes)\b", p.read_text(encoding="utf-8"), re.M)]
     assert bad == []
     assert (root / "redteam" / "ground_fakes.py").exists() and not (root.parent / "tests" / "ground_fakes.py").exists()

@@ -33,6 +33,8 @@ from synapse.knowledge.docstore import MAX_UPLOAD, DocRefused, DocStore
 from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord, db_path
 from synapse.knowledge.backend import KnowledgeBackend, load_backend
 from synapse.knowledge.cache import AnswerCache, storable
+from synapse.knowledge.ground import router as ground_router
+from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
 from synapse.knowledge.settings import RetrievalSettings, embedding_dir, load_settings
@@ -513,13 +515,23 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             log.warning("call_id=%s call-state check failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "callstate_unavailable", started)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
+        if ground is not None:
+            return await search_grounded(body, state, started, x_synapse_agent)
         return await run_in_threadpool(search_with, body, state, started, x_synapse_agent)
+
+    def agent_scope(state: dict, x_synapse_agent: str) -> tuple[str, RetrievalSettings]:
+        label = state["agent"] if isinstance(state.get("agent"), str) else x_synapse_agent   # the call's own agent; the header only when call state sends none
+        scope = label if SCOPE.fullmatch(label) else SHARED   # the agent label names the scope; any other value sees shared only
+        return scope, current_settings().get(scope, RetrievalSettings())
+
+    def builtin_search(ask: ground_router.Ask) -> search.SearchResult:
+        return index_for(ask.cfg).search(ask.query, ask.tier, ask.tag, ask.scope, ask.cfg.top_k, ask.cfg.method, ask.cfg.min_score)
+
+    ground = ground_router.from_env(builtin_search)   # None unless KNOWLEDGE_GROUND_URL is set: then every path below is as it was
 
     def search_with(body: SearchBody, state: dict, started: float, x_synapse_agent: str):
         try:
-            label = state["agent"] if isinstance(state.get("agent"), str) else x_synapse_agent   # the call's own agent; the header only when call state sends none
-            scope = label if SCOPE.fullmatch(label) else SHARED   # the agent label names the scope; any other value sees shared only
-            cfg = current_settings().get(scope, RetrievalSettings())
+            scope, cfg = agent_scope(state, x_synapse_agent)
             live = index_for(cfg)
             result = live.search(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg.top_k,
                                  cfg.method, cfg.min_score)
@@ -527,9 +539,26 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             log.warning("call_id=%s search failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "search_error", started)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
+        return answer_body(body, state, started, scope, cfg, result, live)
+
+    async def search_grounded(body: SearchBody, state: dict, started: float, x_synapse_agent: str):
+        """The provider layer. Unavailable is a 503, which the worker says as its search-down line; a none is a normal not_in_context."""
+        scope, cfg = agent_scope(state, x_synapse_agent)
+        ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg)
+        try:
+            result = await ground.search(ask, ground_router.SEARCH_BUDGET_S - (time.perf_counter() - started))
+        except Exception as e:
+            log.warning("call_id=%s search failed: %s", body.call_id, e.reason if isinstance(e, Unavailable) else type(e).__name__)
+            done(body.call_id, "ground_unavailable" if isinstance(e, Unavailable) else "search_error", started)
+            return JSONResponse({"detail": "search unavailable"}, status_code=503)
+        return answer_body(body, state, started, scope, cfg, result, None)
+
+    def answer_body(body: SearchBody, state: dict, started: float, scope: str, cfg: RetrievalSettings, result: search.SearchResult,
+                    live: KnowledgeBackend | None):
+        """The /search answer. No live index (the provider layer served it): no semantic answer cache, which needs its embedder."""
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k)
         out = response_body(result, body.query, count_tokens, settings=cfg)
-        if body.cache_key and cache_on(cfg) and state.get("state") == "unverified" and result.status == "ok" and not out["low_confidence"] and not body.tag:
+        if live is not None and body.cache_key and cache_on(cfg) and state.get("state") == "unverified" and result.status == "ok" and not out["low_confidence"] and not body.tag:
             try:
                 hit = cache.get(cache_key(scope, body.cache_key, body.tags, live.version), live.embed_query(body.query), cfg.cache_similarity, body.query)
             except Exception as e:   # the cache never fails a search

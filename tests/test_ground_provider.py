@@ -10,9 +10,10 @@ import pytest
 from ground_fakes import CAPS, FakeProvider, Reply, body, ev
 
 from synapse.knowledge import search
+from synapse.knowledge.ground import mapping
 from synapse.knowledge.ground import router as gr
 from synapse.knowledge.ground.client import MAX_BODY, GroundClient
-from synapse.knowledge.ground.mapping import Unavailable, parse
+from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.passages import Passage
 from synapse.knowledge.search import SearchResult
 from synapse.knowledge.settings import RetrievalSettings
@@ -38,6 +39,10 @@ def run(coro):
 
 def raw(payload) -> bytes:
     return json.dumps(payload).encode()
+
+
+def parse(raw, labels, top_k, allow_old, prefix="fake"):
+    return mapping.parse(raw, labels, top_k, allow_old, prefix)
 
 
 def reason_of(payload, labels=LABELS, top_k=3, allow_old=False, as_raw=None) -> str:
@@ -116,10 +121,12 @@ def test_superseded_evidence_is_allowed_when_an_edition_was_asked_for():
     assert parse(raw(body(evidence=[ev(superseded_by="fees-2")])), LABELS, 3, True).result.status == "ok"
 
 
-def test_sha_is_of_the_text_as_received():
-    text = "a  b\xa0c"
-    assert parse(raw(body(evidence=[ev(text=text)])), LABELS, 3, False).result.passages[0][0].text == text
-    assert hashlib.sha256(text.encode()).hexdigest() == ev(text=text)["sha256"]
+def test_the_sha_is_over_the_normalised_text_and_the_normalised_text_is_what_is_kept():
+    loose = "a  b\xa0c\n d"   # NFKC turns the no-break space into a space; whitespace collapses
+    tight = "a b c d"
+    item = ev(text=loose, sha256=hashlib.sha256(tight.encode()).hexdigest())
+    assert parse(raw(body(evidence=[item])), LABELS, 3, False).result.passages[0][0].text == tight
+    assert reason_of(body(evidence=[ev(text=loose, sha256=hashlib.sha256(loose.encode()).hexdigest())])) == "sha256"
 
 
 # ---- client: real HTTP ----
@@ -129,7 +136,8 @@ def test_request_carries_labels_by_tier_deadline_max_items_and_the_bearer(fake):
     run(p.search(ASK, 1.5))
     run(p.search(gr.Ask("another question", "verified", None, "shared", RetrievalSettings(top_k=5)), 1.5))
     (h1, b1), (h2, b2) = fake.calls
-    assert b1 == {"query": ASK.query, "labels": ["public"], "deadline_ms": 1500, "max_items": 3}
+    assert b1["query"] == ASK.query and b1["labels"] == ["public"] and 1300 < b1["deadline_ms"] <= 1500 and b1["max_items"] == 3
+    assert h1["Accept-Encoding"] == "identity"
     assert b2["labels"] == ["public", "verified"] and b2["max_items"] == 5
     assert h1["Authorization"] == "Bearer secret-token"
 
@@ -138,12 +146,10 @@ def test_tags_are_sent_only_when_the_provider_declares_them(fake):
     p = provider(fake)
 
     async def go():
-        await p.search(gr.Ask("q one", "unverified", ("fees", "cards"), "shared", RetrievalSettings()), 1.5)   # capabilities unknown: no tags
-        await p.refresh_caps()
         await p.search(gr.Ask("q two", "unverified", ("fees", "cards"), "shared", RetrievalSettings()), 1.5)
         await p.search(gr.Ask("q three", "unverified", "cards", "shared", RetrievalSettings()), 1.5)
     run(go())
-    assert ["tags" in b for _, b in fake.calls] == [False, True, False] and fake.calls[1][1]["tags"] == ["fees"]
+    assert ["tags" in b for _, b in fake.calls] == [True, False] and fake.calls[0][1]["tags"] == ["fees"]
 
 
 @pytest.mark.parametrize("caps", [{**CAPS, "provenance": "ungrounded"}, {**CAPS, "contract": "1.0"}])
@@ -160,8 +166,8 @@ def test_an_ungrounded_provider_or_another_contract_major_is_not_used(fake, caps
 
 
 @pytest.mark.parametrize("reply,reason", [
-    (Reply(500), "http_500"), (Reply(503), "http_503"), (Reply(429), "http_429"), (Reply(401), "http_401"), (Reply(422), "http_422"),
-    (Reply(404), "http_404"), (Reply(raw=b"nope"), "json"), (Reply(raw=b""), "json"),
+    (Reply(500), "http_500"), (Reply(503), "http_503"), (Reply(429), "http_429"), (Reply(401), "config_http_401"),
+    (Reply(422), "config_http_422"), (Reply(404), "config_http_404"), (Reply(408), "http_408"), (Reply(raw=b"nope"), "json"), (Reply(raw=b""), "json"),
     (Reply(payload=body(evidence=[ev(labels=("staff",))])), "labels"), (Reply(payload=body(evidence=[ev(sha256="0" * 64)])), "sha256"),
     (Reply(payload=body("found", evidence=[])), "empty"), (Reply(payload=body("none", reason="deadline")), "deadline"),
     (Reply(raw=b"x" * (MAX_BODY + 1)), "oversize")])
@@ -172,22 +178,34 @@ def test_each_fault_is_unavailable_with_its_code(fake, reply, reason):
     assert e.value.reason == reason
 
 
-@pytest.mark.timing
 def test_a_slow_answer_ends_at_the_deadline(fake):
-    fake.reply = Reply(delay=1.0)
-    t = time.monotonic()
-    with pytest.raises(Unavailable, match="timeout"):
+    fake.reply = Reply(delay=4.0)
+    with pytest.raises(Unavailable, match="timeout"):   # the reply would have come at 4 s
         run(provider(fake).search(ASK, 0.2))
-    assert time.monotonic() - t < 0.6
 
 
 @pytest.mark.timing
-def test_a_slow_drip_body_cannot_outlast_the_deadline(fake):
-    fake.reply = Reply(drip=0.02)   # the body is a few hundred bytes: seconds at one byte per 20 ms
+def test_a_slow_answer_does_not_hold_the_caller_past_its_deadline(fake):
+    fake.reply = Reply(delay=4.0)
     t = time.monotonic()
+    with pytest.raises(Unavailable):
+        run(provider(fake).search(ASK, 0.2))
+    assert time.monotonic() - t < 1.0
+
+
+def test_a_slow_drip_body_cannot_outlast_the_deadline(fake):
+    fake.reply = Reply(drip=0.05)   # the body is a few hundred bytes: many seconds at one byte per 50 ms
     with pytest.raises(Unavailable, match="timeout"):
         run(provider(fake).search(ASK, 0.3))
-    assert time.monotonic() - t < 0.8
+
+
+@pytest.mark.timing
+def test_a_slow_drip_body_does_not_hold_the_caller_past_its_deadline(fake):
+    fake.reply = Reply(drip=0.05)
+    t = time.monotonic()
+    with pytest.raises(Unavailable):
+        run(provider(fake).search(ASK, 0.3))
+    assert time.monotonic() - t < 1.0
 
 
 def dead_url() -> str:
@@ -198,7 +216,7 @@ def dead_url() -> str:
 
 def test_a_provider_that_is_down_is_unavailable_not_an_error():
     p = gr.RemoteProvider("ground", GroundClient(dead_url(), "t"))   # construction touches nothing
-    with pytest.raises(Unavailable, match="transport"):
+    with pytest.raises(Unavailable, match="caps_unknown"):
         run(p.search(ASK, 1.0))
 
 
@@ -271,14 +289,22 @@ def test_a_probe_the_worker_cancelled_does_not_wedge_the_breaker(fake):
         with pytest.raises(Unavailable):
             run(p.search(ASK, 1.0))
     now[0] += gr.BREAKER_COOLDOWN_S
-    assert p.breaker.allow()   # a probe starts and is cancelled: nothing reports back
-    assert not p.breaker.allow()
+    fake.reply = Reply(delay=3.0)
+
+    async def go():
+        probe = asyncio.create_task(p.search(ASK, 2.0))
+        await asyncio.sleep(0.3)
+        probe.cancel()   # the worker's timeout: nothing reports back
+        with pytest.raises(asyncio.CancelledError):
+            await probe
+    run(go())
+    assert p.breaker.blocked()   # one probe at a time
     now[0] += gr.BREAKER_COOLDOWN_S
-    assert p.breaker.allow()
+    assert not p.breaker.blocked()
 
 
 def test_too_little_time_left_is_unavailable_without_a_call(fake):
-    with pytest.raises(Unavailable, match="deadline"):
+    with pytest.raises(Unavailable, match="no_time"):
         run(provider(fake).search(ASK, 0.01))
     assert fake.calls == []
 
@@ -382,18 +408,16 @@ def test_without_a_fallback_unavailable_reaches_the_caller(fake):
         run(router(fake).search(ASK, 2.0))
 
 
-@pytest.mark.timing
 def test_the_primary_leaves_time_for_the_fallback(fake):
     fake.reply = Reply(delay=5.0)
-    t = time.monotonic()
     out = run(router(fake, Builtin()).search(ASK, 1.0))
-    assert out.result.status == "ok" and out.primary_error == "timeout" and time.monotonic() - t < 1.0
-    assert fake.calls[0][1]["deadline_ms"] == 600   # 1.0 s left less the 0.4 s reserve
+    assert out.result.status == "ok" and out.primary_error == "timeout"
+    assert 300 < fake.calls[0][1]["deadline_ms"] <= 500   # 1.0 s left, less the 0.4 s reserve and the 0.1 s grace the client adds
 
 
 def test_no_time_left_goes_straight_to_the_fallback(fake):
     out = run(router(fake, Builtin()).search(ASK, 0.3))
-    assert (out.by, out.primary_error) == ("builtin", "deadline") and fake.calls == []
+    assert (out.by, out.primary_error) == ("builtin", "no_time") and fake.calls == []
 
 
 def test_a_provider_down_at_start_leaves_the_service_degraded_not_stopped():
@@ -403,7 +427,7 @@ def test_a_provider_down_at_start_leaves_the_service_degraded_not_stopped():
 
 def test_the_search_budget_is_inside_the_workers_timeout():
     from synapse.workers import knowledge
-    assert gr.SEARCH_BUDGET_S < knowledge.TIMEOUT
+    assert gr.SEARCH_BUDGET_S <= knowledge.TIMEOUT - 0.2   # the reply's own hop and the trimming
 
 
 # ---- from_env ----

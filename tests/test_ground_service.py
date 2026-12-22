@@ -138,7 +138,6 @@ def test_the_answer_record_takes_a_providers_passage_id(env, tmp_path):
     assert (r.status_code, r.json()) == (200, {"stored": True})
 
 
-@pytest.mark.timing
 def test_a_slow_call_state_leaves_the_provider_less_time(env, tmp_path, fake):
     callstate = FakeCallState()
     callstate.slow = 1.0
@@ -150,3 +149,62 @@ def test_flag_off_the_service_never_builds_the_layer(env, tmp_path, monkeypatch,
     monkeypatch.delenv("KNOWLEDGE_GROUND_URL")
     out = post(TestClient(make(env, tmp_path)), query="savings rate for new customers").json()
     assert out["passages"][0]["passage_id"] == "savings-x#0" and fake.calls == []
+
+
+def logged(caplog) -> str:
+    return "\n".join(r.getMessage() for r in caplog.records if r.name == "synapse.knowledge" and "call_id=" in r.getMessage())
+
+
+def test_the_agent_the_service_knows_reaches_the_provider_as_a_label(env, tmp_path, fake):
+    r = TestClient(make(env, tmp_path)).post("/search", json={"call_id": "u", "query": "what does a SWIFT payment cost", "tier": "verified"},
+                                             headers={"Authorization": "Bearer tok-u", "X-Synapse-Agent": "cards_help"})
+    assert r.status_code == 200 and fake.calls[0][1]["labels"] == ["public", "agent:cards_help"]
+
+
+def test_a_verified_call_that_asks_for_the_unverified_tier_gets_the_unverified_labels(env, tmp_path, fake):
+    post(TestClient(make(env, tmp_path)), call="v", tier="unverified")
+    assert fake.calls[0][1]["labels"] == ["public"]
+
+
+def test_flag_off_the_search_log_line_is_the_one_it_always_was(env, tmp_path, monkeypatch, caplog):
+    monkeypatch.delenv("KNOWLEDGE_GROUND_URL")
+    caplog.set_level("INFO", logger="synapse.knowledge")
+    post(TestClient(make(env, tmp_path)), query="savings rate for new customers")
+    line = logged(caplog)
+    assert "served=" not in line and "provider_error=" not in line and " top_k=3 ms=" in line
+
+
+def test_the_no_fallback_outage_carries_its_code_in_the_log(env, tmp_path, monkeypatch, fake, caplog):
+    monkeypatch.setenv("KNOWLEDGE_GROUND_FALLBACK", "none")
+    fake.reply = Reply(500)
+    caplog.set_level("INFO", logger="synapse.knowledge")
+    assert post(TestClient(make(env, tmp_path))).status_code == 503
+    assert "status=ground_unavailable" in logged(caplog) and "served=none provider_error=http_500" in logged(caplog)
+
+
+@pytest.mark.parametrize("status", [401, 404, 422])
+def test_a_config_error_with_no_fallback_is_a_503_search_unavailable_with_its_own_code(env, tmp_path, monkeypatch, fake, caplog, status):
+    monkeypatch.setenv("KNOWLEDGE_GROUND_FALLBACK", "none")
+    fake.reply = Reply(status)
+    caplog.set_level("INFO", logger="synapse.knowledge")
+    r = post(TestClient(make(env, tmp_path)))
+    assert (r.status_code, r.json()) == (503, {"detail": "search unavailable"})
+    assert f"provider_error=config_http_{status}" in logged(caplog)
+
+
+def test_a_body_that_breaks_the_contract_in_an_odd_way_still_falls_back(env, tmp_path, fake):
+    fake.reply = Reply(payload=body("none", reason=["x"]) | {"evidence": [{"labels": [[1]]}]})
+    out = post(TestClient(make(env, tmp_path)), query="savings rate for new customers").json()
+    assert out["passages"][0]["passage_id"] == "savings-x#0"
+
+
+def test_a_built_in_search_that_raises_is_a_503(env, tmp_path, fake, monkeypatch):
+    fake.reply = Reply(503)
+    monkeypatch.setattr(Index, "search", lambda *a, **k: 1 / 0)
+    r = post(TestClient(make(env, tmp_path)))
+    assert (r.status_code, r.json()) == (503, {"detail": "search unavailable"})
+
+
+def test_the_shutdown_closes_the_providers_clients(env, tmp_path, fake):
+    with TestClient(make(env, tmp_path)) as client:
+        assert post(client).status_code == 200

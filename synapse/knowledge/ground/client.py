@@ -1,7 +1,7 @@
 """Async client for a grounding provider: POST /v1/ground and GET /v1/capabilities (contract v0.1, a draft).
 
-One wall-clock budget covers connect, send and every read, so a slow-drip body cannot outlast the deadline. No exception text
-holds the query, a label or a response body."""
+One wall-clock budget covers connect, send and every read, so a slow-drip body cannot outlast the deadline. No exception
+text holds the query, a label or a response body."""
 import asyncio
 import json
 import logging
@@ -10,20 +10,21 @@ from datetime import date
 
 import httpx
 
-from synapse.knowledge.ground.mapping import TIER_LABELS, Grounded, Unavailable, parse
-from synapse.tls.clients import async_transport
+from synapse.knowledge.ground.mapping import Grounded, Unavailable, labels_for, parse
+from synapse.tls.clients import _check, async_transport
 from synapse.tracing import inject_headers
 
 log = logging.getLogger("synapse.knowledge.ground")
 MAX_BODY = 1 << 20   # a larger reply is an outage, not an answer
 GRACE_S = 0.1   # a provider declines "deadline" at deadline_ms: let that reply arrive
 RETRY_AFTER_CAP_S = 30.0
+NOT_AN_OUTAGE = frozenset({408, 429})   # any other 4xx is our own request refused
 
 
 class GroundClient:
     def __init__(self, url: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
         self.url, self._token, self._transport = url.rstrip("/"), token, transport
-        async_transport(self.url)   # an https-only rule is checked at start, not on the first call
+        _check(self.url)   # the https-only rule is checked at start, not on the first call
         self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
     def _client(self) -> httpx.AsyncClient:
@@ -34,13 +35,25 @@ class GroundClient:
                                                              follow_redirects=False)
         return client
 
+    async def aclose(self) -> None:
+        for client in list(self._clients.values()):
+            try:
+                await client.aclose()
+            except RuntimeError as e:   # a client of another, finished loop cannot be closed from this one
+                log.debug("ground client not closed: %s", type(e).__name__)
+
     async def _send(self, method: str, path: str, budget_s: float, body: dict | None = None) -> bytes:
-        headers = inject_headers({"Authorization": f"Bearer {self._token}", "Accept": "application/json"})
+        # identity: a compressed body would be expanded before the size cap sees it
+        headers = inject_headers({"Authorization": f"Bearer {self._token}", "Accept": "application/json", "Accept-Encoding": "identity"})
         try:
             async with asyncio.timeout(budget_s):
                 async with self._client().stream(method, path, json=body, headers=headers, timeout=budget_s) as r:
                     if r.status_code != 200:
+                        if 400 <= r.status_code < 500 and r.status_code not in NOT_AN_OUTAGE:
+                            raise Unavailable(f"config_http_{r.status_code}")
                         raise Unavailable(f"http_{r.status_code}", _retry_after(r) if r.status_code == 429 else 0.0)
+                    if r.headers.get("Content-Encoding", "identity").lower() not in ("", "identity"):
+                        raise Unavailable("encoding")
                     data = bytearray()
                     async for chunk in r.aiter_bytes():
                         data += chunk
@@ -52,20 +65,21 @@ class GroundClient:
         except httpx.HTTPError:
             raise Unavailable("transport") from None
 
-    async def ground(self, query: str, tier: str, deadline_s: float, *, top_k: int, tags: list[str], as_of: date | None) -> Grounded:
-        labels = TIER_LABELS[tier]
+    async def ground(self, query: str, tier: str, scope: str, deadline_s: float, *, top_k: int, tags: list[str], as_of: date | None,
+                     prefix: str) -> Grounded:
+        labels = labels_for(tier, scope)
         body = {"query": query, "labels": list(labels), "deadline_ms": max(1, int(deadline_s * 1000)), "max_items": top_k}
         if tags:
             body["tags"] = tags
         if as_of:
             body["as_of"] = as_of.isoformat()
         raw = await self._send("POST", "/v1/ground", deadline_s + GRACE_S, body)
-        return parse(raw, frozenset(labels), top_k, allow_old=as_of is not None)
+        return parse(raw, frozenset(labels), top_k, allow_old=as_of is not None, prefix=prefix)
 
     async def capabilities(self, budget_s: float) -> dict:
         try:
             caps = json.loads(await self._send("GET", "/v1/capabilities", budget_s))
-        except ValueError:
+        except (ValueError, RecursionError):
             raise Unavailable("json") from None
         if not isinstance(caps, dict):
             raise Unavailable("schema")
@@ -75,4 +89,4 @@ class GroundClient:
 def _retry_after(r: httpx.Response) -> float:
     """Seconds from a Retry-After header, capped; an HTTP date or junk is no hint."""
     value = r.headers.get("Retry-After", "")
-    return min(float(value), RETRY_AFTER_CAP_S) if value.isdigit() else 0.0
+    return min(float(value), RETRY_AFTER_CAP_S) if value.isascii() and value.isdigit() else 0.0

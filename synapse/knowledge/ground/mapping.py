@@ -1,22 +1,28 @@
-"""The edge between a grounding provider's evidence and Synapse's own types: tier to labels, evidence to Passage.
+"""The edge between a grounding provider's evidence and Synapse's own types: tier and agent to labels, evidence to Passage.
 
 Anything a provider sends that Synapse cannot trust becomes Unavailable, never a refusal: a refusal says the documents hold
 no answer, and a provider that leaks a label or garbles a quote has told us nothing about the documents."""
 import hashlib
 import json
+import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
 from synapse.knowledge import search
-from synapse.knowledge.passages import DOMAIN_TAGS, Passage
+from synapse.knowledge.passages import DOMAIN_TAGS, SHARED, Passage
 from synapse.knowledge.search import SearchResult
 
 TIER_LABELS = {"unverified": ("public",), "verified": ("public", "verified")}
 TRANSIENT = frozenset({"deadline", "step_limit"})   # a none that says nothing about the corpus
+EVIDENCE_ID = re.compile(r"[A-Za-z0-9._:@#/-]{1,200}")   # no space or control character: the id reaches logs and spans
+PREFIX = re.compile(r"[a-z][a-z0-9_-]{0,31}")   # a provider's declared name, the namespace of its ids
+MAX_ITEM_CHARS = 50_000   # one evidence text; the body cap alone would let one item stall the trimming
 
 
 class Unavailable(Exception):
-    """Any outcome that is not an answer: 5xx, 429, timeout, transport error, a body that breaks the contract. The reason is a fixed code."""
+    """Any outcome that is not an answer: 5xx, 429, timeout, transport error, a body that breaks the contract. The reason is a fixed
+    code; "config_http_<status>" is a refusal of our own request (credentials, request shape), which is ours to fix, not an outage."""
 
     def __init__(self, reason: str, retry_after_s: float = 0.0):
         super().__init__(reason)
@@ -30,19 +36,34 @@ class Grounded:
     cacheable: bool
 
 
+def labels_for(tier: str, scope: str) -> tuple[str, ...]:
+    """What the caller may read: the tier's labels, and the agent's own when it has one (a document scoped to agent X is labelled agent:X)."""
+    return (*TIER_LABELS[tier], *([] if scope == SHARED else [f"agent:{scope}"]))
+
+
+def normalise(text: str) -> str:
+    """The contract's text rule: NFKC, whitespace collapsed. The sha256 is over this."""
+    return " ".join(unicodedata.normalize("NFKC", text).split())
+
+
 def _str(v) -> bool:
     return isinstance(v, str) and bool(v)
 
 
-def _passage(item, labels: frozenset[str], allow_old: bool) -> Passage:
+def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str) -> Passage:
     if not isinstance(item, dict) or not all(_str(item.get(k)) for k in ("id", "text", "sha256", "document_id")):
+        raise Unavailable("schema")
+    if not EVIDENCE_ID.fullmatch(item["id"]):
         raise Unavailable("schema")
     have = item.get("labels")
     if not isinstance(have, list) or not have or not all(_str(x) for x in have):
         raise Unavailable("labels")   # unlabelled is visible to nobody
     if not set(have) <= labels:
         raise Unavailable("labels")
-    if hashlib.sha256(item["text"].encode("utf-8", "surrogatepass")).hexdigest() != item["sha256"].lower():
+    text = normalise(item["text"])
+    if not text or len(text) > MAX_ITEM_CHARS:
+        raise Unavailable("oversize" if text else "schema")
+    if hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest() != item["sha256"].lower():
         raise Unavailable("sha256")
     try:
         effective = date.fromisoformat(item.get("effective_date"))   # the worker's currency check needs a real date
@@ -56,12 +77,23 @@ def _passage(item, labels: frozenset[str], allow_old: bool) -> Passage:
     title, heading, tags = item.get("title", ""), item.get("heading_path", ""), item.get("tags", [])
     if not (isinstance(title, str) and isinstance(heading, str) and isinstance(tags, list) and all(isinstance(t, str) for t in tags)):
         raise Unavailable("schema")
-    return Passage(item["id"], item["document_id"], title or item["document_id"], heading or title or item["document_id"],
-                   "verified" if "verified" in have else "public", item["text"], old, effective.isoformat(), "",
-                   tuple(t for t in tags if t in DOMAIN_TAGS))   # the answer record accepts only the closed tag set
+    # namespaced, so a provider's id can never be a built-in passage's id
+    return Passage(item["id"] if item["id"].startswith(f"{prefix}:") else f"{prefix}:{item['id']}", item["document_id"],
+                   title or item["document_id"], heading or title or item["document_id"], "verified" if "verified" in have else "public",
+                   text, old, effective.isoformat(), "", tuple(t for t in tags if t in DOMAIN_TAGS))   # the answer record accepts only the closed tag set
 
 
-def parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool) -> Grounded:
+def parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, prefix: str) -> Grounded:
+    """The one boundary: whatever shape the provider sends, the outcome is a Grounded or an Unavailable, never another exception."""
+    try:
+        return _parse(raw, labels, top_k, allow_old, prefix)
+    except Unavailable:
+        raise
+    except (TypeError, ValueError, KeyError, AttributeError, RecursionError):
+        raise Unavailable("schema") from None
+
+
+def _parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, prefix: str) -> Grounded:
     try:
         body = json.loads(raw)
     except (ValueError, RecursionError):
@@ -76,13 +108,16 @@ def parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool) -> Gr
     if body["status"] == "none":
         if body["evidence"]:
             raise Unavailable("schema")
-        if body.get("reason") in TRANSIENT:
-            raise Unavailable(body["reason"])
-        # any other reason, an unknown one too, is a final none
+        reason = body.get("reason")
+        if isinstance(reason, str) and reason in TRANSIENT:
+            raise Unavailable(reason)
+        # any other reason, an unknown or a malformed one too, is a final none
         return Grounded(SearchResult("not_in_context", 0.0, []), body["index_version"], not degraded)
     if not body["evidence"]:
         raise Unavailable("empty")
-    passages = [_passage(e, labels, allow_old) for e in body["evidence"]][:top_k]
+    passages = [_passage(e, labels, allow_old, prefix) for e in body["evidence"]]
+    if len({p.passage_id for p in passages}) != len(passages):
+        raise Unavailable("schema")   # two quotes under one id: the reply's citations would be ambiguous
     # a low or degraded answer sits at the gate, so the reply offers the caller a human
     score = search.effective_threshold() if degraded or low else 1.0
-    return Grounded(SearchResult("ok", score, [(p, score) for p in passages]), body["index_version"], not degraded)
+    return Grounded(SearchResult("ok", score, [(p, score) for p in passages[:top_k]]), body["index_version"], not degraded)

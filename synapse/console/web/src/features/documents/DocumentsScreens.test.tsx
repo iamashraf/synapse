@@ -189,7 +189,7 @@ describe('provider sync', () => {
     await screen.findByRole('table', { name: 'Knowledge documents' });
     expect(within(row(2)).getByText('In the provider')).toBeTruthy();
     expect(within(row(1)).getByText('Not sent')).toBeTruthy();
-    expect(within(row(0)).getByText('Not sent')).toBeTruthy();
+    expect(within(row(0)).getByText('Loaded at deploy')).toBeTruthy();
   });
   it('a withdrawal the provider has not confirmed says Synapse already drops it', async () => {
     fixtureControl.scenario = 'syncPending';
@@ -230,7 +230,7 @@ describe('withdraw', () => {
   it('states the consequence and enables confirm only for the typed name', async () => {
     const dialog = await openDialog();
     expect(within(dialog).getByText('Withdraw this document?')).toBeTruthy();
-    expect(within(dialog).getByText('It leaves the approved set and is deleted from the provider, so callers stop finding it. The name can never be used again. Answers already given keep their record. This cannot be undone here. To use it again, upload it under a new name.')).toBeTruthy();
+    expect(within(dialog).getByText('It leaves the approved set and, where a provider holds it, is deleted from there, so callers stop finding it. The name can never be used again. Answers already given keep their record. This cannot be undone here. To use it again, upload it under a new name.')).toBeTruthy();
     const go = within(dialog).getByRole('button', { name: 'Withdraw document' });
     expect(go.getAttribute('aria-disabled') === 'true' || (go as HTMLButtonElement).disabled).toBe(true);
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
@@ -367,7 +367,7 @@ describe('new edition (K1)', () => {
   });
   it('a plain approve sends no edition and withdraws nothing', async () => {
     const dialog = await openApprove();
-    expect(within(dialog).getByText(/It joins the approved source for Verified callers and is sent to the provider that serves its topics\./)).toBeTruthy();
+    expect(within(dialog).getByText(/It joins the approved source for Verified callers and is sent to the provider that serves its topics, if that provider takes documents\./)).toBeTruthy();
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
     await screen.findByText(/Approved\. It is in the provider, so callers can find it\./);

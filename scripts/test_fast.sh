@@ -46,6 +46,8 @@ exec "$PY" -m pytest -q -p no:cacheprovider -m "not claude and not network and n
   tests/test_guard_speech.py \
   tests/test_guard_split_runs.py \
   tests/test_guard_taken_turn.py \
+  tests/test_ground_provider.py \
+  tests/test_ground_service.py \
   tests/test_guard_topics_noise.py \
   tests/test_knowledge_chunk_settings.py \
   tests/test_langgraph_guards.py \

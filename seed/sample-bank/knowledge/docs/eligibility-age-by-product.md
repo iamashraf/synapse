@@ -18,7 +18,8 @@ This page lists the minimum age to open or apply for each Synapse product. It re
 | Cash ISA | 18 |
 | Fixed Term Bond | 18 |
 
-The Easy Access Saver is the only product here that you can open at 16. To open a current account you must be 18 or older.
+The Easy Access Saver is the only product here with a minimum age of 16. It needs a current account to link to, either a Synapse current account or one at another UK bank in your name. A Synapse current account needs 18, so at 16 or 17 the linked account must be at another UK bank.
+
 ## Borrowing
 
 | Product | Minimum age |

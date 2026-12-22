@@ -93,7 +93,7 @@ function environment() {
 let wavs, c;
 try {
   const s = stackStatus();
-  if (!s.ok) throw new Error(`start the stack with scripts/stack.sh up --test\n${s.text}`);
+  if (!s.ok) throw new Error(`start the stack with STACK_MTLS=1 scripts/stack.sh up --test\n${s.text}`);
   await resetBank();
   clearSuiteMemory('C1002');
   wavs = { content: synth(LINES.content), yesno: synth(LINES.yesno), tool: synth(LINES.tool), paused: synthPaused(PAUSED, 600), ...(slowS != null ? { prime: synth(LINES.prime), slow: synth(LINES.slow) } : {}) };

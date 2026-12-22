@@ -29,6 +29,14 @@ CACHE_TTL_S, CACHE_MAX = 60.0, 256   # shortcut: in memory per process, oldest d
 
 
 @dataclass(frozen=True)
+class Served:
+    """The answer, who gave it ("provider", "cache" or "builtin") and, for the built-in, the code the provider failed with: fixed codes, for the log."""
+    result: SearchResult
+    by: str
+    primary_error: str = "-"
+
+
+@dataclass(frozen=True)
 class Ask:
     """One search as the service sees it, after the call-state check."""
     query: str
@@ -136,11 +144,11 @@ class GroundRouter:
         return (self.primary.name, self.primary.index_version, TIER_LABELS[ask.tier], ask.as_of, tags, ask.cfg.top_k,
                 normal(ask.query).casefold())
 
-    async def search(self, ask: Ask, remaining_s: float) -> SearchResult:
+    async def search(self, ask: Ask, remaining_s: float) -> Served:
         """remaining_s: what is left of SEARCH_BUDGET_S after the call-state check. Raises Unavailable when nothing answered."""
         key, now = self._key(ask), self.clock()
         if (hit := self._cache.get(key)) and now - hit[0] < CACHE_TTL_S:
-            return hit[1]
+            return Served(hit[1], "cache")
         reserve = FALLBACK_RESERVE_S if self.fallback else 0.0
         try:
             result, cacheable = await self.primary.search(ask, remaining_s - reserve)
@@ -148,14 +156,14 @@ class GroundRouter:
             log.warning("ground provider=%s unavailable code=%s fallback=%s", self.primary.name, e.reason, self.fallback is not None)
             if self.fallback is None:
                 raise
-            return await self.fallback.search(ask)
+            return Served(await self.fallback.search(ask), "builtin", e.reason)
         if cacheable:   # found and none only; the fallback's answers and every Unavailable stay out
             key = self._key(ask)   # again: the answer may have told us a new index version
             self._cache[key] = (now, result)
             self._cache.move_to_end(key)
             while len(self._cache) > CACHE_MAX:
                 self._cache.popitem(last=False)
-        return result
+        return Served(result, "provider")
 
 
 def from_env(builtin: Callable[[Ask], SearchResult], env: Mapping[str, str] = os.environ) -> GroundRouter | None:

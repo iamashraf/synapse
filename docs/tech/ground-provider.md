@@ -30,7 +30,7 @@ The worker still calls `POST /search` with its 2.5 s timeout. The service checks
 | 5xx, 429, timeout, transport error, bad body, other 4xx | Unavailable. |
 | Evidence with a label the caller may not read, a sha256 that does not match, no date, an old edition, or found with no evidence | Unavailable. |
 
-Unavailable goes to the built-in search when the fallback is on. Without it the service answers 503, and the worker says its "search is down" line, which is not the refusal line.
+Unavailable goes to the built-in search when the fallback is on. The `/search` log line and span then carry `served=builtin` and `provider_error=<code>`, so a hidden outage still shows. Without it the service answers 503, and the worker says its "search is down" line, which is not the refusal line.
 
 ## Failure handling
 

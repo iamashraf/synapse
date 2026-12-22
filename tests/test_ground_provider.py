@@ -172,6 +172,7 @@ def test_each_fault_is_unavailable_with_its_code(fake, reply, reason):
     assert e.value.reason == reason
 
 
+@pytest.mark.timing
 def test_a_slow_answer_ends_at_the_deadline(fake):
     fake.reply = Reply(delay=1.0)
     t = time.monotonic()
@@ -180,6 +181,7 @@ def test_a_slow_answer_ends_at_the_deadline(fake):
     assert time.monotonic() - t < 0.6
 
 
+@pytest.mark.timing
 def test_a_slow_drip_body_cannot_outlast_the_deadline(fake):
     fake.reply = Reply(drip=0.02)   # the body is a few hundred bytes: seconds at one byte per 20 ms
     t = time.monotonic()
@@ -312,7 +314,7 @@ def test_found_is_cached_under_provider_index_version_labels_and_query(fake):
     async def go():
         a = await r.search(ASK, 2.0)
         b = await r.search(gr.Ask("  WHAT does a swift payment COST ", "unverified", None, "shared", RetrievalSettings()), 2.0)   # same question, normalised
-        assert a is b and len(fake.calls) == 1
+        assert a.result is b.result and b.by == "cache" and len(fake.calls) == 1
         await r.search(gr.Ask(ASK.query, "verified", None, "shared", RetrievalSettings()), 2.0)   # other labels: another key
         await r.search(gr.Ask(ASK.query, "unverified", "fees", "shared", RetrievalSettings()), 2.0)   # other tags: another key
         assert len(fake.calls) == 3
@@ -328,7 +330,7 @@ def test_none_is_cached_and_final(fake):
     fallback = Builtin()
     r = router(fake, fallback)
     out = run(r.search(ASK, 2.0))
-    assert out.status == "not_in_context" and fallback.asks == []   # no fallthrough, no retry
+    assert out.result.status == "not_in_context" and out.by == "provider" and fallback.asks == []   # no fallthrough, no retry
     run(r.search(ASK, 2.0))
     assert len(fake.calls) == 1
 
@@ -370,7 +372,7 @@ def test_unavailable_falls_through_to_the_built_in_search_and_that_answer_is_not
     fallback = Builtin()
     r = router(fake, fallback)
     out = run(r.search(ASK, 2.0))
-    assert out.passages[0][0].passage_id == "bank#0" and len(fallback.asks) == 1 and fallback.asks[0].query == ASK.query
+    assert (out.by, out.primary_error) == ("builtin", "http_503") and out.result.passages[0][0].passage_id == "bank#0" and len(fallback.asks) == 1 and fallback.asks[0].query == ASK.query
     assert len(r._cache) == 0
 
 
@@ -380,21 +382,23 @@ def test_without_a_fallback_unavailable_reaches_the_caller(fake):
         run(router(fake).search(ASK, 2.0))
 
 
+@pytest.mark.timing
 def test_the_primary_leaves_time_for_the_fallback(fake):
     fake.reply = Reply(delay=5.0)
     t = time.monotonic()
     out = run(router(fake, Builtin()).search(ASK, 1.0))
-    assert out.status == "ok" and time.monotonic() - t < 1.0
+    assert out.result.status == "ok" and out.primary_error == "timeout" and time.monotonic() - t < 1.0
     assert fake.calls[0][1]["deadline_ms"] == 600   # 1.0 s left less the 0.4 s reserve
 
 
 def test_no_time_left_goes_straight_to_the_fallback(fake):
-    assert run(router(fake, Builtin()).search(ASK, 0.3)).status == "ok" and fake.calls == []
+    out = run(router(fake, Builtin()).search(ASK, 0.3))
+    assert (out.by, out.primary_error) == ("builtin", "deadline") and fake.calls == []
 
 
 def test_a_provider_down_at_start_leaves_the_service_degraded_not_stopped():
     r = gr.GroundRouter(gr.RemoteProvider("ground", GroundClient(dead_url(), "t")), gr.BuiltinProvider(Builtin()))
-    assert run(r.search(ASK, 2.0)).status == "ok"
+    assert run(r.search(ASK, 2.0)).result.status == "ok"
 
 
 def test_the_search_budget_is_inside_the_workers_timeout():

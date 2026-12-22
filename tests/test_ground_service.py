@@ -99,10 +99,12 @@ def test_unavailable_with_no_fallback_is_a_503_not_a_refusal(env, tmp_path, monk
     assert (r.status_code, r.json()) == (503, {"detail": "search unavailable"})
 
 
-def test_unavailable_with_the_built_in_fallback_answers_from_it(env, tmp_path, fake):
+def test_unavailable_with_the_built_in_fallback_answers_from_it_and_the_outage_is_logged(env, tmp_path, fake, caplog):
     fake.reply = Reply(503)
+    caplog.set_level("INFO", logger="synapse.knowledge")
     out = post(TestClient(make(env, tmp_path)), query="savings rate for new customers").json()
     assert out["status"] == "ok" and out["passages"][0]["passage_id"] == "savings-x#0"
+    assert "served=builtin provider_error=http_503" in caplog.text   # an outage the fallback hid must still show
 
 
 def test_the_workers_own_client_reads_each_outcome(env, tmp_path, fake, monkeypatch):
@@ -136,6 +138,7 @@ def test_the_answer_record_takes_a_providers_passage_id(env, tmp_path):
     assert (r.status_code, r.json()) == (200, {"stored": True})
 
 
+@pytest.mark.timing
 def test_a_slow_call_state_leaves_the_provider_less_time(env, tmp_path, fake):
     callstate = FakeCallState()
     callstate.slow = 1.0

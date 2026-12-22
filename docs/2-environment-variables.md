@@ -19,6 +19,9 @@ These variables are read in code but are not set in `deploy/compose.yaml`. The e
 | `KNOWLEDGE_APPROVED` | `<data>/approved` | Folder of approved knowledge entries. |
 | `KNOWLEDGE_BACKEND` | unset | `module:attr` spec of a plug-in knowledge index. Unset builds the built-in index. |
 | `KNOWLEDGE_DRAFTS` | `<data>/drafts` | Folder of knowledge drafts. |
+| `KNOWLEDGE_GROUND_FALLBACK` | `builtin` | `builtin` or `none`: what answers when the grounding provider is unavailable. Only read when `KNOWLEDGE_GROUND_URL` is set. |
+| `KNOWLEDGE_GROUND_TOKEN_FILE` | unset | Mode 600 file with the grounding provider's bearer token. Required when `KNOWLEDGE_GROUND_URL` is set. |
+| `KNOWLEDGE_GROUND_URL` | unset | Base URL of a grounding provider (`POST /v1/ground`). Unset: the built-in index answers. See [ground-provider](tech/ground-provider.md). |
 | `KNOWLEDGE_GATE_THRESHOLD` | hard floor `0.6562` | Raises the answer gate above the floor. A value below the floor stops start-up. |
 | `KNOWLEDGE_PLACEMENT` | `prefetch` | `prefetch` or `llm_node`: where the worker looks up knowledge. Anything else stops start-up. |
 | `KNOWLEDGE_WITHDRAWN` | `<data>/withdrawn` | Folder of withdrawn knowledge entries. |

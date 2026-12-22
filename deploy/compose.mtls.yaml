@@ -168,7 +168,7 @@ services:
 
   # Knowledge reaches the host's grounding providers (deploy/grounding.toml, docs/tech/ground-provider.md) through this forward-only relay, as the
   # console reaches Whisper through stt-relay: knowledge is on the internal offline network, and TLS runs end to end through the tunnel. Each provider
-  # has its own host port: a second one is one more entry here, "8720=host.containers.internal:8720,8721=host.containers.internal:8721".
+  # has its own host port, one entry each: 8720 citetrail, 8730 citemind. citesearch is one more entry when it is enabled (port TBD, so not listed).
   # A provider's own server certificate names host.containers.internal, not ground-relay, which is why its grounding.toml entry sets server_name.
   ground-relay:
     restart: unless-stopped
@@ -183,7 +183,7 @@ services:
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.egress"]
     environment:
-      EGRESS_FORWARD: 8720=host.containers.internal:8720
+      EGRESS_FORWARD: 8720=host.containers.internal:8720,8730=host.containers.internal:8730
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',3128),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:3128\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
       interval: 15s

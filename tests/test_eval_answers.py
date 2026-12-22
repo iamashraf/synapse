@@ -10,6 +10,7 @@ def test_wilson_interval():
     assert wilson(0, 10)[0] == 0 and wilson(10, 10)[1] == pytest.approx(1)
 
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import date
@@ -506,7 +507,7 @@ def env(tmp_path, monkeypatch):
     write_set(tune, [Q_ACCOUNT, Q_SWIFT, Q_FOOTBALL])
     write_set(held, [Q("a101", "basic", "how much does a swift payment cost"), Q("a102", "out_of_scope", "who won the football match")])
     for name, value in {"TUNE": tune, "HELDOUT": held, "from_file": lambda **_: FakeRouter(), "_counter": lambda: count_words,
-                        "frozen_commit": lambda: "c" * 40, "provider_search": lambda router, count, cap, loop: SEARCH}.items():
+                        "frozen_commit": lambda: "c" * 40, "provider_search": lambda router, count, cap, loop, on_served=None: SEARCH}.items():
         monkeypatch.setattr(eval_gate, name, value)
     monkeypatch.setattr(eval_gate, "ClaudeClient", Spy)
     from synapse.evals import regate
@@ -576,13 +577,13 @@ def test_cli_sample_takes_the_first_n_in_id_order(env):
 
 def test_cli_cap_flows_to_the_search(env, monkeypatch):
     seen = []
-    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop: seen.append(cap) or SEARCH)
+    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop, on_served=None: seen.append(cap) or SEARCH)
     run(env, "--set", "tune", "--no-judge", "--cap", "96", replies=[text_reply("x [1].")] * 2)
     assert seen == [96]
 
 
 def test_cli_heldout_reads_the_given_file_at_a_clean_commit(env, monkeypatch):
-    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop: FakeSearch({}))
+    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop, on_served=None: FakeSearch({}))
     code, sdk = run(env, "--set", "heldout", json_out=False)
     assert code == 1 and sdk.calls == [] and not env.json.exists()
 
@@ -649,6 +650,77 @@ def test_preflight_a_provider_whose_capabilities_did_not_load_refuses_before_the
     assert "citetrail" in refused_before_the_read(env, monkeypatch, capsys)
 
 
+FALLBACK_FILE = '[providers.citetrail]\nurl = "http://x:1"\nsecret_file = "/x"\ntimeout_s = 5.0\n[providers.citemind]\nurl = "http://x:2"\nsecret_file = "/x"\ntimeout_s = 2.0\n' \
+    '[[route]]\nprimary = "citetrail"\nfallback = ["citemind"]\n'
+
+
+@pytest.fixture
+def with_fallback(env, monkeypatch):
+    """A grounding file whose route has a fallback, and a record of how the gate built the router."""
+    f = env.tmp_path / "grounding.toml"
+    f.write_text(FALLBACK_FILE)
+    monkeypatch.setenv("KNOWLEDGE_GROUNDING_FILE", str(f))
+    built = []
+    monkeypatch.setattr(eval_gate, "from_file", lambda **kw: built.append(kw) or FakeRouter(down=getattr(env, "down", ())))
+    return built
+
+
+def test_preflight_builds_no_fallback_unless_allowed_and_a_fallback_that_is_down_does_not_refuse(env, with_fallback, capsys):
+    env.down = ["citemind"]
+    loop = asyncio.new_event_loop()
+    assert eval_gate.preflight(loop) is not None and with_fallback[-1]["fallbacks"] is False
+    assert eval_gate.preflight(loop, allow_fallback=True) is not None and with_fallback[-1]["fallbacks"] is True
+    out = capsys.readouterr().out
+    assert "refused" not in out and out.count("warning: fallback citemind is not usable") == 2   # FakeRouter reports it down both times
+
+
+def test_preflight_a_primary_that_is_down_refuses_even_with_a_fallback_allowed(env, monkeypatch, with_fallback, capsys):
+    env.down = ["citetrail"]
+    code, sdk = run(env, "--set", "tune", "--allow-fallback", json_out=False)
+    assert code == 2 and sdk.calls == [] and "citetrail" in capsys.readouterr().out
+
+
+def test_heldout_refuses_allow_fallback_before_anything_is_built_or_read(env, monkeypatch, capsys):
+    monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / NEVER_READ)
+    monkeypatch.setattr(eval_gate, "from_file", lambda **_: pytest.fail("built the provider layer for a refused held-out run"))
+    code, sdk = run(env, "--set", "heldout", "--allow-fallback", json_out=False)
+    assert code == 1 and sdk.calls == [] and "--allow-fallback" in capsys.readouterr().out
+
+
+def test_the_gate_line_prints_who_answered_for_every_set_even_with_no_json(env, monkeypatch, with_fallback, capsys):
+    monkeypatch.setattr(eval_gate, "provider_search", answered_by("citetrail"))
+    run(env, "--set", "tune", "--no-judge", json_out=False, replies=[text_reply("A SWIFT payment costs £15 [1].")] * 2)
+    assert "answered by {'citetrail': 3}" in capsys.readouterr().out
+
+
+def answered_by(name):
+    def make(router, count, cap, loop, on_served=None):
+        def search(query, tags=(), agent=""):
+            on_served(name)
+            return SEARCH(query, tags, agent)
+        return search
+    return make
+
+
+def test_a_search_a_non_primary_provider_answered_aborts_the_run_before_any_question_is_answered(env, monkeypatch, with_fallback, capsys):
+    monkeypatch.setattr(eval_gate, "provider_search", answered_by("citemind"))
+    code, sdk = run(env, "--set", "tune")
+    out = capsys.readouterr().out
+    assert code == 2 and sdk.calls == [] and "fallback_answered" in out and "gate:" not in out and not env.json.exists()
+
+
+def test_with_allow_fallback_the_run_goes_on_and_records_which_provider_answered_how_often(env, monkeypatch, with_fallback):
+    monkeypatch.setattr(eval_gate, "provider_search", answered_by("citemind"))
+    code, _ = run(env, "--set", "tune", "--no-judge", "--allow-fallback", replies=[text_reply("A SWIFT payment costs £15 [1].")] * 2)
+    assert code == 2 and json.loads(env.json.read_text())["answered_by"] == {"citemind": 3}   # one search per question of the tuning set
+
+
+def test_the_primary_and_the_cache_never_abort_and_are_recorded(env, monkeypatch, with_fallback):
+    monkeypatch.setattr(eval_gate, "provider_search", answered_by("citetrail"))
+    run(env, "--set", "tune", "--no-judge", replies=[text_reply("A SWIFT payment costs £15 [1].")] * 2)
+    assert set(json.loads(env.json.read_text())["answered_by"]) == {"citetrail"}
+
+
 def test_preflight_a_search_budget_that_would_clamp_the_provider_refuses_before_the_held_out_read(env, monkeypatch, capsys):
     monkeypatch.setenv("KNOWLEDGE_TIMEOUT_S", "2.5")   # the shipped citetrail timeout_s 5.0 would be cut to 2.2
     monkeypatch.setattr(eval_gate, "from_file", lambda **_: pytest.fail("probed the provider after the budget was refused"))
@@ -668,7 +740,7 @@ def test_the_budget_rule_six_and_a_half_or_every_provider_timeout_honoured_in_fu
 
 
 def test_a_provider_outage_in_the_search_pass_stops_before_any_question_is_answered(env, monkeypatch, capsys):
-    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop: outage_on("football"))
+    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop, on_served=None: outage_on("football"))
     for split in ("tune", "heldout"):
         code, sdk = run(env, "--set", split, json_out=False)
         out = capsys.readouterr().out
@@ -676,7 +748,7 @@ def test_a_provider_outage_in_the_search_pass_stops_before_any_question_is_answe
 
 
 def test_a_provider_outage_after_the_search_pass_crashes_with_no_verdict_and_no_results_file(env, monkeypatch, capsys):
-    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop: outage_on("boom"))
+    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap, loop, on_served=None: outage_on("boom"))
     replies = [tool_reply("search_knowledge", {"query": "boom fee"})] + [text_reply("A SWIFT payment costs £15 [1].")] * 4
     code = eval_gate.cli(["--set", "tune", "--no-judge", "--client", "fake", "--json", str(env.json)], sdk=FakeSDK(replies))
     out = capsys.readouterr()

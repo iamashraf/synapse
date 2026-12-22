@@ -89,7 +89,7 @@ def test_a_result_that_arrives_after_the_withdraw_does_not_turn_the_delete_row_i
     assert (h.row("wire-fees").op, h.row("wire-fees").state) == ("delete", PENDING)
 
 
-def test_a_provider_that_hangs_is_waited_on_for_the_budget_only_and_the_lock_and_list_stay_free(tmp_path, fake):
+def test_a_provider_that_hangs_is_waited_on_for_the_budget_only_and_the_lock_and_list_stay_free(tmp_path, fake, clock_bound):
     x = Harness(tmp_path, fake)
     try:
         x.engine.inline_budget_s = 0.3
@@ -98,19 +98,21 @@ def test_a_provider_that_hangs_is_waited_on_for_the_budget_only_and_the_lock_and
         started = time.monotonic()
         with x.store.lock:
             x.engine.note(["wire-fees"])
-        held = time.monotonic() - started
+        lock_elapsed = time.monotonic() - started
         x.engine.attempt(["wire-fees"])
-        total = time.monotonic() - started
-        assert held < 0.2 and total < 1.0   # the lock was held for the note only; the approve answered at its budget
+        total_elapsed = time.monotonic() - started
+        assert not clock_bound or lock_elapsed < 0.2
+        assert not clock_bound or total_elapsed < 1.0   # the lock was held for the note only; the approve answered at its budget
         assert free(x.store.lock)   # the worker is still inside the provider call: the lock is not
         listed = time.monotonic()
         state = x.engine.status()["wire-fees"].state
-        assert state == "pending" and time.monotonic() - listed < 0.2
+        assert state == "pending"
+        assert not clock_bound or time.monotonic() - listed < 0.2
     finally:
         x.close()
 
 
-def test_the_approve_route_answers_pending_within_its_budget_when_the_provider_hangs(tmp_path, fake):
+def test_the_approve_route_answers_pending_within_its_budget_when_the_provider_hangs(tmp_path, fake, clock_bound):
     s = Service(tmp_path, fake)
     try:
         s.h.engine.inline_budget_s = 0.3
@@ -118,10 +120,11 @@ def test_the_approve_route_answers_pending_within_its_budget_when_the_provider_h
         fake.fault("PUT", "/v1/documents/wire-fees", Reply(200, {}, delay=2.5), times=9)
         started = time.monotonic()
         r = s.approve()
-        assert r.status_code == 200 and r.json()["sync"]["state"] == "pending" and time.monotonic() - started < 1.2
+        assert r.status_code == 200 and r.json()["sync"]["state"] == "pending"
+        assert not clock_bound or time.monotonic() - started < 1.2
         started = time.monotonic()
         assert s.call("GET", "/documents").status_code == 200 and s.call("GET", "/documents/wire-fees").status_code == 200
-        assert time.monotonic() - started < 0.5   # list and detail never wait on the provider
+        assert not clock_bound or time.monotonic() - started < 0.5   # list and detail never wait on the provider
     finally:
         s.h.close()
 

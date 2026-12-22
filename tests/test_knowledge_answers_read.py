@@ -87,7 +87,7 @@ def test_list_is_newest_first_summary_with_exact_keys(env):
     assert r.status_code == 200
     rows = r.json()["answers"]
     assert [x["answer_id"] for x in rows] == ["b" * 32, "a" * 32]
-    assert set(rows[0]) == {"answer_id", "call_id", "created_at", "agent", "question", "status", "gate_score", "cited", "tags", "review", "cache"}
+    assert set(rows[0]) == {"answer_id", "call_id", "created_at", "agent", "question", "status", "gate_score", "cited", "tags", "review"}
     assert rows[0]["gate_score"] == 0.7 and rows[0]["review"] is None and set(r.json()) == {"answers"}
 
 
@@ -125,7 +125,7 @@ def test_detail_exact_body(env):
     assert r.status_code == 200
     d = r.json()
     assert d == {"answer_id": "a" * 32, "call_id": CALL, "created_at": d["created_at"], "agent": "products_loans", "question": "how much is a swift payment",
-                 "status": "cited", "gate_score": 0.62, "cited": ["fees-x#1"], "tags": [], "review": None, "cache": None, "trace_id": "ab" * 16,
+                 "status": "cited", "gate_score": 0.62, "cited": ["fees-x#1"], "tags": [], "review": None, "trace_id": "ab" * 16,
                  "spoken": "A SWIFT payment costs 15 pounds.", "failures": [],
                  "checks": {"citation": "pass", "figures": "pass", "advice": "pass", "currency": "pass"},
                  "passages": [{"passage_id": "fees-x#1", "n": 1, "document": "Fees", "tags": None}]}

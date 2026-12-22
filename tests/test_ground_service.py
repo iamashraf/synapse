@@ -117,7 +117,7 @@ def test_the_answer_record_takes_a_providers_passage_id(tmp_path, fake):
               "passages": [{k: p[k] for k in ("passage_id", "n", "document", "effective_date", "superseded_by", "tags")}],
               "cited": [p["passage_id"]], "spoken": "A SWIFT payment costs 15 pounds.", "status": "cited", "failures": [],
               "checks": {"citation": "pass", "figures": "pass", "advice": "pass", "currency": "pass"}, "model_calls": 1,
-              "tokens": {"input": 1, "cache_read": 0, "cache_creation": 0, "output": 1}, "total_ms": 5, "cache": "miss", "cache_key": "b" * 32,
+              "tokens": {"input": 1, "cache_read": 0, "cache_creation": 0, "output": 1}, "total_ms": 5,
               "created_at": "2026-12-22T00:00:00+00:00"}
     r = client.post("/answers", json=record, headers={"Authorization": "Bearer tok-u"})
     assert (r.status_code, r.json()) == (200, {"stored": True})

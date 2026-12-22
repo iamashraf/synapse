@@ -15,7 +15,7 @@ from pathlib import Path
 
 import anyio
 from fastapi import APIRouter, Depends, Request
-from pydantic import ConfigDict, model_validator
+from pydantic import ConfigDict
 
 from synapse.knowledge.settings import RetrievalSettings, load_settings
 from .auth import Subject, audit, require
@@ -30,11 +30,6 @@ class RetrievalConfig:
 
 class SettingsIn(RetrievalSettings):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_retired_keys(cls, data):
-        return data  # the API refuses a retired key; only an old settings file may still hold one
 
 
 def build_router(cfg: RetrievalConfig) -> APIRouter:

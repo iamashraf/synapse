@@ -740,7 +740,7 @@ class Grounding:
                 "passages": list(passages), "documents": list(documents), "failures": list(failures),
                 "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms,
                 "gate_score": self._gate, "tags": sorted({t for p in shown for t in p.get("tags", ())}),
-                "top_k": self._cfg.top_k, "citation_required": True, **self._sampling()}
+                "top_k": self._cfg.top_k, **self._sampling()}
         if escalation:
             line["escalation"] = escalation
         log.info(json.dumps(line))

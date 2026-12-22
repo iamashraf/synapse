@@ -17,21 +17,11 @@ from synapse.providers.registry import Providers
 MAX_TOP_K = 6  # the answer record holds at most 6 passages; the agent's client accepts as many
 
 
-# removed settings: citations were locked on; ranking, chunking, the answer cache and the match score floor belong to the grounding provider now
-RETIRED_KEYS = frozenset({"citation_required", "method", "chunk_tokens", "chunk_overlap", "embedding", "answer_cache", "cache_similarity", "min_score"})
-
-
 class RetrievalSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     top_k: int = Field(3, ge=1, le=MAX_TOP_K)
     temperature: float | None = Field(None, ge=0, le=1)   # None: the model's own default; sent only to a model that accepts it (sampling_offered)
     top_p: float | None = Field(None, gt=0, le=1)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_retired_keys(cls, data):
-        """A saved file written before a setting was removed still holds its key; any other unknown key is still an error."""
-        return {k: v for k, v in data.items() if k not in RETIRED_KEYS} if isinstance(data, dict) else data
 
     @model_validator(mode="after")
     def _one_sampler(self):

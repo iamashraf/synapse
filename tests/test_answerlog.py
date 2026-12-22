@@ -1,6 +1,7 @@
 """Answer records: the log (idempotent add, masking, review, purge, export), POST /answers and the reviewer CLI."""
 import json
 import logging
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -11,6 +12,7 @@ from pydantic import ValidationError
 from synapse.pki.spec import AGENTS
 from synapse.knowledge import review
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
+from synapse.knowledge.app import answer_view
 
 CALL = "c" * 32
 TRACE = "ab" * 16
@@ -147,13 +149,18 @@ def post(c, body, token="tok", **headers):
                   headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", **headers})
 
 
-def test_a_record_from_before_the_answer_cache_was_removed_is_still_stored_and_read(tmp_path):
-    log = AnswerLog(tmp_path / "a.db")
-    old = rec(cache="hit", cache_key="b" * 32, cache_source="c" * 32)
-    assert log.add(old) is True
-    (row,) = log.list()
-    assert (row["cache"], row["cache_key"], row["cache_source"]) == ("hit", "b" * 32, "c" * 32)
-    assert rec().cache_key is None   # a new record carries none
+@pytest.mark.parametrize("field", [{"cache": "hit"}, {"cache_key": "b" * 32}, {"cache_source": "c" * 32}])
+def test_a_record_with_a_field_of_the_removed_answer_cache_is_refused(client, field):
+    assert post(client, rec().model_dump(mode="json") | field).status_code == 422
+
+
+def test_a_stored_row_that_still_holds_cache_fields_is_read_without_them(client):
+    body = rec().model_dump(mode="json") | {"cache": "hit", "cache_key": "b" * 32}
+    with sqlite3.connect(client.log.path) as db:
+        db.execute("INSERT INTO answers (answer_id, call_id, created_at, body) VALUES (?, ?, ?, ?)",
+                   (body["answer_id"], body["call_id"], body["created_at"], json.dumps(body)))
+    (row,) = client.log.list()
+    assert set(answer_view(row, full=True)).isdisjoint({"cache", "cache_key", "cache_source"})
 
 
 def test_answers_endpoint(client):

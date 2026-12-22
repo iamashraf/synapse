@@ -315,7 +315,7 @@ def answer_view(a: dict, full: bool) -> dict:
     """What the console may read of an answer record: masked again on the way out, no token counts, no reviewer name or note."""
     out = {"answer_id": a["answer_id"], "call_id": a["call_id"], "created_at": a["created_at"], "agent": a["agent"],
            "question": mask_display(a["question"]), "status": a["status"], "gate_score": a.get("gate_score"), "cited": a["cited"],
-           "tags": a.get("tags", []), "cache": a.get("cache"), "review": None if a["review"] is None else {k: a["review"][k] for k in ("verdict", "reviewed_at")}}
+           "tags": a.get("tags", []), "review": None if a["review"] is None else {k: a["review"][k] for k in ("verdict", "reviewed_at")}}
     if full:
         out |= {"trace_id": a.get("trace_id"), "spoken": mask_display(a["spoken"]), "failures": [mask_display(f) for f in a["failures"]],
                 "checks": a["checks"], "passages": [{k: p.get(k) for k in ("passage_id", "n", "document", "tags")} for p in a["passages"]]}

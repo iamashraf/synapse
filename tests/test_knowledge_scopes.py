@@ -37,10 +37,11 @@ def test_defaults():
     assert RetrievalSettings().model_kwargs() == {}
 
 
-def test_a_file_written_with_min_score_still_loads_without_it(tmp_path):
+def test_a_file_that_still_holds_min_score_is_refused(tmp_path):
     f = tmp_path / "s.json"
     f.write_text('{"cards": {"top_k": 2, "min_score": 0.9}}')
-    assert load_settings(f)["cards"].model_dump() == {"top_k": 2, "temperature": None, "top_p": None}
+    with pytest.raises(ValidationError, match="min_score"):
+        load_settings(f)
 
 
 @pytest.mark.parametrize("bad", [{"top_k": 0}, {"top_k": 7}, {"temperature": 1.5}, {"top_p": 0}, {"temperature": .2, "top_p": .9}, {"x": 1}])
@@ -132,14 +133,13 @@ def test_an_uncited_answer_is_always_refused():
     assert run("You can freeze a lost card in the app.") == "REFUSAL"
 
 
-def test_a_saved_file_with_retired_keys_loads_and_an_unknown_key_does_not(tmp_path):
+@pytest.mark.parametrize("key, value", [("method", "fused"), ("chunk_tokens", 320), ("chunk_overlap", 60), ("embedding", "bge-small-en-v1.5"),
+                                        ("answer_cache", True), ("cache_similarity", 0.95), ("citation_required", False),
+                                        ("min_score", 0.9), ("never_a_setting", 1)])
+def test_a_saved_file_with_any_key_that_is_not_a_setting_is_refused(tmp_path, key, value):
     f = tmp_path / "knowledge_settings.json"
-    retired = {"method": "fused", "chunk_tokens": 320, "chunk_overlap": 60, "embedding": "bge-small-en-v1.5", "answer_cache": True,
-               "cache_similarity": 0.95, "citation_required": False}
-    f.write_text(json.dumps({"general_help": retired}))
-    assert load_settings(f) == {"general_help": RetrievalSettings()}
-    f.write_text(json.dumps({"general_help": {"top_k": 2, "never_a_setting": 1}}))
-    with pytest.raises(ValidationError):
+    f.write_text(json.dumps({"general_help": {"top_k": 2, key: value}}))
+    with pytest.raises(ValidationError, match=key):
         load_settings(f)
 
 

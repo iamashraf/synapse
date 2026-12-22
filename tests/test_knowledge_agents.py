@@ -210,9 +210,8 @@ def test_uncited_answer_replaced_by_refusal(tmp_path, placement):
 
 
 def test_service_settings_reach_the_model_call_and_the_citation_check(tmp_path, placement):
-    """The search answer's settings block: temperature goes to the model request; citation_required false changes nothing,
-    citations are locked for every grounding agent."""
-    h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2, "citation_required": False}}},
+    """The search answer's settings block: temperature goes to the model request; citations stay locked for every grounding agent."""
+    h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2}}},
                  responses=[say(Q, "Payments abroad go through the international desk.")])
     h.deps.sampling = True
     h.run(Q)
@@ -223,7 +222,7 @@ def test_service_settings_reach_the_model_call_and_the_citation_check(tmp_path, 
 
 def test_a_saved_temperature_is_not_sent_to_a_model_that_refuses_it(tmp_path, placement):
     """An old settings file still holds a temperature; the call's model (Claude) refuses it: nothing is sent or recorded."""
-    h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2, "citation_required": False}}},
+    h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2}}},
                  responses=[say(Q, "Payments abroad go through the international desk.")])
     h.run(Q)
     assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER

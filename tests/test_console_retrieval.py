@@ -136,13 +136,11 @@ def test_a_removed_setting_cannot_be_sent(env, tmp_path, retired):
     assert not (tmp_path / "knowledge_settings.json").exists()
 
 
-def test_an_old_file_with_removed_settings_still_lists_and_saves(env, tmp_path):
+def test_a_file_with_removed_settings_is_unreadable_and_never_overwritten(env, tmp_path):
     p = tmp_path / "knowledge_settings.json"
-    p.write_text(json.dumps({"products_loans": {"top_k": 5, "method": "vector", "chunk_tokens": 200, "chunk_overlap": 40, "embedding": "x",
-                                                "answer_cache": False, "cache_similarity": 0.9, "citation_required": True}}))
-    assert env.admin.get(URL).json()["items"][1]["settings"]["top_k"] == 5
-    assert put(env.admin).status_code == 200
-    assert json.loads(p.read_text())["products_loans"] == {"top_k": 5, "temperature": None, "top_p": None}
+    p.write_text(json.dumps({"products_loans": {"top_k": 5, "method": "vector"}}))
+    assert env.admin.get(URL).status_code == 503 and put(env.admin).status_code == 503
+    assert "method" in p.read_text()
 
 
 def test_every_reason_the_retrieval_route_audits_is_a_registered_code():

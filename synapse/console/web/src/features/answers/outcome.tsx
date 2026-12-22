@@ -16,8 +16,3 @@ export function ReviewPill({ review }: { readonly review: { readonly verdict: 'c
 }
 
 export const score = (v: number | null): string => (v === null ? m.outcome.none : v.toFixed(2));
-
-/** Hit or miss of the removed answer cache: only records from before it went hold one, so a newer record shows nothing. */
-export function CachePill({ cache }: { readonly cache: 'hit' | 'miss' | null }) {
-  return cache === null ? null : <Pill tone={cache === 'hit' ? 'verified' : 'unverified'}>{m.cache[cache]}</Pill>;
-}

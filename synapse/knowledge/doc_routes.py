@@ -1,6 +1,7 @@
 """The document routes: list, read, upload a draft, approve, withdraw, reject. The write bearer only (gates.WriteGate)."""
 import logging
 import os
+from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
@@ -12,6 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from synapse.knowledge.answerlog import db_path
 from synapse.knowledge.docstore import DocRefused, DocStore
 from synapse.knowledge.passages import DOMAIN_TAGS
+from synapse.knowledge.sync.dryrun import check_draft
+from synapse.knowledge.sync.engine import SyncEngine
+from synapse.knowledge.sync.status import DocSync
 
 log = logging.getLogger("synapse.knowledge")
 DEFAULT_DOCS = Path(__file__).resolve().parents[2] / "seed" / "sample-bank" / "knowledge" / "docs"
@@ -43,19 +47,29 @@ def store_dirs() -> tuple[Path, Path, Path, Path]:
             Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"), Path(os.environ.get("KNOWLEDGE_WITHDRAWN") or data / "withdrawn"))
 
 
-def add_document_routes(app: FastAPI, docstore: DocStore) -> None:
+def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | None = None) -> None:
+    """`sync`: the provider sync engine. Without one every document reports sync "none"."""
     def refused(e: DocRefused) -> JSONResponse:
         code = 404 if e.reason == "not found" else 503 if e.reason in ("write failed", "rollback failed") else 422
         return JSONResponse({"detail": e.reason}, status_code=code)
 
+    def synced(row: dict, states: dict[str, DocSync]) -> dict:
+        """The row with its trip to the providers: a draft or the bank's own document is not sent from here."""
+        tracked = row.get("status") in ("approved", "withdrawn") and not row.get("builtin")
+        return row | {"sync": asdict(states.get(row["id"]) or DocSync("none")) if tracked else asdict(DocSync("none"))}
+
+    def states() -> dict[str, DocSync]:
+        return sync.status() if sync else {}
+
     @app.get("/documents")
     def list_documents():
-        return {"documents": docstore.list()}
+        current = states()
+        return {"documents": [synced(row, current) for row in docstore.list()]}
 
     @app.get("/documents/{doc_id}")
     def get_document(doc_id: str):
         try:
-            return docstore.get(doc_id)
+            return synced(docstore.get(doc_id), states())
         except DocRefused as e:
             return refused(e)
 
@@ -66,13 +80,20 @@ def add_document_routes(app: FastAPI, docstore: DocStore) -> None:
         except DocRefused as e:
             log.info("document upload refused reason=%s", e.reason)
             return refused(e)
+        if sync and (reason := check_draft(sync, out["id"])):   # a provider would refuse it: nothing is kept for a human to approve
+            docstore.reject(out["id"])
+            log.info("document upload refused reason=%s id=%s", reason, out["id"])
+            return refused(DocRefused(reason))
         log.info("document uploaded id=%s sha=%s bytes=%d", out["id"], out["upload_sha256"], out["upload_bytes"])
-        return out
+        return synced(out, {})
 
     @app.post("/documents/{doc_id}/approve")
     def approve_document(doc_id: str, body: ApproveBody):
         try:
-            out = docstore.approve(doc_id, body.approved_by, body.supersedes)
+            with docstore.lock:   # the local move commits, then the provider hears of it, before anything else touches a document
+                out = docstore.approve(doc_id, body.approved_by, body.supersedes)
+                if sync:
+                    sync.committed([doc_id, *([body.supersedes] if body.supersedes else [])])
         except DocRefused as e:
             if e.reason == "rollback failed":   # the edition is complete on disk but a folder sync failed and the old file could not move back
                 log.error("document edition rollback failed id=%s supersedes=%s", doc_id, body.supersedes)   # both matched to file names by the store
@@ -80,12 +101,15 @@ def add_document_routes(app: FastAPI, docstore: DocStore) -> None:
                 log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
             return refused(e)
         log.info("document approved id=%s by=%s%s", out["id"], body.approved_by, f" supersedes={body.supersedes}" if body.supersedes else "")
-        return out
+        return synced(out, states())
 
     @app.post("/documents/{doc_id}/withdraw")
     def withdraw_document(doc_id: str, body: WithdrawBody):
         try:
-            out = docstore.withdraw(doc_id, body.withdrawn_by)
+            with docstore.lock:
+                out = docstore.withdraw(doc_id, body.withdrawn_by)
+                if sync:
+                    sync.committed([doc_id])
         except DocRefused as e:
             if e.reason == "rollback failed":   # a folder sync failed and the file could not move back: it stays withdrawn
                 log.error("document withdraw rollback failed id=%s", doc_id)   # the store matched the id to a file name: not free text
@@ -93,7 +117,7 @@ def add_document_routes(app: FastAPI, docstore: DocStore) -> None:
                 log.info("document withdraw refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
             return refused(e)
         log.info("document withdrawn id=%s by=%s", out["id"], body.withdrawn_by)
-        return out
+        return synced(out, states())
 
     @app.delete("/documents/{doc_id}")
     def reject_document(doc_id: str):

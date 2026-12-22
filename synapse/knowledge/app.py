@@ -1,6 +1,7 @@
 """Knowledge search service: tier and agent from call state, the grounding providers' evidence as numbered passages. Logs carry no query text.
 
 The answer log routes are in answer_routes, the document routes in doc_routes, the ASGI gates in gates."""
+import asyncio
 import contextlib
 import logging
 import os
@@ -36,6 +37,7 @@ from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED
 from synapse.knowledge.settings import RetrievalSettings, load_settings
+from synapse.knowledge.sync.engine import SyncEngine
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 from synapse.tracing import join_call, make_provider, trace_requests
 
@@ -81,10 +83,13 @@ def _file_sig(path: str | None) -> tuple[int, int] | None:
 
 def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str], int], callstate: CallStateClient | None = None,
                answer_log: AnswerLog | None = None, settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None,
-               write_token: str | None = None, docstore: DocStore | None = None, tracer_provider=None) -> FastAPI:
+               write_token: str | None = None, docstore: DocStore | None = None, tracer_provider=None, sync: SyncEngine | None = None) -> FastAPI:
     """`ground`: the grounding providers that answer every search. `count_tokens` measures the evidence PASSAGE_TOKEN_CAP trims."""
     docstore = docstore or DocStore(*store_dirs())
     docstore.recover()   # an edition a crash left half done is finished before any document request
+    if sync:
+        ground.withdrawn = sync.withdrawn_ids   # a search never returns evidence of a withdrawn document, from the first request on
+        sync.snapshot()
     callstate = callstate or HttpCallState()
     settings_path = os.environ.get("KNOWLEDGE_SETTINGS") if settings is None else None   # passed-in settings are fixed
     settings_sig = _file_sig(settings_path)
@@ -106,7 +111,12 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         return settings
     @contextlib.asynccontextmanager
     async def lifespan(_app):
+        task = asyncio.create_task(sync.run()) if sync and sync.writers() else None   # the reconciler: at start, then on a timer
         yield
+        if task:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
         await ground.aclose()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -189,5 +199,5 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         return response_body(result, body.query, count_tokens, settings=cfg)
 
     add_answer_routes(app, answer_log or AnswerLog(db_path()), callstate)
-    add_document_routes(app, docstore)
+    add_document_routes(app, docstore, sync)
     return app

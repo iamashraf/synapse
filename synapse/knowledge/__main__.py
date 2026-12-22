@@ -6,6 +6,9 @@ from synapse.knowledge.ground.router import from_file
 from synapse.logsetup import configure_logging
 from synapse.providers.secrets import ConfigError, check_secret_env
 from synapse.knowledge.app import create_app
+from synapse.knowledge.doc_routes import store_dirs
+from synapse.knowledge.docstore import DocStore
+from synapse.knowledge.sync.engine import SyncEngine
 from synapse.serving import serve
 from synapse.tls import policies, switch
 from synapse.tls.asgi import Listener
@@ -35,7 +38,8 @@ def main() -> None:
         sys.exit(f"knowledge: {e}")   # one line naming the file and entry, never a value; no file, no start
     # tokenizers loads here, not at import: tests import this module without the model files
     from synapse.memory.embed import TokenCounter, model_dir
-    app = create_app(ground, TokenCounter(model_dir()).count_tokens)   # PASSAGE_TOKEN_CAP counts model tokens; a missing tokenizer.json stops startup
+    docstore = DocStore(*store_dirs())
+    app = create_app(ground, TokenCounter(model_dir()).count_tokens, docstore=docstore, sync=SyncEngine.open(docstore, ground))   # PASSAGE_TOKEN_CAP counts model tokens; a missing tokenizer.json stops startup
     if listeners:
         serve_tls(app, listeners, policies.KNOWLEDGE)
     else:

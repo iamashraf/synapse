@@ -33,6 +33,11 @@ class SyncEngine:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
 
+    @classmethod
+    def open(cls, store: DocStore, router: GroundRouter) -> "SyncEngine":
+        """The engine of a running service: its outbox is a file beside the store's folders, in the same volume."""
+        return cls(store, router, Outbox(store.approved.parent / "sync" / "ingest.db"))
+
     def writers(self) -> list[RemoteProvider]:
         return [p for p in self.router.providers.values() if p.ingest is not None]
 

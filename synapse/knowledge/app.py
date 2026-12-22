@@ -401,8 +401,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         return {"status": "ok", "providers": ground.caps_loaded()}
 
     @app.post("/search")
-    async def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
-                        x_synapse_agent: str = Header("")):
+    async def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
         started = time.perf_counter()
         token = authorization.removeprefix("Bearer ")
         try:
@@ -420,16 +419,16 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
             log.warning("call_id=%s call-state check failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "callstate_unavailable", started)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
-        return await search_grounded(body, state, started, x_synapse_agent)
+        return await search_grounded(body, state, started)
 
-    def agent_scope(state: dict, x_synapse_agent: str) -> tuple[str, RetrievalSettings]:
-        label = state["agent"] if isinstance(state.get("agent"), str) else x_synapse_agent   # the call's own agent; the header only when call state sends none
+    def agent_scope(state: dict) -> tuple[str, RetrievalSettings]:
+        label = state["agent"] if isinstance(state.get("agent"), str) else ""   # the call's own agent, from call state only: a header chooses no route
         scope = label if SCOPE.fullmatch(label) else SHARED   # the agent label names the scope; any other value sees shared only
         return scope, current_settings().get(scope, RetrievalSettings())
 
-    async def search_grounded(body: SearchBody, state: dict, started: float, x_synapse_agent: str):
+    async def search_grounded(body: SearchBody, state: dict, started: float):
         """The provider layer. Unavailable is a 503, which the worker says as its search-down line; a none is a normal not_in_context."""
-        scope, cfg = agent_scope(state, x_synapse_agent)
+        scope, cfg = agent_scope(state)
         agent = state["agent"] if isinstance(state.get("agent"), str) and SCOPE.fullmatch(state["agent"]) else ""   # call state only: never the header
         ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg, agent)
         try:

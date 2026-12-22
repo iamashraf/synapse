@@ -75,7 +75,7 @@ The routing is config. Four other steps are not, and each is a small edit to a t
 
 The worker still calls `POST /search` with its `KNOWLEDGE_TIMEOUT_S` timeout. The service checks the call state, then asks the provider layer (`synapse/knowledge/ground/`). The worker, `KnowledgeCheck` and the tier from call state do not change.
 
-- Labels sent: `public`, plus `verified` for a verified call, plus `agent:<agent>` when call state names an agent. The label is access, so it never comes from a header. A document scoped to one agent must carry that label.
+- Labels sent: `public`, plus `verified` for a verified call, plus `agent:<agent>` when call state names an agent. The label is access, so it never comes from a header. The route and the per-agent settings come from the call-state agent too: with none, the default route and the shared settings serve, and an `X-Synapse-Agent` header changes nothing. A document scoped to one agent must carry that label.
 - Evidence becomes a `Passage`. Its id is prefixed with the provider's declared name. The service returns it in the usual `/search` shape.
 - The budget is `KNOWLEDGE_TIMEOUT_S` less 0.2 s, less the time the call-state check took. Each provider of the route takes what is left of it, up to its own `timeout_s`.
 

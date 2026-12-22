@@ -1,21 +1,32 @@
 """The per-agent retrieval settings and the agent scope: the call-state agent label is the provider label, the settings are per scope."""
 import json
 import os
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from ground_fakes import FakeProvider, knowledge_app
+from ground_fakes import FakeProvider, grounding, knowledge_app
+from knowledge_fakes import count_words
 from pydantic import ValidationError
 from test_knowledge_app import FakeCallState, auth
 from test_output_check import agen, collect
 
+from synapse.knowledge.app import create_app
 from synapse.knowledge.check import KnowledgeCheck
+from synapse.knowledge.ground.router import from_file
 from synapse.knowledge.settings import RetrievalSettings, load_settings
 from synapse.workers.output import checked_text
 
 
 @pytest.fixture
 def fake():
+    f = FakeProvider()
+    yield f
+    f.close()
+
+
+@pytest.fixture
+def second():
     f = FakeProvider()
     yield f
     f.close()
@@ -47,13 +58,25 @@ def test_settings_file_loads_and_validates(tmp_path):
         load_settings(f)
 
 
+class AgentState(FakeCallState):
+    """Call state naming an agent, as the real one does; `agent` None: names none."""
+    agent: str | None = None
+
+    def get_state(self, *a, **kw) -> dict:
+        return super().get_state(*a, **kw) | ({} if self.agent is None else {"agent": self.agent})
+
+
 def _client(tmp_path, fake, settings):
-    return TestClient(knowledge_app(tmp_path, fake, callstate=FakeCallState(), settings=settings))
+    c = TestClient(knowledge_app(tmp_path, fake, callstate=(state := AgentState()), settings=settings))
+    c.callstate = state
+    return c
 
 
-def _post(c, agent):
+def _post(c, agent, header=None):
+    """Searches as `agent` (what call state names). `header` is the worker's X-Synapse-Agent claim, which must not matter."""
+    c.callstate.agent = agent
     return c.post("/search", json={"call_id": "u", "query": "lost card complaint rate loans", "tier": "unverified"},
-                  headers={**auth("u"), "X-Synapse-Agent": agent}).json()
+                  headers={**auth("u"), **({"X-Synapse-Agent": header} if header else {})}).json()
 
 
 def _top_k(fake) -> int:   # top_k goes out as max_items
@@ -68,16 +91,26 @@ def test_service_applies_top_k_and_settings_per_agent(tmp_path, fake):
     assert _top_k(fake) == 3 and loans["settings"] == {}
 
 
-def test_invalid_agent_header_gets_the_shared_settings_and_no_agent_label(tmp_path, fake):
+def test_an_invalid_call_state_agent_gets_the_shared_settings_and_no_agent_label(tmp_path, fake):
     c = _client(tmp_path, fake, {"cards": RetrievalSettings(top_k=1)})
     for bad in ("Cards", "cards;x", "cards loans", "../cards", "c" * 41, "1cards"):
         assert _post(c, bad)["settings"] == {}, bad
     assert (_top_k(fake), fake.calls[-1][1]["labels"]) == (3, ["public"])   # the repeats are served from the router's cache
 
 
-def test_a_header_scope_picks_the_settings_but_never_a_label(tmp_path, fake):
+def test_the_call_state_agent_picks_the_settings_and_the_label(tmp_path, fake):
     _post(_client(tmp_path, fake, {"cards": RetrievalSettings(top_k=1)}), "cards")
-    assert _top_k(fake) == 1 and fake.calls[-1][1]["labels"] == ["public"]
+    assert _top_k(fake) == 1 and fake.calls[-1][1]["labels"] == ["public", "agent:cards"]
+
+
+def test_a_header_never_chooses_the_scope_the_route_or_a_label(tmp_path, fake, second):
+    """Call state names no agent: the X-Synapse-Agent claim must not pick settings, a route or a label."""
+    path = Path(grounding(tmp_path, fake, second))   # p0 is the default route's primary
+    path.write_text(path.read_text().replace("[[route]]", '[[route]]\nscope = ["cards"]\nprimary = "p1"\n\n[[route]]', 1))
+    c = TestClient(create_app(from_file(path), count_words, callstate=AgentState(), settings={"cards": RetrievalSettings(top_k=1)}))
+    got = c.post("/search", json={"call_id": "u", "query": "lost card complaint rate loans", "tier": "unverified"},
+                 headers={**auth("u"), "X-Synapse-Agent": "cards"}).json()
+    assert got["settings"] == {} and len(fake.calls) == 1 and second.calls == [] and fake.calls[0][1]["labels"] == ["public"] and _top_k(fake) == 3
 
 
 def test_search_is_logged_with_scope_and_top_k(tmp_path, fake, caplog):

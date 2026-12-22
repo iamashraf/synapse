@@ -91,12 +91,13 @@ def agent_for(q: Question) -> str:
     return "products_loans" if any(d.startswith(PRODUCT_PREFIXES) for d in named) else "general_help"
 
 
-def provider_search(router: GroundRouter, count_tokens: Callable[[str], int], cap: int, loop: asyncio.AbstractEventLoop) -> Callable[..., dict]:
+def provider_search(router: GroundRouter, count_tokens: Callable[[str], int], cap: int, loop: asyncio.AbstractEventLoop,
+                    on_served: Callable[[str], None] | None = None) -> Callable[..., dict]:
     """The service's /search answer without its HTTP: the provider layer's search, the agent's domain tags, and trimming.
     The question's agent is the route scope and the agent label, as the service takes them from call state. Every search runs on `loop`, the
     one the preflight probed on, so the provider's background refresh tasks and connections stay on the loop that made them.
     An outage is retried once after RETRY_PAUSE_S; a second one raises Unavailable, as it is no verdict on the answers. The budget is the
-    worker's own, KNOWLEDGE_TIMEOUT_S."""
+    worker's own, KNOWLEDGE_TIMEOUT_S. `on_served` is told which provider answered ("cache" for a cached answer); it may raise to refuse the answer."""
     async def served(ask: Ask):
         try:
             return await router.search(ask, SEARCH_BUDGET_S)
@@ -108,7 +109,10 @@ def provider_search(router: GroundRouter, count_tokens: Callable[[str], int], ca
 
     def search(query: str, tags=(), agent: str = "") -> dict:
         ask = Ask(query, "verified", tuple(tags) or None, agent or SHARED, RetrievalSettings(), agent)
-        return response_body(loop.run_until_complete(served(ask)).result, query, count_tokens, cap)
+        got = loop.run_until_complete(served(ask))
+        if on_served:
+            on_served(got.by)
+        return response_body(got.result, query, count_tokens, cap)
     return search
 
 

@@ -5,10 +5,12 @@ import tomllib
 
 import pytest
 
+from synapse.providers.secrets import ConfigError
+
 from synapse.egress.proxy import Policy
 from synapse.knowledge.ground import router as gr
 from synapse.knowledge.ground.client import GroundClient
-from synapse.knowledge.ground.config import DEFAULT_FILE, load_grounding
+from synapse.knowledge.ground.config import DEFAULT_FILE, Route, load_grounding
 from synapse.redteam.ground_fakes import FakeProvider, Reply
 from tests.test_stack_ground import TEXT, base, mtls_overlay
 from tests.test_stack_studio import run as stack_run
@@ -27,10 +29,16 @@ def test_the_shipped_file_has_citetrail_and_citemind_and_no_citesearch():
     assert m.timeout_s == 2.0 and t.timeout_s == 5.0
 
 
-def test_the_default_route_asks_citetrail_then_citemind():
-    for f in (DEFAULT_FILE, HOST_FILE):
-        (r,) = load_grounding(f).route
-        assert (r.primary, r.fallback) == ("citetrail", ["citemind"])
+@pytest.mark.parametrize("f", [DEFAULT_FILE, HOST_FILE])
+def test_the_default_route_is_citetrail_alone_and_the_fallback_is_a_one_line_enable(f, tmp_path):
+    (r,) = load_grounding(f).route
+    assert (r.primary, r.fallback) == ("citetrail", [])
+    line = '# fallback = ["citemind"]'
+    assert f.read_text().count(line) == 1 and "Enable the citemind fallback" in line + f.read_text()
+    on = tmp_path / "grounding.toml"
+    on.write_text(f.read_text().replace(line, 'fallback = ["citemind"]'))
+    (r,) = load_grounding(on).route
+    assert r.fallback == ["citemind"]
 
 
 def test_the_host_file_reaches_citemind_directly_with_the_repo_relative_paths():
@@ -47,7 +55,7 @@ def test_the_disabled_citesearch_block_is_config_only_to_enable(f, tmp_path):
     on = "".join(ln[2:] + "\n" for ln in block.splitlines())
     assert "TBD" in block
     enabled = tmp_path / "grounding.toml"
-    enabled.write_text(text.replace(block, on).replace('fallback = ["citemind"]', 'fallback = ["citemind", "citesearch"]'))
+    enabled.write_text(text.replace(block, on).replace('# fallback = ["citemind"]', 'fallback = ["citemind", "citesearch"]'))
     cfg = load_grounding(enabled)
     assert list(cfg.providers) == ["citetrail", "citemind", "citesearch"] and cfg.route[0].fallback == ["citemind", "citesearch"]
     tomllib.loads(text)
@@ -57,7 +65,7 @@ def shipped_router(a: FakeProvider, b: FakeProvider) -> gr.GroundRouter:
     """The shipped route over two fakes standing in for citetrail and citemind."""
     mk = lambda n, f, t: gr.RemoteProvider(n, GroundClient(f.url, "t"), timeout_s=t)
     ps = {"citetrail": mk("citetrail", a, 5.0), "citemind": mk("citemind", b, 2.0)}
-    return gr.GroundRouter(ps, load_grounding(DEFAULT_FILE).route)
+    return gr.GroundRouter(ps, [Route(primary="citetrail", fallback=["citemind"])])   # the route a person gets by enabling the line
 
 
 def test_citetrail_unavailable_falls_to_citemind_and_a_none_from_citetrail_is_final():
@@ -77,8 +85,8 @@ def test_citetrail_unavailable_falls_to_citemind_and_a_none_from_citetrail_is_fi
 
 def test_citetrail_at_its_cap_leaves_citemind_inside_the_search_budget():
     """Worst case on the shipped numbers: citetrail's 5.0 s cap, then citemind gets what is left, never past SEARCH_BUDGET_S."""
-    left = gr.SEARCH_BUDGET_S - 5.0 - gr.GRACE_S
-    assert 0.5 < left <= load_grounding(DEFAULT_FILE).providers["citemind"].timeout_s
+    left = gr.SEARCH_BUDGET_S - (5.0 + gr.GRACE_S) - gr.GRACE_S   # the client sends deadline + grace, so a hung citetrail takes 5.1 s
+    assert 1.0 < left < load_grounding(DEFAULT_FILE).providers["citemind"].timeout_s   # about 1.1 s: citemind's deadline is cut to it
 
 
 def test_the_relay_forwards_both_ports_and_each_url_matches_one():
@@ -112,3 +120,60 @@ def test_every_place_that_makes_the_citetrail_tokens_makes_citemind_s():
     assert len(calls) >= 5
     assert all("ensure_knowledge_citemind_tokens" in rows[i] or "ensure_knowledge_citemind_tokens" in rows[i + 1] for i in calls)
     assert '"$SECRETS_DIR/knowledge/citemind_write_token"' in TEXT   # the mode check lists it
+
+
+def two_providers(tmp_path, a, b, *, fallback=True, with_b_token=True):
+    token = tmp_path / "t"
+    token.write_text("secret-token")
+    token.chmod(0o600)
+    gone = tmp_path / "gone"
+    text = (f'[providers.p0]\nurl = "{a.url}"\nsecret_file = "{token}"\n[providers.p1]\nurl = "{b.url}"\nsecret_file = "{token if with_b_token else gone}"\n'
+            f'[[route]]\nprimary = "p0"\n' + ('fallback = ["p1"]\n' if fallback else ""))
+    (tmp_path / "grounding.toml").write_text(text)
+    return tmp_path / "grounding.toml"
+
+
+def test_a_provider_no_route_names_needs_none_of_its_files_and_is_not_built(tmp_path):
+    a, b = FakeProvider(), FakeProvider()
+    try:
+        r = gr.from_file(two_providers(tmp_path, a, b, fallback=False, with_b_token=False), {})
+        assert list(r.providers) == ["p0"]
+        with pytest.raises(ConfigError, match="providers.p1"):   # named by a route, its token file is needed
+            gr.from_file(two_providers(tmp_path, a, b, fallback=True, with_b_token=False), {})
+    finally:
+        a.close(), b.close()
+
+
+def test_fallbacks_false_builds_the_primaries_alone_and_asks_no_other_provider(tmp_path):
+    a, b = FakeProvider(), FakeProvider()
+    try:
+        a.reply = Reply(503)
+        f = two_providers(tmp_path, a, b, with_b_token=False)
+        r = gr.from_file(f, {}, fallbacks=False)   # p1's token file is missing: not read
+        assert list(r.providers) == ["p0"] and r.routes[0].fallback == []
+        with pytest.raises(Exception, match="http_503|unavailable"):
+            asyncio.run(r.search(ASK, 6.3))
+        assert b.calls == []
+    finally:
+        a.close(), b.close()
+
+
+def test_provider_search_tells_on_served_who_answered_and_the_hook_may_refuse_the_answer(tmp_path):
+    from synapse.evals.answers import provider_search
+    from synapse.knowledge.ground.mapping import Unavailable
+    from tests.test_eval_provider_search import count_words
+    a, b = FakeProvider(), FakeProvider()
+    try:
+        a.reply = Reply(503)
+        r = gr.from_file(two_providers(tmp_path, a, b), {})
+        seen = []
+        search = provider_search(r, count_words, 300, asyncio.new_event_loop(), seen.append)
+        search("what does a SWIFT payment cost")
+        assert seen == ["p1"]
+
+        def refuse(by):
+            raise Unavailable("fallback_answered")
+        with pytest.raises(Unavailable, match="fallback_answered"):
+            provider_search(r, count_words, 300, asyncio.new_event_loop(), refuse)("what does a SWIFT payment abroad cost")
+    finally:
+        a.close(), b.close()

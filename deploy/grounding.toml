@@ -12,7 +12,7 @@ server_name = "host.containers.internal"   # the name on the provider's certific
 peer = "ground-provider"                   # the stack identity the provider must hold
 timeout_s = 5.0                            # at most this long per search, and never past what is left of KNOWLEDGE_TIMEOUT_S
 
-# citemind: dense score only, no model, so it answers in milliseconds. It starts empty: `scripts/stack.sh ingest-bank` fills it (it takes documents like citetrail).
+# citemind: dense score only, no model, so it answers in milliseconds. It starts empty and is seeded before any route names it ("Enable the citemind fallback").
 # It reuses the ground-provider identity (docs/tech/ground-provider.md, "Add a provider"), so it needs no certificate and no CA roll.
 [providers.citemind]
 url = "https://ground-relay:8730"
@@ -33,7 +33,8 @@ timeout_s = 2.0   # also the limit of one write: an embed of one document must f
 # timeout_s = 2.0
 
 # The first route that matches wins; the one with no scope and no tags is the default and comes last.
-# Order is the latency policy: citetrail is asked first (about 2 s typical, up to its 5.0 s cap); only when it is unavailable is citemind asked.
+# Order is the latency policy: citetrail is asked first (about 2 s typical, up to its 5.0 s cap). citemind is defined but no route names it, so
+# nothing loads its token files and no question reaches it. An unseeded citemind answers none, which is final, so enable the fallback line only after seeding.
 [[route]]
 primary = "citetrail"
-fallback = ["citemind"]
+# fallback = ["citemind"]   # ENABLE only after citemind is seeded and checked: docs/tech/ground-provider.md, "Enable the citemind fallback"

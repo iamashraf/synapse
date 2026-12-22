@@ -282,15 +282,20 @@ def grounding_file(env: Mapping[str, str] = os.environ) -> Path:
     return Path(env.get("KNOWLEDGE_GROUNDING_FILE") or DEFAULT_FILE)
 
 
-def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, ingest: bool = True) -> GroundRouter:
+def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, ingest: bool = True, fallbacks: bool = True) -> GroundRouter:
     """Builds the router from the grounding file. A bearer is read from the entry's secret_file, never from the file or the environment.
     A refusal is a ConfigError naming the file and entry, never a value. A provider that is down is not checked here: it leaves the service degraded
     (GroundRouter.probe checks it, for a run that must not start without it). `ingest=False` is for a run that only searches (the answer gate): the write
-    fields are not read, so a host file whose write token or certificate is not there yet does not stop it."""
+    fields are not read, so a host file whose write token or certificate is not there yet does not stop it. Only the providers a route names are built, so an
+    entry no route uses needs none of its files. `fallbacks=False` drops every route's fallbacks first: the answer gate, which accepts no other provider's answer."""
     path = Path(path) if path else grounding_file(env)
     cfg = load_grounding(path)
+    routes = cfg.route if fallbacks else [r.model_copy(update={"fallback": []}) for r in cfg.route]
+    used = {n for r in routes for n in (r.primary, *r.fallback)}
     providers = {}
     for name, e in cfg.providers.items():
+        if name not in used:
+            continue
         where = f"{path.name}: providers.{name}"
         if e.url.startswith("https://"):
             if not env.get("TLS_CLIENT_DIR"):
@@ -323,4 +328,4 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, 
             except (ValueError, OSError) as err:
                 raise ConfigError(f"{where}: {err}") from None
         providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=write)
-    return GroundRouter(providers, cfg.route)
+    return GroundRouter(providers, routes)

@@ -31,4 +31,4 @@ timeout_s = 2.0
 
 [[route]]
 primary = "citetrail"
-fallback = ["citemind"]
+# fallback = ["citemind"]   # ENABLE only after citemind is seeded and checked: docs/tech/ground-provider.md, "Enable the citemind fallback"

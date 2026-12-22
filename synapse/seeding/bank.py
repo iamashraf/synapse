@@ -34,7 +34,10 @@ def _count(ctx: Ctx) -> int:
     r = _count_script(ctx)
     if r.returncode:
         raise Refuse(f"could not count the bank (scripts/seed_bank.sh count exited {r.returncode}): start the stack first")
-    return int(r.stdout.strip().splitlines()[-1])
+    last = (r.stdout.strip().splitlines() or [""])[-1]
+    if not last.isdigit():   # anything else on stdout is a broken count, not a number of customers
+        raise Refuse("could not count the bank (scripts/seed_bank.sh count printed no number): check the stack")
+    return int(last)
 
 
 def _in_file(ctx: Ctx, section: str, ids: set[str]) -> bool:

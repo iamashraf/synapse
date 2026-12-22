@@ -44,9 +44,9 @@ Read from the worker modules by `latency_budget.current()`.
 | `filler_interval` | `3.4` | the second waiting line, after the first has played |
 | `filler_worth_s` | `1.5` | a knowledge answer gets a waiting line only after a reply this slow; the line is 1.8 s long |
 | `knowledge_placement` | `prefetch` | the search runs in the turn hook, so the model's first request has the passages |
-| `knowledge_timeout` | `2.5` | a cap on one search |
+| `knowledge_timeout` | `6.5` | a cap on one search; reaches the grounding provider's timeout_s of 5.0, as compose does |
 | `knowledge_retry_after` | `0.2` | one retry, on a connect error only |
-| `prefetch_budget` | `3.0` | a cap on both searches together; past it the caller hears the fixed line |
+| `prefetch_budget` | `7.0` | a cap on both searches together; past it the caller hears the fixed line |
 | `playout_wait` | `30.0` | a cap on the old agent's own speech before the hand-off is asked |
 | `status_wait` | `3.0` | a cap on a card lookup |
 | `check_wait` | `3.0` | a cap on a voice or date check; past it the step fails closed |
@@ -73,7 +73,7 @@ The default after `:-` in `deploy/compose.yaml`. `not set` means compose must no
 | `SPEECH_STREAM_TTS` | empty | off: Kokoro returns one batch per sentence, so streaming gains nothing |
 | `SPEECH_MIN_SENTENCE_LEN` | empty | the library's sentence splitter default |
 | `SPEECH_FIRST_CHUNK_CHARS` | `40` | TTS waits for the whole first chunk: 0.15 s at 30-45 chars, 0.6 s at 60-75; 0 is off |
-| `KNOWLEDGE_TIMEOUT_S` | `6.5` | reaches the grounding provider's timeout_s of 5.0; the code default is knowledge_timeout |
+| `KNOWLEDGE_TIMEOUT_S` | `6.5` | the same as the code default, knowledge_timeout |
 | `KNOWLEDGE_PLACEMENT` | not set | not set: the code default (prefetch) applies |
 | `LLM_ATTEMPT_TIMEOUT` | not set | not set: the code default applies |
 | `FIRST_TOKEN_DEADLINE` | not set | not set: the code default applies |

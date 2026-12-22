@@ -172,15 +172,19 @@ def test_a_provider_timeout_inside_the_budget_is_kept_and_silent(tmp_path, token
     assert "clamped" not in caplog.text
 
 
-def test_the_shipped_timeouts_agree_the_compose_budget_reaches_the_providers_timeout():
-    """deploy/compose.yaml's KNOWLEDGE_TIMEOUT_S default, less the reply's 0.2 s and the client's grace, covers grounding.toml's timeout_s."""
+def test_the_shipped_timeouts_agree_the_compose_budget_reaches_the_providers_timeout(monkeypatch):
+    """deploy/compose.yaml's KNOWLEDGE_TIMEOUT_S default is the code default, and less the reply's 0.2 s and the client's grace it
+    covers grounding.toml's timeout_s."""
     import re
     from pathlib import Path
 
     from synapse.knowledge.ground.client import GRACE_S
+    from synapse.knowledge.timeout import knowledge_timeout_s
     text = (Path(__file__).resolve().parents[1] / "deploy" / "compose.yaml").read_text()
     defaults = {float(m) for m in re.findall(r"KNOWLEDGE_TIMEOUT_S: [$][{]KNOWLEDGE_TIMEOUT_S:-([0-9.]+)[}]", text)}
     assert len(defaults) == 1   # knowledge and the agent read the same value
+    monkeypatch.delenv("KNOWLEDGE_TIMEOUT_S", raising=False)
+    assert defaults == {knowledge_timeout_s()}   # one default: a run outside compose (the eval gate) gets the same budget
     assert defaults.pop() - 0.2 - GRACE_S >= load_grounding(DEFAULT_FILE).providers["citetrail"].timeout_s
 
 

@@ -8,9 +8,9 @@ import pytest
 from synapse.knowledge.timeout import knowledge_timeout_s
 
 
-def test_default_is_two_and_a_half_seconds(monkeypatch):
+def test_the_code_default_is_six_and_a_half_seconds(monkeypatch):
     monkeypatch.delenv("KNOWLEDGE_TIMEOUT_S", raising=False)
-    assert knowledge_timeout_s() == 2.5
+    assert knowledge_timeout_s() == 6.5
 
 
 def test_the_env_value_is_read(monkeypatch):

@@ -32,9 +32,32 @@ timeout_s = 2.0   # also the limit of one write: an embed of one document must f
 # peer = "ground-provider"
 # timeout_s = 2.0
 
-# The first route that matches wins; the one with no scope and no tags is the default and comes last.
+# The first route that matches wins; the one with no scope and no tags is the default and comes last. A tag route matches a question only when all its tags are in the route.
+# mode = "single" with single = "<provider>" (above the providers) sends every question to that one provider, no fallback.
 # Order is the latency policy: citetrail is asked first (about 2 s typical, up to its 5.0 s cap). citemind is defined but no route names it, so
 # nothing loads its token files and no question reaches it. An unseeded citemind answers none, which is final, so enable the fallback line only after seeding.
 [[route]]
 primary = "citetrail"
-# fallback = ["citemind"]   # ENABLE only after citemind is seeded and checked: docs/tech/ground-provider.md, "Enable the citemind fallback"
+# fallback = ["citemind"]   # ENABLE only after citemind is seeded and checked, and with citemind timeout_s <= 1.0 (5.1 s + this must fit the 6.3 s budget): docs/tech/ground-provider.md, "Enable the citemind fallback"
+
+# --- three-type example
+# # Guides on citemind, fees on citesearch, everything else on citetrail (docs/tech/ground-provider.md, "Modes and routes").
+# # To use it: enable the citesearch block above, set citemind timeout_s = 0.5 and citesearch timeout_s = 1.0 (the start refuses a route whose
+# # timeouts do not fit the search budget), seed both, then replace the route above with these three. The last route is the default and stays last.
+# # A question takes a tag route only when ALL its tags are in the route's tags. A document goes to every route it shares a tag with, and to the default.
+# [[route]]
+# name = "guides"
+# tags = ["service"]
+# primary = "citemind"
+# fallback = ["citetrail"]
+#
+# [[route]]
+# name = "fees"
+# tags = ["fees"]
+# primary = "citesearch"
+# fallback = ["citetrail"]
+#
+# [[route]]
+# name = "general"
+# primary = "citetrail"
+# --- end example

@@ -5,7 +5,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from synapse.knowledge.ground.client import DEFAULT_PEER
+from synapse.knowledge.ground.client import DEFAULT_PEER, GRACE_S
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE
 from synapse.pki.spec import IDENTITIES
 from synapse.providers.config import (
@@ -15,8 +15,10 @@ from synapse.providers.config import (
     http_url,
     read_validated,
 )
+from synapse.providers.secrets import ConfigError
 
 DEFAULT_FILE = REPO_ROOT / "deploy" / "grounding.toml"
+BREAKER_THRESHOLD, BREAKER_COOLDOWN_S = 3, 10.0   # a provider's defaults: consecutive failures that open its breaker, and how long it stays open
 OUTER_QUERY_CHARS = 2000   # /search refuses a longer question before any provider is asked; each provider's own limit is the real ceiling
 
 
@@ -28,6 +30,10 @@ class GroundProvider(_Strict):
     server_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
     peer: str = DEFAULT_PEER
     timeout_s: float | None = Field(None, gt=0)
+    speaks: bool = True   # false: never named by a route, so it never answers a caller (kept for a later shadow role)
+    judges: bool = False   # recorded on the provider: whether its none may be trusted as final
+    breaker_threshold: int = Field(BREAKER_THRESHOLD, ge=1, le=100)
+    breaker_cooldown_s: float = Field(BREAKER_COOLDOWN_S, gt=0, le=3600)
 
     @field_validator("url")
     @classmethod
@@ -51,7 +57,9 @@ class GroundProvider(_Strict):
 
 
 class Route(_Strict):
-    """Matches by scope (the agent label) and/or tag; both given means both match. No scope and no tags is the default route."""
+    """Matches by scope (the agent label) and/or tag; both given means both match. A question needs ALL its tags in the route's tags; a document
+    needs any one of them. No scope and no tags is the default route."""
+    name: str | None = Field(None, pattern=rf"^{ENTRY_NAME.pattern}$")   # logged as route=; required once there is more than one route
     scope: list[Annotated[str, StringConstraints(pattern=SCOPE.pattern)]] | None = Field(None, min_length=1)
     tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1)
     primary: str
@@ -59,6 +67,8 @@ class Route(_Strict):
 
 
 class GroundingConfig(_Strict):
+    mode: Literal["routed", "single"] = "routed"   # single: every question goes to one provider, no fallback; the route table is replaced at load
+    single: str | None = None
     default_max_query_chars: int = Field(300, ge=1, le=OUTER_QUERY_CHARS)   # for a provider whose capabilities declare no limit
     providers: dict[str, GroundProvider] = Field(min_length=1)
     route: list[Route] = Field(min_length=1)
@@ -73,6 +83,24 @@ class GroundingConfig(_Strict):
                 raise ValueError(f"route {i} names a provider that is not in providers")
             if len(set(chain)) != len(chain):
                 raise ValueError(f"route {i} repeats a provider: the fallback may not be the primary or repeat")
+        if len(self.route) > 1:
+            names = [r.name for r in self.route]
+            if None in names:
+                raise ValueError("every route needs a name once there is more than one")
+            if len(set(names)) != len(names):
+                raise ValueError("route names must be different")
+        for i, r in enumerate(self.route, 1):
+            if not all(self.providers[n].speaks for n in (r.primary, *r.fallback)):
+                raise ValueError(f"route {i} names a provider that does not speak (speaks = false)")
+        if self.mode == "single":
+            if self.single is None:
+                raise ValueError("mode single needs single, the name of one provider")
+            if self.single not in self.providers:
+                raise ValueError("single names a provider that is not in providers")
+            if not self.providers[self.single].speaks:
+                raise ValueError("single names a provider that does not speak (speaks = false)")
+        elif self.single is not None:
+            raise ValueError("single is read only when mode is single")
         defaults = [i for i, r in enumerate(self.route) if r.scope is None and r.tags is None]
         if defaults != [len(self.route) - 1]:
             raise ValueError("exactly one route has no scope and no tags (the default), and it comes last")
@@ -80,4 +108,17 @@ class GroundingConfig(_Strict):
 
 
 def load_grounding(path: Path = DEFAULT_FILE) -> GroundingConfig:
-    return read_validated(Path(path), GroundingConfig)
+    cfg = read_validated(Path(path), GroundingConfig)
+    if cfg.mode == "single":
+        cfg = cfg.model_copy(update={"route": [Route(name="single", primary=cfg.single)]})
+    return cfg
+
+
+def check_route_budgets(routes: list[Route], providers: dict[str, GroundProvider], budget_s: float, file: str) -> None:
+    """Each route's providers wait their own timeout_s plus the client's grace, one after the other: the sum must fit the search budget, or a
+    fallback would never get its full time. A provider with no timeout_s takes what is left, so it adds nothing here."""
+    for i, r in enumerate(routes, 1):
+        total = sum(min(t, budget_s - GRACE_S) + GRACE_S for n in (r.primary, *r.fallback) if (t := providers[n].timeout_s) is not None)
+        if total > budget_s + 1e-9:
+            raise ConfigError(f"{file}: route {r.name or i}: its providers' timeout_s add up to {total:.2f} s, over the search budget of {budget_s:.2f} s; "
+                              f"shorten a timeout_s or drop a fallback")

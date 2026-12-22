@@ -17,12 +17,14 @@ url = "http://search.local:9000"
 secret_file = "{token}"
 
 [[route]]
+name = "cards"
 scope = ["support"]
 tags = ["cards"]
 primary = "citetrail"
 fallback = ["citesearch"]
 
 [[route]]
+name = "general"
 primary = "citetrail"
 """
 
@@ -102,11 +104,11 @@ def test_a_route_may_not_name_an_unknown_provider_whatever_the_name(tmp_path):
 
 
 def test_exactly_one_default_route_and_it_comes_last(tmp_path):
-    two_defaults = GOOD + '\n[[route]]\nprimary = "citetrail"\n'
+    two_defaults = GOOD + '\n[[route]]\nname = "again"\nprimary = "citetrail"\n'
     assert "exactly one route has no scope and no tags" in refusal(tmp_path, two_defaults)
     no_default = GOOD.rsplit("[[route]]", 1)[0]
     assert "exactly one route has no scope and no tags" in refusal(tmp_path, no_default)
-    first = '[[route]]\nprimary = "citetrail"\n\n[[route]]\nscope = ["support"]\nprimary = "citetrail"\n'
+    first = '[[route]]\nname = "a"\nprimary = "citetrail"\n\n[[route]]\nname = "b"\nscope = ["support"]\nprimary = "citetrail"\n'
     assert "and it comes last" in refusal(tmp_path, GOOD.split("[[route]]")[0] + first)
 
 

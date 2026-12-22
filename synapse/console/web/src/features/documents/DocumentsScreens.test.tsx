@@ -123,7 +123,7 @@ describe('document detail', () => {
     expect(go.getAttribute('aria-disabled') === 'true' || (go as HTMLButtonElement).disabled).toBe(true);
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(go);
-    expect(await screen.findByText(/Approved and exported for the search provider\./)).toBeTruthy();
+    expect(await screen.findByText(/Approved\. It is in Synapse's approved set\. Provider ingestion is not connected yet/)).toBeTruthy();
     await waitFor(() => { expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull(); });
   });
 
@@ -191,7 +191,7 @@ describe('withdraw', () => {
   it('states the consequence and enables confirm only for the typed name', async () => {
     const dialog = await openDialog();
     expect(within(dialog).getByText('Withdraw this document?')).toBeTruthy();
-    expect(within(dialog).getByText('It leaves the approved source. The agent stops finding it after the search provider\'s next ingest. Answers already given keep their record. This cannot be undone here. To use it again, upload it under a new name.')).toBeTruthy();
+    expect(within(dialog).getByText('It leaves Synapse\'s approved set. Callers may still find it: provider ingestion is not connected yet. Answers already given keep their record. This cannot be undone here. To use it again, upload it under a new name.')).toBeTruthy();
     const go = within(dialog).getByRole('button', { name: 'Withdraw document' });
     expect(go.getAttribute('aria-disabled') === 'true' || (go as HTMLButtonElement).disabled).toBe(true);
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
@@ -199,17 +199,17 @@ describe('withdraw', () => {
   });
   it('success shows the pill, the banner and who and when', async () => {
     await submit(await openDialog());
-    expect(await screen.findByText('Withdrawn. It leaves the export; the search provider drops it on its next re-ingest.')).toBeTruthy();
+    expect(await screen.findByText("Withdrawn. It left Synapse's approved set. Provider ingestion is not connected yet, so callers may still find it.")).toBeTruthy();
     expect(await screen.findAllByText('Withdrawn')).not.toHaveLength(0);
     expect(screen.getByText('Withdrawn by')).toBeTruthy();
     expect(screen.getByText('Withdrawn on')).toBeTruthy();
-    expect(screen.getByText('It was withdrawn and has left the export. The search provider drops it on its next re-ingest.')).toBeTruthy();
+    expect(screen.getByText("It was withdrawn from Synapse's approved set. Provider ingestion is not connected yet, so callers may still find it.")).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Withdraw' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   });
   it('a withdrawn row in the list shows the pill', async () => {
     await submit(await openDialog());
-    await screen.findByText('Withdrawn. It leaves the export; the search provider drops it on its next re-ingest.');
+    await screen.findByText("Withdrawn. It left Synapse's approved set. Provider ingestion is not connected yet, so callers may still find it.");
     mountList();
     await screen.findByRole('table', { name: 'Knowledge documents' });
     expect(await within(row(1)).findByText('Withdrawn')).toBeTruthy();
@@ -234,7 +234,7 @@ describe('withdraw', () => {
     await submit(dialog);
     expect(await within(dialog).findByText(title)).toBeTruthy();
     expect(within(dialog).getByText(new RegExp(text.slice(0, 30), 'i'))).toBeTruthy();
-    expect(screen.queryByText('Withdrawn. It leaves the export; the search provider drops it on its next re-ingest.')).toBeNull();
+    expect(screen.queryByText("Withdrawn. It left Synapse's approved set. Provider ingestion is not connected yet, so callers may still find it.")).toBeNull();
   });
   it('withdrawn but needs attention: closes, refreshes and shows it as withdrawn with the notice', async () => {
     const dialog = await openDialog();
@@ -251,7 +251,7 @@ describe('withdraw', () => {
     const before = fixtureControl.writes;
     const go = within(dialog).getByRole('button', { name: 'Withdraw document' });
     act(() => { fireEvent.click(go); fireEvent.click(go); });
-    await screen.findByText('Withdrawn. It leaves the export; the search provider drops it on its next re-ingest.');
+    await screen.findByText("Withdrawn. It left Synapse's approved set. Provider ingestion is not connected yet, so callers may still find it.");
     expect(fixtureControl.writes - before).toBe(1);
   });
   it('approve and reject also send one request for two clicks, and fall back to their own sentence', async () => {
@@ -266,7 +266,7 @@ describe('withdraw', () => {
     const before = fixtureControl.writes;
     const go = within(dialog).getByRole('button', { name: 'Approve' });
     act(() => { fireEvent.click(go); fireEvent.click(go); });
-    await screen.findByText(/Approved and exported for the search provider\./);
+    await screen.findByText(/Approved\. It is in Synapse's approved set\. Provider ingestion is not connected yet/);
     expect(fixtureControl.writes - before).toBe(1);
   });
   it('cancel returns focus to the Withdraw button', async () => {
@@ -321,17 +321,17 @@ describe('new edition (K1)', () => {
     expect(within(dialog).getByText(/loan-rates-2025 is withdrawn for good/)).toBeTruthy();
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
-    expect(await screen.findByText('Approved and exported for the search provider. loan-rates-2025 is withdrawn.')).toBeTruthy();
+    expect(await screen.findByText("Approved. loan-rates-2025 is withdrawn from Synapse's approved set. Provider ingestion is not connected yet.")).toBeTruthy();
     mountDetail('loan-rates-2025');
     expect(await screen.findByText('Replaced by')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'wire-fees' }).getAttribute('href')).toBe('/knowledge/documents/wire-fees');
   });
   it('a plain approve sends no edition and withdraws nothing', async () => {
     const dialog = await openApprove();
-    expect(within(dialog).getByText(/It joins the approved source for Verified callers\. Callers hear it/)).toBeTruthy();
+    expect(within(dialog).getByText(/It joins the approved source for Verified callers\. Callers may not find it/)).toBeTruthy();
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
-    await screen.findByText(/Approved and exported for the search provider\./);
+    await screen.findByText(/Approved\. It is in Synapse's approved set\. Provider ingestion is not connected yet/);
     mountDetail('loan-rates-2025');
     expect(await screen.findByRole('button', { name: 'Withdraw' })).toBeTruthy();
   });
@@ -386,7 +386,7 @@ describe('a slow write (result not known)', () => {
       const dialog = await openApprove();
       await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
       await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
-      await screen.findByText(/Approved and exported for the search provider\./);
+      await screen.findByText(/Approved\. It is in Synapse's approved set\. Provider ingestion is not connected yet/);
       expect(spy.mock.calls.map(([ms]) => ms)).toContain(50_000);
       expect(spy.mock.calls.filter(([ms]) => ms !== 10_000)).toHaveLength(1);
     } finally { spy.mockRestore(); }
@@ -396,7 +396,7 @@ describe('a slow write (result not known)', () => {
     fixtureControl.scenario = 'landed';
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
-    expect(await screen.findByText(/Approved and exported for the search provider\./)).toBeTruthy();
+    expect(await screen.findByText(/Approved\. It is in Synapse's approved set\. Provider ingestion is not connected yet/)).toBeTruthy();
     expect(screen.queryByText('The result is not known.')).toBeNull();
     expect(fixtureControl.writes).toBe(1);
   });
@@ -406,7 +406,7 @@ describe('a slow write (result not known)', () => {
     fixtureControl.scenario = 'landed';
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
-    expect(await screen.findByText('Approved and exported for the search provider. loan-rates-2025 is withdrawn.')).toBeTruthy();
+    expect(await screen.findByText("Approved. loan-rates-2025 is withdrawn from Synapse's approved set. Provider ingestion is not connected yet.")).toBeTruthy();
   });
   it('an edition still in flight stays not known and keeps Replaces selected', async () => {
     const dialog = await openApprove();
@@ -428,7 +428,7 @@ describe('a slow write (result not known)', () => {
     fixtureControl.scenario = 'landed';
     await userEvent.type(within(second).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(second).getByRole('button', { name: 'Withdraw document' }));
-    expect(await screen.findByText('Withdrawn. It leaves the export; the search provider drops it on its next re-ingest.')).toBeTruthy();
+    expect(await screen.findByText("Withdrawn. It left Synapse's approved set. Provider ingestion is not connected yet, so callers may still find it.")).toBeTruthy();
   });
   it('an upload that landed after the timeout shows it stored', async () => {
     mountList();

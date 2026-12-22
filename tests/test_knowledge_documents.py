@@ -150,7 +150,7 @@ def test_only_a_draft_can_be_approved_or_rejected(env):
 
 
 def test_approve_and_withdraw_only_move_the_file(env):
-    """Nothing is rebuilt: the provider ingests an export of the approved folder, Synapse never searches it."""
+    """Nothing is rebuilt: Synapse never searches the approved folder, and provider ingestion is not connected yet."""
     env.up()
     assert env.store.approve("wire-fees", "admin.one")["status"] == "approved"
     assert (env.approved / "wire-fees.md").exists() and not (env.drafts / "wire-fees.md").exists()

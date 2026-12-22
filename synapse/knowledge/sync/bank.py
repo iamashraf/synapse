@@ -18,7 +18,8 @@ from synapse.providers.secrets import ConfigError
 
 
 def ingest_bank(store: DocStore, router: GroundRouter, outbox: Outbox, *, dry_run: bool = False) -> dict[str, dict[str, int]]:
-    """provider -> counts of wanted, synced, pending and failed documents. A provider that does not take documents is left out."""
+    """provider -> counts of wanted, synced, pending and failed documents; a dry run adds unrouted, the documents a pass would delete as off the route.
+    A provider that does not take documents is left out."""
     engine = SyncEngine(store, router, outbox, include_bank=True)
     try:
         return _run(engine, dry_run)
@@ -35,10 +36,11 @@ def _run(engine: SyncEngine, dry_run: bool) -> dict[str, dict[str, int]]:
         mine = {i for i, w in wants.items() if w.op == "put" and p in engine.chain(w)}
         if dry_run:
             try:
-                synced = len(plan(wants, mine, {d.id: d for d in p.ingest.list_documents()}).synced.keys() & mine)
+                pl = plan(wants, mine, {d.id: d for d in p.ingest.list_documents()})
+                synced, unrouted = len(pl.synced.keys() & mine), sum(1 for a in pl.actions if a.op == "unroute")
             except IngestError:
-                synced = 0
-            out[p.name] = {"wanted": len(mine), "synced": synced, "pending": len(mine) - synced, "failed": 0}
+                synced, unrouted = 0, 0
+            out[p.name] = {"wanted": len(mine), "synced": synced, "pending": len(mine) - synced, "failed": 0, "unrouted": unrouted}
             continue
         engine.tick_provider(p)
         rows = {r.doc_id: r for r in outbox.rows() if r.provider == p.name and r.doc_id in mine}
@@ -71,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         outbox.close()
     for name, c in counts.items():
-        print(f"{name}: wanted={c['wanted']} synced={c['synced']} pending={c['pending']} failed={c['failed']}")
+        print(f"{name}: wanted={c['wanted']} synced={c['synced']} pending={c['pending']} failed={c['failed']}" + (f" unrouted={c['unrouted']}" if "unrouted" in c else ""))
     if not counts:
         print("no provider takes documents from here: nothing to do")
     return 0 if all(c["pending"] == c["failed"] == 0 for c in counts.values()) else 1

@@ -10,7 +10,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from tlsutil import NOW, _files
 
-from synapse.knowledge.ground.client import DEFAULT_PEER, GroundClient
 from synapse.knowledge.ground.ingest_client import IngestClient
 from synapse.knowledge.ground.router import from_file
 from synapse.pki.local_ca import LocalCA

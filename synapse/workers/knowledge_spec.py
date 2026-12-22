@@ -2,20 +2,30 @@
 
 After the last word the turn detector can hold the turn up to its ceiling (endpoint_max, 2.5 s) when it judges the line
 unfinished; the search runs inside that wait instead of after it. The turn takes the search only when its committed text is
-exactly the text searched and the follow-up topic is the same; any other search is cancelled and the turn searches as
-before. The host's gate decides on the same in-process checks as the turn's own early search, and the host masks before
-anything leaves, so no text leaves that the turn would not have sent."""
+exactly the text searched and its key (the follow-up topic and the caller's tier) is the same; any other search is cancelled
+and the turn searches as before. The host's gate (the turn's own early-search checks, and no flow step that may take the
+words) runs when the final arrives and again just before the request is sent. What is sent can still be more than the turn
+would have sent: the words of a first final the caller then went on from, or of a turn a flow step took after the request
+left. The host masks every query for search (guard.mask_search) before it leaves."""
 import asyncio
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Hashable
 from dataclasses import dataclass
+
+# /search requests the transcript may send per turn before the commit, the follow-up topic's second query included. Each one
+# costs the knowledge service a call-state read. The turn's own search (at most 2) comes on top when it does not take this one.
+MAX_REQUESTS = 2
 
 
 @dataclass(frozen=True)
 class Started:
     text: str
-    topic: str
+    key: Hashable
     task: asyncio.Task
     at: float  # loop time the search started: the prefetch budget counts from it
+
+
+class Refused(Exception):
+    """The gate closed between the final and the request: nothing was sent."""
 
 
 def _read(task: asyncio.Task) -> None:
@@ -23,41 +33,50 @@ def _read(task: asyncio.Task) -> None:
         task.exception()  # an unused search's error is not "never retrieved"; the turn that uses it logs it
 
 
-MAX_STARTS = 2  # per turn: a caller who pauses mid-question costs one replaced search, then the commit searches as before
-
-
 class Speculation:
     """At most one search in flight: each final transcript replaces the last one's search with one for the whole text so
-    far, up to MAX_STARTS a turn. Every search costs the knowledge service a call-state read, so a turn never makes more."""
+    far, while the turn's requests stay within MAX_REQUESTS."""
 
-    def __init__(self, may: Callable[[str], bool], search: Callable[[str], Coroutine]):
-        self._may, self._search = may, search
+    def __init__(self, may: Callable[[str], bool], search: Callable[[str], Coroutine], cost: Callable[[], int]):
+        self._may, self._search, self._cost = may, search, cost
         self._text = ""
         self._live: Started | None = None
-        self._starts = 0
+        self._sent = 0
 
-    def transcribed(self, text: str, topic: str) -> None:
+    def transcribed(self, text: str, key: Hashable) -> None:
         # joined as the library joins a turn's finals (audio_recognition: transcript += f" {t}", then lstrip)
         self._text = f"{self._text} {text}".lstrip()
         self.cancel()
-        if self._starts < MAX_STARTS and self._may(self._text):
-            self._starts += 1
-            task = asyncio.create_task(self._search(self._text))
+        if self._sent + self._cost() <= MAX_REQUESTS and self._may(self._text):
+            task = asyncio.create_task(self._send(self._text))
             task.add_done_callback(_read)
-            self._live = Started(self._text, topic, task, asyncio.get_running_loop().time())
+            self._live = Started(self._text, key, task, asyncio.get_running_loop().time())
 
-    def take(self, text: str, topic: str) -> tuple[Started | None, str]:
-        """At the commit: the search for exactly this text and topic, or None (any other is cancelled), and the outcome:
-        kept, changed (other words or topic), dropped (started, then capped or gated) or none (none started).
-        The next turn starts empty."""
-        live, starts = self._live, self._starts
-        self._live, self._text, self._starts = None, "", 0
+    async def _send(self, text: str):
+        cost = self._cost()
+        if self._sent + cost > MAX_REQUESTS or not self._may(text):  # just before the request: the flow may have moved
+            raise Refused
+        self._sent += cost
+        return await self._search(text)
+
+    def take(self, text: str, key: Hashable) -> tuple[Started | None, str]:
+        """At the commit: the search for exactly this text and key, or None (any other is cancelled), and the outcome:
+        kept, changed (other words or key), refused (the gate closed before the request), dropped (started, then capped or
+        gated) or none (none started). The next turn starts empty."""
+        live, started = self._live, self._sent or self._live is not None
+        self._live, self._text, self._sent = None, "", 0
         if live is None:
-            return None, "dropped" if starts else "none"
-        if live.text == text and live.topic == topic and not live.task.cancelled():
+            return None, "dropped" if started else "none"
+        if live.task.done() and not live.task.cancelled() and isinstance(live.task.exception(), Refused):
+            return None, "refused"
+        if live.text == text and live.key == key and not live.task.cancelled():
             return live, "kept"
         live.task.cancel()
         return None, "changed"
+
+    @property
+    def sent(self) -> int:
+        return self._sent
 
     def cancel(self) -> None:
         if self._live is not None:
@@ -65,5 +84,6 @@ class Speculation:
             self._live = None
 
     def reset(self) -> None:
+        """A new turn, or the agent's STT stream closed (a pause for a task, an exit): nothing carries over."""
         self.cancel()
-        self._text = ""
+        self._text, self._sent = "", 0

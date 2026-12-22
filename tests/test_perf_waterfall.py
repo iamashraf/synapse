@@ -71,10 +71,22 @@ def test_retrieval_is_the_search_span_and_a_search_begun_on_the_transcript_count
     w = t["wf"]
     assert w["stages"]["retrieval"] == pytest.approx(.45)  # 0.45 to 0.90: the wait before the commit holds the rest
     assert w["marks"]["retr_start"] == pytest.approx(.20) and w["marks"]["retr_end"] == pytest.approx(.90)
+    assert w["search"] == "transcript" and w["no_search_span"] is False and "hook_with_search" not in w["stages"]
+
+
+def test_an_old_knowledge_trace_is_marked_and_its_hook_is_not_taken_for_hook_time():
+    """Before the knowledge_search span the search sat inside the hook: that time is labelled, never compared as hook."""
     t = knowledge()
     del t["spans"][2]  # an old trace: the reply-long knowledge span alone is not taken for the search
     waterfall.annotate(t)
-    assert "retrieval" not in t["wf"]["stages"] and t["wf"]["marks"]["retr_start"] is None
+    w = t["wf"]
+    assert "retrieval" not in w["stages"] and w["marks"]["retr_start"] is None and w["no_search_span"] is True
+    assert "hook" not in w["stages"] and w["stages"]["hook_with_search"] == pytest.approx(1.85) and w["search"] is None
+    r = waterfall.section({"label": "s", "turns": [t]})
+    assert "WARNING: 1 of 1 knowledge turns have no search span" in r and "no-search-span" in r
+    p = plain()
+    waterfall.annotate(p)
+    assert p["wf"]["no_search_span"] is False and p["wf"]["search"] is None  # only a knowledge turn has a search to miss
 
 
 def test_answer_start_is_derived_when_the_caller_heard_no_separate_onset():
@@ -107,6 +119,14 @@ def test_stage_spans_are_read_from_a_langfuse_turn_at_any_depth():
     assert skipped == 0
     assert [(x["n"], round(x["s"], 3), round(x["e"], 3)) for x in got] == [("turn_hook", 10.5, 11.5), ("tool list_cards", 10.6, 11.1), ("llm", 11.6, 12.4), ("playout", 12.6, 13.6)]
     assert got[2]["a"] == {"first_token_s": 0.3} and got[3]["a"] == {"answer": True}
+
+
+def test_the_search_span_keeps_where_it_started():
+    obs = [{"id": "t", "parentObservationId": None, "name": "turn 1: knowledge", "startTime": "1970-01-01T00:00:10.000+00:00", "latency": 3.0},
+           {"id": "s", "parentObservationId": "t", "name": "knowledge_search", "startTime": "1970-01-01T00:00:10.200+00:00", "latency": 0.9,
+            "metadata": {"attributes.synapse.knowledge.search_from": "transcript"}}]
+    (got,), _ = traces.stage_spans(obs[0], obs)
+    assert got["n"] == "knowledge_search" and got["a"] == {"search_from": "transcript"}
 
 
 def step(n_plain=30, n_know=2):

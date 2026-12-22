@@ -12,7 +12,8 @@ from synapse.studio import catalogue
 # screened: sync, on a turn the screen passed, before the record read; may return a task the turn cancels if it goes unused.
 # turn_start: sync, first on every caller turn; may return a task the turn cancels if it goes unused.
 # transcribed: sync, each non-empty final transcript of the agent's own STT, before the turn commits; must not block.
-HOOKS = frozenset({"facts", "rules", "turn_start", "screened", "before_turn", "llm_node", "on_enter", "on_exit", "transcribed"})
+# stt_closed: sync, once when that STT stream ends (an AgentTask's pause closes it without on_exit).
+HOOKS = frozenset({"facts", "rules", "turn_start", "screened", "before_turn", "llm_node", "on_enter", "on_exit", "transcribed", "stt_closed"})
 
 
 @dataclass(frozen=True)

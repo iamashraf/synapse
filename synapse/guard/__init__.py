@@ -473,10 +473,26 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
         strict = True
     if text in FIXED:
         return text
+    return _masked(text, strict, strict, vocab, years=years, durations=durations)
+
+
+def mask_search(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> str:
+    """A knowledge search query, which leaves the process for the knowledge service and the grounding provider: mask_display's
+    chain without counting the line (the turn's own masking counts it once, and a query can be a part of the line), strict
+    while a cue window is open for the call or the query names one, and dates withheld always."""
+    try:
+        strict = cue_state.live(call_id) or names_cue(text, vocab)
+    except Exception as e:  # noqa: BLE001 fail closed on any fault; nothing about the text is logged
+        warn_limited("guard cue state", e)
+        strict = True
+    return _masked(text, strict, True, vocab)
+
+
+def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *, years: bool = False, durations: bool = False) -> str:
     amounts: list[str] = []
     if not strict:
         text = "\n".join(_hold_amounts(line, amounts, vocab) for line in text.split("\n"))
-    out = mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=strict,
+    out = mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=dates,
                                     years=years and not strict, durations=durations and not strict, vocab=vocab))
     return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
 

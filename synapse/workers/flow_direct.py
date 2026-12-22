@@ -58,6 +58,7 @@ class DirectEngine:
         self._timer: asyncio.Task | None = None
         self._queue: asyncio.Queue[Callable[[], Awaitable]] | None = None
         self._worker: asyncio.Task | None = None
+        self._posting = False  # a queued post is being sent: its reply may move the call
         self._stopped = False
         self._halted = False  # stopped by halt(): the one stop resume() undoes
         self._idle = 0
@@ -398,16 +399,21 @@ class DirectEngine:
     async def _drain(self) -> None:
         while True:
             post = await self._queue.get()
+            self._posting = True
             try:
                 await post()
             except asyncio.CancelledError:
                 raise
             except Exception as e:
                 log.warning("call %s: flow post failed: %s", self.client.call_id, type(e).__name__)
+            finally:
+                self._posting = False
 
     def may_take(self) -> bool:
-        """A collect step waits or is about to ask: the caller's next words may be the step's, which only the classifier hears."""
-        return not self._stopped and (self.realiser.listening or (self.view is not None and self.view.type == "collect"))
+        """The caller's next words may be a collect step's, which only the classifier hears: one waits or is about to ask,
+        or a flow post is queued or being sent, whose reply may move the call to one."""
+        busy = self._posting or (self._queue is not None and not self._queue.empty())
+        return not self._stopped and (busy or self.realiser.listening or (self.view is not None and self.view.type == "collect"))
 
     def turn_completed(self, text: str | None = None) -> bool:
         """A caller turn ended: counted in call-state, in order, never awaited on the reply path. With the caller's

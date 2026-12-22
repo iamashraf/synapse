@@ -35,6 +35,7 @@ def _num(v):
 
 
 NUM_ATTRS, BOOL_ATTRS, STR_ATTRS = ("first_token_s", "ttfb_s"), ("answer", "cancelled"), ("line",)  # span attributes after synapse.turn.
+KNOWLEDGE_ATTRS = ("search_from",)  # after synapse.knowledge.: where the search began (workers.knowledge._search_stage)
 STAGE_NAMES = ("eot_wait", "stt", "turn_hook", "llm", "tts", "playout", "knowledge", "knowledge_search")
 
 
@@ -45,9 +46,10 @@ def _bool(v):
 def _attrs(meta):
     """The attributes waterfall.py reads, typed; None when one is present but unreadable."""
     out = {}
-    for names, conv in ((NUM_ATTRS, _num), (BOOL_ATTRS, _bool), (STR_ATTRS, lambda v: v if isinstance(v, str) else None)):
+    text = lambda v: v if isinstance(v, str) else None  # noqa: E731
+    for prefix, names, conv in (("turn.", NUM_ATTRS, _num), ("turn.", BOOL_ATTRS, _bool), ("turn.", STR_ATTRS, text), ("knowledge.", KNOWLEDGE_ATTRS, text)):
         for k in names:
-            if (key := "attributes.synapse.turn." + k) in meta:
+            if (key := "attributes.synapse." + prefix + k) in meta:
                 if (v := conv(meta[key])) is None:
                     return None
                 out[k] = v

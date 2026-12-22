@@ -17,10 +17,10 @@ Seconds from the caller's last sample. e2e_client = first loud audio (a filler c
 | knowledge residual | 0.05 | n<10 | n<30 | 2 |
 
 ### Stage p50 per class (seconds)
-| class | input_lag | eot_wait | stt | retrieval | tool | hook | llm | to_tts | tts_ttfb | tts_to_play | other_speech | to_caller | residual |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| no_tool | 0.05 | 0.50 | 0.00 | - | - | 0.10 | 0.40 | 0.20 | 0.15 | 0.05 | - | 0.12 | 0.05 |
-| knowledge | 0.05 | 0.40 | - | 1.80 | - | 0.05 | 0.50 | 0.15 | 0.20 | 0.05 | 0.00 | 0.12 | 0.05 |
+| class | input_lag | eot_wait | stt | retrieval | tool | hook | hook_with_search | llm | to_tts | tts_ttfb | tts_to_play | other_speech | to_caller | residual |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| no_tool | 0.05 | 0.50 | 0.00 | - | - | 0.10 | - | 0.40 | 0.20 | 0.15 | 0.05 | - | 0.12 | 0.05 |
+| knowledge | 0.05 | 0.40 | - | 1.80 | - | 0.05 | - | 0.50 | 0.15 | 0.20 | 0.05 | 0.00 | 0.12 | 0.05 |
 
 ### Per turn (marks in seconds after the caller's last sample; t_stop is epoch seconds)
 | call/turn | class | t_stop | vad_end | commit | hook_end | retr_start | retr_end | llm_req | first_token | tts_req | tts_byte | server_audio | filler | answer | src | residual |

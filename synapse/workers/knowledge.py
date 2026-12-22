@@ -20,7 +20,7 @@ from synapse.guard.profile import MaxSentencesCheck, TopicCheck
 from synapse.errlog import task_failed
 from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, NO_PASSAGES, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
                                        asks_for_advice, asks_for_human, is_ack, is_farewell, is_routing, is_unclear, search_query, search_result_text, select_current, worth_searching)
-from synapse.guard import KEEP_MAX, mask_display, public_numbers
+from synapse.guard import KEEP_MAX, mask_display, mask_search, public_numbers
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.knowledge.settings import RetrievalSettings
@@ -32,7 +32,7 @@ from synapse.workers.human import speak_answer
 from synapse.workers.output import CodeSaysOffer
 from synapse.workers.base import CallDeps, timed_tool
 from synapse.workers.closing import can_close, close, say_goodbye
-from synapse.workers.common import VAD_PREFIX_PADDING, audit_rows, record_dropped
+from synapse.workers.common import VAD_PREFIX_PADDING, audit_rows, call_vocab, record_dropped
 from synapse.workers.knowledge_client import NOT_IN_CONTEXT, TIMEOUT, KnowledgeClient, KnowledgeUnavailable
 from synapse.workers.knowledge_offer import _Offer, _is_no, _is_yes, _reply_speech, _speech_var
 from synapse.workers.knowledge_spec import Speculation, Started
@@ -96,7 +96,7 @@ class Grounding:
         self.sources = Sources()
         self._prefetched: dict | None = None  # {"id", "texts", "result"} for the question the hook or llm_node last looked at
         self._early: tuple[str, asyncio.Task, float, str] | None = None  # (message id, search, loop time it started, where) from screened
-        self._spec = Speculation(self._may_search_early, lambda raw: self._search(self.session.userdata.knowledge, mask_display(raw)))  # leaves the process: masked
+        self._spec = Speculation(self._may_search_early, lambda raw: self._search(self.session.userdata.knowledge, raw), self._requests)
         self._spoken: Started | None = None  # the search the final transcript started for this turn's words, until screened takes it
         self._started = False
         self._question = ""
@@ -143,7 +143,7 @@ class Grounding:
             self._metrics_from = model
 
     async def on_exit(self) -> None:
-        self._spec.reset()
+        self.stt_closed()
         if self._metrics_from is not None:
             self._metrics_from.off("metrics_collected", self._metric)
             self._metrics_from = None
@@ -320,7 +320,7 @@ class Grounding:
         ended = None
         try:
             async with asyncio.timeout_at(began + PREFETCH_BUDGET):
-                bodies, ended = await (early[0] if early else self._search(deps.knowledge, mask_display(text)))  # leaves the process: masked
+                bodies, ended = await (early[0] if early else self._search(deps.knowledge, text))
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
@@ -346,12 +346,20 @@ class Grounding:
         turns.stage("knowledge_search", now - (asyncio.get_running_loop().time() - began), ended or now,
                     {"synapse.knowledge.search_from": source})
 
-    async def _search(self, client: KnowledgeClient, masked: str) -> tuple[list[dict], float]:
+    def _requests(self) -> int:
+        """/search requests one _search sends: the follow-up topic adds the second."""
+        return 2 if self._topic else 1
+
+    def _masked(self, raw: str) -> str:
+        deps: CallDeps = self.session.userdata
+        return mask_search(raw, deps.call_id, call_vocab(deps))
+
+    async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
         """The caller's words, and beside them the same words with the last topic (a follow-up, "am I qualified for it", names
         none). The second reply counts only when the first is below the floor; otherwise it is cancelled, its errors with it.
         Returns the replies to observe, the one to use last, and the wall time they came; nothing of this turn's draft is
-        touched, so it can run early."""
-        topic, follow = self._topic, None
+        touched, so it can run early. The words are masked for search here, the one place a query leaves the process."""
+        topic, follow, masked = self._topic, None, self._masked(raw)
         first = asyncio.create_task(client.search(search_query(masked), tags=self.tags))
         if topic:
             follow = asyncio.create_task(client.search(search_query(f"{masked} {topic}"), tags=self.tags))
@@ -406,8 +414,20 @@ class Grounding:
             return False
         return self.agent.may_search_early(raw, deps) and self._worth_early(raw, self._closes and getattr(deps, "closing", "") == "asked")
 
+    def _key(self) -> tuple[str, str]:
+        """What a search's result depends on besides the words: the follow-up topic, and the tier the agent was last told
+        (a change in the end-of-turn wait searches again; call-state lowers the tier per request)."""
+        return self._topic, self.agent._told_tier()
+
     def transcribed(self, text: str) -> None:
-        self._spec.transcribed(text, self._topic)
+        self._spec.transcribed(text, self._key())
+
+    def stt_closed(self) -> None:
+        """The agent's STT stream closed (a pause for a task, an exit): no words or search carry into a later turn."""
+        self._spec.reset()
+        if self._spoken is not None:
+            self._spoken.task.cancel()
+            self._spoken = None
 
     def screened(self, new_message) -> asyncio.Task | None:
         """The screen passed this turn: the search it will make (_turn) starts now, beside the record read, unless the final
@@ -422,7 +442,7 @@ class Grounding:
         if spoken is not None:
             self._early = new_message.id, spoken.task, spoken.at, "transcript"
             return spoken.task
-        task = asyncio.create_task(self._search(self.session.userdata.knowledge, mask_display(raw)))  # leaves the process: masked
+        task = asyncio.create_task(self._search(self.session.userdata.knowledge, raw))
         task.add_done_callback(lambda t: t.cancelled() or t.exception())  # an unused one's error is not "never retrieved"
         self._early = new_message.id, task, asyncio.get_running_loop().time(), "commit"
         return task
@@ -435,9 +455,11 @@ class Grounding:
         except RuntimeError:
             answering = False
         self._heard = raw, answering
-        self._spoken, outcome = self._spec.take(raw, self._topic)
-        if outcome != "none":  # ids only: the hit rate of the search begun on the transcript
-            log.info(json.dumps({"event": "knowledge_spec", "call_id": self.session.userdata.call_id, "agent": self.label, "outcome": outcome}))
+        requests = self._spec.sent
+        self._spoken, outcome = self._spec.take(raw, self._key())
+        if outcome != "none":  # ids and counts only: the hit rate and the extra /search load of the search begun on the transcript
+            log.info(json.dumps({"event": "knowledge_spec", "call_id": self.session.userdata.call_id, "agent": self.label,
+                                 "outcome": outcome, "requests": requests}))
         return self._spoken.task if self._spoken else None  # a turn dropped before screened takes it cancels it
 
     async def before_turn(self, turn_ctx, new_message) -> None:
@@ -695,7 +717,7 @@ class Grounding:
 
         def audited(outcome: str, code: str) -> None:  # codes only: the query never reaches the audit
             audit_rows(deps.call_id, self.label, [("tools.call", outcome, code)], resource="tool:search_knowledge")
-        q = search_query(query)
+        q = search_query(self._masked(query))  # the model's query may carry what the caller said
         if not q:
             audited("refused", "tool_bad_params")
             return EMPTY_QUERY

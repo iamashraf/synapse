@@ -168,7 +168,7 @@ Each takes seconds on an idle machine, so only `full` runs them. List them: `.ve
 - Subprocess and fresh-interpreter runs: audit chain workers, plugin and worker imports, `test_eval_client.py`, `test_demo_scripts.py` (runs `stack.sh`), `test_tls_clients.py`, `test_setup_e2e.py` (real certificates).
 - Floods: `test_callstate_transcript_stream.py` (2,500 requests), `test_callstate_messages.py`, `test_callstate_flow_routes.py`.
 - Whole-suite scans: `test_flow_engine_parity.py`, `test_run_tests.py` (parses every module), `test_console_planted_hard_forms.py::test_probe_sse`.
-- Real embedding model: `test_answer_set.py`, `test_knowledge_eval.py`, `test_knowledge_app.py`.
+- Real embedding model: `test_knowledge_app.py`.
 
 ## Simulated time
 

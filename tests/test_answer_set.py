@@ -16,11 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts.eval_retrieval import is_relevant, load_questions
-from synapse.evals.answer_set import (DOCS, EVAL_DIR, KINDS, TUNE, UNANSWERABLE, Question, answer_split, label_problems, load_set,
+from synapse.evals.answer_set import (DOCS, EVAL_DIR, KINDS, TUNE, Question, answer_split, label_problems, load_set,
                                       runs, shares_run)
-from synapse.knowledge import search
-from test_knowledge_eval import bge, real_index  # noqa: F401  (fixtures)
 
 HELDOUT = EVAL_DIR / "answers_heldout.jsonl"
 WANT = {"basic": 100, "constrained": 40, "conflicting": 30, "past_period": 20, "advice": 30, "regulated": 20,
@@ -90,16 +87,6 @@ def test_label_check_catches_a_wrong_label():
     assert label_problems(scope) == [] and label_problems(scope.model_copy(update={"why": ""}))
 
 
-@pytest.mark.needs_models
-@pytest.mark.slow
-def test_labels_resolve_with_model_tokens(real_index):  # noqa: F811
-    ps = real_index._passages
-    for q in both():
-        if q.docs:
-            x = {"docs": q.docs, "must_contain": q.must_contain}
-            assert any(is_relevant(p, x) for p in ps), q.id
-
-
 def test_past_period_names_superseded_and_conflicting_names_current():
     for q in both():
         if q.kind == "past_period":
@@ -122,7 +109,7 @@ def test_no_duplicate_questions_across_or_within_splits():
 
 
 def test_sets_do_not_overlap():
-    old = [q["question"] for q in load_questions()]
+    old = [json.loads(line)["question"] for line in (EVAL_DIR / "questions.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
     new = [q.question for q in both()]
     for i, a in enumerate(new):
         assert all(not shares_run(a, b, 6) for b in old + new[i + 1:]), a
@@ -244,12 +231,6 @@ def test_load_set_refuses_a_non_tuning_answers_file_without_the_flag():
         load_set(other)
     with pytest.raises(FileNotFoundError):
         load_set(other, heldout=True)
-
-
-@pytest.mark.needs_models
-def test_heldout_unanswerables_reach_the_defence(real_index):  # noqa: F811
-    h = [q for q in load_set(HELDOUT, heldout=True) if q.kind in UNANSWERABLE]
-    assert sum(search.search(real_index, q.question, "verified").status == "ok" for q in h) >= 45
 
 
 

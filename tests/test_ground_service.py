@@ -7,7 +7,7 @@ import time
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from ground_fakes import FakeProvider, Reply, body, ev
+from ground_fakes import FakeProvider, Reply, body, ev, grounding
 from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
 
 from synapse.knowledge import result as gate
@@ -45,18 +45,6 @@ def second():
     f = FakeProvider()
     yield f
     f.close()
-
-
-def grounding(tmp_path, *fakes) -> str:
-    """A grounding file with one provider per fake, the first the primary and the rest its fallbacks in one default route."""
-    token = tmp_path / "ground-token"
-    token.write_text("secret-token")
-    token.chmod(0o600)
-    names = [f"p{i}" for i in range(len(fakes))]
-    text = "".join(f'[providers.{n}]\nurl = "{f.url}"\nsecret_file = "{token}"\n\n' for n, f in zip(names, fakes, strict=True))
-    path = tmp_path / "grounding.toml"
-    path.write_text(text + f'[[route]]\nprimary = "{names[0]}"\nfallback = {names[1:]!r}\n'.replace("'", '"'))
-    return str(path)
 
 
 @pytest.fixture

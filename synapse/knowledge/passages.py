@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from synapse.knowledge.idtokens import canon, id_tokens, within
+from synapse.knowledge.trim import Unit, render_units, split_units
 
 AUDIENCES = {"public", "verified"}
 KEYS = {"audience", "superseded_by", "approved_by", "effective_date", "tags", "scope"}
@@ -15,8 +16,6 @@ SHARED = "shared"   # a document with no scope line is visible to every scope
 SCOPE = re.compile(r"[a-z][a-z0-9_]{0,39}")   # an agent label
 APPROVER = re.compile(r"[a-z][a-z0-9_.-]{1,40}")
 _HEADING = re.compile(r"(#{1,6})\s+(.*\S)\s*$")
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-_LIST_NUMBER = re.compile(r"\d+[.)]")
 
 
 @dataclass(frozen=True)
@@ -32,14 +31,6 @@ class Passage:
     approved_by: str = ""
     tags: tuple[str, ...] = ()
     scope: str = SHARED   # SHARED, or the one agent label that may see this passage
-
-
-@dataclass
-class _Unit:
-    sep: str      # what joined it to the previous unit in the source: " " or "\n"
-    text: str
-    kind: str     # "sentence", "thead" (header plus separator row) or "row"
-    table: int = -1
 
 
 def parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[str]]]]:
@@ -92,61 +83,7 @@ def parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[s
     return meta, title, sections
 
 
-def split_units(lines: list[str], count_tokens: Callable[[str], int], max_tokens: int) -> list[_Unit]:
-    units: list[_Unit] = []
-    tables = 0
-    stripped = [line.strip() for line in lines]
-    i = 0
-    while i < len(stripped):
-        line = stripped[i]
-        if not line:
-            i += 1
-        elif line.startswith("|"):
-            j = i
-            while j < len(stripped) and stripped[j].startswith("|"):
-                j += 1
-            head = 2 if j - i >= 2 and set(stripped[i + 1]) <= set("|:- ") else 1
-            units.append(_Unit("\n", "\n".join(stripped[i:i + head]), "thead", tables))
-            units += [_Unit("\n", row, "row", tables) for row in stripped[i + head:j]]
-            tables += 1
-            i = j
-        else:
-            parts = _SENTENCE_END.split(line)
-            if len(parts) > 1 and _LIST_NUMBER.fullmatch(parts[0]):
-                parts[:2] = [f"{parts[0]} {parts[1]}"]
-            pieces = [piece for part in parts for piece in _split_long(part, count_tokens, max_tokens)]
-            units += [_Unit("\n" if k == 0 else " ", piece, "sentence") for k, piece in enumerate(pieces)]
-            i += 1
-    return units
-
-
-def _split_long(sentence: str, count_tokens: Callable[[str], int], max_tokens: int) -> list[str]:
-    if count_tokens(sentence) <= max_tokens:
-        return [sentence]
-    pieces, words = [], []
-    for word in sentence.split():
-        if words and count_tokens(" ".join([*words, word])) > max_tokens:
-            pieces.append(" ".join(words))
-            words = []
-        words.append(word)
-    return [*pieces, " ".join(words)]
-
-
-def render_units(units: list[_Unit], picked: list[int]) -> str:
-    """Join the picked units; a passage holding table rows repeats that table's header."""
-    out: list[str] = []
-    have = {units[j].table for j in picked if units[j].kind == "thead"}
-    for j in picked:
-        u = units[j]
-        if u.kind == "row" and u.table not in have:
-            head = next(x for x in units if x.kind == "thead" and x.table == u.table)
-            out += ["\n", head.text] if out else [head.text]
-            have.add(u.table)
-        out += [u.sep, u.text] if out else [u.text]
-    return "".join(out)
-
-
-def _chunk(units: list[_Unit], count_tokens: Callable[[str], int], max_tokens: int, overlap: int) -> list[str]:
+def _chunk(units: list[Unit], count_tokens: Callable[[str], int], max_tokens: int, overlap: int) -> list[str]:
     chunks: list[str] = []
     current: list[int] = []
     i = 0

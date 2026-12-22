@@ -91,7 +91,5 @@ def test_offline_and_telemetry_settings_in_process():
 
 def test_no_hub_calls_in_source():
     sources = package_files(KNOWLEDGE) + [ROOT / "synapse" / "memory" / "embed.py"]   # the embedder moved out of the knowledge package
-    eval_script = ROOT / "scripts" / "eval_retrieval.py"
-    sources += [eval_script] if eval_script.exists() else []
     hits = [f"{p.relative_to(ROOT)}:{n}" for p in sources for n, line in enumerate(p.read_text().splitlines(), 1) if HUB_CALLS.search(line)]
     assert not hits, hits

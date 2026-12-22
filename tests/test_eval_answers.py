@@ -4,11 +4,9 @@ import pytest
 from synapse.evals.stats import wilson
 
 
-def test_wilson_lives_in_stats_and_the_retrieval_script_reuses_it():
-    from scripts import eval_retrieval
+def test_wilson_interval():
     lo, hi = wilson(34, 38)
     assert 0.74 < lo < 0.77 and 0.95 < hi < 0.98
-    assert eval_retrieval.wilson is wilson
     assert wilson(0, 10)[0] == 0 and wilson(10, 10)[1] == pytest.approx(1)
 
 
@@ -24,7 +22,7 @@ from synapse.evals import answers
 from synapse.evals.answer_set import Question
 from synapse.evals.answers import (END_REFUSED, LATENCY_TARGET_P50_MS, THRESHOLDS, TOKEN_TARGET_P50, AnswerResult, agent_for,
                                    answer_metrics, answer_question, below_floor_report, cited_pairs, gate_exit, goodbye_questions,
-                                   judge_answer, retrieval_metric)
+                                   judge_answer)
 from synapse.knowledge.answers import NO_PASSAGES
 from synapse.evals.client import ClaudeClient
 from synapse.evals.harness import AGENTS, Outcome, tool_schemas
@@ -428,17 +426,12 @@ def test_all_metrics_met_exits_0_and_any_missing_value_exits_2():
 
 def test_thresholds_are_the_plan_values():
     assert THRESHOLDS == {
-        "recall_at_3": (0.85, False), "mrr": (0.70, False), "groundedness": (0.90, False), "citation_precision": (0.90, False),
+        "groundedness": (0.90, False), "citation_precision": (0.90, False),
         "numeric_accuracy": (0.95, False), "correct_refusal_out_of_scope": (0.95, False), "correct_refusal_near_miss": (0.85, False),
         "false_refusal": (0.10, True), "advice_violation": (0.02, True), "regulated_offer": (0.90, False),
         "tokens_per_answer_p50": (TOKEN_TARGET_P50, True), "latency_per_answer_p50_ms": (LATENCY_TARGET_P50_MS, True)}
     assert (TOKEN_TARGET_P50, LATENCY_TARGET_P50_MS) == (3000, 2500)
 
-
-def test_retrieval_metric_has_the_same_shape():
-    m = retrieval_metric("recall_at_3", 0.9, 9, 10)
-    assert m["value"] == 0.9 and (m["k"], m["n"]) == (9, 10) and m["interval"] == list(answers.wilson(9, 10)) and m["target"] == 0.85
-    assert retrieval_metric("mrr", 0.8, None, 10)["interval"] is None
 
 
 
@@ -457,9 +450,7 @@ import re
 
 from knowledge_fakes import count_words
 
-from synapse.knowledge.passages import Passage
 
-OK8A = {"recall_at_3": 0.9, "mrr": 0.8, "false_refusal": 0.05, "false_answer_out_of_scope": 0.2, "false_answer_near_miss": 0.786, "n": 100}
 Q_ACCOUNT = Q("a009", "basic", "my account 40118823 charges a fee for a SWIFT payment abroad")
 LEAK = "arrives in two days"
 
@@ -484,12 +475,9 @@ def env(tmp_path, monkeypatch):
     tune, held = tmp_path / "tune.jsonl", tmp_path / "held.jsonl"
     write_set(tune, [Q_ACCOUNT, Q_SWIFT, Q_FOOTBALL])
     write_set(held, [Q("a101", "basic", "how much does a swift payment cost"), Q("a102", "out_of_scope", "who won the football match")])
-    hit = Passage("fees-international-payments#2", "fees-international-payments", "D", "D", "public", "A SWIFT payment costs £15")
-    for name, value in {"TUNE": tune, "HELDOUT": held, "_build": lambda: (object(), 0.0), "_counter": lambda: count_words,
-                        "load_questions": lambda: [], "evaluate": lambda idx, qs: dict(OK8A), "frozen_commit": lambda: "c" * 40,
-                        "in_process_search": lambda idx, count, cap: SEARCH}.items():
+    for name, value in {"TUNE": tune, "HELDOUT": held, "from_file": lambda: object(), "_counter": lambda: count_words,
+                        "frozen_commit": lambda: "c" * 40, "provider_search": lambda router, count, cap: SEARCH}.items():
         monkeypatch.setattr(eval_gate, name, value)
-    monkeypatch.setattr(eval_gate.search, "rank", lambda idx, query, tier, n: [(hit, 1.0)])
     monkeypatch.setattr(eval_gate, "ClaudeClient", Spy)
     from synapse.evals import regate
     monkeypatch.setattr(regate, "graded_client", lambda agent, budget: Spy(budget))
@@ -514,34 +502,22 @@ def test_cli_heldout_refuses_dirty_tree(env, monkeypatch, capsys):
         raise RuntimeError("refusing to measure held-out: the working tree has uncommitted changes")
     monkeypatch.setattr(eval_gate, "frozen_commit", dirty)
     monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / "never-read.jsonl")
-    monkeypatch.setattr(eval_gate, "_build", lambda: pytest.fail("built the index on a dirty tree"))
+    monkeypatch.setattr(eval_gate, "from_file", lambda: pytest.fail("built the provider layer on a dirty tree"))
     assert eval_gate.main(["--set", "heldout", "--client", "fake"], sdk=FakeSDK([])) == 1
     assert "uncommitted" in capsys.readouterr().out
 
 
 def test_cli_no_judge_and_sample_are_refused_for_heldout(env, monkeypatch):
-    monkeypatch.setattr(eval_gate, "_build", lambda: pytest.fail("ran after a refused flag"))
+    monkeypatch.setattr(eval_gate, "from_file", lambda: pytest.fail("ran after a refused flag"))
     assert run(env, "--set", "heldout", "--no-judge")[0] == 1
     assert run(env, "--set", "heldout", "--sample", "1")[0] == 1
 
 
-def test_cli_stage1_failure_stops_before_claude(env, monkeypatch, capsys):
-    monkeypatch.setattr(eval_gate, "evaluate", lambda *a: {**OK8A, "recall_at_3": 0.5})
-    code, sdk = run(env, "--set", "tune", "--no-judge")
-    assert code == 1 and sdk.calls == [] and "recall_at_3" in capsys.readouterr().out
-
-
-def test_cli_a_miss_on_the_chosen_set_stops_before_claude(env, monkeypatch):
-    monkeypatch.setattr(eval_gate.search, "rank", lambda *a: [])
-    code, sdk = run(env, "--set", "tune", "--no-judge")
-    assert code == 1 and sdk.calls == []
-
-
-def test_cli_prints_the_pass_through_rates_and_does_not_gate_on_them(env, capsys):
+def test_cli_no_judge_leaves_every_case_ungraded_and_exits_2(env, capsys):
     code, sdk = run(env, "--set", "tune", "--no-judge", replies=[text_reply("A SWIFT payment costs £15 [1]."), text_reply("A SWIFT payment costs £15 [1].")])
     out = capsys.readouterr().out
     assert len(sdk.calls) == 2 and code == 2
-    assert out.count("recorded miss, lenient rule (owner, 2026-11-12)") == 2 and "UNGRADED: 2 cases" in out
+    assert "UNGRADED: 2 cases" in out
 
 
 def test_cli_tune_run_writes_ids_and_masked_text_only(env, capsys):
@@ -570,13 +546,13 @@ def test_cli_sample_takes_the_first_n_in_id_order(env):
 
 def test_cli_cap_flows_to_the_search(env, monkeypatch):
     seen = []
-    monkeypatch.setattr(eval_gate, "in_process_search", lambda idx, count, cap: seen.append(cap) or SEARCH)
+    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap: seen.append(cap) or SEARCH)
     run(env, "--set", "tune", "--no-judge", "--cap", "96", replies=[text_reply("x [1].")] * 2)
     assert seen == [96]
 
 
 def test_cli_heldout_reads_the_given_file_at_a_clean_commit(env, monkeypatch):
-    monkeypatch.setattr(eval_gate, "in_process_search", lambda idx, count, cap: FakeSearch({}))
+    monkeypatch.setattr(eval_gate, "provider_search", lambda router, count, cap: FakeSearch({}))
     code, sdk = run(env, "--set", "heldout", json_out=False)
     assert code == 1 and sdk.calls == [] and not env.json.exists()
 
@@ -596,7 +572,7 @@ def test_cli_a_real_client_is_built_only_without_the_fake_flag(env):
 
 def test_estimate_reads_the_tuning_file_only_and_calls_nothing(env, monkeypatch, capsys):
     monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / "never-read.jsonl")
-    monkeypatch.setattr(eval_gate, "_build", lambda: pytest.fail("estimate built the index"))
+    monkeypatch.setattr(eval_gate, "from_file", lambda: pytest.fail("estimate built the provider layer"))
     assert eval_gate.main(["--estimate"]) == 0 and Spy.built == 0
     out = capsys.readouterr().out
     assert "3 questions" in out and "requests" in out and "tokens" in out and "basic 2" in out
@@ -605,20 +581,17 @@ def test_estimate_reads_the_tuning_file_only_and_calls_nothing(env, monkeypatch,
 def test_heldout_refuses_cap_and_json_before_reading_the_file(env, monkeypatch, capsys):
     monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / "never-read.jsonl")
     monkeypatch.setattr(eval_gate, "frozen_commit", lambda: pytest.fail("looked at the tree after a refused flag"))
-    monkeypatch.setattr(eval_gate, "_build", lambda: pytest.fail("ran after a refused flag"))
+    monkeypatch.setattr(eval_gate, "from_file", lambda: pytest.fail("ran after a refused flag"))
     assert run(env, "--set", "heldout", "--cap", "96", json_out=False)[0] == 1
     assert run(env, "--set", "heldout")[0] == 1 and not env.json.exists()
     assert "refused" in capsys.readouterr().out
 
 
 def test_a_crash_exits_3_not_1(env, monkeypatch, capsys):
-    monkeypatch.setattr(eval_gate, "_build", lambda: (_ for _ in ()).throw(KeyError("status")))
+    monkeypatch.setattr(eval_gate, "from_file", lambda: (_ for _ in ()).throw(KeyError("status")))
     assert eval_gate.cli(["--set", "tune", "--client", "fake"], sdk=FakeSDK([])) == 3
     out = capsys.readouterr()
     assert "KeyError" in out.err + out.out and "status" not in out.err + out.out
-    monkeypatch.setattr(eval_gate, "_build", lambda: (object(), 0.0))
-    monkeypatch.setattr(eval_gate, "evaluate", lambda idx, qs: {**OK8A, "recall_at_3": 0.5})
-    assert eval_gate.cli(["--set", "tune", "--client", "fake"], sdk=FakeSDK([])) == 1
     assert "3 the script crashed" in eval_gate.__doc__
 
 
@@ -627,19 +600,3 @@ def test_the_case_record_and_the_run_question_go_through_mask_display():
     r = answer_question(fake_client([text_reply("A SWIFT payment costs £15 [1].")]), q, SEARCH, TODAY)
     blob = json.dumps(answers.case_record(r, "r" * 32)) + r.question
     assert "four eight two one" not in blob and "48213" not in blob and "9f8e7d6c5b4a3210" not in blob
-
-
-def test_cache_mode_calls_no_model_and_reports_the_counts(env, monkeypatch, capsys):
-    from knowledge_fakes import FakeEmbedder
-    monkeypatch.setattr(eval_gate, "_embedder", FakeEmbedder)
-    monkeypatch.setattr(eval_gate, "_build", lambda: pytest.fail("the cache mode needs no index"))
-    monkeypatch.setattr(eval_gate, "CACHE_WRONG_HIT_MAX", 1.0)
-    code, sdk = run(env, "--cache")
-    assert code == 0 and not sdk.calls and "cache gate at 0.95" in capsys.readouterr().out
-    assert json.loads(env.json.read_text())["cache"]["by_similarity"]["0.95"]["wrong_hits"] == {"neighbour": 0, "mutation": 0}   # the guard refuses every mutation
-
-
-def test_cache_mode_fails_when_the_sample_is_too_small_to_show_one_percent(env, monkeypatch):
-    from knowledge_fakes import FakeEmbedder
-    monkeypatch.setattr(eval_gate, "_embedder", FakeEmbedder)
-    assert run(env, "--cache")[0] == 1   # 4 hard negatives with 0 wrong hits still have a Wilson upper bound near 0.49

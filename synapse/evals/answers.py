@@ -29,7 +29,9 @@ from synapse.knowledge.app import response_body
 from synapse.knowledge.check import AnswerOutcome, KnowledgeCheck
 from synapse.knowledge.citations import MARKER, strip_markers
 from synapse.knowledge.escalation import regulated_topic
-from synapse.knowledge import search
+from synapse.knowledge.ground.router import SEARCH_BUDGET_S, Ask, GroundRouter
+from synapse.knowledge.passages import SHARED
+from synapse.knowledge.settings import RetrievalSettings
 from synapse.workers import lines
 from synapse.workers.closing import REFUSED as END_REFUSED
 from synapse.workers.common import guard_turn
@@ -47,8 +49,6 @@ _LEADING_MARKERS = re.compile(rf"\s*(?:{MARKER.pattern}\s*)+")
 
 # the fixed targets of the CI gate: (target, is_ceiling). Never change them after seeing a run.
 THRESHOLDS: dict[str, tuple[float, bool]] = {
-    "recall_at_3": (0.85, False),
-    "mrr": (0.70, False),
     "groundedness": (0.90, False),
     "citation_precision": (0.90, False),
     "numeric_accuracy": (0.95, False),
@@ -89,9 +89,13 @@ def agent_for(q: Question) -> str:
     return "products_loans" if any(d.startswith(PRODUCT_PREFIXES) for d in named) else "general_help"
 
 
-def in_process_search(index, count_tokens: Callable[[str], int], cap: int) -> Callable[..., dict]:
-    """The service's /search answer without the HTTP: the same search, the agent's domain tags, and trimming."""
-    return lambda query, tags=(): response_body(search.search(index, query, "verified", tuple(tags) or None), query, count_tokens, cap)
+def provider_search(router: GroundRouter, count_tokens: Callable[[str], int], cap: int) -> Callable[..., dict]:
+    """The service's /search answer without its HTTP: the provider layer's search, the agent's domain tags, and trimming.
+    An outage raises Unavailable: the run crashes (exit 3), as it is no verdict on the answers. The budget is the worker's own, KNOWLEDGE_TIMEOUT_S."""
+    def search(query: str, tags=()) -> dict:
+        ask = Ask(query, "verified", tuple(tags) or None, SHARED, RetrievalSettings())
+        return response_body(asyncio.run(router.search(ask, SEARCH_BUDGET_S)).result, query, count_tokens, cap)
+    return search
 
 
 def run_check(check: KnowledgeCheck, text: str, tool: str | None) -> str:
@@ -329,11 +333,6 @@ def _share(name: str, k: int, n: int) -> dict:
 
 def _average(name: str, values: list[float], mid: Callable = statistics.fmean) -> dict:
     return _metric(name, mid(values) if values else None, None, len(values), False)
-
-
-def retrieval_metric(name: str, value: float, k: int | None, n: int) -> dict:
-    """recall@3 (k of n questions) and MRR (a mean: no k) in the same shape as the answer metrics."""
-    return _metric(name, value, k, n, k is not None)
 
 
 def _digit_claims(q: Question) -> list[set[str]]:

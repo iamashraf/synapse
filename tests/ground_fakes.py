@@ -21,6 +21,26 @@ def body(status: str = "found", evidence=None, reason: str | None = None, **kw) 
     return out | ({"reason": reason} if reason else {}) | kw
 
 
+def grounding(tmp_path, *fakes) -> str:
+    """A grounding file with one provider per fake, the first the primary and the rest its fallbacks in one default route."""
+    token = tmp_path / "ground-token"
+    token.write_text("secret-token")
+    token.chmod(0o600)
+    names = [f"p{i}" for i in range(len(fakes))]
+    text = "".join(f'[providers.{n}]\nurl = "{f.url}"\nsecret_file = "{token}"\n\n' for n, f in zip(names, fakes, strict=True))
+    path = tmp_path / "grounding.toml"
+    path.write_text(text + f'[[route]]\nprimary = "{names[0]}"\nfallback = {names[1:]!r}\n'.replace("'", '"'))
+    return str(path)
+
+
+class StubIndex:
+    """Stands for the built-in index where create_app still demands one while a provider layer answers: never searched."""
+    passages, version = [], "stub"
+
+    def __len__(self) -> int:
+        return 1
+
+
 class Reply:
     def __init__(self, status: int = 200, payload=None, headers=None, raw: bytes | None = None, delay: float = 0.0, drip: float = 0.0):
         self.status, self.headers, self.delay, self.drip = status, headers or {}, delay, drip

@@ -1,5 +1,6 @@
 """The name map lists every logger, scope and service name the code and compose hold."""
 import importlib.util
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -100,7 +101,7 @@ def test_render_where_column_matches_the_committed_doc():
 
 def test_where_cell_shows_a_count_for_many_files():
     row = next(line for line in DOC.read_text().splitlines() if line.startswith("| logger | `synapse.console` |"))
-    assert "30 files" in row and "synapse/console/adopt.py" not in row
+    assert re.search(r"\d+ files in synapse/console", row) and "synapse/console/adopt.py" not in row
 
 
 _METER_FORMS = {

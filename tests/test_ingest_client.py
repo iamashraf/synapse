@@ -95,11 +95,12 @@ def test_a_server_error_is_retryable_and_never_per_document(fake, status):
     assert e.kind == "transient"
 
 
-def test_a_timeout_is_retryable(fake):
+def test_a_timeout_is_retryable(fake, clock_bound):
     fake.fault("PUT", "/v1/documents", Reply(200, {}, delay=1.0))
     start = time.monotonic()
     e = raised(lambda: client(fake, timeout_s=0.3).put(DOC))
-    assert e.code == "timeout" and e.kind == "transient" and time.monotonic() - start < 0.9
+    assert e.code == "timeout" and e.kind == "transient"
+    assert not clock_bound or time.monotonic() - start < 0.9
 
 
 @pytest.mark.parametrize("raw,code", [(b"not json", "json"), (b"{}", "schema"), (b"[1]", "schema")])

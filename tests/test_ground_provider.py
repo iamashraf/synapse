@@ -261,6 +261,20 @@ def test_breaker_opens_after_three_failures_and_lets_one_probe_through(fake):
     assert run(p.search(ASK, 1.0))[0].status == "ok"   # closed again
 
 
+def test_a_probe_the_worker_cancelled_does_not_wedge_the_breaker(fake):
+    now = [0.0]
+    p = provider(fake, lambda: now[0])
+    fake.reply = Reply(503)
+    for _ in range(3):
+        with pytest.raises(Unavailable):
+            run(p.search(ASK, 1.0))
+    now[0] += gr.BREAKER_COOLDOWN_S
+    assert p.breaker.allow()   # a probe starts and is cancelled: nothing reports back
+    assert not p.breaker.allow()
+    now[0] += gr.BREAKER_COOLDOWN_S
+    assert p.breaker.allow()
+
+
 def test_too_little_time_left_is_unavailable_without_a_call(fake):
     with pytest.raises(Unavailable, match="deadline"):
         run(provider(fake).search(ASK, 0.01))

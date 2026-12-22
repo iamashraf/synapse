@@ -40,29 +40,30 @@ class Ask:
 
 
 class Breaker:
-    """Opens after BREAKER_THRESHOLD consecutive failures, or at once for a 429 with Retry-After (trip). After the cooldown one probe goes through."""
+    """Opens after BREAKER_THRESHOLD consecutive failures, or at once for a 429 with Retry-After (trip). After the cooldown one probe
+    goes through; a probe that never reports back (the worker cancelled it) frees the next one a cooldown later."""
 
     def __init__(self, clock=time.monotonic):
-        self.clock, self.failures, self.open_until, self.probing = clock, 0, 0.0, False
+        self.clock, self.failures, self.open_until, self.probe_until = clock, 0, 0.0, 0.0
 
     def allow(self) -> bool:
         if self.failures < BREAKER_THRESHOLD:
             return True
-        if self.clock() < self.open_until or self.probing:
+        if (now := self.clock()) < max(self.open_until, self.probe_until):
             return False
-        self.probing = True
+        self.probe_until = now + BREAKER_COOLDOWN_S
         return True
 
     def success(self) -> None:
-        self.failures, self.probing = 0, False
+        self.failures, self.probe_until = 0, 0.0
 
     def failure(self) -> None:
-        self.failures, self.probing = self.failures + 1, False
+        self.failures, self.probe_until = self.failures + 1, 0.0
         if self.failures >= BREAKER_THRESHOLD:
             self.open_until = self.clock() + BREAKER_COOLDOWN_S
 
     def trip(self, seconds: float) -> None:
-        self.failures, self.probing, self.open_until = BREAKER_THRESHOLD, False, self.clock() + seconds
+        self.failures, self.probe_until, self.open_until = BREAKER_THRESHOLD, 0.0, self.clock() + seconds
 
 
 class RemoteProvider:

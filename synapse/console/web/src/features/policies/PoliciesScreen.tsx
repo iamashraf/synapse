@@ -37,7 +37,6 @@ function Scopes() {
 
 const seed = (s: RetrievalItem['settings']): Draft => ({
   topK: String(s.topK), temperature: asText(s.temperature), topP: asText(s.topP),
-  minScore: asText(s.minScore),
 });
 
 function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly sampling: boolean }) {
@@ -84,9 +83,6 @@ function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly
           </Field>
         </>
       )}
-      <Field label={m.fields.minScore.label} hint={m.fields.minScore.hint}>
-        {(c) => <Input {...c} inputMode="decimal" value={draft.minScore} onChange={(e) => { set({ minScore: e.target.value }); }} />}
-      </Field>
       <Button variant="primary" loading={save.isPending} aria-label={m.saveFor(name)} onClick={submit}>{m.save}</Button>
     </Panel>
   );

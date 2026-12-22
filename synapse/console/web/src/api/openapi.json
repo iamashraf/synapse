@@ -5350,19 +5350,6 @@
       "SettingsIn": {
         "additionalProperties": false,
         "properties": {
-          "min_score": {
-            "anyOf": [
-              {
-                "maximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Min Score"
-          },
           "temperature": {
             "anyOf": [
               {

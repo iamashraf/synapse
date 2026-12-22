@@ -7,7 +7,6 @@ export const parseRetrievalSettings = object({
   topK: field('top_k', num),
   temperature: nullable(num),
   topP: field('top_p', nullable(num)),
-  minScore: field('min_score', nullable(num)),
 });
 export const parseRetrievalList = object({
   items: arrayOf(object({ scope: str, settings: parseRetrievalSettings })),

@@ -17,8 +17,8 @@ from synapse.providers.registry import Providers
 MAX_TOP_K = 6  # the answer record holds at most 6 passages; the agent's client accepts as many
 
 
-# removed settings: citations were locked on; ranking, chunking and the answer cache belong to the grounding provider now
-RETIRED_KEYS = frozenset({"citation_required", "method", "chunk_tokens", "chunk_overlap", "embedding", "answer_cache", "cache_similarity"})
+# removed settings: citations were locked on; ranking, chunking, the answer cache and the match score floor belong to the grounding provider now
+RETIRED_KEYS = frozenset({"citation_required", "method", "chunk_tokens", "chunk_overlap", "embedding", "answer_cache", "cache_similarity", "min_score"})
 
 
 class RetrievalSettings(BaseModel):
@@ -26,7 +26,6 @@ class RetrievalSettings(BaseModel):
     top_k: int = Field(3, ge=1, le=MAX_TOP_K)
     temperature: float | None = Field(None, ge=0, le=1)   # None: the model's own default; sent only to a model that accepts it (sampling_offered)
     top_p: float | None = Field(None, gt=0, le=1)
-    min_score: float | None = Field(None, ge=0, le=1)   # raises the refusal gate; below the service's floor it changes nothing
 
     @model_validator(mode="before")
     @classmethod

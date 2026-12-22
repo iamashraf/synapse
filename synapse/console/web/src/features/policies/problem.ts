@@ -15,7 +15,6 @@ export function saveProblem(error: unknown): string {
 
 export interface Draft {
   readonly topK: string; readonly temperature: string; readonly topP: string;
-  readonly minScore: string;
 }
 
 /** The wire body for a draft, or the first problem with it. Mirrors the server's bounds; the server still decides.
@@ -29,7 +28,5 @@ export function toBody(d: Draft, sampling: boolean): { readonly body: RetrievalB
   if (t !== null && !(t >= 0 && t <= 1)) return { problem: p.temperature };
   if (tp !== null && !(tp > 0 && tp <= 1)) return { problem: p.topP };
   if (t !== null && tp !== null) return { problem: p.both };
-  const min = d.minScore.trim() === '' ? null : Number(d.minScore);
-  if (min !== null && !(min >= 0 && min <= 1)) return { problem: p.minScore };
-  return { body: { top_k: k, temperature: t, top_p: tp, min_score: min } };
+  return { body: { top_k: k, temperature: t, top_p: tp } };
 }

@@ -22,8 +22,14 @@ def fake():
 
 
 def test_defaults():
-    assert RetrievalSettings().model_dump() == {"top_k": 3, "temperature": None, "top_p": None, "min_score": None}
+    assert RetrievalSettings().model_dump() == {"top_k": 3, "temperature": None, "top_p": None}
     assert RetrievalSettings().model_kwargs() == {}
+
+
+def test_a_file_written_with_min_score_still_loads_without_it(tmp_path):
+    f = tmp_path / "s.json"
+    f.write_text('{"cards": {"top_k": 2, "min_score": 0.9}}')
+    assert load_settings(f)["cards"].model_dump() == {"top_k": 2, "temperature": None, "top_p": None}
 
 
 @pytest.mark.parametrize("bad", [{"top_k": 0}, {"top_k": 7}, {"temperature": 1.5}, {"top_p": 0}, {"temperature": .2, "top_p": .9}, {"x": 1}])

@@ -5,7 +5,7 @@ from typing import Literal
 from synapse.knowledge.passages import Passage
 
 GATE_FLOOR: float = 0.65620157122612   # hard floor: below it the agent cannot confirm and offers a human, whatever is configured
-GATE_THRESHOLD: float = GATE_FLOOR   # configurable above the floor only (see effective_threshold)
+GATE_THRESHOLD: float = GATE_FLOOR   # configurable above the floor only (see effective_threshold); it moves the low_confidence marker, it refuses nothing
 LOW_CONFIDENCE_MARGIN = 0.05   # a pass this close to the gate offers the caller a human
 
 

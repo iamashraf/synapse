@@ -1,4 +1,4 @@
-"""Per-scope retrieval settings for admins (top_k, min_score, temperature, top_p). A scope is an agent that grants search_knowledge.
+"""Per-scope retrieval settings for admins (top_k, temperature, top_p). A scope is an agent that grants search_knowledge.
 
 The settings file IS the store: the same JSON the knowledge service loads from KNOWLEDGE_SETTINGS at start, so the console
 validates with the service's own RetrievalSettings and a value the console accepts can never stop the service starting.

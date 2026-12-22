@@ -308,7 +308,7 @@ def response_body(result: gate.SearchResult, query: str, count_tokens: Callable[
                          "text": text, "tokens": count_tokens(text)})
     return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
             "settings": settings.model_kwargs(),
-            "low_confidence": result.status == "ok" and result.gate_score < max(gate.effective_threshold(), settings.min_score or 0.0) + gate.LOW_CONFIDENCE_MARGIN}
+            "low_confidence": result.status == "ok" and result.gate_score < gate.effective_threshold() + gate.LOW_CONFIDENCE_MARGIN}
 
 
 def answer_view(a: dict, full: bool) -> dict:

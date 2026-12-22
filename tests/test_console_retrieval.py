@@ -8,7 +8,7 @@ from synapse.console.retrieval_api import RetrievalConfig
 from synapse.knowledge.settings import load_settings
 
 URL = "/api/retrieval/settings"
-OK = {"top_k": 4, "temperature": 0.2, "top_p": None, "min_score": None}
+OK = {"top_k": 4, "temperature": 0.2, "top_p": None}
 
 
 @pytest.fixture
@@ -32,7 +32,7 @@ def rows(env):
 def test_get_lists_both_knowledge_scopes_with_defaults(env):
     body = env.admin.get(URL).json()
     assert [i["scope"] for i in body["items"]] == ["general_help", "products_loans"]
-    assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None, "min_score": None}
+    assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None}
     assert body["sampling"] is True and "embeddings" not in body
 
 
@@ -130,7 +130,7 @@ def test_bad_existing_file_refuses_to_overwrite(env, tmp_path):
 
 
 @pytest.mark.parametrize("retired", [dict(citation_required=False), dict(method="fused"), dict(chunk_tokens=320), dict(chunk_overlap=60),
-                                     dict(embedding="bge-small-en-v1.5"), dict(answer_cache=True), dict(cache_similarity=0.95)])
+                                     dict(embedding="bge-small-en-v1.5"), dict(answer_cache=True), dict(cache_similarity=0.95), dict(min_score=0.9)])
 def test_a_removed_setting_cannot_be_sent(env, tmp_path, retired):
     assert put(env.admin, **retired).status_code == 422
     assert not (tmp_path / "knowledge_settings.json").exists()
@@ -142,7 +142,7 @@ def test_an_old_file_with_removed_settings_still_lists_and_saves(env, tmp_path):
                                                 "answer_cache": False, "cache_similarity": 0.9, "citation_required": True}}))
     assert env.admin.get(URL).json()["items"][1]["settings"]["top_k"] == 5
     assert put(env.admin).status_code == 200
-    assert json.loads(p.read_text())["products_loans"] == {"top_k": 5, "temperature": None, "top_p": None, "min_score": None}
+    assert json.loads(p.read_text())["products_loans"] == {"top_k": 5, "temperature": None, "top_p": None}
 
 
 def test_every_reason_the_retrieval_route_audits_is_a_registered_code():

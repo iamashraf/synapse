@@ -10,13 +10,13 @@ import { renderApp } from '@/test/helpers';
 import { toBody } from './problem';
 
 const panel = async (name: string) => within(await screen.findByRole('region', { name }));
-const d = { topK: '3', temperature: '', topP: '', minScore: '' };
+const d = { topK: '3', temperature: '', topP: '' };
 
 describe('policy settings form checks', () => {
   it.each([
     [{ topK: '0' }, /whole number from 1 to 6/], [{ topK: '7' }, /whole number/], [{ topK: '2.5' }, /whole number/], [{ topK: '' }, /whole number/],
     [{ temperature: '1.1' }, /Temperature/], [{ temperature: '-1' }, /Temperature/], [{ topP: '0' }, /Top-p/], [{ topP: '2' }, /Top-p/],
-    [{ temperature: '0.5', topP: '0.5' }, /not both/], [{ minScore: '2' }, /match score/],
+    [{ temperature: '0.5', topP: '0.5' }, /not both/],
   ])('refuses %j', (over, text) => {
     const out = toBody({ ...d, ...over }, true);
     expect('problem' in out && out.problem).toMatch(text);
@@ -27,7 +27,7 @@ describe('policy settings form checks', () => {
     expect('body' in toBody({ ...d, topP: '1' }, true)).toBe(true);
   });
   it('sends neither sampler to a model that refuses them, even one an old file still holds', () => {
-    expect(toBody({ ...d, temperature: '0.3', topP: '0.9' }, false)).toEqual({ body: { top_k: 3, temperature: null, top_p: null, min_score: null } });
+    expect(toBody({ ...d, temperature: '0.3', topP: '0.9' }, false)).toEqual({ body: { top_k: 3, temperature: null, top_p: null } });
   });
 });
 
@@ -83,7 +83,7 @@ describe('policies page', () => {
     expect((await topK('General help')).value).toBe('3');
     await userEvent.clear(await topK('Products loans'));
     await userEvent.type(await topK('Products loans'), '2');
-    const same = { temperature: null, top_p: null, min_score: null };
+    const same = { temperature: null, top_p: null };
     fixtureSaveRetrieval('general_help', { ...same, top_k: 5 });
     fixtureSaveRetrieval('products_loans', { ...same, top_k: 6 });
     act(() => { focusManager.setFocused(false); focusManager.setFocused(true); });

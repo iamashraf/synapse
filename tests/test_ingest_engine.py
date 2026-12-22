@@ -274,3 +274,14 @@ def test_the_retention_comes_from_the_environment_with_a_default(env, days):
 def test_a_retention_outside_the_bounds_stops_start_up(bad):
     with pytest.raises(ValueError, match="RETENTION_DAYS"):
         event_retention_s({"KNOWLEDGE_SYNC_EVENT_RETENTION_DAYS": bad})
+
+
+def test_a_failing_prune_is_logged_and_the_reconciler_still_runs(h, fake, monkeypatch, caplog):
+    def boom(_):
+        raise OSError("disk full")
+    monkeypatch.setattr(h.outbox, "prune_events", boom)
+    h.approve("wire-fees")
+    h.engine.housekeeping()   # run() calls this first in every loop: it must not raise
+    assert any(r.levelname == "ERROR" and "pruning failed type=OSError" in r.getMessage() for r in caplog.records)
+    h.tick()
+    assert "wire-fees" in fake.docs

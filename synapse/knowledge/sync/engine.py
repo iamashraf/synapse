@@ -229,9 +229,12 @@ class SyncEngine:
         self._pool.shutdown(wait=False, cancel_futures=True)
 
     def housekeeping(self) -> None:
-        """Forget sync events the console has acknowledged and that are past the retention."""
-        if n := self.outbox.prune_events(self.event_retention_s):
-            log.info("document.sync events pruned count=%d", n)
+        """Forget sync events the console has acknowledged and that are past the retention. A failure is logged by type: it must never stop the reconciler."""
+        try:
+            if n := self.outbox.prune_events(self.event_retention_s):
+                log.info("document.sync events pruned count=%d", n)
+        except Exception as e:  # noqa: BLE001 - a locked or full outbox file is retried on the next pass
+            log.error("document.sync event pruning failed type=%s", type(e).__name__)
 
     def kick(self) -> None:
         if self._loop and self._wake:

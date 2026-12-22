@@ -140,3 +140,16 @@ def test_a_healthy_log_keeps_the_state_ok_across_passes():
     state = Drain()
     assert drain(k, Audit(), state) == 2
     assert state.state == "ok" and not state.broken
+
+
+def test_a_lost_ack_answer_is_not_mistaken_for_a_rewrite():
+    k = Knowledge([event(1), event(2), event(3)])
+    k.events, rest = k.events[:1], k.events[1:]
+    state = Drain()
+    assert drain(k, Audit(), state) == 1 and state.last is not None   # an earlier pass anchored the console on event 1
+    k.events += rest
+    k.fail_ack = True   # the service applies the ack, the answer is a 500
+    with pytest.raises(httpx.HTTPStatusError):
+        drain(k, Audit(), state)
+    k.fail_ack = False
+    assert drain(k, Audit(), state) == 0 and not state.broken   # nothing left to write, and no false alarm

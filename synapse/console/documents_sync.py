@@ -92,7 +92,11 @@ async def drain_once(client: httpx.AsyncClient, audit: AuditWriter, drain: Drain
             written += 1
     finally:
         if written:   # whatever was written is acknowledged, even when a later row failed
-            (await client.post("/documents/_sync/ack", json={"upto": events[written - 1].seq})).raise_for_status()
+            try:
+                (await client.post("/documents/_sync/ack", json={"upto": events[written - 1].seq})).raise_for_status()
+            except Exception:
+                drain.last = None   # the service may have applied the ack even though the answer was lost: take the next anchor from it, never call that a rewrite
+                raise
             drain.last = (events[written - 1].seq, events[written - 1].hash)
     return written
 
